@@ -206,6 +206,14 @@ table! {
         RLIMIT_STACK: i32 = 3;
         RLIMIT_CORE: i32 = 4;
         RLIMIT_NOFILE: i32 = 7;
+        RLIMIT_RSS: i32 = 5;
+        RLIMIT_MEMLOCK: i32 = 8;
+        RLIMIT_LOCKS: i32 = 10;
+        RLIMIT_SIGPENDING: i32 = 11;
+        RLIMIT_MSGQUEUE: i32 = 12;
+        RLIMIT_NICE: i32 = 13;
+        RLIMIT_RTPRIO: i32 = 14;
+        RLIMIT_RTTIME: i32 = 15;
         RLIM_INFINITY: u64 = u64::MAX;
     }
     "getpriority(2), setpriority(2)" => priority_selectors {

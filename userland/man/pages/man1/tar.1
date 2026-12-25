@@ -75,10 +75,12 @@ Repeat the flag when creating or extracting to get the detailed listing.
 .B \-C DIR, \-\-directory=DIR
 Resolve subsequent input names under DIR or unpack there. Each DIR is
 relative to the one before it. On extraction the members selected by the
-names after a \-C go into its directory.
+names after a \-C go into its directory. A \-C behind the last name of a new
+archive is reported, with status 2.
 .TP
 .B \-T FILE, \-\-files\-from=FILE
 Read one member name per line. Use a dash for standard input.
+From the first NUL in a list on, names end with a NUL. Tar warns about it.
 An empty list allows creation of an empty archive.
 Each list may contain up to 8 MiB. Across lists and command arguments,
 tar allows 16 MiB for input names, one separator per name, and the
@@ -97,7 +99,7 @@ Take each entry literally, preserving backslashes and treating option
 lines as names. The negative form restores option and escape processing
 without changing the separator.
 In ordinary lists, \-CDIR and \-C DIR change the directory for following
-names. An unsupported short option reports the list and line number.
+names. An option that no list can have is reported with its line number.
 Tar continues reading later names and exits with status 2.
 .TP
 .B \-\-unquote, \-\-no\-unquote
@@ -173,7 +175,8 @@ group override.
 .B \-W, \-\-verify
 Rewind the completed archive and compare it with the filesystem
 before removing sources. Use a seekable, uncompressed file on a
-single volume. A difference returns status 1.
+single volume. A difference returns status 1, or 2 when an input file was missing or could not
+be read.
 .TP
 .B \-\-owner=USER, \-\-group=GROUP
 Set the stored owner or group. Use a name, a decimal ID, or a name and ID
@@ -203,10 +206,12 @@ process ID, %n for the global header number, and %% for a percent sign.
 Enclose a date or reference path in braces to use its timestamp as a value.
 .TP
 .B \-\-remove\-files
-Remove archived sources after output succeeds, even when another operand
-was missing. A failed filter or snapshot commit keeps the sources.
-Remove children before their directories. If unselected contents keep a
-directory in place, report the directory and exit with status 2.
+Remove archived sources after output succeeds, even when another file
+was missing or could not be read. A failed filter or snapshot commit keeps
+the sources. Remove children before their directories. A file that cannot
+be removed, that changed after it was read, or a directory that still has
+contents is reported, and stays. The others go, and the exit status is 2.
+GNU tar also removes a file that changed after it was read.
 .TP
 .B \-\-atime\-preserve[=METHOD]
 Use replace (the default when supplied without a method) to restore
@@ -253,7 +258,9 @@ one \-f per volume, in order. When the names run out, tar prompts before
 reusing the first name. Enter n followed by a new path to switch files,
 q to quit, ! to open a shell, or ? for help. Press Return only after
 changing the medium. Reusing a regular file on output overwrites it.
-Archive edits require a single volume.
+Archive edits require a single volume. Reading can start at a later volume,
+with or without \-M. The rest of a file from the volume before is listed, but
+not extracted.
 .TP
 .B \-L N, \-\-tape\-length=N
 Enable \-M and change volumes after writing N KiB, rounded up to a record
@@ -431,7 +438,11 @@ Create a full backup when FILE is absent or empty. On the next run,
 reuse FILE to save new files, files with changed data or status, and
 directory inventories. Keep the snapshot separate from the archive.
 Read snapshot versions 0, 1, and 2. Replace the snapshot in version 2
-after successful creation. Listing and extraction ignore FILE.
+after successful creation. When a file could not be read, the snapshot stays as it was,
+also with \-\-remove\-files or \-\-ignore\-failed\-read, so that the next backup has the
+file. With \-\-ignore\-failed\-read the exit status is 0, and a warning says that the
+snapshot stays. GNU tar writes the snapshot there, and no later backup has the file until
+it changes. Listing and extraction ignore FILE.
 .TP
 .B \-G, \-\-incremental
 Create a full archive with directory inventories without keeping
@@ -536,6 +547,11 @@ with \-U.
 Tar warns about a time stamp in the future or before 1970, except with \-m or
 \-\-warning=no\-timestamp.
 Of a member that the archive cuts short, tar keeps the part that came.
+When a record of an extended header is malformed, tar says so, reads the member without it,
+and goes on. The status is 2. A sparse file with a damaged map is left out, where GNU tar
+writes a file with other contents. Keywords that tar does not know are named, except with
+\-\-warning=no\-unknown\-keyword.
+\-r, \-u, \-A, and \-\-delete do not change an archive with a malformed extended header.
 Symbolic links are created after data
 writes. Normally tar restores directory modes and
 times as it leaves each subtree. A directory awaiting a symbolic link
@@ -573,7 +589,8 @@ Leave existing files alone. With \-v, name them.
 .TP
 .B \-\-keep\-newer\-files
 Keep a file whose modification time equals or exceeds the archived time.
-Print a notice when this happens.
+Print a notice when this happens. GNU tar also reports each existing directory as
+an inconsistency, and ends with status 2.
 .TP
 .B \-\-overwrite
 Write in place to a regular file with one link. Replace symbolic links

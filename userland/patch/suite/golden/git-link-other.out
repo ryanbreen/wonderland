@@ -1,0 +1,5 @@
+patching symbolic link l
+Hunk #1 FAILED at 1.
+1 out of 1 hunk FAILED -- saving rejects to file l.rej
+File k is not a symbolic link -- refusing to patch
+1 out of 1 hunk ignored -- saving rejects to file k.rej

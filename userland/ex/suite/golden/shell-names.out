@@ -1,0 +1,3 @@
+b c
+deep.c in sub
+b.c deep.c echo deep.c in sub

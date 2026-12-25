@@ -30,7 +30,8 @@ Unicode data
 The text files in data/unicode come from the Unicode Character Database 17.0.0
 (https://www.unicode.org/Public/17.0.0/ucd/), and those whose names start with
 Idna from https://www.unicode.org/Public/17.0.0/idna/.
-crates/bu-locale/src/width.rs, crates/bu-pcre/src/folds.rs, and
+crates/bu-locale/src/width.rs, crates/bu-pcre/src/folds.rs,
+crates/bu-pcre/src/properties.rs, and
 crates/bu-http/src/idn/tables.rs are generated from them.
 crates/bu-locale/src/tables.rs comes from the Unicode Consortium's mapping
 files at https://www.unicode.org/Public/MAPPINGS/.

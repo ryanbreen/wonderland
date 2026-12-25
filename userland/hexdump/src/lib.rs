@@ -99,11 +99,11 @@ fn dump(
     let mut verbose = false;
     let mut when = When::Auto;
     for o in p.options.iter().filter(|o| o.name == "color") {
-        let word = o.value.unwrap_or(OsStr::new("auto"));
-        when = word.to_str().and_then(When::parse).ok_or_else(|| {
-            let word = word.to_string_lossy();
-            io::Error::other(format!("unsupported color mode: '{word}'"))
-        })?;
+        let word = o.value.map_or("auto".into(), OsStr::to_string_lossy);
+        // The short option takes its word with an equals sign as well.
+        let word = word.strip_prefix('=').unwrap_or(&word);
+        when = When::parse(word)
+            .ok_or_else(|| io::Error::other(format!("unsupported color mode: '{word}'")))?;
     }
     let color = when.enabled(when == When::Auto && colorful());
     for o in p.options {

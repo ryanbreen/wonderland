@@ -206,7 +206,7 @@ impl Tag {
         io::stderr().write_all(
             &[
                 b"tar: ",
-                prefix,
+                &reporting::tar_name(prefix)[..],
                 b": contains a cache directory tag ",
                 self.name(),
                 b"; ",
@@ -236,6 +236,9 @@ impl Tag {
     }
 }
 
+/// Why an option in a list of names is refused.
+pub(super) const NOT_IN_LIST: &str = "unrecognized option";
+
 #[derive(Default)]
 pub struct Selection {
     flags: Flags,
@@ -264,6 +267,12 @@ impl Selection {
         }
     }
 
+    /// Note a -C, which matters only to the names after it.
+    pub fn entered(&mut self, dir: &[u8]) {
+        self.unused
+            .push([&b"-C "[..], &reporting::in_marks(dir)].concat());
+    }
+
     pub fn add_pattern(&mut self, text: Vec<u8>) {
         self.exclude.push(Pattern {
             text,
@@ -273,7 +282,7 @@ impl Selection {
 
     pub fn exclude(&mut self, text: Vec<u8>) {
         self.unused
-            .push(["--exclude ‘".as_bytes(), &text, "’".as_bytes()].concat());
+            .push([&b"--exclude "[..], &reporting::in_marks(&text)].concat());
         self.add_pattern(text);
     }
 
@@ -282,7 +291,7 @@ impl Selection {
             return Err(bad("expected a tag file name"));
         }
         self.unused
-            .push([b"--", key, " ‘".as_bytes(), &name, "’".as_bytes()].concat());
+            .push([b"--", key, b" ", &reporting::in_marks(&name)].concat());
         self.tags.push(Tag::new(key, Some(name)));
         Ok(())
     }
@@ -292,7 +301,7 @@ impl Selection {
             return Err(bad("expected an ignore file name"));
         }
         self.unused
-            .push([b"--", key, " ‘".as_bytes(), &file, "’".as_bytes()].concat());
+            .push([b"--", key, b" ", &reporting::in_marks(&file)].concat());
         self.ignores.push(ignore::Source::File(file));
         Ok(())
     }
@@ -354,11 +363,11 @@ impl Selection {
                 key,
                 b"exclude-tag" | b"exclude-tag-under" | b"exclude-tag-all"
             ) {
-                return Err(bad("unsupported file list option"));
+                return Err(bad(NOT_IN_LIST));
             }
             self.tag(key, option[i + 1..].to_vec())?;
         } else if !self.flag(option) {
-            return Err(bad("unsupported file list option"));
+            return Err(bad(NOT_IN_LIST));
         }
         Ok(())
     }
@@ -447,7 +456,7 @@ impl<'a> Requests<'a> {
             io::stderr().write_all(
                 &[
                     b"tar: ",
-                    &reporting::named(trim_dir(&e.name))[..],
+                    &reporting::tar_name(trim_dir(&e.name))[..],
                     b": Omitting\n",
                 ]
                 .concat(),
@@ -509,7 +518,7 @@ impl<'a> Requests<'a> {
                 io::stderr().write_all(
                     &[
                         b"tar: ",
-                        file.name(),
+                        &reporting::tar_name(file.name())[..],
                         b": Required occurrence not found in archive\n",
                     ]
                     .concat(),
@@ -523,7 +532,7 @@ impl<'a> Requests<'a> {
                 eprintln!("tar: Pattern matching characters used in file names\ntar: Use --wildcards to enable pattern matching, or --no-wildcards to suppress this warning");
                 warned = true;
             }
-            let name = trim_dir(file.name());
+            let name = &reporting::tar_name(trim_dir(file.name()))[..];
             io::stderr().write_all(&[b"tar: ", name, b": Not found in archive\n"].concat())?;
         }
         if missing {
@@ -551,14 +560,8 @@ pub(crate) fn parse_date(date: &[u8], option: &str, verbose: bool) -> Result<Opt
         .and_then(|s| zone.parse(s, now).ok())
     else {
         // GNU tar 1.35 invalid-date uses the earliest threshold.
-        io::stderr().write_all(
-            &[
-                "tar: Substituting -9223372036854775807 for unknown date format ‘".as_bytes(),
-                date,
-                "’\n".as_bytes(),
-            ]
-            .concat(),
-        )?;
+        let said = b"tar: Substituting -9223372036854775807 for unknown date format ";
+        io::stderr().write_all(&[said, &reporting::in_marks(date)[..], b"\n"].concat())?;
         return Ok(None);
     };
     if verbose {

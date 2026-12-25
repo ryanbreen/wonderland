@@ -14,7 +14,7 @@ mod keywords;
 pub(crate) mod metadata;
 pub(crate) mod sparse;
 pub(super) mod volume;
-mod write;
+pub(crate) mod write;
 pub(super) mod xattrs;
 pub use write::header;
 
@@ -22,8 +22,8 @@ pub use write::header;
 pub(super) const DELETE: u8 = 1;
 pub(super) const TEST_LABEL: u8 = 2;
 
-type Block = [u8; 512];
-fn field(b: &[u8]) -> &[u8] {
+pub(crate) type Block = [u8; 512];
+pub(crate) fn field(b: &[u8]) -> &[u8] {
     b.split(|&c| c == 0).next().unwrap_or_default()
 }
 fn value(b: &[u8]) -> Result<i64> {
@@ -45,15 +45,15 @@ fn value(b: &[u8]) -> Result<i64> {
         number(digits(s, 8)?)
     }
 }
-fn unsigned(b: &[u8]) -> Result<u64> {
+pub(crate) fn unsigned(b: &[u8]) -> Result<u64> {
     value(b)?.try_into().map_err(|_| bad("negative tar field"))
 }
-fn block(r: &mut impl Read) -> Result<Block> {
+pub(crate) fn block(r: &mut impl Read) -> Result<Block> {
     let mut h = [0; 512];
     r.read_exact(&mut h)?;
     Ok(h)
 }
-fn checksum(h: &Block) -> u64 {
+pub(crate) fn checksum(h: &Block) -> u64 {
     h[..148]
         .iter()
         .chain(&h[156..])
@@ -63,7 +63,7 @@ fn checksum(h: &Block) -> u64 {
 }
 // POSIX pax requires an unsigned sum. GNU tar's "Checksumming"
 // compatibility rule also reads historical signed-char checksums.
-pub(super) fn valid(h: &Block) -> bool {
+pub(crate) fn valid(h: &Block) -> bool {
     let Ok(stored) = unsigned(&h[148..156]) else {
         return false;
     };
@@ -78,7 +78,7 @@ pub(super) fn valid(h: &Block) -> bool {
     }
 }
 
-fn old_map(h: &Block, r: &mut impl Read) -> Result<Vec<(u64, u64)>> {
+pub(crate) fn old_map(h: &Block, r: &mut impl Read) -> Result<Vec<(u64, u64)>> {
     let mut map = vec![];
     let mut extension;
     let mut rows = &h[386..482];
@@ -115,8 +115,8 @@ pub struct Pax {
     volume_name: Option<Vec<u8>>,
     volume_size: Option<u64>,
     volume_offset: Option<u64>,
-    path: Option<Vec<u8>>,
-    link: Option<Vec<u8>>,
+    pub(crate) path: Option<Vec<u8>>,
+    pub(crate) link: Option<Vec<u8>>,
     uid: Option<u32>,
     gid: Option<u32>,
     user: Option<Vec<u8>>,
@@ -127,7 +127,116 @@ pub struct Pax {
     count: Option<u64>,
     map: Vec<u64>,
     major: Option<u64>,
+    /// What cannot be read, in the original's words. Each member that the
+    /// header covers reports it, and is read without it.
+    faults: Vec<Vec<u8>>,
+    /// Whether a keyword says that this is a sparse file.
+    sparse: bool,
+    /// One of the faults is about the map of a sparse file.
+    torn: bool,
 }
+
+/// Why the value of a keyword cannot be used.
+enum Wrong {
+    Form,
+    /// The value is a number, but not in this range.
+    Range(String),
+}
+
+fn whole<T: TryFrom<u64>>(v: &[u8], max: u64) -> std::result::Result<T, Wrong> {
+    let digits_of = v.strip_prefix(b"-").unwrap_or(v);
+    if digits_of.is_empty() || !digits_of.iter().all(u8::is_ascii_digit) {
+        return Err(Wrong::Form);
+    }
+    digits(v, 10)
+        .ok()
+        .filter(|&n| n <= max)
+        .and_then(|n| n.try_into().ok())
+        .ok_or_else(|| Wrong::Range(format!("0..{max}")))
+}
+
+/// The numbers of GNU tar's own keywords, which have no message for a range.
+fn plain(v: &[u8]) -> std::result::Result<u64, Wrong> {
+    whole(v, u64::MAX).map_err(|_| Wrong::Form)
+}
+
+fn stamp(v: &[u8]) -> std::result::Result<(i64, i64), Wrong> {
+    let mut parts = v.strip_prefix(b"-").unwrap_or(v).splitn(2, |&c| c == b'.');
+    let sec = parts.next().unwrap_or_default();
+    let fraction = parts.next().unwrap_or_default();
+    if sec.is_empty() || !sec.iter().chain(fraction).all(u8::is_ascii_digit) {
+        return Err(Wrong::Form);
+    }
+    timestamp(v).map_err(|_| Wrong::Range(format!("{}..{}", i64::MIN, i64::MAX)))
+}
+
+fn set<T>(
+    slot: &mut Option<T>,
+    value: std::result::Result<T, Wrong>,
+) -> std::result::Result<(), Wrong> {
+    *slot = Some(value?);
+    Ok(())
+}
+
+/// Split the first record off an extended header, or say in the original's
+/// words what is wrong with it. None is the end of the records.
+fn record<'a>(b: &mut &'a [u8]) -> std::result::Result<Option<(&'a [u8], &'a [u8])>, Vec<u8>> {
+    let malformed = |what: &str| format!("Malformed extended header: {what}").into_bytes();
+    let blank = |c: &&u8| matches!(c, b' ' | b'\t');
+    if matches!(b.first(), None | Some(0)) {
+        return Ok(None);
+    }
+    let start = b.iter().take_while(blank).count();
+    let count = b[start..].iter().take_while(|c| c.is_ascii_digit()).count();
+    let (length, rest) = b[start..].split_at(count);
+    if length.is_empty() {
+        return Err(malformed("missing length"));
+    }
+    let Some(len) = digits(length, 10)
+        .ok()
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|&n| n <= b.len())
+    else {
+        return Err([b"Extended header length ", length, b" is out of range"].concat());
+    };
+    let gap = rest.iter().take_while(blank).count();
+    if gap == 0 {
+        return Err(malformed("missing blank after length"));
+    }
+    let row = b.get(start + count + gap..len).unwrap_or_default();
+    let Some(eq) = row.iter().position(|&c| c == b'=') else {
+        return Err(malformed("missing equal sign"));
+    };
+    let Some(value) = row[eq + 1..].strip_suffix(b"\n") else {
+        return Err(malformed("missing newline"));
+    };
+    *b = &b[len..];
+    Ok(Some((&row[..eq], value)))
+}
+
+/// Whether a keyword for sparse files comes in records of which the first is malformed. After
+/// such a record, the next one starts on a new line. The text of a value does not count.
+fn names_sparse(mut b: &[u8]) -> bool {
+    while !b.is_empty() {
+        let key = match record(&mut b) {
+            Ok(None) => return false,
+            Ok(Some((key, _))) => key,
+            Err(_) => {
+                let end = b.iter().position(|&c| c == b'\n');
+                let (row, rest) = b.split_at(end.map_or(b.len(), |n| n + 1));
+                b = rest;
+                let length = |c: &&u8| matches!(c, b' ' | b'\t' | b'0'..=b'9');
+                &row[row.iter().take_while(length).count()..]
+            }
+        };
+        if key.starts_with(SPARSE) {
+            return true;
+        }
+    }
+    false
+}
+const SPARSE: &[u8] = b"GNU.sparse.";
+
 fn timestamp(s: &[u8]) -> Result<(i64, i64)> {
     let neg = s.starts_with(b"-");
     let mut parts = s.strip_prefix(b"-").unwrap_or(s).splitn(2, |&c| c == b'.');
@@ -150,64 +259,84 @@ fn timestamp(s: &[u8]) -> Result<(i64, i64)> {
     };
     Ok((sec.try_into().map_err(|_| bad("pax time overflow"))?, nano))
 }
+/// Say what is wrong with an extended header. The archive is read on without it.
+fn told_fault(fault: &[u8]) -> io::Error {
+    report(&[b"tar: ", &reporting::named(fault), b"\n"]);
+    bad(FAILED)
+}
 impl Pax {
-    fn parse(
+    pub(crate) fn parse(
         &mut self,
         mut b: &[u8],
         rules: Option<&keywords::Keywords>,
         member: Option<&Options>,
     ) -> Result<()> {
         self.extended = true;
-        while !b.is_empty() {
-            let split = b
-                .iter()
-                .position(|&c| c == b' ')
-                .ok_or_else(|| bad("missing pax length"))?;
-            let len = number::<usize>(digits(&b[..split], 10)?)?;
-            if len < split + 4 || len > b.len() || b[len - 1] != b'\n' {
-                return Err(bad("invalid pax length"));
-            }
-            let row = &b[split + 1..len - 1];
-            b = &b[len..];
-            let eq = row
-                .iter()
-                .position(|&c| c == b'=')
-                .ok_or_else(|| bad("invalid pax key"))?;
-            if rules.is_some_and(|r| r.deleted(&row[..eq])) {
+        loop {
+            let (key, v) = match record(&mut b) {
+                Ok(Some(row)) => row,
+                Ok(None) => return Ok(()),
+                Err(fault) => {
+                    // The rest of the header is lost. A header for all
+                    // members says so once, and one for a member with it.
+                    if member.is_none() {
+                        self.torn |= names_sparse(b);
+                        return Err(told_fault(&fault));
+                    }
+                    self.torn |= b.windows(SPARSE.len()).any(|text| text == SPARSE);
+                    self.faults.push(fault);
+                    return Ok(());
+                }
+            };
+            if rules.is_some_and(|r| r.deleted(key)) {
                 continue;
             }
-            let v = &row[eq + 1..];
-            let decimal = || digits(v, 10);
-            match &row[..eq] {
-                b"GNU.dumpdir" => self.dumpdir = Some(v.to_vec()),
-                b"GNU.volume.label" => self.label = Some(v.to_vec()),
-                b"GNU.volume.filename" => self.volume_name = Some(v.to_vec()),
-                b"GNU.volume.size" => self.volume_size = Some(decimal()?),
-                b"GNU.volume.offset" => self.volume_offset = Some(decimal()?),
-                b"path" | b"GNU.sparse.name" => self.path = (!v.is_empty()).then(|| v.to_vec()),
-                b"linkpath" => self.link = (!v.is_empty()).then(|| v.to_vec()),
-                b"uname" => self.user = Some(v.to_vec()),
-                b"gname" => self.group = Some(v.to_vec()),
-                b"uid" => self.uid = Some(number(decimal()?)?),
-                b"gid" => self.gid = Some(number(decimal()?)?),
-                b"mtime" => self.time = Some(timestamp(v)?),
-                b"atime" => self.atime = timestamp(v).ok(),
-                b"ctime" => self.ctime = timestamp(v).ok(),
-                b"size" => self.size = Some(decimal()?),
-                b"GNU.sparse.size" | b"GNU.sparse.realsize" => self.real = Some(decimal()?),
-                b"GNU.sparse.numblocks" => self.count = Some(decimal()?),
-                b"GNU.sparse.major" => self.major = Some(decimal()?),
-                b"GNU.sparse.map" | b"GNU.sparse.offset" | b"GNU.sparse.numbytes" => {
-                    for field in v.split(|&c| c == b',') {
-                        if self.map.len() >= MAX_SPANS * 2 {
-                            return Err(bad("too many sparse extents"));
-                        }
-                        self.map.push(digits(field, 10)?)
-                    }
+            let read = match key {
+                b"GNU.dumpdir" => set(&mut self.dumpdir, Ok(v.to_vec())),
+                b"GNU.volume.label" => set(&mut self.label, Ok(v.to_vec())),
+                b"GNU.volume.filename" => set(&mut self.volume_name, Ok(v.to_vec())),
+                b"GNU.volume.size" => set(&mut self.volume_size, plain(v)),
+                b"GNU.volume.offset" => set(&mut self.volume_offset, plain(v)),
+                b"path" | b"GNU.sparse.name" => {
+                    self.path = (!v.is_empty()).then(|| v.to_vec());
+                    Ok(())
                 }
+                b"linkpath" => {
+                    self.link = (!v.is_empty()).then(|| v.to_vec());
+                    Ok(())
+                }
+                b"uname" => set(&mut self.user, Ok(v.to_vec())),
+                b"gname" => set(&mut self.group, Ok(v.to_vec())),
+                b"uid" => set(&mut self.uid, whole(v, u32::MAX.into())),
+                b"gid" => set(&mut self.gid, whole(v, u32::MAX.into())),
+                b"mtime" => set(&mut self.time, stamp(v)),
+                b"atime" => set(&mut self.atime, stamp(v)),
+                b"ctime" => set(&mut self.ctime, stamp(v)),
+                b"size" => set(&mut self.size, whole(v, i64::MAX as u64)),
+                b"GNU.sparse.size" | b"GNU.sparse.realsize" => set(&mut self.real, plain(v)),
+                b"GNU.sparse.numblocks" => set(&mut self.count, plain(v)),
+                b"GNU.sparse.major" => set(&mut self.major, plain(v)),
+                b"GNU.sparse.map" | b"GNU.sparse.offset" | b"GNU.sparse.numbytes" => {
+                    self.extents(v)
+                }
+                b"GNU.sparse.minor" | b"comment" | b"charset" => Ok(()),
                 key => {
                     if let Some(o) = member {
                         self.labels.store(&o.labels, key, v);
+                        let known = key.starts_with(xattrs::PREFIX)
+                            || matches!(
+                                key,
+                                b"SCHILY.acl.access"
+                                    | b"SCHILY.acl.default"
+                                    | b"RHT.security.selinux"
+                            );
+                        if !known && o.warn("unknown-keyword", true) {
+                            report(&[
+                                b"tar: Ignoring unknown extended header keyword '",
+                                &reporting::named(key),
+                                b"'\n",
+                            ]);
+                        }
                     }
                     let policy = member.map(|o| &o.xattrs).filter(|p| p.enabled);
                     if let (Some(policy), Some(name)) = (policy, key.strip_prefix(xattrs::PREFIX)) {
@@ -217,12 +346,41 @@ impl Pax {
                             records.push(attr);
                         }
                     }
+                    Ok(())
                 }
+            };
+            let sparse = key.starts_with(SPARSE);
+            self.sparse |= sparse;
+            self.torn |= read.is_err() && sparse;
+            match read {
+                Ok(()) => {}
+                Err(Wrong::Form) => self
+                    .faults
+                    .push([b"Malformed extended header: invalid ", key, b"=", v].concat()),
+                Err(Wrong::Range(range)) => self.faults.push(
+                    [
+                        b"Extended header ",
+                        key,
+                        b"=",
+                        v,
+                        b" is out of range ",
+                        range.as_bytes(),
+                    ]
+                    .concat(),
+                ),
             }
+        }
+    }
+    fn extents(&mut self, v: &[u8]) -> std::result::Result<(), Wrong> {
+        for field in v.split(|&c| c == b',') {
+            if self.map.len() >= MAX_SPANS * 2 {
+                return Err(Wrong::Form);
+            }
+            self.map.push(plain(field)?)
         }
         Ok(())
     }
-    fn apply(self, e: &mut Entry, r: &mut impl Read) -> Result<()> {
+    pub(crate) fn apply(self, e: &mut Entry, r: &mut impl Read) -> Result<()> {
         if let Some(name) = self.path {
             e.name = name
         }
@@ -241,6 +399,10 @@ impl Pax {
         e.mtime = self.time.unwrap_or(e.mtime);
         e.stored = self.size.unwrap_or(e.stored);
         e.size = e.stored;
+        // A map without the size of the whole file is as bad as none.
+        if self.torn || self.sparse && self.real.is_none() {
+            return Err(bad("invalid sparse map"));
+        }
         if let Some(real) = self.real {
             e.size = real;
             e.spans = Some(match self.major.unwrap_or(0) {
@@ -295,6 +457,48 @@ fn pax_map(r: &mut impl Read, size: &mut u64) -> Result<Vec<(u64, u64)>> {
         .ok_or_else(|| bad("invalid sparse size"))?;
     skip(r, extra)?;
     Ok(spans)
+}
+/// The member that a header describes, before other headers add to it.
+pub(crate) fn entry(h: &Block) -> Result<Entry> {
+    let mut name = field(&h[..100]).to_vec();
+    if &h[257..263] == b"ustar\0" && h[345] != 0 {
+        name = [field(&h[345..500]), b"/", &name].concat()
+    }
+    let flag = h[156];
+    let kind = match flag {
+        0 | b'0' if name.ends_with(b"/") => DIR,
+        b'2' => SYM,
+        b'3' => CHAR,
+        b'4' => BLOCK,
+        b'5' | b'D' => DIR,
+        b'6' => FIFO,
+        _ => FILE,
+    };
+    let size = unsigned(&h[124..136])?;
+    Ok(Entry {
+        tar_format: match &h[257..263] {
+            b"ustar " => "gnu",
+            b"ustar\0" => "ustar",
+            _ => "v7",
+        },
+        name,
+        mode: kind | (unsigned(&h[100..108])? as u32 & 0o7777),
+        uid: number(unsigned(&h[108..116])?)?,
+        gid: number(unsigned(&h[116..124])?)?,
+        user: field(&h[265..297]).to_vec(),
+        group: field(&h[297..329]).to_vec(),
+        mtime: (value(&h[136..148])?, 0),
+        hard: flag == b'1',
+        link: field(&h[157..257]).to_vec(),
+        rdev: if matches!(kind, CHAR | BLOCK) {
+            cpio::dev(unsigned(&h[329..337])?, unsigned(&h[337..345])?)
+        } else {
+            0
+        },
+        size,
+        stored: size,
+        ..Entry::default()
+    })
 }
 pub fn next(
     r: &mut Input<impl Read>,
@@ -405,7 +609,8 @@ fn scan(
             }
         }
         let size = unsigned(&h[124..136])?;
-        let flag = h[156];
+        // Solaris writes X for the pax type x.
+        let flag = if h[156] == b'X' { b'x' } else { h[156] };
         if matches!(flag, b'L' | b'K' | b'g' | b'x' | b'V') {
             let start = r.pos - 512;
             let payload = bytes(r, size, budget)?;
@@ -423,7 +628,12 @@ fn scan(
             match flag {
                 b'g' => {
                     // Only per-member headers supply xattrs (x-global) and labels.
-                    global.parse(&payload, Some(rules), None)?;
+                    if let Err(error) = global.parse(&payload, Some(rules), None) {
+                        if !told(&error) {
+                            return Err(error);
+                        }
+                        failure.get_or_insert(error);
+                    }
                     if global.dumpdir.is_some() {
                         return Err(bad("global dumpdir is unsafe"));
                     }
@@ -447,54 +657,54 @@ fn scan(
         if !rules.local.is_empty() {
             local.parse(&rules.local, None, None)?;
         }
-        let mut name = field(&h[..100]).to_vec();
-        if &h[257..263] == b"ustar\0" && h[345] != 0 {
-            name = [field(&h[345..500]), b"/", &name].concat()
-        }
-        let kind = match flag {
-            0 | b'0' if name.ends_with(b"/") => DIR,
-            0 | b'0' | b'7' | b'1' | b'S' => FILE,
-            b'2' => SYM,
-            b'3' => CHAR,
-            b'4' => BLOCK,
-            b'5' | b'D' => DIR,
-            b'6' => FIFO,
-            b'M' => return Err(bad("unexpected multi-volume continuation")),
-            _ => return Err(bad("unknown tar member type")),
-        };
         let mut e = Entry {
             has_xattrs: local.xattrs.is_some(),
             xattrs: local.xattrs.take().unwrap_or_default(),
             labels: std::mem::take(&mut local.labels),
-            tar_format: if local.extended {
-                "posix"
-            } else {
-                match &h[257..263] {
-                    b"ustar " => "gnu",
-                    b"ustar\0" => "ustar",
-                    _ => "v7",
-                }
-            },
             atime: local.atime,
             ctime: local.ctime,
             header_block: long_header.unwrap_or(r.pos / 512 - 1),
-            name,
-            mode: kind | (unsigned(&h[100..108])? as u32 & 0o7777),
-            uid: number(unsigned(&h[108..116])?)?,
-            gid: number(unsigned(&h[116..124])?)?,
-            user: field(&h[265..297]).to_vec(),
-            group: field(&h[297..329]).to_vec(),
-            mtime: (value(&h[136..148])?, 0),
-            hard: flag == b'1',
-            link: field(&h[157..257]).to_vec(),
-            stored: size,
-            ..Entry::default()
+            ..entry(&h)?
         };
-        if matches!(kind, CHAR | BLOCK) {
-            e.rdev = cpio::dev(unsigned(&h[329..337])?, unsigned(&h[337..345])?)
+        if local.extended {
+            e.tar_format = "posix";
+        }
+        if !matches!(flag, 0 | b'0'..=b'6' | b'D' | b'S') {
+            e.letter = Some(flag);
+        }
+        if flag == b'M' {
+            e.offset = unsigned(&h[369..381])?;
+            if e.offset.checked_add(size).is_none() {
+                return Err(bad("invalid continuation"));
+            }
         }
         e.dumpdir = local.dumpdir.take();
-        local.apply(&mut e, r)?;
+        for fault in std::mem::take(&mut local.faults) {
+            failure.get_or_insert(told_fault(&fault));
+        }
+        let start = r.pos;
+        let stored = local.size.unwrap_or(e.stored);
+        let result = local.apply(&mut e, r).and_then(|()| e.sparse_map());
+        if let Err(error) = result {
+            // Without its map, a sparse file cannot be put together. Leave it
+            // out, and read the members after it.
+            let end = start
+                .checked_add(stored)
+                .and_then(|n| n.checked_add(pad(stored, 512)))
+                .filter(|&end| error.kind() == io::ErrorKind::InvalidData && r.pos <= end);
+            let Some(end) = end else {
+                return Err(error);
+            };
+            failure.get_or_insert(edit::operand_error(
+                &e.name,
+                "malformed sparse archive member",
+            )?);
+            skip(r, end - r.pos)?;
+            extensions = Vec::new();
+            long_header = None;
+            budget = EXT_LIMIT;
+            continue;
+        }
         if flag == b'D' {
             o.volume.member(r.pos, &e)?;
             if e.dumpdir.is_some() || e.spans.is_some() {
@@ -517,7 +727,7 @@ fn scan(
             e.stored = 0;
         }
         if let Some(data) = &e.dumpdir {
-            if kind != DIR || e.spans.is_some() || e.stored != 0 {
+            if e.kind() != DIR || e.spans.is_some() || e.stored != 0 {
                 return Err(bad("invalid dumpdir member"));
             }
             dumpdir::validate(data)?;

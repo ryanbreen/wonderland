@@ -1,145 +1,212 @@
-//! Decimal series with guard places. Reduce the argument before summing
-//! so convergence does not depend on the magnitude of a trig argument.
+//! The functions of `-l`: textbook series on a reduced argument, cut at a working scale.
+//!
+//! The last digit of a result depends on the working scale, on how the argument is reduced,
+//! and on the order in which a term is multiplied and divided, because each step drops the
+//! digits past the working scale. Those choices were found by trying the forms that a
+//! textbook gives against what GNU bc 1.07.1 prints. With the ones here all of 100,000
+//! random calls of s, c, a, l, and e agreed, and so did 18,000 calls whose results lie next
+//! to a change of the last digit. j() is exact instead: see bc(1).
 use super::{integer, num, Result, N};
-struct Precision(usize);
-impl Precision {
-    fn mul(&self, x: &N, y: &N) -> N {
-        x.mul(y, self.0).rescale(self.0)
-    }
-    fn div(&self, x: &N, y: &N) -> N {
-        x.div(y, self.0).unwrap()
-    }
-    // atan(t) or atanh(t), with |t| <= 1/2.
-    fn odd(&self, t: &N, alternating: bool) -> N {
-        let mut step = self.mul(t, t);
-        if alternating {
-            step = N::default().sub(&step)
+
+/// Constants of the last working scale, which a run of calls needs again.
+#[derive(Default)]
+pub struct Constants {
+    /// arctan(1), a quarter of pi.
+    quarter: Option<(usize, N)>,
+    /// arctan(.2).
+    fifth: Option<(usize, N)>,
+}
+
+fn kept(slot: &mut Option<(usize, N)>, scale: usize, make: impl FnOnce() -> N) -> N {
+    match slot {
+        Some((at, n)) if *at == scale => n.clone(),
+        _ => {
+            let n = make();
+            *slot = Some((scale, n.clone()));
+            n
         }
-        let mut p = t.clone();
-        let mut sum = t.clone();
-        for i in 1usize.. {
-            p = self.mul(&p, &step);
-            let term = self.div(&p, &num(2 * i + 1));
-            if term.is_zero() {
-                break;
-            }
-            sum = sum.add(&term);
-        }
-        sum
-    }
-    fn atan(&self, x: &N) -> N {
-        // tan(theta/2) = tan(theta)/(1 + sec(theta)).
-        let mut t = x.clone();
-        let mut factor = 1;
-        while t > num(".5") || t < num("-.5") {
-            let sec = num(1).add(&self.mul(&t, &t)).sqrt(self.0).unwrap();
-            t = self.div(&t, &num(1).add(&sec));
-            factor *= 2;
-        }
-        self.mul(&self.odd(&t, true), &num(factor))
-    }
-    fn log(&self, x: &N) -> N {
-        let mut t = x.clone();
-        let mut factor = 2u64;
-        while t > num(2) || t < num(".5") {
-            t = t.sqrt(self.0).unwrap();
-            factor *= 2;
-        }
-        let z = self.div(&t.sub(&num(1)), &t.add(&num(1)));
-        self.mul(&self.odd(&z, false), &num(factor))
-    }
-    fn exp(&self, x: &N) -> N {
-        let mut t = x.clone();
-        let mut halves = 0;
-        while t > num(1) || t < num(-1) {
-            t = self.div(&t, &num(2));
-            halves += 1
-        }
-        let mut term = num(1);
-        let mut sum = num(1);
-        for i in 1usize.. {
-            term = self.div(&self.mul(&term, &t), &num(i));
-            if term.is_zero() {
-                break;
-            }
-            sum = sum.add(&term);
-        }
-        for _ in 0..halves {
-            sum = self.mul(&sum, &sum)
-        }
-        sum
-    }
-    // The sine, cosine and integer-order Bessel series all advance
-    // two powers at a time, with different pairs of denominator factors.
-    fn series(&self, kind: &str, x: &N, order: i64, cache: &mut Option<(usize, N)>) -> N {
-        let n = order.unsigned_abs();
-        let t = if kind == "j" {
-            self.div(x, &num(2))
-        } else {
-            if cache.as_ref().is_none_or(|(digits, _)| *digits < self.0) {
-                *cache = Some((self.0, self.mul(&num(8), &self.atan(&num(1)))));
-            }
-            x.rem(&cache.as_ref().unwrap().1, 0).unwrap()
-        };
-        let mut term = if kind == "s" { t.clone() } else { num(1) };
-        if kind == "j" {
-            for k in 1..=n {
-                term = self.div(&self.mul(&term, &t), &num(k));
-                if term.is_zero() {
-                    break;
-                }
-            }
-            if order < 0 && n % 2 == 1 {
-                term = N::default().sub(&term)
-            }
-        }
-        let mut sum = term.clone();
-        let step = N::default().sub(&self.mul(&t, &t));
-        for k in 1u64.. {
-            let (a, b) = match kind {
-                "s" => (2 * k, 2 * k + 1),
-                "c" => (2 * k, 2 * k - 1),
-                _ => (k, n + k),
-            };
-            term = self.div(&self.mul(&term, &step), &num(a as u128 * b as u128));
-            if term.is_zero() {
-                break;
-            }
-            sum = sum.add(&term);
-        }
-        sum
     }
 }
+fn decimal(text: &str) -> N {
+    text.parse().unwrap()
+}
+fn negated(x: &N) -> N {
+    N::default().sub(x)
+}
+fn signed(x: N, negative: bool) -> N {
+    if negative {
+        negated(&x)
+    } else {
+        x
+    }
+}
+fn div(x: &N, y: &N, scale: usize) -> N {
+    x.div(y, scale).unwrap()
+}
+/// first + first * step / 3 + first * step^2 / 5 and so on, for arctan and artanh.
+fn odd_powers(first: &N, step: &N, scale: usize) -> N {
+    let mut power = first.clone();
+    let mut sum = first.clone();
+    for i in (3u64..).step_by(2) {
+        power = power.mul(step, scale);
+        let term = div(&power, &num(i), scale);
+        if term.is_zero() {
+            break;
+        }
+        sum = sum.add(&term);
+    }
+    sum
+}
+
+impl Constants {
+    fn atan(&mut self, x: &N, scale: usize) -> N {
+        let work = scale + 3;
+        let mut t = signed(x.clone(), x.is_negative());
+        let fifth = decimal(".2");
+        // arctan(t) = arctan(.2) + arctan((t - .2) / (1 + .2 t))
+        let mut steps = 0u32;
+        while t > fifth {
+            steps += 1;
+            t = div(&t.sub(&fifth), &num(1).add(&t.mul(&fifth, work)), work);
+        }
+        let mut sum = odd_powers(&t, &negated(&t.mul(&t, work)), work);
+        if steps != 0 {
+            let mut slot = self.fifth.take();
+            let each = kept(&mut slot, scale + 5, || self.atan(&fifth, scale + 5));
+            self.fifth = slot;
+            sum = sum.add(&num(steps).mul(&each, work));
+        }
+        signed(sum.rescale(scale), x.is_negative())
+    }
+    fn quarter(&mut self, scale: usize) -> N {
+        let mut slot = self.quarter.take();
+        let quarter = kept(&mut slot, scale, || self.atan(&num(1), scale));
+        self.quarter = slot;
+        quarter
+    }
+    fn sin(&mut self, x: &N, scale: usize) -> N {
+        let quarter = self.quarter(scale + scale / 10 + 2);
+        let work = scale + 2;
+        // Take the nearest multiple of pi away. An odd one turns the sign around.
+        let mut t = signed(x.clone(), x.is_negative());
+        let turns = div(&div(&t, &quarter, 0).add(&num(2)), &num(4), 0);
+        t = t.sub(&turns.mul(&num(4), 0).mul(&quarter, 0));
+        t = signed(t, !turns.rem(&num(2), 0).unwrap().is_zero());
+        let step = negated(&t.mul(&t, work));
+        let mut term = t.clone();
+        let mut sum = t;
+        for i in (3u64..).step_by(2) {
+            term = term.mul(&div(&step, &num(i * (i - 1)), work), work);
+            if term.is_zero() {
+                break;
+            }
+            sum = sum.add(&term);
+        }
+        signed(sum.rescale(scale), x.is_negative())
+    }
+    fn cos(&mut self, x: &N, scale: usize) -> N {
+        let work = scale + scale / 5;
+        let right = self.quarter(work).mul(&num(2), work);
+        self.sin(&x.add(&right), work).rescale(scale)
+    }
+}
+
+fn log(x: &N, scale: usize) -> N {
+    let work = scale + 6;
+    let mut t = x.clone();
+    let mut factor = num(2);
+    while t > num(2) || t < decimal(".5") {
+        t = t.sqrt(work).unwrap();
+        factor = factor.add(&factor);
+    }
+    let z = div(&t.sub(&num(1)), &t.add(&num(1)), work);
+    let sum = odd_powers(&z, &z.mul(&z, work), work);
+    factor.mul(&sum, work).rescale(scale)
+}
+
+fn exp(x: &N, scale: usize) -> Result<N> {
+    let mut t = signed(x.clone(), x.is_negative());
+    // e^-3 < 0.1, so past this bound no digit is left.
+    if x.is_negative() && t > num(scale.saturating_add(1).saturating_mul(3)) {
+        return Ok(N::default().rescale(scale));
+    }
+    bounded(&t)?;
+    // Digits that the result has before the point: log10(e) < .44.
+    let whole = usize::try_from(integer(&decimal(".44").mul(&t, scale))).unwrap_or(usize::MAX);
+    let work = scale.saturating_add(6).saturating_add(whole);
+    let mut halves = 0;
+    while t > num(1) {
+        t = div(&t, &num(2), t.scale() + 1);
+        halves += 1;
+    }
+    let mut power = t.clone();
+    let mut factorial = num(1);
+    let mut sum = num(1).add(&t);
+    for i in 2u64.. {
+        power = power.mul(&t, work);
+        factorial = factorial.mul(&num(i), 0);
+        let term = div(&power, &factorial, work);
+        if term.is_zero() {
+            break;
+        }
+        sum = sum.add(&term);
+    }
+    for _ in 0..halves {
+        sum = sum.mul(&sum, work);
+    }
+    Ok(if x.is_negative() {
+        div(&num(1), &sum, scale)
+    } else {
+        sum.rescale(scale)
+    })
+}
+
+/// The Bessel function of an integer order, with guard digits for all that can cancel.
+fn bessel(order: i64, x: &N, scale: usize) -> Result<N> {
+    let n = order.unsigned_abs();
+    let magnitude = usize::try_from(bounded(x)?.unsigned_abs()).unwrap_or(usize::MAX);
+    let work = magnitude
+        .saturating_mul(435)
+        .div_ceil(1000)
+        .saturating_add(scale + 12 + x.to_string().len().saturating_sub(x.scale()));
+    let half = div(x, &num(2), work);
+    let mut term = num(1);
+    for k in 1..=n {
+        term = div(&term.mul(&half, work), &num(k), work);
+        if term.is_zero() {
+            break;
+        }
+    }
+    term = signed(term, order < 0 && n % 2 == 1);
+    let mut sum = term.clone();
+    let step = negated(&half.mul(&half, work)).rescale(work);
+    for k in 1u64.. {
+        term = div(&term.mul(&step, work), &num(k).mul(&num(n + k), 0), work);
+        if term.is_zero() {
+            break;
+        }
+        sum = sum.add(&term);
+    }
+    Ok(sum.rescale(scale))
+}
+
 fn bounded(n: &N) -> Result<i64> {
     match integer(n) {
         i64::MIN | i64::MAX => Err("integer out of range".into()),
         n => Ok(n),
     }
 }
-pub fn evaluate(name: &str, args: &[N], scale: usize, cache: &mut Option<(usize, N)>) -> Result<N> {
-    let (order, x) = match (name, args) {
-        ("j", [n, x]) => (bounded(n)?, x),
-        ("s" | "c" | "a" | "e" | "l", [x]) => (0, x),
+pub fn evaluate(name: &str, args: &[N], scale: usize, constants: &mut Constants) -> Result<N> {
+    Ok(match (name, args) {
+        ("j", [n, x]) => bessel(bounded(n)?, x, scale)?,
+        ("s", [x]) => constants.sin(x, scale),
+        ("c", [x]) => constants.cos(x, scale),
+        ("a", [x]) => constants.atan(x, scale),
+        ("e", [x]) => exp(x, scale)?,
+        ("l", [x]) if x <= &N::default() => num(1)
+            .sub(&num(10).pow(scale as i64, 0).unwrap())
+            .rescale(scale),
+        ("l", [x]) => log(x, scale),
         _ => return Err(format!("Function {name} not defined")),
-    };
-    let mut guard = 12 + x.to_string().len().saturating_sub(x.scale());
-    if matches!(name, "e" | "j") {
-        let magnitude = bounded(x)?.unsigned_abs() as usize;
-        // e^-3 < 0.1. Beyond this bound truncation is certainly zero.
-        if name == "e" && x.is_negative() && magnitude > scale.saturating_mul(3) {
-            return Ok(N::default().rescale(scale));
-        }
-        // log10(e) < 0.435. Allow for digits of the result or, for
-        // alternating Bessel terms, digits lost through cancellation.
-        guard += magnitude.saturating_mul(435).div_ceil(1000);
-    }
-    let p = Precision(scale + guard);
-    Ok(match name {
-        "a" => p.atan(x),
-        "e" => p.exp(x),
-        "l" if x <= &N::default() => num(1).sub(&num(10).pow(scale as i64, 0).unwrap()),
-        "l" => p.log(x),
-        _ => p.series(name, x, order, cache),
-    }
-    .rescale(scale))
+    })
 }

@@ -216,3 +216,24 @@ fn payload(e: &Entry, r: &mut impl Read, w: &mut impl Write) -> Result<()> {
 pub(super) fn failed() -> io::Error {
     bad(FAILED)
 }
+
+/// Say that a member of another type is made as a plain file.
+pub(crate) fn cast(o: &Options, name: &[u8], letter: u8) -> Result<()> {
+    static CONTIGUOUS: std::sync::Once = std::sync::Once::new();
+    if letter == b'7' {
+        if o.warn("contiguous-cast", true) {
+            let text = "tar: Extracting contiguous files as regular files";
+            CONTIGUOUS.call_once(|| eprintln!("{text}"));
+        }
+    } else if o.warn("unknown-cast", true) {
+        unknown(name, letter, "extracted");
+    }
+    Ok(())
+}
+
+/// Name a member of an unknown type, and what is done with it.
+pub(crate) fn unknown(name: &[u8], letter: u8, done: &str) -> io::Error {
+    let letter = char::from(letter);
+    let reason = format!("Unknown file type '{letter}', {done} as normal file");
+    replace::message(name, &reason)
+}

@@ -1,17 +1,21 @@
 //! POSIX.1-2024 vi and ex. view starts vi with the readonly option set.
 //! Vim reference manual visual.txt and undo.txt define the extensions.
 #![forbid(unsafe_code)]
+mod complete;
 mod display;
 mod edit;
 mod format;
 mod insert;
+mod layout;
 mod motion;
 mod object;
 mod operate;
 mod pager;
+mod rows;
 #[cfg(test)]
 mod tests;
 mod typing;
+mod windows;
 use bu_diag::Diagnostics;
 use bu_lines::{Editor, Options};
 use bu_opt::{Arg, OptionValue, Spec};
@@ -32,6 +36,7 @@ In ex, enter line commands or type visual to start screen editing.
 view starts read-only. Use :w! for an explicit write.
   -c COMMAND   run COMMAND once the first file is open
   +COMMAND     the same; +LINE goes to that line
+  -S FILE      run the commands in FILE once the first file is open
   -r           recover saved edits, or list available recovery files
   -t TAG       open the definition named by TAG
   -R           require an explicit override to write the current file
@@ -54,6 +59,7 @@ macro_rules! options {
             Spec::short_value("scriptout", 'W'),
             Spec::short_value("startup", 'u'),
             Spec::new("", Some('c'), Arg::Required),
+            Spec::short_value("source", 'S'),
             // Vim has no long spelling for -w.
             Spec::short_value("window", 'w'),
             Spec::short_only("visual", 'v'),
@@ -211,6 +217,10 @@ pub fn run_with_args(
                 }
             }
             "" => initial.push(opt.value.unwrap().as_bytes().to_vec()),
+            "source" => {
+                let name = Editor::escaped(opt.value.unwrap().as_bytes());
+                initial.push([b"source ", &name[..]].concat());
+            }
             "visual" if name == "ex" => visual = true,
             "visual" => return diag.error("-v is an ex option", 1),
             "recover" => recover = true,
@@ -226,7 +236,6 @@ pub fn run_with_args(
     }
 
     let script = opts.script;
-    let window = opts.window;
     let mut editor = Editor::new(opts);
     if let Some(file) = &record {
         match file.try_clone() {
@@ -252,6 +261,8 @@ pub fn run_with_args(
         return ExitCode::SUCCESS;
     }
     let warning = editor.take_note();
+    // A file starts at its first line on the screen, and at its last one without it.
+    editor.ask = visual;
     editor.arguments(
         files.iter().map(|s| s.as_bytes().to_vec()).collect(),
         recover,
@@ -269,55 +280,43 @@ pub fn run_with_args(
         if let Err(e) = result {
             return diag.operand(file, e);
         }
-        if visual {
-            editor.buffer.focus(1);
-        }
     }
     if script {
         editor.typist = Some(Box::new(Visual::typist()));
         return editor.session(None, &initial).into();
     }
-    if visual {
-        if files.len() > 1 {
-            if let Err(e) = writeln!(io::stdout(), "{} files to edit", files.len()) {
-                return diag.error(bu_diag::write_error(&e), 1);
-            }
+    if files.len() > 1 {
+        if let Err(e) = writeln!(io::stdout(), "{} files to edit", files.len()) {
+            return diag.error(bu_diag::write_error(&e), 1);
         }
     }
     let mut vi = Visual::new(editor);
     let note = vi.editor.take_note();
-    if visual {
-        // What is wrong with a startup file counts more than the size of the file.
-        vi.say(if warning.is_empty() { note } else { warning });
-    } else if !note.is_empty() {
+    // What is wrong with a startup file counts more than the size of the file.
+    let note = if warning.is_empty() || !visual {
+        note
+    } else {
+        warning
+    };
+    if !visual && !note.is_empty() {
         if let Err(e) = writeln!(io::stdout(), "{note}") {
             return diag.error(bu_diag::write_error(&e), 1);
         }
     }
     if visual {
-        let mut lines = initial.drain(..);
-        while let Some(line) = lines.next() {
-            if let Err(e) = vi.ex(&line, &mut io::sink()) {
-                return diag.error(e, 1);
-            }
-            if vi.editor.question().is_some() {
-                // The screen asks it, and the other commands come after the answers.
-                for line in lines {
-                    vi.editor.defer(&line);
-                }
-                break;
-            }
-            if vi.editor.done() {
-                return ExitCode::SUCCESS;
-            }
-        }
+        vi.start(note, std::mem::take(&mut initial), tag.is_none());
     }
     while !vi.editor.done() {
         if !visual {
             // The line interface asks nothing, and it has no screen that types for it.
             vi.editor.ask = false;
-            vi.editor.typist = Some(Box::new(Visual::typist()));
-            let status = vi.editor.session(None, &initial);
+            let status = if vi.editor.elsewhere.is_empty() {
+                vi.editor.typist = Some(Box::new(Visual::typist()));
+                vi.editor.session(None, &initial)
+            } else {
+                // The windows stay, and :quit closes them one by one.
+                vi.line_session(&initial)
+            };
             initial.clear();
             if !vi.editor.take_visual() {
                 return status.into();
@@ -325,9 +324,9 @@ pub fn run_with_args(
             vi.editor.ask = true;
             vi.sync();
         }
-        let result = screen(&mut vi, window, &mut keys, record.as_ref());
-        if !matches!(result, Ok(None)) && vi.editor.buffer.modified() {
-            if let Err(e) = vi.editor.preserve() {
+        let result = screen(&mut vi, &mut keys, record.as_ref());
+        if !matches!(result, Ok(None)) && vi.editor.any_modified() {
+            if let Err(e) = vi.editor.preserve_all() {
                 let _ = writeln!(io::stderr(), "{e}");
             }
         }
@@ -396,7 +395,6 @@ fn resume() -> io::Result<Display> {
 
 fn screen(
     vi: &mut Visual,
-    window: Option<usize>,
     keys: &mut Vec<u8>,
     record: Option<&std::fs::File>,
 ) -> io::Result<Option<i32>> {
@@ -409,11 +407,15 @@ fn screen(
     }
     let mut previous = Vec::<Vec<u8>>::new();
     vi.line_mode = false;
+    let unseen = std::mem::take(&mut vi.unseen);
+    if !unseen.is_empty() {
+        vi.print(&unseen, tty.size().0);
+    }
     while !vi.editor.done() && !vi.line_mode {
         if let Some(active) = &mut screen {
             let (rows, cols) = tty.size();
             bu_lines::begin_work();
-            let (mut lines, row, col) = vi.frame(rows, cols, window);
+            let (mut lines, row, col) = vi.frame(rows, cols);
             if vi.inserting && vi.editor.flag("slowopen") && previous.len() == lines.len() {
                 for (i, line) in lines.iter_mut().enumerate() {
                     if i + 1 != row && i + 1 != rows {
@@ -456,6 +458,10 @@ fn screen(
                     match pager.key(key, tty.size().0) {
                         After::Stay => continue,
                         done => {
+                            if key == &Key::Byte(b':') {
+                                let (rows, cols) = tty.size();
+                                vi.covered = Some(pager.screen(&vi.drawn, rows, cols));
+                            }
                             vi.pager = None;
                             vi.unsay();
                             if matches!(done, After::Done) {
@@ -501,7 +507,10 @@ fn screen(
                         vi.message.extend_from_slice(line);
                     }
                 } else if out.screen.is_some() && !out.text.is_empty() {
-                    let text = std::mem::take(&mut out.text);
+                    let mut text = std::mem::take(&mut out.text);
+                    if std::mem::take(&mut vi.noted) && !vi.editor.table {
+                        text.extend_from_slice(&vi.message);
+                    }
                     vi.print(&text, tty.size().0);
                 }
                 let left = std::mem::take(&mut out.text);

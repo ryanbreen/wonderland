@@ -21,14 +21,12 @@ const EXPONENT_MAX: u64 = 2_147_483_649;
 /// What stops a statement. The message is empty, and says nothing, when `halt`
 /// ends the run.
 type Result<T> = std::result::Result<T, String>;
-fn num(n: impl ToString) -> N {
-    n.to_string().parse().unwrap()
+fn num(n: impl TryInto<u64>) -> N {
+    n.try_into().ok().expect("a count").into()
 }
 /// The integer part of a number, or the nearest one that fits.
 fn integer(n: &N) -> i64 {
-    n.rescale(0)
-        .to_string()
-        .parse()
+    n.to_i64()
         .unwrap_or(if n.is_negative() { i64::MIN } else { i64::MAX })
 }
 fn arithmetic(e: bu_num::Error) -> String {
@@ -46,9 +44,9 @@ struct Scope {
     vars: HashMap<String, N>,
     arrays: HashMap<String, Array>,
 }
-enum Location {
-    Scalar(usize, String),
-    Element(Array, i64, String),
+enum Location<'a> {
+    Scalar(usize, &'a str),
+    Element(Array, i64, &'a str),
 }
 enum Value {
     Number(N),
@@ -73,7 +71,7 @@ struct Machine {
     column: usize,
     address: usize,
     function: String,
-    period: Option<(usize, N)>,
+    constants: math::Constants,
     unavailable: bool,
     call_base: Option<u32>,
     math: bool,
@@ -116,18 +114,18 @@ impl Machine {
             .or_default()
             .clone()
     }
-    fn locate(&mut self, e: &Expr) -> Result<Location> {
+    fn locate<'a>(&mut self, e: &'a Expr) -> Result<Location<'a>> {
         match e {
             Expr::Var(name) => Ok(Location::Scalar(
                 self.scopes
                     .iter()
                     .rposition(|s| s.vars.contains_key(name))
                     .unwrap_or(0),
-                name.clone(),
+                name,
             )),
             Expr::Index(name, i) => {
                 let index = integer(&self.eval(i)?);
-                Ok(Location::Element(self.array(name), index, name.clone()))
+                Ok(Location::Element(self.array(name), index, name))
             }
             _ => Err("invalid assignment".into()),
         }
@@ -145,21 +143,21 @@ impl Machine {
                 Self::element(*i, name)?;
                 a.borrow().get(i).cloned().unwrap_or_default()
             }
-            Location::Scalar(i, s) => match s.as_str() {
+            Location::Scalar(i, s) => match *s {
                 "ibase" => num(self.ibase),
                 "obase" => num(self.obase),
                 "scale" => num(self.scale),
-                _ => self.scopes[*i].vars.get(s).cloned().unwrap_or_default(),
+                s => self.scopes[*i].vars.get(s).cloned().unwrap_or_default(),
             },
         })
     }
     fn store(&mut self, l: Location, n: N) -> Result<()> {
         match l {
             Location::Element(a, i, name) => {
-                Self::element(i, &name)?;
+                Self::element(i, name)?;
                 a.borrow_mut().insert(i, n);
             }
-            Location::Scalar(i, s) => match s.as_str() {
+            Location::Scalar(i, s) => match s {
                 "scale" => self.scale = self.setting("scale", &n, 0, i32::MAX.into())? as usize,
                 "ibase" => {
                     self.ibase =
@@ -167,7 +165,13 @@ impl Machine {
                 }
                 "obase" => self.obase = self.setting("obase", &n, 2, i32::MAX.into())? as u32,
                 _ => {
-                    self.scopes[i].vars.insert(s, n);
+                    let vars = &mut self.scopes[i].vars;
+                    match vars.get_mut(s) {
+                        Some(old) => *old = n,
+                        None => {
+                            vars.insert(s.into(), n);
+                        }
+                    }
                 }
             },
         }
@@ -210,10 +214,16 @@ impl Machine {
             return Err("Function calls nest too deeply".into());
         }
         match e {
-            Expr::Literal(s) => {
+            Expr::Literal(s, known) => {
                 // Diagnostics name the offset in the program's code.
                 self.address += parser::constant_size(s);
-                N::from_bc(s, self.call_base.unwrap_or(self.ibase)).map_err(arithmetic)
+                let base = self.call_base.unwrap_or(self.ibase);
+                if let Some((_, n)) = known.borrow().as_ref().filter(|(b, _)| *b == base) {
+                    return Ok(n.clone());
+                }
+                let n = N::from_bc(s, base).map_err(arithmetic)?;
+                known.replace(Some((base, n.clone())));
+                Ok(n)
             }
             Expr::Group(inner) => self.eval(inner),
             Expr::Var(_) | Expr::Index(..) => {
@@ -437,7 +447,7 @@ impl Machine {
             ("s" | "c" | "a" | "l" | "e" | "j", _) if self.math => {
                 let kinds = [("x", false); 2];
                 self.matching(&kinds[..1 + usize::from(name == "j")], args)?;
-                math::evaluate(name, &v, self.scale, &mut self.period)
+                math::evaluate(name, &v, self.scale, &mut self.constants)
             }
             _ => Err(format!("Function {name} not defined.")),
         }

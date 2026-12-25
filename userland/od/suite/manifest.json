@@ -65,6 +65,8 @@
     {"id": "three-widths", "argv": ["-a", "-tu4z", "-to8", "-tf4", "-w24"], "source": "gnu", "env": {"LC_ALL": "C"}},
     {"id": "float-digits", "argv": ["-An", "-tf4", "f"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "float-digits"},
     {"id": "half", "argv": ["-tfHz", "f"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "half"},
-    {"id": "brain", "argv": ["-An", "-tfB", "-tx2", "f"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "brain"}
+    {"id": "brain", "argv": ["-An", "-tfB", "-tx2", "f"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "brain"},
+    {"id": "long-double", "argv": ["-tfL", "-tf16z"], "source": "gnu"},
+    {"id": "long-double-swapped", "argv": ["-An", "-tfL", "-w32", "--endian=big"], "source": "gnu"}
   ]
 }

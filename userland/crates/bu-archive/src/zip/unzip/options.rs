@@ -223,6 +223,8 @@ impl Options {
                 b'b' => self.text = Text::AsIs,
                 // It was once needed to extract, and scripts have it.
                 b'e' => (),
+                // It is for Acorn's file types, and does nothing elsewhere.
+                b'F' => (),
                 b'B' => self.backup = on,
                 b'C' => self.fold = on,
                 b'j' => self.junk = on,

@@ -1,0 +1,10 @@
+erin     pts/1        host.example.org   no logout
+reboot   system boot  6.1.0-test         running
+dave     pts/1        host.example.org    (23:00)
+reboot   system boot  6.1.0-test         running
+shutdown system down  6.1.0-test          (01:00)
+carol    pts/3        localhost           (11:00)
+bob      pts/2                           (2+02:30)
+alice    pts/1        host.example.org    (02:00)
+runlevel (to lvl 5)   6.1.0-test         (2+15:59)
+reboot   system boot  6.1.0-test         (2+16:00)

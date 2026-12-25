@@ -101,8 +101,9 @@ deflate64-damaged	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935
 dos-names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
 dos-names-extract	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
 password-latin	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
-held	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
-split-last	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
 password-ask	none unzip manual: Breenix only; no reference golden: the pinned unzip asks on stderr, which a scripted capture keeps apart from the screen; on a real terminal it shows these lines	none
 password-ask-none	none unzip manual: Breenix only; no reference golden: the pinned unzip asks on stderr, which a scripted capture keeps apart from the screen; on a real terminal it shows these lines	none
 password-ask-empty	none unzip manual: Breenix only; no reference golden: the pinned unzip asks on stderr, which a scripted capture keeps apart from the screen; on a real terminal it shows these lines	none
+held	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
+split-last	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1
+acorn	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 unzip	unzip 6.0-29+deb13u1

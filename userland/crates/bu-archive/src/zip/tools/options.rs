@@ -62,7 +62,7 @@ Report:
   -lf FILE, -la, -li  log to FILE, append to it, and include messages
   -UN=ACTION  what to do about names in Unicode: quit, warn, ignore, no,
       escape, or utf8
-  -sc  show the command line and stop
+  -sc, -sd  show the command line and stop, or show each step of the work
   -h, -h2, -L, -so, -v alone  help, more help, license, options, and version";
 
 pub(super) const MORE: &str = "Usage: zip [OPTION ...] ARCHIVE [FILE ...]
@@ -169,7 +169,12 @@ const OPTIONS: &[Entry] = &[
     Entry("n", "suffixes", Value, "suffixes to store"),
     Entry("nw", "no-wild", Flag, "take names and patterns literally"),
     Entry("o", "latest-time", Flag, "use the newest entry's time"),
-    Entry("O", "output-file", Value, "write a new archive"),
+    Entry(
+        "O",
+        "output-file",
+        Value,
+        "set out zipfile different than in zipfile",
+    ),
     Entry("p", "paths", Flag, "store names with directories"),
     Entry(
         "P",
@@ -184,7 +189,7 @@ const OPTIONS: &[Entry] = &[
     Entry("s", "split-size", Value, "bytes in each volume"),
     Entry("sb", "split-bell", Flag, "ring the bell for each volume"),
     Entry("sc", "show-command", Flag, "show the command line"),
-    Entry("sd", "show-debug", Refused, "show debug"),
+    Entry("sd", "show-debug", Flag, "show each step"),
     Entry("sf", "show-files", Toggle, "list the entries to work on"),
     Entry("so", "show-options", Flag, "list the options"),
     Entry("sp", "split-pause", Flag, "wait before each volume"),
@@ -286,6 +291,8 @@ pub(super) struct Options {
     pub unicode: Unicode,
     pub password: Option<Vec<u8>>,
     pub form: Form,
+    /// How often -d, -f, -u, and -U were given.
+    actions: usize,
     /// The options as typed, for -sc and the hint of an empty result.
     pub typed: Vec<Vec<u8>>,
 }
@@ -326,8 +333,11 @@ pub(super) fn matches_within(pattern: &[u8], name: &[u8]) -> bool {
     }) && names.next().is_none()
 }
 
-/// A size with a unit of k, m, g, or t. Bare numbers count MiB.
+/// A size of at most 8 characters with a unit of k, m, g, or t. Bare numbers count MiB.
 fn size(value: &[u8]) -> Option<u64> {
+    if value.len() > 8 {
+        return None;
+    }
     let text = std::str::from_utf8(value).ok()?;
     let (number, shift) = match text.as_bytes().last()?.to_ascii_lowercase() {
         b'k' => (&text[..text.len() - 1], 10),
@@ -340,6 +350,17 @@ fn size(value: &[u8]) -> Option<u64> {
         return None;
     }
     number.parse::<u64>().ok()?.checked_mul(1 << shift)
+}
+
+/// Why a size was not read, with the warning that comes first for some.
+fn unread_size(value: &[u8], reason: Vec<u8>, quiet: bool) -> Vec<Vec<u8>> {
+    let warning: &[u8] = match value {
+        _ if quiet => return vec![reason],
+        [b'0'..=b'9', ..] if value.len() > 8 => b"Number too long to read (8 characters max): ",
+        [b'0'..=b'9', ..] => return vec![reason],
+        _ => b"Unable to read number (must start with digit): ",
+    };
+    vec![quoted(&[warning, value]), reason]
 }
 
 /// The start of a local day, or a time in it.
@@ -395,6 +416,15 @@ impl Options {
         let any = |list: &[Vec<u8>]| list.iter().any(|p| self.matches(p, name));
         (self.include.is_empty() || any(&self.include)) && !any(&self.exclude)
     }
+    /// Whether -x leaves out all that the folder `name`, with its slash, holds.
+    pub fn excluded_below(&self, name: &[u8]) -> bool {
+        let end: &[u8] = if self.has("ws") { b"**" } else { b"*" };
+        !self.has("nw")
+            && self
+                .exclude
+                .iter()
+                .any(|p| p.ends_with(end) && self.matches(p, name))
+    }
     pub fn filters(&self) -> bool {
         !self.include.is_empty() || !self.exclude.is_empty()
     }
@@ -438,6 +468,7 @@ impl Options {
             unicode: Unicode::Warn,
             password: None,
             form: Form::default(),
+            actions: 0,
             typed: Vec::new(),
         };
         let words = ["ZIPOPT", "ZIP"]
@@ -518,17 +549,9 @@ impl Options {
                     ])
                 };
                 match kind {
-                    Refused if id == "mm" => {
-                        return Err(reason(&[b"-mm not supported, Must_Match is -MM"]));
-                    }
+                    // The only one is -mm.
                     Refused => {
-                        return Err(reason(&[
-                            b"option '",
-                            id.as_bytes(),
-                            b"' (",
-                            about.as_bytes(),
-                            b") not supported",
-                        ]));
+                        return Err(reason(&[b"-mm not supported, Must_Match is -MM"]));
                     }
                     Flag | Toggle => {
                         let off = rest.first() == Some(&b'-');
@@ -615,10 +638,38 @@ impl Options {
                 }
             }
         }
+        o.agree().map_err(|text| reason(&[text.as_bytes()]))?;
         Ok(o)
+    }
+    /// Refuse options that say different things about what to do.
+    fn agree(&self) -> std::result::Result<(), &'static str> {
+        let fixes = self.has("F") || self.has("FF");
+        if self.has("DF") && (self.has("d") || self.has("U")) {
+            return Err("can't use --diff (-DF) with -d or -U");
+        }
+        if self.has("DF") && fixes {
+            return Err("can't use --diff (-DF) with fix (-F or -FF)");
+        }
+        // An action without files to act on changes nothing in a repair.
+        if fixes && self.actions < 2 && (self.paths.len() > 1 || self.has("@")) {
+            return Err("no other actions allowed when fixing archive (-F or -FF)");
+        }
+        if self.has("FS") && (self.actions > 0 || self.has("g") || fixes) {
+            return Err("can't use -d, -f, -u, -U, or -g with filesync -FS\n");
+        }
+        if self.actions > 1 {
+            return Err("specify just one action");
+        }
+        if self.has("r") && self.has("R") {
+            return Err("do not specify both -r and -R");
+        }
+        Ok(())
     }
 
     fn set(&mut self, id: &'static str, on: bool) {
+        if matches!(id, "d" | "f" | "u" | "U") {
+            self.actions += 1;
+        }
         match id {
             "u" => self.mode = Mode::Update,
             "f" => self.mode = Mode::Freshen,
@@ -692,8 +743,10 @@ impl Options {
                     .collect();
             }
             "ds" => {
-                let bytes =
-                    size(&value).ok_or_else(|| wrong(&[b"bad dot size:  '", &value, b"'"]))?;
+                let bytes = size(&value).ok_or_else(|| {
+                    let text = b"option -ds (--dot-size) has bad size:  '";
+                    unread_size(&value, quoted(&[text, &value, b"'"]), self.has("q"))
+                })?;
                 if (1..32 << 10).contains(&bytes) {
                     return Err(wrong(&[
                         b"dot size must be at least 32 KB:  '",
@@ -705,7 +758,10 @@ impl Options {
             }
             "s" => {
                 let bytes = if value == b"-" { Some(0) } else { size(&value) };
-                let bytes = bytes.ok_or_else(|| wrong(&[b"bad split size:  '", &value, b"'"]))?;
+                let bytes = bytes.ok_or_else(|| {
+                    let reason = quoted(&[b"bad split size:  '", &value, b"'"]);
+                    unread_size(&value, reason, self.has("q"))
+                })?;
                 if (1..64 << 10).contains(&bytes) {
                     return Err(wrong(&[b"minimum split size is 64 KB:  '", &value, b"'"]));
                 }

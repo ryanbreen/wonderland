@@ -56,5 +56,5 @@ Report:
   -lf FILE, -la, -li  log to FILE, append to it, and include messages
   -UN=ACTION  what to do about names in Unicode: quit, warn, ignore, no,
       escape, or utf8
-  -sc  show the command line and stop
+  -sc, -sd  show the command line and stop, or show each step of the work
   -h, -h2, -L, -so, -v alone  help, more help, license, options, and version

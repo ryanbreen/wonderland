@@ -21,16 +21,24 @@ const OPTIONS: &[Entry] = &[
     ("autowrite", "aw", Flag(false)),
     ("beautify", "bf", Flag(false)),
     ("belloff", "bo", Text(b"")),
+    ("breakat", "brk", Text(b" \t!@*-+;:,./?")),
+    ("complete", "cpt", Text(b".,w,b,u,i")),
+    ("completeopt", "cot", Text(b"menu,preview")),
     ("directory", "dir", Text(b"")),
+    ("display", "dy", Text(b"")),
     ("edcompatible", "ed", Flag(false)),
+    ("equalalways", "ea", Flag(true)),
     ("errorbells", "eb", Flag(false)),
     ("expandtab", "et", Flag(false)),
     ("exrc", "", Flag(false)),
     ("gdefault", "gd", Flag(false)),
+    ("hidden", "hid", Flag(false)),
     ("hlsearch", "hls", Flag(false)),
     ("ignorecase", "ic", Flag(false)),
     ("incsearch", "is", Flag(false)),
     ("joinspaces", "js", Flag(true)),
+    ("laststatus", "ls", Number(1)),
+    ("linebreak", "lbr", Flag(false)),
     ("list", "", Flag(false)),
     ("listchars", "lcs", Text(b"eol:$")),
     ("magic", "", Flag(true)),
@@ -45,6 +53,8 @@ const OPTIONS: &[Entry] = &[
     ),
     ("paste", "", Flag(false)),
     ("prompt", "", Flag(true)),
+    ("pumheight", "ph", Number(0)),
+    ("pumwidth", "pw", Number(15)),
     ("readonly", "ro", Flag(false)),
     ("redraw", "", Flag(false)),
     ("relativenumber", "rnu", Flag(false)),
@@ -57,14 +67,19 @@ const OPTIONS: &[Entry] = &[
     ("shell", "sh", Text(b"sh")),
     ("shiftround", "sr", Flag(false)),
     ("shiftwidth", "sw", Number(8)),
+    ("showbreak", "sbr", Text(b"")),
     ("showcmd", "sc", Flag(false)),
     ("showmatch", "sm", Flag(false)),
     ("showmode", "smd", Flag(true)),
+    ("sidescroll", "ss", Number(0)),
+    ("sidescrolloff", "siso", Number(0)),
     ("slowopen", "slow", Flag(false)),
     ("smartcase", "scs", Flag(false)),
     ("smartindent", "si", Flag(false)),
     ("smarttab", "sta", Flag(false)),
     ("softtabstop", "sts", Number(0)),
+    ("splitbelow", "sb", Flag(false)),
+    ("splitright", "spr", Flag(false)),
     ("swapfile", "swf", Flag(true)),
     ("tabstop", "ts", Number(8)),
     ("taglength", "tl", Number(0)),
@@ -76,6 +91,7 @@ const OPTIONS: &[Entry] = &[
     ("timeoutlen", "tm", Number(1000)),
     ("warn", "", Flag(true)),
     ("window", "", Number(0)),
+    ("wrap", "", Flag(true)),
     ("wrapmargin", "wm", Number(0)),
     ("wrapscan", "ws", Flag(true)),
     ("writeany", "wa", Flag(false)),
@@ -96,8 +112,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("fileformat", "ff", &["=unix"]),
     ("fileformats", "ffs", &["=unix"]),
     ("fixendofline", "fixeol", &[""]),
-    ("hidden", "hid", &["no"]),
-    ("laststatus", "ls", &["=0", "=1"]),
     ("lazyredraw", "lz", &["no"]),
     ("modeline", "ml", &["no"]),
     ("mouse", "", &["="]),
@@ -107,7 +121,6 @@ const FIXED: &[(&str, &str, &[&str])] = &[
     ("ttyfast", "tf", &[""]),
     ("undofile", "udf", &["no"]),
     ("visualbell", "vb", &["no"]),
-    ("wrap", "", &["no"]),
 ];
 
 /// What paste turns off while it is on, so that typed text stays as it is.
@@ -123,12 +136,76 @@ const PASTED: &[&str] = &[
 ];
 
 fn lookup(key: &[u8]) -> Option<Entry> {
-    OPTIONS.iter().copied().find(|(name, alias, _)| {
-        !key.is_empty() && (name.as_bytes() == key || alias.as_bytes() == key)
+    // Each key asks for many options by name, and OPTIONS is in the order of the names.
+    let named = OPTIONS.binary_search_by(|(name, ..)| name.as_bytes().cmp(key));
+    named.ok().map(|i| OPTIONS[i]).or_else(|| {
+        let mut all = OPTIONS.iter().copied();
+        all.find(|(_, alias, _)| !key.is_empty() && alias.as_bytes() == key)
     })
 }
 
+/// Options that each file has values of its own for, or each window that shows one.
+const LOCAL: &[&str] = &[
+    "autoindent",
+    "expandtab",
+    "linebreak",
+    "list",
+    "nrformats",
+    "number",
+    "numberwidth",
+    "readonly",
+    "relativenumber",
+    "shiftwidth",
+    "smartindent",
+    "softtabstop",
+    "swapfile",
+    "tabstop",
+    "textwidth",
+    "wrap",
+    "wrapmargin",
+];
+/// Options that each window has values of its own for.
+const OF_WINDOW: &[&str] = &[
+    "linebreak",
+    "list",
+    "number",
+    "numberwidth",
+    "relativenumber",
+    "scroll",
+    "wrap",
+];
+
+/// The values that a file or a window has of its options. One that is not there has its
+/// default.
+#[derive(Clone, Default)]
+pub struct Local {
+    flags: BTreeMap<&'static str, bool>,
+    numbers: BTreeMap<&'static str, usize>,
+    strings: BTreeMap<&'static str, Vec<u8>>,
+}
+
+impl Local {
+    pub(crate) fn is_readonly(&self) -> bool {
+        self.flags.get("readonly").copied().unwrap_or(false)
+    }
+}
+
+/// Which values a command sets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Scope {
+    Both,
+    /// Only those of the file and the window.
+    Local,
+    /// Only those that a new file starts with.
+    Global,
+}
+
 pub(crate) struct Settings {
+    /// The local options of a file that is new, and whether each file is read-only at first.
+    fresh: Local,
+    pub(crate) only_read: bool,
+    /// What the last command set.
+    touched: Vec<&'static str>,
     flags: BTreeMap<&'static str, bool>,
     numbers: BTreeMap<&'static str, usize>,
     strings: BTreeMap<&'static str, Vec<u8>>,
@@ -141,6 +218,9 @@ impl Default for Settings {
     fn default() -> Self {
         let env = |key| std::env::var_os(key).unwrap_or_default().into_vec();
         Self {
+            fresh: Local::default(),
+            only_read: false,
+            touched: Vec::new(),
             flags: BTreeMap::new(),
             numbers: BTreeMap::new(),
             strings: BTreeMap::new(),
@@ -151,6 +231,15 @@ impl Default for Settings {
                 .and_then(|n| n.parse().ok())
                 .filter(|&n| n > 0),
         }
+    }
+}
+
+impl Settings {
+    /// The options of a file that is new.
+    pub(crate) fn fresh(&self) -> Local {
+        let mut fresh = self.fresh.clone();
+        fresh.flags.insert("readonly", self.only_read);
+        fresh
     }
 }
 
@@ -189,6 +278,98 @@ impl Editor {
         self.stored_flag(name) && !(PASTED.contains(&name) && self.stored_flag("paste"))
     }
 
+    /// The values of the options that belong to the file and the window.
+    pub(crate) fn local(&self) -> Local {
+        self.some_of(LOCAL)
+    }
+    /// The values of the options that belong to the window.
+    pub fn window_options(&self) -> Local {
+        self.some_of(OF_WINDOW)
+    }
+    fn some_of(&self, names: &[&'static str]) -> Local {
+        let mut local = Local::default();
+        for &name in names {
+            match lookup(name.as_bytes()) {
+                Some((_, _, Flag(_))) => {
+                    local.flags.insert(name, self.stored_flag(name));
+                }
+                Some((_, _, Number(_))) => {
+                    local.numbers.insert(name, self.stored_number(name));
+                }
+                Some((_, _, Text(_))) => {
+                    local.strings.insert(name, self.value(name).to_vec());
+                }
+                None => {}
+            }
+        }
+        local
+    }
+    pub(crate) fn set_local(&mut self, local: Local) {
+        self.take_options(&local, LOCAL);
+    }
+    /// Vim's reference manual, 'scroll': half of the window's rows after they change.
+    pub fn window_changed(&mut self, rows: usize) {
+        self.settings.numbers.insert("scroll", (rows / 2).max(1));
+    }
+    /// Use the options of another window.
+    pub fn set_window_options(&mut self, local: &Local) {
+        self.take_options(local, OF_WINDOW);
+    }
+    fn take_options(&mut self, local: &Local, names: &[&'static str]) {
+        for &name in names {
+            match lookup(name.as_bytes()) {
+                Some((_, _, Flag(default))) => {
+                    self.set_flag(name, local.flags.get(name).copied().unwrap_or(default));
+                }
+                Some((_, _, Number(default))) => {
+                    let value = local.numbers.get(name).copied().unwrap_or(default);
+                    self.settings.numbers.insert(name, value);
+                }
+                Some((_, _, Text(default))) => {
+                    let value = local.strings.get(name).map_or(default, Vec::as_slice);
+                    self.settings.strings.insert(name, value.to_vec());
+                }
+                None => {}
+            }
+        }
+    }
+
+    /// :set, :setlocal, and :setglobal.
+    pub(crate) fn set_options(
+        &mut self,
+        scope: Scope,
+        args: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<()> {
+        let before = self.local();
+        if scope == Scope::Global {
+            // The values of a new file take the place of this one's for a moment.
+            let fresh = self.settings.fresh.clone();
+            self.set_local(fresh);
+        }
+        self.settings.touched.clear();
+        let result = self.set(args, out);
+        if scope != Scope::Local {
+            let new = self.local();
+            for name in std::mem::take(&mut self.settings.touched) {
+                let fresh = &mut self.settings.fresh;
+                if let Some(value) = new.flags.get(name) {
+                    fresh.flags.insert(name, *value);
+                }
+                if let Some(value) = new.numbers.get(name) {
+                    fresh.numbers.insert(name, *value);
+                }
+                if let Some(value) = new.strings.get(name) {
+                    fresh.strings.insert(name, value.clone());
+                }
+            }
+        }
+        if scope == Scope::Global {
+            self.set_local(before);
+        }
+        result
+    }
+
     fn stored_flag(&self, name: &str) -> bool {
         let Some((key, _, Flag(default))) = lookup(name.as_bytes()) else {
             return false;
@@ -203,10 +384,13 @@ impl Editor {
 
     fn window_limit(&self) -> usize {
         // bu-screen Terminal::window uses btest's 24-row PTY as fallback.
-        self.terminal
-            .as_ref()
-            .map_or(24, |tty| tty.window().0)
-            .saturating_sub(1)
+        let rows = self.terminal.as_ref().map(|tty| tty.window().0);
+        rows.or(self.rows).unwrap_or(24).saturating_sub(1)
+    }
+
+    /// Say how many rows the terminal has, for the options that depend on them.
+    pub fn set_screen(&mut self, rows: usize) {
+        self.rows = Some(rows);
     }
 
     fn default_number(&self, key: &str, default: usize) -> usize {
@@ -322,7 +506,7 @@ impl Editor {
         .map_err(|_| WRITE)
     }
 
-    fn set_flag(&mut self, key: &'static str, on: bool) {
+    pub(crate) fn set_flag(&mut self, key: &'static str, on: bool) {
         match key {
             "number" => self.numbered = on,
             "ignorecase" => self.ignore_case = on,
@@ -386,9 +570,13 @@ impl Editor {
             _ => (None, Turn::On),
         };
         let Some(entry @ (key, _, kind)) = entry else {
-            *s = blanks(&whole[whole.iter().take_while(|b| !blank(b)).count()..]);
-            return fixed(&whole[..whole.len() - rest.len()], rest);
+            *s = &whole[whole.iter().take_while(|b| !blank(b)).count()..];
+            let name = &whole[..whole.len() - rest.len()];
+            fixed(name, rest)?;
+            self.compatible &= !matches!(name, b"nocompatible" | b"nocp");
+            return Ok(());
         };
+        self.settings.touched.push(key);
         if let Some(tail) = rest.strip_prefix(b"&") {
             *s = tail;
             return self.set_default(entry);
@@ -482,7 +670,15 @@ impl Editor {
 }
 
 /// Options whose value has parts between commas.
-const LISTS: &[&str] = &["belloff", "directory", "listchars", "nrformats"];
+const LISTS: &[&str] = &[
+    "belloff",
+    "complete",
+    "completeopt",
+    "directory",
+    "display",
+    "listchars",
+    "nrformats",
+];
 
 /// A text option's value after "+=", "-=", "^=", or "=" and some text.
 fn changed(old: &[u8], new: &[u8], change: u8, list: bool) -> Vec<u8> {
@@ -521,7 +717,29 @@ fn is_valid(key: &str, value: &[u8]) -> bool {
             .all(|part| [&b""[..], b"bin", b"octal", b"hex"].contains(&part)),
         // Either every bell is off, or none is.
         "belloff" => value.is_empty() || value == b"all",
+        "complete" => value
+            .split(|&b| b == b',')
+            .all(|part| [&b"."[..], b"w", b"b", b"u", b"U", b"i"].contains(&part)),
+        // No match has more to show than its text, which is what preview is for.
+        "completeopt" => value.split(|&b| b == b',').all(|part| {
+            let known: [&[u8]; 7] = [
+                b"",
+                b"menu",
+                b"menuone",
+                b"longest",
+                b"noinsert",
+                b"noselect",
+                b"preview",
+            ];
+            known.contains(&part)
+        }),
         "listchars" => ListChars::parse(value).is_some(),
+        "display" => value
+            .split(|&b| b == b',')
+            .all(|part| [&b""[..], b"lastline", b"truncate"].contains(&part)),
+        "showbreak" => value
+            .units()
+            .all(|unit| unit.scalar().is_some_and(|c| bu_locale::wcwidth(c) == 1)),
         _ => true,
     }
 }
@@ -619,4 +837,11 @@ fn fixed(name: &[u8], rest: &[u8]) -> Result<()> {
     } else {
         Err("This option has one value here, and it cannot change")
     }
+}
+
+#[cfg(test)]
+#[test]
+fn options_are_in_order() {
+    // lookup searches for the names by halves.
+    assert!(OPTIONS.is_sorted_by_key(|(name, ..)| name));
 }

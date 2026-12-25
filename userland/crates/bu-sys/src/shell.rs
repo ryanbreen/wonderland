@@ -31,6 +31,14 @@ mod limits {
     pub const RLIMIT_NPROC: i32 = 6;
     pub const RLIMIT_NOFILE: i32 = 7;
     pub const RLIMIT_AS: i32 = 9;
+    pub const RLIMIT_RSS: i32 = 5;
+    pub const RLIMIT_MEMLOCK: i32 = 8;
+    pub const RLIMIT_LOCKS: i32 = 10;
+    pub const RLIMIT_SIGPENDING: i32 = 11;
+    pub const RLIMIT_MSGQUEUE: i32 = 12;
+    pub const RLIMIT_NICE: i32 = 13;
+    pub const RLIMIT_RTPRIO: i32 = 14;
+    pub const RLIMIT_RTTIME: i32 = 15;
     pub const RLIM_INFINITY: u64 = u64::MAX;
 }
 
@@ -511,6 +519,22 @@ pub enum Limit {
     Processes = limits::RLIMIT_NPROC as isize,
     Files = limits::RLIMIT_NOFILE as isize,
     AddressSpace = limits::RLIMIT_AS as isize,
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    Resident = limits::RLIMIT_RSS as isize,
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    LockedMemory = limits::RLIMIT_MEMLOCK as isize,
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    Locks = limits::RLIMIT_LOCKS as isize,
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    Signals = limits::RLIMIT_SIGPENDING as isize,
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    Queues = limits::RLIMIT_MSGQUEUE as isize,
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    Nice = limits::RLIMIT_NICE as isize,
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    Realtime = limits::RLIMIT_RTPRIO as isize,
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    RealtimeTime = limits::RLIMIT_RTTIME as isize,
 }
 
 /// The soft and hard limits, where an absent one is unlimited.

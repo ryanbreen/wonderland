@@ -149,7 +149,8 @@ to it.
 is as in
 .BR printf (1),
 but %q puts a backslash before each character that needs one, and \ec ends the
-output only in the text of %b, not in the format.
+output only in the text of %b, not in the format. A number with a point is a double, and
+one that is out of range gives a message, the nearest number, and the status 0.
 .PP
 .B $(<FILE)
 is the text of the file, like

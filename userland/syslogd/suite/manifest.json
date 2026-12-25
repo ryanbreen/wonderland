@@ -18,6 +18,8 @@
       "id": "route",
       "argv": [
         "-n",
+        "-D",
+        "none",
         "-f",
         "rules",
         "-p",
@@ -37,6 +39,8 @@
         "127.0.0.1",
         "-B",
         "0",
+        "-D",
+        "none",
         "-f",
         "rules",
         "-p",
@@ -46,6 +50,12 @@
       ],
       "source": "manual",
       "fixture": "inet"
-    }
+    },
+    {"id": "bad-mark", "argv": ["-n", "-m", "1.5"], "source": "gnu"},
+    {"id": "word-mark", "argv": ["-n", "--mark=often"], "source": "gnu"},
+    {"id": "operand", "argv": ["-n", "extra"], "source": "gnu"},
+    {"id": "bad-option", "argv": ["-n", "-Z"], "source": "gnu"},
+    {"id": "bad-long-option", "argv": ["--nosuch"], "source": "gnu"},
+    {"id": "no-directory", "argv": ["-n", "-D"], "source": "gnu"}
   ]
 }

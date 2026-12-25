@@ -51,6 +51,23 @@
     {"id": "bad-facility", "argv": ["--no-act", "-p", "bogus.info", "x"], "source": "gnu"},
     {"id": "bad-level", "argv": ["--no-act", "-p", "user.bogus", "x"], "source": "gnu"},
     {"id": "bad-facility-bytes", "argv": ["--no-act", "-p", {"hex": "65ff782e696e666f"}, "x"], "source": "gnu"},
-    {"id": "bad-level-bytes", "argv": ["--no-act", "-p", {"hex": "757365722e65ff78"}, "x"], "source": "gnu"}
+    {"id": "bad-level-bytes", "argv": ["--no-act", "-p", {"hex": "757365722e65ff78"}, "x"], "source": "gnu"},
+    {"id": "priority-prefix", "argv": ["--no-act", "--socket-errors=off", "-s", "-t", "job", "--rfc5424=notime,nohost,notq", "-p", "local0.err", "--prio-prefix"], "source": "gnu"},
+    {"id": "size-lines", "argv": ["--no-act", "--socket-errors=off", "-s", "-t", "job", "--rfc5424=notime,nohost,notq", "-e", "-S", "010"], "source": "gnu"},
+    {"id": "size-words", "argv": ["--no-act", "--socket-errors=off", "-s", "-t", "job", "--rfc5424=notime,nohost,notq", "--size=0x8", "one", "two", "three", "a longer word", ""], "source": "gnu"},
+    {"id": "structured-data", "argv": ["--no-act", "--socket-errors=off", "-s", "-t", "job", "--rfc5424=notime,nohost", "--msgid", "M1", "--octet-count", "--sd-id", "zoo@123", "--sd-param", "tiger=\"hungry\"", "--sd-param", "note=\"a \\] and \\\"\"", "--sd-id", "none@1", "--sd-id", "meta", "--sd-param", "sequenceId=\"1\"", "open"], "source": "gnu"},
+    {"id": "unknown-form", "argv": ["--no-act", "--socket-errors=off", "-s", "-t", "job", "--rfc5424=notime,nohost,bogus", "m"], "source": "gnu"},
+    {"id": "file-and-message", "argv": ["--no-act", "--socket-errors=off", "-s", "-t", "job", "--rfc5424=notime,nohost", "-f", "none", "--id=7", "m"], "source": "gnu"},
+    {"id": "bad-size", "argv": ["-S", "1.5", "m"], "source": "gnu"},
+    {"id": "large-size", "argv": ["-S", "99999999999999999999", "m"], "source": "gnu"},
+    {"id": "bad-id", "argv": ["--id=abc", "m"], "source": "gnu"},
+    {"id": "bad-message-id", "argv": ["--msgid", "a b", "m"], "source": "gnu"},
+    {"id": "bad-data-id", "argv": ["--sd-id", "zoo", "m"], "source": "gnu"},
+    {"id": "same-data-id", "argv": ["--sd-id", "zoo@1", "--sd-id", "zoo@1", "m"], "source": "gnu"},
+    {"id": "bad-parameter", "argv": ["--sd-id", "zoo@1", "--sd-param", "a=\"x\"y\"", "m"], "source": "gnu"},
+    {"id": "early-parameter", "argv": ["--sd-param", "a=\"x\"", "m"], "source": "gnu"},
+    {"id": "bad-entry", "argv": ["--journald"], "source": "gnu"},
+    {"id": "show-entry", "argv": ["--journald", "--no-act", "-s"], "source": "gnu"},
+    {"id": "bad-port", "argv": ["-n", "127.0.0.1", "-T", "-P", "nosuch", "m"], "source": "gnu"}
   ]
 }
