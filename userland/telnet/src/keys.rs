@@ -1,12 +1,15 @@
 //! The keys with a meaning, and the special characters of linemode (RFC 1184).
-use bu_sys::{terminal::cc, Termios};
-
-/// The value that turns a key of a terminal off (termios(3)).
-const DISABLED: u8 = if cfg!(any(target_os = "macos", target_os = "freebsd")) {
-    255
-} else {
-    0
+#[cfg(not(target_os = "breenix"))]
+use bu_sys::terminal::cc::VREPRINT;
+use bu_sys::{
+    screen::{DISABLED, VDISCARD},
+    terminal::cc,
+    Termios,
 };
+
+/// Breenix has this key at the place that Linux gives it, but no name for it.
+#[cfg(target_os = "breenix")]
+const VREPRINT: usize = 12;
 
 pub const UNSUPPORTED: u8 = 0;
 pub const VARIABLE: u8 = 2;
@@ -47,14 +50,14 @@ pub fn supported(function: usize) -> bool {
 fn slot(function: usize) -> Option<usize> {
     Some(match function {
         INTERRUPT => cc::VINTR,
-        OUTPUT => cc::VDISCARD,
+        OUTPUT => VDISCARD,
         QUIT => cc::VQUIT,
         END => cc::VEOF,
         SUSPEND => cc::VSUSP,
         ERASE => cc::VERASE,
         KILL => cc::VKILL,
         WORD => cc::VWERASE,
-        REPRINT => cc::VREPRINT,
+        REPRINT => VREPRINT,
         NEXT => cc::VLNEXT,
         START => cc::VSTART,
         STOP => cc::VSTOP,

@@ -2,6 +2,7 @@
 use crate::{keys::Keys, session::Mode};
 use bu_sys::{
     handlers::caught,
+    screen::{DISABLED, ECHOCTL, EXPAND_TABS},
     signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGWINCH, SIG_IGN},
     terminal::{cc, iflag, lflag, oflag, TCSANOW},
     Termios,
@@ -16,8 +17,6 @@ const BSD: bool = cfg!(any(target_os = "macos", target_os = "freebsd"));
 // The other flags of termios(3) have no names in bu-sys.
 const IXOFF: u32 = if BSD { 0x400 } else { 0x1000 };
 const IXANY: u32 = 0x800;
-const TABS: u32 = if BSD { 4 } else { 0x1800 };
-const ECHOCTL: u32 = if BSD { 0x40 } else { 0x200 };
 
 fn put(flags: &mut u32, bits: u32, on: bool) {
     *flags = if on { *flags | bits } else { *flags & !bits };
@@ -33,7 +32,7 @@ pub fn settings(old: &Termios, mode: Mode, keys: &Keys) -> Termios {
     put(&mut new.c_oflag, oflag::OPOST, !mode.plain);
     put(&mut new.c_oflag, oflag::ONLCR, mode.echo);
     if mode.tabs {
-        new.c_oflag |= TABS;
+        new.c_oflag |= EXPAND_TABS;
     }
     put(&mut new.c_lflag, lflag::ICANON, mode.edit);
     put(&mut new.c_lflag, lflag::ISIG, mode.trap);
@@ -46,7 +45,7 @@ pub fn settings(old: &Termios, mode: Mode, keys: &Keys) -> Termios {
         new.c_cc[cc::VTIME] = 0;
         if !mode.trap {
             // No key may stay in the terminal.
-            new.c_cc[cc::VLNEXT] = if BSD { 255 } else { 0 };
+            new.c_cc[cc::VLNEXT] = DISABLED;
         }
     }
     new
