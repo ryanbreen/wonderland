@@ -208,6 +208,8 @@ file, link target, device, or FIFO only after the whole input has passed. And if
 Our streams decode with the reference, but they are not the reference's bytes.
 `userland/lzop/round-trip.py` checks both directions over a seeded corpus.
 
-The search for copies is our own: positions with equal hashes form chains, and
-the level sets how far to follow them. Levels 7 to 9 also try the next position
-before they settle on a copy. The encoder has no code for the two-byte copy of S6.
+The search for copies is our own. Levels 1 to 6 take the last place with the same
+hash of four bytes, and go faster through bytes that do not repeat. Levels 7 to 9
+count the bytes that every way through a block would take, and write the best.
+Level 7 looks for copies in lists of places with the same hash, and levels 8 and 9
+in sorted trees of them.

@@ -1,48 +1,101 @@
 .TH BLOCKDEV 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-blockdev \- query and control block devices
+blockdev \- ask the kernel about block devices, and change their settings
 .SH SYNOPSIS
-.B blockdev COMMAND ... DEVICE ... | \-\-report [DEVICE ...]
+.B blockdev
+.RB [ \-v | \-q ]
+.I COMMAND ... DEVICE ...
+.br
+.B blockdev \-\-report
+.RI [ DEVICE ... ]
 .SH DESCRIPTION
-  --getsize64      Print capacity in bytes
-Apply the requested operations in order to each named device.
-A report without operands uses /proc/partitions, limited to 1 MiB
-and 4096 devices. Unavailable report fields are marked with a dash.
-A regular file has no device controls. Only root may use \-\-setro and
-\-\-rereadpt.
+Do the commands in order for each device, and print one line for each value. The first
+command that fails, and a device that cannot be opened, end the run. A device is opened for
+reading. A change needs the rights of root, and lasts until the system stops or the device
+goes away, except that of \-\-setbsz.
 .SH OPTIONS
 .TP
-.B \-\-getsz
-Print capacity in 512-byte units
+.B \-v
+From here on, say what each value is, and whether each change succeeded.
 .TP
-.B \-\-getss
-Print logical sector size
-.TP
-.B \-\-getbsz
-Print kernel block size
-.TP
-.B \-\-getra
-Print read-ahead in sectors
-.TP
-.B \-\-getro
-Print the read-only flag
-.TP
-.B \-\-setro
-Request read-only access
-.TP
-.B \-\-rereadpt
-Refresh the partition table
+.B \-q
+From here on, print only the values, as at first.
 .TP
 .B \-\-report
-Show geometry and flags
+Show the read-only flag, the read-ahead, the sector, the block, the first sector of a
+partition, and the size of the devices given, or of all in /proc/partitions. It has to come
+first, and all that follows is devices. A value that the kernel does not tell is a dash.
 .TP
 .B \-h, \-\-help
-Show this guide
+Show a summary.
 .TP
 .B \-V, \-\-version
-Show the version
+Show the version.
+.SH COMMANDS
+.TP
+.B \-\-setro, \-\-setrw
+Make the device read-only, or writable again. Programs that have it open for writing
+already can still write.
+.TP
+.B \-\-getro
+Print 1 for a device that is read-only, and 0 for another.
+.TP
+.B \-\-getsz, \-\-getsize64
+Print the size in units of 512 bytes, or in bytes. The first works for a plain file too.
+.TP
+.B \-\-getsize
+Print the size in units of 512 bytes by an older request. Use \-\-getsz instead.
+.TP
+.B \-\-getss, \-\-getpbsz
+Print the bytes in a logical sector, or in a physical one.
+.TP
+.B \-\-getbsz, \-\-setbsz BYTES
+Print or set the bytes in a block of the kernel's cache. The kernel forgets a new number when
+the device is closed, so \-\-setbsz only counts for the commands after it.
+.TP
+.B \-\-getra, \-\-setra SECTORS, \-\-getfra, \-\-setfra SECTORS
+Print or set how many units of 512 bytes are read ahead, for the device or for a file system
+on it. Linux keeps one number for both.
+.TP
+.B \-\-getiomin, \-\-getioopt
+Print the bytes in the smallest request that costs nothing extra, or in the best one. The
+second is 0 when the device names none.
+.TP
+.B \-\-getalignoff
+Print by how many bytes the start of the device misses a physical sector.
+.TP
+.B \-\-getmaxsect
+Print how many units of 512 bytes one request can hold.
+.TP
+.B \-\-getdiscardzeroes
+Print 1 if discarded blocks read as zeros. Linux always answers 0.
+.TP
+.B \-\-getdiskseq
+Print a number that no other disk had since the system started.
+.TP
+.B \-\-getzonesz
+Print the units of 512 bytes in a zone, or 0 for a device without zones.
+.TP
+.B \-\-flushbufs
+Write out what is cached for the device, and drop it.
+.TP
+.B \-\-rereadpt
+Read the partition table again. This fails while a partition is in use.
+.PP
+A number is decimal, from \-2147483648 to 2147483647. The kernel refuses or rounds what it
+cannot use.
+.SH EXIT STATUS
+0 when all went well, and 1 otherwise.
 .SH HOSTS
-Linux answers every request. Breenix answers all but \-\-getbsz and \-\-getra,
-which fail there, and \-\-report shows a dash for them.
-On macOS and FreeBSD each block-device request fails with
+Linux answers every request. Breenix answers \-\-getsz, \-\-getsize64, \-\-getss, \-\-getro,
+\-\-setro, \-\-setrw, and \-\-rereadpt, and the others fail there. On macOS and FreeBSD only
+\-\-getsz of a plain file works. A request that the system does not know fails with
 "Inappropriate ioctl for device".
+.SH EXAMPLES
+.EX
+blockdev \-\-setro /dev/loop0
+blockdev \-\-setrw /dev/loop0
+blockdev \-v \-\-getss \-\-getsz /dev/sda
+.EE
+.SH SEE ALSO
+losetup(8), lsblk(8), sfdisk(8)

@@ -10,6 +10,20 @@ pub fn cpuid(leaf: u32, index: u32) -> std::arch::x86_64::CpuidResult {
     unsafe { std::arch::x86_64::__cpuid_count(leaf, index) }
 }
 
+/// The lines of the first caches, for instructions and for data, in bytes: CTR_EL0 of the
+/// Arm Architecture Reference Manual, which has the smallest line of each kind as a
+/// logarithm of 4-byte words. Linux lets every process read it.
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+pub fn cache_lines() -> [u64; 2] {
+    let types: u64;
+    // SAFETY: the instruction reads one register, which Linux emulates where the processor
+    // would trap, and touches neither memory nor flags.
+    unsafe {
+        std::arch::asm!("mrs {}, ctr_el0", out(reg) types, options(nomem, nostack, preserves_flags));
+    }
+    [types & 15, types >> 16 & 15].map(|words| 4 << words)
+}
+
 const STRIDE: usize = 64;
 /// Shorter inputs go to the caller's tables.
 const LEAST: usize = 2 * STRIDE;

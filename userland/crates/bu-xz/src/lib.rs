@@ -5,6 +5,7 @@ mod container;
 mod decoder;
 mod encoder;
 mod model;
+mod pool;
 pub use container::{inspect, list, Listing};
 pub use decoder::check_format;
 

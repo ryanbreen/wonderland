@@ -7,12 +7,15 @@ use super::{
     login::{ANSWER, ASKED, FAILURE, KEY_FITS, REQUEST, SUCCESS},
     sftp::{self, number as sftp_number, Attributes},
     transport::{
-        number::{EXT_INFO, KEX_INIT, KEX_REPLY, SERVICE_ACCEPT, SERVICE_REQUEST},
+        number::{
+            EXT_INFO, GROUP, GROUP_INIT, GROUP_REQUEST, KEX_INIT, SERVICE_ACCEPT, SERVICE_REQUEST,
+        },
         Agreed, Made, Transport,
     },
     wire::{names, Fields, Put},
     Error, Key, Offer, Result, Session,
 };
+use bu_cipher::dh;
 use std::{
     collections::{BTreeMap, HashMap},
     io::{Read, Write},
@@ -53,8 +56,14 @@ pub struct Site {
     pub disk: Mutex<Disk>,
     /// Whether the server tells about a path, and not only about an open file.
     pub paths: bool,
+    /// Whether it tells about an open file.
+    pub handles: bool,
     /// Whether it tells the sizes of files.
     pub sizes: bool,
+    /// Whether it tells that of an open file.
+    pub open_sizes: bool,
+    /// What another client puts in the place of the next file as soon as that is open.
+    pub swap: Mutex<Option<Vec<u8>>>,
     pub offer: fn() -> Offer,
 }
 impl Site {
@@ -69,7 +78,10 @@ impl Site {
             home: b"home/user".to_vec(),
             disk: Mutex::default(),
             paths: true,
+            handles: true,
             sizes: true,
+            open_sizes: true,
+            swap: Mutex::default(),
             offer: Offer::default,
         };
         for dir in [&b""[..], b"home", b"home/user"] {
@@ -114,19 +126,37 @@ pub(crate) fn answer<S: Read + Write>(
     agreed: &Agreed,
     begun: [&[u8]; 2],
 ) -> Result<Made> {
-    let message = line.next(agreed.bare)?;
-    if message[0] != KEX_INIT {
+    let mut message = line.next(agreed.bare)?;
+    let (mut secret, mut group, mut first) = (None, Vec::new(), KEX_INIT);
+    if agreed.exchange == kex::THEIRS {
+        if message[0] != GROUP_REQUEST {
+            return Err(ODD);
+        }
+        // Any group will do, and this one of TLS is as good.
+        let own = dh::Secret::named(2048)?;
+        let mut reply = vec![GROUP];
+        own.field().into_iter().for_each(|own| reply.integer(own));
+        line.say(&reply)?;
+        group = [&message[1..], &reply[1..]].concat();
+        (secret, first) = (Some(kex::Secret::Group(own)), GROUP_INIT);
+        message = line.next(agreed.bare)?;
+    }
+    if message[0] != first {
         return Err(ODD);
     }
     let half = Fields(&message[1..]).string()?;
-    let (ours, shared) = kex::answer(agreed.exchange, half)?;
+    let (ours, shared) = match secret {
+        Some(own) => (own.public(), own.shared(half)?),
+        None => kex::answer(agreed.exchange, half)?,
+    };
     let fits = |key: &&Arc<Key>| {
         let all = key.kind().algorithms().split(',');
         all.into_iter().any(|name| name == agreed.host)
     };
     let key = own.iter().find(fits).ok_or(ODD)?;
-    let hash = line.told(agreed, begun, [key.public(), half, &ours], &shared);
-    let mut reply = vec![KEX_REPLY];
+    let halves = [half, &ours[..]];
+    let hash = line.told(agreed, begun, key.public(), &group, halves, &shared);
+    let mut reply = vec![first + 1];
     reply.string(key.public());
     reply.string(&ours);
     reply.string(&key.sign(agreed.host, &hash)?);
@@ -157,6 +187,10 @@ fn attend<S: Read + Write>(stream: S, site: &Site) -> Result<()> {
     message.string(b"server-sig-algs");
     message.string(b"ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256");
     line.send(&message)?;
+    inside(line, site)
+}
+/// Go on once there are keys, or without them.
+pub(crate) fn inside<S: Read + Write>(mut line: Transport<S>, site: &Site) -> Result<()> {
     if !login(&mut line, site)? {
         return Ok(());
     }
@@ -478,6 +512,18 @@ impl<'a> Files<'a> {
                     }
                 }
                 let handle = self.handle();
+                let path = match site.swap.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    Some(new) => {
+                        // The open one has no name any more.
+                        let away = [&path[..], b"\0"].concat();
+                        let new = item(Node::File(new), 0o644);
+                        if let Some(old) = disk.insert(path, new) {
+                            disk.insert(away.clone(), old);
+                        }
+                        away
+                    }
+                    None => path,
+                };
                 self.open.insert(handle, (path, how & sftp::APPENDS != 0));
                 Said::Handle(handle)
             }
@@ -546,6 +592,7 @@ impl<'a> Files<'a> {
                 Said::Status(if there { 0 } else { FAILED })
             }
             STAT | LSTAT if !site.paths => Said::Status(3),
+            FSTAT if !site.handles => Said::Status(8),
             STAT | LSTAT | FSTAT => {
                 let path = match kind {
                     STAT => whole(&disk),
@@ -558,7 +605,8 @@ impl<'a> Files<'a> {
                 match disk.get(&path) {
                     Some(item) => {
                         let mut known = attributes(item);
-                        known.size = known.size.filter(|_| site.sizes);
+                        let told = site.sizes && (kind != FSTAT || site.open_sizes);
+                        known.size = known.size.filter(|_| told);
                         Said::Known(known)
                     }
                     None => Said::Status(GONE),

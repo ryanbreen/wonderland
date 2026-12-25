@@ -274,6 +274,7 @@ pub(crate) fn note(text: &[u8]) {
         Style::Lines => "* ",
         _ => "== Info: ",
     };
+    let text = &console::tame(text)[..];
     let line = match std::mem::take(&mut trace.open) {
         true => [text, b"\n"].concat(),
         false => [trace.mark().as_bytes(), sign.as_bytes(), text, b"\n"].concat(),

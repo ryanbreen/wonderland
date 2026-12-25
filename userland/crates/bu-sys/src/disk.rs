@@ -79,46 +79,74 @@ pub fn attach(
     }
 }
 
-#[derive(Clone, Copy)]
+/// The requests of <linux/fs.h> that blockdev(8) makes.
+#[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(usize)]
 pub enum Block {
     SetReadOnly = 0x125d,
     ReadOnly = 0x125e,
     Reread = 0x125f,
+    /// In units of 512 bytes, as a long.
+    Sectors = 0x1260,
+    Flush = 0x1261,
+    SetReadAhead = 0x1262,
     ReadAhead = 0x1263,
+    SetFileReadAhead = 0x1264,
+    FileReadAhead = 0x1265,
+    MostSectors = 0x1267,
     Sector = 0x1268,
-    BlockSize = 0x80081270,
-    Size = 0x80081272,
+    LeastRequest = 0x1278,
+    BestRequest = 0x1279,
+    /// The one with a sign: -1 for a device that is not aligned at all.
+    Misalignment = 0x127a,
+    PhysicalSector = 0x127b,
+    DiscardZeroes = 0x127c,
+    SetBlockSize = 0x4008_1271,
+    Zone = 0x8004_1284,
+    BlockSize = 0x8008_1270,
+    Size = 0x8008_1272,
+    Sequence = 0x8008_1280,
 }
 impl Block {
+    /// Read a value, or make the device read-only.
+    pub fn apply(self, file: BorrowedFd<'_>) -> io::Result<u64> {
+        self.send(file, 1).map(|value| value as u64)
+    }
     #[cfg(not(any(target_os = "breenix", target_os = "linux")))]
-    pub fn apply(self, _: BorrowedFd<'_>) -> io::Result<u64> {
+    pub fn send(self, _: BorrowedFd<'_>, _: i32) -> io::Result<i64> {
         Err(io::ErrorKind::Unsupported.into())
     }
+    /// Make the request with `value`, which only the ones that set something use, and
+    /// return what it reads.
     #[cfg(any(target_os = "breenix", target_os = "linux"))]
-    pub fn apply(self, file: BorrowedFd<'_>) -> io::Result<u64> {
-        // The supported requests transfer a native int, unsigned long, or u64.
+    pub fn send(self, file: BorrowedFd<'_>, value: i32) -> io::Result<i64> {
+        // The requests transfer a short, an int, a long, or a u64.
         // Both Breenix targets and their Linux counterparts are little-endian.
-        let mut word = u64::from(matches!(self, Self::SetReadOnly));
+        let mut word = u64::from(value as u32);
         let fd = file.as_raw_fd();
-        let arg = if matches!(self, Self::Reread) {
-            std::ptr::null_mut()
-        } else {
-            &mut word as *mut u64
+        let arg = match self {
+            Self::Reread | Self::Flush => 0,
+            Self::SetReadAhead | Self::SetFileReadAhead => value as u32 as usize,
+            _ => &raw mut word as usize,
         };
         #[cfg(target_os = "breenix")]
-        // SAFETY: only the fixed requests above can be sent. Each fits the aligned word.
+        // SAFETY: only the fixed requests above can be sent. Each takes a plain number, or
+        // the address of the live, aligned word, which holds the longest transfer.
         result(unsafe { raw::syscall3(nr::IOCTL, fd as u64, self as u64, arg as u64) })?;
         #[cfg(target_os = "linux")]
         {
             extern "C" {
                 fn ioctl(fd: i32, request: usize, ...) -> i32;
             }
-            // SAFETY: the closed request list limits transfers to the live word or no data.
+            // SAFETY: only the fixed requests above can be sent. Each takes a plain number,
+            // or the address of the live, aligned word, which holds the longest transfer.
             if unsafe { ioctl(fd, self as usize, arg) } < 0 {
                 return Err(io::Error::last_os_error());
             }
         }
-        Ok(word)
+        Ok(match self {
+            Self::Misalignment => i64::from(word as i32),
+            _ => word as i64,
+        })
     }
 }

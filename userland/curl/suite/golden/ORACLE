@@ -382,12 +382,17 @@ site-packed-names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e935
 site-packed-unknown	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-packed-many	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-packed-wrong	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-packed-damaged	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-packed-more	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-coded-kinds	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-coded-unasked	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-coded-late	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-coded-late-unasked	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-target	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-redirect-characters	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-redirect-schemes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-redirect-malformed	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+site-redirect-slashes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-as-is	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-url-query	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 site-crlf	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
@@ -930,6 +935,10 @@ sftp-append	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5
 sftp-upload-rest	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 sftp-upload-rest-crlf	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS --crlf -T up sftp://user:secret@127.0.0.1:29487/~/new --next -sS --crlf -C - -T - sftp://user:secret@127.0.0.1:29487/~/new --next -sS sftp://user:secret@127.0.0.1:29487/~/new; the reference takes the size at the server, which has two bytes at the end of each line, for a place in the input, and leaves out bytes	curl 8.14.1-2+deb13u7
 sftp-pathless-resume	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl manual: curl -sS -C - -T up sftp://user:secret@127.0.0.1:29487/~/a.txt --next -sS sftp://user:secret@127.0.0.1:29487/~/a.txt; the reference empties a file when the server refuses to tell its size, and starts over, so the case holds the file	curl 8.14.1-2+deb13u7
+sftp-handleless	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+sftp-handleless-beyond	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+sftp-handleless-resume	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
+sftp-handleless-rest	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 sftp-upload-from	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 sftp-upload-from-nowhere	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7
 sftp-upload-nowhere	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 curl	curl 8.14.1-2+deb13u7

@@ -1,19 +1,27 @@
-//! The key exchanges: X25519 (RFC 8731), ECDH (RFC 5656), and X25519 together with
-//! ML-KEM (RFC 10042), and the keys that come out of them.
+//! The key exchanges: X25519 (RFC 8731), ECDH (RFC 5656), X25519 together with
+//! ML-KEM (RFC 10042), and for older servers Diffie-Hellman in a group of theirs
+//! (RFC 4419) or in a fixed one (RFC 8268), and the keys that come out of them.
 use super::{
     wire::{Fields, Put},
     Error, Result,
 };
-use bu_cipher::{ct_eq, ec, hash, mlkem, random, x25519};
+use bu_cipher::{ct_eq, dh, ec, hash, mlkem, random, x25519};
 
-pub(crate) const EXCHANGES: [&str; 6] = [
+pub(crate) const EXCHANGES: [&str; 8] = [
     "mlkem768x25519-sha256",
     "curve25519-sha256",
     "curve25519-sha256@libssh.org",
     "ecdh-sha2-nistp256",
     "ecdh-sha2-nistp384",
     "ecdh-sha2-nistp521",
+    THEIRS,
+    "diffie-hellman-group14-sha256",
 ];
+/// The exchange in a group that the server chooses.
+pub(crate) const THEIRS: &str = "diffie-hellman-group-exchange-sha256";
+/// The least, the best, and the largest size of such a group in bits. The best one is what
+/// NIST SP 800-57 part 1 has for keys of 128 bits.
+pub(crate) const SIZES: [u32; 3] = [2048, 3072, 8192];
 /// The bits of the hash of an exchange.
 pub(crate) fn bits(name: &str) -> usize {
     match name {
@@ -36,6 +44,7 @@ pub(crate) enum Secret {
     X25519([u8; 32]),
     Curve(Box<dyn ec::Scalar>),
     Hybrid(Box<mlkem::Private>, [u8; 32]),
+    Group(dh::Secret),
 }
 /// What X25519 makes of both halves, which is 0 for a bad one (RFC 8731 section 3).
 fn joined(own: &[u8; 32], peer: &[u8]) -> Result<[u8; 32]> {
@@ -62,11 +71,19 @@ impl Secret {
     pub(crate) fn new(name: &str) -> Result<Self> {
         Ok(match curve(name) {
             Some(curve) => Self::Curve(curve.secret(&random()?)),
+            None if name.starts_with("diffie") => Self::Group(dh::Secret::fourteenth()?),
             None if name.starts_with("mlkem") => {
                 Self::Hybrid(Box::new(mlkem::Private::new(3, &random()?)), random()?)
             }
             None => Self::X25519(random()?),
         })
+    }
+    /// In a group of the server, whose size is one of those that it was asked for.
+    pub(crate) fn within(modulus: &[u8], base: &[u8]) -> Result<Self> {
+        let fits = (SIZES[0]..=SIZES[2]).contains(&(8 * modulus.len() as u32));
+        let own = fits.then(|| dh::Secret::new(modulus, base)).transpose()?;
+        let own = own.flatten().map(Self::Group);
+        own.ok_or(Error::Wrong("a bad group for a key exchange"))
     }
     /// What the other side has to know.
     pub(crate) fn public(&self) -> Vec<u8> {
@@ -74,6 +91,8 @@ impl Secret {
             Self::X25519(own) => x25519::x25519_basepoint(own).to_vec(),
             Self::Curve(own) => own.public(),
             Self::Hybrid(kem, own) => [kem.public(), &x25519::x25519_basepoint(own)].concat(),
+            // It goes out as a number.
+            Self::Group(own) => number(&own.public()).split_off(4),
         }
     }
     /// The secret that both share, in the form that goes into the hashes.
@@ -88,6 +107,9 @@ impl Secret {
                 let classic = joined(own, peer)?;
                 both(&kem.open(sealed).ok_or(BAD)?, &classic)
             }
+            // A number with this bit first is below zero.
+            Self::Group(_) if reply.first().is_none_or(|first| *first > 127) => return Err(BAD),
+            Self::Group(own) => number(&own.shared(reply).ok_or(BAD)?),
         })
     }
 }

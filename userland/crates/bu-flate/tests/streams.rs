@@ -1,5 +1,5 @@
-use bu_flate::{decode, encode, Format, Work};
-use std::io::{BufReader, Cursor};
+use bu_flate::{decode, decode_live, encode, Format, Packer, Work};
+use std::io::{BufRead, BufReader, Cursor, Write};
 
 #[test]
 fn a_cut_member_gives_out_all_that_came() {
@@ -376,6 +376,119 @@ fn damaged_streams_end_within_their_steps() {
             );
             assert!(result.is_err(), "{}", case.id);
             assert!(work.steps <= steps, "{}: {}", case.id, work.steps);
+        }
+    }
+}
+
+/// Data that come in parts. Before the next part, all that the last one holds is there.
+struct Parts<'a> {
+    parts: std::slice::Iter<'a, (Vec<u8>, usize)>,
+    part: &'a [u8],
+    due: usize,
+    out: &'a std::cell::RefCell<Vec<u8>>,
+}
+impl std::io::Read for Parts<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.fill_buf()?.read(buf)?;
+        self.consume(count);
+        Ok(count)
+    }
+}
+impl BufRead for Parts<'_> {
+    fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+        if self.part.is_empty() {
+            assert_eq!(self.out.borrow().len(), self.due);
+            if let Some((part, size)) = self.parts.next() {
+                self.part = part;
+                self.due += size;
+            }
+        }
+        Ok(self.part)
+    }
+    fn consume(&mut self, count: usize) {
+        self.part = &self.part[count..];
+    }
+}
+struct Shared<'a>(&'a std::cell::RefCell<Vec<u8>>);
+impl Write for Shared<'_> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.0.borrow_mut().write(data)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn what_a_part_holds_does_not_wait_for_the_next() {
+    let texts = [
+        &b"one\n"[..],
+        b"two one two\n",
+        &[b'x'; 200_000],
+        b"three\n",
+    ];
+    let mut packer = Packer::new();
+    let mut parts: Vec<_> = texts
+        .iter()
+        .map(|text| (packer.pack(text).unwrap(), text.len()))
+        .collect();
+    // The end, and what is wrong with it.
+    parts.push((vec![1, 0, 0, 0xff, 0xff, 1, 2, 3, 4], 0));
+    let out = std::cell::RefCell::new(Vec::new());
+    let mut input = Parts {
+        parts: parts.iter(),
+        part: &[],
+        due: 0,
+        out: &out,
+    };
+    let result = decode_live(
+        &mut input,
+        &mut Shared(&out),
+        Format::Zlib,
+        &mut Work::default(),
+    );
+    assert_eq!(result.unwrap_err().to_string(), "Adler-32 mismatch");
+    assert!(*out.borrow() == texts.concat());
+}
+
+#[test]
+fn slow_data_mean_the_same() {
+    let plain: Vec<u8> = (0..300_000u32)
+        .map(|n| (n % 3001 * n % 251 / 3) as u8)
+        .collect();
+    for (format, level) in [(Format::Gzip, 6), (Format::Zlib, 1), (Format::Raw, 0)] {
+        let mut stream = Vec::new();
+        encode(&mut &plain[..], &mut stream, format, level, None, 0).unwrap();
+        if format == Format::Gzip {
+            encode(&mut &b"more"[..], &mut stream, format, 6, None, 0).unwrap();
+        }
+        let whole = stream.len();
+        stream.extend(b"next record");
+        // Cut, damaged, and whole.
+        for (size, at) in [(whole / 2, 0), (whole, whole / 3), (stream.len(), 0)] {
+            let mut data = stream[..size].to_vec();
+            data[at] ^= if at > 0 { 0x5a } else { 0 };
+            let mut seen = None;
+            for capacity in [1, 7, 30, 1000, 65536] {
+                let mut input = BufReader::with_capacity(capacity, &data[..]);
+                let mut out = Vec::new();
+                let live = decode_live(&mut input, &mut out, format, &mut Work::default());
+                let mut rest = Vec::new();
+                std::io::Read::read_to_end(&mut input, &mut rest).unwrap();
+                let live = live.map(|stats| (stats.checksum, stats.size, stats.members, rest));
+                let live = (live.map_err(|e| e.kind()), out);
+                assert!(
+                    *seen.get_or_insert_with(|| live.clone()) == live,
+                    "{capacity}"
+                );
+            }
+            let (live, out) = seen.unwrap();
+            let (mut input, mut text) = (&data[..], Vec::new());
+            let other = decode(&mut input, &mut text, format, &mut Work::default());
+            let other = other.map(|s| (s.checksum, s.size, s.members, input.to_vec()));
+            assert_eq!(live, other.map_err(|e| e.kind()));
+            assert!(out.starts_with(&text) && (live.is_err() || out == text));
+            assert!(at > 0 || size < whole || out.starts_with(&plain));
         }
     }
 }

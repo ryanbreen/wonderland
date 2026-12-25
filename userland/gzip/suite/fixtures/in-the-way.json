@@ -1,0 +1,1 @@
+{"entries": [{"kind": "file", "path": "a", "text": "new a\n"}, {"kind": "file", "path": "a.gz", "hex": "1f8b08000000000000ffcbcf495148e402002c13980406000000"}, {"kind": "file", "path": "b", "text": "new b\n"}, {"kind": "file", "path": "b.gz", "hex": "1f8b08000000000000ffcbcf495148e20200ef40b52f06000000"}]}

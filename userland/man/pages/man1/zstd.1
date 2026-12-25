@@ -87,14 +87,16 @@ Find repeats far apart, in a window of 2^N bytes. The default is 27.
 Restoring takes the same option when N is above 27.
 .TP
 .B \-\-adapt[=min=N,max=N]
-Raise or lower the level as fast as the output is taken.
+Raise the level while the output is slower than the compression, and go back to the level that was asked for when it is not.
+The level does not fall below that one, unless N of max is less.
 .TP
 .B \-TN, \-\-threads=N
 Compress pieces of the input in N threads. 0 takes one for each core.
 The number of \-T, \-B, or \-M stands right behind the letter.
 .TP
 .B \-\-single\-thread
-Compress in one thread.
+Do all the work in one thread, also with \-d.
+Without it, a second thread writes what \-d restores, once that is more than 1 MiB.
 .TP
 .B \-\-auto\-threads=physical, \-\-auto\-threads=logical
 Choose the cores that \-T0 counts.
@@ -202,6 +204,10 @@ State the likely size of standard input.
 .B \-\-target\-compressed\-block\-size=N
 Aim for blocks of N bytes.
 .TP
+.B \-\-compress\-literals, \-\-no\-compress\-literals
+Compress the bytes that do not repeat, or store them as they are, which is faster to restore.
+Every level compresses them unless this says otherwise.
+.TP
 .B \-MN, \-\-memory=N
 Refuse to restore a frame whose window needs more memory. The default is 128 MiB.
 .SH MESSAGES
@@ -225,6 +231,6 @@ ZSTD_CLEVEL supplies a default level, and ZSTD_NBTHREADS a default for \-T.
 .SH LIMITS
 Results differ in size from those of other encoders. Every Zstandard reader takes them.
 The three ways to train share one method, and choose other dictionaries than those of other programs.
-The lz4 format is not supported.
+The lz4 format is not supported, nor are \-\-row\-match\-finder and \-\-no\-row\-match\-finder.
 .SH SEE ALSO
 unzstd(1), zstdcat(1), zstdmt(1), zstdgrep(1), zstdless(1), tar(1)
