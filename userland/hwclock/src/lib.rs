@@ -1,366 +1,762 @@
-//! hwclock(8)
+//! hwclock(8): read and set the hardware clock, and set the system clock from it.
+//!
+//! The order of the checks, the messages, and the arithmetic follow the reference as
+//! observed with stand-in clocks.
 #![forbid(unsafe_code)]
 mod adj;
-use bu_opt::{Arg::*, Spec};
-use bu_sys::klog::{rtc_read, rtc_set, RtcTime};
+mod clocks;
+mod date;
+mod moment;
+mod number;
+mod options;
+#[cfg(test)]
+mod tests;
+
+use adj::{Adj, Scale};
 use bu_time::{Timestamp, Zone};
-use std::path::Path;
-use std::{ffi::OsString, io::Write};
+use clocks::{Clocks, Machine};
+use moment::Moment;
+use options::{Function, Options};
 use std::{
-    fs::File,
-    os::fd::AsFd,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    ffi::{OsStr, OsString},
+    fmt::{Arguments, Display},
+    io::{self, Write},
+    path::Path,
+    process::ExitCode,
+    time::Duration,
 };
-pub fn main(argv: impl Iterator<Item = OsString>) -> std::process::ExitCode {
-    bu_sys::restore_sigpipe();
-    let mut out = bu_diag::Reports::default();
-    let status = if let Err(e) = run(argv, &mut out) {
-        let _ = std::io::stderr()
-            .lock()
-            .write_all(&[b"hwclock: " as &[u8], e.as_encoded_bytes(), b"\n"].concat());
-        std::process::ExitCode::FAILURE
-    } else {
-        std::process::ExitCode::SUCCESS
-    };
-    out.finish(&bu_diag::Diagnostics(env!("CARGO_PKG_NAME")), status)
+
+const NAME: &str = "hwclock";
+const DEVICES: [&str; 3] = ["/dev/rtc0", "/dev/rtc", "/dev/misc/rtc"];
+/// How often to look at a clock that does not interrupt, and how close to a time to
+/// stop sleeping: a sleep may end late.
+const GLANCE: Duration = Duration::from_micros(250);
+const CLOSE: f64 = 0.002;
+
+/// A failure whose message is written.
+struct Failed;
+type Outcome<T = ()> = Result<T, Failed>;
+
+struct Hwclock<'a> {
+    options: Options<'a>,
+    clocks: &'a mut dyn Clocks,
+    zone: Zone,
+    /// The device in use, and its descriptor's number.
+    device: &'a OsStr,
+    number: i32,
+    out: &'a mut dyn Write,
+    err: &'a mut dyn Write,
+    unwritten: Option<io::Error>,
 }
-fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Result<(), OsString> {
-    let args: Vec<_> = argv.skip(1).collect();
-    let parsed = bu_opt::parse_native(
-        &[
-            Spec::new("show", Some('r'), Flag),
-            Spec::new("hctosys", Some('s'), Flag),
-            Spec::new("systohc", Some('w'), Flag),
-            Spec::new("utc", Some('u'), Flag),
-            Spec::new("rtc", Some('f'), Required),
-            Spec::new("test", None, Flag),
-            Spec::new("noadjfile", None, Flag),
-            Spec::new("adjust", Some('a'), Flag),
-            Spec::new("localtime", Some('l'), Flag),
-            Spec::new("verbose", Some('v'), Flag),
-            Spec::new("debug", Some('D'), Flag),
-            Spec::new("get", None, Flag),
-            Spec::new("set", None, Flag),
-            Spec::new("predict", None, Flag),
-            Spec::new("systz", None, Flag),
-            Spec::new("directisa", None, Flag),
-            Spec::new("vl-read", None, Flag),
-            Spec::new("vl-clear", None, Flag),
-            Spec::new("getepoch", None, Flag),
-            Spec::new("setepoch", None, Flag),
-            Spec::new("update-drift", None, Flag),
-            Spec::new("date", None, Required),
-            Spec::new("adjfile", None, Required),
-            Spec::new("delay", None, Required),
-            Spec::new("param-get", None, Required),
-            Spec::new("param-set", None, Required),
-            Spec::new("param-index", None, Required),
-            Spec::new("epoch", None, Required),
-            Spec::new("help", Some('h'), Flag),
-            Spec::new("version", Some('V'), Flag),
-        ],
-        &args,
-        false,
-        |_| false,
-    )?;
-    for opt in &parsed.options {
-        match opt.name {
-            "help" => {
-                out.line(format_args!("Usage: hwclock [FUNCTION] [-u|-l] [-f DEVICE] [--test]\n-r --show reads the RTC. --get corrects drift. -a --adjust corrects the RTC.\n-s --hctosys sets system time. -w --systohc copies it to the RTC.\n--set or --predict takes --date=TIME. --delay=SECONDS selects the write phase.\n-u --utc or -l --localtime selects the RTC scale. -f --rtc selects its device.\n--adjfile=PATH selects drift data. --noadjfile disables it. --update-drift recalibrates.\n-v --verbose or -D --debug explains the action. --test prevents writes."));
-                return Ok(());
-            }
-            "version" => {
-                out.line(format_args!(
-                    "{}",
-                    bu_diag::version_line("hwclock", env!("CARGO_PKG_VERSION"))
-                ));
-                return Ok(());
-            }
-            _ => {}
+
+fn complain(err: &mut dyn Write, reason: impl Display) -> Failed {
+    let _ = writeln!(err, "{NAME}: {reason}");
+    Failed
+}
+
+fn reason(e: &io::Error) -> String {
+    bu_diag::file_error(e)
+}
+
+/// Whether the clock has no such request. Then there is another way to do it.
+fn lacks(e: &io::Error) -> bool {
+    const EINVAL: i32 = 22;
+    const ENOTTY: i32 = 25;
+    matches!(e.raw_os_error(), Some(EINVAL | ENOTTY)) || e.kind() == io::ErrorKind::Unsupported
+}
+
+impl Hwclock<'_> {
+    fn say(&mut self, text: impl Display) {
+        if self.unwritten.is_none() {
+            self.unwritten = writeln!(self.out, "{text}").err();
         }
     }
-    let mut action = None;
-    let has = |key| parsed.options.iter().any(|o| o.name == key);
-    let value = |key| {
-        parsed
-            .options
-            .iter()
-            .rev()
-            .find(|o| o.name == key)
-            .and_then(|o| o.value)
-    };
-    if !parsed.operands.is_empty() {
-        return Err("unexpected argument".into());
-    }
-    for opt in &parsed.options {
-        match opt.name {
-            "show" | "get" | "adjust" | "predict" | "set" | "hctosys" | "systohc" => {
-                if action.replace(opt.name).is_some_and(|a| a != opt.name) {
-                    return Err("mutually exclusive arguments: --adjust --show --hctosys --systohc --get --predict --set --systz".into());
-                }
-            }
-            // Breenix rtc_ioctl implements RTC_RD_TIME and RTC_SET_TIME only.
-            "vl-read" | "vl-clear" | "param-get" | "param-set" | "param-index" | "directisa"
-            | "systz" | "getepoch" | "setepoch" | "epoch" => {
-                return Err(format!(
-                    "--{} is not supported by the Breenix clock interface",
-                    opt.name
-                )
-                .into())
-            }
-            _ => (),
+    fn explain(&mut self, text: Arguments<'_>) {
+        if self.options.verbose {
+            self.say(text);
         }
     }
-    let action = action.unwrap_or("show");
-    let dry = has("test");
-    let verbose = dry || has("verbose") || has("debug");
-    let update = has("update-drift");
-    if has("localtime") && has("utc") {
-        return Err("mutually exclusive arguments: --localtime --utc".into());
+    fn fail<T>(&mut self, reason: impl Display) -> Outcome<T> {
+        Err(complain(self.err, reason))
     }
-    if has("noadjfile") && !has("localtime") && !has("utc") {
-        return Err("With --noadjfile, you must specify either --utc or --localtime".into());
-    }
-    if has("noadjfile") && (has("adjfile") || update || matches!(action, "adjust" | "predict")) {
-        return Err("--noadjfile conflicts with drift options".into());
-    }
-    if update && !matches!(action, "set" | "systohc") {
-        return Err("--update-drift requires --set or --systohc".into());
-    }
-    if matches!(action, "set" | "predict") != has("date") {
-        return Err("--date is required for --set or --predict".into());
-    }
-    let path = (!has("noadjfile")).then(|| {
-        value("adjfile")
-            .map(Path::new)
-            .unwrap_or(Path::new("/etc/adjtime"))
-    });
-    let mut adj = adj::Adj::load(path)?;
-    if has("localtime") || has("utc") {
-        adj.local = has("localtime")
-    }
-    let tz = std::env::var_os("TZ");
-    let local = Zone::load(
-        tz.as_ref()
-            .map(|v| v.to_str().ok_or("invalid TZ"))
-            .transpose()?,
-    )
-    .map_err(|_| "invalid TZ")?;
-    let utc = Zone::utc();
-    let scale = if adj.local { &local } else { &utc };
-    if verbose {
-        out.line(format_args!(
-            "hwclock: RTC uses {}",
-            if adj.local { "LOCAL" } else { "UTC" }
-        ))
-    }
-    if dry {
-        out.line(format_args!("hwclock: test mode, no changes will be made"));
-    }
-    let now = || {
-        let d = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|e| OsString::from(e.to_string()))?;
-        Timestamp::new(d.as_secs() as i64, d.subsec_nanos())
-            .map_err(|_| OsString::from("system time out of range"))
-    };
-    let initial = now()?;
-    let start = Instant::now();
-    let date = value("date")
-        .map(|v| {
-            v.to_str()
-                .filter(|s| !s.trim().is_empty())
-                .and_then(|s| local.parse(s, initial).ok())
-                .ok_or_else(|| {
-                    let mut e = OsString::from("invalid --date: ");
-                    e.push(v);
-                    e
-                })
-        })
-        .transpose()?;
-    let delay = value("delay")
-        .map(|v| {
-            v.to_str()
-                .and_then(|s| s.parse::<f64>().ok())
-                .filter(|d| (0.0..=1.0).contains(d))
-                .ok_or("invalid --delay")
-        })
-        .transpose()?
-        .unwrap_or(0.);
-    let display = |t| {
-        local
-            .format(t, "%F %T.%6N%:z")
-            .map_err(|_| "cannot format local time")
-    };
-    if action == "predict" {
-        out.line(format_args!(
-            "{}",
-            display(adj.apply(date.ok_or("missing --date")?, true)?)?
-        ));
-        return Ok(());
-    }
-    let device = value("rtc").unwrap_or_else(|| std::ffi::OsStr::new("/dev/rtc0"));
-    let file = File::open(device).map_err(|e| {
-        let mut msg = device.to_owned();
-        msg.push(format!(": {}", bu_diag::file_error(&e)));
-        msg
-    })?;
-    let read = || rtc_read(file.as_fd()).map_err(|e| bu_diag::file_error(&e));
-    let sample = |wait: bool| -> Result<_, OsString> {
-        let deadline = Instant::now() + Duration::from_secs(2);
-        let mut t = read()?;
-        if wait {
-            // RTC_RD_TIME is the only read interface. Bound the wait for
-            // a tick and discard a sample spanning a scheduling delay.
-            loop {
-                let start = Instant::now();
-                if start >= deadline {
-                    return Err("hardware clock tick timed out".into());
-                }
-                let previous = t[0];
-                std::thread::sleep(Duration::from_millis(1));
-                t = read()?;
-                if t[0] != previous && start.elapsed() < Duration::from_millis(10) {
-                    break;
-                }
-            }
+
+    /// Open the clock that -f names, or the first one there is.
+    fn open(&mut self) -> io::Result<()> {
+        if self.options.device.is_some() {
+            self.number = self.clocks.open(self.device)?;
+            return Ok(());
         }
-        let at = Instant::now();
-        Ok((decode(scale, t, initial)?, at))
-    };
-    let (target, anchor) = if matches!(action, "set" | "systohc") {
-        let t = date.unwrap_or(initial);
-        if update {
-            let (rtc, at) = sample(true)?;
-            // Compare both clocks at the tick, including time spent waiting
-            // since the supplied date or initial system time.
-            let elapsed = at.duration_since(start) + Duration::from_nanos(t.nanoseconds().into());
-            let reference = Timestamp::new(
-                t.seconds() + elapsed.as_secs() as i64,
-                elapsed.subsec_nanos(),
-            )
-            .map_err(|_| "date out of range")?;
-            adj.set(reference, Some(rtc))?;
-        } else {
-            adj.set(t, None)?;
-        }
-        (t, start)
-    } else {
-        let (raw, at) = sample(action == "adjust" || (action == "hctosys" && !dry))?;
-        let corrected = if action == "show" {
-            raw
-        } else {
-            adj.apply(raw, false)?
-        };
-        match action {
-            "hctosys" => {
-                if dry {
-                    out.line(format_args!(
-                        "hwclock: would set system clock to {}",
-                        display(corrected)?
-                    ));
-                } else {
-                    // CLOCK_REALTIME, clock_settime(2).
-                    bu_sys::set_clock_time(
-                        0,
-                        &bu_sys::Timespec {
-                            tv_sec: corrected.seconds(),
-                            tv_nsec: corrected.nanoseconds().into(),
-                        },
-                    )
-                    .map_err(clock_settime_error)?
-                }
-                return Ok(());
-            }
-            "adjust" => {
-                if adj.correction(raw).abs() < 1. {
-                    if has("localtime") || has("utc") {
-                        if let Some(path) = path {
-                            // A scale declaration does not settle pending drift.
-                            adj.save(path, None, dry, out)?;
-                        }
-                    }
-                    if verbose {
-                        out.line(format_args!("hwclock: no adjustment needed"))
-                    }
-                    if dry {
-                        out.line(format_args!("hwclock: would leave RTC unchanged"));
-                    }
+        let mut first = None;
+        for device in DEVICES {
+            self.explain(format_args!("Trying to open: {device}"));
+            match self.clocks.open(OsStr::new(device)) {
+                Ok(number) => {
+                    (self.device, self.number) = (OsStr::new(device), number);
                     return Ok(());
                 }
-                (corrected, at)
-            }
-            _ => {
-                out.line(format_args!("{}", display(corrected)?));
-                return Ok(());
+                Err(e) => {
+                    const ENODEV: i32 = 19;
+                    let absent =
+                        e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(ENODEV);
+                    if !absent {
+                        if self.options.verbose {
+                            complain(
+                                self.err,
+                                format_args!("cannot open {device}: {}", reason(&e)),
+                            );
+                        }
+                        return Err(e);
+                    }
+                    first.get_or_insert(e);
+                }
             }
         }
-    };
-    // rtc_ioctl accepts only years 2000 through 2099. Validate dry runs too.
-    calendar(scale, target)?;
-    if dry {
-        out.line(format_args!(
-            "hwclock: would set RTC to {}",
-            scale.format(target, "%F %T").map_err(|_| "invalid date")?
+        Err(first.unwrap_or_else(|| io::ErrorKind::NotFound.into()))
+    }
+
+    fn device(&self) -> std::path::Display<'_> {
+        Path::new(self.device).display()
+    }
+
+    fn print_parameter(&mut self, name: &OsStr) -> Outcome {
+        let shown = name.to_string_lossy();
+        let found = match parameter(&shown) {
+            None => self.fail("could not convert parameter name to number"),
+            Some(parameter) => self
+                .read_parameter(parameter)
+                .map(|value| (parameter, value)),
+        };
+        match found {
+            Ok((parameter, value)) => {
+                self.say(format_args!(
+                    "The RTC parameter {parameter:#x} is set to {value:#x}."
+                ));
+                Ok(())
+            }
+            Err(Failed) => self.fail(format_args!("unable to read the RTC parameter {shown}")),
+        }
+    }
+
+    fn read_parameter(&mut self, parameter: u64) -> Outcome<u64> {
+        if let Err(e) = self.open() {
+            let text = format!("cannot open {}: {}", self.device(), reason(&e));
+            return self.fail(text);
+        }
+        let result = self.clocks.parameter(parameter, self.options.index);
+        self.requested(
+            format!("ioctl({}, RTC_PARAM_GET, param) to", self.number),
+            result,
+        )
+    }
+
+    /// Report a request of the clock.
+    fn requested<T>(&mut self, call: String, result: io::Result<T>) -> Outcome<T> {
+        let device = self.device().to_string();
+        match result {
+            Ok(value) => {
+                self.explain(format_args!("{call} {device} succeeded."));
+                Ok(value)
+            }
+            Err(e) => self.fail(format_args!("{call} {device} failed: {}", reason(&e))),
+        }
+    }
+
+    fn set_parameter(&mut self, text: &OsStr) -> Outcome {
+        let text = text.to_string_lossy();
+        // Text after a second equals sign is ignored, as by the reference.
+        let mut parts = text.split('=');
+        let (name, value) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        if name.is_empty() != value.is_empty() {
+            return self.fail("expected <param>=<value>");
+        }
+        let Some(parameter) = parameter(name) else {
+            return self.fail("could not convert parameter name to number");
+        };
+        let Some(value) = number::unsigned(value) else {
+            return self.fail("could not convert parameter value to number");
+        };
+        if self.options.test {
+            return Ok(());
+        }
+        self.open_plainly()?;
+        let result = self
+            .clocks
+            .set_parameter(parameter, self.options.index, value);
+        self.requested(
+            format!("ioctl({}, RTC_PARAM_SET, param) to", self.number),
+            result,
+        )
+    }
+
+    fn open_plainly(&mut self) -> Outcome {
+        self.open().or_else(|_| {
+            let text = format!("cannot open {}", self.device());
+            self.fail(text)
+        })
+    }
+
+    fn print_voltage(&mut self) -> Outcome {
+        self.open_plainly()?;
+        let device = self.device().to_string();
+        let call = format!("ioctl({}, RTC_VL_READ) on {device}", self.number);
+        let bits = match self.clocks.voltage() {
+            Ok(bits) => bits,
+            Err(e) => return self.fail(format_args!("{call} failed: {}", reason(&e))),
+        };
+        self.explain(format_args!("{call} returned {bits:#x}"));
+        // The RTC_VL_ bits of rtc(4).
+        let known = [
+            "Voltage too low, RTC data is invalid",
+            "Backup voltage is low",
+            "Backup empty or not present",
+            "Voltage is low, RTC accuracy is reduced",
+            "Backup switchover happened",
+        ];
+        for (n, meaning) in known.iter().enumerate() {
+            if bits & 1 << n != 0 {
+                self.say(format_args!("{:#04x} - {meaning}", 1 << n));
+            }
+        }
+        let rest = bits >> known.len() << known.len();
+        if rest != 0 {
+            self.say(format_args!("{rest:#04x} - unknown bit(s)"));
+        }
+        Ok(())
+    }
+
+    fn clear_voltage(&mut self) -> Outcome {
+        self.open_plainly()?;
+        if self.options.test {
+            self.say("Test mode: nothing was changed.");
+            return Ok(());
+        }
+        let result = self.clocks.clear_voltage();
+        self.requested(format!("ioctl({}, RTC_VL_CLEAR) on", self.number), result)
+    }
+
+    fn run(&mut self, start: Moment) -> Outcome {
+        if let Some(name) = self.options.parameter {
+            return self.print_parameter(name);
+        }
+        if let Some(text) = self.options.assignment {
+            return self.set_parameter(text);
+        }
+        if self.options.voltage {
+            self.print_voltage()?;
+        }
+        if self.options.clear {
+            self.clear_voltage()?;
+        }
+        if self.options.voltage || self.options.clear {
+            return Ok(());
+        }
+        let version = bu_diag::version_line(NAME, env!("CARGO_PKG_VERSION"));
+        self.explain(format_args!("{version}\nSystem Time: {start}"));
+        let function = self.options.function;
+        if !matches!(function, Function::Predict | Function::Zone) {
+            if self.open().is_err() {
+                self.explain(format_args!("No usable clock interface found."));
+                self.fail("Cannot access the Hardware Clock via any known method.")
+                    .or_else(|Failed| match self.options.verbose {
+                        true => Err(Failed),
+                        false => self.fail(
+                            "Use the --verbose option to see the details of our search for an \
+                             access method.",
+                        ),
+                    })?;
+            }
+            self.explain(format_args!("Using the rtc interface to the clock."));
+        }
+        // Only the scale matters to --systz.
+        let mut adj = if function == Function::Zone && self.options.scale.is_some() {
+            Adj::default()
+        } else {
+            self.load()?
+        };
+        let kept = adj.scale;
+        adj.scale = match self.options.scale.unwrap_or(kept) {
+            Scale::Local => Scale::Local,
+            _ => Scale::Utc,
+        };
+        let scale = if adj.scale == Scale::Local {
+            "local time"
+        } else {
+            "UTC time"
+        };
+        self.explain(format_args!("Assuming hardware clock is kept in {scale}."));
+        match function {
+            Function::Predict => {
+                let date = self.options.date.unwrap_or_default();
+                let lost = self.lost(&adj, date);
+                let time = Moment::seconds(date).plus(-lost.as_seconds());
+                self.explain(format_args!(
+                    "Target date:   {date}\nPredicted RTC: {}",
+                    time.sec
+                ));
+                self.show(time)?;
+            }
+            Function::Zone => self.set_zone(&adj)?,
+            Function::Show | Function::Get => {
+                let (clock, at) = self.read(&adj)?;
+                let lost = self.lost(&adj, clock);
+                let time = Moment::seconds(clock).plus(-at.since(start));
+                self.show(if function == Function::Get {
+                    time.and(lost)
+                } else {
+                    time
+                })?;
+            }
+            Function::ToSystem => {
+                let (clock, _) = self.read(&adj)?;
+                let time = Moment::seconds(clock).and(self.lost(&adj, clock));
+                self.set_system(&adj, time)?;
+            }
+            Function::FromSystem | Function::Set => self.set(&mut adj, start)?,
+            Function::Adjust => self.adjust(&mut adj, kept)?,
+        }
+        if self.options.test {
+            self.say("Test mode: nothing was changed.");
+        }
+        Ok(())
+    }
+
+    fn load(&mut self) -> Outcome<Adj> {
+        let Some(path) = self.options.adjfile else {
+            return Ok(Adj::default());
+        };
+        let data = match self.clocks.load(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Adj::default()),
+            Err(e) => {
+                let text = format!("cannot open {}: {}", path.display(), reason(&e));
+                return self.fail(text);
+            }
+            Ok(data) => data,
+        };
+        let (adj, warnings) = Adj::parse(&data);
+        for warning in warnings {
+            complain(self.err, warning);
+        }
+        self.explain(format_args!(
+            "Last drift adjustment done at {} seconds after 1969\n\
+             Last calibration done at {} seconds after 1969\n\
+             Hardware clock is on {} time",
+            adj.adjusted,
+            adj.calibrated,
+            match adj.scale {
+                Scale::Utc => "UTC",
+                Scale::Local => "local",
+                Scale::Unknown => "unknown",
+            }
         ));
+        Ok(adj)
     }
-    // hwclock(8) --delay is the phase after the whole second at which
-    // to set the RTC. Use the existing one-tick wait, without retries.
-    let phase = Duration::from_secs_f64(delay);
-    let fraction = Duration::from_nanos(target.nanoseconds().into());
-    let elapsed = fraction + anchor.elapsed();
-    let tick = elapsed.saturating_sub(phase).as_secs() + u64::from(elapsed >= phase);
-    let due = Duration::from_secs(tick) + phase;
-    let target =
-        Timestamp::new(target.seconds() + tick as i64, 0).map_err(|_| "date out of range")?;
-    let value = calendar(scale, target)?;
-    if !dry {
-        std::thread::sleep(due.saturating_sub(fraction + anchor.elapsed()));
-        rtc_set(file.as_fd(), &value).map_err(|e| bu_diag::file_error(&e))?;
+
+    fn save(&mut self, adj: &Adj) -> Outcome {
+        let Some(path) = self.options.adjfile else {
+            return Ok(());
+        };
+        let data = adj.text();
+        self.explain(format_args!(
+            "New {} data:\n{}",
+            path.display(),
+            data.trim_end()
+        ));
+        if self.options.test {
+            return Ok(());
+        }
+        self.clocks
+            .store(path, data.as_bytes())
+            .or_else(|(what, e)| {
+                self.fail(format_args!(
+                    "cannot {what} {}: {}",
+                    path.display(),
+                    reason(&e)
+                ))
+            })
     }
-    if let Some(path) = path {
-        adj.save(path, Some(target), dry, out)?
+
+    fn lost(&mut self, adj: &Adj, time: i64) -> Moment {
+        let since = time.saturating_sub(adj.adjusted);
+        let seconds = if since == 1 { "second" } else { "seconds" };
+        let lost = adj.lost(time);
+        self.explain(format_args!(
+            "Time since last adjustment is {since} {seconds}\n\
+             Calculated Hardware Clock drift is {lost} seconds"
+        ));
+        lost
     }
-    Ok(())
-}
-fn clock_settime_error(e: std::io::Error) -> String {
-    format!("clock_settime: Os({})", bu_sys::errno_name(&e))
+
+    fn show(&mut self, time: Moment) -> Outcome {
+        let text = Timestamp::new(time.sec, time.micro as u32 * 1000)
+            .and_then(|stamp| self.zone.format(stamp, "%Y-%m-%d %T.%6N%:z"));
+        match text {
+            Ok(text) => {
+                self.say(text);
+                Ok(())
+            }
+            Err(_) => self.fail(format_args!("time {} is out of range.", time.sec)),
+        }
+    }
+
+    /// The time of the hardware clock as a second of it starts, and the system time then.
+    fn read(&mut self, adj: &Adj) -> Outcome<(i64, Moment)> {
+        self.explain(format_args!("Waiting for clock tick..."));
+        let (fields, at) = match self.tick() {
+            Ok(read) => read,
+            Err(Failed) => {
+                self.explain(format_args!("...synchronization failed"));
+                return Err(Failed);
+            }
+        };
+        self.explain(format_args!("...got clock tick"));
+        let fields = match fields {
+            Ok(fields) => fields,
+            Err(e) => {
+                self.unread::<()>(e).ok();
+                return self.fail("RTC read returned an invalid value.");
+            }
+        };
+        let [second, minute, hour, day, month, year, ..] = fields.map(i64::from);
+        let shown = |year: i64, month: i64, day: i64| {
+            format!("{year:4}/{month:02}/{day:02} {hour:02}:{minute:02}:{second:02}")
+        };
+        let raw = shown(year + 1900, month + 1, day);
+        self.explain(format_args!("Time read from Hardware Clock: {raw}"));
+        let local = adj.scale == Scale::Local;
+        let utc = Zone::utc();
+        let zone = if local { &self.zone } else { &utc };
+        let Some(time) = moment::told(zone, &fields) else {
+            return self.fail("RTC read returned an invalid value.");
+        };
+        let normal = Timestamp::new(time, 0).and_then(|t| zone.format(t, "%Y/%m/%d %T"));
+        let normal = normal.unwrap_or(raw);
+        self.explain(format_args!(
+            "Hw clock time : {normal} = {time} seconds since 1969"
+        ));
+        Ok((time, at))
+    }
+
+    fn unread<T>(&mut self, e: io::Error) -> Outcome<T> {
+        let text = format!(
+            "ioctl(RTC_RD_NAME) to {} to read the time failed: {}",
+            self.device(),
+            reason(&e)
+        );
+        self.fail(text)
+    }
+
+    /// Wait for a second to start, and read the clock.
+    #[allow(clippy::type_complexity)]
+    fn tick(&mut self) -> Outcome<(io::Result<bu_sys::klog::RtcTime>, Moment)> {
+        let device = self.device().to_string();
+        if let Err(e) = self.clocks.ticks(true) {
+            let call = format!("ioctl({}, RTC_UIE_ON, 0)", self.number);
+            if !lacks(&e) {
+                return self.fail(format_args!("{call} to {device} failed: {}", reason(&e)));
+            }
+            self.explain(format_args!(
+                "{call}: {}\nWaiting in loop for time from {device} to change",
+                reason(&e)
+            ));
+            return self.glance();
+        }
+        let ticked = self.clocks.tick(Duration::from_secs(10));
+        let at = self.clocks.now();
+        // The device closes when hwclock ends, which stops the interrupts too.
+        let _ = self.clocks.ticks(false);
+        let call = format!("select() to {device} to wait for clock tick");
+        match ticked {
+            Ok(true) => Ok((self.clocks.read(), at)),
+            Ok(false) => self.fail(format_args!("{call} timed out")),
+            Err(e) => self.fail(format_args!("{call} failed: {}", reason(&e))),
+        }
+    }
+
+    /// Read the clock until its second changes.
+    #[allow(clippy::type_complexity)]
+    fn glance(&mut self) -> Outcome<(io::Result<bu_sys::klog::RtcTime>, Moment)> {
+        let start = self.clocks.now();
+        let first = match self.clocks.read() {
+            Ok(fields) => fields[0],
+            Err(e) => return self.unread(e),
+        };
+        loop {
+            let fields = match self.clocks.read() {
+                Ok(fields) => fields,
+                Err(e) => return self.unread(e),
+            };
+            let at = self.clocks.now();
+            if fields[0] != first {
+                return Ok((Ok(fields), at));
+            }
+            if at.since(start) > 1.5 {
+                return self.fail("Timed out waiting for time change.");
+            }
+            self.clocks.sleep(GLANCE);
+        }
+    }
+
+    /// The zone's offset now, in minutes west of UTC.
+    fn west(&mut self) -> i32 {
+        let now = self.clocks.now().sec;
+        let wall = moment::fields(&self.zone, now)
+            .and_then(|fields| moment::told(&Zone::utc(), &fields))
+            .unwrap_or(now);
+        ((now - wall) / 60) as i32
+    }
+
+    fn set_zone(&mut self, adj: &Adj) -> Outcome {
+        let west = self.west();
+        if adj.scale == Scale::Local {
+            self.explain(format_args!(
+                "Calling settimeofday(NULL, {west}) to warp System time, set PCIL and the \
+                 kernel tz."
+            ));
+            return self.tell_zone(west);
+        }
+        // The first call after a boot moves the clock by its zone, which must be 0 here.
+        self.explain(format_args!(
+            "Calling settimeofday(NULL, 0) to lock the warp_clock function."
+        ));
+        self.tell_zone(0)?;
+        if west != 0 {
+            self.explain(format_args!(
+                "Calling settimeofday(NULL, {west}) to set the kernel timezone."
+            ));
+            self.tell_zone(west)?;
+        }
+        Ok(())
+    }
+
+    fn tell_zone(&mut self, west: i32) -> Outcome {
+        if self.options.test {
+            return Ok(());
+        }
+        match self.clocks.set_zone(west) {
+            // A kernel that keeps no zone still has a clock to set.
+            Err(e)
+                if e.kind() == io::ErrorKind::Unsupported
+                    && self.options.function == Function::ToSystem =>
+            {
+                Ok(())
+            }
+            result => self.set_day(result),
+        }
+    }
+
+    fn set_day(&mut self, result: io::Result<()>) -> Outcome {
+        result.or_else(|e| self.fail(format_args!("settimeofday() failed: {}", reason(&e))))
+    }
+
+    fn set_system(&mut self, adj: &Adj, time: Moment) -> Outcome {
+        self.set_zone(adj)?;
+        self.explain(format_args!(
+            "Calling settimeofday({time}, NULL) to set the System time."
+        ));
+        if self.options.test {
+            return Ok(());
+        }
+        let result = self.clocks.set_system(time);
+        self.set_day(result)
+    }
+
+    fn set(&mut self, adj: &mut Adj, start: Moment) -> Outcome {
+        let date = self
+            .options
+            .date
+            .filter(|_| self.options.function == Function::Set);
+        let read = if self.options.learn {
+            let (clock, at) = self.read(adj)?;
+            Some((Moment::seconds(clock).and(self.lost(adj, clock)), at))
+        } else {
+            None
+        };
+        // The clock gets the time that the system clock had at `reference`.
+        let (time, reference) = match date {
+            Some(date) => (date, start),
+            None => (start.sec, Moment::seconds(start.sec)),
+        };
+        self.set_at(adj, time, reference)?;
+        if self.options.adjfile.is_none() {
+            return Ok(());
+        }
+        let text = match (read, date) {
+            (None, _) => {
+                "Not adjusting drift factor because the --update-drift option was not used.".into()
+            }
+            (Some((clock, at)), None) => adj.calibrate(at, clock),
+            (Some((clock, at)), Some(date)) => {
+                adj.calibrate(Moment::seconds(date), clock.plus(-at.since(start)))
+            }
+        };
+        self.explain(format_args!("{text}"));
+        (adj.adjusted, adj.calibrated) = (time, time);
+        self.save(adj)
+    }
+
+    fn adjust(&mut self, adj: &mut Adj, kept: Scale) -> Outcome {
+        let (clock, at) = self.read(adj)?;
+        let lost = self.lost(adj, clock);
+        if (-1.0..1.0).contains(&lost.as_seconds()) {
+            self.say("Needed adjustment is less than one second, so not setting clock.");
+        } else if adj.adjusted == 0 {
+            self.explain(format_args!(
+                "Not setting clock because last adjustment time is zero, so history is bad."
+            ));
+        } else if adj.drift.abs() > adj::MOST {
+            self.explain(format_args!(
+                "Not setting clock because drift factor {:.6} is far too high.",
+                adj.drift
+            ));
+        } else {
+            let time = Moment::seconds(clock).and(lost);
+            self.set_at(adj, time.sec, at.plus(-(time.micro as f64 / 1e6)))?;
+            adj.adjusted = time.sec;
+            return self.save(adj);
+        }
+        if adj.scale == kept {
+            return Ok(());
+        }
+        self.save(adj)
+    }
+
+    /// Set the hardware clock to `time`, which it was at `reference`. Setting the clock
+    /// starts a second of it, so wait for one to start, as far into it as --delay says.
+    fn set_at(&mut self, adj: &Adj, time: i64, reference: Moment) -> Outcome {
+        let name = self.clocks.name(self.device);
+        if let Some(name) = &name {
+            self.explain(format_args!("RTC type: '{name}'"));
+        }
+        // The clock of a PC ticks half a second after it is set.
+        let usual = if name.is_none_or(|name| name == "rtc_cmos") {
+            0.5
+        } else {
+            0.0
+        };
+        let delay = self.options.delay.unwrap_or(usual);
+        self.explain(format_args!("Using delay: {delay:.6} seconds"));
+        let first = reference.plus(delay);
+        let after = |now: Moment| {
+            let past = now.since(first).floor() + 1.0;
+            Moment::new(first.sec.saturating_add(past.max(0.0) as i64), first.micro)
+        };
+        let (mut target, mut tolerance) = (first, 0.001);
+        let mut before = self.clocks.now();
+        loop {
+            let now = self.clocks.now();
+            if now < before {
+                let back = before.since(now);
+                target = after(now);
+                self.explain(format_args!(
+                    "time jumped backward {back:.6} seconds to {now} - retargeting"
+                ));
+            }
+            before = now;
+            let past = now.since(target);
+            if past < -CLOSE {
+                // Look at the clock at times, because something else may set it.
+                let sleep = Duration::from_secs_f64((-past - CLOSE).min(0.1));
+                self.clocks.sleep(sleep);
+            } else if past < 0.0 {
+                std::hint::spin_loop();
+            } else if past <= tolerance {
+                self.explain(format_args!(
+                    "{now} is close enough to {target} ({past:.6} < {tolerance:.6})"
+                ));
+                break;
+            } else {
+                self.explain(format_args!(
+                    "missed it - {now} is too far past {target} ({past:.6} > {tolerance:.6})"
+                ));
+                target = after(now);
+                tolerance *= 2.0;
+            }
+        }
+        let steps = target.sec.saturating_sub(first.sec);
+        let new = time.saturating_add(steps);
+        self.explain(format_args!(
+            "Set RTC to {new} ({time} + {steps}; refsystime = {reference})"
+        ));
+        let utc = Zone::utc();
+        let zone = if adj.scale == Scale::Local {
+            &self.zone
+        } else {
+            &utc
+        };
+        let Some(fields) = moment::fields(zone, new) else {
+            return self.fail(format_args!("time {new} is out of range."));
+        };
+        let [second, minute, hour, ..] = fields;
+        self.explain(format_args!(
+            "Setting Hardware Clock to {hour:02}:{minute:02}:{second:02} = {new} seconds \
+             since 1969"
+        ));
+        if self.options.test {
+            return Ok(());
+        }
+        if let Err(e) = self.clocks.write(&fields) {
+            let text = format!(
+                "ioctl(RTC_SET_TIME) to {} to set the time failed: {}",
+                self.device(),
+                reason(&e)
+            );
+            return self.fail(text);
+        }
+        self.explain(format_args!("ioctl(RTC_SET_TIME) was successful."));
+        Ok(())
+    }
 }
 
-#[test]
-fn clock_settime_diagnostic() {
-    let denied = std::io::Error::from_raw_os_error(1);
-    assert_eq!(clock_settime_error(denied), "clock_settime: Os(EPERM)");
+/// The number of a parameter, as linux/rtc.h has them.
+fn parameter(name: &str) -> Option<u64> {
+    match name {
+        "features" => Some(0),
+        "correction" => Some(1),
+        "bsm" => Some(2),
+        _ => number::unsigned(name),
+    }
 }
 
-fn decode(scale: &Zone, t: RtcTime, stamp: Timestamp) -> Result<Timestamp, OsString> {
-    let date = format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-        i64::from(t[5]) + 1900,
-        i64::from(t[4]) + 1,
-        t[3],
-        t[2],
-        t[1],
-        t[0]
-    );
-    scale
-        .parse(&date, stamp)
-        .map_err(|_| "invalid hardware time".into())
+/// Run with these clocks. An error of `out` is given back, and the status is that of
+/// everything else.
+fn hwclock(
+    args: &[OsString],
+    clocks: &mut dyn Clocks,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> (u8, io::Result<()>) {
+    let (zone, start) = (clocks.zone(), clocks.now());
+    let options = match options::read(args, &zone, start.sec, out, err) {
+        Ok(Some(options)) => options,
+        Ok(None) => return (0, out.flush()),
+        Err(Failed) => return (1, Ok(())),
+    };
+    let device = options.device.unwrap_or(OsStr::new(DEVICES[0]));
+    let mut hwclock = Hwclock {
+        options,
+        clocks,
+        zone,
+        device,
+        number: 0,
+        out,
+        err,
+        unwritten: None,
+    };
+    let result = hwclock.run(start);
+    let written = hwclock.unwritten.map_or_else(|| hwclock.out.flush(), Err);
+    (u8::from(result.is_err()), written)
 }
-// rtc(4) uses struct tm's month and year origins (localtime(3)).
-fn calendar(scale: &Zone, stamp: Timestamp) -> Result<RtcTime, OsString> {
-    let text = scale
-        .format(stamp, "%S %M %H %d %m %Y %w %j")
-        .map_err(|_| "time out of range")?;
-    let mut t = [0; 9];
-    for (v, part) in t.iter_mut().zip(text.split_whitespace()) {
-        *v = part.parse().map_err(|_| "invalid date field")?
+
+pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
+    let args: Vec<_> = argv.skip(1).collect();
+    let (out, err) = (&mut io::stdout().lock(), &mut io::stderr().lock());
+    let (status, written) = hwclock(&args, &mut Machine::default(), out, err);
+    match written {
+        Ok(()) => status.into(),
+        Err(e) => {
+            complain(err, bu_diag::write_error(&e));
+            ExitCode::FAILURE
+        }
     }
-    if !(2000..=2099).contains(&t[5]) {
-        return Err("--date outside RTC range".into());
-    }
-    t[4] -= 1;
-    t[5] -= 1900;
-    t[7] -= 1;
-    Ok(t)
 }

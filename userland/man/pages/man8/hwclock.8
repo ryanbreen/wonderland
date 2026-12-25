@@ -1,43 +1,148 @@
 .TH HWCLOCK 8 "December 2026" "Wonderland" "Administration"
 .SH NAME
-hwclock \- read the real-time clock or synchronize clocks
+hwclock \- read and set the hardware clock
 .SH SYNOPSIS
-.B hwclock [FUNCTION] [OPTION]...
+.B hwclock
+.RI [ function "] [" option ...]
 .SH DESCRIPTION
-The hardware clock and the running system clock are separate. Choose one
-function. Use --test to describe an operation without writing changes.
+The hardware clock runs while the machine is off. The system clock runs in
+the kernel, which starts it from the hardware clock at boot. hwclock reads the
+hardware clock, sets one clock from the other, and corrects a hardware clock
+that runs fast or slow. Without a function, it prints the time.
+.PP
+Setting a clock takes the rights of root.
+.SH FUNCTIONS
+Give at most one.
+.TP
+.BR \-r ", " \-\-show
+Print the hardware clock's time, in local time and with a fraction. hwclock
+waits for a second of the clock to start, and prints the time that it had when
+hwclock started.
+.TP
+.B \-\-get
+Print the time with the drift corrected.
+.TP
+.BR \-s ", " \-\-hctosys
+Set the system clock from the hardware clock, with the drift corrected, and
+tell the kernel the time zone, as \-\-systz does.
+.TP
+.BR \-w ", " \-\-systohc
+Set the hardware clock from the system clock.
+.TP
+.B \-\-set
+Set the hardware clock to the time of \-\-date.
+.TP
+.BR \-a ", " \-\-adjust
+Add the time that the clock has lost since it was last set or adjusted. A
+difference of less than a second is left for later.
+.TP
+.B \-\-systz
+Tell the kernel the time zone. When the hardware clock has local time, the first
+such call after a boot also moves the system clock by the zone, because the kernel
+took the clock's time for UTC.
+.TP
+.B \-\-predict
+Print what the hardware clock will show at the time of \-\-date, from its drift.
+.TP
+.BI \-\-param\-get= param
+Print a parameter of the hardware clock: features, correction, bsm, or a number,
+which may be hexadecimal after 0x.
+.TP
+.BI \-\-param\-set= param = value
+Set a parameter.
+.TP
+.B \-\-vl\-read
+Print the warnings of the clock about a low voltage, and nothing when there are none.
+.TP
+.B \-\-vl\-clear
+Clear those warnings. With \-\-vl\-read, they are printed first.
 .SH OPTIONS
 .TP
-.B \-r, \-\-show, \-\-get, \-a
-Read the clock, read with drift correction or adjust the hardware clock
-for drift.
+.BR \-u ", " \-\-utc
+The hardware clock has UTC.
 .TP
-.B \-s, \-\-hctosys, \-w, \-\-systohc
-Copy hardware time to the system with -s or write system time to hardware
-with -w.
+.BR \-l ", " \-\-localtime
+It has local time. Without either, /etc/adjtime says which it is, or it is UTC.
 .TP
-.B \-\-set, \-\-predict, \-\-date=TIME
-Supply a date to set the clock or predict its reading. Device writes
-require years from 2000 through 2099.
+.BR \-f ", " \-\-rtc=\fIdevice\fR
+Use this clock. The default is the first of /dev/rtc0, /dev/rtc, and /dev/misc/rtc.
 .TP
-.B \-u, \-l, \-f DEVICE
-Interpret the device as UTC or local time and select an alternate clock
-with -f.
+.BI \-\-date= time
+The time for \-\-set and \-\-predict, as under
+.BR DATES .
 .TP
-.B \-\-adjfile=PATH, \-\-noadjfile, \-\-update\-drift
-Choose drift data, disable it with an explicit time scale or recalibrate
-with --set or -w. Disabling drift data conflicts with adjustment and
-prediction.
+.BI \-\-delay= seconds
+Set the clock this long after a second of the system clock starts. The default is
+0.5 for the clock of a PC, whose next second starts half a second after it is set,
+and for a clock whose kind sysfs does not tell. For others it is 0.
 .TP
-.B \-\-delay=SECONDS, \-v, \-D
-Choose the write phase or explain the action with verbose or debug output.
+.B \-\-update\-drift
+With \-\-set or \-\-systohc, compare the clock with the new time, and correct the drift
+in /etc/adjtime. That takes at least four hours since the last calibration. A drift
+of more than 2145 seconds a day is not believed, and becomes 0.
+.TP
+.BI \-\-adjfile= file
+Use this file, and not /etc/adjtime.
+.TP
+.B \-\-noadjfile
+Use no such file. This needs \-u or \-l.
+.TP
+.BI \-\-param\-index= number
+The index of a parameter that has more than one value. The default is 0.
+.TP
+.B \-\-directisa
+On an x86 PC, use the ports of the clock and not its device. Other machines have no such
+ports, and the option does nothing there. See
+.BR LIMITS .
+.TP
+.B \-\-test
+Change nothing, neither a clock nor a file, and print what would be done.
+.TP
+.BR \-v ", " \-\-verbose
+Print each step.
+.TP
+.BR \-D ", " \-\-debug
+An old name of \-\-verbose. It prints that it is one, and does nothing else.
+.TP
+.BR \-h ", " \-\-help
+Print a summary of the options.
+.TP
+.BR \-V ", " \-\-version
+Print the version.
+.SH DATES
+A date is YYYY-MM-DD, or YY-MM-DD for 1969 to 2068, and a time is hh:mm or hh:mm:ss.
+Either can be alone: a date starts at midnight, and a time is today's. Between them is a
+blank or, before a time with seconds, a T. YYYYMMDDhhmmss is a form too. A day of the week in
+front, such as Wed, has to be the right one. A fraction of a second is dropped.
+.PP
+Other times are now, today, yesterday, tomorrow, @ and the seconds since 1970, and a
+length of time as +length, \-length, or length ago. A length is one or more numbers with
+a unit: us, ms, s, min or m, h, d, w, month, or y, or a longer name of these.
+.SH FILES
+.TP
+.B /etc/adjtime
+The drift in seconds a day, the time of the last correction, and a 0, on the first line. The time
+of the last calibration is on the second line, and UTC or LOCAL on the third. A line that
+hwclock cannot read is reported, and counts as 0 or UTC.
+.SH EXIT STATUS
+0 on success, and 1 on an error.
 .SH LIMITS
-The clock interface refuses --systz, --directisa, --vl-read, --vl-clear,
---getepoch, --setepoch, --epoch, --param-get, --param-set and
---param-index.
+\-\-directisa is refused on x86-64, where hwclock has no access to the ports.
+\-\-ul\-debug, an option of util-linux for its own developers, is refused.
+.PP
+util-linux clears the warnings with \-\-vl\-clear \-\-test. This hwclock does not. It takes
+a delay that is not a number or has no end for a wrong one, where util-linux waits forever.
+Dates before 1970 are what they say.
+.PP
+The kernel decides which clocks can tell when a second starts, have parameters, and
+warn of a low voltage. Breenix has none of these, nor a time zone. There hwclock finds
+the start of a second by reading the clock again and again, \-\-systz fails, and \-\-hctosys sets
+only the clock.
 .SH EXAMPLE
 .EX
 hwclock --show --utc
+hwclock --systohc --update-drift
+hwclock --predict --date='+1 month'
 .EE
 .SH SEE ALSO
-date(1), adjtimex(8)
+date(1), adjtimex(8), rtcwake(8)

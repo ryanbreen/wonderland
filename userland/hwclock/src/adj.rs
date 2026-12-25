@@ -1,123 +1,146 @@
 //! hwclock(8), "The Adjtime File" and "The Adjust Function".
-//! Rates are corrections in seconds per day. Predictions invert the
-//! correction, whereas --get and --hctosys add it.
-use bu_time::Timestamp;
-use std::{ffi::OsString, fs, io::ErrorKind, path::Path};
+//!
+//! The first line has the drift in seconds per day that a correction adds, the time of
+//! the last correction, and seconds that it left out, which are 0 today. The second has the time of the last calibration, and
+//! the third the scale of the clock.
+use crate::{
+    moment::Moment,
+    number::{integer, leading},
+};
 
-// POSIX seconds per day and nanoseconds per second (time(7)).
-const DAY: f64 = 86400.;
-const NS: f64 = 1_000_000_000.;
-#[derive(Default)]
+const DAY: f64 = 86400.0;
+/// A greater drift, in seconds per day, comes from a broken clock or a wrong file.
+pub const MOST: f64 = 2145.0;
+/// hwclock(8): a calibration takes at least four hours.
+const SHORTEST: f64 = 4.0 * 3600.0;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Scale {
+    #[default]
+    Utc,
+    Local,
+    Unknown,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Adj {
-    rate: f64,
-    last: i64,
-    calibration: i64,
-    pub local: bool,
-}
-impl Adj {
-    pub fn load(path: Option<&Path>) -> Result<Self, OsString> {
-        let Some(path) = path else {
-            return Ok(Self::default());
-        };
-        let data = match fs::read_to_string(path) {
-            Ok(s) => s,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Self::default()),
-            Err(e) => return Err(format!("--adjfile: {}", bu_diag::file_error(&e)).into()),
-        };
-        let bad = "invalid --adjfile";
-        let mut words = data.split_whitespace();
-        let mut next = || words.next().ok_or(bad);
-        let rate: f64 = next()?.parse().map_err(|_| bad)?;
-        let last = next()?.parse().map_err(|_| bad)?;
-        let _reserved: f64 = next()?.parse().map_err(|_| bad)?;
-        let calibration = next()?.parse().map_err(|_| bad)?;
-        let local = match next()? {
-            "UTC" => false,
-            "LOCAL" => true,
-            _ => return Err(bad.into()),
-        };
-        if !rate.is_finite() || last < 0 || calibration < 0 {
-            return Err(bad.into());
-        }
-        Ok(Self {
-            rate,
-            last,
-            calibration,
-            local,
-        })
-    }
-    pub fn correction(&self, t: Timestamp) -> f64 {
-        if self.last == 0 {
-            0.
-        } else {
-            self.rate * ((t.seconds() as f64 - self.last as f64) / DAY)
-        }
-    }
-    pub fn apply(&self, t: Timestamp, predict: bool) -> Result<Timestamp, OsString> {
-        let delta = self.correction(t) * if predict { -1. } else { 1. };
-        if !delta.is_finite() {
-            return Err("drift out of range".into());
-        }
-        let ns = i64::from(t.nanoseconds()) + (delta.fract() * NS).round() as i64;
-        let sec = t
-            .seconds()
-            .checked_add(delta as i64)
-            .and_then(|v| v.checked_add(ns.div_euclid(NS as i64)))
-            .ok_or("drift out of range")?;
-        Timestamp::new(sec, ns.rem_euclid(NS as i64) as u32)
-            .map_err(|_| "drift out of range".into())
-    }
-    pub fn set(&mut self, target: Timestamp, measured: Option<Timestamp>) -> Result<(), OsString> {
-        if let Some(rtc) = measured {
-            let elapsed = target.seconds() as f64 - self.calibration as f64;
-            // hwclock(8) --update-drift requires four hours between calibrations.
-            if self.calibration > 0 && elapsed >= DAY / 6. {
-                let corrected = self.apply(rtc, false)?;
-                self.rate += ((target.seconds() - corrected.seconds()) as f64
-                    + (f64::from(target.nanoseconds()) - f64::from(corrected.nanoseconds())) / NS)
-                    * DAY
-                    / elapsed;
-            }
-        }
-        self.calibration = target.seconds();
-        self.last = self.calibration;
-        Ok(())
-    }
-    pub fn save(
-        &self,
-        path: &Path,
-        written: Option<Timestamp>,
-        dry: bool,
-        out: &mut bu_diag::Reports,
-    ) -> Result<(), OsString> {
-        let scale = if self.local { "LOCAL" } else { "UTC" };
-        let data = format!(
-            "{:.6} {} 0.000000\n{}\n{scale}\n",
-            self.rate,
-            written.map_or(self.last, Timestamp::seconds),
-            self.calibration
-        );
-        if dry {
-            out.line(format_args!("hwclock: would write adjtime"));
-            out.bytes(&[data.as_bytes()]);
-            return Ok(());
-        }
-        fs::write(path, data).map_err(|e| format!("--adjfile: {}", bu_diag::file_error(&e)).into())
-    }
+    pub drift: f64,
+    pub adjusted: i64,
+    pub left: f64,
+    pub calibrated: i64,
+    pub scale: Scale,
 }
 
-#[test]
-fn calibration_across_adjustment() {
-    let stamp = |t| Timestamp::new(t, 0).unwrap();
-    let mut adj = Adj {
-        last: 86400,
-        calibration: 86400,
-        rate: 2.,
-        local: false,
+/// The number, integer, and number of the first line, as far as they are there.
+fn first(line: &str) -> (f64, i64, Option<f64>) {
+    let Some((drift, at)) = leading(line) else {
+        return (0.0, 0, None);
     };
-    // One day later the clock has lost another second beyond its estimated drift.
-    adj.set(stamp(172800), Some(stamp(172797))).unwrap();
-    assert!((adj.rate - 3.).abs() < 0.001);
-    assert_eq!(adj.apply(stamp(172800), false).unwrap(), stamp(172800));
-    assert_eq!(adj.apply(stamp(259200), true).unwrap().seconds(), 259196);
+    let Some((adjusted, end)) = integer(&line[at..]) else {
+        return (drift, 0, None);
+    };
+    (
+        drift,
+        adjusted,
+        leading(&line[at + end..]).map(|(left, _)| left),
+    )
+}
+
+impl Adj {
+    /// The file's data, and the warnings about what it lacks.
+    pub fn parse(data: &[u8]) -> (Self, Vec<String>) {
+        let data = String::from_utf8_lossy(data);
+        let mut lines = data.split_inclusive('\n');
+        let mut warnings = Vec::new();
+        let mut unread = |line: &str| {
+            warnings.push(format!(
+                "Warning: unrecognized line in adjtime file: {line}"
+            ))
+        };
+        let line = lines.next().unwrap_or("");
+        let (drift, adjusted, left) = first(line);
+        if left.is_none() {
+            unread(line);
+        }
+        let line = lines.next().unwrap_or("");
+        let calibrated = integer(line).map(|(seconds, _)| seconds);
+        if calibrated.is_none() {
+            unread(line);
+        }
+        let scale = match lines.next() {
+            Some("UTC\n") => Scale::Utc,
+            Some("LOCAL\n") => Scale::Local,
+            None => Scale::Unknown,
+            Some(_) => {
+                warnings.push(
+                    "Warning: unrecognized third line in adjtime file\n\
+                     (Expected: `UTC' or `LOCAL' or nothing.)"
+                        .into(),
+                );
+                Scale::Unknown
+            }
+        };
+        let adj = Self {
+            drift,
+            adjusted,
+            left: left.unwrap_or(0.0),
+            calibrated: calibrated.unwrap_or(0),
+            scale,
+        };
+        (adj, warnings)
+    }
+
+    pub fn text(&self) -> String {
+        let scale = if self.scale == Scale::Local {
+            "LOCAL"
+        } else {
+            "UTC"
+        };
+        let Self {
+            drift,
+            adjusted,
+            calibrated,
+            ..
+        } = self;
+        format!("{drift:.6} {adjusted} 0.000000\n{calibrated}\n{scale}\n")
+    }
+
+    /// What the clock has lost since the last correction, when it shows `time`.
+    pub fn lost(&self, time: i64) -> Moment {
+        let days = time.saturating_sub(self.adjusted) as f64 / DAY;
+        Moment::length(self.drift * days + self.left)
+    }
+
+    /// Learn the drift from the difference of the time and the corrected clock, and say
+    /// what came of it.
+    pub fn calibrate(&mut self, now: Moment, clock: Moment) -> String {
+        if self.calibrated == 0 {
+            return "Not adjusting drift factor because last calibration time is zero,\n\
+                    so history is bad and calibration startover is necessary."
+                .into();
+        }
+        let elapsed = now.since(Moment::seconds(self.calibrated));
+        if elapsed < SHORTEST {
+            return "Not adjusting drift factor because it has been less than four hours \
+                    since the last calibration."
+                .into();
+        }
+        let (old, wrong) = (self.drift, now.since(clock));
+        let more = wrong / (elapsed / DAY);
+        self.drift += more;
+        if self.drift.abs() > MOST {
+            let text = format!(
+                "Clock drift factor was calculated as {:.6} seconds/day.\n\
+                 It is far too much. Resetting to zero.",
+                self.drift
+            );
+            self.drift = 0.0;
+            return text;
+        }
+        format!(
+            "Clock drifted {wrong:.6} seconds in the past {elapsed:.6} seconds\n\
+             in spite of a drift factor of {old:.6} seconds/day.\n\
+             Adjusting drift factor by {more:.6} seconds/day"
+        )
+    }
 }
