@@ -282,6 +282,9 @@ impl Shell {
 
     fn open(&self, target: &Target, name: &[u8]) -> io::Result<File> {
         use sys::{O_APPEND, O_CREAT, O_EXCL, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY};
+        if self.restricted && !matches!(target, Target::Read(_)) {
+            return Err(io::Error::other("restricted: cannot redirect output"));
+        }
         if let Some((kind, host, port)) = remote(name).filter(|_| self.bash) {
             return self.connect(kind, host, port).map(File::from);
         }

@@ -7,7 +7,7 @@ use crate::{
     input::Input,
     jobs::Job,
     options,
-    parser::{Parser, SyntaxError},
+    parser::{is_name, Parser, SyntaxError},
     pattern::Pattern,
     quote,
     script::Script,
@@ -177,10 +177,11 @@ impl Shell {
     fn syntax_error(&mut self, error: SyntaxError, label: &str) {
         let mut prefix = self.source.clone();
         let own = self.bash && self.session;
-        // At a prompt a message names the file that has the error.
+        // At a prompt a message names the file that has the error, and the
+        // shell without its folder.
         let file = own && label.is_empty() && !self.scripts.is_empty();
         if own {
-            prefix.clone_from(&self.name);
+            prefix = self.short_name().to_vec();
         }
         if file {
             prefix.extend([b": ", &self.source[..]].concat());
@@ -190,7 +191,9 @@ impl Shell {
         }
         let lines = file || !self.session || self.prompts;
         if lines {
-            prefix.extend(format!(": line {}", error.line).as_bytes());
+            let gnu = self.toggles.is(Toggle::GnuErrors);
+            let start = if gnu { ":" } else { ": line " };
+            prefix.extend(format!("{start}{}", error.line).as_bytes());
         }
         prefix.extend(b": ");
         let mut text = Vec::new();
@@ -253,7 +256,9 @@ impl Shell {
         let levels = self.levels;
         self.levels += usize::from(self.bash);
         let excused = std::mem::replace(&mut self.excused, self.guarded);
+        let in_builtin = std::mem::take(&mut self.in_builtin);
         let result = self.run(input, label);
+        self.in_builtin = in_builtin;
         self.excused = excused;
         self.levels = levels;
         result
@@ -295,33 +300,69 @@ impl Shell {
         self.statuses.push(self.status);
     }
 
-    /// Run the action for DEBUG before a command.
-    fn before(&mut self, command: &Command) -> Flow {
+    /// Run the action for DEBUG before a command. False means that the action
+    /// refuses the command.
+    fn before(&mut self, command: &Command) -> Flow<bool> {
         if let (Some(text), None) = (&command.text, &self.trapped) {
             self.running = Some(text.clone());
         }
-        if self.traps.pseudo {
-            self.run_pseudo(DEBUG)?;
+        self.ask_debug()
+    }
+
+    /// With `shopt -s extdebug`, the status of the action decides: 0 goes on,
+    /// 2 returns from the function, and any other skips the command.
+    fn ask_debug(&mut self) -> Flow<bool> {
+        if !self.traps.pseudo {
+            return Ok(true);
         }
-        Ok(())
+        match self.debug_answer()? {
+            0 => return Ok(true),
+            2 if self.returns > 0 => {
+                self.before_return = self.status;
+                self.status = 2;
+                return Err(Unwind::Return);
+            }
+            _ => self.status = 0,
+        }
+        Ok(false)
+    }
+
+    /// The status of the action for DEBUG, or 0 if that does not count.
+    fn debug_answer(&mut self) -> Flow<i32> {
+        self.trap_answer = 0;
+        self.run_pseudo(DEBUG)?;
+        let counts = self.toggles.is(Toggle::ExtDebug);
+        Ok(if counts { self.trap_answer } else { 0 })
     }
 
     /// Do the same for the simple commands of a pipeline, before it starts.
-    fn announce(&mut self, commands: &[Command]) -> Flow {
+    /// The result says which of them do not run.
+    fn announce(&mut self, commands: &[Command]) -> Flow<Vec<bool>> {
         self.announced = false;
+        let mut refused = vec![false; commands.len()];
         if !self.traps.pseudo {
-            return Ok(());
+            return Ok(refused);
         }
-        for command in commands {
+        for (command, refused) in commands.iter().zip(&mut refused) {
             self.line = self.fixed_line.unwrap_or(command.line);
             match (&command.kind, &command.text, &self.trapped) {
-                (Kind::Simple(_), ..) => self.before(command)?,
+                (Kind::Simple(_), ..) => *refused = !self.before(command)?,
                 (Kind::Subshell(_), Some(text), None) => self.running = Some(text.clone()),
                 _ => {}
             }
         }
         self.announced = true;
-        Ok(())
+        Ok(refused)
+    }
+
+    /// Run the part of a process that was started for one command.
+    fn stage(&mut self, command: &Command, refused: bool) -> Flow {
+        if refused {
+            self.status = 0;
+            return Ok(());
+        }
+        self.starts = true;
+        self.command(command, true)
     }
 
     fn pipeline(&mut self, pipeline: &Pipeline, tail: bool) -> Flow {
@@ -363,7 +404,7 @@ impl Shell {
         let Some((last, others)) = pipeline.commands.split_last() else {
             return Ok(());
         };
-        self.announce(others)?;
+        let refused = self.announce(others)?;
         self.line = others[0].line;
         let (reader, writer) = self.pipe()?;
         let end = reader.as_raw_fd();
@@ -371,8 +412,7 @@ impl Shell {
         self.start_stages(&mut job, others.len(), true, Some(writer), &|shell, i| {
             // A reader here would hide the end of the last command.
             sys::close(end);
-            shell.starts = true;
-            shell.command(&others[i], true)
+            shell.stage(&others[i], refused[i])
         })?;
         self.announced = false;
         let scope = self.saved.len();
@@ -407,12 +447,11 @@ impl Shell {
 
     fn launch_pipeline(&mut self, pipeline: &Pipeline, foreground: bool) -> Flow<Job> {
         let commands = &pipeline.commands;
-        self.announce(commands)?;
+        let refused = self.announce(commands)?;
         self.line = commands[0].line;
         let text = pipeline.text.clone();
         let job = self.launch(commands.len(), text, foreground, &|shell, i| {
-            shell.starts = true;
-            shell.command(&commands[i], true)
+            shell.stage(&commands[i], refused[i])
         });
         self.announced = false;
         job
@@ -592,8 +631,8 @@ impl Shell {
             self.nested |= !matches!(command.kind, Kind::Simple(_));
         }
         if let Kind::Simple(simple) = &command.kind {
-            if !announced {
-                self.before(command)?;
+            if !announced && !self.before(command)? {
+                return Ok(());
             }
             let result = self.simple(simple, &command.redirects, tail);
             if self.ends.len() > ends {
@@ -712,7 +751,10 @@ impl Shell {
                         if let Some(header) = &header {
                             shell.trace(header)?;
                         }
-                        shell.before(command)?;
+                        if !shell.before(command)? {
+                            shell.status = shell.trap_answer;
+                            continue;
+                        }
                         if !shell.assign_loop(name, value)? {
                             return shell.check();
                         }
@@ -725,7 +767,10 @@ impl Shell {
             }
             Kind::Count { parts, body } => self.count(command, parts, body),
             Kind::Arith(parts) => {
-                self.before(command)?;
+                if !self.before(command)? {
+                    self.alone();
+                    return Ok(());
+                }
                 let (text, made) = self.expression(parts)?;
                 self.trace_arithmetic(&text)?;
                 let value = self.arithmetic(&text, &made)?;
@@ -776,7 +821,9 @@ impl Shell {
                 if let (true, Some(source)) = (self.option(Opt::XTrace), source) {
                     self.trace(source.trim_ascii_end())?;
                 }
-                self.before(command)?;
+                if !self.before(command)? {
+                    return Ok(());
+                }
                 let text = self.expand_text(word)?;
                 if self.option(Opt::XTrace) && source.is_none() {
                     self.trace(&[b"case ", &self.quoted(&text)[..], b" in"].concat())?;
@@ -808,7 +855,10 @@ impl Shell {
                 Ok(())
             }
             Kind::Test(condition) => {
-                self.before(command)?;
+                if !self.before(command)? {
+                    self.alone();
+                    return Ok(());
+                }
                 self.status = self.condition(condition)?;
                 self.alone();
                 self.check()
@@ -831,6 +881,7 @@ impl Shell {
                     body: body.clone(),
                     source: source.borrow()[..].into(),
                     file: self.file(),
+                    line: self.line,
                     // psh has no source of a function to give away.
                     export: self.bash && self.option(Opt::AllExport),
                     readonly: false,
@@ -888,8 +939,8 @@ impl Shell {
             }
             let (text, made) = shell.expression(parts)?;
             shell.trace_arithmetic(&text)?;
-            if shell.traps.pseudo {
-                shell.run_pseudo(DEBUG)?;
+            if !shell.ask_debug()? {
+                return Ok(Some(0));
             }
             shell.arithmetic(&text, &made)
         };
@@ -930,7 +981,9 @@ impl Shell {
         if let (true, Some(text)) = (self.option(Opt::XTrace), &command.text) {
             self.trace(text)?;
         }
-        self.before(command)?;
+        if !self.before(command)? {
+            return Ok(());
+        }
         let menu = self.numbered(words);
         let mut shown = false;
         self.looped(|shell| loop {
@@ -1016,6 +1069,13 @@ impl Shell {
     }
 
     fn simple(&mut self, simple: &Simple, redirects: &[Redirect], tail: bool) -> Flow {
+        let own;
+        let simple = if self.option(Opt::Keyword) && !simple.words.is_empty() {
+            own = self.with_keywords(simple);
+            &own
+        } else {
+            simple
+        };
         self.substituted = None;
         let mut words = Vec::new();
         let compounds = self.compounds.len();
@@ -1061,6 +1121,47 @@ impl Shell {
         self.restore(scope);
         self.compounds.truncate(compounds);
         result
+    }
+
+    /// The command with every assignment among its arguments in front of it,
+    /// for `set -k`.
+    fn with_keywords(&self, simple: &Simple) -> Simple {
+        let mut own = Simple {
+            assignments: simple.assignments.clone(),
+            words: Vec::new(),
+        };
+        for argument in &simple.words {
+            let Argument::Word(word) = argument else {
+                if let Argument::Assignment(assignment) = argument {
+                    own.assignments.push(assignment.clone());
+                }
+                continue;
+            };
+            let split = match word.0.first() {
+                Some(Part::Lit(text)) => text.iter().position(|&b| b == b'=').map(|at| (text, at)),
+                _ => None,
+            };
+            let Some((text, at)) = split else {
+                own.words.push(argument.clone());
+                continue;
+            };
+            let name = &text[..at];
+            let append = name.ends_with(b"+");
+            let name = name.strip_suffix(b"+").unwrap_or(name);
+            if !is_name(name) {
+                own.words.push(argument.clone());
+                continue;
+            }
+            let mut value = word.clone();
+            value.0[0] = Part::Lit(text[at + 1..].to_vec());
+            own.assignments.push(Assignment {
+                name: name.to_vec(),
+                subscript: None,
+                append,
+                value: Assigned::Word(value),
+            });
+        }
+        own
     }
 
     /// The word for an assignment that is an argument, as of `declare`.
@@ -1269,7 +1370,10 @@ impl Shell {
             let variable = self.variables.get(&name).cloned();
             self.temporary.push(Some((name, variable)));
         }
+        let builtin = matches!(run, Run::Builtin(_));
+        let in_builtin = std::mem::replace(&mut self.in_builtin, builtin);
         let result = self.run_with(&words, assignments, scope, run, later, tail);
+        self.in_builtin = in_builtin;
         // For `command exec` the redirections belong to `command`.
         if lookup == Lookup::All && std::mem::take(&mut self.keeps_redirects) {
             self.keep(scope);
@@ -1334,6 +1438,12 @@ impl Shell {
                 Ok(())
             }
             Run::File => {
+                if self.restricted && words[0].contains(&b'/') {
+                    let reason = "restricted: cannot specify `/' in command names";
+                    self.error_about(&words[0], reason);
+                    self.status = 1;
+                    return Ok(());
+                }
                 if self.bash {
                     self.set_option(Opt::Posix as usize, posix);
                 }
@@ -1380,14 +1490,14 @@ impl Shell {
             let text = variable.as_ref().and_then(Variable::text);
             self.move_trace(text.map(Vec::as_slice));
         }
-        let size = name == b"HISTSIZE" || name == b"HISTFILESIZE";
-        let own = name.clone();
+        let watched = matches!(&name[..], b"HISTSIZE" | b"HISTFILESIZE" | b"GLOBIGNORE");
+        let own = watched.then(|| name.clone());
         match variable {
             Some(variable) => drop(self.variables.insert(name, variable)),
             None => drop(self.variables.remove(&name)),
         }
-        if size {
-            self.follow_history(&own);
+        if let Some(own) = own {
+            self.notice(&own);
         }
     }
 
@@ -1425,6 +1535,7 @@ impl Shell {
                 line,
             });
         }
+        let counted = self.count_arguments(&words);
         let fixed = self.fixed_line.take();
         let traps = self
             .traps
@@ -1439,13 +1550,20 @@ impl Shell {
             outside: Vec::new(),
             ..Frame::default()
         });
-        let mut result = Ok(());
+        let (mut result, mut refused) = (Ok(()), false);
         if self.traps.pseudo {
             // The function itself is a command to DEBUG.
             self.line = function.body.line;
-            result = self.run_pseudo(DEBUG);
+            match self.debug_answer() {
+                Ok(0) => {}
+                Ok(answer) => {
+                    self.status = answer;
+                    refused = true;
+                }
+                Err(unwind) => result = Err(unwind),
+            }
         }
-        if result.is_ok() {
+        if result.is_ok() && !refused {
             result = self.command(&function.body, false);
         }
         result = self.run_return(result);
@@ -1457,6 +1575,9 @@ impl Shell {
             self.source = source;
             self.calls.pop();
             self.line = line;
+        }
+        if counted {
+            self.arguments.pop();
         }
         self.end_outside();
         let frame = self.frames.pop().unwrap_or_default();

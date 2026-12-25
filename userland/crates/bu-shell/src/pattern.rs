@@ -5,7 +5,7 @@ pub use bu_bytes::Charset;
 use bu_bytes::Unit;
 use bu_collate::Collation;
 use bu_locale::Class;
-use std::{fs, ops::Range, os::unix::ffi::OsStrExt, path::Path, rc::Rc};
+use std::{ffi::OsString, fs, ops::Range, os::unix::ffi::OsStrExt, path::Path, rc::Rc};
 
 #[derive(Clone)]
 enum Token {
@@ -407,6 +407,8 @@ pub struct Paths {
     pub dots: bool,
     /// `**` matches directories at any depth.
     pub deep: bool,
+    /// A pattern that begins with a period matches `.` and `..` too.
+    pub itself: bool,
 }
 
 /// A character and whether quoting makes it literal.
@@ -991,13 +993,15 @@ fn walk(
         paths.push((prefix, end));
         return;
     }
-    let dot = how.dots || starts_with_dot(&pattern.tokens);
+    let asks = starts_with_dot(&pattern.tokens);
+    let dot = how.dots || asks;
     let directory = if prefix.is_empty() { b"." } else { &prefix[..] };
     let Ok(entries) = fs::read_dir(path(directory)) else {
         return;
     };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
+    let names = entries.flatten().map(|entry| entry.file_name());
+    let own = [".", ".."].map(OsString::from).into_iter();
+    for name in own.filter(|_| how.itself && asks).chain(names) {
         let name = name.as_bytes();
         if name.starts_with(b".") && !dot || !pattern.matches(name) {
             continue;

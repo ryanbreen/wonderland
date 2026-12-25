@@ -63,6 +63,11 @@ impl State {
         }
     }
 
+    /// Whether SIGINT ended the process.
+    fn is_interrupted(self) -> bool {
+        matches!(self, Self::Ended(Some(status)) if status.signal() == Some(SIGINT))
+    }
+
     fn text(self) -> String {
         match self {
             Self::Running => "Running".into(),
@@ -894,13 +899,30 @@ impl Shell {
             }
             // The rest of the list does not run without this command.
             return Err(Unwind::Interrupt);
-        } else if self.interactive && !self.traps.traps_interrupt() {
+        } else if self.interactive {
+            let trapped = self.traps.traps_interrupt();
             // Without job control the keyboard reached the shell as well.
-            self.traps.forget_interrupt();
-            if self.status == 128 + SIGINT
-                && matches!(state, State::Ended(Some(s)) if s.signal().is_some())
-            {
+            let reached = control || self.traps.interrupting() == Some(SIGINT);
+            if !trapped {
+                self.traps.forget_interrupt();
+            }
+            let interrupted = if self.bash {
+                // The end of any process of a pipeline counts.
+                reached
+                    && job
+                        .processes
+                        .iter()
+                        .any(|process| process.state.is_interrupted())
+            } else {
+                !trapped && state.is_interrupted()
+            };
+            if interrupted && (control || !trapped) {
                 self.error_text(b"\n");
+            }
+            if interrupted && !trapped {
+                if self.bash {
+                    self.statuses = job.statuses();
+                }
                 return Err(Unwind::Interrupt);
             }
         }

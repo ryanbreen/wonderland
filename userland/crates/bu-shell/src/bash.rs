@@ -59,7 +59,7 @@ impl Shell {
         let (real, effective) = bu_sys::user_ids();
         let inherited = |shell: &Shell, name: &[u8]| {
             let value = shell.variables.get(name).and_then(|v| v.text().cloned());
-            value.filter(|_| !crate::edit::raised()).unwrap_or_default()
+            value.filter(|_| !shell.is_closed()).unwrap_or_default()
         };
         for name in inherited(self, b"SHELLOPTS").split(|&b| b == b':') {
             // A name that this shell does not have is not an error here.
@@ -145,6 +145,8 @@ impl Shell {
             ("BASHOPTS", Own::BashOptions),
             ("BASHPID", Own::Process),
             ("BASH_ALIASES", Own::Aliases),
+            ("BASH_ARGC", Own::ArgumentCounts),
+            ("BASH_ARGV", Own::Arguments),
             ("BASH_ARGV0", Own::Argument0),
             ("BASH_CMDS", Own::Commands),
             ("BASH_COMMAND", Own::Command),
@@ -335,6 +337,9 @@ pub fn enable(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         Err(status) => return Ok(status),
     };
     let has = |letter| letters.contains(&letter);
+    if (has(b'f') || has(b'd') || !names.is_empty() && !has(b'n')) && shell.refuses(b"enable") {
+        return Ok(1);
+    }
     if has(b'f') {
         shell.error(b"enable: -f: cannot load a built-in from a file, which is not supported");
         return Ok(1);
@@ -780,6 +785,9 @@ pub fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         shell.hashed.clear();
     }
     if let Some(path) = path {
+        if path.contains(&b'/') && shell.refuses(&[b"hash: ", &path[..]].concat()) {
+            return Ok(1);
+        }
         if Path::new(OsStr::from_bytes(&path)).is_dir() {
             shell.error_about(&[b"hash: ", &path[..]].concat(), "Is a directory");
             return Ok(1);

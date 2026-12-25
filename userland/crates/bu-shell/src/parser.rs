@@ -58,6 +58,10 @@ pub struct Dialect {
     pub tildes: bool,
     /// `$'...'` in the word of `"${x:-word}"`.
     pub inner_quotes: bool,
+    /// `$"..."` is the text as it stands, and nothing in it is expanded.
+    pub literal: bool,
+    /// Whether the host wants to hear of each `$"..."`.
+    pub lists: bool,
     /// Whether `#` is an ordinary character, which bash can have at a prompt.
     pub no_comments: bool,
     pub charset: Charset,
@@ -1811,8 +1815,19 @@ impl<'a> Parser<'a> {
                 if self.dialect.bash
                     && (!quoted || matches!(mode, Mode::QuotedBrace | Mode::HereBrace)) =>
             {
-                self.skip(1);
-                return Ok(());
+                self.skip(2);
+                let (start, line) = (self.input.pos, self.input.line);
+                let inner = self.word(Mode::Double)?;
+                let text = self.input.slice(start);
+                let text = &text[..text.len() - 1];
+                if self.dialect.lists {
+                    self.host.found_string(line, text);
+                }
+                if self.dialect.literal {
+                    Part::Quoted(text.to_vec())
+                } else {
+                    Part::Double(inner)
+                }
             }
             // An older form of `$((...))`.
             Some(b'[') if self.dialect.bash => {
@@ -2172,6 +2187,7 @@ impl<'a> Parser<'a> {
         }
         let mut input = Input::inner(text, line);
         let mut parser = Parser::new(&mut input, self.host);
+        parser.dialect.lists = false;
         let list = parser.commands()?;
         parser.here_documents()?;
         if parser.at(0).is_some() {

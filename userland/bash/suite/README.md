@@ -54,6 +54,10 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   port.
 - `"${x:+$"text"}"` in a here-document has the text, which the reference drops.
 - A name reference to its own name, as after `local -n x=x`, gives one warning for each use.
+- With `extdebug` on, `PIPESTATUS` has a 0 for each command that the trap for DEBUG kept
+  from a pipeline. The reference has no entry.
+- `-D` also lists the strings inside `$( )` in a here-document, and keeps the `$` of a string
+  inside another one.
 - `complete`, `compgen`, and `dirs` list in order, and in the reference the order of
   `complete -p` has no meaning. Commands that one `complete` names do not share what
   `compopt` changes later.

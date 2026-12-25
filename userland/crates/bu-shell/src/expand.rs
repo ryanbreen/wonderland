@@ -201,7 +201,7 @@ impl arith::Variables for Shell {
     }
     fn expand(&mut self, name: &[u8], subscript: &[u8]) -> Result<Bytes, Bytes> {
         let name = self.follow(name).0;
-        let text = self.subscript_text(&name, subscript);
+        let text = self.given_subscript(&name, subscript);
         text.map_err(|unwind| self.part_failed(unwind))
     }
     fn key(&mut self, name: &[u8], subscript: &[u8]) -> Result<Option<Key>, Bytes> {
@@ -359,12 +359,13 @@ impl Shell {
             },
             dots: self.toggles.is(Toggle::DotGlob),
             deep: self.toggles.is(Toggle::GlobStar),
+            itself: !self.toggles.is(Toggle::GlobSkipDots),
         };
-        let ignored = self.value(b"GLOBIGNORE").filter(|_| self.bash);
+        let ignored = self.ignored_names.as_ref();
         let Some(ignored) = ignored.filter(|ignored| !ignored.is_empty()) else {
             return pattern::glob(field, &how, &|| self.collation());
         };
-        how.dots = true;
+        how.itself = false;
         let charset = how.rules.charset;
         let ignored = ignored.split(|&b| b == b':');
         let localize = |own: Pattern| own.localized(how.rules, &|| self.collation());

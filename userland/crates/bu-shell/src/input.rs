@@ -24,6 +24,8 @@ pub trait Host {
     /// Whether these lines are one command of the history.
     fn is_saved(&self, lines: &[u8]) -> bool;
     fn warn(&mut self, line: usize, message: &[u8]);
+    /// The text of `$"..."`, for `Dialect::lists`.
+    fn found_string(&mut self, _line: usize, _text: &[u8]) {}
     /// Whether another level of nesting fits on the stack.
     fn deep(&self) -> bool;
 }

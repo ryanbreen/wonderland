@@ -576,6 +576,9 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         usage(shell, &command, "filename [arguments]");
         return failed(shell, TROUBLE);
     };
+    if name.contains(&b'/') && shell.refuses(&[&args[0][..], b": ", name].concat()) {
+        return Ok(1);
+    }
     if shell.bash && Path::new(OsStr::from_bytes(name)).is_dir() {
         shell.error_about(&[&args[0][..], b": ", name].concat(), "is a directory");
         return failed(shell, 1);
@@ -604,6 +607,12 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             line,
         });
     }
+    let given = if args.len() > 2 {
+        &args[2..]
+    } else {
+        &args[1..2]
+    };
+    let counted = shell.count_arguments(given);
     shell.returns += 1;
     shell.scripts.push(script);
     let mut input = Input::script();
@@ -611,6 +620,9 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let result = shell.run_return(result);
     shell.scripts.pop();
     shell.returns -= 1;
+    if counted {
+        shell.arguments.pop();
+    }
     if shell.bash {
         shell.calls.pop();
     }
@@ -694,6 +706,9 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         shell.keeps_redirects = true;
         return Ok(0);
     };
+    if shell.refuses(b"exec") {
+        return Ok(1);
+    }
     let found = shell.look_up(command);
     if let Found::Nothing = found {
         shell.error_about(&[b"exec: ", &command[..]].concat(), "not found");
@@ -998,6 +1013,9 @@ fn command(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         Err(status) => return Ok(status),
     };
     let standard = letters.contains(&b'p');
+    if standard && shell.refuses(b"command: -p") {
+        return Ok(1);
+    }
     if let Some(&verbose) = letters.iter().rfind(|b| b"vV".contains(b)) {
         let mut status = i32::from(!words.is_empty());
         for word in words {

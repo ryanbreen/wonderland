@@ -623,7 +623,13 @@ pub fn history(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         return remove(shell, &offset);
     }
     if files > 0 {
-        let name = rest.first().cloned().or_else(|| shell.history_file());
+        let given = rest.first().cloned();
+        if let Some(name) = given.as_ref().filter(|name| name.contains(&b'/')) {
+            if shell.refuses(&[b"history: ", &name[..]].concat()) {
+                return Ok(1);
+            }
+        }
+        let name = given.or_else(|| shell.history_file());
         return with_file(shell, has, name);
     }
     list(shell, rest)

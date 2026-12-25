@@ -303,6 +303,7 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
     let attributes = |b: &u8| b"rtx".contains(b);
     let changes = wanted.on.iter().any(attributes) || wanted.off.iter().any(attributes);
     let only_names = wanted.has(b'F');
+    let places = shell.toggles.is(Toggle::ExtDebug);
     let line = |name: &[u8], function: &crate::shell::Function| {
         let letters = [
             (function.readonly, 'r'),
@@ -365,6 +366,12 @@ fn functions(shell: &mut Shell, wanted: &Wanted, names: &[Bytes]) -> Flow<i32> {
             ] {
                 *flag = (*flag || wanted.has(letter)) && !wanted.drops(letter);
             }
+        } else if only_names && wanted.has(b'p') {
+            text.extend(line(name, function));
+        } else if only_names && places {
+            let line = function.line.to_string();
+            let place = [&name[..], line.as_bytes(), &function.file];
+            text.extend([&place.join(&b' ')[..], b"\n"].concat());
         } else if only_names {
             text.extend([&name[..], b"\n"].concat());
         } else {
@@ -608,11 +615,17 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             if !wanted.has(b'v') && !wanted.has(b'n') && subscript.is_none() {
                 valid &= unset_function(shell, word);
             }
+            shell.notice(&name);
             continue;
         };
         if variable.readonly {
             let subject = [&args[0][..], b": ", &name].concat();
             shell.error_about(&subject, "cannot unset: readonly variable");
+            valid = false;
+            continue;
+        }
+        if variable.own.is_some_and(|own| own.is_fixed().1) {
+            shell.error_about(&[&args[0][..], b": ", &name].concat(), "cannot unset");
             valid = false;
             continue;
         }
@@ -635,7 +648,7 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             let index = if every {
                 None
             } else {
-                let subscript = shell.subscript_text(&name, &subscript)?;
+                let subscript = shell.given_subscript(&name, &subscript)?;
                 Some(shell.evaluate_text(&subscript, b"")?)
             };
             if index == Some(0) {
@@ -647,7 +660,7 @@ pub fn unset(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             }
             continue;
         }
-        let subscript = shell.subscript_text(&name, &subscript)?;
+        let subscript = shell.given_subscript(&name, &subscript)?;
         let key = if shell.is_map(&name) {
             shell.key(&name, &subscript)?
         } else {
@@ -716,6 +729,12 @@ impl Shell {
             self.error_about(&subject, "readonly variable");
             return false;
         }
+        let own = old.as_ref().and_then(|variable| variable.own);
+        if own.is_some_and(|own| own.is_fixed().0) {
+            let subject = [command.as_bytes(), b": ", name].concat();
+            self.error_about(&subject, "variable may not be assigned value");
+            return false;
+        }
         // In `x=1 local x` the name keeps that value, and what the caller gets
         // back is the variable from before the assignment.
         let frame = &mut self.frames[depth];
@@ -744,6 +763,7 @@ impl Shell {
                 export: variable.export,
                 ..Variable::default()
             };
+            self.notice(name);
         }
         true
     }
@@ -781,7 +801,10 @@ impl Shell {
 
     /// Put these variables back when the function ends.
     pub fn end_outside(&mut self) {
-        let names = self.frames.last_mut().map(|f| std::mem::take(&mut f.outside));
+        let names = self
+            .frames
+            .last_mut()
+            .map(|f| std::mem::take(&mut f.outside));
         for name in names.unwrap_or_default() {
             let variable = self.variables.remove(&outside(&name));
             if let Some((frame, entry)) = self.hidden(&name) {

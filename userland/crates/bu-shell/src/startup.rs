@@ -5,16 +5,18 @@ use crate::{
     complain, edit,
     input::Input,
     script::Script,
-    shell::{Call, Shell, Unwind},
-    toggles::Toggle,
+    shell::{Call, Opt, Shell, Unwind},
+    toggles::{self, Toggle},
 };
 use bu_diag::file_error;
-use std::{fs, io, ops::ControlFlow, os::unix::ffi::OsStrExt, path::Path};
+use std::{ffi::OsStr, fs, io, ops::ControlFlow, os::unix::ffi::OsStrExt, path::Path};
 
 /// The files of the system, as Debian's bash(1) names them.
 const PROFILE: &[u8] = b"/etc/profile";
 const INTERACTIVE: &[u8] = b"/etc/bash.bashrc";
 const LOGOUT: &[u8] = b"/etc/bash.bash_logout";
+/// The debugger that Debian's package bashdb installs.
+const DEBUGGER: &[u8] = b"/usr/share/bashdb/bashdb-main.inc";
 
 /// What the long options of bash ask for.
 #[derive(Default)]
@@ -28,6 +30,8 @@ pub struct Startup {
     pub rc: Option<Bytes>,
     /// `--noediting`: the terminal edits the lines.
     pub no_editing: bool,
+    /// `--debugger`: run the debugger first.
+    pub debugger: bool,
 }
 
 impl Shell {
@@ -66,6 +70,22 @@ impl Shell {
         self.run_named(b"BASH_ENV")
     }
 
+    /// Run the debugger, which stays in charge through its traps. A shell
+    /// that starts with `extdebug` has it too.
+    pub fn run_debugger(&mut self) -> ControlFlow<()> {
+        self.toggles.set(Toggle::ExtDebug, true);
+        let there = Path::new(OsStr::from_bytes(DEBUGGER)).exists();
+        let result = self.run_file(DEBUGGER, false);
+        if !there {
+            let reason = b"warning: cannot start debugger; debugging mode disabled";
+            complain(self, reason);
+        }
+        let on = there && self.toggles.is(Toggle::ExtDebug);
+        // A name of the table is no error.
+        let _ = toggles::set_named(self, b"extdebug", on);
+        result
+    }
+
     /// Whether sshd started this shell for one command. bash(1) then reads
     /// the file for a prompt.
     fn is_remote(&self) -> bool {
@@ -84,15 +104,21 @@ impl Shell {
 
     /// Run a file in the home directory, unless the privilege was raised.
     fn run_own(&mut self, name: &[u8]) -> ControlFlow<()> {
-        match self.home().filter(|_| !edit::raised()) {
+        match self.home().filter(|_| !self.is_other_user()) {
             Some(home) if !home.is_empty() => self.run_file(&[&home[..], name].concat(), true),
             _ => ControlFlow::Continue(()),
         }
     }
 
+    /// Whether the shell started for another user than the one it runs as.
+    /// Without -p it is that user's now.
+    fn is_other_user(&self) -> bool {
+        self.guarded_start && !self.option(Opt::Privileged) || edit::raised()
+    }
+
     /// Run the file that a variable names, unless the privilege was raised.
     fn run_named(&mut self, variable: &[u8]) -> ControlFlow<()> {
-        if edit::raised() {
+        if self.guarded_start || edit::raised() {
             return ControlFlow::Continue(());
         }
         let Some(name) = self.value(variable).filter(|name| !name.is_empty()) else {
@@ -112,7 +138,7 @@ impl Shell {
     fn run_profiles(&mut self) -> ControlFlow<()> {
         self.run_file(PROFILE, true)?;
         let home = self.home().filter(|home| !home.is_empty());
-        let Some(home) = home.filter(|_| !edit::raised()) else {
+        let Some(home) = home.filter(|_| !self.is_other_user()) else {
             return ControlFlow::Continue(());
         };
         let own = [&b"/.bash_profile"[..], b"/.bash_login"].into_iter();
@@ -128,7 +154,7 @@ impl Shell {
     /// session, and `exit` does.
     fn run_file(&mut self, name: &[u8], optional: bool) -> ControlFlow<()> {
         let script = Script::open(name).and_then(|script| {
-            let path = Path::new(std::ffi::OsStr::from_bytes(name));
+            let path = Path::new(OsStr::from_bytes(name));
             if self.bash && fs::metadata(path)?.is_dir() {
                 return Err(io::ErrorKind::IsADirectory.into());
             }
@@ -165,6 +191,7 @@ impl Shell {
         let source = self
             .bash
             .then(|| std::mem::replace(&mut self.source, name.to_vec()));
+        let counted = self.count_arguments(&[name.to_vec()]);
         let mut input = Input::script();
         let result = loop {
             let result = self.run(&mut input, "");
@@ -172,6 +199,9 @@ impl Shell {
                 break result;
             }
         };
+        if counted {
+            self.arguments.pop();
+        }
         if let Some(source) = source {
             self.source = source;
         }

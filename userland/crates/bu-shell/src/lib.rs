@@ -8,7 +8,7 @@ use bu_sys::signal::SIGINT;
 use input::Input;
 use options::Parsed;
 use script::Script;
-use shell::{Opt, Shell, Unwind};
+use shell::{Opt, Shell, Strings, Unwind};
 use startup::Startup;
 use std::{ffi::OsString, io, os::unix::ffi::OsStringExt, process::ExitCode};
 use toggles::Toggle;
@@ -136,6 +136,10 @@ fn long_options(
             b"noprofile" => startup.no_profile = true,
             b"norc" => startup.no_rc = true,
             b"noediting" => startup.no_editing = true,
+            b"debug" => {}
+            b"debugger" => startup.debugger = true,
+            b"dump-strings" => options::list_strings(shell, Strings::Plain),
+            b"dump-po-strings" => options::list_strings(shell, Strings::Catalog),
             b"rcfile" | b"init-file" => {
                 if words.len() < 2 {
                     return Err([name, b": option requires an argument"].concat());
@@ -143,6 +147,7 @@ fn long_options(
                 startup.rc = Some(words.remove(1));
             }
             b"posix" => options::set_posix(shell, true),
+            b"restricted" => shell.toggles.set(Toggle::Restricted, true),
             b"verbose" => shell.set_option(Opt::Verbose as usize, true),
             _ if double && !name.is_empty() => {
                 return Err([&word[..], b": invalid option"].concat());
@@ -181,9 +186,13 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     let hyphen = shell.name.starts_with(b"-");
     let last = shell.name.rsplit(|&b| b == b'/').next();
     let named_sh = shell.bash && matches!(last, Some(b"sh" | b"-sh"));
+    if shell.bash && matches!(last, Some(b"rbash" | b"-rbash")) {
+        shell.toggles.set(Toggle::Restricted, true);
+    }
     if named_sh {
         options::set_posix(shell, true);
     }
+    shell.guarded_start = edit::raised();
     let known: &[u8] = if shell.bash { b"cislO" } else { b"cisl" };
     let parsed = match options::parse(shell, &words, known) {
         Ok(parsed) => parsed,
@@ -198,8 +207,10 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         off,
         ..
     } = parsed;
+    let keeps = shell.option(Opt::Privileged);
+    shell.guarded_start |= keeps;
     if shell.bash {
-        if let Err(error) = drop_privilege() {
+        if let Err(error) = if keeps { Ok(()) } else { drop_privilege() } {
             complain(shell, file_error(&error).as_bytes());
             return 1;
         }
@@ -255,6 +266,8 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         (Input::script(), "")
     };
     shell.parameters = words;
+    // `-O extdebug` came before they were there.
+    shell.first_arguments.take();
     shell.session = shell.interactive;
     shell.traps.locked = !shell.interactive;
     shell.traps.enter(Session {
@@ -268,9 +281,8 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
             let start = format!("cannot set terminal process group ({group}): ");
             let reason = file_error(&io::Error::from_raw_os_error(bu_sys::errno::ENOTTY));
             // These two name the shell without its folder.
-            let name = shell.name.clone();
-            let base = name.iter().rposition(|&b| b == b'/');
-            shell.name.drain(..base.map_or(0, |slash| slash + 1));
+            let short = shell.short_name().to_vec();
+            let name = std::mem::replace(&mut shell.name, short);
             complain(shell, (start + &reason).as_bytes());
             complain(shell, b"no job control in this shell");
             shell.name = name;
@@ -284,8 +296,14 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         shell.start_history(!startup.no_editing, &off);
     }
     shell.starting = true;
-    let ready = shell.run_startup_files(startup, login, named_sh);
+    let mut ready = shell.run_startup_files(startup, login, named_sh);
     shell.starting = false;
+    if ready.is_continue() && (startup.debugger || shell.toggles.is(Toggle::ExtDebug)) {
+        ready = shell.run_debugger();
+    }
+    if shell.toggles.is(Toggle::Restricted) {
+        shell.restrict();
+    }
     if shell.bash && shell.option(Opt::History) {
         shell.load_history();
     }

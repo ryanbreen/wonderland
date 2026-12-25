@@ -10,6 +10,7 @@ use crate::{
     pattern::Charset,
     quote,
     shell::{Flow, Opt, Shell, Unwind},
+    toggles::Toggle,
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -67,6 +68,9 @@ pub enum Letters {
 pub enum Own {
     Aliases,
     Argument0,
+    /// The number of arguments of each call, and all of them.
+    ArgumentCounts,
+    Arguments,
     BashOptions,
     Command,
     CallLines,
@@ -104,6 +108,15 @@ pub struct Variable {
     /// It came from the environment, and nothing was assigned to it.
     pub inherited: bool,
     pub own: Option<Own>,
+}
+
+impl Own {
+    /// Whether it cannot be local, and whether it cannot be unset either.
+    pub fn is_fixed(self) -> (bool, bool) {
+        use Own::*;
+        let kept = matches!(self, ArgumentCounts | Arguments | CallLines | Sources);
+        (kept || matches!(self, Functions | Groups), kept)
+    }
 }
 
 impl Variable {
@@ -517,6 +530,11 @@ impl Shell {
                 Value::Map(map)
             }
             Own::Argument0 => Value::Text(self.name.clone()),
+            Own::ArgumentCounts => {
+                let counts = self.argument_stack().map(Vec::len);
+                list(counts.map(|count| count.to_string().into()).collect())
+            }
+            Own::Arguments => list(self.argument_stack().flatten().cloned().collect()),
             Own::BashOptions => Value::Text(self.toggles.names()),
             Own::Command => Value::Text(self.running_command()),
             Own::CallLines => list(self.call_lines()),
@@ -586,6 +604,15 @@ impl Shell {
             Own::Argument0 => self.name = value.to_vec(),
             _ => {}
         }
+    }
+
+    /// The same for a word that the shell has expanded already. With
+    /// `assoc_expand_once`, the subscript of an associative array stays.
+    pub fn given_subscript(&mut self, name: &[u8], text: &[u8]) -> Flow<Bytes> {
+        if self.toggles.is(Toggle::ExpandOnce) && self.is_map(name) {
+            return Ok(text.to_vec());
+        }
+        self.subscript_text(name, text)
     }
 
     /// The text of a subscript in a string such as the operand of `unset`,
@@ -694,7 +721,7 @@ impl Shell {
             });
         };
         let real = self.follow(name).0;
-        let subscript = self.subscript_text(&real, subscript)?;
+        let subscript = self.given_subscript(&real, subscript)?;
         self.place(name, Some(&subscript)).map(Some)
     }
 
@@ -791,8 +818,27 @@ impl Shell {
             let value = self.value(name);
             self.move_trace(value.as_deref());
         }
-        self.follow_history(name);
+        self.notice(name);
         Ok(())
+    }
+
+    /// Follow a variable that has a new value, or none.
+    pub fn notice(&mut self, name: &[u8]) {
+        match name {
+            b"HISTSIZE" | b"HISTFILESIZE" => self.follow_history(name),
+            b"GLOBIGNORE" if self.bash && !self.option(Opt::Privileged) => {
+                self.ignored_names = self.value(name);
+                if self
+                    .ignored_names
+                    .as_ref()
+                    .is_none_or(|own| !own.is_empty())
+                {
+                    let on = self.ignored_names.is_some();
+                    self.toggles.set(Toggle::DotGlob, on);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Whether a variable can change. If it is read-only, that is written.
@@ -817,6 +863,7 @@ impl Shell {
                     | b"BASH_XTRACEFD"
                     | b"HISTSIZE"
                     | b"HISTFILESIZE"
+                    | b"GLOBIGNORE"
             );
             if !watched {
                 variable.export |= all;
