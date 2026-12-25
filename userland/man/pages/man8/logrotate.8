@@ -127,7 +127,7 @@ Wait for the current state writer. Otherwise lock contention exits with status 3
 Explain each decision.
 .TP
 .B \-l, \-\-log FILE
-Write progress to this file, which is emptied first. A new one has mode 0644, less the umask. It can be /dev/stdout. Scripts can write to it as descriptor 3, unless the caller has that open already. With the word syslog, use the system log.
+Write progress to this file, which is emptied first. A new one has mode 0644, less the umask. It can be /dev/stdout, or another link in a folder that only root and the caller can change. Elsewhere it has to be a plain file with one name, so that no other account can have another file emptied. Scripts can write to it as descriptor 3, unless the caller has that open already. With the word syslog, use the system log.
 .SH EXIT STATUS
 0 if all went well, 1 if something was reported, 2 for a wrong option, and 3 if the state file cannot be opened or is locked.
 .SH LIMITS
@@ -139,7 +139,7 @@ As in the reference, the folders on the way to olddir are not checked. When root
 .PP
 The account of su loses the groups of the caller. In the reference it keeps them, so that createolddir can name the group of root there, and not here.
 .PP
-A log that is not a regular file is refused.
+A log that is not a regular file is refused. So is a link for \-\-log in a folder that another account can change, which the reference follows.
 A block with a wrong line is always skipped, also where the reference goes on.
 include is refused inside a block.
 .SH SEE ALSO

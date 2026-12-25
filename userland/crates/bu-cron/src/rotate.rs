@@ -1541,19 +1541,60 @@ impl Runner<'_> {
     }
 }
 /// The file of --log, which scripts get as descriptor 3 unless the caller has
-/// something of its own open there. The caller named it, so it can be /dev/stdout or
-/// another link, as after `>` in a shell.
+/// something of its own open there. It can be /dev/stdout or another link, as after `>` in
+/// a shell. But where another account can change what the name stands for, it has to be a
+/// plain file with one name, or that account could have any file of root emptied.
 fn log_file(path: &OsStr) -> io::Result<File> {
-    let file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o644)
-        .open(path)?;
+    let mut path = PathBuf::from(path);
+    let mut links = 0;
+    let file = loop {
+        let mut options = OpenOptions::new();
+        options.write(true).create(true).mode(0o644);
+        let folder = path.parent().filter(|p| !p.as_os_str().is_empty());
+        let folder = folder.unwrap_or(Path::new(".")).canonicalize()?;
+        if !own_folder(&folder)? {
+            if fs::symlink_metadata(&path).is_ok_and(|m| m.is_symlink()) {
+                let text = "a link in a folder that another account can change";
+                return Err(io::Error::other(text));
+            }
+            let flags = bu_sys::OpenFlags::NOFOLLOW | bu_sys::OpenFlags::NONBLOCK;
+            let file = options
+                .truncate(false)
+                .custom_flags(flags as i32)
+                .open(&path)?;
+            regular(&file)?;
+            file.set_len(0)?;
+            break file;
+        }
+        match fs::read_link(&path) {
+            // A link of proc(5) is an open file, and its text need not be a path.
+            Ok(target) if !folder.starts_with("/proc") => path = folder.join(target),
+            _ => break options.truncate(true).open(&path)?,
+        }
+        links += 1;
+        if links > 40 {
+            return Err(io::Error::other("too many levels of symbolic links"));
+        }
+    };
     if file.as_raw_fd() == 3 {
         bu_sys::launch::inherit(3, false)?;
     }
     Ok(file)
+}
+/// Whether only root and the caller can change the names in a folder, whose path has no
+/// links, and lead that path elsewhere.
+fn own_folder(folder: &Path) -> io::Result<bool> {
+    let caller = bu_sys::user_ids().1;
+    for (at, folder) in folder.ancestors().enumerate() {
+        let m = fs::metadata(folder)?;
+        let others = m.mode() & 0o002 != 0 || m.mode() & 0o020 != 0 && m.gid() != 0;
+        // In a sticky folder nobody moves the names of others, but anybody can add some.
+        let kept = !others || at > 0 && m.mode() & 0o1000 != 0;
+        if !kept || ![0, caller].contains(&m.uid()) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 impl Options<'_> {
     /// Rotate what is due. The result is the exit status.
@@ -1874,6 +1915,35 @@ mod tests {
         assert_eq!(mode("file"), mode("other") & 0o644);
         log_file(file.as_os_str()).unwrap();
         assert_eq!(fs::read(&link).unwrap(), b"");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Another account can put a link into this folder, and the file it leads to stays.
+    #[test]
+    fn the_file_of_log_is_no_link_of_another_account() {
+        let root = folder("foreign");
+        let shared = root.join("shared");
+        fs::create_dir(&shared).unwrap();
+        let (kept, log) = (root.join("kept"), shared.join("log"));
+        fs::write(&kept, "text").unwrap();
+        for mode in [0o777, 0o1777] {
+            fs::set_permissions(&shared, fs::Permissions::from_mode(mode)).unwrap();
+            std::os::unix::fs::symlink(&kept, &log).unwrap();
+            // A link of ours that leads to theirs is no better.
+            let ours = root.join("ours");
+            std::os::unix::fs::symlink("shared/log", &ours).unwrap();
+            assert!(log_file(log.as_os_str()).is_err());
+            assert!(log_file(ours.as_os_str()).is_err());
+            fs::remove_file(&log).unwrap();
+            fs::hard_link(&kept, &log).unwrap();
+            assert!(log_file(log.as_os_str()).is_err());
+            assert_eq!(fs::read(&kept).unwrap(), b"text");
+            fs::remove_file(&log).unwrap();
+            log_file(ours.as_os_str()).unwrap();
+            assert!(log.is_file());
+            fs::remove_file(&log).unwrap();
+            fs::remove_file(ours).unwrap();
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

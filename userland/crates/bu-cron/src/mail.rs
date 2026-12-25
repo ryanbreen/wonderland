@@ -13,6 +13,12 @@ pub fn safe(recipient: &[u8]) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"@!:%+-._,/=".contains(c))
 }
 
+/// Whether the mailer takes this for a recipient and not for an option. The reference asks
+/// no more of the name of an account, which can start with an underscore.
+pub fn named(recipient: &[u8]) -> bool {
+    recipient.first().is_some_and(|c| *c != b'-')
+}
+
 pub struct Message<'a> {
     pub env: &'a Env,
     pub to: &'a [u8],
@@ -131,8 +137,9 @@ mod tests {
         for ok in [&b"root"[..], b"a,b", b"x@example.test"] {
             assert!(safe(ok));
         }
-        for bad in [&b"-x"[..], b"a b", b"a;b", b""] {
+        for bad in [&b"-x"[..], b"a b", b"a;b", b"_x", b""] {
             assert!(!safe(bad));
         }
+        assert!(named(b"_x") && !named(b"-x") && !named(b""));
     }
 }

@@ -188,7 +188,8 @@ pub fn tell(quiet: bool, message: &str) {
 const MAILER: &str = "/usr/sbin/sendmail";
 /// Mail what a job wrote to MAILTO, or to the account that runs anacron.
 fn deliver(job: &Job, mut output: File, to: &[u8], user: &str) -> io::Result<()> {
-    if !mail::safe(to) || !Path::new(MAILER).exists() {
+    // The reference checks no address here.
+    if !mail::named(to) || !Path::new(MAILER).exists() {
         return Err(io::Error::other("no mail address or no mail program"));
     }
     let host = bu_sys::system_fields()?[1].clone();
