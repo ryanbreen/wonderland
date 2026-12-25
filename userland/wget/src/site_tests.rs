@@ -471,6 +471,7 @@ fn another_try_sends_a_pipe_the_rest() {
         let length = body.len();
         format!("HTTP/1.1 200 OK\r\nETag: \"1\"\r\nContent-Length: {length}\r\n\r\n{body}")
     };
+    let endless = |body: &str| format!("HTTP/1.1 200 OK\r\nETag: \"1\"\r\n\r\n{body}");
     let cut = whole("abcdef").replace("def", "");
     let part = |fields: &str| format!("{PART}{fields}\r\n\r\ndef");
     let path = std::env::temp_dir().join(format!("wget-pipe-{}", std::process::id()));
@@ -485,6 +486,9 @@ fn another_try_sends_a_pipe_the_rest() {
         // Another file has that name now.
         (&cut, whole("abXdef"), true, 4, "abc"),
         (&cut, whole("ab"), true, 4, "abc"),
+        // This reply has no length, so its size shows at the end.
+        (&cut, endless("abcdef"), true, 0, "abcdef"),
+        (&cut, endless("abcdefg"), true, 4, "abcdefg"),
         (&cut, whole("abcdef").replace("\"1", "\"2"), true, 4, "abc"),
         (
             &cut,
@@ -1113,6 +1117,75 @@ fn a_changed_page_replaces_no_original_and_never_looks_current() {
         assert!(site.read("page.html").contains("/2"), "{args}");
         assert_eq!(site.read(first), "mine", "{args}");
     }
+}
+
+/// Site where each request for the page gets the next of these.
+fn versions(pages: &'static [&'static str]) -> Site {
+    let turn = std::cell::Cell::new(0);
+    Site::new(move |line, _| {
+        if line != "GET /page.html" {
+            return status("404 Not Found", "");
+        }
+        let at = turn.get();
+        turn.set(at + 1);
+        let time = format!("\r\nLast-Modified: Fri, 02 Jan 2026 03:04:{at:02} GMT\r\n\r\n");
+        html(pages[at.min(pages.len() - 1)]).replacen("\r\n\r\n", &time, 1)
+    })
+}
+#[test]
+fn a_walk_asks_for_nothing_twice() {
+    for (links, last) in [
+        ("<a href=/p>1</a><a href=/p/>2</a>", "GET /p"),
+        ("<a href=/p/>1</a><a href=/p>2</a>", "GET /p/"),
+    ] {
+        let site = Site::new(move |line, _| match line {
+            "GET /" => html(&format!("{links}<a href=/robots.txt>r</a>")),
+            "GET /robots.txt" => html("Disallow:").replace("html", "plain"),
+            "GET /p" => status("301 Moved", "Location: /p/\r\n"),
+            "GET /p/" => html("page"),
+            _ => status("404 Not Found", ""),
+        });
+        let url = format!("http://{}/", site.origin);
+        assert_eq!(wget(&["-qrk", &url]), 0);
+        let mut lines = site.lines();
+        assert_eq!(lines[..3], ["GET /", "GET /robots.txt", last]);
+        lines.sort();
+        assert_eq!(lines, ["GET /", "GET /p", "GET /p/", "GET /robots.txt"]);
+        // Both links lead to the page, which is there once.
+        let page = site.read("index.html");
+        let names = std::fs::read_dir(site.dir()).unwrap().count();
+        assert_eq!((page.matches("\"p").count(), names), (2, 3), "{page}");
+        assert!(!site.dir().join("p/index.html").exists() || !page.contains("\"p\""));
+    }
+}
+#[test]
+fn an_original_that_is_gone_hides_no_other() {
+    let site = versions(&["<a href=/1>", "<a href=/2>", "<a href=/3>"]);
+    let dir = format!("-P{}", site.origin);
+    let url = format!("http://{}/page.html", site.origin);
+    let run = || assert_eq!(wget(&["-qNkK", "-nH", &dir, &url]), 0);
+    run();
+    run();
+    std::fs::remove_file(site.dir().join("page.html.orig")).unwrap();
+    run();
+    // The time of the second page went out, and not that of its converted one.
+    let since = "If-Modified-Since: Fri, 02 Jan 2026 03:04:01 GMT";
+    assert_eq!(site.fields().matches(since).count(), 1);
+    assert_eq!(site.read("page.html.orig.1"), "<a href=/2>");
+    assert_eq!(site.read("page.html.orig.2"), "<a href=/3>");
+}
+#[test]
+fn the_last_original_is_that_of_the_page() {
+    let site = versions(&["<a href=/1>", "<a href=/2>", "<a href=/1>"]);
+    let url = format!("http://{}/page.html", site.origin);
+    for _ in 0..4 {
+        assert_eq!(wget(&["-qrkK", "-l1", &url]), 8);
+    }
+    let from = site.lines().len();
+    assert_eq!(wget(&["-qrkKnc", "-l1", &url]), 8);
+    assert_eq!(site.lines()[from..], ["GET /robots.txt", "GET /1"]);
+    assert_eq!(site.read("page.html.orig.2"), "<a href=/1>");
+    assert!(!site.dir().join("page.html.orig.3").exists());
 }
 
 #[test]

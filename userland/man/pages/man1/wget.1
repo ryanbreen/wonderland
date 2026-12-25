@@ -103,7 +103,9 @@ run still follows the links of that file if its name ends in .html, .htm, or
 final slash it does ask an HTTP server, for the type of the page and for the URL
 that the links start from. With
 .B \-O
-the run ends with status 1.
+the run ends with status 1. GNU wget forgets this option when
+.B \-k
+is there too, and gets every file again.
 .TP
 .BI "\-\-backups" [=N]
 Move a file that exists to FILE.1 before writing it again, and FILE.1 to
@@ -296,7 +298,8 @@ together for a single URL only.
 Compare sizes and modification times and request changed files.
 For HTTP, send If-Modified-Since when a local copy exists. With
 .B \-\-no\-if\-modified\-since
-a HEAD request asks for the time and the size instead.
+a HEAD request asks for the time and the size instead. A recursive run follows the links
+of a page that is here already in either case. GNU wget does so only with that option.
 A combined output file disables timestamping.
 .TP
 .BI "\-\-user=" NAME ", \-\-password=" WORD
@@ -466,6 +469,7 @@ k, m, g, and t stand for powers of 1024. Use 0 or inf for no limit.
 Follow same-origin links to depth five and create directories under
 the server name. Scan href, src, and CSS url() references.
 After a redirect from HTTP to HTTPS on the same host, accept links to both.
+What came already is not asked for again, also when a redirect led to it.
 A reply without a media type counts as an HTML page.
 For FTP, walk Unix-style listings.
 .IP
@@ -509,10 +513,11 @@ added goes from this name, so the original of page.html is page.orig if the URL 
 in page. GNU wget does this with .html, and drops the dot after .css.
 .IP
 An original never replaces a file. If something has the name already, such as the
-original of an earlier run or a page.orig that is the user's, it gets the next free one of
-page.html.orig, page.html.orig.1, and so on. A page that is the same as a file with one of
+original of an earlier run or a page.orig that is the user's, it gets the next one of
+page.html.orig, page.html.orig.1, and so on. A page that is the same as the last file with
 these names, and no older than that file, gets no other original. So the original of each
-version of a page stays until the user removes it, where GNU wget writes over the one file.
+version of a page stays until the user removes it, and that of the page is the last one,
+where GNU wget writes over the one file.
 .IP
 .B \-N
 goes by an original only if there is one file with these names and it is no newer than

@@ -148,8 +148,12 @@ struct Job<'a> {
     rules: HashMap<Vec<u8>, Vec<u8>>,
     /// The URLs that --spider found to lead nowhere.
     broken: table::Table<()>,
-    /// A walk takes the files that an earlier one of this run got.
+    /// The run keeps its files and walks, so it asks for none of them twice.
+    remembers: bool,
+    /// A walk takes the files that an earlier one of this run got, with their links.
     shares: bool,
+    /// How many walks began.
+    walks: usize,
     /// The URL as the user gave it, before --use-askpass filled in a login.
     typed: Option<Url>,
 }
@@ -168,7 +172,9 @@ impl<'a> Job<'a> {
             accounts: Vec::new(),
             rules: HashMap::new(),
             broken: table::Table::default(),
+            remembers: false,
             shares: false,
+            walks: 0,
             typed: None,
         }
     }
@@ -351,6 +357,7 @@ impl<'a> Job<'a> {
     }
     fn walk(&mut self, root: Url) {
         let mut walk = spider::Walk::new(root);
+        self.walks += 1;
         while let Some((url, page, depth)) = walk.next(self.opt) {
             if self.over() {
                 return;
@@ -375,12 +382,16 @@ impl<'a> Job<'a> {
         let reads = walk.reads(opt, depth);
         let login = self.login(url);
         let earlier = self.saved.earlier(url, &login, opt);
-        if let Some((name, page)) = earlier.filter(|_| self.shares) {
+        // This walk has the links of what it got itself.
+        let known = |(walk, new): (usize, bool)| walk == self.walks || self.shares && new;
+        if let Some((place, (own, _))) = earlier.filter(|(_, walk)| known(*walk)) {
+            let name = opt.placed(&place.dirs, &place.name);
             opt.trace(format_args!(
                 "Already downloaded \"{}\", reusing it from \"{name}\".\n",
                 show(url)
             ));
-            return match page.filter(|_| reads) {
+            let reads = reads && own != self.walks;
+            return match reads.then(|| self.saved.links(&place, opt)).flatten() {
                 Some((base, links)) => self.lead(walk, base, links, depth, &name),
                 None => Ok(()),
             };
@@ -654,8 +665,9 @@ impl<'a> Job<'a> {
         spider::begin_log(opt)?;
         opt.open_hsts();
         let many = urls.len() != 1 || opt.walks();
-        let stay = !opt.checks() && !opt.delete && opt.output.is_none();
-        self.shares = opt.walks() && stay && (urls.len() > 1 || opt.input.is_some());
+        self.remembers = opt.walks() && !opt.checks() && !opt.delete;
+        let several = urls.len() > 1 || opt.input.is_some();
+        self.shares = self.remembers && several && opt.output.is_none();
         for arg in urls {
             self.fetch(arg.as_bytes())?
         }

@@ -3893,6 +3893,7 @@
     {"id": "site-list-japanese", "argv": ["-q", "-O", "-", "--local-encoding=ISO-2022-JP", "-i", {"hex": "687474703a2f2f3132372e302e302e313a32393431372f6563686f2f1b244234413b7a1b2842"}], "source": "gnu", "env": {"LOOPBACK_PEER": "1"}},
     {"id": "site-list-chinese", "argv": ["-q", "-O", "-", "--local-encoding=GB18030", "-i", {"hex": "687474703a2f2f3132372e302e302e313a32393431372f6563686f2fbaba81308130"}], "source": "gnu", "env": {"LOOPBACK_PEER": "1"}},
     {"id": "site-places-japanese", "argv": ["-q", "-k", "http://127.0.0.1:29417/japanese-places"], "source": "gnu", "tree": ["japanese-places"], "env": {"LOOPBACK_PEER": "1"}},
-    {"id": "site-letters-japanese-lowercase", "argv": ["-q", "-r", "-nH", "--local-encoding=ISO-2022-JP", "--restrict-file-names=lowercase", "http://127.0.0.1:29417/japanese-meta"], "source": "gnu", "tree": ["japanese-meta", "files", "files/\u001b$B4A;z\u001b(B"], "env": {"LOOPBACK_PEER": "1"}}
+    {"id": "site-letters-japanese-lowercase", "argv": ["-q", "-r", "-nH", "--local-encoding=ISO-2022-JP", "--restrict-file-names=lowercase", "http://127.0.0.1:29417/japanese-meta"], "source": "gnu", "tree": ["japanese-meta", "files", "files/\u001b$B4A;z\u001b(B"], "env": {"LOOPBACK_PEER": "1"}},
+    {"id": "site-moved", "argv": ["-nv", "-r", "-nd", "-k", "http://127.0.0.1:29417/site/moved.html"], "source": "gnu", "tree": ["moved.html", "old"], "env": {"LOOPBACK_PEER": "1", "BTEST_TIME": "1"}}
   ]
 }

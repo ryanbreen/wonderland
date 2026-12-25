@@ -2,7 +2,8 @@
 //! nothing on disk changes before there is something to write.
 use super::*;
 use std::{
-    collections::HashMap,
+    cell::RefCell,
+    collections::{hash_map, HashMap},
     os::unix::{ffi::OsStringExt, fs::PermissionsExt},
 };
 
@@ -41,11 +42,48 @@ pub(super) fn entry<'a>(parent: &'a Option<File>, name: &'a OsStr) -> Entry<'a> 
         name: Path::new(name),
     }
 }
-/// The files that -K can have kept of a page, and the name for another. What -E
-/// added goes, so that page.html comes from page.orig. If something has a name of
-/// these already, page.html.orig is next, and then numbers follow. Any of them can
+/// The names in the directories that this run looked for originals in. One removed
+/// by hand leaves a gap in the numbers, so only the whole directory has them all.
+#[derive(Default)]
+pub(super) struct Listing(RefCell<HashMap<(u64, u64), Vec<OsString>>>);
+impl Listing {
+    /// Read the directories again when they are needed next.
+    pub fn forget(&self) {
+        self.0.borrow_mut().clear()
+    }
+    /// The numbers of the files with this name and a number, in order.
+    fn numbers(&self, parent: &Option<File>, name: &OsStr) -> Vec<u64> {
+        let find = || -> Result<Vec<u64>> {
+            let dir = entry(parent, OsStr::new(".")).open_component(false)?;
+            let mut known = self.0.borrow_mut();
+            let names = match known.entry(identity(&dir)?) {
+                hash_map::Entry::Occupied(names) => names.into_mut(),
+                hash_map::Entry::Vacant(place) => {
+                    let mut names = bu_sys::directory_names(&dir)?;
+                    names.retain(|name| name.as_bytes().windows(6).any(|w| w == b".orig."));
+                    names.sort();
+                    place.insert(names)
+                }
+            };
+            let start = [name.as_bytes(), b"."].concat();
+            let first = names.partition_point(|own| own.as_bytes() < &start[..]);
+            let numbers = names[first..]
+                .iter()
+                .map_while(|own| own.as_bytes().strip_prefix(&start[..]))
+                .filter_map(|number| std::str::from_utf8(number).ok()?.parse::<u32>().ok());
+            let mut numbers = Vec::from_iter(numbers.map(u64::from));
+            numbers.sort_unstable();
+            Ok(numbers)
+        };
+        find().unwrap_or_default()
+    }
+}
+/// The files that -K can have kept of a page, oldest first, and the name for another.
+/// What -E added goes, so that page.html comes from page.orig. If something has a name
+/// of these already, page.html.orig is next, and then numbers follow. Any of them can
 /// be a file that is no original.
 pub(super) fn originals(
+    listing: &Listing,
     parent: &Option<File>,
     name: &OsStr,
     added: bool,
@@ -57,14 +95,20 @@ pub(super) fn originals(
     let short = cut.into_iter().flatten().next().filter(|_| added);
     let short = short.map(named);
     let mut kept = Vec::from_iter(short.clone().filter(there));
-    let mut free = named(name);
-    for index in 1.. {
-        if !there(&free) {
-            break;
+    let whole = named(name);
+    let mut next = 0;
+    for index in [0].into_iter().chain(listing.numbers(parent, &whole)) {
+        // Those that came since the directory was read follow without a gap.
+        for index in next.max(index).. {
+            let own = numbered(&whole, index);
+            if !there(&own) {
+                break;
+            }
+            kept.push(own);
+            next = index + 1;
         }
-        kept.push(free);
-        free = numbered(&named(name), index);
     }
+    let free = numbered(&whole, next);
     let free = short.filter(|_| kept.is_empty()).unwrap_or(free);
     (kept, free)
 }
@@ -182,6 +226,8 @@ struct Onward<'a> {
     taken: &'a mut Taken,
     /// What the server sent again so far, while it is not all of that.
     again: Option<Taken>,
+    /// The size that the file has to have in the end, if a reply told it.
+    whole: Option<u64>,
 }
 impl Write for Onward<'_> {
     fn write(&mut self, data: &[u8]) -> Result<usize> {
@@ -202,8 +248,8 @@ impl Write for Onward<'_> {
         Ok(n)
     }
     fn flush(&mut self) -> Result<()> {
-        // The file is shorter now.
-        if self.again.is_some() {
+        // The file has another size now.
+        if self.again.is_some() || self.whole.is_some_and(|size| size != self.taken.size) {
             return Err(changed());
         }
         self.out.flush()
@@ -551,7 +597,7 @@ impl Target {
         entry(&self.parent, &self.whole()).remove(false)
     }
     fn originals(&self, opt: &Options) -> Vec<OsString> {
-        let kept = || originals(&self.parent, &self.name, self.added).0;
+        let kept = || originals(&opt.listing, &self.parent, &self.name, self.added).0;
         opt.backup.then(kept).unwrap_or_default()
     }
     /// The file as it came, if -k -K changed it. -k writes the page after that, so
@@ -820,6 +866,9 @@ impl Target {
         let lead = if append { 0 } else { self.lead };
         if self.onward {
             let again = !append && self.taken.size > 0;
+            // The first reply can have told a size, where this one did not.
+            let size = self.version[2].as_ref().filter(|_| again);
+            let size = size.and_then(|size| std::str::from_utf8(size).ok()?.parse::<u64>().ok());
             let onward = Onward {
                 out: match output {
                     Some(file) => Box::new(file),
@@ -827,6 +876,7 @@ impl Target {
                 },
                 taken: &mut self.taken,
                 again: again.then(Taken::default),
+                whole: size.map(|size| size.saturating_sub(self.lead)),
             };
             return Box::new(Later(onward, lead));
         }

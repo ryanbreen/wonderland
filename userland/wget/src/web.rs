@@ -536,8 +536,8 @@ impl<'a> Fetch<'_, '_, 'a> {
     }
     /// Note the file for links that lead to it.
     fn note(&mut self, css: Option<bool>) {
-        let counts = self.opt.converts() || self.job.shares;
-        if counts && !self.target.spare && !self.want.rules {
+        let counts = self.opt.converts() || self.job.remembers;
+        if counts && !self.target.spare {
             let place = convert::Place {
                 dirs: self.target.dirs.clone(),
                 name: self
@@ -553,6 +553,20 @@ impl<'a> Fetch<'_, '_, 'a> {
                 self.job.saved.add(self.opt, urls, place, css);
             }
         }
+    }
+    /// Remember what the file is for the rest of the run. `new` says that all of it
+    /// came now.
+    fn came(&mut self, new: bool) {
+        if self.job.remembers {
+            let path = self.opt.path(&self.target.dirs, &self.target.name);
+            let urls = [&self.first, &self.url].map(|url| (url, self.job.login(url)));
+            self.job.saved.came(path, urls, (self.job.walks, new));
+        }
+    }
+    /// The server has nothing newer than the file.
+    fn stays(&mut self) {
+        self.note(None);
+        self.came(false);
     }
     fn run(&mut self) -> Result<()> {
         let opt = self.opt;
@@ -648,7 +662,7 @@ impl<'a> Fetch<'_, '_, 'a> {
                 "File {name} not modified on server. Omitting download.\n\n"
             ));
             input.skip(reply.head);
-            self.note(None);
+            self.stays();
             return self.reread(None).map(|()| Step::Done);
         }
         if status == 416 && ask.offset > 0 {
@@ -720,6 +734,15 @@ impl<'a> Fetch<'_, '_, 'a> {
             self.verb = b"GET".to_vec();
         }
         self.url = self.job.bare(next);
+        if self.target.nested && self.job.remembers {
+            // The page of a directory that is here already, as /p leads to /p/. In a
+            // file of its own it would be there twice.
+            let login = self.job.login(&self.url);
+            if let Some((place, ..)) = self.job.saved.earlier(&self.url, &login, opt) {
+                self.job.saved.lead(&self.first, place);
+                return Ok(Step::Done);
+            }
+        }
         self.plain = None;
         self.whole = false;
         // Who takes names from a server takes this one too, as in the original.
@@ -845,7 +868,7 @@ impl<'a> Fetch<'_, '_, 'a> {
                 opt.say(format_args!(
                     "Server file no newer than local file {name} -- not retrieving.\n\n"
                 ));
-                self.note(None);
+                self.stays();
                 return self.reread(kind).map(|()| Step::Done);
             }
             Some(_) => {
@@ -865,7 +888,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.opt.say(format_args!(
             "\n    The file is already fully retrieved; nothing to do.\n\n"
         ));
-        self.note(None);
+        self.stays();
         self.reread(kind).map(|()| Step::Done)
     }
 
@@ -956,7 +979,8 @@ impl<'a> Fetch<'_, '_, 'a> {
         let start = if partial { had } else { 0 };
         let whole = rest.map(|n| n + start);
         let marks = [&b"ETag"[..], b"Last-Modified"].map(|name| reply.header(name));
-        self.target.same(whole, marks)?;
+        let size = whole.filter(|_| !opt.ignore_length);
+        self.target.same(size, marks)?;
         let field = reply.header(b"Last-Modified");
         let time = field.and_then(http_date);
         if let (Some(local), Some(time), false) = (self.target.modified, time, partial) {
@@ -967,7 +991,7 @@ impl<'a> Fetch<'_, '_, 'a> {
                     "Server ignored If-Modified-Since header for file {name}.\n\
                      You might want to add --no-if-modified-since option.\n\n"
                 ));
-                self.note(None);
+                self.stays();
                 return self.reread(kind).map(|()| Step::Done);
             }
         }
@@ -1083,11 +1107,7 @@ impl<'a> Fetch<'_, '_, 'a> {
         self.finish(start + size, total.filter(|_| !packed), wire, spent);
         let css = kind.filter(|kind| *kind != Kind::Other);
         self.note(css.map(|kind| kind == Kind::Css));
-        if self.job.shares {
-            let path = opt.path(&self.target.dirs, &self.target.name);
-            let urls = [&self.first, &self.url].map(|url| (url, self.job.login(url)));
-            self.job.saved.came(path, urls);
-        }
+        self.came(true);
         if partial && self.links.is_none() {
             return self.reread(kind).map(|()| Step::Done);
         }

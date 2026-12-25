@@ -280,6 +280,7 @@ pub(super) struct Options {
     /// --remote-encoding.
     pub remote_letters: Option<Charset>,
     pub asked: names::Asked,
+    pub listing: target::Listing,
     pub accept: Vec<Vec<u8>>,
     pub reject: Vec<Vec<u8>>,
     pub accept_pattern: Option<OsString>,
