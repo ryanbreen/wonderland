@@ -89,6 +89,9 @@ pub fn main(program: &'static Program, argv: impl Iterator<Item = OsString>) -> 
         },
         _ => start(&mut shell, words, &startup),
     };
+    // The process ends, so nothing has to be given back piece by piece. That
+    // takes a third of the time of a script with thousands of functions.
+    std::mem::forget(shell);
     ExitCode::from((status & 0xff) as u8)
 }
 
