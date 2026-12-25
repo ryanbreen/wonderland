@@ -15,3 +15,12 @@ declare -r w="keep"
 0
 own new
 keep
+updated
+declare -nx r="new"
+declare -- x="updated"
+declare -n alias="x"
+declare -n r="aliases"
+declare -n q="r"
+declare -n u="v"
+declare -n v="z"
+declare -- z="3"

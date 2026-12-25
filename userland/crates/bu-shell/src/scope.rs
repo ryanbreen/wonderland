@@ -394,9 +394,14 @@ impl Shell {
         result
     }
 
+    /// Those before a call, which has not begun, have no number.
     pub fn exchange_given(&mut self, command: u64) {
+        let depth = self.frames.len();
         let given = self.layers.iter_mut().rev();
-        for layer in given.filter(|layer| command != 0 && layer.command == command) {
+        for layer in given.filter(|layer| match command {
+            0 => layer.depth > depth,
+            _ => layer.command == command,
+        }) {
             let below = layer.hidden.take();
             layer.hidden = match below {
                 Some(below) => self.variables.insert(layer.name.clone(), below),

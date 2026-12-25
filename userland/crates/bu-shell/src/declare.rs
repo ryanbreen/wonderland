@@ -8,7 +8,9 @@ use crate::{
     parser::{is_name, Parser},
     shell::{Flow, Opt, Shell, Unwind, Value, Variable},
     toggles::Toggle,
-    variables::{outside, split_reference, Item, Key, Letters, Own, Place, CIRCULAR},
+    variables::{
+        outside, split_reference, Item, Key, Letters, Own, Place, CIRCULAR, MOST_REFERENCES,
+    },
 };
 
 /// What the letters ask for.
@@ -445,13 +447,18 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
         shell.error(&[&start[..], b"': not a valid identifier"].concat());
         return Ok(false);
     };
-    let reference = wanted.has(b'n') || wanted.drops(b'n');
+    let mut reference = wanted.has(b'n') || wanted.drops(b'n');
     // Where the function has a reference of that name, its target becomes local,
-    // and the variable of the caller stays as it is.
-    let leads = wanted.local
+    // and the variable of the caller stays as it is. One that leads to a
+    // reference from outside is itself what changes.
+    let mut leads = wanted.local
         && !reference
         && shell.has_own(&operand.name)
         && shell.is_reference(&operand.name);
+    let itself = leads && shell.leads_outside(&operand.name);
+    if itself {
+        (reference, leads) = (true, false);
+    }
     if leads {
         operand.name = match shell.follow(&operand.name) {
             // One to itself takes the value.
@@ -510,6 +517,9 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
         Some((true, false)) if wanted.has(b'A') => "cannot convert indexed to associative array",
         Some((true, true)) if wanted.has(b'a') => "cannot convert associative to indexed array",
         Some((true, _)) if wanted.has(b'n') => "reference variable cannot be an array",
+        Some((false, _)) if itself && (wanted.has(b'a') || wanted.has(b'A')) => {
+            "reference variable cannot be an array"
+        }
         Some((true, _)) if wanted.drops(b'a') || wanted.drops(b'A') => {
             "cannot destroy array variables in this way"
         }
@@ -519,7 +529,14 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
         wanted.says(shell, name, reason);
         return Ok(false);
     }
-    if wanted.has(b'n') && !refers(shell, wanted, &operand) {
+    if itself {
+        // The value goes on with the name that the reference had.
+        if let (Given::Text(text), true) = (&mut operand.value, operand.append) {
+            let before = shell.variables.get(name).and_then(Variable::text);
+            text.splice(0..0, before.cloned().unwrap_or_default());
+        }
+    }
+    if (wanted.has(b'n') || itself) && !refers(shell, wanted, &operand) {
         return Ok(false);
     }
     let name = operand.name;
@@ -575,7 +592,7 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     variable.letters = variable.letters.filter(|letters| !dropped(*letters));
     match operand.value {
         Given::Nothing => {}
-        Given::Text(text) if wanted.has(b'n') => variable.value = Value::Text(text),
+        Given::Text(text) if wanted.has(b'n') || itself => variable.value = Value::Text(text),
         Given::Text(mut text) => {
             let integer = variable.integer;
             // The value can use what the subscript changes.
@@ -825,6 +842,23 @@ impl Shell {
             return Some(make(variable));
         }
         self.with_variable(name, make)
+    }
+
+    /// Whether a reference of the function that runs leads to one that it does
+    /// not have itself.
+    fn leads_outside(&self, name: &[u8]) -> bool {
+        let mut now = name;
+        for _ in 0..MOST_REFERENCES {
+            let text = self.variables.get(now).and_then(Variable::text);
+            match text.and_then(|text| split_reference(text)) {
+                Some((next, None)) if next != now && self.is_reference(next) => now = next,
+                _ => return false,
+            }
+            if !self.has_own(now) {
+                return true;
+            }
+        }
+        false
     }
 
     /// `local -n name=name` refers to the variable outside every function,

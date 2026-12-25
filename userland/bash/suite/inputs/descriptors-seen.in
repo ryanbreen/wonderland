@@ -1,0 +1,48 @@
+# Which descriptors each part of a command has. Each part writes its name to its standard error and
+# to 4, and a line shows what came to the files that these were, and to the file of the command.
+# The assignments and the trace have those from before, whatever the command is.
+parts='as arg word ps4 prog body dot two exit name trace'
+echo 'echo "<$1>" >&2; echo "<$1>" >&4' > see
+echo 'v=$(see as) see dot 4>&-' > dot
+see() { bash see "$1"; }
+place() { see word; echo file; }
+f() { see body; }
+g() { v=$(see as) see two 4>&-; }
+show() {
+  local file text part all
+  for file in out err four file; do
+    text=$(< $file)
+    all=
+    for part in $parts; do
+      [[ $text == *"<$part>"* ]] && all+=" $part"
+    done
+    [[ $file$all != file ]] && printf '  %s:%s' $file "$all"
+    : > $file
+  done
+  echo
+}
+run() {
+  printf '%s\n' "$1"
+  eval "($1; :)" 3>&- >> out 2>> err 4>> four < /dev/null
+  show
+  eval "(PS4='<trace> \$(see ps4)'; set -x; $1; :)" 3>&- >> out 2>> err 4>> four < /dev/null
+  show
+}
+for command in 'bash see prog' 'command bash see prog' f 'eval "see body"' ': $(see arg)' nosuch '. ./dot' 'exec bash see prog'; do
+  for change in '4>&-' '2>&1' '2>> file' '2>> file > $(place) 4>&-' '2>> file < missing'; do
+    run "v=\$(see as) $command $change"
+  done
+done
+run g
+run 'g 2>> file'
+run '{ g; } 2>&1 4>&-'
+run 'v=$(see as) f 2>&1 4>&- & wait'
+run 'v=$(see as) bash see prog 2>&1 4>&- | cat >> file'
+run 'v=$(see as) f 2>&1 4>&- | cat >> file'
+run '(v=$(see as) f 4>&-) 2>> file'
+run 'v=$(see as) 4>&- 2>> file'
+run 'v=$(v=$(see as) see prog 2>&1 4>&-)'
+run 'v=${none?<name>} bash see prog 2>> file'
+run 'v=${none?<name>} f 2>> file'
+run 'trap "see exit" EXIT; v=$(see as) bash see prog 4>&-'
+run 'trap "see exit" EXIT; v=$(see as) exit 2>> file'

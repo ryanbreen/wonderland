@@ -245,6 +245,7 @@
     {"id": "ulimit-all", "source": "gnu", "argv": []},
     {"id": "ulimit-empty", "argv": [], "source": "gnu"},
     {"id": "redirections-in-child", "argv": [], "source": "gnu"},
+    {"id": "descriptors-seen", "argv": [], "source": "gnu"},
     {"id": "background-lists", "argv": [], "source": "gnu"},
     {"id": "signals-in-substitutions", "argv": [], "source": "gnu", "fixture": "starts"},
     {"id": "start-environment", "argv": [], "source": "gnu"},

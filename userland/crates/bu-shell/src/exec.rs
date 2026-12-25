@@ -1790,43 +1790,9 @@ impl Shell {
         if assignments.is_empty() && (lookup == Lookup::All || !self.bash) {
             self.trace_command(&words)?;
         }
-        // The keyboard can interrupt a child that waits to open a FIFO, but
-        // not an interactive shell. In bash, what the redirections of a
-        // program expand never reaches the shell.
-        let plain = redirects.iter().all(Redirect::is_plain);
-        let in_child = matches!(run, Run::File)
-            && if plain {
-                self.interactive && assignments.is_empty()
-            } else {
-                self.bash
-            };
-        let (own, later) = redirects.split_at(if in_child { 0 } else { redirects.len() });
-        // The redirections come first. They do not see the assignments, whose
-        // expansions do not run if a redirection fails. Those of a built-in or
-        // a function in a pipeline count as inside it, unlike the assignments.
-        let outside = std::mem::take(&mut self.outside);
-        let opened = self.redirect(own)?;
-        self.outside = outside;
-        if !opened {
-            self.status = FAILURE.into();
-            return if special { Err(Unwind::Abort) } else { Ok(()) };
-        }
-        let settles = std::mem::take(&mut self.settles);
-        if settles {
-            if assignments.is_empty() {
-                self.keep(scope);
-            }
-            if matches!(run, Run::File) || words[0] == b"command" {
-                self.traps.passes = false;
-            } else if self.traps.passes {
-                self.traps.unmute();
-            }
-        }
         let assignments = if assignments.is_empty() {
             None
         } else {
-            // The trace of these goes to the standard error from before.
-            self.settles = settles;
             let calls = matches!(run, Run::Function(_));
             self.commands += u64::from(!calls);
             Some(Before {
@@ -1844,9 +1810,9 @@ impl Shell {
         let outer = (lookup == Lookup::All).then(|| std::mem::replace(&mut self.given, given));
         let builtin = matches!(run, Run::Builtin(_));
         let in_builtin = std::mem::replace(&mut self.in_builtin, builtin);
-        let redirected = !own.is_empty();
+        let redirected = !redirects.is_empty();
         self.redirected += usize::from(redirected);
-        let result = self.run_with(&words, assignments.as_ref(), scope, run, later, tail);
+        let result = self.run_with(&words, assignments.as_ref(), run, redirects, tail);
         self.redirected -= usize::from(redirected);
         self.in_builtin = in_builtin;
         // For `command exec` the redirections belong to `command`.
@@ -1902,43 +1868,98 @@ impl Shell {
             .then(|| toggles.map(|toggle| (toggle, self.toggles.is(toggle))))
     }
 
-    /// Run a command after its redirections from `scope` on. `later` holds
-    /// those that its own process makes.
+    /// Make the assignments before a command and its redirections, and run it.
+    ///
+    /// In bash the assignments come first. So what they expand, their trace,
+    /// and their messages have the descriptors from before the command, whatever
+    /// that is, and they are made also when a redirection fails. The redirections
+    /// come after the trace of the command. Each one has the descriptors that
+    /// those before it made, and none sees the assignments. Those of a program
+    /// are made by its own process, so that the shell writes how it died, and
+    /// runs a trap, with its own. No copy that the shell keeps of a descriptor
+    /// is ever there for a process, or for a script to name.
+    ///
+    /// In `psh` the redirections come first, as POSIX says, and an assignment
+    /// has them. Only the trace goes to the standard error from before.
     fn run_with(
         &mut self,
         words: &[Bytes],
         assignments: Option<&Before>,
-        scope: usize,
         run: Run,
-        later: &[Redirect],
+        redirects: &[Redirect],
         tail: bool,
     ) -> Flow {
-        if let Some(assignments) = assignments {
+        let scope = self.saved.len();
+        let program = matches!(run, Run::File);
+        let command = assignments.map_or(0, |before| before.command);
+        let special = matches!(run, Run::Builtin(builtin) if builtin.special);
+        // The keyboard can interrupt a child that waits to open a FIFO, but
+        // not an interactive shell.
+        let plain = self.interactive && redirects.iter().all(Redirect::is_plain);
+        let in_child = program && (self.bash || plain && assignments.is_none());
+        let (own, later) = redirects.split_at(if in_child { 0 } else { redirects.len() });
+        let settles = std::mem::take(&mut self.settles);
+        if self.bash {
+            if settles {
+                if program || words[0] == b"command" {
+                    self.traps.passes = false;
+                } else if self.traps.passes {
+                    self.traps.unmute();
+                }
+            }
+            if let Some(assignments) = assignments {
+                self.assign_before(words, assignments, program, special)?;
+            }
+        }
+        // Those of a built-in or a function in a pipeline count as inside it,
+        // unlike the assignments.
+        let outside = std::mem::take(&mut self.outside);
+        let hidden = if assignments.is_some() { own } else { &[] };
+        let opened = if hidden.is_empty() {
+            self.redirect(own)
+        } else {
+            self.without_given(command, |shell| shell.redirect(own))
+        };
+        self.outside = outside;
+        if !opened? {
+            self.status = FAILURE.into();
+            let ends = special && !self.lenient();
+            return if ends { Err(Unwind::Abort) } else { Ok(()) };
+        }
+        if let (Some(assignments), false) = (assignments, self.bash) {
             let outer = self.trace_scope.replace(scope);
-            let settles = std::mem::take(&mut self.settles);
-            let special = matches!(run, Run::Builtin(builtin) if builtin.special);
-            self.for_program = matches!(run, Run::File);
-            let inner = std::mem::replace(&mut self.before, self.bash.then_some(scope));
-            let result = self.assign_for(assignments, special);
-            self.before = inner;
-            self.for_program = false;
-            let result = result.and_then(|()| self.trace_command(words));
+            let result = self.assign_before(words, assignments, program, special);
             self.trace_scope = outer;
             result?;
-            if settles {
-                self.keep(scope);
-            }
+        }
+        if settles {
+            self.keep(scope);
+        }
+        if assignments.is_some() {
             self.given.lasts = special && !self.lenient();
         }
         self.outside &= matches!(run, Run::File);
         match run {
             Run::Function(function) => self.call(&function, words.to_vec()),
             Run::Builtin(builtin) => self.run_builtin(builtin, words),
-            Run::File => {
-                let command = assignments.map_or(0, |before| before.command);
-                self.run_program(words, command, scope, later, tail)
-            }
+            Run::File => self.run_program(words, command, scope, later, tail),
         }
+    }
+
+    /// Make the assignments before a command, and show it in a trace.
+    fn assign_before(
+        &mut self,
+        words: &[Bytes],
+        assignments: &Before,
+        program: bool,
+        special: bool,
+    ) -> Flow {
+        let assigning = std::mem::replace(&mut self.assigning, true);
+        self.for_program = program;
+        let result = self.assign_for(assignments, special);
+        self.for_program = false;
+        self.assigning = assigning;
+        result.and_then(|()| self.trace_command(words))
     }
 
     #[inline(never)]
@@ -2161,8 +2182,7 @@ impl Shell {
         }
         // This shell itself becomes the command.
         let whole = tail && self.bash && self.from_string && self.subshells == 0;
-        let made = self.trace_scope.is_some_and(|own| self.saved.len() > own);
-        if whole && !self.stays() && redirects.is_empty() && !made {
+        if whole && !self.stays() && redirects.is_empty() {
             self.step_down();
         }
         self.finish_child(|shell| {
@@ -2170,7 +2190,7 @@ impl Shell {
                 shell.exchange_given(command);
                 // The process of a program is no subshell.
                 shell.subshells -= usize::from(stays) + usize::from(outside);
-                let ends = shell.ends.len();
+                let (ends, scope) = (shell.ends.len(), shell.saved.len());
                 let opened = shell.redirect(redirects);
                 // The redirections have opened the names of theirs.
                 shell.ends.truncate(ends);
@@ -2178,6 +2198,7 @@ impl Shell {
                     shell.status = FAILURE.into();
                     return Ok(());
                 }
+                shell.keep(scope);
                 shell.exchange_given(command);
             }
             let handler = shell.functions.get(&b"command_not_found_handle"[..]);

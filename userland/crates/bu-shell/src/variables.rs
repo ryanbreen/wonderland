@@ -20,7 +20,7 @@ use std::{
 };
 
 /// How many name references can lead to one another.
-const MOST_REFERENCES: usize = 32;
+pub const MOST_REFERENCES: usize = 32;
 
 #[derive(Clone, Debug, Default)]
 pub struct Map {
@@ -893,7 +893,7 @@ impl Shell {
                 }
             }
             // One before the name of a program is for that program.
-            b"BASH_COMPAT" if self.trace_scope.is_some() && !self.in_builtin => {}
+            b"BASH_COMPAT" if self.assigning && !self.in_builtin => {}
             b"BASH_COMPAT" if self.bash => {
                 let level = self.value(name).unwrap_or_default();
                 let reason = match &level[..] {
