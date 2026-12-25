@@ -95,7 +95,8 @@ and 2 when the type or the class is unknown.
 .B /etc/resolv.conf
 The servers, the search list, and the options ndots and timeout. A link-local server has its interface
 after it, as in fe80::1%eth0, and host shows it with the number of the interface, as in fe80::1%2.
-A line with an interface that this host does not have is passed over. The original stops there.
+As in the original, host stops when a line names a server that is no address, an interface that
+this host does not have, or a number that is not one.
 The search list is not for a name that ends in a dot.
 .SH EXAMPLES
 .TP

@@ -6,7 +6,9 @@ use crate::names::Set;
 use crate::out::{Json, Paint, Row};
 use crate::save::Saved;
 use crate::{help, Ip};
-use bu_netcfg::kernel::{word, Attrs, Message, Request, APPEND, CREATE, DUMP, EXCLUSIVE, REPLACE};
+use bu_netcfg::kernel::{
+    word, Attrs, Message, Netlink, Request, APPEND, CREATE, DUMP, EXCLUSIVE, REPLACE,
+};
 use bu_netcfg::{invalid, Result};
 
 pub const NEW: u16 = 24;
@@ -356,7 +358,7 @@ impl Ip<'_> {
             if !self.net.netlink() {
                 return Err(unsupported());
             }
-            let list = self.routes(&wanted)?;
+            let list = self.routes(&wanted, "Dump")?;
             self.save(Saved::Routes, &list)
         } else if is("restore") {
             self.restore(Saved::Routes, words)
@@ -511,7 +513,8 @@ impl Ip<'_> {
         }
         Ok(wanted)
     }
-    fn routes(&mut self, wanted: &Wanted) -> Result<Vec<Message>> {
+    /// The routes that pass, for a command that asked for them to do WHAT.
+    fn routes(&mut self, wanted: &Wanted, what: &str) -> Result<Vec<Message>> {
         let list = if self.net.netlink() {
             self.learn()?;
             let mut header = [0; HEADER];
@@ -523,7 +526,20 @@ impl Ip<'_> {
             if let Some(t) = wanted.table {
                 r.u32(TABLE, t);
             }
-            self.ask(r)?
+            let answer = self.net.ask(Netlink::Route, r)?;
+            match &answer.error {
+                // A network namespace has no tables until its first route. As
+                // in the original, no list of the main one or in a batch
+                // fails for that.
+                Some(e)
+                    if e.errno == 2
+                        && (self.opt.batched || what == "Dump" && wanted.table == Some(MAIN)) =>
+                {
+                    vec![]
+                }
+                Some(e) => return Err(e.refusal_of(what)),
+                None => answer.messages,
+            }
         } else {
             self.fallback_routes()?
         };
@@ -537,7 +553,7 @@ impl Ip<'_> {
     }
     fn route_show(&mut self, mut words: Words) -> Result<()> {
         let wanted = self.route_filter(&mut words)?;
-        for m in self.routes(&wanted)? {
+        for m in self.routes(&wanted, "Dump")? {
             self.route_row(&m, &wanted)?
         }
         self.out.close(self.w)
@@ -562,7 +578,7 @@ impl Ip<'_> {
         }
         self.flush("entries", |ip, first| {
             let mut list = vec![];
-            for m in ip.routes(&wanted)? {
+            for m in ip.routes(&wanted, "Flush")? {
                 if first && ip.opt.stats > 1 {
                     ip.route_row(&m, &wanted)?
                 }

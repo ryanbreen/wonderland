@@ -266,6 +266,8 @@ impl Lookup {
 pub struct Session {
     pub lookup: Lookup,
     pub short: bool,
+    /// Whether the command line that dig shows has +short.
+    pub brief: bool,
     pub yaml: bool,
     pub command: bool,
     pub split: Option<usize>,
@@ -285,11 +287,25 @@ pub struct Session {
     pub found: usize,
     pub batch: Option<Vec<u8>>,
 }
+/// What resolv.conf(5) says of the servers, the waits, and the tries.
+pub fn configured() -> Result<bu_dns::Resolver> {
+    bu_dns::ask::configured(0).map_err(|why| Stop::new(1, why))
+}
+impl Session {
+    pub fn new() -> Result<Self> {
+        let config = configured()?;
+        let mut session = Self::default();
+        session.timeout = config.timeout.map_or(session.timeout, Duration::from_secs);
+        session.lookup.tries = config.attempts.unwrap_or(session.lookup.tries);
+        Ok(session)
+    }
+}
 impl Default for Session {
     fn default() -> Self {
         Self {
             lookup: Lookup::default(),
             short: false,
+            brief: false,
             yaml: false,
             command: true,
             split: None,
@@ -298,7 +314,7 @@ impl Default for Session {
             v4: false,
             v6: false,
             micros: false,
-            timeout: Duration::from_secs(bu_dns::Resolver::load(53).timeout.unwrap_or(5).max(1)),
+            timeout: Duration::from_secs(5),
             ndots: None,
             search: false,
             domain: None,
@@ -767,7 +783,7 @@ impl<'a> Parser<'a> {
         match option {
             "cmd" => self.session.command = on,
             "short" => {
-                self.session.short = on;
+                (self.session.short, self.session.brief) = (on, on);
                 if on {
                     self.session.command = false;
                     let l = self.current();
@@ -885,7 +901,7 @@ impl<'a> Parser<'a> {
                     l.question = false;
                     l.ty = NS;
                     l.type_given = true;
-                    self.session.command = false;
+                    self.session.brief = true;
                 }
             }
             "trace" => {

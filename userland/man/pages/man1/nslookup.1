@@ -42,7 +42,7 @@ or the number that /etc/resolv.conf gives.
 Ask at this port instead of 53.
 .TP
 .B \-retry=N (ret)
-Send a UDP question this often in all. The default is 3.
+Send a UDP question this often in all. The default is 3, or the option attempts of /etc/resolv.conf.
 .TP
 .B \-timeout=SECONDS (t)
 Wait this long for a reply. The default is 5 seconds over UDP and 10 over TCP.
@@ -104,9 +104,10 @@ A wrong option is reported and left out. It does not change the status, as in th
 .SH FILES
 .TP
 .B /etc/resolv.conf
-The servers, the search list, and the options ndots and timeout. A link-local server has its interface
+The servers, the search list, and the options ndots, timeout, and attempts. A link-local server has its interface
 after it, as in fe80::1%eth0, and nslookup shows it with the number of the interface, as in fe80::1%2.
-A line with an interface that this host does not have is passed over. The original stops there.
+As in the original, nslookup stops when a line names a server that is no address, an interface that
+this host does not have, or a number that is not one.
 The search list is not for a name that ends in a dot.
 .SH EXAMPLES
 .TP

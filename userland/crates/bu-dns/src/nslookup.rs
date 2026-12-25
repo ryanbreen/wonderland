@@ -4,7 +4,6 @@ use crate::{
     talk::{self, place, say},
     text::{self, Layout, Style},
     wire::{self, Message, Record, AXFR, IXFR, NS, PTR, SOA},
-    Resolver,
 };
 use std::{
     ffi::OsString,
@@ -92,17 +91,25 @@ fn meaning(word: &str) -> Option<&'static str> {
         .or_else(|| short.iter().find(cut).map(|(name, _)| *name))
 }
 impl Nslookup {
-    fn new() -> Self {
+    fn new() -> Result<Self> {
         let rules = Rules {
             comments: true,
             resolver: true,
             ..Rules::new(53, 3)
         };
-        let config = Resolver::load(rules.port);
+        let config = match ask::configured(rules.port) {
+            Ok(config) => config,
+            Err(why) => return stop(1, why),
+        };
         let wait = config.timeout.map_or(Wait::Usual, Wait::Seconds);
-        Self {
+        let tries = config.attempts.unwrap_or(rules.tries);
+        Ok(Self {
             servers: ask::resolver(&config, rules.port, Family::ANY),
-            rules: Rules { wait, ..rules },
+            rules: Rules {
+                wait,
+                tries,
+                ..rules
+            },
             ty: None,
             class: "IN".into(),
             search: config.search,
@@ -111,7 +118,7 @@ impl Nslookup {
             debug: false,
             answered: false,
             failed: false,
-        }
+        })
     }
     fn set(&mut self, option: &[u8]) {
         let option = String::from_utf8_lossy(option);
@@ -486,8 +493,7 @@ fn debug(m: &Message) -> String {
     out + "------------\n"
 }
 fn run(words: &[Vec<u8>], version: &str) -> Result<u8> {
-    let mut n = Nslookup::new();
-    let mut names: Vec<&[u8]> = Vec::new();
+    // Neither text needs the servers.
     for word in words {
         match &word[..] {
             b"--help" => {
@@ -498,6 +504,13 @@ fn run(words: &[Vec<u8>], version: &str) -> Result<u8> {
                 say(&format!("{}\n", bu_diag::version_line("nslookup", version)));
                 return Ok(0);
             }
+            _ => {}
+        }
+    }
+    let mut n = Nslookup::new()?;
+    let mut names: Vec<&[u8]> = Vec::new();
+    for word in words {
+        match &word[..] {
             [b'-', option @ ..] if !option.is_empty() => n.set(option),
             name => names.push(name),
         }

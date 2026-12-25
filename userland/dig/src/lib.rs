@@ -15,7 +15,7 @@ use bu_dns::{
     text,
     wire::{self, Message, Record, NS, SOA},
 };
-use options::{Lookup, Parser, Session, Stop};
+use options::{configured, Lookup, Parser, Session, Stop};
 use std::{
     cell::RefCell,
     ffi::{OsStr, OsString},
@@ -41,7 +41,13 @@ fn date() -> String {
 impl Session {
     /// Show the command line, once.
     fn greet(&self) {
-        if let Some(text) = GREETING.take().filter(|_| !self.short) {
+        if !self.short {
+            self.introduce();
+        }
+    }
+    /// The same even with +short, which hides it only from an answer.
+    fn introduce(&self) {
+        if let Some(text) = GREETING.take() {
             say(&text);
         }
     }
@@ -60,7 +66,8 @@ impl Session {
                     let more = if self.found == 1 { "" } else { "s" };
                     text += &format!("; ({} server{more} found)\n", self.found);
                 }
-                text += ";; global options: +cmd\n";
+                let short = if self.brief { " +short" } else { "" };
+                text += &format!(";; global options:{short} +cmd\n");
             }
         }
         GREETING.set(self.command.then_some(text));
@@ -177,7 +184,7 @@ impl Session {
         let letters = letters.unwrap_or_else(bu_dns::ask::letters);
         l.style.letters =
             shown.unwrap_or_else(|| bu_dns::ask::letters() && io::stdout().is_terminal());
-        let resolver = bu_dns::Resolver::load(0);
+        let resolver = configured()?;
         let servers = self.servers(l, &resolver);
         if servers.is_empty() {
             return Ok(true);
@@ -306,7 +313,7 @@ impl Session {
         (root.ty, root.class, root.recurse) = (NS, 1, true);
         for level in 0..32 {
             let reply = match level {
-                0 => self.ask(&root, &[0], ".", &servers)?,
+                0 => self.ask(&root, &[0], text, &servers)?,
                 _ => self.ask(l, name, text, &servers)?,
             };
             let reply = match reply {
@@ -440,7 +447,7 @@ fn batch(session: &mut Session, text: &[u8], mut status: u8, mut first: bool) ->
     Ok(status)
 }
 fn dig(words: &[Vec<u8>]) -> Result<u8, Stop> {
-    let mut session = Session::default();
+    let mut session = Session::new()?;
     let skip = words.iter().any(|w| {
         // -r may stand among other letters, before one that takes a value.
         w.strip_prefix(b"-").is_some_and(|w| {

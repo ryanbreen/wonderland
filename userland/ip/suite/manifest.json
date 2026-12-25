@@ -572,6 +572,20 @@
       }
     },
     {
+      "id": "route-empty",
+      "argv": [
+        "-4",
+        "-force",
+        "-b",
+        "-"
+      ],
+      "source": "gnu",
+      "fixture": "route-empty",
+      "env": {
+        "BU_NETCFG_ROOT": "."
+      }
+    },
+    {
       "id": "route6-change",
       "argv": [
         "-6",

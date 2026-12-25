@@ -136,10 +136,11 @@ Use TCP. A zone transfer always does.
 Show a truncated UDP reply instead of asking again over TCP.
 .TP
 .B +timeout=SECONDS
-Wait this long for a reply, 5 seconds by default.
+Wait this long for a reply, 5 seconds by default, or as long as /etc/resolv.conf says.
 .TP
 .B +tries=NUMBER, +retry=NUMBER
 Send a UDP query this many times in all, 3 by default, or this many times after the first.
+Without one, the option attempts of /etc/resolv.conf says how many times in all.
 .TP
 .B +fail (on)
 Take a server's failure as the answer. With +nofail, try the next server.
@@ -295,9 +296,10 @@ The last query of several gives the status.
 Options to start with, read before the command line.
 .TP
 .B /etc/resolv.conf
-The servers, the search list, and the option ndots. A link-local server has its interface
+The servers, the search list, and the options ndots, timeout, and attempts. A link-local server has its interface
 after it, as in fe80::1%eth0, and dig shows it with the number of the interface, as in fe80::1%2.
-A line with an interface that this host does not have is passed over. The original stops there.
+As in the original, dig stops when a line names a server that is no address, an interface that
+this host does not have, or a number that is not one.
 .SH EXAMPLES
 .TP
 .B dig +short example.com MX

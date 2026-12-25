@@ -4,7 +4,6 @@ use crate::{
     talk::{self, say},
     text::{self, Layout, Style},
     wire::{self, Message, Record, ANY, AXFR, IXFR, NS, PTR, SOA},
-    Resolver,
 };
 use std::{
     ffi::OsString,
@@ -216,7 +215,10 @@ impl Host {
         Ok(Some(h))
     }
     fn run(&mut self) -> Result<u8> {
-        let config = Resolver::load(self.rules.port);
+        let config = match ask::configured(self.rules.port) {
+            Ok(config) => config,
+            Err(why) => return stop(1, why),
+        };
         if let (Wait::Usual, Some(n)) = (self.rules.wait, config.timeout) {
             self.rules.wait = Wait::Seconds(n);
         }

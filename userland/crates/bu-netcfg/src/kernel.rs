@@ -188,6 +188,10 @@ pub struct KernelError {
 impl KernelError {
     /// The lines the network commands print, and their status.
     pub fn refusal(&self) -> io::Error {
+        self.refusal_of("Dump")
+    }
+    /// The same for a command that asked for a list to do WHAT with it.
+    pub fn refusal_of(&self, what: &str) -> io::Error {
         let mut text = match &self.text {
             Some(text) => {
                 let stop: &[u8] = if text.ends_with(b".") { b"" } else { b"." };
@@ -196,7 +200,7 @@ impl KernelError {
             None => format!("RTNETLINK answers: {}\n", strerror(self.errno)).into(),
         };
         if self.dump {
-            text.extend(b"Dump terminated\n")
+            text.extend(format!("{what} terminated\n").into_bytes())
         }
         refuse(text, 2)
     }

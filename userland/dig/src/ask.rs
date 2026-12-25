@@ -415,7 +415,7 @@ impl Session {
                 return Ok(Outcome::Reply(reply.into()));
             }
         }
-        self.greet();
+        self.introduce();
         none();
         Ok(Outcome::Silent)
     }

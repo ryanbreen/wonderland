@@ -544,6 +544,17 @@ pub fn transfer(
     reply.elapsed = start.elapsed();
     (whole, reply)
 }
+/// What resolv.conf(5) says, or that it is broken.
+pub fn configured(port: u16) -> Result<crate::Resolver, &'static str> {
+    let mut config = crate::Resolver::load(port);
+    if config.broken {
+        return Err("parse of /etc/resolv.conf failed");
+    }
+    // Nothing waits for no time or asks no times.
+    config.timeout = config.timeout.filter(|n| *n > 0);
+    config.attempts = config.attempts.filter(|n| *n > 0);
+    Ok(config)
+}
 /// The resolver's servers, or this host when it has none.
 pub fn resolver(config: &crate::Resolver, port: u16, family: Family) -> Vec<Server> {
     let local: [IpAddr; 2] = [Ipv6Addr::LOCALHOST.into(), Ipv4Addr::LOCALHOST.into()];
