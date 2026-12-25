@@ -1,0 +1,9 @@
+Address:	203.0.113.9
+Network:	203.0.113.0/28
+Netmask:	255.255.255.240 = 28
+Broadcast:	203.0.113.15
+
+Address space:	Documentation (TEST-NET-3)
+HostMin:	203.0.113.1
+HostMax:	203.0.113.14
+Hosts/Net:	14

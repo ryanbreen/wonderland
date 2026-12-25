@@ -1,0 +1,17 @@
+environ define ONE 1
+environ define TWO "a  b"
+environ define THREE '"'
+environ unexport TWO
+environ undefine THREE
+environ define ONE uno
+environ export TWO
+environ send ONE
+environ list ONE
+environ define A
+environ define ?
+environ define help
+environ undefine LC_ALL
+environ undefine HOME
+environ undefine PATH
+environ undefine TMPDIR
+environ list

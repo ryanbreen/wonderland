@@ -1,68 +1,31 @@
 # top
 
 The command follows [top(1)](https://man7.org/linux/man-pages/man1/top.1.html).
-Use `top -h` for switches and keys. The default view uses the primary
-terminal. Pressing q leaves the most recent frame visible. Enter or space
-requests a new sample. Interactive input requires a terminal. Redirected
-output keeps the screen controls and separates rows with newlines so
-`top -n1 | grep Cpu` selects the CPU summary. Press h in the monitor for the keyboard guide.
+[Our manual page](../man/pages/man1/top.1) has the options, keys, fields, and settings, and says where they differ from
+the reference. The monitor uses the primary terminal, so the most recent frame stays in view after q.
 
-## Keyboard controls
-
-Beside the 20 switches of section 1 of the manual, these keys give the monitor
-its largest features.
-
-| Control | Use |
-| --- | --- |
-| f | Move with arrows, toggle with d or space, sort with s. Right picks up a column. Left or Enter puts it down. |
-| A | Show four independent windows. Use a/w to cycle, g to select, G to rename, - or _ to toggle visibility, = or + to reset limits. |
-| W | Save the current layouts, filters, colors, units and delay. |
-| Y | Inspect a PID. Choose a source with arrows and Enter. Use / or L to find text, n or & to repeat. Ctrl-K, Ctrl-N, Ctrl-U, Ctrl-L and Ctrl-O show live arguments, environment, groups, messages and filters. Tab and Shift-Tab select elements. |
-| Z | Choose summary, message, heading, task or running-task color with S/M/H/T/X. Use 0 through 7 or @, Enter to keep, q to discard. Use z to enable color. |
-
-In a tree (V), F follows the first visible parent. X changes fixed column
-widths and Ctrl-E cycles time scales. Press 4 for adjacent CPU summaries,
-! to combine consecutive CPUs, ^ for physical cores and 5 to select
-multi-threaded or single-threaded cores on a mixed system. These last
-two views require topology records. The x86 reader uses APIC IDs and
-the CPUID SMT shift because Breenix reports logical indices as core IDs.
+Prompts, messages, labels, and rows have the words of the reference, because people and scripts know them. The guides
+(the help, the field and color screens, the rows above an inspected file, and `-h`) are in our own words.
 
 ## Settings
 
-W uses an existing `$HOME/.toprc`, otherwise `procps/toprc` under an absolute
-`$XDG_CONFIG_HOME` or `$HOME/.config`. The settings encoding is specific
-to Breenix. A local file takes precedence over `/etc/topdefaultrc`.
-The -A switch ignores both. The two-line system restriction file
-`/etc/toprc` still applies to ordinary users. Its first line can specify
-`s` and the second a delay in seconds.
+W writes the form that top(1) section 6c describes and the reference writes, and either program reads the other's file.
+The capture `settings` compares the file that the same keys give, and `settings-kept` one with every kind of line that is
+read and written again. The captures name their folder through `/proc/self/cwd`, because the settings of the reference are
+only below an absolute path. So they run on Linux and Breenix alone.
 
-Y offers status, maps and I/O. Append a tab-separated type, label and
-path or command to the settings file to add a source. Types are `file`
-and `pipe`. The label appears in the menu and `%d` expands to the selected
-PID. Selecting a pipe runs the configured command through the shell.
-Secure mode and replay disable these commands.
+## Numbers
 
-Field spelling and the default column widths come from the Linux captures
-recorded in `suite/golden/ORACLE`. The reference image predates -A. As in
-the current manual, -A must stand alone. The 200 ms first sample interval
-comes from a comparison with the reference. CPU ticks use Breenix USER_HZ and memory
-uses proc_meminfo(5) units. The kernel reports 0 for iowait, irq, softirq
-and steal. DATA uses statm page counts. The optional smaps read supplies RSS, PSS,
-USS, swap and the file, private anonymous and shared anonymous portions
-of RSS and PSS. Breenix reports Anonymous per mapping. A mixed mapping
+The first sample is of about 200 ms, as a comparison with the reference showed. CPU ticks use USER_HZ and memory uses
+proc_meminfo(5) units. RES comes from VmRSS of proc_pid_status(5), since the count in proc_pid_stat(5) is kept in
+batches for each processor. DATA uses statm page counts. The optional smaps read supplies RSS, PSS, USS, and the file,
+private anonymous, and shared anonymous portions of RSS and PSS. Breenix reports Anonymous per mapping. A mixed mapping
 without a proportional breakdown contributes no guessed split.
-CLS uses stat field 41. The field menu includes CLS, nFD and Docker
-from the newer manual. The captured -O listing retains its original order.
 
-Breenix lacks WCHAN, CGROUPS, CGNAME, OOMa, OOMs, LXC, AGID,
-AGNI, NU, LOGID, and namespace inodes (nsCGROUP, nsIPC, nsMNT, nsNET,
-nsPID, nsTIME, nsUSER, nsUTS). Those columns show a dash there, or -1 for
-AGID, NU, and LOGID per section 3a, and count as no measurements. On Linux
-they come from the files of proc(5). Docker shows a dash everywhere and
-keeps the unsupported sort diagnostic. The retired nDRT column is
-zero by definition. Breenix also writes zero for Flags and Swap.
-There is no NUMA node breakdown for 2/3, capability list for Ctrl-A
-or autogroup to renice with Ctrl-R.
+The keys ! and 5 need topology records. The x86 reader uses APIC IDs and the CPUID SMT shift because Breenix reports
+logical indices as core IDs. Breenix writes 0 for iowait, irq, softirq, steal, Flags, and Swap, and has no WCHAN, CGROUPS,
+CGNAME, OOMa, OOMs, LXC, AGID, AGNI, NU, LOGID, or namespace inodes. Those columns show a hyphen, or -1 for AGID, NU, and
+LOGID.
 
 ## Snapshot input
 
@@ -78,13 +41,14 @@ fixture reconstructs the displayed measurements as proc records, including
 page counts and CPU deltas. A fresh live capture will have different values
 and needs a matching fixture. The independent workers fixture puts recent
 CPU activity and the largest resident set on different tasks, with a FIFO
-priority, a long name and unequal thread counts. Its terminal cases use the
-runner's 80-column window with a stale COLUMNS value. The expected terminal
-bytes follow the bu-screen protocol and include the final carriage return.
+priority, a long name, and unequal thread counts. Its terminal cases use the
+runner's 80-column window with a stale COLUMNS value, and `geometry` takes the
+width of a batch from COLUMNS. The expected terminal bytes follow the bu-screen
+protocol and include the final carriage return.
 
 In `workers`, PID 7 starts after the baseline and earns 15 of the next
 60 ticks (25.0%). PID 9 keeps its 20 lifetime ticks (0.0% this interval).
-`geometry` sorts PID 9 first by nTH and checks that rt, 12.0g, 2.3g and
+`geometry` sorts PID 9 first by nTH and checks that rt, 12.0g, 2.3g, and
 1.0g fit before the state and CPU columns. `nlwp` checks the rejected
 spelling. `no-tty` supplies TERM without a terminal to reach the tty check.
 

@@ -1,0 +1,24 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 100:1:bf:8a33:0:3:1c:7f:15:4:0:1:0:11:13:1a:10:12:f:17:16:0:0:0
+during 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 21 1 visible true
+1|Trying {loopback}...
+2|escape character is '^P'.
+3|echo character is 'off'.
+4|Will send carriage returns as telnet <CR><LF>.
+5|Will show option processing.
+6|?Invalid command: bogus
+7|Connected to {loopback}.
+8|Operating in obsolete linemode
+9|Local character echo
+10|Escape character is '^P'.
+11|SENT WILL STATUS
+12|SENT IAC AYT
+13|Connected to {loopback}.
+14|Escape character is '^P'.
+15|RCVD WILL ECHO
+16|SENT DO ECHO
+17|welcome
+19|telnet> quit
+20|Connection closed.

@@ -94,8 +94,11 @@ fn mdelete_deletes_no_file_that_it_is_not_certain_of() {
         ("NLST archive", "ARCHIVE\r\n", "226 done"),
         ("NLST old", "OLD\r\nreport\r\n", "226 done"),
         ("NLST *.txt", "a.txt\r\nB.TXT\r\n", "226 done"),
+        ("NLST {old,backup}/", "backup\r\nold/a\r\n", "226 done"),
+        ("NLST old/*.c", "a.c\r\nb.txt\r\n", "226 done"),
     ];
-    let input = "mdelete archive\nmdelete old\nmdelete *.txt\n";
+    let input = "mdelete archive\nmdelete old\nmdelete *.txt\nmdelete {old,backup}/\n\
+                 mdelete old/*.c\n";
     let (asked, err) = session(&folder.0, input, &lists);
     let wanted = [
         "NLST archive",
@@ -104,10 +107,22 @@ fn mdelete_deletes_no_file_that_it_is_not_certain_of() {
         "DELE old/report",
         "NLST *.txt",
         "DELE a.txt",
+        "NLST {old,backup}/",
+        "DELE old/a",
+        "NLST old/*.c",
+        "DELE old/a.c",
     ];
     assert_eq!(asked, wanted);
     let why = "not certain which file this is, so none is deleted";
-    assert_eq!(err, format!("ftp: ARCHIVE: {why}\nftp: B.TXT: {why}\n"));
+    let not = "not a name that";
+    assert_eq!(
+        err,
+        format!(
+            "ftp: ARCHIVE: {why}\nftp: B.TXT: {why}\n\
+             ftp: backup: {not} {{old,backup}}/ stands for\n\
+             ftp: b.txt: {not} old/*.c stands for\n"
+        )
+    );
 }
 
 #[test]

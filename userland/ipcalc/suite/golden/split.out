@@ -1,0 +1,8 @@
+[Split networks]
+Network:	192.0.2.0/26
+Network:	192.0.2.64/26
+Network:	192.0.2.128/26
+Network:	192.0.2.192/26
+
+Total:  	4
+Hosts/Net:	62

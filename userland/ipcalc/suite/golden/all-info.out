@@ -1,0 +1,11 @@
+Address:	172.16.93.77
+Network:	172.16.80.0/20
+Netmask:	255.255.240.0 = 20
+Broadcast:	172.16.95.255
+Reverse DNS:	80-95.16.172.in-addr.arpa.
+
+Address space:	Private Use
+Address class:	Class B
+HostMin:	172.16.80.1
+HostMax:	172.16.95.254
+Hosts/Net:	4094

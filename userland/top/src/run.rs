@@ -1,10 +1,16 @@
-use crate::{Action, History, Options};
-use bu_proc::Proc;
-use bu_screen::{Event, InputMode, Screen, Terminal};
-use bu_sys::{
-    process::{kill, setpriority, Scope},
-    signal::{signame, LAST_NAMED, SIGHUP, SIGTERM},
+//! The two ways to run: batches of text, and the screen with its keys.
+use super::{
+    columns::FIELDS,
+    keys::Action,
+    line::{cells, Line},
+    sample::History,
+    window::MESSAGE,
+    Options,
 };
+use bu_diag::Reason;
+use bu_proc::Proc;
+use bu_screen::{Decoder, Input, InputMode, Key, Screen, Terminal};
+use bu_sys::process::{kill, setpriority, Scope};
 use std::{
     io::{self, IsTerminal, Write},
     os::fd::AsFd,
@@ -12,31 +18,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn signal(raw: &[u8]) -> io::Result<i32> {
-    if raw.is_empty() {
-        return Ok(SIGTERM);
+fn batch(p: Proc, mut o: Options) -> io::Result<()> {
+    // Text only, though the settings are those of a screen.
+    for w in &mut o.windows {
+        (w.no_bold, w.color) = (true, false);
     }
-    // signal(7) names and Linux signal numbers through SIGRTMAX.
-    if let Some(n) = std::str::from_utf8(raw)
-        .ok()
-        .and_then(|s| s.parse::<i32>().ok())
-        .filter(|n| (1..=64).contains(n))
-    {
-        return Ok(n);
-    }
-    let name = raw.to_ascii_uppercase();
-    let name = name.strip_prefix(b"SIG").unwrap_or(&name);
-    (SIGHUP..=LAST_NAMED)
-        .find(|&n| signame(n).trim_start_matches("SIG").as_bytes() == name)
-        .ok_or(io::ErrorKind::InvalidInput.into())
-}
-
-fn batch(p: &Proc, o: &Options) -> io::Result<()> {
-    let mut history = History::start(p, o, bu_sys::wait_interval)?;
+    let mut history = History::new(p);
+    history.resample(&o, bu_sys::wait_interval)?;
     let mut out = io::stdout().lock();
     let mut count = 0u64;
     loop {
-        let mut frame = history.read(p, o)?;
+        let frame = history.read(&o)?;
         if count > 0 {
             writeln!(out)?
         }
@@ -45,7 +37,7 @@ fn batch(p: &Proc, o: &Options) -> io::Result<()> {
             .filter(|&n| n > 0)
             .unwrap_or(80);
         let (rows, width) = o.dimensions(usize::MAX, width.into());
-        for line in frame.lines(o, width).into_iter().take(rows) {
+        for line in frame.lines(&mut o, width).into_iter().take(rows) {
             out.write_all(&line)?;
             writeln!(out)?;
         }
@@ -60,118 +52,172 @@ fn batch(p: &Proc, o: &Options) -> io::Result<()> {
     }
 }
 
-fn interactive(p: &Proc, mut o: Options) -> io::Result<()> {
+/// How long a message stays, unless a key comes first.
+const NOTICE: Duration = Duration::from_secs(2);
+
+fn interactive(p: Proc, mut o: Options) -> io::Result<()> {
     if !io::stdin().is_terminal() {
         return Err(io::Error::other("failed tty get"));
     }
     let mut tty = Terminal::open_in(InputMode::Prompt)?;
-    o.monitor_pid = std::process::id().try_into().ok();
     let redirected = !io::stdout().is_terminal();
     let mut screen = Screen::primary(io::stdout().lock(), false);
-    let mut history = History::start(p, &o, bu_sys::wait_interval)?;
+    let mut keys = Decoder::default();
+    let mut history = History::new(p);
+    history.resample(&o, bu_sys::wait_interval)?;
     let mut count = 0u64;
-    let mut message: Option<Vec<u8>> = None;
+    let mut message: Option<(Vec<u8>, Instant)> = None;
     loop {
-        let mut frame = history.read(p, &o)?;
+        let frame = history.read(&o)?;
         count += 1;
         let start = Instant::now();
         loop {
             let (rows, columns) = tty.window();
             let (height, width) = o.dimensions(rows, columns);
-            let mut lines = frame.screen(&mut o, width, height);
-            o.first = frame.first();
-            if o.help_page {
-                lines = HELP
-                    .lines()
-                    .chain(INTERACTIVE.lines())
-                    .map(|s| crate::clip(s.as_bytes(), width))
-                    .collect();
-                if o.secure || o.readonly {
-                    lines.insert(0, b"Read-only process controls".to_vec());
-                }
+            let mut view = frame.view(&mut o, height, width);
+            let question = o.question();
+            // The first row will do where there is no room for the message line.
+            let row = view.message.min(height.saturating_sub(1));
+            if view.lines.len() <= row {
+                view.lines.resize(row + 1, Vec::new());
             }
-            let prompt = o.prompt();
-            if let Some(text) = prompt.as_ref().or(message.as_ref()) {
-                let index = lines
-                    .iter()
-                    .position(Vec::is_empty)
-                    .unwrap_or(lines.len() - 1)
-                    .min(height - 1);
-                lines[index] = if prompt.is_some() {
-                    crate::clip(text, width)
-                } else {
-                    text.clone()
-                };
+            let mut column = 0;
+            if let Some(question) = &question {
+                let mut line = Line::new(width);
+                line.put(o.asking(), question);
+                // Of a long answer, the end is in view.
+                let room = width.saturating_sub(line.used() + 1);
+                let mut shown = o.session.line.before_cursor();
+                while bu_screen::columns(shown) > room {
+                    let first = bu_locale::units(shown).next().map_or(1, |(_, b)| b.len());
+                    shown = &shown[first..];
+                }
+                column = line.used() + bu_screen::columns(shown);
+                let after = &o.session.line.line()[o.session.line.before_cursor().len()..];
+                line.put(Default::default(), [shown, after].concat());
+                view.lines[row] = line.done();
+            } else if let Some((text, _)) = &message {
+                let mut line = Line::new(width);
+                let look = o.reversed(MESSAGE);
+                line.put(look, [b" ", text.as_slice(), b" "].concat());
+                view.lines[row] = line.done();
             }
             // Cursor moves alone don't separate rows for a pipe or file.
             if redirected {
-                for line in &mut lines {
+                for line in &mut view.lines {
                     line.push(b'\n');
                 }
             }
-            screen.draw(height, width, &lines, prompt.is_some())?;
+            screen.show_cursor(question.is_some())?;
+            if question.is_some() {
+                let column = column.min(width.saturating_sub(1)) + 1;
+                screen.draw_at(height, width, &view.lines, row + 1, column)?;
+            } else {
+                screen.draw(height, width, &view.lines, false)?;
+            }
             if o.frames.map(u64::from) == Some(count) {
                 return Ok(());
             }
-            // The escape byte also introduces cursor-key sequences. Poll for
-            // a queued continuation before treating it as menu cancellation.
-            let timeout = if o.pending_escape() {
-                Duration::ZERO
-            } else if o.paused() {
+            let sample = if o.paused() {
                 Duration::MAX
             } else {
                 o.delay.saturating_sub(start.elapsed())
             };
-            match tty.wait(timeout)? {
-                Event::Signal(_) | Event::Eof => return Ok(()),
-                Event::Suspend => screen.suspend(&tty, prompt.is_some())?,
-                Event::Resize => screen.invalidate(),
-                Event::Timeout if o.pending_escape() => o.cancel_menu(),
-                Event::Timeout | Event::Key(b' ' | b'\n' | b'\r') if !o.paused() => break,
-                Event::Timeout => continue,
-                Event::Key(key) => {
+            let notice = message.as_ref().map_or(Duration::MAX, |(_, since)| {
+                NOTICE.saturating_sub(since.elapsed())
+            });
+            let key = match keys.read(&mut tty, sample.min(notice))? {
+                Input::Signal(_) | Input::Eof => return Ok(()),
+                Input::Suspend => {
+                    screen.suspend(&tty, question.is_some())?;
+                    continue;
+                }
+                Input::Resize => {
+                    screen.invalidate();
+                    continue;
+                }
+                Input::Timeout if notice < sample => {
                     message = None;
-                    let result = match o.key(key) {
-                        None => continue,
-                        Some(Action::Save) => {
-                            let info = match o.save() {
-                                Ok(path) => {
-                                    let path = path.as_os_str().as_encoded_bytes();
-                                    [b"Wrote configuration to '", path, b"'"].concat()
-                                }
-                                Err(e) => e.to_string().into_bytes(),
-                            };
-                            message = Some(o.message(info, width));
-                            continue;
-                        }
-                        Some(Action::Quit) => return Ok(()),
-                        Some(Action::Refresh) => break,
-                        Some(Action::Resample) => {
-                            history.resample(p, &o, bu_sys::wait_interval)?;
-                            break;
-                        }
-                        Some(Action::Nice(..) | Action::Kill(..)) if o.readonly => {
-                            Err(io::ErrorKind::PermissionDenied.into())
-                        }
-                        Some(Action::Nice(pid, n)) => setpriority(Scope::Process, pid, n),
-                        Some(Action::Kill(pid, raw)) => signal(&raw).and_then(|n| kill(pid, n)),
-                        Some(Action::Refuse(reason)) => Err(io::Error::other(reason)),
-                        Some(Action::Invalid) => Err(io::ErrorKind::InvalidInput.into()),
-                    };
-                    match result {
-                        Ok(()) => break,
-                        Err(e) => message = Some(o.message(e.to_string().into_bytes(), width)),
+                    continue;
+                }
+                Input::Timeout => break,
+                Input::Key(Key::Escape) if keys.is_waiting() => {
+                    match keys.read(&mut tty, Duration::ZERO)? {
+                        Input::Key(key) => with_alt(key),
+                        _ => Key::Escape,
                     }
                 }
+                Input::Key(key) => key,
+            };
+            message = None;
+            let said = match o.key(key, &frame, (height, width)) {
+                Action::Draw => continue,
+                Action::Quit => return Ok(()),
+                Action::Refresh => break,
+                Action::Resample => {
+                    history.resample(&o, bu_sys::wait_interval)?;
+                    break;
+                }
+                Action::Say(text) => Some(text),
+                Action::Save => Some(match o.save() {
+                    Ok(path) => {
+                        let path = path.as_os_str().as_encoded_bytes();
+                        [b"Wrote configuration to '", path, b"'"].concat()
+                    }
+                    Err(e) => format!("Failed to write the configuration, {}", e.text()).into(),
+                }),
+                Action::Kill(pid, n) => allowed(&o)
+                    .and_then(|_| kill(pid as i32, n))
+                    .err()
+                    .map(|e| format!("Failed signal pid '{pid}' with '{n}': {}", e.text()).into()),
+                Action::Nice(pid, n) => allowed(&o)
+                    .and_then(|_| setpriority(Scope::Process, pid, n))
+                    .err()
+                    .map(|e| format!("Failed renice of PID {pid} to {n}: {}", e.text()).into()),
+                Action::Group(pid, n) => allowed(&o)
+                    .and_then(|_| {
+                        // proc_pid_autogroup(5) takes a nice value.
+                        let file = frame.source.proc.procfs().join(format!("{pid}/autogroup"));
+                        std::fs::OpenOptions::new()
+                            .write(true)
+                            .open(file)?
+                            .write_all(n.to_string().as_bytes())
+                    })
+                    .err()
+                    .map(|e| format!("autogroup open failed, {}", e.text()).into()),
+            };
+            match said {
+                Some(text) => {
+                    let (text, _) = cells(&text, width.saturating_sub(2));
+                    o.log(&text);
+                    message = Some((text, Instant::now()));
+                }
+                None => break,
             }
         }
     }
 }
-
-const INTERACTIVE: &str = "A split, a/w cycle, g select, G rename, -/_ visibility, + reset all
-  W save, Z palette, X width, B bold, Y inspect, F focus tree
-  Ctrl-K command, Ctrl-N environment, Ctrl-U groups, Ctrl-L log, Ctrl-O filters
-  4 adjacent, ! combine, ^ cores, 5 hybrid, Ctrl-E time, Tab panel item";
+/// The processes of a copied /proc are not those of this system.
+fn allowed(o: &Options) -> io::Result<()> {
+    if o.readonly {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(())
+}
+/// top(1) §4: what Alt and a letter stand for.
+fn with_alt(key: Key) -> Key {
+    match key {
+        Key::Byte(b'h') => Key::Left,
+        Key::Byte(b'j') => Key::Down,
+        Key::Byte(b'k') => Key::Up,
+        Key::Byte(b'l') => Key::Right,
+        Key::Backspace | Key::Byte(8) => Key::Home,
+        Key::Enter | Key::Byte(10) => Key::PageDown,
+        Key::Byte(11) => Key::PageUp,
+        Key::Byte(12) => Key::End,
+        _ => Key::Escape,
+    }
+}
 
 const HELP: &str = "Usage: top [-AbcHhiOSsV1] [-d seconds] [-n frames] [-w[columns]]
            [-E kmgtpe] [-e kmgtp] [-o [+|-]field] [-p PID,... | -u user | -U user]
@@ -183,12 +229,7 @@ const HELP: &str = "Usage: top [-AbcHhiOSsV1] [-d seconds] [-n frames] [-w[colum
   -S   include reaped child time       -s   block signal, nice and delay changes
   -u   match effective user            -U   match any user ID (! excludes)
   -V   print version                   -h   show help
-Keys: P CPU, M memory, N PID, T time, R reverse, < > change sort, q quit
-  1 c H i S E e toggle corresponding options, I divide CPU by core count
-  l t m change summaries, n limit tasks, = reset filters, u U filter
-  k signal, r nice, d/s delay, space refresh, h help
-  f fields, x sort highlight, J/j alignment, 0 hide zeros, y/b/z row styles
-  V tree, v fold, o/O filters, L locate, & next, arrows scroll, C position";
+While it runs, h shows the keys, and q ends it.";
 
 // Breenix generate_cpuinfo on x86 reports the logical index as core id.
 // As in lscpu, decode the SMT shift from CPUID (Intel SDM 2A, leaf 0BH).
@@ -199,6 +240,14 @@ fn apic_shift() -> Option<u32> {
     }
     let r = bu_sys::cpu::cpuid(0x0b, 0);
     ((r.ecx >> 8) & 0xff == 1 && r.ebx & 0xffff != 0).then_some(r.eax & 31)
+}
+
+fn list() -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    for field in &FIELDS {
+        writeln!(out, "{}", field.name)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -218,7 +267,7 @@ pub(crate) fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let output = if o.help {
             writeln!(io::stdout(), "{HELP}")
         } else if o.list {
-            writeln!(io::stdout(), "{}", crate::FIELDS.replace(' ', "\n"))
+            list()
         } else if o.version {
             writeln!(
                 io::stdout(),
@@ -234,9 +283,9 @@ pub(crate) fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 o.smt_shift = apic_shift();
             }
             if o.batch {
-                batch(&p, &o)
+                batch(p, o)
             } else {
-                interactive(&p, o)
+                interactive(p, o)
             }
         };
         match output {

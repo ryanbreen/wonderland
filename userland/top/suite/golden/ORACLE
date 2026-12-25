@@ -32,4 +32,21 @@ help	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 top
 geometry	sha256:2ebb339fb1200ef3c48f1793889e013bba1fb8ab1cef00f54a7099568c76ea2a TOP_SNAPSHOTS=. COLUMNS=5 top --batch-mode --iter=1 -onTH	procps 2:4.0.4-9; manual: the golden renders the workers fixture's saved /proc snapshot, read through TOP_SNAPSHOTS; the reference reads only the live system, so bcapture cannot capture this output
 once	sha256:2ebb339fb1200ef3c48f1793889e013bba1fb8ab1cef00f54a7099568c76ea2a TOP_SNAPSHOTS=. COLUMNS=5 top -n1	procps 2:4.0.4-9; manual: the golden renders the workers fixture's saved /proc snapshot, read through TOP_SNAPSHOTS; the reference reads only the live system, so bcapture cannot capture this output
 keys	sha256:2ebb339fb1200ef3c48f1793889e013bba1fb8ab1cef00f54a7099568c76ea2a TOP_SNAPSHOTS=. COLUMNS=5 top -d60	procps 2:4.0.4-9; manual: the golden renders the workers fixture's saved /proc snapshot, read through TOP_SNAPSHOTS; the reference reads only the live system, so bcapture cannot capture this output
-inspect-shell	sha256:2ebb339fb1200ef3c48f1793889e013bba1fb8ab1cef00f54a7099568c76ea2a TERM=linux top -d 30	procps 2:4.0.4-9; manual: in a bcapture PTY run (BCAPTURE_PTY, this image) the reference does not offer Y with the fixture's one-line .toprc; row 6 asks for a full rcfile written with W and a restart, so bcapture cannot drive the steps
+width-small	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+width-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+ambiguous	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+no-value	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+pid-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+after-options	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+question-kill	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+question-nice	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+question-limit	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+question-user	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+question-string	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+filters	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+summary	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+windows	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+fields-toggled	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+settings	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+settings-kept	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
+inspect-shell	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 top	procps 2:4.0.4-9
