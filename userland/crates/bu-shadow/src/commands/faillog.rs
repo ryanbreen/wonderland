@@ -29,7 +29,7 @@ fn selection(value: Option<&[u8]>, users: &BTreeMap<u32, Vec<u8>>) -> Result<(u3
 
 pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     let bytes = read(root, "passwd", 0o644)?.ok_or("missing passwd")?;
-    let users = split(&bytes, "passwd")?
+    let users = split(&bytes, "passwd")
         .0
         .into_iter()
         .map(|r| Ok((number(&r[2])?, r[0].clone())))

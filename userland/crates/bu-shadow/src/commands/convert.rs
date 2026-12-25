@@ -121,10 +121,9 @@ fn protect(root: &Path, pair: &Pair, mut public: Lines, hidden: Option<Lines>) -
         hidden.add(entry);
     }
     let mut files = [public, hidden];
-    check::fits(&files)?;
     if made {
         let [_, hidden] = &mut files;
-        let bytes = check::fitting(hidden)?;
+        let bytes = hidden.bytes();
         ac::replace(root, pair.private, &bytes, 0o600, &mut || Ok(()))?;
         hidden.changed = false;
         hidden.was = bytes;

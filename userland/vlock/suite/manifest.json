@@ -11,11 +11,11 @@
       "source": "manual"
     },
     {
-      "id": "sysrq-without-all",
+      "id": "sysrq-alone",
       "argv": [
         "-s"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "bad-timeout",
@@ -38,5 +38,5 @@
       "source": "gnu"
     }
   ],
-  "provenance": "Debian's vlock looks at its terminal first, so the option errors without one are Wonderland's own. Unlocking needs a password, so bu-login/tests/sessions.py covers it."
+  "provenance": "Debian's vlock looks at its terminal first, so the option error without one is Wonderland's own. Unlocking needs a password, so bu-login/tests/sessions.py covers it."
 }

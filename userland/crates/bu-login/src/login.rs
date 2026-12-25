@@ -267,9 +267,13 @@ impl Login<'_> {
                 }));
             }
         };
-        if let (PasswordAge::ChangeRequired, Some(secret)) = (status.age, &secret) {
-            input.print(b"The password has expired. Choose a new one.\n");
-            renew(input, &status.entry.account, secret)?;
+        drop(secret);
+        if let Some(notice) = &status.notice {
+            input.print(notice.as_bytes());
+            input.print(b"\n");
+        }
+        if status.age == PasswordAge::ChangeRequired {
+            renew(&status.entry.account.name, |prompt| input.secret(prompt))?;
         }
         Ok(Ok(status))
     }
@@ -428,7 +432,7 @@ impl Login<'_> {
         // An absolute file names the quiet accounts or shells. An empty file
         // makes each login quiet.
         let listed = |path: &Path| {
-            let Ok(text) = super::database(path) else {
+            let Ok(text) = std::fs::read(path) else {
                 return false;
             };
             text.is_empty()

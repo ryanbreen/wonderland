@@ -99,11 +99,13 @@ impl Edit<'_> {
         if db == *self.old {
             return Ok(None);
         }
-        let problems = self.problems(&db);
-        Ok(Some(if problems.is_empty() {
-            Ok(db)
-        } else {
-            Err(problems.join("\n").into())
+        // What was wrong before may stay.
+        let old = self.problems(self.old);
+        let mut problems = self.problems(&db);
+        problems.retain(|problem| !old.contains(problem));
+        Ok(Some(match problems.is_empty() {
+            true => db.check(self.old).map(|()| db),
+            false => Err(problems.join("\n").into()),
         }))
     }
 
@@ -114,7 +116,7 @@ impl Edit<'_> {
         if !bytes.ends_with(b"\n") {
             return Err(format!("incomplete {file} file").into());
         }
-        let (rows, kept) = split(bytes, file)?;
+        let (rows, kept) = split(bytes, file);
         let old = self.old.kept.get(file);
         let known =
             |other: &Other| old.is_some_and(|old| old.iter().any(|own| own.line == other.line));
@@ -315,7 +317,7 @@ fn table<'a>(db: &'a mut Db, file: &str) -> &'a mut Table {
 /// What the editor shows.
 fn drafted(db: &mut Db, file: &str) -> Result<Vec<u8>> {
     let rows = table(db, file).clone();
-    db.bytes(&rows, file)
+    Ok(db.bytes(&rows, file))
 }
 
 /// Each group's members and administrators.

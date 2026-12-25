@@ -13,7 +13,6 @@ Set SOURCE_DATE_EPOCH, in seconds, to give another day.
 Each file that changes is first copied to a file with \- at the end of its name. If the old passwd has a password, only root can read its copy. The copy of shadow keeps its group, which can at most read it.
 .PP
 A line of passwd or shadow that is no entry stays in its place. When passwd has two lines of one name, pwconv changes nothing, and its exit status is 3. pwck(8) can repair that.
-A new passwd or shadow over 1 MiB, which no login reads, is refused with exit status 5, and nothing changes.
 If pwconv is stopped between the two files, or cannot write passwd, both are there. A login then takes the password of passwd where the field is neither x nor empty, and otherwise that of shadow, and pwconv can be run again.
 The locks of vipw(8) and the other account commands guard the change. While another program has one of them, pwconv changes nothing and its exit status is 5.
 .SH OPTIONS

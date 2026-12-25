@@ -338,6 +338,9 @@ impl Caller {
                 refuse(why, true);
                 return Err(self.fail(&[b"Authentication failure"]));
             }
+            if self.name == "su" {
+                self.age(&status)?;
+            }
             return self.accept(&caller, &tty, request, status);
         }
         let (stdin, stderr) = (std::io::stdin(), std::io::stderr());
@@ -371,16 +374,36 @@ impl Caller {
                 return Err(self.fail(&[said.as_bytes()]));
             }
         };
-        if status.age == PasswordAge::ChangeRequired {
-            unblock.restore().map_err(error)?;
-            input.print(b"The password has expired. Choose a new one.\n");
-            renew(&input, &status.entry.account, &secret).map_err(stopped)?;
-            input::all_signals().block().map_err(error)?;
-        }
         drop(secret);
+        unblock.restore().map_err(error)?;
+        self.age(&status)?;
+        input::all_signals().block().map_err(error)?;
         let accepted = self.accept(&caller, &tty, request, status);
         unblock.restore().map_err(error)?;
         accepted
+    }
+
+    /// Tell of a password that is too old, or soon will be, and ask for a new one.
+    fn age(&self, status: &Status) -> Result<(), u8> {
+        let Some(notice) = &status.notice else {
+            return Ok(());
+        };
+        let (stdin, stderr) = (std::io::stdin(), std::io::stderr());
+        let input = Input::with_output(stdin.as_fd(), stderr.as_fd(), None, &ENDING);
+        input.print(notice.as_bytes());
+        input.print(b"\n");
+        if status.age != PasswordAge::ChangeRequired {
+            return Ok(());
+        }
+        let error = |e: std::io::Error| self.fail(&[bu_diag::file_error(&e).as_bytes()]);
+        let _stop = Held::set(&[SIGTSTP], Sigaction::ignore()).map_err(error)?;
+        let _ending = input.catch().map_err(error)?;
+        let renewed = renew(&status.entry.account.name, |prompt| input.secret(prompt));
+        renewed.map_err(|stop| match stop {
+            Stop::Signal(sig) => input::die(sig),
+            Stop::Failed(why) => self.fail(&[why.as_bytes()]),
+            Stop::End | Stop::Timeout => self.fail(&[b"Authentication failure"]),
+        })
     }
 
     fn accept(

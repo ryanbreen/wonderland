@@ -17,7 +17,6 @@ When passwd has two lines of one name, pwunconv changes nothing, and its exit st
 The same happens when passwd has x for a name, and the line of that name is damaged in either file, or shadow has two of them, because a password would be lost.
 pwck(8) can delete such a line, and vipw(8) can correct it.
 pwunconv also refuses with status 3 when passwd has an empty field for a name with a password in shadow. A login asks for that password as long as there is a shadow, and without it the account would open to everybody. Put an x in the field with vipw(8).
-A new passwd over 1 MiB, which no login reads, is refused with exit status 5, and nothing changes.
 If pwunconv is stopped between the two files, both are there. A login then takes the password of passwd where the field is neither x nor empty, and otherwise that of shadow, and pwunconv can be run again.
 The locks of vipw(8) and the other account commands guard the change. While another program has one of them, pwunconv changes nothing and its exit status is 5.
 .SH OPTIONS

@@ -199,3 +199,69 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
         fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     assert shadow.read_bytes() == before
     assert {p.name.rstrip("-") for p in etc.iterdir()} == {".pwd.lock", "group", "gshadow", "passwd", "shadow"}
+
+    # The files can disagree, and then the edit of one account still works. What it
+    # needs in a protected file is made, and what an earlier account left there goes.
+    hashed = b"$6$salt$" + b"h" * 86
+    put("passwd", b"a:x:1000:1000::/home/a:/bin/sh\nx:" + hashed + b":1005:1000::/:/bin/sh\nn:x:1001:1000::/:/bin/sh\n"
+                  b"t:x:1002:1000::/:/bin/sh\nt:x:1003:1000::/:/bin/sh\n")
+    put("shadow", b"a:!:1:0:99999:7:::\nleft:!:1::::::\nt:!:1:0:99999:7:::\n", 0o600)
+    put("group", b"staff:x:1000:\nwheel:x:10:a\nold:x:11:gone\n")
+    put("gshadow", b"staff:!::a\nleft:!::\n", 0o600)
+    def files():
+        return {name: (etc / name).read_bytes().splitlines() for name in ("passwd", "shadow", "group", "gshadow")}
+    before = files()
+    run("usermod", "-c", "Ann", "a")
+    assert files() == before | {"passwd": [b"a:x:1000:1000:Ann:/home/a:/bin/sh", *before["passwd"][1:]]}
+    assert run("passwd", "-S", "n") == b"n P\n" and run("passwd", "-S", "x") == b"x P\n"
+    run("chage", "-l", "n")
+    assert files()["shadow"] == before["shadow"]
+    run("chage", "-M", "9", "n")
+    run("usermod", "-L", "x")
+    run("gpasswd", "-d", "a", "wheel")
+    run("usermod", "-aG", "wheel,staff", "a")
+    run("useradd", "-g", "wheel", "left")
+    now = files()
+    assert now["passwd"][1] == b"x:x:1005:1000::/:/bin/sh"
+    assert now["shadow"][2] == b"n:x:::9::::" and now["shadow"][3].startswith(b"x:!" + hashed)
+    assert now["group"][:2] == [b"staff:x:1000:a", b"wheel:x:10:a"]
+    assert now["gshadow"] == [b"staff:!::a", b"left:!::", b"wheel:x::a"]
+    assert [row[:7] for row in now["shadow"] if row.startswith(b"left")] == [b"left:!:"]
+    # An entry that is there twice does not change, and no new account joins a group
+    # by the name of an old one.
+    run("usermod", "-c", "T", "t", success=False, says=b"/etc/passwd has more than one entry of 't'")
+    run("useradd", "gone", success=False, says=b"group 'old' still names 'gone'")
+    assert files() == now
+    run("gpasswd", "-d", "gone", "old")
+    run("useradd", "-g", "old", "gone")
+
+    # A date can have any of the forms that date(1) reads.
+    for text, day in (("2031-1-2", b"22281"), ("Jan 2 2031", b"22281"), ("1/2/31", b"22281"), ("20000", b"20000")):
+        run("chage", "-E", text, "a")
+        assert files()["shadow"][0].split(b":")[7] == day, text
+    run("usermod", "-e", "tomorrow", "a")
+    run("chage", "-d", "today", "a")
+    fields = files()["shadow"][0].split(b":")
+    assert int(fields[7]) == int(fields[2]) + 1
+    for text in ("-2", "+5", "never", "2031-02-30", "@5"):
+        run("chage", "-E", text, "a", success=False)
+
+    # The folders above a home are made with it.
+    run("adduser", "--system", "--home", "/srv/deep/er", "deep")
+    assert (etc.parent / "srv/deep/er").is_dir()
+
+    # Any number of accounts is fine.
+    many = range(20000)
+    put("passwd", b"".join(b"u%d:x:%d:%d:A User:/home/u%d:/bin/sh\n" % (n, n + 2000, n + 2000, n) for n in many))
+    put("shadow", b"".join(b"u%d:!:20000:0:99999:7:::\n" % n for n in many), 0o600)
+    put("group", b"".join(b"u%d:x:%d:\n" % (n, n + 2000) for n in many))
+    put("gshadow", b"".join(b"u%d:!::\n" % n for n in many), 0o600)
+    run("groupadd", "all")
+    run("usermod", "-aG", "all", "u19999")
+    run("userdel", "u7")
+    run("groupdel", "all")
+    run("chpasswd", "-e", data=b"".join(b"u%d:!!\n" % n for n in many if n != 7))
+    run("chage", "-M", "9", "u19999")
+    now = files()
+    assert all(len(rows) == 19999 for rows in now.values())
+    assert now["shadow"][-1].startswith(b"u19999:!!:") and now["shadow"][-1].endswith(b":0:9:7:::")

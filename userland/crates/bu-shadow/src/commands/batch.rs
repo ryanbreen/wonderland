@@ -3,24 +3,13 @@ use edit::Defaults;
 use std::io::Read;
 
 fn input(a: &Args) -> Result<Secret> {
-    let mut source: Box<dyn Read> = match a.0.operands.as_slice() {
+    let source: Box<dyn Read> = match a.0.operands.as_slice() {
         [] => Box::new(io::stdin()),
         [file] if file.as_bytes() == b"-" => Box::new(io::stdin()),
         [file] => Box::new(fs::File::open(file).map_err(ioerr)?),
         _ => return Err(Kind::Combination.with("expected at most one input file")),
     };
-    const LIMIT: usize = 1 << 20;
-    let mut data = Secret(vec![0; LIMIT + 1]);
-    let mut used = 0;
-    while used <= LIMIT {
-        let n = source.read(&mut data.0[used..]).map_err(ioerr)?;
-        if n == 0 {
-            data.0.truncate(used);
-            return Ok(data);
-        }
-        used += n;
-    }
-    Err("batch exceeds 1 MiB".into())
+    passwords::whole(source)
 }
 
 pub(super) fn groups(db: &mut Db, a: &Args) -> Result<()> {
@@ -42,10 +31,8 @@ pub(super) fn groups(db: &mut Db, a: &Args) -> Result<()> {
                 i + 1
             )
         })?;
-        let table = groups::protected(db);
-        let row = lookup(table, group)?;
         let value = &line[split + 1..];
-        table[row][1] = if a.has("encrypted") {
+        let hash = if a.has("encrypted") {
             if value.is_empty() || value.contains(&b':') || value.iter().any(u8::is_ascii_control) {
                 return Err("invalid password field".into());
             }
@@ -53,6 +40,7 @@ pub(super) fn groups(db: &mut Db, a: &Args) -> Result<()> {
         } else {
             method.hash(value)?
         };
+        db.set_group_password(group, &hash)?;
     }
     Ok(())
 }
@@ -110,40 +98,7 @@ pub(super) fn membership(db: &mut Db, a: &Args, group: &[u8]) -> Result<()> {
                 .join(&b',');
         }
     }
-    db.validate_edit()
-}
-
-pub(super) fn expiry(db: &mut Db, a: &Args, uid: u32, login: &[u8]) -> Result<()> {
-    if a.has("check") && a.has("force") {
-        return Err(Kind::Combination.with("options -c and -f conflict"));
-    }
-    if !a.has("check") && !a.has("force") {
-        return Err(Kind::Combination.with("choose check or force"));
-    }
-    let line = db.passwords[lookup(&db.passwords, login)?].join(&b':');
-    let row = parse::Shadow::parse(&line).ok_or("invalid shadow entry")?;
-    let today = ac::today();
-    if row.expired(today) {
-        return Err("account expired".into());
-    }
-    match row.password_age(today) {
-        parse::PasswordAge::Inactive => Err("password inactive".into()),
-        parse::PasswordAge::ChangeRequired if a.has("force") => {
-            passwords::change(db, a, uid, login)
-        }
-        parse::PasswordAge::ChangeRequired => Err(Kind::Other.with("")),
-        parse::PasswordAge::Current => {
-            if let (Some(last), Some(max), Some(warn)) =
-                (row.last_change, row.maximum, parse::id(row.fields[5]))
-            {
-                let left = last.saturating_add(max).saturating_sub(today);
-                if left <= warn {
-                    bu_sys::println!("Your password will expire in {left} days.");
-                }
-            }
-            Ok(())
-        }
-    }
+    Ok(())
 }
 
 pub(crate) fn aging(c: &Defaults, system: bool, user: &[u8], hash: &[u8]) -> Row {
@@ -251,6 +206,7 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
                 return Err(Kind::IdTaken.with("ID reserved or already in use"));
             }
             db.reserve_login(user)?;
+            db.passwords.retain(|row| row[0] != user);
             let gid = primary(db, &c, a, (user, id), group).map_err(on_line("group"))?;
             edit::login_name(badname, user).map_err(on_line("user"))?;
             db.users.push(vec![
@@ -274,7 +230,7 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
             homes.push((line_no, i));
         }
         if !password.is_empty() {
-            let j = lookup(&db.passwords, user)?;
+            let j = db.password(user, |user| aging(&c, system, user, b""))?;
             db.passwords[j][1] = passwords::Method::default().hash(password)?;
             db.passwords[j][2] = change_day().to_string().into_bytes();
         }

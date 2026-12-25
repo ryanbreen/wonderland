@@ -210,7 +210,7 @@ fn host() -> Vec<u8> {
 /// Standard input, up to the size of any other policy file.
 fn standard_input() -> Result<Vec<u8>, String> {
     let file = io::stdin().as_fd().try_clone_to_owned();
-    bu_sudoers::bounded(
+    bu_sudoers::whole(
         file.map_err(|e| format!(": {}", bu_diag::file_error(&e)))?
             .into(),
     )
@@ -220,7 +220,7 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     if !fs::metadata(path).map_err(failed)?.is_file() {
         return Err(" is not a regular file".into());
     }
-    bu_sudoers::bounded(File::open(path).map_err(failed)?)
+    bu_sudoers::whole(File::open(path).map_err(failed)?)
 }
 
 type Loaded = Result<Policy, (Vec<bu_sudoers::File>, Vec<Error>)>;
@@ -596,7 +596,7 @@ impl Draft {
                 let meta = file.metadata().map_err(failed(name))?;
                 let bytes = match file.try_clone() {
                     _ if !meta.is_file() => Err(" is not a regular file".into()),
-                    Ok(copy) => bu_sudoers::bounded(copy),
+                    Ok(copy) => bu_sudoers::whole(copy),
                     Err(e) => Err(format!(": {}", bu_diag::file_error(&e))),
                 }
                 .map_err(|why| fail(&[name.as_os_str().as_bytes(), why.as_bytes()]))?;

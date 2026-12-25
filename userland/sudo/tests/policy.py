@@ -141,9 +141,14 @@ def test_a_signal_during_the_check_ends_sudo():
 def test_a_password_that_must_be_changed():
     policy("%wheel ALL=(root) ALL\n")
     shadow("ub", 2, "0")
-    seen = Terminal(SUDO, "id", uid=2002).password(GOOD, ASK).end(1)
-    assert b"has expired; change it with passwd" in seen and b"uid=" not in seen, seen
-    assert "refused:password-expired" in last()
+    seen = Terminal(SUDO, "id", uid=2002).password(GOOD, ASK).password(b"wrong", b"Current password: ").end(1)
+    assert b"unable to change expired password" in seen and b"uid=" not in seen, seen
+    t = Terminal(SUDO, "id", uid=2002).password(GOOD, ASK).password(GOOD, b"Current password: ")
+    assert b"uid=0" in t.password(b"new-one-2", b"New password: ").password(b"new-one-2", b"new password: ").end(0)
+    # A rule without a password does not look at the date.
+    shadow("ub", 2, "0")
+    policy("%wheel ALL=(root) NOPASSWD: ALL\n")
+    assert plain("-n", "id", "-u", uid=2002, groups=(2002, 10))[:2] == (0, b"0\n")
 
 
 def test_signals_restore_the_echo():
@@ -181,13 +186,14 @@ def test_who_may_not():
         for argv in ((path,), ("-R", path, "id")):
             assert plain("-n", *argv) == (1, b"", b"sudo: a password is required\n"), argv
     assert plain("-S", "/root/absent", input=GOOD + b"\n")[2].endswith(b"sudo: /root/absent: command not found\n")
-    # An account without a login shell, or past its end, has no rights to lend.
-    assert b"may not use sudo" in plain("-n", "true", uid=101, groups=())[2]
+    # An account past its end has no rights to lend, and one whose shell is no login
+    # shell has those of its rules, as in Debian.
     policy("ALL ALL=(root) NOPASSWD: ALL\n")
     assert plain("-n", "id", "-u")[:2] == (0, b"0\n")
+    assert plain("-n", "id", "-u", uid=101, groups=())[:2] == (0, b"0\n")
     shadow("ua", 7, "1")
     status, out, err = plain("-n", "id", "-u")
-    assert (status, out) == (1, b"") and b"may not use sudo" in err, err
+    assert (status, out) == (1, b"") and b"account validation failure" in err, err
     assert plain("-n", "id", uid=4242, groups=())[::2] == (1, b"sudo: you do not exist in the passwd database\n")
 
 
@@ -451,6 +457,30 @@ def test_digests():
         assert b"/srv/tool: the file has changed" in seen and b"more" not in seen, seen
 
 
+def test_askpass():
+    os.umask(0o027)
+    put("/tmp/ask", "#!/bin/sh\n[ -z \"$BAD\" ] || { echo no; exit; }\n"
+        "{ id -u; id -ru; id -G; umask; echo \"$@\"; } >&2\necho 'correct horse 1'\necho more\n".replace("correct horse 1", GOOD.decode()), 0o755)
+    policy("Defaults !lecture\nua ALL=(root) ALL\n")
+    seen = b"2001\n2001\n2001\n0027\nfor ua\n"
+    ask = {"SUDO_ASKPASS": "/tmp/ask"}
+    # The groups are those of the calling process, not all that the account has.
+    assert plain("-Ak", "-p", "for %p", "id", "-u", env=ask) == (0, b"0\n", seen)
+    assert plain("-k", "id", env=ask)[0] == 1
+    assert plain("-Bk", "-p", "for %p", "id", "-u", env={**ask, "DISPLAY": ":0"}) == (0, b"0\n", seen)
+    status, _, err = plain("-Ak", "id", env={**ask, "BAD": "1"})
+    assert status == 1 and err.endswith(b"sudo: 3 incorrect password attempts\n"), err
+    assert plain("-Ak", "id")[2] == b"sudo: no askpass program specified, try setting SUDO_ASKPASS\n"
+    status, _, err = plain("-Ak", "id", env={"SUDO_ASKPASS": "/absent"})
+    assert status == 1 and err.startswith(b"sudo: unable to run /absent: No such file or directory\n"), err
+    # The file for all callers counts only if it is root's.
+    for mode, status in ((0o644, 0), (0o646, 1)):
+        put("/etc/sudo.conf", "# Path askpass /none\nPath askpass /tmp/ask\n", mode)
+        assert plain("-Ak", "id")[0] == status, mode
+    os.unlink("/etc/sudo.conf")
+    os.umask(0o022)
+
+
 def test_environment_files():
     put("/srv/env", "# more\nexport ONE=1\nTWO=\"a b\"\nHOME=/n\nBAD\n")
     put("/srv/env2", "THREE=3\nEDITOR=x\n")
@@ -604,15 +634,23 @@ def test_unsafe_policies_refuse_everyone():
     put("/etc/sudoers.d/ignored.bak", "Nonsense\n", 0o440)
     assert plain("-n", "id", "-u", uid=2002, groups=())[0] == 0
     assert plain("-n", "id", "-u")[0] == 1
+    # One file that others can write is left out, with its rules, and so is a directory.
+    put("/etc/sudoers.d/20-more", "ua ALL=(root) NOPASSWD: /bin/id\n", 0o440)
+    for mode, text, status in ((0o442, b"/etc/sudoers.d/20-more is world writable\n", 1), (0o440, b"", 0)):
+        os.chmod("/etc/sudoers.d/20-more", mode)
+        assert plain("-n", "id", "-u", uid=2002, groups=())[0] == 0
+        got, _, err = plain("-n", "id", "-u")
+        assert got == status and text in err, err
     os.chmod("/etc/sudoers.d", 0o777)
-    refused(b"/etc/sudoers.d is world writable")
+    got, out, err = plain("-n", "id", "-u")
+    assert (got, out, err) == (0, b"0\n", b"sudo: /etc/sudoers.d is world writable\n"), err
     # The name in the message has its own bytes.
     odd = b"/etc/d\xff"
     os.mkdir(odd)
     os.chmod(odd, 0o777)
     try:
         policy(ROOT_RULE.encode() + b"@includedir " + odd + b"\n")
-        refused(odd + b" is world writable")
+        assert odd + b" is world writable" in plain("-n", "id")[2]
     finally:
         os.rmdir(odd)
 

@@ -4,14 +4,16 @@ expiry \- check the caller’s password age
 .SH SYNOPSIS
 .B expiry [OPTIONS] -c | -f
 .SH DESCRIPTION
-An offline tree selects its UID zero entry. A forced change uses the normal password prompts. An expired account or an elapsed grace interval requires administrator intervention.
+The status of \-c is 0 if nothing has to be done, 1 if the password has to be changed, 2 if it has been too old for longer than the grace period, and 3 if the account has expired. In the last two cases only the administrator can help, and \-f says so and returns 1. If the password has to be changed, \-f runs passwd(1).
+.PP
+To read /etc/shadow for somebody who is not root, expiry has to be set\-group\-ID shadow, as Debian's is, or set\-user\-ID root. It gives that up once it has read the files. A tree of \-R has no caller, and the entry with the user ID 0 is taken.
 .SH OPTIONS
 .TP
 .B \-c, \-\-check
 Return failure if the password needs renewal.
 .TP
 .B \-f, \-\-force
-Prompt for renewal when a change is due.
+Run passwd when a change is due.
 .TP
 .B \-R, \-\-root DIR
 Select an offline account tree owned by the caller.

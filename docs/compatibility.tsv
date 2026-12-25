@@ -551,7 +551,7 @@ view	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	4	https://github.com/vim/vim/tags	unk
 vigr	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	not compared
 vipw	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	not compared
 visudo	sudo	1.9.16p2	sudo 1.9.16p2-3+deb13u9	25	https://www.sudo.ws/releases/stable/	unknown	0	none	1.9.16p2	sudo 1.9.16p2-3+deb13u9	same
-vlock	vlock	2.2.2	vlock 2.2.2-12+b1	2	https://tracker.debian.org/pkg/vlock	unknown	0	none	2.2.2	vlock 2.2.2-12+b1	same
+vlock	vlock	2.2.2	vlock 2.2.2-12+b1	3	https://tracker.debian.org/pkg/vlock	unknown	0	none	2.2.2	vlock 2.2.2-12+b1	same
 vmstat	procps	4.0.4	procps 2:4.0.4-9	6	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 w	procps	4.0.4	procps 2:4.0.4-9	2	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 waitpid	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	19	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same

@@ -18,7 +18,6 @@ use std::{
 };
 
 pub const POLICY: &str = "/etc/sudoers";
-const LIMIT: u64 = 1024 * 1024;
 /// sudoers(5): the depth that ends an include loop.
 const DEPTH: usize = 128;
 
@@ -109,12 +108,10 @@ impl Loader<'_> {
                 bytes
             }
             Err(why) => {
-                // Without a file that is not there nothing is lost that the
-                // author could still mean. What another file says is not known.
-                let gone = depth > 0
-                    && matches!(fs::metadata(path), Err(e) if e.kind() == io::ErrorKind::NotFound);
+                // As in the original, one included file that is not there, or that
+                // others can write, does not stop what the administrator's files say.
                 draft.errors.push(Error {
-                    kind: if gone { Kind::Broken } else { Kind::Stop },
+                    kind: if depth > 0 { Kind::Broken } else { Kind::Stop },
                     file: path.to_owned(),
                     at: None,
                     why,
@@ -150,7 +147,7 @@ impl Loader<'_> {
                 Ok(files) => files,
                 Err(why) => {
                     draft.errors.push(Error {
-                        kind: Kind::Stop,
+                        kind: Kind::Broken,
                         file: target,
                         at: None,
                         why,
@@ -229,18 +226,14 @@ pub fn trusted(path: &Path, directory: bool) -> Result<Vec<u8>, String> {
     }
     let file = fs::File::open(path).map_err(failed)?;
     check(&file.metadata().map_err(failed)?)?;
-    bounded(file)
+    whole(file)
 }
 
-/// The bytes of an open file, unless it is too large for a policy.
-pub fn bounded(file: fs::File) -> Result<Vec<u8>, String> {
+/// The bytes of an open file.
+pub fn whole(mut file: fs::File) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
-    file.take(LIMIT + 1)
-        .read_to_end(&mut bytes)
+    file.read_to_end(&mut bytes)
         .map_err(|e| format!(": {}", bu_sys::errno::reason(&e)))?;
-    if bytes.len() as u64 > LIMIT {
-        return Err(" is larger than 1 MiB".into());
-    }
     Ok(bytes)
 }
 

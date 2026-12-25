@@ -146,6 +146,12 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
     if a.get("home").is_some_and(|home| !home.starts_with(b"/")) {
         return fatal(BAD_HOME, "fatal: The home dir must be an absolute path.");
     }
+    if let Some(home) = a.get("home").filter(|_| a.has("no-create-home")) {
+        if let Err(e) = fs::metadata(ac::home_path(&root_path(a)?, path(home))?) {
+            let (home, why) = (shown(home), bu_diag::file_error(&e));
+            bu_sys::eprintln!("warn: The home dir {home} you specified can't be accessed: {why}\n");
+        }
+    }
     let ids = range(a, system)?;
     let kind = if system { "SYSTEM_" } else { "" };
     let uid = match a.get("uid") {
@@ -249,7 +255,7 @@ pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files>
     })?;
     if !system && !a.has("disabled-password") && !a.has("disabled-login") {
         let n = lookup(&db.passwords, user)?;
-        let password = passwords::new_password(1);
+        let password = passwords::new_password(1, None, &mut passwords::answer);
         db.passwords[n][1] = password.map_err(|why| Kind::Status(ABORTED).with(why))?;
     }
     Ok(files)
@@ -262,7 +268,6 @@ pub(super) fn create(
     user: &[u8],
     files: &edit::Files,
 ) -> Result<ac::Made> {
-    db.preflight()?;
     let mut made = files.before(root)?;
     if a.0.operands.len() != 1 || a.has("no-create-home") || a.has("group") && !a.has("system") {
         return Ok(made);
@@ -272,6 +277,7 @@ pub(super) fn create(
         return Ok(made);
     }
     let home = path(&row[5]);
+    made.create_parents(root, home)?;
     let dest = ac::home_path(root, home)?;
     match fs::symlink_metadata(&dest) {
         Ok(m) if m.is_dir() => return Ok(made),

@@ -12,7 +12,6 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub type Result<T> = std::result::Result<T, String>;
-pub(crate) const MAX_DATABASE: u64 = 1024 * 1024;
 static WRITER: Mutex<()> = Mutex::new(());
 pub(crate) fn io<T>(r: std::io::Result<T>) -> Result<T> {
     r.map_err(|e| bu_sys::errno::reason(&e))
@@ -372,19 +371,13 @@ fn read_bytes(root: &Path, name: &str, mode: u32) -> Result<Vec<u8>> {
         Ok(m) if readable_secret(name, mode, &m, owner()) => m,
         _ => checked(&path, false, mode)?,
     };
-    if m.len() > MAX_DATABASE {
-        return Err("account database too large".into());
-    }
-    let file = io(File::open(&path))?;
+    let mut file = io(File::open(&path))?;
     let opened = io(file.metadata())?;
     if (m.dev(), m.ino()) != (opened.dev(), opened.ino()) {
         return Err("account database changed during open".into());
     }
     let mut out = Vec::new();
-    io(file.take(MAX_DATABASE + 1).read_to_end(&mut out))?;
-    if out.len() as u64 > MAX_DATABASE {
-        return Err("account database too large".into());
-    }
+    io(file.read_to_end(&mut out))?;
     Ok(out)
 }
 /// Write an account or policy file with final metadata, fsync, rename, then fsync `/etc`.

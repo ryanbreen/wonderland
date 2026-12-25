@@ -45,6 +45,7 @@ Run COMMAND as another user, root by default, if /etc/sudoers allows it. With
   -p, --prompt=PROMPT          ask with PROMPT; %H, %h, %p, %U, %u, and %% are
                                  replaced
   -S, --stdin                  read the password from standard input
+  -A, --askpass                let the program in SUDO_ASKPASS ask for the password
   -B, --bell                   ring the bell with the prompt
   -h, --host=HOST              with -l, list the rules for HOST
       --help                   show this help and exit; so does -h alone
@@ -52,10 +53,10 @@ Run COMMAND as another user, root by default, if /etc/sudoers allows it. With
       --                       end the options
 ";
 pub const USAGE: &str = "\
-usage: sudo [-BbEHnPS] [-kN] [-C num] [-D directory] [-g group] [-p prompt] [-R directory] [-T timeout] [-u user] [VAR=value] [-i | -s] [command [arg ...]]
-usage: sudo -e [-BkNnS] [-C num] [-g group] [-p prompt] [-T timeout] [-u user] file ...
-usage: sudo -l [-BkNnS] [-g group] [-h host] [-p prompt] [-U user] [-u user] [command [arg ...]]
-usage: sudo -v [-BkNnS] [-p prompt] | -h | -K | -k | -V
+usage: sudo [-ABbEHnPS] [-kN] [-C num] [-D directory] [-g group] [-p prompt] [-R directory] [-T timeout] [-u user] [VAR=value] [-i | -s] [command [arg ...]]
+usage: sudo -e [-ABkNnS] [-C num] [-g group] [-p prompt] [-T timeout] [-u user] file ...
+usage: sudo -l [-ABkNnS] [-g group] [-h host] [-p prompt] [-U user] [-u user] [command [arg ...]]
+usage: sudo -v [-ABkNnS] [-p prompt] | -h | -K | -k | -V
 ";
 
 pub const EDIT_HELP: &str = "\
@@ -79,13 +80,14 @@ the policy's editor setting.
   -p, --prompt=PROMPT          ask with PROMPT; %H, %h, %p, %U, %u, and %% are
                                  replaced
   -S, --stdin                  read the password from standard input
+  -A, --askpass                let the program in SUDO_ASKPASS ask for the password
   -B, --bell                   ring the bell with the prompt
   -h, --help                   show this help and exit
   -V, --version                show version information and exit
       --                       end the options
 ";
 pub const EDIT_USAGE: &str = "\
-usage: sudoedit [-BkNnS] [-C num] [-g group] [-p prompt] [-T timeout] [-u user] file ...
+usage: sudoedit [-ABkNnS] [-C num] [-g group] [-p prompt] [-T timeout] [-u user] file ...
 usage: sudoedit -h | -V
 ";
 /// The options of sudo that sudoedit has too.
@@ -190,6 +192,8 @@ pub struct Request {
     pub background: bool,
     pub bell: bool,
     pub stdin: bool,
+    /// Whether a program asks for the password.
+    pub askpass: bool,
     pub non_interactive: bool,
     pub no_update: bool,
     /// -k with a command.
@@ -307,7 +311,9 @@ pub fn parse(args: &[OsString], edit: bool) -> Result<Request, Refusal> {
     } else if has("version") {
         Mode::Version
     } else if has("remove-timestamp") {
-        if seen.len() > 1 || runs || !set.is_empty() {
+        // As in the original, what says how to ask does no harm where nobody asks.
+        let idle = ["askpass", "bell", "prompt", "remove-timestamp", "reset-timestamp", "stdin"];
+        if seen.iter().any(|(name, _)| !idle.contains(name)) || runs || !set.is_empty() {
             return usage("the -K option may not be used with a command or another option");
         }
         Mode::Remove
@@ -405,6 +411,7 @@ pub fn parse(args: &[OsString], edit: bool) -> Result<Request, Refusal> {
         background: has("background"),
         bell: has("bell"),
         stdin: has("stdin"),
+        askpass: has("askpass"),
         non_interactive: has("non-interactive"),
         no_update: has("no-update"),
         fresh: has("reset-timestamp"),
@@ -413,8 +420,8 @@ pub fn parse(args: &[OsString], edit: bool) -> Result<Request, Refusal> {
         bare: mode == Mode::Run && !runs,
         command,
     };
-    if has("askpass") {
-        return Err(Refusal::Option("no askpass program is available".into()));
+    if request.askpass && request.stdin {
+        return usage("the -A and -S options may not be used together");
     }
     for (name, letter) in [("chdir", 'D'), ("chroot", 'R')] {
         if has(name) && mode == Mode::Edit {

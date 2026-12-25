@@ -131,8 +131,8 @@ pub(super) fn change(
     user: &[u8],
 ) -> Result<()> {
     if uid != 0 {
-        let shadow = &db.passwords[lookup(&db.passwords, user)?];
-        passwords::verify(&shadow[1], &passwords::prompt("Password: ")?)?;
+        let hash = db.hash(&db.users[user_row(&db.users, user)?]);
+        passwords::verify(hash, &passwords::prompt("Password: ")?)?;
     }
     let i = lookup(&db.users, user)?;
     let row = &mut db.users[i];

@@ -1,7 +1,7 @@
 //! lslogins(1). Only derive status from protected fields. Never print them.
 use super::*;
 use bu_utmp as ut;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// The columns, and what the report on one account calls them.
 const COLUMNS: &[(&str, &str)] = &[
@@ -476,6 +476,8 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     let date = |s| written(&zone, s, "%Y-%m-%dT%H:%M:%S%:z");
     let groups = table(root, "group", 4)?;
     let shadow = table(root, "shadow", 9)?;
+    // The first entry of a name counts.
+    let secrets: HashMap<_, _> = shadow.iter().rev().map(|row| (&row[0], row)).collect();
     let history_ok = |names: &[&str]| cols.iter().any(|s| names.contains(s));
     let last = history_ok(&["LAST-LOGIN", "LAST-TTY", "LAST-HOSTNAME"]);
     let success = history(
@@ -567,11 +569,8 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
             }
             own.join(&b',')
         };
-        let age = |i: usize| {
-            index(&shadow, login)
-                .map(|n| shadow[n][i].as_slice())
-                .unwrap_or_default()
-        };
+        let secret = secrets.get(login).copied();
+        let age = |i: usize| secret.map(|row| row[i].as_slice()).unwrap_or_default();
         let password = Password::new(age(1));
         let hist = success.get(login);
         let fail = failed.get(login);
@@ -601,7 +600,7 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
                     parse::absolute(&u[5])
                         && root.join(path(&u[5][1..])).join(".hushlogin").is_file(),
                 ),
-                "PWD-LOCK" | "PWD-EMPTY" | "PWD-DENY" if index(&shadow, login).is_none() => vec![],
+                "PWD-LOCK" | "PWD-EMPTY" | "PWD-DENY" if secret.is_none() => vec![],
                 "PWD-LOCK" => flag(password.locked),
                 "PWD-EMPTY" => flag(password.empty),
                 "PWD-DENY" => flag(password.denied),

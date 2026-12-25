@@ -143,7 +143,6 @@ fn edit_files(tool: &str, args: &Args, root: &Path, target: &[u8], live: bool) -
     let old = Db::load(root)?;
     let mut db = old.clone();
     let mut files = edit::Files::default();
-    old.validate_edit()?;
     match tool {
         "chage" => age::change(&mut db, args, target)?,
         "groupadd" | "groupdel" | "groupmod" => edit::group(&mut db, tool, args, root, target)?,
@@ -195,7 +194,8 @@ fn deferred() -> Result<bu_sys::SignalSet> {
 fn execute(tool: &str, args: &Args) -> Result<()> {
     let (real, effective) = bu_sys::user_ids();
     // The answer must not tell the caller which files only root can see.
-    if real != effective && (args.has("root") || args.has("prefix")) {
+    let elevated = real != effective || bu_sys::real_gid() != bu_sys::effective_gid();
+    if elevated && (args.has("root") || args.has("prefix")) {
         return Err("root required".into());
     }
     let root = root_path(args)?;
@@ -213,9 +213,8 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
     if live {
         commands::has_account_files()?;
     }
-    let own = tool == "chage" && args.has("list") && !args.has("root") && !args.has("prefix");
-    if own && real != 0 && effective == 0 {
-        return age::own(args, real);
+    if tool == "chage" && live && real != 0 {
+        return age::own(args);
     }
     if real != effective || (live && effective != 0) {
         return Err("root required".into());

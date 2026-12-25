@@ -33,7 +33,7 @@
 //! A saved file gets its name when it is whole, so recovery has no use for a copy
 //! that is cut short. A directory that is not empty and has no state file, or
 //! that lacks any other file that its state implies, is a refusal.
-use crate::store::{MAX_DATABASE, flush, keep_old};
+use crate::store::{flush, keep_old};
 use crate::{replace_set, Result};
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -138,11 +138,11 @@ fn unlink(path: &Path, hook: Hook) -> Result<()> {
 fn copy(path: &Path, hook: Hook) -> Result<Option<Vec<u8>>> {
     match lookup(path, hook)? {
         None => Ok(None),
-        Some(m) if m.is_file() && m.len() <= MAX_DATABASE => hook("read")
+        Some(m) if m.is_file() => hook("read")
             .and_then(|()| fs::read(path))
             .map(Some)
             .map_err(failure),
-        Some(_) => Err("a saved copy is not a file of at most 1 MiB".into()),
+        Some(_) => Err("a saved copy is not a file".into()),
     }
 }
 
@@ -274,7 +274,14 @@ fn supplant(dir: &Path, path: &Path) -> Result<()> {
     let old = displaced(dir, path);
     let marker = dir.join(PID);
     fs::hard_link(&marker, &old).map_err(failure)?;
-    let taken = bu_sys::storage::exchange(&old, path)
+    let taken = match bu_sys::storage::exchange(&old, path) {
+        // Such as UFS of FreeBSD.
+        Err(e) if matches!(e.kind(), io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput) => {
+            return supplant_stepwise(dir, path);
+        }
+        swapped => swapped,
+    };
+    let taken = taken
         .map_err(|e| format!("cannot replace lock {}: {}", path.display(), failure(e)))
         .and_then(|()| held(&old, path));
     if taken.is_err() {
@@ -283,6 +290,21 @@ fn supplant(dir: &Path, path: &Path) -> Result<()> {
     }
     fs::remove_file(&old).map_err(failure)?;
     taken
+}
+
+/// The same on a file system that cannot exchange two names. The lock is away for a
+/// moment. No program that takes .pwd.lock can use that, as this process has it, and
+/// a program without it finds its own lock here and gets it back.
+fn supplant_stepwise(dir: &Path, path: &Path) -> Result<()> {
+    let old = displaced(dir, path);
+    let marker = dir.join(PID);
+    let failed = |e| format!("cannot replace lock {}: {}", path.display(), failure(e));
+    fs::rename(path, &old).map_err(failed)?;
+    let free = held(&old, path);
+    let put = if free.is_ok() { &marker } else { &old };
+    let linked = fs::hard_link(put, path).map_err(failed);
+    fs::remove_file(&old).map_err(failure)?;
+    free.and(linked)
 }
 
 /// Where the lock file at `path` is while it is being replaced.
@@ -393,10 +415,6 @@ fn save_set(
     for (name, mode) in TABLES {
         let write = writes.iter().find(|w| w.0 == name);
         let new = write.map(|w| w.2.clone());
-        // Neither a commit nor a recovery would read it back.
-        if new.as_ref().is_some_and(|new| new.len() as u64 > MAX_DATABASE) {
-            return Err(format!("{name} would exceed 1 MiB"));
-        }
         let range = lock_of_range(name).is_some();
         if range && new.is_none() {
             continue;
@@ -751,18 +769,13 @@ pub fn read(root: &Path, name: &str, mode: u32) -> Result<Option<Vec<u8>>> {
             "unsafe {name} ownership, type, link count, or mode"
         ));
     }
-    let file = File::open(path).map_err(failure)?;
+    let mut file = File::open(path).map_err(failure)?;
     let opened = file.metadata().map_err(failure)?;
     if (m.dev(), m.ino()) != (opened.dev(), opened.ino()) {
         return Err("account database changed".into());
     }
     let mut bytes = Vec::new();
-    file.take(MAX_DATABASE + 1)
-        .read_to_end(&mut bytes)
-        .map_err(failure)?;
-    if bytes.len() as u64 > MAX_DATABASE {
-        return Err(format!("{name} exceeds 1 MiB"));
-    }
+    file.read_to_end(&mut bytes).map_err(failure)?;
     Ok(Some(bytes))
 }
 
@@ -777,17 +790,20 @@ mod tests {
         fs::create_dir(&dir).unwrap();
         let path = dir.join("passwd.lock");
         fs::write(dir.join(PID), "own").unwrap();
-        // Process 1 always runs. The other number is over the kernel's limit.
-        fs::write(&path, "1").unwrap();
-        let theirs = fs::metadata(&path).unwrap().ino();
-        let why = supplant(&dir, &path).unwrap_err();
-        assert_eq!(why, format!("lock {} already used by PID 1", path.display()));
-        assert_eq!(fs::metadata(&path).unwrap().ino(), theirs);
-        assert!(!displaced(&dir, &path).exists());
-        fs::write(&path, "2147483646").unwrap();
-        supplant(&dir, &path).unwrap();
-        assert_eq!(fs::read(&path).unwrap(), b"own");
-        assert!(!displaced(&dir, &path).exists());
+        for replace in [supplant, supplant_stepwise] {
+            // Process 1 always runs. The other number is over the kernel's limit.
+            fs::write(&path, "1").unwrap();
+            let theirs = fs::metadata(&path).unwrap().ino();
+            let why = replace(&dir, &path).unwrap_err();
+            assert_eq!(why, format!("lock {} already used by PID 1", path.display()));
+            assert_eq!(fs::metadata(&path).unwrap().ino(), theirs);
+            assert!(!displaced(&dir, &path).exists());
+            fs::write(&path, "2147483646").unwrap();
+            replace(&dir, &path).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"own");
+            assert!(!displaced(&dir, &path).exists());
+            fs::remove_file(&path).unwrap();
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 

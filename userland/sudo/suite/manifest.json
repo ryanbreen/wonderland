@@ -165,17 +165,6 @@
       ]
     },
     {
-      "id": "refuses-askpass",
-      "argv": [
-        "-A",
-        "true"
-      ],
-      "source": "manual",
-      "env": {
-        "BTEST_ROOT": "1"
-      }
-    },
-    {
       "id": "refuses-close-from",
       "argv": [
         "-C",

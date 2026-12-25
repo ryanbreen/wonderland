@@ -5,7 +5,8 @@ sg \- Run a command under a selected group through newgrp
 .B sg [-] GROUP [[-c] COMMAND]
 .SH DESCRIPTION
 The command runs under /bin/sh after newgrp has checked group access and installed the caller's identity.
-Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
+newgrp asks a nonmember for the group's password. A static build cannot check a password with the yescrypt hash ($y$) that Debian's passwd writes, and refuses it. passwd(5) says which hashes the builds check.
+Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP
 .B \-c, \-\-command TEXT

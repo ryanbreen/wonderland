@@ -418,7 +418,7 @@ Restore password fields to group.
                 r#"Usage: expiry [OPTIONS] -c | -f
 Check the caller’s password age.
   -c, --check  Return failure if the password needs renewal.
-  -f, --force  Prompt for renewal when a change is due.
+  -f, --force  Run passwd when a change is due.
   -R, --root DIR  Select an offline account tree owned by the caller.
   -h, --help  Display this summary.
   --version  Print the program version.

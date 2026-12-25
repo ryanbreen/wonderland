@@ -227,6 +227,8 @@ fn add_group(db: &mut Db, group: &[u8], gid: u32) {
         vec![],
     ]);
     if let Some(rows) = &mut db.secrets {
+        // What an earlier group of the name left is not for this one.
+        rows.retain(|row| row[0] != group);
         rows.push(vec![group.to_vec(), b"!".to_vec(), vec![], vec![]]);
     }
 }
@@ -287,9 +289,11 @@ pub fn group(db: &mut Db, tool: &str, a: &Args, root: &Path, old: &[u8]) -> Resu
         }
         db.groups[i][0] = new.to_vec();
         if let Some(rows) = &mut db.secrets {
-            let j = lookup(rows, old)?;
-            rows[j][0] = new.to_vec();
-            rows[j..].rotate_left(1);
+            rows.retain(|row| row[0] != new);
+            if let Some(j) = index(rows, old) {
+                rows[j][0] = new.to_vec();
+                rows[j..].rotate_left(1);
+            }
         }
     }
     if let Some(id) = id {
@@ -398,20 +402,21 @@ fn group_fields(db: &mut Db, a: &Args, name: &[u8]) -> Result<()> {
         }
         let field = all.join(&b',');
         if let Some(secrets) = &mut db.secrets {
-            let j = lookup(secrets, name)?;
-            secrets[j][3] = field.clone();
+            for row in secrets.iter_mut().filter(|row| row[0] == name) {
+                row[3].clone_from(&field);
+            }
         }
         db.groups[i][3] = field;
     }
     if let Some(hash) = a.get("password") {
-        let secrets = db.secrets.as_mut();
-        let rows = secrets.ok_or("a group password needs /etc/gshadow, see grpconv(8)")?;
-        let j = lookup(rows, name)?;
-        rows[j][1] = hash.to_vec();
+        if db.secrets.is_none() {
+            return Err("a group password needs /etc/gshadow, see grpconv(8)".into());
+        }
+        db.set_group_password(name, hash)?;
     }
     Ok(())
 }
-fn update_list(list: &mut Vec<u8>, old: &[u8], new: Option<&[u8]>, include: Option<bool>) {
+pub(super) fn update_list(list: &mut Vec<u8>, old: &[u8], new: Option<&[u8]>, include: Option<bool>) {
     if include != Some(true) && !members(list).any(|m| m == old) {
         return;
     }
@@ -449,20 +454,25 @@ fn membership(
             }
         }
     }
-    for (i, g) in db.groups.iter_mut().enumerate() {
-        let include = if selected.contains(&i) {
+    let selected: BTreeSet<_> = selected.into_iter().map(|i| db.groups[i][0].clone()).collect();
+    let include = |group: &Row| {
+        if selected.contains(&group[0]) {
             Some(!a.has("remove"))
         } else if groups.is_some() && !a.has("append") && !a.has("remove") {
             Some(false)
         } else {
             None
-        };
-        update_list(&mut g[3], old, new, include);
-        if let Some(s) = &mut db.secrets {
-            let j = lookup(s, &g[0])?;
-            update_list(&mut s[j][2], old, new, None);
-            s[j][3] = g[3].clone();
         }
+    };
+    // The two files can name different members, and each keeps its own.
+    for g in &mut db.groups {
+        let wanted = include(g);
+        update_list(&mut g[3], old, new, wanted);
+    }
+    for s in db.secrets.iter_mut().flatten() {
+        let wanted = include(s);
+        update_list(&mut s[2], old, new, None);
+        update_list(&mut s[3], old, new, wanted);
     }
     Ok(())
 }
@@ -682,6 +692,7 @@ pub(super) fn add(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<Fil
     }
     login(a, "useradd", user)?;
     db.reserve_login(user)?;
+    db.passwords.retain(|row| row[0] != user);
     let uid = match explicit {
         Some(id) if !a.has("non-unique") && !free(&db.users, id) => {
             return Err(Kind::IdTaken.with(format!("UID {id} is not unique")));
@@ -947,7 +958,7 @@ pub(super) fn user(
         return add(db, a, root, user);
     }
     let i = user_row(&db.users, user)?;
-    let j = lookup(&db.passwords, user)?;
+    let j = index(&db.passwords, user);
     let uid = number(&db.users[i][2])?;
     let home = db.users[i][5].clone();
     let deleting = tool == "userdel";
@@ -970,7 +981,9 @@ pub(super) fn user(
             idle => idle?,
         }
         let row = db.users.remove(i);
-        db.passwords.remove(j);
+        if let Some(j) = j {
+            db.passwords.remove(j);
+        }
         for (file, before) in ranges(root)? {
             let mut text = before.clone();
             subids::clear(&mut text, user);
@@ -1020,6 +1033,10 @@ pub(super) fn user(
         if index(&db.users, new).is_some() {
             return Err(present("user", new));
         }
+        if index(&db.passwords, new).is_some() {
+            let why = format!("user '{}' already exists in /etc/shadow", shown(new));
+            return Err(Kind::Exists.with(why));
+        }
         db.reserve_login(new)?;
     }
     let gid = number(&db.users[i][3])?;
@@ -1037,7 +1054,9 @@ pub(super) fn user(
     change_ranges(db, a, root, user)?;
     membership(db, a, a.get("groups"), user, Some(new))?;
     db.users[i][0] = new.to_vec();
-    db.passwords[j][0] = new.to_vec();
+    if let Some(j) = j {
+        db.passwords[j][0] = new.to_vec();
+    }
     db.users[i][2] = new_uid.to_string().into_bytes();
     db.users[i][3] = new_gid.to_string().into_bytes();
     if let Some(v) = a.get("comment") {
@@ -1050,29 +1069,9 @@ pub(super) fn user(
         }
         db.users[i][6] = v.to_vec()
     }
-    if let Some(v) = a.get("inactive") {
-        db.passwords[j][6] = inactive(v)?
-    }
-    if let Some(v) = a.get("expiredate") {
-        db.passwords[j][7] = expiry(v)?
-    }
-    if let Some(v) = a.get("password") {
-        db.passwords[j][1] = plain("field", v)?.to_vec();
-        db.passwords[j][2] = change_day().to_string().into_bytes()
-    }
-    let hash = &mut db.passwords[j][1];
-    if a.has("lock") && !hash.starts_with(b"!") {
-        hash.insert(0, b'!')
-    }
-    if a.has("unlock") && hash.starts_with(b"!") {
-        if hash.len() == 1 {
-            bu_sys::eprintln!(
-                "usermod: unlocking the user's password would result in a passwordless account.\n\
-                 You should set a password with usermod -p to unlock this user's password."
-            );
-        } else {
-            hash.remove(0);
-        }
+    let secret = ["inactive", "expiredate", "password", "lock", "unlock"];
+    if secret.iter().any(|key| a.has(key)) {
+        change_secret(db, a, root, new)?;
     }
     let place = a.get("home").map(trimmed);
     if place.is_some_and(|v| !v.is_empty() && !parse::absolute(v)) {
@@ -1118,9 +1117,46 @@ pub(super) fn user(
     });
     if new != user {
         db.users[i..].rotate_left(1);
-        db.passwords[j..].rotate_left(1);
+        if let Some(j) = j {
+            db.passwords[j..].rotate_left(1);
+        }
     }
     Ok(files)
+}
+
+/// The changes of usermod in shadow(5). A user without an entry there gets one.
+fn change_secret(db: &mut Db, a: &Args, root: &Path, user: &[u8]) -> Result<()> {
+    let c = Defaults::load(root)?;
+    let fresh = |user: &[u8]| commands::aging(&c, false, user, b"");
+    let j = match ["password", "lock", "unlock"].iter().any(|key| a.has(key)) {
+        true => db.password(user, fresh)?,
+        false => db.secret(user, fresh)?,
+    };
+    if let Some(v) = a.get("inactive") {
+        db.passwords[j][6] = inactive(v)?
+    }
+    if let Some(v) = a.get("expiredate") {
+        db.passwords[j][7] = expiry(v)?
+    }
+    if let Some(v) = a.get("password") {
+        db.passwords[j][1] = plain("field", v)?.to_vec();
+        db.passwords[j][2] = change_day().to_string().into_bytes()
+    }
+    let hash = &mut db.passwords[j][1];
+    if a.has("lock") && !hash.starts_with(b"!") {
+        hash.insert(0, b'!')
+    }
+    if a.has("unlock") && hash.starts_with(b"!") {
+        if hash.len() == 1 {
+            bu_sys::eprintln!(
+                "usermod: unlocking the user's password would result in a passwordless account.\n\
+                 You should set a password with usermod -p to unlock this user's password."
+            );
+        } else {
+            hash.remove(0);
+        }
+    }
+    Ok(())
 }
 
 /// Options of usermod that cannot act, or not together.

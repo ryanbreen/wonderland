@@ -12,7 +12,6 @@ The members in gshadow become those in group, and the administrators stay.
 Each file that changes is first copied to a file with \- at the end of its name. If the old group has a password, only root can read its copy. The copy of gshadow keeps its group, which can at most read it.
 .PP
 A line of group or gshadow that is no entry stays in its place. When group has two lines of one name, grpconv changes nothing, and its exit status is 3. grpck(8) can repair that.
-A new group or gshadow over 1 MiB is refused with exit status 5, and nothing changes.
 The locks of vipw(8) and the other account commands guard the change. While another program has one of them, grpconv changes nothing and its exit status is 5.
 .SH OPTIONS
 .TP

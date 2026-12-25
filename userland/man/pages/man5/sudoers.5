@@ -6,7 +6,7 @@ sudoers \- the sudo policy
 .PP
 Each line is a rule, an alias, a Defaults entry, or an include. A backslash at the end of a line continues it. A number sign starts a comment, except before a number that is a user ID and in #include and #includedir. A backslash takes away the special meaning of the next character.
 .PP
-Every file and include directory has to belong to user 0, must not be writable by others, and may be writable by its group only if that is group 0. A file is limited to 1 MiB. If one is not so, sudo refuses everyone. MISTAKES below says what an error in a file does.
+Every file and include directory has to belong to user 0, must not be writable by others, and may be writable by its group only if that is group 0. If /etc/sudoers is not so, sudo refuses everyone. Another one that is not so is named and left out, and the other files count. MISTAKES below says what an error in a file does.
 .SH RULES
 .nf
 USERS HOSTS = [(RUNAS)] [OPTION=VALUE]... [TAG:]... COMMAND [, ...]
@@ -411,7 +411,7 @@ In a rule with an exclamation mark, or with one of PASSWD, NOSETENV, NOEXEC, MAI
 .IP \(bu 2
 In a Defaults entry that names a setting that keeps somebody from something, or that keeps a record, such as requiretty, noexec, timestamp_timeout, secure_path, logfile, log_output, or passprompt_regex. Where only one direction of a setting does that, only that one counts, so a mistake next to !authenticate does not.
 .IP \(bu 2
-In an include directive, or an included file or directory that sudo cannot read or does not trust. What it would have said is not known.
+In an include directive itself. A file or directory that it names well, and that is not there or that sudo does not trust, is left out alone, also with rules in it that keep somebody from something.
 .IP \(bu 2
 An alias that a rule or a Defaults entry uses and that nobody defines. That is also so when its definition is left out because of a mistake, where the original keeps the members in front of the mistake.
 .PP

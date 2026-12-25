@@ -4,13 +4,13 @@ passwd \- Change a password or inspect its status
 .SH SYNOPSIS
 .B passwd [OPTIONS] [LOGIN]
 .SH DESCRIPTION
-Ordinary callers must verify their existing password. Administrative updates require root. An ordinary user's new password has 8 to 1024 bytes. Root may set any password of 1 to 1024 bytes.
+Ordinary callers must verify their existing password, if they have one. Administrative updates require root. An ordinary user's new password has 6 to 1024 bytes, and it cannot be the present one. Root may set any password of 1 to 1024 bytes.
 .PP
-The passwords are read from the terminal without echo. When standard input is no terminal, they are read from there, one line each, in the order of the questions: the current password, unless root calls, the new one, and the new one again. After an empty or a short password, passwd asks up to two more times.
+The passwords are read from the terminal without echo. When standard input is no terminal, they are read from there, one line each, in the order of the questions: the current password, unless root calls, the new one, and the new one again. After an empty or a short password, or the present one, passwd asks up to two more times.
 .PP
 The new password is stored with the method SHA512 ($6$), not with the yescrypt of Debian's passwd. The current one can have a hash of another method. passwd(5) says which hashes the builds check. passwd says so when it cannot check one.
 .PP
-Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
+Only a process without elevated IDs may select an offline tree.
 .PP
 The day of the last change becomes today with a new password, and 0 with \-e. The other options leave it as it is, but below the DIR of \-P each of them sets it to today, as with the original.
 .PP
@@ -36,7 +36,7 @@ Show the state and aging fields.
 With -S, report every account.
 .TP
 .B \-n, \-\-mindays DAYS
-Set the minimum age.
+Set the minimum age. Until then only root can change the password again.
 .TP
 .B \-x, \-\-maxdays DAYS
 Set the maximum age.

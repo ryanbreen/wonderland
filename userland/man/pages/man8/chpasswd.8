@@ -4,8 +4,8 @@ chpasswd \- Read login:password pairs from standard input and commit them togeth
 .SH SYNOPSIS
 .B chpasswd [OPTIONS]
 .SH DESCRIPTION
-Input is limited to 1 MiB. A plain password has 1 to 1024 bytes. If one line is wrong, or names an unknown user, no password changes. Debian's chpasswd changes those on the other lines.
-Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
+A plain password has 1 to 1024 bytes. If one line is wrong, or names an unknown user, no password changes. Debian's chpasswd changes those on the other lines.
+Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP
 .B \-e, \-\-encrypted

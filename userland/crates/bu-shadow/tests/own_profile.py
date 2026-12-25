@@ -1,5 +1,5 @@
 """What chfn and chsh ask a user about the own account, on a terminal, and what
-chage tells that user.
+chage and expiry tell that user.
 
 Run as root in a throwaway container, with the directory of the standalone
 binaries as the first argument. The answers are those of the original there.
@@ -77,14 +77,26 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
             status, seen = ask("chfn", *refused)
             assert status == 1 and b"Permission denied." in seen and passwd.read_bytes() == before, seen
 
-        for args, status, said in (
-            (["-l", "asked"], 0, b"Password expires"),
-            (["-l", "root"], 1, b"chage: Permission denied."),
-            (["-l", "nobody-here"], 1, b"user 'nobody-here' does not exist in /etc/passwd"),
-            (["-E", "1", "asked"], 1, b"chage: "),
-        ):
-            result, seen = ask("chage", *args)
-            assert result == status and said in seen, (args, seen)
+        # Set-user-ID root first, and then set-group-ID shadow, as Debian installs them.
+        for tool in ("root", "shadow"):
+            if tool == "shadow":
+                for name in ("chage", "expiry"):
+                    shutil.copy(bins / name, temp)
+                    shutil.chown(f"{temp}/{name}", group="shadow")
+                    Path(temp, name).chmod(0o2755)
+                shutil.chown("/etc/shadow", group="shadow")
+                Path("/etc/shadow").chmod(0o640)
+            for args, status, said in (
+                (["-l", "asked"], 0, b"Password expires"),
+                (["-l", "root"], 1, b"chage: Permission denied."),
+                (["-l", "nobody-here"], 1, b"user 'nobody-here' does not exist in /etc/passwd"),
+                (["-E", "1", "asked"], 1, b"chage: "),
+            ):
+                result, seen = ask("chage", *args)
+                assert result == status and said in seen, (tool, args, seen)
+        for change, status in ((["-M", "99999"], 0), (["-d", "0"], 1), (["-d", "1", "-M", "9", "-I", "9"], 2), (["-E", "1"], 3)):
+            subprocess.run([bins / "chage", *change, "asked"], check=True)
+            assert ask("expiry", "-c")[0] == status, change
 
         for shell, answer, status, after, shown in (
             (b"/bin/sh", b"/bin/bash", 0, b"/bin/bash", b"Login Shell [/bin/sh]: "),

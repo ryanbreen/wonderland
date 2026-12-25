@@ -2,11 +2,10 @@
 use super::*;
 pub use ac::journal::read;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     os::unix::fs::MetadataExt,
 };
 
-const LIMIT: usize = 1 << 20;
 pub type Row = Vec<Vec<u8>>;
 pub type Table = Vec<Row>;
 /// A database, its mode, its new bytes, and its present bytes.
@@ -19,16 +18,6 @@ pub struct Other {
     pub line: Vec<u8>,
     /// Its number in the file as it was read.
     pub number: usize,
-}
-impl Other {
-    /// What a message can say of it: a line of shadow(5) or gshadow(5) can have
-    /// a hash, and messages go to terminals, mail, and logs.
-    pub fn shown(&self, name: &str) -> String {
-        if name.ends_with("shadow") {
-            return format!("on line {}", self.number);
-        }
-        format!("'{}'", shown(&self.line))
-    }
 }
 pub type Kept = Vec<Other>;
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -69,12 +58,9 @@ pub fn trusted(root: &Path) -> Result<()> {
 }
 /// The records of a database, and its other lines. A line whose fields have
 /// another number or shape is a record for no program, so it does not stop an
-/// edit of the others. A record that this version cannot edit safely is an error.
-pub(super) fn split(bytes: &[u8], name: &str) -> Result<(Table, Kept)> {
+/// edit of the others.
+pub(super) fn split(bytes: &[u8], name: &str) -> (Table, Kept) {
     let (mut rows, mut kept) = (Table::new(), Kept::new());
-    let mut names = BTreeSet::new();
-    let list = |f: &Vec<u8>| f.is_empty() || f.split(|b| *b == b',').all(parse::known_name);
-    let numbers = |f: &[Vec<u8>]| f.iter().all(|f| f.is_empty() || parse::id(f).is_some());
     for (i, line) in bytes.split_inclusive(|b| *b == b'\n').enumerate() {
         let line = line.strip_suffix(b"\n").unwrap_or(line);
         let row: Row = line
@@ -82,61 +68,75 @@ pub(super) fn split(bytes: &[u8], name: &str) -> Result<(Table, Kept)> {
             .take(10)
             .map(<[u8]>::to_vec)
             .collect();
-        let (shaped, valid) = match (name, row.len()) {
-            ("passwd", 7) => {
-                let ids = [&row[2], &row[3]].iter().all(|f| parse::id(f).is_some());
-                (ids, matches!(&row[1][..], b"x" | b"*" | b"!"))
-            }
-            ("shadow", 9) => (numbers(&row[2..]), true),
-            // The password is in this file where there is no gshadow(5).
-            ("group", 4) => (parse::id(&row[2]).is_some(), list(&row[3])),
-            ("gshadow", 4) => (true, list(&row[2]) && list(&row[3])),
-            _ => (false, false),
-        };
-        if !shaped || !parse::known_name(&row[0]) {
-            let before = rows.last().map(|row: &Row| row[0].clone());
-            kept.push(Other {
-                after: before.unwrap_or_default(),
-                line: line.to_vec(),
-                number: i + 1,
-            });
+        if shaped(&row, name) {
+            rows.push(row);
             continue;
         }
-        if !valid || line.iter().any(u8::is_ascii_control) || !names.insert(row[0].clone()) {
-            return Err(format!(
-                "invalid or duplicate {name} entry on line {}",
-                i + 1
-            )
-            .into());
+        let before = rows.last().map(|row: &Row| row[0].clone());
+        kept.push(Other {
+            after: before.unwrap_or_default(),
+            line: line.to_vec(),
+            number: i + 1,
+        });
+    }
+    (rows, kept)
+}
+/// Whether the fields are a record of the database.
+fn shaped(row: &Row, name: &str) -> bool {
+    let id = |f: &Vec<u8>| parse::id(f).is_some();
+    parse::known_name(&row[0])
+        && match (name, row.len()) {
+            ("passwd", 7) => id(&row[2]) && id(&row[3]),
+            ("shadow", 9) => row[2..].iter().all(|f| f.is_empty() || id(f)),
+            ("group", 4) => id(&row[2]),
+            ("gshadow", 4) => true,
+            _ => false,
         }
-        rows.push(row);
-    }
-    Ok((rows, kept))
 }
-/// The records of a database that has nothing else.
-pub(super) fn decode(bytes: &[u8], name: &str) -> Result<Table> {
-    match split(bytes, name)? {
-        (rows, kept) if kept.is_empty() => Ok(rows),
-        (_, kept) => Err(format!("invalid {name} entry {}", kept[0].shown(name)).into()),
-    }
+/// The names that more than one record has.
+fn repeated(rows: &Table) -> BTreeSet<&[u8]> {
+    let mut seen = HashSet::new();
+    let again = rows.iter().filter(|row| !seen.insert(&row[0][..]));
+    again.map(|row| &row[0][..]).collect()
 }
-pub(super) fn encode(rows: &Table, name: &str) -> Result<Vec<u8>> {
+/// Whether the change of a database makes good records, and says which record it is
+/// for. What the change leaves alone can be in any state.
+fn check(name: &str, old: &Table, new: &Table) -> Result<()> {
+    if old == new {
+        return Ok(());
+    }
+    let kind = || match name.starts_with('g') {
+        true => Kind::Twin,
+        false => Kind::Other,
+    };
+    for twice in repeated(old).union(&repeated(new)) {
+        let own = |rows: &Table| -> Table {
+            rows.iter().filter(|row| row[0] == *twice).cloned().collect()
+        };
+        if own(old) != own(new) {
+            let tool = if name.starts_with('g') { "grpck" } else { "pwck" };
+            let user = shown(twice);
+            return Err(kind().with(format!(
+                "/etc/{name} has more than one entry of '{user}', which {tool} can repair"
+            )));
+        }
+    }
+    let known: HashSet<_> = old.iter().collect();
+    for row in new.iter().filter(|row| !known.contains(row)) {
+        let bad = |f: &Vec<u8>| f.iter().any(|b| *b == b':' || b.is_ascii_control());
+        if row.iter().any(bad) || !shaped(row, name) {
+            return Err(format!("invalid field in the {name} entry of '{}'", shown(&row[0])).into());
+        }
+    }
+    Ok(())
+}
+pub(super) fn encode(rows: &Table) -> Vec<u8> {
     let mut data = Vec::new();
     for row in rows {
-        if row
-            .iter()
-            .any(|s| s.contains(&b':') || s.iter().any(u8::is_ascii_control))
-        {
-            return Err("invalid field".into());
-        }
         data.extend(row.join(&b':'));
         data.push(b'\n');
-        if data.len() > LIMIT {
-            return Err("database exceeds 1 MiB".into());
-        }
     }
-    decode(&data, name)?;
-    Ok(data)
+    data
 }
 pub fn index(rows: &Table, name: &[u8]) -> Option<usize> {
     rows.iter().position(|r| r[0] == name)
@@ -169,55 +169,56 @@ pub fn members(value: &[u8]) -> impl Iterator<Item = &[u8]> {
 impl Db {
     /// A database's new bytes: its records, and the other lines in their places.
     /// Those behind a record that is gone go to the end.
-    pub(super) fn bytes(&self, rows: &Table, name: &str) -> Result<Vec<u8>> {
-        let data = encode(rows, name)?;
+    pub(super) fn bytes(&self, rows: &Table, name: &str) -> Vec<u8> {
         let Some(kept) = self.kept.get(name).filter(|kept| !kept.is_empty()) else {
-            return Ok(data);
+            return encode(rows);
         };
-        let behind = |name: &[u8]| {
-            let own = kept.iter().filter(|other| other.after == name);
-            own.flat_map(|other| [&other.line[..], b"\n"])
-                .collect::<Vec<_>>()
-        };
-        let mut out = behind(b"").concat();
-        for row in rows {
-            out.extend(row.join(&b':'));
-            out.push(b'\n');
-            out.extend(behind(&row[0]).concat());
+        let mut behind: BTreeMap<&[u8], Vec<&[u8]>> = BTreeMap::new();
+        for other in kept {
+            behind.entry(&other.after).or_default().push(&other.line);
         }
-        for Other { after, line, .. } in kept {
-            if !after.is_empty() && index(rows, after).is_none() {
+        let mut out = Vec::new();
+        let mut put = |lines: Vec<&[u8]>| {
+            for line in lines {
                 out.extend(line);
                 out.push(b'\n');
             }
+        };
+        put(behind.remove(&b""[..]).unwrap_or_default());
+        for row in rows {
+            put(vec![&row.join(&b':')]);
+            put(behind.remove(&row[0][..]).unwrap_or_default());
         }
-        if out.len() > LIMIT {
-            return Err("database exceeds 1 MiB".into());
+        for other in kept {
+            if behind.contains_key(&other.after[..]) {
+                put(vec![&other.line]);
+            }
         }
-        Ok(out)
+        out
     }
-    pub fn preflight(&self) -> Result<()> {
-        self.validate_edit()?;
-        encode(&self.users, "passwd")?;
-        encode(&self.passwords, "shadow")?;
-        encode(&self.groups, "group")?;
-        if let Some(rows) = &self.secrets {
-            encode(rows, "gshadow")?;
+    /// Whether the change from `old` can be written.
+    pub fn check(&self, old: &Db) -> Result<()> {
+        check("passwd", &old.users, &self.users)?;
+        check("shadow", &old.passwords, &self.passwords)?;
+        check("group", &old.groups, &self.groups)?;
+        match (&old.secrets, &self.secrets) {
+            (Some(old), Some(new)) => check("gshadow", old, new),
+            (None, Some(new)) => check("gshadow", &Table::new(), new),
+            _ => Ok(()),
         }
-        Ok(())
     }
     pub fn load(root: &Path) -> Result<Self> {
         let mut all = BTreeMap::new();
         let mut table = |name, bytes: &[u8]| {
-            let (rows, kept) = split(bytes, name)?;
+            let (rows, kept) = split(bytes, name);
             if !kept.is_empty() {
                 all.insert(name, kept);
             }
-            Ok::<_, String>(rows)
+            rows
         };
         let mut required = |name, mode| {
             let bytes = read(root, name, mode)?.ok_or_else(|| format!("missing {name}"))?;
-            table(name, &bytes)
+            Ok::<_, Failure>(table(name, &bytes))
         };
         let (passwords, users, groups) = (
             // Diagnose an unconverted tree before rejecting public password fields.
@@ -226,8 +227,7 @@ impl Db {
             required("group", 0o644)?,
         );
         let secrets = read(root, "gshadow", 0o600)?
-            .map(|bytes| table("gshadow", &bytes))
-            .transpose()?;
+            .map(|bytes| table("gshadow", &bytes));
         Ok(Self {
             users,
             passwords,
@@ -237,48 +237,87 @@ impl Db {
             subids: BTreeMap::new(),
         })
     }
+    /// A new name must not take up what the groups still give an account that is gone.
     pub fn reserve_login(&self, name: &[u8]) -> Result<()> {
-        if index(&self.passwords, name).is_some()
-            || self
-                .groups
-                .iter()
-                .any(|g| members(&g[3]).any(|m| m == name))
-            || self
-                .secrets
-                .iter()
-                .flatten()
-                .any(|g| members(&g[2]).any(|m| m == name))
-        {
-            return Err(Kind::Exists.with("login already in use"));
+        let lists = |row: &&Row, from: usize| {
+            let mut all = row[from..4].iter().flat_map(|list| members(list));
+            all.any(|m| m == name)
+        };
+        let secrets = self.secrets.iter().flatten();
+        let group = self.groups.iter().find(|g| lists(g, 3));
+        if let Some(group) = group.or_else(|| secrets.into_iter().find(|g| lists(g, 2))) {
+            let (group, name) = (shown(&group[0]), shown(name));
+            return Err(Kind::Exists.with(format!(
+                "group '{group}' still names '{name}', and the account would get its rights; \
+                 gpasswd -d '{name}' '{group}' takes the name out"
+            )));
         }
         Ok(())
     }
-    pub fn validate_edit(&self) -> Result<()> {
-        let names = |rows: &Table| rows.iter().map(|r| r[0].clone()).collect::<BTreeSet<_>>();
-        let users = names(&self.users);
-        if !users.is_subset(&names(&self.passwords)) {
-            return Err("inconsistent password records".into());
+    /// The place of a user's shadow entry. One that is missing is made, with the
+    /// field of passwd as its password: no program has another for that account.
+    pub fn secret(&mut self, user: &[u8], fresh: impl FnOnce(&[u8]) -> Row) -> Result<usize> {
+        let i = user_row(&self.users, user)?;
+        if let Some(j) = index(&self.passwords, user) {
+            return Ok(j);
         }
-        if let Some(s) = &self.secrets {
-            if names(s) != names(&self.groups) {
-                return Err("inconsistent group names".into());
-            }
-            for g in s {
-                if g[3] != self.groups[lookup(&self.groups, &g[0])?][3] {
-                    return Err("inconsistent protected group".into());
-                }
+        let mut row = fresh(user);
+        row[1].clone_from(&self.users[i][1]);
+        self.users[i][1] = b"x".to_vec();
+        self.passwords.push(row);
+        Ok(self.passwords.len() - 1)
+    }
+    /// The same for a new password, a lock, and the like. A password that is still in
+    /// passwd counts for the logins, so it is the one that moves.
+    pub fn password(&mut self, user: &[u8], fresh: impl FnOnce(&[u8]) -> Row) -> Result<usize> {
+        let j = self.secret(user, fresh)?;
+        let i = user_row(&self.users, user)?;
+        if self.users[i][1].is_empty() || parse::own_password(&self.users[i][1]) {
+            let field = std::mem::replace(&mut self.users[i][1], b"x".to_vec());
+            if !field.is_empty() {
+                self.passwords[j][1] = field;
             }
         }
+        Ok(j)
+    }
+    /// The password field that counts for a login of the user.
+    pub fn hash<'a>(&'a self, user: &'a Row) -> &'a [u8] {
+        if parse::own_password(&user[1]) {
+            return &user[1];
+        }
+        index(&self.passwords, &user[0]).map_or(&user[1], |j| &self.passwords[j][1])
+    }
+    /// The place of a group's entry in gshadow, which is made if it is missing.
+    pub fn group_secret(&mut self, group: &[u8]) -> Result<usize> {
+        let i = group_row(&self.groups, group)?;
+        let rows = commands::protected(self);
+        if let Some(j) = index(rows, group) {
+            return Ok(j);
+        }
+        rows.push(vec![group.to_vec(), b"!".to_vec(), vec![], vec![]]);
+        let j = rows.len() - 1;
+        let list = self.groups[i][3].clone();
+        let field = std::mem::replace(&mut self.groups[i][1], b"x".to_vec());
+        let row = &mut commands::protected(self)[j];
+        (row[1], row[3]) = (field, list);
+        Ok(j)
+    }
+    /// Set the password of a group, which is in gshadow alone.
+    pub fn set_group_password(&mut self, group: &[u8], hash: &[u8]) -> Result<()> {
+        let j = self.group_secret(group)?;
+        let i = group_row(&self.groups, group)?;
+        self.groups[i][1] = b"x".to_vec();
+        commands::protected(self)[j][1] = hash.to_vec();
         Ok(())
     }
     /// The databases that differ from `old`, in the order of publication.
     pub fn writes(&self, root: &Path, old: &Db) -> Result<Vec<Change>> {
-        self.validate_edit()?;
+        self.check(old)?;
         let mut writes = Vec::new();
         let mut queue = |name, mode, before: &Table, after: &Table| -> Result<()> {
             if before != after || old.kept.get(name) != self.kept.get(name) {
                 let original = read(root, name, mode)?.ok_or("missing original database")?;
-                writes.push((name, mode, self.bytes(after, name)?, original))
+                writes.push((name, mode, self.bytes(after, name), original))
             }
             Ok(())
         };

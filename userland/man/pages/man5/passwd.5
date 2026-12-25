@@ -92,6 +92,16 @@ also a line that is no record. The new files keep the owner, the group, and the
 mode of the old ones, so /etc/shadow stays readable by the group shadow where it
 was.
 .PP
+The files need not agree with each other. A user without an entry in /etc/shadow gets
+one with the first change of the password, of a lock, or of the aging, and a password that is
+in /etc/passwd moves there. A group without an entry in /etc/gshadow gets one with the first
+password, and from gpasswd. What an earlier user or group of the name left in
+/etc/shadow or /etc/gshadow goes when the name is given again. A name that a group still
+has as a member or an administrator is not given again until gpasswd \-d takes it out,
+because the new account would get the rights of the old one, as it does with the original
+programs. An entry that a file has twice is not changed, and the others are. pwck and
+grpck repair that.
+.PP
 The old contents of passwd, shadow, group, gshadow, subuid, and subgid stay beside each
 file that a command replaced, with \- at the end of the name, until the next change. Such a copy
 has the owner and the group of its file, and at most its mode. Only root can read one of

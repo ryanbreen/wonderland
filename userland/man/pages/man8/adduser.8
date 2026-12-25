@@ -11,7 +11,7 @@ A name starts with a letter and has letters, digits, underscores, and hyphens, w
 Nothing changes before there is a password. If none is given, there is no account, no home, and no mailbox, the count of failed logins stays, and adduser returns 61, which in the original's manual stands for an adduser that stopped and took back its changes. The original leaves an account without a password then, and returns 0.
 .PP
 adduser has no configuration file: /etc/adduser.conf is not read, no question is asked for the public profile, and no program runs afterwards.
-Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
+Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP
 .B \-\-system

@@ -7,6 +7,7 @@ pub(super) mod adduser;
 mod batch;
 mod convert;
 pub(super) use batch::aging;
+pub(crate) use groups::protected;
 pub(super) mod deluser;
 mod editor;
 mod faillog;
@@ -65,7 +66,6 @@ fn target<'a>(db: &'a Db, a: &Args, uid: u32) -> Result<&'a [u8]> {
 fn snapshot(root: &Path) -> Result<Db> {
     let _lock = ac::Lock::acquire_prefix(root)?;
     let db = Db::load(root)?;
-    db.validate_edit()?;
     Ok(db)
 }
 
@@ -81,12 +81,18 @@ pub fn has_account_files() -> Result<()> {
 pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     let (real, effective) = bu_sys::user_ids();
     let offline = a.has("root") || a.has("prefix");
+    if tool == "expiry" {
+        if !offline {
+            has_account_files()?;
+        }
+        return age::expiry(a);
+    }
     if (real != effective
         && (offline
             || effective != 0
             || !matches!(
                 tool,
-                "passwd" | "chfn" | "chsh" | "newgrp" | "gpasswd" | "expiry"
+                "passwd" | "chfn" | "chsh" | "newgrp" | "gpasswd"
             )))
         || bu_sys::real_gid() != bu_sys::effective_gid()
     {
@@ -126,7 +132,6 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
             | "faillog"
             | "logoutd"
             | "groupmems"
-            | "expiry"
             | "chgpasswd"
     ) && !a.0.operands.is_empty()
     {
@@ -147,7 +152,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     bu_sys::replace_umask(0o077);
     // groupmems can supply a missing protected row for its target. Keep the
     // original snapshot intact for the write lock's comparison.
-    let old = if tool == "groupmems" && !a.has("list") {
+    let mut old = if tool == "groupmems" && !a.has("list") {
         let _lock = ac::Lock::acquire_prefix(&root)?;
         Db::load(&root)?
     } else {
@@ -166,7 +171,6 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         }
         "passwd" | "chfn" | "chsh" => target(&old, a, uid)?,
         "chpasswd" | "chgpasswd" | "newusers" => b"-",
-        "expiry" => &caller(&old, uid)?[0],
         "groupmems" => match a.get("group") {
             Some(group) => name(group)?,
             None => {
@@ -180,17 +184,22 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         "adduser" => name(a.0.operands.first().ok_or(Kind::Combination.with("expected one name"))?.as_bytes())?,
         _ => one(a)?,
     };
+    let label = &label.to_vec()[..];
     // No terminal, pipe input, or password derivation under the write lock.
     let mut action = || {
         let mut homes = None;
         let mut files = edit::Files::default();
         match tool {
-            "passwd" => passwords::change(&mut db, a, uid, label)?,
-            "chpasswd" => passwords::batch(&mut db, a)?,
+            "passwd" => {
+                passwords::change(&root, &mut db, a, uid, label)?;
+                if passwords::asks(a) {
+                    rebase(&root, &mut old, &mut db, label)?;
+                }
+            }
+            "chpasswd" => passwords::batch(&root, &mut db, a)?,
             "chgpasswd" => batch::groups(&mut db, a)?,
             "newusers" => homes = Some(batch::users(&root, &mut db, a)?),
             "groupmems" => batch::membership(&mut db, a, label)?,
-            "expiry" => batch::expiry(&mut db, a, uid, label)?,
             "chsh" | "chfn" => profile::change(&root, &mut db, tool, a, uid, label)?,
             "gpasswd" => groups::manage(&mut db, a, uid, label)?,
             "adduser" => files = adduser::prepare(&mut db, a, label)?,
@@ -202,6 +211,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
             return Ok(());
         }
         guarded(&root, &old, |_| {
+            db.check(&old)?;
             let made = match tool {
                 "adduser" => adduser::create(&root, &db, a, label, &files)?,
                 _ => match homes {
@@ -242,19 +252,18 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
     Ok(())
 }
 
-/// Set an aged-out password during a login or su. `old` has authenticated the
-/// account. A change of the account since then fails the update.
-pub fn renew(login: &str, old: &Secret, new: &Secret) -> ac::Result<()> {
-    if old.0 == new.0 {
-        return Err("the new password must differ from the old one".into());
-    }
+/// Have the owner of an account choose a new password, during a login for which the
+/// old one is too old. A change of the entry in the meantime fails the update. `ask`
+/// shows a prompt and gives the answer, or nothing if there is none.
+pub fn renew(login: &str, ask: &mut dyn FnMut(&str) -> std::result::Result<Secret, ()>) -> ac::Result<()> {
     let root = Path::new("/");
     trusted(root)?;
     let mask = bu_sys::replace_umask(0o077);
-    let update = || {
-        let before = snapshot(root)?;
+    let mut update = || {
+        let mut before = snapshot(root)?;
         let mut db = before.clone();
-        renew_row(&mut db, login, old, new)?;
+        renew_row(root, &mut db, login, &mut |prompt| ask(prompt).map_err(|()| Kind::Ended.with("")))?;
+        rebase(root, &mut before, &mut db, login.as_bytes())?;
         guarded(root, &before, |_| publish(root, &before, &db))
     };
     let result = update();
@@ -263,11 +272,37 @@ pub fn renew(login: &str, old: &Secret, new: &Secret) -> ac::Result<()> {
     result.map_err(String::from)
 }
 
-fn renew_row(db: &mut Db, login: &str, old: &Secret, new: &Secret) -> Result<()> {
-    let row = lookup(&db.passwords, name(login.as_bytes())?)?;
-    passwords::verify(&db.passwords[row][1], old)?;
-    db.passwords[row][1] = passwords::chosen(new)?;
+fn renew_row(root: &Path, db: &mut Db, login: &str, ask: &mut dyn FnMut(&str) -> Result<Secret>) -> Result<()> {
+    let c = edit::Defaults::load(root)?;
+    let row = db.password(name(login.as_bytes())?, |user| aging(&c, false, user, b""))?;
+    db.passwords[row][1] = passwords::own(&db.passwords[row], ask)
+        .map_err(|_| Failure::from("Authentication token manipulation error"))?;
     db.passwords[row][2] = ac::today().to_string().into_bytes();
+    Ok(())
+}
+
+/// Somebody may have changed other accounts while a password was typed. Move the new
+/// one to the files as they are now, if this account is as it was.
+fn rebase(root: &Path, old: &mut Db, db: &mut Db, login: &[u8]) -> Result<()> {
+    let now = snapshot(root)?;
+    let entry = |db: &Db| {
+        let own = |rows: &Table| index(rows, login).map(|at| rows[at].clone());
+        (own(&db.users), own(&db.passwords))
+    };
+    if now == *old || entry(&now) != entry(old) {
+        return Ok(());
+    }
+    let mut next = now.clone();
+    let (user, password) = entry(db);
+    if let (Some(at), Some(row)) = (index(&now.users, login), user) {
+        next.users[at] = row;
+    }
+    match (index(&now.passwords, login), password) {
+        (Some(at), Some(row)) => next.passwords[at] = row,
+        (None, Some(row)) => next.passwords.push(row),
+        _ => {}
+    }
+    (*old, *db) = (now, next);
     Ok(())
 }
 
@@ -283,7 +318,7 @@ pub fn first_password(login: &str, new: &Secret) -> ac::Result<()> {
     let update = || {
         let before = snapshot(root)?;
         let mut db = before.clone();
-        first_row(&mut db, login, new)?;
+        first_row(root, &mut db, login, new)?;
         guarded(root, &before, |_| publish(root, &before, &db))
     };
     let result = update();
@@ -292,8 +327,9 @@ pub fn first_password(login: &str, new: &Secret) -> ac::Result<()> {
     result.map_err(String::from)
 }
 
-fn first_row(db: &mut Db, login: &str, new: &Secret) -> Result<()> {
-    let row = lookup(&db.passwords, name(login.as_bytes())?)?;
+fn first_row(root: &Path, db: &mut Db, login: &str, new: &Secret) -> Result<()> {
+    let c = edit::Defaults::load(root)?;
+    let row = db.password(name(login.as_bytes())?, |user| aging(&c, false, user, b""))?;
     if !matches!(db.passwords[row][1].as_slice(), b"" | b"!") {
         return Err("the account already has a password or is locked".into());
     }
@@ -309,12 +345,12 @@ fn publish(root: &Path, old: &Db, db: &Db) -> Result<()> {
 /// Run under `guarded`. Until the commit, the loss of this process leads to
 /// the original files.
 fn publish_at(root: &Path, old: &Db, db: &Db, hook: ac::journal::Hook) -> Result<()> {
-    db.preflight()?;
+    db.check(old)?;
     let mut old = old.clone();
     if old.secrets.is_none() && db.secrets.is_some() {
         // First use on a system without gshadow. This locked mirror of the
         // old groups stays if the edit is undone.
-        let bytes = encode(groups::protected(&mut old), "gshadow")?;
+        let bytes = encode(groups::protected(&mut old));
         ac::replace(root, "gshadow", &bytes, 0o600, &mut || {
             hook("publish").map_err(ioerr)
         })?;
