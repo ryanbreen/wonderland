@@ -193,6 +193,11 @@ fn deferred() -> Result<bu_sys::SignalSet> {
 
 /// useradd, chage, and the others that share `edit` and `run`.
 fn execute(tool: &str, args: &Args) -> Result<()> {
+    let (real, effective) = bu_sys::user_ids();
+    // The answer must not tell the caller which files only root can see.
+    if real != effective && (args.has("root") || args.has("prefix")) {
+        return Err("root required".into());
+    }
     let root = root_path(args)?;
     let live = is_live(&root)?;
     if args.has("selinux-user") {
@@ -208,7 +213,10 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
     if live {
         commands::has_account_files()?;
     }
-    let (real, effective) = bu_sys::user_ids();
+    let own = tool == "chage" && args.has("list") && !args.has("root") && !args.has("prefix");
+    if own && real != 0 && effective == 0 {
+        return age::own(args, real);
+    }
     if real != effective || (live && effective != 0) {
         return Err("root required".into());
     }
@@ -231,7 +239,7 @@ fn execute(tool: &str, args: &Args) -> Result<()> {
     let result = if tool == "chage" && args.has("list") {
         operation()
     } else if defaults {
-        cleanup::guarded(&root, defaults::FILE, operation)
+        cleanup::guarded(&root, &defaults::FILES, operation)
     } else {
         cleanup::journaled(&root, operation)
     };

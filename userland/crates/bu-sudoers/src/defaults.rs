@@ -133,7 +133,7 @@ const SETTINGS: &[(&str, Shape, Care)] = &[
     ("mailto", Value, Care::Comfort),
     ("match_group_by_gid", Flag, Care::Same),
     ("maxseq", Fixed, Care::Comfort),
-    ("netgroup_tuple", Flag, Care::Same),
+    ("netgroup_tuple", Flag, Care::Stop),
     ("noexec", Flag, Care::Done),
     ("noninteractive_auth", Flag, Care::Same),
     ("pam_acct_mgmt", Flag, Care::Same),
@@ -174,7 +174,7 @@ const SETTINGS: &[(&str, Shape, Care)] = &[
     ("runas_check_shell", Flag, Care::Done),
     ("runas_default", Fixed, Care::Done),
     ("runaspw", Flag, Care::Done),
-    ("runchroot", Value, Care::Stop),
+    ("runchroot", Value, Care::Done),
     ("runcwd", Value, Care::Done),
     ("secure_path", Value, Care::Done),
     ("selinux", Flag, Care::Same),
@@ -202,7 +202,7 @@ const SETTINGS: &[(&str, Shape, Care)] = &[
     ("umask", Value, Care::Done),
     ("umask_override", Flag, Care::Done),
     ("use_loginclass", Flag, Care::Same),
-    ("use_netgroups", Flag, Care::Same),
+    ("use_netgroups", Flag, Care::Done),
     ("use_pty", Flag, Care::Done),
     ("user_command_timeouts", Flag, Care::Done),
     ("utmp_runas", Flag, Care::Skip),
@@ -551,6 +551,11 @@ pub struct Defaults {
     /// Where commands run: a path, one that starts with `~`, or `*` for where
     /// the caller is or says with -D.
     pub runcwd: Option<Vec<u8>>,
+    /// The root directory of commands in the same forms, with -R.
+    pub runchroot: Option<Vec<u8>>,
+    /// Whether it is in doubt which `runchroot` holds.
+    pub unrooted: bool,
+    pub use_netgroups: bool,
     pub fdexec: Descriptor,
     /// Whether LOGNAME and USER name the target.
     pub set_logname: bool,
@@ -671,6 +676,9 @@ impl Default for Defaults {
             command_timeout: 0,
             user_command_timeouts: false,
             runcwd: None,
+            runchroot: None,
+            unrooted: false,
+            use_netgroups: true,
             fdexec: Descriptor::Digest,
             set_logname: true,
             shell_noargs: false,
@@ -743,6 +751,9 @@ impl Defaults {
             let name = &setting.name[..];
             let takes = setting.value.is_none() && LOOSE.contains(&(name, !setting.on));
             let time = name == "command_timeout";
+            if name == "runchroot" && holds != Some(false) {
+                self.unrooted = holds.is_none();
+            }
             if holds == Some(true) || holds.is_none() && (takes || time) {
                 let before = self.command_timeout;
                 let _ = self.apply(setting);
@@ -807,10 +818,8 @@ impl Defaults {
                 if !on || usual {
                     return Ok(());
                 }
-                // With `*` it only gives the callers a choice.
-                let choice = name == "runchroot" && value.is_some_and(|value| value == b"*");
                 return Err(Fault {
-                    kind: if care == Care::Stop && !choice {
+                    kind: if care == Care::Stop {
                         Kind::Stop
                     } else {
                         Kind::Lacking
@@ -918,6 +927,7 @@ impl Defaults {
             "syslog_pid" => &mut self.syslog_pid,
             "targetpw" => &mut self.targetpw,
             "umask_override" => &mut self.umask_override,
+            "use_netgroups" => &mut self.use_netgroups,
             "use_pty" => &mut self.use_pty,
             "user_command_timeouts" => &mut self.user_command_timeouts,
             "visiblepw" => &mut self.visiblepw,
@@ -1035,6 +1045,7 @@ impl Defaults {
             }
             "restricted_env_file" => self.restricted_env_file = own(),
             "runas_default" => self.runas_default = own()?,
+            "runchroot" => self.runchroot = own(),
             "runcwd" => self.runcwd = own(),
             "secure_path" if on => self.secure_path = Some(value.filter(absolute)?.to_vec()),
             "secure_path" => self.secure_path = None,
