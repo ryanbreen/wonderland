@@ -119,7 +119,11 @@ pub(crate) fn build(opts: &Options, mail: bool) -> Result<Option<Payload>> {
         let inner = levels.len() > 1;
         let around = levels.last().and_then(|level| level.part.kind.as_ref());
         let form = match inner {
-            true => around.is_some_and(|kind| split(kind, b';').0 == b"multipart/form-data"),
+            true => around.is_some_and(|kind| {
+                split(kind, b';')
+                    .0
+                    .eq_ignore_ascii_case(b"multipart/form-data")
+            }),
             false => !mail && !other,
         };
         let head: &[u8] = if form { b"form-data" } else { b"attachment" };

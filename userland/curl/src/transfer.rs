@@ -1614,9 +1614,10 @@ impl Try<'_, '_> {
             }
             let old = since.is_some_and(|since| since.excludes(status, self.info.modified));
             let unwanted = old || status == 304 && tag.is_some();
-            if old && status != 304 {
-                // A server can ignore the date, or not know it for this resource. What a script
-                // asks for with %{http_code} is the same either way.
+            // A server can ignore the date, or not know it for this resource. What a script asks
+            // for with %{http_code} is the same either way. A 412 is an answer about the date.
+            let ignored = old && !matches!(status, 304 | 412);
+            if ignored {
                 self.info.status = 304;
             }
             // A server also says that nothing changed to a header of the user.
@@ -1643,7 +1644,7 @@ impl Try<'_, '_> {
             }
             if unwanted && !head {
                 trace::info("The requested document is not new enough");
-                if old && status != 304 {
+                if ignored {
                     trace::info("Simulate an HTTP 304 response");
                 }
                 let many = !line.old();

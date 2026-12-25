@@ -69,7 +69,7 @@ struct Message {
     body: Vec<u8>,
 }
 /// What the last header of a chunk stream said, and the message that is on its way there.
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Part {
     kind: u8,
     size: usize,
@@ -106,11 +106,16 @@ fn chunk(bytes: &[u8], parts: &mut Parts, size: usize) -> Result<Option<(usize, 
         return Ok(None);
     };
     let known = parts.get(&id);
-    let inside = known.is_some_and(|part| !part.body.is_empty());
+    let have = known.map_or(0, |part| part.body.len());
+    let inside = have > 0;
     if known.is_none() && form > 0 || inside && form < 3 {
         return Err(WEIRD);
     }
-    let mut part = known.cloned().unwrap_or_default();
+    // The bytes that are there stay where they are until the chunk is whole.
+    let mut part = known.map_or_else(Part::default, |part| Part {
+        body: Vec::new(),
+        ..*part
+    });
     if head.len() >= 7 {
         part.size = number(&head[3..6]) as usize;
         part.kind = head[6];
@@ -125,7 +130,7 @@ fn chunk(bytes: &[u8], parts: &mut Parts, size: usize) -> Result<Option<(usize, 
             None => return Ok(None),
         }
     }
-    let Some(piece) = take(size.min(part.size - part.body.len())) else {
+    let Some(piece) = take(size.min(part.size - have)) else {
         return Ok(None);
     };
     if !inside {
@@ -133,6 +138,9 @@ fn chunk(bytes: &[u8], parts: &mut Parts, size: usize) -> Result<Option<(usize, 
             0 => part.step,
             _ => part.time.wrapping_add(part.step),
         };
+    }
+    if let Some(known) = parts.get_mut(&id) {
+        part.body = std::mem::take(&mut known.body);
     }
     part.body.extend(piece);
     let whole = part.body.len() == part.size;
@@ -288,7 +296,8 @@ struct Place {
 }
 impl Place {
     /// The original takes up to three parts of the path for the application, but always leaves
-    /// the last one to the stream, and it knows one name that has a single part.
+    /// the last one to the stream, and it knows one name that has a single part. It counts the
+    /// slashes after a question mark too, as an application can have a query of its own.
     fn read(target: &[u8]) -> Result<Self> {
         const SINGLE: &[u8] = b"ondemand";
         let path = target.strip_prefix(b"/").unwrap_or(target);
@@ -689,9 +698,10 @@ fn get(this: &mut Try, session: &mut Session, name: &[u8]) -> Result<()> {
     session.control(CONTROL, &[&LENGTH.to_be_bytes(), &stream, &time])?;
     this.sink.begins();
     let written = Cell::new(0);
-    let counted = Counted::new(&mut *this.sink, opts, &written);
-    let mut out =
-        Paced::new(counted, opts.size("limit-rate"), this.deadline).since(this.info.start);
+    let mut out = Counted::new(&mut *this.sink, opts, &written);
+    // The wait comes behind a tag, so that no end of the time leaves a part of one.
+    let mut paced =
+        Paced::new(io::sink(), opts.size("limit-rate"), this.deadline).since(this.info.start);
     let mut begun = false;
     let mut text = Vec::new();
     let result = loop {
@@ -725,7 +735,7 @@ fn get(this: &mut Try, session: &mut Session, name: &[u8]) -> Result<()> {
         }
         trace::got(&text);
         meter::got(text.len());
-        if let Err(error) = out.write_all(&text) {
+        if let Err(error) = out.write_all(&text).and_then(|()| paced.write_all(&text)) {
             this.info.size = written.get();
             return Err(told(this, error));
         }
@@ -854,8 +864,11 @@ fn finish(session: &mut Session) -> Result<()> {
     let result = loop {
         match session.next(true) {
             Ok(Some(message)) => {
-                if let Said::Over = said(&values(&message).unwrap_or_default()) {
-                    break Ok(());
+                let values = values(&message).unwrap_or_default();
+                match said(&values) {
+                    Said::Over => break Ok(()),
+                    Said::Refused => break Err(refuse(&values)),
+                    _ => {}
                 }
             }
             Ok(None) => break Ok(()),
@@ -891,6 +904,8 @@ fn places() {
         ("/vod/inst/a", "vod/inst", "a"),
         ("/vod/x/y/z/a.flv", "vod/x/y", "z/a"),
         ("/vod?t=1/x.mp4", "vod?t=1", "mp4:x"),
+        ("/vod/a?t=b/c", "vod/a?t=b", "c"),
+        ("/vod/a?t=b%2Fc", "vod", "a?t=b/c"),
         ("/ondemand/x/y.mp4", "ondemand", "mp4:x/y"),
         ("/vod", "vod", ""),
         ("/", "", ""),

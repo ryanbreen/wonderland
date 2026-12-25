@@ -221,8 +221,9 @@ fn a_failed_time_condition_keeps_the_file() {
         fs::write(&cache, "old").unwrap();
         for (args, code) in [(&[][..], 0), (&["-f"], 22), (&["--fail-with-body"], 22)] {
             let common = ["-s", "-z", "-cache", "-o", "cache", &site.url("/")];
-            let out = site.curl(&[args, &common].concat());
+            let out = site.curl(&[args, &common, &["-w", "%{http_code}"]].concat());
             assert_eq!(out.status.code(), Some(code), "{args:?}");
+            assert_eq!(out.stdout, b"412", "{args:?}");
             assert_eq!(fs::read_to_string(&cache).unwrap(), "old", "{args:?}");
         }
     }

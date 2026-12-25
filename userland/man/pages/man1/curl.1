@@ -320,6 +320,8 @@ and
 still write the header, except for a file:// URL. With
 .BR \-i ,
 a file that holds something stays as it is, where the original puts the header in its place.
+In %{http_code}, a server that ignores the date counts as one that answers 304. A server that refuses with 412, for a date with a dash
+in front, gives 412, and the file stays, where the original writes the page of the error over it.
 .TP
 .B \-g, \-\-globoff
 Send braces and brackets in the URL as they are.
@@ -1373,7 +1375,8 @@ names a stream of video or sound on a server of RTMP on port 1935, which can be 
 same inside TLS, on port 443; the original names it too, but no server can talk to it. The last part of the path is the
 stream, with any text after a question mark, where many services want a key, and up to three parts in front of
 it are the application. As in the original, the name goes out without a .flv at its end, and .mp4, .f4v, and .mp3 get the mp4: or
-mp3: in front that servers want.
+mp3: in front that servers want. A slash after the question mark ends a part too, because an application can have such a text of its
+own, so write a slash in a key as %2F, as in rtmp://HOST/live/camera?key=ab%2Fcd.
 .PP
 A download writes an FLV file until the stream ends, so give
 .B \-m
@@ -1383,10 +1386,11 @@ publishes an FLV file as a live stream, as fast as the server takes it. Its time
 .B \-\-limit\-rate
 with the rate of the file keeps it at the speed of a player. Standard input and a pipe work too.
 .PP
-The status is 2 for an application or a stream that the server refuses, with its reason in the line before that, 18
+The status is 2 for an application or a stream that the server refuses, also when it does so after the last part of an upload, with
+its reason in the line before that, 18
 for a connection that ends in the middle of a stream, 26 for an upload that is not an FLV file, and 55 for a server that goes away
-during an upload. The original reports success for three of these: a cut stream, a cut upload, and an upload whose file ends
-within a tag.
+during an upload. The original reports success for four of these: a cut stream, a cut upload, an upload whose file ends
+within a tag, and one that the server refuses at its end.
 .PP
 .BR \-I ,
 .BR \-r ,
