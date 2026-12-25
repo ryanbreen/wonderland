@@ -110,7 +110,7 @@ all before it starts.
 | sed | stat for mode and permissions |
 | tar | cat for command, child-ignore, and child-reset, ln for check-link, gzip for filter, and lzop for lzop |
 | vi, ex | tr |
-| bash, psh | cat, env, kill, and sleep |
+| bash, psh | cat, env, kill, and sleep, and more for the cases of psh that start with `more` |
 | watch | echo, touch, or cat |
 | kill, renice | cat |
 | split | cat for the two filters that invoke it |

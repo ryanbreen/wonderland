@@ -294,7 +294,7 @@ written by hand.
 
 ## Programs with no original, or no record of one
 
-`psh` is Wonderland's own and stands in for no program. 164 of its cases are compared with
+`psh` is Wonderland's own and stands in for no program. 168 of its cases are compared with
 GNU Bash 5.2.37 (bash 5.2.37-2+b10).
 
 No original gave the expected output of a case of the programs below, so they claim no

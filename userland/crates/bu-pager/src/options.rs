@@ -9,6 +9,7 @@ use super::{
     settings::{self, Kind, Named, Sign},
     Mode,
 };
+use bu_opt::{Arg, Spec};
 use std::{
     collections::BTreeMap,
     env,
@@ -213,13 +214,19 @@ Read a page at a time. Press Space for a page, Enter for a line or q to quit.
   -p  clear between pages     -c  overwrite from the top
   -u  accepted for compatibility";
 
-fn positive(value: &[u8]) -> io::Result<usize> {
-    std::str::from_utf8(value)
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .filter(|&n| n > 0)
-        .ok_or_else(|| io::Error::other("expected a positive line count"))
-}
+const MORE_OPTIONS: &[Spec] = &[
+    Spec::new("silent", Some('d'), Arg::Flag),
+    Spec::new("logical", Some('f'), Arg::Flag),
+    Spec::new("no-pause", Some('l'), Arg::Flag),
+    Spec::new("print-over", Some('c'), Arg::Flag),
+    Spec::new("clean-print", Some('p'), Arg::Flag),
+    Spec::new("exit-on-eof", Some('e'), Arg::Flag),
+    Spec::new("squeeze", Some('s'), Arg::Flag),
+    Spec::new("plain", Some('u'), Arg::Flag),
+    Spec::new("lines", Some('n'), Arg::Required),
+    Spec::new("help", Some('h'), Arg::Flag),
+    Spec::new("version", Some('V'), Arg::Flag),
+];
 
 /// An argument error in the argument's own bytes. `hint` adds getopt's
 /// "Try 'more --help'" line, which util-linux more prints for option errors.
@@ -241,9 +248,13 @@ fn usage(pieces: &[&[u8]], hint: bool) -> io::Error {
         hint,
     })
 }
-/// more's page length: util-linux reports the value it could not read.
-fn more_count(value: &[u8]) -> io::Result<usize> {
-    positive(value).map_err(|_| usage(&[b"argument error: '", value, b"'"], false))
+/// more's page length, where zero stands for the height of the screen.
+fn more_count(value: &[u8]) -> io::Result<Option<usize>> {
+    std::str::from_utf8(value)
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .map(|n| Some(n).filter(|&n| n > 0))
+        .ok_or_else(|| usage(&[b"argument error: '", value, b"'"], false))
 }
 
 /// The tab stops of a modeline.
@@ -322,7 +333,6 @@ impl Options {
         // Defaults from less(1) -b, -x, -P, -T, --intr, --rscroll and field widths.
         let mut opt = Self {
             more,
-            primary: more,
             quit: more && env::var_os("POSIXLY_CORRECT").is_none(),
             buffers: 64,
             back_limit: -1,
@@ -355,18 +365,17 @@ impl Options {
         let env_args = opt.env(if more { "MORE" } else { "LESS" });
         let env_args = env_args.unwrap_or_default();
         let mut args = defaults(env_args.as_bytes(), more).chain(argv.skip(1));
+        if more {
+            return Ok(opt.more_options(args, version)?.then_some(opt));
+        }
         while let Some(arg) = args.next() {
             match arg.as_bytes() {
                 b"--" => {
                     opt.files.extend(args);
                     break;
                 }
-                b"--help" | b"-?" if !more => {
+                b"--help" | b"-?" => {
                     bu_diag::stdout(|out| writeln!(out, "{LESS}"))?;
-                    return Ok(None);
-                }
-                b"--help" | b"-h" if more => {
-                    bu_diag::stdout(|out| writeln!(out, "{MORE}"))?;
                     return Ok(None);
                 }
                 b"--version" | b"-V" => {
@@ -375,7 +384,7 @@ impl Options {
                     })?;
                     return Ok(None);
                 }
-                [b'+', cmd @ ..] if !more => {
+                [b'+', cmd @ ..] => {
                     let cmd = if let Some(c) = cmd.strip_prefix(b"+") {
                         opt.all_files = true;
                         c
@@ -384,24 +393,18 @@ impl Options {
                     };
                     opt.first_command(cmd)
                 }
-                [b'+', b'/', pattern @ ..] => opt.pattern = Some(pattern.to_vec()),
-                [b'+', n @ ..] => opt.start = positive(n)? - 1,
-                b"-" if more => opt.files.push(arg),
                 // less takes no option after the first file.
                 b"-" => {
                     opt.files.push(arg);
                     opt.files.extend(args);
                     break;
                 }
-                [b'-', flags @ ..] if !more => {
+                [b'-', flags @ ..] => {
                     if !opt.less(flags, &mut args) {
                         opt.report()?;
                         return Ok(None);
                     }
                 }
-                [b'-', b'0'..=b'9', ..] => opt.lines = Some(positive(&arg.as_bytes()[1..])?),
-                [b'-', flags @ ..] => opt.more_options(flags, &mut args)?,
-                _ if more => opt.files.push(arg),
                 _ => {
                     opt.files.push(arg);
                     opt.files.extend(args);
@@ -693,51 +696,57 @@ impl Options {
         .max(self.header)
         .min(height.saturating_sub(1))
     }
+    /// The command line of more. Nothing is left to do after --help and --version.
     fn more_options(
         &mut self,
-        flags: &[u8],
-        args: &mut impl Iterator<Item = OsString>,
-    ) -> io::Result<()> {
-        let flags: &[u8] = match flags {
-            b"-silent" => b"d",
-            b"-no-pause" => b"l",
-            b"-exit-on-eof" => b"e",
-            b"-logical" => b"f",
-            b"-clean-print" => b"p",
-            b"-print-over" => b"c",
-            b"-squeeze" => b"s",
-            b"-plain" => b"u",
-            b"-lines" => b"n",
-            s if s.starts_with(b"-lines=") => {
-                self.lines = Some(more_count(&s[b"-lines=".len()..])?);
-                return Ok(());
-            }
-            [b'-', ..] => return Err(usage(&[b"unrecognized option '-", flags, b"'"], true)),
-            _ => flags,
-        };
-        for (i, &flag) in flags.iter().enumerate() {
-            match flag {
-                b'd' => self.hint = true,
-                b'l' => self.no_pause = true,
-                b'e' => self.quit = true,
-                b'f' => self.logical = true,
-                b'p' => self.clear = true,
-                b'c' => self.over = true,
-                b's' => self.squeeze = true,
-                b'u' => (),
-                b'n' => {
-                    self.lines = Some(if i + 1 < flags.len() {
-                        more_count(&flags[i + 1..])?
-                    } else if let Some(value) = args.next() {
-                        more_count(value.as_bytes())?
-                    } else {
-                        return Err(usage(&[b"option requires an argument -- 'n'"], true));
-                    });
-                    break;
+        args: impl Iterator<Item = OsString>,
+        version: &str,
+    ) -> io::Result<bool> {
+        let number = |digits: &[u8]| !digits.is_empty() && digits.iter().all(u8::is_ascii_digit);
+        let mut ended = false;
+        let mut words = Vec::new();
+        for arg in args {
+            match arg.as_bytes() {
+                [b'+', b'/', pattern @ ..] => self.pattern = Some(pattern.to_vec()),
+                [b'+', n @ ..] if number(n) => {
+                    let line = std::str::from_utf8(n).ok().and_then(|n| n.parse().ok());
+                    self.start = line.unwrap_or(usize::MAX).max(1) - 1
                 }
-                _ => return Err(usage(&[b"invalid option -- '", &[flag], b"'"], true)),
+                [b'-', n @ ..] if number(n) && !ended => {
+                    words.push(OsString::from_vec([b"-n", n].concat()))
+                }
+                word => {
+                    ended |= word == b"--";
+                    words.push(arg)
+                }
             }
         }
-        Ok(())
+        let parsed = bu_opt::parse_native(MORE_OPTIONS, &words, false, |_| false)
+            .map_err(|e| usage(&[e.as_bytes()], true))?;
+        for option in parsed.options {
+            match option.name {
+                "silent" => self.hint = true,
+                "logical" => self.logical = true,
+                "no-pause" => self.no_pause = true,
+                "print-over" => self.over = true,
+                "clean-print" => self.clear = true,
+                "exit-on-eof" => self.quit = true,
+                "squeeze" => self.squeeze = true,
+                "lines" => self.lines = more_count(option.value.unwrap_or_default().as_bytes())?,
+                "help" => {
+                    bu_diag::stdout(|out| writeln!(out, "{MORE}"))?;
+                    return Ok(false);
+                }
+                "version" => {
+                    let line = bu_diag::version_line("more", version);
+                    bu_diag::stdout(|out| writeln!(out, "{line}"))?;
+                    return Ok(false);
+                }
+                // -u says what more does in any case.
+                _ => (),
+            }
+        }
+        self.files = parsed.operands.into_iter().map(OsString::from).collect();
+        Ok(true)
     }
 }

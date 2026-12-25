@@ -2,26 +2,140 @@
 .SH NAME
 more \- read text one screen at a time
 .SH SYNOPSIS
-.B more [\-ds] [\-n LINES] [+N | +/PATTERN] [FILE ...]
+.B more
+[\fB\-cdeflpsu\fP] [\fB\-n\fP \fILINES\fP] [\fB+\fP\fILINE\fP | \fB+/\fP\fIPATTERN\fP] [\fIFILE\fP]...
 .SH DESCRIPTION
-With no file, read standard input. Press Space to advance a page,
-Return for one line or q to stop.
+Show each FILE, or standard input, a screen at a time. The last row then says how much of the file went by.
+Press Space to go on, q to leave, and h for a list of the commands. What was read stays above on the terminal.
+After the last line of the last file, more ends by itself.
+.PP
+The options in the variable MORE come before those of the command line. When standard output is not a terminal,
+more copies the files to it.
+.SH OPTIONS
 .TP
-.B +N
-Start at line N. For example, +10 skips the first nine lines.
+.BI + LINE
+Start at that line. For example, +10 skips the first nine lines.
 .TP
-.B +/PATTERN
-Search for PATTERN before showing the first screen.
+.BI +/ PATTERN
+Start at the first line that matches, with two lines before it.
 .TP
-.B \-n LINES
-Use LINES per page.
+.BR \-n ", " \-\-lines " " \fILINES\fP ", " \-\fILINES\fP
+Show that many lines at a time. The usual number is the height of the terminal, less one.
 .TP
-.B \-s
-Collapse runs of empty lines to a single empty line.
+.BR \-s ", " \-\-squeeze
+Show several empty lines in a row as one.
 .TP
-.B \-d
-Show key hints at the prompt.
+.BR \-d ", " \-\-silent
+Say in the prompt which keys go on and quit. A key that does nothing brings up a hint in place of the bell.
+.TP
+.BR \-f ", " \-\-logical
+Count lines and not rows, so that a long line that takes several rows is one.
+.TP
+.BR \-l ", " \-\-no\-pause
+Do not stop after a line with a form feed.
+.TP
+.BR \-p ", " \-\-clean\-print
+Clear the screen before each one.
+.TP
+.BR \-c ", " \-\-print\-over
+Write each screen over the one before, from the top.
+.TP
+.BR \-e ", " \-\-exit\-on\-eof
+End after the last line. That is so in any case, except when POSIXLY_CORRECT is in the environment. Then
+more waits at the end, and q leaves it.
+.TP
+.BR \-u ", " \-\-plain
+Change nothing. The original has no more to do for this option either.
+.TP
+.BR \-h ", " \-\-help ", " \-V ", " \-\-version
+Print a summary, or the version, and exit.
+.SH COMMANDS
+A number typed first is the N below. ^X is Ctrl-X.
+.TP
+.B Space, Down, Page Down
+Show the next screen, or N lines.
+.TP
+.B z
+The same, and N stays the size of a screen.
+.TP
+.B Return
+Show the next line, or N lines.
+.TP
+.B d, ^D
+Show half a screen, or N lines from now on.
+.TP
+.B s
+Skip a line, or N lines, and show a screen.
+.TP
+.B f, ^F
+Skip a screen, or N screens, and show the one after.
+.TP
+.B b, ^B, Up, Page Up
+Go back a screen, or N screens.
+.TP
+.BI / PATTERN
+Find the next line that matches, or the Nth, and show a screen from two lines before it. PATTERN is a basic
+regular expression, as in
+.BR grep (1).
+Without one, the last one counts again.
+.TP
+.B n
+Search again.
+.TP
+.B '
+Go back to where the last search began.
+.TP
+.B =
+Show the number of the last line on the screen.
+.TP
+.B :f
+Show the name of the file and that number.
+.TP
+.B :n, :p
+Go to the next file or to the one before, or to the Nth from here.
+.TP
+.BI ! COMMAND\fR,\fP " :!" COMMAND
+Run a command with the shell in SHELL, or with /bin/sh. A % in it stands for the name of the file, and a ! for
+the last command. Put a backslash in front of one that stands for itself.
+.TP
+.B v
+Edit the file with the program in VISUAL or EDITOR, or with
+.BR vi (1),
+near the middle of the screen.
+.TP
+.B ^L
+Show the screen again.
+.TP
+.B \&.
+Do the last command again.
+.TP
+.B h, ?
+Show these commands.
+.TP
+.B q, Q, :q, ^C
+Quit.
+.SH LIMITS
+From a pipe there is no way back, so b, ', v, ^L, and :p only ring the bell there.
+.PP
+When standard error is not the terminal, more leaves the settings of the terminal alone, and every command needs
+Return.
+.PP
+These differ from the original on purpose.
+.IP \(bu 2
+A search without a match says so and stays where it is. The original goes on by a screen, or ends when that was
+the last one.
+.IP \(bu 2
+Control characters show as ^X, so that text cannot change the terminal. Colors, bold text, and underlined text of
+manual pages pass, and so does a carriage return at the end of a line.
+.IP \(bu 2
+:n and :p take a number, which the original ignores.
+.IP \(bu 2
+With several files and POSIXLY_CORRECT, more goes on to the next file after the end of one.
+.SH EXIT STATUS
+0, also when a FILE cannot be read. 1 after a wrong option.
 .SH EXAMPLE
 .EX
 more -n 12 +5 /etc/passwd
 .EE
+.SH SEE ALSO
+.BR less (1)

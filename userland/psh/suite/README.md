@@ -20,6 +20,10 @@ a separate stream in these records, so the screen would not otherwise show
 that the shell is ready for the next key. The other terminal cases begin with
 `exec 2>/dev/tty`, which puts the prompts and the vi-mode line on the screen.
 
+The cases that start with `more` are about more(1), and stand here because the
+reference reads its commands from standard error. Only a shell can give it the
+terminal there, with `exec 2<>/dev/tty`.
+
 psh is also `/bin/sh` and `/bin/ash`. Each command that starts `/bin/sh` has a
 case in its own suite: chroot, dc, flock, gawk, script, sed, split, top, and
 watch. `../tests/scripts.sh` runs the `#!/bin/sh` test scripts of `userland/`

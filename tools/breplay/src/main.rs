@@ -202,6 +202,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("zless", _) => names.extend(["less", "gzip"]),
         ("xzless" | "lzless", _) => names.extend(["less", "xz"]),
         ("zmore" | "xzmore" | "lzmore", _) => names.push("more"),
+        ("psh", id) if id.starts_with("more-") => names.push("more"),
         ("man", "pager") => names.push("head"),
         ("man", id) if id.starts_with("less") => names.push("less"),
         ("flock", "wait") => names.extend(["echo", "sleep"]),
@@ -289,6 +290,7 @@ fn shell(program: &str, case: &Case) -> bool {
                     | "sparse"
             ),
             "dc" | "m4" => case.id == "shell",
+            "psh" => case.id == "more-shell",
             "ftp" => case.id == "alone",
             "ed" => matches!(
                 case.id.as_str(),
