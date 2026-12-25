@@ -121,6 +121,9 @@ language, the original also takes that letter in the other case and with accents
 With -E, a ^ or $ with * or ? after it need not match, and such an operator changes
 nothing after \eb, \eB, \e<, or \e>. The original does so for most patterns, and
 differs between locales and with -o. Without -E, \eb, \eB, \e<, and \e> take no such operator.
+.PP
+With -w, the original does not take an empty match where a longer one starts that ends
+next to a word, so that -* does not select -1 there. It does here.
 .SH EXAMPLE
 .EX
 grep -rin --include='*.rs' TODO src
