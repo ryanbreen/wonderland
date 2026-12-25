@@ -207,6 +207,9 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("flock", "wait") => names.extend(["echo", "sleep"]),
         ("wget", "site-askpass") => names.push("echo"),
         ("vi", "filter-lines") | ("ex", "filter") => names.push("tr"),
+        // What --strip-program names in place of strip.
+        ("install", "strip") => names.push("cat"),
+        ("install", "strip-fails") => names.push("false"),
         ("watch", "change" | "diff") => names.push("touch"),
         ("watch", "key-interrupt" | "key-quit" | "key-suspend" | "key-terminate") => {
             names.push("cat")

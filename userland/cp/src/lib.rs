@@ -47,7 +47,8 @@ const REPLACE: [Spec; 6] = [
     Spec::short_only("u", 'u'),
     Spec::new("strip-trailing-slashes", None, Arg::Flag),
 ];
-const COPY: [Spec; 19] = [
+const COPY: [Spec; 20] = [
+    Spec::new("keep-directory-symlink", None, Arg::Flag),
     Spec::new("attributes-only", None, Arg::Flag),
     Spec::new("copy-contents", None, Arg::Flag),
     Spec::new("link", Some('l'), Arg::Flag),
@@ -68,7 +69,9 @@ const COPY: [Spec; 19] = [
     Spec::new("remove-destination", None, Arg::Flag),
     Spec::new("one-file-system", Some('x'), Arg::Flag),
 ];
-const INSTALL: [Spec; 9] = [
+const INSTALL: [Spec; 11] = [
+    Spec::new("strip", Some('s'), Arg::Flag),
+    Spec::new("strip-program", None, Arg::Required),
     Spec::short_only("c", 'c'),
     Spec::new("preserve-context", None, Arg::Flag),
     Spec::new("directory", Some('d'), Arg::Flag),
@@ -92,6 +95,9 @@ fn report(src: &Path, dst: &Path, backup: Option<&Path>, action: bu_copy::Action
     REPORTS.with_borrow_mut(|reports| {
         let prefix = match action {
             bu_copy::Action::Rename => "renamed ",
+            bu_copy::Action::Exchange => {
+                return reports.line(format_args!("exchanged {} <-> {}", quote(src), quote(dst)))
+            }
             bu_copy::Action::Copy => "",
             bu_copy::Action::Parent => {
                 return reports.bytes(&[
@@ -161,6 +167,7 @@ fn preserve(
 #[derive(Default)]
 struct Install {
     directory: bool,
+    strip: bool,
     leading: bool,
     mode: Option<u32>,
     /// What the same option asks of a directory.
@@ -251,6 +258,8 @@ fn help(name: &str) -> String {
   --sparse=WHEN  Seek over zeros (always, auto, never)
   --reflink[=WHEN]  Use auto for ordinary copies without cloning
   --remove-destination  Unlink the old output before creating a file
+  --keep-directory-symlink  Copy a directory into the one that a link of its
+                      name leads to
   -x, --one-file-system  Stay on the source filesystem\n"
         }
         "install" => {
@@ -261,10 +270,15 @@ fn help(name: &str) -> String {
   -m, --mode=MODE  Set permissions (default 755)
   -o, --owner=USER  Set owner
   -g, --group=GROUP  Set group
+  -s, --strip  Take the symbols out of installed programs
+  --strip-program=PROGRAM  Use PROGRAM for that instead of strip
   -C, --compare  Leave equivalent files alone
   -p, --preserve-timestamps  Keep source times\n"
         }
-        _ => "  --no-copy  Require a rename\n",
+        _ => {
+            "  --no-copy  Require a rename
+  --exchange  Give the two files each other's names\n"
+        }
     };
     let replace = if name == "install" {
         ""
@@ -319,7 +333,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         table.extend(REPLACE)
     }
     if moving {
-        table.push(Spec::new("no-copy", None, Arg::Flag))
+        table.push(Spec::new("no-copy", None, Arg::Flag));
+        table.push(Spec::new("exchange", None, Arg::Flag))
     } else if installing {
         table.extend(INSTALL)
     } else {
@@ -337,7 +352,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     let (mut control, mut suffix, mut target, mut follow) = (None, None, None, None);
     for o in parsed.options {
         let val = match o.name {
-            "owner" | "group" | "backup" | "suffix" | "target-directory" | "context" => None,
+            "owner" | "group" | "backup" | "suffix" | "target-directory" | "context"
+            | "strip-program" => None,
             _ => match o.value {
                 None => None,
                 Some(v) => match v.to_str() {
@@ -458,6 +474,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             "remove-destination" => opts.remove_destination = true,
             "one-file-system" => opts.one_file_system = true,
             "no-copy" => opts.rename_only = true,
+            "exchange" => opts.exchange = true,
+            "keep-directory-symlink" => opts.keep_directory_symlink = true,
             "mode" => match chown::mode(s, 0, false, 0) {
                 Some(n) => {
                     install.mode = Some(n);
@@ -483,6 +501,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     )
                 }
             },
+            "strip" => install.strip = true,
+            "strip-program" => opts.strip = o.value.map(std::ffi::OsString::from),
             "directory" => install.directory = true,
             "D" => install.leading = true,
             "compare" => opts.compare = true,
@@ -510,6 +530,10 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         return d.usage("missing file operand", 1);
     }
     if install.directory {
+        if install.strip {
+            let text = "the strip option may not be used when installing a directory";
+            return d.error(text, 1);
+        }
         if target.is_some() || literal {
             return d.error(
                 "target directory not allowed when installing a directory",
@@ -536,10 +560,20 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     }
     if installing {
         if opts.compare && opts.preserve.timestamps {
-            return d.error(
+            return d.usage(
                 "options --compare (-C) and --preserve-timestamps are mutually exclusive",
                 1,
             );
+        }
+        if opts.compare && install.strip {
+            let text = "options --compare (-C) and --strip are mutually exclusive";
+            return d.usage(text, 1);
+        }
+        if install.strip {
+            opts.strip.get_or_insert_with(|| "strip".into());
+        } else if opts.strip.take().is_some() {
+            let text = "ignoring --strip-program option as -s option was not specified";
+            d.error(format!("WARNING: {text}"), 0);
         }
         opts.operation = Operation::Install {
             mode: install.bits(),
@@ -548,11 +582,13 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         };
     }
     if backup {
+        if opts.exchange || moving && opts.overwrite == Overwrite::NoClobber {
+            let text = "cannot combine --backup with --exchange, -n, or --update=none-fail";
+            return d.usage(text, 1);
+        }
         if opts.overwrite == Overwrite::NoClobber {
-            return d.usage(
-                "--backup is mutually exclusive with -n or --update=none-fail",
-                1,
-            );
+            let text = "--backup is mutually exclusive with -n or --update=none-fail";
+            return d.usage(text, 1);
         }
         opts.backup = match Backup::from_env(control, suffix) {
             Ok(b) => b,

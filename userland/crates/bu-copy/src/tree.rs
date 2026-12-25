@@ -1,6 +1,7 @@
 use super::*;
 use bu_walk::{walk, Disk, Event, FileSystem, Node};
 use std::cell::Cell;
+use std::cell::RefCell;
 use target::Target;
 
 pub(super) fn parent(path: &Path) -> &Path {
@@ -48,21 +49,62 @@ pub(super) fn check_destination(
 #[derive(Default)]
 struct Traversal {
     failed: Cell<bool>,
+    /// What the event that comes next is about.
+    seen: RefCell<Option<Metadata>>,
+}
+impl Traversal {
+    fn seen(&self) -> Metadata {
+        self.seen.take().expect("an event follows a stat")
+    }
 }
 impl FileSystem for Traversal {
     fn stat(&self, path: &Path, follow: bool) -> io::Result<Node> {
         if self.failed.get() {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        Disk.stat(path, follow)
+        let m = match follow {
+            true => fs::metadata(path)?,
+            false => fs::symlink_metadata(path)?,
+        };
+        let node = Node {
+            dev: m.dev(),
+            ino: m.ino(),
+            directory: m.is_dir(),
+            symlink: m.is_symlink(),
+        };
+        self.seen.replace(Some(m));
+        Ok(node)
     }
     fn children(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
         if self.failed.get() {
             return Ok(Vec::new());
         }
-        Disk.children(path)
+        let place = Place {
+            parent: None,
+            name: path,
+        };
+        let mut names = Vec::new();
+        bu_sys::Directory::new(place.open_component(true)?)?.visit(|name, _, _| {
+            if name != "." && name != ".." {
+                names.push(path.join(name));
+            }
+            Ok(true)
+        })?;
+        Ok(names)
     }
 }
+
+/// A directory of the copy whose contents are on their way.
+struct Frame {
+    source: Metadata,
+    /// The mode for when it is complete, if it is new.
+    restore: Option<u32>,
+    id: Id,
+    dir: Option<Rc<Held>>,
+}
+/// How many of the innermost ones stay open. The others are opened again for
+/// what comes after the directories in them.
+const OPEN: usize = 64;
 
 impl Engine {
     pub(super) fn tree(
@@ -75,7 +117,8 @@ impl Engine {
         let staging = confirm.is_none();
         let mut no_prompt = |_: &Path| unreachable!();
         let confirm = confirm.unwrap_or(&mut no_prompt);
-        let mut stack = Vec::new();
+        let mut stack: Vec<Frame> = Vec::new();
+        let above = self.dir.clone();
         // What this copy has created. It can lie inside the source.
         let mut created = HashSet::new();
         let mut inside = false;
@@ -102,7 +145,7 @@ impl Engine {
             })?;
             match event {
                 Event::Enter => {
-                    let m = fs::metadata(path).map_err(cannot("stat", path))?;
+                    let m = traversal.seen();
                     if created.contains(&id(&m)) {
                         // Say it once, and leave the directory out.
                         let text = match std::mem::replace(&mut inside, true) {
@@ -117,6 +160,25 @@ impl Engine {
                     }
                     let mut existing = lookup(&out).map_err(cannot("stat", &out))?;
                     let mut backup = None;
+                    let follow = self.options.keep_directory_symlink
+                        && !self.options.remove_destination
+                        && matches!(self.options.backup, Backup::None)
+                        && existing.as_ref().is_some_and(|old| old.is_symlink());
+                    if follow {
+                        let there = fs::metadata(&out).map_err(|_| {
+                            let refused = io::ErrorKind::AlreadyExists.into();
+                            self.cannot_create(path, &out, &m, refused)
+                        })?;
+                        let own = path == src && self.destinations.contains(&entry(&out)?);
+                        if there.is_dir() && own {
+                            let (from, to) =
+                                (bu_quote::diagnostic(path), bu_quote::diagnostic(&out));
+                            let text =
+                                format!("will not copy {from} through just-created symlink {to}");
+                            return Err(said(io::ErrorKind::AlreadyExists, text));
+                        }
+                        existing = Some(there);
+                    }
                     if let Some(old) = existing.as_ref().filter(|old| !old.is_dir()) {
                         // A backup makes room for a directory.
                         if let Some(saved) = self.options.backup.name(&out)? {
@@ -135,57 +197,84 @@ impl Engine {
                                 traversal.failed.set(true);
                                 return Ok(());
                             }
-                            fs::rename(&out, &saved).map_err(cannot("backup", &out))?;
+                            let moved = self.at(&out).rename(&self.at(&saved));
+                            moved.map_err(cannot("backup", &out))?;
                             existing = None;
                             backup = Some(saved);
                         }
                     }
-                    let (restore, made) = match existing {
+                    let (restore, id, dir) = match existing {
                         Some(existing) if id(&existing) == id(&m) => {
                             return Err(same_file(path, &out))
                         }
                         Some(existing) if existing.is_dir() => {
-                            self.narrow(path, &out, &m, id(&existing))?;
-                            (None, id(&existing))
+                            let id = id(&existing);
+                            self.narrow(path, &out, &m, id)?;
+                            let follow = follow || path == src;
+                            let dir = self.enter(&out, Enter::Old { follow }, id);
+                            let dir = dir.map_err(|e| self.unreached(&out, e))?;
+                            (None, id, dir)
                         }
                         Some(_) => return Err(directory_conflict(path, &out, true)),
                         None => {
-                            let (mode, id) = self.create_directory(&out, &m).or_else(|e| {
+                            let made = self.create_directory(path, &out, &m).or_else(|e| {
                                 if let Some(saved) = &backup {
-                                    fs::rename(saved, &out)?
+                                    self.at(saved).rename(&self.at(&out))?
                                 }
                                 Err(self.cannot_create(path, &out, &m, e))
                             })?;
                             if let Some(saved) = backup {
                                 self.backups.insert(entry(&saved)?);
                             }
-                            created.insert(id);
-                            (Some(mode), id)
+                            created.insert(made.id);
+                            (Some(made.mode), made.id, Some(made.dir))
                         }
                     };
-                    stack.push((m, restore, made));
+                    self.dir = dir.clone();
+                    if let Some(far) = stack.len().checked_sub(OPEN) {
+                        stack[far].dir = None;
+                    }
+                    stack.push(Frame {
+                        source: m,
+                        restore,
+                        id,
+                        dir,
+                    });
                     if let Some(report) = self.options.report.filter(|_| restore.is_some()) {
                         report(path, &out, None, Action::Copy);
                     }
                 }
                 Event::Leave => {
-                    let (m, restore, id) = stack.pop().expect("unpaired walk event");
-                    self.leave(path, &out, &m, restore, id)?;
-                }
-                Event::Leaf(node) => {
-                    let m = if node.symlink {
-                        fs::symlink_metadata(path)?
-                    } else {
-                        fs::metadata(path)?
+                    let left = stack.pop().expect("unpaired walk event");
+                    self.dir = match stack.last_mut() {
+                        None => above.clone(),
+                        Some(outer) => {
+                            if outer.dir.is_none() {
+                                // The way there is as long as the path, so look at what it is.
+                                self.dir = None;
+                                let how = match outer.restore {
+                                    Some(_) => Enter::New,
+                                    None => Enter::Old { follow: true },
+                                };
+                                let dir = self.enter(parent(&out), how, outer.id);
+                                outer.dir = dir.map_err(|e| self.unreached(parent(&out), e))?;
+                            }
+                            outer.dir.clone()
+                        }
                     };
+                    let dir = left.dir.filter(|_| left.restore.is_some());
+                    self.leave(path, &out, &left.source, left.restore, left.id, dir)?;
+                }
+                Event::Leaf(_) => {
+                    let m = traversal.seen();
                     self.replace(path, &out, &m, confirm, false, None)?;
                 }
                 Event::Boundary => {
                     if lookup(&out)?.is_none() {
-                        let m = fs::metadata(path)?;
-                        let made = self.create_directory(&out, &m);
-                        let (mode, id) = made.map_err(|e| self.cannot_create(path, &out, &m, e))?;
-                        self.leave(path, &out, &m, Some(mode), id)?;
+                        let m = traversal.seen();
+                        let made = self.create_directory(path, &out, &m);
+                        let made = made.map_err(|e| self.cannot_create(path, &out, &m, e))?;
+                        self.leave(path, &out, &m, Some(made.mode), made.id, Some(made.dir))?;
                     }
                 }
                 _ => return Err(invalid("cycle or traversal boundary")),
@@ -213,6 +302,7 @@ impl Engine {
                 failure.get_or_insert(e.kind());
             }
         });
+        self.dir = above;
         match failure {
             Some(kind) => Err(said(kind, diagnostics)),
             None => Ok(()),
@@ -276,7 +366,7 @@ impl Engine {
             // mode. Open them for cleanup in preorder, without following links.
             walk(&Disk, &stage, Default::default(), |path, event| {
                 if matches!(event, Ok(Event::Enter)) {
-                    let _ = Target::directory(path).and_then(|to| to.chmod(0o700));
+                    let _ = Target::directory(self.at(path), path).and_then(|to| to.chmod(0o700));
                 }
             });
             fs::remove_dir_all(&stage)?;

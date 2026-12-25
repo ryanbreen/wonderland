@@ -140,7 +140,7 @@ col	-b -x	-b,--no-backspaces -f,--fine -p,--pass -h,--tabs -x,--spaces -l:,--lin
 colrm,tsort,zforce	@input	@input
 column	-t -s -o -N -J	-t,--table -s:,--input-separator:,--separator: -o:,--output-separator: -N:,--table-columns: -J,--json -n:,--table-name: -R:,--table-right: -c:,--output-width: -x,--fillrows -d,--table-noheadings -L,--keep-empty-lines -e,--table-empty-lines -H:,--table-hide: -O:,--table-order: -l:,--table-columns-limit: -S:,--use-spaces:
 comm	-1 -2 -3 --check-order	-1,--left -2,--right -3,--common --check-order --nocheck-order --output-delimiter: --total -z,--zero-terminated
-cp	-a -r -p -v -i -u -n --parents -t --backup --sparse --reflink	--backup?,-b -S:,--suffix: -t:,--target-directory: -T,--no-target-directory -v,--verbose -i,--interactive -f,--force -n,--no-clobber --strip-trailing-slashes --attributes-only --copy-contents -l,--link -s,--symbolic-link -a,--archive --parents --no-preserve: -P,--no-dereference -L,--dereference --sparse: --reflink? --remove-destination -x,--one-file-system -Z,--context? -u,--update? -r,-R,--recursive -p,--preserve? -H -d
+cp	-a -r -p -v -i -u -n --parents -t --backup --sparse --reflink	--backup?,-b -S:,--suffix: -t:,--target-directory: -T,--no-target-directory -v,--verbose -i,--interactive -f,--force -n,--no-clobber --strip-trailing-slashes --attributes-only --copy-contents --keep-directory-symlink -l,--link -s,--symbolic-link -a,--archive --parents --no-preserve: -P,--no-dereference -L,--dereference --sparse: --reflink? --remove-destination -x,--one-file-system -Z,--context? -u,--update? -r,-R,--recursive -p,--preserve? -H -d
 cpio	-o -i -t -d -m -v -H -0 --no-absolute-filenames	-o,--create -i,--extract -t,--list -d,--make-directories -m,--preserve-modification-time -v,--verbose -H:,--format: -0,--null --no-absolute-filenames -F:,--file: -D:,--directory: -u,--unconditional -B -C: -a -L -p -O: -I: --no-preserve-owner --only-verify-crc --quiet --reproducible -R:,--owner:
 csplit	-f -n -z -s	-b:,--suffix-format: -f:,--prefix: -k,--keep-files --suppress-matched -n:,--digits: -s,--quiet,--silent -z,--elide-empty-files
 cut	-d -f -c -b --complement --output-delimiter	-b:,--bytes: -c:,--characters: -f:,--fields: -d:,--delimiter: --complement -n --output-delimiter: -s,--only-delimited -z,--zero-terminated
@@ -213,7 +213,7 @@ head	-n -c -q @-NUM	-c:,--bytes: -n:,--lines: -q,--quiet,--silent -v,--verbose -
 hostid,mcookie	@no-args	@no-args
 hostname	-f -s -d -I	-s,--short -f,--fqdn,--long -d,--domain -a,--alias -i,--ip-address -I,--all-ip-addresses -A,--all-fqdns -b,--boot -F:,--file: -v,--verbose
 id	-u -g -G -n -r	-Z,--context -g,--group -G,--groups -n,--name -r,--real -u,--user -z,--zero -a
-install	-d -m -o -g -D -t -C	--backup?,-b -S:,--suffix: -t:,--target-directory: -T,--no-target-directory -v,--verbose --preserve-context -d,--directory -m:,--mode: -o:,--owner: -g:,--group: -C,--compare -p,--preserve-timestamps -Z,--context? -c -D
+install	-d -m -o -g -D -t -C	--backup?,-b -S:,--suffix: -t:,--target-directory: -T,--no-target-directory -v,--verbose --preserve-context -d,--directory -m:,--mode: -o:,--owner: -g:,--group: -C,--compare -p,--preserve-timestamps -Z,--context? -c -D -s,--strip --strip-program:
 ipcalc	-n -b -p -m	-c,--check -r:,--random-private: -S:,--split: -d:,--deaggregate: -i,--info --all-info --reverse-dns -a,--address -b,--broadcast -m,--netmask -n,--network -p,--prefix --minaddr --maxaddr --addresses --addrspace -h,--hostname -o:,--lookup-host: -g,--geoinfo -4,--ipv4 -6,--ipv6 --class-prefix --no-decorate -j,--json -s,--silent
 join	-t -1 -2 -a -v -o --header	-1:,--first: -2:,--second: -a:,--also: -e:,--empty: -i,--ignore-case -j:,--field: -o:,--output: -t:,--separator: -v:,--only: --header --check-order --nocheck-order -z,--zero-terminated
 kill	-s -l -L	-l,--list -s:,--signal:,-9 -L,--table -q:,--queue:
@@ -232,7 +232,7 @@ mkdir	-p -m -v	-p,--parents -m:,--mode: -v,--verbose -Z,--context?
 mkfifo,mknod	-m	-m:,--mode: -Z,--context?
 mktemp	-d -t -p --suffix	-d,--directory -u,--dry-run -q,--quiet --suffix: -p:,--tmpdir? -t
 more	@+line @+/pattern @-NUM	-n: -s -l -f -d -e -p -c -u @+line @+/pattern @-NUM
-mv	-i -f -v -n -u -t -T --backup	--backup?,-b -S:,--suffix: -t:,--target-directory: -T,--no-target-directory -v,--verbose -i,--interactive -f,--force -n,--no-clobber --strip-trailing-slashes -Z,--context? -u,--update? --no-copy
+mv	-i -f -v -n -u -t -T --backup	--backup?,-b -S:,--suffix: -t:,--target-directory: -T,--no-target-directory -v,--verbose -i,--interactive -f,--force -n,--no-clobber --strip-trailing-slashes -Z,--context? -u,--update? --no-copy --exchange
 namei	-l -m -o	-x,--mountpoints -m,--modes -o,--owners -l,--long -n,--nosymlinks -v,--vertical -Z,--context
 ngettext	-d -e	-d:,--domain: -e -c:,--context: -E
 nice	-n @-NUM	-n:,--adjustment: @-NUM

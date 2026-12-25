@@ -6,15 +6,21 @@
 use super::*;
 use attributes::decode;
 use bu_acl::Acl;
-use bu_sys::acl::{self, Held};
+use bu_sys::acl;
 
 pub(super) struct Target<'a> {
     /// The name that it had, for messages.
     pub path: &'a Path,
-    /// A symbolic link has none, and neither has a device that does not open
-    /// on a system whose handles have to. The calls take the name of such a
+    /// Whether this command has just made it, for its user alone.
+    pub made: bool,
+    held: On<'a>,
+}
+enum On<'a> {
+    File(Rc<Held>),
+    /// A symbolic link has no handle, and neither has a device that does not
+    /// open on a system whose handles have to. The calls take the name of such a
     /// thing, and follow no link there.
-    held: Option<Held>,
+    Name(Place<'a>),
 }
 
 fn replaced() -> io::Error {
@@ -23,12 +29,8 @@ fn replaced() -> io::Error {
 
 /// Look up a name once. Only Linux has handles on what the user cannot read,
 /// so elsewhere the owner gets that permission for a moment.
-fn hold(path: &Path, follow: bool, directory: bool) -> io::Result<Held> {
-    let entry = bu_sys::Entry {
-        parent: None,
-        name: path,
-    };
-    let open = || Held::open(&entry, follow, directory);
+fn hold(place: Place, path: &Path, follow: bool, directory: bool) -> io::Result<Held> {
+    let open = || Held::open(&place, follow, directory);
     let denied = match open() {
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied && bu_sys::user_ids().1 != 0 => e,
         result => return result,
@@ -37,34 +39,64 @@ fn hold(path: &Path, follow: bool, directory: bool) -> io::Result<Held> {
     if fs::set_permissions(path, fs::Permissions::from_mode(mode | 0o400)).is_err() {
         return Err(denied);
     }
-    let held = open()?;
-    held.set_mode(mode)?;
-    Ok(held)
+    match open() {
+        Ok(held) => held.set_mode(mode).map(|()| held),
+        // An access control list can refuse it all the same.
+        Err(e) => {
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
+            Err(e)
+        }
+    }
 }
 
 impl<'a> Target<'a> {
     pub fn new(path: &'a Path, held: Held) -> Self {
-        let held = Some(held);
-        Self { path, held }
+        Self {
+            path,
+            made: false,
+            held: On::File(held.into()),
+        }
     }
 
-    pub fn link(path: &'a Path) -> Self {
-        Self { path, held: None }
+    /// What this command has just made.
+    pub fn made(path: &'a Path, held: Rc<Held>) -> Self {
+        Self {
+            path,
+            made: true,
+            held: On::File(held),
+        }
+    }
+
+    pub fn link(place: Place<'a>, path: &'a Path) -> Self {
+        Self {
+            path,
+            made: false,
+            held: On::Name(place),
+        }
     }
 
     /// A file that was there before. A link to it is followed.
-    pub fn existing(path: &'a Path) -> io::Result<Self> {
-        Ok(Self::new(path, hold(path, true, false)?))
+    pub fn existing(place: Place, path: &'a Path) -> io::Result<Self> {
+        Ok(Self::new(path, hold(place, path, true, false)?))
+    }
+
+    /// A file under the name of one that this command made.
+    pub fn stripped(place: Place, path: &'a Path) -> io::Result<Self> {
+        Ok(Self::new(path, hold(place, path, false, false)?))
     }
 
     /// A directory that was just made.
-    pub fn directory(path: &'a Path) -> io::Result<Self> {
-        Ok(Self::new(path, hold(path, false, true)?))
+    pub fn directory(place: Place, path: &'a Path) -> io::Result<Self> {
+        Ok(Self::new(path, hold(place, path, false, true)?))
     }
 
     /// The directory that had this name and `id` before.
     pub fn again(path: &'a Path, id: Id) -> io::Result<Self> {
-        let held = hold(path, true, true)?;
+        let place = Place {
+            parent: None,
+            name: path,
+        };
+        let held = hold(place, path, true, true)?;
         match super::id(&held.metadata()?) == id {
             true => Ok(Self::new(path, held)),
             false => Err(replaced()),
@@ -72,33 +104,42 @@ impl<'a> Target<'a> {
     }
 
     /// A node like the one with `m` that was just made.
-    pub fn node(path: &'a Path, m: &Metadata) -> io::Result<Self> {
+    pub fn node(place: Place<'a>, path: &'a Path, m: &Metadata) -> io::Result<Self> {
         let like = |now: &Metadata| {
             now.file_type() == m.file_type() && (m.file_type().is_fifo() || now.rdev() == m.rdev())
         };
-        let (held, now) = match hold(path, false, false) {
+        let (to, now) = match hold(place, path, false, false) {
             Ok(held) => {
                 let now = held.metadata()?;
-                (Some(held), now)
+                (Self::new(path, held), now)
             }
-            Err(e) => (None, fs::symlink_metadata(path).map_err(|_| e)?),
+            Err(e) => {
+                let now = fs::symlink_metadata(path).map_err(|_| e)?;
+                (Self::link(place, path), now)
+            }
         };
         match like(&now) {
-            true => Ok(Self { path, held }),
+            true => Ok(to),
             false => Err(replaced()),
+        }
+    }
+
+    fn held(&self) -> io::Result<&Held> {
+        match &self.held {
+            On::File(held) => Ok(held),
+            On::Name(_) => Err(io::ErrorKind::Unsupported.into()),
         }
     }
 
     /// The file, for its data.
     pub fn file(&self) -> io::Result<&File> {
-        let held = self.held.as_ref().ok_or(io::ErrorKind::Unsupported)?;
-        Ok(held.file())
+        Ok(self.held()?.file())
     }
 
     pub fn metadata(&self) -> io::Result<Metadata> {
         match &self.held {
-            Some(held) => held.metadata(),
-            None => fs::symlink_metadata(self.path),
+            On::File(held) => held.metadata(),
+            On::Name(_) => fs::symlink_metadata(self.path),
         }
     }
 
@@ -108,52 +149,56 @@ impl<'a> Target<'a> {
 
     pub fn chmod(&self, bits: u32) -> io::Result<()> {
         match &self.held {
-            Some(held) => held.set_mode(bits),
-            None if self.metadata()?.is_symlink() => Err(replaced()),
-            None => fs::set_permissions(self.path, fs::Permissions::from_mode(bits)),
+            On::File(held) => held.set_mode(bits),
+            On::Name(_) if self.metadata()?.is_symlink() => Err(replaced()),
+            On::Name(_) => fs::set_permissions(self.path, fs::Permissions::from_mode(bits)),
         }
     }
 
     pub fn chown(&self, user: Option<u32>, group: Option<u32>) -> io::Result<()> {
         match &self.held {
-            Some(held) => held.chown(user, group),
-            None => unix::lchown(self.path, user, group),
+            On::File(held) => held.chown(user, group),
+            // chown(2): -1 leaves one as it is.
+            On::Name(place) => {
+                let id = |id: Option<u32>| id.unwrap_or(u32::MAX);
+                place.set_owner_nofollow(id(user), id(group))
+            }
         }
     }
 
     pub fn set_times(&self, accessed: (i64, i64), modified: (i64, i64)) -> io::Result<()> {
         match &self.held {
-            Some(held) => held.set_times(accessed, modified),
-            None => bu_sys::set_file_times(self.path, accessed, modified, true),
+            On::File(held) => held.set_times(accessed, modified),
+            On::Name(_) => bu_sys::set_file_times(self.path, accessed, modified, true),
         }
     }
 
     pub fn set_attribute(&self, name: &[u8], value: &[u8]) -> io::Result<()> {
         match &self.held {
-            Some(held) => held.set_attribute(name, value),
-            None => bu_xattr::native::set(self.path, true, name, value),
+            On::File(held) => held.set_attribute(name, value),
+            On::Name(_) => bu_xattr::native::set(self.path, true, name, value),
         }
     }
 
     /// The list, or the default list of a directory.
     pub fn list(&self, default: bool) -> io::Result<Option<Acl>> {
         decode(match &self.held {
-            Some(held) => held.get(default),
-            None => acl::get(self.path, default, false),
+            On::File(held) => held.get(default),
+            On::Name(_) => acl::get(self.path, default, false),
         })
     }
 
     pub fn set_list(&self, default: bool, list: &Acl) -> io::Result<()> {
         match &self.held {
-            Some(held) => held.set(default, &list.encode()),
-            None => acl::set(self.path, default, false, &list.encode()),
+            On::File(held) => held.set(default, &list.encode()),
+            On::Name(_) => acl::set(self.path, default, false, &list.encode()),
         }
     }
 
     pub fn remove_list(&self, default: bool) -> io::Result<()> {
         match &self.held {
-            Some(held) => held.remove(default),
-            None => acl::remove(self.path, default, false),
+            On::File(held) => held.remove(default),
+            On::Name(_) => acl::remove(self.path, default, false),
         }
     }
 }
@@ -163,18 +208,15 @@ impl<'a> Target<'a> {
 #[cfg(target_os = "macos")]
 impl Target<'_> {
     pub fn copy_extended(&self, from: Option<&Path>) -> io::Result<()> {
-        let held = self.held.as_ref().ok_or(io::ErrorKind::Unsupported)?;
-        held.copy_extended(from)
+        self.held()?.copy_extended(from)
     }
 
     pub fn same_extended(&self, other: &Path) -> io::Result<bool> {
-        let held = self.held.as_ref().ok_or(io::ErrorKind::Unsupported)?;
-        held.same_extended(other)
+        self.held()?.same_extended(other)
     }
 
     pub fn deny_extended(&self) -> io::Result<()> {
-        let held = self.held.as_ref().ok_or(io::ErrorKind::Unsupported)?;
-        held.deny_extended()
+        self.held()?.deny_extended()
     }
 }
 
@@ -193,7 +235,7 @@ mod tests {
         fs::write(&other, "secret").unwrap();
         let seen = fs::symlink_metadata(&source).unwrap();
         fs::remove_file(&source).unwrap();
-        unix::symlink(&other, &source).unwrap();
+        std::os::unix::fs::symlink(&other, &source).unwrap();
         let engine = Engine::new(Options::recursive());
         let error = engine.leaf(&source, &dest, &seen, None, None).unwrap_err();
         assert!(error.to_string().contains("was replaced"), "{error}");

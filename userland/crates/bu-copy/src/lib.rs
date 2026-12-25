@@ -1,8 +1,10 @@
 //! One engine per invocation. Pass final destination names (including the
 //! basename when targeting a directory). As with bu-walk, callers must keep
-//! the trees stable against concurrent renames during path-based operations.
-//! Attributes are the exception: they go to the file that was made or opened,
-//! whatever has its name by then.
+//! a source tree stable against concurrent renames, because it is read by path.
+//! Below the first directory of a copy, whatever is made, moved aside, or
+//! removed is in the directory that was open for it, and attributes go to the file
+//! that was made or opened. Another directory or a link that takes a name during
+//! the copy leads to neither.
 #![forbid(unsafe_code)]
 mod attributes;
 mod backup;
@@ -10,18 +12,20 @@ mod failure;
 mod target;
 mod tree;
 pub use backup::Backup;
+use bu_sys::{acl::Held, Entry as Place};
 pub use bu_walk::Follow;
 pub use failure::message;
 use failure::{cannot, failed, just_created, said};
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
-    ffi::OsString,
-    fs::{self, File, Metadata, OpenOptions},
+    ffi::{OsStr, OsString},
+    fs::{self, File, Metadata},
     io::{self, Read, Seek, SeekFrom, Write},
-    os::unix::fs::{
-        self as unix, DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
-    },
+    os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
+    process::Command,
+    rc::Rc,
 };
 use target::Target;
 
@@ -91,6 +95,7 @@ pub enum Operation {
 pub enum Action {
     Copy,
     Rename,
+    Exchange,
     CrossDevice,
     Parent,
     /// The old destination went away first, or the source of a move last.
@@ -105,9 +110,15 @@ pub struct Options {
     /// Compare contents and requested attributes before installing.
     pub compare: bool,
     pub rename_only: bool,
+    /// Give the two files of a move each other's names.
+    pub exchange: bool,
+    /// A link to a directory can stand for the directory that a copy goes into.
+    pub keep_directory_symlink: bool,
     pub remove_destination: bool,
     pub one_file_system: bool,
     pub copy_contents: bool,
+    /// The program that takes the symbols out of an installed file.
+    pub strip: Option<OsString>,
     pub report: Option<Report>,
     /// Told of a problem that is no failure.
     pub warn: Option<fn(&str)>,
@@ -139,9 +150,12 @@ impl Default for Options {
         Self {
             compare: false,
             rename_only: false,
+            exchange: false,
+            keep_directory_symlink: false,
             remove_destination: false,
             one_file_system: false,
             copy_contents: false,
+            strip: None,
             report: None,
             warn: None,
             debug: false,
@@ -162,22 +176,6 @@ impl Default for Options {
     }
 }
 impl Options {
-    /// The mode to request, before the umask, for a new file copied from `m`.
-    fn file_mode(&self, m: &Metadata) -> u32 {
-        if self.default_mode {
-            0o666
-        } else {
-            m.mode() & 0o777
-        }
-    }
-    /// The same for a new directory.
-    fn directory_mode(&self, m: &Metadata) -> u32 {
-        if self.default_mode {
-            0o777
-        } else {
-            m.mode() & 0o1777
-        }
-    }
     /// Whether a copy of `m` opens it for its data, and does not make another
     /// link or special file like it.
     fn opens(&self, m: &Metadata) -> bool {
@@ -335,6 +333,10 @@ pub struct Engine {
     stage: Option<(PathBuf, PathBuf)>,
     /// A new directory in one with a default ACL does not have it applied.
     umask: u32,
+    /// The open directory that the names of a tree's copy are in at the moment.
+    /// Without one, a name is looked up from the start.
+    dir: Option<Rc<Held>>,
+    buffer: RefCell<Vec<u8>>,
 }
 type Report = fn(&Path, &Path, Option<&Path>, Action);
 type Prompt<'a> = dyn FnMut(&Path) -> io::Result<bool> + 'a;
@@ -368,6 +370,22 @@ impl Engine {
             trees: HashMap::new(),
             stage: None,
             umask,
+            dir: None,
+            buffer: RefCell::default(),
+        }
+    }
+
+    /// Where the last name of `path` is made or changed.
+    fn at<'a>(&'a self, path: &'a Path) -> Place<'a> {
+        match (&self.dir, path.file_name()) {
+            (Some(dir), Some(name)) => Place {
+                parent: Some(dir.file()),
+                name: Path::new(name),
+            },
+            _ => Place {
+                parent: None,
+                name: path,
+            },
         }
     }
 
@@ -376,18 +394,40 @@ impl Engine {
     /// A default ACL (acl(5)) limits both. Nobody else gets more meanwhile, and
     /// the write bits that the umask takes away stay away also under an ACL. A
     /// parent can also give a directory its own set-group-ID bit, which stays.
-    fn create_directory(&self, path: &Path, m: &Metadata) -> io::Result<(u32, Id)> {
-        let mode = self.options.directory_mode(m) & !(self.umask & 0o022);
+    fn create_directory(&self, src: &Path, path: &Path, m: &Metadata) -> io::Result<Made> {
+        let mode = self.source_mode(src, m) & !(self.umask & 0o022);
         let closed = self.closed();
-        fs::DirBuilder::new()
-            .mode(if closed { 0o700 } else { mode | 0o700 })
-            .create(path)?;
-        let made = self.accessible(path)?;
+        self.at(path)
+            .create_directory(if closed { 0o700 } else { mode | 0o700 })?;
+        let (dir, made) = self.accessible(path)?;
         let mut new = made.mode();
-        if closed {
+        if closed && !self.options.preserve.mode {
             new = new & 0o2000 | self.allowed(path, mode | 0o700);
         }
-        Ok(((new | 0o1000) & mode | new & 0o2000, id(&made)))
+        Ok(Made {
+            mode: (new | 0o1000) & mode | new & 0o2000,
+            id: id(&made),
+            dir,
+        })
+    }
+
+    /// Hold the directory at `path`, so that names in it can be used whatever
+    /// happens to its own. One that its user cannot open is used by its path.
+    fn enter(&self, path: &Path, how: Enter, expected: Id) -> io::Result<Option<Rc<Held>>> {
+        let place = self.at(path);
+        let dir = match how {
+            Enter::Old { follow: true } => place.pin_directory(),
+            Enter::Old { follow: false } => place.pin_directory_nofollow(),
+            Enter::New => place.open_directory(),
+        };
+        match dir {
+            Ok(dir) => {
+                bu_walk::verify_directory(&dir, expected)?;
+                Ok(Some(Rc::new(dir.into())))
+            }
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     /// The name that messages show for a path that can be in the stage.
@@ -432,7 +472,8 @@ impl Engine {
 
     /// Unlink what is in the way of a new file.
     fn unlink(&self, dst: &Path) -> io::Result<()> {
-        fs::remove_file(dst).map_err(|e| failed(e, || format!("cannot remove {}", self.shown(dst))))
+        let gone = self.at(dst).remove(false);
+        gone.map_err(|e| failed(e, || format!("cannot remove {}", self.shown(dst))))
     }
 
     pub fn run(
@@ -469,26 +510,41 @@ impl Engine {
         let mut restore = Vec::new();
         let result = (|| {
             for (from, to, meta) in dirs.iter().rev() {
-                if to.is_dir() {
-                    continue;
+                self.leave_dots(to);
+                if let Ok(there) = fs::metadata(to) {
+                    if there.is_dir() {
+                        let dir = self.enter(to, Enter::Old { follow: true }, id(&there));
+                        self.dir = dir.map_err(|e| self.unreached(to, e))?;
+                        continue;
+                    }
                 }
-                let made = self.create_directory(to, meta);
-                let (bits, id) = made.map_err(cannot("make directory", to))?;
+                let made = self.create_directory(from, to, meta);
+                let made = made.map_err(cannot("make directory", to))?;
                 if let Some(report) = self.options.report {
                     report(from, to, None, Action::Parent)
                 }
-                restore.push((from, to, meta, bits, id));
+                self.dir = Some(made.dir.clone());
+                restore.push((from, to, meta, made));
             }
+            self.leave_dots(dst);
             self.operand(src, dst, &mut confirm, false)
         })();
+        self.dir = None;
         // Finish them all, because each can be closed to others until then.
         let mut failure = None;
-        for (from, to, meta, mode, id) in restore.into_iter().rev() {
-            if let Err(e) = self.leave(from, to, meta, Some(mode), id) {
+        for (from, to, meta, made) in restore.into_iter().rev() {
+            if let Err(e) = self.leave(from, to, meta, Some(made.mode), made.id, Some(made.dir)) {
                 failure.get_or_insert(e);
             }
         }
         failure.map_or(result, Err)
+    }
+
+    /// The way to a name through `..` is not the last directory of its path.
+    fn leave_dots(&mut self, to: &Path) {
+        if tree::parent(to).ends_with("..") {
+            self.dir = None;
+        }
     }
 
     /// Use when the caller already knows rename would cross devices.
@@ -701,7 +757,14 @@ impl Engine {
         if old.is_none() {
             validate_link()?
         }
-        let mut first = if opts.preserve.links {
+        // One name is one file, unless links lead to it again.
+        let shared = m.nlink() > 1 || opts.follow != Follow::Physical;
+        // What is there keeps its contents, so it stays the file that it is.
+        let kept = opts.operation == Operation::AttributesOnly
+            && !opts.remove_destination
+            && old.is_some()
+            && opts.opens(m);
+        let mut first = if opts.preserve.links && shared && !kept {
             match self.links.get(&id(m)) {
                 Some((p, expected)) if lookup(p)?.as_ref().map(id) == Some(*expected) => {
                     Some(p.clone())
@@ -763,7 +826,25 @@ impl Engine {
             }
             // A move with a backup only renames the two.
             let aside = moving && !matches!(opts.backup, Backup::None);
-            if dest.is_dir() != m.is_dir() && !aside {
+            let old_enough = opts.update
+                && !m.is_dir()
+                && first.is_none()
+                && (m.mtime(), m.mtime_nsec()) <= (dest.mtime(), dest.mtime_nsec());
+            if dest.is_dir() != m.is_dir() && !aside && !opts.exchange {
+                if old_enough {
+                    return Ok(Outcome::Skipped);
+                }
+                if dest.is_dir() && !moving && !matches!(opts.backup, Backup::None) {
+                    let linking = matches!(
+                        opts.operation,
+                        Operation::HardLink | Operation::SymbolicLink
+                    );
+                    let kind = match opts.opens(m) && !linking {
+                        true => io::ErrorKind::IsADirectory,
+                        false => io::ErrorKind::AlreadyExists,
+                    };
+                    return Err(self.cannot_create(src, dst, m, kind.into()));
+                }
                 return Err(directory_conflict(src, dst, m.is_dir()));
             }
             // Replacing the referent with its own link loses the payload.
@@ -804,11 +885,7 @@ impl Engine {
             {
                 return Err(io::ErrorKind::Unsupported.into());
             }
-            if opts.update
-                && !m.is_dir()
-                && first.is_none()
-                && (m.mtime(), m.mtime_nsec()) <= (dest.mtime(), dest.mtime_nsec())
-            {
+            if old_enough {
                 return Ok(Outcome::Skipped);
             }
             validate_link()?;
@@ -853,10 +930,17 @@ impl Engine {
                         first = Some(path.clone());
                     }
                 }
-                fs::rename(dst, path).map_err(cannot("backup", dst))?;
+                let saved = self.at(dst).rename(&self.at(path));
+                saved.map_err(cannot("backup", dst))?;
             }
         }
-        let result = if moving {
+        let result = if opts.exchange {
+            let done = bu_sys::storage::exchange(src, dst).map(|()| false);
+            done.map_err(|e| {
+                let (from, to) = (bu_quote::diagnostic(src), self.shown(dst));
+                failed(e, || format!("cannot exchange {from} and {to}"))
+            })
+        } else if moving {
             self.move_file(src, dst, m, cross, first.as_deref())
         } else {
             let existing = old.as_ref().filter(|_| backup.is_none());
@@ -865,12 +949,16 @@ impl Engine {
         };
         let remove_source = result.or_else(|e| {
             if let Some(path) = &backup {
-                fs::rename(path, dst)?
+                self.at(path).rename(&self.at(dst))?
             }
             Err(e)
         })?;
         if let Some(path) = &backup {
             self.backups.insert(entry(path)?);
+        }
+        let links = self.options.preserve.links && shared && !m.is_dir() && first.is_none();
+        if operand.is_none() && !links && self.options.report.is_none() {
+            return Ok(Outcome::Done { backup });
         }
         // Publication can succeed even if removing the source later fails.
         let out = fs::symlink_metadata(dst)?;
@@ -894,11 +982,7 @@ impl Engine {
             }
             .map_err(cannot("remove", src))?
         }
-        if self.options.preserve.links
-            && !m.is_dir()
-            && first.is_none()
-            && (!out.is_symlink() || m.is_symlink())
-        {
+        if links && (!out.is_symlink() || m.is_symlink()) {
             self.links.insert(id(m), (dst.to_owned(), id(&out)));
         }
         if let Some(report) = self.options.report {
@@ -908,6 +992,8 @@ impl Engine {
                 backup.as_deref(),
                 if remove_source {
                     Action::CrossDevice
+                } else if self.options.exchange {
+                    Action::Exchange
                 } else if moving {
                     Action::Rename
                 } else {
@@ -975,28 +1061,28 @@ impl Engine {
                 }
             }
             return if operation == Operation::SymbolicLink {
-                unix::symlink(src, dst)
+                self.at(dst).symlink(src.as_os_str())
             } else if !m.is_symlink() && src.is_symlink() {
-                fs::hard_link(fs::canonicalize(src)?, dst)
+                self.link(&fs::canonicalize(src)?, dst)
             } else {
-                fs::hard_link(src, dst)
+                self.link(src, dst)
             }
             .map_err(refused);
         }
-        if operation == Operation::AttributesOnly && self.options.opens(m) {
+        if operation == Operation::AttributesOnly && self.options.opens(m) && first.is_none() {
             // The reference needs a source that it can read here too.
             open(src)?;
             if exists && self.options.remove_destination {
                 self.clear(dst)?
             }
             if !exists || self.options.remove_destination {
-                let (to, made) = self.new_file(dst, m).map_err(refused)?;
+                let (to, made) = self.new_file(src, dst, m).map_err(refused)?;
                 return self.finish(src, &to, m, made);
             }
             if self.finished(None) {
                 return Ok(());
             }
-            let to = Target::existing(dst).map_err(|e| self.unreached(dst, e))?;
+            let to = Target::existing(self.at(dst), dst).map_err(|e| self.unreached(dst, e))?;
             return self.finish(src, &to, m, None);
         }
         if operation == Operation::AttributesOnly
@@ -1018,7 +1104,7 @@ impl Engine {
             if exists {
                 self.clear(dst)?
             }
-            return fs::hard_link(path, dst).map_err(|e| {
+            return self.link(path, dst).map_err(|e| {
                 let (to, from) = (self.shown(dst), self.shown(path));
                 failed(e, || format!("cannot create hard link {to} to {from}"))
             });
@@ -1028,19 +1114,20 @@ impl Engine {
             if exists {
                 self.clear(dst)?
             }
-            unix::symlink(link, dst).map_err(refused)?;
-            (Target::link(dst), None)
+            self.at(dst).symlink(link.as_os_str()).map_err(refused)?;
+            (Target::link(self.at(dst), dst), None)
         } else if self.options.recursive && !self.options.copy_contents && !m.is_file() {
             if exists {
                 self.clear(dst)?;
             }
-            let (permissions, made) = self.new_mode(dst, m);
-            bu_sys::make_node(dst, (m.mode() & bu_sys::S_IFMT) | permissions, m.rdev())
-                .map_err(refused)?;
+            let (permissions, made) = self.new_mode(src, dst, m);
+            let kind = m.mode() & bu_sys::S_IFMT;
+            let node = self.at(dst).make_node(kind | permissions, m.rdev());
+            node.map_err(refused)?;
             if self.finished(made) {
                 return Ok(());
             }
-            let to = Target::node(dst, m).map_err(|e| self.unreached(dst, e))?;
+            let to = Target::node(self.at(dst), dst, m).map_err(|e| self.unreached(dst, e))?;
             self.unlisted(&to);
             (to, made)
         } else {
@@ -1060,9 +1147,11 @@ impl Engine {
             if exists && replace {
                 self.clear(dst)?
             }
-            let create = || self.new_file(dst, m).map_err(refused);
+            let create = || self.new_file(src, dst, m).map_err(refused);
             let transfer = |input: &mut File, output: &File, holes| {
-                transfer(input, output, holes).map_err(|(reading, e)| {
+                let mut buffer = self.buffer.borrow_mut();
+                buffer.resize(BUFFER, 0);
+                transfer(input, output, holes, &mut buffer).map_err(|(reading, e)| {
                     failed(e, || match reading {
                         true => format!("error reading {}", bu_quote::diagnostic(src)),
                         false => format!("error writing {}", self.shown(dst)),
@@ -1070,7 +1159,7 @@ impl Engine {
                 })
             };
             let (to, made) = if exists && !replace {
-                match OpenOptions::new().write(true).open(dst) {
+                match self.at(dst).open_write() {
                     Ok(file) => {
                         let target = file.metadata()?;
                         if id(&target) == id(m) {
@@ -1099,42 +1188,108 @@ impl Engine {
                 create()?
             };
             transfer(&mut input, to.file()?, self.holes(m))?;
-            (to, made)
+            match &self.options.strip {
+                None => (to, made),
+                Some(program) => {
+                    drop(to);
+                    self.strip(program, dst)?;
+                    // The program can have put another file in its place.
+                    let to = Target::stripped(self.at(dst), dst);
+                    (to.map_err(|e| self.unreached(dst, e))?, made)
+                }
+            }
         };
         self.finish(src, &to, m, made)
     }
 
+    /// Run the program of install -s, and leave no file where it fails.
+    fn strip(&self, program: &OsStr, dst: &Path) -> io::Result<()> {
+        let mut name = OsString::new();
+        if dst.as_os_str().as_encoded_bytes().starts_with(b"-") {
+            name.push("./");
+        }
+        name.push(dst);
+        let failed = "strip process terminated abnormally";
+        let text = match Command::new(program).arg(name).status() {
+            Ok(status) if status.success() => return Ok(()),
+            Ok(_) => failed.to_owned(),
+            Err(e) => {
+                let program = bu_quote::diagnostic(program);
+                let reason = bu_diag::file_error(&e);
+                format!("cannot run {program}: {reason}\n{failed}")
+            }
+        };
+        let _ = self.at(dst).remove(false);
+        Err(said(io::ErrorKind::Other, text))
+    }
+
     /// The mode to make a new file with, and the one for when it is complete, if
     /// that is another and not the source's.
-    fn new_mode(&self, dst: &Path, m: &Metadata) -> (u32, Option<u32>) {
-        let (opts, mode) = (&self.options, self.options.file_mode(m));
+    fn new_mode(&self, src: &Path, dst: &Path, m: &Metadata) -> (u32, Option<u32>) {
+        let opts = &self.options;
+        if opts.preserve.mode || matches!(opts.operation, Operation::Install { .. }) {
+            return (0o600, None);
+        }
+        let mode = self.source_mode(src, m);
         // An attribute needs a file that its owner can write to.
         if !self.closed() && (opts.preserve.xattr == Xattr::No || mode & 0o200 != 0) {
             return (mode, None);
         }
-        let own = opts.preserve.mode || matches!(opts.operation, Operation::Install { .. });
-        (0o600, (!own).then(|| self.allowed(dst, mode)))
+        (0o600, Some(self.allowed(dst, mode)))
     }
-    fn new_file<'a>(&self, dst: &'a Path, m: &Metadata) -> io::Result<(Target<'a>, Option<u32>)> {
-        let (mode, made) = self.new_mode(dst, m);
-        let mut options = OpenOptions::new();
-        let file = options.write(true).create_new(true).mode(mode).open(dst)?;
-        let to = Target::new(dst, file.into());
+    fn new_file<'a>(
+        &self,
+        src: &Path,
+        dst: &'a Path,
+        m: &Metadata,
+    ) -> io::Result<(Target<'a>, Option<u32>)> {
+        let (mode, made) = self.new_mode(src, dst, m);
+        let file = self.at(dst).create_new(mode)?;
+        let to = Target::made(dst, Held::from(file).into());
         self.unlisted(&to);
         Ok((to, made))
     }
+
+    fn link(&self, path: &Path, dst: &Path) -> io::Result<()> {
+        let from = Place {
+            parent: None,
+            name: path,
+        };
+        from.link_to(&self.at(dst))
+    }
 }
+
+#[derive(Clone, Copy)]
+enum Enter {
+    /// Names in it are used, and nothing else.
+    Old { follow: bool },
+    /// It gets its attributes through the handle too.
+    New,
+}
+
+/// A new directory: its mode when it is complete, and a handle on it.
+struct Made {
+    mode: u32,
+    id: Id,
+    dir: Rc<Held>,
+}
+
+const BUFFER: usize = 1 << 16;
 
 // Only seek over blocks that were read and are zero, so that holes are kept
 // on every file system, and a hole that was full of data can become one. A seek
 // beyond EOF does not extend a file, so explicitly size a trailing hole.
 // An error says whether it came from reading.
-fn transfer(input: &mut File, mut output: &File, holes: bool) -> Result<(), (bool, io::Error)> {
+fn transfer(
+    input: &mut File,
+    mut output: &File,
+    holes: bool,
+    buffer: &mut [u8],
+) -> Result<(), (bool, io::Error)> {
     let writing = |e| (false, e);
-    let mut buffer = [0; 65536];
     let mut length = 0;
     loop {
-        let count = match input.read(&mut buffer) {
+        let count = match input.read(buffer) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             result => result.map_err(|e| (true, e))?,
         };

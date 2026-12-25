@@ -104,6 +104,7 @@ all before it starts.
 | socat | cat for the cases that run it, and sleep for `system-stop` and `system-second` |
 | chroot | id, pwd, or touch as named in the arguments, and psh for `shell` |
 | stdbuf | echo or printenv as named in the arguments |
+| install | cat for `strip` and false for `strip-fails`, in place of strip |
 | man | head for `pager`, and less for the cases that start with `less` |
 | ed | cat for shell |
 | sed | stat for mode and permissions |
