@@ -288,22 +288,31 @@ fn a_slow_server_gets_every_request() {
     peer.join().unwrap();
 }
 
-/// The server has its reply before the body, and reads nothing more.
+/// The server ends its reply, and takes the rest of the body a while later.
 #[test]
-fn a_reply_ends_an_upload() {
-    let (leave, wait) = std::sync::mpsc::channel::<()>();
+fn a_reply_does_not_end_an_upload() {
     let (url, peer) = serve(move |mut stream| {
         header(&mut stream);
         let mut out = Vec::new();
-        h2::frame(&mut out, h2::DATA, h2::END, 1, b"enough");
+        h2::frame(&mut out, h2::DATA, h2::END, 1, b"early");
         stream.write_all(&out).unwrap();
-        let _ = wait.recv();
+        thread::sleep(Duration::from_secs(6));
+        let mut count = 0;
+        loop {
+            let next = Frame::read(&mut stream).unwrap();
+            if next.kind == h2::DATA {
+                count += next.payload.len();
+                if next.flags & h2::END != 0 {
+                    break;
+                }
+            }
+        }
+        assert_eq!(count, LARGE);
     });
-    let done = upload("enough", &vec![7; LARGE], &url);
-    assert_eq!(done.stdout, b"enough", "{done:?}");
-    assert_eq!(done.status.code(), Some(0));
-    drop(leave);
+    let done = upload("early", &vec![7; LARGE], &url);
     peer.join().unwrap();
+    assert_eq!(done.stdout, b"early", "{done:?}");
+    assert_eq!(done.status.code(), Some(0));
 }
 
 /// The same over HTTP/1.1. The request after it needs another connection, as
@@ -670,6 +679,57 @@ fn taker(
         body
     });
     (url, &["-H", "Expect:"], peer, first)
+}
+
+/// A mail server that tells of the first part of a mail, and gives all of it.
+fn mailbox() -> (String, JoinHandle<Vec<u8>>, Receiver<()>) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let url = format!("smtp://{}/own", listener.local_addr().unwrap());
+    let (told, first) = std::sync::mpsc::channel();
+    let peer = thread::spawn(move || {
+        let mut stream = BufReader::new(listener.accept().unwrap().0);
+        stream.get_mut().write_all(b"220 own\r\n").unwrap();
+        let mut line = Vec::new();
+        while !line.starts_with(b"DATA") {
+            line.clear();
+            stream.read_until(b'\n', &mut line).unwrap();
+            let reply = if line.starts_with(b"DATA") { 354 } else { 250 };
+            let reply = format!("{reply} own\r\n");
+            stream.get_mut().write_all(reply.as_bytes()).unwrap();
+        }
+        let mut mail = Vec::new();
+        while !mail.ends_with(b"\r\n.\r\n") {
+            let mut byte = [0];
+            stream.read_exact(&mut byte).unwrap();
+            mail.push(byte[0]);
+            if mail == b"one" {
+                told.send(()).unwrap();
+            }
+        }
+        stream.get_mut().write_all(b"250 own\r\n").unwrap();
+        mail
+    });
+    (url, peer, first)
+}
+/// The second part of a mail begins with a dot that ends no line of its own.
+#[test]
+fn a_mail_goes_out_as_it_comes() {
+    let (url, peer, first) = mailbox();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_curl"))
+        .args(["-q", "-sS", "-m", "20", "-T", "-", "--mail-from", "a@b"])
+        .args(["--mail-rcpt", "c@d", &url])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(b"one").unwrap();
+    assert!(first.recv_timeout(Duration::from_secs(10)).is_ok());
+    input.write_all(b"\r\n").unwrap();
+    thread::sleep(Duration::from_millis(100));
+    input.write_all(b".two").unwrap();
+    drop(input);
+    assert!(child.wait().unwrap().success());
+    assert_eq!(peer.join().unwrap(), b"one\r\n..two\r\n.\r\n");
 }
 
 /// The second part is there only once the server has the first.

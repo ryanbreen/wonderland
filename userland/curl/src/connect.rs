@@ -143,12 +143,14 @@ struct Duplex {
     /// The handshake is still to come, and waits for the server.
     waits: bool,
     /// What the socket has not taken yet. HTTP/2 adds a part of a body only
-    /// when this is empty, or short while a thread writes, so that and the
-    /// answers to the server are all.
+    /// when this is short, and none of it was refused, so that and the answers
+    /// to the server are all.
     queue: Vec<u8>,
+    /// The socket had no room for what is in there.
+    stuck: bool,
     /// A thread writes to the socket, and takes what others add meanwhile.
     writes: bool,
-    /// Someone found the queue too long while that thread wrote.
+    /// Someone was told that there is no room, and has to hear once there is.
     crowded: bool,
 }
 /// What arrived for HTTP/2, so that one look at the socket is enough for many
@@ -411,6 +413,7 @@ impl Connection {
         *held(&self.duplex) = Some(Duplex {
             waits,
             queue: Vec::new(),
+            stuck: false,
             writes: false,
             crowded: false,
         });
@@ -457,25 +460,24 @@ impl Connection {
                 break;
             };
             duplex.writes = false;
-            if !out.is_empty() {
+            duplex.stuck = !out.is_empty();
+            if duplex.stuck {
                 out.append(&mut duplex.queue);
                 duplex.queue = out;
-                duplex.crowded = false;
                 return true;
             }
             spare = out;
         }
         false
     }
-    /// Whether there is no room for more now.
+    /// Whether there is no room for more now. This only looks: if it sent
+    /// something, those who heard before that there is no room would not learn
+    /// that there is some.
     fn crowded(&self) -> bool {
-        self.push();
         held(&self.duplex).as_mut().is_some_and(|duplex| {
-            if !duplex.writes {
-                return !duplex.queue.is_empty();
-            }
-            duplex.crowded |= duplex.queue.len() >= PIECE;
-            duplex.crowded
+            let full = duplex.stuck || duplex.queue.len() >= PIECE;
+            duplex.crowded |= full;
+            full
         })
     }
     /// Let each read look at the socket, whatever the last one found there, or
@@ -489,6 +491,13 @@ impl Connection {
     pub(crate) fn crowd(&self) {
         self.duplex(false).unwrap();
         held(&self.duplex).as_mut().unwrap().crowded = true;
+    }
+    /// A connection that transfers share.
+    #[cfg(test)]
+    pub(crate) fn shared(stream: UnixStream, limit: Option<Instant>) -> Self {
+        let new = Self::new(Socket::Unix(stream), limit, Default::default());
+        new.duplex(false).unwrap();
+        new
     }
     /// Whether something waits for the network, without another try.
     pub(crate) fn queued(&self) -> bool {
@@ -1862,6 +1871,20 @@ const BARE: &[&str] = &[
     "unix-socket",
 ];
 impl Place {
+    #[cfg(test)]
+    pub(crate) fn plain() -> Self {
+        let path = Path {
+            proxies: Vec::new(),
+            tunneled: false,
+            instead: None,
+        };
+        Self {
+            path,
+            server: None,
+            own: true,
+            shape: Vec::new(),
+        }
+    }
     /// Whether two places are the same for a connection without TLS.
     pub(crate) fn bare_eq(&self, other: &Self) -> bool {
         let shape = |place: &Self| -> Vec<crate::options::Given> {
@@ -2084,7 +2107,7 @@ impl Line {
             let left = end.checked_duration_since(Instant::now());
             left.filter(|left| !left.is_zero()).ok_or(TIME)
         };
-        let found = trunks.find(place, ntlm, shares, patience);
+        let found = trunks.find(place, info.since, ntlm, shares, patience);
         let found = found.inspect_err(|_| (info.reached, info.waited) = (true, true));
         let mux::Line {
             handle,
@@ -2977,12 +3000,13 @@ impl BufRead for Line {
 }
 
 /// Open connections that wait for another transfer, the newest last: those of
-/// HTTP/1.1, of the protocols that talk in lines, and of FTP.
+/// HTTP/1.1, of the protocols that talk in lines, of FTP, and of SSH.
 #[derive(Default)]
 pub(crate) struct Pool(
     pub(crate) Vec<Line>,
     pub(crate) Vec<crate::talk::Talk>,
     pub(crate) Vec<crate::ftp::Kept>,
+    pub(crate) Vec<crate::ssh::Kept>,
 );
 impl Pool {
     /// A connection to this place that can take a request. One that knows a

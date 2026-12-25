@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"path": ".ssh", "kind": "directory", "mode": "0700"},
+    {"path": ".ssh/known_hosts", "kind": "file", "text": "|1|I1KrA+IDcOA76CJSD0Y8O1WqSik=|3gIzuQ7vnH9wWkFuKd5ZpCFkEmo= ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOpKbGPinFIKvvVQexMuxfmVR3auvr57kkIe6mkURtIs\n"}
+  ]
+}

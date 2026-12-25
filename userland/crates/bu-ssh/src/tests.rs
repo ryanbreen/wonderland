@@ -1,0 +1,530 @@
+//! The client against the server of the fixture.
+use super::{
+    cipher::{Cipher, CIPHERS, MACS},
+    fixture::{known_key, serve, Node, Site},
+    host::{self, Kind},
+    kex::EXCHANGES,
+    key, scp, sftp,
+    transport::Transport,
+    Agent, Error, Key, Known, Method, Offer, Session, Shut, Unproven, Verdict,
+};
+use std::{
+    io::{self, Read, Write},
+    os::unix::net::UnixStream,
+    sync::Arc,
+    thread,
+};
+
+/// Keys that ssh-keygen made: ed25519, ECDSA, RSA, each with its public half, one
+/// with a password, and the names of two hosts, hashed.
+const KEYS: &str = include_str!("../tests/data/keys.txt");
+fn text(nth: usize) -> String {
+    let begin = "-----BEGIN";
+    let part = KEYS.split(begin).nth(nth + 1).unwrap();
+    format!("{begin}{part}")
+}
+
+/// A stream that changes one of the bytes that come in, or adds some at the start.
+struct Meddler {
+    stream: UnixStream,
+    /// The place of the byte that changes.
+    at: Option<usize>,
+    seen: usize,
+}
+impl Read for Meddler {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.stream.read(buf)?;
+        if let Some(at) = self.at.and_then(|at| at.checked_sub(self.seen)) {
+            if at < n {
+                buf[at] ^= 1;
+            }
+        }
+        self.seen += n;
+        Ok(n)
+    }
+}
+impl Write for Meddler {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.stream.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn site() -> Site {
+    let kinds = [Kind::Ed25519, Kind::P256, Kind::P384, Kind::P521];
+    let mut keys: Vec<Key> = kinds.into_iter().filter_map(known_key).collect();
+    keys.push(Key::read(text(2).as_bytes(), None).unwrap());
+    let site = Site::new(keys);
+    site.put(b"home/user/a", Node::File(b"hello\n".to_vec()), 0o644);
+    site
+}
+/// A connection to a site, and what the server says at the end.
+fn reach(site: &Arc<Site>) -> (UnixStream, thread::JoinHandle<super::Result<()>>) {
+    let (own, theirs) = UnixStream::pair().unwrap();
+    let site = site.clone();
+    (own, thread::spawn(move || serve(theirs, &site)))
+}
+fn enter<S: Read + Write>(stream: S, offer: Offer) -> Session<S> {
+    let mut login = Unproven::open(stream, offer).unwrap().accept();
+    login.begin(b"user").unwrap();
+    login.password(b"secret").unwrap();
+    login.enter().unwrap()
+}
+fn whole<S: Read + Write>(sftp: &mut sftp::Sftp<S>, path: &[u8], size: Option<u64>) -> Vec<u8> {
+    part(sftp, path, 0, size)
+}
+fn part<S: Read + Write>(
+    sftp: &mut sftp::Sftp<S>,
+    path: &[u8],
+    from: u64,
+    size: Option<u64>,
+) -> Vec<u8> {
+    let (mut file, _) = sftp.look(path, 0).unwrap();
+    file.choose(from, size).unwrap();
+    let mut all = Vec::new();
+    loop {
+        let bytes = file.piece().unwrap();
+        if bytes.is_empty() {
+            break;
+        }
+        all.extend(bytes);
+    }
+    file.close().unwrap();
+    all
+}
+
+/// Each exchange, cipher, MAC, and kind of host key, with compression and without,
+/// and new keys in the middle of a transfer in both directions.
+#[test]
+fn each_way_to_agree() {
+    let site = Arc::new(site());
+    let bytes: Vec<u8> = (0..400_000u32)
+        .map(|n| (n.wrapping_mul(n) >> 7) as u8)
+        .collect();
+    let mut ways: Vec<Offer> = Vec::new();
+    for name in EXCHANGES {
+        ways.push(Offer {
+            exchanges: vec![name],
+            ..Offer::default()
+        });
+    }
+    for name in CIPHERS {
+        for mac in MACS {
+            if mac == MACS[0] || !Cipher::whole(name) {
+                ways.push(Offer {
+                    ciphers: vec![name],
+                    macs: vec![mac],
+                    limit: 100_000,
+                    packed: mac == MACS[0],
+                    ..Offer::default()
+                });
+            }
+        }
+    }
+    for kind in Kind::ALL {
+        ways.push(Offer {
+            hosts: vec![kind],
+            ..Offer::default()
+        });
+    }
+    for offer in ways {
+        let (stream, server) = reach(&site);
+        let often = offer.limit < 1 << 30;
+        let kinds = offer.hosts.clone();
+        let session = Unproven::open(stream, offer).unwrap();
+        assert_eq!(host::kind(session.key()), Some(kinds[0]));
+        let mut login = session.accept();
+        login.begin(b"user").unwrap();
+        login.password(b"secret").unwrap();
+        let mut sftp = sftp::Sftp::new(login.enter().unwrap()).unwrap();
+        let how = sftp::WRITES | sftp::CREATES | sftp::EMPTIES;
+        let handle = sftp.open(b"b", how, Some(0o600)).unwrap();
+        let mut file = sftp.upload(handle, 0);
+        file.write(&bytes).unwrap();
+        file.close().unwrap();
+        assert!(whole(&mut sftp, b"b", None) == bytes);
+        assert!(whole(&mut sftp, b"b", Some(100_001)) == bytes[..100_001]);
+        assert!(whole(&mut sftp, b"b", Some(3)) == bytes[..3]);
+        assert!(whole(&mut sftp, b"b", Some(0)).is_empty());
+        assert!(part(&mut sftp, b"b", 70_000, None) == bytes[70_000..]);
+        let rounds = sftp.session().line.rounds;
+        assert_eq!(rounds > 4, often, "{rounds}");
+        sftp.bye();
+        drop(sftp);
+        server.join().unwrap().unwrap();
+    }
+}
+
+/// A byte that changes anywhere ends the session: in the lists or the halves of the
+/// exchange, no one can sign that, and later it breaks a packet.
+#[test]
+fn changed_on_the_way() {
+    let site = Arc::new(site());
+    let run = |at| {
+        let (stream, server) = reach(&site);
+        // A size that grew makes this side wait for what does not come.
+        let soon = std::time::Duration::from_millis(300);
+        stream.set_read_timeout(Some(soon)).unwrap();
+        let stream = Meddler {
+            stream,
+            at,
+            seen: 0,
+        };
+        let offer = Offer {
+            exchanges: vec!["curve25519-sha256"],
+            hosts: vec![Kind::Ed25519],
+            ciphers: vec!["aes128-ctr"],
+            macs: vec!["hmac-sha2-256"],
+            ..Offer::default()
+        };
+        let result = Unproven::open(stream, offer).and_then(|session| {
+            let mut login = session.accept();
+            login.begin(b"user")?;
+            Ok(login.stream().seen)
+        });
+        // The server is done once this end of its connection is gone.
+        drop(server);
+        result
+    };
+    let size = run(None).unwrap();
+    // The name of the server, and past it, each part of what it sends.
+    let places = (12..size).step_by(11);
+    let unseen: Vec<_> = places.filter(|at| run(Some(*at)).is_ok()).collect();
+    // Nothing covers the bytes that only fill up the three packets ahead of the
+    // keys, at most 11 in each of them.
+    assert!(unseen.len() <= 3, "{unseen:?} of {size}");
+}
+
+/// With strict key exchange, nothing comes ahead of the lists. A packet that someone
+/// put there would make up for one that is taken away later.
+#[test]
+fn nothing_ahead_of_the_exchange() {
+    let (own, mut theirs) = UnixStream::pair().unwrap();
+    thread::spawn(move || {
+        let site = site();
+        let mut start = Vec::new();
+        let mut plain = Cipher::plain();
+        plain.seal(&[2, 0, 0, 0, 0], &mut start).unwrap();
+        // The name goes first, then the packet, and then what the server says.
+        let (inner, outer) = UnixStream::pair().unwrap();
+        thread::spawn(move || serve(inner, &site));
+        let mut from = outer.try_clone().unwrap();
+        let mut letter = [0];
+        while letter != *b"\n" {
+            from.read_exact(&mut letter).unwrap();
+            theirs.write_all(&letter).unwrap();
+        }
+        theirs.write_all(&start).unwrap();
+        let (mut back, mut to) = (theirs.try_clone().unwrap(), outer);
+        thread::spawn(move || io::copy(&mut back, &mut to));
+        let _ = io::copy(&mut from, &mut theirs);
+    });
+    let error = Unproven::open(own, Offer::default()).err().unwrap();
+    assert!(matches!(error, Error::Wrong(_)), "{error}");
+}
+
+#[test]
+fn nothing_in_common() {
+    let site = Arc::new(Site::new(vec![known_key(Kind::Ed25519).unwrap()]));
+    let (stream, _) = reach(&site);
+    let offer = Offer {
+        hosts: vec![Kind::P256],
+        ..Offer::default()
+    };
+    let error = Unproven::open(stream, offer).err().unwrap();
+    assert_eq!(
+        error.to_string(),
+        "the server knows none of our kinds of host keys"
+    );
+    let (own, mut theirs) = UnixStream::pair().unwrap();
+    theirs.write_all(b"220 hello\r\nSSH-1.5-old\r\n").unwrap();
+    let error = Unproven::open(own, Offer::default()).err().unwrap();
+    assert!(matches!(error, Error::Foreign));
+}
+
+/// An agent with one key, on the other end of a stream.
+fn agent(key: Key) -> Agent<UnixStream> {
+    let (own, mut theirs) = UnixStream::pair().unwrap();
+    thread::spawn(move || loop {
+        use super::wire::{Fields, Put};
+        let mut size = [0; 4];
+        if theirs.read_exact(&mut size).is_err() {
+            return;
+        }
+        let mut message = vec![0; u32::from_be_bytes(size) as usize];
+        theirs.read_exact(&mut message).unwrap();
+        let mut reply = Vec::new();
+        if message[0] == 11 {
+            reply.push(12);
+            reply.number(2);
+            reply.string(b"\0\0\0\x07unknown");
+            reply.string(b"of no use");
+            reply.string(key.public());
+            reply.string(b"mine");
+        } else {
+            let mut fields = Fields(&message[1..]);
+            assert!(message[0] == 13 && fields.string().unwrap() == key.public());
+            let told = fields.string().unwrap();
+            let algorithm = match fields.number().unwrap() {
+                4 => "rsa-sha2-512",
+                0 => "ssh-ed25519",
+                _ => panic!(),
+            };
+            reply.push(14);
+            reply.string(&key.sign(algorithm, told).unwrap());
+        }
+        let mut whole = Vec::new();
+        whole.string(&reply);
+        theirs.write_all(&whole).unwrap();
+    });
+    Agent(own)
+}
+#[test]
+fn logins() {
+    let mut site = site();
+    let keys: Vec<Key> = (0..3)
+        .map(|nth| Key::read(text(nth).as_bytes(), None).unwrap())
+        .collect();
+    site.lets = keys.iter().map(|key| key.public().to_vec()).collect();
+    let site = Arc::new(site);
+    let other = known_key(Kind::Ed25519).unwrap();
+    let begin = |user: &[u8]| {
+        let (stream, _) = reach(&site);
+        let mut login = Unproven::open(stream, Offer::default()).unwrap().accept();
+        login.begin(user).unwrap();
+        assert!(!login.inside() && login.offers(Method::Interactive));
+        login
+    };
+    for key in &keys {
+        let mut login = begin(b"user");
+        login.key(&other).unwrap();
+        assert!(!login.inside());
+        login.key(key).unwrap();
+        assert!(login.inside());
+    }
+    let mut login = begin(b"user");
+    login.password(b"wrong").unwrap();
+    login.interactive(&mut |_| b"wrong".to_vec()).unwrap();
+    assert!(!login.inside());
+    login
+        .interactive(&mut |prompt| {
+            assert_eq!(prompt, b"Password: ");
+            b"secret".to_vec()
+        })
+        .unwrap();
+    assert!(login.inside());
+    let mut login = begin(b"someone");
+    login.password(b"secret").unwrap();
+    login.key(&keys[0]).unwrap();
+    assert!(!login.inside() && login.enter().is_none());
+    for nth in [0, 2] {
+        let mut login = begin(b"user");
+        let mut agent = agent(Key::read(text(nth).as_bytes(), None).unwrap());
+        for (key, _) in agent.keys().unwrap() {
+            assert!(!login.inside());
+            login.agent(&mut agent, &key).unwrap();
+        }
+        assert!(login.inside());
+    }
+}
+
+/// The files of ssh-keygen, whose public halves are in the lines after them.
+#[test]
+fn files_of_keys() {
+    let kinds = [Kind::Ed25519, Kind::P256, Kind::Rsa];
+    for (nth, kind) in kinds.into_iter().enumerate() {
+        let text = text(nth);
+        let key = Key::read(text.as_bytes(), None).unwrap();
+        let line = text.lines().last().unwrap().as_bytes();
+        assert_eq!(key::line(line).unwrap(), key.public());
+        assert_eq!(host::kind(key.public()), Some(kind));
+        for algorithm in kind.algorithms().split(',') {
+            let own = key.sign(algorithm, b"text").unwrap();
+            let check = |algorithm: &str, text: &[u8], own: &[u8]| {
+                host::check(key.public(), algorithm.as_bytes(), text, own).is_ok()
+            };
+            assert!(check(algorithm, b"text", &own));
+            assert!(!check(algorithm, b"test", &own));
+            assert!(!check("ssh-rsa", b"text", &own));
+            let mut wrong = own;
+            *wrong.last_mut().unwrap() ^= 1;
+            assert!(!check(algorithm, b"text", &wrong));
+        }
+    }
+    let read = |text: &str| Key::read(text.as_bytes(), Some(b"word")).err();
+    assert_eq!(read(&text(3)), Some(Shut::Sealed));
+    assert_eq!(read("no key"), Some(Shut::Form));
+    assert_eq!(read(&text(0).replace("AAAA", "AAAB")), Some(Shut::Form));
+}
+
+#[test]
+fn known_hosts() {
+    let line = |nth| {
+        let text = text(nth);
+        let words: Vec<&str> = text.lines().last().unwrap().split(' ').collect();
+        words[..2].join(" ")
+    };
+    let raw = |nth| key::line(line(nth).as_bytes()).unwrap();
+    let hashed: Vec<&str> = KEYS.lines().filter(|line| line.starts_with('|')).collect();
+    let known = Known::read(hashed.join("\n").as_bytes());
+    assert_eq!(known.check("host.example", 2222, &raw(0)), Verdict::Known);
+    assert_eq!(known.check("HOST.example", 2222, &raw(1)), Verdict::Changed);
+    assert_eq!(known.check("host.example", 22, &raw(0)), Verdict::Unknown);
+    assert_eq!(known.check("other.example", 22, &raw(1)), Verdict::Known);
+    assert_eq!(known.kinds("host.example", 2222), [Kind::Ed25519]);
+    let rows = format!(
+        "# h {0}\n\nh,g {0} a comment\nh {1}\n@revoked * {2}\n@cert-authority h {2}\nz {2}\nx ssh-rsa broken\n",
+        line(0),
+        line(1),
+        line(2)
+    );
+    let known = Known::read(rows.as_bytes());
+    assert_eq!(known.kinds("h", 22), [Kind::Ed25519, Kind::P256]);
+    for (host, key, want) in [
+        ("h", 0, Verdict::Known),
+        ("h", 1, Verdict::Known),
+        ("h", 2, Verdict::Revoked),
+        ("g", 1, Verdict::Changed),
+        ("z", 2, Verdict::Revoked),
+        ("x", 0, Verdict::Unknown),
+    ] {
+        assert_eq!(known.check(host, 22, &raw(key)), want, "{host} {key}");
+    }
+    // A key that is revoked stays so when another line has it as a good one, wherever
+    // that is.
+    for rows in ["h {}\n@revoked h {}\n", "@revoked h {}\nh {}\n"] {
+        let known = Known::read(rows.replace("{}", &line(0)).as_bytes());
+        assert_eq!(known.check("h", 22, &raw(0)), Verdict::Revoked);
+    }
+    // A certificate is no plain key.
+    let name = b"ssh-ed25519-cert-v01@openssh.com";
+    let signed = [&(name.len() as u32).to_be_bytes()[..], name].concat();
+    assert!(key::plain(&raw(0)) && !key::plain(&signed));
+}
+
+/// Compression that begins with the keys goes on after the login. The server here
+/// does nothing at that time, as RFC 4253 (section 6.2) has it.
+#[test]
+fn compression_lasts_through_the_login() {
+    let offer = || Offer {
+        packed: true,
+        packings: &["zlib"],
+        hosts: vec![Kind::Ed25519],
+        ..Offer::default()
+    };
+    let (own, theirs) = UnixStream::pair().unwrap();
+    let server = thread::spawn(move || {
+        let mut line = Transport::new(theirs, offer());
+        line.serves = true;
+        line.versions[1] = b"SSH-2.0-other".to_vec();
+        line.own = vec![Arc::new(known_key(Kind::Ed25519).unwrap())];
+        line.greet().unwrap();
+        line.exchange(None).unwrap();
+        for _ in 0..4 {
+            let message = line.recv().unwrap();
+            line.send(&message).unwrap();
+            line.flush().unwrap();
+        }
+    });
+    let mut line = Transport::new(own, offer());
+    line.greet().unwrap();
+    line.exchange(None).unwrap();
+    let message = [&[100][..], &b"the same words ".repeat(20)].concat();
+    for nth in 0..4 {
+        if nth == 2 {
+            line.enter();
+        }
+        line.send(&message).unwrap();
+        assert_eq!(line.recv().unwrap(), message);
+    }
+    server.join().unwrap();
+}
+
+#[test]
+fn files_over_sftp() {
+    let site = Arc::new(site());
+    let (stream, _) = reach(&site);
+    let mut sftp = sftp::Sftp::new(enter(stream, Offer::default())).unwrap();
+    let code = |result: sftp::Result<()>| match result {
+        Err(sftp::Error::Status(code)) => code,
+        _ => 0,
+    };
+    assert_eq!(sftp.real(b"").unwrap(), b"/home/user");
+    sftp.make_dir(b"d", 0o755).unwrap();
+    assert_eq!(code(sftp.make_dir(b"d", 0o755)), 4);
+    assert_eq!(code(sftp.make_dir(b"x/d", 0o755)), sftp::MISSING);
+    sftp.rename(b"a", b"d/a").unwrap();
+    sftp.link(b"d/a", b"l").unwrap();
+    assert_eq!(sftp.read_link(b"l").unwrap(), b"d/a");
+    assert!(sftp.stat(b"l", false).unwrap().is_link());
+    assert_eq!(sftp.stat(b"l", true).unwrap().size, Some(6));
+    assert_eq!(whole(&mut sftp, b"l", None), b"hello\n");
+    let set = sftp::Attributes {
+        mode: Some(0o600),
+        ..sftp::Attributes::default()
+    };
+    sftp.set(b"d/a", &set).unwrap();
+    // What is known of an open file is not that of its path.
+    let handle = sftp.open(b"d/a", sftp::READS, None).unwrap();
+    assert_eq!(sftp.known(&handle).unwrap().size, Some(6));
+    sftp.close(handle).unwrap();
+    assert_eq!(sftp.stat(b"d/a", true).unwrap().mode, Some(0o100600));
+    let handle = sftp.open_dir(b".").unwrap();
+    let mut names = Vec::new();
+    loop {
+        let some = sftp.entries(&handle).unwrap();
+        if some.is_empty() {
+            break;
+        }
+        names.extend(some.into_iter().map(|entry| entry.name));
+    }
+    sftp.close(handle).unwrap();
+    assert_eq!(names, [&b"."[..], b"..", b"d", b"l"]);
+    assert_eq!(code(sftp.remove_dir(b"d")), 4);
+    sftp.remove(b"l").unwrap();
+    sftp.remove(b"d/a").unwrap();
+    sftp.remove_dir(b"d").unwrap();
+    assert_eq!(code(sftp.open_dir(b"d").map(drop)), sftp::MISSING);
+}
+
+/// More than one program runs in a session, one after the other.
+#[test]
+fn files_over_scp() {
+    let site = Arc::new(site());
+    let (stream, server) = reach(&site);
+    let mut session = enter(stream, Offer::default());
+    let bytes = vec![b'x'; 9 << 20];
+    let mut file =
+        scp::upload(&mut session, b"/home/user/it's", 0o640, bytes.len() as u64).unwrap();
+    file.write(&bytes).unwrap();
+    file.close().unwrap();
+    assert_eq!(site.disk()[&b"home/user/it's"[..]].mode, 0o640);
+    let mut file = scp::download(&mut session, b"it's").unwrap();
+    assert_eq!((file.size, file.mode), (bytes.len() as u64, 0o640));
+    let mut size = 0;
+    loop {
+        let some = file.piece().unwrap();
+        if some.is_empty() {
+            break;
+        }
+        size += some.len();
+    }
+    file.close().unwrap();
+    assert_eq!(size, bytes.len());
+    let said = |failed| match failed {
+        Some(scp::Failed::Said(said)) => String::from_utf8(said).unwrap(),
+        _ => String::new(),
+    };
+    let missing = scp::download(&mut session, b"none").err();
+    assert_eq!(
+        said(missing),
+        "scp: /home/user/none: No such file or directory"
+    );
+    let missing = scp::upload(&mut session, b"none/x", 0o644, 1).err();
+    assert!(said(missing).ends_with("No such file or directory"));
+    session.bye();
+    drop(session);
+    server.join().unwrap().unwrap();
+}

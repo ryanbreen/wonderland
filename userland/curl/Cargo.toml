@@ -21,6 +21,7 @@ bu-roff = { path = "../crates/bu-roff" }
 bu-http = { path = "../crates/bu-http" }
 bu-http3 = { path = "../crates/bu-http3" }
 bu-quic = { path = "../crates/bu-quic" }
+bu-ssh = { path = "../crates/bu-ssh" }
 bu-tls = { path = "../crates/bu-tls" }
 bu-sys = { path = "../crates/bu-sys" }
 

@@ -6,7 +6,9 @@ mod deflate;
 mod framing;
 mod inflate;
 mod zip;
+pub use deflate::Packer;
 pub use framing::{decode, decode_member, encode, encode_rsyncable, Stats};
+pub use inflate::Unpacker;
 pub use zip::unzip;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
