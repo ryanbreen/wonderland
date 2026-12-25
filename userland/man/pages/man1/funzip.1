@@ -35,8 +35,13 @@ output, or write without an end. This one verifies the checksum of the header in
 without a signature or with sizes of 64 bits, all of which the original refuses. It also reports a failure to
 write to standard output.
 .SH EXAMPLES
+Read the first file of an archive while it still arrives.
 .EX
 curl \-s https://www.example.com/data.zip | funzip | head
+.EE
+.PP
+Take a file out of an archive with a password.
+.EX
 funzip \-secret backup.zip > backup.tar
 .EE
 .SH EXIT STATUS

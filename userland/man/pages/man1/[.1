@@ -58,8 +58,20 @@ decide, as they do in the [ of a shell.
 .BR sort (1)
 says where the order of a language comes from on each system.
 .SH EXAMPLE
+Do something only if a file is there.
 .EX
-[ -f report ]
+if [ \-f report ]; then cat report; fi
+.EE
+.PP
+Make a directory unless there is one.
+.EX
+[ \-d backup ] || mkdir backup
+.EE
+.PP
+Compare text and numbers.
+.EX
+[ "$USER" = root ] && echo 'You are root.'
+[ "$count" \-gt 10 ] && echo 'More than ten.'
 .EE
 .SH SEE ALSO
 test(1)

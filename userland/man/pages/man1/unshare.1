@@ -108,10 +108,19 @@ A user ID, a group ID, or a mapping that is out of range is refused.
 The program's own status. 1 when unshare fails, 126 when the program cannot be
 run, and 127 when it is not found. With \-\-fork, unshare ends by the signal
 that ended the child.
-.SH EXAMPLE
+.SH EXAMPLES
+Run a program that sees only its own processes, without being root.
 .EX
 unshare \-r \-p \-f \-\-mount\-proc ps
+.EE
+.PP
+Keep a namespace for host names in a file, with a host name of its own.
+.EX
 unshare \-\-uts=/root/uts sh \-c 'hostname inner'
+.EE
+.PP
+Look into it later.
+.EX
 nsenter \-\-uts=/root/uts hostname
 .EE
 .SH SEE ALSO

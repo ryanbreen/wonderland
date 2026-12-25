@@ -49,8 +49,13 @@ The reader handles little-endian ELF64 with embedded, uncompressed
 DWARF line programs. Function and inline ranges use contiguous PC intervals.
 Split debug files, range lists, and response files are unsupported.
 .SH EXAMPLES
+Name the function, the file, and the line of two addresses of a program.
 .EX
 addr2line -afCpi -e app 1200 1270
+.EE
+.PP
+Do the same for an address within one section of an object file.
+.EX
 addr2line -j .text -e item.o 4
 .EE
 .SH SEE ALSO

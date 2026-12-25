@@ -59,8 +59,8 @@ The pinned unzip returned success but left that byte path missing.
 The `aes` and `split` rows go further than the reference, which opens neither. Those that ask for a password
 ran in the pinned image on a terminal, and the reference shows the same lines there. `dos-names-kept` has names
 that the reference makes unreadable.
-The `cve-` rows among them are the ones where ours is stricter on purpose, as the LIMITS of
-[unzip(1)](../../man/pages/man1/unzip.1) say. So is `pager-quits`, where q at the prompt of -M comes before the links are made. The `option-` and `help` rows have our own words,
+The `cve-` rows among them are the ones where ours is stricter on purpose, as the limits of
+[unzip(1)](../../../docs/commands/unzip.md) say. So is `pager-quits`, where q at the prompt of -M comes before the links are made. The `option-` and `help` rows have our own words,
 because the reference answers with its usage text.
 
 Run the independent Zip64, descriptor, and hostile extraction checks

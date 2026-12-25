@@ -173,12 +173,29 @@ than a tenth. With one interval, or where only one of the clocks ran undisturbed
 The kernel decides which values it has. Breenix sets the tick, the frequency, and a gradual
 change, and refuses the rest. There \-p shows 0 for the values that Breenix lacks, the time
 among them.
-.SH EXAMPLE
+.SH EXAMPLES
+Show the values of the kernel's clock.
 .EX
 adjtimex --print
+.EE
+.PP
+Compare the clock with that of the hardware four times, 30 seconds apart.
+.EX
 adjtimex --compare=4 --interval=30 --utc
+.EE
+.PP
+Set the rate.
+.EX
 adjtimex --tick 10001 --frequency=-300000
+.EE
+.PP
+Note how the clock differs from that of another host.
+.EX
 adjtimex --log --host=ntp.example.org
+.EE
+.PP
+Estimate the rate from these notes.
+.EX
 adjtimex --review
 .EE
 .SH SEE ALSO

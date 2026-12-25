@@ -65,6 +65,7 @@ account has in /etc/passwd. When the named file is missing or not executable,
 script looks for the last part of its name in PATH. When that fails too, the
 terminal and the log both say why, and the session ends with status 1.
 .SH EXAMPLE
+Record what a command shows, and when.
 .EX
 script -q -c 'stty size' -T demo.time demo.out
 .EE

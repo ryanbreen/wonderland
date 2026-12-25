@@ -106,5 +106,15 @@ On Linux the interfaces come from the kernel's interface requests and from
 procfs, and changes go through the same requests. macOS has neither, so a
 live read or change there fails with "network configuration is not
 supported on this host".
+.SH EXAMPLES
+Show all interfaces, also those that are down.
+.EX
+ifconfig \-a
+.EE
+.PP
+Give one an address, and turn it on.
+.EX
+ifconfig eth0 192.0.2.5/24 up
+.EE
 .SH SEE ALSO
 ip(8), netstat(8), netdevice(7), proc_pid_net(5)

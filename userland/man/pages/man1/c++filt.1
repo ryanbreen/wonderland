@@ -41,8 +41,13 @@ The decoder handles common types, functions, methods, templates,
 operators, and special names. Complex template expressions, other
 mangling styles, and response files are unsupported.
 .SH EXAMPLES
+Turn a symbol of a C++ program into the name in its source.
 .EX
 c++filt _ZN4List3addEi
+.EE
+.PP
+Show the symbols of a program with readable names, without the types of their arguments.
+.EX
 nm app | c++filt -p
 .EE
 .SH SEE ALSO

@@ -137,9 +137,18 @@ When set, overstrike as with -c.
 When neither of those names a device, the first of these that is set chooses it by the
 character set in its value. The default is ascii.
 .SH EXAMPLES
+Read a page of a manual that is not installed.
 .EX
 nroff -man foo.1 | less -R
+.EE
+.PP
+Set it in lines of 60 characters.
+.EX
 nroff -man -rLL=60n foo.1
+.EE
+.PP
+Set the tables in it too.
+.EX
 nroff -t -mandoc foo.1
 .EE
 .SH SEE ALSO

@@ -73,9 +73,14 @@ Use \-\- before a file name that begins with a dash.
 .SH EXIT STATUS
 Exit 0 on success, 1 for an option or file error, and 2 for invalid
 compressed data. The randomized blocks of old versions of bzip2 are read too.
-.SH EXAMPLE
+.SH EXAMPLES
+Restore a tar archive, and keep the compressed file.
 .EX
 bunzip2 -k logs.tbz2
+.EE
+.PP
+Check a file without writing anything.
+.EX
 bunzip2 -t data.bz2
 .EE
 .SH SEE ALSO

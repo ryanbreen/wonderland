@@ -8,28 +8,35 @@ sfdisk \- change partition tables from scripts
 .SH DESCRIPTION
 Read a partition script from standard input and write the table that it
 describes to DISK, a block device or an image file.
+.PP
 Use label: dos or label: gpt before the partition lines. Each line gives a start,
 a size, a type, and an optional * for a bootable partition, separated by commas or blanks,
 or names them, as in size=1G, type=L, name="data", and uuid=UUID. A value with a
 comma or a blank in it goes in quotes. An omitted
 start or size takes the first free area, or the largest one on a GPT disk.
 With a size and no start, a DOS partition takes the first free area that holds it.
+.PP
 A size is a number of sectors, which is used as given, or it ends in K, M, G, T, P, or
 E, or in KB, MB, and so on for units of 1000. It may have a fraction, as in 1.5G. A size
 with a unit is rounded to a multiple of 1 MiB where that leaves something. A size of +
 takes all that is free. A number is hexadecimal after 0x, binary after 0b, and octal after
-0, so 010M is 8 MiB, and 08 is refused. In a script with label: dos, a partition whose start lies in
+0, so 010M is 8 MiB, and 08 is refused.
+.PP
+In a script with label: dos, a partition whose start lies in
 the extended one is a logical one, and so is each one without a start when the
 primary ones are used up, or when its name has a number from 5 on.
+.PP
 With \-\-partno, a start or a size after + or \- counts from the one that the
 partition has: a size of +2M makes it 2 MiB larger, and a start of \-1M moves it
 1 MiB down. A partition that would then overlap another one, leave the disk, or
 have no sectors stays as it was. For a new partition the sign says nothing, as in
 the reference.
+.PP
 A type is a code, a GPT type UUID, a name that \-\-list\-types shows, of which only the
 letters and digits count and not their case, or one of these letters: L for Linux, S for
 swap, U for an EFI system partition, H for home (GPT only), X for a Linux extended
 partition, E for an extended partition (DOS only), R for Linux RAID, and V for LVM.
+.PP
 The output of \-\-dump is a script.
 In a name, \ex and two hexadecimal digits stand for a byte. A list and a dump show each control
 character in this way, so that the name of a partition cannot change the terminal. So do
@@ -140,7 +147,7 @@ read. Each part of the table, such as the DOS table, the boot record of a logica
 partition, also of one that is gone, or a header of a GPT, gets a file ~/sfdisk\-DISK\-OFFSET.bak, and one that is
 there already is replaced. OFFSET is where the part starts, in bytes, as in
 0x00000200. This puts it back:
-dd if=FILE of=DISK bs=1 seek=$((OFFSET)) conv=notrunc.
+.BR "dd if=FILE of=DISK bs=1 seek=$((OFFSET)) conv=notrunc" .
 If a file can't be written, the disk stays as it was. On a disk that has grown, the
 second copy of a GPT is taken from where it is, where the reference copies the new end of the disk. What \-\-wipe removes is not copied
 .TP
@@ -208,23 +215,29 @@ partition is refused, and so is a change that moves the extended partition, take
 its type away, or leaves a logical one outside: the reference does all of this, and
 loses the logical partitions. When a boot record is damaged, the table can only be
 shown, dumped, and replaced by a new one.
+.PP
 A GPT has 128 entries. When one of its copies is damaged, the other one is used, and
 the next change writes both. When its protective DOS table is damaged so that it
 looks like another one, the disk is shown as a DOS disk with a
 warning. Such a table can't be changed, not even with \-\-delete; the reference
 changes it. A script for a new table still replaces it.
+.PP
 A partition with data in its first sector does not become an extended one, whose
 boot record goes there. Delete it first.
+.PP
 \-\-list\-free counts the boot record of a logical partition as used, where the
 reference counts it, and one more sector, as free. \-\-verify also reports a primary
 partition that overlaps an extended one without logical partitions, which the
 reference passes.
+.PP
 Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF\-16.
 A size of 0 and a type that is not known are refused before anything is written,
 where the reference makes a partition of one sector, or of type 0. \-\-activate does not edit the protective DOS table of a GPT disk, and the
 GPT commands refuse a DOS table.
+.PP
 The reference also takes a partition number after DISK, and changes the partition
 one above it. That is refused here: use \-\-partno.
+.PP
 These options are not supported: \-\-color, \-\-discard\-free,
 \-\-label\-nested, \-\-lock, \-\-move\-data, \-\-sector\-size, and
 \-\-relocate with gpt\-bak\-mini.

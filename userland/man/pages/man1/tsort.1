@@ -7,3 +7,8 @@ tsort \- order items by their dependencies
 Read pairs of words from FILE or standard input. Print each word once,
 before its successors. A repeated word in a pair declares a single item.
 Report loops on standard error and continue with the remaining edges.
+.SH EXAMPLE
+Print things in an order where each comes after what it needs.
+.EX
+printf '%s\en' 'socks shoes' 'trousers shoes' | tsort
+.EE

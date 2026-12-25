@@ -65,9 +65,14 @@ too: a file offset has 64 bits without any flag for the compiler.
 .SH EXIT STATUS
 2 for a wrong use or an unknown name, 3 when the path cannot be read, and 1 when the value
 cannot be written.
-.SH EXAMPLE
+.SH EXAMPLES
+Print the length that a path can have here.
 .EX
 getconf PATH_MAX .
+.EE
+.PP
+Build with one job for each processor.
+.EX
 make -j "$(getconf _NPROCESSORS_ONLN)"
 .EE
 .SH SEE ALSO

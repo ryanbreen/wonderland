@@ -293,12 +293,33 @@ some and failed at others. The status of a helper is passed on, or 255 if a sign
 126 if it cannot run. With nofail, a source that does not exist is no failure, and counts as
 a mount that was done.
 .SH EXAMPLES
+Make a file system in memory, and its mount point too.
 .EX
 mount \-m \-t tmpfs \-o size=64m tmpfs /mnt/scratch
+.EE
+.PP
+Show a tree of mounts in a second place, which follows the changes of the first.
+.EX
 mount \-\-rbind \-\-make\-rslave /srv /mnt/srv
+.EE
+.PP
+Keep later mounts of this namespace from all others.
+.EX
 mount \-\-make\-rprivate /
+.EE
+.PP
+Make a mounted file system read-only.
+.EX
 mount \-o remount,ro /mnt
+.EE
+.PP
+Look into the image of a disk.
+.EX
 mount \-o loop,ro disk.img /mnt
+.EE
+.PP
+Do the same where the file system starts 1 MiB into the image.
+.EX
 mount \-o offset=1MiB disk.img /mnt
 .EE
 .SH LIMITS

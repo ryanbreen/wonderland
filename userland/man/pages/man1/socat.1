@@ -205,12 +205,25 @@ so does this socat; the reference exits with 0.
 IPv6 listeners also take IPv4 clients where the system is set up so. The
 option ipv6only turns them away.
 .SH EXAMPLES
-.nf
+Pass each connection to this port on to a server.
+.EX
 socat TCP-LISTEN:8080,fork,reuseaddr TCP:server:80
+.EE
+.PP
+Run a program for each connection to a Unix socket.
+.EX
 socat UNIX-LISTEN:control,fork EXEC:./handler
+.EE
+.PP
+Save the standard input to a file.
+.EX
 socat \-u STDIN OPEN:record,creat,trunc
+.EE
+.PP
+Make a terminal that talks to a Unix socket.
+.EX
 socat PTY,link=terminal,rawer UNIX-CONNECT:control
-.fi
+.EE
 .SH SEE ALSO
 .BR nc (1),
 .BR stty (1)

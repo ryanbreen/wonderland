@@ -24,6 +24,7 @@ These options conflict.
 .B \-\-verbose
 Report how long acquisition took.
 .SH EXAMPLE
+Read a file while no other command holds the lock, or fail at once.
 .EX
 flock -n report.lock cat report
 .EE

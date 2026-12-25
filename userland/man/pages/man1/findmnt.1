@@ -268,3 +268,13 @@ looks at the table once a second. A mount that comes and goes in between is not 
 .PP
 On macOS and FreeBSD the kernel table gives only SOURCE, TARGET, and FSTYPE, so
 the options and numbers are empty there, and a list takes the place of the tree.
+.SH EXAMPLES
+Show which file system a directory is on.
+.EX
+findmnt \-T /home
+.EE
+.PP
+List only file systems on disks and servers.
+.EX
+findmnt \-\-real
+.EE

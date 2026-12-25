@@ -82,9 +82,14 @@ Show the version and exit.
 time. A file that cannot be read is reported and passed over.
 .SH NOTES
 Days begin at midnight in the zone that TZ names.
-.SH EXAMPLE
+.SH EXAMPLES
+Show how long each user was logged in.
 .EX
 ac -p
+.EE
+.PP
+Show alice's time for each day, from an older login file.
+.EX
 ac -d --file /var/log/wtmp.1 alice
 .EE
 .SH SEE ALSO

@@ -1,0 +1,175 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/gawk.1. Do not edit it by hand. -->
+
+# gawk
+
+Apply pattern and action rules to input fields.
+
+Compared with **GNU Awk 5.2.1** in 221 and with **GNU Awk 5.4.2** in 1 of its [222 test cases](../../userland/gawk/suite).
+
+> [!NOTE]
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Modules](#modules) · [Editing in place](#editing-in-place) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
+
+## Examples
+
+Print the names of the accounts.
+
+```sh
+gawk -F: '{print $1}' /etc/passwd
+```
+
+Replace a word in a file, and keep the old one as colors.old.
+
+```sh
+gawk -i inplace -v inplace::suffix=.old '{sub(/red/, "blue")} 1' colors
+```
+
+## Usage
+
+```
+gawk [OPTION]... PROGRAM [FILE | NAME=VALUE]...
+```
+
+Apply pattern and action pairs to records from files or standard input. `$0` holds the record and `$1` through `$NF` its fields. NR counts records. BEGIN runs before input, BEGINFILE at a file boundary and END after input.
+
+Use print with OFS between values or printf for an explicit format. split fills an array, gsub replaces matches in a variable and gensub returns edited text. asort orders values and strftime formats a timestamp.
+
+## Options
+
+- **`-F SEP`**, **`-v NAME=VALUE`**\
+  Set FS or another variable before BEGIN. Assignments among file operands take effect as input reaches them.
+
+- **`-f FILE`**, **`-e SOURCE`**, **`-i LIB`**, **`-E FILE`**\
+  Load a script, add inline rules, or include a library once through AWKPATH. With `-E` treat remaining words as file names.
+
+- **`-i inplace`**\
+  Edit the files in place: what the program prints while it reads a file becomes the new contents of that file. Nothing is printed for a line that no rule prints, so such a line is gone. `@include` "inplace" does the same. See [Editing in place](#editing-in-place).
+
+- **`-k`**, **`--csv`**, **`-b`**\
+  Use quoted CSV fields with `-k`. Select byte positions in strings with `-b`.
+
+- **`-M`**, **`-n`**\
+  Use large integers or allow octal and hexadecimal input. `-M` does not guarantee arbitrary precision for fractions. With `-n`, octal and hexadecimal input keeps its spelling when it is printed.
+
+- **`-P`**, **`--posix`**, **`-c`**, **`-S`**\
+  Request POSIX or traditional rules, which have no modules, no namespaces, and no lines that start with @. With `-c`, a character that \\x or an octal escape names in a pattern stands for itself. Sandbox mode blocks external commands, redirections, and modules.
+
+- **`-L[KIND]`**, **`-t`**\
+  Warn about what is not portable, or what the first awk lacked. With fatal the first warning ends the program. With invalid or no-ext there are fewer. See [Limits](#limits).
+
+- **`-l MODULE`**, **`--load=MODULE`**\
+  Load a module of functions, as `@load` "MODULE" does. See [Modules](#modules).
+
+- **`-d[FILE]`**, **`--dump-variables[=FILE]`**\
+  Write the global variables and their values to FILE at the end, or to awkvars.out. A FILE of `-` is standard output.
+
+- **`-o[FILE]`**, **`--pretty-print[=FILE]`**\
+  Write the program to FILE with one statement on a line, or to awkprof.out, and do not run it.
+
+- **`-p[FILE]`**, **`--profile[=FILE]`**\
+  Run the program, then write it to FILE or awkprof.out with a count in front of each part that ran. After a pattern or a condition comes the number of times it held. With `-o` as well, only the profile is written, to the file named last.
+
+- **`-g`**, **`--gen-pot`**\
+  Write a template with the strings marked for translation, `_"text"` and the arguments of dcgettext and dcngettext, and do not run the program.
+
+## Language
+
+A name after @ holds the name of the function to call: f = "tolower"; print `@f(x)`. @/re/ is a pattern to keep in a variable. SYMTAB holds the global variables by name, and FUNCTAB the functions. PROCINFO describes the process. `@namespace` "ns" puts the names that follow it in ns, and ns::name reaches them from elsewhere. Parameters and names in capitals stay outside. The functions that gawk adds to awk, such as `strftime()` and `gensub()`, are called `awk::strftime()` there, because strftime alone is a name of the program's own. In `_"text"` the quote must follow at once, or `_` is a variable.
+
+ENVIRON is the environment of `system()`, pipes, and coprocesses, and its TZ is the time zone of `strftime()` and `mktime()`. With `--posix` a change to it stays in the program. `/dev/fd/N` is the descriptor N that the program was started with.
+
+A getline from "`-`" or `/dev/stdin` and the main input each read ahead on their own, so after a getline from "`-`" the rules see what is behind the first 4 KiB. Read a heading with a plain getline instead.
+
+## Modules
+
+- **`ordchr`**\
+  ord(TEXT) gives the number of the first byte, and chr(N) the byte.
+
+- **`readfile`**\
+  readfile(FILE) gives a whole file. If PROCINFO\["readfile"] exists, each file is one record.
+
+- **`time`**\
+  `gettimeofday()` gives the time with a fraction, and sleep(SECONDS) waits.
+
+- **`intdiv`**\
+  intdiv(A, B, RESULT) fills RESULT\["quotient"] and RESULT\["remainder"]. If B is 0 it returns `-1` and leaves RESULT empty.
+
+- **`filefuncs`**\
+  chdir(DIR), and stat(FILE, DATA \[, FOLLOW]), which fills DATA. Both return `-1` on failure, and stat then leaves DATA empty.
+
+- **`readdir`**\
+  A directory among the files is read as INODE/NAME/TYPE records.
+
+- **`inplace`**\
+  inplace::begin(FILE, SUFFIX) sends standard output to a new file, and inplace::end(FILE, SUFFIX) puts that in the place of FILE. A SUFFIX that is not empty keeps the old file, with SUFFIX behind its name, and only inplace::end looks at it. inplace::begin returns `-1` for what is not a file to edit. Without inplace::end the new file is dropped. `-i` inplace calls both, so a program that uses it needs neither.
+
+## Editing in place
+
+With `-i` inplace, output goes to a new file in the folder of the old one, from the start of a file until the next one starts or the END rules run. This holds for print, for `/dev/stdout`, and for the commands that the program runs. Then the new file takes the name. BEGIN rules, and END rules behind the library, print to standard output.
+
+The library has its place among the rules. A BEGINFILE rule in front of it, in an earlier `-e`, `-f`, or `-i`, prints to the file before, and an END rule in front of it prints to the last file. If such a BEGINFILE rule uses nextfile, the file is not edited. If such an END rule uses exit, the last file keeps its old contents.
+
+- **`inplace::suffix`**\
+  Keep each old file under its name with this text behind it. The text can have a folder in it. An older file of that name is replaced. `INPLACE_SUFFIX` is used when this is empty.
+
+- **`inplace::enable`**\
+  Set this to 0 to read the files that follow without editing them, and to 1 to edit again. Among the operands, `inplace::enable=0` does this for the files behind it.
+
+The new file gets the permissions, the owner, and the group of the old one, as far as the user may give them. If the owner or the group cannot stay, the set-user-ID and set-group-ID bits go. Access control lists and extended attributes are not copied. A link is replaced by a file of its own: the file that a symbolic link leads to stays as it was, and so do the other names of a hard link. The folder must be writable, but the old file need not be.
+
+exit in a rule ends the new contents there, and the rest of the old file is gone. After an error or a signal, the file that is being edited keeps its old contents, and the new file is removed. Files finished before that stay edited. Standard input, folders, and devices are read as usual, with a warning.
+
+The original can lose a file where this gawk does not:
+
+- A file that cannot be read keeps its contents if a BEGINFILE rule skips it. The original leaves it empty.
+- So does a file that a BEGINFILE rule leaves with nextfile or exit before anything is printed for it. What an ENDFILE rule prints then goes to standard output.
+- If a file is named twice, the old file that is kept is the one from before the first edit. The original keeps the result of the first edit.
+- A file is still kept under its suffix if an operand behind it empties inplace::suffix, and 0 is a suffix like any other. The original keeps no old file in either case.
+- `inplace::enable=0` also works with `-v` and in a BEGIN rule in front of the library. The original edits the files all the same.
+- The file that changes is the one that is read, even if a rule gives FILENAME another value or goes to another folder with `chdir()`. The original replaces the file with that name there.
+- What the program printed to other files is written before the new file takes the name. If that fails, as on a full disk, the file keeps its old contents. The original has replaced it by then.
+
+A file called inplace or inplace.awk in a folder of AWKPATH, which starts with the current folder, is read instead of this library. Use `-i` `/usr/share/awk/inplace.awk` where others can create files: that always means this library, and the file need not exist.
+
+## Environment
+
+- **`LC_ALL`**, **`LC_TIME`**, **`LANG`**\
+  The first one that is not empty names the locale, and its language is that of the names and formats of `strftime()`. Under C, POSIX, or a locale that is not installed, they are in English. [locale(1)](locale.md) says where the files of a locale are.
+
+- **`LC_ALL`**, **`LC_NUMERIC`**, **`LANG`**\
+  The first one that is not empty names the locale. Under `-N` or `-P`, input and output have its decimal mark; the program text always has a point. The flag ' of printf, as in %'d, puts the marks of the locale between groups of digits. [locale(1)](locale.md) says where the files of a locale are. If they are not installed, numbers are those of the C locale.
+
+## Limits
+
+The names of network files, which start with /inet/, /inet4/, or /inet6/, are refused as files and behind |&. Nothing is connected or run.
+
+`-D`  (`--debug`) and `-I` (`--trace`) are refused, and so are modules not listed here. filefuncs has no `fts()`. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. `typeof()` calls @/re/ a string.
+
+A number in ENVIRON reaches a command as its text, where the original gives an empty value.
+
+Under `-N` or `-P`, the value of `-v` can have the decimal mark of the locale, as an input field can. The original reads such a value only up to the mark.
+
+The flag ' groups digits in one way with and without `-M`. Under `-M`, the original puts marks between the spaces and zeros that fill a width in %d too, leaves out marks of more than one byte, and makes groups of three in %f and %g in every locale.
+
+`-L` finds less than the original does. It says nothing about a field or an element that was never set, a pattern on the right of an assignment or a comparison, an argument of `length()` that is not a string, an indirect call, a parameter with the name of a global variable, a pipe that is never closed, or a source without a last newline.
+
+A for loop over an array visits text subscripts in byte order, and then integers from the lowest. The original's order depends on how the array was filled. Set `PROCINFO["sorted_in"]` when the order matters.
+
+The reference is GNU Awk 5.2.1, the version in Debian 13. `-k` is an extension from a later version. As in the reference, \\u in a string is a plain u, and a warning names an escape sequence that means nothing.
+
+`rand()` has a sequence of its own, so a program that sets `srand()` gets other numbers than from the original. PROCINFO\["version"] is Wonderland's version.
+
+Text that is not valid in the locale keeps its bytes. `toupper()`, `tolower()`, and a precision or width in printf can replace or drop such a byte in the original. In `gsub()`, `gensub()`, and `split()`, a pattern that matches an empty string matches between characters, and not inside one as in the original. An RS that can match an empty string separates records only where it matches some text. The original loses text there.
+
+\\\<, \\>, \\y, and \\B take no operator such as +. The original accepts one, and then finds nothing.
+
+Calls that wait for one another can hold 512 MiB of values and strings. A program that needs more stops with an error.
+
+In a UTF-8 locale a byte such as \\251 in FS, RS, or a pattern matches only where it stands alone, and not inside a character. The original can match it inside one in a pattern.
+
+## Related
+
+[awk(1)](awk.md), [sed(1)](sed.md)
+
+[Manual page](../../userland/man/pages/man1/gawk.1) · [All commands](README.md)

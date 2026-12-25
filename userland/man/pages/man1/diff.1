@@ -85,9 +85,15 @@ before an empty line.
 Append =FMT to format removed, added, and retained lines separately. For
 blocks use --old-group-format, --new-group-format, and
 --unchanged-group-format with the same argument syntax.
-.SH EXAMPLE
+.SH EXAMPLES
+Show what changed between two files.
 .EX
 diff -u old new
+.EE
+.PP
+Compare two directories and all that is below them.
+.EX
+diff \-ru project.old project
 .EE
 .SH SEE ALSO
 cmp(1), patch(1)

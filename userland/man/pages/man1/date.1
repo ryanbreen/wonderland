@@ -54,9 +54,20 @@ locale of ISO 8859, but not in one of UTF\-8, and leaves an i as it is in Turkis
 --debug names what it stopped at in an expression that it cannot read, and it can be another
 word than the one that the original names. When a count is out of range it says no more
 than that the date is invalid, where the original names a line of its source.
-.SH EXAMPLE
+.SH EXAMPLES
+Print yesterday's date and time in UTC.
 .EX
 date -u -d yesterday '+%F %T'
+.EE
+.PP
+Put today's date into the name of a file.
+.EX
+tar \-czf "backup\-$(date +%F).tar.gz" project
+.EE
+.PP
+Turn seconds since 1970 into a date.
+.EX
+date \-d @1700000000
 .EE
 .SH SEE ALSO
 touch(1), hwclock(8)

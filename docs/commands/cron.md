@@ -1,0 +1,91 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man8/cron.8. Do not edit it by hand. -->
+
+# cron
+
+Run scheduled commands.
+
+Compared with **cron 3.0pl1**, the version in Debian 13, in 2 of its [4 test cases](../../userland/cron/suite).
+
+[Where it works](#where-it-works) says how the systems differ.
+
+> [!NOTE]
+> See [Limits](#limits) for what is missing or different.
+
+> [!WARNING]
+> This command has had no outside audit.
+
+## Usage
+
+```
+cron [-f] [-l] [-L MASK] [-n FQDN] [-iP] [--spool DIR --once]
+cron -N
+```
+
+Read the tables, run their `@reboot` entries once after each start of the system, and then check every minute which commands are due. The tables are the personal ones in `/var/spool/cron/crontabs`, the system table `/etc/crontab`, and the files in `/etc/cron.d`. A line of a system table names an account between the time and the command. [crontab(1)](crontab.md) describes the times.
+
+A table is read again within a minute of a change. A table with a wrong line is logged and ignored as a whole.
+
+Each command runs with its account's IDs and groups, in its home folder, under SHELL or `/bin/sh`. The environment holds HOME, LOGNAME, PATH, SHELL, and the assignments that come before the line. PATH is `/usr/bin:/bin` at first.
+
+What a command prints is mailed to the address in MAILTO, or to the account when MAILTO is not set. An empty MAILTO sends nothing, and neither does an address that [crontab(1)](crontab.md) refuses, which the log names. MAILFROM sets the sender, and `CONTENT_TYPE` and `CONTENT_TRANSFER_ENCODING` describe the text. The mail goes through `/usr/sbin/sendmail`. Without that program, the output is dropped and the log says so.
+
+A command that falls in an hour that the clock skips runs right after it, and one that falls in an hour that comes twice runs once.
+
+## Options
+
+- **`-f`**\
+  Stay in the foreground.
+
+- **`-l`**\
+  Take the names that the Linux Standard Base allows for files in `/etc/cron.d`. Without this option a name holds letters, digits, underscores, and hyphens, and other files are ignored.
+
+- **`-L MASK`**\
+  Log the sum of 1 for each start, 2 for each end, 4 for each failure, and 8 for process IDs. The default is 1. With 4, the subject of a mail about a failed command ends in (failed).
+
+- **`-n FQDN`**\
+  Use this host name in the subject of each mail.
+
+- **`-N`**\
+  Run every command of every table now, whatever its time, and exit.
+
+- **`-i`**\
+  Use polling, the native scheduling mode.
+
+- **`-P`**\
+  Inherit PATH unless the table supplies its own value.
+
+- **`--spool DIR`**\
+  Read the private table DIR/crontab as the caller, and nothing else. In the background, a relative DIR keeps the daemon in the folder it was started in.
+
+- **`--once`**\
+  With `--spool`, run the startup entries, wait for them, and exit.
+
+## Limits
+
+The debugging option `-x` of the reference is refused. PAM is not used, so a command has umask 022, and neither `/etc/environment` nor `/etc/security/limits.conf` takes effect. SELinux contexts are not set.
+
+A line that the reference accepts but never runs as written makes its table wrong here: a day of the week over 7, a question mark, a tilde, an empty list item, and a missing command. A range that runs backward, and a step after a single number, match nothing in both.
+
+## Files
+
+- **`/etc/crontab`**, **`/etc/cron.d`**\
+  System tables. Each file belongs to root, has one link, and cannot be written by its group or others. A symbolic link of root's to such a file is followed.
+
+- **`/var/spool/cron/crontabs`**\
+  One table for each account. The folder belongs to root and is closed to others. It is mode 0700, or mode 1730 with a group for [crontab(1)](crontab.md). Each table belongs to root or to its account, and is mode 0600 with one link.
+
+- **`/run/crond.pid`**\
+  The process ID, locked by the running daemon.
+
+- **`/run/crond.reboot`**\
+  Shows that the `@reboot` entries ran since the system started.
+
+## Where it works
+
+On macOS the daemon runs as root beside Apple's own. It does not read Apple's tables in `/usr/lib/cron/tabs`. macOS lets nobody make `/etc/crontab`, so put system tables into `/etc/cron.d`. The folder `/var/spool/cron/crontabs` of the personal tables does not exist there at first: root makes it with mode 0700. Only Linux tells one start of the system from another, so elsewhere the `@reboot` entries run each time the daemon starts. Messages go to syslog(3), and log(1) shows them.
+
+## Related
+
+[crontab(1)](crontab.md), [anacron(8)](anacron.md)
+
+[Manual page](../../userland/man/pages/man8/cron.8) · [All commands](README.md)

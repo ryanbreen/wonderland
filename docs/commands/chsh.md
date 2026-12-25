@@ -1,0 +1,45 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/chsh.1. Do not edit it by hand. -->
+
+# chsh
+
+Select a login shell.
+
+Compared with **shadow-utils 4.17.5** in 7 and with **util-linux 2.41.6** in 1 of its [8 test cases](../../userland/chsh/suite).
+
+[Where it works](#where-it-works) says how the systems differ.
+
+> [!WARNING]
+> This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
+
+## Usage
+
+```
+chsh [OPTIONS] [LOGIN]
+```
+
+Ordinary callers must authenticate with their password. A static build cannot check a password with the yescrypt hash (`$y$`) that Debian's passwd writes, and refuses it. [passwd(5)](passwd.5.md) says which hashes the builds check. For them both shells must appear in `/etc/shells`. Root may set any absolute path, and gets a warning when it is not listed there, or is not a program. Root may also set an empty path, which means `/bin/sh`. The original lets root set a relative path, which login programs would look for in the home directory. This chsh refuses it.
+
+Without `-s`, chsh shows the present shell, and asks for another. An empty line keeps the present one, and a line of blanks clears it. Only a process without elevated IDs may select an offline tree.
+
+## Options
+
+- **`-s`**, **`--shell PATH`**\
+  Use an absolute executable path.
+
+- **`-l`**, **`--list-shells`**\
+  Print the permitted shells.
+
+- **`-V`**, **`--version`**\
+  Print the program version.
+
+- **`-h`**, **`--help`**\
+  Show usage.
+
+- **`-R`**, **`--root DIR`**\
+  Use an offline account tree owned by the caller.
+
+## Where it works
+
+On macOS the accounts are not in `/etc/passwd`, so chsh refuses there with status 1, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
+
+[Manual page](../../userland/man/pages/man1/chsh.1) · [All commands](README.md)

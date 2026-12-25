@@ -53,9 +53,14 @@ not change, and 1 for any other failure.
 Changing a CPU needs root. Breenix keeps its CPUs online: it refuses a change
 to one with "Operation not supported", and the first CPU has no such file. It
 has nothing to configure, dispatch, or rescan.
-.SH EXAMPLE
+.SH EXAMPLES
+Take two processors out of use.
 .EX
 chcpu -d 2-3
+.EE
+.PP
+Put two others into use.
+.EX
 chcpu --enable 1,4
 .EE
 .SH SEE ALSO

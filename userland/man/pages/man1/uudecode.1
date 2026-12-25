@@ -35,6 +35,7 @@ Preamble text and base64 data are processed in chunks without a line limit.
 An option error returns 1. For multiple inputs the result combines
 bits 2 for invalid data, 4 for input errors, and 8 for output errors.
 .SH EXAMPLE
+Restore a file from a mail, under a name of your own.
 .EX
 uudecode -o - report.mail > report.pdf
 .EE

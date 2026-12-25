@@ -104,5 +104,15 @@ Cut long names without the mark [...], or do not cut names or split lines.
 This command reads little-endian ELF64 files. Other ELF files are named as such.
 This command does not fetch debug information from servers.
 Names that hold characters outside ASCII are cut at a whole character.
+.SH EXAMPLES
+Show what kind of program a file is.
+.EX
+readelf \-h app
+.EE
+.PP
+Show the libraries that it needs.
+.EX
+readelf \-d app
+.EE
 .SH SEE ALSO
 objdump(1), nm(1), objcopy(1)

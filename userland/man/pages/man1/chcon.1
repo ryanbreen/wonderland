@@ -89,6 +89,7 @@ Show the version and exit.
 .SH EXIT STATUS
 0 when every file is changed, and 1 otherwise.
 .SH EXAMPLE
+Give a tree of files the type that a web server may read.
 .EX
 chcon -R -t httpd_sys_content_t /srv/www
 .EE

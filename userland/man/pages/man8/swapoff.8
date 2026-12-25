@@ -84,9 +84,14 @@ first refusal, whatever came before it.
 A kernel without swap support answers
 .RB \(lq "Function not implemented" \(rq,
 which swapoff reports for each area.
-.SH EXAMPLE
+.SH EXAMPLES
+Stop using one swap file, and say so.
 .EX
 swapoff -v /var/swap
+.EE
+.PP
+Stop using all of them.
+.EX
 swapoff -a
 .EE
 .SH SEE ALSO

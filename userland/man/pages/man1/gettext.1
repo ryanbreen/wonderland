@@ -91,12 +91,21 @@ In any other set, nothing is translated, and a catalog in such a set is skipped.
 a damaged catalog, and one of more than 16 MiB.
 .SH EXIT STATUS
 Exit 0 on success, and 1 after an error.
-.SH EXAMPLE
-.nf
+.SH EXAMPLES
+Print a text in the user's language, or as it is without a translation.
+.EX
 gettext \-s 'Backup finished'
+.EE
+.PP
+Name the directory of the translations, and print a text of the program backup in French.
+.EX
 export TEXTDOMAINDIR=$HOME/locale
 LANG=fr_FR.UTF\-8 gettext backup 'Backup finished'
+.EE
+.PP
+Use a translation in a message of a script.
+.EX
 echo "$(gettext backup 'Files copied:') $count"
-.fi
+.EE
 .SH SEE ALSO
 echo(1), envsubst(1), ngettext(1), printf(1)

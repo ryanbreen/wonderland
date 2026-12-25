@@ -52,6 +52,7 @@ its text. The original empties the file, and removes it if a pattern is not foun
 A bracket range that runs backward, such as [b-a], is an error. The original takes it for
 a range without characters.
 .SH EXAMPLE
-.B csplit \-z log '/^BEGIN/' '{*}'
-.br
 Start a piece at every line beginning with BEGIN.
+.EX
+csplit \-z log '/^BEGIN/' '{*}'
+.EE

@@ -1,0 +1,119 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/su.1. Do not edit it by hand. -->
+
+# su
+
+Run a shell or a command as another user.
+
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 18 of its [19 test cases](../../userland/su/suite).
+
+**[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: cannot check the system's passwords · Breenix: yes
+
+> [!NOTE]
+> **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
+
+> [!WARNING]
+> This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Configuration](#configuration) · [Exit status](#exit-status) · [Files](#files) · [Where it works](#where-it-works)
+
+## Examples
+
+Become root, with root's own environment.
+
+```sh
+su -
+```
+
+Run one command as another user.
+
+```sh
+su -c 'crontab -l' alice
+```
+
+## Usage
+
+```
+su [OPTION]... [-] [USER [ARGUMENT]...]
+```
+
+su asks for USER's password and runs a shell with USER's identity. Root is not asked. The prompt goes to standard error, and the password comes from standard input, which can be a pipe. An account without a password is refused, where Debian's su lets the caller in. Whoever knows root's password may become root: as in Debian, su does not look at the caller's groups, and it has no setting that limits it to a group such as wheel. Only root hears that USER does not exist. Anybody else is asked for a password, which is then wrong, where Debian's su says it at once.
+
+Without `--login` the caller's directory and environment stay, apart from HOME, SHELL, USER, and LOGNAME. MAIL is always USER's file in `/var/mail`. For root, USER and LOGNAME stay too, except on Breenix. A root shell gets the PATH `/usr/sbin:/usr/bin:/sbin:/bin`, where the original keeps the caller's. With `--login`, the shell starts in USER's home with a fresh environment.
+
+A command from `-c` runs in a session of its own, without a terminal to send input to. `--session-command` keeps the caller's session. `--pty` gives the command a terminal of its own.
+
+su checks passwords hashed with SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, or the NT hash in every build. Only a Linux build that is not static also checks the yescrypt (`$y$`) that Debian's passwd writes, with the system's libcrypt. With any other hash, su says that it cannot check the password, starts nothing, and records why. [passwd(5)](passwd.5.md) says more.
+
+An expired or inactive account is refused, also when root asks. su says so after the right password, and not before. When the password of USER is due for a change, su asks for the current one and for a new one before it starts anything, also when root asks, as Debian's su does. It warns in the days before that.
+
+A refusal is recorded before the delay, so ending su does not hide it.
+
+## Options
+
+- **`-`**, **`-l`**, **`--login`**\
+  Start a login shell with a fresh environment.
+
+- **`-c`**, **`--command=COMMAND`**\
+  Run COMMAND with the shell's `-c` option.
+
+- **`--session-command=COMMAND`**\
+  Like `-c`, but stay in the caller's session.
+
+- **`-s`**, **`--shell=SHELL`**\
+  Run SHELL instead of the one in the account. If `/etc/shells` does not list the account's shell, only root can change it: for others su says so and runs the account's.
+
+- **`-m`**, **`-p`**, **`--preserve-environment`**\
+  Keep HOME, SHELL, USER, LOGNAME, and PATH.
+
+- **`-w`**, **`--whitelist-environment=LIST`**\
+  With `--login`, also keep these variables (names separated by commas).
+
+- **`-f`**, **`--fast`**\
+  Pass `-f` to the shell.
+
+- **`-g`**, **`--group=GROUP`**\
+  Use this primary group (root only). With `-g` or `-G`, the user's own groups are left out.
+
+- **`-G`**, **`--supp-group=GROUP`**\
+  Use this supplementary group (root only, repeatable).
+
+- **`-P`**, **`--pty`**\
+  Run on a new pseudoterminal. When nobody reads the output any more, su stops the command and ends by SIGPIPE, also when its caller ignores that signal, with the modes of the terminal as they were. The original leaves them changed, and lets a command go on.
+
+- **`-T`**, **`--no-pty`**\
+  Do not create a pseudoterminal.
+
+- **`-h`**, **`--help`**\
+  Show this help and exit.
+
+- **`-V`**, **`--version`**\
+  Show version information and exit.
+
+## Configuration
+
+su reads these items from `/etc/login.defs` and then from `/etc/default/su`, whose values win.
+
+- **`ENV_SUPATH`**, **`ENV_ROOTPATH`**, **`ENV_PATH`**\
+  The PATH of root and of other users in a login shell. `ENV_SUPATH` wins over `ENV_ROOTPATH`.
+
+- **`ALWAYS_SET_PATH`**\
+  With yes, these items also set PATH without `--login`. With no, the default, they do not.
+
+`FAIL_DELAY`, the seconds to wait after a refusal (2), and UMASK, come from `/etc/login.defs` alone.
+
+UMASK is the umask of the shell, in octal. Without it the shell keeps the umask of su. An item `umask=NUMBER` between the commas of the user's comment field in `/etc/passwd` comes first. Where the primary group of a user other than root has the name of the user, the group then gets the bits of the owner in a umask that is not from that item: 022 becomes 002. [runuser(1)](runuser.md) leaves the umask as it is.
+
+## Exit status
+
+The status of the shell or command, 128 plus the signal number if a signal ended it, which su also says in words, 126 if it cannot run, 127 if it does not exist, or 1 if su itself failed.
+
+## Files
+
+- **`/var/log/auth.log`**\
+  One record for each session and each refusal. A missing file is created with mode 0640. A session whose record cannot be written does not start.
+
+## Where it works
+
+On macOS su refuses at the start with status 1. Passwords and sessions belong to Apple's own login system there. Use Apple's su(1).
+
+[Manual page](../../userland/man/pages/man1/su.1) · [All commands](README.md)

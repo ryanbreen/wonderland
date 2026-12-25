@@ -40,9 +40,14 @@ when some of them take more bytes than others, as in a line with accented letter
 .PP
 \-f, \-s, and \-w read each locale but C and POSIX as UTF\-8, and a byte that is not
 part of a character as one.
-.SH EXAMPLE
+.SH EXAMPLES
+Count how often each line is there.
 .EX
 LC_ALL=C sort names | uniq -c
+.EE
+.PP
+Do the same without regard to capital letters.
+.EX
 LC_ALL=C sort -f names | uniq -ci
 .EE
 .SH SEE ALSO

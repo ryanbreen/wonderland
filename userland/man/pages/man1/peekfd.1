@@ -45,6 +45,7 @@ the caller may not trace it (ptrace(2)), or the kernel has no ptrace(2).
 Other calls that move data, such as writev(2), pread(2), and sendto(2), are not
 shown. A traced process runs more slowly.
 .SH EXAMPLE
+Show what a process reads and writes on its standard files.
 .EX
 peekfd \-n 1234 0 1 2
 .EE

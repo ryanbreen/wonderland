@@ -54,10 +54,19 @@ asked for counts as set.
 .SH NOTES
 Changing memory needs root. Breenix lists its memory blocks and keeps them
 all online: it refuses each change with "Operation not supported".
-.SH EXAMPLE
+.SH EXAMPLES
+Put 1 GiB of memory into use.
 .EX
 chmem --enable 1g
+.EE
+.PP
+Take a range out of use, and say what happens.
+.EX
 chmem -v -d 0x0000000180000000-0x00000001ffffffff
+.EE
+.PP
+Put three blocks into use, by their numbers.
+.EX
 chmem -e -b 10-12
 .EE
 .SH SEE ALSO

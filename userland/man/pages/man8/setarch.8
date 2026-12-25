@@ -91,10 +91,19 @@ Breenix takes the Linux and 32-bit Linux domains (the latter on x86\-64
 only) and the flags UNAME26, ADDR_NO_RANDOMIZE, SHORT_INODE, and
 WHOLE_SECONDS; it refuses the others with EINVAL, which setarch reports.
 Hosts without personality(2) report ENOSYS.
-.SH EXAMPLE
+.SH EXAMPLES
+Run a program without random addresses, as for debugging.
 .EX
 setarch -R ./program
+.EE
+.PP
+Run one that takes the system for one of 32 bits.
+.EX
 linux32 uname -m
+.EE
+.PP
+Name what a number stands for.
+.EX
 setarch --show=0x0040008
 .EE
 .SH SEE ALSO

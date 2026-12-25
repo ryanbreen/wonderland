@@ -30,3 +30,9 @@ Select the rightmost match instead.
 .SH EXIT STATUS
 Return 0 for success, 1 for failure, 2 for mixed results,
 or 4 if no name changed.
+.SH EXAMPLE
+Give all files another ending. Look first at what would happen.
+.EX
+rename \-nv .jpeg .jpg *.jpeg
+rename .jpeg .jpg *.jpeg
+.EE

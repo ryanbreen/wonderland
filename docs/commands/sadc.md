@@ -1,0 +1,38 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man8/sadc.8. Do not edit it by hand. -->
+
+# sadc
+
+Append binary activity samples.
+
+Compared with **sysstat 12.7.5**, the version in Debian 13, in all of its [3 test cases](../../userland/sadc/suite).
+
+> [!NOTE]
+> **What's missing:** The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read.
+
+## Usage
+
+```
+sadc [-DFfL] [-C TEXT] [-S SET] [INTERVAL [COUNT]] [FILE]
+```
+
+Write a sample immediately and then every INTERVAL seconds. Omit COUNT to continue until interrupted. With neither number, write a restart marker or, with `-C`, a comment.
+
+Without FILE the binary stream goes to standard output. A dash selects the daily file under `/var/log/sysstat`. A directory selects the daily file there. The short name saDD is reused in a new month. Use `-D` for saYYYYMMDD. Use `-L` to request an exclusive lock and `-f` to flush the file data. Use `-F` only to replace an unrecognized file.
+
+Without `-L` a collector still waits for up to a second for another that is writing a sample, and then adds its own beside it. While the other one is making the file, or starts it over in a new month, that would lose the sample. So then it waits for up to 30 seconds, and after that it is an error.
+
+Select extra counters with `-S` and a comma list of DISK, INT, IPV6, POWER, SNMP, and XDISK, which has partitions and file systems too. ALL is every group without partitions and file systems, and XALL is every group. The name of one report, such as `A_DISK` or `A_PWR_TEMP`, as `sadf -H` lists them, selects the group that has it. Names such as `A_CPU`, whose counters are always there, select nothing more. An existing file keeps its original selection.
+
+## Format
+
+Wonderland files begin with BUSA, a format version, the creation date, and a selection mask. Lengths delimit each sample and its byte fields. sar and sadf of Wonderland read them, and those of sysstat do not. The files of sysstat have another form. sar and sadf read them too, and sadc does not add to them: it reports an error, or replaces the file with `-F`. A sample that cannot be written whole, as on a full disk, is taken out again and is an error, so later samples stay readable.
+
+## Environment
+
+`SA_DIR` selects the daily log directory in place of `/var/log/sysstat`. `S_TIME_DEF_TIME=UTC` selects UTC for daily names.
+
+## Related
+
+[sar(1)](sar.md), [sadf(1)](sadf.md), [sysstat(5)](sysstat.5.md), [sa1(8)](sa1.md), [sa2(8)](sa2.md)
+
+[Manual page](../../userland/man/pages/man8/sadc.8) · [All commands](README.md)

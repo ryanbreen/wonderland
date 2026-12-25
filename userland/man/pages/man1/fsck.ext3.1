@@ -234,10 +234,15 @@ The command line is wrong
 .B E2FSCK_TIME
 Seconds since 1970 to use as the time of the check
 .SH EXAMPLES
-.nf
+Check an image without changing it.
+.EX
 fsck.ext3 \-fn backup.img
+.EE
+.PP
+Repair without questions what can be repaired safely.
+.EX
 fsck.ext3 \-p /dev/sdb1
-.fi
+.EE
 .SH LIMITS
 A volume with a feature that this check does not know is refused, and nothing is
 written: bigalloc, casefold, ea_inode, encrypt, inline_data, journal_dev, mmp,
