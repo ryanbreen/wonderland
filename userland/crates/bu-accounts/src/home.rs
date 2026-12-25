@@ -240,7 +240,12 @@ pub fn rehome(root: &Path, home: &Path, old: Ids, new: Ids) -> Result<Vec<String
             }
             entry.give(ids).map(|()| None)
         };
-        match change() {
+        // The user can have put a link where a directory was: look again, once.
+        let done = match change() {
+            Err(why) if why.kind() == ErrorKind::NotADirectory => change(),
+            done => done,
+        };
+        match done {
             Ok(inner) => open.extend(inner),
             // The user can have removed it meanwhile.
             Err(why) if why.kind() == ErrorKind::NotFound => {}

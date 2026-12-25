@@ -5,6 +5,7 @@ Run as root in a throwaway container that has the LINUX_IMMUTABLE and SYS_ADMIN
 capabilities and can use a loop device, with the directory of the standalone
 binaries as the first argument.
 """
+import contextlib
 import fcntl
 import os
 from pathlib import Path
@@ -41,6 +42,16 @@ while True:
         except OSError:
             pass
 """
+
+
+@contextlib.contextmanager
+def swapping(user, group, folder):
+    with subprocess.Popen([sys.executable, "-c", SWAP], user=user, group=group, extra_groups=(), cwd=folder) as swap:
+        try:
+            yield swap
+        finally:
+            swap.kill()
+
 
 with tempfile.TemporaryDirectory(dir="/") as temp:
     root = Path(temp)
@@ -154,13 +165,12 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
         os.chown(path, 1101, 1100)
     for part in (root, root / "home"):
         assert part.stat().st_mode & 0o7777 == 0o755
-    with subprocess.Popen([sys.executable, "-c", SWAP], user=1101, group=1100, extra_groups=(), cwd=home) as swap:
+    with swapping(1101, 1100, home) as swap:
         for _ in range(40):
             run("usermod", "-g", "crew", "x")
             os.chown(prey, 0, 1500)
             run("usermod", "-g", "x", "x")
             assert ids(prey) == (0, 1500) and swap.poll() is None
-        swap.kill()
 
     # A usermod that is killed while it changes the files leaves a home that opens.
     many = home / "many"
@@ -207,13 +217,12 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     for path in (prey.parent, space, space / "inner"):
         os.chown(path, 1303, 1500)
     run("usermod", "-d", "/space/inner", "l")
-    with subprocess.Popen([sys.executable, "-c", SWAP], user=1303, group=1500, extra_groups=(), cwd=space) as swap:
+    with swapping(1303, 1500, space) as swap:
         for _ in range(40):
             for group in ("x", "crew"):
                 done = subprocess.run([bins / "usermod", "-R", root, "-g", group, "l"], capture_output=True, check=False)
                 assert done.returncode in (0, 12), done
             assert ids(prey) == (0, 1500) and swap.poll() is None
-        swap.kill()
     run("usermod", "-d", "/linked/l", "-g", "crew", "l")
 
     # usermod -m copies a home to another file system, and removes the old one.
