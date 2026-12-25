@@ -39,7 +39,7 @@ use bu_ssh::{
     Error, Key,
 };
 use bu_sys::{
-    shell::{fork, wait, Fork},
+    shell::{fork, Fork},
     signal::{self, Sigaction},
 };
 use bu_utmp::session::Store;
@@ -48,7 +48,7 @@ use std::{
     net::{SocketAddr, TcpStream},
     os::{fd::AsFd, unix::process::ExitStatusExt},
     path::{Path, PathBuf},
-    process::exit,
+    process::{exit, ExitStatus},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -68,14 +68,7 @@ fn record_refusal(peer: SocketAddr, user: &str) {
 
 /// Why there is a penalty for a connection, as the end of its process tells. One that an
 /// administrator ends is no crash.
-fn cause(pid: i32) -> Option<Cause> {
-    let status = loop {
-        match wait(pid, true, false) {
-            Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Ok(Some((_, status))) => break status,
-            _ => return None,
-        }
-    };
+fn cause(status: ExitStatus) -> Option<Cause> {
     use signal::{SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSEGV};
     // Of a panic too.
     let crashed = [SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGSEGV];
@@ -227,6 +220,8 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
         detach()?;
     }
 
+    // The end of a connection interrupts the wait for the next one.
+    let _ = signal::sigaction(signal::SIGCHLD, Some(&Sigaction::counted()), None);
     // A lease looks for its end between the connections.
     let timeout = if leased { 20 } else { -1 };
     loop {
@@ -241,16 +236,16 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
         let (client, from) = match door.next(timeout) {
             Ok(Event::Client(client, from)) => (client, from),
             Ok(Event::Quiet) => continue,
-            Ok(Event::Over(guest)) => {
+            Ok(Event::Over(end)) => {
                 #[cfg(target_os = "breenix")]
                 if let Some(lease) = &mut lease {
                     lease.active -= 1;
                 }
-                let from = guest.peer;
-                if !guest.known {
+                let from = end.peer;
+                if !end.known {
                     note!("sshd: connection from {from} ended without a login");
                 }
-                let cause = cause(guest.pid);
+                let cause = end.status.and_then(cause);
                 if let (Some(cause), Some(all)) = (cause, &mut door.penalties) {
                     if let Some(time) = all.add(from.ip(), cause, Instant::now()) {
                         bu_sys::eprintln!(
@@ -314,7 +309,7 @@ fn serve_client(
     mut login: PipeWriter,
     own: &Path,
 ) -> i32 {
-    // Whoever started the server may not have wanted to hear of its children.
+    // What the listener does at the end of a child is its own.
     let usual = Sigaction::default_action();
     let _ = signal::sigaction(signal::SIGCHLD, Some(&usual), None);
     let end = match config.number("logingracetime", None) {
@@ -447,9 +442,10 @@ fn reason(error: &Error) -> String {
 /// What only Breenix has.
 #[cfg(target_os = "breenix")]
 mod breenix {
-    use super::{log, report, tell, wait, Arc, Door, Duration, Exit, Instant, Key, Path};
+    use super::{log, report, tell, Arc, Door, Duration, Exit, Instant, Key, Path};
     use super::{SocketAddr, TcpStream};
     use crate::{config, note, peer};
+    use bu_sys::shell::wait;
     use libbreenix::ssh::{host_keys, machine_state};
 
     pub struct Lease {

@@ -478,8 +478,10 @@ impl Config {
         }
         for command in ["AuthorizedKeysCommand", "AuthorizedPrincipalsCommand"] {
             let name = command.to_ascii_lowercase();
-            let given = |name: &str| self.values(name, None).is_some_and(|v| v[0] != b"none");
-            if given(&name) && !given(&format!("{name}user")) {
+            // As in the original, the user can be `none`, and a Match block can lack one: then the
+            // command does not run, and the log of a login says so.
+            let given = self.values(&name, None).is_some_and(|v| v[0] != b"none");
+            if given && self.values(&format!("{name}user"), None).is_none() {
                 let line = format!("{command} set without {command}User");
                 return self.stop(line.into_bytes());
             }

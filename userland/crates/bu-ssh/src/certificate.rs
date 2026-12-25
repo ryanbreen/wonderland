@@ -11,7 +11,8 @@ pub(crate) const MARK: &str = "-cert-v01@openssh.com";
 const USER: u32 = 1;
 const HOST: u32 = 2;
 
-/// A limit or a permission: its name, and its value if it has one.
+/// A limit or a permission: its name, and the data that comes with it. What the data hold is up to
+/// the name, and one that is not known here can have any.
 pub type Setting<'a> = (&'a [u8], &'a [u8]);
 
 pub struct Certificate<'a> {
@@ -130,21 +131,17 @@ fn strings(bytes: &[u8]) -> Result<Vec<&[u8]>> {
     }
     Ok(found)
 }
-/// Names, each with data that is empty or holds one string.
+/// The value in the data of a limit that has one: a string, and nothing behind it.
+pub fn value(data: &[u8]) -> Option<&[u8]> {
+    let mut fields = Fields(data);
+    let value = fields.string().ok()?;
+    fields.0.is_empty().then_some(value)
+}
 fn settings(bytes: &[u8]) -> Result<Vec<Setting<'_>>> {
     let mut fields = Fields(bytes);
     let mut found = Vec::new();
     while !fields.0.is_empty() {
-        let name = fields.string()?;
-        let mut data = Fields(fields.string()?);
-        let value = match data.0.is_empty() {
-            true => data.0,
-            false => data.string()?,
-        };
-        if !data.0.is_empty() || found.iter().any(|(old, _)| *old == name) {
-            return Err(Error::Wrong("a certificate with a malformed option"));
-        }
-        found.push((name, value));
+        found.push((fields.string()?, fields.string()?));
     }
     Ok(found)
 }

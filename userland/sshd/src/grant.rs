@@ -2,7 +2,7 @@
 //! (sshd(8), AUTHORIZED_KEYS FILE FORMAT), and the places of a forwarding that these options
 //! and PermitOpen and PermitListen name.
 use crate::{config::shown, keywords::port_number, patterns};
-use bu_ssh::certificate::Certificate;
+use bu_ssh::certificate::{value, Certificate};
 use std::net::IpAddr;
 
 /// HOST:PORT, where a `*` stands for any host or port.
@@ -127,26 +127,54 @@ impl Grant {
         certificate: &Certificate,
         from: Option<IpAddr>,
     ) -> Result<Self, String> {
-        for (name, value) in &certificate.limits {
+        for (at, (name, data)) in certificate.limits.iter().enumerate() {
+            let wrong =
+                |what: &str| format!("the certificate has {what} the limit {}", shown(name));
+            // Those before this one are known, so there are few of them.
+            if certificate.limits[..at].iter().any(|(old, _)| old == name) {
+                return Err(wrong("more than once"));
+            }
+            let value = || value(data).ok_or_else(|| wrong("malformed data for"));
             match *name {
-                b"force-command" => match &self.command {
-                    Some(own) if own != value => return Err("two forced commands".into()),
-                    _ => self.command = Some(value.to_vec()),
+                b"force-command" => match (&self.command, value()?) {
+                    (Some(own), forced) if own != forced => {
+                        return Err("two forced commands".into())
+                    }
+                    (_, forced) => self.command = Some(forced.to_vec()),
                 },
                 b"source-address" => {
-                    if !from.is_some_and(|from| patterns::networks(value, from)) {
+                    let list = value()?;
+                    if !from.is_some_and(|from| patterns::networks(list, from)) {
                         return Err("the certificate is not for this address".into());
                     }
                 }
                 // It is about security keys, which do not log in here.
-                b"verify-required" => {}
+                b"verify-required" if data.is_empty() => {}
+                b"verify-required" => return Err(wrong("malformed data for")),
                 name => {
                     let name = shown(name);
                     return Err(format!("the certificate has the unknown limit {name}"));
                 }
             }
         }
-        let gives = |name: &[u8]| certificate.extensions.iter().any(|(own, _)| *own == name);
+        // The permissions of OpenSSH have no data. Any other extension means nothing here.
+        let ours: [&[u8]; 6] = [
+            b"permit-pty",
+            b"permit-port-forwarding",
+            b"permit-agent-forwarding",
+            b"permit-user-rc",
+            b"permit-X11-forwarding",
+            b"no-touch-required",
+        ];
+        let extensions = &certificate.extensions;
+        let mut wrong = extensions
+            .iter()
+            .filter(|(name, data)| !data.is_empty() && ours.contains(name));
+        if let Some((name, _)) = wrong.next() {
+            let name = shown(name);
+            return Err(format!("the certificate has malformed data for {name}"));
+        }
+        let gives = |name: &[u8]| extensions.iter().any(|(own, _)| *own == name);
         self.terminal &= gives(b"permit-pty");
         self.forwards &= gives(b"permit-port-forwarding");
         self.agent &= gives(b"permit-agent-forwarding");

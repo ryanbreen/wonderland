@@ -39,7 +39,9 @@ A list has entries with commas between them. In an entry, * stands for any
 text and ? for one character. An entry that starts with ! turns around: a list
 does not hold for what such an entry matches, whatever else is in it.
 An address can also match a network, such as 10.0.0.0/8. The bits of the
-address after the prefix must be 0.
+address after the prefix must be 0. An address in full can have any of its forms:
+2001:0DB8:0:0::1 is 2001:db8::1. With * or ?, an entry has to match the shortest one,
+in which sshd writes addresses.
 .PP
 A client is known by its address. sshd does not look up its name, so a pattern
 with a host name never matches a client. With UseDNS yes, for which OpenSSH
@@ -94,13 +96,15 @@ with publickey as one of its lists.
 .TP
 .BR AuthorizedKeysCommand " COMMAND *, " AuthorizedKeysCommandUser " USER *"
 A program that prints lines like those of an authorized_keys file, and the user who
-runs it (defaults none). sshd runs it for each key that a client offers, before it
-looks at the files, and passes the name of the user when COMMAND has no arguments. The
+runs it (defaults none). sshd runs it for each key that a client offers and that neither
+the files of AuthorizedKeysFile nor TrustedUserCAKeys let in, and passes the name of the
+user when COMMAND has no arguments. The
 path of the program must be absolute, belong to root, and be writable by no one else.
 It runs without a shell, in /, with USER, LOGNAME, HOME, and PATH as its whole
 environment, and with its standard error in the log. When it ends with a status that is
 not 0, what it printed does not count. It ends with the time to log in. The command
-without a user stops the start.
+without a line for its user stops the start. In a Match block it does not, as in OpenSSH:
+then the command does not run, and the log of each login that needs it says so.
 .TP
 .B AuthorizedKeysFile FILE ... *
 Where the keys of an account are (default .ssh/authorized_keys and
@@ -117,7 +121,8 @@ gets no name of a user by itself.
 .B AuthorizedPrincipalsFile FILE *
 The names that a certificate of TrustedUserCAKeys may have to log in to the account,
 one on each line (default none). Options of authorized_keys can stand in front of a
-name. The first line whose name the certificate has counts, and the file must be
+name. As in OpenSSH, the first # of a line begins a comment, even in quotes. The first
+line whose name the certificate has counts, and the file must be
 as safe as one of AuthorizedKeysFile. A certificate without names never fits.
 Without this file and the command, the certificate has to name the user.
 .TP
@@ -148,7 +153,7 @@ client's agent, are in DIRECTORY too. The server must run as root.
 Ask a client that has been silent for this long for an answer, and end the
 connection after N questions without one (defaults 0, for no questions, and 3).
 With a count of 0 the connection does not end. While keys are renewed there are no
-questions, and the client has the same time in all to answer the renewal.
+questions, and a client from which nothing comes for the same time in all is cut off.
 .TP
 .B Compression yes|no
 Whether a client may compress the connection (default yes).
@@ -312,8 +317,9 @@ The authorities whose certificates log users in, one public key on each line
 (default none). As in OpenSSH, sshd stops at the first line that is no key.
 The certificate must be one for users, name the user or a principal of
 AuthorizedPrincipalsFile or AuthorizedPrincipalsCommand, be within its times, and have a
-good signature. Its limits force\-command and source\-address count, and one with a limit
-that sshd does not know is refused. It gives a terminal, forwarding, and the agent only
+good signature. Its limits force\-command and source\-address count. One with a limit
+that sshd does not know, or that is there twice, is refused, and an extension that it does
+not know changes nothing. It gives a terminal, forwarding, and the agent only
 when it has permit\-pty, permit\-port\-forwarding, and
 permit\-agent\-forwarding. An authority of one account can instead stand in its
 authorized_keys, as sshd(8) says.

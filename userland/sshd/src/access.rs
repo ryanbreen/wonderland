@@ -268,16 +268,11 @@ impl Judge<'_> {
         (!value.eq_ignore_ascii_case(b"none")).then_some(value)
     }
 
-    /// What the key is good for, as the first line that is good for it says: one of
-    /// AuthorizedKeysCommand, or of the files of AuthorizedKeysFile. A certificate can also be
-    /// good by TrustedUserCAKeys. What kept the key out is for the log.
+    /// What the key is good for, as the first line that is good for it says: one of the files of
+    /// AuthorizedKeysFile, then TrustedUserCAKeys for a certificate, and AuthorizedKeysCommand
+    /// last, so that its program keeps nobody out who can log in without it. What kept the key
+    /// out is for the log.
     pub fn grant(&self, log: &mut Vec<String>) -> Option<Grant> {
-        if let Some(command) = self.named("authorizedkeyscommand") {
-            let found = self.command(command, false, &|line| self.about(line), log);
-            if found.is_some() {
-                return found;
-            }
-        }
         let usual = [
             b".ssh/authorized_keys".to_vec(),
             b".ssh/authorized_keys2".to_vec(),
@@ -310,13 +305,13 @@ impl Judge<'_> {
                 }
             }
         }
-        match self.trusted(log)? {
-            Ok(grant) => Some(grant),
-            Err(why) => {
-                log.push(why);
-                None
-            }
+        match self.trusted(log) {
+            Some(Ok(grant)) => return Some(grant),
+            Some(Err(why)) => log.push(why),
+            None => {}
         }
+        let command = self.named("authorizedkeyscommand")?;
+        self.command(command, false, &|line| self.about(line), log)
     }
     /// The text of a file that only root and the account can change.
     fn own_file(&self, path: &Path) -> Result<Vec<u8>, String> {
@@ -411,8 +406,10 @@ impl Judge<'_> {
             "the certificate has no principal that is listed for this user".into(),
         ))
     }
-    /// What a line of AuthorizedPrincipalsFile says: options as of a key, and a principal.
+    /// What a line of AuthorizedPrincipalsFile says: options as of a key, and a principal. As in
+    /// the original, the first # begins a comment, also in quotes.
     fn principal(&self, line: &[u8], certificate: &Certificate) -> Said {
+        let line = line.split(|b| *b == b'#').next()?.trim_ascii();
         let at = line.iter().rposition(u8::is_ascii_whitespace);
         let (options, name) = line.split_at(at.map_or(0, |at| at + 1));
         if !certificate.names(name) {
@@ -702,6 +699,10 @@ pub(crate) mod tests {
         assert_eq!(finds("AuthorizedKeysFile %h/*.keys", &other), (true, 0));
         assert_eq!(finds("AuthorizedKeysFile %x", &other), (false, 1));
         assert_eq!(finds("AuthorizedKeysFile link", &other), (false, 1));
+        // A command that fails is no matter to someone whom a file lets in.
+        let command = "AuthorizedKeysCommand /x\nAuthorizedKeysCommandUser root";
+        assert_eq!(finds(command, &key), (true, 0));
+        assert_eq!(finds(command, &other), (false, 1));
         // The first line that is good for the client counts. One with an unknown option is not.
         let limited = ["no-such ", "from=\"192.0.2.1\" ", "command=\"x y\" ", ""];
         let limited: String = limited
@@ -838,6 +839,19 @@ pub(crate) mod tests {
         ] {
             assert_eq!(ask(system, name).is_some(), good, "{name}");
         }
+        // Data that is no string does harm only to what is known here.
+        put("own", &line(&made("own")));
+        for (name, good) in [
+            ("x-raw", true),
+            ("x-twice", true),
+            ("x-ptyraw", false),
+            ("x-fcraw", false),
+            ("x-fctail", false),
+            ("x-fc2", false),
+        ] {
+            let system = system.replace("cas", "own");
+            assert_eq!(ask(&system, name).is_some(), good, "{name}");
+        }
         assert!(ask_from("127.0.0.1", system, "far").is_none());
         assert!(ask_from("127.0.0.1", system, "near").is_some());
         // A command says the same as a file, when it ends well.
@@ -860,6 +874,9 @@ pub(crate) mod tests {
             ("", "x\n", "ok", false),
             ("", "x\n", "two", true),
             ("", "from=\"192.0.2.1\" bob\nx\n", "two", false),
+            ("", "bob # production account\n", "ok", true),
+            ("", "no-pty bob#x\n", "ok", true),
+            ("", "x # bob\n", "ok", false),
             ("", "cert-authority bob\n", "ok", false),
             ("", "", "ok", false),
             (&ca[..], "", "ok", false),
