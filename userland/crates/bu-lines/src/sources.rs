@@ -1,5 +1,5 @@
 //! Where completion looks: the open files that the option complete names, and folders.
-use super::{buffers::Other, files::expanded, Buffer, Editor};
+use super::{buffers::Other, files::expanded, names, Buffer, Editor};
 use std::{
     collections::HashSet,
     ffi::OsStr,
@@ -145,7 +145,7 @@ pub fn in_name(b: &u8) -> bool {
 
 /// The names in a folder that start with some text, in order. Those of folders end with a
 /// slash.
-pub fn names_in(folder: &[u8], start: &[u8]) -> Vec<Vec<u8>> {
+pub(crate) fn names_in(folder: &[u8], start: &[u8], any_case: bool) -> Vec<Vec<u8>> {
     let folder = match folder {
         b"" => b".".to_vec(),
         _ => expanded(folder),
@@ -157,7 +157,7 @@ pub fn names_in(folder: &[u8], start: &[u8]) -> Vec<Vec<u8>> {
     for entry in entries.flatten() {
         let mut name = entry.file_name().into_vec();
         // A name that starts with a dot has to be asked for.
-        if !name.starts_with(start) || name[0] == b'.' && start.is_empty() {
+        if !names::starts(&name, start, any_case) || name[0] == b'.' && start.is_empty() {
             continue;
         }
         // A link to nothing is not a file.

@@ -15,6 +15,8 @@ pub(crate) const BAD_NUMBER: &str = "Not the number of a tab page";
 pub(crate) enum Tabs {
     /// A page for another file, or for a new text.
     New,
+    /// A page for a file that the option path leads to.
+    Find,
     /// A command whose window comes in a page of its own.
     Placed,
     Next,
@@ -72,11 +74,16 @@ impl Editor {
             return Err(ADDRESS);
         }
         let command = match what {
-            Tabs::New | Tabs::Placed => {
+            Tabs::New | Tabs::Find | Tabs::Placed => {
+                let name = match what {
+                    Tabs::Find => self.name_in_path(args, 1)?,
+                    _ => args.to_vec(),
+                };
+                let args = &name[..];
                 let before = self.shape;
                 self.shape.0 = Side::Page(given.unwrap_or(here));
                 let result = match what {
-                    Tabs::New => {
+                    Tabs::New | Tabs::Find => {
                         let new = More::SplitNew { across: false };
                         self.more(new, false, None, args, input, out)
                     }

@@ -87,6 +87,13 @@ pub(crate) enum More {
     Set(Scope),
     Let,
     Messages,
+    /// Run a command without what it says, or with ! without its errors too.
+    Silent,
+    Confirm,
+    Browse,
+    Encoding,
+    Redraw,
+    History,
     Directory,
     Digraphs,
     Nothing,
@@ -95,8 +102,8 @@ pub(crate) enum More {
 }
 
 pub(crate) const SCRIPT: &str = "Vim's script language is not here";
-const COLORS: &str = "Syntax colors are not here";
-const PLUGINS: &str = "Plug-ins and file types are not here";
+pub(crate) const COLORS: &str = "Syntax colors are not here";
+pub(crate) const PLUGINS: &str = "Plug-ins and file types are not here";
 const HELP: &str = "The reference manual is not here; see vi(1)";
 
 /// A command's name, how short it can be, and what it is.
@@ -156,6 +163,13 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("wnext", 2, More::WriteNext),
     ("let", 3, More::Let),
     ("messages", 3, More::Messages),
+    ("silent", 3, More::Silent),
+    ("confirm", 4, More::Confirm),
+    ("browse", 3, More::Browse),
+    ("redraw", 4, More::Redraw),
+    ("redrawstatus", 7, More::Nothing),
+    ("redrawtabline", 7, More::Nothing),
+    ("history", 3, More::History),
     ("pwd", 2, More::Directory),
     ("digraphs", 3, More::Digraphs),
     ("nohlsearch", 3, More::Nothing),
@@ -191,7 +205,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("catch", 3, More::Refused(SCRIPT)),
     ("finally", 4, More::Refused(SCRIPT)),
     ("endtry", 4, More::Refused(SCRIPT)),
-    ("scriptencoding", 7, More::Refused(SCRIPT)),
+    ("scriptencoding", 7, More::Encoding),
     ("python3", 3, More::Refused(SCRIPT)),
     ("perl", 2, More::Refused(SCRIPT)),
     ("lua", 3, More::Refused(SCRIPT)),
@@ -238,6 +252,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("tab", 3, More::Tab(Tabs::Placed)),
     ("tabnew", 6, More::Tab(Tabs::New)),
     ("tabedit", 4, More::Tab(Tabs::New)),
+    ("tabfind", 4, More::Tab(Tabs::Find)),
     ("tabnext", 4, More::Tab(Tabs::Next)),
     ("tabprevious", 4, More::Tab(Tabs::Previous)),
     ("tabNext", 4, More::Tab(Tabs::Previous)),
@@ -442,6 +457,55 @@ fn within(range: Option<(usize, usize)>, last: usize) -> Result<(usize, usize)> 
     }
 }
 
+/// What goes to the terminal of a command that says nothing: only that a program needs it.
+struct Hushed<'a>(&'a mut dyn Write);
+
+impl Write for Hushed<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
+/// Which histories the first argument of :history names: that of command lines, and that of
+/// searches. Vim's reference manual, :history.
+fn history_kinds(args: &mut &[u8]) -> Option<(bool, bool)> {
+    let end = args.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+    let (name, rest) = args.split_at(end);
+    let is = |whole: &[u8]| !name.is_empty() && whole.starts_with(name);
+    let kinds = match args.first() {
+        Some(b':') => (true, false),
+        Some(b'/' | b'?') => (false, true),
+        Some(b) if !b.is_ascii_alphabetic() => return Some((true, false)),
+        None => return Some((true, false)),
+        _ if is(b"cmd") => (true, false),
+        _ if is(b"search") => (false, true),
+        _ if is(b"all") => (true, true),
+        _ => return None,
+    };
+    *args = if end == 0 { &args[1..] } else { rest };
+    *args = args.trim_ascii_start();
+    Some(kinds)
+}
+
+/// The first and the last entry that :history shows. A number below 0 counts from the end.
+fn history_range(args: &[u8]) -> Option<(isize, isize)> {
+    let mut ends = args.splitn(2, |&b| b == b',').map(|end| {
+        let end = std::str::from_utf8(end).ok()?.trim_ascii();
+        match end {
+            "" => Some(None),
+            _ => end.parse().ok().map(Some),
+        }
+    });
+    let first = ends.next()??;
+    match ends.next() {
+        None => Some((first.unwrap_or(1), first.unwrap_or(-1))),
+        Some(last) => Some((first.unwrap_or(1), last?.unwrap_or(-1))),
+    }
+}
+
 const NOT_FOUND: &str = "Cannot find the file in path";
 const NO_MORE: &str = "No more such files in path";
 pub(crate) const NO_RANGE: &str = "No range allowed";
@@ -495,6 +559,12 @@ impl More {
             | More::Last
             | More::Let
             | More::Messages
+            | More::Silent
+            | More::Confirm
+            | More::Browse
+            | More::Encoding
+            | More::Redraw
+            | More::History
             | More::Directory
             | More::Digraphs
             | More::Tab(Tabs::First | Tabs::Last | Tabs::List)
@@ -533,6 +603,7 @@ impl More {
                 | More::Marks
                 | More::Buffers
                 | More::Messages
+                | More::History
                 | More::Directory
                 | More::Digraphs
                 | More::Changes
@@ -547,6 +618,7 @@ impl More {
             More::Normal
                 | More::Refused(SCRIPT)
                 | More::Hide
+                | More::Silent
                 | More::Each(_)
                 | More::EachWindow
                 | More::Placed(_)
@@ -733,6 +805,20 @@ impl Editor {
         self.more(what, false, Some((which, which)), name, &mut input, out)
     }
 
+    /// The name of a file that the option path leads to, as a command takes it.
+    pub(crate) fn name_in_path(&mut self, args: &[u8], count: usize) -> Result<Vec<u8>> {
+        if args.is_empty() {
+            return Err("Argument required");
+        }
+        let name = self.filename(args)?;
+        let mut found = self.found_in_path(&name)?;
+        if found.len() < count {
+            let why = if found.is_empty() { NOT_FOUND } else { NO_MORE };
+            return Err(self.blame(&name, why));
+        }
+        Ok(Self::escaped(&found.swap_remove(count - 1)))
+    }
+
     /// Run one of these commands. Returns a print suffix, as the others do.
     pub(crate) fn more(
         &mut self,
@@ -750,6 +836,10 @@ impl Editor {
         };
         if what.takes_file_options() {
             self.file_options(&mut args)?;
+        }
+        let steps = matches!(what, More::Undo | More::Earlier | More::Later);
+        if steps || matches!(what, More::Sort | More::Align(_) | More::Retab) {
+            self.modifiable()?;
         }
         let all = (1, self.buffer.len().max(1));
         let here = (self.buffer.dot.max(1), self.buffer.dot.max(1));
@@ -807,6 +897,10 @@ impl Editor {
                 self.quit = true;
             }
             More::QuitAll => {
+                if !bang && self.flag("autowriteall") {
+                    self.write_all(false, out)?;
+                }
+                let bang = bang || self.asks_to_save_all(true, out)?;
                 if !bang && self.buffer.modified() {
                     let name = self.name.clone();
                     return Err(self.blame_file(&name));
@@ -943,17 +1037,7 @@ impl Editor {
                 return self.settle_window(from, result, None, input, out);
             }
             More::Find { split } => {
-                if args.is_empty() {
-                    return Err("Argument required");
-                }
-                let name = self.filename(args)?;
-                let count = range.map_or(1, |r| r.1.max(1));
-                let mut found = self.found_in_path(&name)?;
-                if found.len() < count {
-                    let why = if found.is_empty() { NOT_FOUND } else { NO_MORE };
-                    return Err(self.blame(&name, why));
-                }
-                let name = Self::escaped(&found.swap_remove(count - 1));
+                let name = self.name_in_path(args, range.map_or(1, |r| r.1.max(1)))?;
                 if split {
                     let across = false;
                     let split = More::Split {
@@ -1082,6 +1166,46 @@ impl Editor {
                         .map_err(|_| WRITE)?;
                 }
             }
+            More::Silent => {
+                let earlier = std::mem::take(&mut self.note);
+                let result = self.execute(args, input, &mut Hushed(out));
+                self.note = earlier;
+                self.quiet = true;
+                self.hushed = result.is_ok() || bang;
+                return match bang && !self.waits() {
+                    true => Ok(()),
+                    false => result,
+                };
+            }
+            More::Confirm => {
+                let before = std::mem::replace(&mut self.confirming, true);
+                let result = self.execute(args, input, out);
+                self.confirming = before;
+                return result;
+            }
+            // It opens a window of a desktop where there is one, and changes nothing here.
+            More::Browse => return self.execute(args, input, out),
+            More::Encoding if matches!(args, b"" | b"utf-8" | b"utf8") => {}
+            More::Encoding => return Err(super::settings::ONE_VALUE),
+            More::Redraw => self.redrawn = true,
+            More::History => {
+                let given = args;
+                let kinds = history_kinds(&mut args);
+                let range = kinds.and_then(|_| history_range(args));
+                let (Some((lines, terms)), Some((first, last))) = (kinds, range) else {
+                    return Err(self.blame(given, "Trailing characters"));
+                };
+                for (searches, shows) in [(false, lines), (true, terms)] {
+                    if shows {
+                        let command = WindowCommand::History {
+                            searches,
+                            first,
+                            last,
+                        };
+                        self.window_command(command, out)?;
+                    }
+                }
+            }
             More::Directory => {
                 let here = std::env::current_dir().map_err(|_| "Unknown")?;
                 out.write_all(&seen(here.as_os_str().as_bytes()))
@@ -1091,10 +1215,7 @@ impl Editor {
             More::Nothing => {}
             // They are off already.
             More::Refused(COLORS | PLUGINS)
-                if args.rsplit(|b| *b == b' ').next() == Some(b"off") =>
-            {
-                ()
-            }
+                if args.rsplit(|b| *b == b' ').next() == Some(b"off") => {}
             More::Refused(why) => return Err(why),
         }
         Ok(())
@@ -1112,25 +1233,18 @@ impl Editor {
         if keys.is_empty() {
             return Err("Argument required");
         }
-        let ids: Vec<u64> = match range {
-            Some((lo, hi)) => {
-                self.buffer.check(lo, hi)?;
-                self.buffer.lines[lo - 1..hi]
-                    .iter()
-                    .map(|line| line.id)
-                    .collect()
-            }
-            None => vec![],
-        };
+        if let Some((lo, hi)) = range {
+            self.buffer.check(lo, hi)?;
+        }
         let mut typist = self.typist.take().ok_or("Recursive use of :normal")?;
         if let Some((row, col)) = self.went.take() {
             // The command before this one has moved the cursor.
             self.buffer.focus(row);
             self.cursor = col.unwrap_or_else(|| self.first_text());
         }
-        if range.is_some() {
+        if let Some(rows) = range {
             self.typist = Some(typist);
-            return self.type_in_lines(keys, !plain, ids, out);
+            return self.type_in_lines(keys, !plain, rows, out);
         }
         let held = self.buffer.hold(true);
         typist.type_keys(self, keys, self.in_global, !plain, out);
@@ -1139,38 +1253,34 @@ impl Editor {
         self.typed = true;
         self.checkpoint()
     }
-    /// Type keys at the start of each of some lines.
+    /// Type keys at the start of each of some lines. Measured: Vim counts them, wherever the
+    /// keys leave the lines that they had at first.
     pub(crate) fn type_in_lines(
         &mut self,
         keys: &[u8],
         mapped: bool,
-        ids: Vec<u64>,
+        (from, to): (usize, usize),
         out: &mut dyn Write,
     ) -> Result<()> {
         let mut typist = self.typist.take().ok_or("Recursive use of :normal")?;
         let held = self.buffer.hold(true);
-        let mut hint = 0;
-        let mut ids = ids.into_iter();
-        while let Some(id) = ids.next() {
-            let Some(row) = self.buffer.position_near(id, hint) else {
-                continue;
-            };
-            hint = row;
-            self.buffer.focus(row);
+        for row in from..=to {
+            self.buffer.focus(row.min(self.buffer.len()));
             typist.type_keys(self, keys, true, mapped, out);
-            if self.quit || crate::interrupted() {
+            if self.quit || self.aborted || crate::interrupted() {
                 break;
             }
             if self.waits() {
-                let rest = ids.collect();
-                self.later
-                    .push_back(super::commands::Later::Normal(keys.to_vec(), mapped, rest));
+                let rest = super::commands::Later::Normal(keys.to_vec(), mapped, (row + 1, to));
+                self.later.push_back(rest);
                 break;
             }
         }
         self.buffer.hold(held);
         self.typist = Some(typist);
         self.typed = true;
+        // The keys said what there is to say about each line.
+        self.quiet = !self.in_global;
         self.checkpoint()
     }
 
@@ -1330,7 +1440,7 @@ impl Editor {
             }
         }
         self.buffer.focus(dot);
-        self.typed = true;
+        (self.typed, self.refitted) = (true, true);
         Ok(())
     }
 
@@ -1378,8 +1488,8 @@ impl Editor {
         out.write_all(&text).map_err(|_| WRITE)
     }
 
-    fn show_marks(&self, names: &[u8], out: &mut dyn Write) -> Result<()> {
-        writeln!(out, "mark line  col file/text").map_err(|_| WRITE)?;
+    fn show_marks(&mut self, names: &[u8], out: &mut dyn Write) -> Result<()> {
+        let mut list = vec![];
         let order = (b"'".iter().copied())
             .chain(b'a'..=b'z')
             .chain(b'A'..=b'Z')
@@ -1402,9 +1512,14 @@ impl Editor {
             let mut text = format!(" {} {row:6} {col:4} ", char::from(name)).into_bytes();
             text.extend_from_slice(&shown[..end.unwrap_or(shown.len())]);
             text.push(b'\n');
-            out.write_all(&text).map_err(|_| WRITE)?;
+            list.extend(text);
         }
-        Ok(())
+        if list.is_empty() && !names.is_empty() {
+            self.detail = names.to_vec();
+            return Err("No such mark");
+        }
+        let list = [b"mark line  col file/text\n", &list[..]].concat();
+        out.write_all(&list).map_err(|_| WRITE)
     }
 
     fn delete_marks(&mut self, args: &[u8], all: bool) -> Result<()> {
@@ -1459,7 +1574,7 @@ impl Editor {
             let Some(to) = count.filter(|_| s.is_empty()) else {
                 return Err(self.blame(s, "Trailing characters"));
             };
-            if to > self.buffer.made() {
+            if to > 0 && !self.buffer.has_change(to) {
                 return Err(self.blame(args, "Undo number not found"));
             }
             return self.go_to_change(to);
