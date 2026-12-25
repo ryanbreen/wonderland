@@ -27,7 +27,7 @@ use std::{
     fs::File,
     io,
     os::{
-        fd::{AsFd, AsRawFd},
+        fd::{AsFd, AsRawFd, BorrowedFd},
         unix::process::ExitStatusExt,
     },
     process::ExitStatus,
@@ -469,7 +469,18 @@ impl Terminal {
     }
     fn set_modes(&self, modes: Option<Termios>) {
         if let (Some(file), Some(modes)) = (&self.file, modes) {
-            let _ = set_terminal_attributes(file.as_fd(), TCSADRAIN, &modes);
+            let _ = change_modes(file.as_fd(), &modes);
+        }
+    }
+}
+
+/// Give the terminal other modes once it has shown what was written. A child that ends
+/// during that wait interrupts it, and the modes still have to change.
+pub fn change_modes(terminal: BorrowedFd<'_>, modes: &Termios) -> io::Result<()> {
+    loop {
+        match set_terminal_attributes(terminal, TCSADRAIN, modes) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            result => return result,
         }
     }
 }
