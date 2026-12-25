@@ -53,6 +53,64 @@ fn incomplete_or_conflicting_framing() {
     }
 }
 
+/// Old servers and small devices send such headers.
+#[test]
+fn headers_with_other_lines_than_the_standard_has() {
+    let read = |text: &str, form| {
+        let mut wire = text.as_bytes();
+        let reply = match form {
+            1 => Response::read(&mut wire, false, io::sink()),
+            _ => Response::read_switch(&mut wire, false, &mut Vec::new()),
+        }?;
+        let x = reply
+            .header(b"X")
+            .map(|x| String::from_utf8(x.to_vec()).unwrap());
+        let (status, mut body) = (reply.status, Vec::new());
+        reply.copy_body(&mut wire, &mut body)?;
+        Ok((status, x, String::from_utf8(body).unwrap()))
+    };
+    for form in [1, 2] {
+        for (text, status, x) in [
+            ("200 OK\nX: a\nContent-Length: 2\n\nok", 200, Some("a")),
+            (
+                "200 OK\nTransfer-Encoding: chunked\n\n2\nok\n0\n\n",
+                200,
+                None,
+            ),
+            (
+                "200 OK\r\nX: a\r\n\t b \r\nContent-Length: 2\r\n\r\nok",
+                200,
+                Some("a b"),
+            ),
+            (
+                "200 OK\r\nX : a\rb\r\nY Z: c\r\nContent-Length : 2\r\n\r\nok",
+                200,
+                Some("a\rb"),
+            ),
+            ("999 No\r\nContent-Length: 2\r\n\r\nok", 999, None),
+        ] {
+            let reply: io::Result<_> = read(&format!("HTTP/1.1 {text}"), form);
+            let wanted = (status, x.map(str::to_string), "ok".to_string());
+            assert_eq!(reply.unwrap(), wanted, "{text}");
+        }
+        assert!(read("HTTP/1.1 200 OK\r\nX: \0\r\n\r\n", form).is_err());
+    }
+    // wget takes these too, and curl does not.
+    for text in [
+        "Broken line\r\nContent-Length: 2",
+        "Content-Length: -1",
+        "Transfer-Encoding: identity",
+    ] {
+        let text = format!("HTTP/1.1 200 OK\r\n{text}\r\n\r\nok");
+        assert_eq!(read(&text, 1).unwrap().2, "ok");
+    }
+    let broken = "HTTP/1.1 200 OK\r\nBroken line\r\n\r\n";
+    assert!(read(broken, 2).is_err());
+    let steers = "HTTP/1.1 200 OK\r\nX: \x1b[2K\r\nContent-Length: 2\r\n\r\nok";
+    assert!(read(steers, 1).is_err());
+    assert!(read(steers, 2).is_ok());
+}
+
 #[test]
 fn requests_reject_added_lines() {
     use super::Request;
