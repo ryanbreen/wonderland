@@ -3,6 +3,7 @@ mod examine;
 mod inside;
 mod patterns;
 
+use bu_bytes::Charset;
 use bu_magic::{patterns::Patterns, Limits, Tests};
 use bu_opt::{Arg, Spec};
 use std::{
@@ -273,6 +274,10 @@ impl Settings {
         }
         Ok(())
     }
+    /// A name as it is shown in this locale, and its width in columns.
+    fn label(&self, name: &OsStr) -> (Vec<u8>, usize) {
+        label(name, Charset::of_locale(), self.raw)
+    }
     /// Escape each byte that is not printing ASCII. What a file holds is shown so.
     fn escaped(&self, text: Vec<u8>) -> Vec<u8> {
         if self.raw {
@@ -391,7 +396,7 @@ fn group(
 ) -> io::Result<bool> {
     let widths = names
         .iter()
-        .map(|name| label(name.as_ref(), settings.raw).1);
+        .map(|name| settings.label(name.as_ref()).1);
     let widest = widths.max().unwrap_or(0);
     let mut failed = false;
     for name in names {
@@ -407,7 +412,7 @@ fn answer(
     out: &mut impl Write,
 ) -> io::Result<bool> {
     let (text, failed) = examine::describe(settings, name);
-    let (label, width) = label(name, settings.raw);
+    let (label, width) = settings.label(name);
     // A name of combining marks has no width, and still has a label.
     if !settings.brief && (widest != 0 || !label.is_empty()) {
         out.write_all(if name == "-" { b"/dev/stdin" } else { &label })?;
@@ -427,7 +432,7 @@ fn answer(
     // The names and link targets in an answer are shown like labels, unless
     // the answer has a byte that is not UTF-8.
     let text = match std::str::from_utf8(&text) {
-        Ok(text) => self::label(text.as_ref(), settings.raw).0,
+        Ok(text) => settings.label(text.as_ref()).0,
         Err(_) => settings.escaped(text),
     };
     out.write_all(&text)?;
@@ -448,11 +453,20 @@ fn octal(byte: u8, plain: bool, out: &mut impl Write) -> io::Result<()> {
 
 /// A name as it is shown, and its width in columns. A byte that is not UTF-8
 /// counts four columns, the size of its escape, even when it is shown raw.
-fn label(name: &OsStr, raw: bool) -> (Vec<u8>, usize) {
+/// In the C locale that is every byte outside ASCII.
+fn label(name: &OsStr, charset: Charset, raw: bool) -> (Vec<u8>, usize) {
     let mut shown = Vec::with_capacity(name.len());
     let mut width = 0;
+    let foreign = |c: char| charset == Charset::Bytes && !c.is_ascii();
     for chunk in name.as_bytes().utf8_chunks() {
         for c in chunk.valid().chars() {
+            if foreign(c) {
+                for &b in c.encode_utf8(&mut [0; 4]).as_bytes() {
+                    octal(b, raw, &mut shown).expect("a vector takes every write");
+                    width += 4;
+                }
+                continue;
+            }
             let columns = bu_locale::wcwidth(c);
             let plain = bu_locale::Class::Print.matches(c);
             let mut bytes = [0; 4];
@@ -475,8 +489,12 @@ fn label(name: &OsStr, raw: bool) -> (Vec<u8>, usize) {
 #[test]
 fn bad_bytes_in_a_name_are_escaped_and_counted() {
     let name = OsStr::from_bytes(b"caf\xc3\xa9\t\xff");
-    assert_eq!(label(name, false), (b"caf\xc3\xa9\\011\\377".to_vec(), 12));
-    assert_eq!(label(name, true), (name.as_bytes().to_vec(), 9));
+    let shown = |charset, raw| label(name, charset, raw);
+    let (utf8, c) = (Charset::Utf8, Charset::Bytes);
+    assert_eq!(shown(utf8, false), (b"caf\xc3\xa9\\011\\377".to_vec(), 12));
+    assert_eq!(shown(utf8, true), (name.as_bytes().to_vec(), 9));
+    assert_eq!(shown(c, false), (br"caf\303\251\011\377".to_vec(), 19));
+    assert_eq!(shown(c, true), (name.as_bytes().to_vec(), 15));
 }
 
 #[test]

@@ -77,18 +77,25 @@ struct Member {
     dos: u32,
 }
 
-/// APPNOTE §4.4.6, MS-DOS local date and time, in two-second units.
+/// APPNOTE §4.4.6, MS-DOS local date and time, in two-second units. Some programs write no
+/// date at all, or one that no calendar has. A day, an hour, a minute, or a second too many
+/// goes on into the next, day 0 is the day before the first, month 13 is that of January
+/// after, and any other month that is none is January.
 fn dos_time(d: u32, zone: &Zone) -> Option<Timestamp> {
-    let date = format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-        1980 + (d >> 25),
-        (d >> 21) & 15,
-        (d >> 16) & 31,
-        (d >> 11) & 31,
-        (d >> 5) & 63,
-        (d & 31) * 2
-    );
-    zone.parse(&date, Timestamp::new(0, 0).ok()?).ok()
+    let (year, month) = match (d >> 21) & 15 {
+        13 => (1981 + (d >> 25), 1),
+        month @ 1..=12 => (1980 + (d >> 25), month),
+        _ => (1980 + (d >> 25), 1),
+    };
+    let first = format!("{year:04}-{month:02}-01 00:00:00");
+    let first = Zone::utc().parse(&first, Timestamp::new(0, 0).ok()?).ok()?;
+    let [day, hour, minute, second] = [d >> 16, d >> 11, d >> 5, d << 1].map(i64::from);
+    let clock = (hour & 31) * 3600 + (minute & 63) * 60 + (second & 62);
+    let wall = first.seconds() + ((day & 31) - 1) * 86400 + clock;
+    // Of a time that the clock shows twice, in autumn, this is the second, and one that it
+    // skips, in spring, is an hour before the time that comes an hour later.
+    let later = zone.told(wall + 3600, None, &mut 0).ok()?;
+    Timestamp::new(later - 3600, 0).ok()
 }
 
 /// A time of 32 bits, §4.6, is signed: files can be older than 1970. From 2038 on, which the
@@ -200,3 +207,16 @@ fn line(out: &mut impl Write, data: &[u8]) -> Result<()> {
     writeln!(out)
 }
 
+
+#[test]
+fn a_time_that_the_clock_skips_or_shows_twice() {
+    let zone = Zone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+    let seconds = |month: u32, day: u32, hour: u32| {
+        let date = 46 << 25 | month << 21 | day << 16 | hour << 11 | 30 << 5;
+        dos_time(date, &zone).unwrap().seconds()
+    };
+    // 06:30 UTC, as Info-ZIP has it: in March there is no 02:30, and in November, 01:30 of
+    // standard time is the second.
+    assert_eq!(seconds(3, 8, 2), 1_772_951_400);
+    assert_eq!(seconds(11, 1, 1), 1_793_514_600);
+}

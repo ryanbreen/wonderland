@@ -348,12 +348,7 @@ fn archive(
 impl Member {
     /// The time to give the file.
     fn time(&self, zone: &Zone) -> Option<i64> {
-        if self.modified.is_some() || self.dos >> 16 != 0 {
-            return self.timestamp(zone).map(Timestamp::seconds);
-        }
-        // Some programs write no date at all. Month 0 is then the first one,
-        // and day 0 the day before it.
-        dos_time(self.dos | 1 << 21 | 1 << 16, zone).map(|t| t.seconds() - 86400)
+        self.timestamp(zone).map(Timestamp::seconds)
     }
 }
 

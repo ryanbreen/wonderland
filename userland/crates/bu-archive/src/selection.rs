@@ -32,7 +32,6 @@ impl Operand {
         &self.pattern.text
     }
 
-    /// Whether the name was said to be a pattern, or to be none.
     /// Whether this name, taken as it is, was perhaps meant as a pattern. A backslash
     /// says that the next character is none.
     pub fn looks_wild(&self) -> bool {
@@ -43,6 +42,7 @@ impl Operand {
         });
         self.wild().is_none() && bare.any(|c| b"*?[".contains(&c))
     }
+    /// Whether the name was said to be a pattern, or to be none.
     pub fn wild(&self) -> Option<bool> {
         self.pattern.flags.wild
     }
