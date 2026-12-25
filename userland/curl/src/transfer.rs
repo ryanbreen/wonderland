@@ -102,6 +102,7 @@ pub(crate) fn transport(e: io::Error) -> Error {
         return match broken {
             Malformed::Start => (1, "Unsupported HTTP/1 subversion in response"),
             Malformed::Colon => (8, "Header without colon"),
+            Malformed::Null => (8, "Nul byte in header"),
             Malformed::Length => (8, "Invalid Content-Length: value"),
         };
     }

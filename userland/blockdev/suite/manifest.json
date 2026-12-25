@@ -47,6 +47,70 @@
       ],
       "fixture": "disk",
       "source": "gnu"
+    },
+    {
+      "id": "size-of-a-file",
+      "argv": [
+        "-v",
+        "--getsz",
+        "-q",
+        "--getsz",
+        "image"
+      ],
+      "fixture": "image",
+      "source": "gnu"
+    },
+    {
+      "id": "setrw",
+      "argv": [
+        "-v",
+        "--setrw",
+        "image"
+      ],
+      "fixture": "image",
+      "source": "gnu"
+    },
+    {
+      "id": "the-first-failure-ends-it",
+      "argv": [
+        "--getsz",
+        "--getss",
+        "--getsz",
+        "image",
+        "image"
+      ],
+      "fixture": "image",
+      "source": "gnu"
+    },
+    {
+      "id": "wrong-number",
+      "argv": [
+        "--setra",
+        "8k",
+        "image"
+      ],
+      "fixture": "image",
+      "source": "gnu"
+    },
+    {
+      "id": "missing",
+      "argv": [
+        "--getsz",
+        "missing",
+        "image"
+      ],
+      "fixture": "image",
+      "source": "gnu"
+    },
+    {
+      "id": "report-missing",
+      "argv": [
+        "--report",
+        "missing",
+        "image"
+      ],
+      "fixture": "image",
+      "source": "gnu"
     }
   ]
 }

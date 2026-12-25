@@ -99,6 +99,8 @@
     {"id": "level-21", "argv": ["--ultra", "-21", "-c"], "source": "gnu", "cross_decode": true},
     {"id": "mapped", "argv": ["--mmap-dict", "-3", "-c"], "source": "gnu", "cross_decode": true},
     {"id": "unmapped", "argv": ["-D", "b", "--no-mmap-dict", "-dc", "nothere"], "source": "gnu", "fixture": "bench"},
+    {"id": "plain-literals", "argv": ["-5", "--no-compress-literals", "-c"], "source": "gnu", "cross_decode": true},
+    {"id": "packed-literals", "argv": ["--fast=2", "--compress-literals", "-c"], "source": "gnu", "cross_decode": true},
     {"id": "train", "argv": ["-qq", "--train", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "s12", "-o", "dict"], "source": "gnu", "fixture": "samples"},
     {"id": "train-block", "argv": ["-qq", "-B64", "--train", "text", "--maxdict=1KB", "--dictID=77"], "source": "gnu", "fixture": "bench"},
     {"id": "train-cover", "argv": ["-qq", "--train-cover=k=64,d=8,steps=4,split=80,shrink=2", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "s12"], "source": "gnu", "fixture": "samples"},

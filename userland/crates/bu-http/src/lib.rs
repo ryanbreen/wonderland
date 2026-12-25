@@ -149,6 +149,8 @@ pub enum Malformed {
     Start,
     /// A line of the header has no colon.
     Colon,
+    /// A line holds a null character.
+    Null,
     /// The length of the body is not a number, or there are two of them.
     Length,
 }
@@ -172,7 +174,8 @@ impl From<Malformed> for io::Error {
 fn line(input: &mut impl BufRead, budget: &mut u64) -> io::Result<Vec<u8>> {
     Ok(ended(input, budget)?.0)
 }
-/// A line and its end, which can be a line feed alone (RFC 9112 section 2.2).
+/// A line, which can hold any character but a null, and its end, which can be a line feed
+/// alone (RFC 9112 section 2.2).
 fn ended(input: &mut impl BufRead, budget: &mut u64) -> io::Result<(Vec<u8>, &'static [u8])> {
     let mut row = Vec::new();
     *budget -= input.take(*budget).read_until(10, &mut row)? as u64;
@@ -187,8 +190,8 @@ fn ended(input: &mut impl BufRead, budget: &mut u64) -> io::Result<(Vec<u8>, &'s
         false => b"\n",
     };
     row.truncate(row.len() - end.len());
-    if row.iter().any(|b| b.is_ascii_control() && *b != 9) {
-        return Err(bad());
+    if row.contains(&0) {
+        return Err(Malformed::Null.into());
     }
     Ok((row, end))
 }
@@ -312,11 +315,19 @@ impl Response {
         form: Form,
         mut display: impl FnMut(&[u8], &[u8]) -> io::Result<()>,
     ) -> io::Result<Self> {
+        let old = matches!(form, Form::One | Form::Switch);
+        // wget refuses what could steer a terminal, as CVE-2004-1488 did.
+        let steady = |row: &[u8]| {
+            let steers = |b: &u8| b.is_ascii_control() && !b"\t\r".contains(b);
+            match form == Form::One && row.iter().any(steers) {
+                true => Err(bad()),
+                false => Ok(()),
+            }
+        };
         let mut budget = 65536;
         loop {
             let (first, end) = ended(input, &mut budget)?;
             let (name, rest) = url::split(&first, b' ');
-            let old = matches!(form, Form::One | Form::Switch);
             let version = match name {
                 b"HTTP/3" if form == Form::Three => "3",
                 b"HTTP/2" if form == Form::Two => "2",
@@ -329,47 +340,53 @@ impl Response {
             }
             let status = number(&rest[..3], 10).map_err(|_| Malformed::Start)? as u16;
             let switched = status == 101;
-            // There are servers with a status from 600 on.
+            // Some servers refuse with a status of their own, such as 999.
             if status < 100 || switched && form != Form::Switch {
                 return Err(Malformed::Start.into());
             }
+            steady(&first)?;
             display(&first, end)?;
             let mut fields: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-            let mut length = None;
-            let mut chunked = false;
             loop {
                 let (row, end) = ended(input, &mut budget)?;
+                steady(&row)?;
                 if row.is_empty() {
                     display(&row, end)?;
                     break;
                 }
-                // A line that starts with a blank goes on with the field before it (RFC 9112
-                // section 5.2), but no such line may say where the body ends.
-                if matches!(row.first(), Some(b' ' | b'\t')) {
-                    let (key, value) = fields.last_mut().ok_or_else(bad)?;
-                    let frames = [&b"content-length"[..], b"transfer-encoding"];
-                    if frames.iter().any(|name| key.eq_ignore_ascii_case(name)) {
-                        return Err(bad());
+                match fields.last_mut() {
+                    // The rest of a folded value (RFC 9112 section 5.2).
+                    Some((key, value)) if old && matches!(row[0], b' ' | b'\t') => {
+                        // curl does not take one that says where the body ends.
+                        let frames = [&b"content-length"[..], b"transfer-encoding"];
+                        let frame = frames.iter().any(|name| key.eq_ignore_ascii_case(name));
+                        if frame && form == Form::Switch {
+                            return Err(bad());
+                        }
+                        if !value.is_empty() {
+                            value.push(b' ');
+                        }
+                        value.extend(row.trim_ascii());
                     }
-                    display(&row, end)?;
-                    if !value.is_empty() {
-                        value.push(b' ');
-                    }
-                    value.extend(row.trim_ascii());
-                    continue;
+                    _ => match field(&row) {
+                        Ok((key, value)) => fields.push((key.to_vec(), value.to_vec())),
+                        // wget reads on after a line that is no field.
+                        Err(_) if form == Form::One => {}
+                        Err(e) => return Err(e),
+                    },
                 }
-                let (key, value) = match field(&row) {
-                    // As in the reference of wget, such a line is nothing.
-                    Err(_) if form == Form::One => {
-                        display(&row, end)?;
-                        continue;
-                    }
-                    own => own?,
-                };
                 display(&row, end)?;
+            }
+            let mut length = None;
+            let mut chunked = false;
+            for (key, value) in &fields {
                 if key.eq_ignore_ascii_case(b"content-length") {
                     for n in value.split(|&b| b == b',') {
-                        let len = number(n.trim_ascii(), 10).map_err(|_| Malformed::Length)?;
+                        let len = match number(n.trim_ascii(), 10) {
+                            // Some servers tell an unknown length as -1.
+                            Err(_) if form == Form::One => continue,
+                            len => len.map_err(|_| Malformed::Length)?,
+                        };
                         if length.replace(len).is_some_and(|x| x != len) {
                             return Err(Malformed::Length.into());
                         }
@@ -377,12 +394,14 @@ impl Response {
                 }
                 if key.eq_ignore_ascii_case(b"transfer-encoding") {
                     let plain = value.eq_ignore_ascii_case(b"chunked");
+                    if form == Form::One && value.eq_ignore_ascii_case(b"identity") {
+                        continue;
+                    }
                     if form != Form::Switch && (chunked || !plain) {
                         return Err(bad());
                     }
                     chunked = true
                 }
-                fields.push((key.to_vec(), value.to_vec()));
             }
             let named = |(name, _): &&(Vec<u8>, Vec<u8>)| {
                 chunked && name.eq_ignore_ascii_case(b"transfer-encoding")

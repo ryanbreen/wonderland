@@ -1,10 +1,11 @@
 //! Inverse of Pavlov's range decoder. The interval's low endpoint has
 //! an extra carry bit. Delay publishing a byte while a carry could
 //! propagate through the following run of FF bytes.
-use super::{container::*, model::*, *};
+use super::{container::*, model::*, pool::Pool, *};
 use io::{BufReader, Result};
 mod finder;
 mod parser;
+mod quick;
 use finder::Finder;
 use parser::Parser;
 
@@ -38,6 +39,9 @@ impl Range {
             self.run += 1
         }
         self.low = ((self.low as u32) << 8) as u64;
+    }
+    fn len(&self) -> usize {
+        self.bytes.len() + self.run
     }
     fn finish(&mut self) {
         for _ in 0..5 {
@@ -82,6 +86,8 @@ fn symbol(
     model.token(bits, state, pos, prev, predict, t)?;
     Ok(())
 }
+/// The bytes to read at once.
+const FILL: usize = 2 * MIB;
 // Retain at most the preset dictionary plus one LZMA2 packet of lookahead.
 // Preserve the four position bits across a dictionary slide.
 struct Source<R> {
@@ -93,6 +99,8 @@ struct Source<R> {
     filters: Vec<(usize, [u8; 256])>,
     check: decoder::Check,
     idle: bool,
+    // Whether the input has ended.
+    dry: bool,
 }
 impl<R: Read> Source<R> {
     fn new(r: R, o: Options) -> Self {
@@ -109,11 +117,20 @@ impl<R: Read> Source<R> {
                 .map(|d| (d, [0; 256]))
                 .collect(),
             idle: false,
+            dry: false,
             check: decoder::Check::new(if o.format == Format::Raw || o.format == Format::Lzma {
                 0
             } else {
                 o.check
             }),
+        }
+    }
+    // As many bytes as there can be, once the first ones are read.
+    fn most(&self) -> usize {
+        if self.base == 0 && self.dry {
+            self.data.len()
+        } else {
+            usize::MAX
         }
     }
     fn fill(&mut self) -> Result<bool> {
@@ -130,9 +147,10 @@ impl<R: Read> Source<R> {
         let result = self
             .r
             .by_ref()
-            .take(2 * MIB as u64)
+            .take(FILL as u64)
             .read_to_end(&mut self.data);
         self.idle = result.is_err();
+        self.dry = result.as_ref().is_ok_and(|&n| n < FILL);
         if let Err(e) = result {
             if e.kind() != io::ErrorKind::TimedOut || self.at == self.data.len() {
                 return Err(e);
@@ -159,17 +177,16 @@ fn legacy(input: impl Read, w: &mut impl Write, o: Options) -> Result<()> {
         w.write_all(&u64::MAX.to_le_bytes())?;
     }
     let mut source = Source::new(input, o);
-    let mut parser = Parser::new(o)?;
+    let mut more = source.fill()?;
+    let mut parser = Parser::new(o, source.most())?;
     let mut rc = Range::new();
-    while source.fill()? {
-        if source.base == 0 && source.at == 0 && parser.finder.automatic_tree {
-            parser.finder.tree = source.data.len() > 65536;
-        }
+    while more {
         source.at = parser.parse(&mut rc, &source.data, source.at, source.base)?;
-        if rc.bytes.len() >= 65536 {
+        if rc.len() >= PACKET {
             w.write_all(&rc.bytes)?;
             rc.bytes.clear()
         }
+        more = source.fill()?;
     }
     symbol(
         &mut parser.model,
@@ -183,11 +200,15 @@ fn legacy(input: impl Read, w: &mut impl Write, o: Options) -> Result<()> {
     w.write_all(&rc.bytes)
 }
 
+/// What a packet has before it ends. It can have 64 KiB, and a search adds
+/// less than 7 bytes for each one that it covers, as no bit takes more than 6.
+const PACKET: usize = (64 << 10) - 7 * finder::HORIZON;
+
 // LZMA2 packet limits and controls from the LZMA2 format article.
 // Leave headroom for a complete parser step and range finalization.
 fn chunks(input: impl Read, w: &mut impl Write, o: Options) -> Result<(usize, usize, Vec<u8>)> {
     let mut src = Source::new(input, o);
-    let mut parser = Parser::new(o)?;
+    let mut parser = None;
     let mut props = true;
     let mut packed = 0;
     loop {
@@ -205,9 +226,10 @@ fn chunks(input: impl Read, w: &mut impl Write, o: Options) -> Result<(usize, us
         }
         let first = packed == 0;
         let start = src.at;
-        if first && parser.finder.automatic_tree {
-            parser.finder.tree = src.data.len() > 65536;
-        }
+        let parser = match &mut parser {
+            Some(parser) => parser,
+            none => none.insert(Parser::new(o, src.most())?),
+        };
         let mut rc = Range::new();
         let store = parser.finder.incompressible(&src.data, start, src.base);
         if store {
@@ -226,7 +248,7 @@ fn chunks(input: impl Read, w: &mut impl Write, o: Options) -> Result<(usize, us
                 finder.walk::<false>(&src.data, at, pos, head);
             }
         } else {
-            while src.at < src.data.len() && rc.bytes.len() + rc.run < 60 * 1024 {
+            while src.at < src.data.len() && rc.len() < PACKET {
                 src.at = parser.parse(&mut rc, &src.data, src.at, src.base)?;
             }
             rc.finish();
@@ -343,45 +365,44 @@ pub fn write(input: impl Read, mut w: impl Write, o: Options, blocks: &[usize]) 
             count += 1;
         }
     } else {
+        type Packed = Result<(Vec<u8>, (usize, usize, Vec<u8>))>;
+        let encode = |data: Vec<u8>| -> Packed {
+            let mut bytes = vec![];
+            let stats = chunks(data.as_slice(), &mut bytes, o)?;
+            Ok((bytes, stats))
+        };
+        let mut put = |packed: Packed| -> Result<()> {
+            let (bytes, stats) = packed?;
+            let h = block_header(o, Some((stats.0, stats.1)));
+            w.write_all(&h)?;
+            w.write_all(&bytes)?;
+            count += 1;
+            trailer(&mut w, &mut records, h.len(), stats)
+        };
         let workers = o.workers();
-        while !r.fill_buf()?.is_empty() {
-            std::thread::scope(|scope| -> Result<()> {
-                let mut jobs = vec![];
-                for _ in 0..workers {
-                    let mut data = vec![];
-                    r.by_ref().take(split.next()).read_to_end(&mut data)?;
-                    if data.is_empty() {
-                        break;
+        // One block waits, so that no thread does, unless it is a large one.
+        let most = workers + usize::from(workers > 1 && o.block() <= 32 * MIB);
+        std::thread::scope(|scope| -> Result<()> {
+            let mut pool = Pool::new(scope, workers, &encode);
+            loop {
+                let last = r.fill_buf()?.is_empty();
+                while last || pool.waiting() >= most {
+                    match pool.next()? {
+                        Some(packed) => put(packed)?,
+                        None => return Ok(()),
                     }
-                    let encode = move || {
-                        let mut bytes = vec![];
-                        let stats = chunks(data.as_slice(), &mut bytes, o)?;
-                        Ok::<_, io::Error>((bytes, stats))
-                    };
-                    if jobs.is_empty() && (workers == 1 || r.fill_buf()?.is_empty()) {
-                        let (bytes, stats) = encode()?;
-                        let h = block_header(o, Some((stats.0, stats.1)));
-                        w.write_all(&h)?;
-                        w.write_all(&bytes)?;
-                        trailer(&mut w, &mut records, h.len(), stats)?;
-                        count += 1;
-                        break;
-                    }
-                    jobs.push(std::thread::Builder::new().spawn_scoped(scope, encode)?);
                 }
-                for job in jobs {
-                    let (bytes, stats) = job
-                        .join()
-                        .map_err(|_| error("Compression worker failed"))??;
-                    let h = block_header(o, Some((stats.0, stats.1)));
-                    w.write_all(&h)?;
-                    w.write_all(&bytes)?;
-                    trailer(&mut w, &mut records, h.len(), stats)?;
-                    count += 1;
+                let size = split.next();
+                let mut data = Vec::with_capacity((size as usize).min(32 * MIB));
+                r.by_ref().take(size).read_to_end(&mut data)?;
+                // A single block needs no thread.
+                if workers == 1 || pool.waiting() == 0 && r.fill_buf()?.is_empty() {
+                    put(encode(data))?;
+                } else {
+                    pool.submit(data)?;
                 }
-                Ok(())
-            })?;
-        }
+            }
+        })?;
     }
     end(&mut w, o.check, count, &records)
 }
@@ -390,10 +411,11 @@ fn early_match_indexes_only_the_consumed_prefix() {
     let mut data: Vec<u8> = (0..70).collect();
     data.extend_from_within(..9);
     data.extend(100..=250);
-    let mut parser = Parser::new(Options::default()).unwrap();
+    let mut parser = Parser::new(Options::default(), usize::MAX).unwrap();
     parser.finder.tree = true;
     parser.finder.nice = 8;
-    let mut expected = Finder::new(Options::default());
+    parser.soon = 256;
+    let mut expected = Finder::new(Options::default(), usize::MAX);
     expected.tree = true;
     expected.nice = 8;
     let mut start = 0;
@@ -417,8 +439,9 @@ fn early_match_indexes_only_the_consumed_prefix() {
 fn match_crossing_the_lookahead_is_kept() {
     let mut data: Vec<u8> = (0..250).collect();
     data.extend_from_within(..32);
-    let mut parser = Parser::new(Options::default()).unwrap();
+    let mut parser = Parser::new(Options::default(), usize::MAX).unwrap();
     parser.finder.tree = true;
+    parser.soon = 256;
     let end = parser.parse(&mut Range::new(), &data, 0, 0).unwrap();
     assert_eq!(end, data.len());
     assert!(matches!(parser.tokens.first(), Some(Token::Match(250, 32))));
@@ -430,7 +453,7 @@ fn distant_match_can_resume_after_one_different_byte() {
     data[..12].copy_from_slice(b"abcdX1234567");
     data[8180..8183].copy_from_slice(b"abc");
     data.extend_from_slice(b"abcdY1234567");
-    let mut parser = Parser::new(Options::default()).unwrap();
+    let mut parser = Parser::new(Options::default(), usize::MAX).unwrap();
     parser.finder.tree = true;
     parser.state.reps[0] = 12;
     for i in 0..8192 {
@@ -454,7 +477,7 @@ fn distant_match_can_resume_after_one_different_byte() {
 #[test]
 fn short_prefixes_do_not_exhaust_the_long_match_budget() {
     let data = b"abcde\xff!abcdX!abcY!abcde\xff";
-    let mut finder = Finder::new(Options::default());
+    let mut finder = Finder::new(Options::default(), usize::MAX);
     finder.tree = true;
     finder.depth = 1;
     let at = data.len() - 6;
@@ -470,7 +493,7 @@ fn tree_orders_suffixes_at_word_and_tail_mismatches() {
     // when a later byte orders the opposite way from the first mismatch.
     for prefix in [3, 7, 8, 15, 16, 21] {
         let mut data = Vec::new();
-        let mut finder = Finder::new(Options::default());
+        let mut finder = Finder::new(Options::default(), usize::MAX);
         finder.tree = true;
         for b in [1u8, 3, 2, 2, 1, 3] {
             let at = data.len();
@@ -494,14 +517,15 @@ fn tree_keeps_neighbours_of_a_replaced_suffix() {
     // The newer "aaaa" replaces the older root at the nice length.
     // "aaab" must remain reachable through the root's right subtree.
     let data = b"aaabXaaaaYaaaaZaaab";
-    let mut finder = Finder::new(Options {
+    let options = Options {
         search: Search {
             finder: Some(FinderKind::Bt2),
             nice: 4,
             ..Search::default()
         },
         ..Options::default()
-    });
+    };
+    let mut finder = Finder::new(options, usize::MAX);
     for at in 0..=15 {
         finder.index::<true>(data, at, at);
     }

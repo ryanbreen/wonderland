@@ -77,6 +77,8 @@ pub struct Options {
     pub job: usize,
     pub workers: usize,
     pub rsyncable: bool,
+    /// Store literals as they are.
+    pub plain: bool,
     pub adapt: Option<(i32, i32)>,
     pub long: Option<u32>,
     pub memory: u64,
@@ -237,6 +239,8 @@ Frames:
       --size-hint=N          the likely size of standard input
       --target-compressed-block-size=N
                              aim for blocks of N bytes
+      --[no-]compress-literals
+                             compress what does not repeat (the default)
   -MN, --memory=N            memory limit for -d (default 128MiB)
 
 Messages:
@@ -433,6 +437,7 @@ impl Options {
             job: 0,
             workers: (cores(true) / 4).clamp(1, 4),
             rsyncable: false,
+            plain: false,
             adapt: None,
             long: None,
             memory: 0,
@@ -577,6 +582,9 @@ impl Options {
                 // The reference takes any other word for physical.
                 (b"--auto-threads", _) => logical = text()? == "logical",
                 (b"--rsyncable", None) => o.rsyncable = true,
+                // This is what every level does.
+                (b"--compress-literals", None) => o.plain = false,
+                (b"--no-compress-literals", None) => o.plain = true,
                 (b"--check", None) => o.check = true,
                 (b"--no-check", None) => o.check = false,
                 (b"--content-size", None) => o.store_size = true,
@@ -646,7 +654,7 @@ impl Options {
             };
         }
         if single {
-            o.workers = 1;
+            o.workers = 0;
         }
         if let Some(train) = &mut o.train {
             train.size = size.unwrap_or(train.size);
@@ -751,7 +759,10 @@ impl Options {
             Some((low, high)) => self.level.clamp(low, high),
             None => self.level,
         };
-        let mut s = Settings::new(level, size.or(self.size_hint));
+        // The tables have to hold the dictionary too.
+        let more = dictionary.map_or(0, |d| d.len() as u64);
+        let hint = size.or(self.size_hint).map(|n| n.saturating_add(more));
+        let mut s = Settings::new(level, hint);
         s.size = size;
         s.checksum = self.check;
         s.store_size = self.store_size;
@@ -761,6 +772,7 @@ impl Options {
         s.job = self.job;
         s.block = self.block;
         s.rsyncable = self.rsyncable;
+        s.plain = self.plain;
         s.adapt = self.adapt.map(|(low, high)| (level, low, high));
         if self.adapt.is_some() {
             s.params.window = 23;

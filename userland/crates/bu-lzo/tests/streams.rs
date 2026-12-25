@@ -1,6 +1,6 @@
 //! Hand-built blocks for each rule of docs/lzop-format.md. reference.py has
 //! the same cases run by the reference.
-use bu_lzo::{compress, decompress, After, Error, Reader, Sums, Work, WINDOW};
+use bu_lzo::{decompress, After, Error, Packer, Reader, Sums, Work, WINDOW};
 
 const END: [u8; 3] = [0x11, 0, 0];
 
@@ -132,7 +132,7 @@ fn distance_stays_in_the_block() {
 #[test]
 fn every_cut_fails() {
     let plain = [noise(300), b"abcabcabcabc".repeat(50), noise(90)].concat();
-    let packed = compress(&plain, 9).unwrap();
+    let packed = Packer::new(9).pack(&plain).map(<[u8]>::to_vec).unwrap();
     let mut out = vec![0; plain.len()];
     for end in 0..packed.len() {
         let cut = decompress(&packed[..end], &mut out, &mut Work::default());
@@ -143,7 +143,7 @@ fn every_cut_fails() {
 #[test]
 fn work_is_bounded() {
     let plain = vec![7; 100_000];
-    let packed = compress(&plain, 1).unwrap();
+    let packed = Packer::new(1).pack(&plain).map(<[u8]>::to_vec).unwrap();
     let mut out = vec![0; plain.len()];
     let mut work = Work::default();
     decompress(&packed, &mut out, &mut work).unwrap();
@@ -158,7 +158,7 @@ fn work_is_bounded() {
 #[test]
 fn encoder_and_decoder_agree_at_every_edge() {
     let source = noise(70_000);
-    for level in [1, 5, 7, 9] {
+    for level in [1, 7, 8, 9] {
         for distance in [
             1,
             2,
@@ -183,11 +183,32 @@ fn encoder_and_decoder_agree_at_every_edge() {
                     }
                     plain.extend(&source[60_000..60_000 + trailing]);
                     plain.extend([0; 600]);
-                    let packed = compress(&plain, level).expect("the zeros shrink");
+                    let packed = Packer::new(level)
+                        .pack(&plain)
+                        .map(<[u8]>::to_vec)
+                        .expect("the zeros shrink");
                     assert!(decode(&[&packed], plain.len()).is_some_and(|got| got == plain));
                 }
             }
         }
+    }
+}
+
+/// Long repeats that differ late, so that a search which trusts the order of
+/// its tree has to have that order right.
+#[test]
+fn long_repeats_come_back() {
+    let source = noise(1 << 13);
+    let mut plain = Vec::new();
+    for pair in source.chunks_exact(2) {
+        let start = plain.len();
+        plain.extend(&source[..100 + usize::from(pair[0])]);
+        plain[start + usize::from(pair[0])] = pair[1] & 3;
+    }
+    plain.truncate(256 << 10);
+    for level in [1, 7, 8, 9] {
+        let packed = Packer::new(level).pack(&plain).map(<[u8]>::to_vec);
+        assert!(decode(&[&packed.unwrap()], plain.len()).is_some_and(|got| got == plain));
     }
 }
 

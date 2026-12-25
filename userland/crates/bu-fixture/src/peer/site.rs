@@ -181,6 +181,11 @@ fn page(path: &str, port: u16) -> Option<(&'static str, String)> {
              <a href=\"#top\">top</a> <a href=\"\">same</a> <a href=>none</a>\n\
              <form action=notes.txt></form> <form method=post action=\"far.html?a=1#b\"></form>\n",
         ),
+        // The first link leads to the second.
+        "/site/moved.html" => (
+            "text/html",
+            "<a href=\"/old\">1</a> <a href=\"/files/new.txt\">2</a>\n",
+        ),
         "/site/notes.txt" => ("text/plain", "notes\n"),
         "/site/style.css" => ("text/css", "body { background: url(back.png) }\n"),
         "/site/pic.png" => ("image/png", "pic\n"),

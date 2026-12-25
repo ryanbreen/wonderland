@@ -1,6 +1,6 @@
 //! Shortest path over a bounded lookahead. The model stays frozen while a
 //! segment is priced, so each price is computed once and then looked up.
-use super::{finder::length, *};
+use super::{finder::length, quick::Quick, *};
 
 // Linear interpolation between powers of two approximates -log2(p).
 // Prices use 64 units per bit. Trial symbols leave the model untouched.
@@ -180,6 +180,22 @@ fn literal<const LOG: bool>(table: &[u16; 768], byte: u8, predict: Option<u8>) -
     price
 }
 
+// Whether the repeat of one byte costs less than that byte as a literal.
+#[inline(never)]
+pub(super) fn again(model: &Model, state: &State, data: &[u8], at: usize) -> bool {
+    let (s, p) = (state.kind, at & model.pb_mask & 15);
+    let prev = if at == 0 { 0 } else { data[at - 1] };
+    let context = ((at & model.lp_mask) << model.lc) | (prev as usize >> (8 - model.lc));
+    let predict = (s >= 7).then(|| data[at - state.reps[0]]);
+    let byte = cost::<false>(model.is_match[s][p], 0)
+        + literal::<false>(&model.lit[context], data[at], predict);
+    let repeat = cost::<false>(model.is_match[s][p], 1)
+        + cost::<false>(model.rep[s][0], 1)
+        + cost::<false>(model.rep[s][1], 0)
+        + cost::<false>(model.long[s][p], 0);
+    repeat < byte
+}
+
 // How the cheapest path reaches a position. Its state follows from the
 // path's previous position, so keep only what a relaxation decides.
 #[derive(Clone, Copy)]
@@ -288,9 +304,12 @@ struct Here<'a> {
     room: usize,
 }
 pub(super) struct Parser {
+    quick: Option<Quick>,
     pub(super) finder: Finder,
     pub(super) model: Model,
     pub(super) state: State,
+    // What the first search covers.
+    pub(super) soon: usize,
     prices: Box<Prices>,
     costs: Vec<u32>,
     links: Vec<Link>,
@@ -298,11 +317,17 @@ pub(super) struct Parser {
     pub(super) tokens: Vec<Token>,
 }
 impl Parser {
-    pub(super) fn new(o: Options) -> Result<Self> {
+    /// The input has no more than `most` bytes.
+    pub(super) fn new(o: Options, most: usize) -> Result<Self> {
+        let quick = Quick::new(o, most);
+        // The quick mode has tables of its own.
+        let most = if quick.is_some() { 0 } else { most };
         Ok(Self {
-            finder: Finder::new(o),
+            quick,
+            finder: Finder::new(o, most),
             model: Model::new(o.prop, true)?,
             state: State::default(),
+            soon: 48,
             prices: Box::new(Prices::new()),
             costs: vec![],
             links: vec![],
@@ -319,6 +344,10 @@ impl Parser {
         start: usize,
         base: usize,
     ) -> Result<usize> {
+        if let Some(quick) = &mut self.quick {
+            let coder = (&mut self.model, &mut self.state);
+            return quick.parse(coder, (rc, PACKET), data, start, base);
+        }
         if self.finder.tree && self.finder.split {
             self.search::<true>(data, start, base);
         } else {
@@ -416,7 +445,7 @@ impl Parser {
         if two(data, p) != two(data, p - d) {
             return;
         }
-        let m = length(data, p, d, here.room - n - 1);
+        let m = length(data, p, d, (here.room - n - 1).min(MAX_LEN));
         let to = j + n + 1 + m;
         let mut price = price;
         let mut kind = here.kind;
@@ -452,7 +481,9 @@ impl Parser {
     }
     // Leave the cheapest path in tokens, last token first.
     fn search<const SPLIT: bool>(&mut self, data: &[u8], start: usize, base: usize) -> usize {
-        let horizon = (data.len() - start).min(self.finder.horizon);
+        // A model that has seen little changes fast, so price it anew soon.
+        let known = self.soon + (base + start) / 4;
+        let horizon = (data.len() - start).min(self.finder.horizon).min(known);
         let blank = Link::new(LITERAL, 0);
         self.costs.clear();
         self.costs.resize(horizon + MAX_LEN, u32::MAX);
@@ -667,7 +698,7 @@ fn check_prices<const SPLIT: bool>(tree: bool) {
             data.push(if random(16) == 0 { 99 } else { data[k] });
         }
     }
-    let mut parser = Parser::new(Options::default()).unwrap();
+    let mut parser = Parser::new(Options::default(), usize::MAX).unwrap();
     parser.finder.tree = tree;
     parser.finder.split = SPLIT;
     let mut rc = Range::new();
@@ -710,7 +741,7 @@ fn table_prices_agree_with_individual_decisions() {
 #[test]
 fn a_pair_repeated_after_4_gib_is_not_a_match() {
     for tree in [false, true] {
-        let mut parser = Parser::new(Options::default()).unwrap();
+        let mut parser = Parser::new(Options::default(), usize::MAX).unwrap();
         parser.finder.tree = tree;
         for base in [0, 1 << 32] {
             assert_eq!(parser.search::<true>(b"AB", 0, base), 2);

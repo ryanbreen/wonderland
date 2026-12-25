@@ -13,7 +13,7 @@ use crate::route::{Path, Proxy, Way};
 use crate::transfer::{duration, held, sending, transport, Shared, TIME};
 use crate::{meter, quic, report::Report, tls, trace};
 use bu_http::url::{Scheme, Url};
-use bu_http::{h2, Pace, Response};
+use bu_http::{h2, Malformed, Pace, Response};
 use bu_inet::{socks, Family};
 use bu_sys::accounts::session::{wait_ready, Ready};
 use bu_sys::socket::{self, Setting};
@@ -2436,6 +2436,8 @@ impl Line {
                     let nothing = interim || headers.len() == first;
                     let error = match e.kind() {
                         _ if nothing && bu_http::Cut::is(&e) => (52, "Empty reply from server"),
+                        // A wrong length shows once the header is over.
+                        _ if Malformed::of(&e) == Some(Malformed::Length) => failure(e),
                         io::ErrorKind::InvalidData if interim => STATUS,
                         _ => failure(e),
                     };

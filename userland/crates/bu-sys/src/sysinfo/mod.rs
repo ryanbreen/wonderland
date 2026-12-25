@@ -83,6 +83,21 @@ pub fn semaphore_status(id: i32, index: u64) -> Result<[u64; 4]> {
     Ok([get(12)?, get(14)?, get(15)?, get(11)?])
 }
 
+/// How many messages a POSIX queue holds: mq_getattr(3). The file is one of
+/// the mqueue filesystem, which mq_overview(7) says is the queue itself.
+pub fn queued_messages(queue: &std::fs::File) -> Result<u64> {
+    use crate::calls::{call, number};
+    use std::os::fd::AsRawFd;
+    // struct mq_attr: the flags, the two limits, the number of messages, and
+    // four words that are unused.
+    let mut attributes = [0i64; 8];
+    let old = attributes.as_mut_ptr() as usize;
+    // SAFETY: the descriptor is live, the null pointer changes no attribute,
+    // and the kernel writes one mq_attr to the exclusive record of its size.
+    unsafe { call(number::MQ_GETSETATTR, [queue.as_raw_fd() as usize, 0, old, 0, 0, 0]) }?;
+    Ok(attributes[3] as u64)
+}
+
 /// A vacant slot or a concurrent removal during an IPC scan.
 pub fn ipc_missing(error: &std::io::Error) -> bool {
     // msgctl(2), semctl(2), and shmctl(2) report EINVAL, or EIDRM on Linux

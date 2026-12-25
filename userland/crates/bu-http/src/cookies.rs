@@ -19,7 +19,8 @@ pub enum Dialect {
     /// Longer names go first among equal paths, `#HttpOnly_` marks a cookie
     /// that scripts cannot read, and no cookie outlives 400 days.
     Curl,
-    /// A host carries a port that is not its scheme's own.
+    /// A host carries a port that is not its scheme's own, unless the cookie is
+    /// for a domain.
     Wget,
 }
 
@@ -150,6 +151,8 @@ impl Cookie {
                         continue;
                     }
                     domain = true;
+                    // One for a whole domain is for all of its ports.
+                    cookie.port = None;
                     if url.is_none_or(|url| name == url.host) {
                         cookie.subdomains = address(&name).is_none() && !shared(&name);
                         cookie.host = name;
@@ -493,13 +496,15 @@ mod tests {
         let mut again = Jar::new(Dialect::Curl);
         again.load(&text, 1050);
         assert_eq!(again.field(&url(from), 1050).unwrap(), b"far=3; s=1");
-        let wget = jar(from, &fields, Dialect::Wget);
+        let wide = "w=4; Max-Age=60; Domain=example.test";
+        let wget = jar(from, &[&fields[..], &[wide]].concat(), Dialect::Wget);
         assert_eq!(
             String::from_utf8(wget.lines(false, 1000)).unwrap(),
-            "example.test:8080\tFALSE\t/\tFALSE\t100000999\tfar\t3\n\
+            ".example.test\tTRUE\t/\tFALSE\t1060\tw\t4\n\
+             example.test:8080\tFALSE\t/\tFALSE\t100000999\tfar\t3\n\
              example.test:8080\tFALSE\t/\tFALSE\t1050\tk\t2\n"
         );
-        assert_eq!(sent(&wget, "http://example.test/"), "");
+        assert_eq!(sent(&wget, "http://example.test/"), "w=4");
     }
 
     #[test]
