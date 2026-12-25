@@ -260,6 +260,27 @@ impl Lines<'_> {
         1 + self.seen
     }
 }
+/// Finds the lines of `data` in the input as it was sent, which has the same number of them.
+struct Twin<'a> {
+    data: &'a [u8],
+    sent: &'a [u8],
+    at: usize,
+    there: usize,
+}
+impl Twin<'_> {
+    /// Where the line that starts at `place` in `data` starts in `sent`.
+    fn place(&mut self, place: usize) -> usize {
+        if place < self.at {
+            (self.at, self.there) = (0, 0);
+        }
+        let more = &self.data[self.at..place];
+        let rows = more.iter().filter(|&&c| c == b'\n').count();
+        let rest = self.sent[self.there..].split_inclusive(|&c| c == b'\n');
+        self.there += rest.take(rows).map(<[u8]>::len).sum::<usize>();
+        self.at = place;
+        self.there
+    }
+}
 fn instant(stamp: &[u8], zone: &Zone) -> Option<Timestamp> {
     let text = std::str::from_utf8(stamp).ok()?.trim();
     let epoch = Timestamp::new(0, 0).ok()?;
@@ -415,7 +436,8 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         return Ok(0);
     }
     let sent = data;
-    let plain = indent::plain(&sent);
+    // An ed script can add text that has such a patch in it.
+    let plain = if has("ed") { None } else { indent::plain(&sent) };
     let (data, indents) = match &plain {
         Some(plain) => (&plain.data[..], &plain.moved[..]),
         None => (&sent[..], &[][..]),
@@ -446,6 +468,12 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         data,
         at: 0,
         seen: 0,
+    };
+    let mut twin = Twin {
+        data,
+        sent: &sent,
+        at: 0,
+        there: 0,
     };
     let mut status = 0;
     // The text for -o, once a file has been read for it.
@@ -622,6 +650,11 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let clears = !ed && (unified || context) && whole[1] && !offsets.is_empty();
         if !ed && !bare && offsets.is_empty() {
             cut_here()?;
+            let mut below = delta.split_inclusive(|&c| c == b'\n').skip(2);
+            let ends = number + 1 == count && below.all(|l| l.trim_ascii().is_empty());
+            if !idle && ends && (unified || context) {
+                return Err(invalid("unexpected end of file in patch"));
+            }
             // What Subversion says of a file's properties has the names and no hunk. The
             // next patch has it as text above it.
             continue;
@@ -641,12 +674,8 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
         let mut leading = &data[used.min(start)..start];
         // It is shown as it was sent.
         if plain.is_some() {
-            let rows = |to: usize| data[..to].iter().filter(|&&c| c == b'\n').count();
-            let mut rest = sent.split_inclusive(|&c| c == b'\n');
-            let (first, last) = (rows(used.min(start)), rows(start));
-            let mut bytes = |rows| rest.by_ref().take(rows).map(<[u8]>::len).sum::<usize>();
-            let from = bytes(first);
-            leading = &sent[from..from + bytes(last - first)];
+            let from = twin.place(used.min(start));
+            leading = &sent[from..twin.place(start)];
         }
         let first_line = lines_read.number(begin + prefix);
         let malformed = |e: PatchError| match e.explain(delta, first_line) {
@@ -693,8 +722,9 @@ fn patch<'a>(p: &'a Parsed<'a>, later: &mut Later<'a>) -> io::Result<u8> {
             kind.as_bytes(),
             b" to me...",
         ])?;
-        let within = |&&(at, _): &&(usize, usize)| (begin..begin + chunk.len()).contains(&at);
-        if let Some((_, width)) = indents.iter().find(within) {
+        let next = indents.partition_point(|(at, _)| *at < begin);
+        let within = |&&(at, _): &&(usize, usize)| at < begin + chunk.len();
+        if let Some((_, width)) = indents.get(next).filter(within) {
             let text = format!("(Patch is indented {width} space{}.)", plural(*width));
             s.progress(&[text.as_bytes()])?;
         }

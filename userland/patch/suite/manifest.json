@@ -627,6 +627,7 @@
     {"id": "normal-no-separator", "argv": ["a"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "normal-no-separator", "tree": ["a"]},
     {"id": "no-line-number", "argv": ["-p1"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "no-line-number", "tree": ["a"]},
     {"id": "ed-in-mail", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "ed-in-mail", "tree": ["a"]},
+    {"id": "ed-adds-diff", "argv": ["-e", "f", "script"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "ed-adds-diff", "tree": ["f"]},
     {"id": "ed-two-files", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "ed-two-files", "tree": ["a", "b"]},
     {"id": "ed-no-file", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "ed-no-file", "tree": ["z"]},
     {"id": "heading-letter", "argv": [], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "heading-letter", "tree": ["f"]},

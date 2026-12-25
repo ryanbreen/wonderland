@@ -12,7 +12,8 @@ A patch can have text in front of it and after it. It can also stand further to
 the right than diff wrote it, as in a mail or in a report: with blanks, tabs, or the
 letter X in front of each line. patch says by how many columns, and moves it back. It
 takes off the "- " that RFC 934 puts in front of a dash. An ed script has to start in the
-first column.
+first column, and the lines that it adds stay as they are, also when they show such a patch. Without
+\-e, GNU patch applies what they show, and not the script.
 .SH OPTIONS
 .SS Finding the file and the patch
 .TP
@@ -219,7 +220,7 @@ A hunk that follows text after a hunk of the same file still applies. A line the
 starts with +, \-, <, >, *, or ! is more than the hunk counts, and is an error.
 GNU patch passes over both.
 .TP
-A patch that ends in the line that starts a hunk
+A patch that ends in the names of a file, or in the line that starts a hunk
 The hunk is missing, so the exit status is 2. GNU patch passes over it, and ends with
 status 0 if an earlier hunk applied. A context hunk that is cut off after its old lines is an
 error too. GNU patch applies what is left of it.

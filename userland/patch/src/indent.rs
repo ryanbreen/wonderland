@@ -68,6 +68,15 @@ fn command(line: &[u8]) -> bool {
     };
     side() && side() && sides.next().is_none()
 }
+/// Whether the line is a command of an ed script that adds the lines below it, up to a dot. Only
+/// the first one needs a number.
+fn adds(line: &[u8], script: bool) -> bool {
+    let command = line.strip_suffix(b"\n").and_then(<[u8]>::split_last);
+    (script || line[0].is_ascii_digit())
+        && command.is_some_and(|(name, lines)| {
+            b"aci".contains(name) && lines.iter().all(|c| b"0123456789,".contains(c))
+        })
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Form {
@@ -98,8 +107,8 @@ const GIT: [&[u8]; 11] = [
     b"GIT binary patch",
     b"Binary files ",
 ];
-/// Whether a patch starts with the first of these lines.
-fn start(lines: &[&[u8]]) -> Option<Start> {
+/// What starts with the first of these lines, or how many lines no patch starts with.
+fn start(lines: &[&[u8]]) -> Result<Start, usize> {
     let mut rows = 0;
     let mut git = false;
     // The lines that can stand in front of the names of the files.
@@ -132,7 +141,8 @@ fn start(lines: &[&[u8]]) -> Option<Start> {
             (Form::Normal, 0)
         }
         () if git && rows > 1 => (Form::Header, 0),
-        () => return None,
+        // From a later one of these lines on, the same follows.
+        () => return Err(rows.max(1)),
     };
     let hunk = if form == Form::Header { 0 } else { rows + names };
     // The first line of a context diff has no dash to mark, nor has a command of a normal
@@ -141,12 +151,13 @@ fn start(lines: &[&[u8]]) -> Option<Start> {
         Form::Normal => lines[hunk..]
             .iter()
             .map(|l| header(l))
+            .take_while(|(_, l)| body(form, l))
             .find(|(_, l)| l.trim_ascii_end() == b"---")
             .map_or(0, |(levels, _)| levels),
         Form::Context => marks,
         _ => levels,
     };
-    Some(Start {
+    Ok(Start {
         form,
         rows: rows + names,
         width: indent(lines[hunk]).0,
@@ -176,7 +187,8 @@ fn body(form: Form, line: &[u8]) -> bool {
 }
 
 /// Undo what was done to the patches in `data`, or `None` if they are as diff wrote them.
-/// Only text between patches is searched: the hunks of a patch for a patch hold others.
+/// Only text between patches is searched: the hunks of a patch for a patch hold others, and
+/// so does what an ed script adds.
 pub(crate) fn plain(data: &[u8]) -> Option<Plain> {
     // Most input has no such line at all.
     let stands = |line: &[u8]| {
@@ -196,11 +208,23 @@ pub(crate) fn plain(data: &[u8]) -> Option<Plain> {
     let mut out = Vec::with_capacity(data.len());
     let mut moved = vec![];
     let mut at = 0;
+    let dot = lines.iter().rposition(|line| *line == b".\n");
+    let mut script = false;
     while at < lines.len() {
-        let Some(found) = start(&lines[at..]) else {
-            out.extend(lines[at]);
-            at += 1;
-            continue;
+        if dot.is_some_and(|dot| at < dot) && adds(lines[at], script) {
+            script = true;
+            while lines[at] != b".\n" {
+                out.extend(lines[at]);
+                at += 1;
+            }
+        }
+        let found = match start(&lines[at..]) {
+            Ok(found) => found,
+            Err(rows) => {
+                out.extend(lines[at..at + rows].concat());
+                at += rows;
+                continue;
+            }
         };
         let mut place = out.len();
         for line in &lines[at..at + found.rows] {
@@ -229,7 +253,7 @@ pub(crate) fn plain(data: &[u8]) -> Option<Plain> {
             } else if !body(found.form, line)
                 || found.form == Form::Context
                     && indent(line).0 == 0
-                    && start(&lines[at..]).is_some()
+                    && start(&lines[at..]).is_ok()
             {
                 break;
             }
@@ -285,5 +309,18 @@ mod tests {
     #[test]
     fn text_that_only_looks_like_a_patch_stays() {
         assert_eq!(read("  3d2 dice\n  --- a\n  +++ b\n\n  2d\n"), None);
+    }
+    #[test]
+    fn what_an_ed_script_adds_stays() {
+        let near = each(PATCH, |l| format!("  {l}"));
+        assert_eq!(read(&format!("5a\nas in\n{near}.\n1c\n{near}.\n")), None);
+        // Without the dot it is no script.
+        let (text, _) = read(&format!("5a\n{near}")).unwrap();
+        assert_eq!(text, format!("5a\n{PATCH}"));
+    }
+    #[test]
+    fn many_lines_that_start_nothing_take_no_longer_each() {
+        let text = "Index: a\n".repeat(200_000) + &"2c2\n< b\n".repeat(200_000);
+        assert_eq!(read(&(text + " --- x\n")), None);
     }
 }
