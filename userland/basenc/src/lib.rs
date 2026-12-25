@@ -202,6 +202,10 @@ impl Codec<'_> {
         let mut block = Vec::new();
         let mut buf = vec![0; 24 * 1024];
         let mut chunk = 0..0;
+        // What a group of base32 gave so far. Input that ends in its padding takes it back,
+        // but with a newline after that padding, the rest of it can be missing.
+        let mut held = Vec::new();
+        let (mut damaged, mut misplaced, mut newline) = (false, false, false);
         loop {
             if chunk.is_empty() {
                 chunk = match input.read(&mut buf) {
@@ -210,6 +214,15 @@ impl Codec<'_> {
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(e) => return Err(e),
                 };
+                // The original looks for these two before it decodes anything.
+                let other = |b: &u8| matches!(b, b'+' | b'/');
+                if self.decode
+                    && !self.ignore
+                    && self.name == "base64url"
+                    && buf[chunk.clone()].iter().any(other)
+                {
+                    return Err(invalid());
+                }
             }
             if bits == 0 && padding == 0 {
                 let rest = &buf[chunk.clone()];
@@ -223,15 +236,22 @@ impl Codec<'_> {
             let mut b = buf[chunk.start];
             chunk.start += 1;
             if self.decode {
+                newline = b == b'\n' && !self.ignore;
                 if b == b'\n' {
                     continue;
                 }
                 if b == b'=' && matches!(alphabet.len(), 32 | 64) {
                     if padding == 0 && (bits >= step || bits == 0 || acc != 0) {
-                        return Err(invalid());
+                        misplaced = true;
                     }
                     padding += 1;
-                    if (count + padding) % group == 0 {
+                    let ends = (count + padding) % group == 0;
+                    if misplaced && (ends || step != 5) {
+                        damaged = true;
+                        break;
+                    }
+                    if ends {
+                        lines.put(&std::mem::take(&mut held))?;
                         padding = 0;
                         bits = 0;
                         acc = 0;
@@ -244,10 +264,12 @@ impl Codec<'_> {
                     if self.ignore {
                         continue;
                     }
-                    return Err(invalid());
+                    damaged = true;
+                    break;
                 }
                 if padding != 0 {
-                    return Err(invalid());
+                    damaged = true;
+                    break;
                 }
             } else if lsb {
                 b = b.reverse_bits()
@@ -293,6 +315,11 @@ impl Codec<'_> {
                     while bits >= give {
                         bits -= give;
                         let x = (acc >> bits) as u8;
+                        acc &= (1 << bits) - 1;
+                        if self.decode && step == 5 {
+                            held.push(x);
+                            continue;
+                        }
                         lines.put(&[if self.decode {
                             if lsb {
                                 x.reverse_bits()
@@ -302,10 +329,22 @@ impl Codec<'_> {
                         } else {
                             alphabet[x as usize]
                         }])?;
-                        acc &= (1 << bits) - 1;
+                    }
+                    if bits == 0 {
+                        lines.put(&std::mem::take(&mut held))?;
                     }
                 }
             }
+        }
+        if newline && padding != 0 {
+            damaged |= misplaced;
+            padding = 0;
+        }
+        if damaged || padding == 0 {
+            lines.put(&held)?;
+        }
+        if damaged {
+            return Err(invalid());
         }
         match self.name {
             "base58" => {

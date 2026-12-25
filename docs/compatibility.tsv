@@ -19,10 +19,10 @@ attr	attr	2.5.2	attr 1:2.5.2-3	5	https://download.savannah.nongnu.org/releases/a
 awk	GNU Awk	5.2.1	gawk 1:5.2.1-2+b2	20	https://ftp.gnu.org/gnu/gawk/	unknown	0	none	5.2.1	gawk 1:5.2.1-2+b2	same
 b2sum	GNU Coreutils	9.7	coreutils 9.7-3	11	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 badblocks	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	4	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
-base32	GNU Coreutils	9.7	coreutils 9.7-3	7	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-base64	GNU Coreutils	9.7	coreutils 9.7-3	12	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
+base32	GNU Coreutils	9.7	coreutils 9.7-3	8	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
+base64	GNU Coreutils	9.7	coreutils 9.7-3	13	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 basename	GNU Coreutils	9.7	coreutils 9.7-3	6	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-basenc	GNU Coreutils	9.7	coreutils 9.7-3	15	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
+basenc	GNU Coreutils	9.7	coreutils 9.7-3	16	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 bash	GNU Bash	5.2.37	bash 5.2.37-2+b10	221	https://ftp.gnu.org/gnu/bash/	5.2.37	0	none	5.2.37	bash 5.2.37-2+b10	same
 bc	GNU bc	1.07.1	bc 1.07.1-4+b1	51	https://ftp.gnu.org/gnu/bc/	unknown	0	none	1.07.1	bc 1.07.1-4+b1	same
 beep	beep	none	none	0	https://github.com/spkr-beep/beep/releases	unknown	0	none	1.4.9	beep 1.4.9-1.1+b1	not compared
@@ -146,7 +146,7 @@ find	GNU Findutils	4.10.0	findutils 4.10.0-3	121	https://ftp.gnu.org/gnu/finduti
 findfs	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	8	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 findmnt	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	88	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 flock	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-fmt	GNU Coreutils	9.7	coreutils 9.7-3	25	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
+fmt	GNU Coreutils	9.7	coreutils 9.7-3	29	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 fold	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 free	procps	4.0.4	procps 2:4.0.4-9	9	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 fsck	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	13	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
