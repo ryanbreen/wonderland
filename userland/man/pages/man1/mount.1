@@ -22,7 +22,9 @@ With no operands, list mounted filesystems.
 With a SOURCE and a TARGET, attach the source at the target. SOURCE is a device,
 LABEL=, UUID=, PARTLABEL=, PARTUUID=, or ID= with a value, a directory for a bind
 mount, a regular file that holds a filesystem (see LOOP DEVICES), or a name of any
-kind for a filesystem such as tmpfs that has no device.
+kind for a filesystem such as tmpfs that has no device. Without a type, a SOURCE that does
+not exist is on an NFS server if it has a colon, as in HOST:DIR, and an SMB share if it
+looks like //HOST/SHARE, for which the type is cifs. A missing name in /dev is neither.
 .PP
 With one operand, look for the rest in /etc/fstab. For a remount, look at what
 is mounted too. An automatic pass skips noauto and swap entries, and names each line of
@@ -249,7 +251,8 @@ SHLIB_PATH, or any variable that starts with LD_.
 .SH LOOP DEVICES
 A regular file of more than 1024 bytes is attached to a loop device (loop(4)), and
 that device is mounted. The device detaches itself when the filesystem is
-unmounted. These options do the same for a source of any size and for a device:
+unmounted. A file that cannot be opened for writing is mounted read-only without a
+warning, even with \-w. These options do the same for a source of any size and for a device:
 .TP
 .B loop[=DEVICE]
 Use this loop device, or without a value an unused one. For a link to a device in
@@ -275,7 +278,7 @@ a device, bind mounts, moves, and remounts ignore the three options.
 that fstab does not have, 2 when the namespace cannot be entered, or when the filesystem was
 mounted but its owner or mode could not be changed, 32 when a mount failed, and 64 when \-a did
 some and failed at others. The status of a helper is passed on, or 255 if a signal ended it, or
-126 if it cannot run. Where fstab says nofail, a missing device is no failure, and counts as
+126 if it cannot run. With nofail, a source that does not exist is no failure, and counts as
 a mount that was done.
 .SH EXAMPLES
 .EX

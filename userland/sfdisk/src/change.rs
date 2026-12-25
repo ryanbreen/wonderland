@@ -496,7 +496,12 @@ pub fn script<W: Write>(
         let device = bytes.starts_with(b"device:");
         if let Some(rest) = bytes
             .strip_prefix(path)
-            .filter(|r| r.contains(&b':'))
+            .filter(|rest| {
+                // A header can start like the name of the disk.
+                let name = rest.split(|&b| b == b':').next().unwrap_or_default();
+                let number = name.strip_prefix(b"p").unwrap_or(name).trim_ascii_end();
+                rest.contains(&b':') && number.first().is_some_and(u8::is_ascii_digit)
+            })
             .or_else(|| {
                 let colon = bytes.iter().position(|b| *b == b':')?;
                 let prefix = bytes[..colon].trim_ascii_end();

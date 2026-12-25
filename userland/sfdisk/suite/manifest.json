@@ -923,6 +923,28 @@
       "source": "gnu"
     },
     {
+      "id": "line-forms",
+      "argv": [
+        "-q",
+        "disk"
+      ],
+      "fixture": "blank",
+      "tree": [
+        "disk"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "list-quiet",
+      "argv": [
+        "-l",
+        "-q",
+        "disk"
+      ],
+      "fixture": "gpt",
+      "source": "gnu"
+    },
+    {
       "id": "tiny-file",
       "argv": [
         "disk"

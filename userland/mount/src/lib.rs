@@ -161,6 +161,7 @@ fn status(result: Result<(), Failure>) -> u8 {
     match result {
         Ok(()) => 0,
         Err(Failure::Helper(status)) => status,
+        Err(Failure::Absent) => 0,
         Err(Failure::Said(status, text)) => {
             say(&text);
             status
@@ -582,7 +583,7 @@ impl<'a> Plan<'a> {
                     "ignored"
                 } else if done.contains(&key) || known() {
                     "already mounted"
-                } else if request.opts.nofail && is_missing(&row.source)? {
+                } else if request.opts.nofail && is_missing(&row.source) {
                     // This counts as a mount that worked.
                     fine = true;
                     continue;
@@ -590,14 +591,19 @@ impl<'a> Plan<'a> {
                     done.insert(key);
                     forked.push(request);
                     "mount successfully forked"
-                } else if status(request.perform(manner, out)) == 0 {
+                } else {
+                    let result = request.perform(manner, out);
+                    // One without its device counts as a mount that worked.
+                    let absent = matches!(result, Err(Failure::Absent));
+                    let worked = status(result) == 0;
+                    fine |= worked;
+                    failed |= !worked;
+                    if absent || !worked {
+                        continue;
+                    }
                     done.insert(key);
                     "successfully mounted"
-                } else {
-                    failed = true;
-                    continue;
                 };
-            fine |= note == "successfully mounted";
             self.report(&row.target, note, out)?;
         }
         out.flush()?;
@@ -682,19 +688,15 @@ fn tables_below(path: &OsStr) -> io::Result<Vec<PathBuf>> {
 
 /// Do one mount, unless its device is missing and may be.
 fn go(request: &Request<'_>, manner: &Manner<'_>, out: &mut impl Write) -> io::Result<u8> {
-    if request.opts.nofail && is_missing(request.source)? {
+    if request.opts.nofail && is_missing(request.source) {
         return Ok(0);
     }
     Ok(status(request.perform(manner, out)))
 }
 
-/// A device that nofail lets pass.
-fn is_missing(source: &OsStr) -> io::Result<bool> {
-    Ok(if tags::split(source).is_some() {
-        tags::device(source).is_none()
-    } else {
-        Path::new(source).starts_with("/dev") && !Path::new(source).try_exists()?
-    })
+/// A tag that names no device, which nofail lets pass. A path is tried first.
+fn is_missing(source: &OsStr) -> bool {
+    tags::split(source).is_some() && tags::device(source).is_none()
 }
 
 #[cfg(test)]

@@ -291,6 +291,7 @@ fn list_types(gpt: bool, out: &mut impl Write) -> Result<()> {
             ("uefi", "EF"),
             ("raid", "FD"),
             ("lvm", "8E"),
+            ("linuxex", "85"),
         ]
     };
     writeln!(out, "\nAliases:")?;
@@ -532,8 +533,17 @@ impl<'a, W: Write> Editor<'a, W> {
         let (low, high) = match self.table.extended() {
             Some((_, outer)) if logical => (usual, outer.last().min(self.table.last)),
             _ => {
-                let first = sfdisk::gaps(&self.table).first().map(|gap| gap.0);
-                (first.unwrap_or(usual), self.table.last)
+                // The first free sector, aligned or not.
+                let mut first = self.table.first.max(self.table.grain());
+                let main = self.table.parts().filter(|(i, _)| self.table.gpt || *i <= 4);
+                let mut used: Vec<_> = main.map(|(_, p)| (p.start, p.last())).collect();
+                used.sort_unstable();
+                for (start, last) in used {
+                    if (start..=last).contains(&first) {
+                        first = last + 1
+                    }
+                }
+                (first.min(usual), self.table.last)
             }
         };
         let text = format!("First sector ({low}-{high}, default {usual}): ");
@@ -932,7 +942,7 @@ impl<'a, W: Write> Editor<'a, W> {
             "i" => self.details()?,
             "F" => {
                 self.lead()?;
-                sfdisk::free(self.out, &self.table, self.path, self.view.bytes)?
+                sfdisk::free(self.out, &self.table, self.path, self.view)?
             }
             "l" => list_types(gpt, self.out)?,
             "I" => self.load_script()?,

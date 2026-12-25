@@ -9,8 +9,9 @@ sfdisk \- change partition tables from scripts
 Read a partition script from standard input and write the table that it
 describes to DISK, a block device or an image file.
 Use label: dos or label: gpt before the partition lines. Each line gives a start,
-a size, a type, and an optional * for a bootable partition, separated by commas,
-or names them, as in size=1G, type=L, name="data", and uuid=UUID. An omitted
+a size, a type, and an optional * for a bootable partition, separated by commas or blanks,
+or names them, as in size=1G, type=L, name="data", and uuid=UUID. A value with a
+comma or a blank in it goes in quotes. An omitted
 start or size takes the first free area, or the largest one on a GPT disk.
 With a size and no start, a DOS partition takes the first free area that holds it.
 A size is a number of sectors, which is used as given, or it ends in K, M, G, T, P, or
@@ -24,7 +25,8 @@ partition has: a size of +2M makes it 2 MiB larger, and a start of \-1M moves it
 1 MiB down. A partition that would then overlap another one, leave the disk, or
 have no sectors stays as it was. For a new partition the sign says nothing, as in
 the reference.
-A type is a code, a GPT type UUID, or one of these letters: L for Linux, S for
+A type is a code, a GPT type UUID, a name that \-\-list\-types shows, of which only the
+letters and digits count and not their case, or one of these letters: L for Linux, S for
 swap, U for an EFI system partition, H for home (GPT only), X for a Linux extended
 partition, E for an extended partition (DOS only), R for Linux RAID, and V for LVM.
 The output of \-\-dump is a script.
@@ -163,7 +165,7 @@ Show these columns with \-\-list, separated by commas; +LIST adds to the usual
 ones. fdisk(1) names them
 .TP
 .B \-q, \-\-quiet
-Omit progress messages
+Omit progress messages, and with \-\-list and \-\-list\-free the lines on the disk
 .TP
 .B \-w, \-\-wipe always|never|auto
 Erase the signatures of file systems, RAID members, and swap areas that the disk

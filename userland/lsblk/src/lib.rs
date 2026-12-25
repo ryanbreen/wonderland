@@ -566,11 +566,18 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> Result<u8, Stop> {
         return stop(format!("{}: {reason}", root.display()));
     }
     let system = System::read(root, copy, methods)?;
+    let on_bus = |d: &Device| {
+        by_bus.iter().all(|&bus| match bus {
+            "scsi" => !d.scsi_address().is_empty(),
+            bus => d.transport() == bus,
+        })
+    };
     let mut roots = Vec::new();
     let mut failed = false;
     for path in &p.operands {
         match system.find(path) {
-            Some(i) => roots.push(i),
+            Some(i) if on_bus(&system.devices[i]) => roots.push(i),
+            Some(_) => failed = true,
             None => {
                 Diagnostics("lsblk").plain_operand(path, "not a block device");
                 failed = true;
@@ -596,15 +603,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> Result<u8, Stop> {
     let devices = system.devices.iter().enumerate();
     let hidden: HashSet<usize> = devices.filter(|(_, d)| hidden(d)).map(|(i, _)| i).collect();
     if p.operands.is_empty() {
-        let wanted = |d: &Device| {
-            if left_out(d) {
-                return false;
-            }
-            by_bus.iter().all(|&bus| match bus {
-                "scsi" => !d.scsi_address().is_empty(),
-                bus => d.transport() == bus,
-            })
-        };
+        let wanted = |d: &Device| !left_out(d) && on_bus(d);
         for (i, d) in system.devices.iter().enumerate() {
             let end = if inverse { &d.children } else { &d.parents };
             if end.is_empty() && wanted(d) {

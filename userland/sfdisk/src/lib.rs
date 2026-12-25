@@ -163,12 +163,12 @@ const TYPES: &[(&str, &str, &str, &str)] = &[
     ),
 ];
 pub fn kind(gpt: bool, s: &str) -> Result<String> {
-    // These stand for a type in one kind of table only, and `linuxex` too.
+    // These stand for a type in one kind of table only.
     match (gpt, s) {
-        (false, "E") => return Ok("5".into()),
+        (false, "E" | "Ex") => return Ok("5".into()),
         (false, _) if s.eq_ignore_ascii_case("extended") => return Ok("5".into()),
         (false, "X" | "linuxex") => return Ok("85".into()),
-        (true, "X") => return Ok("BC13C2FF-59E6-4262-A352-B275FD6F7172".into()),
+        (true, "X" | "xbootldr") => return Ok("BC13C2FF-59E6-4262-A352-B275FD6F7172".into()),
         (true, "H" | "home") => return Ok("933AC7E1-2EB4-4F13-B844-0E14E2AEF915".into()),
         _ => {}
     }
@@ -184,17 +184,23 @@ pub fn kind(gpt: bool, s: &str) -> Result<String> {
     if let Some(t) = TYPES.iter().find(|t| t.1 == s) {
         return Ok(if gpt { t.2 } else { t.0 }.into());
     }
-    if gpt {
-        Ok(Uuid::parse(s.as_bytes())
-            .ok_or_else(invalid)?
-            .to_string()
-            .to_ascii_uppercase())
+    let code = if gpt {
+        Uuid::parse(s.as_bytes()).map(|id| id.to_string().to_ascii_uppercase())
     } else {
-        Ok(format!(
-            "{:x}",
-            u8::from_str_radix(s.trim_start_matches("0x"), 16).map_err(|_| invalid())?
-        ))
-    }
+        let code = u8::from_str_radix(s.trim_start_matches("0x"), 16).ok();
+        code.map(|code| format!("{code:x}"))
+    };
+    // The name of a type goes too. Only its letters and digits count.
+    let plain = |name: &str| {
+        let kept = name.chars().filter(char::is_ascii_alphanumeric);
+        kept.collect::<String>().to_ascii_lowercase()
+    };
+    let named = || {
+        let mut all = bu_part::types::table(gpt).iter();
+        let wanted = Some(plain(s)).filter(|s| !s.is_empty())?;
+        all.find(|(_, name)| plain(name) == wanted).map(|(code, _)| code.to_string())
+    };
+    code.or_else(named).ok_or_else(invalid)
 }
 pub fn description(gpt: bool, s: &str) -> &'static str {
     bu_part::types::name(gpt, s).unwrap_or("unknown")
@@ -350,25 +356,34 @@ fn attribute_names(value: usize) -> Result<String> {
     }
     Ok(names.join(" "))
 }
+/// The fields of a line. Commas and semicolons part them, and so do blanks, but for
+/// those around one of these or around an equals sign, and those in quotes.
 fn fields(line: &str) -> Result<Vec<&str>> {
-    // Blanks part the fields of a line without a comma.
-    let blanks = !line.contains([',', ';']);
-    let mut quoted = false;
-    let parts = line
-        .split(|c| {
-            if c == '"' {
-                quoted = !quoted
-            }
-            (matches!(c, ',' | ';') || (blanks && c.is_whitespace())) && !quoted
-        })
-        .map(str::trim)
-        .filter(|field| !(blanks && field.is_empty()))
-        .collect();
-    if quoted {
-        Err(invalid())
-    } else {
-        Ok(parts)
+    let mut found = Vec::new();
+    let (mut start, mut quoted) = (0, false);
+    for (i, c) in line.char_indices() {
+        if c == '"' {
+            quoted = !quoted
+        }
+        if quoted {
+            continue;
+        }
+        let next = line[i..].trim_start().chars().next();
+        let before = line[start..i].trim();
+        let blank = c.is_whitespace()
+            && !before.is_empty()
+            && !before.ends_with('=')
+            && !matches!(next, None | Some(',' | ';' | '='));
+        if blank || matches!(c, ',' | ';') {
+            found.push(before);
+            start = i + c.len_utf8();
+        }
     }
+    found.push(line[start..].trim());
+    if quoted {
+        return Err(invalid());
+    }
+    Ok(found)
 }
 /// What became of the partition that a script line describes.
 enum Made {
@@ -415,13 +430,15 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -
             continue;
         }
         let (key, v) = if let Some((key, v)) = field.split_once('=') {
-            (key.trim(), v.trim())
+            let v = v.trim();
+            // A name keeps its quotes until they are taken off below.
+            (key.trim(), if key == "name" { v } else { v.trim_matches('"') })
         } else if field == "bootable" || field == "*" {
             ("bootable", "")
         } else if !named {
             (
                 *["start", "size", "type"].get(j).ok_or_else(invalid)?,
-                field,
+                field.trim_matches('"'),
             )
         } else {
             return Err(invalid());
@@ -432,7 +449,9 @@ fn add(t: &mut Table, slot: Option<usize>, was: Option<Partition>, line: &str) -
             "size" if v == "+" => fill = true,
             "size" => size = Some(moved(v, was.as_ref().map(|p| p.size))?),
             "type" | "Id" => p.kind = kind(t.gpt, v)?,
-            "bootable" if !t.gpt => p.boot = true,
+            // A GPT has no such flag, and the reference takes the word there too, as in a
+            // dump of a DOS table that gets another label.
+            "bootable" => p.boot = !t.gpt,
             "name" if t.gpt => {
                 p.name = v
                     .trim_matches('"')
@@ -697,6 +716,8 @@ pub struct View<'a> {
     pub bytes: bool,
     /// The columns and the header lines of `fdisk --list-details`.
     pub details: bool,
+    /// The partitions alone, without the lines on the disk.
+    pub quiet: bool,
     /// Positions in cylinders of 255 heads and 63 sectors.
     pub cylinders: bool,
     /// The columns asked for: a list, or one to add after a plus sign.
@@ -711,6 +732,9 @@ pub fn list(
     table: Option<&Table>,
     view: View<'_>,
 ) -> Result<()> {
+    if view.quiet {
+        return table.map_or(Ok(()), |t| parts(out, path, t, view));
+    }
     // Only whole sectors count.
     let bytes = bytes / 512 * 512;
     write!(out, "Disk ")?;
@@ -924,7 +948,9 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
             }
         })
         .collect();
-    writeln!(out)?;
+    if !view.quiet {
+        writeln!(out)?
+    }
     for row in [&titles].into_iter().chain(&rows) {
         for (k, cell) in row.iter().enumerate() {
             let last = k + 1 == row.len();
@@ -946,7 +972,7 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
         }
     }
     let starts: Vec<_> = t.parts().map(|(_, p)| p.start).collect();
-    if !starts.is_sorted() {
+    if !starts.is_sorted() && !view.quiet {
         writeln!(out, "\nPartition table entries are not in disk order.")?
     }
     Ok(())
@@ -1013,7 +1039,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     let mut view = View::default();
     for o in &p.options {
         match o.name {
-            "quiet" => mode.quiet = true,
+            "quiet" => {
+                mode.quiet = true;
+                view.quiet = true
+            }
             "no-act" => mode.no_act = true,
             "force" => mode.force = true,
             "no-reread" => mode.unchecked = true,
@@ -1151,8 +1180,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     let mut shown = false;
     for &path in &p.operands {
         let mut text = Vec::new();
-        status = status.max(process(name, path, action, mode.quiet, view, &mut text)?);
-        if text.is_empty() {
+        let failed = process(name, path, action, view, &mut text)?;
+        status = status.max(failed);
+        // A quiet list keeps the space of a disk that it shows nothing of.
+        if text.is_empty() && !(view.quiet && action == "list" && failed == 0) {
             continue;
         }
         if std::mem::replace(&mut shown, true) {
@@ -1185,7 +1216,7 @@ pub fn list_disks(name: &str, view: View<'_>, out: &mut impl Write) -> Result<()
     let mut first = true;
     for (path, _) in disks()? {
         let mut text = Vec::new();
-        if process(name, path.as_os_str(), "list", false, view, &mut text)? != 0 {
+        if process(name, path.as_os_str(), "list", view, &mut text)? != 0 {
             continue;
         }
         if !std::mem::take(&mut first) {
@@ -1245,8 +1276,11 @@ fn opened(
 ) -> Result<Option<std::fs::File>> {
     match file {
         Ok(f) => Ok(Some(f)),
-        Err(e) if e.raw_os_error().is_some() => {
-            let reason = bu_diag::file_error(&e);
+        Err(e) if e.raw_os_error().is_some() || Path::new(path).is_dir() => {
+            let reason = match e.raw_os_error() {
+                Some(_) => bu_diag::file_error(&e),
+                None => "Is a directory".into(),
+            };
             report(
                 name,
                 &[b"cannot open ", path.as_bytes(), b": ", reason.as_bytes()],
@@ -1260,7 +1294,6 @@ fn process(
     name: &str,
     path: &OsStr,
     action: &str,
-    quiet: bool,
     view: View<'_>,
     out: &mut impl Write,
 ) -> Result<u8> {
@@ -1301,8 +1334,8 @@ fn process(
     };
     match action {
         "list" => list(out, path, len, table.as_ref(), view)?,
-        "list-free" => free(out, t, path, view.bytes)?,
-        "verify" if quiet => {}
+        "list-free" => free(out, t, path, view)?,
+        "verify" if view.quiet => {}
         "verify" => {
             out.write_all(path)?;
             writeln!(out, ":")?;
@@ -1386,18 +1419,20 @@ fn width(data: usize, title: &str) -> usize {
     }
 }
 /// The table of free areas, as `sfdisk --list-free` and fdisk's F show it.
-pub fn free(out: &mut impl Write, t: &Table, path: &[u8], bytes: bool) -> Result<()> {
+pub fn free(out: &mut impl Write, t: &Table, path: &[u8], view: View<'_>) -> Result<()> {
     let gaps = all_gaps(t);
     let total: usize = gaps.iter().map(|(_, n)| n).sum();
-    write!(out, "Unpartitioned space ")?;
-    out.write_all(path)?;
-    writeln!(
-        out,
-        ": {}, {} bytes, {total} sectors\nUnits: sectors of 1 * 512 = 512 bytes\nSector size (logical/physical): 512 bytes / {} bytes",
-        human(total * 512, true),
-        total * 512,
-        sizes(path)[0]
-    )?;
+    if !view.quiet {
+        write!(out, "Unpartitioned space ")?;
+        out.write_all(path)?;
+        writeln!(
+            out,
+            ": {}, {} bytes, {total} sectors\nUnits: sectors of 1 * 512 = 512 bytes\nSector size (logical/physical): 512 bytes / {} bytes",
+            human(total * 512, true),
+            total * 512,
+            sizes(path)[0]
+        )?;
+    }
     if gaps.is_empty() {
         return Ok(());
     }
@@ -1408,7 +1443,7 @@ pub fn free(out: &mut impl Write, t: &Table, path: &[u8], bytes: bool) -> Result
                 at.to_string(),
                 (at + n - 1).to_string(),
                 n.to_string(),
-                match bytes {
+                match view.bytes {
                     true => (n * 512).to_string(),
                     false => human(n * 512, false),
                 },
@@ -1422,7 +1457,9 @@ pub fn free(out: &mut impl Write, t: &Table, path: &[u8], bytes: bool) -> Result
             width(data, titles[i])
         })
         .collect();
-    writeln!(out)?;
+    if !view.quiet {
+        writeln!(out)?
+    }
     let mut line = |cells: [&str; 4]| {
         let cells: Vec<_> = (0..4)
             .map(|i| format!("{:>1$}", cells[i], widths[i]))

@@ -150,7 +150,11 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             {
                 continue;
             }
-            paths.push(dev.path(root));
+            // One without a node, as in a container, cannot be asked for.
+            let path = dev.path(root);
+            if path.exists() {
+                paths.push(path);
+            }
         }
     }
     let mut failed = false;

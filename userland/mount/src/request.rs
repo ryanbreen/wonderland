@@ -45,6 +45,8 @@ pub enum Failure {
     /// A status and what to say.
     Said(u8, Vec<u8>),
     Other(io::Error),
+    /// The source does not exist, and the options have nofail.
+    Absent,
 }
 impl From<io::Error> for Failure {
     fn from(e: io::Error) -> Self {
@@ -199,6 +201,20 @@ fn detect(
     Ok(kinds)
 }
 
+/// The type of a network filesystem that a source without one names: HOST:DIR is on an NFS
+/// server, and //HOST/SHARE on an SMB one. A name in /dev can have a colon too.
+fn network(source: &OsStr) -> Option<&'static str> {
+    let path = Path::new(source);
+    if path.starts_with("/dev") || path.exists() {
+        return None;
+    }
+    if source.as_bytes().contains(&b':') {
+        return Some("nfs");
+    }
+    let share = path.components().nth(2).is_some();
+    (share && source.as_bytes().starts_with(b"//")).then_some("cifs")
+}
+
 impl Request<'_> {
     /// Whether the source is a file whose filesystem is mounted on `target`.
     pub fn is_image_on(&self, target: &OsStr, active: &[bu_mount::Mount]) -> bool {
@@ -324,7 +340,8 @@ impl Request<'_> {
         }
         let mut helped = false;
         if !self.propagation_only {
-            helped = self.attach(&source, &target, mapping.as_ref(), manner, out)?;
+            let protected = held.as_ref().is_some_and(|device| device.protected);
+            helped = self.attach(&source, &target, mapping.as_ref(), protected, manner, out)?;
         }
         if !manner.fake {
             for &flags in &self.opts.propagation {
@@ -397,6 +414,7 @@ impl Request<'_> {
         source: &OsStr,
         target: &OsStr,
         mapping: Option<&fs::File>,
+        protected: bool,
         manner: &Manner<'_>,
         out: &mut impl Write,
     ) -> Result<bool, Failure> {
@@ -404,10 +422,18 @@ impl Request<'_> {
         let listed = self.kind.as_bytes().contains(&b',');
         let negated = self.kind.as_bytes().starts_with(b"no") && self.kind != "none";
         let guess = matches!(self.kind.as_bytes(), b"" | b"auto") || negated;
-        let kinds: Vec<OsString> = if flags & (BIND | MOVE | REMOUNT) != 0 || manner.fake {
+        let other = flags & (BIND | MOVE | REMOUNT) != 0;
+        let network = (guess && !negated && !other).then(|| network(source));
+        let excused = || self.opts.nofail && !Path::new(source).exists();
+        let kinds: Vec<OsString> = if let Some(Some(kind)) = network {
+            vec![kind.into()]
+        } else if other || manner.fake {
             vec![self.kind.to_owned()]
         } else if guess {
             if !Path::new(target).exists() {
+                if excused() {
+                    return Err(Failure::Absent);
+                }
                 return Err(refused(target, "mount point does not exist."));
             }
             let wanted = if negated { self.kind } else { OsStr::new("") };
@@ -447,8 +473,16 @@ impl Request<'_> {
                 return Ok(false);
             }
             let mut other_type = true;
-            let literal = manner.literal;
-            match self.attach_or_read(source, target, kind, mapping, literal, &mut other_type) {
+            let job = Job {
+                source,
+                target,
+                kind,
+                opts: &self.opts,
+                mapping,
+                protected,
+                literal: (self.opts.literal.0, self.opts.literal.1 || manner.literal),
+            };
+            match self.attach_or_read(job, &mut other_type) {
                 Ok(()) => return Ok(false),
                 Err(e) => last = Some(e),
             }
@@ -509,31 +543,22 @@ impl Request<'_> {
 
     /// Mount the source, and read-only if it takes no writes and none were
     /// asked for with -w.
-    fn attach_or_read(
-        &self,
-        source: &OsStr,
-        target: &OsStr,
-        kind: &OsStr,
-        mapping: Option<&fs::File>,
-        literal: bool,
-        other_type: &mut bool,
-    ) -> Result<(), Failure> {
-        let flags = self.opts.flags;
-        let mut job = Job {
-            source,
-            target,
-            kind,
-            opts: &self.opts,
-            mapping,
-            protected: false,
-            literal: (self.opts.literal.0, self.opts.literal.1 || literal),
-        };
+    fn attach_or_read(&self, mut job: Job<'_>, other_type: &mut bool) -> Result<(), Failure> {
+        let (flags, source, target) = (self.opts.flags, job.source, job.target);
         let failure = match job.run() {
             Ok(()) => return Ok(()),
             Err(e) => e,
         };
         let code = failure.error.raw_os_error();
         *other_type = matches!(code, Some(errno::EINVAL | errno::ENODEV));
+        let device = flags & BIND == 0 && image::has_device(job.kind);
+        if self.opts.nofail
+            && code == Some(errno::ENOENT)
+            && !Path::new(source).exists()
+            && (device || Path::new(target).exists())
+        {
+            return Err(Failure::Absent);
+        }
         let protected = matches!(code, Some(errno::EACCES | errno::EROFS));
         let busy = code == Some(errno::EBUSY);
         let new = flags & (BIND | MOVE | REMOUNT) == 0 && !self.opts.read_only;
@@ -676,4 +701,21 @@ fn explain(e: io::Error, source: &OsStr, target: &OsStr, kind: &OsStr, flags: u6
         _ => format!("mount(2) system call failed: {}.", file_error(&e)),
     };
     refused(target, &reason)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_source_can_name_a_network_filesystem() {
+        let kind = |source: &str| network(OsStr::new(source));
+        for source in ["srv:/x", "[::1]:/", "a:b", "//srv/a:b"] {
+            assert_eq!(kind(source), Some("nfs"), "{source}")
+        }
+        assert_eq!(kind("//no-such-server/share"), Some("cifs"));
+        for source in ["//srv", "//srv/", "/srv/x", "none.img", "/dev/disk/by-path/a:0"] {
+            assert_eq!(kind(source), None, "{source}")
+        }
+    }
 }
