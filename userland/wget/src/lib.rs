@@ -71,9 +71,17 @@ fn format_date(t: SystemTime) -> Option<String> {
     let seconds = t.duration_since(UNIX_EPOCH).ok()?.as_secs();
     Some(bu_http::date::format(seconds.try_into().ok()?))
 }
+/// The size of the part that goes on at an offset, up to the end of the file. A
+/// server can leave the unit out, or not know how long the file is.
 fn range(value: &[u8], offset: u64) -> Result<u64> {
     let invalid = || io::Error::other("unexpected Content-Range");
-    let (unit, span) = split(value, b' ');
+    let span = match value.get(..5) {
+        Some(unit) if unit.eq_ignore_ascii_case(b"bytes") => {
+            let rest = &value[5..];
+            rest.strip_prefix(b":").unwrap_or(rest).trim_ascii_start()
+        }
+        _ => value,
+    };
     let (bounds, total) = split(span, b'/');
     let (start, end) = split(bounds, b'-');
     let number = |s: &[u8]| {
@@ -83,12 +91,11 @@ fn range(value: &[u8], offset: u64) -> Result<u64> {
             .ok_or_else(invalid)
     };
     let end = number(end)?;
-    if !unit.eq_ignore_ascii_case(b"bytes")
-        || offset == 0
-        || number(start)? != offset
-        || end < offset
-        || end.checked_add(1) != Some(number(total)?)
-    {
+    let last = match total {
+        b"*" => Some(end),
+        _ => number(total)?.checked_sub(1),
+    };
+    if offset == 0 || number(start)? != offset || end < offset || last != Some(end) {
         return Err(invalid());
     }
     Ok(end - offset + 1)
