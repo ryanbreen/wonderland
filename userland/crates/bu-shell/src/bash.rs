@@ -4,7 +4,7 @@
 use crate::{
     arith,
     ast::{Bytes, Command},
-    builtins::{all_known, letters, table, usage, write_out},
+    builtins::{all_known, letters, number, table, usage, write_out},
     exec::Lookup,
     options, quote,
     shell::{read_part, End, Flow, Opt, Shell, Unwind, Value, Variable},
@@ -894,6 +894,18 @@ pub fn test(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let name = String::from_utf8_lossy(&args[0]).into_owned();
     if name == "[" && words.pop() != Some(b"]") {
         shell.error(b"[: missing `]'");
+        return Ok(TROUBLE.into());
+    }
+    // Only blanks can follow a number, as in the other places that take one.
+    let compares = |word: &[u8]| {
+        let operators = [b"-eq", b"-ne", b"-lt", b"-le", b"-gt", b"-ge"];
+        operators.iter().any(|operator| word == *operator)
+    };
+    let loose = |word: &&&[u8]| number(word).is_none() && number(word.trim_ascii_end()).is_some();
+    let mut compared = words.windows(3).filter(|words| compares(words[1]));
+    if let Some(word) = compared.find_map(|words| [&words[0], &words[2]].into_iter().find(loose)) {
+        let wrong = Wrong::Integer(word.to_vec());
+        shell.error_about(name.as_bytes(), &told(&wrong, name == "["));
         return Ok(TROUBLE.into());
     }
     let mut unwind = None;

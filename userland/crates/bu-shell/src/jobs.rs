@@ -1838,7 +1838,8 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
             (shell.find_job("wait", word), None)
         } else {
             let pid = number(word).and_then(|n| i32::try_from(n).ok());
-            let Some(pid) = pid.filter(|&pid| pid > 0) else {
+            let digit = word.first().is_some_and(u8::is_ascii_digit) || !shell.bash;
+            let Some(pid) = pid.filter(|&pid| pid > 0 && digit) else {
                 let subject = [b"wait: `", &word[..], b"'"].concat();
                 shell.error_about(&subject, "not a pid or valid job spec");
                 status = 1;

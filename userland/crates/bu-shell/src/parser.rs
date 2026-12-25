@@ -25,22 +25,22 @@ pub struct SyntaxError {
 }
 
 const AT_END: &[u8] = b"syntax error: unexpected end of file";
-const UNEXPECTED: &[u8] = b"syntax error near unexpected token `";
+pub const UNEXPECTED: &[u8] = b"syntax error near unexpected token `";
 
 type Parsed<T> = Result<T, SyntaxError>;
 
 /// The reserved words, last those that only bash has. `time` is one only at
 /// the start of a pipeline.
-static KEYWORDS: [&str; 21] = [
+static KEYWORDS: [&str; 22] = [
     "!", "[[", "{", "}", "case", "do", "done", "elif", "else", "esac", "fi", "for", "if", "in",
-    "then", "until", "while", "coproc", "function", "select", "time",
+    "then", "until", "while", "]]", "coproc", "function", "select", "time",
 ];
 /// How many of them bash does not have alone.
 const COMMON: usize = 17;
 
 /// The reserved words of bash.
 pub fn keywords() -> impl Iterator<Item = &'static str> {
-    KEYWORDS.into_iter().chain(["]]"])
+    KEYWORDS.into_iter()
 }
 
 pub fn is_keyword(name: &[u8], bash: bool) -> bool {
@@ -386,7 +386,7 @@ impl<'a> Parser<'a> {
 
     fn find_keyword(&mut self) -> Option<&'static str> {
         // The last of these is `time`, which `pipeline` looks for.
-        let own = if self.dialect.bash { 3 } else { 0 };
+        let own = if self.dialect.bash { 4 } else { 0 };
         let mut words = KEYWORDS[..COMMON + own].iter().copied();
         let len = self.input.run(0, |b| b != b'\\' && !ends_word(b));
         if self.raw(len) == Some(b'\\') {
@@ -587,6 +587,7 @@ impl<'a> Parser<'a> {
         let mut commands = vec![if alone {
             Command {
                 line: self.input.line,
+                end: self.input.line,
                 kind: Kind::Simple(Simple::default()),
                 redirects: Vec::new(),
                 text: None,
@@ -721,12 +722,14 @@ impl<'a> Parser<'a> {
             Kind::Arith(_) | Kind::Test(_) | Kind::Subshell(_) => self.input.line,
             _ => line,
         };
+        let end = self.input.line;
         let mut redirects = Vec::new();
         while let Some(redirect) = self.redirect()? {
             redirects.push(redirect);
         }
         Ok(Command {
             line,
+            end,
             kind,
             redirects,
             text,
@@ -1260,6 +1263,7 @@ impl<'a> Parser<'a> {
             .then(|| self.input.between(whole, end).into());
         Ok(Command {
             line,
+            end: line,
             kind: Kind::Simple(simple),
             redirects,
             text,
@@ -1398,7 +1402,9 @@ impl<'a> Parser<'a> {
         }
         let start = self.input.pos;
         let waiting = self.pending.len();
-        let body = self.command()?;
+        let mut body = self.command()?;
+        // Its redirections are part of the call.
+        body.end = body.line;
         if name.iter().any(|b| b"'\"\\$`".contains(b)) {
             let message = [&b"`"[..], &name, b"': not a valid identifier"].concat();
             let failed = self.fail(message).map_err(lighter);
@@ -1413,6 +1419,7 @@ impl<'a> Parser<'a> {
         }
         Ok(Command {
             line,
+            end: line,
             kind: Kind::Function {
                 name,
                 body: Rc::new(body),

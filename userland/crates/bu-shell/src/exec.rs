@@ -7,7 +7,7 @@ use crate::{
     input::Input,
     jobs::Job,
     options,
-    parser::{is_name, Parser, SyntaxError},
+    parser::{is_name, Parser, SyntaxError, UNEXPECTED},
     pattern::Pattern,
     quote,
     script::Script,
@@ -22,6 +22,7 @@ use bu_sys::{
     signal::SIGINT,
 };
 use std::{
+    borrow::Cow,
     ffi::{CString, OsStr},
     fs,
     io::Read,
@@ -212,7 +213,12 @@ impl Shell {
             text.extend([&start(*line)[..], message, b"\n"].concat());
         }
         let prefix = start(error.line);
-        text.extend([&prefix[..], &error.message, b"\n"].concat());
+        let token = error.message.strip_prefix(UNEXPECTED);
+        if let Some(token) = token.and_then(|token| token.strip_suffix(b"'")) {
+            text.extend([&prefix[..], UNEXPECTED, &self.readable(token), b"'\n"].concat());
+        } else {
+            text.extend([&prefix[..], &error.message, b"\n"].concat());
+        }
         if let Some(source) = error.source.filter(|_| lines) {
             text.extend([&prefix[..], b"`", &source, b"'\n"].concat());
         }
@@ -655,7 +661,12 @@ impl Shell {
         while text.last() == Some(&b'\n') {
             text.pop();
         }
-        text.retain(|&b| b != 0);
+        if text.contains(&0) {
+            text.retain(|&b| b != 0);
+            if self.bash {
+                self.error(b"warning: command substitution: ignored null byte in input");
+            }
+        }
         Ok(text)
     }
 
@@ -711,7 +722,12 @@ impl Shell {
             return result;
         }
         let scope = self.saved.len();
-        let result = match self.redirect(&command.redirects) {
+        self.line = self.fixed_line.unwrap_or(command.end);
+        let opened = self.redirect(&command.redirects);
+        if let Ok(true) = opened {
+            self.line = self.fixed_line.unwrap_or(command.line);
+        }
+        let result = match opened {
             Ok(true) if matches!(command.kind, Kind::Subshell(_)) => {
                 let outer = self.trace_scope.replace(scope);
                 let result = self.compound(command, false, starts);
@@ -1052,6 +1068,7 @@ impl Shell {
             let status = shell.status;
             let reply = [b"read".to_vec(), b"-r".to_vec()];
             if builtins::read(shell, &reply)? != 0 {
+                shell.check_signals()?;
                 let ended = write_all(1, b"\n").is_ok();
                 shell.status = i32::from(ended);
                 return Ok(());
@@ -1161,10 +1178,13 @@ impl Shell {
                 self.substituted = Some(FAILURE.into());
             }
             self.status = self.substituted.unwrap_or(0);
+            self.last_word.clear();
             return Ok(());
         }
         let last = if self.bash {
-            words.last().cloned()
+            // What follows a NUL is a mark for the elements of an array.
+            let last = words.last().and_then(|word| word.split(|&b| b == 0).next());
+            last.map(<[u8]>::to_vec)
         } else {
             None
         };
@@ -1762,6 +1782,16 @@ impl Shell {
         self.execute_with(words, found, &environment)
     }
 
+    /// A name for a message of bash, in `$'...'` if it has control characters.
+    pub fn readable<'a>(&self, name: &'a [u8]) -> Cow<'a, [u8]> {
+        let charset = self.charset();
+        if self.bash && quote::has_controls(name, charset) {
+            quote::ansi(name, charset).into()
+        } else {
+            name.into()
+        }
+    }
+
     pub fn execute_with(&mut self, words: &[Bytes], found: Found, environment: &[CString]) -> Flow {
         let path = match found {
             Found::Path(path) => path,
@@ -1771,12 +1801,7 @@ impl Shell {
                 return Ok(());
             }
             Found::Nothing => {
-                let charset = self.charset();
-                if self.bash && quote::has_controls(&words[0], charset) {
-                    self.error_about(&quote::ansi(&words[0], charset), "command not found");
-                } else {
-                    self.error_about(&words[0], "command not found");
-                }
+                self.error_about(&self.readable(&words[0]), "command not found");
                 self.status = NOT_FOUND.into();
                 return Ok(());
             }

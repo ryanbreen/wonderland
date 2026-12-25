@@ -729,6 +729,15 @@ fn with_file(shell: &mut Shell, has: impl Fn(u8) -> bool, name: Option<Bytes>) -
     Ok(result.is_err().into())
 }
 
+impl Shell {
+    /// Debian's name for the editor that the system has, or another without it.
+    pub fn usual_editor(&self, other: &[u8]) -> Bytes {
+        let path = self.value(b"PATH").unwrap_or_default();
+        let known = matches!(exec::search(b"editor", &path), exec::Found::Path(_));
+        if known { b"editor" } else { other }.to_vec()
+    }
+}
+
 /// `history` or `history n`.
 fn list(shell: &mut Shell, rest: &[Bytes]) -> Flow<i32> {
     let mut count = usize::MAX;
@@ -865,12 +874,7 @@ pub fn fc(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         let mut named = [&b"FCEDIT"[..], b"EDITOR"].into_iter();
         named.find_map(|name| shell.value(name).filter(|value| !value.is_empty()))
     });
-    let editor = editor.unwrap_or_else(|| {
-        // Debian's name for the editor that the system has.
-        let path = shell.value(b"PATH").unwrap_or_default();
-        let known = matches!(exec::search(b"editor", &path), exec::Found::Path(_));
-        if known { &b"editor"[..] } else { b"vi" }.to_vec()
-    });
+    let editor = editor.unwrap_or_else(|| shell.usual_editor(b"vi"));
     // The file gets its last newline when it is written.
     text.pop();
     match shell.edit_text(&editor, b"fc", &text)? {

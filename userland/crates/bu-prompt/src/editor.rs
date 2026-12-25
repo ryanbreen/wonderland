@@ -426,6 +426,10 @@ impl Editor {
         self.prepare();
         if self.is_vi() {
             self.mode = Mode::Insert;
+            self.target = crate::init::Target {
+                mode: Mode::Insert,
+                start: b"",
+            };
         }
         self.place = history.len();
         self.is_loose = false;

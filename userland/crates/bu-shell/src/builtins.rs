@@ -21,7 +21,7 @@ use bu_diag::{file_error, NOT_FOUND, TROUBLE};
 use bu_fmt::escape;
 use bu_sys::{
     screen::poll_input,
-    shell::{self as sys, Limit},
+    shell as sys,
     signal::{Signal, SignalSet, SIGALRM, SIGPIPE},
     terminal::lflag,
     terminal_attributes,
@@ -297,13 +297,21 @@ fn utility(
     Ok(status.unwrap_or(1).into())
 }
 
+/// The number in an operand, after white space and before blanks.
 pub fn number(text: &[u8]) -> Option<i64> {
-    let text = std::str::from_utf8(text).ok()?.trim();
-    text.strip_prefix('+').unwrap_or(text).parse().ok()
+    let space = |c: char| c.is_ascii_whitespace() || c == '\x0b';
+    let text = std::str::from_utf8(text).ok()?;
+    let text = text.trim_start_matches(space).trim_end_matches([' ', '\t']);
+    let digits = text.strip_prefix('+').unwrap_or(text);
+    digits.parse().ok().filter(|_| !digits.starts_with('+'))
 }
 
 fn numeric(shell: &Shell, args: &[Bytes]) -> Option<i64> {
-    let value = number(&args[1]);
+    let value = if shell.bash {
+        number(&args[1])
+    } else {
+        number(args[1].trim_ascii_end())
+    };
     if value.is_none() {
         let subject = [&args[0][..], b": ", &args[1]].concat();
         shell.error_about(&subject, "numeric argument required");
@@ -397,6 +405,10 @@ pub fn leave(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 fn return_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let args = operands(args);
     if shell.returns == 0 {
+        if shell.bash && args.len() > 1 {
+            numeric(shell, &args);
+        }
+        at_most_one(shell, &args)?;
         shell.error(b"return: can only `return' from a function or sourced script");
         return failed(shell, TROUBLE);
     }
@@ -715,7 +727,19 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if shell.refuses(b"exec") {
         return Ok(1);
     }
-    let found = shell.look_up(command);
+    let mut found = shell.look_up(command);
+    if let Found::Path(path) = &mut found {
+        // The program sees where it is, whatever the working directory.
+        if shell.bash && command.contains(&b'/') && !path.starts_with(b"/") {
+            let from = shell.value(b"PWD").unwrap_or_default();
+            let rest = path.strip_prefix(b"./").unwrap_or(path);
+            *path = [&from[..], b"/", rest].concat();
+        }
+    }
+    let tried = match &found {
+        Found::Path(path) => path.clone(),
+        _ => command.clone(),
+    };
     if let Found::Nothing = found {
         shell.error_about(&[b"exec: ", &command[..]].concat(), "not found");
         shell.status = NOT_FOUND.into();
@@ -743,9 +767,12 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         if let Some(level) = level {
             shell.variables.insert(b"SHLVL".to_vec(), level);
         }
-        if Path::new(OsStr::from_bytes(command)).is_dir() {
-            let subject = [b"exec: ", &command[..]].concat();
+        let file = Path::new(OsStr::from_bytes(&tried));
+        let subject = [b"exec: ", &tried[..]].concat();
+        if file.is_dir() {
             shell.error_about(&subject, "cannot execute: Is a directory");
+        } else if shell.bash && file.exists() && !crate::exec::is_executable(&tried) {
+            shell.error_about(&subject, "cannot execute: Permission denied");
         }
         if control {
             shell.start_control();
@@ -1439,11 +1466,15 @@ impl Reading {
             if end == End::Delimiter && !self.exact {
                 text.pop();
             }
+            // A count goes on after any newline, and only a backslash before one
+            // asks for more.
+            let newline = self.exact && text.ends_with(b"\n");
             let continued = self.take(text, end, &mut line, &mut escaped, &mut backslash);
+            let asks = continued && !(newline && line.ends_with(b"\n"));
             if end != End::Full && !continued {
                 return Ok((line, escaped, end));
             }
-            if continued && shell.interactive && bu_sys::isatty_fd(0) {
+            if asks && shell.interactive && bu_sys::isatty_fd(0) {
                 let prompt = shell.value(b"PS2").unwrap_or_default();
                 shell.error_text(&prompt);
             }
@@ -1538,7 +1569,8 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                         }
                         b'n' | b'N' => {
                             reading.exact = letter == b'N';
-                            reading.count = number.and_then(|n| n.parse().ok());
+                            let count = crate::builtins::number(value);
+                            reading.count = count.and_then(|n| n.try_into().ok());
                             reading.count.is_some()
                         }
                         b'p' => {
@@ -1696,107 +1728,217 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
 
 struct Resource {
     letter: u8,
-    limit: Limit,
+    /// The number of getrlimit(2) on Linux.
+    id: i32,
     name: &'static str,
     unit: &'static str,
+    /// How many bytes or items one unit has.
     size: u64,
 }
 
+/// What stands for the size of a pipe, which is no limit of the system.
+const PIPE: i32 = -1;
+
 const fn resource(
     letter: u8,
-    limit: Limit,
+    id: i32,
     name: &'static str,
     unit: &'static str,
     size: u64,
 ) -> Resource {
     Resource {
         letter,
-        limit,
+        id,
         name,
         unit,
         size,
     }
 }
 
-const RESOURCES: [Resource; 8] = [
-    resource(b'c', Limit::Core, "core file size", "blocks, ", 512),
-    resource(b'd', Limit::Data, "data seg size", "kbytes, ", 1024),
-    resource(b'f', Limit::FileSize, "file size", "blocks, ", 512),
-    resource(b'n', Limit::Files, "open files", "", 1),
-    resource(b's', Limit::Stack, "stack size", "kbytes, ", 1024),
-    resource(b't', Limit::Cpu, "cpu time", "seconds, ", 1),
-    resource(b'u', Limit::Processes, "max user processes", "", 1),
-    resource(
-        b'v',
-        Limit::AddressSpace,
-        "virtual memory",
-        "kbytes, ",
-        1024,
-    ),
+const RESOURCES: [Resource; 17] = [
+    resource(b'R', 15, "real-time non-blocking time", "microseconds, ", 1),
+    resource(b'c', 4, "core file size", "blocks, ", 512),
+    resource(b'd', 2, "data seg size", "kbytes, ", 1024),
+    resource(b'e', 13, "scheduling priority", "", 1),
+    resource(b'f', 1, "file size", "blocks, ", 512),
+    resource(b'i', 11, "pending signals", "", 1),
+    resource(b'l', 8, "max locked memory", "kbytes, ", 1024),
+    resource(b'm', 5, "max memory size", "kbytes, ", 1024),
+    resource(b'n', 7, "open files", "", 1),
+    resource(b'p', PIPE, "pipe size", "512 bytes, ", 1),
+    resource(b'q', 12, "POSIX message queues", "bytes, ", 1),
+    resource(b'r', 14, "real-time priority", "", 1),
+    resource(b's', 3, "stack size", "kbytes, ", 1024),
+    resource(b't', 0, "cpu time", "seconds, ", 1),
+    resource(b'u', 6, "max user processes", "", 1),
+    resource(b'v', 9, "virtual memory", "kbytes, ", 1024),
+    resource(b'x', 10, "file locks", "", 1),
 ];
 
-/// The unit of a limit. That of a file's size is larger in bash.
-fn unit(shell: &Shell, resource: &Resource) -> u64 {
-    if resource.size == 512 && shell.lenient() {
-        1024
-    } else {
-        resource.size
+impl Resource {
+    fn labelled(&self) -> String {
+        let unit = format!("({}-{})", self.unit, char::from(self.letter));
+        format!("{:<20} {unit:>19} ", self.name)
+    }
+
+    /// The unit of a limit. That of a file's size is larger in bash.
+    fn unit(&self, shell: &Shell) -> u64 {
+        if self.size == 512 && shell.lenient() {
+            1024
+        } else {
+            self.size
+        }
+    }
+
+    /// The soft and the hard limit, after setting them to others.
+    fn limits(&self, new: Option<[u64; 2]>) -> io::Result<[u64; 2]> {
+        if self.id != PIPE {
+            return bu_sys::util::limits(0, self.id, new);
+        }
+        match new {
+            // POSIX's PIPE_BUF is 4096 on these systems, except for 512 on macOS.
+            None => Ok([if cfg!(target_os = "macos") { 1 } else { 8 }; 2]),
+            Some(_) => {
+                const EINVAL: i32 = 22;
+                Err(io::Error::from_raw_os_error(EINVAL))
+            }
+        }
+    }
+}
+
+const UNLIMITED: u64 = u64::MAX;
+
+/// What `ulimit` was asked for.
+#[derive(Default)]
+struct AskedLimits<'a> {
+    hard: bool,
+    soft: bool,
+    all: bool,
+    chosen: Vec<(&'static Resource, Option<&'a [u8]>)>,
+}
+
+impl<'a> AskedLimits<'a> {
+    fn new(shell: &Shell, args: &'a [Bytes]) -> Result<Self, i32> {
+        let mut asked = Self::default();
+        let mut rest = &args[1..];
+        // Only bash takes a value for each letter, and has the other limits.
+        let synopsis = if shell.bash {
+            "[-HSRacdefilmnpqrstuvx] [limit]"
+        } else {
+            "[-HSacdfnstuv] [limit]"
+        };
+        while let Some((word, after)) = rest.split_first() {
+            let group = word.strip_prefix(b"-").filter(|group| !group.is_empty());
+            let Some(mut group) = group.filter(|_| word != b"--") else {
+                rest = if word == b"--" { after } else { rest };
+                break;
+            };
+            rest = after;
+            while let Some((letter, after)) = group.split_first() {
+                group = after;
+                let place = RESOURCES.iter().find(|r| r.letter == *letter);
+                let place = place.filter(|r| shell.bash || b"cdfnstuv".contains(&r.letter));
+                match (letter, place) {
+                    (b'H', _) => asked.hard = true,
+                    (b'S', _) => asked.soft = true,
+                    (b'a', _) => asked.all = true,
+                    (_, Some(resource)) => {
+                        let mut value = None;
+                        if shell.bash && !group.is_empty() {
+                            value = Some(std::mem::take(&mut group));
+                        } else if let Some((word, after)) = rest.split_first() {
+                            if shell.bash && !word.starts_with(b"-") {
+                                (value, rest) = (Some(&word[..]), after);
+                            }
+                        }
+                        asked.chosen.push((resource, value));
+                    }
+                    (_, None) => {
+                        shell.error(&[b"ulimit: -", &[*letter][..], b": invalid option"].concat());
+                        return Err(usage(shell, "ulimit", synopsis));
+                    }
+                }
+            }
+        }
+        let operand = rest.first().map(Vec::as_slice);
+        if asked.all {
+            asked.chosen = RESOURCES
+                .iter()
+                .filter(|r| shell.bash || b"cdfnstuv".contains(&r.letter))
+                .map(|resource| (resource, None))
+                .collect();
+        } else if asked.chosen.is_empty() {
+            let sizes = RESOURCES.iter().filter(|r| r.letter == b'f');
+            asked.chosen = sizes.map(|resource| (resource, operand)).collect();
+        } else if shell.bash {
+            // As in `ulimit -c -- 5`.
+            if let Some((_, value)) = asked.chosen.last_mut() {
+                *value = value.or(operand);
+            }
+        } else {
+            asked.chosen.sort_by_key(|(resource, _)| resource.letter);
+            asked.chosen.dedup_by_key(|(resource, _)| resource.letter);
+            for (_, value) in &mut asked.chosen {
+                *value = operand;
+            }
+        }
+        Ok(asked)
     }
 }
 
 fn ulimit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
-    let (letters, operands) = match letters(shell, args, b"HSacdfnstuv", "[-HSacdfnstuv] [limit]") {
-        Ok(found) => found,
+    let asked = match AskedLimits::new(shell, args) {
+        Ok(asked) => asked,
         Err(status) => return Ok(status),
     };
-    let (hard, soft) = (letters.contains(&b'H'), letters.contains(&b'S'));
-    let all = letters.contains(&b'a');
-    let mut chosen: Vec<_> = RESOURCES
-        .iter()
-        .filter(|r| all || letters.contains(&r.letter))
-        .collect();
-    if chosen.is_empty() {
-        chosen.extend(RESOURCES.iter().filter(|r| r.letter == b'f'));
-    }
-    let fail = |shell: &Shell, subject: &[u8], reason: &str| {
-        shell.error_about(&[b"ulimit: ", subject].concat(), reason);
-        Ok(1)
-    };
-    let setting = operands.first().filter(|_| !all);
+    let (hard, soft) = (asked.hard, asked.soft);
     let mut text = String::new();
-    let labelled = chosen.len() > 1;
-    for resource in chosen {
-        let current = match sys::limit(resource.limit) {
-            Ok(current) => current,
-            Err(error) => return fail(shell, resource.name.as_bytes(), &file_error(&error)),
+    let mut failed = false;
+    let labelled = asked.chosen.len() > 1;
+    for (resource, setting) in asked.chosen {
+        let fail = |subject: &[u8], reason: &str| {
+            shell.error_about(&[b"ulimit: ", subject].concat(), reason);
         };
+        let current = match resource.limits(None) {
+            Ok(current) => current,
+            // The list has those of this system.
+            Err(_) if asked.all => continue,
+            Err(error) => {
+                let reason = format!("cannot get limit: {}", file_error(&error));
+                fail(resource.name.as_bytes(), &reason);
+                failed = true;
+                break;
+            }
+        };
+        let unit = resource.unit(shell);
         let Some(setting) = setting else {
-            let value = current[usize::from(hard && !soft)];
             if labelled {
-                let unit = format!("({}-{})", resource.unit, char::from(resource.letter));
-                let width = 40 - unit.len();
-                text.push_str(&format!("{:width$}{unit} ", resource.name));
+                text.push_str(&resource.labelled());
             }
-            match value {
-                Some(value) => text.push_str(&(value / unit(shell, resource)).to_string()),
-                None => text.push_str("unlimited"),
+            match current[usize::from(hard && !soft)] {
+                UNLIMITED => text.push_str("unlimited\n"),
+                value => text.push_str(&format!("{}\n", value / unit)),
             }
-            text.push('\n');
             continue;
         };
-        let value = match &setting[..] {
-            b"unlimited" => None,
+        let value = match setting {
+            b"unlimited" => UNLIMITED,
             b"hard" => current[1],
             b"soft" => current[0],
             digits => {
+                let plain = !digits.is_empty() && digits.iter().all(u8::is_ascii_digit);
+                if !plain {
+                    fail(digits, "invalid number");
+                    failed = true;
+                    break;
+                }
                 let count = number(digits).and_then(|n| u64::try_from(n).ok());
-                let Some(count) = count else {
-                    return fail(shell, digits, "invalid number");
+                let Some(bytes) = count.and_then(|count| count.checked_mul(unit)) else {
+                    fail(digits, "limit out of range");
+                    failed = true;
+                    break;
                 };
-                let Some(bytes) = count.checked_mul(unit(shell, resource)) else {
-                    return fail(shell, digits, "limit out of range");
-                };
-                Some(bytes)
+                bytes
             }
         };
         // Without -H or -S both limits change.
@@ -1804,10 +1946,13 @@ fn ulimit(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             if hard && !soft { current[0] } else { value },
             if soft && !hard { current[1] } else { value },
         ];
-        if let Err(error) = sys::set_limit(resource.limit, next) {
+        if let Err(error) = resource.limits(Some(next)) {
             let reason = format!("cannot modify limit: {}", file_error(&error));
-            return fail(shell, resource.name.as_bytes(), &reason);
+            fail(resource.name.as_bytes(), &reason);
+            failed = true;
+            break;
         }
     }
-    write_out(shell, b"ulimit", text.as_bytes())
+    let status = write_out(shell, b"ulimit", text.as_bytes())?;
+    Ok(status.max(failed.into()))
 }

@@ -302,7 +302,8 @@ impl Editor {
         if at_once || again && !changed {
             return self.list(&matches, host);
         }
-        if changed && self.settings.is(Switch::ShowAllIfUnmodified) {
+        let quiet = changed && self.settings.is(Switch::ShowAllIfUnmodified);
+        if quiet || self.is_vi() {
             Fine
         } else {
             Alert

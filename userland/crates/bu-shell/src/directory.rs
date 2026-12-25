@@ -145,7 +145,7 @@ pub fn cd(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     let new = match moved {
         Ok(new) => new,
         Err(error) => {
-            let subject = [&args[0][..], b": ", &target].concat();
+            let subject = [&args[0][..], b": ", &shell.readable(&target)].concat();
             shell.error_about(&subject, &file_error(&error));
             return Ok(1);
         }

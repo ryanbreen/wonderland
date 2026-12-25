@@ -239,8 +239,7 @@ impl Drawing<'_> {
     fn finish(&mut self) {
         if !self.below {
             self.draw();
-            self.screen
-                .finish(self.editor.line.ends_with(b"\n"), &mut self.out);
+            self.screen.finish(&mut self.out);
         }
     }
 
@@ -955,7 +954,8 @@ impl Shell {
         let editor = [&b"VISUAL"[..], b"EDITOR"]
             .iter()
             .find_map(|name| self.value(name).filter(|value| !value.is_empty()));
-        let editor = editor.unwrap_or_else(|| if vi { &b"vi"[..] } else { b"emacs" }.to_vec());
+        let other: &[u8] = if vi { b"vi" } else { b"emacs" };
+        let editor = editor.unwrap_or_else(|| self.usual_editor(other));
         if !text.is_empty() {
             self.record_line(true, text);
         }

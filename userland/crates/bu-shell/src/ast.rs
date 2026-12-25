@@ -199,6 +199,8 @@ pub struct Pipeline {
 #[derive(Debug)]
 pub struct Command {
     pub line: usize,
+    /// Where the redirections after a compound command start.
+    pub end: usize,
     pub kind: Kind,
     pub redirects: Vec<Redirect>,
     /// The source of a simple command, for `BASH_COMMAND`.

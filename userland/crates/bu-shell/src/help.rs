@@ -561,20 +561,32 @@ The status is 0, or 1 after a signal that is not valid."),
 The status is 0, or 1 if a name is not found."),
     topic("typeset", "typeset [-aAfFgiIlnrtux] name[=value] ... or typeset -p [-aAfFilnrtux] [name ...]",
         "Set the values and the attributes of variables.", DECLARE),
-    topic("ulimit", "ulimit [-SHacdfnstuv] [limit]", "Show or set what a process can use.", "\
+    topic("ulimit", "ulimit [-HSRacdefilmnpqrstuvx] [limit]", "Show or set what a process can use.", "\
 LIMIT is a number, soft, hard, or unlimited. Without an option it is that of -f.
+Each of several options takes the limit after it.
 
   -S\tthe soft limit
   -H\tthe hard limit
   -a\tall of them
   -c\tthe size of core files
   -d\tthe size of the data
+  -e\tthe highest scheduling priority
   -f\tthe size of the files that it writes
+  -i\tsignals that wait
+  -l\tmemory that stays in place
+  -m\tresident memory
   -n\topen files
+  -p\tthe size of a pipe, which cannot be set
+  -q\tthe size of POSIX message queues
+  -r\tthe highest real-time priority
   -s\tthe size of the stack
   -t\tprocessor time in seconds
   -u\tprocesses of the user
   -v\tvirtual memory
+  -x\tlocks on files
+  -R\ttime of a real-time process before it waits
+
+A system does not have all of them.
 
 The status is 0, or 1 after an error."),
     topic("umask", "umask [-p] [-S] [mode]", "Show or set the mode bits that new files lose.", "\
