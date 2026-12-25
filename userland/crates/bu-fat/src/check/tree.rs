@@ -6,7 +6,10 @@ use super::{
     short::{self, Name, DOT, DOTS, END, FREE},
     Check,
 };
-use crate::volume::{fail, long, word, Link, Width};
+use crate::{
+    names::{from_entry, CodePage},
+    volume::{fail, long, word, Link, Width},
+};
 use std::{
     collections::{HashMap, HashSet},
     io::Result,
@@ -15,6 +18,9 @@ use std::{
 
 pub const LABEL_BIT: u8 = 8;
 pub const DIR_BIT: u8 = 0x10;
+/// The most entries of a directory (FAT specification, section 6), and their bytes.
+pub const DIR_SLOTS: usize = 1 << 16;
+pub const DIR_BYTES: u64 = DIR_SLOTS as u64 * 32;
 /// The attributes of a part of a long name.
 pub const LONG: u8 = 15;
 /// Where an entry says that a part of its name is in lowercase.
@@ -101,6 +107,7 @@ impl Check<'_> {
         let last = self.volume.count + 1;
         self.owners = vec![0; last as usize + 1];
         self.files = 0;
+        self.is_damage_left = false;
         self.nodes = vec![Node {
             parent: 0,
             pos: 0,
@@ -282,6 +289,9 @@ impl Check<'_> {
                 }
             }
             let last = self.clusters(self.nodes[id as usize].start).pop();
+            // A chain that a file has too does not grow, and a full one cannot.
+            let last =
+                last.filter(|&n| self.owners[n as usize] == id + 1 && slots.len() < DIR_SLOTS);
             let (Some(last), Some(new)) = (last, self.take_free(1)?) else {
                 return Ok(None);
             };
@@ -411,6 +421,7 @@ impl Check<'_> {
             _ => {
                 let Some(to) = self.free_slots(id, slots, parts + 1, 2)? else {
                     self.ask.say("No free entry found.")?;
+                    self.is_damage_left = true;
                     return Ok(Some(false));
                 };
                 for i in 0..=parts {
@@ -459,7 +470,8 @@ impl Check<'_> {
             let shown = short::show(&name, &self.set.page);
             let dropped = wanted.iter().copied().find(|&w| {
                 let want = &self.set.wanted[w];
-                !want.undelete && want.path.last().is_some_and(|n| is_same(n, &name))
+                let is_one = |n| is_same(&self.set.page, n, &name);
+                !want.undelete && !want.done && want.path.last().is_some_and(is_one)
             });
             if let Some(w) = dropped.filter(|_| slot.raw[11] & LABEL_BIT == 0) {
                 self.set.wanted[w].done = true;
@@ -542,7 +554,10 @@ impl Check<'_> {
             let dirs = &want.path[..want.path.len() - 1];
             !want.done
                 && dirs.len() == path.len()
-                && dirs.iter().zip(&path).all(|(a, b)| is_same(a, b))
+                && dirs
+                    .iter()
+                    .zip(&path)
+                    .all(|(a, b)| is_same(&self.set.page, a, b))
         };
         (0..self.set.wanted.len())
             .filter(|&w| is_here(&self.set.wanted[w]))
@@ -573,7 +588,9 @@ impl Check<'_> {
         let fits = |&w: &usize| {
             let want = &self.set.wanted[w];
             let last = want.path.last();
-            want.undelete && !want.done && last.is_some_and(|n| is_same_rest(n, &name))
+            want.undelete
+                && !want.done
+                && last.is_some_and(|n| is_same_rest(&self.set.page, n, &name))
         };
         let mut found = wanted.iter().copied().filter(fits);
         let (Some(w), other) = (found.next(), found.next()) else {
@@ -603,7 +620,7 @@ impl Check<'_> {
     fn names(&mut self, dir: u32, files: Range<u32>) -> Result<bool> {
         let strict = self.set.strict_space;
         let is_broken =
-            |check: &Self, id: u32| short::is_broken(&check.nodes[id as usize].name, strict);
+            |check: &Self, id: u32| check.is_broken(&check.nodes[id as usize].name, strict);
         let broken = files.clone().filter(|&id| is_broken(self, id)).count();
         let total = files.len();
         if dir != 0 && total > 4 && broken * 3 > total {
@@ -645,6 +662,9 @@ impl Check<'_> {
             }
         }
         Ok(true)
+    }
+    pub fn is_broken(&self, name: &Name, strict: bool) -> bool {
+        short::is_broken(&self.set.page.singles(from_entry(*name)), strict)
     }
     fn taken(&self, files: &Range<u32>) -> Taken {
         let names = files.clone().map(|id| self.nodes[id as usize].name);
@@ -783,9 +803,12 @@ struct Taken {
 }
 
 /// Whether a name of an option is the one of an entry.
-fn is_same(wanted: &Name, name: &Name) -> bool {
-    wanted[0] == name[0].to_ascii_uppercase() && is_same_rest(wanted, name)
+fn is_same(page: &CodePage, wanted: &Name, name: &Name) -> bool {
+    page.raise(from_entry(*wanted)) == page.raise(from_entry(*name))
 }
-fn is_same_rest(wanted: &Name, name: &Name) -> bool {
-    wanted[1..].eq_ignore_ascii_case(&name[1..])
+/// The same for a deleted one, whose first letter is lost.
+fn is_same_rest(page: &CodePage, wanted: &Name, name: &Name) -> bool {
+    let mut name = *name;
+    name[0] = wanted[0];
+    is_same(page, wanted, &name)
 }

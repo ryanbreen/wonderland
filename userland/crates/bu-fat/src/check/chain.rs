@@ -1,6 +1,11 @@
 //! The clusters of one file: its chain in the table against its size, and
 //! against the chains of the files before it.
-use super::{counted, survey::has_dots, tree::DIR_BIT, Check};
+use super::{
+    counted,
+    survey::has_dots,
+    tree::{start_of, DIR_BIT, DIR_BYTES, DIR_SLOTS},
+    Check,
+};
 use crate::volume::{fail, Link, Source};
 use std::{collections::HashSet, io::Result};
 
@@ -16,7 +21,7 @@ pub enum Next {
 struct Walk {
     id: u32,
     is_dir: bool,
-    /// The bytes that the entry says. A directory has no such limit.
+    /// The bytes that the entry says, or those that a directory can have.
     size: u64,
     last: Option<u32>,
     count: u64,
@@ -34,7 +39,7 @@ impl Check<'_> {
         let mut walk = Walk {
             id,
             is_dir,
-            size: if is_dir { u64::MAX } else { node.size.into() },
+            size: if is_dir { DIR_BYTES } else { node.size.into() },
             last: None,
             count: 0,
             at: (node.start != 0).then_some(node.start),
@@ -69,13 +74,15 @@ impl Check<'_> {
                 self.cut(&mut walk)?;
             } else if has >= walk.size {
                 let size = walk.size;
-                self.report(
-                    id,
-                    &format!(
+                let text = if is_dir {
+                    format!("  Directory has more than {DIR_SLOTS} entries. Truncating it.")
+                } else {
+                    format!(
                         "  File size is {size} bytes, cluster chain length is > {has} bytes.\n  \
                          Truncating file to {size} bytes."
-                    ),
-                )?;
+                    )
+                };
+                self.report(id, &text)?;
                 self.cut(&mut walk)?;
                 self.is_cut = true;
             } else if owner != 0 {
@@ -84,6 +91,8 @@ impl Check<'_> {
                 }
             } else if self.set.test && !self.volume.is_readable(at) {
                 self.unreadable(&mut walk, at)?;
+            } else if is_dir && !self.is_own(&walk, at)? && self.is_text(at) {
+                self.part_from_file(&mut walk, at)?;
             } else {
                 match self.volume.link(at) {
                     Link::Next(next) => self.claim(&mut walk, at, Some(next)),
@@ -175,6 +184,35 @@ impl Check<'_> {
         }
     }
 
+    /// Whether a cluster of a directory shows that it is the directory's.
+    fn is_own(&self, walk: &Walk, at: u32) -> Result<bool> {
+        if walk.id == 0 && walk.count == 0 {
+            return Ok(true);
+        }
+        let slots = self.slots_at(self.volume.place(at), self.volume.cluster)?;
+        Ok(match walk.count {
+            0 => has_dots(&slots) && start_of(&slots[0].raw, self.volume.width) == at,
+            _ => self.holds_entries(&slots) && slots.iter().any(|s| !s.is_free()),
+        })
+    }
+    /// A cluster that a directory names, and a file too. New entries in it would be
+    /// written over the text of the file.
+    fn part_from_file(&mut self, walk: &mut Walk, at: u32) -> Result<()> {
+        let text = format!("  Shares cluster {at} with a file.");
+        self.is_cut = true;
+        if !self.copied.contains(&at) && self.is_part(walk, at)? {
+            self.report(walk.id, &format!("{text} Giving it its own copy."))?;
+            if self.copy_shared(walk, at)? {
+                return Ok(());
+            }
+            self.ask
+                .say("  There is no room for a copy. Truncating it.")?;
+        } else {
+            self.report(walk.id, &format!("{text} Truncating it."))?;
+        }
+        self.cut(walk)
+    }
+
     /// Clusters that a file before this one has.
     fn shared(&mut self, first: u32, walk: &mut Walk, at: u32) -> Result<Next> {
         let bytes = u64::from(self.volume.cluster);
@@ -188,8 +226,9 @@ impl Check<'_> {
         let two = format!("Truncate second to {} bytes", walk.count * bytes);
         let copy = "Give second its own copy";
         let said = two.replacen("Truncate", "  Truncating", 1);
-        // A directory has no use for the text of a file.
-        let is_text = walk.is_dir && !self.is_part(walk, at)?;
+        // A directory has no use for the text of a file, and two have none for the
+        // same entries.
+        let is_text = walk.is_dir && (self.copied.contains(&at) || !self.is_part(walk, at)?);
         // Two directories with one copy of their entries lose nothing. Two
         // copies would name each file twice.
         let answer = match (first_is_dir && walk.is_dir, first) {
@@ -240,15 +279,30 @@ impl Check<'_> {
                 self.cut(walk)?;
                 Ok(Next::File)
             }
+            _ if self.copy_shared(walk, at)? => Ok(Next::File),
+            _ if walk.is_dir && !(walk.count == 0 && self.is_own(walk, at)?) => {
+                // What is repaired in it would be written over the text of the file.
+                self.ask
+                    .say(&format!("  There is no room for a copy.\n{said}."))?;
+                self.cut(walk)?;
+                self.is_cut = true;
+                Ok(Next::File)
+            }
             _ => {
-                self.copy_shared(walk, at)?;
+                if walk.is_dir {
+                    walk.at = None;
+                }
+                self.is_damage_left = true;
+                self.ask
+                    .say("  There is no room for a copy. Leaving them shared.")?;
                 Ok(Next::File)
             }
         }
     }
     /// Give a file its own copy of the clusters from here to the end, or to
-    /// one that no file has yet.
-    fn copy_shared(&mut self, walk: &mut Walk, at: u32) -> Result<()> {
+    /// one that no file has yet. False if there is no room for it: then the walk of a
+    /// file goes on behind the clusters that both have.
+    fn copy_shared(&mut self, walk: &mut Walk, at: u32) -> Result<bool> {
         let bytes = u64::from(self.volume.cluster);
         let need = walk.size.div_ceil(bytes) - walk.count;
         let mut from = Vec::new();
@@ -256,7 +310,14 @@ impl Check<'_> {
         let mut next = Some(at);
         let mut rest = None;
         while let Some(n) = next.filter(|&n| (from.len() as u64) < need && seen.insert(n)) {
-            if self.owners[n as usize] == 0 {
+            let is_free = self.owners[n as usize] == 0;
+            if walk.is_dir {
+                // It ends where the text of the file begins again.
+                let count = walk.count + from.len() as u64;
+                if !self.is_part(&Walk { count, ..*walk }, n)? {
+                    break;
+                }
+            } else if is_free {
                 rest = Some(n);
                 break;
             }
@@ -267,11 +328,16 @@ impl Check<'_> {
             };
         }
         let Some(new) = self.take_free(from.len())? else {
-            walk.count += from.len() as u64;
-            walk.at = None;
-            return self
-                .ask
-                .say("  There is no room for a copy. Leaving them shared.");
+            if let Some(&last) = from.last().filter(|_| !walk.is_dir) {
+                walk.at = rest;
+                walk.last = Some(last);
+                walk.count += from.len() as u64;
+                if let Some(link) = rest.and_then(|_| self.cuts.remove(&last)) {
+                    // The other file ends here, but this one does not.
+                    self.volume.set(last, link);
+                }
+            }
+            return Ok(false);
         };
         self.join(walk, new.first().copied())?;
         for (i, (&old, &n)) in from.iter().zip(&new).enumerate() {
@@ -282,12 +348,13 @@ impl Check<'_> {
                     .volume
                     .read(self.volume.place(old), self.volume.cluster as usize)?;
                 self.volume.fill_now(&entries, n)?;
+                self.copied.insert(old);
             } else {
                 self.volume.fill(Source::Cluster(old), n);
             }
             self.claim(walk, n, link);
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Whether a cluster with no link of its own is still part of a file.
@@ -393,9 +460,19 @@ impl Check<'_> {
         }
         let is_part = self.volume.is_readable(at) && self.is_part(walk, at)?;
         let new = if is_part { self.take_free(1)? } else { None };
-        let Some(new) = new.and_then(|n| n.first().copied()) else {
-            self.report(walk.id, &format!("{text} Assuming EOF."))?;
-            return self.cut(walk);
+        let new = match new.and_then(|n| n.first().copied()) {
+            Some(new) => new,
+            None if is_part && !walk.is_dir => {
+                let text = format!("{text}\n  There is no room for a copy. Leaving it.");
+                self.report(walk.id, &text)?;
+                self.is_damage_left = true;
+                self.claim(walk, at, None);
+                return Ok(());
+            }
+            None => {
+                self.report(walk.id, &format!("{text} Assuming EOF."))?;
+                return self.cut(walk);
+            }
         };
         self.report(walk.id, &format!("{text} Copying it to a good one."))?;
         self.join(walk, Some(new))?;
@@ -429,6 +506,7 @@ impl Check<'_> {
             // What comes after it keeps its place in the file.
             let Some(new) = self.take_free(1)?.and_then(|n| n.first().copied()) else {
                 self.report(walk.id, &format!("{text} Leaving it."))?;
+                self.is_damage_left = true;
                 self.claim(walk, at, next);
                 return Ok(());
             };
@@ -452,6 +530,10 @@ impl Check<'_> {
         if start == 0 {
             // Nothing is left of it.
             self.may_be_directory(id)?;
+            return Ok(Next::File);
+        }
+        if self.owners[start as usize] != id + 1 {
+            // It still shares its clusters.
             return Ok(Next::File);
         }
         let clusters = self.clusters(start);

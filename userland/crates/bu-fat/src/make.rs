@@ -179,6 +179,8 @@ impl Layout {
         } else {
             SIZE
         };
+        const FIELD: Refusal = "Too many reserved sectors or root directory entries once they are \
+                                aligned to clusters - try -a";
         let mut sector = set.sector.unwrap_or(512);
         let mut total = bytes / sector as u64;
         let whole = set.around.unwrap_or(disk);
@@ -234,8 +236,8 @@ impl Layout {
         };
         if set.atari {
             if set.width.is_none() && !wide {
-                // The sectors of the floppy disks but those of 360 KiB.
-                let is_floppy = matches!(total, 1440 | 2400 | 2880 | 5760);
+                // The sectors of the floppy disks.
+                let is_floppy = matches!(total, 720 | 1440 | 2400 | 2880 | 5760);
                 layout.width = if is_floppy { 12 } else { 16 };
             }
             let most = if layout.width == 12 { MAX_12 } else { MAX_16 };
@@ -293,7 +295,8 @@ impl Layout {
             });
             let few = wide && layout.clusters < 65525;
             if !found || few && set.width.is_none() {
-                layout.failure = Some(failure);
+                let is_long = !layout.has_room_in_fields();
+                layout.failure = Some(if is_long { FIELD } else { failure });
             }
         }
         Ok(layout)
@@ -322,12 +325,14 @@ impl Layout {
     }
 
     /// Fill in the length of the tables and the clusters, for a width and a
-    /// size of clusters. False if there is no room for the tables.
+    /// size of clusters. False if there is no room for the tables, or for a number
+    /// in its field.
     fn fit(&mut self, align: bool) -> bool {
         let step = if align { self.sectors_per_cluster } else { 1 };
         let mut root = (self.root_entries * 32).div_ceil(self.sector);
         self.reserved = self.reserved.next_multiple_of(step);
-        if align && self.width != 32 {
+        if self.width != 32 {
+            // Its sectors are full, as the specification says.
             root = root.next_multiple_of(step);
             self.root_entries = root * self.sector / 32;
         }
@@ -341,7 +346,11 @@ impl Layout {
         };
         self.fat_length = areas.fat_length(self.width as u64);
         self.clusters = areas.clusters(self.fat_length);
-        areas.fixed + areas.fats * self.fat_length <= self.total
+        self.has_room_in_fields() && areas.fixed + areas.fats * self.fat_length <= self.total
+    }
+    /// The boot sector has 16 bits for each of these numbers.
+    fn has_room_in_fields(&self) -> bool {
+        self.reserved.max(self.root_entries) <= 0xffff
     }
 
     fn place_backup(&mut self, chosen: Option<usize>) -> Result<(), Refusal> {
@@ -372,10 +381,18 @@ impl Layout {
     }
 
     /// The clusters with a kibibyte of the disk that is bad. The rest of the
-    /// last cluster belongs to none.
-    pub fn bad_clusters(&self, block: u64) -> Result<impl Iterator<Item = u64>, String> {
+    /// last cluster belongs to none. One that a file lists must not reach in front of
+    /// the clusters. `is_read` says that the bad part was read, and is in them.
+    pub fn bad_clusters(
+        &self,
+        block: u64,
+        is_read: bool,
+    ) -> Result<impl Iterator<Item = u64>, String> {
         let sector = self.sector as u64;
-        let first = block * 1024 / sector;
+        let mut first = block * 1024 / sector;
+        if is_read {
+            first = first.max(self.data());
+        }
         if first < self.data() {
             return Err(format!("Block number {block} is before data area"));
         }
@@ -392,12 +409,9 @@ impl Layout {
     pub fn bytes(&self) -> u64 {
         self.total * self.sector as u64
     }
-    /// The kibibytes of the disk that are all in the clusters: the first, and the end.
-    pub fn data_blocks(&self) -> (u64, u64) {
-        (
-            (self.data() * self.sector as u64).div_ceil(1024),
-            self.bytes() / 1024,
-        )
+    /// Where the clusters begin and end, in bytes.
+    pub fn data_bytes(&self) -> (u64, u64) {
+        (self.data() * self.sector as u64, self.bytes())
     }
 
     /// Where the clusters begin, and the size of one, in bytes.
@@ -543,6 +557,36 @@ fn boot_sector(layout: &Layout, contents: &Contents, root: u64) -> Vec<u8> {
     boot
 }
 
+/// A new volume in a file that has no name, for a test.
+#[cfg(test)]
+pub fn sample(kibibytes: u64, set: &Settings, bad: &[u64]) -> File {
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("fat-{}-{n}", std::process::id()));
+    let mut file = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .unwrap();
+    std::fs::remove_file(path).unwrap();
+    let bytes = kibibytes * 1024;
+    file.set_len(bytes).unwrap();
+    let mut layout = Layout::new(bytes, bytes, set).unwrap();
+    layout.finish(bytes, set).unwrap();
+    let contents = Contents {
+        label: None,
+        id: 0x1234_abcd,
+        stamp: Stamp::utc(1_426_325_213),
+        hidden: 0,
+        message: MESSAGE,
+        table: false,
+    };
+    let bad = bad.iter().copied().collect();
+    make(&mut file, 0, &layout, &contents, &bad).unwrap();
+    file
+}
+
 fn write_at(file: &mut File, at: u64, bytes: &[u8]) -> io::Result<()> {
     file.seek(SeekFrom::Start(at))?;
     file.write_all(bytes)
@@ -642,7 +686,7 @@ pub fn make(
         let mut info = [0; 512];
         put32(&mut info, 0, 0x4161_5252);
         put32(&mut info, 484, 0x6141_7272);
-        put32(&mut info, 488, layout.clusters as usize - 1);
+        put32(&mut info, 488, layout.clusters as usize - 1 - bad.len());
         put32(&mut info, 492, root as usize);
         put(&mut info, MARK, 0xaa55);
         write_at(file, offset + sector, &info)?;

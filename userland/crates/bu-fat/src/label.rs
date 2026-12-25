@@ -115,22 +115,18 @@ fn run(
     let mut volume = Volume::open(Box::new(open(path, is_change)?), false)?;
     volume.warn_few_clusters();
     let at = volume.extension();
+    let old_id = old_id(&volume);
     if is_change && !volume.has_label() {
-        add_fields(&mut volume)?;
+        add_fields(&mut volume, old_id)?;
     }
     if let Some(id) = id {
         set_boot(&mut volume, at + 3, &id.to_le_bytes())?;
     } else if is_id {
-        let id = if volume.has_label() {
-            long(&volume.boot, at + 3)
-        } else {
-            0
-        };
-        writeln!(out, "{id:08x}")?;
+        writeln!(out, "{old_id:08x}")?;
     } else if let Some(label) = label {
         change_label(&mut volume, label, matches!(new, New::Reset))?;
         set_boot(&mut volume, at + 7, &label)?;
-    } else if let Some(old) = root_label(&volume)?.0 {
+    } else if let Some(old) = root_label(&volume, false)?.0 {
         let label = names::from_entry(std::array::from_fn(|i| old.1[i]));
         let end = label.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1);
         writeln!(out, "{}", page.decode(&label[..end]))?;
@@ -146,10 +142,21 @@ fn random_id() -> Result<u32> {
     }
     Ok(u32::from_le_bytes(bytes))
 }
+/// The ID of a volume, or 0. That of DOS 3.4 has no label behind it.
+fn old_id(volume: &Volume) -> u32 {
+    let at = volume.extension();
+    match volume.boot[at + 2] {
+        0x29 | ID_ALONE => long(&volume.boot, at + 3),
+        _ => 0,
+    }
+}
+/// What a boot sector has in place of 0x29 if only the ID follows.
+const ID_ALONE: u8 = 0x28;
 /// Give a boot sector from before DOS 4 the fields of an ID and a label.
-fn add_fields(volume: &mut Volume) -> Result<()> {
+fn add_fields(volume: &mut Volume, id: u32) -> Result<()> {
     let mut fields = [0; 24];
     fields[0] = 0x29;
+    fields[1..5].copy_from_slice(&id.to_le_bytes());
     fields[5..16].copy_from_slice(&NO_NAME);
     fields[16..].copy_from_slice(match volume.width {
         Width::Twelve => b"FAT12   ",
@@ -181,7 +188,7 @@ fn new_label(page: &CodePage, text: &OsStr) -> Result<[u8; LABEL]> {
         }
         Err(_) => return refuse("can be no longer than 11 characters"),
     };
-    if names::is_lowercase(&label, text) {
+    if names::is_lowercase(text) {
         writeln!(
             io::stderr(),
             "{NAME}: warning - lowercase labels might not work properly on some systems"
@@ -209,9 +216,23 @@ fn set_boot(volume: &mut Volume, at: usize, bytes: &[u8]) -> Result<()> {
 
 /// The place of an entry, and its bytes.
 type Entry = (u64, Vec<u8>);
-/// The label of the root directory, and its first free slot.
-fn root_label(volume: &Volume) -> Result<(Option<Entry>, Option<u64>)> {
+/// A free slot, and the one behind it if there may be old entries that nobody sees.
+type Free = (u64, Option<u64>);
+/// The label of the root directory, and its first free slot. For a change, the
+/// tables have to agree on where the directory is.
+fn root_label(volume: &Volume, is_change: bool) -> Result<(Option<Entry>, Option<Free>)> {
+    let table = volume.only.unwrap_or(0);
+    let link = |at| -> Result<Link> {
+        let link = volume.link_on_disk(table, at)?;
+        for other in (0..volume.tables).filter(|&n| is_change && n != table) {
+            if volume.link_on_disk(other, at)? != link {
+                return Err(fail(1, "FATs differ, please run fsck.fat"));
+            }
+        }
+        Ok(link)
+    };
     let mut free = None;
+    let mut end = None;
     let mut seen = HashSet::new();
     let mut next = Some(volume.root_cluster());
     while let Some(at) = next.filter(|&n| n == 0 || volume.has(n) && seen.insert(n)) {
@@ -223,14 +244,19 @@ fn root_label(volume: &Volume) -> Result<(Option<Entry>, Option<u64>)> {
         let bytes = volume.read(place, len as usize)?;
         for (i, entry) in bytes.chunks_exact(32).enumerate() {
             let pos = place + i as u64 * 32;
+            if let Some(end) = end {
+                return Ok((None, Some((end, Some(pos)))));
+            }
             if entry[0] == 0 {
                 // The end of the directory.
-                return Ok((None, free.or(Some(pos))));
-            }
-            if entry[0] == 0xe5 {
+                if free.is_some() {
+                    return Ok((None, free));
+                }
+                end = Some(pos);
+            } else if entry[0] == 0xe5 {
                 // A part of a deleted long name may still help to undelete it.
                 if entry[11] != 15 {
-                    free.get_or_insert(pos);
+                    free.get_or_insert((pos, None));
                 }
             } else if entry[11] & 8 != 0 && entry[11] != 15 {
                 return Ok((Some((pos, entry.to_vec())), free));
@@ -238,16 +264,16 @@ fn root_label(volume: &Volume) -> Result<(Option<Entry>, Option<u64>)> {
         }
         next = match at {
             0 => None,
-            _ => match volume.link_on_disk(at)? {
+            _ => match link(at)? {
                 Link::Next(n) => Some(n),
                 _ => None,
             },
         };
     }
-    Ok((None, free))
+    Ok((None, end.map(|end| (end, None)).or(free)))
 }
 fn change_label(volume: &mut Volume, label: [u8; LABEL], reset: bool) -> Result<()> {
-    let (old, free) = root_label(volume)?;
+    let (old, free) = root_label(volume, true)?;
     let new = || entry(label).map_err(|line| fail(1, line));
     match (old, free) {
         (Some((pos, _)), _) if reset => {
@@ -262,10 +288,77 @@ fn change_label(volume: &mut Volume, label: [u8; LABEL], reset: bool) -> Result<
             bytes[22..26].copy_from_slice(&new[22..26]);
             volume.write(pos, &bytes)
         }
-        (None, Some(pos)) => volume.write(pos, &new()?),
+        (None, Some((pos, behind))) => {
+            if let Some(next) = behind {
+                volume.write(next, &[0])?;
+            }
+            volume.write(pos, &new()?)
+        }
         (None, None) => Err(fail(
             1,
             format!("{NAME}: the root directory is full, and has no label to change"),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::make::{sample, Settings};
+    use std::{fs::File, os::unix::fs::FileExt};
+
+    fn change(file: &File, label: &[u8; LABEL]) -> Result<()> {
+        let mut volume = Volume::open(Box::new(file.try_clone()?), false)?;
+        change_label(&mut volume, *label, false)?;
+        volume.flush()
+    }
+
+    #[test]
+    fn a_new_label_does_not_show_old_entries() {
+        let file = sample(1440, &Settings::default(), &[]);
+        let root = 19 * 512;
+        file.write_all_at(b"OLD     TXT\x20", root + 32).unwrap();
+        change(&file, b"NEW        ").unwrap();
+        let mut slots = [0; 64];
+        file.read_exact_at(&mut slots, root).unwrap();
+        assert_eq!((&slots[..11], slots[32]), (&b"NEW        "[..], 0));
+    }
+
+    #[test]
+    fn a_table_that_is_not_in_use_does_not_say_where_the_root_directory_is() {
+        let set = Settings {
+            width: Some(32),
+            sectors_per_cluster: Some(1),
+            ..Settings::default()
+        };
+        let file = sample(65536, &set, &[]);
+        let mut volume = Volume::open(Box::new(file.try_clone().unwrap()), false).unwrap();
+        // A full root directory. The first table is old, and goes on in a file.
+        let entries = b"A       TXT\x20\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0".repeat(16);
+        file.write_all_at(&entries, volume.place(2)).unwrap();
+        for (table, next) in [(0, 3u32), (1, 4)] {
+            let place = volume.table_place(table) + 8;
+            for (i, link) in [next, 0x0fff_ffff, 0x0fff_ffff].into_iter().enumerate() {
+                file.write_all_at(&link.to_le_bytes(), place + i as u64 * 4)
+                    .unwrap();
+            }
+        }
+        volume.set_boot(40, &[0x81]).unwrap();
+        volume.flush().unwrap();
+        assert!(change(&file, b"NEW        ").is_err());
+        let mut text = [1; 512];
+        file.read_exact_at(&mut text, volume.place(3)).unwrap();
+        assert_eq!(text, [0; 512]);
+    }
+
+    #[test]
+    fn an_id_without_a_label_stays() {
+        let file = sample(1440, &Settings::default(), &[]);
+        file.write_all_at(&[ID_ALONE], 38).unwrap();
+        let mut volume = Volume::open(Box::new(file), false).unwrap();
+        let id = old_id(&volume);
+        add_fields(&mut volume, id).unwrap();
+        assert!(volume.has_label());
+        assert_eq!((id, long(&volume.boot, 39)), (0x1234_abcd, 0x1234_abcd));
     }
 }

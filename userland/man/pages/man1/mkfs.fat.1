@@ -66,10 +66,11 @@ Label of the volume, up to 11 characters
 DOS code page of the label: 437, 737, 775, 850, 852, 855, 857, 858, 860 through 863, 865, 866, 869, 874, or a Windows page (850)
 .TP
 .B \-r COUNT
-Entries that the root directory of FAT12 or FAT16 has room for, at least
+Entries that the root directory of FAT12 or FAT16 has room for, at least. The number is
+rounded up to whole sectors, and to whole clusters without \-a
 .TP
 .B \-R COUNT
-Reserved sectors, at least
+Reserved sectors, at least. The number is rounded up to whole clusters without \-a
 .TP
 .B \-s COUNT
 Sectors in a cluster: a power of two, 1 through 128
@@ -112,7 +113,19 @@ to no cluster: the first is marked, and the second is no error.
 .IP \(bu 2
 A volume that would not fit in the target is refused.
 .IP \(bu 2
-\-c works with \-\-offset.
+\-c works with \-\-offset, and also reads the first and the last sector of the clusters
+where they are only a part of a block.
+.IP \(bu 2
+A root directory whose entries do not fill its sectors, which \-r and \-S can ask for:
+the number is rounded up.
+.IP \(bu 2
+More than 65535 reserved sectors or entries of the root directory after they were
+aligned are refused. \-a does not align them.
+.IP \(bu 2
+Bad clusters are not counted as free ones in FAT32.
+.IP \(bu 2
+\-A gives a floppy disk of 360 KiB entries of 12 bits, as the others have, and \-C
+makes room for an offset in the sectors that \-A chooses.
 .IP \(bu 2
 \-r is at most 32768.
 .PP

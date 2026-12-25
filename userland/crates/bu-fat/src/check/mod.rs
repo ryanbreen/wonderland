@@ -9,7 +9,7 @@ use crate::{
 use bu_opt::{Arg, Parsed, Spec};
 use console::{Console, Quit};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Result},
@@ -217,6 +217,8 @@ struct Check<'a> {
     files: u32,
     /// Something was repaired, or would be.
     changed: bool,
+    /// Something is still wrong that may cost text.
+    is_damage_left: bool,
     /// This is the pass that verifies the first one.
     is_second: bool,
     /// A file is shorter than it was: a lost cluster may be its rest.
@@ -228,6 +230,10 @@ struct Check<'a> {
     named: Option<Bits>,
     /// Those that one names in the table in use, where the other differs.
     named_here: Option<Bits>,
+    /// Those of files, once a directory names one that may not be its own.
+    text: Option<Bits>,
+    /// Clusters of files whose entries a directory has a copy of.
+    copied: HashSet<u32>,
     /// Clusters that this run freed. Nothing is written over them.
     freed: Bits,
     /// Where to look for the next free cluster.
@@ -341,11 +347,14 @@ impl<'a> Check<'a> {
             owners: Vec::new(),
             files: 0,
             changed: false,
+            is_damage_left: false,
             is_second: false,
             is_cut: false,
             is_end_moved: false,
             named: None,
             named_here: None,
+            text: None,
+            copied: HashSet::new(),
             freed: Bits::new(volume.count + 2),
             cursor: 2,
             cuts: HashMap::new(),
@@ -415,7 +424,7 @@ impl<'a> Check<'a> {
             self.files,
             self.volume.count
         ))?;
-        Ok(u8::from(self.changed))
+        Ok(u8::from(self.changed || self.is_damage_left))
     }
 }
 

@@ -6,7 +6,7 @@ use super::{
     tree::{Slot, LONG},
     Check,
 };
-use crate::volume::word;
+use crate::{names::is_hidden, volume::word};
 use std::{fmt::Write, io::Result};
 
 /// The number of a part, and the mark of the last one.
@@ -38,8 +38,12 @@ fn text<'a>(slots: impl Iterator<Item = &'a Slot>) -> String {
     let mut out = String::new();
     for c in char::decode_utf16(units.take_while(|&u| u != 0)) {
         match c.unwrap_or(char::REPLACEMENT_CHARACTER) {
-            c if c.is_control() => {
+            // One from a slash on would look like a path.
+            c if c.is_control() || c == '/' => {
                 let _ = write!(out, "\\{:03o}", u32::from(c));
+            }
+            c if is_hidden(c) => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
             }
             c => out.push(c),
         }

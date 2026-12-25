@@ -15,7 +15,8 @@ A FAT32 backup boot sector or information sector that is missing or damaged, a c
 of free clusters that is wrong, and the mark of a volume that was not unmounted. A
 backup boot sector that only differs is left as it is with \-a, like by the reference.
 .IP \(bu 2
-Copies of the FAT that differ.
+Copies of the FAT that differ. Where the boot sector of FAT32 says that only one is in
+use, that one is taken, and the other gets its contents.
 .IP \(bu 2
 Chains of clusters that leave the volume, loop, are shared, run through free or bad
 clusters, or do not fit the size of their file.
@@ -26,7 +27,8 @@ with \-a, \-f, \-p, and \-y, and free ones otherwise.
 Names that are not valid or that two files have, long names whose parts do not fit
 together or do not belong to the file behind them, and wrong . and .. entries.
 .IP \(bu 2
-Directories with a size, and directories whose clusters hold no entries.
+Directories with a size, directories whose clusters hold no entries, and directories
+with more than 65536 entries, which are cut there.
 .IP \(bu 2
 Labels that are not valid, or that differ between the boot sector and the root
 directory.
@@ -45,7 +47,7 @@ Look at the boot sector only, and change nothing
 DOS code page of the short names (850). mkfs.fat(1) lists the pages
 .TP
 .B \-d PATH
-Drop the file with this short name. May be repeated
+Drop the file with this short name, or the first one if two have it. May be repeated
 .TP
 .B \-f
 Keep lost clusters as files, rather than free them
@@ -100,30 +102,39 @@ At a question, q quits. If nothing was written yet, the volume stays as it was.
 .SH EXIT STATUS
 .TP
 .B 0
-Nothing is wrong
+Nothing is wrong, or only what \-a leaves as it is: a backup boot sector that differs,
+and a long name that does not belong to its file
 .TP
 .B 1
-Something was wrong, whether it was repaired or not, or the check could not go on
+Something was wrong, whether it was repaired or not, or the check could not go on.
+If something had to stay, such as clusters that two files share, the volume also keeps
+its mark of one that was not unmounted
 .TP
 .B 2
 The options were not right
 .TP
 .B 6
-The device cannot be opened, or it is in use
+The device cannot be opened, or it is in use. An image file that was mounted while the
+check ran is not written either
 .SH REPAIRS
 A repair keeps text that can still be read, where the reference loses some of it.
 Its other questions, answers, and lines are the reference's. These differ:
 .IP \(bu 2
 Two files that share clusters each get their own copy. The question has this as one
-more answer. Where there is no room for a copy, they stay shared, and a line says so.
-Of two directories that share clusters, the second is cut.
+more answer. Where there is no room for a copy, they stay shared, a line says so, and
+the status is 1 until a check finds room. Of two directories that share clusters, the
+second is cut.
+.IP \(bu 2
+A directory that shares a cluster with a file gets its own copy of the entries in it,
+and is cut there if it has none or if there is no room, so that no entry is written over
+the text of the file. The files of a part that was cut off become files FSCKnnnn.REC.
 .IP \(bu 2
 The end of a chain behind the size of its file becomes a file FSCKnnnn.REC. Where
 files got shorter, lost clusters are kept in this way also without \-a and \-f.
 .IP \(bu 2
 A free cluster at the end of a chain stays as the last one of the file. A bad one is
-copied to a good one, and an unreadable one (\-t) is replaced by an empty one, so that
-what follows keeps its place.
+copied to a good one, if there is one, and an unreadable one (\-t) is replaced by an
+empty one, so that what follows keeps its place.
 .IP \(bu 2
 Where the copies of the FAT differ, \-a takes the one with fewer faults, and links and
 text that only the other one has are used too.
@@ -140,8 +151,9 @@ it has no room.
 A label mark on a file with text is taken away, and so is a mark on the . or .. entry
 or a reserved bit that keeps the kernel or the reference from reading a directory.
 .IP \(bu 2
-A backup of the boot sector that is none, or that describes another volume, is not
-used. Without room between the boot sector and the FAT, no backup or information
+A backup of the boot sector that is none is not used. One with another layout is used
+only where the FAT begins at the place that it names, and not at the one that the original
+names. Without room between the boot sector and the FAT, no backup or information
 sector is written elsewhere.
 .IP \(bu 2
 A volume without the label field of DOS 4 gets none.
@@ -152,14 +164,22 @@ reference's does nothing.
 A device that is mounted or in use is checked with \-n and \-b, and is not repaired.
 The reference repairs it while the kernel writes to it.
 .PP
-\-n changes nothing, also together with \-a. Control characters in names are shown as
-\eooo.
+\-n changes nothing, also together with \-a. Control characters in names, and a slash
+in a long one, are shown as \eooo, and characters that are not seen or that change the
+direction of the text as \euxxxx.
 .PP
 Lost clusters become files, also those of a directory whose entry is gone. In a full
 root directory of FAT12 or FAT16, those that find no place stay as they are, and a
 line says how many. A FAT32 boot sector whose sizes are damaged is not restored from
 its backup: the check ends with an error, as that of the reference does. Where the
 first sectors of both copies of the FAT are damaged, \-F chooses one.
+.PP
+A FAT32 volume whose boot sector has a number of entries for a root directory in front
+of the clusters is refused, because the clusters may not be where they seem to be. The
+reference goes on, and its repairs can be written over files.
+.PP
+The FAT of an Atari floppy disk has entries of 12 bits. If its links make sense only
+with 16 bits, they are read so, and the other way around on larger volumes.
 .PP
 Volumes with more than two copies of the FAT, with no reserved sector, or with clusters
 whose size is no power of two are refused.

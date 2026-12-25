@@ -2,8 +2,8 @@
 //! much is wrong. It chooses between two tables, and keeps repairs from
 //! writing over text that a file names.
 use super::{
-    short::{self, DOT, DOTS, END, FREE},
-    tree::{start_of, Slot, DIR_BIT, LABEL_BIT, LONG},
+    short::{DOT, DOTS, END, FREE},
+    tree::{start_of, Slot, DIR_BIT, DIR_BYTES, LABEL_BIT, LONG},
     Check,
 };
 use crate::volume::{long, Link};
@@ -26,6 +26,14 @@ impl Bits {
     }
 }
 
+/// What a look at all files finds.
+pub struct Survey {
+    /// The clusters that files and directories name, and those that files do.
+    pub named: Bits,
+    pub text: Bits,
+    pub faults: u64,
+}
+
 /// Whether slots begin as those of a directory do.
 pub fn has_dots(slots: &[Slot]) -> bool {
     slots.len() > 1
@@ -43,7 +51,7 @@ impl Check<'_> {
             attr => {
                 let is_label = attr & (LABEL_BIT | DIR_BIT) == LABEL_BIT;
                 let is_named = is_label || matches!(s.name(), DOT | DOTS);
-                attr & 0xc0 != 0 || !is_named && short::is_broken(&s.name(), false)
+                attr & 0xc0 != 0 || !is_named && self.is_broken(&s.name(), false)
             }
         };
         let used = |slots: &'_ [Slot]| -> Vec<Slot> {
@@ -76,9 +84,10 @@ impl Check<'_> {
 
     /// The clusters that files name in the table in use, and the count of
     /// what is wrong. A link that leaves the volume ends a file.
-    pub fn survey(&self) -> (Bits, u64) {
+    pub fn survey(&self) -> Survey {
         let volume = &self.volume;
         let mut named = Bits::new(volume.count + 2);
+        let mut text = Bits::new(volume.count + 2);
         // Those of directories, which a file may name too.
         let mut read = Bits::new(volume.count + 2);
         let mut faults = 0;
@@ -95,7 +104,7 @@ impl Check<'_> {
                     slots
                 }
                 (None, Some(start)) => {
-                    let (clusters, wrong) = self.trace(start, Err(&mut read), &mut named);
+                    let (clusters, wrong) = self.trace(start, None, &mut read, &mut named);
                     faults += wrong;
                     let mut slots = Vec::new();
                     for cluster in clusters {
@@ -123,7 +132,7 @@ impl Check<'_> {
                     }
                 } else if start != 0 || long(&slot.raw, 28) != 0 {
                     let size = long(&slot.raw, 28);
-                    faults += self.trace(start, Ok(size), &mut named).1;
+                    faults += self.trace(start, Some(size), &mut text, &mut named).1;
                 }
             }
         }
@@ -131,20 +140,25 @@ impl Check<'_> {
         // deleted leaves one behind in the older table.
         let is_lost = |n: u32| !named.has(n) && volume.link(n) == Link::End;
         faults += (2..volume.count + 2).filter(|&n| is_lost(n)).count() as u64;
-        (named, faults)
+        Survey {
+            named,
+            text,
+            faults,
+        }
     }
     /// Follow a chain: that of a file as far as its size goes, and that of a
-    /// directory up to a cluster that was read before.
+    /// directory, which has no size, up to a cluster that was read before.
+    /// `seen` gets the clusters of the files, or of the directories.
     fn trace(
         &self,
         start: u32,
-        mut kind: std::result::Result<u32, &mut Bits>,
+        size: Option<u32>,
+        seen: &mut Bits,
         named: &mut Bits,
     ) -> (Vec<u32>, u64) {
-        let need = match kind {
-            Ok(size) => u64::from(size).div_ceil(self.volume.cluster.into()),
-            Err(_) => u64::MAX,
-        };
+        let need = size
+            .map_or(DIR_BYTES, u64::from)
+            .div_ceil(self.volume.cluster.into());
         let (mut found, mut faults) = (Vec::new(), 0);
         let mut at = start;
         let mut count = 0;
@@ -166,8 +180,9 @@ impl Check<'_> {
                     break;
                 }
             }
-            if let Err(read) = &mut kind {
-                if !read.add(at) {
+            let is_new = seen.add(at);
+            if size.is_none() {
+                if !is_new {
                     break;
                 }
                 found.push(at);
@@ -182,7 +197,7 @@ impl Check<'_> {
                 }
             }
         }
-        if kind.is_ok() && count < need {
+        if size.is_some() && count < need {
             faults += 1;
         }
         (found, faults)
@@ -191,11 +206,11 @@ impl Check<'_> {
     /// The clusters that files name, for a repair that needs free ones.
     pub fn named(&mut self) -> Result<&Bits> {
         if self.named.is_none() {
-            let mut named = self.survey().0;
+            let mut named = self.survey().named;
             if self.volume.other.is_some() {
                 // What a file has in the other table only may be its text too.
                 self.volume.swap_tables();
-                let other = self.survey().0;
+                let other = self.survey().named;
                 self.volume.swap_tables();
                 for (a, b) in named.0.iter_mut().zip(other.0) {
                     *a |= b;
@@ -210,9 +225,16 @@ impl Check<'_> {
     /// Whether a file names a cluster in the table in use.
     pub fn is_named_here(&mut self, cluster: u32) -> bool {
         if self.named_here.is_none() {
-            self.named_here = Some(self.survey().0);
+            self.named_here = Some(self.survey().named);
         }
         self.named_here.as_ref().is_some_and(|n| n.has(cluster))
+    }
+    /// Whether a file named a cluster when the check began.
+    pub fn is_text(&mut self, cluster: u32) -> bool {
+        if self.text.is_none() {
+            self.text = Some(self.survey().text);
+        }
+        self.text.as_ref().is_some_and(|text| text.has(cluster))
     }
     /// Free clusters for a repair, or `None` if there are not that many.
     pub fn take_free(&mut self, count: usize) -> Result<Option<Vec<u32>>> {

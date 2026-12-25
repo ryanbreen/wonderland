@@ -512,16 +512,22 @@ fn listed(name: &OsStr) -> Outcome<Vec<u64>> {
 }
 
 /// The blocks of the clusters that cannot be read.
-fn unreadable(file: &mut File, offset: u64, layout: &Layout) -> io::Result<Vec<u64>> {
+fn unreadable(file: &mut (impl Read + Seek), offset: u64, layout: &Layout) -> io::Result<Vec<u64>> {
     const BLOCK: u64 = 1024;
     let mut buffer = vec![0; 64 << 10];
     let mut blocks = Vec::new();
-    let (first, end) = layout.data_blocks();
+    let (first, last) = layout.data_bytes();
+    // The first and the last block may have only a part in the clusters.
     let mut read = |from: u64, count: u64| -> io::Result<()> {
-        file.seek(SeekFrom::Start(offset + from * BLOCK))?;
-        file.read_exact(&mut buffer[..(count * BLOCK) as usize])
+        let (start, stop) = (
+            (from * BLOCK).max(first),
+            ((from + count) * BLOCK).min(last),
+        );
+        file.seek(SeekFrom::Start(offset + start))?;
+        file.read_exact(&mut buffer[..(stop - start) as usize])
     };
-    let mut at = first;
+    let mut at = first / BLOCK;
+    let end = last.div_ceil(BLOCK);
     while at < end {
         let count = (end - at).min(64);
         if read(at, count).is_err() {
@@ -717,7 +723,15 @@ impl Job<'_> {
         }
         // A volume that would end behind the end of its disk is of no use.
         let front = front(layout.sector);
-        if layout.bytes() > size.saturating_sub(front) && !self.create {
+        let mut size = size;
+        if let (true, Some(blocks)) = (self.create, wanted) {
+            // GEMDOS may have larger sectors than those that the offset had at first.
+            size = (blocks * 1024).saturating_add(front);
+            if file.set_len(size).is_err() {
+                return Err(say(name, "unable to resize ", path, ""));
+            }
+        }
+        if layout.bytes() > size.saturating_sub(front) {
             return stop("the filesystem would not fit on the device");
         }
         let pinned = stamp::pinned().map_err(Stop::Error)?;
@@ -762,7 +776,7 @@ impl Job<'_> {
         };
         let mut bad = BTreeSet::new();
         for &block in &blocks {
-            match layout.bad_clusters(block) {
+            match layout.bad_clusters(block, self.look) {
                 Ok(clusters) => bad.extend(clusters),
                 Err(line) => {
                     writeln!(io::stderr(), "{line}")?;
@@ -773,6 +787,10 @@ impl Job<'_> {
         if !blocks.is_empty() {
             let count = blocks.len() as u64;
             writeln!(out, "{count} bad block{}", plural(count))?;
+        }
+        // The search takes time, in which the image can be mounted.
+        if bu_probe::image_in_use(&file)?.is_some() {
+            return Err(say(name, "", path, " contains a mounted filesystem."));
         }
         make::make(&mut file, front, &layout, &contents, &bad)?;
         Ok(())
@@ -796,7 +814,7 @@ impl Job<'_> {
             }
         };
         let label = names::encode(&self.page, arg).map_err(|r| Stop::Error(line(r)))?;
-        if names::is_lowercase(&label, arg) {
+        if names::is_lowercase(arg) {
             let warning = "lowercase labels might not work properly on some systems";
             writeln!(io::stderr(), "{name}: Warning: {warning}")?;
         }
@@ -812,4 +830,44 @@ fn random_id() -> Outcome<u32> {
         return stop("short random read");
     }
     Ok(u32::from_le_bytes(bytes))
+}
+
+#[test]
+fn a_search_reads_the_first_and_the_last_sector_of_the_clusters() {
+    /// A disk that does not give out some sectors.
+    struct Disk(u64, [u64; 2]);
+    impl Read for Disk {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let sectors = self.0 / 512..(self.0 + buffer.len() as u64).div_ceil(512);
+            if self.1.iter().any(|n| sectors.contains(n)) {
+                return Err(io::Error::other("broken"));
+            }
+            self.0 += buffer.len() as u64;
+            Ok(buffer.len())
+        }
+    }
+    impl Seek for Disk {
+        fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+            if let SeekFrom::Start(at) = to {
+                self.0 = at;
+            }
+            Ok(self.0)
+        }
+    }
+    let set = Settings {
+        align: false,
+        sectors_per_cluster: Some(1),
+        ..Settings::default()
+    };
+    let bytes = 2881 * 512;
+    let layout = Layout::new(bytes, 1440 << 10, &set).unwrap();
+    // The root directory ends with sector 32, and that is no fault of a cluster.
+    let blocks = unreadable(&mut Disk(0, [33, 2880]), 0, &layout).unwrap();
+    assert_eq!(blocks, [16, 1440]);
+    let bad = blocks.iter().map(|&block| layout.bad_clusters(block, true));
+    let bad: Vec<_> = bad.flat_map(|clusters| clusters.unwrap()).collect();
+    assert_eq!(bad, [2, 2849]);
+    let blocks = unreadable(&mut Disk(0, [32, 32]), 0, &layout).unwrap();
+    assert!(blocks.is_empty());
+    assert!(layout.bad_clusters(16, false).is_err());
 }

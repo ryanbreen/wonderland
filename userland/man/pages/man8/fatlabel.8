@@ -37,12 +37,18 @@ Time of the entry of the label, and with \-i \-r the new volume ID, in seconds s
 A device that is mounted or in use is not changed. The reference changes it while
 the kernel does.
 .PP
-Other damage does not stop it: where the copies of the FAT differ, or the FAT32
-backup boot sector has no valid place, the reference refuses, and this works on the
-volume. A valid backup gets the same label and volume ID. fsck.fat(8) repairs the
+Other damage does not stop it: where the copies of the FAT differ outside of the root
+directory, or the FAT32 backup boot sector has no valid place, the reference refuses,
+and this works on the volume. A FAT32 volume whose boot sector has a number of entries for
+a root directory in front of the clusters is refused. A valid backup gets the same label and volume ID. fsck.fat(8) repairs the
 rest.
 .PP
 The label on the command line, and the one that is shown, are UTF\-8 in every
-locale. Characters that move the cursor are shown as \eooo.
+locale. Characters that move the cursor, are not seen, or change the direction of the
+text are shown as \eooo, one for each byte.
+.PP
+A boot sector with a volume ID but no label, as DOS 3.4 made it, keeps the ID when it
+gets a label, and \-i shows it. The reference shows 0, and writes 0. Entries of deleted
+files behind the end of the root directory stay out of sight when a label is added there.
 .SH SEE ALSO
 fsck.fat(8), mkfs.fat(1)

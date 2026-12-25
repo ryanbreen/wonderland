@@ -1,6 +1,9 @@
 //! Volumes in memory: a disk that does not give out a sector, and damage at random.
 use super::{look, Console, Options, Parsed, OPTIONS};
-use crate::volume::{word, Storage};
+use crate::{
+    make::{self, Settings},
+    volume::{word, Storage},
+};
 use std::{
     cell::RefCell,
     collections::BTreeSet,
@@ -59,16 +62,16 @@ impl Write for Said {
 }
 
 fn run(args: &[&str], bytes: &Bytes, broken: Range<usize>) -> (Result<u8>, String) {
+    let bytes = bytes.clone();
+    check(args, Box::new(Disk { bytes, broken }))
+}
+fn check(args: &[&str], disk: Box<dyn Storage>) -> (Result<u8>, String) {
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
     let parsed: Parsed<'_> = bu_opt::getopt_native(OPTIONS, &args).unwrap();
     let set = Options::new(&parsed).ok().unwrap();
     let said = Said::default();
     let mut ask = Console::to(Box::new(said.clone()));
-    let disk = Disk {
-        bytes: bytes.clone(),
-        broken,
-    };
-    let status = look(set, Box::new(disk), OsStr::new("disk"), &mut ask);
+    let status = look(set, disk, OsStr::new("disk"), &mut ask);
     let text = String::from_utf8_lossy(&said.0.borrow()).into_owned();
     (status, text)
 }
@@ -191,6 +194,134 @@ fn a_file_that_shares_clusters_gets_its_own_copy() {
     }
 }
 
+/// Name a chain of all clusters that are left, so that no repair finds a free one.
+fn fill(build: &mut Builder, slot: usize) {
+    let left = CLUSTERS + 2 - build.1;
+    let start = build.chain(left);
+    build.entry(0, slot, "FULL    BIN", 0x20, start, left * SECTOR);
+}
+
+#[test]
+fn without_room_two_files_go_on_sharing_and_the_volume_stays_dirty() {
+    let mut build = Builder::new();
+    let start = build.chain(3);
+    build.entry(0, 0, "A       TXT", 0x20, start, 3 * SECTOR);
+    build.entry(0, 1, "B       TXT", 0x20, start, 3 * SECTOR);
+    fill(&mut build, 2);
+    build.0[37] = 1;
+    let old = build.0.clone();
+    let bytes = Rc::new(RefCell::new(build.0));
+    for option in ["-n", "-a"] {
+        let (status, said) = run(&[option], &bytes, 0..0);
+        assert_eq!(status.unwrap(), 1, "{said}");
+        assert!(said.contains("Leaving them shared."), "{said}");
+        assert!(*bytes.borrow() == old, "{said}");
+    }
+}
+
+#[test]
+fn a_directory_takes_no_cluster_of_zeros_from_a_file() {
+    // Both orders, with room for a copy and without.
+    for (dir, file, is_full) in [(0, 1, false), (1, 0, false), (0, 1, true), (1, 0, true)] {
+        let mut build = Builder::new();
+        let start = build.chain(3);
+        build.0[place(start + 1)..place(start + 2)].fill(0);
+        build.entry(0, dir, "D", 0x10, start + 1, 0);
+        build.entry(0, file, "A       TXT", 0x20, start, 3 * SECTOR);
+        if is_full {
+            fill(&mut build, 2);
+        }
+        let old = build.0.clone();
+        let bytes = Rc::new(RefCell::new(build.0));
+        let (status, said) = run(&["-aw"], &bytes, 0..0);
+        assert_eq!(status.unwrap(), 1, "{said}");
+        let text = place(start)..place(start + 3);
+        assert!(bytes.borrow()[text.clone()] == old[text], "{said}");
+        for n in start..start + 3 {
+            assert_eq!(get(&bytes.borrow(), 0, n), get(&old, 0, n), "{said}");
+        }
+        let (status, said) = run(&["-n"], &bytes, 0..0);
+        assert_eq!(status.unwrap(), 0, "{said}");
+    }
+}
+
+#[test]
+fn every_label_that_is_not_valid_goes_and_the_next_one_stays() {
+    let mut build = Builder::new();
+    for slot in 0..60 {
+        build.entry(0, slot, "A*B", 8, 0, 0);
+    }
+    build.entry(0, 60, "GOOD", 8, 0, 0);
+    let bytes = Rc::new(RefCell::new(build.0));
+    let (status, said) = run(&["-a"], &bytes, 0..0);
+    assert_eq!(status.unwrap(), 1, "{said}");
+    assert_eq!(said.matches("is not valid").count(), 60, "{said}");
+    let names: Vec<u8> = (0..61).map(|i| bytes.borrow()[ROOT + i * 32]).collect();
+    assert!(names[..60].iter().all(|&b| b == 0xe5) && names[60] == b'G');
+}
+
+#[test]
+fn a_new_volume_has_nothing_to_repair() {
+    let plain = Settings::default;
+    let cases: [(u64, Settings, &[u64], &str); 6] = [
+        // As many clusters as FAT12 has numbers for, but for a few.
+        (8192, plain(), &[], "-n"),
+        (
+            1440,
+            Settings {
+                root_entries: Some(17),
+                ..plain()
+            },
+            &[],
+            "-n",
+        ),
+        (
+            65536,
+            Settings {
+                width: Some(32),
+                ..plain()
+            },
+            &[7, 8, 5000],
+            "-n",
+        ),
+        (
+            360,
+            Settings {
+                atari: true,
+                ..plain()
+            },
+            &[],
+            "-nA",
+        ),
+        // Of a width that floppy disks do not have, and the other way around.
+        (
+            360,
+            Settings {
+                atari: true,
+                width: Some(16),
+                ..plain()
+            },
+            &[],
+            "-nA",
+        ),
+        (
+            400,
+            Settings {
+                atari: true,
+                width: Some(12),
+                ..plain()
+            },
+            &[],
+            "-nA",
+        ),
+    ];
+    for (size, set, bad, option) in cases {
+        let file = make::sample(size, &set, bad);
+        let (status, said) = check(&[option], Box::new(file));
+        assert_eq!(status.unwrap(), 0, "{size}\n{said}");
+    }
+}
+
 /// The numbers of a run of tests: the same each time.
 struct Random(u64);
 impl Random {
@@ -263,6 +394,10 @@ fn a_damaged_volume_is_sound_after_a_repair_and_no_text_is_lost() {
                 build.entry(dir, slot, &format!("{name:8}TXT"), 0x20, start, size);
             }
         }
+        let is_full = random.below(4) == 0;
+        if is_full {
+            fill(&mut build, 63);
+        }
         let Builder(mut bytes, next) = build;
         let mut damage = Vec::new();
         for _ in 0..=random.below(4) {
@@ -289,6 +424,12 @@ fn a_damaged_volume_is_sound_after_a_repair_and_no_text_is_lost() {
             assert!(gone.is_empty(), "{round} {damage:?} lost {gone:?}\n{said}");
         }
         let (status, again) = run(&["-n"], &bytes, 0..0);
-        assert_eq!(status.unwrap(), 0, "{round} {damage:?}\n{said}\n{again}");
+        // Without room for copies, the same is found again.
+        let expected = u8::from(is_full && again.contains("There is no room for a copy"));
+        assert_eq!(
+            status.unwrap(),
+            expected,
+            "{round} {damage:?}\n{said}\n{again}"
+        );
     }
 }

@@ -89,10 +89,12 @@ impl Check<'_> {
                 if self.owners[n as usize] == 0 {
                     match (self.volume.link(n), link) {
                         (Link::Bad, Some(Link::Bad)) if self.volume.is_readable(n) => {
-                            for new in self.take_free(1)?.into_iter().flatten() {
+                            let new = self.take_free(1)?.and_then(|new| new.first().copied());
+                            if let Some(new) = new {
                                 self.volume.fill(Source::Cluster(n), new);
-                                found.push(new);
                             }
+                            // Without room for a copy, it keeps the text itself.
+                            found.push(new.unwrap_or(n));
                         }
                         (Link::Bad, Some(Link::Next(_) | Link::End)) | (Link::Free, _) => {
                             found.push(n);
@@ -199,6 +201,7 @@ impl Check<'_> {
             self.reclaimed(clusters, &format!(" in {}", counted(chains, "chain")))?;
         }
         if left != 0 {
+            self.is_damage_left = true;
             let lost = counted(left, "lost cluster");
             self.ask.say(&format!(
                 "Root directory has no room for more files. Leaving {lost} in place."

@@ -68,12 +68,6 @@ impl Check<'_> {
     }
     /// The sectors that only FAT32 has.
     fn wide_sectors(&mut self) -> Result<bool> {
-        if self.volume.root_entries != 0 {
-            eprintln!(
-                "Warning: FAT32 root dir is in a cluster chain, but a separate root dir\n  \
-                 area is defined. Cannot fix this easily."
-            );
-        }
         self.volume.warn_few_clusters();
         if !self.backup()? {
             return Ok(false);
@@ -222,10 +216,18 @@ impl Check<'_> {
                 .ask
                 .say("The backup is not a boot sector. Keeping the original.")?,
             2 => {
+                // The fields that say where everything is.
+                let is_other = boot[11..28] != copy[11..28] || boot[32..52] != copy[32..52];
+                if is_other && (self.names_tables(&boot) || !self.names_tables(&copy)) {
+                    self.ask.say(
+                        "The backup has another layout of the volume, which does not fit better. \
+                         Keeping the original.",
+                    )?;
+                    return Ok(true);
+                }
                 self.repaired();
                 self.volume.set_boot(0, &copy)?;
-                // The fields that say where everything is.
-                if boot[11..28] != copy[11..28] || boot[32..52] != copy[32..52] {
+                if is_other {
                     self.ask.say(
                         "The backup has another layout of the volume. Check it again after this.",
                     )?;
@@ -235,6 +237,15 @@ impl Check<'_> {
             _ => {}
         }
         Ok(true)
+    }
+
+    /// Whether every table begins where a boot sector of FAT32 says.
+    fn names_tables(&self, boot: &[u8]) -> bool {
+        (0..u64::from(boot[16])).all(|table| {
+            let sector = u64::from(word(boot, 14)) + table * u64::from(long(boot, 36));
+            let first = self.volume.read(sector * u64::from(word(boot, 11)), 4);
+            first.is_ok_and(|bytes| long(&bytes, 0) & 0x0fff_fff0 == 0x0fff_fff0)
+        })
     }
 
     /// The marks of the sector with the count of free clusters.
@@ -357,6 +368,11 @@ impl Check<'_> {
         }
         self.ask
             .say("Dirty bit is set. Fs was not properly unmounted and some data may be corrupt.")?;
+        if self.is_damage_left {
+            return self
+                .ask
+                .say(" Not removing it, because not everything could be repaired.");
+        }
         let choices = ["Remove dirty bit", "No action"];
         if self
             .ask
@@ -368,7 +384,7 @@ impl Check<'_> {
                 self.set_boot(at, &[flags])?;
             }
             if is_open {
-                self.volume.set_raw(1, entry | clean);
+                self.volume.close(entry | clean);
                 self.repaired();
             }
         }
@@ -391,16 +407,38 @@ impl Check<'_> {
                 .find(|&n| n != wanted - 1)
                 .and_then(|n| self.volume.load(n).ok());
             let differs = tables == 2 && other.as_ref() != Some(&table);
+            let is_only = self.volume.only == Some(wanted - 1);
             self.ask
                 .say(&format!("Using {} FAT.", names[wanted as usize - 1]))?;
             self.volume.use_table(table, differs);
             if differs {
                 self.repaired();
-                self.volume.other = other;
+                self.volume.other = other.filter(|_| !is_only);
             }
             if !self.volume.is_table_begun() {
                 self.ask.say("Fixing first cluster in FAT.")?;
                 self.volume.begin_table();
+                self.repaired();
+            }
+            return self.end_outside_links();
+        }
+        if let Some(only) = self.volume.only {
+            // The other one may be old, but the kernel reads the first in any case.
+            let table = self.volume.load(only)?;
+            let differs = self.volume.load(1 - only).ok().as_ref() != Some(&table);
+            self.volume.use_table(table, differs);
+            let name = names[only as usize];
+            if !self.volume.is_table_begun() {
+                let line = format!(
+                    "Only the {name} FAT is in use, and it appears to be corrupt. Run fsck.fat \
+                     with non-zero -F option."
+                );
+                return Err(fail(1, line));
+            }
+            if differs {
+                self.ask.say(&format!(
+                    "FATs differ, and only the {name} one is in use. Copying it to the other."
+                ))?;
                 self.repaired();
             }
             return self.end_outside_links();
@@ -432,9 +470,9 @@ impl Check<'_> {
             if self.ask.is_interactive {
                 self.ask.menu(&["Use first FAT", "Use second FAT"])? == 2
             } else {
-                let first = self.survey().1;
+                let first = self.survey().faults;
                 self.volume.swap_tables();
-                let second = self.survey().1;
+                let second = self.survey().faults;
                 self.volume.swap_tables();
                 let name = names[usize::from(second < first)];
                 self.ask.say(&format!("  Using {name} FAT."))?;

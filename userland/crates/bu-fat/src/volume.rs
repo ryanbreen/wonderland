@@ -18,6 +18,8 @@ const PART: usize = 1 << 16;
 const FEWEST_16: u32 = 4085;
 /// And from which it has entries of 32 bits.
 const FEWEST_32: u32 = 65525;
+/// Where FAT32 says that only one table is in use, and which.
+const EXT_FLAGS: usize = 40;
 
 /// A failure with the line and the status that a command ends with.
 #[derive(Debug)]
@@ -38,6 +40,10 @@ pub trait Storage {
     fn read(&self, pos: u64, buf: &mut [u8]) -> Result<usize>;
     fn write(&mut self, pos: u64, bytes: &[u8]) -> Result<()>;
     fn sync(&mut self) -> Result<()>;
+    /// Refuse a write if something else uses the disk by now.
+    fn claim(&self) -> Result<()> {
+        Ok(())
+    }
 }
 impl Storage for File {
     fn read(&self, pos: u64, buf: &mut [u8]) -> Result<usize> {
@@ -60,6 +66,15 @@ impl Storage for File {
             // A target that has nothing to wait for.
             Err(e) if e.kind() == io::ErrorKind::InvalidInput => Ok(()),
             done => done,
+        }
+    }
+    fn claim(&self) -> Result<()> {
+        match bu_probe::image_in_use(self)? {
+            Some(how) => Err(fail(
+                6,
+                format!("The image {}, so nothing more is written.", how.text()),
+            )),
+            None => Ok(()),
         }
     }
 }
@@ -127,14 +142,14 @@ impl Values {
     }
     fn link(&self, value: u32) -> Link {
         let full = self.width.full();
-        // GEMDOS calls all of the last sixteen but the ends bad.
-        let bad = if self.atari { full - 15 } else { full - 8 };
         match value {
             0 => Link::Free,
             n if n >= full - 7 => Link::End,
-            n if n >= bad && (self.atari || n == full - 8) => Link::Bad,
-            n if n < 2 || n > self.last => Link::Outside(n),
-            n => Link::Next(n),
+            n if (2..=self.last).contains(&n) => Link::Next(n),
+            n if n == full - 8 => Link::Bad,
+            // GEMDOS calls all of the last sixteen bad that are no end and no cluster.
+            n if self.atari && n >= full - 15 => Link::Bad,
+            n => Link::Outside(n),
         }
     }
     fn value(&self, link: Link) -> u32 {
@@ -149,6 +164,21 @@ impl Values {
     /// The bytes of a table up to the end of its last entry.
     fn bytes(&self) -> usize {
         ((self.last as usize + 1) * self.width.bits() as usize).div_ceil(8)
+    }
+    /// Whether every link of the first table leads to a cluster that is in use.
+    fn is_sound(&self, storage: &dyn Storage, place: u64, room: u64) -> Result<bool> {
+        let length = self.bytes();
+        if length as u64 > room || self.last >= self.width.full() - 8 {
+            return Ok(false);
+        }
+        let mut table = vec![0; length.next_multiple_of(4)];
+        exact(storage, place, &mut table[..length])?;
+        let is_good = |n| match self.link(self.read(&table, n)) {
+            Link::Next(to) => self.read(&table, to) != 0,
+            Link::Outside(_) => false,
+            _ => true,
+        };
+        Ok(self.link(self.read(&table, 1)) == Link::End && (2..=self.last).all(is_good))
     }
 }
 
@@ -167,6 +197,9 @@ pub struct Volume {
     copies: Vec<(Source, u32)>,
     /// Parts of the table that differ from the disk.
     parts: BTreeSet<usize>,
+    /// The second entry of the table without the mark of a volume that is in use.
+    /// It is written last.
+    closed: Option<u32>,
     pub boot: [u8; 512],
     pub values: Values,
     pub width: Width,
@@ -177,6 +210,8 @@ pub struct Volume {
     /// The number of tables, and the sectors of each.
     pub tables: u32,
     pub table_sectors: u32,
+    /// The only table in use, if the volume does not keep them the same.
+    pub only: Option<u32>,
     pub sectors: u32,
     pub root_entries: u32,
     /// The bytes in front of the root directory of FAT12 and FAT16, and of the clusters.
@@ -251,6 +286,17 @@ impl Volume {
         let root = (u64::from(reserved) + u64::from(tables) * u64::from(table_sectors))
             * u64::from(sector);
         let data = root + u64::from(root_entries) * 32;
+        if is_wide && root_entries != 0 {
+            // The kernel would count the clusters from behind it. If the number is
+            // damage, that is the text of other files.
+            return Err(fail(
+                1,
+                format!(
+                    "Root directory of {root_entries} entries in front of the clusters, which \
+                     FAT32 does not have.\nThe clusters may not be where the boot sector says."
+                ),
+            ));
+        }
         if !is_wide && root_entries == 0 {
             return no("Root directory has zero size.");
         }
@@ -273,14 +319,30 @@ impl Volume {
         // room for others.
         let is_floppy = matches!(sectors, 720 | 1440 | 2880)
             || (u64::from(count) + 2) * 2 > u64::from(table_sectors) * u64::from(sector);
+        let last = count + 1;
         let width = match (is_wide, atari) {
             (true, _) => Width::ThirtyTwo,
-            (false, true) if is_floppy => Width::Twelve,
+            (false, true) => {
+                // mkfs.fat can make both, so the table decides if it fits only one.
+                let (guess, other) = match is_floppy {
+                    true => (Width::Twelve, Width::Sixteen),
+                    false => (Width::Sixteen, Width::Twelve),
+                };
+                let place = u64::from(reserved) * u64::from(sector);
+                let room = u64::from(table_sectors) * u64::from(sector);
+                let is_sound =
+                    |width| Values { width, atari, last }.is_sound(&*storage, place, room);
+                if !is_sound(guess)? && is_sound(other)? {
+                    other
+                } else {
+                    guess
+                }
+            }
             (false, false) if count < FEWEST_16 => Width::Twelve,
             _ => Width::Sixteen,
         };
         let entries = u64::from(table_sectors) * u64::from(sector) * 8 / u64::from(width.bits());
-        if u64::from(count) + 2 > entries || count + 1 >= width.full() - 15 {
+        if u64::from(count) + 2 > entries || last >= width.full() - 8 {
             return Err(fail(
                 1,
                 format!(
@@ -294,18 +356,17 @@ impl Volume {
             changes: BTreeMap::new(),
             copies: Vec::new(),
             parts: BTreeSet::new(),
+            closed: None,
             boot,
-            values: Values {
-                width,
-                atari,
-                last: count + 1,
-            },
+            values: Values { width, atari, last },
             width,
             sector,
             cluster,
             reserved,
             tables,
             table_sectors,
+            only: Some(u32::from(boot[EXT_FLAGS] & 15))
+                .filter(|&n| is_wide && boot[EXT_FLAGS] & 0x80 != 0 && tables > 1 && n < tables),
             sectors,
             root_entries,
             root,
@@ -448,13 +509,13 @@ impl Volume {
         self.set_raw(0, self.width.full() - 0xff + u32::from(self.boot[21]));
     }
     /// The entry of a table on the disk, for a command that needs only a few.
-    pub fn link_on_disk(&self, n: u32) -> Result<Link> {
+    pub fn link_on_disk(&self, table: u32, n: u32) -> Result<Link> {
         let first = n as usize * self.width.bits() as usize / 8;
         let mut bytes = [0; 4];
         let len = if self.width == Width::ThirtyTwo { 4 } else { 2 };
         exact(
             &*self.storage,
-            self.table_place(0) + first as u64,
+            self.table_place(table) + first as u64,
             &mut bytes[..len],
         )?;
         let value = match self.width {
@@ -500,13 +561,38 @@ impl Volume {
         self.write(self.place(cluster), bytes)
     }
     pub fn is_changed(&self) -> bool {
-        !(self.changes.is_empty() && self.copies.is_empty() && self.parts.is_empty())
+        !(self.changes.is_empty()
+            && self.copies.is_empty()
+            && self.parts.is_empty()
+            && self.closed.is_none())
+    }
+    /// Take the mark of a volume that is in use from the table, after all other changes.
+    pub fn close(&mut self, second: u32) {
+        self.closed = Some(second);
+    }
+    fn write_tables(&mut self) -> Result<()> {
+        let end = self.values.bytes();
+        for part in std::mem::take(&mut self.parts) {
+            let range = part * PART..((part + 1) * PART).min(end);
+            for table in 0..self.tables {
+                let place = self.table_place(table) + range.start as u64;
+                let written = self.storage.write(place, &self.table[range.clone()]);
+                // One that is not in use may be so because it cannot be written.
+                if self.only.is_none_or(|n| n == table) {
+                    written?;
+                }
+            }
+        }
+        Ok(())
     }
     /// Write everything: what a table does not name yet, the tables, and the rest.
+    /// The boot sector and the second entry of the table say whether the volume needs
+    /// a check, so they come last.
     pub fn flush(&mut self) -> Result<()> {
         if !self.is_changed() {
             return Ok(());
         }
+        self.storage.claim()?;
         if !self.copies.is_empty() {
             let mut bytes = vec![0; self.cluster as usize];
             for (source, to) in std::mem::take(&mut self.copies) {
@@ -521,16 +607,22 @@ impl Volume {
             }
             self.storage.sync()?;
         }
-        let end = self.values.bytes();
-        for part in std::mem::take(&mut self.parts) {
-            let range = part * PART..((part + 1) * PART).min(end);
-            for table in 0..self.tables {
-                let place = self.table_place(table) + range.start as u64;
-                self.storage.write(place, &self.table[range.clone()])?;
-            }
-        }
+        self.write_tables()?;
+        let boot = self.changes.remove(&0);
         for (block, bytes) in std::mem::take(&mut self.changes) {
             self.storage.write(block * BLOCK, &bytes)?;
+        }
+        self.storage.sync()?;
+        let closed = self.closed.take();
+        if boot.is_none() && closed.is_none() {
+            return Ok(());
+        }
+        if let Some(second) = closed {
+            self.set_raw(1, second);
+            self.write_tables()?;
+        }
+        if let Some(bytes) = boot {
+            self.storage.write(0, &bytes)?;
         }
         self.storage.sync()
     }

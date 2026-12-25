@@ -67,6 +67,34 @@ impl CodePage {
         Ok(out)
     }
 
+    /// A name with 0x80 in place of the bytes of each character that has two, whose
+    /// second one may look like a letter or a sign.
+    pub fn singles(&self, mut bytes: [u8; LABEL]) -> [u8; LABEL] {
+        if matches!(self.charset, Charset::Single(..)) {
+            return bytes;
+        }
+        let mut decoder = Decoder::new(self.charset);
+        let mut at = 0;
+        while at < LABEL {
+            let taken = decoder
+                .next(&bytes[at..])
+                .map_or(1, |(_, taken)| taken.max(1));
+            if taken > 1 {
+                bytes[at..at + taken].fill(0x80);
+            }
+            at += taken;
+        }
+        bytes
+    }
+    /// A name with uppercase letters in place of those from a to z.
+    pub fn raise(&self, bytes: [u8; LABEL]) -> [u8; LABEL] {
+        let singles = self.singles(bytes);
+        std::array::from_fn(|i| match singles[i] {
+            b if b.is_ascii_lowercase() => b.to_ascii_uppercase(),
+            _ => bytes[i],
+        })
+    }
+
     /// The text of a name. A byte that stands for nothing, and a control
     /// character, is shown by its number, so that it cannot reach a terminal.
     pub fn decode(&self, bytes: &[u8]) -> String {
@@ -81,7 +109,7 @@ impl CodePage {
             };
             let taken = taken.max(1);
             match shown {
-                Some(c) if !c.is_control() => out.push(c),
+                Some(c) if !is_hidden(c) => out.push(c),
                 _ => rest[..taken].iter().for_each(|b| {
                     let _ = write!(out, "\\{b:03o}");
                 }),
@@ -90,6 +118,14 @@ impl CodePage {
         }
         out
     }
+}
+
+/// Whether a character is not seen, or changes the order of those around it, so that
+/// a name could look like another one.
+pub fn is_hidden(c: char) -> bool {
+    let is_mark = matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    c.is_control() || is_mark
 }
 
 /// Why a label is refused.
@@ -134,11 +170,9 @@ pub fn encode(page: &CodePage, arg: &OsStr) -> Result<[u8; LABEL], Refusal> {
 }
 
 /// Whether a label has characters that some systems cannot show.
-pub fn is_lowercase(label: &[u8; LABEL], arg: &OsStr) -> bool {
-    label.iter().any(u8::is_ascii_lowercase)
-        || arg
-            .to_str()
-            .is_some_and(|s| s.chars().any(char::is_lowercase))
+pub fn is_lowercase(arg: &OsStr) -> bool {
+    arg.to_str()
+        .is_some_and(|s| s.chars().any(char::is_lowercase))
 }
 
 /// The characters that no label may have, in the order that the reference names them.
@@ -191,6 +225,15 @@ fn labels_follow_their_code_page() {
     assert_eq!(page("932").decode(b"\x93\xfa"), "日");
     assert!(CodePage::parse(OsStr::new("65001")).is_err());
     assert!(CodePage::parse(OsStr::new("+850")).is_err());
+    // The second byte of these is that of a small letter, and of a backslash.
+    assert_eq!(
+        page("932").raise(*b"a\x83\x61b\x83\x5c     "),
+        *b"A\x83\x61B\x83\x5c     "
+    );
+    assert_eq!(
+        page("932").singles(*b"a\x83\x5c.       "),
+        *b"a\x80\x80.       "
+    );
     let label = encoded("850", "ÕBC").unwrap();
     assert_eq!(to_entry(label)[0], 5);
     assert_eq!(from_entry(to_entry(label)), label);
