@@ -185,7 +185,7 @@ impl Zip {
                 Record::Local => match Member::salvage(&mut source, found, len) {
                     Ok(e) => {
                         at = e.offset + e.compressed;
-                        let text = format!("  ({} bytes)\n", e.size);
+                        let text = format!("  ({} bytes)\n", e.compressed);
                         let told = self.report.named(&e.name);
                         self.report.say(&[b" copying: ", &told, text.as_bytes()])?;
                         items.push(Item::original(e));
