@@ -213,7 +213,7 @@ impl Text {
                 if source.at_end()? {
                     break;
                 }
-                goal = end.min(2 * goal);
+                goal = end.min((2 * goal).max(self.at + 2 * BLOCK));
             }
         }
         self.data[self.len..][..PAD].fill(0);

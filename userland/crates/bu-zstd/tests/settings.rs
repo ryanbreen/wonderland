@@ -174,8 +174,13 @@ fn faults_say_what_is_wrong() {
     let end = frame.len() - 1;
     frame[end] ^= 1;
     assert_eq!(fault(&frame), Some(Fault::Checksum));
-    let e = encode_with(&b"abc"[..], std::io::sink(), &Settings::new(3, Some(2))).unwrap_err();
-    assert_eq!(fault_of(&e), Some(Fault::Size));
+    let data = sample(3_000_000);
+    for (known, size, workers) in [(2, 3, 0), (0, 3, 0), (0, 3, 2), (0, 3_000_000, 2)] {
+        let mut s = Settings::new(3, Some(known));
+        s.workers = workers;
+        let e = encode_with(&data[..size], std::io::sink(), &s).unwrap_err();
+        assert_eq!(fault_of(&e), Some(Fault::Size));
+    }
 }
 
 #[test]
