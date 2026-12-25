@@ -1,4 +1,5 @@
-"""What chfn and chsh ask a user about the own account, on a terminal.
+"""What chfn and chsh ask a user about the own account, on a terminal, and what
+chage tells that user.
 
 Run as root in a throwaway container, with the directory of the standalone
 binaries as the first argument. The answers are those of the original there.
@@ -18,7 +19,7 @@ kept = {path: path.read_bytes() for path in (passwd, defs, Path("/etc/shadow"), 
 
 with tempfile.TemporaryDirectory(dir="/") as temp:
     Path(temp).chmod(0o755)
-    for tool in ("chfn", "chsh"):
+    for tool in ("chfn", "chsh", "chage"):
         shutil.copy(bins / tool, temp)
         Path(temp, tool).chmod(0o4755)
 
@@ -75,6 +76,15 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
             before = passwd.read_bytes()
             status, seen = ask("chfn", *refused)
             assert status == 1 and b"Permission denied." in seen and passwd.read_bytes() == before, seen
+
+        for args, status, said in (
+            (["-l", "asked"], 0, b"Password expires"),
+            (["-l", "root"], 1, b"chage: Permission denied."),
+            (["-l", "nobody-here"], 1, b"user 'nobody-here' does not exist in /etc/passwd"),
+            (["-E", "1", "asked"], 1, b"chage: "),
+        ):
+            result, seen = ask("chage", *args)
+            assert result == status and said in seen, (args, seen)
 
         for shell, answer, status, after, shown in (
             (b"/bin/sh", b"/bin/bash", 0, b"/bin/bash", b"Login Shell [/bin/sh]: "),

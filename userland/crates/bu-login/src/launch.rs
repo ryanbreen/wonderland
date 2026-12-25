@@ -12,7 +12,7 @@ use bu_sys::{
 };
 use std::{
     collections::BTreeMap,
-    ffi::{OsStr, OsString},
+    ffi::{CString, OsStr, OsString},
     io,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
@@ -78,6 +78,9 @@ pub struct Start<'a> {
     pub umask: u32,
     /// The caller's resource limits, if this program raised its own.
     pub limits: &'a [(Limit, [Option<u64>; 2])],
+    /// Another root directory. The program starts in its `/`, unless what follows
+    /// here says otherwise, and the paths of all that follows are in it.
+    pub root: Option<&'a OsStr>,
     pub enter_home: bool,
     /// Another directory to run in, which has to exist.
     pub directory: Option<&'a OsStr>,
@@ -162,6 +165,19 @@ impl Start<'_> {
             .envs(&self.env);
         command
     }
+    fn enter_root(&self) -> accounts::Result<()> {
+        let Some(root) = self.root else {
+            return Ok(());
+        };
+        let enter = || {
+            bu_sys::process::chroot(&CString::new(root.as_bytes())?)?;
+            std::env::set_current_dir("/")
+        };
+        enter().map_err(|e: io::Error| {
+            let why = bu_diag::file_error(&e);
+            format!("unable to change root to {}: {why}", root.display())
+        })
+    }
     /// Returns only on failure, with the status a shell would report.
     pub(super) fn replace(&self, mut command: Command) -> u8 {
         for &(limit, values) in self.limits {
@@ -173,7 +189,8 @@ impl Start<'_> {
                 return 1;
             }
         }
-        let entered = session::take_identity(self.account).and_then(|()| {
+        let entered = self.enter_root().and_then(|()| {
+            session::take_identity(self.account)?;
             bu_sys::replace_umask(self.umask);
             if self.enter_home {
                 let home = self.env.get(OsStr::new("HOME")).filter(|_| self.name == "login");

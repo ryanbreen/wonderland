@@ -75,6 +75,8 @@ pub fn load(path: &Path, host: &[u8], read: Reader<'_>) -> Result<Policy, (Vec<F
                 unnamed: false,
                 networks: Vec::new(),
                 addressed: draft.addressed,
+                grouped: draft.grouped,
+                netgroups: Default::default(),
                 unused,
                 mistakes,
                 files,

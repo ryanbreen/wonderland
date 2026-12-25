@@ -15,6 +15,7 @@ A line of group that is no entry stays in its place. Lines of gshadow for a name
 When group has two lines of one name, grpunconv changes nothing, and its exit status is 3.
 The same happens when group has x for a name, and the line of that name is damaged in either file, or gshadow has two of them, because a password would be lost.
 grpck(8) can delete such a line, and vigr(8) can correct it.
+grpunconv also refuses with status 3 when group has an empty field for a name with a password in gshadow, which would be lost. Put an x in the field with vigr(8).
 A new group over 1 MiB, which no login reads, is refused with exit status 5, and nothing changes.
 The locks of vipw(8) and the other account commands guard the change. While another program has one of them, grpunconv changes nothing and its exit status is 5.
 .SH OPTIONS
@@ -30,7 +31,7 @@ Print the program version.
 .SH DIFFERENCES
 Without /etc/group at all, grpunconv reports that, and its exit status is 1. The original says nothing.
 .PP
-With two lines of one name in gshadow, the original takes the password of the first, and the other is lost.
+With two lines of one name in gshadow, the original takes the password of the first, and the other is lost. It leaves an empty field of group empty, and loses the password.
 .SH HOSTS
 On Breenix, grpunconv refuses the running system with status 1, because other programs of Breenix read only shadowed files. \-R names another tree.
 .PP

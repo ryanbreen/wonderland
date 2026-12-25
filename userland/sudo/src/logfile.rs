@@ -9,6 +9,8 @@ use std::os::unix::fs::OpenOptionsExt;
 /// What a record says about the command, as far as it is known.
 #[derive(Default)]
 pub struct Event {
+    /// The root directory of the command, as the policy or -R has it.
+    pub root: Option<Vec<u8>>,
     pub dir: Vec<u8>,
     pub target: Vec<u8>,
     pub group: Option<Vec<u8>>,
@@ -44,6 +46,9 @@ impl Event {
         }
         if let Some(tty) = tty {
             field("TTY", word(tty.as_bytes()));
+        }
+        if let Some(root) = &self.root {
+            field("CHROOT", word(root));
         }
         field("PWD", word(&self.dir));
         field("USER", word(&self.target));
@@ -152,6 +157,7 @@ impl Call<'_> {
 #[test]
 fn records_stay_one_record() {
     let event = Event {
+        root: Some(b"/a b".to_vec()),
         dir: b"/tmp/a ; USER=x".to_vec(),
         target: b"root".to_vec(),
         group: None,
@@ -164,8 +170,9 @@ fn records_stay_one_record() {
     let text = event.text(Some(b"command\nnot ; allowed"), Some(b"box"), Some("pts/1"));
     assert_eq!(
         String::from_utf8(text).unwrap(),
-        "command#012not #073 allowed ; HOST=box ; TTY=pts/1 ; PWD='/tmp/a ; USER=x' ; USER=root ; \
-         TSID=000001 ; ENV=A=q#012r ; COMMAND=/bin/true it\\'s  'b c'"
+        "command#012not #073 allowed ; HOST=box ; TTY=pts/1 ; CHROOT='/a b' ; \
+         PWD='/tmp/a ; USER=x' ; USER=root ; TSID=000001 ; ENV=A=q#012r ; \
+         COMMAND=/bin/true it\\'s  'b c'"
     );
     assert_eq!(wrap(b"aa bb cc", 5), b"aa bb\n    cc\n");
     assert_eq!(wrap(b"a bbbbbbbbb c", 6), b"a\n    bbbbbbbbb\n    c\n");

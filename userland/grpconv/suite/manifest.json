@@ -23,7 +23,7 @@
         "db"
       ],
       "fixture": "damaged",
-      "source": "gnu",
+      "source": "manual",
       "tree": [
         "db/etc/group",
         "db/etc/group-",
