@@ -642,7 +642,7 @@ impl Shell {
             _ => {}
         }
         if !param.indirect {
-            return self.operate(&param.name, &param.op, flags, out);
+            return self.operate(param, &param.name, flags, out);
         }
         // For a name reference, this is the name that it has.
         if let Name::Var(name) = &param.name {
@@ -659,7 +659,7 @@ impl Shell {
         };
         let Some(value) = value else {
             if matches!(param.op, Op::Test { .. }) {
-                return self.operate(&Name::Var(Vec::new()), &param.op, flags, out);
+                return self.operate(param, &Name::Var(Vec::new()), flags, out);
             }
             // The name can be missing in an element, which gives nothing.
             if matches!(param.name, Name::Element(..)) {
@@ -672,7 +672,7 @@ impl Shell {
             self.error_about(&value, "invalid variable name");
             return Err(self.abort());
         };
-        self.operate(&name, &param.op, flags, out)
+        self.operate(param, &name, flags, out)
     }
 
     /// The parameter that a string names.
@@ -743,8 +743,16 @@ impl Shell {
         ifs
     }
 
-    /// Expand a parameter with its operation.
-    fn operate(&mut self, name: &Name, op: &Op, flags: u8, out: &mut Output) -> Flow<Produced> {
+    /// Expand the parameter `name` with the operation of `param`, which can
+    /// name another one.
+    fn operate(
+        &mut self,
+        param: &Param,
+        name: &Name,
+        flags: u8,
+        out: &mut Output,
+    ) -> Flow<Produced> {
+        let op = &param.op;
         let quoted = flags & QUOTED != 0;
         let result = if quoted { QUOTED } else { SPLIT };
         if let (Op::Length, Name::Elements(name, _)) = (op, name) {
@@ -818,9 +826,15 @@ impl Shell {
         }
         match values {
             Values::One(value) => {
-                if value.is_none() && self.option(Opt::NoUnset) && !matches!(op, Op::Test { .. }) {
-                    let mut text = spelled(name);
-                    if matches!(name, Name::Positional(_) | Name::Special(_)) {
+                // Neither has a length without an error in the original.
+                let counted = matches!(op, Op::Length)
+                    && matches!(name, Name::Element(..) | Name::Special(_));
+                let excused = counted || matches!(op, Op::Test { .. });
+                if value.is_none() && self.option(Opt::NoUnset) && !excused {
+                    let mut text = spelled(&param.name);
+                    if param.indirect {
+                        text.insert(0, b'!');
+                    } else if param.bare && !matches!(name, Name::Var(_)) {
                         text.insert(0, b'$');
                     }
                     self.error_about(&text, "unbound variable");
@@ -1312,9 +1326,7 @@ fn written(part: &Part) -> Bytes {
         Part::Tilde(user) => [b"~", &user[..]].concat(),
         Part::Double(parts) => [&b"\""[..], &written_all(parts), b"\""].concat(),
         Part::Param(param) => match (&param.name, &param.op) {
-            (Name::Var(_) | Name::Special(_), Op::Value) if !param.indirect => {
-                [&b"$"[..], &spelled(&param.name)].concat()
-            }
+            _ if param.bare => [&b"$"[..], &spelled(&param.name)].concat(),
             (name, _) => [&b"${"[..], &spelled(name), b"}"].concat(),
         },
         Part::Command(_) => b"$(...)".to_vec(),

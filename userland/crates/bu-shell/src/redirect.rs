@@ -58,11 +58,11 @@ impl Shell {
     }
 
     /// The first free number for `{name}`, and the variable that gets it.
-    fn choose_number(&mut self, name: &[u8], file: i32) -> Flow<bool> {
+    fn choose_number(&mut self, name: &[u8], file: i32, source: &[u8]) -> Flow<bool> {
         let number = match sys::duplicate(file, sys::FIRST_COPY) {
             Ok(number) => number,
             Err(error) => {
-                self.error_about(name, &file_error(&error));
+                self.error_about(source, &file_error(&error));
                 return Ok(false);
             }
         };
@@ -95,6 +95,7 @@ impl Shell {
         );
         let fd = redirect.fd.unwrap_or(if input { 0 } else { 1 });
         let both = |shell: &mut Self, done: bool| Ok(done && shell.duplicate(2, b"1"));
+        let mut source = b"here-document".to_vec();
         let opened = match &redirect.target {
             Target::Here { body, .. } => {
                 let text = match body.get() {
@@ -149,6 +150,9 @@ impl Shell {
                 let Some(name) = self.redirect_name(word)? else {
                     return Ok(false);
                 };
+                if redirect.variable.is_some() {
+                    source.clone_from(&name);
+                }
                 loop {
                     match self.open(&redirect.target, &name) {
                         // Opening a FIFO can wait for a long time.
@@ -169,7 +173,7 @@ impl Shell {
         match opened {
             Ok(file) if redirect.variable.is_some() => {
                 let name = redirect.variable.as_deref().unwrap_or_default();
-                self.choose_number(name, file.as_raw_fd())
+                self.choose_number(name, file.as_raw_fd(), &source)
             }
             Ok(file) => {
                 let from = file.into_raw_fd();
@@ -226,7 +230,7 @@ impl Shell {
             self.error_about(from, &file_error(&error));
             return Ok(false);
         }
-        let done = self.choose_number(variable, fd)?;
+        let done = self.choose_number(variable, fd, from)?;
         if done && from.len() < name.len() {
             return Ok(self.duplicate(fd, b"-"));
         }

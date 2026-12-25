@@ -140,7 +140,7 @@ fn read_file(
                     }
                 }
                 b"include" => {}
-                _ => out.extend([b"readline: ", word, b": unknown parser directive\n"].concat()),
+                _ => say(&unknown(word)),
             }
             continue;
         }
@@ -219,6 +219,13 @@ pub fn apply(editor: &mut Editor, history: &mut History, line: &[u8]) -> Result<
     if line.is_empty() || line.starts_with(b"#") {
         return Ok(());
     }
+    if let Some(word) = word.strip_prefix(b"$") {
+        // The conditions of an init file mean nothing for one line.
+        return match word.to_ascii_lowercase().as_slice() {
+            b"if" | b"else" | b"endif" | b"include" => Ok(()),
+            _ => Err(unknown(word)),
+        };
+    }
     let (keys, rest) = if let Some(text) = line.strip_prefix(b"\"") {
         let mut end = 0;
         while end < text.len() && text[end] != b'"' {
@@ -248,8 +255,14 @@ pub fn apply(editor: &mut Editor, history: &mut History, line: &[u8]) -> Result<
         }
         let (name, rest) = line.split_at(colon + 1);
         let name = trimmed(name);
-        let last = name.rsplit(u8::is_ascii_whitespace).next();
-        (keys::named(last.unwrap_or(name), convert), &rest[1..])
+        let (name, _) = cut(name);
+        let Some(keys) = keys::named(name, convert) else {
+            return Err([name, b": unknown key modifier"].concat());
+        };
+        if keys.is_empty() {
+            return Ok(());
+        }
+        (keys, &rest[1..])
     };
     let target = editor.target;
     let keys = target.keys(&keys);
@@ -280,6 +293,10 @@ pub fn apply(editor: &mut Editor, history: &mut History, line: &[u8]) -> Result<
         }
     }
     Ok(())
+}
+
+fn unknown(directive: &[u8]) -> Vec<u8> {
+    [directive, b": unknown parser directive"].concat()
 }
 
 fn missing(line: &[u8]) -> Vec<u8> {

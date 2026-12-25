@@ -68,6 +68,8 @@ pub struct Dialect {
     pub lists: bool,
     /// Whether `#` is an ordinary character, which bash can have at a prompt.
     pub no_comments: bool,
+    /// `time` with an option is a command, as in POSIX mode.
+    pub time_command: bool,
     pub charset: Charset,
 }
 
@@ -561,13 +563,18 @@ impl<'a> Parser<'a> {
         self.skip_blank();
         let mut start = self.input.pos;
         self.aliases();
-        let mut bang = false;
+        let (mut bang, mut banged) = (false, false);
         let mut timed = None;
         loop {
             if self.keyword() == Some("!") {
                 self.skip(1);
                 bang = !bang;
+                banged = true;
             } else if self.dialect.bash && self.is_word("time") {
+                let next = 4 + self.input.run(4, |b| b == b' ' || b == b'\t');
+                if self.dialect.time_command && self.at(next) == Some(b'-') {
+                    break;
+                }
                 self.skip(4);
                 self.skip_blank();
                 let standard = self.is_word("-p");
@@ -583,8 +590,8 @@ impl<'a> Parser<'a> {
         }
         // bash allows both words alone.
         let alone = self.dialect.bash
-            && (bang || timed.is_some())
-            && matches!(self.at(0), None | Some(b'\n' | b';' | b'&' | b')'));
+            && (banged || timed.is_some())
+            && matches!(self.at(0), None | Some(b'\n' | b';'));
         let mut commands = vec![if alone {
             Command {
                 line: self.input.line,

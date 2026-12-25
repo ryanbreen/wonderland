@@ -540,6 +540,7 @@ impl Shell {
             };
             match self.spawn(Some((job, foreground)))? {
                 Fork::Child => {
+                    self.leave_coprocesses();
                     drop(reader);
                     if i == 0 && detached {
                         read_nothing();

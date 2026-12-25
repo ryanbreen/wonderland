@@ -946,7 +946,7 @@ impl Words<'_> {
         let mut double = false;
         while let Some(&b) = line.get(at) {
             let next = line.get(at + 1);
-            let starts = b == b'`' || b == b'$' && next.is_some_and(|b| *b != b'\'');
+            let starts = b == b'`' || b == b'$' && next.is_some_and(|b| !b"'\"".contains(b));
             let end = match b {
                 b'"' => {
                     double = !double;

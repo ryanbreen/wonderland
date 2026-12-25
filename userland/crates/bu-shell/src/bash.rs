@@ -255,6 +255,7 @@ impl Shell {
         let mut job = self.new_job(self.text.clone());
         match self.spawn(Some((&mut job, false)))? {
             Fork::Child => {
+                self.leave_coprocesses();
                 drop((from, to));
                 let _ = sys::replace(input.as_raw_fd(), 0);
                 let _ = sys::replace(output.as_raw_fd(), 1);

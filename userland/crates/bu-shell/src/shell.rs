@@ -1120,15 +1120,19 @@ impl Shell {
         self.scripts.clear();
     }
 
+    /// Close the pipes to the coprocesses, which only the shell itself has.
+    pub fn leave_coprocesses(&mut self) {
+        let coprocesses = std::mem::take(&mut self.coprocesses);
+        for fd in coprocesses.iter().flat_map(|own| own.ends).flatten() {
+            sys::close(fd);
+        }
+    }
+
     /// Become the copy that runs a subshell. With `muted`, the keyboard does
     /// not reach it.
     pub fn enter_child(&mut self, muted: bool) {
         // A copy of a pipe's end would keep its reader waiting.
         self.close_own();
-        let coprocesses = std::mem::take(&mut self.coprocesses);
-        for fd in coprocesses.iter().flat_map(|own| own.ends).flatten() {
-            sys::close(fd);
-        }
         self.trace_scope = None;
         let kept = self.kept_traps(false);
         self.traps.enter_child(muted, &kept);
@@ -1309,6 +1313,7 @@ impl Host for Shell {
             literal: self.toggles.is(Toggle::NoExpandTranslation),
             lists: self.strings.is_some(),
             no_comments: self.bash && self.interactive && !self.option(Opt::Comments),
+            time_command: !self.lenient(),
             charset: self.charset(),
         }
     }
