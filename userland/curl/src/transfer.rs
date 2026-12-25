@@ -647,7 +647,7 @@ fn prepare(job: &Job) -> Result<Ready<'_>> {
         let mut start = Vec::new();
         let file = File::open(name).ok()?;
         file.take(5).read_to_end(&mut start).ok()?;
-        Some(start == b"HTTP/")
+        Some(bu_http::starts(&start))
     };
     sink.headed = resume > Some(0)
         && sink.exact
@@ -1803,6 +1803,9 @@ impl Try<'_, '_> {
         let status = status.get(..3);
         let status = status.and_then(|text| std::str::from_utf8(text).ok()?.parse().ok());
         info.status = status.unwrap_or(0);
+        if let Some(Ok(own)) = bu_http::arrived(&info.header) {
+            (info.version, info.status) = own;
+        }
         info.answered += headers.len() as u64;
         self.tell(headers, (false, false), false);
         self.early(&[early, headers].concat(), include)
@@ -1827,7 +1830,7 @@ impl Try<'_, '_> {
         let old = self.info.version == "1" && !self.info.header.is_empty();
         let rewinds = matches!(self.info.status, 307 | 308) && over && sends;
         for line in headers[self.info.told..].split_inclusive(|b| *b == b'\n') {
-            let first = line.starts_with(b"HTTP/");
+            let first = bu_http::starts(line);
             if first && old {
                 trace::info("HTTP 1.0, assume close after body");
             }
@@ -1855,7 +1858,7 @@ impl Try<'_, '_> {
         let mut out = Vec::new();
         for line in headers.split_inclusive(|b| *b == b'\n') {
             let (name, value) = split(line, b':');
-            if value.is_empty() || line.starts_with(b"HTTP/") || line.starts_with(b"RTSP/") {
+            if value.is_empty() || bu_http::starts(line) || line.starts_with(b"RTSP/") {
                 out.extend(line);
             } else {
                 out.extend([b"\x1b[1m", name, b"\x1b[0m:", value].concat());

@@ -132,7 +132,9 @@ FILE.2, up to N. A file that
 continues stays where it is, where GNU wget moves it and saves only the rest.
 A directory never moves. When one has the name of FILE, or is in the way of a
 file that has to move, the download fails and nothing moves. GNU wget loses the
-older FILE when a directory has the name of FILE.1.
+older FILE when a directory has the name of FILE.1. A file that this run writes itself,
+such as its log, does not move or make room either, and the download fails with status 3.
+GNU wget moves it.
 .TP
 .B \-\-unlink
 Remove a file that exists before writing it again, as

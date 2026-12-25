@@ -114,6 +114,23 @@ fn older_files_make_room_but_partial_ones_go_on() {
     }
 }
 
+/// Neither the name of the file nor that of a backup takes a file of the run away.
+#[test]
+fn no_backup_is_made_of_a_file_of_the_run() {
+    let site = Site::new(|_, fields| digits(fields));
+    let url = format!("http://{}/f", site.origin);
+    for own in ["f", "f.1", "f.2"] {
+        let place = Place::new("own-backup");
+        place.put("f.1", "old");
+        place.put(own, "a log");
+        let dir = format!("-P{}", place.path(""));
+        let log = format!("-o{}", place.path(own));
+        assert_eq!(wget(&["--backups=2", &log, &dir, &url]), 3, "{own}");
+        assert_eq!(place.read(own), "a log");
+        assert_eq!(own != "f.1", place.read("f.1") == "old");
+    }
+}
+
 #[test]
 fn a_file_with_another_name_is_compared_and_stays() {
     let site =

@@ -2991,7 +2991,6 @@ impl BufRead for Both<'_> {
 /// The replies before it, and a status that is not complete, go to `early`.
 fn verdict(input: &mut impl BufRead, early: &mut Vec<u8>) -> io::Result<Option<bool>> {
     const MOST: usize = 65536;
-    const START: &[u8] = b"HTTP/1.1 ";
     loop {
         let waiting = match input.fill_buf() {
             Err(error) if error.kind() == WouldBlock => return Ok(None),
@@ -3000,26 +2999,29 @@ fn verdict(input: &mut impl BufRead, early: &mut Vec<u8>) -> io::Result<Option<b
         if waiting.is_empty() {
             return Ok(Some(true));
         }
-        let known = &early[behind(early)..];
-        let row = known.iter().chain(waiting).take(START.len() + 3);
-        let row: Vec<u8> = row.copied().collect();
-        let most = row.len().min(START.len() - 2);
-        if row[..most] != START[..most] || early.len() > MOST {
+        if early.len() > MOST {
             return Ok(Some(false));
         }
-        let taken = match row.get(START.len()..START.len() + 3) {
-            None => waiting.len(),
-            Some(status) if status[0] != b'1' || status == b"101" => {
-                return Ok(Some(status[0] > b'2'));
-            }
-            Some(_) => {
-                let end = waiting.iter().position(|b| *b == b'\n');
-                end.map_or(waiting.len(), |at| at + 1)
-            }
-        };
+        let row = first(&early[behind(early)..], waiting);
+        match bu_http::arrived(&row) {
+            None | Some(Ok((_, 100 | 102..200))) => {}
+            Some(reply) => return Ok(Some(reply.is_ok_and(|(_, status)| status >= 300))),
+        }
+        let end = waiting.iter().position(|b| *b == b'\n');
+        let taken = end.map_or(waiting.len(), |at| at + 1);
         early.extend(&waiting[..taken]);
         input.consume(taken);
     }
+}
+/// The first line of a header, as far as it is there, from the part that was read and the one
+/// that waits.
+fn first(known: &[u8], waiting: &[u8]) -> Vec<u8> {
+    let text = [known, waiting].into_iter().flatten();
+    let mut row: Vec<u8> = text.copied().take_while(|b| *b != b'\n').collect();
+    if row.len() < known.len() + waiting.len() {
+        row.push(b'\n');
+    }
+    row
 }
 /// What a server says to a request that waits to send its body.
 enum Consent {
@@ -3042,15 +3044,13 @@ fn consent(input: &mut impl BufRead, early: &mut Vec<u8>) -> io::Result<Consent>
                 false => Err(io::ErrorKind::UnexpectedEof.into()),
             };
         }
-        // All that decides is in the first bytes.
-        let start = waiting.iter().take(STATUS.len());
-        let start = [&early[..], &start.copied().collect::<Vec<_>>()].concat();
-        let end = match interim(&start) {
-            Some(false) => return Ok(Consent::Refused),
-            Some(true) => waiting.iter().position(|b| *b == b'\n').map(|at| at + 1),
-            None => None,
-        };
-        let taken = end.unwrap_or(waiting.len());
+        match bu_http::arrived(&first(early, waiting)) {
+            // As in the reference, a tail behind the status does not matter here.
+            None | Some(Ok((_, 100 | 102..200)) | Err(Malformed::Tail)) => {}
+            Some(_) => return Ok(Consent::Refused),
+        }
+        let end = waiting.iter().position(|b| *b == b'\n');
+        let taken = end.map_or(waiting.len(), |at| at + 1);
         early.extend(&waiting[..taken]);
         input.consume(taken);
         if early.len() > MOST {
@@ -3071,20 +3071,6 @@ pub(crate) fn behind(headers: &[u8]) -> usize {
         matches!(line, b"\r\n" | b"\n").then_some(at)
     });
     ends.last().unwrap_or(0)
-}
-const STATUS: &[u8] = b"HTTP/1.1 100";
-/// Whether a reply starts with 100 or another status before the final one, once
-/// enough of it is there.
-fn interim(text: &[u8]) -> Option<bool> {
-    let mut row = text[..text.len().min(STATUS.len())].to_vec();
-    if let Some(minor) = row.get_mut(7).filter(|minor| **minor == b'0') {
-        *minor = b'1';
-    }
-    let known = row.len().min(STATUS.len() - 2);
-    if row[..known] != STATUS[..known] {
-        return Some(false);
-    }
-    (row.len() == STATUS.len()).then(|| !row.ends_with(b"101"))
 }
 fn transport_late(error: &io::Error) -> bool {
     matches!(
@@ -3264,6 +3250,30 @@ fn a_reply_outlives_its_server() {
     assert_eq!(text, b"ok");
 }
 
+/// A server can write its replies in any way that the parser takes, and send them in any parts.
+#[test]
+fn odd_replies_before_the_final_one_count() {
+    let told = |text: &str, most: usize| {
+        let input = || BufReader::with_capacity(most, text.as_bytes());
+        let (mut early, mut sent) = (Vec::new(), Vec::new());
+        let given = matches!(consent(&mut input(), &mut early), Ok(Consent::Given));
+        (given, verdict(&mut input(), &mut sent).unwrap())
+    };
+    for most in [1, 7, 100] {
+        for start in ["HTTP/1.1 ", "http/1.1 ", "HTTP/1.1\t", "HTTP/2.0 "] {
+            let next = |status: &str| format!("{start}{status} x\r\nA: b\r\n\r\n");
+            let (go, fine, no) = (next("100"), next("200"), next("417"));
+            let text = [&*go, &no].concat();
+            assert_eq!(told(&text, most), (true, Some(true)), "{text}");
+            let text = [&*next("103"), &go, &fine].concat();
+            assert_eq!(told(&text, most), (true, Some(false)), "{text}");
+            assert_eq!(told(&no, most), (false, Some(true)), "{no}");
+            let other = next("101");
+            assert_eq!(told(&other, most), (false, Some(false)), "{other}");
+        }
+        assert_eq!(told("hello", most), (false, Some(false)));
+    }
+}
 /// The reference's answers, from its -v.
 #[test]
 fn the_last_entry_of_resolve_counts() {

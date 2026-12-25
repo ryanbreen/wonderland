@@ -39,12 +39,15 @@ fn walk(path: &Path, seen: &mut Vec<PathBuf>) -> PathBuf {
     }
     place
 }
-/// A name as the file system here tells it from others.
-fn told_apart(name: &Path) -> OsString {
-    match cfg!(target_os = "macos") {
-        true => name.to_string_lossy().to_lowercase().into(),
-        false => name.into(),
+/// A name as the file system here tells it from others. On macOS, capitals and the way
+/// that an accent is written make no other name.
+fn told_apart(name: &OsStr) -> OsString {
+    if !cfg!(target_os = "macos") {
+        return name.into();
     }
+    let large = name.to_string_lossy().to_uppercase();
+    let small: String = large.chars().flat_map(char::to_lowercase).collect();
+    bu_http::idn::composed(&small).into()
 }
 /// Whether an archive that starts with this name has a file of that one: one of its
 /// volumes, what it says about the run, or its index.
@@ -90,13 +93,14 @@ impl Options {
         if let Some(start) = &self.warc.file {
             let start = Path::new(start);
             let above = walk(start.parent().unwrap_or(Path::new("")), &mut seen);
-            let start = start.file_name().unwrap_or_default().as_bytes();
-            if told_apart(&above) == told_apart(&place) && archived(start, name.as_bytes()) {
+            let start = told_apart(start.file_name().unwrap_or_default());
+            let beside = told_apart(above.as_os_str()) == told_apart(place.as_os_str());
+            if beside && archived(start.as_bytes(), told_apart(name).as_bytes()) {
                 return true;
             }
         }
-        let place = told_apart(&place.join(name));
-        seen.iter().any(|own| told_apart(own) == place)
+        let place = told_apart(place.join(name).as_os_str());
+        seen.iter().any(|own| told_apart(own.as_os_str()) == place)
     }
 }
 
@@ -147,6 +151,17 @@ fn every_name_on_the_way_counts() {
         "site-.warc",
     ] {
         assert!(!taken(&[&archive], name), "{name}");
+    }
+    // Whether another spelling is another file is up to the system.
+    let cookies = format!("--save-cookies={}", at("caf\u{e9}"));
+    let same = cfg!(target_os = "macos");
+    for (option, name) in [
+        (&archive, "SITE.warc.gz"),
+        (&archive, "Site-00001.WARC"),
+        (&cookies, "CAF\u{c9}"),
+        (&cookies, "cafe\u{301}"),
+    ] {
+        assert_eq!(taken(&[option], name), same, "{name}");
     }
     // `-` is a file for cookies, and standard output for the pages.
     let dash = std::env::current_dir().unwrap().join("-").into_os_string();

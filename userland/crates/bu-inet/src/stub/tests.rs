@@ -134,11 +134,10 @@ fn reason(name: &str, rules: &Resolver) -> String {
 
 #[test]
 fn a_lookup_ends_when_no_server_can_tell() {
-    // Nothing is behind a port that was open a moment ago.
-    let gone = UdpSocket::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    // Nobody else gets this port, and only port 9 could send something there.
+    let held = UdpSocket::bind("127.0.0.1:0").unwrap();
+    held.connect("127.0.0.1:9").unwrap();
+    let gone = held.local_addr().unwrap();
     let again = "Temporary failure in name resolution";
     let start = Instant::now();
     let conf = "search a.test b.test\n";
@@ -224,10 +223,12 @@ fn time_and_turns() {
     reason("silent.", &rules(&both, conf));
     assert_eq!((peers[0].asked().len(), peers[1].asked().len()), (2, 2));
     took(2.0);
-    // Only the question that is open goes on to the next server.
-    let (_, found) = find(b"half.test", &rules(&both, conf)).unwrap();
+    // Only the question that is open is asked again, and only of the server that is there.
+    let (_, found) = find(b"half.test", &rules(&both, "options timeout:1\n")).unwrap();
     assert_eq!(found, [IpAddr::from(FOUR)]);
-    assert_eq!(peers[1].asked(), ["half.test 28"]);
+    let asked = ["half.test 1", "half.test 28", "half.test 28"];
+    assert_eq!(peers[0].asked(), asked);
+    assert!(peers[1].asked().is_empty());
     took(4.0);
     for _ in 0..2 {
         peers[0].asked();
@@ -263,16 +264,18 @@ fn one_kind_of_address_and_the_names_on_the_way() {
 /// What two servers say about a name, the questions they get, what comes of it, and
 /// what Debian 13's getaddrinfo(3) makes of the same where that differs. For the
 /// first server, the second, and each turn there are two words, for A and AAAA:
-/// `ok` an address, `no` none, `nx` no such name, `sf` SERVFAIL, `fe` FORMERR, `xx` a
+/// `ok` an address, `no` none, `cn` an alias alone, `nx` no such name, `sf` SERVFAIL, `fe` FORMERR, `xx` a
 /// record that is broken, `la` a server that points to others, `cu` a reply that is
 /// cut short, with none over TCP, `ct` one that TCP has whole, and `--` nothing.
-const CASES: [(&str, &str, &str, &str); 32] = [
+const CASES: [(&str, &str, &str, &str); 38] = [
     // Each kind is settled, and no other server is asked.
     ("okok sfsf", "1A 1AAAA", "1.4 1.6", ""),
     ("okno okok", "1A 1AAAA", "1.4", ""),
     ("nxok okok", "1A 1AAAA", "1.6", ""),
     ("nono okok", "1A 1AAAA", "none", ""),
     ("nonx okok", "1A 1AAAA", "unknown", ""),
+    ("okcn okok", "1A 1AAAA", "1.4", ""),
+    ("cnno okok", "1A 1AAAA", "unknown", ""),
     ("ctct okok", "1A 1A/tcp 1AAAA 1AAAA/tcp", "1.4 1.6", ""),
     // One is settled, and the server passes on the other.
     ("oksf okok", "1A 1AAAA", "1.4", ""),
@@ -281,23 +284,28 @@ const CASES: [(&str, &str, &str, &str); 32] = [
     ("sfno okok", "1A 1AAAA", "none", ""),
     ("xxok okok", "1A 1AAAA", "1.6", "unknown"),
     ("feno okok", "1A 1AAAA", "none", "unknown"),
-    // One is settled and the other is lost, for which Debian's asks the first server again.
-    ("ok-- okok", "1A 1AAAA 2AAAA", "1.4 2.6", "1.4"),
-    ("--ok okok", "1A 1AAAA 2A", "1.6 2.4", "2.4 2.6"),
-    ("ok-- ok--", "1A 1AAAA 2AAAA", "1.4", ""),
-    ("no-- oksf", "1A 1AAAA 2AAAA", "none", ""),
+    // One is settled and the other is lost, for which the same server is asked again.
+    ("ok-- okok", "1A 1AAAA 1AAAA", "1.4", ""),
+    ("ok--.okok okok", "1A 1AAAA 1AAAA", "1.4 1.6", ""),
+    ("--cn.okcn okok", "1A 1A 1AAAA", "1.4", ""),
+    ("--ok okok", "1A 1A 1AAAA 2A", "1.6 2.4", "2.4 2.6"),
+    ("---- --no.okno", "1A 1AAAA 2A 2A 2AAAA", "2.4", ""),
+    ("--no.okno ----", "1A 1A 1AAAA", "1.4", ""),
+    // No server has an address, and one question stays open.
+    ("--no sfsf", "1A 1A 1AAAA 2A 2A", "fails", ""),
+    ("no-- oksf", "1A 1AAAA 1AAAA 2AAAA 2AAAA", "fails", "none"),
     ("nx-- okok", "1A 1AAAA", "unknown", ""),
     ("--nx okok", "1A 1AAAA", "unknown", "2.4 2.6"),
     // A reply that is cut short is lost when TCP does not have it.
     (
         "okcu okok",
-        "1A 1AAAA 1AAAA/tcp 2AAAA",
-        "1.4 2.6",
+        "1A 1AAAA 1AAAA 1AAAA/tcp 1AAAA/tcp",
+        "1.4",
         "2.4 2.6",
     ),
     (
         "cuct okcu",
-        "1A 1A/tcp 1AAAA 1AAAA/tcp 2A",
+        "1A 1A 1A/tcp 1A/tcp 1AAAA 1AAAA/tcp 2A",
         "1.6 2.4",
         "fails",
     ),
@@ -318,9 +326,9 @@ const CASES: [(&str, &str, &str, &str); 32] = [
     ("sfsf.okno sfsf", "1A 1A 1AAAA 1AAAA 2A 2AAAA", "1.4", ""),
     (
         "sfsf.ok-- sfsf.sfok",
-        "1A 1A 1AAAA 1AAAA 2A 2AAAA 2AAAA",
-        "1.4 2.6",
+        "1A 1A 1AAAA 1AAAA 2A 2AAAA",
         "1.4",
+        "",
     ),
     (
         "sfsf sfsf",
@@ -360,6 +368,10 @@ fn servers(says: &str) -> Vec<Peer> {
                 ("ok", _) | ("ct", true) => own(ip),
                 ("xx", _) => own(ip[1..].to_vec()),
                 ("no", _) => (0, vec![]),
+                ("cn", _) => (
+                    0,
+                    vec![("n.test", CNAME, message::name(b"else.test", &[0]).unwrap())],
+                ),
                 ("nx", _) => (3, vec![]),
                 ("sf", _) => (2, vec![]),
                 ("fe", _) => (1, vec![]),

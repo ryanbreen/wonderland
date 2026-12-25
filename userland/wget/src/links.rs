@@ -690,14 +690,22 @@ fn unescaped(text: &[u8]) -> Vec<u8> {
 }
 
 /// Where the fragment of a reference starts that is written as in the document.
-/// `css` says that it is not HTML.
-pub(super) fn fragment(value: &[u8], css: bool) -> usize {
+/// `css` says that it is not HTML, and `style` that it has the escapes of a style.
+pub(super) fn fragment(value: &[u8], css: bool, style: bool) -> usize {
     let mut at = 0;
     while at < value.len() {
         match numeric(&value[at..]).filter(|_| !css) {
             Some(('#', _)) => break,
             Some((_, rest)) => at = value.len() - rest.len(),
             None if value[at] == b'#' => break,
+            None if style && value[at] == b'\\' => {
+                let rest = &value[at + 1..];
+                let (char, size) = escaped(rest);
+                if char == Some('#') || char.is_none() && rest.starts_with(b"#") {
+                    break;
+                }
+                at += 1 + size;
+            }
             None => at += 1,
         }
     }
@@ -944,13 +952,17 @@ fn characters_with_the_bytes_of_quotes() {
 
 #[test]
 fn fragments_in_the_letters_of_the_page() {
-    for (value, css, found) in [
-        ("a#b", false, "#b"),
-        ("a&#233;&#35;b", false, "&#35;b"),
-        ("a&#35;b", true, "#35;b"),
-        ("a", false, ""),
+    for (value, css, style, found) in [
+        ("a#b", false, false, "#b"),
+        ("a&#233;&#35;b", false, false, "&#35;b"),
+        ("a&#35;b", true, true, "#35;b"),
+        ("a", false, false, ""),
+        ("a\\23 b", false, false, ""),
+        ("a\\e9 \\23 b", true, true, "\\23 b"),
+        ("a\\#b", false, true, "\\#b"),
+        ("a\\", true, true, ""),
     ] {
-        let at = fragment(value.as_bytes(), css);
+        let at = fragment(value.as_bytes(), css, style);
         assert_eq!(&value[at..], found);
     }
 }

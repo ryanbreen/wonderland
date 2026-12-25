@@ -322,10 +322,10 @@ impl Hosts<'_> {
             true => bu_dns::ask::spelled(key),
             false => key.to_vec(),
         };
-        let (name, found) = self.named(&spelled, self.family).or_else(|| {
+        let (name, found) = self.named(&spelled, self.family).or_else(|| match self.family {
             // IPv4 addresses stand in for IPv6 ones that a name does not have.
-            let host = self.named(&spelled, Family::V4);
-            host.filter(|_| self.family == Family::V6)
+            Family::V6 => self.named(&spelled, Family::V4),
+            _ => None,
         })?;
         let found = stub::order(found.into_iter().filter_map(fits).collect());
         let name = if name == spelled { key.to_vec() } else { name };

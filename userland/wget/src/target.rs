@@ -257,6 +257,28 @@ impl Write for Onward<'_> {
     }
 }
 
+/// An output that notes with the first byte it takes what the reply said about the file.
+struct Noted<'a, W> {
+    out: W,
+    version: &'a mut Version,
+    coming: &'a mut Version,
+}
+impl<W: Write> Write for Noted<'_, W> {
+    fn write(&mut self, data: &[u8]) -> Result<usize> {
+        let n = self.out.write(data)?;
+        if n > 0 {
+            let coming = std::mem::take(self.coming);
+            for (own, new) in self.version.iter_mut().zip(coming) {
+                *own = own.take().or(new);
+            }
+        }
+        Ok(n)
+    }
+    fn flush(&mut self) -> Result<()> {
+        self.out.flush()
+    }
+}
+
 /// An output that leaves out the start of a file, for --start-pos when the
 /// server sends all of it.
 struct Later<W>(W, u64);
@@ -322,7 +344,7 @@ pub(super) struct Target {
     taken: Taken,
     /// Of what version the bytes are that this run has put into the output.
     version: Version,
-    /// That of the last reply, whose bytes did not come yet.
+    /// That of the last reply, while no byte of it is there.
     coming: Version,
     /// Where the file starts in the output of -O.
     start: u64,
@@ -710,8 +732,9 @@ impl Target {
     }
     /// Check a reply that brings bytes, or says that there are no more: it must be about
     /// the version that the output has a part of. What it says about the file is kept
-    /// only once its bytes come, by `keep_version`. So a reply without any changes
-    /// nothing, and neither does one for a file that starts over and then does not come.
+    /// only with the first byte that the output takes, by `Noted`. So a reply that breaks
+    /// off before that changes nothing, and neither does one for a file that starts over
+    /// and then does not come.
     pub fn same(&mut self, size: Option<u64>, marks: [Option<&[u8]>; 2], part: bool) -> Result<()> {
         let goes_on = self.goes_on(part);
         if self.onward && goes_on && size.is_some_and(|n| n < self.lead + self.taken.size) {
@@ -725,20 +748,9 @@ impl Target {
         }
         Ok(())
     }
-    /// Keep what the last reply said about the file, now that its bytes come: beside what
-    /// is known when it goes on with a part, and in place of that when it starts over.
-    fn keep_version(&mut self, part: bool) {
-        let coming = std::mem::take(&mut self.coming);
-        if !self.goes_on(part) {
-            self.version = Version::default();
-        }
-        for (own, new) in self.version.iter_mut().zip(coming) {
-            *own = own.take().or(new);
-        }
-    }
     /// The size of the whole file that the output has a part of, if a reply told it.
-    pub fn whole_size(&self) -> Option<u64> {
-        let size = self.version[2].as_deref()?;
+    fn whole_size(&self) -> Option<u64> {
+        let size = self.version[2].as_deref().or(self.coming[2].as_deref())?;
         std::str::from_utf8(size).ok()?.parse().ok()
     }
     /// Make the directories.
@@ -786,7 +798,9 @@ impl Target {
         let opt = job.opt;
         let unlink = opt.unlink || url.scheme.is_ftp() && self.linked();
         let stays = append && opt.resume || self.written || opt.backups == 0 && !unlink;
-        let certain = (opt.replaces() || self.fixed) && self.suffix.is_empty();
+        // Older files get the numbers for --backups, and this one gets none.
+        let certain = opt.replaces() || self.fixed || opt.backups > 0;
+        let certain = certain && self.suffix.is_empty();
         let own = |target: &Self| match certain && opt.in_the_way(&target.dirs, &target.name) {
             true => Err(io::Error::other("This run writes a file of its own there")),
             false => Ok(()),
@@ -915,8 +929,8 @@ impl Target {
         Ok(())
     }
     /// Move the file with this name, and those with a number after it, one
-    /// number up. When a directory would have to move or to make room, nothing
-    /// does.
+    /// number up. When a directory or a file that this run writes itself would have to
+    /// move or to make room, nothing does.
     fn rotate(&self, job: &mut Job<'_>, name: &OsStr, count: u64) -> Result<()> {
         let there = |index| {
             let name = numbered(name, index);
@@ -926,8 +940,8 @@ impl Target {
         if (0..count).any(|index| there(index) && (folder(index) || folder(index + 1))) {
             return Err(io::Error::from_raw_os_error(EISDIR));
         }
-        let next = |index| job.opt.in_the_way(&self.dirs, &numbered(name, index + 1));
-        if (0..count).any(|index| there(index) && next(index)) {
+        let own = |index| job.opt.in_the_way(&self.dirs, &numbered(name, index));
+        if (0..count).any(|index| there(index) && (own(index) || own(index + 1))) {
             return Err(io::Error::other(
                 "This run writes to a file with the name of a backup",
             ));
@@ -976,7 +990,10 @@ impl Target {
             self.make(job, url, append)?;
             job.saved.replaced(job.opt, &self.dirs, &self.name);
         }
-        self.keep_version(append);
+        if !self.goes_on(append) {
+            // The output loses the bytes that this was about.
+            self.version = Version::default();
+        }
         let first = !std::mem::replace(&mut self.written, true);
         if self.onward {
             return Ok(());
@@ -1031,9 +1048,14 @@ impl Target {
             let again = !append && self.taken.size > 0;
             // The first reply can have told a size, where this one did not.
             let size = self.whole_size().filter(|_| again);
+            let (version, coming) = (&mut self.version, &mut self.coming);
             let onward = Onward {
                 out: match output.or(self.stdout.as_ref()) {
-                    Some(file) => Box::new(file),
+                    Some(out) => Box::new(Noted {
+                        out,
+                        version,
+                        coming,
+                    }),
                     None => Box::new(io::sink()),
                 },
                 taken: &mut self.taken,
@@ -1042,8 +1064,16 @@ impl Target {
             };
             return Box::new(Later(onward, lead));
         }
+        let (version, coming) = (&mut self.version, &mut self.coming);
         match output.or(self.file.as_ref()) {
-            Some(file) => Box::new(Later(file, lead)),
+            Some(out) => Box::new(Later(
+                Noted {
+                    out,
+                    version,
+                    coming,
+                },
+                lead,
+            )),
             None => Box::new(io::sink()),
         }
     }

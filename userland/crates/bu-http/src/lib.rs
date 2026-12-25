@@ -224,6 +224,26 @@ fn careless(first: &[u8]) -> Result<(&'static str, u16, &[u8]), Malformed> {
         )),
     }
 }
+/// Whether a line of a header is the first one of a reply, however its server writes it.
+pub fn starts(line: &[u8]) -> bool {
+    line.get(..5)
+        .is_some_and(|own| own.eq_ignore_ascii_case(b"HTTP/"))
+}
+/// The version and the status of a reply that arrives in parts, by the rules of `read_switch`,
+/// or None while they are not all there.
+pub fn arrived(text: &[u8]) -> Option<Result<(&'static str, u16), Malformed>> {
+    let known = text.len().min(5);
+    if !text[..known].eq_ignore_ascii_case(&b"HTTP/"[..known]) {
+        return Some(Err(Malformed::Start));
+    }
+    let end = text.iter().position(|b| *b == b'\n');
+    let row = &text[..end.unwrap_or(text.len())];
+    let row = row.strip_suffix(b"\r").unwrap_or(row);
+    // What is behind the three digits counts too.
+    let blank = row.iter().position(|b| matches!(b, b' ' | b'\t'));
+    let whole = end.is_some() || blank.is_some_and(|at| row.len() > at + 4);
+    whole.then(|| careless(row).map(|(version, status, _)| (version, status)))
+}
 /// The same of a first line as the standard has it.
 fn exact(first: &[u8], form: Form) -> Result<(&'static str, u16, &[u8]), Malformed> {
     let old = form == Form::One;

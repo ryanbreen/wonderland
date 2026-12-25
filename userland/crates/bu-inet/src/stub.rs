@@ -12,13 +12,16 @@
 //! - Both kinds of addresses are asked for at once. A turn of one server ends
 //!   when it has said something about each, or after `timeout`. A reply that is
 //!   cut short is asked for again over TCP at once, and that has `timeout` too.
-//! - Addresses, none, and no such name settle a question. A server that fails,
-//!   refuses, points elsewhere, or does not make sense passes on it. One that
-//!   says nothing, over TCP either, has lost it.
+//! - Addresses, none, and an alias of a name without any settle a question, and
+//!   no such name settles both. A server that fails, refuses, points elsewhere, or
+//!   does not make sense passes on it. One that says nothing, over TCP either, has
+//!   lost it.
 //! - While nothing is settled, the next server has its turn with both questions,
-//!   for `attempts` rounds. Once one is settled, the other one is done when a
-//!   server passes on it or when there is no such name, and when it was lost, it
-//!   has one more turn.
+//!   for `attempts` rounds. Once a server settles one, it has the last word about
+//!   the other one, and can pass on it too. When it lost that, it is asked for it
+//!   again in the rest of its turns, and then the others are in theirs, unless
+//!   there is an IPv4 address by then. Where nobody says more and no address is
+//!   there, the failure is a temporary one.
 //! - The search list ends at a domain about which no server says anything. The
 //!   name as it is has its place before or after the list in any case.
 use crate::{
@@ -27,6 +30,7 @@ use crate::{
 };
 use std::{
     cmp::Reverse,
+    collections::VecDeque,
     hash::{BuildHasher, RandomState},
     io::{self, Read, Write},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket},
@@ -207,10 +211,14 @@ pub fn find(name: &[u8], rules: &Resolver, family: Family) -> io::Result<Host> {
 }
 const BARE: &str = "No address associated with hostname";
 
-/// One reply, as far as it matters here. The first three settle a question.
+/// One reply, as far as it matters here. The first four settle a question.
 enum Reply {
     Found(Host),
     Bare,
+    /// There are records, such as an alias of a name without an address of this
+    /// kind. It says nothing about the other kind.
+    Astray,
+    /// There is no such name, for either kind.
     Unknown,
     /// The server cannot tell.
     Failed,
@@ -315,7 +323,7 @@ impl<'a> Question<'a> {
             return Ok(if count == 0 {
                 Reply::Bare
             } else {
-                Reply::Unknown
+                Reply::Astray
             });
         }
         let found = addresses.into_iter().map(|(_, ip)| ip).collect();
@@ -373,14 +381,18 @@ fn ask(text: &[u8], name: &Name, rules: &Resolver, family: Family) -> Answer {
     // A server that is slow can still answer the first time it was asked.
     let mut sockets: Vec<_> = rules.servers.iter().map(|_| None).collect();
     let mut host = None::<Host>;
-    let (mut settled, mut unknown, mut failed, mut unread) = (false, false, false, false);
-    let (mut nowhere, mut last) = (true, false);
+    let (mut astray, mut unknown, mut failed, mut unread) = (false, false, false, false);
+    let mut nowhere = true;
+    // The server that settled the first question.
+    let mut settler = None;
     // The pinned compiler gets a remainder of the loop's own count wrong here: in
     // release builds of ping it was read before it was set.
     let turns = (0..count).cycle().skip(start % count);
-    for at in turns.take(attempts * count) {
+    let mut turns: VecDeque<_> = turns.take(attempts * count).collect();
+    while let Some(at) = turns.pop_front() {
         let (server, socket) = (rules.servers[at], &mut sockets[at]);
         let mut passed = Vec::new();
+        let mut settled = false;
         for part in open.clone().chunks(if alone { 1 } else { 2 }) {
             let (replies, dead) = exchange(server, part, limit, rules.has("use-vc"), socket);
             nowhere &= dead && replies.is_empty();
@@ -403,23 +415,33 @@ fn ask(text: &[u8], name: &Name, rules: &Resolver, family: Family) -> Answer {
                         None => host = Some(found),
                     },
                     Reply::Bare => {}
+                    Reply::Astray => astray = true,
                     Reply::Unknown => unknown = true,
                 }
                 settled = true;
                 open.retain(|own| own.kind != kind);
             }
         }
-        if settled {
+        if settled && settler.is_none() {
+            settler = Some(at);
+            turns.make_contiguous().sort_by_key(|own| *own != at);
+        }
+        if settler == Some(at) {
             open.retain(|own| !passed.contains(&own.kind));
-            if open.is_empty() || unknown || std::mem::replace(&mut last, true) {
-                break;
+            if host.is_some() && open.iter().all(|own| own.kind == AAAA) {
+                turns.retain(|own| *own == at);
             }
+        }
+        if open.is_empty() || unknown {
+            break;
         }
     }
     match host {
         Some(host) => Answer::Found(host),
         None if unknown => Answer::Unknown,
-        None if settled => Answer::Bare,
+        None if settler.is_some() && !open.is_empty() => Answer::Failed,
+        None if astray => Answer::Unknown,
+        None if settler.is_some() => Answer::Bare,
         // As on Debian, a name that no server can read a question about is no host's.
         None if unread => Answer::Unknown,
         None if failed => Answer::Failed,
@@ -460,8 +482,8 @@ fn exchange<'a>(
         // TCP has the whole of a reply that was cut short. It can take its time, so
         // the other reply is waited for meanwhile.
         let stream = |question: &'a Question<'a>| {
-            let own = scope.spawn(move || ask_stream(to, question, limit));
-            (question.kind, own)
+            let ask = move || ask_stream(to, question, limit);
+            (question, thread::Builder::new().spawn_scoped(scope, ask))
         };
         let mut streams = Vec::new();
         if whole {
@@ -493,10 +515,10 @@ fn exchange<'a>(
                     else {
                         continue;
                     };
-                    let kinds = replies.iter().map(|(kind, _)| kind);
+                    let kinds = replies.iter().map(|(kind, _)| *kind);
                     if kinds
-                        .chain(streams.iter().map(|(kind, _)| kind))
-                        .any(|kind| *kind == question.kind)
+                        .chain(streams.iter().map(|(own, _)| own.kind))
+                        .any(|kind| kind == question.kind)
                     {
                         continue;
                     }
@@ -512,9 +534,14 @@ fn exchange<'a>(
                 *socket = None;
             }
         }
-        for (kind, stream) in streams {
-            match stream.join().expect("no panic over TCP") {
-                Ok(reply) => replies.push((kind, reply)),
+        for (question, stream) in streams {
+            let reply = match stream {
+                Ok(stream) => stream.join().expect("no panic over TCP"),
+                // The system has no thread for it, so it has its turn now.
+                Err(_) => ask_stream(to, question, limit),
+            };
+            match reply {
+                Ok(reply) => replies.push((question.kind, reply)),
                 // A server that cut a reply short is there.
                 Err(e) => dead |= whole && !late(&e),
             }

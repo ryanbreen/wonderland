@@ -555,6 +555,20 @@ fn parts_of_two_versions_make_no_file() {
         assert_eq!(wget(&["-qt4", "--waitretry=0", &dir, &url]), code);
         assert_eq!(site.read("file").len(), if code == 0 { 8 } else { 6 });
     }
+    // A reply that breaks off before its first byte says nothing about the part.
+    let count = std::sync::atomic::AtomicU8::new(0);
+    let site =
+        Site::new(
+            move |_, _| match count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) {
+                0 => whole.replace("ETag: \"1\"\r\n", ""),
+                1 => part(4, "ETag: \"1\"\r\n").replace("efgh", ""),
+                _ => part(4, "ETag: \"2\"\r\n"),
+            },
+        );
+    let url = format!("http://{}/file", site.origin);
+    let dir = format!("-P{}", site.origin);
+    assert_eq!(wget(&["-qt4", "--waitretry=0", &dir, &url]), 0);
+    assert_eq!(site.read("file"), "abcdefgh");
     // The part that comes is of a file with another size.
     let site = Site::new(move |_, fields| match own(fields) {
         true => part(4, "").replace("/8", "/9"),
@@ -1570,7 +1584,8 @@ fn a_converted_link_stays_in_its_attribute_and_style() {
              <img srcset='b%281%29 1x, q%27 2x'><img src=\"q%27\">\
              <style>i{background:url(%3Ca)}</style><link rel=stylesheet href=s.css>",
         ),
-        "GET /s.css" => html("i{filter:url(#f)} b{background:url(q%27)}").replace("html", "css"),
+        "GET /s.css" => html("i{filter:url(#f)} b{background:url(q%27)} u{mask:url(q%27\\23 a)}")
+            .replace("html", "css"),
         "GET /b%281%29" | "GET /q%27" | "GET /%3Ca" => html("").replace("html", "plain"),
         _ => status("404 Not Found", ""),
     });
@@ -1586,7 +1601,7 @@ fn a_converted_link_stays_in_its_attribute_and_style() {
     assert_eq!(site.read("p.html"), page);
     assert_eq!(
         site.read("s.css"),
-        "i{filter:url(#f)} b{background:url(q%27)}"
+        "i{filter:url(#f)} b{background:url(q%27)} u{mask:url(q%27\\23 a)}"
     );
 }
 
