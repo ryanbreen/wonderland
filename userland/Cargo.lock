@@ -1036,6 +1036,7 @@ dependencies = [
 name = "bu-cron"
 version = "0.1.0"
 dependencies = [
+ "bu-acl",
  "bu-diag",
  "bu-flate",
  "bu-sys",
@@ -3397,7 +3398,9 @@ name = "fallocate"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-intarg",
  "bu-opt",
+ "bu-part",
  "bu-sys",
  "libbreenix",
 ]
@@ -6629,6 +6632,7 @@ version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-intarg",
+ "bu-mount",
  "bu-opt",
  "bu-swap",
  "bu-sys",
@@ -6801,10 +6805,13 @@ name = "tftpd"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-inet",
  "bu-opt",
+ "bu-regex",
  "bu-sys",
  "bu-syslog",
  "bu-tftp",
+ "bu-time",
 ]
 
 [[package]]
@@ -7039,6 +7046,7 @@ dependencies = [
  "bu-loop",
  "bu-mount",
  "bu-opt",
+ "bu-probe",
  "bu-sys",
 ]
 

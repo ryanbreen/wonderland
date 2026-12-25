@@ -1,0 +1,109 @@
+{
+  "entries": [
+    {
+      "path": "root",
+      "kind": "directory"
+    },
+    {
+      "path": "root/proc",
+      "kind": "directory"
+    },
+    {
+      "path": "root/proc/self",
+      "kind": "directory"
+    },
+    {
+      "path": "root/proc/self/mountinfo",
+      "kind": "file",
+      "text": "10 1 259:0 / /g3-data rw,relatime - ext2 /dev/loop0p1 rw,errors=continue\n21 10 0:8 / /tmp rw,nosuid shared:3 future:1 - tmpfs tmpfs rw,size=8192k\n23 21 8:2 /sub /tmp/a\\040b ro master:3 - ext2 /dev/loop02 rw\n24 10 7:0 / /g3-whole ro - ext2 /dev/loop0 ro\n"
+    },
+    {
+      "path": "root/proc/partitions",
+      "kind": "file",
+      "text": "major minor  #blocks  name\n\n   7  0  8192 loop0\n 259  0  2048 loop0p1\n"
+    },
+    {
+      "path": "root/dev",
+      "kind": "directory"
+    },
+    {
+      "path": "root/sys",
+      "kind": "directory"
+    },
+    {
+      "path": "root/sys/block",
+      "kind": "directory"
+    },
+    {
+      "path": "root/sys/block/loop0",
+      "kind": "directory"
+    },
+    {
+      "path": "root/sys/block/loop0/dev",
+      "kind": "file",
+      "text": "7:0\n"
+    },
+    {
+      "path": "root/sys/block/loop0/size",
+      "kind": "file",
+      "text": "16384\n"
+    },
+    {
+      "path": "root/sys/block/loop0/ro",
+      "kind": "file",
+      "text": "1\n"
+    },
+    {
+      "path": "root/sys/block/loop0/removable",
+      "kind": "file",
+      "text": "0\n"
+    },
+    {
+      "path": "root/sys/block/loop0/loop0p1",
+      "kind": "directory"
+    },
+    {
+      "path": "root/sys/block/loop0/loop0p1/dev",
+      "kind": "file",
+      "text": "259:0\n"
+    },
+    {
+      "path": "root/sys/block/loop0/loop0p1/partition",
+      "kind": "file",
+      "text": "1\n"
+    },
+    {
+      "path": "root/sys/block/loop0/loop0p1/size",
+      "kind": "file",
+      "text": "4096\n"
+    },
+    {
+      "path": "root/sys/dev",
+      "kind": "directory"
+    },
+    {
+      "path": "root/sys/dev/block",
+      "kind": "directory"
+    },
+    {
+      "path": "root/sys/dev/block/7:0",
+      "kind": "symlink",
+      "target": "../../block/loop0"
+    },
+    {
+      "path": "root/sys/dev/block/259:0",
+      "kind": "symlink",
+      "target": "../../block/loop0/loop0p1"
+    },
+    {
+      "path": "root/dev/loop0",
+      "kind": "file",
+      "text": ""
+    },
+    {
+      "path": "root/dev/loop0p1",
+      "kind": "file",
+      "text": "ID_FS_TYPE=ext2\nID_FS_LABEL_ENC=DATA\nID_FS_UUID_ENC=10111213-1415-1617-1819-1a1b1c1d1e1f\n"
+    }
+  ]
+}

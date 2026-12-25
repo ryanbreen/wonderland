@@ -20,3 +20,15 @@ a=(one two); declare -n to='a[1]'; to=x bash -c 'echo "[$to]"' > "${a[1]}"; cat 
 declare -i n=1; n=2+3 bash -c 'echo $n'; echo $n; readonly dest; declare -n to=dest; to=x f; echo $?
 one=1; one=2 export one; one=3 readonly one; declare -p one
 echo x 1>&number; cat number; echo x 8>&+8; echo $?
+# A process in the background holds nothing that its redirections replaced.
+hold() { until [ -e $1 ]; do sleep .01; done; }
+x=$( (hold a; :) > /dev/null & echo 1 ); echo "$x"; : > a; x=$( { hold b; :; } > /dev/null & echo 2 ); echo "$x"; : > b
+x=$( hold c > /dev/null & echo 3 ); echo "$x"; : > c; x=$( while hold d; do break; done > /dev/null & echo 4 ); echo "$x"; : > d
+wait_for() { while [ ! -s $1 ]; do sleep .01; done; }
+(trap 'echo got; exit 3' USR1; echo up; while :; do sleep .01; done) > log & wait_for log; kill -USR1 $!; wait $!; echo $?; cat log
+{ trap 'echo bye' EXIT; echo in; exit 4; } > log2 & wait $!; echo $?; cat log2; f() { trap 'echo bye' EXIT; }; f > log3 | cat; cat log3
+(echo $BASHPID) > pid & wait; [ "$(< pid)" = $! ] && echo one process
+# The trace of an assignment, and what runs in it, come before the redirections.
+piped() { while read -r line; do echo "piped $line"; done; }
+(set -x; v=1 echo a 2>&1 | cat; v=$(echo b) cat /dev/null 2>&1 | cat; f() { echo in; }; v=1 f 2> log4 | cat; cat log4) 2> /dev/null
+v=$(echo e >&2) echo a 2>&1 | piped; echo out | { v=$(cat) bash -c 'cat; echo "$v"' <<< in; }

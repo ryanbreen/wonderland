@@ -163,7 +163,9 @@ fn send(message: &mail::Message<'_>, mut output: File, set: &Setting) -> io::Res
     if body.fill_buf()?.is_empty() {
         return Ok(());
     }
-    if !mail::safe(message.to) {
+    // Without MAILTO it goes to the account.
+    let own = message.to == message.user && mail::named(message.to);
+    if !own && !mail::safe(message.to) {
         let mut text = [b"(", message.user, b") UNSAFE MAIL ("].concat();
         text.extend_from_slice(message.to);
         text.push(b')');

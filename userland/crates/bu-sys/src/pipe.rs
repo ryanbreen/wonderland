@@ -105,9 +105,11 @@ impl NamedPipe {
         &self.path
     }
 
-    /// Leave the end of it to this process, a copy of the one that made it.
-    pub fn adopt(&mut self) {
-        self.owner = std::process::id();
+    /// Leave the end of it to this process, a copy of `parent`, if that made it.
+    pub fn adopt(&mut self, parent: u32) {
+        if self.owner == parent {
+            self.owner = std::process::id();
+        }
     }
 
     /// Whether this process made it, and not one that this is a copy of.

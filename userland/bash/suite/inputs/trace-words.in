@@ -2,3 +2,4 @@ x="1 2"; y=; set -x; for i in $x "$x" 'q r'; do :; done; case $x in 1*) ;; esac;
 set -x; echo "a
 b" 'x\y' ^a % @ + , . / : = - _ '|' '&' ';' '(' '>' ']' '}' '?' '"' '`' '$x'; f() { local x=1 y; :; }; f; x=$(echo a) y=$x; x=$(y=1; echo $y)
 a=($'a\tb' $"c" "$'d'" [4]=$'it\'s')
+export q='x y' r= t; readonly s=1 s+=2; declare -x u=1; a=(1); export 'a[0]=2' v=3

@@ -14,3 +14,4 @@ echo next3 $?
 x=$(r=5; echo sub); echo after cs $? $x
 if r=3; then echo a; fi; echo same4
 echo next4
+for c in 'declare -a r=(2)' 'readonly r=(2)' 'f() { local r; }; f'; do bash -c "readonly r=1; $c; echo go on"; echo "$?"; done 2>&1

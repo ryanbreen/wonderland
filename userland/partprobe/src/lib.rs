@@ -3,7 +3,7 @@ use bu_diag::Diagnostics;
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
     ffi::{OsStr, OsString},
-    io::{self, Write},
+    io::{self, Seek, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
@@ -54,7 +54,8 @@ use std::{
     fs::File,
     os::{fd::AsFd, unix::fs::FileTypeExt},
 };
-fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::Result<()> {
+/// Whether the kernel took the table.
+fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::Result<bool> {
     let mut f = File::open(path)?;
     let ty = f.metadata()?.file_type();
     if !ty.is_file() && !ty.is_block_device() {
@@ -63,7 +64,12 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     if !ty.is_file() {
         bu_probe::need_devices()?;
     }
-    let table = bu_part::Table::load(&mut f)?;
+    // The kernel can read a table that counts in larger sectors, but we cannot.
+    let small = bu_probe::sector(&f)? == 512;
+    let table = match small {
+        true => bu_part::Table::load(&mut f)?,
+        false => None,
+    };
     let problems = table.iter().flat_map(|t| match t.gpt {
         true => Vec::new(),
         false => t.problems(),
@@ -71,8 +77,52 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     if let Some(problem) = problems.into_iter().next() {
         return Err(io::Error::other(problem));
     }
+    if let Some(t) = table.as_ref().filter(|t| t.gpt) {
+        for note in t.notes.iter().filter(|note| note.contains("corrupt")) {
+            writeln!(bu_sys::messages(), "Error: {note}")?;
+        }
+        if t.displaced {
+            let more = f.seek(io::SeekFrom::End(0))? / 512 - t.sectors as u64;
+            let start = b"Warning: Not all of the space available to ";
+            let line = [&start[..], std::fs::canonicalize(path)?.as_os_str().as_bytes()].concat();
+            bu_sys::messages().write_all(&line)?;
+            writeln!(
+                bu_sys::messages(),
+                " appears to be used, you can fix the GPT to use all of the space (an extra {more} blocks) or continue with the current setting? "
+            )?;
+        }
+    }
     if ty.is_block_device() && !dry {
-        Block::Reread.apply(f.as_fd())?;
+        // A disk with a partition in use is not read again, nor is a loop device without a
+        // scan. There the partitions go to the kernel one by one.
+        let one_by_one = [io::ErrorKind::ResourceBusy, io::ErrorKind::InvalidInput];
+        let mut refused = match Block::Reread.apply(f.as_fd()) {
+            Err(e) if one_by_one.contains(&e.kind()) => match &table {
+                Some(table) => table.inform(&f)?,
+                None if !small => {
+                    return Err(io::Error::other(
+                        "a disk in use can only be refreshed with sectors of 512 bytes",
+                    ))
+                }
+                None => bu_probe::update(&f, &[])?,
+            },
+            done => done.map(|_| Vec::new())?,
+        };
+        refused.sort_by_key(|r| r.1);
+        if !refused.is_empty() {
+            let numbers: Vec<_> = refused.iter().map(|r| r.1.to_string()).collect();
+            let start = format!("Error: Partition(s) {} on ", numbers.join(", "));
+            let path = std::fs::canonicalize(path)?;
+            bu_sys::messages().write_all(&[start.as_bytes(), path.as_os_str().as_bytes()].concat())?;
+            writeln!(
+                bu_sys::messages(),
+                " have been written, but we have been unable to inform the kernel of the change, probably because it/they are in use.  As a result, the old partition(s) will remain in use.  You should reboot now before making further changes."
+            )?;
+            return Ok(false);
+        }
+    }
+    if summary && !small {
+        return Err(io::Error::other("the summary needs sectors of 512 bytes"));
     }
     if let Some(table) = table.filter(|_| summary) {
         out.write_all(std::fs::canonicalize(path)?.as_os_str().as_bytes())?;
@@ -95,7 +145,7 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
         }
         writeln!(out)?;
     }
-    Ok(())
+    Ok(true)
 }
 fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let summary = p.options.iter().any(|o| o.name == "summary");
@@ -113,7 +163,11 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             {
                 continue;
             }
-            paths.push(dev.path(root));
+            // One without a node, as in a container, cannot be asked for.
+            let path = dev.path(root);
+            if path.exists() {
+                paths.push(path);
+            }
         }
     }
     let mut failed = false;
@@ -133,9 +187,12 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             )?;
             continue;
         }
-        if let Err(e) = inspect(path.as_os_str(), summary, dry, out) {
-            failed = true;
-            Diagnostics("partprobe").operand(path, bu_diag::file_error(&e));
+        match inspect(path.as_os_str(), summary, dry, out) {
+            Ok(fine) => failed |= !fine,
+            Err(e) => {
+                failed = true;
+                Diagnostics("partprobe").operand(path, bu_diag::file_error(&e));
+            }
         }
     }
     Ok(u8::from(failed))

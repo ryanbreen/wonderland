@@ -4,7 +4,8 @@ umount \- detach mounted filesystems
 .SH SYNOPSIS
 .B umount [OPTIONS] TARGET... | \-a [\-t TYPES] [\-O OPTIONS]
 .SH DESCRIPTION
-Detach what is mounted on each TARGET, which is a directory or a source. A disk
+Detach what is mounted on each TARGET, which is a directory or a source. The source
+is a device, or LABEL=, UUID=, PARTLABEL=, or PARTUUID= with what names it. A disk
 image is the source if just one loop device shows it. Where mounts are stacked on a
 directory, the one on top goes.
 .TP
@@ -53,7 +54,7 @@ Work in the mount namespace of the process with ID NS, or in the one that the
 file NS names. Relative paths start from the root of that namespace.
 .TP
 .B \-i, \-\-internal\-only
-Do not run a helper such as umount.nfs. This version never runs one.
+Do not run a helper. See HELPERS.
 .TP
 .B \-n, \-\-no\-mtab
 Do not write /etc/mtab. This version never writes it.
@@ -62,7 +63,8 @@ Do not write /etc/mtab. This version never writes it.
 Omit missing mount diagnostics
 .TP
 .B \-v, \-\-verbose
-Report successful detachments
+Report successful detachments. In this and in every other message, a control character in a name
+shows as a question mark
 .TP
 .B \-c, \-\-no\-canonicalize
 Use literal target paths, and do not look at them first. A relative path is one
@@ -79,20 +81,31 @@ Show this guide
 .TP
 .B \-V, \-\-version
 Show the version
+.SH HELPERS
+If /sbin/umount.TYPE exists for the type that the mount table gives, it runs in place
+of the system call, with the mount point, then \-n, \-l, \-f, \-v, and \-r for each of
+those that was given, and \-N with the path of the namespace that
+.B \-N
+named. For a type such as fuse.sshfs without a helper of its own, umount.fuse runs, and
+gets the whole type after \-t. The helper runs in umount's own namespace, or not at all if that one cannot be opened,
+and without the
+variables that
+.IR mount (1)
+names. With
+.B \-R
+it always gets \-n. A helper named by a uhelper option is not run, since only
+/run/mount/utab holds that name.
 .SH EXIT STATUS
 0 for success, 1 for wrong usage, and 2 when the namespace cannot be entered.
 Each mount that cannot be detached adds 32, and each TARGET that
 .B \-A
 or
 .B \-R
-does not find adds 1. The sum stops at 255. With
+does not find adds 1. A helper adds its own status, or 255 if a signal ended it, and 126 if
+it cannot run. The sum stops at 255. With
 .BR \-a ,
 the status is 32 when any mount stays.
 .SH LIMITS
-Helpers for file systems, such as umount.nfs and umount.fuse, are not run: the
-kernel is asked directly. A file system that needs its helper to end cleanly
-wants the helper to be run by hand.
-.PP
 The kernel finds a mount by its path. So \-A, \-a, and \-R, which take their mounts
 from the table, detach what lies on top of a mount that another one covers, even when
 that is a mount of something else. A source whose directory has a later mount on it is
@@ -105,7 +118,9 @@ absolute path that the mount table has. Any other target needs \-c for that.
 Without /proc, only directories can be detached, and not with \-A or \-R. So umount
 \-l /proc /sys detaches both, where other versions leave the second.
 .PP
-\-r leaves a busy mount as it is if the mount table does not have the path given.
+\-r leaves a busy mount as it is if the mount table does not have the path given. A mount
+that it makes read-only keeps its other options, such as nosuid and sync, which other
+versions drop.
 .PP
 A mount table of more than 256 MiB is refused.
 .SH HOSTS

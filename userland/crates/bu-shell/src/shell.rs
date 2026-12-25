@@ -273,7 +273,8 @@ pub struct Shell {
     pub toggles: Toggles,
     /// The statuses of the last pipeline, for `PIPESTATUS`.
     pub statuses: Vec<i32>,
-    /// Whether the last command stopped, which leaves `PIPESTATUS` as it was.
+    /// Whether the last command stopped or was `exit`, which leaves `PIPESTATUS`
+    /// as it was.
     pub halted: bool,
     /// The state of `RANDOM`.
     pub random: Cell<u64>,
@@ -392,9 +393,15 @@ pub struct Shell {
     /// Where in `saved` a command's own redirections start, while its
     /// assignments are traced to the standard error from before them.
     pub trace_scope: Option<usize>,
+    /// Where the redirections of a command begin while the assignments before it
+    /// are made. In bash the substitutions in those run without them.
+    pub before: Option<usize>,
     /// How many functions and built-ins with redirections of their own run,
     /// and whether a command in them failed after `set -e`.
     pub redirected: usize,
+    /// Whether this process is there for the command that runs, so that the
+    /// redirections of that one stay.
+    pub settles: bool,
     pub failing: bool,
     /// `exec` without a command makes its redirections permanent.
     pub keeps_redirects: bool,
@@ -574,7 +581,9 @@ impl Shell {
             directories: Vec::new(),
             disabled: BTreeSet::new(),
             trace_scope: None,
+            before: None,
             redirected: 0,
+            settles: false,
             failing: false,
             keeps_redirects: false,
             loops: 0,
@@ -1008,6 +1017,7 @@ impl Shell {
             let failed = matches!(unwind, Unwind::Exit);
             let first = self.from_string && !self.nested && !failed;
             self.status = if first { 127 } else { 1 };
+            (self.statuses, self.halted) = (vec![1], true);
             return Unwind::Exit;
         }
         unwind
@@ -1208,11 +1218,14 @@ impl Shell {
     /// Become the copy that runs a subshell. With `muted`, the keyboard does
     /// not reach it.
     pub fn enter_child(&mut self, muted: bool) {
+        if let Some(scope) = self.before.take() {
+            self.restore(scope);
+        }
         // A copy of a pipe's end would keep its reader waiting.
         self.close_own();
         self.trace_scope = None;
         let kept = self.kept_traps(false);
-        self.traps.enter_child(muted, &kept);
+        self.traps.enter_child(muted, self.bash, &kept);
         self.interactive = false;
         self.control = false;
         self.terminal = Terminal::default();

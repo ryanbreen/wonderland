@@ -9,3 +9,5 @@ allocate	freebsd-unsupported	host lacks the facility
 punch	freebsd-unsupported	host lacks the facility
 dig	freebsd-unsupported	host lacks the facility
 keep	freebsd-unsupported	host lacks the facility
+dig-verbose	macos-unsupported	host lacks the facility
+dig-verbose	freebsd-unsupported	host lacks the facility

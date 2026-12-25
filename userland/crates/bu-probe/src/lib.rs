@@ -5,12 +5,14 @@ pub mod entry;
 mod formats;
 pub mod tags;
 mod target;
+mod window;
 use bu_uuid::Uuid;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 pub use target::{
     image, image_file, image_in_use, image_shared, in_use, is_divided, mount_point, need_devices,
-    refuse_in_use, reread, sector, size, Use,
+    refuse_in_use, reread, sector, size, update, Refused, Use,
 };
+pub use window::Window;
 #[derive(Clone, Debug)]
 pub struct Signature {
     pub kind: &'static str,

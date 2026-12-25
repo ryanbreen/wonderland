@@ -2,8 +2,8 @@
 //!
 //! A wrong line in a block drops that block. A wrong line outside of one drops what its
 //! file has named so far. Both are reported, and the other files still count.
-use bu_sys::accounts::Table;
 use super::{account, enter, leave, why, Reporter};
+use bu_sys::accounts::Table;
 use std::{
     collections::BTreeSet,
     ffi::OsStr,
@@ -724,7 +724,14 @@ impl<'a> Reader<'a> {
                 }
                 // The account that works on the logs makes the folder, too.
                 let before = enter(self.report, rule.user)?;
-                let made = make(&dir, mode, o);
+                // So it does for each folder on the way that is not there.
+                let mut way: Vec<_> = dir.ancestors().collect();
+                way.reverse();
+                let made = way
+                    .into_iter()
+                    .filter(|d| !d.as_os_str().is_empty())
+                    .filter(|d| fs::metadata(d).is_err_and(|e| e.kind() == io::ErrorKind::NotFound))
+                    .try_for_each(|d| make(d, mode, o));
                 leave(before).map_err(|e| format!("error switching back: {}", why(&e)))?;
                 made?;
                 fs::metadata(&dir).map_err(wrong)?

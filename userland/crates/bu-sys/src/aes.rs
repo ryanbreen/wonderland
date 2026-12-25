@@ -23,7 +23,7 @@ macro_rules! shared {
         fn loaded(keys: &[Block]) -> ([V; 15], usize) {
             let mut out = [from(0); 15];
             for (own, key) in out.iter_mut().zip(keys) {
-                *own = from(u128::from_le_bytes(*key));
+                *own = load(key);
             }
             (out, (keys.len() - 1).min(14))
         }
@@ -42,15 +42,15 @@ macro_rules! shared {
             for group in blocks.chunks_mut(8) {
                 let mut lanes = [from(0); 8];
                 for (lane, block) in lanes.iter_mut().zip(group.iter()) {
-                    *lane = from(u128::from_le_bytes(*block));
+                    *lane = load(block);
                 }
                 let lanes = if decrypt {
-                    decrypted(&keys, rounds, lanes)
+                    decrypted(&keys[..=rounds], lanes)
                 } else {
-                    encrypted(&keys, rounds, lanes)
+                    encrypted(&keys[..=rounds], lanes)
                 };
                 for (block, lane) in group.iter_mut().zip(lanes) {
-                    *block = to(lane).to_le_bytes();
+                    store(block, lane);
                 }
             }
         }
@@ -59,85 +59,164 @@ macro_rules! shared {
         #[target_feature(enable = $features)]
         pub(super) fn counter(keys: &[Block], nonce: &[u8; 12], first: u32, data: &mut [u8]) {
             let (keys, rounds) = loaded(keys);
-            let mut start = [0; 16];
-            start[..12].copy_from_slice(nonce);
-            let start = u128::from_le_bytes(start);
+            let keys = &keys[..=rounds];
+            let start = started(nonce);
             let mut count = first;
-            let mut stream = || {
-                let mut lanes = [from(0); 8];
-                for lane in &mut lanes {
-                    *lane = from(start | u128::from(count.to_be()) << 96);
-                    count = count.wrapping_add(1);
-                }
-                encrypted(&keys, rounds, lanes)
-            };
             let (groups, rest) = data.as_chunks_mut::<128>();
             for group in groups {
-                let stream = stream();
-                for (block, lane) in group.as_chunks_mut::<16>().0.iter_mut().zip(stream) {
-                    let sum = xor(from(u128::from_le_bytes(*block)), lane);
-                    *block = to(sum).to_le_bytes();
+                let stream = stream(keys, start, &mut count);
+                for (block, own) in group.as_chunks_mut::<16>().0.iter_mut().zip(stream) {
+                    store(block, xor(load(block), own));
                 }
             }
             if !rest.is_empty() {
-                let stream = stream();
-                for (part, lane) in rest.chunks_mut(16).zip(stream) {
-                    for (byte, own) in part.iter_mut().zip(to(lane).to_le_bytes()) {
-                        *byte ^= own;
-                    }
+                let stream = stream(keys, start, &mut count);
+                let mut whole = [0; 128];
+                whole[..rest.len()].copy_from_slice(rest);
+                for (block, own) in whole.as_chunks_mut::<16>().0.iter_mut().zip(stream) {
+                    store(block, xor(load(block), own));
                 }
+                rest.copy_from_slice(&whole[..rest.len()]);
             }
         }
 
-        // The halves of a product, and what belongs across the two.
+        /// The counter block of a nonce, with a count of zero.
         #[inline]
         #[target_feature(enable = $features)]
-        fn grown([low, across, high]: [V; 3], a: V, b: V) -> [V; 3] {
-            let cross = crossed(a, b);
-            [
-                xor(low, lows(a, b)),
-                xor(across, cross),
-                xor(high, highs(a, b)),
-            ]
+        fn started(nonce: &[u8; 12]) -> V {
+            let mut start = [0; 16];
+            start[..12].copy_from_slice(nonce);
+            load(&start)
         }
 
-        /// POLYVAL (RFC 8452 section 3) of whole blocks in the byte order of
-        /// GCM, from a state on.
+        /// The next eight blocks of the key stream.
         #[inline]
         #[target_feature(enable = $features)]
-        pub(super) fn digest(powers: &[u128; 8], state: u128, blocks: &[Block]) -> u128 {
-            let mut own = [from(0); 8];
-            // The first block of eight takes the highest power.
-            for (own, power) in own.iter_mut().rev().zip(powers) {
-                *own = from(*power);
+        fn stream(keys: &[V], start: V, count: &mut u32) -> [V; 8] {
+            let mut lanes = [start; 8];
+            for (i, lane) in lanes.iter_mut().enumerate() {
+                *lane = counted(start, count.wrapping_add(i as u32));
             }
-            let mut state = from(state);
-            // The part of the modulus above its lowest 64 bits.
+            *count = count.wrapping_add(8);
+            encrypted(keys, lanes)
+        }
+
+        /// The first eight powers of the key of the hash, the highest first, and the
+        /// two halves of each one added up.
+        type Powers = [[V; 2]; 8];
+
+        /// Carry POLYVAL (RFC 8452 section 3) on from a state, over at most eight
+        /// blocks in the byte order of GCM. A product takes three multiplications of
+        /// halves (Karatsuba), and all share one reduction (Gueron and Kounavis,
+        /// "Intel Carry-Less Multiplication Instruction and its Usage for Computing
+        /// the GCM Mode", 2010).
+        #[inline]
+        #[target_feature(enable = $features)]
+        fn summed(powers: &Powers, state: V, blocks: &[V]) -> V {
+            let zero = from(0);
+            let [mut low, mut across, mut high] = [zero; 3];
+            let first = powers.len() - blocks.len();
+            // The state goes in with the first block, and so last: the next group
+            // waits for what comes of it.
+            for (i, block) in blocks.iter().enumerate().rev() {
+                let [power, both] = powers[first + i];
+                let block = reversed(*block);
+                let block = if i == 0 { xor(block, state) } else { block };
+                low = xor(low, lows(block, power));
+                high = xor(high, highs(block, power));
+                across = xor(across, lows(xor(block, swapped(block)), both));
+            }
+            let (up, down) = split(xor(across, xor(low, high)));
+            let (low, high) = (xor(low, up), xor(high, down));
+            // Montgomery reduction: each step clears the lowest 64 bits, with the part
+            // of the modulus above them.
             let fold = from(0xc200_0000_0000_0000);
-            let mut take = |group: &[Block], powers: &[V]| {
-                let mut sum = [from(0); 3];
-                let mut before = state;
-                for (block, power) in group.iter().zip(powers) {
-                    let block = reversed(from(u128::from_le_bytes(*block)));
-                    sum = grown(sum, xor(block, before), *power);
-                    before = from(0);
-                }
-                let [low, across, high] = sum;
-                let (up, down) = split(across);
-                let (low, high) = (xor(low, up), xor(high, down));
-                // Montgomery reduction: each step clears the lowest 64 bits.
-                let low = xor(swapped(low), lows(low, fold));
-                let low = xor(swapped(low), lows(low, fold));
-                state = xor(low, high);
-            };
-            let (groups, rest) = blocks.as_chunks::<8>();
+            let low = xor(swapped(low), lows(low, fold));
+            let low = xor(swapped(low), lows(low, fold));
+            xor(low, high)
+        }
+
+        /// Encrypt or decrypt with GCM (SP 800-38D section 7), and hash each group of
+        /// blocks while it is at hand. The result is the tag.
+        #[inline]
+        #[target_feature(enable = $features)]
+        pub(super) fn sealed<const SEAL: bool>(
+            keys: &[Block],
+            powers: &[u128; 8],
+            nonce: &[u8; 12],
+            aad: &[u8],
+            data: &mut [u8],
+        ) -> Block {
+            match keys.len() {
+                11 => sized::<SEAL, 11>(keys, powers, nonce, aad, data),
+                13 => sized::<SEAL, 13>(keys, powers, nonce, aad, data),
+                _ => sized::<SEAL, 15>(keys, powers, nonce, aad, data),
+            }
+        }
+
+        // With the number of keys known, no round needs a loop.
+        #[inline]
+        #[target_feature(enable = $features)]
+        fn sized<const SEAL: bool, const KEYS: usize>(
+            keys: &[Block],
+            powers: &[u128; 8],
+            nonce: &[u8; 12],
+            aad: &[u8],
+            data: &mut [u8],
+        ) -> Block {
+            let (keys, _) = loaded(keys);
+            let keys = &keys[..KEYS];
+            let mut own: Powers = [[from(0); 2]; 8];
+            for (own, power) in own.iter_mut().rev().zip(powers) {
+                let power = from(*power);
+                *own = [power, xor(power, swapped(power))];
+            }
+            let powers = &own;
+            let start = started(nonce);
+            let [mask] = encrypted(keys, [counted(start, 1)]);
+            let sizes = [aad.len(), data.len()].map(|size| (size as u64 * 8).to_be_bytes());
+            let sizes = load(sizes.as_flattened().first_chunk().unwrap());
+
+            let mut state = from(0);
+            for part in aad.chunks(16) {
+                let mut block = [0; 16];
+                block[..part.len()].copy_from_slice(part);
+                state = summed(powers, state, &[load(&block)]);
+            }
+            let mut count = 2;
+            let (groups, rest) = data.as_chunks_mut::<128>();
             for group in groups {
-                take(group, &own);
+                let mut lanes = stream(keys, start, &mut count);
+                for (block, lane) in group.as_chunks_mut::<16>().0.iter_mut().zip(&mut lanes) {
+                    let old = load(block);
+                    let new = xor(old, *lane);
+                    store(block, new);
+                    *lane = if SEAL { new } else { old };
+                }
+                state = summed(powers, state, &lanes);
             }
             if !rest.is_empty() {
-                take(rest, &own[8 - rest.len()..]);
+                let mut lanes = stream(keys, start, &mut count);
+                let mut old = [0; 128];
+                old[..rest.len()].copy_from_slice(rest);
+                let mut new = [0; 128];
+                let pairs = old.as_chunks::<16>().0.iter();
+                for ((old, new), lane) in pairs.zip(new.as_chunks_mut().0).zip(&lanes) {
+                    store(new, xor(load(old), *lane));
+                }
+                rest.copy_from_slice(&new[..rest.len()]);
+                // The hash is over zeros after the end.
+                new[rest.len()..].fill(0);
+                let text = if SEAL { &new } else { &old };
+                for (lane, block) in lanes.iter_mut().zip(text.as_chunks().0) {
+                    *lane = load(block);
+                }
+                state = summed(powers, state, &lanes[..rest.len().div_ceil(16)]);
             }
-            to(state)
+            state = summed(powers, state, &[sizes]);
+            let mut tag = [0; 16];
+            store(&mut tag, xor(reversed(state), mask));
+            tag
         }
     };
 }
@@ -156,9 +235,24 @@ mod own {
     }
     #[inline]
     #[target_feature(enable = "neon")]
-    fn to(x: V) -> u128 {
-        let x = vreinterpretq_u64_u8(x);
-        u128::from(vgetq_lane_u64::<0>(x)) | u128::from(vgetq_lane_u64::<1>(x)) << 64
+    fn load(block: &Block) -> V {
+        // SAFETY: the reference is good for the sixteen bytes that this reads, with
+        // any alignment.
+        unsafe { vld1q_u8(block.as_ptr()) }
+    }
+    #[inline]
+    #[target_feature(enable = "neon")]
+    fn store(block: &mut Block, x: V) {
+        // SAFETY: the reference is good for the sixteen bytes that this writes, with
+        // any alignment.
+        unsafe { vst1q_u8(block.as_mut_ptr(), x) }
+    }
+    /// The block with a count in its last word, whose bytes are big-endian.
+    #[inline]
+    #[target_feature(enable = "neon")]
+    fn counted(start: V, count: u32) -> V {
+        let words = vreinterpretq_u32_u8(start);
+        vreinterpretq_u8_u32(vsetq_lane_u32::<3>(count.to_be(), words))
     }
     #[inline]
     #[target_feature(enable = "neon")]
@@ -196,12 +290,6 @@ mod own {
         let product = vmull_high_p64(vreinterpretq_p64_u8(a), vreinterpretq_p64_u8(b));
         vreinterpretq_u8_p128(product)
     }
-    #[inline]
-    #[target_feature(enable = "neon,aes")]
-    fn crossed(a: V, b: V) -> V {
-        let a = swapped(a);
-        xor(lows(a, b), highs(a, b))
-    }
     /// InvMixColumns.
     #[inline]
     #[target_feature(enable = "neon,aes")]
@@ -210,28 +298,34 @@ mod own {
     }
     #[inline]
     #[target_feature(enable = "neon,aes")]
-    fn encrypted(keys: &[V; 15], rounds: usize, mut lanes: [V; 8]) -> [V; 8] {
+    fn encrypted<const N: usize>(keys: &[V], mut lanes: [V; N]) -> [V; N] {
+        let [keys @ .., before, last] = keys else {
+            return lanes;
+        };
         // One instruction adds a key first, and then does the other steps.
-        for key in &keys[..rounds - 1] {
+        for key in keys {
             for lane in &mut lanes {
                 *lane = vaesmcq_u8(vaeseq_u8(*lane, *key));
             }
         }
         for lane in &mut lanes {
-            *lane = xor(vaeseq_u8(*lane, keys[rounds - 1]), keys[rounds]);
+            *lane = xor(vaeseq_u8(*lane, *before), *last);
         }
         lanes
     }
     #[inline]
     #[target_feature(enable = "neon,aes")]
-    fn decrypted(keys: &[V; 15], rounds: usize, mut lanes: [V; 8]) -> [V; 8] {
-        for key in &keys[..rounds - 1] {
+    fn decrypted(keys: &[V], mut lanes: [V; 8]) -> [V; 8] {
+        let [keys @ .., before, last] = keys else {
+            return lanes;
+        };
+        for key in keys {
             for lane in &mut lanes {
                 *lane = vaesimcq_u8(vaesdq_u8(*lane, *key));
             }
         }
         for lane in &mut lanes {
-            *lane = xor(vaesdq_u8(*lane, keys[rounds - 1]), keys[rounds]);
+            *lane = xor(vaesdq_u8(*lane, *before), *last);
         }
         lanes
     }
@@ -251,9 +345,25 @@ mod own {
     }
     #[inline]
     #[target_feature(enable = "sse2")]
-    fn to(x: V) -> u128 {
-        let high = _mm_cvtsi128_si64(_mm_unpackhi_epi64(x, x)) as u64;
-        u128::from(_mm_cvtsi128_si64(x) as u64) | u128::from(high) << 64
+    fn load(block: &Block) -> V {
+        // SAFETY: the reference is good for the sixteen bytes that this reads, with
+        // any alignment.
+        unsafe { _mm_loadu_si128(block.as_ptr().cast()) }
+    }
+    #[inline]
+    #[target_feature(enable = "sse2")]
+    fn store(block: &mut Block, x: V) {
+        // SAFETY: the reference is good for the sixteen bytes that this writes, with
+        // any alignment.
+        unsafe { _mm_storeu_si128(block.as_mut_ptr().cast(), x) }
+    }
+    /// The block with a count in its last word, whose bytes are big-endian. The word
+    /// is zero before.
+    #[inline]
+    #[target_feature(enable = "sse2")]
+    fn counted(start: V, count: u32) -> V {
+        let count = _mm_cvtsi32_si128(count.to_be() as i32);
+        xor(start, _mm_slli_si128::<12>(count))
     }
     #[inline]
     #[target_feature(enable = "sse2")]
@@ -288,12 +398,6 @@ mod own {
     fn highs(a: V, b: V) -> V {
         _mm_clmulepi64_si128::<0x11>(a, b)
     }
-    #[inline]
-    #[target_feature(enable = "pclmulqdq")]
-    fn crossed(a: V, b: V) -> V {
-        let one = _mm_clmulepi64_si128::<0x01>(a, b);
-        xor(one, _mm_clmulepi64_si128::<0x10>(a, b))
-    }
     /// InvMixColumns.
     #[inline]
     #[target_feature(enable = "aes")]
@@ -302,33 +406,39 @@ mod own {
     }
     #[inline]
     #[target_feature(enable = "aes")]
-    fn encrypted(keys: &[V; 15], rounds: usize, mut lanes: [V; 8]) -> [V; 8] {
+    fn encrypted<const N: usize>(keys: &[V], mut lanes: [V; N]) -> [V; N] {
+        let [first, keys @ .., last] = keys else {
+            return lanes;
+        };
         for lane in &mut lanes {
-            *lane = xor(*lane, keys[0]);
+            *lane = xor(*lane, *first);
         }
-        for key in &keys[1..rounds] {
+        for key in keys {
             for lane in &mut lanes {
                 *lane = _mm_aesenc_si128(*lane, *key);
             }
         }
         for lane in &mut lanes {
-            *lane = _mm_aesenclast_si128(*lane, keys[rounds]);
+            *lane = _mm_aesenclast_si128(*lane, *last);
         }
         lanes
     }
     #[inline]
     #[target_feature(enable = "aes")]
-    fn decrypted(keys: &[V; 15], rounds: usize, mut lanes: [V; 8]) -> [V; 8] {
+    fn decrypted(keys: &[V], mut lanes: [V; 8]) -> [V; 8] {
+        let [first, keys @ .., last] = keys else {
+            return lanes;
+        };
         for lane in &mut lanes {
-            *lane = xor(*lane, keys[0]);
+            *lane = xor(*lane, *first);
         }
-        for key in &keys[1..rounds] {
+        for key in keys {
             for lane in &mut lanes {
                 *lane = _mm_aesdec_si128(*lane, *key);
             }
         }
         for lane in &mut lanes {
-            *lane = _mm_aesdeclast_si128(*lane, keys[rounds]);
+            *lane = _mm_aesdeclast_si128(*lane, *last);
         }
         lanes
     }
@@ -379,12 +489,20 @@ impl Keys {
         unsafe { own::counter(&self.0, nonce, first, data) }
     }
 
-    /// Carry POLYVAL (RFC 8452 section 3) on over blocks whose bytes are in the
-    /// order of GHASH. The first of the `powers` is the key itself, and each one
-    /// is the product of the one before it and the key.
+    /// Encrypt data with GCM (SP 800-38D section 7.1) and a nonce of 96 bits, whose
+    /// tag is the result. The first of the `powers` is the key of POLYVAL (RFC 8452
+    /// appendix A), and each one is the product of the one before it and the key.
     #[inline]
-    pub fn digest(&self, powers: &[u128; 8], state: u128, blocks: &[Block]) -> u128 {
+    pub fn seal(&self, powers: &[u128; 8], nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> Block {
         // SAFETY: as in encrypt.
-        unsafe { own::digest(powers, state, blocks) }
+        unsafe { own::sealed::<true>(&self.0, powers, nonce, aad, data) }
+    }
+
+    /// Decrypt what `seal` made. The result is the tag that belongs to it. The data
+    /// means nothing before the caller has compared that one.
+    #[inline]
+    pub fn open(&self, powers: &[u128; 8], nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> Block {
+        // SAFETY: as in encrypt.
+        unsafe { own::sealed::<false>(&self.0, powers, nonce, aad, data) }
     }
 }

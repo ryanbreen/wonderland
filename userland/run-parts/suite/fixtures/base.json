@@ -1,0 +1,48 @@
+{
+  "entries": [
+    {
+      "path": "one",
+      "kind": "directory"
+    },
+    {
+      "path": "two",
+      "kind": "directory"
+    },
+    {
+      "path": "one/a.dpkg-old",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\necho $0; while read line; do echo $line; done\n"
+    },
+    {
+      "path": "one/_vendor.b-job",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\necho $0; while read line; do echo $line; done\n"
+    },
+    {
+      "path": "one/Upper",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\necho $0; while read line; do echo $line; done\n"
+    },
+    {
+      "path": "one/off",
+      "kind": "file",
+      "mode": "0644",
+      "text": "#!/bin/sh\necho $0; while read line; do echo $line; done\n"
+    },
+    {
+      "path": "two/off",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\necho $0; while read line; do echo $line; done\n"
+    },
+    {
+      "path": "two/x_y",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\necho $0; while read line; do echo $line; done\n"
+    }
+  ]
+}

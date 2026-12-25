@@ -1,0 +1,32 @@
+{
+  "entries": [
+    {
+      "kind": "directory",
+      "path": "tables"
+    },
+    {
+      "kind": "directory",
+      "path": "to"
+    },
+    {
+      "kind": "file",
+      "path": "tables/part10.fstab",
+      "text": "ten to tmpfs\n"
+    },
+    {
+      "kind": "file",
+      "path": "tables/part9.fstab",
+      "text": "nine to tmpfs defaults # not a comment here\n# a comment\nother to tmpfs defaults 0 0 # past the fields\nshort to\n"
+    },
+    {
+      "kind": "file",
+      "path": "tables/.hidden.fstab",
+      "text": "hidden to tmpfs\n"
+    },
+    {
+      "kind": "file",
+      "path": "tables/notes.txt",
+      "text": "notes to tmpfs\n"
+    }
+  ]
+}

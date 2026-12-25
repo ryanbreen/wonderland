@@ -2486,7 +2486,10 @@ impl Line {
                     };
                     (Again::No, error)
                 })?;
-                if reply.status != 101 || self.switches {
+                let asks = |line: &[u8]| line.eq_ignore_ascii_case(b"Upgrade: h2c\r");
+                let asked = || request.split(|b| *b == b'\n').any(asks);
+                // One that nobody asked for is a reply like any other.
+                if reply.status != 101 || self.switches || !asked() {
                     if !agreed && !(200..300).contains(&reply.status) {
                         let status = reply.status;
                         trace::info(&format!(
@@ -2519,11 +2522,6 @@ impl Line {
         trace::info("Received 101, Switching to HTTP/2");
         let first = headers.len();
         // The server took the Upgrade, and the reply comes over HTTP/2.
-        let wrong = (56, "the server changed to an unknown protocol");
-        let asks = |line: &[u8]| line.eq_ignore_ascii_case(b"Upgrade: h2c\r");
-        if !request.split(|b| *b == b'\n').any(asks) {
-            return Err((Again::No, wrong));
-        }
         self.connection.duplex(false).map_err(no)?;
         let empty: Wire = Box::new(self.connection.clone());
         let old = Talk::One(BufReader::new(empty));

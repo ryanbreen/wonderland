@@ -134,7 +134,8 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
         b"nonblock" => bu_sys::launch::lock_number(file.as_raw_fd(), 2 | 4)?,
         _ => return Err(Error::other("invalid lock mode")),
     }
-    let table = if blank { None } else { Table::load(&mut file)? };
+    let table = if blank { None } else { sfdisk::load_grown(&mut file)? };
+    sfdisk::notes(table.as_ref())?;
     let bytes = bu_probe::size(&file)?;
     editor::run(&mut file, table, (bytes / 512) as usize, read_only, color)?;
     Ok(ExitCode::SUCCESS)

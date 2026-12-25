@@ -97,6 +97,7 @@ impl Environ {
     /// so the answer cannot be much longer than both the request and the variables.
     pub fn answer(&self, request: &[u8]) -> Vec<u8> {
         let mut text = Vec::new();
+        let mut seen = HashSet::new();
         let wanted = names(request);
         // Either kind without a name stands for all of them, as the user may have a name of one
         // kind where the server knows it as the other.
@@ -105,9 +106,9 @@ impl Environ {
             all.sort_by_key(|variable| std::cmp::Reverse(kind(&variable.name)));
             for variable in all {
                 text.extend(self.packed(&variable.name));
+                seen.insert(&variable.name);
             }
         }
-        let mut seen = HashSet::new();
         for name in wanted.iter().filter(|name| !name.is_empty()) {
             if seen.insert(name) {
                 text.extend(self.packed(name));
@@ -221,6 +222,7 @@ mod tests {
             b"\x03A\x01x\x02\x01y\x03NONE"
         );
         assert_eq!(variables.answer(b"\0"), all);
+        assert_eq!(variables.answer(b"\0\x03\0A"), all);
         assert_eq!(variables.answer(b"\x09"), b"");
         assert_eq!(variables.answer(b"\x02"), b"");
     }

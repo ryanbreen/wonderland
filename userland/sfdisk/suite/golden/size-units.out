@@ -1,0 +1,25 @@
+Checking that no-one is using this disk right now ... OK
+
+Disk disk: 4 MiB, 4194304 bytes, 8192 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Created a new DOS (MBR) disklabel with disk identifier 0x00000001.
+disk1: Created a new partition 1 of type 'Linux' and of size 512 KiB.
+disk2: Created a new partition 2 of type 'Linux' and of size 976.5 KiB.
+disk3: Created a new partition 3 of type 'Linux' and of size 2.5 MiB.
+disk4: Done.
+
+New situation:
+Disklabel type: dos
+Disk identifier: 0x00000001
+
+Device Boot Start   End Sectors   Size Id Type
+disk1           1  1024    1024   512K 83 Linux
+disk2        1025  2977    1953 976.5K 83 Linux
+disk3        2978  8191    5214   2.5M 83 Linux
+
+The partition table has been altered.
