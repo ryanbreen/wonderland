@@ -697,6 +697,7 @@ impl Editor {
             };
         }
         self.jumped |= !ids.is_empty();
+        self.table = true;
         self.over_lines(ids, kind, s, input, out)
     }
     /// Put lines in the place of others as a whole. A mark stays on its row, but for :g the

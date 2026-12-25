@@ -195,6 +195,17 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         "E33: No previous substitute regular expression",
         false,
     ),
+    ("Number expected", "E39: Number expected", false),
+    (
+        "Digraph must be just two characters",
+        "E1214: Digraph must be just two characters",
+        true,
+    ),
+    (
+        "Escape not allowed in digraph",
+        "E104: Escape not allowed in digraph",
+        false,
+    ),
     ("No such abbreviation", "E24: No such abbreviation", false),
     ("No such mapping", "E31: No such mapping", false),
     ("Nothing in the register", "E353: Nothing in register", true),

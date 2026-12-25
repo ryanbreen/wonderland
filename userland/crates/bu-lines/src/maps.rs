@@ -259,7 +259,7 @@ impl Maps {
 }
 
 /// Keys as a listing shows them.
-fn shown(keys: &[u8]) -> Vec<u8> {
+pub fn shown(keys: &[u8]) -> Vec<u8> {
     if keys.is_empty() {
         return b"<Nop>".to_vec();
     }
@@ -269,9 +269,14 @@ fn shown(keys: &[u8]) -> Vec<u8> {
         rest = tail;
         if let ([a, c, after @ ..], 0x80) = (tail, b) {
             if let Some((name, _)) = SPECIAL.iter().find(|(_, key)| **key == [*a, *c]) {
-                let mut name: Vec<u8> = name.bytes().collect();
-                name[0] = name[0].to_ascii_uppercase();
-                out.extend([b"<", &name[..], b">"].concat());
+                let shown = match *name {
+                    "bs" => "BS".to_string(),
+                    "pageup" => "PageUp".to_string(),
+                    "pagedown" => "PageDown".to_string(),
+                    "s-tab" => "S-Tab".to_string(),
+                    _ => name[..1].to_ascii_uppercase() + &name[1..],
+                };
+                out.extend(format!("<{shown}>").bytes());
                 rest = after;
                 continue;
             }
@@ -558,7 +563,7 @@ impl Editor {
             line.resize(3, b' ');
             line.extend(shown(from));
             line.resize(line.len().max(15), b' ');
-            line.extend(if again { &b" "[..] } else { b"* " });
+            line.extend(if again { b"  " } else { b"* " });
             line.extend(to);
             line.push(b'\n');
             out.write_all(&seen(&line)).map_err(|_| WRITE)?;

@@ -1,9 +1,10 @@
 //! The line that a colon or a search is typed on. Vim's reference manual, cmdline.txt:
 //! cmdline-editing, cmdline-history, and cmdline-completion.
 use crate::{
+    digraph::{Pair, Taken},
     display::{one_row, PLAIN},
     edit::{control, word, Visual, TEXT},
-    insert::Quote,
+    insert::{plain_key, Quote},
     motion::{next, prev},
 };
 use bu_bytes::ByteSlice;
@@ -31,6 +32,8 @@ pub struct Prompt {
 enum Wait {
     /// Ctrl-V: the line takes it as it is.
     Character(Quote),
+    /// Ctrl-K: it is one of two characters that stand for another one.
+    Pair(Pair),
     /// Ctrl-R: it names a register.
     Register,
 }
@@ -58,11 +61,13 @@ impl Prompt {
         self.wait.is_some()
     }
     /// The sign of the key that the next one belongs to.
-    pub(crate) fn waiting(&self) -> Option<u8> {
-        self.wait.as_ref().map(|wait| match wait {
-            Wait::Character(_) => b'^',
-            Wait::Register => b'"',
-        })
+    pub(crate) fn waiting(&self) -> &[u8] {
+        match &self.wait {
+            Some(Wait::Character(_)) => b"^",
+            Some(Wait::Pair(pair)) => pair.sign(),
+            Some(Wait::Register) => b"\"",
+            None => b"",
+        }
     }
     pub(crate) fn insert(&mut self, text: &[u8]) {
         self.line
@@ -289,6 +294,14 @@ impl Visual {
         if let Some(wait) = self.prompt.wait.take() {
             return match wait {
                 Wait::Character(quote) => self.prompt_quote(kind, quote, key, character),
+                Wait::Pair(pair) => {
+                    match pair.take(&self.editor, &key, character) {
+                        Taken::First(pair) => self.prompt.wait = Some(Wait::Pair(pair)),
+                        Taken::Text(text) => self.prompt.insert(&text),
+                        Taken::Nothing => {}
+                    }
+                    None
+                }
                 Wait::Register => {
                     self.prompt_register(kind, &key);
                     None
@@ -348,6 +361,7 @@ impl Visual {
             Key::Byte(b @ (14 | 16)) => self.prompt.recall(kind, b == 16, false),
             Key::Byte(17 | 22) => self.prompt.wait = Some(Wait::Character(Quote::default())),
             Key::Byte(18) => self.prompt.wait = Some(Wait::Register),
+            Key::Byte(11) => self.prompt.wait = Some(Wait::Pair(Pair::default())),
             Key::Byte(b'\t') if kind == b':' => {
                 // Vim's reference manual, wildchar: in a macro it is a character.
                 if self.expansion > 0 || !self.complete_line(false) {
@@ -358,8 +372,8 @@ impl Visual {
                 self.complete_line(true);
             }
             Key::Byte(b @ (1 | 4 | 12)) if kind == b':' => self.put_endings(b),
-            // Ctrl-F, Ctrl-G, Ctrl-K, Ctrl-L, Ctrl-T, Ctrl-\, Ctrl-], and Ctrl-^
-            Key::Byte(6 | 7 | 11 | 12 | 20 | 28 | 29 | 30) => {}
+            // Ctrl-F, Ctrl-G, Ctrl-L, Ctrl-T, Ctrl-\, Ctrl-], and Ctrl-^
+            Key::Byte(6 | 7 | 12 | 20 | 28 | 29 | 30) => {}
             Key::Byte(_) => self.prompt.insert(character),
             Key::Paste(data) => {
                 // A carriage return stands for the end of a line in the text.
@@ -396,13 +410,8 @@ impl Visual {
             // The key that ends a number has its own meaning.
             return self.prompt_key(kind, key, character);
         }
-        match key {
-            Key::Byte(10) => self.prompt.insert(b"\0"),
-            Key::Byte(_) => self.prompt.insert(character),
-            Key::Escape => self.prompt.insert(b"\x1b"),
-            Key::Enter => self.prompt.insert(b"\r"),
-            Key::Backspace => self.prompt.insert(b"\x7f"),
-            _ => {}
+        if let Some(text) = plain_key(&key, character) {
+            self.prompt.insert(text);
         }
         None
     }

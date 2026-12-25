@@ -1,7 +1,8 @@
 //! Command mode: counts, registers, operators, and their motions, as Vim's reference manual
 //! describes them. One command, including any text typed after it, is an undo group. Dot
 //! types the command's keys again at the new cursor, so it is not tied to the old range.
-use crate::insert::Insertion;
+use crate::digraph::{Pair, Taken};
+use crate::insert::{plain_key, Insertion, Quote};
 use crate::motion::{first, next, prev, Keys, Offset, Pos, Shape};
 use crate::operate::{Selection, Size};
 use crate::pager::Pager;
@@ -229,6 +230,8 @@ pub struct Visual {
     pub(crate) waiting: Vec<Key>,
     /// Whether the keys that come now are not to be mapped.
     pub(crate) literal: bool,
+    /// The character that r, f, or t takes comes with Ctrl-V or Ctrl-K.
+    awaited: Option<Awaited>,
     /// The line of the cursor as it was before it was changed, for U.
     pub(crate) watched: Option<(u64, Text, usize)>,
     /// How many lines the text had then.
@@ -236,6 +239,12 @@ pub struct Visual {
     /// The last line that was changed before that, as it was.
     original: Option<(u64, Text, usize)>,
     zsize: usize,
+}
+
+/// What a character that is not a plain key comes with.
+enum Awaited {
+    Pair(Pair),
+    Quote(Quote),
 }
 
 impl Visual {
@@ -280,6 +289,7 @@ impl Visual {
         self.prefix = None;
         self.count = 0;
         self.asking = None;
+        self.awaited = None;
         self.partial.clear();
         self.keys.clear();
         self.size = None;
@@ -518,6 +528,9 @@ impl Visual {
         if self.editor.question().is_some() {
             return self.reply(&key, out);
         }
+        if let (Some(awaited), Some(prefix)) = (self.awaited.take(), self.prefix) {
+            return self.awaited_key(awaited, prefix, key, character, out);
+        }
         if matches!(key, Key::Escape | Key::Byte(3)) {
             let nothing = self.idle() && self.count == 0 && self.register.is_none();
             let how = match self.editor.buffer.modified() {
@@ -568,6 +581,16 @@ impl Visual {
             self.count = (self.count * 10 + usize::from(k - b'0')).min(FARTHEST);
             return Ok(());
         }
+        if self.prefix.is_some_and(|prefix| b"rfFtT".contains(&prefix)) {
+            self.awaited = match k {
+                11 => Some(Awaited::Pair(Pair::default())),
+                22 if self.prefix == Some(b'r') => Some(Awaited::Quote(Quote::default())),
+                _ => None,
+            };
+            if self.awaited.is_some() {
+                return Ok(());
+            }
+        }
         if let Some(prefix) = self.prefix.take() {
             let entered = matches!(self.keys.last(), Some(Key::Enter));
             // An arrow stands for a command, and not for a character or a name.
@@ -612,6 +635,53 @@ impl Visual {
             return Ok(());
         }
         self.command((0, k), out)
+    }
+
+    /// A key after Ctrl-V or Ctrl-K, for a command that takes a character.
+    fn awaited_key(
+        &mut self,
+        awaited: Awaited,
+        prefix: u8,
+        key: Key,
+        character: &[u8],
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        let mut last = None;
+        let text = match awaited {
+            Awaited::Pair(pair) => match pair.take(&self.editor, &key, character) {
+                Taken::First(pair) => {
+                    self.awaited = Some(Awaited::Pair(pair));
+                    return Ok(());
+                }
+                Taken::Text(text) => text,
+                Taken::Nothing => {
+                    self.reset();
+                    return Ok(());
+                }
+            },
+            Awaited::Quote(mut quote) => {
+                let goes_on = matches!(key, Key::Byte(b) if quote.digit(b));
+                if goes_on && !quote.full() {
+                    self.awaited = Some(Awaited::Quote(quote));
+                    return Ok(());
+                }
+                match quote.given() {
+                    true => {
+                        last = (!goes_on).then_some(key);
+                        quote.text()?
+                    }
+                    false => plain_key(&key, character).ok_or(NO_CHARACTER)?.to_vec(),
+                }
+            }
+        };
+        self.prefix = None;
+        let (first, whole) = (text.first().copied().unwrap_or(0), &text[..]);
+        self.prefixed(prefix, first, whole, false, out)?;
+        match last {
+            // The key that ends a number has its own meaning.
+            Some(key) => self.dispatch(key, character, out),
+            None => Ok(()),
+        }
     }
 
     /// The key after one that needs another.
@@ -930,7 +1000,7 @@ impl Visual {
             || matches!(keys, (b'g', b'g' | b'j' | b'k' | b'_' | b'o'))
             || self.op.is_some_and(|(op, _)| op == k)
             || self.anchor.is_none()
-                && (matches!(keys, (0, b'd' | b'y' | b'c' | b'!' | b'<' | b'>'))
+                && (matches!(keys, (0, b'd' | b'y' | b'c' | b'!' | b'<' | b'>' | b'='))
                     || matches!(keys, (0, b'D' | b'Y' | b'C' | b'S'))
                     || matches!(keys, (b'g', b'u' | b'U' | b'~' | b'?' | b'q' | b'w')));
         let inserts = matches!(keys, (0, b'i' | b'a' | b'A' | b'I' | b'o' | b'O' | b'R'))
@@ -1026,7 +1096,7 @@ impl Visual {
             (b'g', b't' | b'T' | 9) => {
                 self.page_key(k, (count > 0).then_some(count), out)?;
             }
-            (0, b'd' | b'y' | b'c' | b'!' | b'<' | b'>')
+            (0, b'd' | b'y' | b'c' | b'!' | b'<' | b'>' | b'=')
             | (b'g', b'u' | b'U' | b'~' | b'?' | b'q' | b'w') => {
                 self.op = Some((k, count));
                 self.origin = self.pos;
@@ -1206,7 +1276,7 @@ impl Visual {
             keys.drain(at..at + digits(&keys[at..]));
             // POSIX vi Repeat replaces both counts. Keep the 0 motion.
             let op = match &keys[at..] {
-                [Key::Byte(b'd' | b'c' | b'<' | b'>' | b'!'), ..] => 1,
+                [Key::Byte(b'd' | b'c' | b'<' | b'>' | b'!' | b'='), ..] => 1,
                 [Key::Byte(b'g'), Key::Byte(b'u' | b'U' | b'~' | b'?'), ..] => 2,
                 _ => 0,
             };
@@ -1308,6 +1378,7 @@ impl Visual {
         out: &mut dyn io::Write,
     ) -> Result<()> {
         self.locate();
+        self.editor.table = false;
         // In screen mode these commands traverse the same history as
         // u and Ctrl-R. Scripted ex retains its compatibility toggle.
         let line = line.trim_ascii_start();
@@ -1590,13 +1661,17 @@ impl Visual {
                 break;
             }
             let n = c as u32;
+            // With the characters that Ctrl-K takes for it, the message is shorter.
+            let pair = self.editor.digraph_of(c).filter(|_| n != 0 && n != 10);
+            let digraph = pair.map_or(String::new(), |[a, b]| format!(", Digr {a}{b}"));
+            let octal = if pair.is_some() { "Oct" } else { "Octal" };
             text.push(match n {
                 0..32 | 127 => {
                     let shown = char::from(n as u8 ^ 0x40);
-                    format!("<^{shown}>  {n},  Hex {n:02x},  Octal {n:03o}")
+                    format!("<^{shown}>  {n},  Hex {n:02x},  {octal} {n:03o}{digraph}")
                 }
-                32..127 => format!("<{c}>  {n},  Hex {n:02x},  Octal {n:03o}"),
-                _ => format!("<{c}> {n}, Hex {n:04x}, Octal {n:o}"),
+                32..127 => format!("<{c}>  {n},  Hex {n:02x},  {octal} {n:03o}{digraph}"),
+                _ => format!("<{c}> {n}, Hex {n:04x}, {octal} {n:o}{digraph}"),
             });
         }
         if text.is_empty() {

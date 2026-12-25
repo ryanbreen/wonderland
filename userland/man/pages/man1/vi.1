@@ -125,6 +125,10 @@ Delete, change, and copy (yank). D, C, and Y are d$, c$, and yy.
 .B <, >, !
 Shift by the option shiftwidth, and pass lines through a command, which is typed on the command line.
 .TP
+.B =
+Indent lines as C code, by the lines before them: == does this line, and gg=G all of them. With the option equalprg
+the lines pass through that command instead.
+.TP
 .B gq, gw
 Fill lines up to the width of the option textwidth, or 79 characters without one. The marks of a
 comment, a quotation, or a list stay in front of the text. gw leaves the cursor where it is. In
@@ -186,6 +190,35 @@ line. Ctrl-R inserts a register, Ctrl-A the last insertion, and Ctrl-E and Ctrl-
 or above. Ctrl-V inserts the next key as it is, or a character by its number, as in Ctrl-V u20ac.
 Ctrl-O runs one command. Text that the terminal pastes goes in as it is, without
 indentation or mappings.
+.SS Digraphs
+Ctrl-K and two characters insert one that the keyboard lacks, as in Ctrl-K a : for \(:a, Ctrl-K E u for the Euro
+sign, and Ctrl-K \- > for an arrow. They are those of RFC 1345 and some of Vim's, in either order. Ctrl-K works on the command
+line, and after r, f, F, t, and T too. Ctrl-K and a blank make a letter one with its highest bit set, and Ctrl-K and a special key insert its name, for :map.
+:dig lists the pairs, :dig! does so with headings, and :dig ab 233 makes a pair stand for the character with a number. ga shows the pair of
+the character at the cursor. With the option digraph, a character, Backspace, and another make one too.
+.SS Indenting C code
+With the option cindent, each new line of C code gets its indent as it is typed, and a line gets another one after a key
+that cinkeys names, such as }, #, a colon after a label, or the e of else. In insert mode Ctrl-F, which cinkeys names too, indents the line again.
+cinwords names the words that indent the next statement, and cinscopedecls those that divide a class. cinoptions changes the
+amounts, with a letter and a number of columns, or of shiftwidths with s, as in cinoptions=:0,(0,l1:
+.IP
+.nf
+>  a statement in a block         e  after { at a line's end
+n  a statement without braces     f  the { of a function
+{  other opening braces           }  closing braces
+^  the text of a function         :  case in a switch
+=  a statement after case         l  align with case, not its statement
+b  align break with case          g  public: in a class
+h  a statement after public:      p  parameters in the old style
+t  the type before a function     +  a line that goes on
+c  a line of a comment            C  use c after the text of /* too
+/  lines of comments              (  a line in parentheses
+u  the same in inner ones         U  use ( and u where ( is first
+w  align with (, not its text     W  a line after ( at a line's end
+k  ( after if, for, and while     m  align ) with the first line
+M  align ) with the last line     )  how many lines back ( can be
+L  labels for goto                j  { in parentheses, as in Java
+.fi
 .SS Completing
 Ctrl-N completes the word before the cursor with the next word that starts like it, and Ctrl-P with the one
 before. They look in the files that the option complete names. Ctrl-X and then another key completes something
@@ -392,7 +425,7 @@ option starts empty.
 Short names are in parentheses.
 .TP
 .B Indentation
-autoindent (ai), expandtab (et), shiftround (sr), shiftwidth (sw), smartindent (si), smarttab
+autoindent (ai), cindent (cin), cinkeys (cink), cinoptions (cino), cinscopedecls (cinsd), cinwords (cinw), equalprg (ep), expandtab (et), shiftround (sr), shiftwidth (sw), smartindent (si), smarttab
 (sta), softtabstop (sts), and tabstop (ts)
 .TP
 .B Searching
@@ -420,7 +453,7 @@ menuone, longest, noinsert, noselect, and preview, which shows nothing. pumheigh
 greatest height and the least width of the list. wildmenu (wmnu) is for the command line.
 .TP
 .B Text
-beautify (bf), edcompatible (ed), joinspaces (js), nrformats (nf), paragraphs (para), paste, sections
+beautify (bf), digraph (dg), edcompatible (ed), joinspaces (js), nrformats (nf), paragraphs (para), paste, sections
 (sect), textwidth (tw), and wrapmargin (wm)
 .TP
 .B Files and commands
@@ -429,7 +462,7 @@ autoprint (ap), autowrite (aw), belloff (bo), directory (dir), errorbells (eb), 
 term, terse, timeout (to), timeoutlen (tm), warn, and writeany (wa)
 .PP
 A setting that vi always has can be named and changes nothing: noautoread, backspace=2, nobackup,
-nocindent, nocompatible, nocursorline, encoding=utf-8, fileencoding=utf-8, fixendofline,
+nocompatible, nocursorline, encoding=utf-8, fileencoding=utf-8, fixendofline,
 nolazyredraw, nomodeline, mouse=, nospell, startofline, notitle, ttyfast, noundofile, and
 novisualbell. Any other value for these is refused. belloff can be empty or all,
 and nrformats takes only the kinds above.
@@ -467,7 +500,7 @@ There are no folds and no mouse: the commands with z that fold are refused. So a
 statusline, tabline, and tabpagemax, and the keys after Ctrl-W that are not named above. Ctrl-Page Up and
 Ctrl-Page Down do nothing while text is inserted.
 .IP \(bu 2
-On the command line, Ctrl-F, Ctrl-G, Ctrl-K, Ctrl-T, and Ctrl-\e do nothing, nor does Ctrl-L in a search. Tab completes no
+On the command line, Ctrl-F, Ctrl-G, Ctrl-T, and Ctrl-\e do nothing, nor does Ctrl-L in a search. Tab completes no
 tags, mappings, or commands that vi does not have. A line that is longer than the screen moves sideways, where Vim folds it. A list
 of names that is longer than the screen shows its end.
 .IP \(bu 2
@@ -475,8 +508,10 @@ Completion does not take words from tags, a dictionary, a thesaurus, definitions
 function. Each of these keys after Ctrl-X says so, and complete refuses k, s, t, ], and d. infercase is refused. Files that are
 included are looked for in the folder of the file, in /usr/include, and in the current folder.
 .IP \(bu 2
-The operator =, the commands K, gd, gf, gR, ]p, and q:, the registers "+ and "*, and digraphs with Ctrl-K
-are missing. Each says so.
+The commands K, gd, gf, gR, ]p, and q:, and the registers "+ and "* are missing. Each says so.
+.IP \(bu 2
+cinoptions refuses the letters i, J, N, E, P, *, and #. = and cindent can give another indent than Vim to a line after a JavaScript object, in a macro of several
+lines that opens more than it closes, and after a case with a conditional expression.
 .IP \(bu 2
 With linebreak and showbreak both set, a row next to a tab can end a word earlier or later than in Vim.
 .IP \(bu 2
@@ -525,6 +560,8 @@ text.
 .IP \(bu 2
 :normal on a range runs once for each line that is still there. After its keys have joined lines, Vim runs them on
 the last line again and again.
+.IP \(bu 2
+In the format mac, a filter that changes nothing leaves the bytes of the text as they were.
 .IP \(bu 2
 With smartindent, text from a register is not indented again.
 .SH EXAMPLES

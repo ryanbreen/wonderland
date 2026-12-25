@@ -184,6 +184,7 @@ impl Visual {
                 return Ok(());
             }
             b'<' | b'>' => return self.shift(from, to.row, op == b'>', 1),
+            b'=' => return self.reindent(from.row, to.row),
             b'q' | b'w' => return self.format(from.row, to.row, op == b'w'),
             b'u' | b'U' | b'~' | b'?' => {
                 let (a, b) = if lines {
@@ -259,6 +260,9 @@ impl Visual {
         }
         if op == b'c' {
             self.begin(1, false);
+            if lines && self.indents_code() {
+                self.indent_typed()?;
+            }
         }
         self.report(rows - usize::from(!lines), "deleted");
         Ok(())
@@ -796,7 +800,7 @@ impl Visual {
         };
         let from = corner(self);
         self.set_place(from);
-        if op == b'!' {
+        if matches!(op, b'!' | b'=') {
             return self.operate(op, from, Pos::new(block.bottom, 0), true, false);
         }
         if matches!(op, b'd' | b'c' | b'y') {
@@ -893,7 +897,7 @@ impl Visual {
             _ => corner(self),
         };
         if op == b'c' {
-            self.begin_block(reached, Edge::Column(block.left), block.left)?;
+            self.begin_block(reached, Edge::Column(block.left), None)?;
         }
         Ok(())
     }
@@ -953,6 +957,7 @@ impl Visual {
             (0, b'C') => (b'c', true),
             (0, b'<' | b'>' | b'!' | b'J' | b'p' | b'P') => (k, false),
             (0 | b'g', b'u' | b'U' | b'~') | (b'g', b'?') => (k, false),
+            (0, b'=') => (k, true),
             (b'g', b'q' | b'w') => (k, true),
             (b'g', b'J') => (b'j', false),
             (0 | b'g', 1 | 24) => (k, false),
@@ -1028,7 +1033,7 @@ impl Visual {
                             Edge::Padded(block.right + 1)
                         }
                     };
-                    self.begin_block(rows, edge, block.left)?;
+                    self.begin_block(rows, edge, Some(block.left))?;
                     return Ok(true);
                 }
                 self.operate_block(op, block, n)?;

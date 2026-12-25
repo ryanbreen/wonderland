@@ -79,6 +79,7 @@ pub(crate) enum More {
     Let,
     Messages,
     Directory,
+    Digraphs,
     Nothing,
     /// Refused, with the reason.
     Refused(&'static str),
@@ -142,6 +143,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("let", 3, More::Let),
     ("messages", 3, More::Messages),
     ("pwd", 2, More::Directory),
+    ("digraphs", 3, More::Digraphs),
     ("nohlsearch", 3, More::Nothing),
     ("syntax", 2, More::Refused(COLORS)),
     ("highlight", 2, More::Refused(COLORS)),
@@ -463,6 +465,7 @@ impl More {
             | More::Let
             | More::Messages
             | More::Directory
+            | More::Digraphs
             | More::Tab(Tabs::First | Tabs::Last | Tabs::List)
             | More::Nothing => Err(NO_RANGE),
             // A mark or a pattern names a line.
@@ -498,6 +501,7 @@ impl More {
                 | More::Buffers
                 | More::Messages
                 | More::Directory
+                | More::Digraphs
                 | More::Changes
         )
     }
@@ -726,6 +730,7 @@ impl Editor {
                 return Ok(());
             }
             More::Retab => return self.retab(range.unwrap_or(all), args, bang),
+            More::Digraphs => return self.digraphs(args, bang, out),
             More::Registers => return self.show_registers(args, out),
             More::Marks => return self.show_marks(args, out),
             More::DeleteMarks => return self.delete_marks(args, bang),

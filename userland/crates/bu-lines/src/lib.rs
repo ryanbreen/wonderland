@@ -9,6 +9,7 @@ pub mod classes;
 mod columns;
 pub mod command_line;
 mod commands;
+mod digraphs;
 pub mod display;
 mod endings;
 mod extended;
@@ -40,9 +41,11 @@ pub use columns::Columns;
 pub use commands::{is_substitution, takes_text};
 pub use endings::Ending;
 pub use interrupt::{begin_work, end_work, interrupted};
-pub use maps::{Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL};
+pub use maps::{
+    shown as shown_keys, Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL,
+};
 pub use pattern::Pattern;
-pub use settings::{ListChars, Local};
+pub use settings::{lengths, ListChars, Local};
 pub use sources::{in_name, names_in, Reader};
 use std::{
     borrow::Cow,
@@ -128,6 +131,7 @@ pub struct Options {
 pub struct Editor {
     pub buffer: Buffer,
     terminal: Option<Rc<Terminal>>,
+    digraphs: digraphs::Digraphs,
     /// The rows and the columns of the terminal while vi has it.
     rows: Option<usize>,
     pub cols: Option<usize>,
