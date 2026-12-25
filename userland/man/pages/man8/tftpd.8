@@ -49,16 +49,17 @@ Listen on an IPv4 address, which is what the server does without an address.
 .TP
 .B \-6, \-\-ipv6
 Listen on an IPv6 address. Without an address, that is every one.
+Another server can serve IPv4 at the same port.
 .TP
 .B \-P, \-\-pidfile=FILE
 Write the process ID of a standalone listener to
 .I FILE
 before giving up the rights of root.
 A file that cannot be written is reported in the system log, and the server goes on.
-The file stays when the server ends.
+The file stays when the server ends. Choose a folder that only root can write, such as /run.
 .TP
 .B \-t, \-\-timeout=SECONDS
-From inetd, exit when no request came for so long. The default is 2 seconds.
+From inetd, exit when no request came for so long and no transfer is left. The default is 2 seconds.
 .TP
 .B \-s, \-\-secure
 Use chroot to make the one export directory the filesystem root.
@@ -164,7 +165,10 @@ The rule applies if the expression does not match. This does not go with
 .BR r .
 .TP
 .B E
-The rule applies only if a file that can be downloaded has the name that it leaves.
+As
+.BR e ,
+but only if a file that can be downloaded has the name that the rule leaves.
+Without one, the name stays as it was, and the next rule gets it.
 This does not go with one
 .BR g .
 .PP
@@ -207,6 +211,8 @@ that two programs cannot answer each other without end.
 0 on success, 64 for a bad value of an option, 66 for an address or a file that cannot be used,
 67 for an unknown user, 74 for an unknown option, 78 for a bad rule, and 1 for anything else.
 Failures but the last two kinds go to the system log.
+With \-s, the server keeps the folder of the log's socket open, so that it also reaches a log
+daemon that starts again.
 .SH LIMITS
 The original also serves these, and this one does not:
 .IP \(bu 2

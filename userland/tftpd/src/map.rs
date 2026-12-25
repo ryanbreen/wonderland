@@ -17,7 +17,7 @@ pub(super) struct Rule {
     restart: bool,
     abort: bool,
     inverted: bool,
-    /// Only if a file has the new name.
+    /// Only if a file has the name that the rule leaves, and then the name is ready.
     existing: bool,
     /// Only for downloads or uploads, and only over IPv4 or IPv6.
     get: bool,
@@ -106,7 +106,7 @@ pub(super) fn parse(text: &[u8]) -> Result<Vec<Rule>, String> {
                 1 => Some(Repeat::Whole),
                 _ => Some(Repeat::Rest),
             },
-            exit: has(b'e'),
+            exit: has(b'e') || has(b'E'),
             restart: has(b's'),
             abort: has(b'a'),
             inverted: has(b'~'),
@@ -199,6 +199,7 @@ pub(super) fn rename(
         // Where the next search starts, for a rule that goes on after what it replaced.
         let mut from = 0;
         let mut hit = false;
+        let before = rule.existing.then(|| name.clone());
         loop {
             steps += 1;
             if steps > LIMIT || name.len() > LIMIT {
@@ -231,10 +232,7 @@ pub(super) fn rename(
                 return Err(Stop::Tell(2, why));
             }
             if !rule.rewrite {
-                hit = !rule.existing || exists(&name);
-                break;
-            }
-            if rule.existing && rule.repeat.is_none() && !exists(&whole) {
+                hit = true;
                 break;
             }
             from = if rule.repeat == Some(Repeat::Rest) {
@@ -248,6 +246,11 @@ pub(super) fn rename(
             if rule.repeat.is_none() {
                 break;
             }
+        }
+        // Every match is replaced before the look at the files, and no file undoes it all.
+        if let Some(before) = before.filter(|_| hit && !exists(&name)) {
+            tell(&format!("rule {number}: no file has this name"), &name);
+            (name, hit) = (before, false);
         }
         if hit && rule.exit {
             tell(&format!("rule {number}: exit"), &name);
@@ -274,7 +277,7 @@ mod tests {
             write: false,
             from: [127, 0, 0, 1].into(),
         };
-        let exists = |name: &[u8]| [&b"x"[..], b"sub/y"].contains(&name);
+        let exists = |name: &[u8]| [&b"x"[..], b"sub/y", b"c_d_e", b"c_d-e"].contains(&name);
         for (rules, name, made) in [
             (r"rg \\ /", r"\sub\y", "/sub/y"),
             (
@@ -302,7 +305,11 @@ mod tests {
             ("rgg ^a b", "aaa", "baa"),
             ("rge a b\nr b c", "aa", "bb"),
             ("rE ^sub/ ", "sub/y", "sub/y"),
-            ("rE ^sub/ ", "sub/x", "x"),
+            ("rE ^sub/ \nr x y", "sub/x", "x"),
+            ("rggE - _\nr _ -", "a-b", "a-b"),
+            ("rggE - _\nr _ -", "c-d-e", "c_d_e"),
+            ("E ^x$\nr ^x$ sub/y", "x", "x"),
+            ("E ^z$\nr ^z$ sub/y", "z", "sub/y"),
             ("eE ^x\nr ^x$ sub/y", "x", "x"),
             ("e~ ^/\nr ^ /sub", "/x", "/sub/x"),
             ("e~ ^/\nr ^ /sub", "y", "y"),

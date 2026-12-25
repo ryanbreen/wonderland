@@ -5,7 +5,7 @@ mod map;
 mod wire;
 
 use bu_opt::{Arg, Spec};
-use bu_sys::{accounts, process, Entry};
+use bu_sys::{accounts, process, socket, Entry};
 use exports::Exports;
 use std::{
     ffi::{CString, OsStr, OsString},
@@ -16,11 +16,11 @@ use std::{
         fd::{AsFd, OwnedFd},
         unix::{ffi::OsStrExt, net::UnixDatagram, process::CommandExt},
     },
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     thread::JoinHandle,
     time::Duration,
@@ -80,20 +80,43 @@ const INFO: u8 = 30;
 struct Log {
     verbose: u32,
     socket: Option<UnixDatagram>,
+    /// With --secure, the folder of the socket, which is outside of the new root, and the
+    /// name there. A log daemon that starts again has a new socket under that name.
+    place: Option<(Mutex<fs::File>, PathBuf)>,
     zone: bu_time::Zone,
 }
 impl Log {
-    fn open(verbose: u32) -> Self {
+    fn open(verbose: u32, secure: bool) -> Self {
         let socket = UnixDatagram::unbound().and_then(|socket| {
             socket.connect(bu_syslog::SOCKET)?;
             Ok(socket)
         });
         let zone = std::env::var("TZ").ok();
+        let place = || {
+            let named = PathBuf::from(bu_syslog::SOCKET);
+            let path = named.canonicalize().unwrap_or(named);
+            let folder = fs::File::open(path.parent()?).ok()?;
+            Some((Mutex::new(folder), path.file_name()?.into()))
+        };
         Self {
             verbose,
-            socket: socket.ok().filter(|_| !cfg!(target_os = "macos")),
+            place: if secure { place() } else { None },
+            socket: socket.ok(),
             zone: bu_time::Zone::load(zone.as_deref()).unwrap_or_else(|_| bu_time::Zone::utc()),
         }
+    }
+
+    /// Send a message to the socket that has the name of the log now.
+    fn anew(&self, message: &[u8]) -> io::Result<()> {
+        let Some((folder, name)) = &self.place else {
+            return bu_syslog::send(Path::new(bu_syslog::SOCKET), message);
+        };
+        // Nothing else here uses the working directory: a request starts at an open folder.
+        let folder = folder.lock().unwrap_or_else(|e| e.into_inner());
+        bu_sys::change_directory(folder.as_fd())?;
+        let sent = bu_syslog::send(name, message);
+        std::env::set_current_dir("/")?;
+        sent
     }
 
     fn write(&self, priority: u8, text: &[u8]) {
@@ -103,11 +126,11 @@ impl Log {
             .iter()
             .map(|b| if b.is_ascii_control() { b'?' } else { *b })
             .collect();
-        let Some(socket) = &self.socket else {
+        if cfg!(target_os = "macos") {
             let tag = format!("tftpd[{pid}]");
             let _ = bu_syslog::local(priority, tag.as_bytes(), &body);
             return;
-        };
+        }
         let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         let seconds = clock.map_or(0, |t| t.as_secs() as i64);
         let stamp = bu_time::Timestamp::new(seconds, 0)
@@ -121,7 +144,11 @@ impl Log {
             pid: pid.as_bytes(),
             modern: false,
         };
-        let _ = socket.send(&message.encode(&body));
+        let text = message.encode(&body);
+        let sent = self.socket.as_ref().map(|socket| socket.send(&text));
+        if !matches!(sent, Some(Ok(_))) {
+            let _ = self.anew(&text);
+        }
     }
 }
 
@@ -175,7 +202,7 @@ fn open_exports(
     paths: &[&OsStr],
     user: Option<&OsStr>,
     secure: bool,
-) -> io::Result<Vec<(std::path::PathBuf, fs::File)>> {
+) -> io::Result<Vec<(PathBuf, fs::File)>> {
     let account = if bu_sys::user_ids().1 == 0 {
         let name = user.unwrap_or(OsStr::new("nobody"));
         let missing = || logged(NO_USER, format!("no user {}", name.display()));
@@ -213,6 +240,17 @@ fn open_exports(
         directories.push((name.to_owned(), dir));
     }
     Ok(directories)
+}
+
+/// A socket at an address. One for IPv6 leaves IPv4 to others, as that of the reference does,
+/// unless `both` says that a client of it has an IPv4 address in the form of IPv6.
+fn bound(address: SocketAddr, both: bool) -> io::Result<UdpSocket> {
+    let socket = socket::create(address, socket::Kind::Datagram)?;
+    if address.is_ipv6() {
+        socket::set(socket.as_fd(), socket::Setting::OnlySix, i32::from(!both))?;
+    }
+    socket::set_local(socket.as_fd(), address)?;
+    Ok(socket.into())
 }
 
 fn inherited() -> io::Result<UdpSocket> {
@@ -406,7 +444,7 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
         inherited()?
     } else {
         let address = listening(address, only)?;
-        UdpSocket::bind(address).map_err(|e| {
+        bound(address, false).map_err(|e| {
             let why = bu_diag::file_error(&e);
             logged(NO_INPUT, format!("cannot listen on {address}: {why}"))
         })?
@@ -425,16 +463,21 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
         child.spawn()?;
         return Ok(());
     }
-    let log = Log::open(verbose);
+    let log = Log::open(verbose, secure);
+    let mut unwritten = None;
     if let Some(path) = value("pidfile").filter(|_| standalone) {
         if let Err(e) = fs::write(path, format!("{}\n", std::process::id())) {
             let (shown, why) = (path.display(), bu_diag::file_error(&e));
             let text = format!("cannot open pid file '{shown}' for writing: {why}");
-            log.write(ERROR, text.as_bytes());
+            unwritten = Some(text);
         }
     }
     let local = listener.local_addr()?;
     let directories = open_exports(&parsed.operands, value("user"), secure)?;
+    // A message can change the working directory, from which a folder can have its name.
+    if let Some(text) = unwritten {
+        log.write(ERROR, text.as_bytes());
+    }
     let (create, permissive) = (has("create"), has("permissive"));
     // New files are for everybody, unless the options say otherwise.
     if let Some(mask) = umask.or((create && !permissive).then_some(0)) {
@@ -480,11 +523,13 @@ fn run(args: &[OsString], parsed: bu_opt::Parsed<'_>) -> io::Result<()> {
             });
         }
         if !standalone {
-            let idle = i32::try_from(idle * 1000).unwrap_or(i32::MAX);
+            let mut idle = i32::try_from(idle * 1000).unwrap_or(i32::MAX);
             while !bu_sys::terminal::poll_inputs(&[listener.as_fd()], idle)?[0] {
                 if workers.iter().all(|w| w.thread.is_finished()) {
                     return Ok(());
                 }
+                // Without a time to wait, look for the end of the transfers now and then.
+                idle = idle.max(100);
             }
         }
     }

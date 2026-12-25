@@ -1,5 +1,6 @@
 //! RFC 1350 packets with RFC 2347, 2348, and 2349 negotiation.
 use super::{
+    bound,
     map::{rename, Asked},
     Service, INFO, NOTICE,
 };
@@ -7,7 +8,7 @@ use std::{
     ffi::OsString,
     fs::File,
     io::{self, Read, Write},
-    net::{SocketAddr, UdpSocket},
+    net::{IpAddr, SocketAddr, UdpSocket},
     os::fd::AsFd,
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
@@ -385,15 +386,21 @@ impl Transfer<'_> {
 }
 
 /// A socket for one transfer, from the range of --port-range if there is one.
-fn bind(mut local: SocketAddr, ports: Option<(u16, u16)>) -> io::Result<UdpSocket> {
+fn bind(
+    mut local: SocketAddr,
+    peer: SocketAddr,
+    ports: Option<(u16, u16)>,
+) -> io::Result<UdpSocket> {
+    // A listener from inetd can take IPv4 too.
+    let both = matches!(peer.ip(), IpAddr::V6(ip) if ip.to_ipv4_mapped().is_some());
     let Some((low, high)) = ports else {
         local.set_port(0);
-        return UdpSocket::bind(local);
+        return bound(local, both);
     };
     let mut result = Err(io::ErrorKind::AddrInUse.into());
     for port in low..=high {
         local.set_port(port);
-        result = UdpSocket::bind(local);
+        result = bound(local, both);
         if !matches!(&result, Err(e) if e.kind() == io::ErrorKind::AddrInUse) {
             break;
         }
@@ -447,7 +454,7 @@ pub(super) fn serve(
     let mut transfer = Transfer {
         pending: std::cell::Cell::new(Some(claim)),
         cancel,
-        socket: bind(local, service.ports)?,
+        socket: bind(local, peer, service.ports)?,
         peer,
         timeout: service.limits.wait,
     };
