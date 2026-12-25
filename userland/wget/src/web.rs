@@ -28,47 +28,54 @@ fn covered(text: &[u8], read: impl Fn(&[u8]) -> Result<Url>) -> Result<Url> {
     Ok(url)
 }
 /// Read a URL as a person writes it: a name without a scheme is HTTP. The
-/// error has no period.
-pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, &'static str> {
-    let shown = String::from_utf8_lossy(text);
+/// error starts with the URL, and has no period.
+pub(super) fn address(text: &[u8], opt: &Options) -> std::result::Result<Url, String> {
+    let wrong = |text: &[u8], reason| Err(format!("{}: {reason}", masked(text)));
     let mut full = text.to_vec();
-    match text.windows(3).position(|w| w == b"://") {
-        Some(at) => {
-            if !spoken(&text[..at]) {
-                return Err("Unsupported scheme");
-            }
-        }
-        None => {
-            let (_, port) = split(split(text, b'/').0, b':');
-            let word = !port.iter().all(u8::is_ascii_digit);
-            if text.is_empty() || text.starts_with(b"/") || word && !text.contains(&b'@') {
-                return Err("Scheme missing");
-            }
-            full = [b"http://", text].concat();
-            opt.note(format_args!("Prepended http:// to '{shown}'\n"));
-        }
+    let slashes = text.windows(3).position(|w| w == b"://");
+    let place = split(text, b'/').0;
+    let (name, port) = split(place, b':');
+    let host = name.len() == place.len() || !port.is_empty() && port.iter().all(u8::is_ascii_digit);
+    // An address for mail looks like a login at a host.
+    let login = text.contains(&b'@') && !name.eq_ignore_ascii_case(b"mailto");
+    if slashes.is_none() && (host || login) {
+        full = [b"http://", text].concat();
+        opt.note(format_args!("Prepended http:// to '{}'\n", masked(text)));
+    } else if slashes.is_none_or(|at| !spoken(&text[..at])) {
+        let letter = |b: &u8| b.is_ascii_alphanumeric() || b"+-".contains(b);
+        return match !name.is_empty() && name.iter().all(letter) {
+            true => wrong(text, "Unsupported scheme"),
+            false => wrong(text, "Scheme missing"),
+        };
     }
-    let full = letters::spelled(&full, opt);
-    covered(&full, Url::parse).map_err(|_| {
-        let rest = full
-            .windows(3)
-            .position(|w| w == b"://")
-            .map_or(0, |at| at + 3);
-        let place = full[rest..].split(|b| b"/?#".contains(b)).next();
-        let place = place.unwrap_or_default();
-        let host = place.rsplit(|b| *b == b'@').next().unwrap_or_default();
-        let end = host.iter().rposition(|b| *b == b']').map_or(0, |at| at + 1);
-        let (name, port) = split(&host[end..], b':');
-        if host[..end].len() + name.len() == 0 {
-            "Invalid host name"
-        } else if !port.is_empty()
-            && !std::str::from_utf8(port).is_ok_and(|p| p.parse::<u16>().is_ok())
-        {
-            "Bad port number"
-        } else {
-            "Invalid host name"
+    let spelled = letters::spelled(&full, opt);
+    covered(&spelled, Url::parse).or_else(|_| wrong(&full, flaw(&spelled)))
+}
+/// Why a URL with a scheme is none.
+fn flaw(url: &[u8]) -> &'static str {
+    let rest = url.windows(3).position(|w| w == b"://");
+    let rest = &url[rest.map_or(0, |at| at + 3)..];
+    let place = rest.split(|b| b"/?#".contains(b)).next();
+    let place = place.unwrap_or_default();
+    let host = place.rsplit(|b| *b == b'@').next().unwrap_or_default();
+    let (name, port) = if let Some(inner) = host.strip_prefix(b"[") {
+        let Some(end) = inner.iter().position(|b| *b == b']') else {
+            return "Unterminated IPv6 numeric address";
+        };
+        let number = std::str::from_utf8(&inner[..end]).unwrap_or_default();
+        if number.parse::<std::net::Ipv6Addr>().is_err() {
+            return "Invalid IPv6 numeric address";
         }
-    })
+        (&inner[..end], split(&inner[end + 1..], b':').1)
+    } else {
+        split(host, b':')
+    };
+    let number = std::str::from_utf8(port).ok();
+    let fits = port.is_empty() || number.is_some_and(|port| port.parse::<u16>().is_ok());
+    match name.is_empty() || fits {
+        true => "Invalid host name",
+        false => "Bad port number",
+    }
 }
 /// Follow a reference. The scheme decides what the error is about. One that
 /// has something else than a scheme before its colon is a path.
@@ -1097,9 +1104,12 @@ impl<'a> Fetch<'_, '_, 'a> {
             }
         };
         input.keep();
-        self.job.received = self.job.received.saturating_add(wire);
+        if fine {
+            self.job.received = self.job.received.saturating_add(wire);
+        }
         self.target.stamp(self.job, time);
         if !fine {
+            self.opt.brief(format_args!("{}:\n", show(&self.url)));
             self.error(status, &text);
             return Err(told(8));
         }

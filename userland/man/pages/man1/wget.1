@@ -80,6 +80,16 @@ Go on without the terminal. Messages go to wget\-log unless
 or
 .B \-a
 names another file.
+.IP
+A run on a terminal also goes on when the terminal closes, which sends SIGHUP,
+or when it gets SIGUSR1. Its messages go to wget\-log from then on, with the last
+24 lines of those before. The same holds for a job of a shell in the background,
+until it is in the foreground again. With
+.BR \-o ,
+.BR \-a ,
+or
+.B \-q
+no such file is made. If there cannot be one, the messages stay where they are.
 .TP
 .BI "\-e, \-\-execute=" LINE
 Take LINE as one of a settings file, after all of them.
@@ -483,7 +493,8 @@ When a page shares its name with a directory, as /docs and /docs/intro do,
 store the page as docs/index.html. If the download already stored another
 page there, add the first free number, as in docs/index.html.1. This never
 replaces a file, so a later run stores that page under another number.
-Only pages of the current download move out of the way of a directory.
+Only pages of the current download move out of the way of a directory. Any other
+file there stays and is an error, where GNU wget can remove it.
 .TP
 .BI "\-l, \-\-level=" DEPTH
 Follow links to DEPTH instead of five. Use 0 or inf for no limit.

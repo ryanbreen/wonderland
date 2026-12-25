@@ -318,8 +318,7 @@ impl<'a> Job<'a> {
         let mut url = match web::address(raw, opt) {
             Ok(url) => url,
             Err(text) => {
-                let raw = masked(raw);
-                opt.note(format_args!("{raw}: {text}.\n"));
+                opt.note(format_args!("{text}.\n"));
                 self.note(1);
                 return Ok(());
             }
@@ -564,8 +563,7 @@ impl<'a> Job<'a> {
                 match whole.map_or_else(|| web::address(&line, opt), Ok) {
                     Ok(url) => found.push(url),
                     Err(text) => {
-                        let url = masked(&line);
-                        opt.note(format_args!("{place}: Invalid URL {url}: {text}\n"));
+                        opt.note(format_args!("{place}: Invalid URL {text}\n"));
                         self.note(1);
                     }
                 }
@@ -588,7 +586,7 @@ impl<'a> Job<'a> {
         let url = match web::address(name, self.opt) {
             Ok(url) => url,
             Err(text) => {
-                self.opt.note(format_args!("{}: {text}.\n", masked(name)));
+                self.opt.note(format_args!("{text}.\n"));
                 self.note(1);
                 return None;
             }
@@ -678,7 +676,8 @@ impl<'a> Job<'a> {
         if opt.spider && opt.recursive {
             self.report_broken();
         }
-        if (many || opt.input.is_some()) && self.files > 0 {
+        // Empty files alone are not worth a sum.
+        if (many || opt.input.is_some()) && self.received > 0 {
             self.total(begun.elapsed());
         }
         if let Some(name) = opt.save_cookies.as_ref().filter(|_| !opt.no_cookies) {
@@ -873,6 +872,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
+    }
+    if let Err(e) = opt.log.outlive_the_terminal() {
+        eprintln!("wget: {}", bu_inet::reason(&e));
+        return ExitCode::FAILURE;
     }
     opt.settle();
     for arg in &argv {
