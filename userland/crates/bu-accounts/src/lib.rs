@@ -20,4 +20,4 @@ mod way;
 pub use carry::mounted_in;
 pub use home::*;
 pub use store::*;
-pub use way::{find_home, home_in_use, home_path, is_root, own_home, Found};
+pub use way::{find_home, home_in_use, home_path, is_root, own_home, reach_home, Found};

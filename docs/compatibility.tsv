@@ -49,7 +49,7 @@ cat	GNU Coreutils	9.7	coreutils 9.7-3	13	https://ftp.gnu.org/gnu/coreutils/	unkn
 catman	man-db	2.13.1	man-db 2.13.1-1	8	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
 cfdisk	util-linux	2.41.5	fdisk 2.41.5-0+deb13u1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	fdisk 2.41.5-0+deb13u1	same
 chacl	acl	2.3.2	acl 2.3.2-2+b1	24	https://download.savannah.nongnu.org/releases/acl/	unknown	0	none	2.3.2	acl 2.3.2-2+b1	same
-chage	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	3	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
+chage	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	4	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
 chattr	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	12	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 chcon	GNU Coreutils	9.7	coreutils 9.7-3	29	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 3 (unknown); macos 3 (unknown)	9.7	coreutils 9.7-3	same
 chcpu	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	23	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
@@ -271,7 +271,7 @@ lsfd	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	20	https://www.kernel.o
 lsipc	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	10	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	3	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsirq	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	2	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 lslocks	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
-lslogins	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	32	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
+lslogins	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	38	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsmem	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	58	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsns	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	24	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 lsof	lsof	4.99.4	lsof 4.99.4+dfsg-2	17	https://github.com/lsof-org/lsof/releases	unknown	0	none	4.99.4	lsof 4.99.4+dfsg-2	same
@@ -551,7 +551,7 @@ view	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	4	https://github.com/vim/vim/tags	unk
 vigr	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	not compared
 vipw	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	not compared
 visudo	sudo	1.9.16p2	sudo 1.9.16p2-3+deb13u9	25	https://www.sudo.ws/releases/stable/	unknown	0	none	1.9.16p2	sudo 1.9.16p2-3+deb13u9	same
-vlock	vlock	2.2.2	vlock 2.2.2-12+b1	2	https://tracker.debian.org/pkg/vlock	unknown	0	none	2.2.2	vlock 2.2.2-12+b1	same
+vlock	vlock	2.2.2	vlock 2.2.2-12+b1	3	https://tracker.debian.org/pkg/vlock	unknown	0	none	2.2.2	vlock 2.2.2-12+b1	same
 vmstat	procps	4.0.4	procps 2:4.0.4-9	6	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 w	procps	4.0.4	procps 2:4.0.4-9	2	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 waitpid	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	19	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same

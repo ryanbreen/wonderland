@@ -1,7 +1,7 @@
 //! lslogins(1). Only derive status from protected fields. Never print them.
 use super::*;
 use bu_utmp as ut;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// The columns, and what the report on one account calls them.
 const COLUMNS: &[(&str, &str)] = &[
@@ -307,24 +307,6 @@ fn numbers_of_users() {
     }
 }
 
-fn escaped(value: &[u8], quoted: bool) -> Vec<u8> {
-    let mut out = Vec::new();
-    for &b in value {
-        if b.is_ascii_control()
-            || if quoted {
-                matches!(b, b'"' | b'\\')
-            } else {
-                b == b' '
-            }
-        {
-            write!(out, "\\x{b:02x}").unwrap();
-        } else {
-            out.push(b)
-        }
-    }
-    out
-}
-
 /// The end of the report on one account.
 const LOGS: &[u8] = b"\nLast logs:\n\n";
 
@@ -332,15 +314,30 @@ fn wrote(e: io::Error) -> String {
     format!("write error: {}", ioerr(e))
 }
 
+/// Anybody can choose the comment of an account. So no cell moves the cursor, ends
+/// early, or makes a shell that reads an assignment run a command.
 fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()> {
     let mut out = bu_sys::stdout();
+    let assignments = a.has("export") || a.has("newline");
+    let raw = a.has("raw") || a.has("print0");
+    let aligned = !assignments && !raw && !a.has("colon-separate");
+    let special: &[u8] = match (assignments, aligned) {
+        (true, _) => b"\\\"$`",
+        (_, true) => b"",
+        _ => b" \\",
+    };
+    let shown = |cell: &Vec<u8>| match detail {
+        true => cell.clone(),
+        false => bu_table::escape(cell, special),
+    };
+    let rows: Vec<Row> = rows.iter().map(|row| row.iter().map(shown).collect()).collect();
     let mut widths: Vec<_> = cols
         .iter()
         .map(|s| if a.has("noheadings") { 0 } else { s.len() })
         .collect();
-    for row in rows {
+    for row in &rows {
         for (w, v) in widths.iter_mut().zip(row) {
-            *w = (*w).max(v.len())
+            *w = (*w).max(bu_table::width(v))
         }
     }
     let heading: Row = cols
@@ -353,10 +350,8 @@ fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()>
             }
         })
         .collect();
-    let assignments = a.has("export") || a.has("newline");
     let show_head = !rows.is_empty() && !a.has("noheadings") && !assignments && !detail;
-    let aligned = !assignments && !a.has("raw") && !a.has("colon-separate");
-    for row in show_head.then_some(&heading).into_iter().chain(rows) {
+    for row in show_head.then_some(&heading).into_iter().chain(&rows) {
         let mut line = vec![];
         for (i, v) in row.iter().enumerate() {
             if detail {
@@ -396,15 +391,14 @@ fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()>
             if assignments {
                 line.extend_from_slice(&heading[i]);
                 line.extend_from_slice(b"=\"");
-                line.extend(escaped(v, true));
+                line.extend(v);
                 line.push(b'"');
-            } else if a.has("raw") {
-                line.extend(escaped(v, false))
-            } else if aligned && right(cols[i]) {
-                line.resize(line.len() + widths[i] - v.len(), b' ');
+            } else if aligned && right(cols[i]) && !(v.is_empty() && i + 1 == cols.len()) {
+                line.resize(line.len() + widths[i] - bu_table::width(v), b' ');
                 line.extend(v)
             } else if aligned && i + 1 < cols.len() {
-                ut::column(&mut line, v, widths[i])
+                line.extend(v);
+                line.resize(line.len() + widths[i] - bu_table::width(v), b' ')
             } else {
                 line.extend(v)
             }
@@ -476,6 +470,8 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     let date = |s| written(&zone, s, "%Y-%m-%dT%H:%M:%S%:z");
     let groups = table(root, "group", 4)?;
     let shadow = table(root, "shadow", 9)?;
+    // The first entry of a name counts.
+    let secrets: HashMap<_, _> = shadow.iter().rev().map(|row| (&row[0], row)).collect();
     let history_ok = |names: &[&str]| cols.iter().any(|s| names.contains(s));
     let last = history_ok(&["LAST-LOGIN", "LAST-TTY", "LAST-HOSTNAME"]);
     let success = history(
@@ -512,6 +508,7 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
         None => index(&users, key),
     };
     let chosen: Option<Vec<_>> = match (detail, a.get("logins")) {
+        // One account has a report of its own, whatever -l and -g list.
         (Some(user), _) => Some(chosen(user).into_iter().collect()),
         (None, Some(list)) => Some(list.split(|b| *b == b',').filter_map(chosen).collect()),
         (None, None) => None,
@@ -528,7 +525,9 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     users.sort_by_key(|(_, r)| parse::id(&r[2]));
     let mut rows = Vec::new();
     let flag = |yes| if yes { b"1".to_vec() } else { b"0".to_vec() };
-    let defs = if a.has("system-accs") || a.has("user-accs") {
+    // Both together are every account, as neither is.
+    let one_kind = a.has("system-accs") != a.has("user-accs");
+    let defs = if one_kind {
         let mut config = edit::Defaults::default();
         match fs::read(root.join("etc/login.defs")) {
             Ok(data) => config.parse(&data),
@@ -542,7 +541,7 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     for (at, u) in users {
         let login = &u[0];
         let uid = number(&u[2])?;
-        if a.has("user-accs") || a.has("system-accs") {
+        if one_kind {
             let regular = uid == 0
                 || (defs.number("UID_MIN", 1000)?..=defs.number("UID_MAX", 60000)?).contains(&uid);
             let system = (defs.number("SYS_UID_MIN", 101)?..=defs.number("SYS_UID_MAX", 999)?)
@@ -551,11 +550,12 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
                 continue;
             }
         }
-        if chosen.as_ref().is_some_and(|chosen| !chosen.contains(&at)) {
-            continue;
-        }
         let explicit = |g: &Row| members(&g[3]).any(|v| v == login);
-        if a.has("groups") && !groups.iter().any(|g| explicit(g) && wanted_group(g)) {
+        let named = chosen.as_ref().map(|chosen| chosen.contains(&at));
+        let listed = a.has("groups") && detail.is_none();
+        let member = || listed && groups.iter().any(|g| explicit(g) && wanted_group(g));
+        // -l and -g each add accounts.
+        if (named.is_some() || listed) && named != Some(true) && !member() {
             continue;
         }
         let supp = |field: usize| {
@@ -567,11 +567,8 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
             }
             own.join(&b',')
         };
-        let age = |i: usize| {
-            index(&shadow, login)
-                .map(|n| shadow[n][i].as_slice())
-                .unwrap_or_default()
-        };
+        let secret = secrets.get(login).copied();
+        let age = |i: usize| secret.map(|row| row[i].as_slice()).unwrap_or_default();
         let password = Password::new(age(1));
         let hist = success.get(login);
         let fail = failed.get(login);
@@ -601,7 +598,7 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
                     parse::absolute(&u[5])
                         && root.join(path(&u[5][1..])).join(".hushlogin").is_file(),
                 ),
-                "PWD-LOCK" | "PWD-EMPTY" | "PWD-DENY" if index(&shadow, login).is_none() => vec![],
+                "PWD-LOCK" | "PWD-EMPTY" | "PWD-DENY" if secret.is_none() => vec![],
                 "PWD-LOCK" => flag(password.locked),
                 "PWD-EMPTY" => flag(password.empty),
                 "PWD-DENY" => flag(password.denied),

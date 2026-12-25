@@ -4,13 +4,13 @@ chsh \- Select a login shell
 .SH SYNOPSIS
 .B chsh [OPTIONS] [LOGIN]
 .SH DESCRIPTION
-Ordinary callers must authenticate and both shells must appear in /etc/shells. Root may set any absolute path, and gets a warning when it is not listed there, or is not a program.
+Ordinary callers must authenticate with their password. A static build cannot check a password with the yescrypt hash ($y$) that Debian's passwd writes, and refuses it. passwd(5) says which hashes the builds check. For them both shells must appear in /etc/shells. Root may set any absolute path, and gets a warning when it is not listed there, or is not a program.
 Root may also set an empty path, which means /bin/sh.
 The original lets root set a relative path, which login programs would look for in the home directory. This chsh refuses it.
 .PP
 Without \-s, chsh shows the present shell, and asks for another.
 An empty line keeps the present one, and a line of blanks clears it.
-Database files are limited to 1 MiB. Only a process without elevated IDs may select an offline tree.
+Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP
 .B \-s, \-\-shell PATH

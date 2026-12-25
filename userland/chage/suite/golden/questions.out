@@ -1,0 +1,4 @@
+Changing the aging information for test
+Enter the new value, or press ENTER for the default
+
+	Minimum Password Age [0]: 	Maximum Password Age [90]: 	Last Password Change (YYYY-MM-DD) [2019-04-14]: 	Password Expiration Warning [7]: 	Password Inactive [2]: 	Account Expiration Date (YYYY-MM-DD) [-1]: 

@@ -1,31 +1,34 @@
 use super::*;
 use std::{os::unix::process::CommandExt, process::Command};
 
-pub(super) fn protected(db: &mut Db) -> &mut Table {
+/// The rows of gshadow(5), which start with what group(5) has if there is no such file.
+pub(crate) fn protected(db: &mut Db) -> &mut Table {
+    let password = |g: &Row| if g[1] == b"x" { b"!".to_vec() } else { g[1].clone() };
     db.secrets.get_or_insert_with(|| {
         db.groups
             .iter()
-            .map(|g| vec![g[0].clone(), b"!".to_vec(), vec![], g[3].clone()])
+            .map(|g| vec![g[0].clone(), password(g), vec![], g[3].clone()])
             .collect()
     })
 }
 fn checked_list(users: &Table, value: &[u8]) -> Result<Vec<u8>> {
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = Vec::new();
     if !value.is_empty() {
         for member in value.split(|b| *b == b',') {
             user_row(users, name(member)?)?;
-            if !seen.insert(member) {
-                return Err("duplicate member".into());
+            if !seen.contains(&member) {
+                seen.push(member);
             }
         }
     }
-    Ok(value.to_vec())
+    Ok(seen.join(&b','))
 }
 
 pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()> {
     let i = index(&db.groups, group)
         .ok_or_else(|| Kind::Missing.with(format!("group '{}' does not exist in /etc/group", shown(group))))?;
-    let j = lookup(protected(db), group)?;
+    let bare = db.secrets.is_none();
+    let j = db.group_secret(group)?;
     let lists = a.has("administrators") || a.has("members");
     let modes = ["add", "delete", "remove-password", "restrict"]
         .iter()
@@ -39,44 +42,49 @@ pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()
         let login = &caller(db, uid)?[0];
         let admins = &db.secrets.as_ref().ok_or("missing gshadow")?[j][2];
         if lists || !members(admins).any(|m| m == login) {
-            return Err("group administrator required".into());
+            return Err(denied("gpasswd"));
         }
     }
+    let list = &mut db.groups[i][3];
     let secret = &mut db.secrets.as_mut().ok_or("missing gshadow")?[j];
     if let Some(v) = a.get("administrators") {
         secret[2] = checked_list(&db.users, v)?;
     }
     if let Some(v) = a.get("members") {
-        secret[3] = checked_list(&db.users, v)?;
+        *list = checked_list(&db.users, v)?;
+        secret[3].clone_from(list);
     }
     if let Some(v) = a.get("add").or(a.get("delete")) {
-        user_row(&db.users, name(v)?)?;
-        let mut current: Vec<_> = members(&secret[3]).collect();
-        if a.has("delete") {
-            if !current.contains(&v) {
-                return Err(Kind::Missing.with(format!(
-                    "user '{}' is not a member of '{}'",
-                    shown(v),
-                    shown(group)
-                )));
-            }
-            current.retain(|m| *m != v)
-        } else if !current.contains(&v) {
-            current.push(v)
+        let known = members(list).chain(members(&secret[3])).any(|m| m == v);
+        if a.has("delete") && !known {
+            return Err(Kind::Missing.with(format!(
+                "user '{}' is not a member of '{}'",
+                shown(v),
+                shown(group)
+            )));
         }
-        secret[3] = current.join(&b',');
+        // The name of an account that is gone can go too.
+        if a.has("add") {
+            user_row(&db.users, name(v)?)?;
+        }
+        for list in [list, &mut secret[3]] {
+            edit::update_list(list, v, Some(v), Some(a.has("add")));
+        }
     }
-    db.groups[i][3] = secret[3].clone();
-    if a.has("remove-password") {
-        secret[1].clear()
-    }
-    if a.has("restrict") {
-        secret[1] = b"!".to_vec()
-    }
-    if modes == 0 {
-        secret[1] = passwords::new_password(1)?
-    }
-    Ok(())
+    let hash = if a.has("remove-password") {
+        vec![]
+    } else if a.has("restrict") {
+        b"!".to_vec()
+    } else if modes == 0 {
+        passwords::new_password(1, None, &mut passwords::answer)?
+    } else {
+        // The members alone are no reason for a new gshadow(5).
+        if bare && !a.has("administrators") {
+            db.secrets = None;
+        }
+        return Ok(());
+    };
+    db.set_group_password(group, &hash)
 }
 
 fn operands<'a>(a: &'a Args) -> (bool, &'a [&'a OsStr]) {
@@ -146,13 +154,12 @@ pub(super) fn enter(a: &Args, uid: u32, sg: Option<(&OsStr, Option<&[u8]>)>) -> 
     let protected = db
         .secrets
         .as_ref()
-        .map(|s| lookup(s, &group[0]).map(|i| &s[i]))
-        .transpose()?;
+        .and_then(|s| index(s, &group[0]).map(|i| &s[i]));
     let member = group[2] == user[3]
         || members(&group[3]).any(|m| m == user[0])
         || protected.is_some_and(|s| members(&s[2]).any(|m| m == user[0]));
     let hash = protected.map_or(&[][..], |s| s[1].as_slice());
-    let empty = db.passwords[lookup(&db.passwords, &user[0])?][1].is_empty();
+    let empty = db.hash(user).is_empty();
     let secured = bu_crypt::is_hash(hash);
     if uid != 0 && (!member || empty && secured) {
         if !secured {

@@ -18,6 +18,7 @@ the policy's editor setting.
   -p, --prompt=PROMPT          ask with PROMPT; %H, %h, %p, %U, %u, and %% are
                                  replaced
   -S, --stdin                  read the password from standard input
+  -A, --askpass                let the program in SUDO_ASKPASS ask for the password
   -B, --bell                   ring the bell with the prompt
   -h, --help                   show this help and exit
   -V, --version                show version information and exit
