@@ -54,13 +54,17 @@ pub struct Place<'a> {
     pub path: &'a Path,
     /// Where to ask for its attributes. Two files can have one name, in two processes.
     pub at: &'a Path,
-    /// The number of the mount, which descriptors alone have.
+    /// The number of the mount, which proc(5) gives for descriptors alone.
     pub mount: Option<u64>,
     /// The device of the file system, which mapped files have.
     pub device: Option<(u64, u64)>,
 }
 /// How to ask a file system for the attributes of a file.
 pub trait Care {
+    /// The number of the mount of a file that has no descriptor, if that is worth a question.
+    fn number(&self, _place: &Place) -> Option<u64> {
+        None
+    }
     /// Whether to leave a file alone, because its file system may not answer.
     fn spare(&self, place: &Place) -> bool;
     /// stat(2) of a file that is not spared.
@@ -93,12 +97,17 @@ pub struct File {
     pub links: Option<u64>,
     /// proc_pid_fdinfo(5), empty where there is none.
     pub info: Vec<u8>,
+    /// The number of the mount that it is on, where something tells.
+    pub mount: Option<u64>,
     pub access: u8,
     /// Whether the file's attributes were left alone.
     pub spared: bool,
     /// The device of the file system it belongs to, for a caller that knows it from
     /// elsewhere to fill in.
     pub system: Option<(u64, u64)>,
+    /// The file that a UNIX domain socket is bound to, and whether that is certain, for a
+    /// caller that asks `Sockets::bound` to fill in.
+    pub bound: Option<(Id, bool)>,
     /// The socket itself, where the descriptor's record holds its addresses.
     socket: Option<net::Socket>,
 }
@@ -151,6 +160,8 @@ impl File {
             pos: None,
             links,
             info: Vec::new(),
+            mount: None,
+            bound: None,
             access,
             spared: false,
             system: None,
@@ -162,7 +173,7 @@ impl File {
         Place {
             path: &self.path,
             at: &self.path,
-            mount: mount(&self.info),
+            mount: self.mount,
             device: self.id.map(|id| id.device),
         }
     }
@@ -286,19 +297,21 @@ pub fn files_with(p: &Proc, pid: u32, care: &dyn Care) -> Vec<File> {
                     true => path.clone(),
                     false => dir.join(name),
                 };
-                let place = Place {
+                let mut place = Place {
                     path: &path,
                     at: &at,
                     mount: None,
                     device: None,
                 };
+                place.mount = care.number(&place);
+                let number = place.mount;
                 let ask = !care.spare(&place) && (!p.native() || path.is_absolute());
                 let meta = ask.then(|| care.stat(&place)).flatten();
                 let meta = meta.filter(|file| p.is_same(&link, file));
                 // A question without an answer changes what is spared.
                 let spared = care.spare(&place);
                 let mut file = File::new(fd.into(), path, meta, access);
-                file.spared = spared;
+                (file.spared, file.mount) = (spared, number);
                 if let (b'e', Some(id)) = (access, file.id) {
                     seen.insert(id);
                 }
@@ -370,6 +383,7 @@ pub fn files_with(p: &Proc, pid: u32, care: &dyn Care) -> Vec<File> {
         let mut file = File::new(n.to_string(), open.path, open.metadata, b'f');
         if let Some(info) = open.info {
             file.info(&info);
+            file.mount = mount(&info);
             file.info = info;
         }
         file.spared = care.spare(&Place {

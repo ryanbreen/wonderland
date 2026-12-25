@@ -4,8 +4,8 @@ mod network;
 use bu_holds::{
     escaped, files_with,
     mounts::{remote, space, Both, Mounts},
-    net::{Names, Protocol, Sockets},
-    patience::Patience,
+    net::{Names, Protocol, Sockets, View},
+    patience::{waits, Patience},
     uid, user, Care, File, Id, Place,
 };
 use bu_proc::{Proc, Stat};
@@ -45,9 +45,18 @@ enum Target {
 struct Name<'a> {
     label: Vec<u8>,
     target: Target,
+    /// Whether the target is what the name stands for, and not only what it seems to be.
+    sure: bool,
     /// The mount that a verbose report shows as a user.
     mount: Option<OsString>,
-    hits: Vec<(&'a Stat, HashSet<u8>)>,
+    hits: Vec<(&'a Stat, Uses)>,
+}
+/// The ways in which a process uses a target, and those of them that are certain. A report has
+/// them all, and a signal goes only to a process with a certain one.
+#[derive(Default)]
+struct Uses {
+    all: HashSet<u8>,
+    sure: HashSet<u8>,
 }
 /// An option that wants one more word, or the end of the run.
 enum Next {
@@ -184,6 +193,10 @@ struct Careful<'a> {
     wanted: Option<&'a HashSet<(u64, u64)>>,
 }
 impl Care for Careful<'_> {
+    fn number(&self, place: &Place) -> Option<u64> {
+        self.wanted?;
+        self.systems.patience.number(place, &self.mounts)
+    }
     /// The device of a file on a server is in the table of mounts. The server itself has to say
     /// more only of files that could be one of those to find.
     fn spare(&self, place: &Place) -> bool {
@@ -203,8 +216,15 @@ impl Care for Careful<'_> {
     }
 }
 impl Systems {
-    /// The files of a process, with the device of each that its file system was not asked about.
-    fn files(&self, p: &Proc, pid: u32, wanted: Option<&HashSet<(u64, u64)>>) -> Vec<File> {
+    /// The files of a process, with the device of each that its file system was not asked about,
+    /// and the file of each socket if one of `sockets` has an inode number that is asked for.
+    fn files(
+        &self,
+        p: &Proc,
+        pid: u32,
+        wanted: Option<&HashSet<(u64, u64)>>,
+        (sockets, bound): (&Sockets, &HashSet<u32>),
+    ) -> Vec<File> {
         let care = Careful {
             systems: self,
             mounts: Both::of(p, pid, &self.mounts, self.space.as_deref(), false),
@@ -214,6 +234,18 @@ impl Systems {
         for file in files.iter_mut().filter(|f| f.spared && f.id.is_none()) {
             let mount = care.mounts.find(&file.place(), &remote);
             file.system = mount.and_then(|m| m.device);
+        }
+        if !bound.is_empty() {
+            let view = View {
+                p,
+                pid,
+                care: &care,
+                patience: &self.patience,
+                mounts: &care.mounts,
+            };
+            for file in &mut files {
+                file.bound = sockets.bound(file, &view, &|inode| bound.contains(&inode));
+            }
         }
         files
     }
@@ -374,6 +406,8 @@ fn file<'a>(
         Some(Name {
             label: escaped(whole.as_os_str().as_bytes()),
             target: Target::System(vec![m.device?]),
+            // A name below it can be a link to somewhere else.
+            sure: whole == target,
             mount: Some(target.into()),
             hits: vec![],
         })
@@ -429,7 +463,7 @@ fn file<'a>(
         let of = |m: &&bu_mount::Mount| m.device == Some(own) || named(m);
         let mut devices = vec![own];
         let seen = table.iter().filter(|m| m.device != Some(own) && named(m));
-        devices.extend(seen.filter_map(|m| mounts.files_on(m)));
+        devices.extend(seen.filter_map(|m| mounts.files_on(m, &systems.patience)));
         let first = table.iter().find(of).map(|m| m.target.clone());
         (Target::System(devices), first)
     } else if mount {
@@ -441,6 +475,7 @@ fn file<'a>(
     Ok(Some(Name {
         label,
         target,
+        sure: true,
         mount,
         hits: vec![],
     }))
@@ -459,7 +494,7 @@ pub(super) fn run(
     let number = opts.signal.unwrap_or(SIGKILL);
     let mounts = Mounts::read(p, None);
     let mut patience = Patience::default();
-    patience.strays = mounts.strays(p);
+    patience.look(p, &mounts);
     let systems = Systems {
         mounts,
         space: space(p, "self"),
@@ -493,6 +528,7 @@ pub(super) fn run(
         targets.push(Name {
             label,
             target: Target::Network(query),
+            sure: true,
             mount: None,
             hits: vec![],
         });
@@ -517,51 +553,62 @@ pub(super) fn run(
         let _ = sockets.load_unix(p);
         sockets.load_files(p);
     }
-    let bound = |f: &File, pid: u32| {
-        let stat = |path: &Path| {
-            let found = systems.patience.name(fs::metadata, path, &systems.mounts);
-            found.ok()
-        };
-        sockets.bound(f, &p.process(pid).join("cwd"), stat)
-    };
-    let processes =
-        p.select(|s| s.pid != std::process::id() && s.pid > 0 && i32::try_from(s.pid).is_ok())?;
-    let uses = |held: &[File], pid: u32, target: &Target| {
-        held.iter()
-            .filter(|f| match target {
-                Target::Network(query) => sockets
-                    .lookup(f)
-                    .is_some_and(|socket| query.matches(socket)),
+    let own = |pid| pid == std::process::id() || waits(pid);
+    let processes = p.select(|s| !own(s.pid) && s.pid > 0 && i32::try_from(s.pid).is_ok())?;
+    let uses = |held: &[File], name: &Name| {
+        let mut uses = Uses::default();
+        for f in held {
+            // Whether it is the target, and whether something says so but a name or a guess.
+            let (found, sure) = match &name.target {
+                Target::Network(query) => {
+                    let socket = sockets.lookup(f);
+                    (socket.is_some_and(|socket| query.matches(socket)), true)
+                }
                 Target::System(devices) => {
                     let device = f.id.map(|id| id.device).or(f.system);
-                    device.is_some_and(|device| devices.contains(&device))
+                    // Without either, only its name says what it is on, and that can be the name
+                    // of what is mounted over it.
+                    let told = f.id.is_some() || f.mount.is_some();
+                    (device.is_some_and(|device| devices.contains(&device)), told)
                 }
-                Target::File(target, socket) => {
-                    f.id == Some(*target) || (*socket && bound(f, pid).contains(&Some(*target)))
-                }
-            })
-            .map(|f| f.access)
-            .collect::<HashSet<_>>()
+                Target::File(target, _) => match f.bound {
+                    Some((id, sure)) => (id == *target, sure),
+                    None => (f.id == Some(*target), true),
+                },
+            };
+            if found {
+                uses.all.insert(f.access);
+            }
+            if found && sure && name.sure {
+                uses.sure.insert(f.access);
+            }
+        }
+        uses
     };
     let mut wanted = None;
+    let mut bound = HashSet::new();
     for name in &targets {
         match &name.target {
-            Target::File(id, _) => {
+            Target::File(id, socket) => {
                 wanted.get_or_insert_with(HashSet::new).insert(id.device);
+                // As many of its bits as the kernel tells of a socket.
+                bound.extend(socket.then_some(id.inode as u32));
             }
-            Target::System(_) => {
-                wanted.get_or_insert_with(HashSet::new);
+            Target::System(devices) => {
+                let wanted = wanted.get_or_insert_with(HashSet::new);
+                // Only macOS and FreeBSD have no number of the mount that a file is on.
+                wanted.extend(devices.iter().filter(|_| p.native()));
             }
             Target::Network(_) => (),
         }
     }
-    let files = |pid: u32| systems.files(p, pid, wanted.as_ref());
+    let files = |pid: u32| systems.files(p, pid, wanted.as_ref(), (&sockets, &bound));
     for s in &processes {
         let held = files(s.pid);
         for name in &mut targets {
-            let access = uses(&held, s.pid, &name.target);
-            if !access.is_empty() {
-                name.hits.push((s, access));
+            let uses = uses(&held, name);
+            if !uses.all.is_empty() {
+                name.hits.push((s, uses));
             }
         }
     }
@@ -641,7 +688,7 @@ pub(super) fn run(
                 err.write_all(&escaped(mount.as_bytes()))?;
                 writeln!(err)?;
             }
-            for (s, access) in &name.hits {
+            for (s, Uses { all: access, .. }) in &name.hits {
                 let login = if opts.verbose || opts.user {
                     escaped(&user(p, uid(p, s.pid)))
                 } else {
@@ -685,7 +732,18 @@ pub(super) fn run(
             continue;
         }
         for (s, access) in &name.hits {
-            if (opts.writers && !access.contains(&b'F')) || signaled.contains(&s.pid) {
+            let chosen = |access: &HashSet<u8>| match opts.writers {
+                true => access.contains(&b'F'),
+                false => !access.is_empty(),
+            };
+            if !chosen(&access.all) || signaled.contains(&s.pid) {
+                continue;
+            }
+            if !chosen(&access.sure) {
+                write!(err, "fuser: process {} left alone: it may not use ", s.pid)?;
+                err.write_all(&name.label)?;
+                writeln!(err)?;
+                failed = true;
                 continue;
             }
             if opts.ask && !agreed(s.pid, input, err)? {
@@ -694,9 +752,7 @@ pub(super) fn run(
             signaled.insert(s.pid);
             // Look again immediately before kill(2): whether the process still uses the file,
             // open to write if that was asked for, and by its start in proc_pid_stat(5) whether it is still the same process.
-            let access = uses(&files(s.pid), s.pid, &name.target);
-            let same = !access.is_empty()
-                && (!opts.writers || access.contains(&b'F'))
+            let same = chosen(&uses(&files(s.pid), name).sure)
                 && s.field(22).is_some()
                 && p.stat(s.pid)
                     .is_ok_and(|now| now.pid == s.pid && now.field(22) == s.field(22));

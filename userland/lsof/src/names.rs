@@ -35,6 +35,7 @@ struct Target {
 pub struct Names {
     targets: Vec<Target>,
     objects: HashMap<Id, Vec<usize>>,
+    inodes: HashSet<u32>,
     devices: HashMap<(u64, u64), Vec<usize>>,
     pub spared: Spared,
 }
@@ -52,8 +53,12 @@ fn warn(err: &mut dyn Write, path: &Path, error: &io::Error) -> io::Result<()> {
 fn shown(path: &Path) -> String {
     String::from_utf8_lossy(&escaped(path.as_os_str().as_bytes())).into_owned()
 }
+/// The whole of a directory at once, as each part of it can take a server's time.
+fn entries(dir: PathBuf) -> io::Result<Vec<io::Result<fs::DirEntry>>> {
+    Ok(fs::read_dir(dir)?.collect())
+}
 /// A name with its symbolic links followed, and otherwise as it was given.
-fn resolved(path: &Path) -> PathBuf {
+fn resolved(path: &Path, spared: &Spared) -> PathBuf {
     let raw = path.as_os_str().as_bytes();
     let end = raw
         .iter()
@@ -67,7 +72,7 @@ fn resolved(path: &Path) -> PathBuf {
         let slashes = rest.iter().take_while(|&&b| b == b'/').count();
         let name = rest[slashes..].iter().take_while(|&&b| b != b'/').count();
         let next = [&done, &rest[..slashes + name]].concat();
-        match fs::read_link(OsStr::from_bytes(&next)) {
+        match spared.ask(fs::read_link, Path::new(OsStr::from_bytes(&next))) {
             Ok(to) if links < 40 => {
                 links += 1;
                 let to = to.as_os_str().as_bytes();
@@ -96,6 +101,15 @@ impl Names {
     }
     pub fn given(&self) -> bool {
         !self.targets.is_empty()
+    }
+    /// Whether a file with this inode number is asked for, of which only 32 bits count.
+    pub fn wants(&self, inode: u32) -> bool {
+        self.inodes.contains(&inode)
+    }
+    /// A name for a file by itself.
+    fn object(&mut self, id: Id, index: usize) {
+        self.inodes.insert(id.inode as u32);
+        self.objects.entry(id).or_default().push(index);
     }
     fn target(&mut self, path: &Path, shown: PathBuf, system: bool) -> usize {
         self.targets.push(Target {
@@ -144,7 +158,7 @@ impl Names {
                         .stat(Path::new(&mount.source))
                         .is_ok_and(|m| m.file_type().is_block_device() && m.rdev() == meta.rdev())
                 {
-                    devices.extend(mounts.files_on(mount));
+                    devices.extend(mounts.files_on(mount, &self.spared.patience));
                 }
             }
             devices.sort_unstable();
@@ -153,12 +167,12 @@ impl Names {
         if devices.is_empty() && kind == Some(true) {
             return refuse(format!("not a file system: {}", shown(path)));
         }
-        let index = self.target(path, resolved(path), !devices.is_empty());
+        let index = self.target(path, resolved(path, &self.spared), !devices.is_empty());
         for device in &devices {
             self.devices.entry(*device).or_default().push(index);
         }
         if devices.is_empty() || block {
-            self.objects.entry(id).or_default().push(index);
+            self.object(id, index);
         }
         Ok(true)
     }
@@ -189,12 +203,12 @@ impl Names {
         }
         let top = Id::of(&meta);
         let mut known = HashSet::from([top]);
-        let base = resolved(path);
+        let base = resolved(path, &self.spared);
         let index = self.target(path, base.clone(), false);
-        self.objects.entry(top).or_default().push(index);
+        self.object(top, index);
         let mut waiting = vec![(path.to_owned(), base)];
         while let Some((dir, base)) = waiting.pop() {
-            let entries = match fs::read_dir(&dir) {
+            let entries = match self.spared.ask(entries, &dir) {
                 Ok(entries) => entries,
                 Err(e) => {
                     problem(&dir, &e)?;
@@ -240,7 +254,7 @@ impl Names {
                 }
                 let shown = base.join(entry.file_name());
                 let index = self.target(&path, shown.clone(), false);
-                self.objects.entry(id).or_default().push(index);
+                self.object(id, index);
                 if meta.is_dir() && walk.all {
                     waiting.push((path, shown));
                 }
@@ -249,21 +263,22 @@ impl Names {
         Ok(())
     }
     /// The names that an open file answers to. A UNIX domain socket answers to those of the
-    /// file that it is bound to. `cwd` leads to the directory of its process.
-    pub fn hits(&self, file: &File, sockets: &Sockets, cwd: &Path) -> Vec<usize> {
+    /// file that it is bound to.
+    pub fn hits(&self, file: &File, sockets: &Sockets) -> Vec<usize> {
         let mut hits = Vec::new();
         if !self.given() {
             return hits;
         }
-        let ids = match sockets.lookup(file) {
-            None => [file.id, None],
-            Some(Socket::Unix { .. }) => sockets.bound(file, cwd, |path| self.stat(path).ok()),
+        let id = match sockets.lookup(file) {
+            None => file.id,
+            Some(Socket::Unix { .. }) => file.bound.map(|(id, _)| id),
             Some(_) => return hits,
         };
-        let second = ids[1].filter(|_| ids[0] != ids[1]);
-        for id in ids[0].into_iter().chain(second) {
-            hits.extend(self.objects.get(&id).into_iter().flatten());
-        }
+        hits.extend(
+            id.and_then(|id| self.objects.get(&id))
+                .into_iter()
+                .flatten(),
+        );
         if let (None, Some(id)) = (sockets.lookup(file), file.id) {
             hits.extend(self.devices.get(&id.device).into_iter().flatten());
         }

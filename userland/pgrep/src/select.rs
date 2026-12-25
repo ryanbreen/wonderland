@@ -365,19 +365,26 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
     {
         let pid = leader.pid;
         // proc_pid_environ(5): only the kernel decides access. An unreadable
-        // environment is unknown, even for inverse selection.
+        // environment is unknown, even for inverse selection. None is one without an end.
         let env_match = if filter.env.is_empty() {
-            true
+            Some(true)
         } else {
-            let Ok(data) = proc.text(format!("{pid}/environ")) else {
+            let Ok(data) = proc.whole_text(format!("{pid}/environ")) else {
                 continue;
             };
-            data.split(|&b| b == 0).any(|entry| {
-                let Some(eq) = entry.iter().position(|&b| b == b'=') else {
-                    return false;
-                };
-                filter.env.contains(&entry) || filter.env.contains(&&entry[..eq])
+            data.map(|data| {
+                data.split(|&b| b == 0).any(|entry| {
+                    let Some(eq) = entry.iter().position(|&b| b == b'=') else {
+                        return false;
+                    };
+                    filter.env.contains(&entry) || filter.env.contains(&&entry[..eq])
+                })
             })
+        };
+        // What is known in part can match by chance, so it is neither selected nor the
+        // opposite of it.
+        let unknown = |what| {
+            bu_sys::eprintln!("{name}: process {pid} left alone: its {what} are too long to read");
         };
         let candidates = if threads {
             let mut tasks = Vec::new();
@@ -394,9 +401,8 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
             vec![leader]
         };
         for row in candidates {
-            let mut selected = env_match && filter.accepts(proc, pid, &row);
-            let argv = if (selected && full) || has("list-full") || has("shell-quote") {
-                let argv = proc.cmdline(pid).unwrap_or_default();
+            let mut selected = env_match != Some(false) && filter.accepts(proc, pid, &row);
+            let named = |argv: Vec<Vec<u8>>| {
                 // Zombies and the kernel's threads have a name alone.
                 if argv.is_empty() {
                     let end: &[u8] = if row.state == b'Z' {
@@ -408,17 +414,28 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                 } else {
                     argv
                 }
+            };
+            let argv = if has("list-full") || has("shell-quote") {
+                named(proc.cmdline(pid).unwrap_or_default())
             } else {
                 vec![]
             };
             if let Some(re) = &re {
                 if selected {
                     selected = if full {
-                        matches(re, &argv.join(&b' '), has("exact"))?
+                        let Some(argv) = proc.whole_cmdline(pid).unwrap_or(Some(vec![])) else {
+                            unknown("arguments");
+                            continue;
+                        };
+                        matches(re, &named(argv).join(&b' '), has("exact"))?
                     } else {
                         matches(re, &row.comm, has("exact"))?
                     }
                 }
+            }
+            if selected && env_match.is_none() {
+                unknown("variables");
+                continue;
             }
             if selected != inverse {
                 rows.push((row, argv))

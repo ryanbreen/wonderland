@@ -10,7 +10,8 @@ mod spared;
 use bu_holds::{
     files_with,
     mounts::{space, Both, Mounts},
-    net::{Protocol, Socket, Sockets},
+    net::{Protocol, Socket, Sockets, View},
+    patience::waits,
     uid, user, Care, File, Id, Place,
 };
 use bu_mount::Mount;
@@ -107,6 +108,11 @@ struct Careful<'a> {
     mounts: &'a Both<'a>,
 }
 impl Care for Careful<'_> {
+    fn number(&self, place: &Place) -> Option<u64> {
+        // -e and +e say enough about the name itself.
+        let named = self.spared.by(place.path).is_some();
+        (!named).then(|| self.spared.patience.number(place, self.mounts))?
+    }
     fn spare(&self, place: &Place) -> bool {
         let silent = |mount: &Mount| self.spared.silent(mount);
         self.spared.by(place.path).is_some()
@@ -176,8 +182,19 @@ impl Lister<'_> {
             spared,
             mounts: &mounts,
         };
+        let view = View {
+            p: self.p,
+            pid: id,
+            care: &care,
+            patience: &spared.patience,
+            mounts: &mounts,
+        };
         let mut list = files_with(self.p, id, &care);
         for file in &mut list {
+            if o.files.given() {
+                let wanted = |inode| o.files.wants(inode);
+                file.bound = self.sockets.bound(file, &view, &wanted);
+            }
             file.system = match file.kind {
                 "CHR" if needed => mounts.terminals(file),
                 _ if file.spared => {
@@ -199,7 +216,6 @@ impl Lister<'_> {
     /// The files of a process, or of one of its threads, that belong in the listing.
     fn items(&mut self, o: &mut Options, id: u32, files: Vec<File>, reach: Reach) -> Vec<Item> {
         let mut items = Vec::new();
-        let cwd = self.p.process(id).join("cwd");
         for mut file in files {
             // A mapped pathname can now refer to a replacement file.
             if file.fd == "mem" && !file.spared {
@@ -222,7 +238,7 @@ impl Lister<'_> {
                     .collect(),
                 _ => Vec::new(),
             };
-            let hits = o.files.hits(&file, &self.sockets, &cwd);
+            let hits = o.files.hits(&file, &self.sockets);
             let device = file.id.map(|id| id.device).or(file.system);
             let fewer = |most| file.kind != "sock" && file.links.is_some_and(|n| n < most);
             let lists = [
@@ -317,13 +333,13 @@ fn list(p: &Proc, o: &mut Options, out: &mut dyn Write, found: &mut Found) -> io
         queues: mounts.devices(&["mqueue"]),
         found: std::mem::take(found),
     };
-    o.files.spared.patience.strays = mounts.strays(p);
+    o.files.spared.patience.look(p, &mounts);
     o.files.spared.mounts = mounts;
     let (some_process, some_file) = (o.some_process(), o.some_file());
     let everything = !some_process && !some_file;
     let mut table = Vec::new();
     let mut ends = o.ends.map(|_| Ends::new(p.procfs() == Path::new("/proc")));
-    for s in p.select(|_| true)? {
+    for s in p.select(|s| !waits(s.pid))? {
         let user_id = uid(p, s.pid);
         let tasks = match o.tasks {
             Some(false) => Vec::new(),
@@ -526,20 +542,21 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
     let _ = bu_sys::accounts::session::close_from(3);
     let args = argv.skip(1).collect::<Vec<_>>();
     let args = args.iter().map(|a| a.as_bytes()).collect::<Vec<_>>();
-    let mut err = bu_sys::messages().lock();
-    let mut out = io::BufWriter::new(bu_sys::stdout());
-    let result = run(&Proc::new("/"), &args, &mut out, &mut err).and_then(|status| {
-        out.flush()?;
-        Ok(status)
-    });
-    match result {
-        Ok(status) => status.into(),
-        Err(e) => {
+    let p = Proc::new("/");
+    let work = || {
+        let mut err = bu_sys::messages().lock();
+        let mut out = io::BufWriter::new(bu_sys::stdout());
+        let done = run(&p, &args, &mut out, &mut err).and_then(|status| {
+            out.flush()?;
+            Ok(status)
+        });
+        done.unwrap_or_else(|e| {
             let _ = out.flush();
             let _ = writeln!(err, "lsof: {}", bu_diag::file_error(&e));
-            1.into()
-        }
-    }
+            1
+        })
+    };
+    bu_holds::patience::beside(&p, work).into()
 }
 #[cfg(test)]
 mod tests;

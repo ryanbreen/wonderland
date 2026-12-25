@@ -32,6 +32,42 @@ fn environment_matches_whole_entries_and_preserves_bytes() {
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }
 
+/// Text that ends in the middle of ROLE=production after 128 KiB, where Debian's pgrep -f
+/// stops too, and text that no program can be given.
+#[test]
+fn a_long_text_counts_to_its_end() {
+    let (proc, _) = fixture("long", "worker");
+    let text = |size: usize, end: &str| {
+        let start = size - 1 - "ROLE=prod".len();
+        [&vec![b'x'; start], &b"\0"[..], end.as_bytes()].concat()
+    };
+    let limit = (128 << 10) - 1;
+    let dir = proc.process(42);
+    let found = |args: [&str; 2]| {
+        let words = ["--quiet", args[0], args[1]].map(OsStr::new);
+        check(&proc, "pgrep", &words).unwrap()
+    };
+    let cases = [
+        (
+            "environ",
+            "--env",
+            ["ROLE=prod", "ROLE=production", "LATER"],
+        ),
+        ("cmdline", "-f", ["ROLE=prod$", "ROLE=production", "LATER"]),
+    ];
+    for (file, option, words) in cases {
+        for (size, seen) in [(limit, true), (6 << 20, false)] {
+            fs::write(dir.join(file), text(size, "ROLE=production\0LATER=1\0")).unwrap();
+            let results = words.map(|word| found([option, word]));
+            assert_eq!(results, [false, seen, seen], "{file} {size}");
+        }
+    }
+    // Nobody knows either whether it is one without the variable.
+    let words = ["--quiet", "-v", "--env", "LATER"].map(OsStr::new);
+    assert!(!check(&proc, "pgrep", &words).unwrap());
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+}
+
 // cgroups(7): a cgroup v2 membership is the "0::PATH" line of
 // /proc/PID/cgroup. A process without that file (Breenix, or one that has
 // gone) matches no name, as the pinned reference's --cgroup=test does.

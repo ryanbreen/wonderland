@@ -20,7 +20,8 @@ pub fn options() -> Vec<Spec> {
 
 pub const HELP: &str = "Usage: killall [-SIGNAL | -s SIGNAL] [-iIeqrvw] [-u USER] [NAME ...]
 Send TERM unless another signal is given. With -u alone, select all processes of USER.
--r reads names as extended expressions, -I ignores case, -e skips uncertain long names.
+-r reads names as extended expressions, -I ignores case, -e changes nothing: a long name
+that nothing tells in full is always skipped, with a message.
 -i asks before each signal, -w waits for removal, -v reports success, -q hides missing names.";
 
 enum Target<'a> {
@@ -30,11 +31,14 @@ enum Target<'a> {
 }
 
 impl Target<'_> {
-    fn accepts(&self, proc: &Proc, row: &Stat, icase: bool, exact: bool) -> io::Result<bool> {
+    /// Whether the process is meant, or None if it may be: the kernel keeps 15 bytes of a
+    /// name, and nothing tells the rest of this one.
+    fn accepts(&self, proc: &Proc, row: &Stat, icase: bool) -> io::Result<Option<bool>> {
         if let Self::File(dev, ino) = self {
-            return Ok(proc
-                .metadata(format!("{}/exe", row.pid))
-                .is_ok_and(|m| m.dev() == *dev && m.ino() == *ino));
+            let program = proc.metadata(format!("{}/exe", row.pid));
+            return Ok(Some(
+                program.is_ok_and(|m| m.dev() == *dev && m.ino() == *ino),
+            ));
         }
         let equal = |a: &[u8], b: &[u8]| {
             if icase {
@@ -47,14 +51,14 @@ impl Target<'_> {
             .then(|| full_name(proc, row))
             .flatten();
         let subject = full.as_deref().unwrap_or(&row.comm);
-        match self {
-            Self::Pattern(re) => matches(re, subject, false),
-            Self::Name(name) if full.is_none() && row.comm.len() == 15 && name.len() >= 15 => {
-                Ok(!exact && equal(&name[..15], subject))
-            }
-            Self::Name(name) => Ok(equal(name, subject)),
+        let cut = full.is_none() && row.comm.len() == 15;
+        let found = match self {
+            Self::Pattern(re) => matches(re, subject, false)?,
+            Self::Name(name) if cut && name.len() >= 15 => equal(&name[..15], subject),
+            Self::Name(name) => equal(name, subject),
             Self::File(..) => unreachable!(),
-        }
+        };
+        Ok((!found || !cut).then_some(found))
     }
 }
 
@@ -138,12 +142,22 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
             continue;
         }
         let mut matched = Vec::new();
+        let mut unsure = false;
         for (i, target) in targets.iter().enumerate() {
-            if target.accepts(proc, &row, icase, has("exact"))? {
-                matched.push(i)
+            match target.accepts(proc, &row, icase)? {
+                Some(true) => matched.push(i),
+                Some(false) => (),
+                None => unsure = true,
             }
         }
         if !targets.is_empty() && matched.is_empty() {
+            if unsure && !has("quiet") {
+                // The words of the original, which has them for -e with -v.
+                let mut err = bu_sys::messages().lock();
+                err.write_all(b"killall: skipping partial match ")?;
+                err.write_all(&printable(&row.comm, false))?;
+                writeln!(err, "({})", row.pid)?;
+            }
             continue;
         }
         if has("interactive")
@@ -214,11 +228,9 @@ fn prompt_names_the_signal_on_stdout() {
 fn truncated_prefix_is_not_the_program() {
     let (proc, row) = fixture("prefix", "systemd-resolve");
     let target = Target::Name(&row.comm);
-    for exact in [false, true] {
-        fs::write(proc.process(42).join("cmdline"), b"/bin/systemd-resolved\0").unwrap();
-        assert!(!target.accepts(&proc, &row, false, exact).unwrap());
-        fs::write(proc.process(42).join("cmdline"), b"/bin/systemd-resolve\0").unwrap();
-        assert!(target.accepts(&proc, &row, false, exact).unwrap());
+    for (path, meant) in [("/bin/systemd-resolved", false), ("/bin/systemd-resolve", true)] {
+        fs::write(proc.process(42).join("cmdline"), format!("{path}\0")).unwrap();
+        assert_eq!(target.accepts(&proc, &row, false).unwrap(), Some(meant));
     }
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }
@@ -242,8 +254,31 @@ fn long_script_and_executable_match_literals_and_patterns() {
         }
         let pattern = regex(format!("^{name}$").as_bytes(), false).unwrap();
         for target in [Target::Name(name.as_bytes()), Target::Pattern(pattern)] {
-            assert!(target.accepts(&proc, &row, false, true).unwrap(), "{case}");
+            let meant = target.accepts(&proc, &row, false).unwrap();
+            assert_eq!(meant, Some(true), "{case}");
         }
         fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
     }
+}
+
+// psmisc 23.7 passes over a process whose arguments have another name, and signals one without
+// any that has the first 15 bytes, unless -e is given. Here neither is certain.
+#[test]
+fn a_cut_name_is_not_certain() {
+    let (proc, row) = fixture("cut", "very-long-worke");
+    let long = Target::Name(b"very-long-worker-other");
+    let pattern = Target::Pattern(regex(b"worke$", false).unwrap());
+    for arguments in ["", "python3\0worker.py\0"] {
+        fs::write(proc.process(42).join("cmdline"), arguments).unwrap();
+        for target in [&long, &pattern] {
+            assert_eq!(target.accepts(&proc, &row, false).unwrap(), None);
+        }
+        let other = Target::Name(b"very-long-other");
+        assert_eq!(other.accepts(&proc, &row, false).unwrap(), Some(false));
+        let words = ["very-long-worker-other"].map(OsString::from);
+        let (parsed, _) = parse_args("killall", &words).unwrap();
+        // Signal 0 reaches nobody, whoever has the number 42.
+        assert!(!run(&proc, parsed, 0).unwrap());
+    }
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }

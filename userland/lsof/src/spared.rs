@@ -4,7 +4,7 @@ use crate::options::refuse;
 use bu_holds::{
     escaped,
     mounts::{remote, Mounts},
-    patience::Patience,
+    patience::{Ask, Patience},
     File,
 };
 use bu_mount::Mount;
@@ -88,11 +88,15 @@ impl Spared {
     /// stat(2), or an error if the path leads through a file system to spare.
     pub fn stat(&self, path: &Path) -> io::Result<Metadata> {
         let path = self.follow(path, true)?;
-        self.patience.name(fs::metadata, &path, &self.mounts)
+        self.ask(fs::metadata, &path)
     }
     /// The attributes of a link itself.
     pub fn lstat(&self, path: &Path) -> io::Result<Metadata> {
-        self.patience.name(fs::symlink_metadata, path, &self.mounts)
+        self.ask(fs::symlink_metadata, path)
+    }
+    /// What `ask` says of a path, within the limit.
+    pub fn ask<T: Send + 'static>(&self, ask: Ask<T>, path: &Path) -> io::Result<T> {
+        self.patience.name(ask, path, &self.mounts)
     }
     /// Whether the name itself can be looked at, without the file that a link leads to.
     pub fn reach(&self, path: &Path) -> io::Result<()> {
@@ -136,7 +140,7 @@ impl Spared {
             if links > LINKS {
                 return Err(io::Error::from_raw_os_error(bu_sys::errno::ELOOP));
             }
-            let text = fs::read_link(&link)?;
+            let text = self.ask(fs::read_link, &link)?;
             let kind = text.as_os_str().as_bytes().contains(&b':');
             if !inside && link.starts_with("/proc") && (text.is_absolute() || kind) {
                 (way, inside) = (link, true);

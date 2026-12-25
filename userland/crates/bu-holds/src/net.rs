@@ -1,16 +1,21 @@
 //! proc_pid_net(5) and proc_pid_fd(5). The tables are system-wide.
 //! A readable descriptor links a row to a process. The UID can be shared.
 //! On macOS and FreeBSD the descriptors carry their own addresses.
-use super::{number, split, File, Id};
+use super::{
+    mounts::{held, Both},
+    number,
+    patience::Patience,
+    split, Care, File, Id, Place,
+};
 use bu_netcfg::kernel::{word, Attrs, Request, DUMP};
 use bu_proc::Proc;
 use std::{
     collections::HashMap,
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     fs, io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
     os::unix::ffi::OsStrExt,
-    path::Path,
+    path::{Component, Path, PathBuf},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -266,39 +271,37 @@ impl Sockets {
             self.files = bound_files().unwrap_or_default();
         }
     }
-    /// What the file that a UNIX domain socket is bound to can be: the one that the kernel
-    /// tells, and the one that `stat` finds by the name, unix(7). The name alone can be that
-    /// of another socket now, and a relative one counts from where the process is. So where
-    /// the kernel does not tell, a name that several sockets were bound to leads to no file.
+    /// The file that a UNIX domain socket is bound to, and whether that is certain. The kernel
+    /// tells its device and the low 32 bits of its inode number, unless it cannot be asked, and
+    /// the table has the name that the socket was given, unix(7). Only where the name leads to
+    /// the file that the kernel tells is it certain. The name alone can be that of another
+    /// socket now. `wanted` says whether a file with such an inode number is asked for.
     pub fn bound(
         &self,
         file: &File,
-        cwd: &Path,
-        stat: impl Fn(&Path) -> Option<fs::Metadata>,
-    ) -> [Option<Id>; 2] {
+        view: &View,
+        wanted: &dyn Fn(u32) -> bool,
+    ) -> Option<(Id, bool)> {
         let Some(Socket::Unix { path, .. }) = self.lookup(file) else {
-            return [None; 2];
+            return None;
         };
         if path.is_empty() || path.starts_with(b"@") {
-            return [None; 2];
+            return None;
         }
-        let known = file.inode.and_then(|inode| self.files.get(&inode)).copied();
-        if known.is_none() && self.owners(path) > 1 {
-            return [None; 2];
-        }
-        let named = stat(&cwd.join(OsStr::from_bytes(path))).map(|m| Id::of(&m));
-        // A file has another device number here than for the kernel on btrfs and the like.
-        let same = |id: &Id| known.is_none_or(|known| id.inode as u32 as u64 == known.inode);
-        [known, named.filter(same)]
-    }
-    /// How many sockets were bound to a name. Those that a listener accepted share its name.
-    fn owners(&self, name: &[u8]) -> usize {
-        const CONNECTED: u8 = 3;
-        let own = |socket: &&Socket| {
-            matches!(socket, Socket::Unix { path, listening, state, .. }
-                if path == name && (*listening || *state != CONNECTED))
+        let name = Path::new(OsStr::from_bytes(path));
+        let Some(known) = file.inode.and_then(|inode| self.files.get(&inode)) else {
+            return view.named(name).map(|(id, _)| (id, false));
         };
-        self.rows.values().filter(own).count()
+        if !wanted(known.inode as u32) {
+            return None;
+        }
+        // A file has another device number here than for the kernel on btrfs and the like, so
+        // the number of its mount is what compares.
+        let same = |(id, device): &(Id, Option<(u64, u64)>)| {
+            u64::from(id.inode as u32) == known.inode && *device == Some(known.device)
+        };
+        let named = view.named(name).filter(same);
+        Some(named.map_or((*known, false), |(id, _)| (id, true)))
     }
 
     pub fn lookup<'a>(&'a self, file: &'a File) -> Option<&'a Socket> {
@@ -319,6 +322,107 @@ impl Sockets {
             return None;
         }
         self.rows.get(&ino)
+    }
+}
+
+/// How a process sees names, to find what it called a socket.
+pub struct View<'a> {
+    pub p: &'a Proc,
+    pub pid: u32,
+    pub care: &'a dyn Care,
+    pub patience: &'a Patience,
+    pub mounts: &'a Both<'a>,
+}
+impl View<'_> {
+    /// The file that a name leads to, and the device number of its mount. A process that has
+    /// left for another root since may have used the name as it is here.
+    fn named(&self, name: &Path) -> Option<(Id, Option<(u64, u64)>)> {
+        let process = self.p.process(self.pid);
+        let text = |link: &str| self.p.read_link(format!("{}/{link}", self.pid)).ok();
+        let root = (
+            process.join("root"),
+            text("root").unwrap_or_else(|| "/".into()),
+        );
+        if name.is_relative() {
+            return self.follow(&root, (process.join("cwd"), text("cwd")?), name);
+        }
+        let here = ("/".into(), "/".into());
+        let near = || self.follow(&here, here.clone(), name);
+        let there = self.follow(&root, root.clone(), name);
+        there.or_else(|| (!self.mounts.apart()).then(near)?)
+    }
+    /// Follow a name one part at a time, from `start`. A link in it that starts with a slash
+    /// goes on from the root of the process, and not from that of this one. Each place is where
+    /// to ask, and the same as the process calls it.
+    fn follow(
+        &self,
+        root: &(PathBuf, PathBuf),
+        start: (PathBuf, PathBuf),
+        name: &Path,
+    ) -> Option<(Id, Option<(u64, u64)>)> {
+        // As many links as Linux follows, path_resolution(7).
+        const LINKS: usize = 40;
+        let parts = |path: &Path| -> Vec<OsString> {
+            let parts = path.components().rev();
+            parts
+                .filter(|part| matches!(part, Component::Normal(_) | Component::ParentDir))
+                .map(|part| part.as_os_str().into())
+                .collect()
+        };
+        fn place<'a>(at: &'a Path, path: &'a Path) -> Place<'a> {
+            Place {
+                path,
+                at,
+                mount: None,
+                device: None,
+            }
+        }
+        let (mut at, mut path) = start;
+        let mut ahead = parts(name);
+        let mut links = 0;
+        while let Some(part) = ahead.pop() {
+            if part == ".." {
+                if path != root.1 {
+                    at.push(part);
+                    path.pop();
+                }
+                continue;
+            }
+            let next = (at.join(&part), path.join(&part));
+            let there = place(&next.0, &next.1);
+            if self.care.spare(&there) {
+                return None;
+            }
+            let look = self
+                .patience
+                .within(fs::symlink_metadata, &there, self.mounts);
+            if !look.ok()?.is_symlink() {
+                (at, path) = next;
+                continue;
+            }
+            links += 1;
+            if links > LINKS {
+                return None;
+            }
+            let to = self.patience.within(fs::read_link, &there, self.mounts);
+            let to = to.ok()?;
+            if to.is_absolute() {
+                (at, path) = root.clone();
+            }
+            ahead.extend(parts(&to));
+        }
+        let there = place(&at, &path);
+        // A system without O_PATH for sockets still has their attributes.
+        let look = self.patience.within(held, &there, self.mounts);
+        let (mount, file) = look
+            .or_else(|_| {
+                let look = self.patience.within(fs::metadata, &there, self.mounts);
+                look.map(|file| (None, file))
+            })
+            .ok()?;
+        let by_number = Place { mount, ..there };
+        let mount = mount.and_then(|_| self.mounts.find(&by_number, &|_| true));
+        Some((Id::of(&file), mount.and_then(|m| m.device)))
     }
 }
 
@@ -412,36 +516,116 @@ impl Names {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        mounts::{space, Mounts},
+        Ask,
+    };
 
-    /// A server removed its socket and another one bound the name since.
-    #[test]
-    fn a_name_that_two_sockets_were_bound_to() {
-        let at = std::env::current_exe().unwrap();
-        let meta = fs::metadata(&at).unwrap();
-        let mut sockets = Sockets::default();
-        for (inode, flags, state) in [(8, 10000, 1), (9, 10000, 1), (10, 0, 3)] {
-            let row = format!("0: 2 0 {flags} 1 {state} {inode} {}", at.display());
-            sockets.rows.extend(unix(row.as_bytes()));
+    /// Both sockets as this process holds them, with what the table and the kernel say.
+    struct Found {
+        p: Proc,
+        sockets: Sockets,
+        mounts: Mounts,
+    }
+    impl Found {
+        fn new() -> Self {
+            let p = Proc::new("/");
+            let mounts = Mounts::read(&p, None);
+            Self {
+                p,
+                sockets: Sockets::default(),
+                mounts,
+            }
         }
-        let bound = |sockets: &Sockets, inode: u64| {
-            let mut file = File::new("3u".into(), format!("socket:[{inode}]").into(), None, b'f');
+        fn see<T>(&self, look: impl Fn(&View) -> T) -> T {
+            let pid = std::process::id();
+            let own = space(&self.p, "self");
+            look(&View {
+                p: &self.p,
+                pid,
+                care: &Ask,
+                patience: &Patience::default(),
+                mounts: &Both::of(&self.p, pid, &self.mounts, own.as_deref(), false),
+            })
+        }
+        fn bound(&self, inode: u64) -> Option<(Id, bool)> {
+            let path = format!("socket:[{inode}]").into();
+            let mut file = File::new("3u".into(), path, None, b'f');
             file.inode = Some(inode);
-            let ids = sockets.bound(&file, Path::new("/"), |path| fs::metadata(path).ok());
-            ids.contains(&Some(Id::of(&meta)))
+            self.see(|view| self.sockets.bound(&file, view, &|_| true))
+        }
+        fn row(&mut self, inode: u64, name: &Path) {
+            let row = format!("0: 2 0 10000 1 1 {inode} {}", name.display());
+            self.sockets.rows.extend(unix(row.as_bytes()));
+        }
+    }
+
+    /// The table alone never makes it certain, however many sockets have the name.
+    #[test]
+    fn a_name_without_an_answer_of_the_kernel() {
+        let at = std::env::current_exe().unwrap();
+        let id = Id::of(&fs::metadata(&at).unwrap());
+        let mut found = Found::new();
+        found.row(8, &at);
+        assert!(found.bound(8) == Some((id, false)));
+        found.row(9, &at);
+        assert!([8, 9].map(|n| found.bound(n)) == [Some((id, false)); 2]);
+        found.row(10, Path::new("/nothing/here"));
+        assert!(found.bound(10).is_none());
+    }
+
+    /// Two servers with one name, in two mount namespaces, whose files have one inode number.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn one_inode_number_on_two_file_systems() {
+        let at = std::env::current_exe().unwrap();
+        let mut found = Found::new();
+        let (id, device) = found.see(|view| view.named(&at)).unwrap();
+        let device = device.unwrap();
+        let there = Id {
+            device,
+            inode: u64::from(id.inode as u32),
         };
-        // Nothing tells which of them has the name now.
-        assert!(!bound(&sockets, 8) && !bound(&sockets, 9));
-        let mut file = Id::of(&meta);
-        file.inode &= u64::from(u32::MAX);
-        let old = Id {
-            inode: file.inode ^ 1,
-            ..file
+        let other = Id {
+            device: (device.0, device.1 + 1),
+            ..there
         };
-        sockets.files = HashMap::from([(8, old), (9, file), (10, file)]);
-        assert!(!bound(&sockets, 8) && bound(&sockets, 9) && bound(&sockets, 10));
-        // With one listener the name is enough, also for what that has accepted.
-        sockets.files.clear();
-        sockets.rows.remove(&8);
-        assert!(bound(&sockets, 9) && bound(&sockets, 10));
+        for (inode, file) in [(8, there), (9, other)] {
+            found.row(inode, &at);
+            found.sockets.files.insert(inode, file);
+        }
+        assert!(found.bound(8) == Some((id, true)));
+        assert!(found.bound(9) == Some((other, false)));
+    }
+
+    /// A server whose name another one has bound since, by another way to the same folder.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_old_and_a_new_listener() {
+        use std::os::unix::net::UnixListener;
+        let folder = std::env::temp_dir().join(format!("bu-holds-{}", std::process::id()));
+        fs::create_dir_all(folder.join("run")).unwrap();
+        std::os::unix::fs::symlink(folder.join("run"), folder.join("var")).unwrap();
+        let [new, old] = ["run", "var"].map(|name| folder.join(name).join("service.sock"));
+        let first = UnixListener::bind(&old).unwrap();
+        fs::remove_file(&new).unwrap();
+        let second = UnixListener::bind(&new).unwrap();
+        let mut found = Found::new();
+        found.sockets.load_unix(&found.p).unwrap();
+        found.sockets.load_files(&found.p);
+        let inode = |socket: &UnixListener| {
+            use std::os::fd::AsRawFd;
+            let link = format!("/proc/self/fd/{}", socket.as_raw_fd());
+            std::os::unix::fs::MetadataExt::ino(&fs::metadata(link).unwrap())
+        };
+        let ids = [&first, &second].map(inode);
+        let known = ids.map(|inode| found.bound(inode));
+        found.sockets.files.clear();
+        let unknown = ids.map(|inode| found.bound(inode));
+        let id = Id::of(&fs::metadata(&new).unwrap());
+        fs::remove_dir_all(&folder).unwrap();
+        assert!(known[0].is_some_and(|(file, sure)| file != id && !sure));
+        assert!(known[1] == Some((id, true)));
+        assert!(unknown == [Some((id, false)); 2]);
     }
 }

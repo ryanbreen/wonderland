@@ -426,3 +426,50 @@ fn a_server_that_may_not_answer() {
     };
     assert_eq!((status, sent), (0, vec![(27, 9)]));
 }
+
+/// Processes whose working directory has the name of a server's mount, which was mounted there
+/// later, or of which nothing tells more than the name.
+#[test]
+fn a_folder_that_a_server_covers() {
+    let f = Fixture::new("below");
+    std::fs::remove_file(f.0.process(27).join("fd/3")).unwrap();
+    std::fs::create_dir(f.0.procfs().join("self")).unwrap();
+    let target = f.1.join("tree");
+    let table = format!(
+        "1 0 0:1 / / rw - ext4 a rw\n4 1 0:99 / {} rw - nfs4 s:/ rw\n",
+        target.display()
+    );
+    std::fs::write(f.0.procfs().join("self/mountinfo"), table).unwrap();
+    let cwd = f.0.process(27).join("cwd");
+    let args = [b"-km".as_slice(), target.as_os_str().as_bytes()];
+    for (path, told) in [(target.clone(), true), (target.join("gone"), false)] {
+        std::os::unix::fs::symlink(path, &cwd).unwrap();
+        let (status, err, sent) = answered(&f.0, &args, "");
+        assert_eq!((status, sent), (1, vec![]));
+        // Only Linux tells the number of the mount that the directory is on.
+        if !(told && cfg!(target_os = "linux")) {
+            let text = format!(
+                "fuser: process 27 left alone: it may not use {}\n",
+                target.display()
+            );
+            assert!(err.ends_with(&text), "{err}");
+        }
+        std::fs::remove_file(&cwd).unwrap();
+    }
+}
+/// Where the kernel does not tell the file of a socket, its name can be that of another one.
+#[test]
+fn a_socket_that_only_its_name_tells() {
+    let f = socket_fixture::sockets("unsure");
+    let path = std::env::temp_dir().join(format!("fuser-unsure-{}", std::process::id()));
+    let _socket = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    let row = format!("0: 2 0 10000 1 1 98 {}\n", path.display());
+    std::fs::write(f.0.procfs().join("net/unix"), row).unwrap();
+    let name = path.as_os_str().as_bytes();
+    let listed = check(&f.0, &[name]);
+    let (status, err, sent) = answered(&f.0, &[b"-k", name], "");
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!((listed.0, listed.1), (0, b"    27".to_vec()));
+    assert_eq!((status, sent), (1, vec![]));
+    assert!(err.contains("fuser: process 27 left alone: "), "{err}");
+}

@@ -654,10 +654,10 @@ fn pseudoterminals_of_two_instances() {
         native: false,
     };
     let mut file = bu_holds::files(&f.0, 27).pop().unwrap();
-    let mut device = |rdev, path: &str, mount: u32, system: u64| {
+    let mut device = |rdev, path: &str, mount: u64, system: u64| {
         file.rdev = Some(rdev);
         file.path = path.into();
-        file.info = format!("mnt_id:\t{mount}\n").into();
+        file.mount = Some(mount);
         file.id = Some(bu_holds::Id {
             device: (0, system),
             inode: 3,
@@ -741,4 +741,31 @@ fn a_link_behind_a_link_of_proc() {
     let want = format!("lsof: status error on {link}: Resource temporarily unavailable\n");
     let err = check(&f.0, &[b"-e", dir, link.as_bytes()]).2;
     assert_eq!(String::from_utf8(err).unwrap(), want);
+}
+
+/// The working directory of a process is on a server, and something local is mounted over it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_on_a_covered_server() {
+    use std::os::fd::AsRawFd;
+    let f = Fixture::new("covered");
+    let dir = f.1.join("tree");
+    std::os::unix::fs::symlink(&dir, f.0.process(27).join("cwd")).unwrap();
+    // The number of the mount that the directory is on in truth.
+    let open = std::fs::File::open(&dir).unwrap();
+    let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{}", open.as_raw_fd())).unwrap();
+    let mut lines = info.lines();
+    let number = lines.find_map(|line| line.strip_prefix("mnt_id:")?.trim().parse().ok());
+    let number: u64 = number.unwrap();
+    let (dir, above) = (dir.display(), number + 1);
+    let table = format!(
+        "1 0 0:1 / / rw - ext4 a rw\n{number} 1 0:99 / {dir} rw - nfs4 s:/ rw\n\
+         {above} {number} 0:3 / {dir} rw - ext4 b rw\n"
+    );
+    std::fs::create_dir(f.0.procfs().join("self")).unwrap();
+    std::fs::write(f.0.procfs().join("self/mountinfo"), table).unwrap();
+    assert_eq!(
+        rows(&f.0, &[b"-b", b"-a", b"-p27", b"-dcwd"]),
+        [format!("worker 27 runner cwd UNKNcwd UNKNOWN {dir} (-b)")]
+    );
 }

@@ -51,6 +51,8 @@ Look for ports only among IPv4 or only among IPv6 sockets.
 .B \-k, \-\-kill
 Send KILL, or another signal, to matching processes. Check the selection first,
 especially with -m. Each process gets one signal, however many names it uses.
+A process of which it is not certain that it uses NAME is listed, but gets no signal. A
+message names it, and the exit status is 1. See NOTES.
 .TP
 .B \-SIGNAL
 The signal that -k sends, by name or number, such as -TERM, -SIGTERM, or -15.
@@ -97,16 +99,23 @@ A UNIX domain socket is known by the file that it is bound to, so a server whose
 was removed is not listed for the one that another server has bound to the same name since.
 The original goes by the name alone, and
 .B \-k
-kills both there. Where the kernel does not tell the file, as on Breenix, a name that several
-servers were bound to finds none of them.
+kills both there. The kernel tells the device and the inode number of the file, and
+.B \-k
+signals a server if its name leads to that file too, as the server sees it. Where the kernel
+does not tell the file, as on Breenix, every server that was bound to the name is listed, and
+none gets a signal.
+.PP
+A working directory, a root, or a program that another file system was mounted over since has
+the name of what is there now. It is known by the number of its mount, which the kernel gives
+without a question to a FUSE server. Where the kernel does not give it, as on macOS and
+FreeBSD, or a server keeps the answer back, such a process is listed by the name alone and
+gets no signal.
 .PP
 A network or FUSE file system may not answer. fuser asks it nothing unless NAME is on it,
 and with \-m NAME can be its mount point even then. For another NAME on it, the answer has 15
-seconds to come. A file system that was detached, as umount \-l does, is in no table of
-mounts, and each working directory on one has 2 seconds. fuser goes on after that,
-and names what did not answer. LIMITS in
-.BR lsof (8)
-has the two cases that can still hold it up.
+seconds to come. If none comes, \-m takes NAME for a file of that server, and \-k signals
+nobody for it, as it could be a link to somewhere else. fuser goes on after that,
+and names what did not answer.
 .PP
 On an overlay file system the original misses some open files under -m. This
 program lists them.

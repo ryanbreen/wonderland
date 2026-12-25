@@ -1,6 +1,6 @@
 //! The mounts that a process sees, to tell what file system a file is on without a look at
 //! the file.
-use super::{File, Id, Place};
+use super::{patience::Patience, File, Id, Place};
 use bu_mount::Mount;
 use bu_proc::Proc;
 use std::{
@@ -10,16 +10,50 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Types whose files a server or another process answers for. One that does not leaves every
-/// question about its files waiting.
-const REMOTE: &str = "9p acfs afpfs afs beegfs ceph cifs coda davfs fuse fuseblk gfs gfs2 \
-    glusterfs gpfs lustre macfuse ncpfs nfs nfs4 ocfs2 orangefs osxfuse panfs prl_fs pvfs2 \
-    smb3 smbfs vboxsf virtiofs vmhgfs webdav";
-
+/// Whether a server or another process answers for the files of a mount. One that does not
+/// leaves every question about them waiting.
 pub fn remote(mount: &Mount) -> bool {
-    mount.kind.as_bytes().starts_with(b"fuse.")
-        || REMOTE.split_whitespace().any(|name| mount.kind == name)
+    let Some(kind) = mount.kind.to_str() else {
+        return false;
+    };
+    kind.starts_with("fuse.")
+        || matches!(
+            kind,
+            "9p" | "acfs"
+                | "afpfs"
+                | "afs"
+                | "beegfs"
+                | "ceph"
+                | "cifs"
+                | "coda"
+                | "davfs"
+                | "fuse"
+                | "fuseblk"
+                | "gfs"
+                | "gfs2"
+                | "glusterfs"
+                | "gpfs"
+                | "lustre"
+                | "macfuse"
+                | "ncpfs"
+                | "nfs"
+                | "nfs4"
+                | "ocfs2"
+                | "orangefs"
+                | "osxfuse"
+                | "panfs"
+                | "prl_fs"
+                | "pvfs2"
+                | "smb3"
+                | "smbfs"
+                | "vboxsf"
+                | "virtiofs"
+                | "vmhgfs"
+                | "webdav"
+        )
 }
+
+const CONNECTIONS: &str = "/sys/fs/fuse/connections";
 
 #[derive(Default)]
 pub struct Mounts(pub Vec<Mount>);
@@ -69,7 +103,7 @@ impl Mounts {
     /// The device number that the files on a mount have, which on btrfs is not that of the
     /// mount. None if the mount point leads to another file system now, such as one that was
     /// mounted over it.
-    pub fn files_on(&self, mount: &Mount) -> Option<(u64, u64)> {
+    pub fn files_on(&self, mount: &Mount, patience: &Patience) -> Option<(u64, u64)> {
         if remote(mount) {
             return mount.device;
         }
@@ -77,12 +111,20 @@ impl Mounts {
             // Without numbers there is only the order in which they were mounted.
             let at = self.0.iter().position(|m| std::ptr::eq(m, mount))?;
             let hidden = |m: &Mount| Path::new(&mount.target).starts_with(&m.target);
-            let meta = || fs::metadata(&mount.target).ok();
+            let meta = || {
+                let target = Path::new(&mount.target);
+                patience.name(fs::metadata, target, self).ok()
+            };
             return (!self.0[at + 1..].iter().any(hidden))
                 .then(meta)?
                 .map(|m| Id::of(&m).device);
         };
-        let (held, file) = held(Path::new(&mount.target)).ok()?;
+        let target = Path::new(&mount.target);
+        // What covers it can be a server, which has nothing to say here.
+        if self.over(target).is_none_or(|top| top.id != Some(id)) {
+            return None;
+        }
+        let (held, file) = patience.name(held, target, self).ok()?;
         (held == Some(id)).then(|| Id::of(&file).device)
     }
     /// Whether the kernel has a file system of NFS or FUSE that is not in this table, such as
@@ -101,7 +143,7 @@ impl Mounts {
             device.strip_prefix("0:")?.parse().ok()
         });
         let live = p.procfs() == Path::new("/proc");
-        let list = live.then(|| fs::read_dir("/sys/fs/fuse/connections").ok());
+        let list = live.then(|| fs::read_dir(CONNECTIONS).ok());
         let mut fuse = list.flatten().into_iter().flatten();
         nfs.any(|minor| !known(minor))
             || fuse.any(|entry| {
@@ -109,6 +151,12 @@ impl Mounts {
                 let minor = name.and_then(|name| name.to_str()?.parse().ok());
                 minor.is_some_and(|minor| !known(minor))
             })
+    }
+    /// Whether the kernel has FUSE, but does not say here which file systems of it there are. In
+    /// many a container the directory for them is there, and nothing is mounted on it.
+    pub fn untold(&self, p: &Proc) -> bool {
+        let directory = Path::new(CONNECTIONS);
+        p.procfs() == Path::new("/proc") && self.on(directory).is_none() && directory.is_dir()
     }
     fn at(&self, place: &Place) -> Option<&Mount> {
         match place {
@@ -143,19 +191,43 @@ pub fn space(p: &Proc, id: &str) -> Option<PathBuf> {
 }
 /// The number of the mount that a path leads to, and the attributes of the same file.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
-fn held(path: &Path) -> io::Result<(Option<u64>, fs::Metadata)> {
-    use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
-    let mut open = fs::OpenOptions::new();
-    let open = open.read(true);
-    let file = open
-        .custom_flags(bu_sys::OpenFlags::PATH as i32)
-        .open(path)?;
+pub(crate) fn held(path: PathBuf) -> io::Result<(Option<u64>, fs::Metadata)> {
+    let (number, file) = opened(&path)?;
+    Ok((number, file.metadata()?))
+}
+/// The same number alone. A file system of FUSE is not asked about it.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub(crate) fn number(path: PathBuf) -> io::Result<Option<u64>> {
+    Ok(opened(&path)?.0)
+}
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn opened(path: &Path) -> io::Result<(Option<u64>, fs::File)> {
+    use std::os::fd::AsRawFd;
+    // With musl, std takes O_PATH for a part of the access mode, and leaves it out.
+    #[cfg(target_os = "linux")]
+    let file = bu_sys::Entry {
+        parent: None,
+        name: path,
+    }
+    .pin(true, false)?;
+    #[cfg(target_os = "breenix")]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut open = fs::OpenOptions::new();
+        let open = open.read(true);
+        open.custom_flags(bu_sys::OpenFlags::PATH as i32)
+            .open(path)?
+    };
     let info = fs::read(format!("/proc/self/fdinfo/{}", file.as_raw_fd()))?;
-    Ok((super::mount(&info), file.metadata()?))
+    Ok((super::mount(&info), file))
 }
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
-fn held(_path: &Path) -> io::Result<(Option<u64>, fs::Metadata)> {
-    Err(io::ErrorKind::Unsupported.into())
+pub(crate) fn held(path: PathBuf) -> io::Result<(Option<u64>, fs::Metadata)> {
+    Ok((None, fs::metadata(path)?))
+}
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+pub(crate) fn number(_path: PathBuf) -> io::Result<Option<u64>> {
+    Ok(None)
 }
 
 /// The tables of a process and of this one. The process can have mounts of its own, and one
@@ -185,6 +257,10 @@ impl<'a> Both<'a> {
     fn tables(&self) -> [&Mounts; 2] {
         [&self.theirs, self.own]
     }
+    /// Whether `wanted` picks a mount that this process or the other one sees.
+    pub fn any(&self, wanted: &dyn Fn(&Mount) -> bool) -> bool {
+        self.tables().iter().any(|table| table.any(wanted))
+    }
     /// Whether the process has mounts of its own.
     pub fn apart(&self) -> bool {
         !self.theirs.0.is_empty()
@@ -205,7 +281,8 @@ impl<'a> Both<'a> {
         let kept = path.starts_with(b"/memfd:") || path.starts_with(b"/dev/");
         place.mount.is_some()
             && !self.own.0.is_empty()
-            && path.starts_with(b"/")
+            // One that is out of reach has "(unreachable)" before its name.
+            && path.contains(&b'/')
             && !kept
             && self.find(place, &|_| true).is_none()
     }
@@ -266,13 +343,14 @@ mod tests {
     fn the_files_on_a_covered_mount() {
         let table = "/dev/a / ext4 rw 0 0\n/dev/b / btrfs rw 0 0\n";
         let mounts = Mounts(bu_mount::parse(table.as_bytes(), false).unwrap());
+        let patience = Patience::default();
         let there = fs::metadata("/").map(|m| Id::of(&m).device).ok();
-        assert_eq!(mounts.files_on(&mounts.0[0]), None);
-        assert_eq!(mounts.files_on(&mounts.0[1]), there);
+        assert_eq!(mounts.files_on(&mounts.0[0], &patience), None);
+        assert_eq!(mounts.files_on(&mounts.0[1], &patience), there);
         // Whoever serves the files can call them another's.
         let far = "1 0 0:7 / / rw - fuse.x /dev/a rw\n";
         let far = Mounts(bu_mount::parse(far.as_bytes(), true).unwrap());
-        assert_eq!(far.files_on(&far.0[0]), Some((0, 7)));
+        assert_eq!(far.files_on(&far.0[0], &patience), Some((0, 7)));
     }
     #[cfg(target_os = "linux")]
     #[test]
@@ -280,12 +358,12 @@ mod tests {
         let mut mounts = Mounts::read(&Proc::new("/"), None);
         let proc = mounts.on(Path::new("/proc")).unwrap().clone();
         let there = fs::metadata("/proc").map(|m| Id::of(&m).device).ok();
-        assert_eq!(mounts.files_on(&proc), there);
+        assert_eq!(mounts.files_on(&proc, &Patience::default()), there);
         mounts.0.clear();
         let other = Mount {
             id: proc.id.map(|id| id + 1_000_000),
             ..proc
         };
-        assert_eq!(mounts.files_on(&other), None);
+        assert_eq!(mounts.files_on(&other, &Patience::default()), None);
     }
 }

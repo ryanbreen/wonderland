@@ -276,6 +276,13 @@ fn gone(e: io::Error) -> io::Error {
         _ => e,
     }
 }
+fn arguments(data: &[u8]) -> Vec<Vec<u8>> {
+    if data.is_empty() {
+        return Vec::new();
+    }
+    let data = data.strip_suffix(&[0]).unwrap_or(data);
+    data.split(|&b| b == 0).map(<[u8]>::to_vec).collect()
+}
 impl Proc {
     pub fn new(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
@@ -365,6 +372,14 @@ impl Proc {
         text.truncate(MOST);
         Ok(text)
     }
+    /// All of such a file, or None where it is longer than any program gets: execve(2) takes
+    /// 6 MiB for arguments and environment together. What is chosen by such a text needs its
+    /// end too.
+    pub fn whole_text(&self, name: impl AsRef<Path>) -> Result<Option<Vec<u8>>> {
+        const MOST: usize = 6 << 20;
+        let text = self.start(name.as_ref(), MOST as u64 + 1)?;
+        Ok((text.len() <= MOST).then_some(text))
+    }
     fn start(&self, name: &Path, most: u64) -> Result<Vec<u8>> {
         #[cfg(any(target_os = "macos", target_os = "freebsd"))]
         if self.native {
@@ -453,16 +468,12 @@ impl Proc {
         Status::parse(self.record(format!("{pid}/status"))?)
     }
     pub fn cmdline(&self, pid: u32) -> Result<Vec<Vec<u8>>> {
-        let data = self.text(format!("{pid}/cmdline"))?;
-        if data.is_empty() {
-            return Ok(Vec::new());
-        }
-        Ok(data
-            .strip_suffix(&[0])
-            .unwrap_or(&data)
-            .split(|&b| b == 0)
-            .map(<[u8]>::to_vec)
-            .collect())
+        Ok(arguments(&self.text(format!("{pid}/cmdline"))?))
+    }
+    /// The same from `whole_text`.
+    pub fn whole_cmdline(&self, pid: u32) -> Result<Option<Vec<Vec<u8>>>> {
+        let data = self.whole_text(format!("{pid}/cmdline"))?;
+        Ok(data.map(|data| arguments(&data)))
     }
     pub fn maps(&self, pid: u32) -> Result<Vec<Mapping>> {
         mappings(&self.read(format!("{pid}/maps"))?, None)
