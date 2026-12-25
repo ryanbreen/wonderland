@@ -87,3 +87,13 @@ in
 E
 
 }
+p () 
+{ 
+    cat <<'E 1' <<'a"b'
+one
+E 1
+two
+a"b
+
+}
+two

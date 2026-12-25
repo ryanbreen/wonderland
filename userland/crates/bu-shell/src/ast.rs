@@ -418,8 +418,11 @@ pub enum Target {
     /// The body follows the next newline, after the redirection is parsed.
     Here {
         body: Rc<OnceCell<Word>>,
-        /// The delimiter as it was written, and whether tabs are stripped.
+        /// The delimiter with its quotes, and the line that ends the text, for
+        /// a parser that prints commands.
         delimiter: Bytes,
+        end: Bytes,
+        /// Whether tabs are stripped.
         strip: bool,
     },
     /// `<<<`, a word that is the text.

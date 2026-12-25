@@ -26,6 +26,8 @@ pub struct History {
     /// How many commands the limit has pushed out.
     dropped: usize,
     limit: Option<usize>,
+    /// There was a command once, or a call to forget them.
+    begun: bool,
     /// The places of the commands that went since `forget`, one change after
     /// the other.
     gone: Vec<Range<usize>>,
@@ -126,6 +128,7 @@ impl History {
         if self.limit == Some(0) {
             return;
         }
+        self.begun = true;
         self.entries.push_back(entry);
         self.dropped += self.cut();
     }
@@ -140,5 +143,12 @@ impl History {
         self.gone.push(0..self.len());
         self.entries.clear();
         self.dropped = 0;
+        self.begun = true;
+    }
+
+    /// A key that wants an older command has nothing to complain about before
+    /// there is a history.
+    pub(crate) fn has_begun(&self) -> bool {
+        self.begun
     }
 }

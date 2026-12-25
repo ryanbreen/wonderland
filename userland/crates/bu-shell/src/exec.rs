@@ -192,8 +192,14 @@ impl Shell {
                 }
                 Err(error) => {
                     let light = error.light && self.bash;
+                    // The end of the input inside quotes leaves the status of
+                    // the command before it, which ends a script.
+                    let own = self.bash && self.levels == 0 && matches!(label, "" | "-c");
+                    let stays = own && error.in_quotes && !light && self.status != 0;
                     self.syntax_error(error, label);
-                    self.status = if light { FAILURE } else { TROUBLE }.into();
+                    if !stays {
+                        self.status = if light { FAILURE } else { TROUBLE }.into();
+                    }
                     input.ran = true;
                     if light {
                         continue;

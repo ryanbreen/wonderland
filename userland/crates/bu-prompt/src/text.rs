@@ -120,7 +120,7 @@ impl Editor {
             BeginningOfHistory | EndOfHistory => {
                 let begins = function == BeginningOfHistory;
                 let place = if begins { 0 } else { history.len() };
-                if begins && history.len() == 0 {
+                if begins && !history.has_begun() {
                     return Fine;
                 }
                 if self.place == place {

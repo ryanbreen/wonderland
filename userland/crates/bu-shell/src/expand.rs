@@ -1365,10 +1365,17 @@ fn written(part: &Part) -> Bytes {
         Part::Lit(text) | Part::Quoted(text) | Part::Raw(text) => text.clone(),
         Part::Tilde(user) => [b"~", &user[..]].concat(),
         Part::Double(parts) => [&b"\""[..], &written_all(parts), b"\""].concat(),
-        Part::Param(param) => match (&param.name, &param.op) {
-            _ if param.bare => [&b"$"[..], &spelled(&param.name)].concat(),
-            (name, _) => [&b"${"[..], &spelled(name), b"}"].concat(),
-        },
+        Part::Param(param) if param.bare => [&b"$"[..], &spelled(&param.name)].concat(),
+        Part::Param(param) => {
+            let length = matches!(param.op, Op::Length);
+            let sign: &[u8] = match param.indirect {
+                true => b"${!",
+                false if length => b"${#",
+                false => b"${",
+            };
+            let operation = written_operation(&param.op);
+            [sign, &spelled(&param.name), &operation, b"}"].concat()
+        }
         Part::Command(_) => b"$(...)".to_vec(),
         Part::Unparsed { text, .. } => [&b"`"[..], text, b"`"].concat(),
         Part::Arith(parts) => [&b"$(("[..], &written_all(parts), b"))"].concat(),
@@ -1380,6 +1387,66 @@ fn written(part: &Part) -> Bytes {
         Part::Brace(Brace::Numbers { source, .. } | Brace::Letters { source, .. }) => {
             source.clone()
         }
+    }
+}
+
+/// The part of `${...}` after the name.
+fn written_operation(op: &Op) -> Bytes {
+    let twice = |b: u8, all: bool| vec![b; 1 + usize::from(all)];
+    match op {
+        Op::Value | Op::Length | Op::Keys => Vec::new(),
+        Op::Test {
+            colon,
+            action,
+            word,
+        } => {
+            let colon: &[u8] = if *colon { b":" } else { b"" };
+            [colon, &[*action], &written_all(&word.0)].concat()
+        }
+        Op::Trim {
+            suffix,
+            longest,
+            pattern,
+        } => {
+            let mut text = twice(if *suffix { b'%' } else { b'#' }, *longest);
+            text.extend(written_all(&pattern.0));
+            text
+        }
+        Op::Slice { offset, length } => {
+            let mut text = [&b":"[..], &written_all(offset)].concat();
+            if let Some(length) = length {
+                text.push(b':');
+                text.extend(written_all(length));
+            }
+            text
+        }
+        Op::Replace {
+            place,
+            pattern,
+            text,
+        } => {
+            let sign: &[u8] = match place {
+                Place::First => b"/",
+                Place::Every => b"//",
+                Place::Start => b"/#",
+                Place::End => b"/%",
+            };
+            let (pattern, text) = (written_all(&pattern.0), written_all(&text.0));
+            let between: &[u8] = if text.is_empty() { b"" } else { b"/" };
+            [sign, &pattern, between, &text].concat()
+        }
+        Op::Case {
+            letter,
+            all,
+            pattern,
+        } => {
+            let mut text = twice(*letter, *all);
+            text.extend(written_all(&pattern.0));
+            text
+        }
+        Op::Transform(letter) => vec![b'@', *letter],
+        Op::Names(every) => vec![*every],
+        Op::Bad(text) => text.clone(),
     }
 }
 

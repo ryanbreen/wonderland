@@ -130,8 +130,7 @@ impl Editor {
         } else if self.settings.is(Switch::HistoryPreservePoint) && moved && inside {
             self.point = point.min(self.line.len());
         }
-        // Without a history there is nothing before the line.
-        if moved || count == 0 || count < 0 && end == 0 && self.mode != Mode::Command {
+        if moved || count == 0 || count < 0 && !history.has_begun() && self.mode != Mode::Command {
             Fine
         } else {
             Alert
@@ -194,7 +193,7 @@ impl Editor {
                     return Alert;
                 }
                 let done = self.search_again(search.back, history);
-                if self.is_vi() && matches!(done, Alert) {
+                if matches!(done, Alert) {
                     self.point = 0;
                 }
                 self.finish(Function::ViSearch);

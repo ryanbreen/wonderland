@@ -104,6 +104,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - In `{a..C}`, the backslash between the letters of the two cases stands for itself, and in
   `{$,x}i` the `$` does. The reference drops the one, and expands `$i` for the other.
 - A command that `hash` remembers and that is gone is looked for again.
+- Without `PATH` in the environment, the path has no `.` at its end, so that a program in
+  the current folder does not run by accident.
 - A locale that does not exist gives no warning.
 - `$BASH_SUBSHELL` in a simple command of a pipeline counts that command's own process.
 - `jobs` forgets a job when it has shown its end, so that `wait %1` then finds none.

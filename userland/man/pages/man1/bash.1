@@ -254,6 +254,11 @@ or at the files in
 before a prompt, if this many seconds have passed, 60 unless it is set. In
 .BR MAILPATH ,
 colons separate the files, and FILE?TEXT gives a message of its own.
+.TP
+.B PATH
+The folders of the commands. Without it in the environment, it is
+/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin. The original adds the
+current folder at the end, where a command could come from anyone.
 .PP
 .BR LC_ALL ", " LC_NUMERIC ", " LC_TIME ,
 and
