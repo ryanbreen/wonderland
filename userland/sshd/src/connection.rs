@@ -502,6 +502,13 @@ impl<'a> Connection<'a> {
                 }
                 return Ok(session.terminal.is_some());
             }
+            // Nobody reads the output at the client. The program learns that as it would there.
+            b"eow@openssh.com" => {
+                if session.terminal.is_none() {
+                    channel.outputs[0] = None;
+                }
+                return Ok(true);
+            }
             b"window-change" => {
                 let size = terminal::size(&mut fields)?;
                 let done = session

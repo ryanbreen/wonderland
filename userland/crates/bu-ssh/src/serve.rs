@@ -34,6 +34,10 @@ pub mod number {
 }
 
 const ODD: Error = Error::Wrong("something that a client does not send");
+/// The name of the server. OpenSSH's client uses some of what this server has only when the name
+/// begins like that of its own: it then says when nobody reads the output of a program, which
+/// would otherwise never end in `ssh host yes | head -1`.
+const VERSION: &[u8] = b"SSH-2.0-OpenSSH_compatible_Wonderland";
 /// What can wait of the client's messages while new keys are made. The windows of all channels
 /// allow this much.
 const HELD: usize = 64 << 20;
@@ -77,7 +81,7 @@ impl<S: Stream> Server<S> {
         let mut line = Transport::new(stream, offer);
         line.serves = true;
         line.most = HELD;
-        line.versions.swap(0, 1);
+        line.versions = [Vec::new(), VERSION.to_vec()];
         let own = |(key, names)| Own {
             names,
             ..Own::new(key)

@@ -189,7 +189,9 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     }
     if let Some(terminal) = &setting.terminal {
         more.push(format!("SSH_TTY=/dev/{}", terminal.name).into_bytes());
-        more.push(format!("TERM={}", terminal.term).into_bytes());
+        if !terminal.term.is_empty() {
+            more.push(format!("TERM={}", terminal.term).into_bytes());
+        }
     }
     if let Some(path) = setting.agent {
         more.push([b"SSH_AUTH_SOCK=", path.as_os_str().as_bytes()].concat());
@@ -441,7 +443,7 @@ impl<'a> Plan<'a> {
                 text.extend_from_slice(b" from ");
                 text.extend_from_slice(&bu_utmp::message::printable(&previous.host));
             }
-            text.push(b'\n');
+            text.extend_from_slice(b"\r\n");
         }
         if config.says_yes("printmotd", None) {
             text.extend(std::fs::read("/etc/motd").unwrap_or_default());
