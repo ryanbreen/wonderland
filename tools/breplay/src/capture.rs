@@ -8,7 +8,9 @@ use std::{
     time::Instant,
 };
 
-struct Group(Child, bool);
+/// The case's process, whether it has been reaped, and whether it is in the group of its workers,
+/// which end on their own.
+struct Group(Child, bool, bool);
 
 #[cfg(all(test, target_os = "macos"))]
 #[test]
@@ -22,6 +24,7 @@ fn zombie_group_cleanup() -> io::Result<()> {
             .process_group(0)
             .stdin(Stdio::piped())
             .spawn()?,
+        false,
         false,
     );
     let mut member = Command::new("/usr/bin/true")
@@ -50,6 +53,7 @@ fn exiting_group_cleanup() -> io::Result<()> {
             .process_group(0)
             .stdin(Stdio::piped())
             .spawn()?,
+        false,
         false,
     );
     let pgid = group.0.id() as i32;
@@ -88,6 +92,9 @@ fn exiting_group_cleanup() -> io::Result<()> {
 
 impl Group {
     fn finish(&mut self) -> io::Result<ExitStatus> {
+        if self.2 {
+            self.0.kill().op("kill case child")?;
+        }
         let cleanup = host::kill_process_group(self.0.id()).op("kill process group");
         if cleanup.is_err()
             && self
@@ -202,7 +209,11 @@ pub fn run(
         master = Some(tty);
     }
     let pty = master.is_some();
-    let mut group = Group(cmd.spawn().op("spawn case")?, false);
+    #[cfg(target_os = "macos")]
+    let joined = host::has_workers(case);
+    #[cfg(not(target_os = "macos"))]
+    let joined = false;
+    let mut group = Group(cmd.spawn().op("spawn case")?, false, joined);
     drop(cmd);
     // On early return, clean up the foreground job before its session leader.
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]

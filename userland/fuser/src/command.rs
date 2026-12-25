@@ -22,6 +22,7 @@ struct Options {
     kill: bool,
     mount: bool,
     silent: bool,
+    writers: bool,
 }
 enum Target {
     File(Id),
@@ -64,7 +65,7 @@ pub(super) fn run(
             }
             b"--help" | b"-h" => {
                 bu_diag::stdout(|out| {
-                    writeln!(out,"Usage: fuser [-vks] [-m | -n file|tcp|udp] NAME...\nFor TCP or UDP use PORT[,PEER[,PORT]] or PORT/tcp and PORT/udp.\n-v include user, access and command   -m match the filesystem\n-k send SIGKILL to matching processes   -s suppress output")
+                    writeln!(out,"Usage: fuser [-vkws] [-m | -n file|tcp|udp] NAME...\nFor TCP or UDP use PORT[,PEER[,PORT]] or PORT/tcp and PORT/udp.\n-v include user, access and command   -m match the filesystem\n-k send SIGKILL to matching processes   -s suppress output\n-w with -k, only processes that have the file open to write")
                 })?;
                 return Ok(0);
             }
@@ -99,6 +100,7 @@ pub(super) fn run(
                 b'k' => opts.kill = true,
                 b'm' | b'c' => opts.mount = true,
                 b's' => opts.silent = true,
+                b'w' => opts.writers = true,
                 b'n' => {
                     let name = if i + 1 < flags.len() {
                         &flags[i + 1..]
@@ -270,7 +272,9 @@ pub(super) fn run(
                     writeln!(err)?
                 }
             }
-            if opts.kill && signalled.insert(s.pid) {
+            // -w holds back the signals alone: the rows and the status stay the same.
+            let spared = opts.writers && !access.contains(&b'F');
+            if opts.kill && !spared && signalled.insert(s.pid) {
                 // Recheck proc_pid_stat(5) field 22 immediately before kill(2).
                 let same = s.field(22).is_some()
                     && p.stat(s.pid)
