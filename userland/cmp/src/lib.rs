@@ -179,11 +179,11 @@ fn run(p: bu_opt::Parsed, argv: &[std::ffi::OsString]) -> Result<u8, Vec<u8>> {
             .map_or(b"cmp".as_slice(), |s| s.as_encoded_bytes());
         return Err(usage("missing operand after", last));
     }
+    for (i, s) in args.iter().skip(2).take(2).enumerate() {
+        skip[i] = skip[i].max(count(s.as_encoded_bytes(), "--ignore-initial")?);
+    }
     if let Some(extra) = args.get(4) {
         return Err(usage("extra operand", extra.as_encoded_bytes()));
-    }
-    for (i, s) in args.iter().skip(2).enumerate() {
-        skip[i] = skip[i].max(count(s.as_encoded_bytes(), "--ignore-initial")?);
     }
     let names = [
         args[0],

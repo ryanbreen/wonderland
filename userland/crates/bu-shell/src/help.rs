@@ -561,7 +561,7 @@ The status is 0, or 1 after a signal that is not valid."),
 The status is 0, or 1 if a name is not found."),
     topic("typeset", "typeset [-aAfFgiIlnrtux] name[=value] ... or typeset -p [-aAfFilnrtux] [name ...]",
         "Set the values and the attributes of variables.", DECLARE),
-    topic("ulimit", "ulimit [-SHacdfnstuv] [limit]", "Show or set what a process can use.", "\
+    topic("ulimit", "ulimit [-SHabcdefiklmnpqrstuvxPRT] [limit]", "Show or set what a process can use.", "\
 LIMIT is a number, soft, hard, or unlimited. Without an option it is that of -f.
 
   -S\tthe soft limit
@@ -569,12 +569,23 @@ LIMIT is a number, soft, hard, or unlimited. Without an option it is that of -f.
   -a\tall of them
   -c\tthe size of core files
   -d\tthe size of the data
+  -e\tthe priority that nice can give
   -f\tthe size of the files that it writes
+  -i\tsignals that wait
+  -l\tthe memory that it can lock
+  -m\tthe memory that it has in use
   -n\topen files
+  -p\tthe size of a pipe, which cannot be set
+  -q\tthe bytes in message queues
+  -r\tthe real-time priority
   -s\tthe size of the stack
   -t\tprocessor time in seconds
   -u\tprocesses of the user
   -v\tvirtual memory
+  -x\tlocks on files
+  -R\tthe time that a real-time process runs before it waits
+
+A system has only some of these. No system here has -b, -k, -P, or -T.
 
 The status is 0, or 1 after an error."),
     topic("umask", "umask [-p] [-S] [mode]", "Show or set the mode bits that new files lose.", "\

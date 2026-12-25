@@ -6,7 +6,8 @@
 //! the cycle finding and the batched gcd of R. Brent, "An Improved Monte Carlo
 //! Factorization Algorithm" (BIT 20, 1980).
 use super::modulus::{is_zero, strip_twos, Limbs, Modulus};
-use super::{Error, Nat, Number};
+use super::nat::{Nat, BASE};
+use super::{Error, Number};
 
 impl Number {
     /// Prime factors in ascending order, with multiplicity. 0 and 1
@@ -15,7 +16,7 @@ impl Number {
     /// Primality is proven below 3317044064679887385961981. Above it a factor
     /// has passed the Baillie-PSW test, which has no known counterexample.
     pub fn factors(&self) -> Result<Vec<Self>, Error> {
-        if self.negative || self.mag.0.iter().take(self.scale).any(|&d| d != 0) {
+        if self.negative || !self.mag.low_digits(self.scale).zero() {
             return Err(Error::NotNatural);
         }
         let mut factors = split(self.mag.drop_digits(self.scale));
@@ -29,14 +30,10 @@ impl Number {
 
 fn to_limbs(n: &Nat) -> Vec<u64> {
     let mut limbs = Vec::new();
-    for digits in n.0.rchunks(18) {
-        let base = 10u64.pow(digits.len() as u32);
-        let mut carry = digits
-            .iter()
-            .rev()
-            .fold(0, |x, &digit| x * 10 + u64::from(digit));
+    for &part in n.as_limbs().iter().rev() {
+        let mut carry = u64::from(part);
         for limb in &mut limbs {
-            let x = u128::from(*limb) * u128::from(base) + u128::from(carry);
+            let x = u128::from(*limb) * u128::from(BASE) + u128::from(carry);
             *limb = x as u64;
             carry = (x >> 64) as u64;
         }
@@ -47,15 +44,11 @@ fn to_limbs(n: &Nat) -> Vec<u64> {
     limbs
 }
 fn to_nat(mut limbs: Vec<u64>) -> Nat {
-    let mut digits = Vec::new();
+    let mut parts = Vec::new();
     while !limbs.is_empty() {
-        let mut rest = divide(&mut limbs, 1_000_000_000);
-        for _ in 0..9 {
-            digits.push((rest % 10) as u8);
-            rest /= 10;
-        }
+        parts.push(divide(&mut limbs, BASE));
     }
-    Nat::new(digits)
+    Nat::from_limbs(parts)
 }
 /// Divide in place, trim the top limbs, and return the remainder.
 fn divide(limbs: &mut Vec<u64>, divisor: u32) -> u32 {
@@ -93,7 +86,7 @@ fn split(n: Nat) -> Vec<Nat> {
     for divisor in std::iter::once(2).chain((3..TRIAL).step_by(2)) {
         while remainder(&limbs, divisor) == 0 {
             divide(&mut limbs, divisor);
-            factors.push(Nat::small(divisor));
+            factors.push(Nat::small(divisor.into()));
         }
         if limbs.len() == 1 && limbs[0] < u64::from(divisor).pow(2) {
             break;

@@ -1,0 +1,10 @@
+exec 2>/dev/null
+for f in %.40g %.30f %a %.5a
+do printf "$f " 0.1 -2.5 1e22 0x1.8p-3
+echo
+done
+printf "%g %.3e %.2f\n" 1e400 1e-4940 123456789012345678901234567890
+printf "%g\n" 1e5000 1e-5000
+echo $?
+printf "%d\n" 99999999999999999999
+echo $?

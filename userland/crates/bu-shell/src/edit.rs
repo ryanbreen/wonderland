@@ -2,6 +2,7 @@
 use crate::{
     ast::Bytes,
     input::Input,
+    jobs::change_modes,
     pattern::{Charset, Pattern},
     quote,
     shell::{write_all, Flow, Opt, Shell},
@@ -81,7 +82,7 @@ impl Raw {
 impl Drop for Raw {
     fn drop(&mut self) {
         // If the terminal is gone, the next read says so.
-        let _ = set_terminal_attributes(io::stdin().as_fd(), TCSADRAIN, &self.0);
+        let _ = change_modes(io::stdin().as_fd(), &self.0);
     }
 }
 

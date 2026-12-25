@@ -1,0 +1,12 @@
+{prog}: ‘1e5000’: Numerical result out of range
+{prog}: ‘1e5000’: Numerical result out of range
+{prog}: ‘1e5000’: Numerical result out of range
+{prog}: ‘-1e5000’: Numerical result out of range
+{prog}: ‘-1e5000’: Numerical result out of range
+{prog}: ‘-1e5000’: Numerical result out of range
+{prog}: ‘1e-5000’: Numerical result out of range
+{prog}: ‘1e-5000’: Numerical result out of range
+{prog}: ‘1e-5000’: Numerical result out of range
+{prog}: ‘1e-4940’: Numerical result out of range
+{prog}: ‘1e-4940’: Numerical result out of range
+{prog}: ‘1e-4940’: Numerical result out of range

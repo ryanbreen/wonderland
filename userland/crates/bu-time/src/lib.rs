@@ -20,6 +20,10 @@ pub enum Error {
 type Result<T> = std::result::Result<T, Error>;
 const DAY: i64 = 86400;
 const BILLION: i128 = 1_000_000_000;
+/// The years that a C int can count from 1900, and their first and last seconds in UTC.
+const LAST_YEAR: i64 = 1900 + i32::MAX as i64;
+const FIRST: i64 = -67_768_040_609_740_800;
+const LAST: i64 = 67_768_036_191_676_799;
 /// Seconds are floored, including before 1970.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Timestamp {
@@ -28,8 +32,7 @@ pub struct Timestamp {
 }
 impl Timestamp {
     pub fn new(sec: i64, nano: u32) -> Result<Self> {
-        // Leave room for calendar arithmetic and offsets at both endpoints.
-        if sec.unsigned_abs() > 31_556_952_000_000_000 || nano >= 1_000_000_000 {
+        if !(FIRST..=LAST).contains(&sec) || nano >= 1_000_000_000 {
             return Err(Error::Range);
         }
         Ok(Self { sec, nano })
