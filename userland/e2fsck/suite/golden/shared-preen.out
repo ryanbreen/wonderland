@@ -1,0 +1,11 @@
+disk: Duplicate or bad block in use!
+disk: Multiply-claimed block(s) in inode 13: 155
+disk: Multiply-claimed block(s) in inode 16: 155
+disk: Multiply-claimed block(s) in inode 18: 173
+disk: Multiply-claimed block(s) in inode 19: 173
+disk: (There are 4 inodes containing multiply-claimed blocks.)
+
+disk: File /one (inode #13, mod time Tue Nov 14 22:13:20 2023) 
+  has 1 multiply-claimed block(s), shared with 1 file(s):
+disk: 	/docs/two (inode #16, mod time Tue Nov 14 22:13:20 2023)
+disk: 
