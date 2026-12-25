@@ -45,6 +45,7 @@ Report each account's latest login.
   -R, --root DIR           Read account and log files below DIR";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     db::cli::command(
         "lastlog",
         env!("CARGO_PKG_VERSION"),
@@ -95,7 +96,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 Err(e) => return Err(e),
             };
             let zone = db::zone();
-            let mut out = io::stdout().lock();
+            let mut out = bu_sys::stdout();
             let mut header = false;
             let mut found = false;
             for (name, uid) in &accounts {

@@ -170,9 +170,9 @@ impl Policy {
         if !status.success() && !self.ignore_error {
             let id = child.id();
             if let Some(sig) = status.signal() {
-                eprintln!("tar: {id}: Child terminated by signal {sig}");
+                bu_sys::eprintln!("tar: {id}: Child terminated by signal {sig}");
             } else {
-                eprintln!(
+                bu_sys::eprintln!(
                     "tar: {id}: Child returned status {}",
                     status.code().unwrap_or_default()
                 );
@@ -223,7 +223,7 @@ pub(crate) fn cast(o: &Options, name: &[u8], letter: u8) -> Result<()> {
     if letter == b'7' {
         if o.warn("contiguous-cast", true) {
             let text = "tar: Extracting contiguous files as regular files";
-            CONTIGUOUS.call_once(|| eprintln!("{text}"));
+            CONTIGUOUS.call_once(|| bu_sys::eprintln!("{text}"));
         }
     } else if o.warn("unknown-cast", true) {
         unknown(name, letter, "extracted");

@@ -103,7 +103,7 @@ pub(super) fn run(d: &mut Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Wri
     let same = target == d.blocks;
     if same {
         writeln!(
-            io::stderr(),
+            bu_sys::messages(),
             "The filesystem is already {target} ({k}k) blocks long.  Nothing to do!\n"
         )?;
     } else {
@@ -176,7 +176,7 @@ pub(super) fn run(d: &mut Disk, f: &mut File, p: &Parsed<'_>, out: &mut impl Wri
     for (i, (block, data)) in changes.into_iter().rev().enumerate() {
         write(f, block * d.size, &data)?;
         if flag(p, "p") && !same {
-            writeln!(io::stderr(), "Updating metadata: {}/{total}", i + 1)?;
+            writeln!(bu_sys::messages(), "Updating metadata: {}/{total}", i + 1)?;
         }
     }
     f.sync_all()?;

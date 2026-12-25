@@ -42,7 +42,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             Ok(None) => continue,
             Ok(Some(skip)) => (skip.reason, skip.failed),
             Err(e) if e.kind() == io::ErrorKind::InvalidData => {
-                eprintln!("\ngzip: stdin: unexpected end of file");
+                bu_sys::eprintln!("\ngzip: stdin: unexpected end of file");
                 ("probably not in gzexe format, file unchanged.", true)
             }
             Err(e) => {

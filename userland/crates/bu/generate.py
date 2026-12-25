@@ -61,9 +61,6 @@ zstd unzstd zstdcat zstdmt
 PUBLIC = {"c++filt", "mkfs.minix", "fsck.minix", "mkfs.fat", "mkfs.vfat", "mkfs.ext2", "mkfs.ext3",
           "mkfs.ext4", "fsck.ext2", "fsck.ext3", "fsck.ext4",
           "mkfs.msdos", "fsck.fat", "fsck.msdos", "fsck.vfat", "mklost+found"}
-# These families leave std's ignored disposition in place for option parsing.
-# Their entries switch to the default only when starting ordinary output.
-DEFERRED = {"basenc", "cal", "dos2unix", "hexdump", "od", "strings", "xargs", "xxd"}
 # Installed programs that are not commands of bu: the workload runner and the
 # server that its batteries and bu-fixture's clients talk to.
 OUTSIDE = {"battery", "fixtured"}
@@ -83,23 +80,7 @@ def row(name, families):
     library = {"test": "test_expr", "true": "r#true", "false": "r#false"}.get(package, package.replace("-", "_"))
     entry = f"{library}::main"
 
-    # A family whose package is a binary only (init, since its library moved to
-    # bu-initctl) keeps its entry point in main.rs.
-    # Wonderland has no init package, so telinit falls back to its own source.
-    source_dir = ROOT / family / "src"
-    if not source_dir.exists():
-        source_dir = ROOT / package / "src"
-    library_file = source_dir / "lib.rs"
-    implementation = (library_file if library_file.exists() else source_dir / "main.rs").read_text()
-    if "bu_ext2::admin" in implementation or "bu_fat::admin" in implementation:
-        policy = "Default"
-    elif "bu_sys::restore_sigpipe()" in implementation or "bu_shell::main(" in implementation:
-        policy = "Inherit"
-    elif family == "tset" or (family not in DEFERRED and "bu_sys::default_sigpipe()" in implementation):
-        policy = "Default"
-    else:
-        policy = "Ignore"
-    return f'    ("{name}", "{family}", Pipe::{policy}, {entry}),\n'
+    return f'    ("{name}", "{family}", {entry}),\n'
 
 
 def packages():

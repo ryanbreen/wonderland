@@ -181,7 +181,7 @@ fn parse_rows(
 const LIMIT: u64 = 1 << 28;
 pub fn read_fstab(path: &OsStr) -> io::Result<Vec<Mount>> {
     read_fstab_with(path, &mut |line| {
-        eprintln!("mount: parse error at line {line} -- ignored")
+        bu_sys::eprintln!("mount: parse error at line {line} -- ignored")
     })
 }
 /// `read_fstab` for a command that reports the lines that do not parse itself.

@@ -97,7 +97,7 @@ impl Settings {
         let mut vars = Environment::new();
         if self.clear {
             if self.debug {
-                eprintln!("cleaning environ");
+                bu_sys::eprintln!("cleaning environ");
             }
         } else {
             vars.extend(env::vars_os().map(|(k, v)| (k, Some(v))));
@@ -186,7 +186,7 @@ impl Settings {
         if self.debug {
             trace("executing: ", program);
             for (i, arg) in std::iter::once(arg0).chain(rest).enumerate() {
-                eprintln!("   arg[{i}]= {}", locale(arg));
+                bu_sys::eprintln!("   arg[{i}]= {}", locale(arg));
             }
         }
         if let Err(e) = self.signals.apply() {
@@ -263,10 +263,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         Err(e) => return DIAG.error(e, INTERNAL_ERROR),
                     };
                     if settings.debug {
-                        eprintln!("split -S: {}", locale(arg));
+                        bu_sys::eprintln!("split -S: {}", locale(arg));
                         for (i, word) in words.iter().enumerate() {
                             let prefix = if i == 0 { " into:    " } else { "     &    " };
-                            eprintln!("{prefix}{}", locale(word));
+                            bu_sys::eprintln!("{prefix}{}", locale(word));
                         }
                     }
                     args.splice(pos..pos, words);

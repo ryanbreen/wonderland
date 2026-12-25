@@ -16,6 +16,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", Some('V'), Arg::Flag),
 ];
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let mut args: Vec<_> = argv.skip(1).collect();
     let mut three = false;
     for arg in &mut args {
@@ -39,7 +40,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     };
     for o in &p.options {
         match o.name {
-            "help" | "usage" => return bu_sys::finish(NAME, writeln!(io::stdout(), "{HELP}")),
+            "help" | "usage" => return bu_sys::finish(NAME, writeln!(bu_sys::stdout(), "{HELP}")),
             "version" => return bu_diag::Diagnostics(NAME).version(env!("CARGO_PKG_VERSION"), 0),
             _ => (),
         }
@@ -94,8 +95,8 @@ fn run(p: Parsed<'_>, three: bool) -> io::Result<u8> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(io::Error::other)?
         .as_secs() as i64;
-    let mut out = io::stdout().lock();
-    if io::IsTerminal::is_terminal(&out) {
+    let mut out = bu_sys::stdout();
+    if io::IsTerminal::is_terminal(&io::stdout()) {
         let date = bu_time::Zone::load(std::env::var("TZ").ok().as_deref())
             .and_then(|zone| {
                 zone.format(

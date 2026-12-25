@@ -237,6 +237,7 @@ fn broadcast<T: Write + AsFd + Send>(
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let (uid, euid) = bu_sys::user_ids();
     let elevated = uid != 0 && (uid != euid || bu_sys::real_gid() != bu_sys::effective_gid());
     run(
@@ -278,7 +279,7 @@ fn run(
                     "nobanner" => quiet = true,
                     "timeout" => {
                         let Some(n) = db::cli::number::<u32>(value).ok().filter(|n| *n > 0) else {
-                            io::stderr().write_all(
+                            bu_sys::messages().write_all(
                                 &[
                                     b"wall: invalid timeout argument: ".as_slice(),
                                     value.as_bytes(),
@@ -306,7 +307,7 @@ fn run(
             let open = |record: &db::Record| tty::terminal(record, true).map(|(file, _)| file);
             let timeout = Duration::from_secs(seconds.into());
             for e in broadcast(&records, open, &bytes, timeout) {
-                writeln!(io::stderr(), "wall: {}", bu_sys::errno::reason(&e))?;
+                writeln!(bu_sys::messages(), "wall: {}", bu_sys::errno::reason(&e))?;
             }
             Ok(())
         },

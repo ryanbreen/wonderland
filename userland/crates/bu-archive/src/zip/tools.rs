@@ -86,7 +86,7 @@ fn no_end(name: &[u8]) -> io::Error {
         name,
         b")\n",
     ];
-    fail(io::stderr(), lines, 3)
+    fail(bu_sys::messages(), lines, 3)
 }
 
 /// The archive `name` can't be opened, or is a directory.
@@ -96,7 +96,7 @@ fn cannot_open(cmd: &str, name: &[u8], cause: &io::Error) -> io::Error {
     }
     let cause = bu_diag::file_error(cause);
     let line = [cmd.as_bytes(), b": ", name, b": ", cause.as_bytes(), b"\n"];
-    fail(io::stderr(), &line, 1)
+    fail(bu_sys::messages(), &line, 1)
 }
 
 fn execute(cmd: &str, argv: impl Iterator<Item = OsString>) -> Result<u8> {
@@ -106,7 +106,7 @@ fn execute(cmd: &str, argv: impl Iterator<Item = OsString>) -> Result<u8> {
 "zipnote"=>"[-w] ARCHIVE\nPrint notes or read changes on standard input.",
 _=>"[-t] [-n BYTES] [-b DIR] ARCHIVE\nPartition whole members into independent archives.",
 };
-        return writeln!(io::stdout(), "Usage: {cmd} {usage}").map(|()| 0);
+        return writeln!(bu_sys::stdout(), "Usage: {cmd} {usage}").map(|()| 0);
     }
     let a = Args::parse(cmd, args)?;
     let mut name = a
@@ -154,6 +154,7 @@ _=>"[-t] [-n BYTES] [-b DIR] ARCHIVE\nPartition whole members into independent a
 }
 /// Run the ZIP tool `cmd`; `version` is its package's version.
 pub fn run(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let argv: Vec<OsString> = argv.collect();
     if argv.len() == 2 && argv[1] == "--version" {
         return bu_sys::finish(cmd, bu_diag::print_version(cmd, version));
@@ -173,7 +174,7 @@ pub fn run(cmd: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Ex
         Err(e) => match e.get_ref().and_then(|x| x.downcast_ref::<Exit>()) {
             Some(exit) => exit.0.into(),
             None => {
-                eprintln!("{cmd}: {}", bu_diag::file_error(&e));
+                bu_sys::eprintln!("{cmd}: {}", bu_diag::file_error(&e));
                 ExitCode::FAILURE
             }
         },

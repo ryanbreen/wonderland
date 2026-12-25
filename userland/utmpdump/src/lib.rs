@@ -89,6 +89,7 @@ Print bracketed fields from FILE or standard input.
   -o, --output    Write the result to OUTPUT";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     db::cli::command_with_hint(
         "utmpdump",
         env!("CARGO_PKG_VERSION"),
@@ -121,7 +122,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 Box::new(file)
             };
             let verb = if rev { "undump" } else { "dump" };
-            io::stderr().write_all(
+            bu_sys::messages().write_all(
                 &[
                     format!("Utmp {verb} of ").as_bytes(),
                     path.as_bytes(),
@@ -139,7 +140,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                     }
                     Box::new(File::create(f)?)
                 }
-                None => Box::new(io::stdout().lock()),
+                None => Box::new(bu_sys::stdout()),
             };
             if rev {
                 for line in BufReader::new(input).split(b'\n') {

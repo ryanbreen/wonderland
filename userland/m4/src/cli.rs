@@ -60,6 +60,7 @@ See the manual page for the debug flags and the remaining options.
 ";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::restore_sigpipe();
     let args = argv.skip(1).collect::<Vec<_>>();
     match run(&args) {
         Ok(code) => ExitCode::from(code),

@@ -213,7 +213,7 @@ impl Target {
             return Err(error);
         }
         self.lost = true;
-        eprintln!("logger: send message failed: {}", reason(&error));
+        bu_sys::eprintln!("logger: send message failed: {}", reason(&error));
         Ok(())
     }
 

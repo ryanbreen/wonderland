@@ -198,6 +198,7 @@ fn printed(result: io::Result<()>) -> ExitCode {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args: Vec<OsString> = argv.skip(1).collect();
     let (columns, rows) = match request(&args) {
         Request::Help => return printed(bu_diag::stdout(|out| writeln!(out, "{HELP}"))),

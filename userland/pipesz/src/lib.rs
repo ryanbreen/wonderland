@@ -289,12 +289,12 @@ fn report(err: &mut dyn Write, settings: &Settings, name: &str, e: &io::Error) -
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     // Buffered, so a -v header isn't already queued in a piped stdout when
     // pipesz asks how much of that pipe is unread.
-    let mut out = io::BufWriter::new(io::stdout().lock());
-    let end = run(&args, &mut Kernel, &mut out, &mut io::stderr().lock());
+    let mut out = io::BufWriter::new(bu_sys::stdout());
+    let end = run(&args, &mut Kernel, &mut out, &mut bu_sys::messages().lock());
     if out.flush().is_err() {
         return ExitCode::FAILURE;
     }

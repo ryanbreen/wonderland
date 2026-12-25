@@ -438,7 +438,7 @@ impl<'a> Media<'a> {
             };
         loop {
             let name = format!("‘{}’", self.name.diagnostic());
-            eprint!(
+            bu_sys::eprint!(
                 "\x07Prepare volume #{} for {} and hit return: ",
                 self.number,
                 bu_quote::marks(&name)
@@ -459,12 +459,12 @@ impl<'a> Media<'a> {
                     self.name = rest.trim_ascii().to_vec();
                     return Ok(());
                 }
-                b"!" if self.o.restrict => eprintln!("Invalid input. Type ? for help."),
+                b"!" if self.o.restrict => bu_sys::eprintln!("Invalid input. Type ? for help."),
                 b"!" => {
                     Command::new(std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into()))
                         .status()?;
                 }
-                _ => eprintln!(
+                _ => bu_sys::eprintln!(
                     "Return or y to continue, n FILE to change files, ! for a shell, or q to quit."
                 ),
             }

@@ -44,7 +44,7 @@ Show the processors and how they are arranged.
 ";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let mut out = bu_diag::Reports::default();
     let status = match run(argv, &mut out) {
         Ok(()) => ExitCode::SUCCESS,

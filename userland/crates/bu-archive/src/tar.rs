@@ -772,14 +772,14 @@ pub(super) fn test_label(o: &Options, r: &mut impl Read) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     if o.verbose {
-        eprintln!("tar: Archive label mismatch");
+        bu_sys::eprintln!("tar: Archive label mismatch");
     }
     if o.files
         .iter()
         .any(|p| p.name().iter().any(|c| b"*?[".contains(c)))
     {
-        eprintln!("tar: Pattern matching characters used in file names");
-        eprintln!("tar: Use --wildcards to enable pattern matching, or --no-wildcards to suppress this warning");
+        bu_sys::eprintln!("tar: Pattern matching characters used in file names");
+        bu_sys::eprintln!("tar: Use --wildcards to enable pattern matching, or --no-wildcards to suppress this warning");
     }
     Ok(ExitCode::FAILURE)
 }

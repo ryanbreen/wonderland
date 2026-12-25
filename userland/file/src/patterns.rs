@@ -30,7 +30,7 @@ pub fn load(paths: &OsStr, report: bool) -> io::Result<Vec<Patterns>> {
         let shown = String::from_utf8_lossy(path).into_owned();
         if index > 0 || report {
             let (file, line) = &before;
-            eprintln!("{file}, {line}: Warning: using regular magic file `{shown}'");
+            bu_sys::eprintln!("{file}, {line}: Warning: using regular magic file `{shown}'");
         }
         let Ok(files) = read(OsStr::from_bytes(path)) else {
             before = (shown, 0);
@@ -40,7 +40,7 @@ pub fn load(paths: &OsStr, report: bool) -> io::Result<Vec<Patterns>> {
             let lines = text.iter().filter(|&&b| b == b'\n').count();
             before = (String::from_utf8_lossy(name).into_owned(), lines + 1);
         }
-        let (set, result) = Patterns::parse(files, &mut |warning| eprintln!("{warning}"));
+        let (set, result) = Patterns::parse(files, &mut |warning| bu_sys::eprintln!("{warning}"));
         result.map_err(|_| unusable())?;
         sets.push(set);
     }
@@ -102,7 +102,7 @@ fn compile(paths: &OsStr) -> io::Result<()> {
             sources.push(identity(OsStr::from_bytes(name))?);
         }
         let bytes = patterns::compile(&files);
-        let (_, result) = Patterns::parse(files, &mut |warning| eprintln!("{warning}"));
+        let (_, result) = Patterns::parse(files, &mut |warning| bu_sys::eprintln!("{warning}"));
         result.map_err(|_| unusable())?;
         let name = Path::new(OsStr::from_bytes(path)).file_name();
         let name = compiled(name.unwrap_or_default().as_bytes());
@@ -154,7 +154,7 @@ pub fn act(action: &str, paths: Option<&OsStr>, out: &mut dyn Write) -> io::Resu
             let sets = load(paths, true)?;
             heading()?;
             for set in sets {
-                set.check(&mut io::stderr().lock())?;
+                set.check(&mut bu_sys::messages().lock())?;
             }
         }
     }
@@ -163,7 +163,7 @@ pub fn act(action: &str, paths: Option<&OsStr>, out: &mut dyn Write) -> io::Resu
 
 fn heading() -> io::Result<()> {
     writeln!(
-        io::stderr(),
+        bu_sys::messages(),
         "cont\toffset\ttype\topcode\tmask\tvalue\tdesc"
     )
 }

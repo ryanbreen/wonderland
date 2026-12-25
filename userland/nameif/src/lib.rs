@@ -300,10 +300,10 @@ pub fn run(args: &[OsString], system: &mut dyn System, out: &mut dyn Write, err:
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
-    let status = run(&args, &mut Host, &mut io::stdout().lock(), &mut io::stderr().lock());
-    if io::stdout().flush().is_err() {
+    let status = run(&args, &mut Host, &mut bu_sys::stdout(), &mut bu_sys::messages().lock());
+    if bu_sys::stdout().flush().is_err() {
         return ExitCode::FAILURE;
     }
     status.into()

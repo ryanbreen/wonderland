@@ -29,7 +29,7 @@ pub struct Forward {
 }
 
 fn say(name: &[u8], what: &str) {
-    eprintln!(
+    bu_sys::eprintln!(
         "syslogd: {}: {what}",
         String::from_utf8_lossy(name).escape_debug()
     );

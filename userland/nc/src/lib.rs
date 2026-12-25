@@ -713,10 +713,14 @@ fn unix(o: &Options) -> Result<()> {
 fn run(argv: impl Iterator<Item = OsString>) -> Result<()> {
     let o = match options::parse(argv.skip(1))? {
         Request::Run(o) => o,
-        Request::Help => return Ok(writeln!(io::stdout(), "{USAGE}\n{HELP}")?),
+        Request::Help => {
+            bu_sys::quiet_sigpipe();
+            return Ok(writeln!(bu_sys::stdout(), "{USAGE}\n{HELP}")?);
+        }
         Request::Version => {
             let line = bu_diag::version_line("nc", env!("CARGO_PKG_VERSION"));
-            return Ok(writeln!(io::stdout(), "{line}")?);
+            bu_sys::quiet_sigpipe();
+            return Ok(writeln!(bu_sys::stdout(), "{line}")?);
         }
     };
     if o.unix {

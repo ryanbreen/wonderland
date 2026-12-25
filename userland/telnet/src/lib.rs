@@ -144,8 +144,8 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
             "disable-auth" => {}
             "encrypt" => return Err(io::Error::other("encryption is not supported")),
             "realm" => return Err(io::Error::other("Kerberos is not supported")),
-            "help" => return writeln!(io::stdout(), "{HELP}").map(|()| ExitCode::SUCCESS),
-            "usage" => return writeln!(io::stdout(), "{USAGE}").map(|()| ExitCode::SUCCESS),
+            "help" => return writeln!(bu_sys::stdout(), "{HELP}").map(|()| ExitCode::SUCCESS),
+            "usage" => return writeln!(bu_sys::stdout(), "{USAGE}").map(|()| ExitCode::SUCCESS),
             _ => {
                 bu_diag::print_version("telnet", env!("CARGO_PKG_VERSION"))?;
                 return Ok(ExitCode::SUCCESS);
@@ -159,7 +159,7 @@ fn run(args: &[OsString]) -> io::Result<ExitCode> {
             error.as_bytes(),
             b"\nTry 'telnet --help' or 'telnet --usage' for more information.\n",
         ];
-        io::stderr().write_all(&text.concat())?;
+        bu_sys::messages().write_all(&text.concat())?;
         return Ok(ExitCode::from(64));
     }
     if parsed.operands.len() > 2 {
@@ -197,9 +197,9 @@ fn talk(client: &mut Client, operands: &[&OsStr]) -> io::Result<ExitCode> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     run(&argv.skip(1).collect::<Vec<_>>()).unwrap_or_else(|error| {
-        eprintln!("telnet: {}", bu_diag::file_error(&error));
+        bu_sys::eprintln!("telnet: {}", bu_diag::file_error(&error));
         ExitCode::FAILURE
     })
 }

@@ -6,7 +6,7 @@ use bu_sys::klog::*;
 use std::ffi::OsStr;
 use std::{ffi::OsString, io::Write};
 pub fn main(argv: impl Iterator<Item = OsString>) -> std::process::ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let mut out = bu_diag::Reports::default();
     let status = if let Err(e) = run(argv, &mut out) {
         let _ = std::io::stderr()

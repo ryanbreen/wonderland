@@ -76,7 +76,7 @@ pub(super) fn header(m: &Member, out: &mut dyn Write) -> io::Result<()> {
 }
 
 fn list(m: &Member, name: &[u8], verbose: bool, offsets: bool) -> Result<()> {
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     if verbose {
         header(m, &mut out)?;
     }
@@ -163,7 +163,7 @@ impl Options {
                     if self.verbose {
                         line(&[&b"\n<"[..], &shown(name), b">\n"].concat())?;
                     }
-                    m.copy(archive, &mut io::stdout().lock())?;
+                    m.copy(archive, &mut bu_sys::DataOutput)?;
                 }
                 b'x' => {
                     let root = self.output.as_deref().unwrap_or(Path::new("."));
@@ -189,7 +189,7 @@ impl Options {
                 if let Some(i) = self.find(members, input.as_bytes()) {
                     show(archive, &members[i])?;
                 } else {
-                    io::stderr()
+                    bu_sys::messages()
                         .lock()
                         .write_all(&[b"no entry ", input.as_bytes(), b" in archive\n"].concat())?;
                 }

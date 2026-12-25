@@ -371,15 +371,15 @@ fn list(given: &Options<'_>, root: &Path, out: &mut dyn Write) -> Result<(), Fai
         };
         let shown = String::from_utf8_lossy(&wanted);
         if given.kind == Some(PosixQueues) && !wanted.starts_with(b"/") {
-            eprintln!("{NAME}: mqueue name must start with '/': {shown}");
+            bu_sys::eprintln!("{NAME}: mqueue name must start with '/': {shown}");
             found.clear();
         } else {
             found.retain(|object| cell(object, column) == wanted);
             if found.is_empty() {
                 match given.kind {
-                    Some(PosixMemory) => eprintln!("{NAME}: shm {shown} not found"),
-                    Some(PosixQueues | PosixSemaphores) => eprintln!("{NAME}: mqueue {shown} not found"),
-                    _ => eprintln!("{NAME}: id {shown} not found"),
+                    Some(PosixMemory) => bu_sys::eprintln!("{NAME}: shm {shown} not found"),
+                    Some(PosixQueues | PosixSemaphores) => bu_sys::eprintln!("{NAME}: mqueue {shown} not found"),
+                    _ => bu_sys::eprintln!("{NAME}: id {shown} not found"),
                 }
             }
         }
@@ -443,13 +443,13 @@ fn run(args: &[OsString], root: &Path, out: &mut dyn Write) -> Result<(), Failur
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     match run(&args, Path::new("/"), &mut bu_sys::Stdout) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             if let Some(message) = message {
-                eprintln!("{NAME}: {message}");
+                bu_sys::eprintln!("{NAME}: {message}");
             }
             ExitCode::FAILURE
         }

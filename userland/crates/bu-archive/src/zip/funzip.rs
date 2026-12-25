@@ -20,7 +20,7 @@ const LENGTH: &str = "invalid compressed data--length error";
 
 fn stop(reason: &str, status: u8) -> io::Error {
     let line = format!("funzip error: {reason}\n");
-    fail(io::stderr(), &[line.as_bytes()], status)
+    fail(bu_sys::messages(), &[line.as_bytes()], status)
 }
 
 /// The input ended, or it can't be read.
@@ -290,7 +290,7 @@ fn first(input: impl Read, out: impl Write, password: Option<Vec<u8>>) -> Result
             let packed = header.compressed;
             let size = packed.saturating_sub(if header.sealed { crypt::HEADER } else { 0 });
             if size != header.size {
-                eprintln!("len {}, siz {packed}", header.size);
+                bu_sys::eprintln!("len {}, siz {packed}", header.size);
                 return Err(stop("invalid compressed data--length mismatch", 4));
             }
             io::copy(&mut (&mut input).take(size), &mut out).and_then(|n| match n == size {
@@ -345,7 +345,7 @@ fn first(input: impl Read, out: impl Write, password: Option<Vec<u8>>) -> Result
         return Err(stop(LENGTH, 4));
     }
     if next == b"PK\x03\x04" {
-        eprintln!("funzip warning: zipfile has more than one entry--rest ignored");
+        bu_sys::eprintln!("funzip warning: zipfile has more than one entry--rest ignored");
     }
     Ok(())
 }
@@ -358,14 +358,14 @@ pub(super) fn run(args: impl Iterator<Item = Vec<u8>>) -> Result<u8> {
         return bu_diag::stdout(|out| writeln!(out, "{HELP}")).map(|()| 0);
     }
     let password = password.map(|p| p[1..].to_vec());
-    let out = io::stdout().lock();
+    let out = bu_sys::DataOutput;
     match file {
         Some(name) if name != b"-" => {
             let file = File::open(path(&name)).map_err(|_| stop("cannot find input file", 2))?;
             first(file, out, password)
         }
         _ if io::stdin().is_terminal() => {
-            return Err(fail(io::stderr(), &[HELP.as_bytes(), b"\n"], 3));
+            return Err(fail(bu_sys::messages(), &[HELP.as_bytes(), b"\n"], 3));
         }
         _ => first(io::stdin().lock(), out, password),
     }

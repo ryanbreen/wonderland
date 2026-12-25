@@ -67,7 +67,7 @@ impl From<std::collections::TryReserveError> for Error {
     }
 }
 fn line(s: &[u8]) -> io::Result<()> {
-    let mut out = io::stdout().lock();
+    let mut out = bu_sys::stdout();
     out.write_all(s)?;
     out.write_all(b"\n")
 }
@@ -75,7 +75,7 @@ fn shown(name: &[u8]) -> std::borrow::Cow<'_, [u8]> {
     bu_quote::shown(name, io::stdout().is_terminal())
 }
 fn warning(s: &[u8]) -> io::Result<()> {
-    io::stderr()
+    bu_sys::messages()
         .lock()
         .write_all(&[&b"ar: "[..], s, b"\n"].concat())
 }
@@ -358,6 +358,7 @@ pub fn run_with(
     args: impl IntoIterator<Item = OsString>,
     encoder: Option<Encoder>,
 ) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     match Options::parse(version, args.into_iter())
         .and_then(|opt| opt.map_or(Ok(()), |o| Options { encoder, ..o }.execute()))
     {

@@ -332,6 +332,7 @@ fn synchronize(config: Config, quit: bool, gate: bool) -> io::Result<()> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let args = argv.skip(1).collect::<Vec<_>>();
     let options = bu_opt::getopt_native(
         &[
@@ -379,7 +380,7 @@ fn run(args: &[OsString], options: bu_opt::Parsed<'_>) -> io::Result<()> {
     let mut foreground = false;
     for opt in options.options {
         match opt.name {
-            "help" => return writeln!(io::stdout(), "{HELP}"),
+            "help" => return writeln!(bu_sys::stdout(), "{HELP}"),
             "version" => return bu_diag::print_version("ntpd", env!("CARGO_PKG_VERSION")),
             "configfile" => path = opt.value,
             "quit" => quit = true,
@@ -391,6 +392,8 @@ fn run(args: &[OsString], options: bu_opt::Parsed<'_>) -> io::Result<()> {
     if !options.operands.is_empty() {
         return Err(io::Error::other("unexpected operand"));
     }
+    // A service outlives whoever reads its messages.
+    bu_sys::ignore_sigpipe()?;
     let path = path.unwrap_or_else(|| default_file(present));
     let config = config::load(path, &mut |warning| {
         let _ = writeln!(io::stderr(), "ntpd: {warning}");

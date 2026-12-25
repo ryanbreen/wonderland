@@ -130,9 +130,9 @@ impl Copy<'_> {
     fn print(&mut self, text: &str) {
         if self.shown != 0 {
             self.shown = 0;
-            eprintln!();
+            bu_sys::eprintln!();
         }
-        eprint!("{text}");
+        bu_sys::eprint!("{text}");
     }
     fn fail(&mut self, problem: impl AsRef<str>) -> Failed {
         self.print("");
@@ -165,7 +165,7 @@ impl Copy<'_> {
         if elapsed.as_secs() > self.second {
             self.second = elapsed.as_secs();
             let line = self.stats.transfer(elapsed, true);
-            eprint!("\r{line:<0$}", self.shown);
+            bu_sys::eprint!("\r{line:<0$}", self.shown);
             self.shown = line.len();
         }
     }

@@ -2,12 +2,7 @@
 #![forbid(unsafe_code)]
 use bu_opt::{Arg::Flag, Spec};
 use bu_utmp as db;
-use std::{
-    ffi::OsString,
-    fs,
-    io::{self, Write},
-    process::ExitCode,
-};
+use std::{ffi::OsString, fs, io::Write, process::ExitCode};
 
 #[cfg(test)]
 mod tests;
@@ -17,6 +12,7 @@ fn fallback(bytes: &[u8]) -> Option<[u8; 2]> {
 }
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
     let mut status = ExitCode::SUCCESS;
     let result = db::cli::command(
         "runlevel",
@@ -51,7 +47,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 ]),
                 None => {
                     status = ExitCode::FAILURE;
-                    writeln!(io::stdout(), "unknown")
+                    writeln!(bu_sys::stdout(), "unknown")
                 }
             }
         },

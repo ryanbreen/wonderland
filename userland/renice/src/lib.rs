@@ -10,7 +10,7 @@ const CPU_TIME: &str = "";
 const CPU_TIME: &str = " Breenix does not yet weight CPU time by nice.";
 
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
-    bu_sys::restore_sigpipe();
+    bu_sys::quiet_sigpipe();
     let mut out = bu_diag::Reports::default();
     let status = run(argv, &mut out);
     out.finish(&bu_diag::Diagnostics("renice"), status)
@@ -39,7 +39,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
     }
     let priority = args.next();
     if args.peek().is_none() {
-        eprintln!("renice: not enough arguments\nTry 'renice --help' for more information.");
+        bu_sys::eprintln!("renice: not enough arguments\nTry 'renice --help' for more information.");
         return ExitCode::FAILURE;
     }
     let Some(n) = priority
@@ -49,7 +49,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
         let value = priority.as_ref().map(|v| v.as_encoded_bytes()).unwrap_or_default();
         let line = [b"renice: invalid priority '", value, b"'\n"].concat();
         let _ = std::io::stderr().lock().write_all(&line);
-        eprintln!("Try 'renice --help' for more information.");
+        bu_sys::eprintln!("Try 'renice --help' for more information.");
         return ExitCode::FAILURE;
     };
     let mut scope = Scope::Process;
@@ -97,7 +97,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
                 if let Err((verb, e)) = change() {
                     failed = true;
                     let reason = bu_diag::file_error(&e);
-                    eprintln!("renice: failed to {verb} priority for {id} ({kind}): {reason}")
+                    bu_sys::eprintln!("renice: failed to {verb} priority for {id} ({kind}): {reason}")
                 }
                 continue;
             }
@@ -105,7 +105,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>, out: &mut bu_diag::Report
         pending = true
     }
     if pending {
-        eprintln!("renice: missing target")
+        bu_sys::eprintln!("renice: missing target")
     }
     ExitCode::from(u8::from(failed || pending))
 }
