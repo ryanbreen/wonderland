@@ -49,6 +49,9 @@ pub(crate) fn is_last(name: &[u8]) -> bool {
 type Part<'a> = (&'a [u8], Vec<usize>);
 
 fn walk(before: Vec<u8>, parts: &[Part<'_>], depth: usize, found: &mut Vec<Vec<u8>>) {
+    if crate::interrupted() {
+        return;
+    }
     let Some(((part, wild), rest)) = parts.split_first() else {
         if Path::new(OsStr::from_bytes(&before)).exists() {
             found.push(before);
@@ -275,7 +278,7 @@ fn absolute(name: &[u8]) -> Vec<u8> {
 }
 
 /// A name with another start, if it is in a folder.
-fn under(name: &[u8], folder: &[u8], start: &[u8]) -> Vec<u8> {
+pub(crate) fn under(name: &[u8], folder: &[u8], start: &[u8]) -> Vec<u8> {
     let inside = name.strip_prefix(folder);
     match inside.and_then(|rest| rest.strip_prefix(b"/")) {
         Some(rest) if !folder.is_empty() => [start, rest].concat(),

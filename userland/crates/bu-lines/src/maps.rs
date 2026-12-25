@@ -81,14 +81,21 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<bool> {
         if !self.ask {
-            return match command {
+            // Q leaves the windows of the screen there, and they can go away without it.
+            let many = !self.elsewhere.is_empty();
+            match command {
+                WindowCommand::Go(number) if !many => return Ok(number == 1),
                 WindowCommand::Close { .. }
                 | WindowCommand::Forget(_)
                 | WindowCommand::Go(_)
                 | WindowCommand::Find(_)
-                | WindowCommand::Only { .. } => Ok(false),
-                _ => Err(NO_WINDOWS),
-            };
+                | WindowCommand::Only { .. } => {
+                    if !many {
+                        return Ok(false);
+                    }
+                }
+                _ => return Err(NO_WINDOWS),
+            }
         }
         let mut typist = self
             .typist

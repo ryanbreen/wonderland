@@ -43,6 +43,7 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     ("Argument required", "E471: Argument required", false),
+    ("No range allowed", "E481: No range allowed", false),
     ("Not enough room", "E36: Not enough room", false),
     (
         "Cannot rotate when another window is split",

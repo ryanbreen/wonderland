@@ -294,6 +294,7 @@ impl Visual {
         &mut self,
         run: impl FnOnce(&mut Editor) -> Result<()>,
     ) -> Result<()> {
+        self.number_window();
         let mut own = std::mem::take(self);
         let mut editor = std::mem::take(&mut own.editor);
         editor.typed = false;
@@ -308,6 +309,16 @@ impl Visual {
         }
         self.editor = editor;
         result
+    }
+
+    /// Read command lines without the screen, whose windows wait.
+    pub(crate) fn line_session(&mut self, initial: &[Vec<u8>]) -> u8 {
+        let mut status = 1;
+        let _ = self.run_command(|editor| {
+            status = editor.session(None, initial);
+            Ok(())
+        });
+        status
     }
 
     /// Put what the word before the cursor is short for on the command line.

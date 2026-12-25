@@ -310,8 +310,13 @@ pub fn run_with_args(
         if !visual {
             // The line interface asks nothing, and it has no screen that types for it.
             vi.editor.ask = false;
-            vi.editor.typist = Some(Box::new(Visual::typist()));
-            let status = vi.editor.session(None, &initial);
+            let status = if vi.editor.elsewhere.is_empty() {
+                vi.editor.typist = Some(Box::new(Visual::typist()));
+                vi.editor.session(None, &initial)
+            } else {
+                // The windows stay, and :quit closes them one by one.
+                vi.line_session(&initial)
+            };
             initial.clear();
             if !vi.editor.take_visual() {
                 return status.into();

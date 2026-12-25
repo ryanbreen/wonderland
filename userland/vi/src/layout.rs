@@ -561,17 +561,30 @@ impl Layout {
         true
     }
 
-    /// Put a window at a side of the screen, as wide or as high as that is.
-    pub fn shift(&mut self, id: usize, side: Side, equal: bool, least: usize, after: [bool; 2]) {
+    /// Put a window at a side of the screen, as wide or as high as that is. Returns whether
+    /// there is room for it.
+    pub fn shift(
+        &mut self,
+        id: usize,
+        side: Side,
+        equal: bool,
+        least: usize,
+        after: [bool; 2],
+    ) -> bool {
         let height = self.size(id, false);
         let from = self.root.is_across(id);
+        let before = self.clone();
         let Some(next) = self.root.remove(id, after) else {
-            return;
+            return true;
         };
+        let across = matches!(side, Side::Left | Side::Right);
+        if self.root.size(across) < self.root.least(across) + LEAST {
+            *self = before;
+            return false;
+        }
         // Measured: this makes windows equal also without equalalways.
         let own = |across| if across { least } else { 1 };
         self.root.share(from, (next, false), own(from), true);
-        let across = matches!(side, Side::Left | Side::Right);
         let last = matches!(side, Side::Right | Side::Down);
         let size = self.root.size(across);
         let wanted = match across {
@@ -583,6 +596,7 @@ impl Layout {
         if !equal && !across {
             self.root.resize(id, false, height);
         }
+        true
     }
 
     /// Make a new window at a side of the screen, like split.
@@ -633,10 +647,15 @@ impl Layout {
         self.root.resize(id, across, size.max(1) + 1);
     }
 
-    /// Fit the windows on a screen of another size.
-    pub fn fit(&mut self, rows: usize, cols: usize) {
-        self.root.set(false, rows.max(self.root.least(false)));
-        self.root.set(true, (cols + 1).max(self.root.least(true)));
+    /// Fit the windows on a screen of another size. Returns whether they do, and otherwise
+    /// they stay as they are.
+    pub fn fit(&mut self, rows: usize, cols: usize) -> bool {
+        let fits = rows >= self.root.least(false) && cols + 1 >= self.root.least(true);
+        if fits {
+            self.root.set(false, rows);
+            self.root.set(true, cols + 1);
+        }
+        fits
     }
 }
 

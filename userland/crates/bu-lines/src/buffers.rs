@@ -2,10 +2,10 @@
 //! number. The one that is edited is in the editor itself, and the others wait in a list,
 //! with their text if an option, a command, or another window keeps it.
 use super::{
-    address::number, files::Disk, maps::WindowCommand, recovery, seen, settings::Local, Buffer,
-    Editor, Result, MODIFIED, WRITE,
+    address::number, commands::Later, files::Disk, maps::WindowCommand, names, recovery, seen,
+    settings::Local, Buffer, Editor, Result, MODIFIED, WRITE,
 };
-use std::{collections::BTreeMap, io::Write};
+use std::{collections::BTreeMap, ffi::OsStr, io::Write, os::unix::ffi::OsStrExt};
 
 /// A place in the jump list: the number of its file, and its line and column.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -160,6 +160,16 @@ pub(crate) enum List {
     Arguments,
 }
 
+/// A command that runs in several files, or without a list in several windows.
+pub(crate) struct Each {
+    pub list: Option<List>,
+    /// The first and the last one where it did not run yet, by their numbers from 1.
+    pub range: (usize, usize),
+    /// Text that is not saved stays without a window.
+    pub hide: bool,
+    pub command: Vec<u8>,
+}
+
 const NOT_LISTED: &str = "There is no listed buffer";
 const LAST: &str = "Cannot unload last buffer";
 const UNKNOWN: &str = "No such buffer";
@@ -268,6 +278,40 @@ impl Editor {
             Some(Other { text: Some(_), .. }) => Err(LOADED),
             _ => Ok(()),
         }
+    }
+    /// Go to another folder. Measured: the files stay the ones that they were. The name of
+    /// one in the new folder is what comes after that, and any other name is whole.
+    pub(crate) fn change_folder(&mut self, path: &OsStr, force: bool) -> Result<()> {
+        let whole = |name: &[u8], unsaved: bool| match recovery::key(name) {
+            // The old folder is gone, and nobody can say where the file was.
+            Err(_) if unsaved && !force && !name.is_empty() => Err(MODIFIED),
+            whole => Ok(whole.ok().filter(|_| !name.is_empty())),
+        };
+        let own = whole(&self.name, self.buffer.modified())?;
+        let others = self.others.iter();
+        let others = others.map(|other| whole(&other.name, other.is_modified()));
+        let others = others.collect::<Result<Vec<_>>>()?;
+        let arguments = self.arguments.iter().map(|name| whole(name, false));
+        let arguments = arguments.collect::<Result<Vec<_>>>()?;
+        std::env::set_current_dir(path)
+            .map_err(|_| self.blame(path.as_bytes(), "Cannot change directory"))?;
+        let here = std::env::current_dir().unwrap_or_default();
+        let rename = |name: &mut Vec<u8>, whole: Option<Vec<u8>>| {
+            if let Some(whole) = whole {
+                let short = names::under(&whole, here.as_os_str().as_bytes(), b"");
+                if short != whole || !name.starts_with(b"/") {
+                    *name = short;
+                }
+            }
+        };
+        rename(&mut self.name, own);
+        for (other, whole) in self.others.iter_mut().zip(others) {
+            rename(&mut other.name, whole);
+        }
+        for (name, whole) in self.arguments.iter_mut().zip(arguments) {
+            rename(name, whole);
+        }
+        Ok(())
     }
     /// Make all arguments known files.
     pub(crate) fn list_arguments(&mut self) {
@@ -984,61 +1028,76 @@ impl Editor {
         self.make_new(keep);
         Ok(())
     }
-    /// Run a command in each file of a list, and stay in the last one.
-    pub(crate) fn in_each(
-        &mut self,
-        list: List,
-        force: bool,
-        command: &[u8],
-        out: &mut dyn Write,
-    ) -> Result<()> {
-        if command.is_empty() {
+    /// Run a command in each file of a list or in each window, and stay in the last one.
+    pub(crate) fn in_each(&mut self, mut each: Each, out: &mut dyn Write) -> Result<()> {
+        if each.command.is_empty() {
             return Err("Argument required");
         }
-        let count = match list {
-            List::Buffers => self.last_number + 1,
-            List::Arguments => self.arguments.len(),
-        };
         let how = Leaving {
-            hide: force,
+            hide: each.hide,
             ..Default::default()
         };
-        for at in 0..count {
+        let command = std::mem::take(&mut each.command);
+        for at in each.range.0..=each.range.1 {
             self.checkpoint()?;
-            let number = match list {
-                List::Buffers if self.listed().contains(&at) => at,
-                List::Buffers => continue,
-                List::Arguments => {
-                    let name = self.arguments[at].clone();
-                    self.index = at;
+            // The command can change the list, or close windows.
+            let number = match each.list {
+                None if self.window_command(WindowCommand::Go(at), out)? => self.number,
+                None => break,
+                Some(List::Buffers) if self.listed().contains(&at) => at,
+                Some(List::Buffers) => continue,
+                Some(List::Arguments) => {
+                    let Some(name) = self.arguments.get(at - 1).cloned() else {
+                        break;
+                    };
+                    let number = self.number_of(&name).unwrap_or(0);
+                    // To read the file again would lose the text, as for :rewind.
+                    if number == self.number && self.index != at - 1 && self.buffer.modified() {
+                        return Err(MODIFIED);
+                    }
+                    self.index = at - 1;
                     self.expect(&name, None);
-                    self.number_of(&name).unwrap_or(0)
+                    number
                 }
             };
             let mut first = String::new();
             if number != self.number {
                 self.go_to_buffer(number, how, out)?;
-                let note = self.take_note().replace("L, ", " lines, ");
+                let note = self.take_note();
+                let note = note
+                    .replace(" 1L, ", " 1 line, ")
+                    .replace("L, ", " lines, ");
                 // The size is in words here.
                 first = match note.strip_suffix('B') {
                     Some(note) => format!("{note} bytes"),
                     None => note,
                 };
             }
-            self.went = None;
-            self.execute(command, &mut std::io::empty(), out)?;
-            let note = self.take_note();
-            if !note.starts_with('"') && !first.is_empty() && !self.options.script {
-                writeln!(out, "{first}").map_err(|_| WRITE)?;
+            if each.list.is_some() {
+                self.went = None;
             }
-            if !note.is_empty() && !self.options.script {
-                writeln!(out, "{note}").map_err(|_| WRITE)?;
+            self.execute(&command, &mut std::io::empty(), out)?;
+            if each.list.is_some() {
+                let note = self.take_note();
+                if !note.starts_with('"') && !first.is_empty() && !self.options.script {
+                    writeln!(out, "{first}").map_err(|_| WRITE)?;
+                }
+                if !note.is_empty() && !self.options.script {
+                    writeln!(out, "{note}").map_err(|_| WRITE)?;
+                }
             }
             if self.quit {
                 break;
             }
+            if self.asking.is_some() {
+                // The others wait for the answers.
+                each.range.0 = at + 1;
+                each.command = command;
+                self.later.push_back(Later::Each(each));
+                return Ok(());
+            }
         }
-        if self.went.is_none() {
+        if each.list.is_some() && self.went.is_none() {
             self.went = Some((self.buffer.dot, Some(self.cursor)));
         }
         Ok(())
@@ -1056,8 +1115,10 @@ impl Editor {
         hide: bool,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let kept = force || hide || self.flag("hidden") || self.elsewhere.contains(&self.number);
-        if !kept {
+        let shown = self.elsewhere.contains(&self.number);
+        // Measured: with ! the text that is not saved stays, and nothing is lost.
+        let hide = hide || force && self.buffer.modified();
+        if !(force || hide || self.flag("hidden") || shown) {
             let how = Leaving {
                 write: true,
                 ..Default::default()

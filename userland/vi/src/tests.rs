@@ -342,6 +342,74 @@ fn a_sourced_file_is_one_change_also_when_it_asks() {
     std::fs::remove_file(path).unwrap();
 }
 
+fn press(vi: &mut Visual, keys: &[u8]) {
+    for &b in keys {
+        let key = match b {
+            13 => Key::Enter,
+            27 => Key::Escape,
+            _ => Key::Byte(b),
+        };
+        vi.key(key, &mut io::sink());
+        vi.frame(24, 40);
+    }
+}
+
+#[test]
+fn windows_outlive_a_terminal_that_is_too_small_for_them() {
+    let mut vi = edit(b"one\ntwo\nthree", b"");
+    vi.frame(24, 40);
+    press(&mut vi, b":split\r:split\r:vsplit\r");
+    for (rows, cols) in [(5, 40), (3, 2), (1, 1), (2, 40)] {
+        vi.frame(rows, cols);
+        for key in b"j\x17K\x17w\x17sk" {
+            vi.key(Key::Byte(*key), &mut io::sink());
+            vi.frame(rows, cols);
+        }
+    }
+    vi.frame(24, 40);
+    press(&mut vi, b":qa!\r");
+    assert!(vi.editor.done());
+}
+
+#[test]
+fn a_long_line_can_get_shorter_in_another_window() {
+    let mut vi = edit(&b"word ".repeat(900), b"");
+    vi.frame(24, 40);
+    press(&mut vi, b"$:split\r0D\x17w");
+    assert_eq!(vi.editor.buffer.bytes(), b"\n");
+    press(&mut vi, b"u$\x17w0Dix\x0e\x1b\x17w");
+}
+
+#[test]
+fn a_window_that_closes_by_force_keeps_the_text() {
+    let mut vi = edit(b"one", b"");
+    vi.frame(24, 40);
+    press(&mut vi, b"Akept\x1b:new\rAmore\x1b:close!\r:q\r");
+    assert!(!vi.editor.done());
+    press(&mut vi, b":hide b 2\r");
+    assert_eq!(vi.editor.buffer.bytes(), b"more\n");
+}
+
+#[test]
+fn a_command_for_each_file_waits_for_the_answers() {
+    let mut vi = edit(b"old old", b":set hidden\r:e vi-no-file\riold\x1b");
+    press(&mut vi, b":bufdo %s/old/new/gc\rnyy");
+    assert_eq!(vi.editor.buffer.bytes(), b"new\n");
+    press(&mut vi, b":b 1\r");
+    assert_eq!(vi.editor.buffer.bytes(), b"old new\n");
+}
+
+#[test]
+fn a_very_long_word_is_completed_at_once() {
+    let mut vi = edit(&b"f".repeat(1 << 20), b"");
+    vi.frame(24, 80);
+    let start = std::time::Instant::now();
+    press(&mut vi, b"oword\x1boa\x0e\x1b");
+    press(&mut vi, b"of\x0e\x1b");
+    assert_eq!(vi.editor.buffer.line(4).map(<[u8]>::len), Some(1 << 20));
+    assert!(start.elapsed().as_secs() < 20);
+}
+
 // The table's fields, as tests/keys.py quotes them.
 fn unquote(field: &str) -> Vec<u8> {
     let mut out = Vec::new();

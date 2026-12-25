@@ -471,7 +471,7 @@ impl Visual {
             let text = self.line(row);
             let skip = if row == self.top { self.skip } else { 0 };
             let mut room = height - out.len();
-            let tall = self.tall(row) - skip;
+            let tall = self.tall(row).saturating_sub(skip);
             let cut = tall > room && row > self.top && here.row != row;
             if cut && !(truncated || last_line) {
                 out.resize(height, self.marks(b"@", number));

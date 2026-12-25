@@ -231,10 +231,11 @@ impl Editor {
             .as_nanos();
         let id = std::process::id();
         let path = dir.join(format!("{PREFIX}{id}-{time}"));
-        let name = if self.name.is_empty() {
-            key(format!("unnamed-{id}").as_bytes())?
-        } else {
-            key(&self.name)?
+        let name = match (&self.name[..], self.number) {
+            (b"", 0 | 1) => key(format!("unnamed-{id}").as_bytes())?,
+            // Each text without a name has its own.
+            (b"", number) => key(format!("unnamed-{id}-{number}").as_bytes())?,
+            (name, _) => key(name)?,
         };
         // O_EXCL with owner read/write permissions protects a pre-existing
         // file, including a dangling link or the document itself.

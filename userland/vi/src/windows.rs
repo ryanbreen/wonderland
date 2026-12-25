@@ -198,7 +198,11 @@ impl Visual {
             least: LEAST_WIDTH,
         };
         let edge = matches!(side, bu_lines::Side::First | bu_lines::Side::Last);
+        let (rows, cols) = self.room();
         let layout = self.layout();
+        if !layout.fit(rows, cols) {
+            return Err(NO_ROOM);
+        }
         let first = match edge {
             true => layout.split_edge(new, how),
             false => layout.split(old, new, how),
@@ -527,8 +531,10 @@ impl Visual {
                 let equal = self.editor.flag("equalalways");
                 let after = self.after();
                 let side = side(key.to_ascii_lowercase());
-                self.layout()
-                    .shift(current, side, equal, LEAST_WIDTH, after);
+                let layout = self.layout();
+                if !layout.shift(current, side, equal, LEAST_WIDTH, after) {
+                    return Err(NO_ROOM);
+                }
                 self.widen();
             }
             _ => return Err(crate::edit::NOT_HERE),
@@ -549,6 +555,13 @@ impl Visual {
         result
     }
 
+    /// Tell the editor which window has the cursor, for the numbers before :windo.
+    pub(crate) fn number_window(&mut self) {
+        let current = self.windows.current;
+        let at = self.layout().ids().iter().position(|&id| id == current);
+        self.editor.window = at.map_or(1, |at| at + 1);
+    }
+
     /// Do what a command wants while the editor runs it.
     pub(crate) fn serve(
         &mut self,
@@ -567,6 +580,7 @@ impl Visual {
         let result = self.window_command(command, out);
         self.fit();
         self.locate();
+        self.number_window();
         self.editor.went = Some((self.pos.row, Some(self.pos.col)));
         std::mem::swap(&mut self.editor, editor);
         result
@@ -604,6 +618,24 @@ impl Visual {
             self.aim.resized = !std::mem::take(&mut self.aim.made);
         }
         self.cols = cols;
+        if self.skip > 0 {
+            // The line at the top can be shorter now, or another one.
+            let hidden = self.tall(self.top).saturating_sub(self.height);
+            self.skip = self.skip.min(hidden);
+        }
+    }
+
+    /// Where the windows are. Where the screen has no room for all of them the current one
+    /// has it, and the others come back when there is.
+    fn places(&mut self) -> Vec<Place> {
+        let (rows, cols) = self.room();
+        let last = self.editor.num("laststatus");
+        let current = self.windows.current;
+        let layout = self.layout();
+        match layout.fit(rows, cols) {
+            true => layout.places(last),
+            false => Layout::new(current, rows, cols).places(last),
+        }
     }
 
     /// The files that the other windows show.
@@ -614,12 +646,9 @@ impl Visual {
 
     /// Give the current window the place that it has on the screen now.
     pub(crate) fn fit(&mut self) {
-        let (rows, cols) = self.room();
-        let last = self.editor.num("laststatus");
+        let rows = self.room().0;
         let current = self.windows.current;
-        let layout = self.layout();
-        layout.fit(rows, cols);
-        let places = layout.places(last);
+        let places = self.places();
         let Some(place) = places.iter().find(|place| place.id == current) else {
             return;
         };
@@ -635,8 +664,7 @@ impl Visual {
     /// Draw the windows and their status lines.
     pub(crate) fn draw(&mut self, here: Pos) -> Drawn {
         let (rows, cols) = self.room();
-        let last = self.editor.num("laststatus");
-        let places = self.layout().places(last);
+        let places = self.places();
         let mut drawn = Drawn {
             lines: vec![Vec::new(); rows],
             ..Default::default()

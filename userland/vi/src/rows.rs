@@ -93,6 +93,10 @@ impl Rows {
         mut col: usize,
     ) -> impl Iterator<Item = (Place, Unit)> + 'a {
         let width = self.width.max(1);
+        let lead = self.breaks.as_ref().map_or(0, |breaks| {
+            let is_break = |b: &&u8| breaks[usize::from(**b)];
+            line.iter().take_while(is_break).count()
+        });
         line[from..].unit_indices().map(move |(at, unit)| {
             let at = from + at;
             let start = self.start(col);
@@ -110,7 +114,7 @@ impl Rows {
             let mut end = start.saturating_add(cells);
             if self.wrap && cells > 0 {
                 end += ((end - 1) / width - start / width) * self.marked;
-                end = self.broken(line, at + unit.width(), start, end);
+                end = self.broken(line, lead, at + unit.width(), (start, end));
             }
             col = end;
             (
@@ -132,8 +136,15 @@ impl Rows {
     }
 
     /// The end of a character's cells. With linebreak, the last character before a word that
-    /// does not fit in the row takes the rest of the row.
-    fn broken(&self, line: &[u8], after: usize, start: usize, end: usize) -> usize {
+    /// does not fit in the row takes the rest of the row. The line starts with `lead` bytes
+    /// that can come before a word.
+    fn broken(
+        &self,
+        line: &[u8],
+        lead: usize,
+        after: usize,
+        (start, end): (usize, usize),
+    ) -> usize {
         let Some(breaks) = &self.breaks else {
             return end;
         };
@@ -144,7 +155,7 @@ impl Rows {
         }
         let row = (end.max(start + 1) - 1) / self.width;
         let edge = (row + 1) * self.width;
-        if line[..after].iter().all(is_break) {
+        if after <= lead {
             // The first word stays where it is.
             return end;
         }

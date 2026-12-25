@@ -789,7 +789,7 @@ impl Visual {
         let skip = if here.row == self.top { self.skip } else { 0 };
         let row = drawn.cursor.0 - 1;
         let above = row - down;
-        let below = above + self.tall(here.row) - skip;
+        let below = above + self.tall(here.row).saturating_sub(skip);
         let (bottom, cols) = (drawn.lines.len(), self.screen.1.max(1));
         let most = match self.editor.num("pumheight") {
             0 => usize::MAX,
@@ -1120,11 +1120,15 @@ fn find_words(
     if exact && !typed.is_empty() {
         while let Some(found) = find(line, typed, at) {
             at = found;
+            if !starts_word(line, at) {
+                at += next(typed, 0);
+                continue;
+            }
             let end = word_end(line, at);
-            if starts_word(line, at) && end >= at + typed.len() && next(line, at) < end {
+            if end >= at + typed.len() && next(line, at) < end {
                 out.push((at, end));
             }
-            at += next(typed, 0);
+            at = end;
         }
         return;
     }

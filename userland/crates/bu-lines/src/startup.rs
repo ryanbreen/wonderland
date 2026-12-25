@@ -85,21 +85,18 @@ impl Write for Output<'_> {
     }
 }
 
-/// A file's lines, where one that starts with a backslash goes on with the one before it.
-/// Each comes with its number.
-fn logical_lines(text: &[u8]) -> Vec<(usize, Vec<u8>)> {
+/// A file's lines from one of them on, each with its number. If `joined` is set, one that
+/// starts with a backslash goes on with the one before it.
+fn logical_lines(text: &[u8], first: usize, joined: bool) -> Vec<(usize, Vec<u8>)> {
     let mut lines: Vec<(usize, Vec<u8>)> = Vec::new();
-    for (i, line) in text
-        .strip_suffix(b"\n")
-        .unwrap_or(text)
-        .split(|&b| b == b'\n')
-        .enumerate()
-    {
+    let text = text.strip_suffix(b"\n").unwrap_or(text);
+    let numbered = (1..).zip(text.split(|&b| b == b'\n'));
+    for (number, line) in numbered.skip(first - 1) {
         let start = line.trim_ascii_start();
-        match lines.last_mut() {
+        match lines.last_mut().filter(|_| joined) {
             Some((_, last)) if start.starts_with(b"\\") => last.extend_from_slice(&start[1..]),
             Some(_) if start.starts_with(b"\"\\ ") => {}
-            _ => lines.push((i + 1, line.to_vec())),
+            _ => lines.push((number, line.to_vec())),
         }
     }
     lines
@@ -156,6 +153,7 @@ impl Editor {
     /// Run the startup files. `visual` keeps what is wrong with them for the screen, which
     /// has it in one line and in :messages.
     pub fn initialize(&mut self, visual: bool, out: &mut dyn Write) -> Result<()> {
+        self.compatible = self.options.script || self.options.startup.is_some();
         if !self.options.ex || self.options.script {
             return Ok(());
         }
@@ -297,7 +295,8 @@ impl Editor {
         wrong: &mut Vec<Vec<u8>>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let lines = logical_lines(text);
+        let mut joined = !self.compatible;
+        let mut lines = logical_lines(text, 1, joined);
         let mut at = 0;
         // Whether a command said something. How many lines came or went is only said first.
         let mut told = false;
@@ -307,6 +306,11 @@ impl Editor {
         };
         self.sources.push((name.to_vec(), 0));
         while at < lines.len() && !self.done() {
+            if joined == self.compatible {
+                // :set nocompatible counts from the next line on.
+                joined = !joined;
+                (lines, at) = (logical_lines(text, lines[at].0, joined), 0);
+            }
             let (number, line) = &lines[at];
             let mut count = block(&lines[at..]);
             if is(line, &["fini", "finis", "finish"]) {
@@ -314,7 +318,7 @@ impl Editor {
             }
             // Text for :append and the like is on the lines that follow.
             let rest = lines[at + 1..].iter().map(|(_, line)| line.as_slice());
-            let rest: Vec<u8> = rest.collect::<Vec<_>>().join(&b'\n');
+            let rest: Vec<u8> = rest.flat_map(|line| [line, b"\n"].concat()).collect();
             let mut input = &rest[..];
             if let Some(source) = self.sources.last_mut() {
                 source.1 = *number;

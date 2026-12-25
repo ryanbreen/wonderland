@@ -235,7 +235,11 @@ impl Editor {
     // and repeated commands. No byte of a pathname enters the script.
     fn ex_shell(&mut self, cmd: &[u8]) -> Result<Command> {
         let mut script = Vec::new();
-        let mut names = Vec::new();
+        // Measured: the last command has the names that it had when it ran.
+        let mut names = match cmd.contains(&b'!') {
+            true => std::mem::take(&mut self.last_names),
+            false => Vec::new(),
+        };
         let mut quote = 0;
         let mut it = cmd.iter().copied().peekable();
         while let Some(b) = it.next() {
@@ -257,22 +261,15 @@ impl Editor {
                     script.push(b);
                 }
                 b'%' | b'#' => {
-                    // % is the name in EX_CURRENT, and # the one in EX_ALTERNATE. With more
-                    // after it, it is another name.
                     let rest: Vec<u8> = it.clone().collect();
                     let mut rest = &rest[..];
                     let before = rest.len();
                     let name = self.name_for(b, &mut rest)?;
-                    let taken = before - rest.len();
-                    let var = match (b, taken) {
-                        (b'%', 0) => "${EX_CURRENT}".to_owned(),
-                        (_, 0) => "${EX_ALTERNATE}".to_owned(),
-                        _ => {
-                            names.push(name);
-                            it.nth(taken - 1);
-                            format!("${{EX_NAME{}}}", names.len())
-                        }
-                    };
+                    names.push(name);
+                    if let Some(last) = (before - rest.len()).checked_sub(1) {
+                        it.nth(last);
+                    }
+                    let var = format!("${{EX_NAME{}}}", names.len());
                     let delimiter = match quote {
                         b'"' => b"" as &[u8],
                         b'\'' => b"'\"",
@@ -293,14 +290,11 @@ impl Editor {
         }
         self.last_shell = script;
         let mut command = Command::new(OsStr::from_bytes(self.value("shell")));
-        command
-            .arg("-c")
-            .arg(OsStr::from_bytes(&self.last_shell))
-            .env("EX_CURRENT", OsStr::from_bytes(&self.name))
-            .env("EX_ALTERNATE", OsStr::from_bytes(self.alternate_name()));
+        command.arg("-c").arg(OsStr::from_bytes(&self.last_shell));
         for (at, name) in names.iter().enumerate() {
             command.env(format!("EX_NAME{}", at + 1), OsStr::from_bytes(name));
         }
+        self.last_names = names;
         Ok(command)
     }
     pub fn filter(&mut self, lo: usize, hi: usize, cmd: &[u8], out: &mut dyn Write) -> Result<()> {
@@ -527,6 +521,7 @@ impl Editor {
             return Ok(pattern.text);
         }
         let mut files = pattern.files();
+        self.checkpoint()?;
         // Measured: one of a usual kind wins over any number of the others.
         let usual = files.iter().filter(|name| !names::is_last(name)).count();
         match (files.len(), usual) {
@@ -552,6 +547,7 @@ impl Editor {
                 true => all.push(pattern.text),
                 false => {
                     let files = pattern.files();
+                    self.checkpoint()?;
                     match files.is_empty() {
                         true => all.push(pattern.text),
                         false => all.extend(files),
@@ -799,10 +795,17 @@ impl Editor {
                     }
                     // Text that is added to a file that changed leaves it changed.
                     let known = current && (fresh || cmd != b'W');
-                    if self.name.is_empty() || known {
+                    // Measured: a file that has other text too is not the one of this text.
+                    // Where Vim is compatible it is, but only :w! writes it.
+                    let adds = self.options.ex && cmd == b'W';
+                    let adopts = self.name.is_empty()
+                        && (!self.options.ex || full && (!adds || self.compatible));
+                    if adopts && adds {
+                        self.renamed = true;
+                    } else if adopts || known {
                         self.disk = Disk::now(&name);
                     }
-                    if self.name.is_empty() {
+                    if adopts {
                         self.name = name;
                         if self.options.ex {
                             self.set_alternate(None);

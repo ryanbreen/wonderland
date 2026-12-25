@@ -1,6 +1,7 @@
 use super::{
     address::{number, take},
     buffer::Text,
+    buffers::Each,
     columns::Columns,
     command_line,
     maps::WindowCommand,
@@ -279,6 +280,8 @@ pub(crate) fn first_command(s: &mut &[u8]) -> Result<Option<Vec<u8>>> {
 /// What comes after a substitution that asks. The lines of :g have its command, and the
 /// lines where it did not run yet by their identities.
 pub(crate) enum Later {
+    /// The files or the windows where a command did not run yet.
+    Each(Each),
     /// Commands, one on each line, and whether they are those of :g.
     Lines(Vec<u8>, bool),
     Global(Vec<u64>, Vec<u8>),
@@ -324,6 +327,7 @@ impl Editor {
     /// Run some of the commands that a substitution kept waiting.
     pub(crate) fn step(&mut self, step: Later, out: &mut dyn Write) -> Result<()> {
         match step {
+            Later::Each(each) => self.in_each(each, out),
             Later::Lines(text, global) => {
                 let before = std::mem::replace(&mut self.in_global, global);
                 let result = self.run_list(&mut &text[..], out);
@@ -749,7 +753,8 @@ impl Editor {
         }
         // The numbers before some commands are not those of lines.
         let start = s;
-        let range = match ex.then(|| more::numbered(&mut s)).flatten() {
+        let counted = if ex { self.counted(&mut s)? } else { None };
+        let range = match counted {
             Some(range) => Some(range),
             None => self.addresses(&mut s)?,
         };
@@ -781,6 +786,9 @@ impl Editor {
         }
         // ed has none of these, and its own commands start with the same letters.
         if let Some((what, bang)) = ex.then(|| more::command(&mut s)).flatten() {
+            if range.is_some() {
+                what.allow_range(counted.is_some())?;
+            }
             let end = what.end(self, s);
             *next = end.map(|end| &s[end + 1..]);
             let args = &s[..end.unwrap_or(s.len())];
@@ -1129,8 +1137,7 @@ impl Editor {
                 let before = std::env::current_dir().ok();
                 // LOCPATH can be relative to the directory of the start.
                 bu_nls::own_places();
-                std::env::set_current_dir(&path)
-                    .map_err(|_| self.blame(path.as_bytes(), "Cannot change directory"))?;
+                self.change_folder(&path, force)?;
                 self.last_folder = before;
                 if let Some(folder) = std::env::current_dir().ok().filter(|_| self.ask) {
                     self.note = folder.display().to_string();
@@ -1211,6 +1218,9 @@ impl Editor {
                 // GNU ed takes a print suffix on q and Q without printing a line.
                 if ex && !s.trim_ascii().is_empty() {
                     return Err("Invalid command suffix");
+                }
+                if ex && !self.elsewhere.is_empty() {
+                    self.own_window(range)?;
                 }
                 if !ex {
                     self.print_suffix(s)?;

@@ -2,13 +2,13 @@
 use super::{
     address::number,
     buffer::Text,
-    buffers::{Deletion, Leaving, List, Step},
+    buffers::{Deletion, Each, Leaving, List, Step},
     files,
     maps::{self, MapCommand, Side as Place, Size, WindowCommand},
     pattern::Pattern,
     seen,
     settings::Scope,
-    Editor, RegisterShape, Result, WRITE,
+    Editor, RegisterShape, Result, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
 use std::{
@@ -263,37 +263,190 @@ pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     Some((found, bang))
 }
 
-/// Read the numbers in front of a command for buffers, and leave the command.
-pub(crate) fn numbered(s: &mut &[u8]) -> Option<(usize, usize)> {
-    let mut rest = *s;
-    let low = number(&mut rest).ok()??;
-    let mut high = low;
-    if let Some(tail) = rest.trim_ascii_start().strip_prefix(b",") {
-        rest = tail.trim_ascii_start();
-        high = number(&mut rest).ok()??;
+/// What the numbers in front of a command are, if they are not those of lines.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Unit {
+    Count,
+    Buffer,
+    Argument,
+    Window,
+}
+
+/// One end of a range that is not one of lines: a number, . or $, with + and - after it, or
+/// nothing.
+#[derive(Clone, Copy)]
+struct End {
+    base: Option<Base>,
+    offset: isize,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Base {
+    Number(usize),
+    Here,
+    Last,
+}
+
+impl End {
+    fn read(s: &mut &[u8]) -> Result<Self> {
+        let base = match s.first() {
+            Some(b'.') => Some(Base::Here),
+            Some(b'$') => Some(Base::Last),
+            _ => None,
+        };
+        *s = &s[usize::from(base.is_some())..];
+        let mut end = End { base, offset: 0 };
+        if base.is_none() {
+            end.base = number(s)?.map(Base::Number);
+        }
+        *s = s.trim_ascii_start();
+        while let Some(sign @ (b'+' | b'-')) = s.first() {
+            let sign = if *sign == b'+' { 1 } else { -1 };
+            *s = &s[1..];
+            let by = number(s)?.unwrap_or(1);
+            let by = isize::try_from(by).map_err(|_| ADDRESS)?;
+            end.offset = end.offset.saturating_add(sign * by);
+            end.base.get_or_insert(Base::Here);
+            *s = s.trim_ascii_start();
+        }
+        Ok(end)
     }
-    let what = command(&mut &rest.trim_ascii_start()[..])?.0;
-    let counts = matches!(
-        what,
-        More::Buffer
-            | More::Step(_)
-            | More::DeleteBuffer(_)
+    fn number(self, here: usize, last: usize) -> usize {
+        let base = match self.base {
+            Some(Base::Number(number)) => number,
+            Some(Base::Last) => last,
+            _ => here,
+        };
+        base.saturating_add_signed(self.offset)
+    }
+}
+
+impl Editor {
+    /// Fail if a number names another window than the current one.
+    pub(crate) fn own_window(&self, range: Option<(usize, usize)>) -> Result<()> {
+        match range {
+            Some((_, at)) if at > self.elsewhere.len() + 1 => Err(ADDRESS),
+            Some((_, at)) if at.max(1) != self.window.max(1) => Err(ONE_WINDOW),
+            _ => Ok(()),
+        }
+    }
+
+    /// Read the numbers in front of a command that counts something else than lines, and leave
+    /// the command. Vim's reference manual, :argdo, :bufdo, :windo, and :buffer.
+    pub(crate) fn counted(&self, s: &mut &[u8]) -> Result<Option<(usize, usize)>> {
+        let mut rest = *s;
+        let (mut low, mut high, mut any) = (None, None, false);
+        if let Some(tail) = rest.strip_prefix(b"%") {
+            (rest, any) = (tail, true);
+        } else {
+            let Ok(first) = End::read(&mut rest) else {
+                return Ok(None);
+            };
+            (low, high) = (Some(first), Some(first));
+            if let Some(tail) = rest.strip_prefix(b",") {
+                rest = tail.trim_ascii_start();
+                let Ok(second) = End::read(&mut rest) else {
+                    return Ok(None);
+                };
+                (high, any) = (Some(second), true);
+            }
+            any |= first.base.is_some();
+        }
+        rest = rest.trim_ascii_start();
+        let unit = command(&mut &rest[..]).and_then(|(what, _)| what.unit());
+        let Some(unit) = unit.filter(|_| any) else {
+            return Ok(None);
+        };
+        let (here, last) = match unit {
+            Unit::Count => {
+                let plain = |end: Option<End>| {
+                    end.is_some_and(|end| matches!(end.base, Some(Base::Number(_))))
+                };
+                if !plain(low) || !plain(high) {
+                    return Ok(None);
+                }
+                (0, 0)
+            }
+            Unit::Buffer => {
+                let others = self.others.iter().map(|other| other.number);
+                (self.number, others.fold(self.number, usize::max))
+            }
+            Unit::Argument => (self.index + 1, self.arguments.len()),
+            Unit::Window => (self.window.max(1), self.elsewhere.len() + 1),
+        };
+        let low = low.map_or(1, |end| end.number(here, last));
+        let high = high.map_or(last, |end| end.number(here, last));
+        if low > high && unit != Unit::Count {
+            return Err(ADDRESS);
+        }
+        *s = rest;
+        Ok(Some((low.min(high), low.max(high))))
+    }
+}
+
+/// The numbers from 1 up to the last one that a range names.
+fn within(range: Option<(usize, usize)>, last: usize) -> Result<(usize, usize)> {
+    match range {
+        None => Ok((1, last)),
+        Some((_, high)) if high > last => Err(ADDRESS),
+        // Measured: 0 is the first one.
+        Some((low, high)) => Ok((low.max(1), high.max(1))),
+    }
+}
+
+const NO_RANGE: &str = "No range allowed";
+const ONE_WINDOW: &str = "Only the current window can be closed by its number";
+
+impl More {
+    /// What the numbers in front of the command are, if they are not those of lines.
+    fn unit(self) -> Option<Unit> {
+        match self {
+            More::Buffer | More::DeleteBuffer(_) | More::SplitBuffer => Some(Unit::Buffer),
+            More::Each(List::Buffers) => Some(Unit::Buffer),
+            More::Each(List::Arguments) => Some(Unit::Argument),
+            More::EachWindow | More::Close | More::Hide | More::Only => Some(Unit::Window),
+            More::Step(_)
             | More::Split { .. }
             | More::SplitNew { .. }
-            | More::SplitBuffer
             | More::Placed(_)
             | More::Beside
             | More::Resize
-            | More::WindowKey
-    );
-    if !counts {
-        return None;
+            | More::WindowKey => Some(Unit::Count),
+            _ => None,
+        }
     }
-    *s = rest;
-    Some((low.min(high), low.max(high)))
-}
 
-impl More {
+    /// Fail if the command does not take a range in front of it. Measured in Vim. `counted`
+    /// tells that it is not one of lines.
+    pub(crate) fn allow_range(self, counted: bool) -> Result<()> {
+        match self {
+            More::Map(_)
+            | More::Registers
+            | More::Marks
+            | More::DeleteMarks
+            | More::Earlier
+            | More::Later
+            | More::WriteAll
+            | More::WriteQuitAll
+            | More::QuitAll
+            | More::SaveAs
+            | More::New
+            | More::View
+            | More::Buffers
+            | More::AddBuffer
+            | More::Set(_)
+            | More::First
+            | More::Last
+            | More::Let
+            | More::Messages
+            | More::Directory
+            | More::Nothing => Err(NO_RANGE),
+            // A mark or a pattern names a line.
+            _ if !counted && !matches!(self.unit(), None | Some(Unit::Count)) => Err(ADDRESS),
+            _ => Ok(()),
+        }
+    }
+
     /// Whether what the command writes is only for a person who looks. Measured: Vim's ex -s
     /// says nothing for these.
     pub(crate) fn only_tells(self) -> bool {
@@ -599,13 +752,30 @@ impl Editor {
             More::Buffers => return self.list_buffers(bang, args, out),
             More::AddBuffer => return self.add_buffer(args),
             More::DeleteBuffer(what) => return self.delete_buffers(what, bang, range, args, out),
-            More::Each(list) => return self.in_each(list, bang, args, out),
+            More::Each(list) => {
+                let last = match list {
+                    List::Buffers => self.last_number,
+                    List::Arguments => self.arguments.len(),
+                };
+                let each = Each {
+                    list: Some(list),
+                    range: within(range, last)?,
+                    hide: bang || self.flag("hidden"),
+                    command: args.to_vec(),
+                };
+                return self.in_each(each, out);
+            }
             More::Hide if args.is_empty() => {
                 // Closing the window hides its text.
+                self.own_window(range)?;
                 return self.close_window(false, true, out);
             }
-            More::Close => return self.close_window(bang, false, out),
+            More::Close => {
+                self.own_window(range)?;
+                return self.close_window(bang, false, out);
+            }
             More::Only => {
+                self.own_window(range)?;
                 self.window_command(WindowCommand::Only { force: bang }, out)?;
             }
             More::Split { across, view } => {
@@ -624,7 +794,7 @@ impl Editor {
                     _ if view => self.more(More::View, false, None, &args, out),
                     _ => self.file_command(b'e', None, &args, false, out),
                 };
-                if view {
+                if view && result.is_ok() {
                     self.set_flag("readonly", true);
                 }
                 return self.settle_window(from, result, first, out);
@@ -696,18 +866,18 @@ impl Editor {
                 self.window_command(WindowCommand::Key { key: *key, count }, out)?;
             }
             More::EachWindow => {
-                if args.is_empty() {
-                    return Err("Argument required");
-                }
-                let mut at = 1;
-                while self.window_command(WindowCommand::Go(at), out)? {
-                    self.checkpoint()?;
-                    self.execute(args, &mut std::io::empty(), out)?;
-                    if self.quit {
-                        break;
-                    }
-                    at += 1;
-                }
+                let range = match range {
+                    // As many as there are when it gets there.
+                    None => (1, usize::MAX),
+                    range => within(range, self.elsewhere.len() + 1)?,
+                };
+                let each = Each {
+                    list: None,
+                    range,
+                    hide: self.flag("hidden"),
+                    command: args.to_vec(),
+                };
+                return self.in_each(each, out);
             }
             More::Hide => {
                 let hidden = self.flag("hidden");

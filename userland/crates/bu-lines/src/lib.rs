@@ -133,8 +133,9 @@ pub struct Editor {
     unlisted: bool,
     /// The other files that are open, by their numbers.
     others: Vec<buffers::Other>,
-    /// Those that other windows show.
+    /// Those that other windows show, and the number of the window that has the cursor.
     pub elsewhere: Vec<usize>,
+    pub window: usize,
     /// The lines where the window that has the cursor left other files, for :ls.
     pub left_at: BTreeMap<usize, usize>,
     /// The file had its place in another window, so that the screen scrolls there as from
@@ -174,6 +175,9 @@ pub struct Editor {
     pub went: Option<(usize, Option<usize>)>,
     /// Whether the startup files are read now.
     starting: bool,
+    /// Vim's option compatible, which -s and -u leave on: a sourced line that starts with a
+    /// backslash is a line of its own, and :w >> gives a text without a name one.
+    compatible: bool,
     /// The files whose commands run, each named by the one before it, and the line of each.
     sources: Vec<(Vec<u8>, usize)>,
     /// The files and the line of the last error that was reported.
@@ -203,7 +207,9 @@ pub struct Editor {
     later: VecDeque<commands::Later>,
     /// How many matches a command has substituted, and on how many lines.
     substituted: (usize, usize),
+    /// The last shell command, and the names of files in it.
     last_shell: Vec<u8>,
+    last_names: Vec<Vec<u8>>,
     last_command: Vec<u8>,
     /// What a screen editor inserted last, for the list of the registers.
     pub last_insertion: Vec<u8>,
@@ -515,6 +521,7 @@ impl Editor {
                 break;
             };
             let previous = self.buffer.revision();
+            let file = self.number;
             let blank = line.iter().all(|b| b" \t:".contains(b));
             let result = if self.options.ex && blank {
                 self.next_line(out)
@@ -533,6 +540,7 @@ impl Editor {
             } else if self.options.ex
                 && self.buffer.is_empty()
                 && previous != self.buffer.revision()
+                && file == self.number
             {
                 // Measured: a line that leaves no text ends like this, also in a script.
                 self.diagnose(EMPTY, out)?;
@@ -546,7 +554,9 @@ impl Editor {
                         out.write_all(&text).map_err(|_| WRITE)?;
                     }
                     let row = self.buffer.current();
-                    if self.flag("autoprint") && row != 0 && !filtered && !self.shown {
+                    // What was done to a file that was left says more than another's line.
+                    let left = file != self.number && !note.is_empty();
+                    if self.flag("autoprint") && row != 0 && !filtered && !self.shown && !left {
                         self.print(row, row, b'p', out)?;
                     }
                 }

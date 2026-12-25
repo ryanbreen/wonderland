@@ -162,7 +162,9 @@ fn copies_that_an_earlier_build_preserved_come_back() {
     let recovered = e.recover(name.as_os_str().as_bytes(), false);
     fs::remove_dir_all(dir).unwrap();
     assert_eq!((listed, recovered), (Ok(()), Ok(())));
-    assert_eq!(out.split(|&b| b == b'\n').count(), 3);
+    // /var/tmp can have copies of other files.
+    let own = |line: &&[u8]| *line == name.as_os_str().as_bytes();
+    assert_eq!(out.split(|&b| b == b'\n').filter(own).count(), 2);
     assert_eq!(e.buffer.bytes(), b"Breenix\n");
 }
 

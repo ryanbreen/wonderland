@@ -571,7 +571,10 @@ impl Editor {
         };
         let Some(entry @ (key, _, kind)) = entry else {
             *s = &whole[whole.iter().take_while(|b| !blank(b)).count()..];
-            return fixed(&whole[..whole.len() - rest.len()], rest);
+            let name = &whole[..whole.len() - rest.len()];
+            fixed(name, rest)?;
+            self.compatible &= !matches!(name, b"nocompatible" | b"nocp");
+            return Ok(());
         };
         self.settings.touched.push(key);
         if let Some(tail) = rest.strip_prefix(b"&") {
