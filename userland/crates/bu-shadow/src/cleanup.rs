@@ -20,7 +20,7 @@ fn watch(root: &Path, mut reader: io::PipeReader, staged: Option<&Path>) -> Resu
         }
     }
     fs::File::open(root.join("etc"))
-        .and_then(|f| f.sync_all())
+        .and_then(|f| ac::flush(&f))
         .map_err(|e| ioerr(e).into())
 }
 

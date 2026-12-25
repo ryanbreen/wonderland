@@ -907,12 +907,14 @@ def test_sudoedit_cannot_be_led_elsewhere():
 def test_sudoedit_sees_a_change_while_it_saves():
     # Copying this takes long enough for somebody to save the file meanwhile.
     size = 100 << 20
-    ways = ("echo theirs >> big", "cp big new; echo theirs >> new; mv new big")
+    copying = "while ! ls -A | grep -q '^.big'; do :; done; "
+    ways = (copying + "echo theirs >> big", copying + "cp big new; echo theirs >> new; mv new big",
+            # The file has no blocks until the last write, that into the file itself, begins.
+            f"truncate -s {size} new; echo theirs >> new; while [ $(stat -c %b big) = 0 ]; do :; done; mv new big")
     for way in ways:
-        editing("ua ALL=(root) NOPASSWD: ALL\n", big="x")
+        editing("ua ALL=(root) NOPASSWD: ALL\n", big="")
         os.truncate("/srv/edit/big", size)
-        wait = "while ! ls -A | grep -q '^.big'; do :; done; "
-        other = subprocess.Popen(["sh", "-c", wait + way], cwd="/srv/edit")
+        other = subprocess.Popen(["sh", "-c", way], cwd="/srv/edit")
         status, out, err = sudoedit("edit/big", env=editor("echo mine >> $1\n"))
         assert other.wait(timeout=20) == 0
         assert status == 1 and b"has changed since the edit began" in err, (way, err)
@@ -964,16 +966,12 @@ def test_sudoedit_on_a_full_disk():
     status, full, text, same, err = edit(12, 12, 0)
     assert (status, full, text, same) == (1, True, bytes(12 * page), True) and b"old contents" not in err, err
     assert left() == ["file", "other", "rest"]
-    # It has not, and the saved file takes its place.
-    status, full, text, same, err = edit(25, 4, 0)
-    assert (status, full, text, same) == (1, True, bytes(25 * page), False), err
-    assert b"/small/file has its old contents, in a new file, and" in err and left() == ["file", "other", "rest"]
-    # The other user cannot make files there.
-    status, full, text, same, err = edit(10, 10, 27, "-u", "ub")
-    assert (status, full, same) == (1, True, True) and left() == ["file", "other", "rest"], err
-    assert b"/small/file is damaged, and its old contents are in /var/tmp/.file." in err, err
-    saved, = (path for path in copies() if path.name.startswith("."))
-    assert saved.read_bytes() == bytes(10 * page) and (saved.stat().st_uid, saved.stat().st_mode & 0o7777) == (2002, 0o600)
+    # It has not for all of them, and needs none for what was never written. The same
+    # holds where the other user cannot make files, and the old ones are elsewhere.
+    for case in ((25, 4, 0), (10, 10, 27, "-u", "ub")):
+        status, full, text, same, err = edit(*case)
+        assert (status, full, text, same) == (1, True, bytes(case[0] * page), True) and b"old contents" not in err, err
+        assert left() == ["file", "other", "rest"] and not [path for path in copies() if path.name.startswith(".")]
     for path in copies():
         path.unlink()
 

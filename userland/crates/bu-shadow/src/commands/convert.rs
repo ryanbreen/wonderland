@@ -130,13 +130,14 @@ fn protect(root: &Path, pair: &Pair, mut public: Lines, hidden: Option<Lines>) -
     }
     // The receiving copy is durable before any original value goes. When the second
     // write fails, or never comes, the logins take the passwords that are still in
-    // passwd, and the conversion can be repeated. The old passwd can have a hash, so
-    // its copy is for root alone.
-    check::write(&files, if users { 0o600 } else { 0o777 })
+    // passwd, and the conversion can be repeated.
+    check::write(&files, users)
 }
 
 /// Give each password back, and remove the protected file. No copy of that stays, so
-/// a damaged or repeated line of an account whose password is there stops this.
+/// a damaged or repeated line of an account whose password is there stops this. So
+/// does an empty public field: the logins take the protected one, and without it the
+/// account would open to everybody.
 fn expose(pair: &Pair, mut public: Lines, hidden: &Lines) -> Result<()> {
     let name = |line: &[u8]| line.split(|b| *b == b':').next().unwrap_or_default().to_vec();
     let mut theirs: HashMap<Vec<u8>, Vec<&[u8]>> = HashMap::new();
@@ -144,15 +145,32 @@ fn expose(pair: &Pair, mut public: Lines, hidden: &Lines) -> Result<()> {
         theirs.entry(name(line)).or_default().push(line);
     }
     entries(&public, pair)?;
+    let password = |line: &[u8]| line.split(|b| *b == b':').nth(1).map(<[u8]>::to_vec);
+    // An empty field and a lock are the same for a group, where nobody but a member
+    // comes in without a password.
+    let lock = |b: &u8| pair.normal == "group" && matches!(b, b'!' | b'*' | b'x');
     for at in 0..public.lines.len() {
         let line = public.lines[at].clone().unwrap_or_default();
-        // Any other field than x is the password already.
-        if check::is_nis(&line) || line.split(|b| *b == b':').nth(1) != Some(b"x") {
-            continue;
-        }
-        let Some(lines) = theirs.get(&name(&line)) else {
+        let Some(lines) = theirs.get(&name(&line)).filter(|_| !check::is_nis(&line)) else {
             continue;
         };
+        let field = password(&line);
+        if field.as_deref() == Some(b"")
+            && lines.iter().filter_map(|line| password(line)).any(|field| !field.iter().all(lock))
+        {
+            return Err(Kind::Status(3).with(format!(
+                "'{}' has an empty field in /etc/{} and a password in /etc/{}, which would be \
+                 lost; {} can put an x in the empty field",
+                shown(&name(&line)),
+                pair.normal,
+                pair.private,
+                pair.editor
+            )));
+        }
+        // Any other field than x is the password already.
+        if field.as_deref() != Some(b"x") {
+            continue;
+        }
         let secret = match lines[..] {
             [one] => (pair.private_row)(one),
             _ => None,
@@ -171,10 +189,10 @@ fn expose(pair: &Pair, mut public: Lines, hidden: &Lines) -> Result<()> {
         row[1] = secret[1].clone();
         public.set(at, &row);
     }
-    check::write(&[public], 0o777)?;
+    check::write(&[public], false)?;
     fs::remove_file(&hidden.path).map_err(ioerr)?;
     fs::File::open(hidden.path.parent().unwrap_or(Path::new("/")))
-        .and_then(|dir| dir.sync_all())
+        .and_then(|dir| ac::flush(&dir))
         .map_err(|e| ioerr(e).into())
 }
 

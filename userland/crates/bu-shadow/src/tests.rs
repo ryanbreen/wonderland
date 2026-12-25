@@ -232,7 +232,9 @@ fn a_home_in_use_stays() {
         "/root/a",
         "/bin/up/a/none",
     ] {
-        assert_eq!(other(dir).unwrap_err(), "shared home".into(), "{dir}");
+        let why = String::from(other(dir).unwrap_err());
+        let place = home.display();
+        assert_eq!(why, format!("shared home: user 'b' has a home in {place} too"), "{dir}");
         assert!(home.exists(), "{dir}");
     }
     other("/home/ab").unwrap();

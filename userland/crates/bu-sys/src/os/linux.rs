@@ -136,6 +136,7 @@ table! {
     "open(2), unlinkat(2)" => pinned_entries {
         O_CLOEXEC: u32 = 0x80000;
         AT_REMOVEDIR: i32 = 0x200;
+        AT_EMPTY_PATH: i32 = 0x1000;
         O_PATH: u32 = 0x200000;
     }
     "readdir(3)" => remaining_names {

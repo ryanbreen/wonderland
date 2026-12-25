@@ -115,7 +115,7 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
     run("vipw", "-s", editor=f"{editor} 7 'a b'", success=False,
         says=b"<7><a b><shadow>vipw: " + os.fsencode(editor) + b" 7 'a b' returned with status 7\n"
              b"vipw: /etc/shadow is unchanged\n")
-    assert sorted(p.name for p in etc.iterdir()) == [".pwd.lock", "group", "gshadow", "passwd", "shadow"]
+    assert {p.name.rstrip("-") for p in etc.iterdir()} == {".pwd.lock", "group", "gshadow", "passwd", "shadow"}
     foreign = etc / "group.lock"
     foreign.write_bytes(b"busy")
     # The staged file belongs to the holder of that lock.
@@ -126,6 +126,21 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
     assert staged.read_bytes() == b"staged"
     staged.unlink()
     foreign.unlink()
+
+    # Of each file that an edit replaces, the old one stays, and one with a password
+    # is for root alone. A link in its place goes.
+    group, kept = etc / "group", etc / "group-"
+    old = group.read_bytes()
+    group.write_bytes(old.replace(b"wheel:x:", b"wheel:" + hashes[0] + b":"))
+    kept.unlink(missing_ok=True)
+    kept.symlink_to("/dev/null")
+    run("groupadd", "later")
+    assert kept.read_bytes().count(hashes[0]) == 1 and kept.lstat().st_mode & 0o7777 == 0o600
+    group.write_bytes(old)
+    (etc / "gshadow").write_bytes((etc / "gshadow-").read_bytes())
+    run("groupadd", "later")
+    assert kept.read_bytes() == old and kept.stat().st_mode & 0o7777 == 0o644
+    assert (etc / "gshadow-").stat().st_mode & 0o7777 == 0o600
 
     # The editor announces readiness only after the private copy exists.
     editor.write_text('#!/bin/sh\nprintf "ready\\n"\nread end\n')
@@ -146,4 +161,4 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
         assert writer.returncode == -9
         fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     assert shadow.read_bytes() == before
-    assert sorted(p.name for p in etc.iterdir()) == [".pwd.lock", "group", "gshadow", "passwd", "shadow"]
+    assert {p.name.rstrip("-") for p in etc.iterdir()} == {".pwd.lock", "group", "gshadow", "passwd", "shadow"}

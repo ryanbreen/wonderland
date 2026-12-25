@@ -162,6 +162,20 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
             assert ids(prey) == (0, 1500) and swap.poll() is None
         swap.kill()
 
+    # A usermod that is killed while it changes the files leaves a home that opens.
+    many = home / "many"
+    many.mkdir()
+    for path in (many, *(many / str(name) for name in range(3000))):
+        path.touch()
+        os.chown(path, 1101, 1100)
+    with subprocess.Popen([bins / "usermod", "-R", root, "-u", "1102", "x"], stdin=subprocess.DEVNULL) as killed:
+        while ids(home)[0] == 1101:
+            assert killed.poll() is None
+        killed.kill()
+    owners = {ids(path)[0] for path in (home, many, *many.iterdir())}
+    assert owners == {1101, 1102} and home.stat().st_mode & 0o777 == 0o700, owners
+    assert b"\nx:x:1102:1100:" in (root / "etc/passwd").read_bytes()
+
     # A home below a link of root is as good as another.
     (root / "srv/homes").mkdir()
     os.symlink("/srv/homes", root / "linked")
@@ -309,19 +323,32 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     for source, target in ((home, "other"), (home / "deep/er", "other"), (root / "other", "srv/homes/l/deep/er")):
         subprocess.run(["mount", "--bind", source, root / target], check=True)
         try:
-            run("userdel", "-r", "l", status=1, says=b"shared home")
-            run("deluser", "--remove-home", "l", status=82, says=b"another user has a home")
+            run("userdel", "-r", "l", status=1, says=b"shared home: user 'other' has a home in ")
+            run("deluser", "--remove-home", "l", status=82, says=b"shared home: user 'other' has a home in ")
         finally:
             subprocess.run(["umount", root / target], check=True)
         assert (home / "deep/er/precious").exists() and (root / "other/precious").exists()
         assert (root / "var/mail/l").exists() and b"\nl:" in (root / "etc/passwd").read_bytes()
-    # A home that is a mount point itself is emptied, and stays, as in the original.
-    subprocess.run(["mount", "--bind", home, home], check=True)
+    # Any other directory that has another name too stays as well, in the home and in
+    # its place.
+    (root / "other/part").mkdir()
+    (root / "other/part/precious").touch()
+    os.chown(root / "other/part", 1303, 1500)
+    for target in ("srv/homes/l/deep/er", "srv/homes/l"):
+        subprocess.run(["mount", "--bind", root / "other/part", root / target], check=True)
+        try:
+            run("userdel", "-r", "l", status=1, says=b"%s is a mount point" % bytes(root / target))
+        finally:
+            subprocess.run(["umount", root / target], check=True)
+        assert (root / "other/part/precious").exists() and b"\nl:" in (root / "etc/passwd").read_bytes()
+    # A file system of the home alone is emptied, and stays, as in the original.
+    subprocess.run(["mount", "-t", "tmpfs", "-o", "uid=1303", "none", home], check=True)
     try:
+        (home / "file").touch()
         run("userdel", "-r", "l", status=12, says=b"error removing directory")
+        assert not list(home.iterdir()) and b"\nl:" not in (root / "etc/passwd").read_bytes()
     finally:
         subprocess.run(["umount", home], check=True)
-    assert not list(home.iterdir()) and b"\nl:" not in (root / "etc/passwd").read_bytes()
 
     # The root directory is never removed, but no account stays for it, neither one
     # that has it as its home nor one with a home of its own beside such an account.

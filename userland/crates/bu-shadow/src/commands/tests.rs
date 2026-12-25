@@ -153,6 +153,7 @@ fn a_writer_that_kills_itself() {
     let (Some(root), Ok(plan)) = (std::env::var_os(ROOT), std::env::var(STEP)) else {
         return;
     };
+    ac::without_flushes();
     let (pair, stop) = plan.split_once(' ').unwrap();
     let (root, stop) = (PathBuf::from(root), stop.parse::<usize>().unwrap());
     let old = snapshot(&root).unwrap();
@@ -199,6 +200,8 @@ fn publish_and_die(root: &Path, group: bool, stop: usize) -> bool {
 }
 
 fn tree(label: &str, gshadow: bool) -> PathBuf {
+    // These tests lose processes, and no test can lose the power.
+    ac::without_flushes();
     let root = crate::tests::scratch(label);
     let etc = root.join("etc");
     let mode = |n| std::os::unix::fs::PermissionsExt::from_mode(n);
@@ -213,11 +216,13 @@ fn tree(label: &str, gshadow: bool) -> PathBuf {
     root
 }
 
+/// What is in etc beside the databases and the old ones that each edit keeps.
 fn names(root: &Path) -> Vec<String> {
+    let database = |name: &str| TABLES.iter().any(|t| t.0 == name);
     fs::read_dir(root.join("etc"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .filter(|name| name != ".pwd.lock" && !TABLES.iter().any(|t| t.0 == name))
+        .filter(|name| name != ".pwd.lock" && !database(name.trim_end_matches('-')))
         .collect()
 }
 
@@ -249,6 +254,14 @@ fn a_killed_publication_leaves_a_whole_pair() {
             );
             now.validate_edit().unwrap();
             assert!(names(&root).is_empty(), "{pair}, step {stop}");
+            if finished {
+                for (name, _, data) in TABLES {
+                    let kept = fs::read(root.join("etc").join(format!("{name}-"))).ok();
+                    let mirror = pair == "first gshadow" && name == "gshadow";
+                    let wanted = group == name.starts_with('g');
+                    assert!(mirror || kept.as_deref() == wanted.then_some(data), "{pair}, {name}-");
+                }
+            }
             outcomes.push(now == new);
             fs::remove_dir_all(&root).unwrap();
             if finished {
@@ -320,6 +333,7 @@ fn a_command_in_its_own_process() {
     let (Some(root), Ok(line)) = (std::env::var_os(ROOT), std::env::var(COMMAND)) else {
         return;
     };
+    ac::without_flushes();
     let mut words = line.split(' ').map(OsString::from);
     let tool = words.next().unwrap().into_string().unwrap();
     let mut argv = vec![tool.clone().into(), "-R".into(), root];
@@ -691,6 +705,74 @@ fn a_lost_edit_covers_the_subordinate_ids() {
         assert!(left.is_empty(), "{step}: {left:?}");
         fs::remove_dir_all(&root).unwrap();
     }
+}
+
+/// A home moves before the databases change. A writer that is lost in between, or
+/// before the commit, leaves an account whose home is where it says.
+#[test]
+fn a_lost_edit_gives_a_home_its_old_place_again() {
+    let none = &mut ac::journal::no_hook;
+    let steps = ["said", "moved", "begun", "published", "committed"];
+    for (at, step) in steps.into_iter().enumerate() {
+        let root = tree("moved", true);
+        let (from, to) = (root.join("home/ann"), root.join("srv/ann"));
+        fs::create_dir_all(from.join("inner")).unwrap();
+        fs::create_dir(root.join("srv")).unwrap();
+        let old = Db::load(&root).unwrap();
+        let writes = edited(&old, false).writes(&root, &old).unwrap();
+        ac::journal::open(&root, none).unwrap();
+        if step == "said" {
+            ac::journal::moving(&root, &from, &to).unwrap();
+        } else {
+            let mut made = ac::Made::default();
+            made.move_home(&root, from.clone(), to.clone()).unwrap();
+            // A lost process does not undo it itself.
+            std::mem::forget(made);
+        }
+        if at > 1 {
+            ac::journal::begin(&root, &writes, none).unwrap();
+        }
+        if at > 2 {
+            ac::replace_set(&root, &writes, &mut || Ok(())).unwrap();
+        }
+        if at > 3 {
+            ac::journal::commit(&root, none).unwrap();
+        }
+        ac::journal::reclaim(&root, none).unwrap();
+        let committed = step == "committed";
+        assert_eq!((from.join("inner").exists(), to.join("inner").exists()), (!committed, committed), "{step}");
+        assert_eq!(original(&root), !committed, "{step}");
+        assert!(names(&root).is_empty(), "{step}");
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+/// The locks of subuid and subgid are for an edit of those files alone, and their
+/// staged files belong to whoever has the lock.
+#[test]
+fn the_lock_of_a_file_of_subordinate_ids_stops_an_edit_of_it() {
+    let root = tree("ranges-lock", true);
+    let file = |name: &str| root.join("etc").join(name);
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o644);
+    fs::write(file("subgid"), "ann:100000:65536\n").unwrap();
+    fs::set_permissions(file("subgid"), mode).unwrap();
+    // Process 1 always runs.
+    fs::write(file("subgid.lock"), "1").unwrap();
+    fs::write(file("subgid+"), "theirs").unwrap();
+    command(&root, "usermod -c x ann");
+    for line in ["usermod -w 200000-200009 ann", "userdel ann"] {
+        let done = attempt(&root, line);
+        let said = String::from_utf8_lossy(&done.stderr);
+        assert!(said.contains("subgid; try again later."), "{line}: {said}");
+        assert!(file("subgid+").exists() && !file("shadow.lock").exists(), "{line}");
+    }
+    let users = fs::read(file("passwd")).unwrap();
+    fs::remove_file(file("subgid.lock")).unwrap();
+    command(&root, "userdel ann");
+    assert_eq!(fs::read(file("passwd-")).unwrap(), users);
+    assert_eq!(fs::read(file("subgid-")).unwrap(), b"ann:100000:65536\n");
+    assert!(!file("subgid.lock").exists() && !file("subgid+").exists());
+    fs::remove_dir_all(&root).unwrap();
 }
 
 /// An edit that does not change subuid or subgid does not read them either.

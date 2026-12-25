@@ -18,7 +18,7 @@ use std::{
     },
     os::unix::{
         ffi::OsStringExt,
-        fs::{fchown, MetadataExt, OpenOptionsExt},
+        fs::{fchown, FileExt, MetadataExt, OpenOptionsExt},
     },
     time::SystemTime,
 };
@@ -459,12 +459,17 @@ impl Work<'_> {
         let written = self.with(As::Target, || overwrite(&file, from, size));
         let beside = new.is_some();
         new.into_iter().for_each(|new| self.forget(new));
-        if written.is_ok() {
-            self.forget(saved);
-        } else {
-            self.restore(saved, beside, &file, old.size, &spot);
+        if written.is_err() {
+            self.restore(saved, beside, (&file, &source), old.size, &spot);
+            return Ok(written?);
         }
-        Ok(written?)
+        self.forget(saved);
+        // Another file can have taken the name during the write, and then nobody who
+        // opens that name sees what the editor saved.
+        match self.with(As::Target, || entry.status()) {
+            Ok(named) if (named.st_dev, named.st_ino) == old.file => Ok(()),
+            _ => Err(Bar::Changed),
+        }
     }
 
     /// Save the old contents of a file in the first of the usual places that will
@@ -487,19 +492,25 @@ impl Work<'_> {
         Err(why)
     }
 
-    /// Give a file its old contents back after a write that failed. If there is no
-    /// room for them in the file itself, the saved ones from `beside` it take its
-    /// place.
-    fn restore(&self, saved: Spare, beside: bool, file: &File, size: u64, spot: &Spot) {
+    /// Give a file, which is open for writing and for reading, its old contents back
+    /// after a write that failed. If there is no room for them in the file itself, the
+    /// saved ones from `beside` it take its place.
+    fn restore(
+        &self,
+        saved: Spare,
+        beside: bool,
+        (file, now): (&File, &File),
+        size: u64,
+        spot: &Spot,
+    ) {
         // What is in the file now can take up the room that they need.
-        let back = [size, 0].iter().any(|&rest| {
-            let put_back = || {
-                file.set_len(rest)?;
-                file.sync_all()?;
-                overwrite(file, &saved.file, size)
-            };
-            self.with(As::Target, put_back).is_ok()
-        });
+        let anew = || {
+            file.set_len(0)?;
+            file.sync_all()?;
+            overwrite(file, &saved.file, size)
+        };
+        let back = self.with(As::Target, || mend(file, now, &saved.file, size)).is_ok()
+            || self.with(As::Target, anew).is_ok();
         if back {
             return self.forget(saved);
         }
@@ -554,6 +565,27 @@ fn overwrite(mut file: &File, mut from: &File, size: u64) -> io::Result<()> {
     }
     if file.metadata()?.len() > size {
         file.set_len(size)?;
+    }
+    file.sync_all()
+}
+
+/// Write the blocks of a file that are not as they were in `saved`. A block that the
+/// file never had, which reads as zeros, needs no room then.
+fn mend(file: &File, now: &File, saved: &File, size: u64) -> io::Result<()> {
+    const BLOCK: usize = 4096;
+    file.set_len(size)?;
+    let (mut was, mut is) = (vec![0; 64 * BLOCK], vec![0; 64 * BLOCK]);
+    let mut at = 0;
+    while at < size {
+        let part = was.len().min(usize::try_from(size - at).unwrap_or(usize::MAX));
+        saved.read_exact_at(&mut was[..part], at)?;
+        now.read_exact_at(&mut is[..part], at)?;
+        for (was, is) in was[..part].chunks(BLOCK).zip(is.chunks(BLOCK)) {
+            if was != &is[..was.len()] {
+                file.write_all_at(was, at)?;
+            }
+            at += was.len() as u64;
+        }
     }
     file.sync_all()
 }

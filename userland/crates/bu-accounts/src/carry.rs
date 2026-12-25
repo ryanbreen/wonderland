@@ -374,10 +374,11 @@ fn whole(read: impl Fn(&mut [u8]) -> Io<usize>) -> Io<Vec<u8>> {
     }
 }
 
-/// A mount point below a directory. What is mounted there is not part of the
-/// home, and a bind mount shows only in this list, which Linux and Breenix have.
-/// Without the list nobody knows, so nothing may be removed there.
-fn mounted_in(dir: &Path) -> Result<Option<PathBuf>> {
+/// A mount point below a directory, or the directory itself if a part of a file
+/// system is mounted there. What is mounted there has another name too, and is not
+/// part of the home. A bind mount shows only in this list, which Linux and Breenix
+/// have. Without the list nobody knows, so nothing may be removed there.
+pub fn mounted_in(dir: &Path) -> Result<Option<PathBuf>> {
     const TABLE: &str = "/proc/self/mountinfo";
     if !cfg!(any(target_os = "linux", target_os = "breenix")) {
         return Ok(None);
@@ -395,9 +396,10 @@ fn mounted_in(dir: &Path) -> Result<Option<PathBuf>> {
         )
     })?;
     Ok(table.split(|&b| b == b'\n').find_map(|line| {
-        let field = line.split(|&b| b == b' ').nth(4)?;
-        let path = PathBuf::from(OsString::from_vec(unescaped(field)));
-        (path != dir && path.starts_with(&dir)).then_some(path)
+        let mut fields = line.split(|&b| b == b' ').skip(3);
+        let part = fields.next()? != b"/";
+        let path = PathBuf::from(OsString::from_vec(unescaped(fields.next()?)));
+        ((path != dir || part) && path.starts_with(&dir)).then_some(path)
     }))
 }
 /// proc(5): a blank, a line break, or a backslash is a backslash and three octal

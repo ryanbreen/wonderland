@@ -273,6 +273,11 @@ pub(super) fn users(root: &Path, db: &mut Db, a: &Args) -> Result<Vec<(usize, us
             db.passwords.push(aging(&c, system, user, b"!"));
             db.users.len() - 1
         };
+        if !system {
+            edit::give_ranges(db, &c, root, user).map_err(|(kind, why)| {
+                why.and(format!("can't find subordinate {kind} range"))
+            })?;
+        }
         if !home.is_empty() {
             homes.push((line_no, i));
         }

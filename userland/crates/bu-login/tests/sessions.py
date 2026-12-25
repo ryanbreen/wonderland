@@ -98,9 +98,17 @@ class Terminal:
                                       preexec_fn=setup, env=environment, cwd="/")
         # Keep the slave open, so its modes can be read after the program ends.
         self.hold = slave if attach else os.close(slave)
+        self.ended = os.pidfd_open(self.child.pid)
 
     def pump(self, seconds):
-        if not select.select([self.master], [], [], seconds)[0]:
+        """Read what the program wrote. The wait is over when the program ends."""
+        watched = [self.master] if self.ended is None else [self.master, self.ended]
+        ready = select.select(watched, [], [], seconds)[0]
+        if self.ended in ready:
+            self.child.wait()
+            os.close(self.ended)
+            self.ended = None
+        if self.master not in ready:
             return False
         try:
             data = os.read(self.master, 4096)
@@ -136,7 +144,7 @@ class Terminal:
             self.pump(0.05)
         while self.pump(0):
             pass
-        for fd in (self.master, self.hold):
+        for fd in (self.master, self.hold, self.ended):
             if fd is not None:
                 os.close(fd)
         assert status is None or self.child.returncode == status, (self.child.returncode, self.seen)
