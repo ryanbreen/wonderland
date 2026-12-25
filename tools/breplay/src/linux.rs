@@ -350,7 +350,67 @@ pub fn shared_domain(program: &str, case: &Case) -> bool {
             && matches!(
                 program,
                 "pgrep" | "pmap" | "pwdx" | "fuser" | "pidof" | "lsof" | "lsfd" | "getino"
+                    // A command can signal only what is in its domain.
+                    | "kill" | "pkill" | "pidwait" | "killall" | "skill"
             )
+}
+
+/// landlock_create_ruleset(2), struct landlock_ruleset_attr. From ABI 6 on, a domain can keep
+/// its signals inside it. Before that, the container's PID namespace alone keeps a case from
+/// the processes of the host.
+fn ruleset() -> io::Result<OwnedFd> {
+    const VERSION: u32 = 1;
+    // SAFETY: with this flag the call takes no record and returns the ABI.
+    let abi = unsafe { syscall(CREATE, std::ptr::null::<u64>(), 0usize, VERSION) };
+    // Access to files, access to the network, and scopes.
+    const SCOPE_SIGNAL: u64 = 1 << 1;
+    let attr = [ALL, 0, SCOPE_SIGNAL];
+    let size = if abi >= 6 { size_of_val(&attr) } else { 8 };
+    // SAFETY: the record is live, and the new close-on-exec descriptor is ours.
+    unsafe {
+        let fd = syscall(CREATE, &attr, size, 0u32);
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(OwnedFd::from_raw_fd(fd as i32))
+    }
+}
+
+/// A case signals the processes that it started, and no other: not the runner, and nothing
+/// else of the account's.
+#[test]
+fn signals_stay_in_the_case() -> io::Result<()> {
+    use std::process::Stdio;
+    // SAFETY: with this flag the call takes no record and returns the ABI.
+    if unsafe { syscall(CREATE, std::ptr::null::<u64>(), 0usize, 1u32) } < 6 {
+        eprintln!("Landlock here cannot confine signals");
+        return Ok(());
+    }
+    let suite = bu_case::Suite::parse(
+        r#"{"format":1,"program":"zgrep","binary":"zgrep","cases":[{"id":"alone","source":"manual","argv":[]}]}"#,
+    )
+    .unwrap();
+    let dir = std::env::temp_dir().join(format!("breplay-signals-{}", std::process::id()));
+    std::fs::create_dir(&dir)?;
+    // A process of this test's own.
+    let mut outside = Command::new("cat").stdin(Stdio::piped()).spawn()?;
+    let script = format!(
+        "kill -9 {} || echo refused; kill -9 {} || echo refused; while :; do :; done & kill -9 $!; wait $!; echo $?",
+        outside.id(),
+        std::process::id(),
+    );
+    let out = command(Path::new("/bin/sh"), &dir, &suite.cases[0], "sh", None)?
+        .args(["-c", &script])
+        .stdin(Stdio::null())
+        .output();
+    std::fs::remove_dir(dir)?;
+    let alive = outside.try_wait()?.is_none();
+    drop(outside.stdin.take());
+    outside.wait()?;
+    let out = out?;
+    assert_eq!(out.stdout, b"refused\nrefused\n137\n", "{out:?}");
+    assert!(alive);
+    Ok(())
 }
 
 fn restrict(rules: &OwnedFd) -> io::Result<()> {
@@ -396,19 +456,15 @@ pub fn command(
             ),
         ],
     );
-    // landlock_create_ruleset(2): first u64 of ruleset_attr is handled_access_fs.
-    // SAFETY: pass exactly one live u64 and own the new close-on-exec fd.
-    let rules = unsafe {
-        let fd = syscall(CREATE, &ALL, 8usize, 0u32);
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        OwnedFd::from_raw_fd(fd as i32)
-    };
+    let rules = ruleset()?;
     allow(&rules, dir, ALL)?;
     allow(&rules, binary, READ_FILE | EXECUTE)?;
     for helper in crate::helpers(program, case) {
         allow(&rules, &binary.with_file_name(helper), READ_FILE | EXECUTE)?;
+    }
+    if crate::private_target(program, case) {
+        // The runner starts it inside the domain of the case.
+        allow(&rules, &binary.with_file_name("cat"), READ_FILE | EXECUTE)?;
     }
     if program == "tar" && case.id == "x-unsupported" {
         // tar opens the directory that -C names, which is the root here.

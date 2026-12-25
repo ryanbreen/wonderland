@@ -52,10 +52,10 @@
       }
     },
     {
-      "id": "executable",
+      "id": "writer",
       "argv": [
-        "-sk",
-        "{name}"
+        "-skw",
+        "{name}.held"
       ],
       "source": "manual",
       "env": {

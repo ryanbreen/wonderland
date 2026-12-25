@@ -138,8 +138,18 @@ Process selectors use btest's two named workers.
 Each has a private executable, an acknowledgement pipe, and an exit pipe.
 The host supplies its own account and root ancestor for guest-specific
 fields. Commands that can change a worker require a reviewed argument
-sequence. On Linux, commands that inspect protected proc records inherit
+sequence. On Linux, commands that inspect protected proc records or send signals inherit
 the same Landlock domain as their workers from a dedicated case thread.
+
+A case can signal only its own processes. On macOS its sandbox refuses every other
+target. The workers run outside that sandbox, so for them the command joins their process
+group, which holds nothing else. On Linux the Landlock domain holds the signals from ABI 6
+on, and the container's PID namespace keeps older kernels to the container. FreeBSD has no
+such limit for an ordinary account: there the suites run in a guest that does nothing else.
+A file is not a private target, because another process can have it open, as a virtual
+machine does with the folders that it shares. So the case of `fuser -k` also asks with `-w`
+for the one worker that can write to the file. `fuser`'s cases that name every user of
+a file need a work folder that no virtual machine shares.
 
 fuser's `closed-stdout` and lsof's `bound` look for the process that holds a UDP
 port on loopback. On macOS that is the runner. On Linux a command cannot read the

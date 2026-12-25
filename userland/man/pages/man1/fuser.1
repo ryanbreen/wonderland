@@ -100,6 +100,11 @@ and
 are unavailable. FreeBSD has all of these. On both, a socket's addresses are
 known for IPv4 only.
 .PP
+macOS and FreeBSD give the path of a program or an open file. When another file has
+that path by now, the process is not listed for it. Where the file behind the path
+cannot be checked, as with the programs of other users, the process is not listed
+either.
+.PP
 A closed standard output, or a reader that has gone away while SIGPIPE is
 ignored, loses the process IDs but keeps the report and the exit status.
 Any other failure to write them, such as a full disk, is reported after the
