@@ -28,3 +28,7 @@ wait_for() { while [ ! -s $1 ]; do sleep .01; done; }
 (trap 'echo got; exit 3' USR1; echo up; while :; do sleep .01; done) > log & wait_for log; kill -USR1 $!; wait $!; echo $?; cat log
 { trap 'echo bye' EXIT; echo in; exit 4; } > log2 & wait $!; echo $?; cat log2; f() { trap 'echo bye' EXIT; }; f > log3 | cat; cat log3
 (echo $BASHPID) > pid & wait; [ "$(< pid)" = $! ] && echo one process
+# The trace of an assignment, and what runs in it, come before the redirections.
+piped() { while read -r line; do echo "piped $line"; done; }
+(set -x; v=1 echo a 2>&1 | cat; v=$(echo b) cat /dev/null 2>&1 | cat; f() { echo in; }; v=1 f 2> log4 | cat; cat log4) 2> /dev/null
+v=$(echo e >&2) echo a 2>&1 | piped; echo out | { v=$(cat) bash -c 'cat; echo "$v"' <<< in; }

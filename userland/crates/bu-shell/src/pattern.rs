@@ -1073,13 +1073,18 @@ fn walk(
     let end = component(text, start, how.rules.groups);
     let quoted = (start..end).any(|i| text.is_quoted(i));
     if how.deep && &bytes[start..end] == b"**" && !quoted {
-        let last = end == bytes.len();
-        let found_before = last && is_active(&text.range(0, start), how.rules.groups);
-        // A second `**/` adds nothing.
+        // A second `**` adds nothing.
+        let first = end;
         let mut end = end;
-        while bytes[end..].starts_with(b"/**/") && !(end + 1..end + 3).any(|i| text.is_quoted(i)) {
+        while bytes[end..].starts_with(b"/**")
+            && matches!(bytes.get(end + 3), None | Some(b'/'))
+            && !(end + 1..end + 3).any(|i| text.is_quoted(i))
+        {
             end += 3;
         }
+        let last = end == bytes.len();
+        let found_before =
+            last && (end > first || is_active(&text.range(0, start), how.rules.groups));
         // At the start of a pattern that names more, bash leaves links out.
         let links = !prefix.is_empty() || bytes[end..].iter().all(|&b| b == b'/');
         return descend(prefix, how, end, [last, found_before, links], paths, found);

@@ -49,3 +49,9 @@ in
 bye
 bye
 one process
+a
+in
++ echo in
+piped a
+in
+out

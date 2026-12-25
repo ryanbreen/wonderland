@@ -393,6 +393,9 @@ pub struct Shell {
     /// Where in `saved` a command's own redirections start, while its
     /// assignments are traced to the standard error from before them.
     pub trace_scope: Option<usize>,
+    /// Where the redirections of a command begin while the assignments before it
+    /// are made. In bash the substitutions in those run without them.
+    pub before: Option<usize>,
     /// How many functions and built-ins with redirections of their own run,
     /// and whether a command in them failed after `set -e`.
     pub redirected: usize,
@@ -578,6 +581,7 @@ impl Shell {
             directories: Vec::new(),
             disabled: BTreeSet::new(),
             trace_scope: None,
+            before: None,
             redirected: 0,
             settles: false,
             failing: false,
@@ -1214,6 +1218,9 @@ impl Shell {
     /// Become the copy that runs a subshell. With `muted`, the keyboard does
     /// not reach it.
     pub fn enter_child(&mut self, muted: bool) {
+        if let Some(scope) = self.before.take() {
+            self.restore(scope);
+        }
         // A copy of a pipe's end would keep its reader waiting.
         self.close_own();
         self.trace_scope = None;

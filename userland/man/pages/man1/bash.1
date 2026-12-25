@@ -185,6 +185,11 @@ A local variable hides the one of the same name from the function, and from the 
 that it calls. NAME=VALUE before a function belongs to that call in the same way, and
 .B local
 without a value keeps the value there.
+After
+.B "local \-n NAME=OTHER"
+in the same function,
+.B "local NAME"
+makes a local variable OTHER, and the one of the caller stays as it is.
 .BR export ", " readonly ,
 and
 .B "declare \-x"
@@ -317,6 +322,8 @@ The name of a file that reads from the commands or writes to them.
 Where /dev/fd does not name open files, it is a named pipe in
 .BR TMPDIR ,
 which only one command can open.
+There the shell waits for the command to remove the name, so a signal to $! of such a command
+with & ends the shell that waits, and leaves the command and the name.
 .TP
 .BR ~+ ", " ~\-
 .B PWD
@@ -708,7 +715,7 @@ there is none. The commands of <( ) and >( ) are no jobs, so they need their num
 .BR \-n .
 A job whose end
 .B jobs
-has shown can still be waited for once.
+has shown can still be waited for once, until the shell starts another process.
 Without an operand,
 .B wait
 waits for them too, unless a redirection of a program or of a subshell started them.

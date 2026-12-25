@@ -15,3 +15,6 @@ exec {first}< /dev/null; echo $first
 # A job that `jobs` told of is still there for one `wait`, and `( )` has no jobs.
 (exit 6) & sleep .3; jobs; wait %1; echo $?; wait %1; echo $?
 "$BASH" -c 'exec sleep 5' & (jobs; kill %1); echo $?; jobs | cat; kill %1; wait %1 2> /dev/null; echo $?
+# A process that starts, or a subshell, ends that. Those that still run count too.
+(exit 7) & wait %1; (wait %1); echo $?; (exit 7) & wait %1; x=$(wait %1; echo $?); echo $x; (exit 7) & wait %1; "$BASH" -c :; wait %1; echo $?
+"$BASH" -c 'exec sleep 5' & sleep .1 & "$BASH" -c : & wait %3; wait '%"$B'; echo $?; kill %1; wait %1 2> /dev/null; "$BASH" -c 'exit 4' & wait %3; wait '%?exit 4'; echo $?

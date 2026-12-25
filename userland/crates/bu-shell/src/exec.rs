@@ -14,7 +14,7 @@ use crate::{
     quote,
     scope::Given,
     script::Script,
-    shell::{write_all, Call, Flow, Frame, Function, Opt, Shell, Unwind, Variable},
+    shell::{write_all, Call, Flow, Frame, Function, Opt, Shell, Substitution, Unwind, Variable},
     toggles::Toggle,
     traps::{Session, DEBUG, ERR},
     variables::{split_reference, Item as Member, Place, BAD_SUBSCRIPT, NEEDS_SUBSCRIPT},
@@ -650,7 +650,7 @@ impl Shell {
     /// Whether the shell has something to do after its last command, so that
     /// the command cannot take its place.
     fn stays(&self) -> bool {
-        self.control || self.traps.any()
+        self.control || self.traps.any() || self.ends.iter().any(Substitution::stays)
     }
 
     #[inline(never)]
@@ -1811,8 +1811,11 @@ impl Shell {
             self.status = FAILURE.into();
             return if special { Err(Unwind::Abort) } else { Ok(()) };
         }
-        if std::mem::take(&mut self.settles) {
-            self.keep(scope);
+        let settles = std::mem::take(&mut self.settles);
+        if settles {
+            if assignments.is_empty() {
+                self.keep(scope);
+            }
             if matches!(run, Run::File) || words[0] == b"command" {
                 self.traps.passes = false;
             } else if self.traps.passes {
@@ -1822,6 +1825,8 @@ impl Shell {
         let assignments = if assignments.is_empty() {
             None
         } else {
+            // The trace of these goes to the standard error from before.
+            self.settles = settles;
             let calls = matches!(run, Run::Function(_));
             self.commands += u64::from(!calls);
             Some(Before {
@@ -1910,13 +1915,19 @@ impl Shell {
     ) -> Flow {
         if let Some(assignments) = assignments {
             let outer = self.trace_scope.replace(scope);
+            let settles = std::mem::take(&mut self.settles);
             let special = matches!(run, Run::Builtin(builtin) if builtin.special);
             self.for_program = matches!(run, Run::File);
+            let inner = std::mem::replace(&mut self.before, self.bash.then_some(scope));
             let result = self.assign_for(assignments, special);
+            self.before = inner;
             self.for_program = false;
             let result = result.and_then(|()| self.trace_command(words));
             self.trace_scope = outer;
             result?;
+            if settles {
+                self.keep(scope);
+            }
             self.given.lasts = special && !self.lenient();
         }
         self.outside &= matches!(run, Run::File);

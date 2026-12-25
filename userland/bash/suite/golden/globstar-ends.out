@@ -11,6 +11,10 @@ none/**
 real/deep/ real/deep/in/
 ./x/ ./x/f ./x/y
 **/f/**
+real real/deep real/deep/f real/deep/in real/to
+real real/deep real/deep/f real/deep/in real/to
+./real ./real/deep ./real/deep/f ./real/deep/in ./real/to
+real/deep/f x/f
 deep deep/f deep/in to
 deep/f deep/in to/f to/y
 ./deep/f ./to/f

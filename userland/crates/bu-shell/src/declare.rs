@@ -446,10 +446,28 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
         return Ok(false);
     };
     let reference = wanted.has(b'n') || wanted.drops(b'n');
+    // Where the function has a reference of that name, its target becomes local,
+    // and the variable of the caller stays as it is.
+    let leads = wanted.local
+        && !reference
+        && shell.has_own(&operand.name)
+        && shell.is_reference(&operand.name);
+    if leads {
+        operand.name = match shell.follow(&operand.name) {
+            // One to itself takes the value.
+            (target, None) if target.contains(&0) => operand.name,
+            (target, None) => target,
+            // For an element it is a variable of that whole name.
+            (target, Some(subscript)) => [&target[..], b"[", &subscript, b"]"].concat(),
+        };
+    }
+    if operand.name.is_empty() {
+        return Ok(false);
+    }
     if wanted.local && !shell.make_local(&wanted.command, &operand.name, wanted.has(b'I')) {
         return Ok(false);
     }
-    if !reference {
+    if !reference && !leads {
         let (name, subscript) = shell.follow(&operand.name);
         operand.name = name;
         operand.subscript = operand.subscript.or(subscript);

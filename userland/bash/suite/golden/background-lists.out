@@ -23,3 +23,8 @@ trap -- 'echo own' SIGINT
 1
 [1]+  Running                 "$BASH" -c 'exec sleep 5' &
 143
+127
+127
+127
+127
+4
