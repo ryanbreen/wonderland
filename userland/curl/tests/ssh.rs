@@ -1,0 +1,109 @@
+//! A server of SFTP that tells the size of a path, but not of an open file, while
+//! another client puts a file in the place of the open one. No part may go missing
+//! without a word. The original leaves parts out here, so the safe results are
+//! written by hand.
+use bu_ssh::{
+    fixture::{known_key, serve, Node, Site},
+    Kind,
+};
+use std::{
+    net::{Ipv4Addr, TcpListener},
+    process::{Command, Stdio},
+    sync::Arc,
+    thread,
+};
+
+const OLD: &[u8] = b"hello\n";
+
+/// A server whose file `a` gives way to `swap` as soon as it is open.
+fn site(swap: Option<&[u8]>) -> (Arc<Site>, String) {
+    let mut site = Site::new(vec![known_key(Kind::Ed25519).unwrap()]);
+    site.handles = false;
+    *site.swap.lock().unwrap() = swap.map(<[u8]>::to_vec);
+    reach(site)
+}
+fn reach(site: Site) -> (Arc<Site>, String) {
+    site.put(b"home/user/a", Node::File(OLD.to_vec()), 0o644);
+    let site = Arc::new(site);
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let own = site.clone();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            // A client can leave at any time.
+            let _ = serve(stream.unwrap(), &own);
+        }
+    });
+    (site, format!("sftp://user:secret@127.0.0.1:{port}/~/a"))
+}
+/// Transfer with a local file. The result is the status, what the file holds then, and
+/// what went to standard output.
+fn curl(name: &str, local: &[u8], args: &[&str]) -> (Option<i32>, Vec<u8>, Vec<u8>) {
+    let dir = std::env::temp_dir().join(format!("curl-ssh-{name}-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("f"), local).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_curl"))
+        .args(["-q", "-sS", "-k", "-m", "8"])
+        .args(args)
+        .env_clear()
+        .current_dir(&dir)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let after = std::fs::read(dir.join("f")).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    (out.status.code(), after, out.stdout)
+}
+fn held(site: &Site, path: &[u8]) -> Vec<u8> {
+    match site.disk().get(path).map(|item| &item.node) {
+        Some(Node::File(bytes)) => bytes.clone(),
+        _ => b"(absent)".to_vec(),
+    }
+}
+
+#[test]
+fn an_upload_goes_on_only_where_the_open_file_ends() {
+    let local = b"0123456789";
+    let (server, url) = site(Some(b"a longer one\n"));
+    let args = ["-C", "-", "-T", "f", &url];
+    assert_eq!(curl("swapped", local, &args).0, Some(79));
+    // The fixture keeps the open file under this name.
+    assert_eq!(held(&server, b"home/user/a\0"), OLD);
+    assert_eq!(held(&server, b"home/user/a"), b"a longer one\n");
+    let (server, url) = site(None);
+    let args = ["-C", "-", "-T", "f", &url];
+    assert_eq!(curl("still", local, &args).0, Some(0));
+    assert_eq!(held(&server, b"home/user/a"), b"hello\n6789");
+}
+
+/// The answer about an open file has other things, but no size.
+#[test]
+fn an_upload_goes_on_without_the_size_of_the_open_file() {
+    let mut server = Site::new(vec![known_key(Kind::Ed25519).unwrap()]);
+    server.open_sizes = false;
+    let (server, url) = reach(server);
+    let args = ["-C", "-", "-T", "f", &url];
+    assert_eq!(curl("sizeless", b"0123456789", &args).0, Some(0));
+    assert_eq!(held(&server, b"home/user/a"), b"hello\n6789");
+}
+
+#[test]
+fn a_download_ends_where_the_open_file_does() {
+    for (local, swap) in [(&b"hell"[..], &b"less"[..]), (b"he", b"less"), (OLD, OLD)] {
+        let (_, url) = site(Some(swap));
+        let done = curl("resumed", local, &["-C", "-", "-o", "f", &url]);
+        assert_eq!(done, (Some(0), OLD.to_vec(), Vec::new()));
+    }
+    for (part, swap, want) in [
+        ("0-5", &b"less"[..], (Some(0), OLD)),
+        ("4-", b"less", (Some(0), b"o\n")),
+        ("1-2", b"less", (Some(0), b"el")),
+        ("-2", b"others", (Some(0), b"o\n")),
+        ("-2", b"less", (Some(33), b"")),
+        ("-2", b"a longer one\n", (Some(33), b"")),
+    ] {
+        let (_, url) = site(Some(swap));
+        let (status, _, out) = curl("part", b"", &["-r", part, &url]);
+        assert_eq!((status, &out[..]), want, "{part}");
+    }
+}

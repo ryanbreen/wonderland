@@ -9,5 +9,8 @@ publish.workspace = true
 [dependencies]
 bu-inet = { path = "../bu-inet" }
 
+[dev-dependencies]
+bu-damage = { path = "../bu-damage" }
+
 [lints]
 workspace = true

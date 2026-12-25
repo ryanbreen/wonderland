@@ -8,6 +8,8 @@ mod body;
 mod config;
 mod connect;
 mod console;
+#[cfg(test)]
+mod damaged;
 mod date;
 mod dict;
 mod doh;

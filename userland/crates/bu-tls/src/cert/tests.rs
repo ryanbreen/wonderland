@@ -222,15 +222,39 @@ fn all_doubts() {
     let all = |path, date, name| Doubts { path, date, name };
     for (chain, roots, host, first, doubts) in [
         (&leaf, &root[..], b"B", None, Doubts::default()),
-        (&leaf, &none, b"C", Some(Path(18)), all(Some(18), None, true)),
+        (
+            &leaf,
+            &none,
+            b"C",
+            Some(Path(18)),
+            all(Some(18), None, true),
+        ),
         (&leaf, &root, b"C", Some(Name), all(None, None, true)),
-        (&old, &none, b"B", Some(Path(18)), all(Some(18), Some(10), false)),
-        (&old, &none, b"C", Some(Path(18)), all(Some(18), Some(10), true)),
+        (
+            &old,
+            &none,
+            b"B",
+            Some(Path(18)),
+            all(Some(18), Some(10), false),
+        ),
+        (
+            &old,
+            &none,
+            b"C",
+            Some(Path(18)),
+            all(Some(18), Some(10), true),
+        ),
         // The certificate of a server vouches for itself, or is no authority.
         (&leaf, &leaf, b"B", None, all(Some(79), None, false)),
         (&sealer, &sealer, b"B", None, all(Some(26), None, false)),
         // The dates of an authority are not those of the certificate.
-        (&leaf, &ended, b"B", Some(Path(10)), all(Some(20), None, false)),
+        (
+            &leaf,
+            &ended,
+            b"B",
+            Some(Path(10)),
+            all(Some(20), None, false),
+        ),
     ] {
         let roots = Authorities::new(roots.to_vec());
         let judge = Judge::Roots(&roots, None);

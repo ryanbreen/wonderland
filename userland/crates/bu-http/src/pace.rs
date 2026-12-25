@@ -5,6 +5,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The shortest pause.
+const SHORT: Duration = Duration::from_millis(10);
+
 /// The rate of a transfer, and how far it is.
 #[derive(Clone)]
 pub struct Pace {
@@ -62,7 +65,11 @@ impl Pace {
         let due =
             Duration::try_from_secs_f64(self.written as f64 / rate as f64).unwrap_or(Duration::MAX);
         let pause = due.saturating_sub(self.start.elapsed());
-        thread::sleep(self.left().map_or(pause, |left| pause.min(left)));
+        // A high rate asks for many short ones. They add up to one that is worth a sleep,
+        // which the deadline can cut short, but not leave out.
+        if pause >= SHORT {
+            thread::sleep(self.left().map_or(pause, |left| pause.min(left)));
+        }
         Ok(n)
     }
 }
@@ -75,6 +82,11 @@ impl<W: Write> Paced<W> {
     pub fn new(out: W, rate: Option<u64>, deadline: Option<Instant>) -> Self {
         let pace = Pace::new(rate, deadline);
         Self { out, pace }
+    }
+    /// The average counts from this time on.
+    pub fn since(mut self, start: Instant) -> Self {
+        self.pace.start = start;
+        self
     }
 }
 impl<W: Write> Write for Paced<W> {
@@ -93,6 +105,12 @@ fn rate_and_deadline() {
     out.write_all(&[7; 300]).unwrap();
     assert!(start.elapsed() >= Duration::from_millis(290));
     assert_eq!(out.out, [7; 300]);
+    // What the time before allows goes out at once.
+    let before = Instant::now() - Duration::from_secs(1);
+    let mut out = Paced::new(io::sink(), Some(1000), None).since(before);
+    let start = Instant::now();
+    out.write_all(&[7; 1000]).unwrap();
+    assert!(start.elapsed() < Duration::from_millis(500));
     let mut pace = Pace::new(Some(1000), None);
     assert_eq!(pace.ahead(), Some(1000));
     let start = Instant::now();
@@ -103,6 +121,11 @@ fn rate_and_deadline() {
     assert_eq!(Pace::new(None, None).ahead(), None);
     let end = Instant::now() + Duration::from_millis(50);
     let mut late = Paced::new(io::sink(), Some(10), Some(end));
+    let error = late.write_all(&[0; 1000]).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+    // So does one that is closer than the shortest pause.
+    let end = Instant::now() + SHORT / 2;
+    let mut late = Paced::new(io::sink(), Some(100), Some(end));
     let error = late.write_all(&[0; 1000]).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::TimedOut);
 }

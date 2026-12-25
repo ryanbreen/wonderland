@@ -386,6 +386,27 @@ mod tests {
     }
 
     #[test]
+    fn damaged_blocks() {
+        let good = [
+            "488264025885aec3771a4b6196d07abe941054d444a8200595040b8166e082a6\
+             2d1bff6e919d29ad171863c78f0b97c8e9ae82ae43d3",
+            "828785bf408825a849e95ba97d7f8925a849e95bb8e8b4bf",
+            "3fe10f4001610162be00016101621001610162bebfbe",
+        ]
+        .map(hex);
+        bu_damage::run("blocks", 8_000, 1 << 18, &good, |bytes| {
+            // The table lasts for the connection.
+            let mut decoder = Decoder::new(300);
+            for _ in 0..3 {
+                let Ok(fields) = decoder.decode(bytes) else {
+                    return;
+                };
+                assert!(decoder.size <= 4096 && fields.len() <= bytes.len());
+            }
+        });
+    }
+
+    #[test]
     fn encoded_fields_come_back() {
         let long = [b'v'; 300];
         let mut block = Vec::new();

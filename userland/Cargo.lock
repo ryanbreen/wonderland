@@ -1051,6 +1051,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-damage"
+version = "0.1.0"
+dependencies = [
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-demangle"
 version = "0.1.0"
 
@@ -1195,6 +1202,7 @@ dependencies = [
 name = "bu-ftp"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-diag",
  "bu-inet",
  "bu-sys",
@@ -1233,6 +1241,7 @@ name = "bu-http"
 version = "0.1.0"
 dependencies = [
  "bu-brotli",
+ "bu-damage",
  "bu-flate",
  "bu-hash",
  "bu-sys",
@@ -1243,6 +1252,7 @@ dependencies = [
 name = "bu-http3"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-http",
  "bu-quic",
  "bu-tls",
@@ -1524,6 +1534,7 @@ dependencies = [
 name = "bu-quic"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-sys",
  "bu-tls",
 ]
@@ -1621,6 +1632,7 @@ name = "bu-ssh"
 version = "0.1.0"
 dependencies = [
  "bu-cipher",
+ "bu-damage",
  "bu-flate",
  "bu-hash",
  "bu-sys",
@@ -1697,6 +1709,7 @@ dependencies = [
 name = "bu-tftp"
 version = "0.1.0"
 dependencies = [
+ "bu-damage",
  "bu-inet",
 ]
 
@@ -1712,6 +1725,7 @@ name = "bu-tls"
 version = "0.1.0"
 dependencies = [
  "bu-cipher",
+ "bu-damage",
  "bu-hash",
  "bu-sys",
 ]
@@ -2858,6 +2872,7 @@ dependencies = [
 name = "curl"
 version = "0.1.1"
 dependencies = [
+ "bu-damage",
  "bu-diag",
  "bu-dns",
  "bu-ftp",

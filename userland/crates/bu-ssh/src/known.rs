@@ -32,18 +32,40 @@ impl Known {
     pub fn read(text: &[u8]) -> Self {
         Self(text.split(|b| *b == b'\n').filter_map(line).collect())
     }
-    /// The lines about a host. One without a port is about each port.
-    fn about<'a>(&'a self, host: &str, port: u16) -> impl Iterator<Item = &'a Line> {
+    /// The lines about a host. One without a port is about each port, but only as
+    /// long as no line names this one and has a key for it. A pattern that is like any
+    /// port, such as `*`, names none. A line that takes the host out does so for both
+    /// of its names.
+    fn about(&self, host: &str, port: u16) -> Vec<&Line> {
         let bare = host.to_ascii_lowercase();
         let whole = format!("[{bare}]:{port}");
-        self.0.iter().filter(move |line| {
-            let named = |name: &str| fits(&line.hosts, name.as_bytes());
-            named(&bare) || named(&whole)
-        })
+        // No server is at this port.
+        let none = format!("[{bare}]:0");
+        let mut lines = Vec::new();
+        for line in &self.0 {
+            let named = [&bare, &whole].map(|name| fits(&line.hosts, name.as_bytes()));
+            if !named.contains(&Some(false)) && named != [None; 2] {
+                lines.push((line, named[1].is_some()));
+            }
+        }
+        let names = |hosts: &[u8]| {
+            let mut patterns = hosts.split(|b| *b == b',');
+            hosts.starts_with(b"|")
+                || patterns.any(|one| like(one, whole.as_bytes()) && !like(one, none.as_bytes()))
+        };
+        let mut found = lines.iter();
+        let own =
+            port != 22 && found.any(|(line, whole)| *whole && !line.revoked && names(&line.hosts));
+        let lines = lines.into_iter();
+        lines
+            .filter(|(line, exact)| !own || *exact || line.revoked)
+            .map(|(line, _)| line)
+            .collect()
     }
     /// The kinds of the keys that a host has.
     pub fn kinds(&self, host: &str, port: u16) -> Vec<Kind> {
-        let lines = self.about(host, port).filter(|line| !line.revoked);
+        let lines = self.about(host, port).into_iter();
+        let lines = lines.filter(|line| !line.revoked);
         let mut kinds: Vec<Kind> = Vec::new();
         for found in lines.filter_map(|line| kind(&line.key)) {
             if !kinds.contains(&found) {
@@ -91,21 +113,19 @@ fn line(text: &[u8]) -> Option<Line> {
         revoked,
     })
 }
-/// Whether a list of names has this one. A name that a `!` begins takes the host out
-/// again.
-fn fits(list: &[u8], name: &[u8]) -> bool {
+/// Whether a list of names has this one, if it is about it at all. A name that a `!`
+/// begins takes the host out again.
+fn fits(list: &[u8], name: &[u8]) -> Option<bool> {
     if let Some(hashed) = list.strip_prefix(b"|1|") {
         let mut parts = hashed.split(|b| *b == b'|').map(pem::decode);
-        return match (parts.next().flatten(), parts.next().flatten()) {
-            (Some(salt), Some(sum)) => hmac(160, &salt, name) == sum,
-            _ => false,
-        };
+        let (salt, sum) = (parts.next().flatten()?, parts.next().flatten()?);
+        return (hmac(160, &salt, name) == sum).then_some(true);
     }
-    let mut found = false;
+    let mut found = None;
     for pattern in list.split(|b| *b == b',') {
         match pattern.strip_prefix(b"!") {
-            Some(pattern) if like(pattern, name) => return false,
-            None if like(pattern, name) => found = true,
+            Some(pattern) if like(pattern, name) => return Some(false),
+            None if like(pattern, name) => found = Some(true),
             _ => {}
         }
     }
@@ -159,7 +179,7 @@ fn patterns() {
         ("", "h", false),
     ] {
         assert_eq!(
-            fits(list.as_bytes(), name.as_bytes()),
+            fits(list.as_bytes(), name.as_bytes()) == Some(true),
             want,
             "{list} {name}"
         );
