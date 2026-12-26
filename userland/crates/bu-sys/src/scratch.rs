@@ -21,7 +21,6 @@ extern "C" {
     fn link(old: *const c_char, new: *const c_char) -> i32;
     fn rename(old: *const c_char, new: *const c_char) -> i32;
     fn unlink(path: *const c_char) -> i32;
-    fn raise(sig: i32) -> i32;
 }
 
 const IDLE: i32 = 0;
@@ -66,9 +65,8 @@ impl Held {
     /// replaced ours.
     fn withdraw(&self) -> io::Result<()> {
         let (path, aside) = (self.path.as_ptr(), self.aside.as_ptr());
-        // SAFETY: rename(2), and link(2) and unlink(2) below, only read the
-        // terminated strings that self owns. Std's functions can allocate, which a
-        // signal handler must not do.
+        // SAFETY: rename(2), and link(2) and unlink(2) below, only read the terminated strings
+        // that self owns.
         checked(unsafe { rename(path, aside) })?;
         if self.is_at(&self.aside) {
             // SAFETY: as above.
@@ -104,10 +102,8 @@ fn identity(file: &File) -> io::Result<(u64, u64)> {
 }
 
 struct Paths(UnsafeCell<Vec<Held>>);
-// SAFETY: writers serialize with INSTALLED and hold EDITING throughout
-// mutation. Only the handler that takes IDLE can read the vector, so no
-// access overlaps a write. Std's locks are not documented as
-// async-signal-safe, so a Mutex cannot serve the handler.
+// SAFETY: writers serialize with INSTALLED and hold EDITING throughout mutation. Only the
+// handler that takes IDLE can read the vector, so no access overlaps a write.
 unsafe impl Sync for Paths {}
 static PATHS: Paths = Paths(UnsafeCell::new(Vec::new()));
 
@@ -126,9 +122,8 @@ extern "C" fn terminate(sig: i32) {
         }
     }
     let _ = set_disposition(sig, SIG_DFL);
-    // SAFETY: raise(3) takes one integer and is async-signal-safe. Std
-    // cannot send a signal.
-    unsafe { raise(sig) };
+    // raise(3) is async-signal-safe.
+    crate::numbers::raise(sig);
     // The signal is normally masked until this handler returns.
 }
 

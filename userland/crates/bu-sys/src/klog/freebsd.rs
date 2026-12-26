@@ -10,15 +10,14 @@ pub use super::macos::{
     adjtimex, ioprio, published_rate, rtc, rtc_alarm, rtc_request, seek, set_zone, slew, syslog,
 };
 
+use crate::numbers;
+
 mod c {
     // struct sched_param is one int, the priority.
     extern "C" {
-        pub fn sched_getscheduler(pid: i32) -> i32;
         pub fn sched_getparam(pid: i32, priority: *mut i32) -> i32;
         pub fn sched_setparam(pid: i32, priority: *const i32) -> i32;
         pub fn sched_setscheduler(pid: i32, policy: i32, priority: *const i32) -> i32;
-        pub fn sched_get_priority_min(policy: i32) -> i32;
-        pub fn sched_get_priority_max(policy: i32) -> i32;
         pub fn sched_rr_get_interval(pid: i32, interval: *mut i64) -> i32;
         pub fn cpuset_getaffinity(
             level: i32,
@@ -57,8 +56,7 @@ fn native(policy: u32) -> Result<i32> {
 }
 
 pub fn sched_getscheduler(pid: u32) -> Result<u32> {
-    // SAFETY: the call takes and returns integers.
-    let policy = checked(unsafe { c::sched_getscheduler(pid as i32) })?;
+    let policy = checked(numbers::sched_getscheduler(pid as i32))?;
     let found = POLICIES.iter().position(|&p| p == policy);
     found.map(|n| n as u32).ok_or_else(invalid)
 }
@@ -88,13 +86,10 @@ pub fn sched_setscheduler(pid: u32, policy: u32, priority: i32) -> Result<()> {
 
 pub fn sched_priority_range(policy: u32) -> Result<(i32, i32)> {
     let policy = native(policy)?;
-    // SAFETY: both calls take and return integers.
-    unsafe {
-        Ok((
-            checked(c::sched_get_priority_min(policy))?,
-            checked(c::sched_get_priority_max(policy))?,
-        ))
-    }
+    Ok((
+        checked(numbers::sched_get_priority_min(policy))?,
+        checked(numbers::sched_get_priority_max(policy))?,
+    ))
 }
 
 pub fn sched_rr_get_interval(pid: u32) -> Result<Timespec> {
@@ -109,6 +104,9 @@ pub fn sched_rr_get_interval(pid: u32) -> Result<Timespec> {
 
 /// cpuset_t: CPU_SETSIZE is 1024 bits, and a shorter mask can fail (ERANGE).
 type Set = [u8; 128];
+/// The C type holds longs.
+#[repr(C, align(8))]
+struct Mask(Set);
 /// CPU_LEVEL_ROOT is every processor that the process may ever use, and
 /// CPU_LEVEL_WHICH the mask of the object itself.
 const ROOT: i32 = 1;
@@ -125,11 +123,11 @@ fn object(id: u32) -> (i32, i64) {
 }
 
 fn affinity(level: i32, id: u32) -> Result<Set> {
-    let mut set = [0; 128];
+    let mut set = Mask([0; 128]);
     let (which, id) = object(id);
     // SAFETY: the call writes at most the size of the private set.
-    checked(unsafe { c::cpuset_getaffinity(level, which, id, set.len(), set.as_mut_ptr()) })?;
-    Ok(set)
+    checked(unsafe { c::cpuset_getaffinity(level, which, id, 128, set.0.as_mut_ptr()) })?;
+    Ok(set.0)
 }
 
 pub fn sched_getaffinity(pid: u32, mask: &mut [u8]) -> Result<usize> {
@@ -158,8 +156,9 @@ pub fn sched_setaffinity(pid: u32, mask: &[u8]) -> Result<()> {
         return Err(invalid());
     }
     let (which, id) = object(pid);
+    let set = Mask(set);
     // SAFETY: the call reads the whole set, which outlives it.
-    checked(unsafe { c::cpuset_setaffinity(WHICH, which, id, set.len(), set.as_ptr()) }).map(drop)
+    checked(unsafe { c::cpuset_setaffinity(WHICH, which, id, 128, set.0.as_ptr()) }).map(drop)
 }
 
 #[cfg(test)]

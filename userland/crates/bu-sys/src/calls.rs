@@ -9,6 +9,7 @@
 //! The numbers are the rust-lang libc crate's `SYS_*` constants for Linux on
 //! x86_64 and aarch64.
 use std::io;
+use std::os::fd::{FromRawFd, OwnedFd};
 
 #[cfg(all(any(target_os = "linux", target_os = "breenix"), target_arch = "x86_64"))]
 pub(crate) mod number {
@@ -151,6 +152,16 @@ pub(crate) unsafe fn call(number: usize, args: [usize; 6]) -> io::Result<usize> 
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 pub(crate) unsafe fn call(_: usize, _: [usize; 6]) -> io::Result<usize> {
     Err(io::Error::from_raw_os_error(ENOSYS))
+}
+
+/// Own the descriptor that a call returned.
+///
+/// # Safety
+///
+/// `result` must come from a call that has just made a new descriptor.
+pub(crate) unsafe fn descriptor(result: io::Result<usize>) -> io::Result<OwnedFd> {
+    // SAFETY: the descriptor is new, so nothing else owns it.
+    result.map(|fd| unsafe { OwnedFd::from_raw_fd(fd as i32) })
 }
 
 /// Make one ioctl(2) request.

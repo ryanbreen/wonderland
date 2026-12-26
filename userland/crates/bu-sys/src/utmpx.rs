@@ -69,8 +69,8 @@ pub fn sessions() -> Vec<Session> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut result = Vec::new();
     let field = |s: &[u8]| s.split(|b| *b == 0).next().unwrap_or_default().to_vec();
-    // SAFETY: This is the only user of the process-wide cursor. Hold the
-    // lock through endutxent and copy each field before advancing it.
+    // SAFETY: Nothing else here uses the process-wide cursor. Hold the lock through
+    // endutxent and copy each field before advancing it.
     unsafe {
         setutxent();
         while let Some(row) = getutxent().as_ref() {

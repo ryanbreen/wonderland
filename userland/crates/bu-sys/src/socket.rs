@@ -2,26 +2,25 @@
 //! they connect or listen, for socat and nc. The standard library sets these
 //! only on a socket that is already in use. It takes over from here: its
 //! streams and listeners are made from the descriptor.
+use crate::numbers;
 use crate::tcp::{Address, IPV6};
 use std::{
     ffi::c_void,
     io,
     net::{SocketAddr, TcpStream},
     os::{
-        fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+        fd::{AsRawFd, BorrowedFd, OwnedFd},
         unix::{ffi::OsStrExt, net::UnixStream},
     },
     path::Path,
     time::Duration,
 };
 
-// SAFETY: the signatures follow socket(2), bind(2), connect(2), listen(2),
-// and setsockopt(2), with an address passed as bytes.
+// SAFETY: the signatures follow bind(2), connect(2), and setsockopt(2), with an address passed
+// as bytes.
 unsafe extern "C" {
-    fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
     fn bind(fd: i32, addr: *const u8, len: u32) -> i32;
     fn connect(fd: i32, addr: *const u8, len: u32) -> i32;
-    fn listen(fd: i32, backlog: i32) -> i32;
     fn setsockopt(fd: i32, level: i32, option: i32, value: *const c_void, len: u32) -> i32;
 }
 
@@ -123,13 +122,7 @@ fn create_for(address: SocketAddr, kind: i32, protocol: i32) -> io::Result<Owned
     } else {
         i32::from(IPV6)
     };
-    // SAFETY: socket takes scalar arguments and returns a new descriptor.
-    let fd = unsafe { socket(family, kind, protocol) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: the descriptor is new, so nothing else owns it.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let fd = numbers::open_socket(family, kind, protocol)?;
     crate::launch::inherit(fd.as_raw_fd(), true)?;
     Ok(fd)
 }
@@ -137,13 +130,7 @@ fn create_for(address: SocketAddr, kind: i32, protocol: i32) -> io::Result<Owned
 /// A new stream socket for a path, which does not wait. Std makes and connects one in one step,
 /// and waits then while the other end has no room for it.
 pub fn create_local() -> io::Result<OwnedFd> {
-    // SAFETY: socket takes scalar arguments and returns a new descriptor.
-    let fd = unsafe { socket(LOCAL, Kind::Stream as i32, 0) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: the descriptor is new, so nothing else owns it.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let fd = numbers::open_socket(LOCAL, Kind::Stream as i32, 0)?;
     crate::launch::inherit(fd.as_raw_fd(), true)?;
     let socket = UnixStream::from(fd);
     socket.set_nonblocking(true)?;
@@ -202,11 +189,26 @@ pub fn reset_on_close(fd: BorrowedFd<'_>) -> io::Result<()> {
     set_bytes(fd, level, option, linger.as_flattened())
 }
 
-/// Set an option by its numbers, which the caller takes from the system's own
-/// headers, to a value of any length.
+/// The options whose value can be longer than four bytes and holds no address: IP_OPTIONS,
+/// SO_LINGER, and SO_BINDTODEVICE of ip(7) and socket(7), and the first two of ip(4) and
+/// setsockopt(2) on FreeBSD and macOS.
+const PLAIN: &[(i32, i32)] = if cfg!(any(target_os = "linux", target_os = "breenix")) {
+    &[(0, 4), (1, 13), (1, 25)]
+} else {
+    &[(0, 1), (0xffff, 0x80)]
+};
+/// The length of an integer. An address is longer on every system that this crate knows.
+const SHORT: usize = 4;
+
+/// Set an option by its numbers, which the caller takes from the system's own headers. The value
+/// has at most four bytes, unless the option is in `PLAIN`: the kernel follows an address in the
+/// value of some others, such as SO_ATTACH_FILTER of Linux, wherever it leads.
 pub fn set_bytes(fd: BorrowedFd<'_>, level: i32, option: i32, value: &[u8]) -> io::Result<()> {
-    let len = u32::try_from(value.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
-    // SAFETY: the kernel reads the live value, within the length given.
+    let is_known = value.len() <= SHORT || PLAIN.contains(&(level, option));
+    let len = u32::try_from(value.len()).ok().filter(|_| is_known);
+    let len = len.ok_or(io::ErrorKind::InvalidInput)?;
+    // SAFETY: the kernel reads the live value, within the length given, and by the check above
+    // the value holds no address.
     checked(unsafe { setsockopt(fd.as_raw_fd(), level, option, value.as_ptr().cast(), len) })
 }
 
@@ -237,8 +239,7 @@ pub fn set_local(fd: BorrowedFd<'_>, address: SocketAddr) -> io::Result<()> {
 
 /// Wait for connections, with at most BACKLOG of them not yet accepted.
 pub fn set_listening(fd: BorrowedFd<'_>, backlog: i32) -> io::Result<()> {
-    // SAFETY: listen takes a live descriptor and an integer.
-    checked(unsafe { listen(fd.as_raw_fd(), backlog) })
+    checked(numbers::listen(fd.as_raw_fd(), backlog))
 }
 
 /// Connect, waiting no longer than TIMEOUT for a stream.
@@ -303,7 +304,7 @@ pub fn ahead_of_urgent(fd: BorrowedFd<'_>) -> io::Result<bool> {
             read: *mut [u32; 32],
             write: *mut [u32; 32],
             except: *mut [u32; 32],
-            time: *const [i64; 2],
+            time: *mut [i64; 2],
         ) -> i32;
         #[cfg(target_os = "linux")]
         fn ioctl(fd: i32, request: usize, ...) -> i32;
@@ -321,15 +322,15 @@ pub fn ahead_of_urgent(fd: BorrowedFd<'_>) -> io::Result<bool> {
         return Ok(false);
     };
     *word = bit;
-    // SAFETY: the call reads the time of zero, and reads and writes the set, whose size is
-    // that of an fd_set. The number is below its number of bits. Std has no select.
+    // SAFETY: the set has the size of an fd_set, and the number is below its number of bits.
+    // The time is ours to write too: Linux puts what is left of it there. Std has no select.
     let count = unsafe {
         select(
             number + 1,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
             &mut set,
-            &[0; 2],
+            &mut [0; 2],
         )
     };
     checked(count)?;
@@ -343,7 +344,7 @@ pub fn ahead_of_urgent(fd: BorrowedFd<'_>) -> io::Result<bool> {
         0x4004_7307
     };
     let mut there = 0i32;
-    // SAFETY: the request writes one int, which outlives the call. Std has no sockatmark.
+    // SAFETY: the request writes one int, which outlives the call.
     checked(unsafe { ioctl(fd.as_raw_fd(), request, &mut there as *mut i32) })?;
     Ok(there == 0)
 }

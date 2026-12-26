@@ -89,6 +89,7 @@ pub mod power;
 #[cfg(target_os = "linux")]
 pub use memfile::memory_file;
 mod mode;
+mod numbers;
 mod os;
 mod tcp;
 mod types;
@@ -263,8 +264,7 @@ fn lock_descriptor(fd: i32, operation: i32) -> io::Result<()> {
     #[cfg(target_os = "breenix")]
     {
         use libbreenix::syscall::{nr, raw};
-        // SAFETY: flock(2) takes two integers and checks both. Std locks only
-        // a File it owns.
+        // SAFETY: flock(2) takes two integers and checks both.
         let result = unsafe { raw::syscall2(nr::FLOCK, fd as u64, operation as u64) } as i64;
         if result < 0 {
             return Err(io::Error::from_raw_os_error(-result as i32));
@@ -272,12 +272,8 @@ fn lock_descriptor(fd: i32, operation: i32) -> io::Result<()> {
     }
     #[cfg(not(target_os = "breenix"))]
     {
-        extern "C" {
-            fn flock(fd: i32, operation: i32) -> i32;
-        }
-        // SAFETY: flock(2) takes two integers and checks both. Std locks only
-        // a File it owns.
-        if unsafe { flock(fd, operation) } < 0 {
+        // Std locks only a File it owns.
+        if numbers::flock(fd, operation) < 0 {
             return Err(io::Error::last_os_error());
         }
     }
@@ -296,35 +292,22 @@ pub fn lock_exclusive(fd: std::os::fd::BorrowedFd<'_>) -> io::Result<()> {
 #[cfg(target_os = "breenix")]
 pub fn reboot_probe() -> i64 {
     use libbreenix::syscall::{nr, raw};
-    // SAFETY: with these magic numbers reboot(2) only fails, and it reads
-    // nothing through the last argument. Std cannot restart the system.
+    // SAFETY: with these magic numbers reboot(2) only fails, and it reads nothing through the
+    // last argument.
     unsafe { raw::syscall4(nr::REBOOT, 0, 0, 0, 0) as i64 }
 }
 
-extern "C" {
-    fn getuid() -> u32;
-    fn geteuid() -> u32;
-    fn getgid() -> u32;
-    fn getegid() -> u32;
-}
-
-/// The real and the effective user ID.
+/// The real and the effective user ID, which std does not report.
 pub fn user_ids() -> (u32, u32) {
-    // SAFETY: getuid(2) and geteuid(2) only return an integer and cannot
-    // fail. Std does not report the caller's IDs.
-    unsafe { (getuid(), geteuid()) }
+    (numbers::getuid(), numbers::geteuid())
 }
 
 pub fn real_gid() -> u32 {
-    // SAFETY: the call only returns an integer and cannot fail. Std does
-    // not report the caller's IDs.
-    unsafe { getgid() }
+    numbers::getgid()
 }
 
 pub fn effective_gid() -> u32 {
-    // SAFETY: the call only returns an integer and cannot fail. Std does
-    // not report the caller's IDs.
-    unsafe { getegid() }
+    numbers::getegid()
 }
 
 /// The fcntl(2) commands that exchange one flag word.
@@ -348,8 +331,8 @@ fn flag_word(fd: i32, command: FlagWord, value: i32) -> io::Result<i32> {
     // Our own C library reads the argument as a 64-bit word.
     #[cfg(target_os = "breenix")]
     let value = value as u64;
-    // SAFETY: a FlagWord command takes an integer or ignores it, not a pointer,
-    // and fcntl(2) checks the number. Std has no descriptor flags.
+    // SAFETY: a FlagWord command takes an integer or ignores it, not a pointer, and fcntl(2)
+    // checks the number.
     let result = unsafe { fcntl(fd, command as i32, value) };
     if result < 0 {
         return Err(io::Error::last_os_error());
@@ -399,7 +382,7 @@ pub fn change_status(
 pub fn watchdog_identity(device: std::os::fd::BorrowedFd<'_>) -> io::Result<Vec<u8>> {
     const GET_SUPPORT: usize = 0x8028_5700;
     let mut record = [0u32; 10];
-    // SAFETY: the request writes the 40 bytes of the live record. Std has no such request.
+    // SAFETY: the request writes the 40 bytes of the live record.
     unsafe { calls::ioctl(device, GET_SUPPORT, record.as_mut_ptr() as usize) }?;
     let name = record[2..].iter().flat_map(|word| word.to_ne_bytes());
     Ok(name.take_while(|&byte| byte != 0).collect())
@@ -408,46 +391,17 @@ pub fn watchdog_identity(device: std::os::fd::BorrowedFd<'_>) -> io::Result<Vec<
 /// Keep every page that this process has, or will have, in memory: mlockall(2) with
 /// MCL_CURRENT and MCL_FUTURE. macOS and FreeBSD answer ENOSYS here.
 pub fn lock_memory() -> io::Result<()> {
-    // SAFETY: the call takes a set of flags and no pointer. Std has no such call.
+    // SAFETY: the call takes a set of flags and no pointer.
     unsafe { calls::call(calls::number::MLOCKALL, [3, 0, 0, 0, 0, 0]) }.map(drop)
 }
 
 /// Set the watchdog timeout and return the negotiated value, or feed it
 /// when no timeout is supplied. Neither request is exposed by std.
 pub fn watchdog_ioctl(fd: std::os::fd::BorrowedFd<'_>, timeout: Option<i32>) -> io::Result<i32> {
-    use std::os::fd::AsRawFd;
     let mut seconds = timeout.unwrap_or_default();
-    let request: u64 = if timeout.is_some() { 0xc0045706 } else { 0x80045705 };
-    #[cfg(target_os = "breenix")]
-    {
-        use libbreenix::syscall::{nr, raw};
-        // SAFETY: the descriptor is live, and both watchdog requests take
-        // at most one writable int, retained until the syscall returns.
-        let rc = unsafe {
-            raw::syscall3(
-                nr::IOCTL,
-                fd.as_raw_fd() as u64,
-                request,
-                &mut seconds as *mut i32 as u64,
-            )
-        } as i64;
-        if rc < 0 {
-            return Err(io::Error::from_raw_os_error(-rc as i32));
-        }
-    }
-    #[cfg(not(target_os = "breenix"))]
-    {
-        extern "C" {
-            #[cfg(target_os = "linux")]
-            fn ioctl(fd: i32, request: usize, ...) -> i32;
-            #[cfg(not(target_os = "linux"))]
-            fn ioctl(fd: i32, request: u64, ...) -> i32;
-        }
-        // SAFETY: the Linux watchdog API takes an int pointer. The file
-        // and the pointed-to integer are live throughout the synchronous call.
-        if unsafe { ioctl(fd.as_raw_fd(), request as _, &mut seconds as *mut i32) } < 0 {
-            return Err(io::Error::last_os_error());
-        }
-    }
+    let request = if timeout.is_some() { 0xc004_5706 } else { 0x8004_5705 };
+    // SAFETY: both watchdog requests take the address of one int, which is live and
+    // exclusive.
+    unsafe { calls::ioctl(fd, request, &raw mut seconds as usize) }?;
     Ok(seconds)
 }

@@ -1,0 +1,37 @@
+set mod?
+set mod
+set mod?
+u
+set mod?
+w
+set mod?
+1d
+set nomod
+set mod?
+u
+set mod?
+red
+set mod?
+1d
+u
+set mod?
+w
+1d
+set mod
+u
+set mod?
+set invmod mod? mod! mod? mod& mod?
+set mod ff=dos
+set nomod
+set mod?
+set ff=unix
+set mod?
+setl nomod
+setg mod?
+set nomod?
+1d
+set nomod
+up
+set mod
+q
+q!

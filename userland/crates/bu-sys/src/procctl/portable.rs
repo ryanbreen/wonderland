@@ -24,8 +24,8 @@ fn checked(value: i64) -> Result<i64> {
 
 pub fn acct(path: Option<&CStr>) -> Result<()> {
     let pointer: *const c_char = path.map_or(std::ptr::null(), CStr::as_ptr);
-    // SAFETY: acct(2) reads a NUL-terminated path that outlives the call, or
-    // takes NULL to turn accounting off. Std has no accounting call.
+    // SAFETY: acct(2) reads a NUL-terminated path that outlives the call, or takes NULL to
+    // turn accounting off.
     checked(unsafe { c::acct(pointer) }.into()).map(drop)
 }
 
@@ -67,15 +67,13 @@ mod linux {
             Some(bytes) => (fcntl::F_SETPIPE_SZ, bytes),
             None => (fcntl::F_GETPIPE_SZ, 0),
         };
-        // SAFETY: both pipe-size commands take an int argument, not a
-        // pointer. Std has no pipe-size calls.
+        // SAFETY: both pipe-size commands take an int argument, not a pointer.
         checked(unsafe { fcntl(fd, command, value) }.into()).map(|n| n as i32)
     }
 
     pub fn unread(fd: i32) -> Result<i32> {
         let mut count = 0i32;
-        // SAFETY: FIONREAD writes one int to the live local. Std has no
-        // FIONREAD.
+        // SAFETY: FIONREAD writes one int to the live local.
         checked(unsafe { ioctl(fd, fcntl::FIONREAD as usize, &mut count as *mut i32) }.into())?;
         Ok(count)
     }
@@ -84,7 +82,6 @@ mod linux {
 
     pub fn open(pid: i32) -> Result<Handle> {
         // SAFETY: pidfd_open(2) takes a PID and a flag word, no pointers.
-        // Std has no process descriptors.
         let fd = checked(unsafe { syscall(SYS_PIDFD_OPEN, pid, 0u32) })?;
         // SAFETY: the call returned a new descriptor that nothing else owns.
         Ok(Handle(unsafe { OwnedFd::from_raw_fd(fd as i32) }))
@@ -119,9 +116,8 @@ mod linux {
 
     pub fn ctrl_alt_del(hard: bool) -> Result<()> {
         let command = if hard { reboot::CAD_ON } else { reboot::CAD_OFF };
-        // SAFETY: the Ctrl-Alt-Del commands take two magic numbers and a
-        // command word; the argument pointer is unused and NULL. Std has no
-        // reboot(2).
+        // SAFETY: the Ctrl-Alt-Del commands take two magic numbers and a command word; the
+        // argument pointer is unused and NULL.
         checked(unsafe {
             syscall(
                 SYS_REBOOT,
@@ -147,10 +143,6 @@ mod probe {
         thread,
         time::Duration,
     };
-
-    extern "C" {
-        fn kill(pid: i32, signal: i32) -> i32;
-    }
 
     use crate::errno::ESRCH;
     // errno(2) on macOS and FreeBSD (the libc crate): ENOSYS is 78.
@@ -179,9 +171,7 @@ mod probe {
     /// kill(2) with signal 0: ESRCH means no such process, and EPERM means
     /// one the caller may not signal, which still exists.
     fn exists(pid: i32) -> Result<bool> {
-        // SAFETY: signal 0 checks the PID without sending anything. Std
-        // has no kill(2).
-        match checked(unsafe { kill(pid, 0) }.into()) {
+        match checked(crate::numbers::kill(pid, 0).into()) {
             Ok(_) => Ok(true),
             Err(e) if e.raw_os_error() == Some(ESRCH) => Ok(false),
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Ok(true),

@@ -17,7 +17,6 @@ mod host {
     use std::{fs::File, io, io::Read};
 
     extern "C" {
-        fn inotify_init1(flags: i32) -> i32;
         fn inotify_add_watch(fd: i32, path: *const c_char, mask: u32) -> i32;
     }
     const CLOEXEC: i32 = 0x80000;
@@ -28,8 +27,7 @@ mod host {
     impl Watch {
         pub fn new(directory: &Path) -> io::Result<Self> {
             let path = CString::new(directory.as_os_str().as_bytes())?;
-            // SAFETY: inotify_init1(2) takes one flag.
-            let fd = unsafe { inotify_init1(CLOEXEC) };
+            let fd = crate::numbers::inotify_init1(CLOEXEC);
             if fd < 0 {
                 return Err(io::Error::last_os_error());
             }

@@ -181,7 +181,7 @@ impl Charset {
     /// letter and its mark as one character, and those of CP1255 and CP1258 have not.
     pub fn max_bytes(self) -> usize {
         match self {
-            Self::Byte(_) if self.marks() > 0 => 2,
+            Self::Byte(set) if self.marks() > 0 || single_byte::has_accents(set) => 2,
             Self::Ascii | Self::Single(..) | Self::Byte(_) => 1,
             Self::Ucs2(_) | Self::Johab => 2,
             Self::EastAsian(set) => set.max_bytes(),
@@ -208,6 +208,15 @@ impl Charset {
         }
     }
 
+    /// Whether the set has neither shifts nor pairs of characters with one code.
+    fn is_plain(self) -> bool {
+        match self {
+            Self::EastAsian(set) => !set.is_shifted() && !set.has_pairs(),
+            Self::Utf7(_) | Self::Iso2022Kr => false,
+            _ => true,
+        }
+    }
+
     /// The first character and its length. A Decoder also knows the sets with
     /// shifts, and the pairs of characters that one code stands for.
     fn decode(self, input: &[u8]) -> Result<(char, usize), Error> {
@@ -223,6 +232,14 @@ impl Charset {
                 0xffff => Err(invalid),
                 n => char::from_u32(n.into()).map(|c| (c, 1)).ok_or(invalid),
             },
+            Self::Byte(set) if single_byte::is_accent(set, first) => {
+                let letter = *input.get(1).ok_or(Error::Short)?;
+                let c = single_byte::read_accented(set, first, letter);
+                // What follows an accent goes with it, unless it is none of ASCII's signs.
+                let is_sign = (b' '..=0x7f).contains(&letter);
+                c.map(|c| (c, 2))
+                    .ok_or(if is_sign { Error::Invalid(2) } else { invalid })
+            }
             Self::Byte(set) => {
                 let c = single_byte::read(set, first);
                 c.map(|c| (c, 1)).ok_or(invalid)
@@ -323,11 +340,15 @@ impl Charset {
                 Some(&buf[..1])
             }
             Self::Byte(set) => {
-                let Some(byte) = single_byte::write(set, c) else {
-                    return self.apart(c, buf);
-                };
-                buf[0] = byte;
-                Some(&buf[..1])
+                if let Some(byte) = single_byte::write(set, c) {
+                    buf[0] = byte;
+                    return Some(&buf[..1]);
+                }
+                if let Some(bytes) = single_byte::write_accented(set, c) {
+                    buf[..2].copy_from_slice(&bytes);
+                    return Some(&buf[..2]);
+                }
+                self.apart(c, buf)
             }
             Self::Utf7(_) | Self::Iso2022Kr => None,
             Self::Johab => {
@@ -418,6 +439,11 @@ impl Decoder {
             run: utf7::Run::default(),
             marks: charset.marks(),
         }
+    }
+
+    /// Whether each character is read for itself, whatever came before it or follows.
+    pub fn is_plain(&self) -> bool {
+        self.marks == 0 && self.charset.is_plain()
     }
 
     /// Whether the input so far ends inside a character, though each byte was taken.
@@ -535,6 +561,11 @@ impl Encoder {
             run: utf7::Run::default(),
             has_header: false,
         }
+    }
+
+    /// Whether each character is written for itself, whatever came before it or follows.
+    pub fn is_plain(&self) -> bool {
+        self.charset.is_plain()
     }
 
     /// Write a character, if the set has it.

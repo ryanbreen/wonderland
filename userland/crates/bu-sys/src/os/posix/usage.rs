@@ -61,8 +61,8 @@ pub fn getitimer(which: i32, current: &mut Itimerval) -> io::Result<()> {
         fn getitimer(which: i32, current: *mut Timer) -> i32;
     }
     let mut timer = Timer::default();
-    // SAFETY: getitimer(2) writes one Timer to the exclusive record, which
-    // has the host's layout. Std has no interval timers.
+    // SAFETY: getitimer(2) writes one Timer to the exclusive record, which has the host's
+    // layout.
     checked(unsafe { getitimer(which, &mut timer) })?;
     *current = timer.into();
     Ok(())
@@ -76,8 +76,8 @@ pub fn setitimer(which: i32, t: &Itimerval, old: Option<&mut Itimerval>) -> io::
         value: t.it_value.try_into()?,
     };
     let mut previous = Timer::default();
-    // SAFETY: setitimer(2) reads next and writes previous. Both have the
-    // host's layout and are separate locals. Std has no interval timers.
+    // SAFETY: setitimer(2) reads next and writes previous. Both have the host's layout and
+    // are separate locals.
     checked(unsafe { setitimer(which, &next, &mut previous) })?;
     if let Some(out) = old {
         *out = previous.into();
@@ -86,16 +86,24 @@ pub fn setitimer(which: i32, t: &Itimerval, old: Option<&mut Itimerval>) -> io::
 }
 
 pub fn reap(child: Child) -> io::Result<(ExitStatus, Usage)> {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Record {
+        usage: Usage<NativeTime>,
+        /// What musl's header adds to the record.
+        #[cfg(target_env = "musl")]
+        reserved: [i64; 16],
+    }
     extern "C" {
-        fn wait4(pid: i32, status: *mut i32, options: i32, usage: *mut Usage<NativeTime>) -> i32;
+        fn wait4(pid: i32, status: *mut i32, options: i32, usage: *mut Record) -> i32;
     }
     let mut status = 0;
-    let mut u = Usage::default();
+    let mut record = Record::default();
     loop {
         // SAFETY: wait4(2) writes one i32 and one record with the host's
         // rusage layout to separate locals. Owning the Child keeps its PID
         // from being reused. Std's wait does not report usage.
-        if unsafe { wait4(child.id() as i32, &mut status, 0, &mut u) } > 0 {
+        if unsafe { wait4(child.id() as i32, &mut status, 0, &mut record) } > 0 {
             break;
         }
         let error = io::Error::last_os_error();
@@ -103,10 +111,9 @@ pub fn reap(child: Child) -> io::Result<(ExitStatus, Usage)> {
             return Err(error);
         }
     }
-    #[cfg(target_os = "macos")]
-    {
-        u.maxrss /= 1024;
-    }
+    let u = record.usage;
+    // macOS counts bytes.
+    let maxrss = if cfg!(target_os = "macos") { u.maxrss / 1024 } else { u.maxrss };
     let fields = |time: NativeTime| {
         let t = Timeval::from(time);
         [t.tv_sec, t.tv_usec]
@@ -116,7 +123,7 @@ pub fn reap(child: Child) -> io::Result<(ExitStatus, Usage)> {
         Usage {
             user: fields(u.user),
             system: fields(u.system),
-            maxrss: u.maxrss,
+            maxrss,
             ixrss: u.ixrss,
             idrss: u.idrss,
             isrss: u.isrss,

@@ -5,11 +5,11 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **592 commands.** 591 stand in for programs from 88 existing packages, and the other
+- **592 commands.** 591 stand in for programs from 89 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **800,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **801,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 15,000 test cases.** For more than 13,800 of them, the expected output was
+- **More than 15,000 test cases.** For more than 13,900 of them, the expected output was
   recorded by running the real tool.
 
 There's no release yet, and [plenty is unfinished](#status).
@@ -84,7 +84,8 @@ the project's test tools and shared libraries.
 
 | Package | Count | Commands |
 |---|---:|---|
-| **util-linux**<br>disks, mounts, logins, namespaces, scheduling, and more | 119 | [`addpart`](docs/commands/addpart.md) [`agetty`](docs/commands/agetty.md) [`bits`](docs/commands/bits.md) [`blkdiscard`](docs/commands/blkdiscard.md) [`blkid`](docs/commands/blkid.md) [`blockdev`](docs/commands/blockdev.md) [`cal`](docs/commands/cal.md) [`cfdisk`](docs/commands/cfdisk.md) [`chcpu`](docs/commands/chcpu.md) [`chmem`](docs/commands/chmem.md) [`choom`](docs/commands/choom.md) [`chrt`](docs/commands/chrt.md) [`col`](docs/commands/col.md) [`colcrt`](docs/commands/colcrt.md) [`colrm`](docs/commands/colrm.md) [`column`](docs/commands/column.md) [`coresched`](docs/commands/coresched.md) [`ctrlaltdel`](docs/commands/ctrlaltdel.md) [`delpart`](docs/commands/delpart.md) [`dmesg`](docs/commands/dmesg.md) [`enosys`](docs/commands/enosys.md) [`exch`](docs/commands/exch.md) [`fadvise`](docs/commands/fadvise.md) [`fallocate`](docs/commands/fallocate.md) [`fdisk`](docs/commands/fdisk.md) [`fincore`](docs/commands/fincore.md) [`findfs`](docs/commands/findfs.md) [`findmnt`](docs/commands/findmnt.md) [`flock`](docs/commands/flock.md) [`fsck`](docs/commands/fsck.md) [`fsck.minix`](docs/commands/fsck.minix.md) [`fsfreeze`](docs/commands/fsfreeze.md) [`fstrim`](docs/commands/fstrim.md) [`getino`](docs/commands/getino.md) [`getopt`](docs/commands/getopt.md) [`getty`](docs/commands/getty.md) [`hardlink`](docs/commands/hardlink.md) [`hd`](docs/commands/hd.md) [`hexdump`](docs/commands/hexdump.md) [`hwclock`](docs/commands/hwclock.md) [`i386`](docs/commands/setarch.md) [`ionice`](docs/commands/ionice.md) [`ipcmk`](docs/commands/ipcmk.md) [`ipcrm`](docs/commands/ipcrm.md) [`ipcs`](docs/commands/ipcs.md) [`irqtop`](docs/commands/irqtop.md) [`isosize`](docs/commands/isosize.md) [`last`](docs/commands/last.md) [`lastb`](docs/commands/lastb.md) [`linux32`](docs/commands/setarch.md) [`linux64`](docs/commands/setarch.md) [`logger`](docs/commands/logger.md) [`login`](docs/commands/login.md) [`look`](docs/commands/look.md) [`losetup`](docs/commands/losetup.md) [`lsblk`](docs/commands/lsblk.md) [`lsclocks`](docs/commands/lsclocks.md) [`lscpu`](docs/commands/lscpu.md) [`lsfd`](docs/commands/lsfd.md) [`lsipc`](docs/commands/lsipc.md) [`lsirq`](docs/commands/lsirq.md) [`lslocks`](docs/commands/lslocks.md) [`lslogins`](docs/commands/lslogins.md) [`lsmem`](docs/commands/lsmem.md) [`lsns`](docs/commands/lsns.md) [`mcookie`](docs/commands/mcookie.md) [`mesg`](docs/commands/mesg.md) [`mkfs`](docs/commands/mkfs.md) [`mkfs.minix`](docs/commands/mkfs.minix.md) [`mkswap`](docs/commands/mkswap.md) [`more`](docs/commands/more.md) [`mount`](docs/commands/mount.md) [`mountpoint`](docs/commands/mountpoint.md) [`namei`](docs/commands/namei.md) [`newgrp`](docs/commands/newgrp.md) [`nologin`](docs/commands/nologin.md) [`nsenter`](docs/commands/nsenter.md) [`partx`](docs/commands/partx.md) [`pipesz`](docs/commands/pipesz.md) [`prlimit`](docs/commands/prlimit.md) [`readprofile`](docs/commands/readprofile.md) [`rename`](docs/commands/rename.md) [`renice`](docs/commands/renice.md) [`resizepart`](docs/commands/resizepart.md) [`rev`](docs/commands/rev.md) [`rtcwake`](docs/commands/rtcwake.md) [`runuser`](docs/commands/runuser.md) [`script`](docs/commands/script.md) [`scriptlive`](docs/commands/scriptlive.md) [`scriptreplay`](docs/commands/scriptreplay.md) [`setarch`](docs/commands/setarch.md) [`setpgid`](docs/commands/setpgid.md) [`setpriv`](docs/commands/setpriv.md) [`setsid`](docs/commands/setsid.md) [`setterm`](docs/commands/setterm.md) [`sfdisk`](docs/commands/sfdisk.md) [`sg`](docs/commands/sg.md) [`su`](docs/commands/su.md) [`sulogin`](docs/commands/sulogin.md) [`swaplabel`](docs/commands/swaplabel.md) [`swapoff`](docs/commands/swapoff.md) [`swapon`](docs/commands/swapon.md) [`switch_root`](docs/commands/switch_root.md) [`taskset`](docs/commands/taskset.md) [`uclampset`](docs/commands/uclampset.md) [`ul`](docs/commands/ul.md) [`umount`](docs/commands/umount.md) [`uname26`](docs/commands/setarch.md) [`unshare`](docs/commands/unshare.md) [`utmpdump`](docs/commands/utmpdump.md) [`uuidgen`](docs/commands/uuidgen.md) [`uuidparse`](docs/commands/uuidparse.md) [`waitpid`](docs/commands/waitpid.md) [`wall`](docs/commands/wall.md) [`wdctl`](docs/commands/wdctl.md) [`whereis`](docs/commands/whereis.md) [`wipefs`](docs/commands/wipefs.md) [`write`](docs/commands/write.md) [`x86_64`](docs/commands/setarch.md) |
+| **util-linux**<br>disks, mounts, logins, namespaces, scheduling, and more | 118 | [`addpart`](docs/commands/addpart.md) [`agetty`](docs/commands/agetty.md) [`bits`](docs/commands/bits.md) [`blkdiscard`](docs/commands/blkdiscard.md) [`blkid`](docs/commands/blkid.md) [`blockdev`](docs/commands/blockdev.md) [`cfdisk`](docs/commands/cfdisk.md) [`chcpu`](docs/commands/chcpu.md) [`chmem`](docs/commands/chmem.md) [`choom`](docs/commands/choom.md) [`chrt`](docs/commands/chrt.md) [`col`](docs/commands/col.md) [`colcrt`](docs/commands/colcrt.md) [`colrm`](docs/commands/colrm.md) [`column`](docs/commands/column.md) [`coresched`](docs/commands/coresched.md) [`ctrlaltdel`](docs/commands/ctrlaltdel.md) [`delpart`](docs/commands/delpart.md) [`dmesg`](docs/commands/dmesg.md) [`enosys`](docs/commands/enosys.md) [`exch`](docs/commands/exch.md) [`fadvise`](docs/commands/fadvise.md) [`fallocate`](docs/commands/fallocate.md) [`fdisk`](docs/commands/fdisk.md) [`fincore`](docs/commands/fincore.md) [`findfs`](docs/commands/findfs.md) [`findmnt`](docs/commands/findmnt.md) [`flock`](docs/commands/flock.md) [`fsck`](docs/commands/fsck.md) [`fsck.minix`](docs/commands/fsck.minix.md) [`fsfreeze`](docs/commands/fsfreeze.md) [`fstrim`](docs/commands/fstrim.md) [`getino`](docs/commands/getino.md) [`getopt`](docs/commands/getopt.md) [`getty`](docs/commands/getty.md) [`hardlink`](docs/commands/hardlink.md) [`hd`](docs/commands/hd.md) [`hexdump`](docs/commands/hexdump.md) [`hwclock`](docs/commands/hwclock.md) [`i386`](docs/commands/setarch.md) [`ionice`](docs/commands/ionice.md) [`ipcmk`](docs/commands/ipcmk.md) [`ipcrm`](docs/commands/ipcrm.md) [`ipcs`](docs/commands/ipcs.md) [`irqtop`](docs/commands/irqtop.md) [`isosize`](docs/commands/isosize.md) [`last`](docs/commands/last.md) [`lastb`](docs/commands/lastb.md) [`linux32`](docs/commands/setarch.md) [`linux64`](docs/commands/setarch.md) [`logger`](docs/commands/logger.md) [`login`](docs/commands/login.md) [`look`](docs/commands/look.md) [`losetup`](docs/commands/losetup.md) [`lsblk`](docs/commands/lsblk.md) [`lsclocks`](docs/commands/lsclocks.md) [`lscpu`](docs/commands/lscpu.md) [`lsfd`](docs/commands/lsfd.md) [`lsipc`](docs/commands/lsipc.md) [`lsirq`](docs/commands/lsirq.md) [`lslocks`](docs/commands/lslocks.md) [`lslogins`](docs/commands/lslogins.md) [`lsmem`](docs/commands/lsmem.md) [`lsns`](docs/commands/lsns.md) [`mcookie`](docs/commands/mcookie.md) [`mesg`](docs/commands/mesg.md) [`mkfs`](docs/commands/mkfs.md) [`mkfs.minix`](docs/commands/mkfs.minix.md) [`mkswap`](docs/commands/mkswap.md) [`more`](docs/commands/more.md) [`mount`](docs/commands/mount.md) [`mountpoint`](docs/commands/mountpoint.md) [`namei`](docs/commands/namei.md) [`newgrp`](docs/commands/newgrp.md) [`nologin`](docs/commands/nologin.md) [`nsenter`](docs/commands/nsenter.md) [`partx`](docs/commands/partx.md) [`pipesz`](docs/commands/pipesz.md) [`prlimit`](docs/commands/prlimit.md) [`readprofile`](docs/commands/readprofile.md) [`rename`](docs/commands/rename.md) [`renice`](docs/commands/renice.md) [`resizepart`](docs/commands/resizepart.md) [`rev`](docs/commands/rev.md) [`rtcwake`](docs/commands/rtcwake.md) [`runuser`](docs/commands/runuser.md) [`script`](docs/commands/script.md) [`scriptlive`](docs/commands/scriptlive.md) [`scriptreplay`](docs/commands/scriptreplay.md) [`setarch`](docs/commands/setarch.md) [`setpgid`](docs/commands/setpgid.md) [`setpriv`](docs/commands/setpriv.md) [`setsid`](docs/commands/setsid.md) [`setterm`](docs/commands/setterm.md) [`sfdisk`](docs/commands/sfdisk.md) [`sg`](docs/commands/sg.md) [`su`](docs/commands/su.md) [`sulogin`](docs/commands/sulogin.md) [`swaplabel`](docs/commands/swaplabel.md) [`swapoff`](docs/commands/swapoff.md) [`swapon`](docs/commands/swapon.md) [`switch_root`](docs/commands/switch_root.md) [`taskset`](docs/commands/taskset.md) [`uclampset`](docs/commands/uclampset.md) [`ul`](docs/commands/ul.md) [`umount`](docs/commands/umount.md) [`uname26`](docs/commands/setarch.md) [`unshare`](docs/commands/unshare.md) [`utmpdump`](docs/commands/utmpdump.md) [`uuidgen`](docs/commands/uuidgen.md) [`uuidparse`](docs/commands/uuidparse.md) [`waitpid`](docs/commands/waitpid.md) [`wall`](docs/commands/wall.md) [`wdctl`](docs/commands/wdctl.md) [`whereis`](docs/commands/whereis.md) [`wipefs`](docs/commands/wipefs.md) [`write`](docs/commands/write.md) [`x86_64`](docs/commands/setarch.md) |
+| **ncal**<br>the calendar | 1 | [`cal`](docs/commands/cal.md) |
 | **procps**<br>processes and memory | 19 | [`free`](docs/commands/free.md) [`hugetop`](docs/commands/hugetop.md) [`kill`](docs/commands/kill.md) [`pgrep`](docs/commands/pgrep.md) [`pidwait`](docs/commands/pidwait.md) [`pkill`](docs/commands/pkill.md) [`pmap`](docs/commands/pmap.md) [`ps`](docs/commands/ps.md) [`pwdx`](docs/commands/pwdx.md) [`skill`](docs/commands/skill.md) [`slabtop`](docs/commands/slabtop.md) [`snice`](docs/commands/snice.md) [`sysctl`](docs/commands/sysctl.md) [`tload`](docs/commands/tload.md) [`top`](docs/commands/top.md) [`uptime`](docs/commands/uptime.md) [`vmstat`](docs/commands/vmstat.md) [`w`](docs/commands/w.md) [`watch`](docs/commands/watch.md) |
 | **psmisc** | 6 | [`fuser`](docs/commands/fuser.md) [`killall`](docs/commands/killall.md) [`peekfd`](docs/commands/peekfd.md) [`prtstat`](docs/commands/prtstat.md) [`pslog`](docs/commands/pslog.md) [`pstree`](docs/commands/pstree.md) |
 | **lsof** | 1 | [`lsof`](docs/commands/lsof.md) |
@@ -284,12 +285,12 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 609 names, 582 have been compared
-  only with Debian stable's version, 20 with a different version in some or all cases, and
+  (trixie) today, and we'll follow it as it moves. Of 609 names, 583 have been compared
+  only with Debian stable's version, 19 with a different version in some or all cases, and
   6 with no original yet. The last one is `psh`, which has no original.
   [The details](docs/compatibility.md) are per command.
-- **Options.** We've [listed 8,890 options and modes](tools/breplay/options.tsv), and
-  5,426 of them (61.0%) are used in at least one test. For the ones people use every day,
+- **Options.** We've [listed 8,897 options and modes](tools/breplay/options.tsv), and
+  5,439 of them (61.1%) are used in at least one test. For the ones people use every day,
   it's 91%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
@@ -314,7 +315,7 @@ either, it isn't here.
 | [`less`](docs/commands/less.md) | The keys that open links. |
 | [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
 | [`info`](docs/commands/info.md) | More than one window, searching as you type, repeat counts, and settings files. |
-| [`iconv`](docs/commands/iconv.md) | Some character sets, such as ISO-2022-CN, IBM930, and ARMSCII-8. |
+| [`iconv`](docs/commands/iconv.md) | Some East Asian character sets, such as ISO-2022-CN, IBM930, and Shift_JISX0213. |
 | [`file`](docs/commands/file.md) | Some formats, such as Zoo archives, which are only `data`. |
 | [`awk`](docs/commands/awk.md) | The debugger, tracing with `-I`, network connections through `/inet`, and some of the loadable libraries, such as `rwarray` and `fork`. |
 | **Network** | |
@@ -341,7 +342,6 @@ either, it isn't here.
 | [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. 32-bit and big-endian files. |
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
 | [`ldd`](docs/commands/ldd.md) | The loader's cache, so a library that only the cache names is not found. |
-| [`cal`](docs/commands/cal.md) | Marking today, names of months and days in other languages, and the options `-A`, `-B`, and `-m MONTH` of Debian's `cal`. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
 | [`infocmp`](docs/commands/infocmp.md) | Descriptions as C source (`-e`, `-E`), comparing files (`-F`), and 17 other options. |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
@@ -583,13 +583,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,085 cases. bcapture records the 14,009 marked
-`"source":"gnu"`, and the 1,076 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,540 rows, for 581 commands: 14,408 name a pinned reference
+The suites' manifests hold 15,124 cases. bcapture records the 14,040 marked
+`"source":"gnu"`, and the 1,084 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,579 rows, for 581 commands: 14,439 name a pinned reference
 program (452 of them with a `manual:` note, for a case bcapture did not record), 116
-record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 583 of 15,085
-cases have no ORACLE row (583 of the 1,076 marked `manual`).
+record our own build's output checked by decoding it with the reference, and 24 name
+no reference (`none`): Breenix-only cases with no reference golden. 583 of 15,124
+cases have no ORACLE row (583 of the 1,084 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

@@ -6,6 +6,10 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [[test]]
+name = "conceal"
+harness = false
+
+[[test]]
 name = "freebsd_wait"
 harness = false
 
@@ -27,7 +31,7 @@ libbreenix.workspace = true
 # without unsafe_code, which Cargo cannot override in part.
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("breenix"))'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("breenix"))', 'cfg(kani)'] }
 
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"

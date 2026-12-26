@@ -3,6 +3,7 @@
 //! The pairs are the mnemonics of RFC 1345, and those that Vim's reference manual adds
 //! (digraph.txt). What they are was checked against the list that Debian's vi prints.
 use super::{Editor, Result, WRITE};
+use bu_bytes::{ByteSlice, Unit};
 use std::io::Write;
 
 /// The number of the first character of each line, and the pairs for it and for those after
@@ -347,6 +348,38 @@ impl Editor {
     }
 
     /// The first two characters that stand for this one.
+    /// The numbers of the character at a place, as ga shows them.
+    pub fn character(&self, row: usize, col: usize) -> String {
+        let line = self.buffer.line(row).unwrap_or_default();
+        let mut text = Vec::new();
+        for unit in line.get(col..).unwrap_or_default().units().take(8) {
+            let Unit::Scalar(c) = unit else {
+                break;
+            };
+            // Marks that combine come after their character.
+            if !text.is_empty() && bu_locale::wcwidth(c) != 0 {
+                break;
+            }
+            let n = c as u32;
+            // With the characters that Ctrl-K takes for it, the message is shorter.
+            let pair = self.digraph_of(c).filter(|_| n != 0 && n != 10);
+            let digraph = pair.map_or(String::new(), |[a, b]| format!(", Digr {a}{b}"));
+            let octal = if pair.is_some() { "Oct" } else { "Octal" };
+            text.push(match n {
+                0..32 | 127 => {
+                    let shown = char::from(n as u8 ^ 0x40);
+                    format!("<^{shown}>  {n},  Hex {n:02x},  {octal} {n:03o}{digraph}")
+                }
+                32..127 => format!("<{c}>  {n},  Hex {n:02x},  {octal} {n:03o}{digraph}"),
+                _ => format!("<{c}> {n}, Hex {n:04x}, {octal} {n:o}{digraph}"),
+            });
+        }
+        if text.is_empty() {
+            return "NUL".to_owned();
+        }
+        text.join(" ")
+    }
+
     pub fn digraph_of(&self, c: char) -> Option<[char; 2]> {
         let own = self.digraphs.0.iter().copied();
         let mut all = table().flatten().chain(own);

@@ -5,11 +5,11 @@
 //! The flags and requests are the rust-lang libc crate's `CLONE_NEW*` and
 //! `NS_GET_*` constants. A host without these calls answers ENOSYS, or
 //! ENOTTY for a request.
-use crate::calls::{call, ioctl, number, shared};
+use crate::calls::{call, descriptor, ioctl, number, shared};
 use std::{
     fs::File,
     io::{self, Read, Write},
-    os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+    os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
 };
 
 pub const NEWTIME: u32 = 0x0000_0080;
@@ -24,8 +24,7 @@ pub const NEWNET: u32 = 0x4000_0000;
 /// Leave the namespaces `flags` names for new ones: unshare(2). Only the
 /// calling thread leaves them, so a command does this before it starts another.
 pub fn unshare(flags: u32) -> io::Result<()> {
-    // SAFETY: the call takes a flag word and no pointer, and changes no memory
-    // of the process. Std has no namespace calls.
+    // SAFETY: the call takes a flag word and no pointer, and changes no memory of the process.
     unsafe { call(number::UNSHARE, [flags as usize, 0, 0, 0, 0, 0]) }.map(drop)
 }
 
@@ -33,23 +32,13 @@ pub fn unshare(flags: u32) -> io::Result<()> {
 /// descriptor that `flags` names: setns(2).
 pub fn setns(file: BorrowedFd<'_>, flags: u32) -> io::Result<()> {
     // SAFETY: the call takes a live descriptor and a flag word, no pointer.
-    // Std has no namespace calls.
     unsafe { call(number::SETNS, [file.as_raw_fd() as usize, flags as usize, 0, 0, 0, 0]) }.map(drop)
-}
-
-/// Own the descriptor a call returned.
-///
-/// # Safety
-/// `result` must come from a call that has just made a new descriptor.
-unsafe fn descriptor(result: io::Result<usize>) -> io::Result<OwnedFd> {
-    // SAFETY: the descriptor is new, so nothing else owns it.
-    result.map(|fd| unsafe { OwnedFd::from_raw_fd(fd as i32) })
 }
 
 /// A descriptor for a process, closed on exec: pidfd_open(2).
 pub fn open_process(pid: i32) -> io::Result<OwnedFd> {
-    // SAFETY: the call takes a process ID and a flag word, no pointer, and
-    // returns a new descriptor. Std has no process descriptors.
+    // SAFETY: the call takes a process ID and a flag word, no pointer, and returns a new
+    // descriptor.
     unsafe { descriptor(call(shared::PIDFD_OPEN, [pid as usize, 0, 0, 0, 0, 0])) }
 }
 
@@ -72,8 +61,7 @@ pub enum Resource {
 
 /// Whether two threads share a resource, not only equal ones: kcmp(2).
 pub fn shares(one: u32, other: u32, resource: Resource) -> io::Result<bool> {
-    // SAFETY: the call takes integers alone, and changes nothing. Std has no
-    // such comparison.
+    // SAFETY: the call takes integers alone, and changes nothing.
     let order = unsafe { call(number::KCMP, [one as usize, other as usize, resource as usize, 0, 0, 0]) }?;
     Ok(order == 0)
 }
@@ -93,8 +81,7 @@ pub fn filesystem_type(file: BorrowedFd<'_>) -> io::Result<u64> {
     // word is f_type.
     let mut record = [0u64; 15];
     let args = [file.as_raw_fd() as usize, record.as_mut_ptr() as usize, 0, 0, 0, 0];
-    // SAFETY: the call writes one 120-byte record to the live array, which is
-    // that long. Std has no statfs.
+    // SAFETY: the call writes one 120-byte record to the live array, which is that long.
     unsafe { call(number::FSTATFS, args) }?;
     Ok(record[0])
 }
@@ -151,7 +138,6 @@ pub fn network_id(file: &File) -> io::Result<Option<u32>> {
     // NETLINK_ROUTE. All are zero-extended, so no sign reaches the call.
     let args = [16, 3 | 0o2_000_000, 0, 0, 0, 0];
     // SAFETY: the call takes three integers and returns a new descriptor.
-    // Std has no netlink sockets.
     let mut socket: File = unsafe { descriptor(call(number::SOCKET, args)) }?.into();
     // struct nlmsghdr (length, RTM_GETNSID with NLM_F_REQUEST, sequence, and
     // port), struct rtgenmsg padded to a word, and a NETNSA_FD attribute.

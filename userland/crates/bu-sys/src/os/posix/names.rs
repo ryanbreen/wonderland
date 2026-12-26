@@ -42,6 +42,12 @@ struct Interface {
     data: *const c_void,
 }
 
+/// The length of a buffer for getnameinfo(3).
+#[cfg(target_os = "freebsd")]
+type Capacity = usize;
+#[cfg(not(target_os = "freebsd"))]
+type Capacity = u32;
+
 type Fields = [[u8; abi::UTS_WIDTH]; abi::UTS_COUNT];
 
 extern "C" {
@@ -65,17 +71,17 @@ extern "C" {
         addr: *const c_void,
         len: u32,
         host: *mut u8,
-        size: u32,
+        size: Capacity,
         service: *mut c_char,
-        capacity: u32,
+        capacity: Capacity,
         flags: i32,
     ) -> i32;
 }
 
 pub fn system_fields() -> io::Result<[OsString; 6]> {
     let mut fields = [[0; abi::UTS_WIDTH]; abi::UTS_COUNT];
-    // SAFETY: uname(2) writes one utsname to the exclusive array, whose size
-    // system_names checks. Std does not report the system's names.
+    // SAFETY: uname(2) writes one utsname to the exclusive array, whose size system_names
+    // checks.
     checked(unsafe { uname(&mut fields) })?;
     let mut result: [OsString; 6] = Default::default();
     for (dest, field) in result.iter_mut().zip(fields) {
@@ -125,8 +131,7 @@ pub fn set_hostname(name: &[u8]) -> io::Result<()> {
         .len()
         .try_into()
         .map_err(|_| io::ErrorKind::InvalidInput)?;
-    // SAFETY: sethostname(2) only reads len bytes, the length of the live
-    // slice. Std cannot set the host name.
+    // SAFETY: sethostname(2) only reads len bytes, the length of the live slice.
     checked(unsafe { sethostname(name.as_ptr(), len) })
 }
 
@@ -136,9 +141,8 @@ impl Answers {
     fn iter(&self) -> impl Iterator<Item = &Address> {
         let mut next = self.0.cast_const();
         std::iter::from_fn(move || {
-            // SAFETY: each pointer is null or a node of the list, which self
-            // keeps live and unmodified. Std's resolver hides the canonical
-            // name and rejects names that are not UTF-8.
+            // SAFETY: each pointer is null or a node of the list, which self keeps live and
+            // unmodified.
             let entry = unsafe { next.as_ref() }?;
             next = entry.next;
             Some(entry)
@@ -147,8 +151,7 @@ impl Answers {
 }
 impl Drop for Answers {
     fn drop(&mut self) {
-        // SAFETY: self owns the list, and iter's borrows have ended. Std
-        // cannot free it.
+        // SAFETY: self owns the list, and iter's borrows have ended.
         unsafe { freeaddrinfo(self.0) }
     }
 }
@@ -163,9 +166,8 @@ fn answers(query: &CStr) -> io::Result<Answers> {
 /// The error is the resolver's own number for it.
 fn lookup(query: &CStr, hints: &Address) -> Result<Answers, i32> {
     let mut head = ptr::null_mut();
-    // SAFETY: getaddrinfo(3) reads the terminated name and the hints, accepts
-    // a null service, and writes one pointer to head. Std's resolver hides
-    // the canonical name and rejects names that are not UTF-8.
+    // SAFETY: getaddrinfo(3) reads the terminated name and the hints, accepts a null
+    // service, and writes one pointer to head.
     let rc = unsafe { getaddrinfo(query.as_ptr(), ptr::null(), hints, &mut head) };
     if rc != 0 || head.is_null() {
         return Err(rc);
@@ -188,14 +190,13 @@ unsafe fn numeric(socket: *const c_void, len: u32) -> io::Result<IpAddr> {
 unsafe fn written(socket: *const c_void, len: u32) -> io::Result<String> {
     let mut buf = [0u8; 256];
     // SAFETY: the caller vouches for the address. getnameinfo(3) writes at most
-    // buf.len() bytes to the private buffer, and a null service of no capacity
-    // is skipped. Std cannot decode a native socket address.
+    // buf.len() bytes to the private buffer, and a null service of no capacity is skipped.
     let rc = unsafe {
         getnameinfo(
             socket,
             len,
             buf.as_mut_ptr(),
-            buf.len() as u32,
+            buf.len() as Capacity,
             ptr::null_mut(),
             0,
             abi::NI_NUMERICHOST,
@@ -216,8 +217,8 @@ impl Interfaces {
     fn iter(&self) -> impl Iterator<Item = &Interface> {
         let mut next = self.0.cast_const();
         std::iter::from_fn(move || {
-            // SAFETY: each pointer is null or a node of the list, which self
-            // keeps live and unmodified. Std does not list interfaces.
+            // SAFETY: each pointer is null or a node of the list, which self keeps live and
+            // unmodified.
             let entry = unsafe { next.as_ref() }?;
             next = entry.next;
             Some(entry)
@@ -226,8 +227,7 @@ impl Interfaces {
 }
 impl Drop for Interfaces {
     fn drop(&mut self) {
-        // SAFETY: self owns the list, and iter's borrows have ended. Std
-        // cannot free it.
+        // SAFETY: self owns the list, and iter's borrows have ended.
         unsafe { freeifaddrs(self.0) }
     }
 }
@@ -238,9 +238,8 @@ impl Drop for Interfaces {
 /// # Safety
 /// `socket` must point to a live socket address.
 unsafe fn family(socket: *const c_void) -> u32 {
-    // SAFETY: the caller vouches for the address, which is longer than two
-    // bytes, and a byte array needs no alignment. Std cannot decode a native
-    // socket address.
+    // SAFETY: the caller vouches for the address, which is longer than two bytes, and a
+    // byte array needs no alignment.
     u16::from_ne_bytes(unsafe { socket.cast::<[u8; 2]>().read() }).into()
 }
 
@@ -270,34 +269,29 @@ pub fn network_interfaces() -> io::Result<Vec<NetworkInterface>> {
     for literal in [c"127.0.0.1", c"::1"] {
         let found = answers(literal)?;
         let entry = found.iter().next().ok_or(io::ErrorKind::NotFound)?;
-        // SAFETY: a getaddrinfo(3) node has a socket address, live while found
-        // is. Std cannot decode a native socket address.
+        // SAFETY: a getaddrinfo(3) node has a socket address, live while found is.
         families.push([unsafe { family(entry.socket) }, entry.len]);
     }
     let mut head = ptr::null_mut();
-    // SAFETY: getifaddrs(3) writes one pointer to head. Std does not list
-    // interfaces.
+    // SAFETY: getifaddrs(3) writes one pointer to head.
     checked(unsafe { getifaddrs(&mut head) })?;
     let list = Interfaces(head);
     let mut found = Vec::new();
     for entry in list.iter().filter(|entry| !entry.address.is_null()) {
         // SAFETY: a non-null address is a socket address, live while list is.
-        // Std cannot decode a native socket address.
         let kind = unsafe { family(entry.address) };
         let Some(&[_, len]) = families.iter().find(|f| f[0] == kind) else {
             continue;
         };
-        // SAFETY: the address is live while list is, and an address of this
-        // family has the length the resolver gave. Std cannot decode a
-        // native socket address.
+        // SAFETY: the address is live while list is, and an address of this family has the
+        // length the resolver gave.
         let address = unsafe { numeric(entry.address, len) }?;
         let whole = match address {
             IpAddr::V4(_) => IpAddr::from([0xff; 4]),
             IpAddr::V6(_) => IpAddr::from([0xff; 16]),
         };
-        // SAFETY: a non-null mask is a socket address, live while list is, and
-        // one of this family has the same length. Std cannot decode a native
-        // socket address.
+        // SAFETY: a non-null mask is a socket address, live while list is, and one of this
+        // family has the same length.
         let mask = unsafe {
             if entry.mask.is_null() || family(entry.mask) != kind {
                 whole
@@ -305,9 +299,8 @@ pub fn network_interfaces() -> io::Result<Vec<NetworkInterface>> {
                 numeric(entry.mask, len)?
             }
         };
-        // SAFETY: getifaddrs(3) names each entry with a terminated string,
-        // live while list is. Core reads a C string behind a pointer only
-        // through this call.
+        // SAFETY: getifaddrs(3) names each entry with a terminated string, live while list
+        // is.
         let name = unsafe { CStr::from_ptr(entry.name) };
         found.push(NetworkInterface {
             name: crate::os_string(name.to_bytes().to_vec()),
@@ -341,29 +334,26 @@ pub fn interface_traffic() -> io::Result<Vec<Traffic>> {
     const LENGTH: usize = 6;
     const COUNTERS: usize = 24;
     let mut head = ptr::null_mut();
-    // SAFETY: getifaddrs(3) writes one pointer to head. Std does not list
-    // interfaces.
+    // SAFETY: getifaddrs(3) writes one pointer to head.
     checked(unsafe { getifaddrs(&mut head) })?;
     let list = Interfaces(head);
     let mut found = Vec::new();
     for entry in list.iter() {
-        // SAFETY: a non-null address is a socket address, live while list is.
-        // The family is the second of its first two bytes. Std cannot decode a
-        // native socket address.
+        // SAFETY: a non-null address is a socket address, live while list is. The family is
+        // the second of its first two bytes.
         let link = !entry.address.is_null() && unsafe { family(entry.address) } >> 8 == AF_LINK;
         if !link || entry.data.is_null() {
             continue;
         }
         let data = entry.data.cast::<u8>();
-        // SAFETY: the data of a link is a struct if_data, live while list is,
-        // which starts with eight single bytes, the length among them. Std has
-        // no counters of interfaces.
+        // SAFETY: the data of a link is a struct if_data, live while list is, which starts
+        // with eight single bytes, the length among them.
         let length = u16::from_ne_bytes(unsafe { data.add(LENGTH).cast::<[u8; 2]>().read() });
         if usize::from(length) < COUNTERS + size_of::<[u64; 11]>() {
             return Err(io::ErrorKind::Unsupported.into());
         }
-        // SAFETY: the structure is as long as that, so it has the eleven words,
-        // and any bytes are integers. Std has no counters of interfaces.
+        // SAFETY: the structure is as long as that, so it has the eleven words, and any
+        // bytes are integers.
         let counters = unsafe { data.add(COUNTERS).cast::<[u64; 11]>().read_unaligned() };
         // Packets and errors received, those sent, collisions, bytes received and
         // sent, packets for a group received and sent, and those dropped.
@@ -371,9 +361,8 @@ pub fn interface_traffic() -> io::Result<Vec<Traffic>> {
             packets, errors, sent, failed, collisions,
             bytes, bytes_sent, multicast, _, dropped, dropped_sent,
         ] = counters;
-        // SAFETY: getifaddrs(3) names each entry with a terminated string,
-        // live while list is. Core reads a C string behind a pointer only
-        // through this call.
+        // SAFETY: getifaddrs(3) names each entry with a terminated string, live while list
+        // is.
         let name = unsafe { CStr::from_ptr(entry.name) };
         found.push(Traffic {
             name: name.to_bytes().to_vec(),
@@ -428,9 +417,8 @@ pub fn resolve_family(name: &[u8], port: u16, six: bool) -> io::Result<Vec<Socke
     })?;
     let mut addresses = Vec::new();
     for entry in found.iter() {
-        // SAFETY: a getaddrinfo(3) node has a socket address of the length it
-        // records, live while found is. Std cannot decode a native socket
-        // address.
+        // SAFETY: a getaddrinfo(3) node has a socket address of the length it records, live
+        // while found is.
         let text = unsafe { written(entry.socket, entry.len) }?;
         let (ip, zone) = text.split_once('%').unwrap_or((&text, "0"));
         let address = match ip.parse().map_err(|_| io::ErrorKind::InvalidData)? {
@@ -458,16 +446,13 @@ pub fn resolve_host(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     let mut addresses = Vec::new();
     for (index, entry) in answers.iter().enumerate() {
         if index == 0 && !entry.canonical.is_null() {
-            // SAFETY: a canonical name is a terminated string, live while
-            // answers is. Core reads a C string behind a pointer only
-            // through this call.
+            // SAFETY: a canonical name is a terminated string, live while answers is.
             canonical = unsafe { CStr::from_ptr(entry.canonical) }
                 .to_bytes()
                 .to_vec();
         }
-        // SAFETY: a getaddrinfo(3) node has a socket address of the length it
-        // records, live while answers is. Std cannot decode a native socket
-        // address.
+        // SAFETY: a getaddrinfo(3) node has a socket address of the length it records, live
+        // while answers is.
         let address = unsafe { numeric(entry.socket, entry.len) }?;
         if !addresses.contains(&address) {
             addresses.push(address);

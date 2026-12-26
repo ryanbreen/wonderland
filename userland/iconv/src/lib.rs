@@ -5,6 +5,7 @@ use bu_sys::{Signal, SignalSet};
 pub use locale::translit::transliterate;
 use locale::translit::Translit;
 use std::{
+    cmp::Ordering,
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, BufRead, Read, Write},
@@ -13,8 +14,10 @@ use std::{
         unix::{ffi::OsStrExt, fs::MetadataExt},
     },
     process::ExitCode,
+    rc::Rc,
 };
 
+mod bulk;
 #[cfg(test)]
 mod tests;
 
@@ -58,12 +61,14 @@ enum End {
 struct Converter {
     from: Decoder,
     to: Encoder,
+    /// For most sets, what converts the plain parts of a text.
+    bulk: Option<bulk::Bulk>,
     detect: bool,
     mark: bool,
     discard: bool,
     ignore: bool,
     /// What stands for a character that the set lacks, with //TRANSLIT.
-    translit: Option<Translit>,
+    translit: Option<Rc<Translit>>,
     discarded: bool,
 }
 impl Converter {
@@ -74,14 +79,18 @@ impl Converter {
             let mut modes = modes.split([',', '/']);
             modes.any(|m| m.eq_ignore_ascii_case(mode))
         };
+        let from_set = Decoder::new(Charset::parse(from)?);
+        let to = Encoder::new(Charset::parse(name)?);
+        let translit = has("TRANSLIT").then(|| Rc::new(locale::replacements()));
         Some(Self {
-            from: Decoder::new(Charset::parse(from)?),
-            to: Encoder::new(Charset::parse(name)?),
+            bulk: bulk::Bulk::new(&from_set, &to, translit.as_ref()),
+            from: from_set,
+            to,
             detect: charset::has_mark(from),
             mark: charset::has_mark(name),
             discard: false,
             ignore: has("IGNORE"),
-            translit: has("TRANSLIT").then(locale::replacements),
+            translit,
             discarded: false,
         })
     }
@@ -104,7 +113,7 @@ impl Converter {
         out: &mut (impl Write + ?Sized),
         text: &mut Vec<u8>,
     ) -> io::Result<End> {
-        let mut buf = [0; 8192];
+        let mut buf = vec![0; 1 << 16];
         let mut left = 0;
         let mut pos = 0u64;
         let (mut skipped, mut replaced) = (false, false);
@@ -116,11 +125,26 @@ impl Converter {
                 // A file without a mark has the order of the one before it.
                 if let Some((order, width)) = self.from.charset.by_mark(bytes) {
                     self.from.charset = order;
+                    self.bulk = bulk::Bulk::new(&self.from, &self.to, self.translit.as_ref());
                     bytes = &bytes[width..];
                     pos += width as u64;
                 }
             }
             while !bytes.is_empty() {
+                if let Some(bulk) = self.bulk.as_mut().filter(|_| !self.mark) {
+                    let mut seen = bulk::Seen::default();
+                    let done = bulk.run(bytes, text, self.discard || self.ignore, &mut seen);
+                    match self.discard {
+                        true => self.discarded |= seen.dropped,
+                        false => skipped |= seen.dropped,
+                    }
+                    replaced |= seen.replaced;
+                    bytes = &bytes[done..];
+                    pos += done as u64;
+                    if bytes.is_empty() {
+                        break;
+                    }
+                }
                 let mut width;
                 let before = self.from.clone();
                 let taken = match self.from.next(bytes) {
@@ -226,6 +250,28 @@ fn ahead(from: &Decoder, first: char, mut rest: &[u8]) -> (Vec<char>, bool) {
 /// loses nothing.
 fn is_tag(c: char) -> bool {
     matches!(c, '\u{e0000}'..='\u{e007f}')
+}
+
+/// The order of -l: by bytes, but by its value for a number that does not start with a zero,
+/// and zeros alone after those with more digits, as in strverscmp(3).
+fn by_number(a: &[u8], b: &[u8]) -> Ordering {
+    let same = a.iter().zip(b).take_while(|(a, b)| a == b).count();
+    let digits = |text: &[u8]| text.iter().take_while(|b| b.is_ascii_digit()).count();
+    let start = same
+        - a[..same]
+            .iter()
+            .rev()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+    let (a, b) = (&a[start..], &b[start..]);
+    let (x, y) = (&a[..digits(a)], &b[..digits(b)]);
+    let is_zero = |number: &[u8]| number.iter().all(|&b| b == b'0');
+    let order = match (x.first(), y.first()) {
+        (None, _) | (_, None) => Ordering::Equal,
+        (Some(b'0'), _) | (_, Some(b'0')) => is_zero(x).cmp(&is_zero(y)),
+        _ => x.len().cmp(&y.len()),
+    };
+    order.then_with(|| a.cmp(b))
 }
 
 /// A name, and what follows two slashes. One slash at the end does nothing.
@@ -379,12 +425,17 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     if has("list") {
         return diag.finish(
             bu_diag::stdout(|out| {
-                let mut names: Vec<_> = charset::names().chain(charset::aliases()).collect();
-                names.sort_unstable();
+                let names = charset::names().chain(charset::aliases());
                 // Those with a slash in them have one at their end already.
+                let mut names: Vec<_> = names
+                    .map(|name| match name.ends_with('/') {
+                        true => name.to_owned(),
+                        false => format!("{name}//"),
+                    })
+                    .collect();
+                names.sort_unstable_by(|a, b| by_number(a.as_bytes(), b.as_bytes()));
                 for name in names {
-                    let end = if name.ends_with('/') { "" } else { "//" };
-                    writeln!(out, "{name}{end}")?;
+                    writeln!(out, "{name}")?;
                 }
                 Ok(())
             }),
@@ -394,11 +445,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let locale = locale::current_codeset();
     let default = &locale[..];
     let code = |key| {
-        val(key)
-            .filter(|v| !v.is_empty())
-            .map_or(default, |v| v.to_str().unwrap_or("\0"))
+        let code = val(key).map_or("", |v| v.to_str().unwrap_or("\0"));
+        match split(code).0.is_empty() {
+            true => [default, code].concat(),
+            false => code.to_owned(),
+        }
     };
-    let (from, to) = (code("from-code"), code("to-code"));
+    let (from, to) = (&code("from-code")[..], &code("to-code")[..]);
     let Some(mut cv) = Converter::new(from, to) else {
         let quoted = |key| {
             let name = val(key).unwrap_or_default().as_bytes();

@@ -500,7 +500,7 @@ impl Shell {
 
     /// Whether a script can use a descriptor. To it, the numbers of our own
     /// are closed.
-    fn unusable(&mut self, from: i32) -> io::Result<()> {
+    pub fn unusable(&mut self, from: i32) -> io::Result<()> {
         let terminal = self.terminal.file.as_ref().map(File::as_raw_fd);
         if terminal == Some(from) || self.own_descriptors().any(|own| *own == from) {
             const EBADF: i32 = 9;

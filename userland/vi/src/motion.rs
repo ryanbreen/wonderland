@@ -576,6 +576,12 @@ impl Visual {
                 shape = if keys.1 == b'#' { Lines } else { Exclusive };
             }
             (b'[' | b']', b'[' | b']') => (p, shape) = self.sections(keys, n, op)?,
+            (b'[' | b']', b'm' | b'M') => p = self.methods(keys.0 == b'[', keys.1 == b'M', n)?,
+            (b'[' | b']', b'\'' | b'`') => {
+                let lines = keys.1 == b'\'';
+                p = self.next_mark(keys.0 == b'[', lines, n);
+                shape = if lines { Lines } else { Exclusive };
+            }
             (0, b'{' | b'}') => (p, shape) = self.paragraphs(keys.1 == b'{', n, op)?,
             (0, b'(' | b')') => (p, shape) = self.sentences(p, keys.1 == b'(', n, op)?,
             (b'g', b'o') => {
@@ -780,6 +786,36 @@ impl Visual {
         Ok((p, shape))
     }
 
+    /// The nth place with a lowercase mark before or after the cursor, or the last one there
+    /// is. By lines, those of the cursor's own line do not count.
+    fn next_mark(&self, back: bool, lines: bool, n: usize) -> Pos {
+        let marks = (b'a'..=b'z').filter_map(|name| self.editor.buffer.marked(name).ok());
+        let mut places: Vec<Pos> = marks
+            .map(|(row, col)| match lines {
+                true => Pos::new(row, 0),
+                false => self.clamp(Pos::new(row, col), false),
+            })
+            .filter(|p| match (back, lines) {
+                (true, true) => p.row < self.pos.row,
+                (true, false) => *p < self.pos,
+                (false, true) => p.row > self.pos.row,
+                (false, false) => *p > self.pos,
+            })
+            .collect();
+        places.sort_unstable();
+        places.dedup();
+        if back {
+            places.reverse();
+        }
+        let p = places.get(n - 1).or(places.last()).unwrap_or(&self.pos);
+        let col = if lines {
+            first(self.line(p.row))
+        } else {
+            p.col
+        };
+        Pos::new(p.row, col)
+    }
+
     /// The match at the cursor, or the one after it, and with N the one before. It becomes the selection,
     /// or the text that an operator takes.
     fn next_match(&mut self, back: bool, operating: bool) -> Result<(Pos, Shape)> {
@@ -883,9 +919,9 @@ impl Visual {
         kind: u8,
         mut line: &[u8],
         mut n: usize,
+        mut from: Pos,
     ) -> Result<(Pos, Shape)> {
         let mut kind = kind;
-        let mut from = self.pos;
         loop {
             let mut rest = line;
             let (pattern, closed) = self.editor.pattern_field(&mut rest, kind)?;
@@ -960,7 +996,7 @@ impl Visual {
         let silent = short(b's');
         let counts = !short(b'S') && !self.silent && self.message.starts_with(&[sign]);
         match back {
-            _ if silent || counts => {}
+            _ if silent || counts || self.search_start.is_some() => {}
             true if found > from || found == from && !ends => {
                 self.say("search hit TOP, continuing at BOTTOM");
             }

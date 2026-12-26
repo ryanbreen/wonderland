@@ -190,7 +190,11 @@ fn keys_that_ex_types_have_the_width_of_a_terminal() {
 
 #[test]
 fn a_change_after_an_empty_line_counts_as_one() {
-    // The empty line only gets a step in the undo history.
+    // The empty line only gets a step in the undo history. Two tests cannot save in one
+    // folder at once.
+    let folder = std::env::temp_dir().join(format!("vi-touch-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let path = folder.join("doc");
     for (text, keys) in [
         (&b"\ntext"[..], &b">j"[..]),
         (b"\ntext", b"Vj>"),
@@ -200,7 +204,6 @@ fn a_change_after_an_empty_line_counts_as_one() {
         (b"\n\ntext", b":g/^/>\r"),
     ] {
         let mut vi = edit(text, b"");
-        let path = std::env::temp_dir().join(format!("vi-touch-{}", std::process::id()));
         let save = [b":f ", path.as_os_str().as_bytes(), b"\r:w!\r"].concat();
         let mut press = |keys: &[u8]| {
             for &b in keys {
@@ -211,11 +214,12 @@ fn a_change_after_an_empty_line_counts_as_one() {
         };
         assert!(!press(&save));
         press(keys);
-        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(&path).unwrap();
         assert!(vi.editor.buffer.modified(), "{}", keys.escape_ascii());
         vi.key(Key::Byte(b'u'), &mut Vec::new());
         assert!(!vi.editor.buffer.modified(), "{}", keys.escape_ascii());
     }
+    std::fs::remove_dir(folder).unwrap();
 }
 
 #[test]
@@ -481,7 +485,10 @@ fn a_command_for_each_file_waits_for_the_answers() {
 struct Always(bu_lines::Answer);
 
 impl bu_lines::Asks for Always {
-    fn agree(&self, _: &str) -> (bool, String) {
+    fn warn(&self, _: &[u8], _: &str, _: &[u8]) -> (Option<u8>, bool) {
+        (None, false)
+    }
+    fn agree(&self, _: &[u8], _: &str) -> (bool, String) {
         (false, String::new())
     }
     fn ask(&self, _: &[u8], _: &bu_lines::Opener) -> bu_lines::Answer {
@@ -929,6 +936,27 @@ fn nothing_changes_text_that_is_not_modifiable() {
         vi.key(Key::Paste(b"x".to_vec()), &mut Vec::new());
         press(&mut vi, b"\x1b");
         assert_eq!(vi.editor.buffer.bytes(), b"abc\n", "{keys:?}");
+    }
+}
+
+/// Measured in Vim, key by key: Enter passes over a match at the very start of the text that
+/// Ctrl-G or Ctrl-T came to, and stays at any other.
+#[test]
+fn enter_takes_the_match_that_ctrl_g_came_to() {
+    for (keys, row, col) in [
+        ("/o\x07\r", 2, 1),
+        ("/o\x07\x07\r", 3, 6),
+        ("/o\x07\x07\x07\r", 1, 6),
+        ("/o\x07\x07\x07\x07\r", 1, 6),
+        ("/o\x14\r", 1, 6),
+        ("/o\x14\x14\r", 3, 6),
+        ("j?o\x14\r", 1, 0),
+    ] {
+        let vi = edit(
+            b"one two\nfour\nseven o",
+            [b":set is\r", keys.as_bytes()].concat().as_slice(),
+        );
+        assert_eq!((vi.pos.row, vi.pos.col), (row, col), "{keys:?}");
     }
 }
 

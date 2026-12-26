@@ -3,10 +3,10 @@
 //!
 //! The commands, types, and record layouts are those of bpf(2), and the
 //! instructions those of RFC 9669. A host without the call answers ENOSYS.
-use crate::calls::call;
+use crate::calls::{call, descriptor};
 use std::{
     io,
-    os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+    os::fd::{AsRawFd, BorrowedFd, OwnedFd},
 };
 
 #[cfg(target_arch = "x86_64")]
@@ -76,10 +76,8 @@ pub fn device_program(device: u32) -> io::Result<OwnedFd> {
         0,
     ];
     // SAFETY: the call reads the live record of the size it is given, and the
-    // instructions and the string that it points to, which outlive the call.
-    let fd = unsafe { call(BPF, args) }?;
-    // SAFETY: the call returned a new descriptor, which nothing else owns.
-    Ok(unsafe { OwnedFd::from_raw_fd(fd as i32) })
+    // instructions and the string that it points to. It returns a new descriptor.
+    unsafe { descriptor(call(BPF, args)) }
 }
 
 /// Run a program for each socket that a process of a control group makes from

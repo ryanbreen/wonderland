@@ -37,6 +37,7 @@ extern "C" fn snapshot() {
 // the weak bounds consumed by libbreenix-libc's crt::run_main directly.
 // It walks this array before calling the compiler-generated C main, which
 // enters Rust's runtime. Both Breenix targets use 64-bit function pointers.
+// SAFETY: the array holds one function of the type that the start code calls.
 #[cfg(target_os = "breenix")]
 core::arch::global_asm!(
     ".pushsection .rodata.bu_stdio,\"a\"",
@@ -52,6 +53,7 @@ core::arch::global_asm!(
 // The static ARM64 musl probe with a callback in each ELF section ran
 // only .init_array. Use its early constructor slot before Rust starts.
 // tests/posix.rs checks the inherited EBADF across exec.
+// SAFETY: each section is a list of such functions, and this adds one to it.
 #[cfg(not(target_os = "breenix"))]
 #[used]
 #[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]

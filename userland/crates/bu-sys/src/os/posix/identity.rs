@@ -27,7 +27,7 @@ struct Passwd {
     shell: *const c_char,
     #[cfg(not(target_os = "linux"))]
     expire: i64,
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "freebsd")]
     fields: i32,
 }
 
@@ -134,8 +134,7 @@ unsafe fn field(value: *const c_char) -> OsString {
     if value.is_null() {
         return OsString::new();
     }
-    // SAFETY: the caller vouches for a non-null pointer. Core reads a C string
-    // behind a pointer only through this call.
+    // SAFETY: the caller vouches for a non-null pointer.
     OsString::from_vec(unsafe { CStr::from_ptr(value) }.to_bytes().to_vec())
 }
 
@@ -147,17 +146,16 @@ pub fn user_by_name(name: &[u8]) -> Option<Account> {
 }
 fn find_user(name: Option<CString>, uid: u32) -> io::Result<Option<Account>> {
     find(
-        // SAFETY: the call reads the terminated name and writes only to the
-        // entry, the result slot, and buf.len() bytes of buf, which are
-        // exclusive borrows. Std has no account lookup.
+        // SAFETY: the call reads the terminated name and writes only to the entry, the
+        // result slot, and buf.len() bytes of buf, which are exclusive borrows.
         |entry, buf, result| unsafe {
             match &name {
                 Some(n) => getpwnam_r(n.as_ptr(), entry, buf.as_mut_ptr(), buf.len(), result),
                 None => getpwuid_r(uid, entry, buf.as_mut_ptr(), buf.len(), result),
             }
         },
-        // SAFETY: lookup calls this only after success, while buf, which holds
-        // the terminated strings, is still live. Std has no account lookup.
+        // SAFETY: lookup calls this only after success, while buf, which holds the terminated
+        // strings, is still live.
         |p| unsafe { account(p) },
     )
 }
@@ -207,12 +205,11 @@ pub fn find_owner(uid: u32) -> io::Result<Option<OsString>> {
 /// `find_owner` for a group.
 pub fn find_group(gid: u32) -> io::Result<Option<OsString>> {
     let name = find(
-        // SAFETY: the call writes only to the entry, the result slot, and
-        // buf.len() bytes of buf, which are exclusive borrows. Std has no
-        // account lookup.
+        // SAFETY: the call writes only to the entry, the result slot, and buf.len() bytes
+        // of buf, which are exclusive borrows.
         |entry, buf, result| unsafe { getgrgid_r(gid, entry, buf.as_mut_ptr(), buf.len(), result) },
-        // SAFETY: lookup calls this only after success, while buf, which holds
-        // the terminated name, is still live. Std has no account lookup.
+        // SAFETY: lookup calls this only after success, while buf, which holds the terminated
+        // name, is still live.
         |g| unsafe { field(g.name) },
     )?;
     name.map_or_else(|| absent("/etc/group"), |name| Ok(Some(name)))
@@ -220,9 +217,8 @@ pub fn find_group(gid: u32) -> io::Result<Option<OsString>> {
 pub fn group_id(name: &[u8]) -> Option<u32> {
     let name = CString::new(name).ok()?;
     lookup(
-        // SAFETY: the call reads the terminated name and writes only to the
-        // entry, the result slot, and buf.len() bytes of buf, which are
-        // exclusive borrows. Std has no account lookup.
+        // SAFETY: the call reads the terminated name and writes only to the entry, the
+        // result slot, and buf.len() bytes of buf, which are exclusive borrows.
         |entry, buf, result| unsafe {
             getgrnam_r(name.as_ptr(), entry, buf.as_mut_ptr(), buf.len(), result)
         },
@@ -243,10 +239,9 @@ mod tables {
     unsafe fn entry(group: &Group) -> Entry {
         let mut members = Vec::new();
         let mut next = group.members;
-        // SAFETY: the caller vouches for the record. Its member list is null,
-        // or an array of terminated strings that a null pointer ends, so each
-        // step stays inside the array. macOS 27.3 puts the array anywhere in
-        // the buffer, so it is not aligned.
+        // SAFETY: the list is null, or ends in a null pointer, so each step stays
+        // inside it. Each pointer before that one is to a terminated string. macOS puts the list
+        // anywhere in the buffer, so it is not aligned.
         unsafe {
             while !next.is_null() {
                 let member = next.read_unaligned();
@@ -262,9 +257,8 @@ mod tables {
     pub fn group(name: &[u8]) -> Option<Entry> {
         let name = CString::new(name).ok()?;
         lookup(
-            // SAFETY: the call reads the terminated name and writes only to the
-            // entry, the result slot, and buf.len() bytes of buf, which are
-            // exclusive borrows. Std has no account lookup.
+            // SAFETY: the call reads the terminated name and writes only to the entry, the
+            // result slot, and buf.len() bytes of buf, which are exclusive borrows.
             |group, buf, result| unsafe { getgrnam_r(name.as_ptr(), group, buf.as_mut_ptr(), buf.len(), result) },
             // SAFETY: lookup calls this only after success, while buf, which
             // holds the record's strings and list, is still live.
@@ -273,9 +267,8 @@ mod tables {
     }
     pub fn group_by_id(gid: u32) -> Option<Entry> {
         lookup(
-            // SAFETY: the call writes only to the entry, the result slot, and
-            // buf.len() bytes of buf, which are exclusive borrows. Std has no
-            // account lookup.
+            // SAFETY: the call writes only to the entry, the result slot, and buf.len()
+            // bytes of buf, which are exclusive borrows.
             |group, buf, result| unsafe { getgrgid_r(gid, group, buf.as_mut_ptr(), buf.len(), result) },
             // SAFETY: lookup calls this only after success, while buf, which
             // holds the record's strings and list, is still live.
@@ -283,17 +276,16 @@ mod tables {
         )
     }
 
-    // getpwent(3) and getgrent(3) keep one position and one record for the
-    // whole process, so one listing runs at a time.
+    // getpwent(3) and getgrent(3) keep one position for the whole process, and on
+    // Linux and FreeBSD one record, which getpwnam(3), getpwuid(3), getgrnam(3),
+    // and getgrgid(3) also use. So one listing runs at a time, and nothing here
+    // calls those four: a lookup calls the form that ends in _r.
     static LISTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     extern "C" {
         fn setpwent();
         fn getpwent() -> *const Passwd;
         fn endpwent();
-        // int on macOS and void elsewhere (getgrent(3)).
-        #[cfg(target_os = "macos")]
-        fn setgrent() -> i32;
-        #[cfg(not(target_os = "macos"))]
+        // No result, as in <grp.h>. The getgrent(3) of macOS says int.
         fn setgrent();
         fn getgrent() -> *const Group;
         fn endgrent();
@@ -301,9 +293,9 @@ mod tables {
     pub fn all_users() -> Vec<User> {
         let _one = LISTING.lock().unwrap_or_else(|held| held.into_inner());
         let mut users = Vec::new();
-        // SAFETY: LISTING keeps every other listing of this crate out until
-        // endpwent, so each record stays unchanged until the next getpwent,
-        // after it has been copied. Std has no account lookup.
+        // SAFETY: until endpwent, LISTING keeps every other listing out, and no other
+        // call of this family is made. So each record stays unchanged until the next getpwent, and
+        // it has been copied by then.
         unsafe {
             setpwent();
             while let Some(entry) = getpwent().as_ref() {
@@ -345,9 +337,8 @@ pub(crate) fn group_list(name: &[u8], gid: u32) -> io::Result<Vec<u32>> {
     let mut ids = vec![0; 128];
     loop {
         let mut n = ids.len() as i32;
-        // SAFETY: getgrouplist(3) reads the terminated name and writes at
-        // most n IDs, the length of ids, and then n itself. Std has no
-        // account lookup.
+        // SAFETY: getgrouplist(3) reads the terminated name and writes at most n IDs, the
+        // length of ids, and then n itself.
         let rc = unsafe { getgrouplist(name.as_ptr(), gid, ids.as_mut_ptr(), &mut n) };
         if rc >= 0 {
             ids.truncate(n as usize);
@@ -423,8 +414,8 @@ pub mod session {
 
     pub fn terminal_name(fd: i32) -> Option<OsString> {
         let mut buf = [0; 4096];
-        // SAFETY: ttyname_r(3) checks fd and writes at most buf.len() bytes to
-        // that private buffer. Std does not name terminals.
+        // SAFETY: ttyname_r(3) checks fd and writes at most buf.len() bytes to that private
+        // buffer.
         if unsafe { ttyname_r(fd, buf.as_mut_ptr(), buf.len()) } != 0 {
             return None;
         }
@@ -441,14 +432,13 @@ pub mod session {
     }
 
     pub fn groups() -> io::Result<Vec<u32>> {
-        // SAFETY: given a count of 0, getgroups(2) leaves the list alone and
-        // returns the number of groups. Std does not report them.
+        // SAFETY: given a count of 0, getgroups(2) leaves the list alone and returns the
+        // number of groups.
         let count = unsafe { getgroups(0, ptr::null_mut()) };
         checked(count)?;
         let mut list = vec![0; count as usize];
         if count > 0 {
-            // SAFETY: getgroups(2) writes at most count IDs, the length of
-            // the private list. Std does not report them.
+            // SAFETY: getgroups(2) writes at most count IDs, the length of the private list.
             let used = unsafe { getgroups(count, list.as_mut_ptr()) };
             checked(used)?;
             list.truncate(used as usize);
@@ -461,8 +451,8 @@ fn short_account_buffers() {
     let mut user = Passwd::default();
     let mut group = Group::default();
     let mut byte = 0;
-    // SAFETY: each call writes only to its record, its result slot, and one
-    // byte, which are separate locals. Std has no account lookup.
+    // SAFETY: each call writes only to its record, its result slot, and one byte, which
+    // are separate locals.
     unsafe {
         assert_eq!(
             getpwuid_r(

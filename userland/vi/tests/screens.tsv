@@ -689,6 +689,176 @@ file	code.h	#ifndef CODE_H\nint compute(int column);\n#endif\n
 |~
 |~
 @1,23
+= f	hid tpm=1	:tab dr g h\r
+| f  2 g                                    X
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g5 other text
+|g6 other text
+|g                         1,1            Top
+|one
+|two
+|~
+|~
+|~
+|~
+|h                         1,1            All
+@2,1
+= f	hid tpm=1	:tab dr f g h\r
+| f  2 h                                    X
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f8 text
+|f9 text
+|f10 text
+|f11 text
+|f12 text
+|f13 text
+|f14 text
+@2,1
+= f	hid tpm=1	:n f g h\r	:tab al\r
+| f  2 h                                    X
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f8 text
+|f9 text
+|f10 text
+|f11 text
+|f12 text
+|f13 text
+|f14 text
+@2,1
+= f	hid tpm=1	:e g\r	:e h\r	:tab ba\r
+| h  2 f                                    X
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g5 other text
+|g6 other text
+|g                         1,1            Top
+@2,1
+= f	hid tpm=2	:tab dr g h\r
+| f  2 g                                    X
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g5 other text
+|g6 other text
+|g                         1,1            Top
+|one
+|two
+|~
+|~
+|~
+|~
+|h                         1,1            All
+@2,1
+= f	hid tpm=2	:tab dr f g h\r
+| f  2 h                                    X
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f8 text
+|f9 text
+|f10 text
+|f11 text
+|f12 text
+|f13 text
+|f14 text
+@2,1
+= f	hid tpm=2	:n f g h\r	:tab al\r
+| f  2 h                                    X
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f8 text
+|f9 text
+|f10 text
+|f11 text
+|f12 text
+|f13 text
+|f14 text
+@2,1
+= f	hid tpm=2	:e g\r	:e h\r	:tab ba\r
+| h  2 f                                    X
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f                         1,1            Top
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g5 other text
+|g6 other text
+|g                         1,1            Top
+@2,1
+= f	hid	:n f g h\r	:bw g\r	:al\r
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f                         1,1            Top
+|g1 other text
+|g2 other text
+|g3 other text
+|g4 other text
+|g                         1,1            Top
+|one
+|two
+|~
+|~
+|h                         1,1            All
+@1,1
+= f	hid	:n f g h\r	:bw g\r	:al 1\r	:ls\r
+|f1 text
+|f2 text
+|f3 text
+|f4 text
+|f5 text
+|f6 text
+|f7 text
+|f8 text
+|f9 text
+|f10 text
+|f11 text
+|f12 text
+|f13 text
+|f14 text
+|f15 text
+@1,1
 = f	ls=2	:e co*.h\r
 |#ifndef CODE_H
 |int compute(int column);

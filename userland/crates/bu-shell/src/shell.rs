@@ -1167,18 +1167,26 @@ impl Shell {
         if file.is_some() && file == self.trace_file {
             return;
         }
-        let open = |file: &i32| *file >= 0 && bu_sys::shell::access(*file).is_ok();
-        let file = file.filter(open);
-        if let (Some(value), None) = (value, file) {
-            let name = [b"BASH_XTRACEFD: ", value].concat();
-            self.error_about(&name, "invalid value for trace file descriptor");
-            return;
+        if let Some(value) = value {
+            let wrong = match file.map(bu_sys::shell::access) {
+                Some(Ok((_, false))) => Some("cannot open as FILE"),
+                Some(Ok(_)) if file.is_some_and(|file| self.unusable(file).is_ok()) => None,
+                _ => Some("invalid value for trace file descriptor"),
+            };
+            if let Some(wrong) = wrong {
+                let name = [b"BASH_XTRACEFD: ", value].concat();
+                self.error_about(&name, wrong);
+                return;
+            }
         }
         // Standard error has a way of its own.
         let new = file.filter(|file| *file != 2);
-        // bash(1): the old one is closed.
+        // bash(1): the old one is closed. The script may have done that, and the number is then
+        // free, or by now one of the shell's own.
         if let Some(old) = std::mem::replace(&mut self.trace_file, new) {
-            bu_sys::shell::close(old);
+            if self.unusable(old).is_ok() {
+                bu_sys::shell::close(old);
+            }
         }
     }
 

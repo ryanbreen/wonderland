@@ -84,11 +84,8 @@ pub fn advise(fd: i32, offset: i64, length: i64, advice: i32) -> io::Result<()> 
     }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
-        extern "C" {
-            fn posix_fadvise(fd: i32, offset: i64, length: i64, advice: i32) -> i32;
-        }
-        // SAFETY: the advice interface takes scalars and returns an errno directly.
-        let e = unsafe { posix_fadvise(fd, offset, length, advice) };
+        // It returns an errno directly.
+        let e = crate::numbers::posix_fadvise(fd, offset, length, advice);
         if e != 0 {
             return Err(io::Error::from_raw_os_error(e));
         }

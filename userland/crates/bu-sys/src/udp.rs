@@ -1,26 +1,15 @@
 //! Options of UDP sockets that QUIC and tracepath need and the standard library
 //! lacks.
-use std::{io, net::UdpSocket, os::fd::AsRawFd};
+use crate::socket::set_bytes;
+use std::{io, net::UdpSocket, os::fd::AsFd};
 
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod trouble;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub use trouble::{trouble, watch, Trouble};
 
-// SAFETY: setsockopt(2) takes a descriptor, a level, an option name, and a
-// pointer to the option's len bytes, which it only reads.
-unsafe extern "C" {
-    fn setsockopt(fd: i32, level: i32, opt: i32, ptr: *const std::ffi::c_void, len: u32) -> i32;
-}
 fn set(socket: &UdpSocket, (level, option, value): (i32, i32, i32)) -> io::Result<()> {
-    let value = &raw const value;
-    // SAFETY: the socket is open, and the option is one of those below, which
-    // all take an int that lives until the call returns.
-    if unsafe { setsockopt(socket.as_raw_fd(), level, option, value.cast(), 4) } == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
+    set_bytes(socket.as_fd(), level, option, &value.to_ne_bytes())
 }
 
 const LINUX: bool = cfg!(any(target_os = "linux", target_os = "breenix"));

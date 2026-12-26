@@ -6,9 +6,8 @@ pub(super) fn unsupported<T>() -> io::Result<T> {
     Err(io::ErrorKind::Unsupported.into())
 }
 pub(super) fn refuse_spawn(cmd: &mut Command) {
-    // SAFETY: the callback returns a constant error kind, so it neither
-    // allocates nor takes a lock after the fork. Std has no safe hook
-    // between fork and exec.
+    // SAFETY: the callback returns a constant error kind, so it neither allocates nor takes a
+    // lock after the fork.
     unsafe {
         cmd.pre_exec(unsupported);
     }

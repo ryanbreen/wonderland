@@ -11,9 +11,8 @@
 pub fn sha1(state: &mut [u32; 5], k: &[u32; 4], blocks: &[u8]) -> bool {
     #[cfg(target_arch = "aarch64")]
     if std::arch::is_aarch64_feature_detected!("sha2") {
-        // SAFETY: arm::sha1 is safe code whose one requirement is the
-        // feature detected above, which covers SHA-1 too. Core has no safe
-        // way to reach these instructions.
+        // SAFETY: arm::sha1 is safe code whose one requirement is the feature detected above,
+        // which covers SHA-1 too.
         unsafe { arm::sha1(state, k, blocks) };
         return true;
     }

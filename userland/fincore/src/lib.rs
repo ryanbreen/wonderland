@@ -145,7 +145,7 @@ fn report(parsed: &Parsed, mut columns: Vec<Column>) -> io::Result<u8> {
                 if !matches!(e.kind(), io::ErrorKind::Unsupported) {
                     complain("failed to do cachestat", name, &e);
                 }
-                match bu_sys::resident_pages(&file, known.len(), page) {
+                match bu_sys::resident_pages(&file, known.len()) {
                     Ok(pages) => (pages, None),
                     Err(e) => {
                         complain("failed to do mincore", name, &e);

@@ -8,11 +8,11 @@
 //! meanings, so the caller must name a tunnel, or a tunnel driver's base
 //! device. Breenix has no tunnel drivers: there a change gets EOPNOTSUPP, and
 //! a name it does not know ENODEV. macOS and FreeBSD answer ENOSYS.
-use crate::calls::{call, ioctl, number};
+use crate::calls::{call, descriptor, ioctl, number};
 use std::{
     io,
     net::Ipv4Addr,
-    os::fd::{AsFd, FromRawFd, OwnedFd},
+    os::fd::AsFd,
 };
 
 /// GRE header flags, in host byte order: a checksum, a key, and a sequence
@@ -141,10 +141,8 @@ fn request(device: &str, tunnel: &Tunnel, request: usize) -> io::Result<Tunnel> 
     let name = interface(device)?;
     let mut record = tunnel.encode()?;
     // AF_INET, SOCK_DGRAM, and SOCK_CLOEXEC of the libc crate.
-    // SAFETY: socket(2) takes three integers.
-    let fd = unsafe { call(number::SOCKET, [2, 2 | 0x80000, 0, 0, 0, 0]) }?;
-    // SAFETY: the call returned this new descriptor, so nothing else owns it.
-    let socket = unsafe { OwnedFd::from_raw_fd(fd as i32) };
+    // SAFETY: socket(2) takes three integers, and returns a new descriptor.
+    let socket = unsafe { descriptor(call(number::SOCKET, [2, 2 | 0x80000, 0, 0, 0, 0])) }?;
     let mut ifreq = Request { name, data: &mut record, rest: [0; 2] };
     // SAFETY: a tunnel driver reads and writes the 52-byte record that the
     // live ifreq points to, and the kernel writes at most the 40 bytes of the

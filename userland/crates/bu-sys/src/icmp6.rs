@@ -4,20 +4,18 @@
 //! message without its IPv6 header. Linux keeps the errors of a socket's own
 //! packets in a queue of their own (ipv6(7), IPV6_RECVERR). macOS and FreeBSD
 //! have no such queue, so an error is one more message to read.
+use crate::numbers::open_socket;
+use crate::socket::{set_bytes, set_local};
 use crate::tcp::{Address, IPV6};
 use std::{
     io,
     net::{Ipv6Addr, SocketAddr, SocketAddrV6, UdpSocket},
-    os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd},
+    os::fd::{AsFd, AsRawFd, BorrowedFd},
     time::{Duration, SystemTime},
 };
 
-// SAFETY: the signatures follow socket(2), bind(2), setsockopt(2), and
-// recvmsg(2), with the address and the option passed as bytes.
+// SAFETY: the signature follows recvmsg(2).
 unsafe extern "C" {
-    fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
-    fn bind(fd: i32, addr: *const u8, len: u32) -> i32;
-    fn setsockopt(fd: i32, level: i32, option: i32, value: *const std::ffi::c_void, len: u32) -> i32;
     pub(crate) fn recvmsg(fd: i32, message: *mut Header, flags: i32) -> isize;
 }
 
@@ -127,14 +125,6 @@ pub(crate) struct Header {
     pub flags: i32,
 }
 
-fn checked(status: i32) -> io::Result<()> {
-    if status < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
-}
-
 /// An ICMPv6 error about a packet this socket sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Trouble {
@@ -178,13 +168,8 @@ impl Socket {
     /// error comes with the kind that was refused last: true for raw.
     pub fn open(raw: bool) -> Result<Self, (io::Error, bool)> {
         let create = |raw: bool| {
-            // SAFETY: socket takes three integers.
-            let fd = unsafe { socket(IPV6.into(), if raw { 3 } else { 2 }, IPPROTO_ICMPV6) };
-            if fd < 0 {
-                return Err((io::Error::last_os_error(), raw));
-            }
-            // SAFETY: the descriptor is fresh, and it takes datagram calls.
-            let socket = unsafe { UdpSocket::from_raw_fd(fd) };
+            let socket = open_socket(IPV6.into(), if raw { 3 } else { 2 }, IPPROTO_ICMPV6);
+            let socket = UdpSocket::from(socket.map_err(|error| (error, raw))?);
             socket.set_nonblocking(true).map_err(|error| (error, raw))?;
             Ok(Self { socket, raw })
         };
@@ -203,10 +188,7 @@ impl Socket {
     }
 
     fn write_option(&self, (level, option): (i32, i32), value: &[u8]) -> io::Result<()> {
-        // SAFETY: the option reads value.len() live bytes during this call.
-        checked(unsafe {
-            setsockopt(self.socket.as_raw_fd(), level, option, value.as_ptr().cast(), value.len() as u32)
-        })
+        set_bytes(self.socket.as_fd(), level, option, value)
     }
 
     pub fn set(&self, setting: Setting, value: i32) -> io::Result<()> {
@@ -233,9 +215,7 @@ impl Socket {
     /// Bind the source address. The port is the echo identifier that an echo
     /// socket is to use, or 0 for one that the kernel picks.
     pub fn bind(&self, local: SocketAddrV6) -> io::Result<()> {
-        let address = Address::of(SocketAddr::V6(local));
-        // SAFETY: bind reads the 28 live bytes of the socket address.
-        checked(unsafe { bind(self.socket.as_raw_fd(), address.0.as_ptr(), 28) })
+        set_local(self.socket.as_fd(), SocketAddr::V6(local))
     }
 
     pub fn connect(&self, target: SocketAddrV6) -> io::Result<()> {
@@ -380,8 +360,7 @@ fn bind_device(socket: &UdpSocket, name: &[u8], index: u32) -> io::Result<()> {
     } else {
         return Err(io::ErrorKind::Unsupported.into());
     };
-    // SAFETY: the option reads value.len() live bytes during this call.
-    checked(unsafe { setsockopt(socket.as_raw_fd(), level, option, value.as_ptr().cast(), value.len() as u32) })
+    set_bytes(socket.as_fd(), level, option, &value)
 }
 
 /// The address this host would send from to reach the target, found by

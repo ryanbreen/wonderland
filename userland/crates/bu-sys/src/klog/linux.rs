@@ -11,12 +11,11 @@ mod c {
     extern "C" {
         pub fn klogctl(action: i32, buf: *mut u8, len: i32) -> i32;
         pub fn adjtimex(tx: *mut i64) -> i32;
-        pub fn lseek(fd: i32, offset: i64, whence: i32) -> i64;
         pub fn ioctl(fd: i32, request: usize, ...) -> i32;
         pub fn syscall(number: i64, ...) -> i64;
     }
 }
-use c::{ioctl, klogctl, lseek, syscall};
+use c::{ioctl, klogctl, syscall};
 
 // Linux system call numbers from its published per-architecture tables.
 #[cfg(target_arch = "aarch64")]
@@ -61,19 +60,18 @@ fn result(value: i64) -> Result<u64> {
 
 /// klogctl(3). Only the read actions 2 to 4 dereference the buffer, and mod.rs
 /// passes them `len == buf.len()`. The others ignore the pointer.
-pub fn syslog(action: u64, buf: &mut [u8], len: usize) -> Result<usize> {
+pub fn syslog(action: i32, buf: &mut [u8], len: usize) -> Result<usize> {
     if matches!(action, 2..=4) && len > buf.len() {
         return Err(ErrorKind::InvalidInput.into());
     }
     let len = i32::try_from(len).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
     // SAFETY: a read action writes at most len bytes, which the check above
     // keeps within the exclusive slice; other actions ignore the pointer.
-    result(unsafe { klogctl(action as i32, buf.as_mut_ptr(), len) }.into()).map(|n| n as usize)
+    result(unsafe { klogctl(action, buf.as_mut_ptr(), len) }.into()).map(|n| n as usize)
 }
 
 pub fn seek(fd: BorrowedFd<'_>, whence: i32) -> Result<()> {
-    // SAFETY: lseek takes scalar arguments.
-    result(unsafe { lseek(fd.as_raw_fd(), 0, whence) }).map(|_| ())
+    result(crate::numbers::lseek(fd.as_raw_fd(), 0, whence)).map(|_| ())
 }
 
 pub fn adjtimex(tx: &mut [i64; 26]) -> Result<i32> {

@@ -4,13 +4,13 @@
 //!
 //! The constants are the rust-lang libc crate's `PR_*`, `SECCOMP_*`, and
 //! `SYS_*` bindings. A host without a call answers ENOSYS.
-use crate::calls::{call, number, shared};
+use crate::calls::{call, descriptor, number, shared};
 use std::{
     ffi::{CStr, CString, OsStr, OsString},
     fs::File,
     io,
     os::{
-        fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+        fd::{AsRawFd, BorrowedFd, OwnedFd},
         unix::{ffi::OsStrExt, process::CommandExt},
     },
     process::Command,
@@ -38,8 +38,8 @@ const ENOSYS: i32 = if cfg!(any(target_os = "linux", target_os = "breenix")) { 3
 
 /// A prctl(2) operation whose arguments are all integers.
 fn attribute(operation: usize, a: usize, b: usize) -> io::Result<i32> {
-    // SAFETY: each operation passed here takes integers alone, and the unused
-    // arguments are zero, as prctl(2) requires. Std has no prctl.
+    // SAFETY: each operation passed here takes integers alone, and the unused arguments
+    // are zero, as prctl(2) requires.
     unsafe { call(number::PRCTL, [operation, a, b, 0, 0, 0]) }.map(|value| value as i32)
 }
 
@@ -108,8 +108,8 @@ pub fn ids(group: bool) -> io::Result<[u32; 3]> {
     let [real, effective, saved] = &mut ids;
     let args = [real as *mut u32 as usize, effective as *mut u32 as usize, saved as *mut u32 as usize, 0, 0, 0];
     let number = if group { number::GETRESGID } else { number::GETRESUID };
-    // SAFETY: getresuid(2) and getresgid(2) write one ID to each of three
-    // distinct live locals. Std does not report the IDs.
+    // SAFETY: getresuid(2) and getresgid(2) write one ID to each of three distinct live
+    // locals.
     unsafe { call(number, args) }?;
     Ok(ids)
 }
@@ -214,9 +214,8 @@ pub fn filter_system_calls(program: &[Instruction]) -> io::Result<()> {
     let len = u16::try_from(program.len()).map_err(|_| io::Error::from_raw_os_error(22))?;
     let record = Program { len, filter: program.as_ptr() };
     let program = &record as *const Program as usize;
-    // SAFETY: the call reads the live record and the `len` instructions it
-    // points to. The filter only makes later system calls fail, which every
-    // caller in this program handles as an error.
+    // SAFETY: the record is live, with the `len` instructions that it points to. The filter
+    // only makes later system calls fail.
     let result = unsafe { call(number::SECCOMP, [SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, program, 0, 0, 0]) };
     match result {
         Err(e) if e.kind() == io::ErrorKind::Unsupported || e.raw_os_error() == Some(ENOSYS) => {
@@ -358,10 +357,8 @@ pub fn exec_alone(
                 pair(2),
                 pair(4),
             ];
-            // SAFETY: execve(2) only reads the terminated path and two arrays
-            // of pointers to terminated strings that end with a null pointer.
-            // All of them outlive the call. The kernel does not read the other
-            // three arguments as addresses.
+            // SAFETY: the path and both lists outlive the call, and the lists end in a null
+            // pointer. The other three numbers are not read.
             unsafe { call(number::EXECVE, call_args) }.map(drop)
         };
         match run(&path, &args) {
@@ -369,8 +366,8 @@ pub fn exec_alone(
             result => result,
         }
     };
-    // SAFETY: `exec` below calls this in this process and not in a forked
-    // child, so it may allocate. Std cannot pass the key.
+    // SAFETY: `exec` below calls this in this process and not in a forked child, so it may
+    // allocate.
     unsafe { command.pre_exec(start) };
     command.exec()
 }
@@ -425,11 +422,8 @@ impl Ruleset {
         // struct landlock_ruleset_attr, whose first field is
         // handled_access_fs. The size says where the caller's fields end.
         let args = [&handled as *const u64 as usize, 8, 0, 0, 0, 0];
-        // SAFETY: the call reads the live 8-byte record.
-        let fd = unsafe { call(shared::LANDLOCK_CREATE_RULESET, args) }?;
-        // SAFETY: the call returned this new descriptor, so nothing else owns
-        // it.
-        Ok(Self(unsafe { OwnedFd::from_raw_fd(fd as i32) }))
+        // SAFETY: the call reads the live 8-byte record, and returns a new descriptor.
+        unsafe { descriptor(call(shared::LANDLOCK_CREATE_RULESET, args)) }.map(Self)
     }
 
     /// Allow these accesses beneath an open directory, or on an open file:
@@ -470,6 +464,16 @@ mod tests {
     #[test]
     fn a_program_that_runs_alone_starts_no_other() {
         use crate::shell::{fork, wait, Fork};
+        // Only a process with one thread may fork, so this test runs itself again as one.
+        const ALONE: &str = "--test-threads=1";
+        if !std::env::args().any(|arg| arg == ALONE) {
+            let name = "privilege::tests::a_program_that_runs_alone_starts_no_other";
+            let mut again = Command::new(std::env::current_exe().unwrap());
+            let result = again.args([name, "--exact", ALONE]).output().unwrap();
+            let text = String::from_utf8_lossy(&result.stdout);
+            assert!(result.status.success() && text.contains("1 passed"), "{text}");
+            return;
+        }
         let status = |script: &str| {
             let words = ["sh", "-c", script].map(OsStr::new);
             match fork().unwrap() {

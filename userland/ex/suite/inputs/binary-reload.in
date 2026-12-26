@@ -1,0 +1,13 @@
+set bin
+!printf 'x\r\ny\351\r\n\032' >dos
+e! dos
+w! one
+!printf 'z\r\n\351\r\n\032' >dos
+e! ++enc=latin1
+w! two
+e!
+!printf '\r\n\303\r\n\032' >dos
+set ar
+checktime
+w! three
+q!

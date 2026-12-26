@@ -50,6 +50,19 @@ pub fn rest<T>(run: impl FnOnce(bool) -> T) -> T {
     result
 }
 
+/// Wait some milliseconds, or until Ctrl-C.
+pub fn sleep(time: u64) {
+    const STEP: Duration = Duration::from_millis(20);
+    let (start, time) = (Instant::now(), Duration::from_millis(time));
+    while !interrupted() {
+        let left = time.saturating_sub(start.elapsed());
+        if left.is_zero() {
+            break;
+        }
+        std::thread::sleep(left.min(STEP));
+    }
+}
+
 /// Whether a signal asks the editor to stop what it does.
 pub fn interrupted() -> bool {
     if matches!(WORK.get(), Work::Short(end) if end <= Instant::now()) {
