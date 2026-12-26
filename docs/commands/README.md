@@ -780,7 +780,7 @@ DNS lookups.
 
 ### NTPsec
 
-- [`ntpd`](ntpd.md): Synchronize the system clock with NTPv4 servers
+- [`ntpd`](ntpd.md): Keep the system clock right with NTP servers, and give the time to others
 
 ### rdate
 

@@ -147,7 +147,7 @@ own	lscpu	extended parse json-parse json cache missing-root-extended missing-roo
 own	lsipc	segment queue semaphore-set
 own	lsirq	order pairs
 own	mpstat	usage
-own	ntpd	minsane foreground
+own	ntpd	clock ignored options
 own	openvt	switch-wait first occupied force-exec user-root bad-byte
 own	patch	ed
 own	pgrep	namespace environment

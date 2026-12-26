@@ -29,7 +29,7 @@ the [status](../README.md#status).
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 121 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 122 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -267,7 +267,7 @@ written by hand.
 | `lsipc` | util-linux 2.41.5 | 10 | `segment queue semaphore-set` |
 | `lsirq` | util-linux 2.41.5 | 2 | `order pairs` |
 | `mpstat` | sysstat 12.7.5 | 4 | `usage` |
-| `ntpd` | NTPsec 1.2.3 | 3 | `minsane foreground` |
+| `ntpd` | NTPsec 1.2.3 | 3 | `clock ignored options` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
 | `patch` | GNU patch 2.8 | 174 | `ed` |
 | `pgrep` | procps 4.0.4 | 13 | `namespace environment` |
