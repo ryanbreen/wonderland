@@ -164,7 +164,7 @@ pub fn renew(
     mut ask: impl FnMut(&[u8]) -> Result<session::Secret, input::Stop>,
 ) -> Result<(), input::Stop> {
     let mut stopped = None;
-    let renewed = bu_shadow::renew(name, &mut |prompt| {
+    let renewed = bu_shadow::renew(name, false, &mut |prompt| {
         ask(prompt.as_bytes()).map_err(|stop| stopped = Some(stop))
     });
     match stopped {

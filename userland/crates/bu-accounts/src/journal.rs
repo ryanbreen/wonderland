@@ -294,9 +294,10 @@ fn supplant(dir: &Path, path: &Path) -> Result<()> {
 
 /// The same on a file system that cannot exchange two names. The lock is away for a
 /// moment. No program that takes .pwd.lock can use that, as this process has it, and
-/// a program without it finds its own lock here and gets it back.
+/// a program without it finds its own lock here and gets it back. The file has a name
+/// of its own, by which `give_back` knows what is missing after the loss of this process.
 fn supplant_stepwise(dir: &Path, path: &Path) -> Result<()> {
-    let old = displaced(dir, path);
+    let old = away(dir, path);
     let marker = dir.join(PID);
     let failed = |e| format!("cannot replace lock {}: {}", path.display(), failure(e));
     fs::rename(path, &old).map_err(failed)?;
@@ -314,10 +315,26 @@ fn displaced(dir: &Path, path: &Path) -> PathBuf {
     dir.join(name)
 }
 
+/// Where it is while its place is empty.
+fn away(dir: &Path, path: &Path) -> PathBuf {
+    let mut name = OsString::from(format!("{STALE}away-"));
+    name.push(path.file_name().unwrap_or_default());
+    dir.join(name)
+}
+
 /// Put a displaced lock back in the place of the PID file, unless its program is
 /// gone. When another file is there, or none, that program has let go of the lock
 /// already. The answer is whether the lock is back.
 fn give_back(dir: &Path, path: &Path, marker: &fs::Metadata, hook: Hook) -> Result<bool> {
+    // Here nobody can tell whether the program let go of its lock while that was away.
+    // Until the program ends, the lock counts.
+    let gone = away(dir, path);
+    if lookup(&gone, hook)?.is_some() && held(&gone, path).is_err() && lookup(path, hook)?.is_none() {
+        hook("rename")
+            .and_then(|()| fs::hard_link(&gone, path))
+            .map_err(failure)?;
+        return Ok(true);
+    }
     let old = displaced(dir, path);
     if lookup(&old, hook)?.is_none()
         || linked(&old, marker, hook)?
@@ -868,21 +885,23 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    /// The loss of the writer between the two exchanges leaves the live lock of
-    /// another program in the journal.
+    /// The loss of the writer between the two exchanges, or while the place of the
+    /// lock is empty, leaves the live lock of another program in the journal.
     #[test]
     fn a_displaced_lock_goes_back_after_the_loss_of_the_writer() {
         let root = std::env::temp_dir().join(format!("bu-accounts-lost-{}", std::process::id()));
         let (etc, dir) = (root.join("etc"), root.join("etc/.account-edit-2147483646"));
-        for (holder, kept) in [("1", true), ("2147483645", false)] {
+        let lost = [("1", true), ("2147483645", false)];
+        for (exchanged, (holder, kept)) in lost.map(|lost| [(true, lost), (false, lost)]).into_iter().flatten() {
             fs::create_dir_all(&dir).unwrap();
             fs::write(dir.join(EDITING), "").unwrap();
             fs::write(dir.join(PID), "2147483646").unwrap();
             // The first lock is taken, and the second was being taken.
-            for name in &LOCKS[..2] {
+            for name in &LOCKS[..if exchanged { 2 } else { 1 }] {
                 fs::hard_link(dir.join(PID), etc.join(name)).unwrap();
             }
-            fs::write(displaced(&dir, &etc.join(LOCKS[1])), holder).unwrap();
+            let place = if exchanged { displaced } else { away };
+            fs::write(place(&dir, &etc.join(LOCKS[1])), holder).unwrap();
             reclaim(&root, &mut no_hook).unwrap();
             assert!(!dir.exists() && !etc.join(LOCKS[0]).exists());
             let lock = fs::read(etc.join(LOCKS[1]));

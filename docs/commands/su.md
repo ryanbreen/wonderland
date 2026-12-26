@@ -10,6 +10,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 18 of its [19 
 
 > [!NOTE]
 > **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
+>
+> **Limits:** The limits of `/etc/security/limits.conf` do not take effect, nor do the other settings below `/etc/security`. A session has the limits of its caller.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
@@ -44,7 +46,7 @@ A command from `-c` runs in a session of its own, without a terminal to send inp
 
 su checks passwords hashed with SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, or the NT hash in every build. Only a Linux build that is not static also checks the yescrypt (`$y$`) that Debian's passwd writes, with the system's libcrypt. With any other hash, su says that it cannot check the password, starts nothing, and records why. [passwd(5)](passwd.5.md) says more.
 
-An expired or inactive account is refused, also when root asks. su says so after the right password, and not before. When the password of USER is due for a change, su asks for the current one and for a new one before it starts anything, also when root asks, as Debian's su does. It warns in the days before that.
+An expired or inactive account is refused, also when root asks. su says so after the right password, and not before. When the password of USER is due for a change, su asks for the current one and for a new one before it starts anything, also when root asks, as Debian's su does. An account without a password gets none this way: only root can set the first one, with passwd. Debian's su lets the next caller choose it. su warns in the days before a change is due.
 
 A refusal is recorded before the delay, so ending su does not hide it.
 
@@ -112,8 +114,8 @@ The status of the shell or command, 128 plus the signal number if a signal ended
 - **`/var/log/auth.log`**\
   One record for each session and each refusal. A missing file is created with mode 0640. A session whose record cannot be written does not start.
 
-- **`/etc/default/locale`**\
-  Variables that su gives the shell or command, such as `LANG=en_US.UTF-8`, a line for each. They count for more than the caller's. runuser does not read this file.
+- **`/etc/environment`**, **`/etc/default/locale`**\
+  Variables that su gives the shell or command, such as `LANG=en_US.UTF-8`, a line for each. The second file counts for more than the first, and both for more than the caller and than what su itself sets, PATH and HOME too, but not MAIL. A # starts a comment, and a backslash at the end of a line joins it with the next. Blanks at the end of a line do not count, which the original keeps. runuser does not read these files.
 
 ## Where it works
 

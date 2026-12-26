@@ -104,7 +104,7 @@ One record for each change of the live accounts, and for each that fails. A miss
 .B 12
 The account has its new IDs, but some of its files still have the old ones, for example because they are immutable, or because the home is a link itself. usermod names the first ten, and all others have changed. It is also the status of -m when the new home already exists, or when the home cannot be moved. Then nothing changes, where the original gives the account the new home and leaves the files in the old one.
 .SH LIMITS
-The user must have no running process while the name, the user ID, or the home really changes. usermod names one that it finds, after it has checked the rest of the request, and its exit status is 8.
+The user must have no running process while the name, the user ID, or the home really changes, or with \-V or \-W. usermod names one that it finds, after it has checked the rest of the request, and its exit status is 8.
 .PP
 The owner of files changes only in a home directory that belongs to the user. Links above it are followed, and those in it are not. If the home is a link itself, nothing in it changes, as in the original. Files elsewhere keep the old ID, and find(1) finds them with -nouser. For -m, every directory above the old home and the new one must belong to root, and only root may be able to write to it. A link there is followed if it belongs to root, and below the DIR of -R and -P it leads below DIR. The original also moves a home elsewhere, for example below /dev/shm.
 .PP

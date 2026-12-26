@@ -142,8 +142,8 @@ pub fn login_env(
 }
 
 /// Put the variables that the system gives each session in place of the caller's.
-pub fn add_system_variables(env: &mut Env) {
-    let system = session::system_variables().into_iter();
+pub fn add_system_variables(env: &mut Env, account: &Account) {
+    let system = session::system_variables(&account.name).into_iter();
     env.extend(system.map(|(name, value)| (name.into(), value.into())));
 }
 

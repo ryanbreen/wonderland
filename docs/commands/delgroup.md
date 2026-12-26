@@ -8,13 +8,20 @@ Compared with **adduser 3.152**, the version in Debian 13, in all of its [4 test
 
 [Where it works](#where-it-works) says how the systems differ.
 
+## Examples
+
+```sh
+delgroup --only-if-empty printers
+```
+
 ## Usage
 
 ```
 delgroup [OPTION]... GROUP
+delgroup [OPTION]... USER GROUP
 ```
 
-delgroup removes GROUP from the group files. The exit values are those of [deluser(8)](deluser.md).
+delgroup removes GROUP from the group files, or USER from the group. The exit values are those of [deluser(8)](deluser.md).
 
 ## Options
 
@@ -22,9 +29,21 @@ delgroup removes GROUP from the group files. The exit values are those of [delus
   Remove only a system group, and accept that it does not exist.
 
 - **`--only-if-empty`**\
-  Keep a group that has members.
+  Keep a group that has members. `ONLY_IF_EMPTY` in [deluser.conf(5)](deluser.conf.5.md) does that too.
 
-- **`--quiet`**, **`--verbose`**, **`--debug`**, **`--group`**, **`--remove-home`**\
+- **`--conf FILE`**\
+  Read the settings from this file and not from `/etc/adduser.conf` and `/etc/deluser.conf`. Only the last `--conf` counts.
+
+- **`-q`**, **`--quiet`**\
+  Print warnings and errors only, which is the default.
+
+- **`--verbose`**, **`--debug`**\
+  Say on standard output what is done as well. The two show the same.
+
+- **`--stdoutmsglevel LEVEL`**, **`--stderrmsglevel LEVEL`**, **`--logmsglevel LEVEL`**\
+  The least level of the messages that go to standard output, standard error, or the system log: trace, debug, info, warn, err, or fatal. See [adduser.conf(5)](adduser.conf.5.md).
+
+- **`--group`**, **`--remove-home`**, **`--remove-all-files`**, **`--backup`**, **`--backup-to DIR`**, **`--backup-suffix SUFFIX`**\
   Accepted without effect.
 
 - **`-R`**, **`--root DIR`**\
@@ -33,7 +52,7 @@ delgroup removes GROUP from the group files. The exit values are those of [delus
 - **`-h`**, **`--help`**\
   Show this help and exit.
 
-- **`--version`**\
+- **`-v`**, **`--version`**\
   Show version information and exit.
 
 ## Where it works

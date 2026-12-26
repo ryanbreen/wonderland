@@ -247,14 +247,22 @@ impl Db {
         }
     }
     /// A database's new bytes: its records, and the other lines in their places.
-    /// Those behind a record that is gone go to the end.
-    pub(super) fn bytes(&self, rows: &Table, name: &str) -> Vec<u8> {
+    /// Those behind a record of `before` that is gone stay behind the one before it.
+    pub(super) fn bytes(&self, before: &Table, rows: &Table, name: &str) -> Vec<u8> {
         let Some(kept) = self.kept.get(name).filter(|kept| !kept.is_empty()) else {
             return encode(rows);
         };
-        let mut behind: BTreeMap<&[u8], Vec<&[u8]>> = BTreeMap::new();
+        let names: HashSet<_> = rows.iter().map(|row| &row[0][..]).collect();
+        let place = |after: &[u8]| {
+            let Some(at) = index(before, after).filter(|_| !names.contains(after)) else {
+                return after.to_vec();
+            };
+            let left = before[..at].iter().rev().find(|row| names.contains(&row[0][..]));
+            left.map(|row| row[0].clone()).unwrap_or_default()
+        };
+        let mut behind: BTreeMap<Vec<u8>, Vec<&[u8]>> = BTreeMap::new();
         for other in kept {
-            behind.entry(&other.after).or_default().push(&other.line);
+            behind.entry(place(&other.after)).or_default().push(&other.line);
         }
         let mut out = Vec::new();
         let mut put = |lines: Vec<&[u8]>| {
@@ -268,11 +276,7 @@ impl Db {
             put(vec![&row.join(&b':')]);
             put(behind.remove(&row[0][..]).unwrap_or_default());
         }
-        for other in kept {
-            if behind.contains_key(&other.after[..]) {
-                put(vec![&other.line]);
-            }
-        }
+        put(behind.into_values().flatten().collect());
         out
     }
     /// Whether the change from `old` can be written.
@@ -326,10 +330,14 @@ impl Db {
         let secrets = self.secrets.iter().flatten();
         let group = self.groups.iter().find(|g| lists(g, 3));
         if let Some(group) = group.or_else(|| secrets.into_iter().find(|g| lists(g, 2))) {
+            let known = index(&self.groups, &group[0]).is_some();
             let (group, name) = (shown(&group[0]), shown(name));
+            let remedy = match known {
+                true => format!("groupmems -g '{group}' -d '{name}' takes the name out"),
+                false => "only gshadow has that group, and grpconv takes it out".into(),
+            };
             return Err(Kind::Exists.with(format!(
-                "group '{group}' still names '{name}', and the account would get its rights; \
-                 groupmems -g '{group}' -d '{name}' takes the name out"
+                "group '{group}' still names '{name}', and the account would get its rights; {remedy}"
             )));
         }
         Ok(())
@@ -397,7 +405,7 @@ impl Db {
         let mut queue = |name, mode, before: &Table, after: &Table| -> Result<()> {
             if before != after || old.kept.get(name) != self.kept.get(name) {
                 let original = read(root, name, mode)?.ok_or("missing original database")?;
-                writes.push((name, mode, self.bytes(after, name), original))
+                writes.push((name, mode, self.bytes(before, after, name), original))
             }
             Ok(())
         };

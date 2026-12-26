@@ -15,6 +15,8 @@ mod groups;
 mod locks;
 mod logins;
 pub(crate) mod passwords;
+mod policy;
+mod sweep;
 pub(super) use locks::locked;
 mod porttime;
 pub(super) mod profile;
@@ -121,10 +123,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         return logins::run(&root_path(a)?, a);
     }
     if !offline && effective != 0 {
-        return Err(match tool {
-            "adduser" => deluser::not_root("add"),
-            _ => denied(tool),
-        });
+        return Err(denied(tool));
     }
     let root = root_path(a)?;
     let live = is_live(&root)?;
@@ -194,14 +193,12 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
                     .ok_or("unknown group")?[0]
             }
         },
-        "adduser" => adduser::label(a)?,
         _ => one(a)?,
     };
     let label = &label.to_vec()[..];
     // No terminal, pipe input, or password derivation under the write lock.
     let mut action = || {
         let mut homes = None;
-        let mut files = edit::Files::default();
         match tool {
             "passwd" => {
                 passwords::change(&root, &mut db, a, uid, label)?;
@@ -214,8 +211,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
             "newusers" => homes = Some(batch::users(&root, &mut db, a)?),
             "groupmems" => batch::membership(&mut db, a, label)?,
             "chsh" | "chfn" => profile::change(&root, &mut db, tool, a, uid, label)?,
-            "gpasswd" => groups::manage(&mut db, a, uid, label)?,
-            "adduser" => files = adduser::prepare(&mut db, a, label)?,
+            "gpasswd" => groups::manage(&root, &mut db, a, uid, label)?,
             _ => return Err("unknown account operation".into()),
         }
         // Another program's lock stops passwd also when the entry is as asked.
@@ -225,18 +221,15 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         }
         guarded(&root, &old, |_| {
             db.check(&old)?;
-            let made = match tool {
-                "adduser" => adduser::create(&root, &db, a, label, &files)?,
-                _ => match homes {
-                    Some(homes) => batch::homes(&root, &db, homes)?,
-                    None => ac::Made::default(),
-                },
+            let made = match homes {
+                Some(homes) => batch::homes(&root, &db, homes)?,
+                None => ac::Made::default(),
             };
             if old != db {
                 publish(&root, &old, &db)?;
             }
             made.keep();
-            files.after(&root, tool)
+            Ok(())
         })
     };
     let result = action();
@@ -267,15 +260,21 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
 
 /// Have the owner of an account choose a new password, during a login for which the
 /// old one is too old. A change of the entry in the meantime fails the update. `ask`
-/// shows a prompt and gives the answer, or nothing if there is none.
-pub fn renew(login: &str, ask: &mut dyn FnMut(&str) -> std::result::Result<Secret, ()>) -> ac::Result<()> {
+/// shows a prompt and gives the answer, or nothing if there is none. With `quiet`,
+/// for a caller that serves somebody without a terminal, nothing goes to its own
+/// output, and the error is the last reason. The log gets its record either way.
+pub fn renew(
+    login: &str,
+    quiet: bool,
+    ask: &mut dyn FnMut(&str) -> std::result::Result<Secret, ()>,
+) -> ac::Result<()> {
     let root = Path::new("/");
     trusted(root)?;
     let mask = bu_sys::replace_umask(0o077);
     let mut update = || {
         let mut before = snapshot(root)?;
         let mut db = before.clone();
-        renew_row(root, &mut db, login, &mut |prompt| ask(prompt).map_err(|()| Kind::Ended.with("")))?;
+        renew_row(root, &mut db, login, quiet, &mut |prompt| ask(prompt).map_err(|()| Kind::Ended.with("")))?;
         rebase(root, &mut before, &mut db, login.as_bytes())?;
         guarded(root, &before, |_| publish(root, &before, &db))
     };
@@ -285,11 +284,28 @@ pub fn renew(login: &str, ask: &mut dyn FnMut(&str) -> std::result::Result<Secre
     result.map_err(String::from)
 }
 
-fn renew_row(root: &Path, db: &mut Db, login: &str, ask: &mut dyn FnMut(&str) -> Result<Secret>) -> Result<()> {
+fn renew_row(
+    root: &Path,
+    db: &mut Db,
+    login: &str,
+    quiet: bool,
+    ask: &mut dyn FnMut(&str) -> Result<Secret>,
+) -> Result<()> {
     let c = edit::Defaults::load(root)?;
     let row = db.password(name(login.as_bytes())?, |user| undated(&c, user, b""))?;
-    db.passwords[row][1] = passwords::own(&db.passwords[row], false, ask)
-        .map_err(|_| Failure::from("Authentication token manipulation error"))?;
+    let mut last = String::from("Authentication token manipulation error");
+    let mut say = |why: &str| match quiet {
+        true => last = why.into(),
+        false => passwords::aloud(why),
+    };
+    let new = if db.passwords[row][1].is_empty() {
+        // Nobody has shown whose account it is, so the first one to come would have it.
+        say("The account has no password, and only root can give it one.");
+        Err(Failure::from(""))
+    } else {
+        passwords::own(&db.passwords[row], quiet, &mut say, ask)
+    };
+    db.passwords[row][1] = new.map_err(|_| Failure::from(last))?;
     db.passwords[row][2] = ac::today().to_string().into_bytes();
     Ok(())
 }

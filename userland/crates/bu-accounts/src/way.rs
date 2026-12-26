@@ -33,8 +33,11 @@ struct Way {
     below: Vec<Step>,
     /// Every directory on the way, also those that a link led away from.
     passed: Vec<Place>,
-    /// The owner of what is there, if it is no directory.
-    file: Option<u32>,
+    /// The place and the owner of what is there, if it is no directory.
+    file: Option<(PathBuf, u32)>,
+    /// Its path at each link on the way, before the link is followed. It starts below
+    /// the root.
+    names: Vec<PathBuf>,
     /// Whether only the writer (root on the live system, or the unprivileged
     /// owner of an offline prefix) can change the way. Every directory and
     /// every link on it then belongs to the writer.
@@ -55,11 +58,16 @@ impl Way {
             },
             below: vec![],
             file: None,
+            names: vec![],
             safe: true,
         })
     }
     fn end(&self) -> &Step {
         self.below.last().unwrap_or(&self.root)
+    }
+    /// A path without that of the root.
+    fn inner(&self, path: &Path) -> PathBuf {
+        path.strip_prefix(&self.root.path).unwrap_or(path).to_owned()
     }
     /// Whether it ends at the root directory, whatever name led there.
     fn at_root(&self) -> std::io::Result<bool> {
@@ -87,15 +95,18 @@ impl Way {
                     return Err(std::io::Error::from_raw_os_error(bu_sys::errno::ELOOP));
                 }
                 let target = PathBuf::from(OsString::from_vec(entry.read_link(LINK_SIZE)?));
+                let whole = [&name].into_iter().chain(names.iter().rev());
+                let whole = whole.fold(self.inner(&here.path), |path, name| path.join(name));
                 self.safe &= status.st_uid == writer;
                 if target.is_absolute() {
                     self.below.clear();
                 }
                 names.extend(steps(&target));
+                self.names.push(whole);
                 continue;
             }
             if names.is_empty() && !status.is_dir() {
-                self.file = Some(status.st_uid);
+                self.file = Some((here.path.join(&name), status.st_uid));
                 return Err(ErrorKind::NotADirectory.into());
             }
             let dir = entry.pin_directory_nofollow()?;
@@ -167,8 +178,8 @@ impl Home {
             let status = entry.status()?;
             let uid = if status.is_symlink() {
                 let mut target = Way::new(root)?;
-                match (target.walk(home), target.file) {
-                    (Err(_), Some(uid)) => uid,
+                match (target.walk(home), target.file.take()) {
+                    (Err(_), Some((_, uid))) => uid,
                     (found, _) => found.and_then(|()| target.end().dir.metadata())?.uid(),
                 }
             } else {
@@ -214,6 +225,39 @@ pub fn is_root(root: &Path, home: &Path) -> Result<bool> {
 /// why none is.
 pub fn reach_home(root: &Path, home: &Path) -> std::io::Result<()> {
     Way::new(root)?.walk(home)
+}
+
+/// The end of the way to a file or a directory.
+fn end(root: &Path, path: &Path) -> std::io::Result<(Way, PathBuf)> {
+    let mut way = Way::new(root)?;
+    match (way.walk(path), way.file.take()) {
+        (Err(_), Some((place, _))) => Ok((way, place)),
+        (found, _) => {
+            found?;
+            let place = way.end().path.clone();
+            Ok((way, place))
+        }
+    }
+}
+/// The place of a file or a directory of a tree, whose links lead below its root.
+pub fn below(root: &Path, path: &Path) -> std::io::Result<PathBuf> {
+    end(root, path).map(|(_, place)| place)
+}
+/// Where a path leads, and every name by which it gets there: the path itself, and what
+/// it becomes with each link that it goes through. All of them start below the root.
+/// Without a file at its end there is nothing.
+pub fn names(root: &Path, path: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
+    match end(root, path) {
+        Err(why) if absent(&why) => Ok(None),
+        found => {
+            let (way, place) = io(found)?;
+            let place = way.inner(&place);
+            let itself = path.strip_prefix("/").unwrap_or(path).components().collect();
+            let mut names = [itself].into_iter().chain(way.names).filter(|name| *name != place).collect::<Vec<_>>();
+            names.dedup();
+            Ok(Some((place, names)))
+        }
+    }
 }
 
 /// What is at the place of a home, or of a mailbox.
