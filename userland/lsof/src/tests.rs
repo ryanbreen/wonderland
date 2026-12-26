@@ -208,9 +208,15 @@ fn denied_descriptors_are_visible() {
     let fd = dir.join("fd");
     std::fs::set_permissions(&fd, std::fs::Permissions::from_mode(0o000)).unwrap();
     let (s, out, _) = check(&f.0, &[b"-p27"]);
+    let fields = check(&f.0, &[b"-p27", b"-Fft"]).1;
     std::fs::set_permissions(&fd, std::fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(s, 0);
-    assert!(out.windows(4).any(|w| w == b"NOFD"));
+    // 4.99.4 has no type for it in the fields.
+    let fields = String::from_utf8(fields).unwrap();
+    assert!(fields.ends_with("\nfNOFD\n"), "{fields}");
+    let row = String::from_utf8_lossy(&out).into_owned();
+    let row = row.lines().find(|row| row.contains("NOFD")).unwrap();
+    assert!(row.split_whitespace().nth(4) == Some("0000"), "{row}");
     assert!(out.windows(17).any(|w| w == b"Permission denied"));
 }
 
