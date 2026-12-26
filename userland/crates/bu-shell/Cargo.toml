@@ -10,6 +10,7 @@ bu-bytes = { path = "../bu-bytes" }
 bu-diag = { path = "../bu-diag" }
 bu-fmt = { path = "../bu-fmt" }
 bu-inet = { path = "../bu-inet" }
+bu-jobs = { path = "../bu-jobs" }
 bu-lines = { path = "../bu-lines" }
 bu-locale = { path = "../bu-locale" }
 bu-collate = { path = "../bu-collate" }
@@ -18,7 +19,6 @@ bu-prompt = { path = "../bu-prompt" }
 bu-regex = { path = "../bu-regex" }
 bu-screen = { path = "../bu-screen" }
 bu-sys = { path = "../bu-sys" }
-bu-terminfo = { path = "../bu-terminfo" }
 bu-time = { path = "../bu-time" }
 printf = { path = "../../printf" }
 test-expr = { package = "test", path = "../../test" }

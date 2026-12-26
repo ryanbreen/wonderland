@@ -20,6 +20,7 @@ use crate::{
     variables::{split_reference, Item as Member, Place, BAD_SUBSCRIPT, NEEDS_SUBSCRIPT},
 };
 use bu_diag::{file_error, CANNOT_EXECUTE, FAILURE, NOT_FOUND, TROUBLE};
+pub use bu_jobs::path::{candidates, is_executable, search, Found};
 use bu_sys::{
     shell::{self as sys, Fork},
     signal::{SignalSet, SIGCHLD, SIGINT},
@@ -49,14 +50,6 @@ const EBADF: i32 = 9;
 /// The turn of a loop, or the command of a script, from which on the shell
 /// keeps memory for more of them.
 const LONG_LOOP: u64 = 100;
-
-/// Where a command name was found.
-pub enum Found {
-    Path(Bytes),
-    /// A file exists but cannot be run.
-    Denied(Bytes),
-    Nothing,
-}
 
 /// The assignments before a command, each with the variable that it is to.
 struct Before<'a> {
@@ -2863,43 +2856,4 @@ fn named_program(path: &Bytes) -> Variable {
         export: true,
         ..Variable::new(path.clone())
     }
-}
-
-pub fn is_executable(path: &[u8]) -> bool {
-    let file = Path::new(OsStr::from_bytes(path));
-    fs::metadata(file).is_ok_and(|m| m.is_file())
-        && bu_sys::check_access(path, bu_sys::Access::EXECUTE).is_ok()
-}
-
-/// The candidates for a name in a colon-separated list of directories.
-pub fn candidates<'a>(name: &'a [u8], path: &'a [u8]) -> impl Iterator<Item = Bytes> + 'a {
-    path.split(|&b| b == b':').map(move |directory| {
-        // An empty directory name is the current one.
-        let directory = if directory.is_empty() {
-            b"."
-        } else {
-            directory
-        };
-        let slash: &[u8] = if directory.ends_with(b"/") { b"" } else { b"/" };
-        [directory, slash, name].concat()
-    })
-}
-
-pub fn search(name: &[u8], path: &[u8]) -> Found {
-    if name.contains(&b'/') {
-        return Found::Path(name.to_vec());
-    }
-    if name.is_empty() {
-        return Found::Nothing;
-    }
-    let mut denied = None;
-    for candidate in candidates(name, path) {
-        if is_executable(&candidate) {
-            return Found::Path(candidate);
-        }
-        if denied.is_none() && Path::new(OsStr::from_bytes(&candidate)).is_file() {
-            denied = Some(candidate);
-        }
-    }
-    denied.map_or(Found::Nothing, Found::Denied)
 }

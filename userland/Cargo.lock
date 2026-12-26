@@ -1362,6 +1362,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-jobs"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-prompt",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-js"
 version = "0.1.0"
 
@@ -1607,6 +1616,8 @@ version = "0.1.0"
 dependencies = [
  "bu-color",
  "bu-locale",
+ "bu-sys",
+ "bu-terminfo",
 ]
 
 [[package]]
@@ -1706,6 +1717,7 @@ dependencies = [
  "bu-diag",
  "bu-fmt",
  "bu-inet",
+ "bu-jobs",
  "bu-lines",
  "bu-locale",
  "bu-nls",
@@ -1713,7 +1725,6 @@ dependencies = [
  "bu-regex",
  "bu-screen",
  "bu-sys",
- "bu-terminfo",
  "bu-time",
  "printf",
  "test",

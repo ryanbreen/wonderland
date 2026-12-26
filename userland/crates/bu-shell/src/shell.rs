@@ -1319,15 +1319,6 @@ pub fn is_current(pwd: &[u8]) -> bool {
     plain && id(path).is_some_and(|own| Some(own) == id(std::path::Path::new(".")))
 }
 
-/// The shell's number for how a child ended.
-pub fn exit_status(status: std::process::ExitStatus) -> i32 {
-    use std::os::unix::process::ExitStatusExt;
-    status
-        .code()
-        .or_else(|| status.signal().map(|signal| 128 + signal))
-        .unwrap_or(1)
-}
-
 pub fn write_all(fd: i32, text: &[u8]) -> io::Result<()> {
     struct Number(i32);
     impl Write for Number {

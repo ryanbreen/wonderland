@@ -1,9 +1,10 @@
 //! An editor of one command with its history, as readline(3) and history(3)
-//! describe them. The caller has the terminal.
+//! describe them, with the terminal and the file that they use.
 
 pub mod complete;
 pub mod editor;
 pub mod expansion;
+pub mod file;
 pub mod functions;
 pub mod history;
 pub mod init;
@@ -13,5 +14,6 @@ mod paint;
 pub mod screen;
 mod search;
 pub mod settings;
+pub mod terminal;
 mod text;
 mod vi;
