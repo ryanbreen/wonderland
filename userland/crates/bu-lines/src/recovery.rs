@@ -338,6 +338,11 @@ pub(crate) fn folders(value: &[u8]) -> Vec<Vec<u8>> {
 }
 
 impl Editor {
+    /// The file that has the copy for -r, if there is one.
+    pub(crate) fn copy_name(&self) -> Option<String> {
+        let copy = self.recovery.automatic.as_ref()?;
+        Some(copy.path.display().to_string())
+    }
     /// The folders for the copies of a file, the best first. After those of the option comes
     /// the one that is always there, because a copy elsewhere is better than none.
     pub(crate) fn recovery_folders(&self, name: &[u8]) -> Vec<PathBuf> {

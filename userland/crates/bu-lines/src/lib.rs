@@ -19,17 +19,20 @@ mod extended;
 mod file;
 mod files;
 mod find;
+mod folders;
 mod format;
 mod interrupt;
 mod journal;
 mod maps;
 mod messages;
+mod modifiers;
 mod more;
 mod names;
 mod openers;
 mod outside;
 pub mod pattern;
 mod recovery;
+mod redirect;
 mod replace;
 pub mod settings;
 mod sources;
@@ -40,6 +43,7 @@ mod tabs;
 mod tags;
 #[cfg(test)]
 mod tests;
+mod windows;
 
 use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_screen::{InputMode, Terminal};
@@ -49,11 +53,13 @@ pub use buffers::{Jump, Trail};
 pub use columns::Columns;
 pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
-pub use interrupt::{begin_work, end_work, interrupted, rest};
+pub use folders::Folder;
+pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
 pub use maps::{
     shown as shown_keys, Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL,
 };
 pub use messages::{CANNOT_OPEN, UNWRITABLE};
+pub use modifiers::unmodified;
 pub use names::absolute;
 pub use openers::{Answer, Asks, Opener, REFUSED};
 pub use pattern::Pattern;
@@ -203,6 +209,16 @@ pub struct Editor {
     all_seen: bool,
     /// Where :cd - goes back to.
     last_folder: Option<std::path::PathBuf>,
+    /// The folder that the window has for itself, or its page, and that of all others.
+    pub folder: Folder,
+    pub page_folder: Folder,
+    common_folder: Option<std::path::PathBuf>,
+    /// Where :redir keeps what commands say, and whether one of them runs.
+    redirect: Option<redirect::Redirect>,
+    keeping: bool,
+    /// What a command wants of the screen editor next: the keys of insert mode, and whether
+    /// they go to the end of the line first.
+    pub starts: Option<((u8, u8), bool)>,
     asked_more: usize,
     /// Whether the last command printed a table, which comes under its command.
     pub table: bool,
@@ -286,8 +302,15 @@ pub struct Editor {
     /// whether the last answer ends all that runs.
     pub asker: Option<Rc<dyn openers::Asks>>,
     pub asked: usize,
-    /// :silent runs a command.
+    /// :silent runs a command, and what one with :unsilent in it says.
     hushing: bool,
+    loud: Vec<u8>,
+    /// :filter chooses what a listing shows.
+    sieve: Option<modifiers::Sieve>,
+    /// :verbose has :set say where an option got its value.
+    tells_more: bool,
+    /// The last command left no jump, because :keepjumps was in front of it.
+    pub unnoted: bool,
     pub aborted: bool,
     /// What comes after a substitution that asks, and runs when it has its answers.
     later: VecDeque<commands::Waiting>,

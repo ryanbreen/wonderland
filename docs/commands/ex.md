@@ -140,6 +140,15 @@ Names can be shortened to the letters before the brackets.
 - **`sil[ent] COMMAND`**\
   Run a command without what it prints, and with ! without its errors too, after which the rest goes on.
 
+- **`keepp[atterns]`**, **`lockm[arks]`**, **`keepalt`**, **`filt[er] /PATTERN/`**, **`verb[ose]`**\
+  Run the command that follows and keep the last pattern, keep the marks in their rows, keep the file that # names, print only the lines that match, or with ! the others, and say where an option got its value.
+
+- **`redi[r] >FILE`**, **`redir @a`**, **`redir END`**\
+  Keep what the next commands print in a file or a register too, and stop that. >> and `@A` add to what is there, and redir! >FILE writes over a file.
+
+- **`sm[agic]`**, **`sno[magic]`**, **`sl[eep]`**\
+  Replace with the option magic on or off, and wait some seconds, or thousandths as in sleep 500m.
+
 - **`!`**, **`sh[ell]`**, **`su[spend]`**\
   Run a command, or pass a range of lines through it, start a shell, and stop the editor.
 

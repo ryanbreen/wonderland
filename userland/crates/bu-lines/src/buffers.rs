@@ -42,7 +42,7 @@ pub(crate) struct Left {
 
 impl Buffer {
     /// The rows of some lines. One look at the text finds them all.
-    fn rows_of(&self, ids: impl Iterator<Item = u64>) -> BTreeMap<u64, usize> {
+    pub(crate) fn rows_of(&self, ids: impl Iterator<Item = u64>) -> BTreeMap<u64, usize> {
         let mut wanted: BTreeMap<u64, usize> = ids.map(|id| (id, 0)).collect();
         let mut left = wanted.len();
         for (at, line) in self.lines.iter().enumerate() {
@@ -158,7 +158,7 @@ pub(crate) enum Deletion {
 }
 
 /// Which file a command goes to.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Step {
     Next,
     Previous,
@@ -908,6 +908,14 @@ impl Editor {
         all.sort_unstable();
         all
     }
+    /// The files whose text is here.
+    pub(crate) fn loaded(&self) -> Vec<usize> {
+        let others = self.others.iter().filter(|other| other.text.is_some());
+        let mut all: Vec<_> = others.map(|other| other.number).collect();
+        all.push(self.number);
+        all.sort_unstable();
+        all
+    }
     /// The file that a command goes to from the one that is edited.
     pub(crate) fn step_to(&mut self, step: Step, count: usize) -> Result<usize> {
         if matches!(step, Step::Modified) {
@@ -1010,6 +1018,9 @@ impl Editor {
                 _ => true,
             };
             if !(all || listed || flags.contains(&b'u')) || !flags.iter().all(wanted) {
+                return;
+            }
+            if !self.sifts(name) {
                 return;
             }
             let mark = |on: bool, flag: char| if on { flag } else { ' ' };
@@ -1204,6 +1215,19 @@ impl Editor {
         }
         if self.other == number {
             self.other = 0;
+        }
+    }
+    /// Forget the text that a new window had before its file, if that was known already. The
+    /// other file is the one of the window that was split.
+    pub(crate) fn forget_new(&mut self, new: usize, from: usize) {
+        if new == self.number || new != self.last_number {
+            return;
+        }
+        let place = self.others.iter().position(|other| other.number == new);
+        if let Some(at) = place {
+            self.empty_other(at, Deletion::Wipe);
+            self.last_number -= 1;
+            self.other = from;
         }
     }
     /// The file to go to when the one that is edited goes away: the one before it, the one

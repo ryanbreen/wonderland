@@ -16,6 +16,8 @@ pub struct Insertion {
     /// Ctrl-O runs one command and comes back. If the cursor was past the last character,
     /// it keeps the line.
     pub(crate) once: Option<Option<usize>>,
+    /// The command that Ctrl-O ran was :stopinsert.
+    pub(crate) stops: bool,
     pub(crate) start: Pos,
     copies: usize,
     /// Each copy goes on a new line.

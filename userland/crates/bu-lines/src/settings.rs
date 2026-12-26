@@ -492,6 +492,8 @@ pub(crate) struct Settings {
     status: Vec<u8>,
     /// What the last command set.
     touched: Vec<&'static str>,
+    /// Where an option has its value from, such as the line of a file.
+    origins: BTreeMap<&'static str, Vec<u8>>,
     flags: BTreeMap<&'static str, bool>,
     numbers: BTreeMap<&'static str, usize>,
     strings: BTreeMap<&'static str, Vec<u8>>,
@@ -508,6 +510,7 @@ impl Default for Settings {
             only_read: false,
             status: Vec::new(),
             touched: Vec::new(),
+            origins: BTreeMap::new(),
             flags: BTreeMap::new(),
             numbers: BTreeMap::new(),
             strings: BTreeMap::new(),
@@ -608,6 +611,14 @@ impl Editor {
     /// Vim's reference manual, 'scroll': half of the window's rows after they change.
     pub fn window_changed(&mut self, rows: usize) {
         self.settings.numbers.insert("scroll", (rows / 2).max(1));
+    }
+    /// Set whether a file that is opened from now on has a copy for -r. Returns what that was.
+    pub(crate) fn copy_new_files(&mut self, on: Option<bool>) -> Option<bool> {
+        let flags = &mut self.settings.fresh.flags;
+        match on {
+            Some(on) => flags.insert("swapfile", on),
+            None => flags.remove("swapfile"),
+        }
     }
     /// Use the options of another window.
     pub fn set_window_options(&mut self, local: &Local) {
@@ -842,6 +853,9 @@ impl Editor {
         changed_only: bool,
         out: &mut dyn Write,
     ) -> Result<()> {
+        if !self.sifts(key.as_bytes()) {
+            return Ok(());
+        }
         match kind {
             Flag(default) => {
                 let on = self.stored_flag(key);
@@ -875,7 +889,14 @@ impl Editor {
                 writeln!(out)
             }
         }
-        .map_err(|_| WRITE)
+        .map_err(|_| WRITE)?;
+        match self.settings.origins.get(key).filter(|_| self.tells_more) {
+            Some(origin) => {
+                let line = [b"\tLast set from ", &origin[..], b"\n"].concat();
+                out.write_all(&line).map_err(|_| WRITE)
+            }
+            None => Ok(()),
+        }
     }
 
     pub(crate) fn set_flag(&mut self, key: &'static str, on: bool) {
@@ -1005,6 +1026,19 @@ impl Editor {
             return Ok(());
         };
         self.settings.touched.push(key);
+        let origin = match self.sources.last() {
+            Some((name, _)) if matches!(&name[..], b"VIMINIT" | b"EXINIT") => {
+                b"environment variable".to_vec()
+            }
+            Some((name, line)) => [name, format!(" line {line}").as_bytes()].concat(),
+            None if self.caller.is_some() => b"-c argument".to_vec(),
+            None => Vec::new(),
+        };
+        // The settings of a user who has none come from no file.
+        match origin.first().filter(|b| **b != b' ') {
+            Some(_) => drop(self.settings.origins.insert(key, origin)),
+            None => drop(self.settings.origins.remove(key)),
+        }
         if let Some(tail) = rest.strip_prefix(b"&") {
             *s = tail.strip_prefix(b"vim").unwrap_or(tail);
             return self.set_default(entry);

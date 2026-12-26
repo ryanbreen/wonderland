@@ -81,6 +81,10 @@ pub struct Buffer {
     held: Option<usize>,
     /// The version of the text whose last change has set the marks [ and ].
     marked: u64,
+    /// The change that ends next leaves no mark and no place in the list of changes, as after
+    /// :keepjumps, or not the marks [ and ], as after :lockmarks.
+    pub unnoted: bool,
+    pub(crate) locked: bool,
     /// The mark . goes to the first line that the command that runs changes, not to the last.
     first: bool,
     history: History,
@@ -540,6 +544,22 @@ impl Buffer {
             self.columns.insert(key, col);
         }
     }
+    /// The rows and the columns of all marks.
+    pub(crate) fn mark_rows(&self) -> Vec<(u8, usize, usize)> {
+        let rows = self.rows_of(self.marks.values().copied());
+        let marks = self.marks.iter();
+        marks
+            .filter_map(|(&key, id)| Some((key, *rows.get(id)?, self.column(key))))
+            .collect()
+    }
+    /// Put marks in the rows where they were. One whose row is not there any more goes.
+    pub(crate) fn put_rows(&mut self, marks: &[(u8, usize, usize)]) {
+        for &(key, row, col) in marks {
+            if self.mark(key, row, col).is_err() {
+                self.marks.remove(&key);
+            }
+        }
+    }
     pub(crate) fn forget_marks(&mut self, which: impl Fn(u8) -> bool) {
         self.marks.retain(|name, _| !which(*name));
     }
@@ -683,7 +703,8 @@ impl Buffer {
             return false;
         };
         // The mark . is where the last change was. A screen editor sets its column.
-        if new && self.version != self.pending.version {
+        let unnoted = self.unnoted;
+        if new && !unnoted && self.version != self.pending.version {
             let _ = self.mark(b'.', (edit.at + 1).min(self.len()), 0);
         }
         if let Some(known) = &mut self.held {
@@ -712,6 +733,9 @@ impl Buffer {
         self.span((lo, 0), (hi, end));
     }
     fn mark_span(&mut self, span: Option<[(usize, usize); 2]>) {
+        if std::mem::take(&mut self.locked) {
+            return;
+        }
         for (key, (row, col)) in b"[]".iter().zip(span.into_iter().flatten()) {
             let _ = self.mark(*key, row.min(self.len()), col);
         }

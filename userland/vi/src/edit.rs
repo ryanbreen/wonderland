@@ -12,7 +12,7 @@ use crate::places::Where;
 use crate::prompt::Prompt;
 use crate::rows::Measured;
 use crate::windows::{Aim, Windows};
-use bu_bytes::{ByteSlice, Unit};
+use bu_bytes::ByteSlice;
 use bu_lines::{Editor, CANNOT_OPEN, UNWRITABLE};
 use bu_screen::Key;
 use std::{cell::RefCell, io, ops::Range, rc::Rc};
@@ -364,6 +364,7 @@ impl Visual {
         self.alert =
             (quiet || self.editor.flag("errorbells")) && self.editor.value("belloff").is_empty();
         let mut explained = self.editor.explain(error);
+        self.editor.keep_message(&explained);
         if error == NOT_HERE {
             let mut keys = Vec::new();
             for key in &self.keys {
@@ -495,7 +496,7 @@ impl Visual {
             self.size = None;
             self.register = None;
             self.place();
-            if once {
+            if once && !std::mem::take(&mut self.insertion.stops) {
                 self.resume_insertion();
             }
         }
@@ -516,7 +517,7 @@ impl Visual {
     pub(crate) fn close_change(&mut self) -> bool {
         let changed = self.changed.take();
         let finished = self.editor.buffer.finish();
-        if let Some(p) = changed.filter(|_| finished) {
+        if let Some(p) = changed.filter(|_| finished && !self.editor.buffer.unnoted) {
             let p = self.clamp(p, false);
             let _ = self.editor.buffer.mark(b'.', p.row, p.col);
         }
@@ -548,6 +549,9 @@ impl Visual {
     /// Put the place of the last change at the end of the change list. Changes near each
     /// other in one line are one place, and an undo or a redo takes the place of the last one.
     fn leave_change(&mut self, new: bool) {
+        if std::mem::take(&mut self.editor.buffer.unnoted) {
+            return;
+        }
         let entry = self.entry.filter(|p| p.row <= self.end());
         let entry = entry.map(|p| (p.row, p.col));
         let Some((row, col)) = entry.or_else(|| self.editor.buffer.marked(b'.').ok()) else {
@@ -1438,7 +1442,8 @@ impl Visual {
                 self.say(self.count_words());
                 self.cut = Cut::Never;
             }
-            (b'g', b'a') => self.say(self.character()),
+            (b'g', b'a') => self.say(self.editor.character(self.pos.row, self.pos.col)),
+            (b'g', b's') => bu_lines::sleep(1000 * n as u64),
             (b'g', b'8') => {
                 let line = &self.line(self.pos.row)[self.pos.col..];
                 let width = line.units().next().map_or(0, |unit| unit.width());
@@ -1675,6 +1680,9 @@ impl Visual {
         self.editor.last_insertion.clone_from(&self.insertion.last);
         let range = |b: &u8| !b.is_ascii_alphabetic() && *b != b'&';
         let after = |line: &[u8]| line.iter().take_while(|b| range(b)).count();
+        // What comes in front of a command does not change what the command is.
+        let whole = line;
+        let line = bu_lines::unmodified(whole);
         let name = &line[after(line)..];
         let substitute = bu_lines::is_substitution(line);
         let word = &name[..name.iter().take_while(|b| b.is_ascii_alphabetic()).count()];
@@ -1718,7 +1726,7 @@ impl Visual {
         let start = self.pos;
         let place = self.editor.buffer.line_id(start.row);
         let window = self.windows.current;
-        let (lines, echo) = (self.editor.buffer.len(), [b":", line].concat());
+        let (lines, echo) = (self.editor.buffer.len(), [b":", whole].concat());
         let (top, first) = (self.top, self.editor.buffer.line_id(self.top));
         let shown = self.bottom() >= lines;
         let selecting = self.anchor.is_some();
@@ -1726,6 +1734,7 @@ impl Visual {
         if !self.silent && !self.starting {
             // The command stays on the message line, unless something else is said.
             self.say(echo.clone());
+            self.editor.keep_message(b"");
         } else {
             self.message.clone_from(&before);
         }
@@ -1739,7 +1748,7 @@ impl Visual {
         let result = match name.trim_ascii() {
             b"ju" | b"jum" | b"jump" | b"jumps" => self.list_jumps(out),
             b"changes" => self.list_changes(out),
-            _ => self.run_command(|editor| editor.command(line, text, out)),
+            _ => self.run_command(|editor| editor.command(whole, text, out)),
         };
         let result = match result {
             // A line past the end alone is the last one.
@@ -1755,7 +1764,7 @@ impl Visual {
             other => other,
         };
         self.editor.buffer.mark_first(false);
-        self.editor.remember_command(line);
+        self.editor.remember_command(whole);
         self.keep_patterns();
         // What follows the name of :read.
         let letters = name.iter().take_while(|b| b.is_ascii_alphabetic()).count();
@@ -1788,7 +1797,8 @@ impl Visual {
         }
         let searches = name.trim_ascii().is_empty() && matches!(line.first(), Some(b'/' | b'?'));
         let undone = undone != self.editor.buffer.undone();
-        if result.is_ok() && !loaded && (searches || undone || self.editor.jumped) {
+        let unnoted = std::mem::take(&mut self.editor.unnoted);
+        if result.is_ok() && !loaded && !unnoted && (searches || undone || self.editor.jumped) {
             let row = place.and_then(|id| self.editor.buffer.position(id));
             match row {
                 Some(row) => self.context(Pos::new(row, start.col)),
@@ -1817,6 +1827,20 @@ impl Visual {
         }
         if self.editor.hushed && result.is_ok() {
             self.message = echo.clone();
+        }
+        if let Some((keys, end)) = self.editor.starts.take() {
+            self.unsay();
+            match keys {
+                (_, 27) => self.insertion.stops = self.insertion.once.take().is_some(),
+                _ if self.insertion.once.is_some() => {}
+                _ => {
+                    if end {
+                        self.pos.col = self.line(self.pos.row).len();
+                    }
+                    self.insert_command(keys, 1)?;
+                }
+            }
+            return result;
         }
         let signs = signs != self.sign_width();
         // Measured: a command that took several rows goes from the screen when it has run.
@@ -2068,38 +2092,6 @@ impl Visual {
         let row = self.editor.buffer.position(line);
         let row = row.ok_or("The line is gone")?;
         Ok(self.clamp(Pos::new(row, col), false))
-    }
-
-    /// The numbers of the character at the cursor, as ga shows them.
-    fn character(&self) -> String {
-        let line = &self.line(self.pos.row)[self.pos.col..];
-        let mut text = Vec::new();
-        for unit in line.units().take(8) {
-            let Unit::Scalar(c) = unit else {
-                break;
-            };
-            // Marks that combine come after their character.
-            if !text.is_empty() && bu_locale::wcwidth(c) != 0 {
-                break;
-            }
-            let n = c as u32;
-            // With the characters that Ctrl-K takes for it, the message is shorter.
-            let pair = self.editor.digraph_of(c).filter(|_| n != 0 && n != 10);
-            let digraph = pair.map_or(String::new(), |[a, b]| format!(", Digr {a}{b}"));
-            let octal = if pair.is_some() { "Oct" } else { "Octal" };
-            text.push(match n {
-                0..32 | 127 => {
-                    let shown = char::from(n as u8 ^ 0x40);
-                    format!("<^{shown}>  {n},  Hex {n:02x},  {octal} {n:03o}{digraph}")
-                }
-                32..127 => format!("<{c}>  {n},  Hex {n:02x},  {octal} {n:03o}{digraph}"),
-                _ => format!("<{c}> {n}, Hex {n:04x}, {octal} {n:o}{digraph}"),
-            });
-        }
-        if text.is_empty() {
-            return "NUL".to_owned();
-        }
-        text.join(" ")
     }
 
     /// Ctrl-A and Ctrl-X add to the number at or after the cursor.

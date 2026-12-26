@@ -5,12 +5,15 @@ use super::{
     buffer::Text,
     buffers::{Deletion, Each, Leaving, List, Step},
     files,
+    folders::Reach,
     maps::{self, MapCommand, Side as Place, Size, WindowCommand},
+    modifiers::Modifier,
     pattern::Pattern,
     seen,
     settings::Scope,
     tabs::Tabs,
     tags::Tags,
+    windows::Opens,
     Editor, Input, RegisterShape, Result, Spot, ADDRESS, WRITE,
 };
 use bu_bytes::ByteSlice;
@@ -50,6 +53,9 @@ pub(crate) enum More {
     First,
     Last,
     WriteNext,
+    WritePrevious,
+    /// Open windows for files of the lists.
+    Opens(Opens),
     SplitTag,
     /// Go to a buffer by its number or its name, or list them.
     Buffer,
@@ -91,10 +97,21 @@ pub(crate) enum More {
     CheckTime,
     Let,
     Messages,
-    /// Run a command without what it says, or with ! without its errors too.
-    Silent,
-    Confirm,
-    Browse,
+    /// Start to insert, or stop that: the keys that do it.
+    Start(u8, u8),
+    /// Go to another folder in this window or this page only.
+    Folder(Reach),
+    Redirect,
+    Sleep,
+    Character,
+    ForgetJumps,
+    CopyName,
+    /// Run another command in some other way.
+    Before(Modifier),
+    /// :substitute, with the option magic on or off.
+    Substitute {
+        magic: bool,
+    },
     Encoding,
     Redraw,
     History,
@@ -167,11 +184,61 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("first", 3, More::First),
     ("last", 2, More::Last),
     ("wnext", 2, More::WriteNext),
+    ("wNext", 2, More::WritePrevious),
+    ("wprevious", 2, More::WritePrevious),
+    ("sargument", 2, More::Opens(Opens::Argument)),
+    ("snext", 2, More::Opens(Opens::Next)),
+    ("sprevious", 3, More::Opens(Opens::Previous)),
+    ("sNext", 2, More::Opens(Opens::Previous)),
+    ("sfirst", 4, More::Opens(Opens::First)),
+    ("srewind", 3, More::Opens(Opens::First)),
+    ("slast", 3, More::Opens(Opens::Last)),
+    ("sbnext", 3, More::Opens(Opens::Buffer(Step::Next))),
+    ("sbprevious", 3, More::Opens(Opens::Buffer(Step::Previous))),
+    ("sbNext", 3, More::Opens(Opens::Buffer(Step::Previous))),
+    ("sbfirst", 3, More::Opens(Opens::Buffer(Step::First))),
+    ("sbrewind", 3, More::Opens(Opens::Buffer(Step::First))),
+    ("sblast", 3, More::Opens(Opens::Buffer(Step::Last))),
+    ("sbmodified", 3, More::Opens(Opens::Buffer(Step::Modified))),
+    ("all", 2, More::Opens(Opens::Arguments)),
+    ("sall", 3, More::Opens(Opens::Arguments)),
+    ("ball", 2, More::Opens(Opens::Buffers { loaded: false })),
+    ("sball", 3, More::Opens(Opens::Buffers { loaded: false })),
+    ("unhide", 3, More::Opens(Opens::Buffers { loaded: true })),
+    ("sunhide", 3, More::Opens(Opens::Buffers { loaded: true })),
+    ("drop", 2, More::Opens(Opens::Drop)),
     ("let", 3, More::Let),
     ("messages", 3, More::Messages),
-    ("silent", 3, More::Silent),
-    ("confirm", 4, More::Confirm),
-    ("browse", 3, More::Browse),
+    ("silent", 3, More::Before(Modifier::Silent)),
+    ("unsilent", 3, More::Before(Modifier::Unsilent)),
+    ("confirm", 4, More::Before(Modifier::Confirm)),
+    ("browse", 3, More::Before(Modifier::Plain)),
+    ("noautocmd", 3, More::Before(Modifier::Plain)),
+    ("legacy", 3, More::Before(Modifier::Plain)),
+    ("keepmarks", 3, More::Before(Modifier::Plain)),
+    ("keepalt", 5, More::Before(Modifier::KeepAlternate)),
+    ("keepjumps", 5, More::Before(Modifier::KeepJumps)),
+    ("keeppatterns", 5, More::Before(Modifier::KeepPatterns)),
+    ("lockmarks", 3, More::Before(Modifier::LockMarks)),
+    ("noswapfile", 3, More::Before(Modifier::NoCopy)),
+    ("verbose", 4, More::Before(Modifier::Verbose)),
+    ("filter", 4, More::Before(Modifier::Filter)),
+    ("smagic", 2, More::Substitute { magic: true }),
+    ("snomagic", 3, More::Substitute { magic: false }),
+    ("startinsert", 4, More::Start(0, b'i')),
+    ("startreplace", 6, More::Start(0, b'R')),
+    ("startgreplace", 6, More::Start(b'g', b'R')),
+    ("stopinsert", 5, More::Start(0, 27)),
+    ("lcd", 2, More::Folder(Reach::Window)),
+    ("lchdir", 3, More::Folder(Reach::Window)),
+    ("tcd", 2, More::Folder(Reach::Page)),
+    ("tchdir", 3, More::Folder(Reach::Page)),
+    ("redir", 4, More::Redirect),
+    ("sleep", 2, More::Sleep),
+    ("ascii", 2, More::Character),
+    ("clearjumps", 3, More::ForgetJumps),
+    ("swapname", 2, More::CopyName),
+    ("mode", 3, More::Redraw),
     ("redraw", 4, More::Redraw),
     ("redrawstatus", 7, More::Nothing),
     ("redrawtabline", 7, More::Nothing),
@@ -216,6 +283,18 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("perl", 2, More::Refused(SCRIPT)),
     ("lua", 3, More::Refused(SCRIPT)),
     ("help", 1, More::Refused(HELP)),
+    ("helptags", 5, More::Refused(HELP)),
+    ("exusage", 3, More::Refused(HELP)),
+    ("viusage", 3, More::Refused(HELP)),
+    ("helpclose", 5, More::Nothing),
+    ("doautocmd", 4, More::Refused(SCRIPT)),
+    ("doautoall", 7, More::Refused(SCRIPT)),
+    ("delcommand", 4, More::Refused(SCRIPT)),
+    ("sandbox", 3, More::Refused(SCRIPT)),
+    ("scriptversion", 7, More::Refused(SCRIPT)),
+    ("vim9cmd", 4, More::Refused(SCRIPT)),
+    ("vim9script", 5, More::Refused(SCRIPT)),
+    ("setfiletype", 4, More::Refused(PLUGINS)),
     (
         "split",
         2,
@@ -484,18 +563,6 @@ fn within(range: Option<(usize, usize)>, last: usize) -> Result<(usize, usize)> 
     }
 }
 
-/// What goes to the terminal of a command that says nothing: only that a program needs it.
-struct Hushed<'a>(&'a mut dyn Write);
-
-impl Write for Hushed<'_> {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.0.flush()
-    }
-}
-
 /// Which histories the first argument of :history names: that of command lines, and that of
 /// searches. Vim's reference manual, :history.
 fn history_kinds(args: &mut &[u8]) -> Option<(bool, bool)> {
@@ -539,6 +606,21 @@ pub(crate) const NO_RANGE: &str = "No range allowed";
 const ONE_WINDOW: &str = "Only the current window can be closed by its number";
 
 impl More {
+    /// What it is if it changes how another command runs, which is what comes after it.
+    pub(crate) fn modifier(self, rest: &[u8]) -> Option<Modifier> {
+        match self {
+            More::Before(modifier) => Some(modifier),
+            More::Placed(place) => Some(Modifier::Placed(place)),
+            More::Beside => Some(Modifier::Beside),
+            More::Tab(Tabs::Placed) => Some(Modifier::Paged),
+            More::Hide => {
+                let first = rest.trim_ascii_start().first();
+                first.is_some_and(|b| *b != b'|').then_some(Modifier::Hide)
+            }
+            _ => None,
+        }
+    }
+
     /// What the numbers in front of the command are, if they are not those of lines.
     fn unit(self) -> Option<Unit> {
         match self {
@@ -560,6 +642,9 @@ impl More {
             | More::Beside
             | More::Resize
             | More::Fail
+            | More::Opens(_)
+            | More::Before(Modifier::Verbose)
+            | More::Sleep
             | More::WindowKey => Some(Unit::Count),
             _ => None,
         }
@@ -569,6 +654,7 @@ impl More {
     /// tells that it is not one of lines.
     pub(crate) fn allow_range(self, counted: bool) -> Result<()> {
         match self {
+            More::Before(Modifier::Verbose) if counted => Ok(()),
             More::Map(_)
             | More::Registers
             | More::Marks
@@ -587,16 +673,21 @@ impl More {
             | More::Set(_)
             | More::First
             | More::Last
+            | More::Opens(Opens::Drop)
             | More::Let
             | More::Messages
-            | More::Silent
-            | More::Confirm
-            | More::Browse
+            | More::Before(_)
             | More::Encoding
             | More::Redraw
             | More::History
             | More::Directory
             | More::Digraphs
+            | More::Start(..)
+            | More::Folder(_)
+            | More::Redirect
+            | More::Character
+            | More::ForgetJumps
+            | More::CopyName
             | More::Tab(Tabs::First | Tabs::Last | Tabs::List)
             | More::Tag(Tags::List)
             | More::Arguments(Arguments::Unique)
@@ -617,6 +708,8 @@ impl More {
                 | More::First
                 | More::Last
                 | More::WriteNext
+                | More::WritePrevious
+                | More::Opens(_)
                 | More::View
                 | More::Split { .. }
                 | More::SplitNew { .. }
@@ -647,8 +740,6 @@ impl More {
             self,
             More::Normal
                 | More::Refused(SCRIPT)
-                | More::Hide
-                | More::Silent
                 | More::Each(_)
                 | More::EachWindow
                 | More::Placed(_)
@@ -1032,7 +1123,7 @@ impl Editor {
                 self.change_arguments(what, range, args, bang, out)?;
                 return self.run_first(first, input, out);
             }
-            More::Hide if args.is_empty() => {
+            More::Hide => {
                 // Closing the window hides its text.
                 self.own_window(range)?;
                 return self.close_window(false, true, out);
@@ -1080,7 +1171,10 @@ impl Editor {
                     b"" => Ok(()),
                     _ => {
                         self.by_number = by_number;
-                        self.file_command(b'e', None, &args, false, out)
+                        let new = self.number;
+                        self.file_command(b'e', None, &args, false, out)?;
+                        self.forget_new(new, from);
+                        Ok(())
                     }
                 });
                 self.by_number = false;
@@ -1175,13 +1269,6 @@ impl Editor {
                 };
                 return self.in_each(each, input, out);
             }
-            More::Hide => {
-                let hidden = self.flag("hidden");
-                self.set_flag("hidden", true);
-                let result = self.execute(args, input, out);
-                self.set_flag("hidden", hidden);
-                return result;
-            }
             More::View => {
                 let mut args = args;
                 let first = super::commands::first_command(&mut args)?;
@@ -1203,14 +1290,7 @@ impl Editor {
             }
             More::Previous => {
                 let back = number(&mut &args[..])?.or(range.map(|r| r.1)).unwrap_or(1);
-                let to = self
-                    .index
-                    .checked_sub(back)
-                    .ok_or(if self.arguments.len() < 2 {
-                        "Only one file"
-                    } else {
-                        "Cannot go before first file"
-                    })?;
+                let to = self.argument_before(back)?;
                 return self.go_to_argument(to, bang, out);
             }
             More::First => return self.go_to_argument(0, bang, out),
@@ -1222,35 +1302,22 @@ impl Editor {
                 let count = range.map_or(1, |r| r.1);
                 return self.go_to_argument(self.index + count, bang, out);
             }
+            More::WritePrevious => {
+                self.file_command(b'X', None, args, bang, out)?;
+                let to = self.argument_before(range.map_or(1, |r| r.1))?;
+                return self.go_to_argument(to, bang, out);
+            }
+            More::Opens(what) => {
+                return self.open_for(what, bang, range.map(|r| r.1), args, input, out);
+            }
             More::Let => return self.let_leader(args),
             More::Messages => {
-                for line in &self.messages {
+                for line in self.messages.iter().filter(|line| self.sifts(line)) {
                     out.write_all(&seen(line))
                         .and_then(|()| out.write_all(b"\n"))
                         .map_err(|_| WRITE)?;
                 }
             }
-            More::Silent => {
-                let earlier = std::mem::take(&mut self.note);
-                let before = std::mem::replace(&mut self.hushing, true);
-                let result = self.execute(args, input, &mut Hushed(out));
-                self.hushing = before;
-                self.note = earlier;
-                self.quiet = true;
-                self.hushed = result.is_ok() || bang;
-                return match bang && !self.waits() {
-                    true => Ok(()),
-                    false => result,
-                };
-            }
-            More::Confirm => {
-                let before = std::mem::replace(&mut self.confirming, true);
-                let result = self.execute(args, input, out);
-                self.confirming = before;
-                return result;
-            }
-            // It opens a window of a desktop where there is one, and changes nothing here.
-            More::Browse => return self.execute(args, input, out),
             More::Encoding if matches!(args, b"" | b"utf-8" | b"utf8") => {}
             More::Encoding => return Err(super::settings::ONE_VALUE),
             More::Redraw => self.redrawn = true,
@@ -1272,12 +1339,42 @@ impl Editor {
                     }
                 }
             }
+            More::Start(prefix, key) => self.starts = Some(((prefix, key), bang)),
+            More::Folder(reach) => return self.go_to_folder(reach, args, bang),
+            More::Redirect => return self.redirect_to(args, bang),
+            More::Sleep => {
+                let mut rest = args;
+                let given = number(&mut rest)?.or(range.map(|r| r.1)).unwrap_or(1) as u64;
+                let time = match rest.trim_ascii() {
+                    b"" => given.saturating_mul(1000),
+                    b"m" => given,
+                    _ => return Err(self.blame(rest, "Not an argument")),
+                };
+                super::sleep(time);
+            }
+            More::Character => self.note = self.character(here.0, self.cursor),
+            More::ForgetJumps => self.jumps.clear(),
+            More::CopyName => {
+                let name = self.copy_name();
+                self.note = name.unwrap_or_else(|| "No swap file".to_owned());
+            }
             More::Directory => {
                 let here = std::env::current_dir().map_err(|_| "Unknown")?;
                 out.write_all(&seen(here.as_os_str().as_bytes()))
                     .and_then(|()| out.write_all(b"\n"))
                     .map_err(|_| WRITE)?;
             }
+            More::Substitute { magic } => {
+                let before = self.flag("magic");
+                self.set_flag("magic", magic);
+                let (lo, hi) = range.unwrap_or(here);
+                let line = [format!("{lo},{hi}s").as_bytes(), args].concat();
+                let result = self.execute(&line, input, out);
+                self.set_flag("magic", before);
+                return result;
+            }
+            // These run what comes after them, and never come here.
+            More::Before(_) => {}
             More::Nothing => {}
             // They are off already.
             More::Refused(COLORS | PLUGINS)
@@ -1537,6 +1634,9 @@ impl Editor {
                 continue;
             }
             let mut content = lines.join(&b"^J"[..]);
+            if !self.sifts(&content) {
+                continue;
+            }
             let kind = match shape {
                 RegisterShape::Chars => b'c',
                 RegisterShape::Lines => {
@@ -1561,7 +1661,8 @@ impl Editor {
             (b'/', &self.last_pattern),
         ];
         for (name, value) in others {
-            if !value.is_empty() && (names.is_empty() || names.contains(&name)) {
+            let wanted = names.is_empty() || names.contains(&name);
+            if !value.is_empty() && wanted && self.sifts(value) {
                 text.extend([b"  c  \"", &[name][..], b"   "].concat());
                 text.extend(super::without_controls(value));
                 text.push(b'\n');
@@ -1589,6 +1690,9 @@ impl Editor {
                 (_, Some((file, place))) => (*place, self.name_of(*file).unwrap_or_default()),
                 _ => continue,
             };
+            if !self.sifts(line) {
+                continue;
+            }
             let shown = super::without_controls(line);
             let end = shown.unit_indices().map(|(at, _)| at).nth(63);
             let mut text = format!(" {} {row:6} {col:4} ", char::from(name)).into_bytes();

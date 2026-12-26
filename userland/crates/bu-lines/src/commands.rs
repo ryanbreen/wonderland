@@ -4,8 +4,12 @@ use super::{
     buffers::Each,
     columns::Columns,
     command_line,
+    folders::Reach,
     maps::WindowCommand,
-    more, read_line, seen,
+    modifiers::{unmodified, Modifier},
+    more, read_line,
+    redirect::Tee,
+    seen,
     settings::{ListChars, Scope},
     substitute::replacement_field,
     Editor, Input, Result, ADDRESS, EMPTY, MODIFIED, UNKNOWN, WRITE,
@@ -644,6 +648,9 @@ impl Editor {
         for i in lo..=hi {
             self.checkpoint()?;
             let text = &self.buffer.lines[i - 1].text;
+            if !self.sifts(text) {
+                continue;
+            }
             if self.numbered || matches!(how, b'n' | b'#' | NUMBERED_LIST) {
                 // Measured: a script has wider numbers than a terminal.
                 if self.options.ex {
@@ -1008,7 +1015,7 @@ impl Editor {
             return;
         }
         let changed = (dot, revision) != (self.buffer.dot, self.buffer.revision());
-        if !changed && !(done && moves(part)) {
+        if !changed && !(done && moves(unmodified(part))) {
             self.typed = typed;
             return;
         }
@@ -1032,7 +1039,22 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         self.detail.clear();
-        let result = self.single_with(line, next, input, out);
+        let result = match self.redirect.is_some() && !self.keeping {
+            true => {
+                let mut tee = Tee(out, Vec::new());
+                let before = std::mem::take(&mut self.note);
+                self.keeping = true;
+                let result = self.single_with(line, next, input, &mut tee);
+                self.keeping = false;
+                self.keep_output(&tee.1);
+                match self.note.is_empty() {
+                    true => self.note = before,
+                    false => self.keep_message(&self.note.clone().into_bytes()),
+                }
+                result
+            }
+            false => self.single_with(line, next, input, out),
+        };
         if let Err(ADDRESS | BACKWARDS | more::NO_RANGE | "Argument required") = result {
             // Measured: these errors name the command, unless it is all that was typed. One of
             // :g has its own name.
@@ -1043,7 +1065,7 @@ impl Editor {
         }
         result
     }
-    fn single_with<'a>(
+    pub(crate) fn single_with<'a>(
         &mut self,
         line: &'a [u8],
         next: &mut Option<&'a [u8]>,
@@ -1098,8 +1120,18 @@ impl Editor {
         }
         // ed has none of these, and its own commands start with the same letters.
         if let Some((what, bang)) = ex.then(|| more::command(&mut s)).flatten() {
+            let modifier = what.modifier(s);
             if range.is_some() {
                 what.allow_range(counted.is_some())?;
+            }
+            if let Some(modifier) = modifier {
+                let split = {
+                    use Modifier::{Beside, Paged, Placed};
+                    matches!(modifier, Placed(_) | Beside | Paged)
+                };
+                if range.is_none() || !split {
+                    return self.modified(modifier, bang, s, next, input, out);
+                }
             }
             let end = what.end(self, s);
             *next = end.map(|end| &s[end + 1..]);
@@ -1522,25 +1554,7 @@ impl Editor {
                 self.run_first(first, input, out)?;
             }
             b'I' if ex => {
-                if !force && self.buffer.modified() && !self.name.starts_with(b"/") {
-                    return Err(MODIFIED);
-                }
-                let path = match trimmed(s) {
-                    b"" => std::env::var_os("HOME").ok_or("HOME is unset")?,
-                    b"-" => {
-                        let before = self.last_folder.clone();
-                        before.ok_or("No previous directory")?.into_os_string()
-                    }
-                    path => OsStr::from_bytes(&self.filename(path)?).to_owned(),
-                };
-                let before = std::env::current_dir().ok();
-                // LOCPATH can be relative to the directory of the start.
-                bu_nls::own_places();
-                self.change_folder(&path, force)?;
-                self.last_folder = before;
-                if let Some(folder) = std::env::current_dir().ok().filter(|_| self.ask) {
-                    self.note = folder.display().to_string();
-                }
+                self.go_to_folder(Reach::All, s, force)?;
             }
             b'P' if ex => self.preserve()?,
             b'T' if ex => self.recover(&self.filename(trimmed(s))?, force)?,
