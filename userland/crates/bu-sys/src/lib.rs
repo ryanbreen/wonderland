@@ -52,6 +52,7 @@ pub mod netcfg;
 pub mod nis;
 pub mod acl;
 pub mod persona;
+pub mod posix_ipc;
 pub mod privilege;
 pub mod procctl;
 pub mod procinfo;

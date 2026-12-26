@@ -26,7 +26,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> std::process::ExitCode {
 }
 fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Result<(), OsString> {
     let args: Vec<_> = argv.skip(1).collect();
-    let parsed = bu_opt::parse_native(
+    // The original acts on its options in order, and passes over operands.
+    let (parsed, end) = bu_opt::getopt_partial(
         &[
             Spec::new("shmems", Some('m'), Flag),
             Spec::new("queues", Some('q'), Flag),
@@ -44,13 +45,11 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
             Spec::new("version", Some('V'), Flag),
         ],
         &args,
-        false,
-        |_| false,
-    )?;
+    );
     for opt in &parsed.options {
         match opt.name {
             "help" => {
-                out.line(format_args!("Usage: ipcs [-amqs] [-i ID] [-clptu] [-b | --human]\nInspect System V queues, shared memory and semaphore sets. Show owners, limits, process IDs or usage."));
+                out.bytes(&[HELP.as_bytes()]);
                 return Ok(());
             }
             "version" => {
@@ -63,14 +62,14 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
             _ => {}
         }
     }
-    if !parsed.operands.is_empty() {
-        return Err("unexpected argument".into());
+    if let Err(mut reason) = end {
+        reason.push("\nTry 'ipcs --help' for more information.");
+        return Err(reason);
     }
     let mut tags = vec![];
     let mut mode = "";
     let mut id = None;
-    let mut bytes = false;
-    let mut human = false;
+    let mut unit = Unit::Default;
     for opt in parsed.options {
         match opt.name {
             "all" => tags.extend(["msg", "shm", "sem"]),
@@ -79,46 +78,47 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
             "semaphores" => tags.push("sem"),
             "id" => {
                 let value = opt.value.unwrap();
-                id = Some(value.to_str().and_then(|v| v.parse::<i32>().ok()).ok_or_else(|| {
-                    let mut e = OsString::from("failed to parse id argument: '");
-                    e.push(value);
-                    e.push("'");
-                    e
-                })?)
+                id = Some(
+                    bu_intarg::int32(value)
+                        .map_err(|bad| bu_intarg::message("failed to parse id argument", value, bad))?,
+                )
             }
-            "bytes" => bytes = true,
-            "human" => human = true,
+            "bytes" => unit = Unit::Bytes,
+            "human" => unit = Unit::Human,
             v => mode = v,
         }
     }
-    if bytes && human {
-        return Err("conflicting size formats".into());
-    }
+    let human = unit == Unit::Human;
+    tags.sort_unstable();
+    tags.dedup();
     if id.is_some() && tags.len() != 1 {
-        return Err("select one resource with -i".into());
+        return Err("when using an ID, a single resource must be specified".into());
     }
     let zone = if mode == "time" || id.is_some() {
         bu_time::Zone::load(std::env::var("TZ").ok().as_deref()).map_err(|_| "invalid time zone")?
     } else {
         bu_time::Zone::utc()
     };
+    let proc = bu_proc::Proc::new("/");
+    let (users, groups) = (proc.names(false), proc.names(true));
+    let user = |id: u32| users.get(id).unwrap_or_else(|| id.to_string().into_bytes());
+    let group = |id: u32| groups.get(id).unwrap_or_else(|| id.to_string().into_bytes());
     for tag in ["msg", "shm", "sem"] {
         if !tags.is_empty() && !tags.contains(&tag) {
             continue;
         }
         if let Some(n) = id {
-            match ipc_ctl(kind(tag), n, Query::ById) {
-                Ok((_, r)) => detail(out, tag, n, &r, &zone).map_err(|e| bu_diag::file_error(&e))?,
-                Err(e) if bu_sys::sysinfo::ipc_missing(&e) => {
-                    bu_sys::eprintln!("ipcs: id {n} not found");
-                    return Ok(());
-                }
-                Err(e) => return Err(bu_diag::file_error(&e).into()),
-            }
+            // The list has the objects that the caller may not read too.
+            let found = ipc_entries(kind(tag)).map_err(|e| bu_diag::file_error(&e))?;
+            let Some((_, r)) = found.into_iter().find(|(id, _)| *id == n) else {
+                bu_sys::eprintln!("ipcs: id {n} not found");
+                return Ok(());
+            };
+            detail(out, tag, n, &r, &zone, human)?;
             continue;
         }
         if matches!(mode, "limits" | "summary") {
-            info(out, tag, mode == "limits", bytes, human).map_err(|e| bu_diag::file_error(&e))?;
+            info(out, tag, mode == "limits", unit).map_err(|e| bu_diag::file_error(&e))?;
             continue;
         }
         if mode == "pid" && tag == "sem" {
@@ -181,31 +181,30 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
         for (n, r) in ipc_entries(kind(tag)).map_err(|e| bu_diag::file_error(&e))? {
             let key = ipc_key(&r);
             let owner = (r[0] >> 32) as u32;
-            let mode_bits = (r[2] >> 32) & 0o777;
+            let mode_bits = mode_and_state(&r) & 0o777;
             if mode == "creator" {
-                out.line(format_args!(
-                    "{n:<10} {mode_bits:<10o} {:<10} {:<10} {owner:<10} {:<10}",
-                    r[1] >> 32,
-                    r[2] as u32,
-                    r[1] as u32
-                ));
+                out.bytes(&[format!("{n:<10} {mode_bits:<10o}").as_bytes()]);
+                for name in [user((r[1] >> 32) as u32), group(r[2] as u32), user(owner), group(r[1] as u32)] {
+                    out.bytes(&[b" ", &pad(name)]);
+                }
+                out.line(format_args!(""));
                 continue;
             }
-            if mode == "time" && tag != "shm" {
+            if matches!((mode, tag), ("time", "msg" | "sem") | ("pid", "msg")) {
                 out.bytes(&[format!("{n:<8} ").as_bytes()])
             } else if mode == "pid" || mode == "time" {
                 out.bytes(&[format!("{n:<10} ").as_bytes()])
             } else {
                 out.bytes(&[format!("0x{key:08x} {n:<10} ").as_bytes()])
             }
-            let name = bu_proc::Proc::new("/")
-                .user(owner)
-                .unwrap_or_else(|_| owner.to_string().into_bytes());
-            out.bytes(&[&name]);
-            out.bytes(&[format!("{} ", " ".repeat(10usize.saturating_sub(name.len()))).as_bytes()]);
+            out.bytes(&[&pad(user(owner)), b" "]);
             if mode == "pid" {
                 let pair = r[if tag == "msg" { 12 } else { 10 }];
-                out.line(format_args!("{:<10} {:<10}", pair as u32, pair >> 32));
+                let (first, last) = (pair as u32, pair >> 32);
+                match tag {
+                    "msg" => out.line(format_args!(" {first:>5}     {last:>5}")),
+                    _ => out.line(format_args!("{first:<10} {last:<10}")),
+                }
                 continue;
             }
             if mode == "time" {
@@ -233,13 +232,19 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
             }
             out.bytes(&[format!("{mode_bits:<10o} ").as_bytes()]);
             match tag {
-                "msg" => out.line(format_args!("{:<12} {:<12}", size(r[9], human), r[10])),
-                "shm" => out.line(format_args!(
-                    "{:<10} {:<10} {:<12}",
-                    size(r[6], human),
-                    r[11],
-                    if r[2] >> 32 & 0o1000 != 0 { "dest" } else { "" }
-                )),
+                "msg" if human => out.line(format_args!("{:>6}       {:<12}", size(r[9], true), r[10])),
+                "msg" => out.line(format_args!("{:<12} {:<12}", r[9], r[10])),
+                "shm" => {
+                    let size = if human { format!("{:>6}    ", size(r[6], true)) } else { format!("{:<10}", r[6]) };
+                    // shmctl(2): SHM_DEST and SHM_LOCKED.
+                    let state = |bit, name| if mode_and_state(&r) & bit != 0 { name } else { "" };
+                    out.line(format_args!(
+                        "{size} {:<10} {:<6} {:<6}",
+                        r[11],
+                        state(0o1000, "dest"),
+                        state(0o2000, "locked")
+                    ))
+                }
                 _ => out.line(format_args!("{:<10}", sems(&r))),
             }
         }
@@ -247,6 +252,44 @@ fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Resu
     out.line(format_args!(""));
     Ok(())
 }
+/// Text in a column of 10. bu_proc has names as bytes, which `format!` cannot pad.
+fn pad(mut name: Vec<u8>) -> Vec<u8> {
+    name.resize(name.len().max(10), b' ');
+    name
+}
+
+fn mode_and_state(r: &[u64; 16]) -> u64 {
+    r[2] >> 32
+}
+
+/// How to show sizes. The last of -b and --human counts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Unit {
+    Default,
+    Bytes,
+    Human,
+}
+
+const HELP: &str = "Usage: ipcs [-mqsa] [-c|-l|-p|-t|-u] [-b|--human]
+       ipcs {-m|-q|-s} -i ID
+List the System V objects that processes use to communicate.
+
+  -m, --shmems      shared memory segments
+  -q, --queues      message queues
+  -s, --semaphores  semaphore sets
+  -a, --all         all three (the default)
+  -i, --id ID       everything about the object with this identifier
+  -c, --creator     who made and who owns each object
+  -l, --limits      the limits of the system
+  -p, --pid         the processes that made an object or used it last
+  -t, --time        when an object was used and changed
+  -u, --summary     how much is in use
+  -b, --bytes       sizes in bytes
+      --human       sizes with a unit
+  -h, --help        show this help and exit
+  -V, --version     show the version and exit
+";
+
 // libc crate ipc_perm, msqid_ds, shmid_ds and semid_ds on the two
 // little-endian LP64 targets. x86 pads both semaphore timestamps.
 fn sems(r: &[u64; 16]) -> u64 {
@@ -258,21 +301,23 @@ fn detail(
     id: i32,
     r: &[u64; 16],
     zone: &bu_time::Zone,
-) -> std::io::Result<()> {
+    human: bool,
+) -> Result<(), String> {
     let uid = r[0] >> 32;
     let gid = r[1] as u32;
     let cuid = r[1] >> 32;
     let cgid = r[2] as u32;
-    let mode = (r[2] >> 32) & 0xffff;
+    let mode = mode_and_state(r) & 0xffff;
     let perms = mode & 0o777;
     let time = |i: usize| date(zone, r[i], true);
     match tag {
         "msg" => {
             out.line(format_args!("\nMessage Queue msqid={id}\nuid={uid}\tgid={gid}\tcuid={cuid}\tcgid={cgid}\tmode=0{mode:o}"));
+            let unit = if human { "size" } else { "bytes" };
             out.line(format_args!(
-                "cbytes={}\tqbytes={}\tqnum={}\tlspid={}\tlrpid={}",
-                r[9],
-                r[11],
+                "c{unit}={}\tq{unit}={}\tqnum={}\tlspid={}\tlrpid={}",
+                size(r[9], human),
+                size(r[11], human),
                 r[10],
                 r[12] as u32,
                 r[12] >> 32
@@ -288,8 +333,9 @@ fn detail(
             out.line(format_args!("\nShared memory Segment shmid={id}\nuid={uid}\tgid={gid}\tcuid={cuid}\tcgid={cgid}"));
             out.line(format_args!("mode=0{mode:o}\taccess_perms=0{perms:o}"));
             out.line(format_args!(
-                "bytes={}\tlpid={}\tcpid={}\tnattch={}",
-                r[6],
+                "{}={}\tlpid={}\tcpid={}\tnattch={}",
+                if human { "size" } else { "bytes" },
+                size(r[6], human),
                 r[10] >> 32,
                 r[10] as u32,
                 r[11]
@@ -302,6 +348,11 @@ fn detail(
             ));
         }
         _ => {
+            // Only who may read the set may see these, so ask before anything is shown.
+            let values = (0..sems(r)).map(|index| bu_sys::sysinfo::semaphore_status(id, index));
+            let values = values
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| format!("semctl(GETVAL) failed: {}", bu_diag::file_error(&e)))?;
             out.line(format_args!(
                 "\nSemaphore Array semid={id}\nuid={uid}\t gid={gid}\t cuid={cuid}\t cgid={cgid}"
             ));
@@ -318,9 +369,7 @@ fn detail(
                 "semnum     value      ncount     zcount     {:<10}",
                 "pid"
             ));
-            for index in 0..sems(r) {
-                let [value, ncount, zcount, pid] =
-                    bu_sys::sysinfo::semaphore_status(id, index)?;
+            for (index, [value, ncount, zcount, pid]) in values.into_iter().enumerate() {
                 out.line(format_args!(
                     "{index:<10} {value:<10} {ncount:<10} {zcount:<10} {pid:<10}"
                 ));
@@ -333,9 +382,15 @@ fn info(
     out: &mut bu_diag::Reports,
     tag: &str,
     limits: bool,
-    bytes: bool,
-    human: bool,
+    unit: Unit,
 ) -> std::io::Result<()> {
+    let human = unit == Unit::Human;
+    // The label names the unit, unless each size does.
+    let (bytes, larger, scale) = match unit {
+        Unit::Default => (" (bytes)", " (kbytes)", 1024),
+        Unit::Bytes => (" (bytes)", " (bytes)", 1),
+        Unit::Human => ("", "", 1),
+    };
     let (_, r) = ipc_ctl(
         kind(tag),
         0,
@@ -347,11 +402,11 @@ fn info(
             out.line(format_args!("\n------ Messages Limits --------"));
             out.line(format_args!("max queues system wide = {}", r[2] as u32));
             out.line(format_args!(
-                "max size of message (bytes) = {}",
+                "max size of message{bytes} = {}",
                 size(r[1] & 0xffff_ffff, human)
             ));
             out.line(format_args!(
-                "default max size of queue (bytes) = {}",
+                "default max size of queue{bytes} = {}",
                 size(r[1] >> 32, human)
             ));
         }
@@ -364,19 +419,12 @@ fn info(
             out.line(format_args!("semaphore max value = {}", r[4] as u32));
         }
         ("shm", true) => {
-            let (unit, scale) = if bytes || human {
-                ("bytes", 1)
-            } else {
-                ("kbytes", 1024)
-            };
             out.line(format_args!("\n------ Shared Memory Limits --------"));
             out.line(format_args!("max number of segments = {}", r[2]));
-            out.line(format_args!(
-                "max seg size ({unit}) = {}",
-                size(r[0] / scale, human)
-            ));
-            out.line(format_args!("max total shared memory (pages) = {}", r[4]));
-            out.line(format_args!("min seg size (bytes) = {}", r[1]));
+            out.line(format_args!("max seg size{larger} = {}", size(r[0] / scale, human)));
+            let page = bu_sys::configuration::system(30)?.and_then(|n| u64::try_from(n).ok()).unwrap_or(4096);
+            out.line(format_args!("max total shared memory{larger} = {}", size(total(r[4], page / scale), human)));
+            out.line(format_args!("min seg size{bytes} = {}", size(r[1], human)));
         }
         ("msg", false) => {
             out.line(format_args!("\n------ Messages Status --------"));
@@ -385,10 +433,11 @@ fn info(
                 r[0] as u32,
                 r[0] >> 32
             ));
-            out.line(format_args!(
-                "used space = {} bytes",
-                size(r[3] & 0xffff_ffff, human)
-            ));
+            let used = r[3] & 0xffff_ffff;
+            match unit {
+                Unit::Default => out.line(format_args!("used space = {used} bytes")),
+                _ => out.line(format_args!("used space{bytes} = {}", size(used, human))),
+            }
         }
         ("sem", false) => {
             out.line(format_args!("\n------ Semaphore Status --------"));
@@ -447,4 +496,19 @@ fn size(n: u64, human: bool) -> String {
         amount /= 1024.0;
     }
     n.to_string()
+}
+
+/// The size of so many pages, or the largest that fits in a word. The usual
+/// limit on all of the shared memory is more than that.
+fn total(pages: u64, page: u64) -> u64 {
+    pages.checked_mul(page).unwrap_or(u64::MAX / page * page)
+}
+
+#[test]
+fn a_limit_in_pages_is_shown_as_a_size() {
+    assert_eq!(total(10, 4), 40);
+    // Linux's default SHMALL, in ipcs of util-linux 2.41.5.
+    let most = 18446744073692774399;
+    assert_eq!(total(most, 4), 18446744073709551612);
+    assert_eq!(total(most, 4096), 18446744073709547520);
 }

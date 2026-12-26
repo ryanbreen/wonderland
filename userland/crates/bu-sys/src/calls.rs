@@ -30,6 +30,8 @@ pub(crate) mod number {
     pub const PRCTL: usize = 157;
     pub const SWAPON: usize = 167;
     pub const SWAPOFF: usize = 168;
+    pub const MQ_OPEN: usize = 240;
+    pub const MQ_UNLINK: usize = 241;
     pub const MQ_GETSETATTR: usize = 245;
     pub const UNSHARE: usize = 272;
     pub const FCHOWNAT: usize = 260;
@@ -64,6 +66,8 @@ pub(crate) mod number {
     #[cfg(not(target_os = "macos"))]
     pub const GETGROUPS: usize = 158;
     pub const PRCTL: usize = 167;
+    pub const MQ_OPEN: usize = 180;
+    pub const MQ_UNLINK: usize = 181;
     pub const MQ_GETSETATTR: usize = 185;
     pub const SOCKET: usize = 198;
     pub const SWAPON: usize = 224;

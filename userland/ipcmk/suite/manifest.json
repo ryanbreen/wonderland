@@ -27,6 +27,33 @@
         "bad"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "range",
+      "argv": [
+        "-M",
+        "16EiB"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unnamed",
+      "argv": [
+        "-m",
+        "10",
+        "-s",
+        "-q"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "wide-mode",
+      "argv": [
+        "-Q",
+        "-p",
+        "777777777777777777777777777"
+      ],
+      "source": "gnu"
     }
   ]
 }

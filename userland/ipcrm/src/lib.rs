@@ -1,194 +1,386 @@
-//! ipcrm(1)
+//! ipcrm(1): remove System V and POSIX objects for communication between
+//! processes. The messages are util-linux 2.41.5's, observed as a black box.
 #![forbid(unsafe_code)]
-use bu_sys::sysinfo::{ipc_ctl, ipc_entries, ipc_key, ipc_key_bits, Ipc, Query};
-fn kind(tag: &str) -> Ipc {
-    match tag {
-        "msg" => Ipc::Queue,
-        "shm" => Ipc::Memory,
-        "sem" => Ipc::Semaphore,
-        _ => unreachable!(),
+use bu_diag::{Diagnostics, Reports};
+use bu_intarg::{Bad, RANGE_TEXT};
+use bu_opt::{Arg::*, Spec};
+use bu_sys::{
+    posix_ipc::{self, Named},
+    sysinfo::{ipc_ctl, ipc_entries, ipc_find, ipc_key_bits, ipc_missing, Ipc, Query},
+    OpenFlags,
+};
+use std::{
+    ffi::{OsStr, OsString},
+    fs::{self, File},
+    io::{self, Write},
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
+    process::ExitCode,
+};
+
+const NAME: &str = "ipcrm";
+const HELP: &str = "Usage: ipcrm [OPTION]...
+       ipcrm {shm|msg|sem} ID...
+Remove objects that processes use to communicate.
+
+  -m, --shmem-id ID           the shared memory segment with this identifier
+  -M, --shmem-key KEY         the shared memory segment with this key
+      --posix-shmem NAME      the POSIX shared memory with this name
+  -q, --queue-id ID           the message queue with this identifier
+  -Q, --queue-key KEY         the message queue with this key
+      --posix-mqueue NAME     the POSIX message queue with this name
+  -s, --semaphore-id ID       the semaphore set with this identifier
+  -S, --semaphore-key KEY     the semaphore set with this key
+      --posix-semaphore NAME  the POSIX semaphore with this name
+  -a, --all[=KIND]            every object, or every one of a kind: shm, pshm,
+                              msg, pmsg, sem, or psem, where p is for POSIX
+  -v, --verbose               say what is removed
+  -h, --help                  show this help and exit
+  -V, --version               show the version and exit
+
+KEY is decimal, octal after a 0, or hexadecimal after 0x.
+";
+
+const OPTIONS: &[Spec] = &[
+    Spec::new("shmem-id", Some('m'), Required),
+    Spec::new("shmem-key", Some('M'), Required),
+    Spec::new("posix-shmem", None, Required),
+    Spec::new("queue-id", Some('q'), Required),
+    Spec::new("queue-key", Some('Q'), Required),
+    Spec::new("posix-mqueue", None, Required),
+    Spec::new("semaphore-id", Some('s'), Required),
+    Spec::new("semaphore-key", Some('S'), Required),
+    Spec::new("posix-semaphore", None, Required),
+    Spec::new("all", Some('a'), Optional),
+    Spec::new("verbose", Some('v'), Flag),
+    Spec::new("version", Some('V'), Flag),
+    Spec::new("help", Some('h'), Flag),
+];
+
+/// The kinds of objects, in the order in which --all removes them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    SystemV(Ipc),
+    Posix(Named),
+}
+use Kind::{Posix, SystemV};
+const KINDS: [(&str, Kind); 6] = [
+    ("shm", SystemV(Ipc::Memory)),
+    ("pshm", Posix(Named::Memory)),
+    ("sem", SystemV(Ipc::Semaphore)),
+    ("psem", Posix(Named::Semaphore)),
+    ("msg", SystemV(Ipc::Queue)),
+    ("pmsg", Posix(Named::Queue)),
+];
+
+fn kind(word: &OsStr) -> Option<Kind> {
+    KINDS.iter().find(|(name, _)| word == *name).map(|(_, kind)| *kind)
+}
+
+/// Why the command ends at once.
+enum End {
+    Failed(OsString),
+    Usage(OsString),
+}
+impl From<String> for End {
+    fn from(reason: String) -> Self {
+        Self::Failed(reason.into())
     }
 }
-use bu_opt::{Arg::*, Spec};
-use std::{ffi::OsString, io::Write};
-pub fn main(argv: impl Iterator<Item = OsString>) -> std::process::ExitCode {
-    bu_sys::quiet_sigpipe();
-    let mut out = bu_diag::Reports::default();
-    let status = if let Err(e) = run(argv, &mut out) {
-        let _ = std::io::stderr()
-            .lock()
-            .write_all(&[b"ipcrm: " as &[u8], e.as_encoded_bytes(), b"\n"].concat());
-        std::process::ExitCode::FAILURE
-    } else {
-        std::process::ExitCode::SUCCESS
-    };
-    out.finish(&bu_diag::Diagnostics(env!("CARGO_PKG_NAME")), status)
+
+#[derive(Default)]
+struct Remover {
+    out: Reports,
+    verbose: bool,
+    failed: bool,
 }
-fn run(argv: impl Iterator<Item = OsString>, out: &mut bu_diag::Reports) -> Result<(), OsString> {
-    let args: Vec<_> = argv.skip(1).collect();
-    let parsed = bu_opt::parse_native(
-        &[
-            Spec::new("shmem-id", Some('m'), Required),
-            Spec::new("queue-id", Some('q'), Required),
-            Spec::new("semaphore-id", Some('s'), Required),
-            Spec::new("shmem-key", Some('M'), Required),
-            Spec::new("queue-key", Some('Q'), Required),
-            Spec::new("semaphore-key", Some('S'), Required),
-            Spec::new("all", Some('a'), Optional),
-            Spec::new("verbose", Some('v'), Flag),
-            Spec::new("help", Some('h'), Flag),
-            Spec::new("version", Some('V'), Flag),
-        ],
-        &args,
-        false,
-        |_| false,
-    )?;
-    for opt in &parsed.options {
-        match opt.name {
-            "help" => {
-                out.line(format_args!("Usage: ipcrm [-v] [-m ID] [-q ID] [-s ID] [-M KEY] [-Q KEY] [-S KEY] [-a[=shm|msg|sem]]\nRemove System V shared memory, queues or semaphore sets."));
-                return Ok(());
+
+impl Remover {
+    fn complain(&mut self, pieces: &[&[u8]]) {
+        self.failed = true;
+        let _ = io::stderr().lock().write_all(&[b"ipcrm: ", pieces.concat().as_slice(), b"\n"].concat());
+    }
+
+    /// Remove an object by its identifier. The original's message for one that
+    /// was found by its key says "key", though it shows the identifier.
+    fn id(&mut self, kind: Ipc, id: i32, by_key: bool) -> Result<(), End> {
+        if self.verbose {
+            let what = match kind {
+                Ipc::Memory => "shared memory segment",
+                Ipc::Queue => "message queue",
+                Ipc::Semaphore => "semaphore",
+            };
+            self.out.line(format_args!("removing {what} id `{id}'"));
+        }
+        let label = if by_key { "key" } else { "id" };
+        match ipc_ctl(kind, id, Query::Remove) {
+            Ok(_) => {}
+            Err(e) if ipc_missing(&e) => self.complain(&[format!("invalid {label} ({id})").as_bytes()]),
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                self.complain(&[format!("permission denied for {label} ({id})").as_bytes()]);
             }
-            "version" => {
-                out.line(format_args!(
-                    "{}",
-                    bu_diag::version_line("ipcrm", env!("CARGO_PKG_VERSION"))
-                ));
-                return Ok(());
+            Err(e) => return Err(format!("{label} failed: {}", bu_diag::file_error(&e)).into()),
+        }
+        Ok(())
+    }
+
+    fn key(&mut self, kind: Ipc, text: &OsStr) -> Result<(), End> {
+        let number = key(text).map_err(|bad| {
+            let reason = if bad == Bad::Range { format!(": {RANGE_TEXT}") } else { String::new() };
+            let mut message = OsString::from("failed to parse argument: '");
+            message.push(text);
+            message.push(format!("'{reason}"));
+            End::Failed(message)
+        })?;
+        if number == 0 {
+            self.complain(&[b"illegal key (", text.as_bytes(), b")"]);
+            return Ok(());
+        }
+        // The original drops the bits that a key does not have, and could then
+        // remove an object that nobody named.
+        let found = match narrow(number, ipc_key_bits(kind)) {
+            Some(number) => ipc_find(kind, number),
+            None => Err(io::ErrorKind::NotFound.into()),
+        };
+        match found {
+            Ok(id) => self.id(kind, id, true),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                self.complain(&[b"invalid key (", text.as_bytes(), b")"]);
+                Ok(())
             }
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                self.complain(&[b"permission denied for key (", text.as_bytes(), b")"]);
+                Ok(())
+            }
+            Err(e) => Err(format!("key failed: {}", bu_diag::file_error(&e)).into()),
+        }
+    }
+
+    fn name(&mut self, kind: Named, name: &[u8], listed: bool) -> Result<(), End> {
+        if self.verbose {
+            let what = match kind {
+                Named::Memory => "shared memory",
+                Named::Queue => "message queue",
+                Named::Semaphore => "semaphore",
+            };
+            // --all says it twice in the original.
+            for _ in 0..=usize::from(listed) {
+                self.out.bytes(&[format!("removing POSIX {what} `").as_bytes(), name, b"'\n"]);
+            }
+        }
+        match posix_ipc::remove(kind, name) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => self.complain(&[b"name `", name, b"' not found"]),
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                self.complain(&[b"permission denied for name `", name, b"'"]);
+            }
+            Err(e) => return Err(format!("name failed: {}", bu_diag::file_error(&e)).into()),
+        }
+        Ok(())
+    }
+
+    fn all(&mut self, kind: Kind) -> Result<(), End> {
+        match kind {
+            SystemV(kind) => {
+                for (id, _) in ipc_entries(kind).map_err(|e| bu_diag::file_error(&e).to_string())? {
+                    self.id(kind, id, false)?;
+                }
+            }
+            Posix(kind) => {
+                for name in names(kind).map_err(|e| bu_diag::file_error(&e).to_string())? {
+                    self.name(kind, &name, true)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The POSIX objects of a kind. shm_overview(7), sem_overview(7), and
+/// mq_overview(7) say where Linux shows them. A semaphore that the caller may not
+/// use and a queue that it may not read are left out, as in the original.
+fn names(kind: Named) -> io::Result<Vec<Vec<u8>>> {
+    if !cfg!(any(target_os = "linux", target_os = "breenix")) {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    let files = match fs::read_dir(if kind == Named::Queue { "/dev/mqueue" } else { "/dev/shm" }) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        files => files?,
+    };
+    let mut names = Vec::new();
+    for file in files {
+        let file = file?;
+        let name = file.file_name();
+        let name = name.as_bytes();
+        // Anybody can put a named pipe or a link there, so only a file is opened.
+        let open = |write| -> Option<u64> {
+            if !file.file_type().ok()?.is_file() {
+                return None;
+            }
+            let flags = (OpenFlags::NONBLOCK | OpenFlags::NOFOLLOW) as i32;
+            let opened = File::options().read(true).write(write).custom_flags(flags).open(file.path()).ok()?;
+            Some(opened.metadata().ok()?.len())
+        };
+        match (kind, name.strip_prefix(b"sem.")) {
+            (Named::Memory, None) => names.push(name.to_vec()),
+            // A sem_t has 32 bytes, and sem_open(3) refuses a shorter file.
+            (Named::Semaphore, Some(name)) if open(true).is_some_and(|size| size >= 32) => names.push(name.to_vec()),
+            (Named::Queue, _) if open(false).is_some() => names.push([b"/", name].concat()),
             _ => {}
         }
     }
-    let verbose = parsed.options.iter().any(|o| o.name == "verbose");
-    if args.is_empty() {
-        return Err("bad usage\nTry 'ipcrm --help' for more information.".into());
+    Ok(names)
+}
+
+/// strtoul(3) in base 0: spaces and a sign may come first. A number of 64 bits
+/// wraps, so that both -1 and 18446744073709551615 are a key with every bit.
+fn key(text: &OsStr) -> Result<i64, Bad> {
+    let text = text.to_str().ok_or(Bad::Invalid)?;
+    let text = text.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '\x0b');
+    let (negative, text) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let (digits, radix) = match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        Some(digits) => (digits, 16),
+        None if text.starts_with('0') => (text, 8),
+        None => (text, 10),
+    };
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return Err(Bad::Invalid);
     }
-    let mut failed = false;
-    if !parsed.operands.is_empty() {
-        let tag = parsed.operands[0].to_str().ok_or("invalid resource")?;
-        if !matches!(tag, "msg" | "shm" | "sem")
-            || parsed.operands.len() < 2
-            || !parsed.options.is_empty()
-        {
-            return Err("invalid arguments".into());
-        }
-        for arg in &parsed.operands[1..] {
-            failed |= !remove(out, verbose, tag, parse(arg, id(arg))?);
-        }
+    let number = u64::from_str_radix(digits, radix).map_err(|_| Bad::Range)?;
+    Ok(if negative { number.wrapping_neg() } else { number } as i64)
+}
+
+/// The key of so many bits that a number stands for, with its sign. ipcs(1)
+/// shows the bits, so a number without a sign may be a negative key's.
+fn narrow(number: i64, bits: u32) -> Option<i64> {
+    let unused = 64 - bits;
+    let short = number << unused >> unused;
+    (short == number || number as u64 <= u64::MAX >> unused).then_some(short)
+}
+
+fn identifier(text: &OsStr) -> Result<i32, End> {
+    bu_intarg::int32(text).map_err(|bad| bu_intarg::message("failed to parse argument", text, bad).into())
+}
+
+/// ipcrm KIND ID...
+fn old_form(remover: &mut Remover, words: &[OsString]) -> Result<(), End> {
+    let (word, ids) = words.split_first().ok_or_else(|| End::Usage("bad usage".into()))?;
+    let Some(SystemV(kind)) = kind(word) else {
+        let mut message = OsString::from("unknown argument: ");
+        message.push(word);
+        return Err(End::Usage(message));
+    };
+    if ids.is_empty() {
+        return Err(End::Usage("not enough arguments".into()));
     }
-    for o in parsed.options {
-        match o.name {
-            "verbose" => (),
-            "all" => {
-                let tags = if let Some(v) = o.value {
-                    match v.to_str() {
-                        Some(t @ ("msg" | "shm" | "sem")) => vec![t],
-                        _ => return Err("invalid resource for --all".into()),
-                    }
-                } else {
-                    vec!["shm", "msg", "sem"]
-                };
-                for t in tags {
-                    for (id, _) in ipc_entries(kind(t)).map_err(|e| bu_diag::file_error(&e))? {
-                        failed |= !remove(out, verbose, t, id);
-                    }
-                }
-            }
-            s => {
-                let tag = match s.split_once('-').unwrap().0 {
-                    "queue" => "msg",
-                    "shmem" => "shm",
-                    _ => "sem",
-                };
-                let value = o.value.unwrap();
-                let object = if s.ends_with("-key") {
-                    let bits = ipc_key_bits(kind(tag));
-                    let n = parse(value, key(value, bits))?;
-                    if n == 0 {
-                        return Err("illegal key (0)".into());
-                    }
-                    let Some((id, _)) = ipc_entries(kind(tag))
-                        .map_err(|e| bu_diag::file_error(&e))?
-                        .into_iter()
-                        .find(|(_, r)| ipc_key(r) == n as u64 & u64::MAX >> (64 - bits))
-                    else {
-                        bu_sys::eprintln!("ipcrm: invalid key ({n})");
-                        failed = true;
-                        continue;
-                    };
-                    id
-                } else {
-                    parse(value, id(value))?
-                };
-                failed |= !remove(out, verbose, tag, object);
-            }
+    for text in ids {
+        match bu_intarg::int32(text) {
+            Ok(id) => remover.id(kind, id, false)?,
+            Err(_) => remover.complain(&[b"invalid id: ", text.as_bytes()]),
         }
-    }
-    if failed {
-        std::process::exit(1)
     }
     Ok(())
 }
-fn remove(out: &mut bu_diag::Reports, verbose: bool, tag: &str, id: i32) -> bool {
-    if verbose {
-        out.line(format_args!("removing {tag} id `{id}'"))
+
+fn run(remover: &mut Remover, args: &[OsString]) -> Result<Option<&'static str>, End> {
+    if args.first().is_none_or(|word| !word.as_bytes().starts_with(b"-")) {
+        return old_form(remover, args).map(|()| None);
     }
-    if let Err(e) = ipc_ctl(kind(tag), id, Query::Remove) {
-        if bu_sys::sysinfo::ipc_missing(&e) {
-            bu_sys::eprintln!("ipcrm: invalid id ({id})")
-        } else {
-            bu_sys::eprintln!("ipcrm: {id}: {}", bu_diag::file_error(&e))
+    let (parsed, end) = bu_opt::getopt_partial(OPTIONS, args);
+    let mut all = None;
+    for option in &parsed.options {
+        let value = option.value.unwrap_or_default();
+        match option.name {
+            "help" | "version" => return Ok(Some(option.name)),
+            // From here on, but --all comes last wherever it stands.
+            "verbose" => remover.verbose = true,
+            "all" => {
+                let every: &[_] = &KINDS;
+                // The original also takes -a=shm.
+                let word = option.value.map(|word| OsStr::from_bytes(word.as_bytes().strip_prefix(b"=").unwrap_or(word.as_bytes())));
+                all = Some(match word {
+                    None => every,
+                    Some(word) => match KINDS.iter().position(|(name, _)| word == *name) {
+                        Some(at) => &KINDS[at..=at],
+                        None => {
+                            let mut message = OsString::from("unknown argument: ");
+                            message.push(word);
+                            return Err(End::Failed(message));
+                        }
+                    },
+                });
+            }
+            "shmem-id" => remover.id(Ipc::Memory, identifier(value)?, false)?,
+            "queue-id" => remover.id(Ipc::Queue, identifier(value)?, false)?,
+            "semaphore-id" => remover.id(Ipc::Semaphore, identifier(value)?, false)?,
+            "shmem-key" => remover.key(Ipc::Memory, value)?,
+            "queue-key" => remover.key(Ipc::Queue, value)?,
+            "semaphore-key" => remover.key(Ipc::Semaphore, value)?,
+            "posix-shmem" => remover.name(Named::Memory, value.as_bytes(), false)?,
+            "posix-mqueue" => remover.name(Named::Queue, value.as_bytes(), false)?,
+            _ => remover.name(Named::Semaphore, value.as_bytes(), false)?,
         }
-        false
-    } else {
-        true
     }
-}
-fn id(arg: &std::ffi::OsStr) -> Option<i32> {
-    arg.to_str()?.parse().ok()
+    end.map_err(End::Usage)?;
+    if let Some(extra) = parsed.operands.first() {
+        let mut message = OsString::from("unknown argument: ");
+        message.push(extra);
+        return Err(End::Usage(message));
+    }
+    for (_, kind) in all.unwrap_or_default() {
+        // Only Linux and Breenix show the POSIX objects, so a plain -a leaves them elsewhere.
+        let hidden = matches!(kind, Posix(_)) && !cfg!(any(target_os = "linux", target_os = "breenix"));
+        if hidden && all.is_some_and(|kinds| kinds.len() > 1) {
+            continue;
+        }
+        remover.all(*kind)?;
+    }
+    Ok(None)
 }
 
-/// A key of 32 or 64 bits, with its sign. ipcs(1) prints the bits in
-/// hexadecimal, so those may be a negative number's.
-fn key(arg: &std::ffi::OsStr, bits: u32) -> Option<i64> {
-    let s = arg.to_str()?;
-    let unused = 64 - bits;
-    let (digits, radix) = if let Some(h) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-        (h, 16)
-    } else if s.starts_with('0') {
-        (s, 8)
-    } else {
-        return s.parse().ok().filter(|n: &i64| n << unused >> unused == *n);
+pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
+    let args: Vec<_> = argv.skip(1).collect();
+    let diag = Diagnostics(NAME);
+    let mut remover = Remover::default();
+    let status = match run(&mut remover, &args) {
+        Ok(Some("help")) => return diag.help(HELP, 0),
+        Ok(Some(_)) => return diag.version(env!("CARGO_PKG_VERSION"), 0),
+        Ok(None) => u8::from(remover.failed).into(),
+        Err(End::Usage(reason)) => diag.usage_os(&reason, 1),
+        Err(End::Failed(reason)) => {
+            remover.complain(&[reason.as_bytes()]);
+            ExitCode::FAILURE
+        }
     };
-    let n = u64::from_str_radix(digits, radix).ok()?;
-    (n <= u64::MAX >> unused).then_some((n << unused) as i64 >> unused)
+    remover.out.finish(&diag, status)
 }
 
-fn parse<T>(arg: &std::ffi::OsStr, number: Option<T>) -> Result<T, OsString> {
-    number.ok_or_else(|| {
-        let mut m = OsString::from("failed to parse argument: '");
-        m.push(arg);
-        m.push("'");
-        m
-    })
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-#[test]
-fn keys_are_whole() {
-    let key = |s: &str, bits| key(s.as_ref(), bits);
-    for bits in [32, 64] {
-        assert_eq!(key("42", bits), Some(42));
-        assert_eq!(key("0x2a", bits), Some(42));
-        assert_eq!(key("052", bits), Some(42));
-        assert_eq!(key("-1", bits), Some(-1));
-        assert_eq!(key("0x1ffffffffffffffff", bits), None);
-    }
-    assert_eq!(key("0xfffffffe", 32), Some(-2));
-    assert_eq!(key("0xfffffffe", 64), Some(0xffff_fffe));
-    assert_eq!(key("0xfffffffffffffffe", 64), Some(-2));
-    // The low half of a wide key is another key, not this one.
-    for wide in ["0x10000002a", "4294967338"] {
-        assert_eq!(key(wide, 32), None);
-        assert_eq!(key(wide, 64), Some(0x1_0000_002a));
+    #[test]
+    fn keys_are_whole() {
+        let key = |text: &str, bits| super::key(OsStr::new(text)).map(|number| narrow(number, bits));
+        for bits in [32, 64] {
+            for (text, number) in [("42", 42), ("0x2a", 42), ("052", 42), (" +42", 42), ("-1", -1)] {
+                assert_eq!(key(text, bits), Ok(Some(number)), "{text}");
+            }
+            for bad in ["", "08", "0x", "0x5z", "zz"] {
+                assert_eq!(key(bad, bits), Err(Bad::Invalid), "{bad}");
+            }
+            assert_eq!(key("0x1ffffffffffffffff", bits), Err(Bad::Range));
+        }
+        assert_eq!(key("0xfffffffe", 32), Ok(Some(-2)));
+        assert_eq!(key("0xfffffffe", 64), Ok(Some(0xffff_fffe)));
+        assert_eq!(key("0xfffffffffffffffe", 64), Ok(Some(-2)));
+        // The low half of a wide key is another key, not this one.
+        for wide in ["0x10000002a", "4294967338"] {
+            assert_eq!(key(wide, 32), Ok(None));
+            assert_eq!(key(wide, 64), Ok(Some(0x1_0000_002a)));
+        }
     }
 }

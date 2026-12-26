@@ -33,6 +33,50 @@
         "--all=msg"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "names",
+      "argv": [
+        "--posix-shmem",
+        "/btest-none",
+        "--posix-semaphore",
+        "btest-none"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "queue-name",
+      "argv": [
+        "--posix-mqueue",
+        "btest-none"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "operand",
+      "argv": [
+        "-m",
+        "2147483647",
+        "extra"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "old-form",
+      "argv": [
+        "msg",
+        "2147483647",
+        "abc"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "wide-key",
+      "argv": [
+        "-M",
+        "0x1ffffffff"
+      ],
+      "source": "gnu"
     }
   ]
 }

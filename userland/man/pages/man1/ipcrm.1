@@ -1,37 +1,78 @@
 .TH IPCRM 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-ipcrm \- remove System V shared memory, queues or semaphore sets
+ipcrm \- remove objects that processes use to communicate
 .SH SYNOPSIS
-.B ipcrm [OPTION]...
+.B ipcrm
+[\fIOPTION\fR]...
+.br
+.B ipcrm
+{\fBshm\fR|\fBmsg\fR|\fBsem\fR} \fIID\fR...
 .SH DESCRIPTION
-Select objects by their identifiers or keys. Check the type and identifier
-with ipcs first. Removing an object can interrupt processes that depend on
-it.
+Remove System V objects by identifier or key, and POSIX objects by name. Look at
+them with ipcs(1) or lsipc(1) first. A process that uses a queue or a semaphore set
+fails once it is gone, while shared memory stays until its last user lets go of it.
 .SH OPTIONS
 .TP
-.B \-m ID, \-q ID, \-s ID
-Remove a memory segment, queue or semaphore set by ID.
+.B \-m, \-\-shmem\-id ID
+.TQ
+.B \-q, \-\-queue\-id ID
+.TQ
+.B \-s, \-\-semaphore\-id ID
+Remove the segment, queue, or semaphore set with this identifier.
 .TP
-.B \-M KEY, \-Q KEY, \-S KEY
-Use the key for the corresponding object type. KEY is decimal, octal after a
-0, or hexadecimal after 0x, as ipcs shows it.
+.B \-M, \-\-shmem\-key KEY
+.TQ
+.B \-Q, \-\-queue\-key KEY
+.TQ
+.B \-S, \-\-semaphore\-key KEY
+The same by key. KEY is decimal, octal after a 0, or hexadecimal after 0x, as ipcs
+shows it.
 .TP
-.B \-a, \-\-all[=TYPE], \-v
-Request removal of all accessible objects or limit the request to shm, msg
-or sem. Report actions with -v.
+.B \-\-posix\-shmem NAME
+.TQ
+.B \-\-posix\-mqueue NAME
+.TQ
+.B \-\-posix\-semaphore NAME
+Remove the POSIX object with this name. The name of a queue starts with a slash.
+.TP
+.B \-a, \-\-all[=KIND]
+Remove every object that you may remove, or every one of a KIND: shm, msg, or sem for
+System V, and pshm, pmsg, or psem for POSIX. This comes after all other options.
+.TP
+.B \-v, \-\-verbose
+Say what is removed. This counts for the options after it, and for \-a.
+.TP
+.B \-h, \-\-help
+Show the options.
+.TP
+.B \-V, \-\-version
+Show the version.
+.SH NOTES
+All that is in /dev/shm counts as POSIX shared memory, except semaphores. A POSIX
+semaphore that you may not use, and a queue that you may not read, are left out of
+\-a without a word.
+.PP
+A key or an identifier with too many digits is refused, where the original drops the
+digits that do not fit, and can remove an object that you did not name.
 .SH HOSTS
 A key has 32 bits, except that a shared memory segment's has 64 on FreeBSD,
-where all of them must match. macOS publishes no list of the objects, so only an
-identifier can be given there.
+where all of them must match. macOS publishes no list of the objects, so \-a
+fails there. FreeBSD shows no list of the POSIX objects, so \-a leaves them.
+Neither has POSIX message queues here.
 .SH EXAMPLES
-Show the options.
-.EX
-ipcrm --help
-.EE
-.PP
 Remove the shared memory with this number, as ipcs lists it.
 .EX
 ipcrm \-m 3
 .EE
+.PP
+Remove all System V message queues, and say which.
+.EX
+ipcrm \-v \-\-all=msg
+.EE
+.PP
+Remove a POSIX semaphore.
+.EX
+ipcrm \-\-posix\-semaphore /jobs
+.EE
 .SH SEE ALSO
-ipcs(1)
+ipcmk(1), ipcs(1), lsipc(1)
