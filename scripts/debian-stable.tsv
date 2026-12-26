@@ -73,6 +73,7 @@ package	man-db	man-db	2.13.1-1	accessdb apropos catman lexgrog man man-recode ma
 package	moreutils	moreutils	0.69-1+b1	ts
 package	util-linux	mount	2.41.5-0+deb13u1	losetup mount swapoff swapon umount
 package	GNU nano	nano	8.4-1+deb13u1	nano rnano
+package	ncal	ncal	12.1.8+b1	cal
 package	GNU ncurses	ncurses-bin	6.5+20250216-2	captoinfo clear infocmp infotocap reset tabs tic toe tput tset
 package	net-tools	net-tools	2.10-1.3	arp ifconfig ipmaddr iptunnel nameif netstat route
 package	OpenBSD netcat	netcat-openbsd	1.229-1	nc

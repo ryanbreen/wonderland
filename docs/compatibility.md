@@ -13,9 +13,9 @@ Debian's package can differ. The 607 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 580 | Debian stable's version, in every recorded case |
+| 581 | Debian stable's version, in every recorded case |
 | 4 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
-| 16 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
+| 15 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
 | 1 | nothing to match: `psh` is Wonderland's own |
 
@@ -23,13 +23,13 @@ Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
 expected output, or that read ours back, and its version. 607 names are installed, second
 spellings such as `mkfs-ext2` for `mkfs.ext2` included. 600 of them have such records,
-from 88 projects, and 6 have none. Being listed does not mean that every option works: see
+from 89 projects, and 6 have none. Being listed does not mean that every option works: see
 the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 116 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 123 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -80,10 +80,11 @@ the one that these cases were run from.
 | [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 57 | `info` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,879 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | no package | bsdextrautils 2.38.1-5+deb12u4, util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | 51 | `last lastb mesg utmpdump write` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 23 | `addpart cal delpart` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux 2.42.4-2.fc46, util-linux-extra 2.42.4-1 | 35 | `getino irqtop lsclocks` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 14 | `addpart delpart` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | 2.41.5 | util-linux-extra 2.42.4-1 | 7 | `lsirq` |
+| [ncal](https://tracker.debian.org/pkg/bsdmainutils) | 12.1.8+b1 | same | ncal 12.1.8+b1 | 21 | `cal` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 262 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.7 | no package | procps 4.0.7-2.1 | 10 | `hugetop` |
 | [psmisc](https://gitlab.com/psmisc/psmisc/-/tags) | 23.7 | same | psmisc 23.7-2 | 39 | `fuser killall peekfd prtstat pslog pstree` |
@@ -172,7 +173,6 @@ the named version from another source.
 | Program | Version, with its cases | Package | Source, and why |
 |---|---|---|---|
 | `addpart` | util-linux 2.41.6 (8) | util-linux 2.41.6-1.fc43 | Fedora 43. Debian 13's util-linux packages do not have it. |
-| `cal` | util-linux 2.41.6 (9) | util-linux 2.41.6-1.fc43 | Fedora 43. Debian 13's `cal`, in `ncal`, is a BSD one, not util-linux's. |
 | `delpart` | util-linux 2.41.6 (6) | util-linux 2.41.6-1.fc43 | Fedora 43. Debian 13's util-linux packages do not have it. |
 | `faillog` | shadow-utils 4.13.1 (5) | login 1:4.13.1+dfsg1-0+deb12u1 | Debian 12. Debian 13's shadow-utils packages do not have it. |
 | `getino` | util-linux 2.42.4 (16) | util-linux-extra 2.42.4-1 | Debian testing (forky). It is new in util-linux 2.42. |
@@ -249,6 +249,7 @@ written by hand.
 | Program | Original that the record names | Its other cases | Our own cases |
 |---|---|---|---|
 | `beep` | beep 1.4.9 | 3 | `repeat` |
+| `cal` | none | 21 | `iso-date year-start weeks weeks-sunday middle reform-rule iso` |
 | `chvt` | kbd 2.7.1 | 2 | `switch bad-byte extra chvt-switches chvt-waits chvt-bad-number` |
 | `colcrt` | none | 10 | `raw grouped-help` |
 | `crond` | none | 1 | `startup` |

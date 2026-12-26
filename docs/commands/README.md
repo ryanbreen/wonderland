@@ -374,7 +374,7 @@ Manual pages, their index, and their search.
 
 ## Processes, users, and the running system
 
-[util-linux](#util-linux) · [procps](#procps) · [psmisc](#psmisc) · [lsof](#lsof) · [sysstat](#sysstat) · [shadow-utils](#shadow-utils) · [adduser](#adduser) · [sudo](#sudo) · [cron](#cron) · [cronie](#cronie) · [anacron](#anacron) · [logrotate](#logrotate) · [sysvinit](#sysvinit) · [GNU Accounting Utilities](#gnu-accounting-utilities) · [sysklogd](#sysklogd) · [dpkg](#dpkg) · [debianutils](#debianutils) · [watchdog](#watchdog) · [adjtimex](#adjtimex) · [GNU C Library](#gnu-c-library) · [GNU gettext](#gnu-gettext)
+[util-linux](#util-linux) · [ncal](#ncal) · [procps](#procps) · [psmisc](#psmisc) · [lsof](#lsof) · [sysstat](#sysstat) · [shadow-utils](#shadow-utils) · [adduser](#adduser) · [sudo](#sudo) · [cron](#cron) · [cronie](#cronie) · [anacron](#anacron) · [logrotate](#logrotate) · [sysvinit](#sysvinit) · [GNU Accounting Utilities](#gnu-accounting-utilities) · [sysklogd](#sysklogd) · [dpkg](#dpkg) · [debianutils](#debianutils) · [watchdog](#watchdog) · [adjtimex](#adjtimex) · [GNU C Library](#gnu-c-library) · [GNU gettext](#gnu-gettext)
 
 ### util-linux
 
@@ -386,7 +386,6 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`blkdiscard`](blkdiscard.md): Discard a block device's sectors
 - [`blkid`](blkid.md): Identify file systems on block devices and in image files
 - [`blockdev`](blockdev.md): Ask the kernel about block devices, and change their settings
-- [`cal`](cal.md): Print monthly or yearly calendars
 - [`cfdisk`](cfdisk.md): Inspect disk layouts and edit partition tables in images
 - [`chcpu`](chcpu.md): Change the state of CPUs
 - [`chmem`](chmem.md): Set memory online or offline
@@ -499,6 +498,12 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`wipefs`](wipefs.md): List or erase the signatures on a device
 - [`write`](write.md): Send input to a logged-in user
 - [`x86_64`](setarch.md): Run a program with another execution domain or personality flags
+
+### ncal
+
+The calendar.
+
+- [`cal`](cal.md): Print the calendar of a month or a year
 
 ### procps
 

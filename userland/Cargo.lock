@@ -2566,7 +2566,10 @@ dependencies = [
 name = "cal"
 version = "0.1.5"
 dependencies = [
+ "bu-color",
  "bu-diag",
+ "bu-locale",
+ "bu-nls",
  "bu-opt",
  "bu-sys",
  "bu-time",

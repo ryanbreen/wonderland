@@ -43,7 +43,7 @@ bzip2recover	bzip2	1.0.8	bzip2 1.0.8-6	12	https://sourceware.org/bzip2/	1.0.8	0	
 bzless	bzip2	1.0.8	bzip2 1.0.8-6	8	https://sourceware.org/bzip2/	1.0.8	0	none	1.0.8	bzip2 1.0.8-6	same
 bzmore	bzip2	1.0.8	bzip2 1.0.8-6	8	https://sourceware.org/bzip2/	1.0.8	0	none	1.0.8	bzip2 1.0.8-6	same
 c++filt	GNU Binutils	2.44	binutils 2.44-3	6	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
-cal	util-linux	2.41.6	util-linux 2.41.6-1.fc43	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
+cal	ncal	12.1.8+b1	ncal 12.1.8+b1	21	https://tracker.debian.org/pkg/bsdmainutils	unknown	7	none	12.1.8+b1	ncal 12.1.8+b1	same
 captoinfo	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	6	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 cat	GNU Coreutils	9.7	coreutils 9.7-3	13	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 catman	man-db	2.13.1	man-db 2.13.1-1	8	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
