@@ -1,42 +1,228 @@
 .TH FBSET 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-fbset \- inspect or select a console display mode
+fbset \- show and change the settings of a frame buffer device
 .SH SYNOPSIS
-.B fbset [\-i] [\-s] [\-x] [\-db FILE] [\-fb DEVICE] [MODE]
+.B fbset
+.RI [ OPTION ...]
+.RI [ MODE ]
 .SH DESCRIPTION
-Show the current display settings or request a named mode. Select a
-mode offered by the display device while the text console owns the
-screen. A change in resolution can also change the terminal grid.
-Use a WIDTHxHEIGHT name reported by \-i or a name in /etc/fb.modes.
-.TP
-.B \-i
-Include information about the frame buffer device.
-.TP
-.B \-s
-Show the current mode.
-.TP
-.B \-db FILE
-Look up mode names in FILE.
-The visible and virtual dimensions must agree and the depth must be 32.
-.TP
-.B \-fb DEVICE
-Report this frame buffer device. Off Breenix the default is /dev/fb0.
-.TP
-.B \-x
-Print an X Modeline using the named entry's timing fields. Without
-timings, print an X Modes entry for the selected resolution. The GPU
-reports dimensions and scale only.
+Show how many pixels a frame buffer device has, how deep they are, and the timings
+of its video signal, or change them. The device is the screen of a console without
+a desktop.
 .PP
-Breenix selects whole modes. Individual timing adjustments are unavailable.
-.SH NOTES
-Off Breenix, fbset reports the frame buffer device named by \-fb, or /dev/fb0, and refuses to select a mode. It names the device it could not open, as "open" followed by the device and the error, or the request a device refused, as "ioctl FBIOGET_VSCREENINFO:" followed by the error, and exits 1.
+.I MODE
+is the name of a mode in /etc/fb.modes. The options change its settings, or those in
+use if there is no
+.IR MODE .
+Changing them takes a device that you may write to, which is root's or that of the
+group video.
+.PP
+A mode is shown as /etc/fb.modes writes it, so that you can add it to that file. The
+line that starts with # gives the clock and the two frequencies that follow from
+the timings.
+.PP
+The kernel's driver decides what it accepts. It may round a number, and most of the
+drivers for today's graphics cards keep one size and refuse any other.
+.SH OPTIONS
+Each option is a word of its own:
+.B \-si
+is not
+.BR "\-s \-i" .
+A number is decimal, octal with a leading 0, or hexadecimal with 0x.
+.I BOOL
+is true or false. Yes, on, high, and 1 are true, and no, off, low, and 0 are false.
+.SS General
+.TP
+.BR \-s ", " \-\-show
+Show the settings, also after a change.
+.TP
+.BR \-i ", " \-\-info
+Show the settings and what the device is: its name, its memory, and its kind of
+pixels and hardware.
+.TP
+.BR \-x ", " \-\-xfree86
+Show the settings in the form that an X server reads in its configuration.
+.TP
+.BR \-v ", " \-\-verbose
+Say what is done.
+.TP
+.B \-\-test
+Change nothing, and ask the driver whether it would accept the settings. The status
+is 1 if not.
+.B \-s
+shows what the driver would make of them.
+.TP
+.BR \-a ", " \-\-all
+Change each console on the device, not only the one that is shown.
+.TP
+.BI \-fb " DEVICE"
+Use this device, not /dev/fb0.
+.TP
+.BI \-db " FILE"
+Read the modes in
+.IR FILE ,
+not in /etc/fb.modes.
+.TP
+.BR \-h ", " \-\-help
+Show the options.
+.TP
+.BR \-V ", " \-\-version
+Show the version.
+.SS Size and pixels
+.TP
+.BI \-xres " N\fR, " \-yres " N"
+The size that is shown, in pixels.
+.TP
+.BI \-vxres " N\fR, " \-vyres " N"
+The size of the whole picture in memory, which may be larger.
+.TP
+.BI \-depth " N"
+The bits of each pixel.
+.TP
+.BR \-g ", " \-\-geometry " \fIXRES YRES VXRES VYRES DEPTH\fR"
+All five.
+.TP
+.B \-match
+Make the picture in memory as high as the one that is shown.
+.TP
+.BI \-rgba " R\fR,\fPG\fR,\fPB\fR,\fPA"
+How many bits red, green, blue, and transparency have, such as 5,6,5,0. A slash and
+the number of the first bit may follow each, as in 5/11,6/5,5/0,0/0.
+.TP
+.BI \-grayscale " BOOL"
+Gray, and no colors.
+.TP
+.BI \-nonstd " N"
+Another form of pixels, with a number that the driver gives it.
+.TP
+.BI \-accel " BOOL"
+Whether the hardware helps to draw text.
+.SS Timings
+.TP
+.BI \-pixclock " N"
+How long a pixel takes, in picoseconds.
+.TP
+.BI \-left " N\fR, " \-right " N\fR, " \-upper " N\fR, " \-lower " N"
+The margins between the picture and the sync signal, in pixels and in lines.
+.TP
+.BI \-hslen " N\fR, " \-vslen " N"
+How long the horizontal sync signal is, in pixels, and the vertical one, in lines.
+.TP
+.BR \-t ", " \-\-timings " \fIPIXCLOCK LEFT RIGHT UPPER LOWER HSLEN VSLEN\fR"
+All seven.
+.TP
+.BI \-hsync " BOOL\fR, " \-vsync " BOOL\fR, " \-csync " BOOL"
+Whether the horizontal, the vertical, and the composite sync signals are high.
+.TP
+.BI \-gsync " BOOL\fR, " \-extsync " BOOL\fR, " \-bcast " BOOL"
+Whether the sync is on green, whether it comes from outside, and whether the timings
+are those of broadcasts.
+.TP
+.BI \-sync " N"
+More sync flags, whose numbers the driver gives.
+.TP
+.BI \-laced " BOOL"
+Draw every other line in turn.
+.TP
+.BI \-double " BOOL"
+Draw each line twice.
+.TP
+.BR \-move " left\fR|\fPright\fR|\fPup\fR|\fPdown"
+Move the picture on the screen: one margin gives what the other one gets.
+.TP
+.BI \-step " N"
+How far
+.B \-move
+goes. Without it, 8 pixels or 2 lines.
+.SH FILES
+.TP
+.I /dev/fb0
+The first frame buffer device.
+.TP
+.I /etc/fb.modes
+The modes.
+.SH THE FILE OF MODES
+.EX
+mode "640x480-60"
+    geometry 640 480 640 480 8
+    timings 39722 48 16 33 10 96 2
+    accel false
+endmode
+.EE
+.PP
+Each mode has its name, and then the numbers in the order of
+.B \-g
+and
+.BR \-t .
+After those there may be hsync, vsync, csync, and gsync, which are low or high,
+extsync, bcast, laced, double, accel, and grayscale, which are true or false, sync
+and nonstd with a number, and rgba. Without a line, accel is true, and the others are
+low, false, or 0. A comment starts with #.
+.SH "EXIT STATUS"
+0 if everything was done. Otherwise, 1.
 .SH EXAMPLES
-Show what the framebuffer is, and its mode.
+Show the size of the console's screen, and what drives it.
 .EX
 fbset -i
 .EE
 .PP
-Show how many lines and columns of text it has.
+Keep the settings as a mode for /etc/fb.modes.
 .EX
-stty size
+fbset -s
 .EE
+.PP
+Ask whether the screen could have 16 bits for each pixel.
+.EX
+fbset --test -depth 16
+.EE
+.PP
+Change to a mode in a file, and show what came of it.
+.EX
+fbset -db modes -s 1024x768-60
+.EE
+.PP
+Drop the lines in memory that the screen does not show.
+.EX
+fbset -match
+.EE
+.SH LIMITS
+.IP \(bu 2
+macOS and FreeBSD have no frame buffer device of Linux's kind, so fbset does
+nothing there.
+.IP \(bu 2
+Breenix's display is its GPU's, which offers whole modes with 32 bits for each pixel.
+.B fbset \-i
+lists their sizes, such as 1280x800, and
+.I MODE
+is one of those or a mode in the file with such a size. A program with the screen for
+itself keeps its mode, so change it from the text console. There,
+.B \-v
+and
+.B \-a
+are refused, and so is every option that changes a size, a pixel, or a timing, and
+.BR \-\-test .
+.B \-x
+needs a mode's timings from the file, and without them it names only the size.
+.SH NOTES
+Some things differ from the original fbset on purpose:
+.IP \(bu 2
+.B \-\-test
+never changes anything. With
+.BR \-a ,
+the original does.
+.IP \(bu 2
+In a file of modes, rgba keeps the first digit of the first number, which the original
+loses.
+.IP \(bu 2
+Each wrong word on the command line is an error, not only the last one given to an
+option.
+.IP \(bu 2
+.B \-V
+shows the version and stops. The original then shows the settings too.
+.IP \(bu 2
+The status is 1 if the output cannot be written.
+.PP
+A line that lacks a value, or that has two modes, shows the options, with status 0.
+.SH "SEE ALSO"
+.BR setfont (8),
+.BR stty (1)

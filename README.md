@@ -340,7 +340,6 @@ either, it isn't here.
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
 | [`watchdog`](docs/commands/watchdog.md) | Every health check, such as load, memory, and `ping`. It only feeds the device. |
-| [`fbset`](docs/commands/fbset.md) | Changing the screen's mode or timings, except on Breenix, where it selects whole modes. |
 | [`beep`](docs/commands/beep.md) | The speaker. It rings the terminal's bell, whatever pitch you ask for. |
 
 ### Where a command works
@@ -361,6 +360,7 @@ either, it isn't here.
 | [`dumpkeys`](docs/commands/dumpkeys.md) | yes | no | no | yes |
 | [`setfont`](docs/commands/setfont.md), [`loadunimap`](docs/commands/loadunimap.md), [`setkeycodes`](docs/commands/setkeycodes.md) | yes | no | no | yes |
 | [`mapscrn`](docs/commands/mapscrn.md) | yes | no | no | keeps the map, but does not use it |
+| [`fbset`](docs/commands/fbset.md) | yes | no | no | only whole modes |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
 accounts and passwords in `master.passwd`, which none of these commands reads or changes.
@@ -574,12 +574,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,595 cases. bcapture records the 13,527 marked
+The suites' manifests hold 14,596 cases. bcapture records the 13,528 marked
 `"source":"gnu"`, and the 1,068 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,058 rows, for 580 commands: 13,926 name a pinned reference
+ORACLE files hold 14,059 rows, for 580 commands: 13,927 name a pinned reference
 program (452 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,595
+no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,596
 cases have no ORACLE row (574 of the 1,068 marked `manual`).
 <!-- goldens: end -->
 

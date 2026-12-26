@@ -930,7 +930,7 @@ Console locking.
 
 ### fbset
 
-- [`fbset`](fbset.md): Inspect or select a console display mode
+- [`fbset`](fbset.md): Show and change the settings of a frame buffer device
 
 ### beep
 

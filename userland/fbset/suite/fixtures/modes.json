@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"kind":"file","path":"modes","text":"# The first one is right.\nmode \"small\"\n    geometry 640 480 640 480 8\n    timings 39722 48 16 33 10 96 2\n    hsync low\nendmode\nmode \"wide\"\n    geometry 1280 720 1280 720 16\n    accel true\nendmode\n"}
+  ]
+}
