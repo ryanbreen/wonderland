@@ -12,3 +12,15 @@ unknown-user	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f
 two-patterns	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
 long-pattern	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
 nothing-to-repeat	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
+repeated-user	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
+repeated-real-user	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
+repeated-parent	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
+repeated-state	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
+repeated-pidfile	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
+empty-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
+states	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
+age-zero	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
+age-fraction	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep	procps 2:4.0.4-9
+age-unit	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep -O 5m	procps 2:4.0.4-9; manual: the reference reads the 5 alone, as 5 seconds, and lists every process that is as old, with status 0. Ours refuses a unit
+no-user	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep -u ''	procps 2:4.0.4-9; manual: the reference writes only its usage text, on stderr, with this status. The message is ours
+large-user	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pgrep -u 99999999999	procps 2:4.0.4-9; manual: the reference takes the lower half of the number, which finds nobody, and ends with status 1. Ours says what is wrong

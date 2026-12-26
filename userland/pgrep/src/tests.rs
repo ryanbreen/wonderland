@@ -289,3 +289,184 @@ fn an_unreadable_namespace_is_neither_the_same_nor_another() {
     assert!(check(&proc, "pgrep", &words).is_err());
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }
+
+/// The processes 41 and 42, which differ in everything that a selector looks at.
+fn two(case: &str) -> Proc {
+    use std::os::unix::fs::symlink;
+    let (proc, _) = fixture(case, "worker");
+    let root = proc.procfs().parent().unwrap().to_path_buf();
+    fs::create_dir_all(root.join("etc")).unwrap();
+    fs::write(root.join("etc/passwd"), "root:x:0:0::/:/bin/sh\n").unwrap();
+    fs::write(root.join("etc/group"), "root:x:0:\n").unwrap();
+    fs::write(proc.procfs().join("uptime"), "1.15 0.00\n").unwrap();
+    for (pid, state, start) in [(41, 'S', 15), (42, 'T', 115)] {
+        let dir = proc.process(pid);
+        fs::create_dir_all(dir.join("ns")).unwrap();
+        let stat = format!(
+            "{pid} (worker) {state} {pid} {pid} {pid} {} {}{start}",
+            pid << 8,
+            "0 ".repeat(14)
+        );
+        fs::write(dir.join("stat"), stat).unwrap();
+        let ids = format!("Uid:\t{pid}\t{pid}\t0\t0\nGid:\t{pid}\t{pid}\t0\t0\n");
+        fs::write(dir.join("status"), ids).unwrap();
+        fs::write(dir.join("cgroup"), format!("0::/{pid}\n")).unwrap();
+        fs::write(dir.join("environ"), format!("ID={pid}\0")).unwrap();
+        fs::write(root.join(format!("{pid}.pid")), format!("{pid}\n")).unwrap();
+        for name in ["ipc", "mnt", "net", "pid", "user", "uts", "cgroup", "time"] {
+            symlink(format!("{name}:[{pid}]"), dir.join("ns").join(name)).unwrap();
+        }
+    }
+    proc
+}
+
+/// Whether these options select 41, and whether they select 42.
+fn chosen(proc: &Proc, args: &[&str]) -> [bool; 2] {
+    ["41", "42"].map(|pid| {
+        let words = [&["--quiet", "-f", "worker"][..], args].concat();
+        let words: Vec<_> = words.into_iter().map(OsStr::new).collect();
+        // The other one is not there meanwhile.
+        let other = proc.process(if pid == "41" { 42 } else { 41 }).join("stat");
+        let hidden = other.with_extension("away");
+        fs::rename(&other, &hidden).unwrap();
+        let found = check(proc, "pgrep", &words).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+        fs::rename(&hidden, &other).unwrap();
+        found
+    })
+}
+
+// procps 4.0.4 forgets the first list when it reads the second.
+#[test]
+fn the_last_of_a_selector_counts() {
+    let proc = two("twice");
+    let root = proc.procfs().parent().unwrap().to_path_buf();
+    let file = |name: &str| root.join(name).to_str().unwrap().to_owned();
+    let terminal = |pid: u32| bu_proc::terminal(pid << 8);
+    let [first, second] = [file("41.pid"), file("42.pid")];
+    let [tty, other_tty] = [terminal(41), terminal(42)];
+    assert_ne!(tty, other_tty);
+    let missing = file("none.pid");
+    for (option, a, b) in [
+        ("-u", "41", "42"),
+        ("-U", "41", "42"),
+        ("-G", "41", "42"),
+        ("-g", "41", "42"),
+        ("-s", "41", "42"),
+        ("-P", "41", "42"),
+        ("-p", "41", "42"),
+        ("-r", "S", "T"),
+        ("-t", &tty, &other_tty),
+        ("-F", &first, &second),
+        ("--cgroup", "/41", "/42"),
+        ("--env", "ID=41", "ID=42"),
+        ("--ns", "41", "42"),
+    ] {
+        assert_eq!(chosen(&proc, &[option, a, option, b]), [false, true], "{option}");
+        assert_eq!(chosen(&proc, &[option, b, option, a]), [true, false], "{option}");
+        if option != "-F" && option != "--ns" {
+            let both = format!("{a},{b}");
+            assert_eq!(chosen(&proc, &[option, &both]), [true, true], "{option}");
+        }
+    }
+    // The file that does not count is not read.
+    assert_eq!(chosen(&proc, &["-F", &missing, "-F", &second]), [false, true]);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn an_empty_word_in_a_list_is_passed_over() {
+    let proc = two("empty");
+    for option in ["-u", "-U", "-G", "-g", "-s", "-P", "-p"] {
+        for list in ["42,", ",42", "42,,42"] {
+            assert_eq!(chosen(&proc, &[option, list]), [false, true], "{option} {list}");
+        }
+    }
+    assert_eq!(chosen(&proc, &["--cgroup", "/42,"]), [false, true]);
+    let error = |args: [&str; 2]| {
+        let e = check(&proc, "pkill", &args.map(OsStr::new)).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{args:?}");
+        e.to_string()
+    };
+    // It must not stand for every process, or for root as in procps 4.0.4.
+    for (option, message) in [
+        ("-u", "-u names no user"),
+        ("-U", "-U names no user"),
+        ("-G", "-G names no group"),
+        ("-g", "-g names no process group"),
+        ("-s", "-s names no session"),
+        ("-P", "-P names no process"),
+        ("-p", "-p names no process"),
+        ("-t", "-t names no terminal"),
+        ("-r", "-r names no process state"),
+        ("--cgroup", "--cgroup names no cgroup"),
+    ] {
+        assert_eq!(error([option, ""]), message);
+        assert_eq!(error([option, ","]), message);
+    }
+    for option in ["-u", "-U", "-G", "-P", "-g", "-s"] {
+        assert_eq!(error([option, "99999999999"]), "number too large: 99999999999");
+    }
+    assert_eq!(error(["-P", "x"]), "not a number: x");
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+}
+
+/// 41 is a second old, and 42 started within this tick.
+#[test]
+fn ages_and_states_are_read_as_the_original_does() {
+    let proc = two("ages");
+    for (args, expected) in [
+        (["-O", "0"], [true, true]),
+        (["-O", "0.9"], [true, true]),
+        (["-O", "1"], [true, false]),
+        (["-O", "1.5"], [true, false]),
+        (["-O", " +1"], [true, false]),
+        (["-O", "2"], [false, false]),
+        (["-O", "99999999999"], [false, false]),
+        (["-r", "ST"], [true, true]),
+        (["-r", "S,T,"], [true, true]),
+        (["-r", "SX"], [true, false]),
+        (["-r", "s"], [false, false]),
+    ] {
+        assert_eq!(chosen(&proc, &args), expected, "{args:?}");
+    }
+    assert_eq!(chosen(&proc, &["-O", "9", "-O", "0"]), [true, true]);
+    for word in ["", "x", "-1", "5m", "1e3", "0x1", ".", "1.x"] {
+        let e = check(&proc, "pkill", &["-O", word].map(OsStr::new)).unwrap_err();
+        assert_eq!(e.to_string(), format!("invalid age: {word}"));
+    }
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+}
+
+// procps 4.0.4 on Linux: unshare --user and --uts change nothing for --ns alone.
+#[test]
+fn usual_namespaces_leave_out_user_and_uts() {
+    use std::os::unix::fs::symlink;
+    let proc = two("usual");
+    // Linux before 5.6 has no time namespaces. This process stands for the kernel.
+    let own = proc.process(std::process::id()).join("ns");
+    fs::create_dir_all(&own).unwrap();
+    symlink("cgroup:[1]", own.join("cgroup")).unwrap();
+    symlink("time:[1]", own.join("time")).unwrap();
+    for name in ["ipc", "mnt", "net", "pid", "user", "uts", "cgroup", "time"] {
+        // 42 is in the namespaces of 41, except for this one.
+        for each in ["ipc", "mnt", "net", "pid", "user", "uts", "cgroup", "time"] {
+            let link = proc.process(42).join("ns").join(each);
+            fs::remove_file(&link).unwrap();
+            let id = if each == name { 42 } else { 41 };
+            symlink(format!("{each}:[{id}]"), &link).unwrap();
+        }
+        let same = matches!(name, "user" | "uts");
+        assert_eq!(chosen(&proc, &["--ns", "41"]), [true, same], "{name}");
+        let others = ["net", "uts"].contains(&name);
+        let named = chosen(&proc, &["--ns", "41", "--nslist", "net,uts"]);
+        assert_eq!(named, [true, !others], "{name}");
+    }
+    fs::remove_file(own.join("time")).unwrap();
+    for pid in [41, 42] {
+        fs::remove_file(proc.process(pid).join("ns/time")).unwrap();
+    }
+    assert_eq!(chosen(&proc, &["--ns", "41"]), [true, true]);
+    let words = ["--ns", "41", "--nslist", "time"].map(OsStr::new);
+    assert!(check(&proc, "pgrep", &words).is_err());
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+}

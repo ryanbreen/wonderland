@@ -37,6 +37,11 @@ fn number(raw: &[u8]) -> Option<u32> {
     std::str::from_utf8(raw).ok()?.parse().ok()
 }
 
+/// Whether a word is a number that no ID can be.
+fn too_large(word: &[u8]) -> bool {
+    !word.is_empty() && word.iter().all(u8::is_ascii_digit) && number(word).is_none()
+}
+
 /// An error about a word of the command line.
 fn invalid(what: &str, word: &[u8]) -> io::Error {
     let word = String::from_utf8_lossy(word);
@@ -46,6 +51,9 @@ fn invalid(what: &str, word: &[u8]) -> io::Error {
 fn account(proc: &Proc, raw: &[u8], group: bool) -> io::Result<u32> {
     if let Some(n) = number(raw) {
         return Ok(n);
+    }
+    if too_large(raw) {
+        return Err(invalid("number too large", raw));
     }
     let id = if group {
         proc.group_id(raw)?
@@ -300,7 +308,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
         Err(e) if e.kind() == io::ErrorKind::BrokenPipe => ExitCode::FAILURE,
         Err(e) => {
             bu_sys::eprintln!("{name}: {}", bu_diag::file_error(&e));
-            ExitCode::from(if all {
+            ExitCode::from(if all || bu_diag::is_write_error(&e) {
                 1
             } else if e.kind() == io::ErrorKind::InvalidInput {
                 2
