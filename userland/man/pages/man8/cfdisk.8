@@ -10,7 +10,7 @@ cfdisk \- inspect disk layouts and edit partition tables in images
 .RI [ IMAGE ]
 .SH DESCRIPTION
 Open the selected disk or image and list its partitions and free space
-in sector order. The default path is /dev/sda. Real devices are read only.
+in sector order. The default path is /dev/sda.
 Changes can be saved to an image file, and to a block device that is not in use:
 one that is opens for reading alone.
 .PP
@@ -32,8 +32,8 @@ Highlight the current row. Choose always, never, or auto. The default
 auto setting honors NO_COLOR.
 .TP
 .BR \-\-lock [= MODE ]
-Use an exclusive lock. Set MODE to yes or 1 to wait, nonblock to
-fail on contention, or no or 0 to proceed without a lock.
+Use an exclusive lock. Set MODE to yes or 1 to wait, which is also the default,
+nonblock to fail on contention, or no or 0 to proceed without a lock.
 The option overrides LOCK_BLOCK_DEVICE. Without either setting, no lock
 is taken.
 .TP
@@ -58,11 +58,12 @@ to number entries in start order.
 Use x for details, h for help, u to export the staged layout to a new
 sfdisk script, W to save, and q to exit.
 .SH LIMITS
-Supported labels are DOS and GPT with 128 entries. Script import is unavailable.
+Supported labels are DOS and GPT, of which a new one has 128 entries. Script import is unavailable.
 A partition on a free row inside an extended one is a logical one, and one on
 another row is a primary one. The extended partition can't become smaller than its
 logical ones need. A DOS table whose boot record for a logical partition is
 damaged is refused by every command that edits. So is a DOS table that hides a GPT,
-as a damaged protective one does. Use \-z to begin with a new table.
+as a damaged protective one does, and the table of a disk that ends before its GPT
+does. Use \-z to begin with a new table.
 .SH SEE ALSO
 fdisk(8), sfdisk(8)

@@ -1,0 +1,37 @@
+{
+   "partitiontable": {
+      "label": "gpt",
+      "id": "11111111-2222-3333-4444-555555555555",
+      "device": "disk",
+      "unit": "sectors",
+      "firstlba": 4,
+      "lastlba": 124,
+      "table-length": "6",
+      "grain": "512",
+      "sectorsize": 512,
+      "partitions": [
+         {
+            "node": "disk1",
+            "start": 10,
+            "size": 20,
+            "type": "0FC63DAF-8483-4772-8E79-3D69D8477DE4",
+            "uuid": "11111111-2222-3333-4444-000000000001",
+            "name": "one"
+         },{
+            "node": "disk2",
+            "start": 60,
+            "size": 20,
+            "type": "0FC63DAF-8483-4772-8E79-3D69D8477DE4",
+            "uuid": "11111111-2222-3333-4444-000000000002",
+            "name": "two"
+         },{
+            "node": "disk4",
+            "start": 90,
+            "size": 30,
+            "type": "0FC63DAF-8483-4772-8E79-3D69D8477DE4",
+            "uuid": "11111111-2222-3333-4444-000000000004",
+            "name": "four"
+         }
+      ]
+   }
+}

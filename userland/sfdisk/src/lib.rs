@@ -24,8 +24,10 @@ Commands:
   -T, --list-types               List the partition types, of GPT with -X gpt
   -V, --verify DISK...           Check the table
   -r, --reorder DISK             Number the partitions as they lie on the disk
-      --relocate gpt-bak-std DISK
-                                 Move the second GPT to the end of the disk
+      --relocate WHERE DISK      Move the second GPT to the end of the disk, for
+                                 gpt-bak-std, or behind the last partition, for
+                                 gpt-bak-mini
+      --discard-free DISK        Discard the unpartitioned areas
       --disk-id DISK [ID]        Print or change the disk identifier
       --part-attrs DISK N [LIST] Print or change GPT attributes
       --part-label DISK N [NAME] Print or change a GPT partition name
@@ -36,8 +38,12 @@ Options:
   -a, --append          Keep the partitions that are there
   -b, --backup          Copy the sectors of the table to files before a change
       --bytes           Show sizes in bytes with -l and -F
+      --color[=WHEN]    Use colors: always, never, or auto, at a terminal only
   -f, --force           Write to a disk that is in use
+      --lock[=MODE]     Take a lock on the disk before a change: yes, no, or
+                        nonblock, which ends if another program has it
   -N, --partno N        Change one partition
+      --move-data[=LOG] Carry what this partition holds to its new start
   -n, --no-act          Do everything except write
       --no-reread       Do not check whether the disk is in use
       --no-tell-kernel  Do not have the kernel read the new table
@@ -51,6 +57,8 @@ Options:
   -W, --wipe-partitions WHEN
                         Remove what a new partition holds, in the same way
   -X, --label TYPE      Create a dos or gpt table if the script names none
+  -L, --Linux, -u, --unit S
+                        For old scripts; sectors are the only unit
   -h, --help            Show this guide
   -v, --version         Show the package version
 Use label: dos or label: gpt before the partition lines. The end of the script,
@@ -60,7 +68,9 @@ const OPTIONS: &[Spec] = &[
     Spec::new("activate", Some('A'), Arg::Flag),
     Spec::new("append", Some('a'), Arg::Flag),
     Spec::new("bytes", None, Arg::Flag),
+    Spec::new("color", None, Arg::Optional),
     Spec::new("delete", None, Arg::Flag),
+    Spec::new("discard-free", None, Arg::Flag),
     Spec::new("disk-id", None, Arg::Flag),
     Spec::new("dump", Some('d'), Arg::Flag),
     Spec::new("force", Some('f'), Arg::Flag),
@@ -69,6 +79,9 @@ const OPTIONS: &[Spec] = &[
     Spec::new("list", Some('l'), Arg::Flag),
     Spec::new("list-free", Some('F'), Arg::Flag),
     Spec::new("list-types", Some('T'), Arg::Flag),
+    Spec::new("Linux", Some('L'), Arg::Flag),
+    Spec::new("lock", None, Arg::Optional),
+    Spec::new("move-data", None, Arg::Optional),
     Spec::new("no-act", Some('n'), Arg::Flag),
     Spec::new("no-reread", None, Arg::Flag),
     Spec::new("no-tell-kernel", None, Arg::Flag),
@@ -83,6 +96,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("reorder", Some('r'), Arg::Flag),
     Spec::new("show-geometry", Some('g'), Arg::Flag),
     Spec::new("show-size", Some('s'), Arg::Flag),
+    Spec::new("unit", Some('u'), Arg::Required),
     Spec::new("verify", Some('V'), Arg::Flag),
     Spec::new("backup", Some('b'), Arg::Flag),
     Spec::new("backup-file", Some('O'), Arg::Required),
@@ -124,6 +138,8 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
 use bu_part::{random, Partition, Table};
 mod backup;
 pub mod change;
+pub mod paint;
+mod shift;
 pub mod wipe;
 use bu_uuid::Uuid;
 use std::ffi::OsStr;
@@ -663,7 +679,10 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
                 out,
                 "      \"firstlba\": {},\n      \"lastlba\": {},",
                 t.first, t.last
-            )?
+            )?;
+            if t.slots.len() != 128 {
+                writeln!(out, "      \"table-length\": \"{}\",", t.slots.len())?
+            }
         }
         if small {
             writeln!(out, "      \"grain\": \"512\",")?
@@ -704,7 +723,10 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
         out.write_all(path)?;
         writeln!(out, "\nunit: sectors")?;
         if t.gpt {
-            writeln!(out, "first-lba: {}\nlast-lba: {}", t.first, t.last)?
+            writeln!(out, "first-lba: {}\nlast-lba: {}", t.first, t.last)?;
+            if t.slots.len() != 128 {
+                writeln!(out, "table-length: {}", t.slots.len())?
+            }
         }
         if small {
             writeln!(out, "grain: 512")?
@@ -785,11 +807,12 @@ pub fn list(
     }
     // Only whole sectors count.
     let bytes = bytes / 512 * 512;
-    write!(out, "Disk ")?;
+    let [on, off] = paint::bold();
+    write!(out, "{on}Disk ")?;
     out.write_all(path)?;
-    writeln!(
+    write!(
         out,
-        ": {}, {bytes} bytes, {} sectors",
+        ": {}, {bytes} bytes, {} sectors\n{off}",
         human(bytes, true),
         bytes / 512
     )?;
@@ -810,10 +833,12 @@ pub fn list(
     if t.gpt && view.details {
         writeln!(
             out,
-            "First usable LBA: {}\nLast usable LBA: {}\nAlternative LBA: {}\nPartition entries starting LBA: 2\nAllocated partition entries: 128\nPartition entries ending LBA: 33",
+            "First usable LBA: {}\nLast usable LBA: {}\nAlternative LBA: {}\nPartition entries starting LBA: 2\nAllocated partition entries: {}\nPartition entries ending LBA: {}",
             t.first,
             t.last,
-            t.sectors - 1
+            t.sectors - 1,
+            t.slots.len(),
+            t.low() - 1
         )?
     }
     parts(out, path, t, view)
@@ -999,7 +1024,9 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
     if !view.quiet {
         writeln!(out)?
     }
-    for row in [&titles].into_iter().chain(&rows) {
+    let [on, off] = paint::bold();
+    for (n, row) in [&titles].into_iter().chain(&rows).enumerate() {
+        let [on, off] = if n == 0 { [on, off] } else { [""; 2] };
         for (k, cell) in row.iter().enumerate() {
             let last = k + 1 == row.len();
             let pad = widths[k].saturating_sub(length(cell));
@@ -1008,6 +1035,7 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
                 "Attrs" => !t.gpt,
                 _ => true,
             };
+            write!(out, "{on}")?;
             // Nothing is padded at the end of a line but a number.
             if right && !(last && cell.is_empty()) {
                 write!(out, "{:pad$}", "")?
@@ -1016,6 +1044,7 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
             if !right && !last {
                 write!(out, "{:pad$}", "")?
             }
+            write!(out, "{off}")?;
             out.write_all(if last { b"\n" } else { b" " })?
         }
     }
@@ -1055,8 +1084,9 @@ pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
         let left: usize = free.iter().sum();
         write!(
             out,
-            "Header version: 1.0\nUsing {} out of 128 partitions.\nA total of {left} free sectors is available in {} segment",
+            "Header version: 1.0\nUsing {} out of {} partitions.\nA total of {left} free sectors is available in {} segment",
             t.parts().count(),
+            t.slots.len(),
             free.len(),
         )?;
         if free.len() == 1 {
@@ -1085,8 +1115,30 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     let (mut append, mut one, mut label) = (false, None, None);
     let mut action = "";
     let mut view = View::default();
+    let color = p.options.iter().rev().find(|o| o.name == "color");
+    paint::choose(color.map(|o| o.value))?;
     for o in &p.options {
+        if o.name == "relocate" {
+            mode.mini = match o.value.map(OsStr::as_bytes) {
+                Some(b"gpt-bak-std") => false,
+                Some(b"gpt-bak-mini") => true,
+                _ => {
+                    report(name, &[b"unsupported relocation operation"])?;
+                    return Ok(1);
+                }
+            }
+        }
         match o.name {
+            "color" => {}
+            "lock" => mode.lock = Some(o.value),
+            "move-data" => mode.carry = Some(o.value),
+            "Linux" => report(name, &[b"--Linux option is unnecessary and deprecated"])?,
+            "unit" if o.value.is_some_and(|v| v == "S") => {}
+            "unit" => {
+                let value = o.value.unwrap_or_default();
+                report(name, &[b"unsupported unit '", value.as_bytes(), b"'"])?;
+                return Ok(1);
+            }
             "quiet" => {
                 mode.quiet = true;
                 view.quiet = true
@@ -1128,18 +1180,13 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
                     }
                 }
             }
-            "relocate" if o.value.is_none_or(|v| v != "gpt-bak-std") => {
-                let known = o.value.is_some_and(|v| v == "gpt-bak-mini");
-                let text: &[u8] = match known {
-                    true => b"moving the second GPT behind the last partition is not supported",
-                    false => b"unsupported relocation operation",
-                };
-                report(name, &[text])?;
-                return Ok(1);
-            }
             other if action.is_empty() || action == other => action = other,
             _ => return Err(Error::other("only one command may be given")),
         }
+    }
+    if mode.carry.is_some() && one.is_none() {
+        report(name, &[b"--movedata requires -N"])?;
+        return Ok(1);
     }
     match action {
         "list-types" => {
@@ -1169,8 +1216,11 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         report(name, &[b"no disk device specified"])?;
         return Ok(1);
     };
-    if matches!(action, "" | "dump" | "json" | "backup-pt-sectors") && p.operands.len() > 1 {
+    if matches!(action, "" | "dump" | "json" | "backup-pt-sectors" | "discard-free") && p.operands.len() > 1 {
         return Err(Error::other("unexpected arguments"));
+    }
+    if action == "discard-free" {
+        return change::discard(name, path, mode, out);
     }
     if action == "backup-pt-sectors" {
         let Some(mut f) = open(name, path, false)? else {
@@ -1189,6 +1239,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         return backup::save(name, path, &mut f, &t, prefix, mode.quiet, out);
     }
     if action.is_empty() {
+        if !mode.quiet && io::IsTerminal::is_terminal(&io::stdin()) {
+            paint::welcome(out, "sfdisk")?;
+            out.flush()?;
+        }
         // A label is for a table that the script makes, so it changes nothing
         // for one that stays, in whatever order the options come.
         let plan = match one {
@@ -1207,9 +1261,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         if !change::copied(name, path, mode, out)? {
             return Ok(1);
         }
-        let Some(mut f) = change::open_disk(name, path, mode, true, out)? else {
+        let Some((mut f, claimed)) = change::open_disk(name, path, mode, true, out)? else {
             return Ok(1);
         };
+        mode.claimed = claimed;
         let table = match load_grown(&mut f) {
             // A new table takes the place of one that is damaged too.
             Err(_) if matches!(plan, change::Plan::Replace(_)) => None,
@@ -1287,7 +1342,7 @@ pub fn load_grown(f: &mut std::fs::File) -> Result<Option<Table>> {
 /// Tell what is odd about a table that was read.
 pub fn notes(t: Option<&Table>) -> Result<()> {
     for note in t.into_iter().flat_map(|t| &t.notes) {
-        writeln!(bu_sys::messages(), "{note}")?
+        paint::warn(note)?
     }
     Ok(())
 }
@@ -1385,8 +1440,10 @@ fn process(
         "list-free" => free(out, t, path, view)?,
         "verify" if view.quiet => {}
         "verify" => {
+            let [on, off] = paint::bold();
+            write!(out, "{on}")?;
             out.write_all(path)?;
-            writeln!(out, ":")?;
+            write!(out, ":\n{off}")?;
             verify(out, t)?
         }
         _ => dump(out, t, path, action == "json")?,
@@ -1401,7 +1458,8 @@ pub fn gaps(t: &Table) -> Vec<(usize, usize)> {
     let grain = t.grain();
     let used = t.parts().filter(|(i, p)| p.size > 0 && (t.gpt || *i <= 4));
     let taken = used.map(|(_, p)| (p.start, p.start + p.size)).collect();
-    let mut found = between(taken, t.first.max(grain), t.last + 1, grain, |end| end);
+    let first = t.first.next_multiple_of(grain);
+    let mut found = between(taken, first, t.last + 1, grain, |end| end);
     found.retain(|&(start, n)| n >= grain || start + n <= t.last);
     found
 }
@@ -1471,11 +1529,12 @@ pub fn free(out: &mut impl Write, t: &Table, path: &[u8], view: View<'_>) -> Res
     let gaps = all_gaps(t);
     let total: usize = gaps.iter().map(|(_, n)| n).sum();
     if !view.quiet {
-        write!(out, "Unpartitioned space ")?;
+        let [on, off] = paint::bold();
+        write!(out, "{on}Unpartitioned space ")?;
         out.write_all(path)?;
         writeln!(
             out,
-            ": {}, {} bytes, {total} sectors\nUnits: sectors of 1 * 512 = 512 bytes\nSector size (logical/physical): 512 bytes / {} bytes",
+            ": {}, {} bytes, {total} sectors\n{off}Units: sectors of 1 * 512 = 512 bytes\nSector size (logical/physical): 512 bytes / {} bytes",
             human(total * 512, true),
             total * 512,
             sizes(path)[0]
@@ -1508,15 +1567,15 @@ pub fn free(out: &mut impl Write, t: &Table, path: &[u8], view: View<'_>) -> Res
     if !view.quiet {
         writeln!(out)?
     }
-    let mut line = |cells: [&str; 4]| {
+    let mut line = |cells: [&str; 4], [on, off]: [&str; 2]| {
         let cells: Vec<_> = (0..4)
-            .map(|i| format!("{:>1$}", cells[i], widths[i]))
+            .map(|i| format!("{on}{:>1$}{off}", cells[i], widths[i]))
             .collect();
         writeln!(out, "{}", cells.join(" "))
     };
-    line(titles)?;
+    line(titles, paint::bold())?;
     for r in &rows {
-        line([&r[0], &r[1], &r[2], &r[3]])?
+        line([&r[0], &r[1], &r[2], &r[3]], [""; 2])?
     }
     Ok(())
 }

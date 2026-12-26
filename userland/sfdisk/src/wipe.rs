@@ -56,6 +56,8 @@ pub struct Found {
     disk: Vec<Signature>,
     /// The kind of the table that was there.
     old: Option<bool>,
+    /// There was none, but one copy of a GPT is left.
+    left: bool,
     /// The bytes of the partitions of that table, each from the first to the end.
     held: Vec<(u64, u64)>,
     /// The new partitions with a signature that goes.
@@ -64,10 +66,15 @@ pub struct Found {
     kept: Signed,
 }
 
-/// The signatures of a disk or a partition, without those of a table.
-fn probe(file: &File, start: usize, size: usize) -> Result<Vec<Signature>> {
+/// The signatures of a disk or a partition.
+fn all(file: &File, start: usize, size: usize) -> Result<Vec<Signature>> {
     let mut part = Window::new(file, start as u64 * 512, size as u64 * 512);
-    let mut found = bu_probe::probe(&mut part)?;
+    bu_probe::probe(&mut part)
+}
+
+/// The same, without those of a table.
+fn probe(file: &File, start: usize, size: usize) -> Result<Vec<Signature>> {
+    let mut found = all(file, start, size)?;
     found.retain(|s| !s.partition);
     Ok(found)
 }
@@ -111,10 +118,14 @@ fn answer(other: &mut Signed, side: &mut Signed, start: usize, found: Vec<Signat
 impl Found {
     pub fn new(file: &File, old: Option<&Table>, manner: Manner) -> Result<Self> {
         let sectors = bu_probe::size(file)? as usize / 512;
+        let mut disk = all(file, 0, sectors)?;
+        let left = old.is_none() && disk.iter().any(|s| s.partition && s.kind == "gpt");
+        disk.retain(|s| !s.partition);
         Ok(Self {
             manner,
             file: Some(file.try_clone()?),
-            disk: probe(file, 0, sectors)?,
+            disk,
+            left,
             old: old.map(|t| t.gpt),
             held: old.map_or_else(Vec::new, |t| {
                 let parts = t.parts().map(|(_, p)| (p.start as u64, p.size as u64));
@@ -145,6 +156,11 @@ impl Found {
         self.disk.iter().filter(move |s| !inside(s) && !kept(s))
     }
 
+    /// What the disk itself holds besides its table and its partitions.
+    pub fn first(&self) -> Option<&'static str> {
+        self.own(false).next().map(|s| s.kind)
+    }
+
     /// Tell what the disk holds besides its table and its partitions, of which a table that
     /// is `replaced` has none. A new table can also be of another kind than the one that was
     /// there. The result is the number of warnings.
@@ -167,7 +183,7 @@ impl Found {
             if table && !editor {
                 text.push('\n')
             }
-            writeln!(bu_sys::messages(), "{text}")?;
+            crate::paint::warn(&text)?;
             if table || editor {
                 return Ok(());
             }
@@ -178,7 +194,8 @@ impl Found {
         }
         // A table of another kind goes, but for --wipe never.
         let never = self.manner.disk == Wipe::Never;
-        match self.old.filter(|&old| new.is_some_and(|new| new != old)) {
+        let other = self.old.filter(|&old| new.is_some_and(|new| new != old));
+        match other.or(self.left.then_some(true)) {
             Some(old) if editor || never => tell(if old { "gpt" } else { "dos" }, !never, true)?,
             _ => {}
         }

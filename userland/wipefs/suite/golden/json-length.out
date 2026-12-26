@@ -1,0 +1,9 @@
+{
+   "signatures": [
+      {
+         "length": 8,
+         "offset": "0x36",
+         "type": "vfat"
+      }
+   ]
+}

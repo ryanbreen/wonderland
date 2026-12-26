@@ -2,3 +2,5 @@ summary	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 
 quiet	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 partprobe	parted 3.6-5+deb13u1
 missing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 partprobe	parted 3.6-5+deb13u1
 logical	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 partprobe	parted 3.6-5+deb13u1
+no-table	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 partprobe	parted 3.6-5+deb13u1
+other-table	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 partprobe manual: partprobe -s disk; the reference prints "bsd partitions", and ours refuses a summary without the partitions, as partprobe(8) says	parted 3.6-5+deb13u1

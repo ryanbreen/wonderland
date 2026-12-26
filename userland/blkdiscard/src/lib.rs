@@ -14,7 +14,6 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
-use bu_part::units;
 use bu_sys::{
     disk::Block,
     storage::{self, Clear},
@@ -110,14 +109,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for o in &parsed.options {
         let text = o.value.map(OsStr::as_bytes).unwrap_or_default();
         let number = |what: &str| {
-            std::str::from_utf8(text).ok().and_then(units::parse).ok_or_else(|| {
-                diag.error(
-                    format_args!(
-                        "failed to parse {what}: '{}': Invalid argument",
-                        String::from_utf8_lossy(text)
-                    ),
-                    1,
-                )
+            bu_intarg::size(OsStr::from_bytes(text)).map_err(|bad| {
+                let why = if bad == bu_intarg::Bad::Range { bu_intarg::RANGE_TEXT } else { "Invalid argument" };
+                let text = String::from_utf8_lossy(text);
+                diag.error(format_args!("failed to parse {what}: '{text}': {why}"), 1)
             })
         };
         match o.name {
@@ -179,6 +174,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Ok(range) => range,
         Err(why) => return diag.plain_operand(path, why),
     };
+    if let Some(step) = step.filter(|step| step % sector.max(1) != 0) {
+        return diag.plain_operand(path, format_args!("length {step} is not aligned to sector size {sector}"));
+    }
     if force {
         if !quiet {
             let _ = writeln!(io::stderr(), "blkdiscard: Operation forced, data will be lost!");

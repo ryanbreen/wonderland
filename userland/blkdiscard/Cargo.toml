@@ -8,8 +8,8 @@ publish.workspace = true
 [dependencies]
 bu-opt = { path = "../crates/bu-opt" }
 bu-diag = { path = "../crates/bu-diag" }
+bu-intarg = { path = "../crates/bu-intarg" }
 bu-sys = { path = "../crates/bu-sys" }
-bu-part = { path = "../crates/bu-part" }
 bu-probe = { path = "../crates/bu-probe" }
 
 [lints]

@@ -47,6 +47,9 @@
     {"id":"show-directory","argv":["-s","dir"],"source":"gnu","fixture":"other"},
     {"id":"none","argv":[],"source":"gnu","fixture":"other"},
     {"id": "logical", "argv": ["-s", "disk"], "fixture": "logical", "source": "gnu"},
-    {"id": "logical-raw", "argv": ["-r", "--nr", "5:", "disk"], "fixture": "logical", "source": "gnu"}
+    {"id": "logical-raw", "argv": ["-r", "--nr", "5:", "disk"], "fixture": "logical", "source": "gnu"},
+    {"id":"odd-name","argv":["-s","disk"],"source":"gnu","fixture":"odd-name"},
+    {"id":"odd-name-pairs","argv":["-P","disk"],"source":"gnu","fixture":"odd-name"},
+    {"id":"odd-name-raw","argv":["-r","disk"],"source":"gnu","fixture":"odd-name"}
   ]
 }

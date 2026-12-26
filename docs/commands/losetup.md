@@ -50,7 +50,7 @@ A change needs permission to open the device, which root usually has.
   List the devices that show FILE. With `-o`, only those that start at that offset.
 
 - **`-L`**, **`--nooverlap`**\
-  Refuse a file whose data another device already shows. With `-f`, use the device that shows exactly this data. With `-r` too, that device must be read-only.
+  Refuse a file whose data another device already shows. With `-f`, use the device that shows exactly this data. That device must be read-only if `-r` is given, and it must not be without `-r`.
 
 - **`-o`**, **`--offset NUM`**\
   Start NUM bytes into the file. NUM can have a suffix, such as K, M, G, KiB, or KB.

@@ -176,6 +176,12 @@
     {"id": "empty-token", "argv": ["-t", "LABEL=", "xfs"], "source": "gnu", "fixture": "headers"},
     {"id": "offset-ignored", "argv": ["-O", "1M", "-S", "junk", "xfs"], "source": "gnu", "fixture": "headers"},
     {"id": "token-equals", "argv": ["-t", "LABEL==", "xfs"], "source": "gnu", "fixture": "headers"},
-    {"id": "token-quoted-empty", "argv": ["-t", "LABEL=\"\"", "xfs"], "source": "gnu", "fixture": "headers"}
+    {"id": "token-quoted-empty", "argv": ["-t", "LABEL=\"\"", "xfs"], "source": "gnu", "fixture": "headers"},
+    {"id":"odd-label","argv":["disk"],"source":"gnu","fixture":"odd-label"},
+    {"id":"odd-label-export","argv":["-o","export","disk"],"source":"manual","fixture":"odd-label"},
+    {"id":"no-encoding","argv":["-d","-s","LABEL","disk"],"source":"gnu","fixture":"odd-label"},
+    {"id":"no-encoding-export","argv":["-d","-o","export","-s","LABEL","disk"],"source":"gnu","fixture":"odd-label"},
+    {"id":"low-size","argv":["-p","-O","0","-S","1K","disk"],"source":"gnu","fixture":"odd-label"},
+    {"id":"low-first-fails","argv":["-p","disk","missing",".","disk"],"source":"gnu","fixture":"odd-label"}
   ]
 }

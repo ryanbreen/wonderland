@@ -3,14 +3,19 @@
 pub mod devices;
 pub mod entry;
 mod formats;
+mod held;
+mod lock;
+mod loops;
 pub mod tags;
 mod target;
 mod window;
 use bu_uuid::Uuid;
 use std::io::{self, Read, Seek, SeekFrom, Write};
+pub use held::{held, Held, WHOLE};
+pub use lock::lock;
 pub use target::{
-    image, image_file, image_in_use, image_shared, in_use, is_divided, mount_point, need_devices,
-    refuse_in_use, reread, sector, size, update, Refused, Use,
+    image, image_file, image_in_use, image_shared, in_use, is_behind_loop, is_divided, mount_point,
+    need_devices, refuse_in_use, reread, sector, size, update, Refused, Use,
 };
 pub use window::Window;
 #[derive(Clone, Debug)]
@@ -303,11 +308,8 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
         }
         out.push(s.clone());
         for (offset, bytes) in [(0, &b[..1]), (510, &b[510..512])] {
-            let present = if offset == 0 {
-                matches!(b[0], 0xe9 | 0xeb)
-            } else {
-                bytes == [85, 170]
-            };
+            // The jump says something only with the signature of a boot sector.
+            let present = b[510..512] == [85, 170] && (offset > 0 || matches!(b[0], 0xe9 | 0xeb));
             if present && offset != s.offset {
                 out.push(Signature {
                     offset,

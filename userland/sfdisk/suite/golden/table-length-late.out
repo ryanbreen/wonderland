@@ -1,0 +1,22 @@
+Checking that no-one is using this disk right now ... OK
+
+Disk disk: 128 KiB, 131072 bytes, 256 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Script header accepted.
+>>> Created a new GPT disklabel (GUID: 00000000-0000-0000-0000-000000000001).
+disk1: Created a new partition 129 of type 'Linux filesystem' and of size 10 KiB.
+disk130: Done.
+
+New situation:
+Disklabel type: gpt
+Disk identifier: 00000000-0000-0000-0000-000000000001
+
+Device     Start   End Sectors Size Type
+disk129      100   119      20  10K Linux filesystem
+
+The partition table has been altered.
