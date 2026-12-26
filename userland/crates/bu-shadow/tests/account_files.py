@@ -73,6 +73,7 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
                                 stdin=subprocess.DEVNULL, start_new_session=True)
         assert result.returncode == status, (tool, args, result)
         assert says in result.stderr, (tool, args, result)
+        return result.stderr
 
     put("etc/passwd", b"root:x:0:0::/root:/bin/sh\n")
     put("etc/shadow", b"root:*:1::::::\n", mode=0o600)
@@ -418,7 +419,9 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
             if home:
                 run(tool, option, "svc", status=status, says=b"%s not owned by svc, not removing" % bytes(root))
             else:
-                run(tool, option, "svc", says=b"svc home directory () not found")
+                # Debian's deluser says nothing of a home that is not there.
+                result = run(tool, option, "svc")
+                assert (b"svc home directory () not found" in result) == (tool == "userdel"), result
             assert gone(b"svc") and not (root / "var/mail/svc").exists() and (root / "etc/shadow").exists()
 
     # A mailbox that is a link goes, and what it leads to stays. If that is not the
@@ -535,4 +538,68 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     # addgroup takes such a name only when told to.
     run("addgroup", "1abc", status=31, says=b"NAME_REGEX")
     run("addgroup", "--allow-bad-names", "1abc")
+
+    # The settings of adduser.conf(5). A file that is not understood stops everything.
+    put("etc/pool", b"pat:2100:Pat:/srv/pat:/bin/sh\nquinn:2000\n")
+    put("etc/skel2/keep", b"k")
+    put("etc/skel2/not.this", b"n")
+    put("etc/adduser.conf", b"""# by hand
+DHOME = "/srv/u"
+first_uid=2000
+UID_POOL=%s/etc/pool
+LETTERHOMES=yes
+DIR_MODE=0750 # for the web server
+SKEL='/etc/skel2'
+SKEL_IGNORE_REGEX=^\\./not
+NAME_REGEX=^(?!adm)\\w+$
+EXTRA_GROUPS="staff"
+ADD_EXTRA_GROUPS=1
+""" % bytes(root))
+    run("groupadd", "-g", "1777", "staff")
+    run("adduser", "--disabled-password", "--comment", "", "rob")
+    entry = b"\nrob:x:2001:2001::/srv/u/r/rob:"
+    assert entry in (root / "etc/passwd").read_bytes(), "the pool keeps 2000 for quinn"
+    home = root / "srv/u/r/rob"
+    assert home.stat().st_mode & 0o7777 == 0o750 and [file.name for file in home.iterdir()] == ["keep"]
+    assert b"\nstaff:x:1777:rob\n" in (root / "etc/group").read_bytes()
+    run("adduser", "--disabled-password", "pat")
+    assert b"\npat:x:2100:2100:Pat:/srv/pat:/bin/sh\n" in (root / "etc/passwd").read_bytes()
+    run("adduser", "--disabled-password", "--comment", "", "admx", status=31, says=b"NAME_REGEX")
+    conf = root / "etc/adduser.conf"
+    for line in (b"DHOME /srv\n", b"DHOMES=/srv\n", b"FIRST_UID=x\n", b"NAME_REGEX=(\n"):
+        conf.write_bytes(line)
+        run("adduser", "--disabled-password", "--comment", "", "sue", status=72)
+    conf.unlink()
+
+    # What deluser removes, it backs up before anything changes.
+    backup = root / "backup"
+    backup.mkdir()
+    saved = backup / "rob.tar.gz"
+    doomed = ("--remove-home", "--backup-to", backup, "rob")
+    saved.write_bytes(b"of an earlier rob")
+    run("deluser", *doomed, status=82, says=b"File exists")
+    run("deluser", "--remove-home", "--backup-to", home, "rob", status=82, says=b"removed as well")
+    assert entry in (root / "etc/passwd").read_bytes() and (home / "keep").exists()
+    assert saved.read_bytes() == b"of an earlier rob"
+    saved.unlink()
+    put("var/spool/cron/crontabs/rob", b"")
+    run("deluser", *doomed)
+    assert gone(b"rob") and not home.exists() and not (root / "var/spool/cron/crontabs/rob").exists()
+    listed = subprocess.run(["tar", "-tvzf", saved], check=True, capture_output=True).stdout
+    assert b"drwxr-x--- 2001/2001" in listed and b" srv/u/r/rob/keep\n" in listed, listed
+    assert saved.stat().st_mode & 0o7777 == 0o600
+
+    # Everything that a user owns goes, except in the places that stay.
+    run("useradd", "-m", "-u", "2200", "tom")
+    for name, owner in (("opt/a b\n", 2200), ("opt/theirs", 0), ("opt/stays/x", 2200), ("opt/dir/theirs", 0)):
+        put(name, b"x", owner=(owner, 0))
+    os.chown(root / "opt/dir", 2200, 2200)
+    (root / "opt/link").symlink_to("theirs")
+    os.chown(root / "opt/link", 2200, 2200, follow_symlinks=False)
+    put("home/tom/theirs", b"x")
+    put("etc/deluser.conf", b"NO_DEL_PATHS='^/etc$ ^/opt/stays$'\n")
+    run("deluser", "--remove-all-files", "tom", says=b"Not backing up/removing `/opt/stays', it matches ^/opt/stays$.")
+    left = sorted(str(file.relative_to(root)) for top in ("opt", "home/tom") for file in (root / top).rglob("*"))
+    assert left == ["home/tom/theirs", "opt/dir", "opt/dir/theirs", "opt/stays", "opt/stays/x", "opt/theirs"], left
+    assert gone(b"tom") and not (root / "var/mail/tom").exists()
 print("ok")

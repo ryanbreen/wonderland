@@ -2,17 +2,23 @@
 .SH NAME
 adduser \- Create a local user or group, or enroll an existing user
 .SH SYNOPSIS
-.B adduser [OPTIONS] NAME [GROUP]
+.B adduser [OPTIONS] USER
+.br
+.B adduser \-\-group [OPTIONS] GROUP
+.br
+.B adduser [OPTIONS] USER GROUP
 .SH DESCRIPTION
-Service accounts default to /nonexistent and /usr/sbin/nologin. With two names, enroll the user in the group. Ordinary accounts ask for a password unless disabled, and get the login shell /bin/bash (/bin/bsh on Breenix). Without a terminal on standard input, the password is read from there, twice, one line each. After two that differ, or none, adduser asks whether to try again.
+Service accounts default to /nonexistent and /usr/sbin/nologin. With two names, enroll the user in the group. Ordinary accounts ask for a password unless disabled, and get a group of their own, a home below /home, and the login shell /bin/bash (/bin/bsh on Breenix). What is chosen here is set in
+.BR adduser.conf (5). Without a terminal on standard input, the password is read from there, twice, one line each. After two that differ, or none, adduser asks whether to try again.
 .PP
 Without \-\-comment and \-\-gecos, adduser then asks an ordinary account's full name, room number, work phone, home phone, and other information, as chfn(1) does, and whether the answers are right. It asks again after an n, or when an answer cannot stand in the account files.
 .PP
-A name starts with a letter and has letters, digits, underscores, and hyphens, with a dollar sign at most at the end. The name of a service may also start with an underscore.
+By default, a name starts with a letter and has letters, digits, underscores, and hyphens, with a dollar sign at most at the end. The name of a service may also start with an underscore.
 .PP
 Nothing changes before all questions have their answers. If no password is given, there is no account, no home, and no mailbox, the count of failed logins stays, and adduser returns 61, which in the original's manual stands for an adduser that stopped and took back its changes. The original leaves an account without a password then, and returns 0.
 .PP
-adduser has no configuration file: /etc/adduser.conf is not read, and no program runs afterwards.
+When an ordinary user is there, and the locks are free again, adduser runs /usr/local/sbin/adduser.local if that is a program, with the name, the user ID, the group ID, and the home as arguments. It does so for the accounts of the running system only. If the program fails, the exit status is 82, and the user stays. The program does not get BASH_ENV, CDPATH, ENV, and IFS, and its PATH is /bin:/usr/bin:/sbin:/usr/sbin.
+.PP
 Only a process without elevated IDs may select an offline tree.
 .SH OPTIONS
 .TP
@@ -49,23 +55,40 @@ Choose a user ID.
 .B \-\-firstuid ID, \-\-lastuid ID
 Choose the user ID in this range. The defaults are 1000 to 59999, and 100 to 999 for a service.
 .TP
-.B \-\-allow\-bad\-names, \-\-force\-badname
-Permit periods, and a digit or an underscore in front, also.
+.B \-\-firstgid ID, \-\-lastgid ID
+The same for the ID of a new group. The group of an ordinary user gets the ID of the user.
+.TP
+.B \-\-allow\-bad\-names, \-\-allow\-badname, \-\-force\-badname
+Permit names that NAME_REGEX does not, such as those with a period, or with a digit or an underscore in front.
 .TP
 .B \-\-allow\-all\-names
 The same. A name with any other character cannot be in the account files. The original tries it, and then groupadd(8) refuses it.
 .TP
-.B \-\-add\-extra\-groups
-Add the user to the extra groups. Without a configuration file that is the group users, and every new user is in it already, so this only says so.
+.B \-\-add\-extra\-groups, \-\-add_extra_groups
+Add the user to the groups of EXTRA_GROUPS too. Without a setting that is the group users, and every new user is in it already, so this only says so.
 .TP
-.B \-\-quiet
-Print warnings and errors only, as is always done.
+.B \-\-conf FILE
+Read the settings from this file and not from /etc/adduser.conf. Only the last \-\-conf counts.
+.TP
+.B \-q, \-\-quiet
+Print warnings and errors only, which is the default.
+.TP
+.B \-\-verbose, \-\-debug
+Say on standard output what is done as well. The two show the same.
+.TP
+.B \-\-stdoutmsglevel LEVEL, \-\-stderrmsglevel LEVEL, \-\-logmsglevel LEVEL
+The least level of the messages that go to standard output, standard error, or the system log:
+trace, debug, info, warn, err, or fatal. See
+.BR adduser.conf (5).
 .TP
 .B \-\-gid ID
-Choose the primary group by its ID.
+Choose the primary group by its ID, or the ID of a new group.
 .TP
 .B \-h, \-\-help
 Show usage.
+.TP
+.B \-v, \-\-version
+Show version information.
 .TP
 .B \-R, \-\-root DIR
 Use an offline account tree owned by the caller.
@@ -83,17 +106,47 @@ The user exists, and is not a service as \-\-system asks, or a service cannot ha
 .B 21, 22
 The group ID is in use, or no ID is free.
 .TP
+.B 23
+There is no group for the user: USERGROUPS is no, and USERS_GID is \-1.
+.TP
 .B 31, 32
 The name is not valid, or the home directory is not an absolute path.
 .TP
 .B 51
 An option is not known, or the number of names is wrong.
 .TP
-.B 53
-Two options that exclude each other.
+.B 52, 53
+Two settings or two options that exclude each other.
 .TP
-.B 82
-The \-\-uid of an ordinary user is in use.
+.B 72, 73, 74
+A configuration file or a pool file cannot be read, or is not valid.
+.TP
+.B 75
+The directory of SKEL does not exist.
+.TP
+.B 81, 82
+A program that has to run does not exist or failed, or the \-\-uid of an ordinary user is in use.
+.SH EXAMPLES
+A user who logs in with a key only, and a service with a home of its own:
+.PP
+.nf
+adduser \-\-disabled\-password \-\-comment "Ann Demo" ann
+adduser \-\-system \-\-group \-\-home /srv/mail mailer
+.fi
+.SH LIMITS
+The lines that the original's \-\-debug has about its own functions, and those of the programs that it runs, such as "usermod: no changes", are not there. A long option needs two hyphens and small letters, where the original also takes \-home and \-\-HOME.
+.PP
+If the primary group is the group users, the original lists the user in it as a member too. Here the primary group is enough.
+.SH FILES
+.TP
+.I /etc/adduser.conf
+.TP
+.I /usr/local/sbin/adduser.local
+.SH SEE ALSO
+.BR adduser.conf (5),
+.BR addgroup (8),
+.BR deluser (8),
+.BR useradd (8)
 .SH HOSTS
 On macOS the accounts are not in /etc/passwd, so adduser refuses there with status 1,
 unless \-R names another tree.

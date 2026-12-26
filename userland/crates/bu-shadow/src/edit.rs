@@ -638,7 +638,7 @@ impl Files {
                 }
                 None => {
                     let skeletons: Vec<_> = home.skeletons.iter().map(|dir| &**dir).collect();
-                    made.fill_home(root, &home.path, new.ids, home.mode, &skeletons)?
+                    made.fill_home(root, &home.path, new.ids, home.mode, &skeletons, &|_| false)?
                 }
             }
         }
@@ -934,6 +934,10 @@ impl Removal {
             mailbox,
         })
     }
+    /// The files that go, as far as they are there.
+    pub(super) fn places(&self) -> Vec<PathBuf> {
+        [&self.home.1, &self.mailbox].into_iter().flatten().flatten().cloned().collect()
+    }
     /// Why the home that would go is not this account's alone: it is another's too,
     /// or has another's in it, or has something mounted in it, which would go as
     /// well. One that stays in any case is not looked at.
@@ -955,6 +959,7 @@ impl Removal {
         Ok(None)
     }
     pub(super) fn run(&self, tool: &str) -> Result<()> {
+        // Debian's deluser says nothing of what is not there.
         let absent = |what: &[u8], place: &[u8]| {
             let place = [b" (", &below(self.tree.as_deref(), place)[..], b") not found"].concat();
             warning(tool, &[&self.user, what, &place]);
@@ -965,7 +970,6 @@ impl Removal {
                 fs::remove_file(place).map_err(|e| format!("{UNREMOVED}mail spool: {}", bu_diag::file_error(&e)))
             }
             Some(Err(why)) => Err(why.clone()),
-            // Debian's deluser says nothing of it.
             None if tool == "deluser" => Ok(()),
             None => absent(b" mail spool", &[b"/var/mail/", &self.user[..]].concat()),
         };
@@ -977,6 +981,7 @@ impl Removal {
             }
                 .map_err(|e| format!("{UNREMOVED}directory {}: {e}", place.display())),
             Some(Err(why)) => Err(why.clone()),
+            None if tool == "deluser" => Ok(()),
             None => absent(b" home directory", home),
         };
         match (mail, home) {

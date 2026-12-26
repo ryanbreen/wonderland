@@ -9,23 +9,38 @@ Compared with **adduser 3.152**, the version in Debian 13, in all of its [3 test
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** The settings in `/etc/adduser.conf` and `/etc/deluser.conf`, and the backups of `deluser`.
+> **What's missing:** The settings in `/etc/adduser.conf` and `/etc/deluser.conf`, and the backups of `deluser`. [Limits](#limits) has more.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Exit status](#exit-status) · [Files](#files) · [Where it works](#where-it-works) · [Related](#related)
+
+## Examples
+
+A user who logs in with a key only, and a service with a home of its own:
+
+```sh
+adduser --disabled-password --comment "Ann Demo" ann
+adduser --system --group --home /srv/mail mailer
+```
 
 ## Usage
 
 ```
-adduser [OPTIONS] NAME [GROUP]
+adduser [OPTIONS] USER
+adduser --group [OPTIONS] GROUP
+adduser [OPTIONS] USER GROUP
 ```
 
-Service accounts default to /nonexistent and `/usr/sbin/nologin`. With two names, enroll the user in the group. Ordinary accounts ask for a password unless disabled, and get the login shell `/bin/bash` (`/bin/bsh` on Breenix). Without a terminal on standard input, the password is read from there, twice, one line each. After two that differ, or none, adduser asks whether to try again.
+Service accounts default to /nonexistent and `/usr/sbin/nologin`. With two names, enroll the user in the group. Ordinary accounts ask for a password unless disabled, and get a group of their own, a home below `/home`, and the login shell `/bin/bash` (`/bin/bsh` on Breenix). What is chosen here is set in [adduser.conf(5)](adduser.conf.5.md).`Without`a`terminal`on`standard`input,`the`password`is`read`from`there,`twice,`one`line`each.`After`two`that`differ,`or`none,`adduser`asks`whether`to`try`again.
 
 Without `--comment` and `--gecos`, adduser then asks an ordinary account's full name, room number, work phone, home phone, and other information, as [chfn(1)](chfn.md) does, and whether the answers are right. It asks again after an n, or when an answer cannot stand in the account files.
 
-A name starts with a letter and has letters, digits, underscores, and hyphens, with a dollar sign at most at the end. The name of a service may also start with an underscore.
+By default, a name starts with a letter and has letters, digits, underscores, and hyphens, with a dollar sign at most at the end. The name of a service may also start with an underscore.
 
 Nothing changes before all questions have their answers. If no password is given, there is no account, no home, and no mailbox, the count of failed logins stays, and adduser returns 61, which in the original's manual stands for an adduser that stopped and took back its changes. The original leaves an account without a password then, and returns 0.
 
-adduser has no configuration file: `/etc/adduser.conf` is not read, and no program runs afterwards. Only a process without elevated IDs may select an offline tree.
+When an ordinary user is there, and the locks are free again, adduser runs `/usr/local/sbin/adduser.local` if that is a program, with the name, the user ID, the group ID, and the home as arguments. It does so for the accounts of the running system only. If the program fails, the exit status is 82, and the user stays. The program does not get `BASH_ENV`, CDPATH, ENV, and IFS, and its PATH is `/bin:/usr/bin:/sbin:/usr/sbin`.
+
+Only a process without elevated IDs may select an offline tree.
 
 ## Options
 
@@ -62,26 +77,47 @@ adduser has no configuration file: `/etc/adduser.conf` is not read, and no progr
 - **`--firstuid ID`**, **`--lastuid ID`**\
   Choose the user ID in this range. The defaults are 1000 to 59999, and 100 to 999 for a service.
 
-- **`--allow-bad-names`**, **`--force-badname`**\
-  Permit periods, and a digit or an underscore in front, also.
+- **`--firstgid ID`**, **`--lastgid ID`**\
+  The same for the ID of a new group. The group of an ordinary user gets the ID of the user.
+
+- **`--allow-bad-names`**, **`--allow-badname`**, **`--force-badname`**\
+  Permit names that `NAME_REGEX` does not, such as those with a period, or with a digit or an underscore in front.
 
 - **`--allow-all-names`**\
   The same. A name with any other character cannot be in the account files. The original tries it, and then [groupadd(8)](groupadd.md) refuses it.
 
-- **`--add-extra-groups`**\
-  Add the user to the extra groups. Without a configuration file that is the group users, and every new user is in it already, so this only says so.
+- **`--add-extra-groups`**, **`--add_extra_groups`**\
+  Add the user to the groups of `EXTRA_GROUPS` too. Without a setting that is the group users, and every new user is in it already, so this only says so.
 
-- **`--quiet`**\
-  Print warnings and errors only, as is always done.
+- **`--conf FILE`**\
+  Read the settings from this file and not from `/etc/adduser.conf`. Only the last `--conf` counts.
+
+- **`-q`**, **`--quiet`**\
+  Print warnings and errors only, which is the default.
+
+- **`--verbose`**, **`--debug`**\
+  Say on standard output what is done as well. The two show the same.
+
+- **`--stdoutmsglevel LEVEL`**, **`--stderrmsglevel LEVEL`**, **`--logmsglevel LEVEL`**\
+  The least level of the messages that go to standard output, standard error, or the system log: trace, debug, info, warn, err, or fatal. See [adduser.conf(5)](adduser.conf.5.md).
 
 - **`--gid ID`**\
-  Choose the primary group by its ID.
+  Choose the primary group by its ID, or the ID of a new group.
 
 - **`-h`**, **`--help`**\
   Show usage.
 
+- **`-v`**, **`--version`**\
+  Show version information.
+
 - **`-R`**, **`--root DIR`**\
   Use an offline account tree owned by the caller.
+
+## Limits
+
+The lines that the original's `--debug` has about its own functions, and those of the programs that it runs, such as "usermod: no changes", are not there. A long option needs two hyphens and small letters, where the original also takes `-home` and `--HOME`.
+
+If the primary group is the group users, the original lists the user in it as a member too. Here the primary group is enough.
 
 ## Exit status
 
@@ -97,20 +133,39 @@ adduser has no configuration file: `/etc/adduser.conf` is not read, and no progr
 - **`21`**, **`22`**\
   The group ID is in use, or no ID is free.
 
+- **`23`**\
+  There is no group for the user: USERGROUPS is no, and `USERS_GID` is `-1`.
+
 - **`31`**, **`32`**\
   The name is not valid, or the home directory is not an absolute path.
 
 - **`51`**\
   An option is not known, or the number of names is wrong.
 
-- **`53`**\
-  Two options that exclude each other.
+- **`52`**, **`53`**\
+  Two settings or two options that exclude each other.
 
-- **`82`**\
-  The `--uid` of an ordinary user is in use.
+- **`72`**, **`73`**, **`74`**\
+  A configuration file or a pool file cannot be read, or is not valid.
+
+- **`75`**\
+  The directory of SKEL does not exist.
+
+- **`81`**, **`82`**\
+  A program that has to run does not exist or failed, or the `--uid` of an ordinary user is in use.
+
+## Files
+
+- **`/etc/adduser.conf`**
+
+- **`/usr/local/sbin/adduser.local`**
 
 ## Where it works
 
 On macOS the accounts are not in `/etc/passwd`, so adduser refuses there with status 1, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
+
+## Related
+
+[adduser.conf(5)](adduser.conf.5.md), [addgroup(8)](addgroup.md), [deluser(8)](deluser.md), [useradd(8)](useradd.md)
 
 [Manual page](../../userland/man/pages/man8/adduser.8) · [All commands](README.md)

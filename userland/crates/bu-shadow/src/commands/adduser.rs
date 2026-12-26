@@ -1,5 +1,9 @@
 //! Debian adduser(8) policy on the shared useradd and groupadd edits.
+use super::policy::{Level, Policy, Pool, DISAGREE};
 use super::*;
+use bu_pcre::Regex;
+use std::collections::BTreeSet;
+use std::ops::RangeInclusive;
 use std::os::unix::fs::PermissionsExt;
 
 const EXCLUSIVE: &str =
@@ -10,11 +14,14 @@ const MISSING: u8 = 12;
 const WRONG_KIND: u8 = 13;
 const ID_USED: u8 = 21;
 const NO_FREE_ID: u8 = 22;
+const NO_GROUP: u8 = 23;
 const BAD_NAME: u8 = 31;
 const BAD_HOME: u8 = 32;
+const USAGE: u8 = 51;
 const CONFLICT: u8 = 53;
 /// adduser stopped, and took back its changes.
 const ABORTED: u8 = 61;
+const NO_SKELETON: u8 = 75;
 /// useradd refused, and the original relays it.
 const FAILED: u8 = 82;
 
@@ -25,27 +32,17 @@ fn fatal<T>(status: u8, text: impl Into<String>) -> Result<T> {
 fn free(rows: &Table, id: u32) -> bool {
     !rows.iter().any(|r| parse::id(&r[2]) == Some(id))
 }
-/// The IDs to choose from: those of --firstuid and --lastuid, or the defaults.
-fn range(a: &Args, system: bool) -> Result<(u32, u32)> {
-    let (first, last) = if system { (100, 999) } else { (1000, 59999) };
-    let end = |key, default| a.get(key).map_or(Ok(default), number);
-    Ok((end("firstuid", first)?, end("lastuid", last)?))
+/// The first ID in a range that nobody has, and that no pool keeps for another name.
+fn allocate(range: RangeInclusive<u32>, tables: &[&Table], pools: &[&Pool]) -> Option<u32> {
+    let rows = tables.iter().flat_map(|table| table.iter());
+    let used: BTreeSet<u32> = rows.filter_map(|row| parse::id(&row[2])).collect();
+    let mut free = range.filter(|id| !used.contains(id));
+    free.find(|id| !pools.iter().any(|pool| pool.keeps(*id)))
 }
-fn allocate(rows: &Table, other: Option<&Table>, (first, last): (u32, u32)) -> Option<u32> {
-    (first..=last).find(|id| free(rows, *id) && other.is_none_or(|table| free(table, *id)))
-}
-/// The name of the user or the group that a command line is about.
-pub(super) fn label<'a>(a: &'a Args<'a>) -> Result<&'a [u8]> {
-    let missing = Kind::Combination.with("expected one name");
-    let name = a.0.operands.first().filter(|name| !name.is_empty()).ok_or(missing)?.as_bytes();
-    if !parse::known_name(name) {
-        check_name(name, false, true)?;
-    }
-    Ok(name)
-}
-pub(super) const BAD_NAMES: [&str; 3] = ["allow-bad-names", "force-badname", "allow-all-names"];
+const BAD_NAMES: [&str; 4] = ["allow-bad-names", "allow-badname", "force-badname", "allow-all-names"];
 /// The names that adduser(8) and addgroup(8) take, fewer than useradd does.
-pub(super) fn check_name(user: &[u8], system: bool, bad: bool) -> Result<()> {
+fn check_name(a: &Args, policy: &Policy, user: &[u8]) -> Result<()> {
+    let system = a.has("system");
     let why = if user.len() > 32 {
         "err: Usernames must be no more than 32 bytes in length."
     } else if matches!(user, b"." | b"..") {
@@ -66,17 +63,13 @@ pub(super) fn check_name(user: &[u8], system: bool, bad: bool) -> Result<()> {
     if user.len() > 32 || !parse::valid_name(user) {
         return fatal(BAD_NAME, why);
     }
-    let body = user.strip_suffix(b"$").unwrap_or(user);
-    let first = user[0].is_ascii_alphabetic() || system && user[0] == b'_';
-    if bad
-        || first
-            && body
-                .iter()
-                .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(b))
-    {
+    let key = if system { "SYS_NAME_REGEX" } else { "NAME_REGEX" };
+    let fits = |regex: Regex| regex.is_match_bytes(user).map_err(|why| policy.wrong(key, why));
+    // A name that only --allow-all-names lets through is one that groupadd(8)
+    // refuses, so it permits no more than the others.
+    if BAD_NAMES.iter().any(|key| a.has(key)) || fits(policy.pattern(key)?)? {
         return Ok(());
     }
-    let key = if system { "SYS_NAME_REGEX" } else { "NAME_REGEX" };
     let text = format!(
         "err: Please enter a username matching the regular expression\n            \
          configured via the {key} configuration variable.  Use the\n            \
@@ -86,12 +79,11 @@ pub(super) fn check_name(user: &[u8], system: bool, bad: bool) -> Result<()> {
     fatal(BAD_NAME, text)
 }
 /// A missing group or user, as adduser(8) says it.
-fn existing(rows: &Table, kind: &str, wanted: &[u8]) -> Result<()> {
-    if rows.iter().any(|r| r[0] == wanted || kind == "group" && r[2] == wanted) {
-        return Ok(());
-    }
-    let text = format!("fatal: The {kind} `{}' does not exist.", shown(wanted));
-    fatal(MISSING, text)
+fn existing(rows: &Table, kind: &str, wanted: &[u8]) -> Result<usize> {
+    index(rows, wanted).ok_or_else(|| {
+        let text = format!("fatal: The {kind} `{}' does not exist.", shown(wanted));
+        Failure::whole(MISSING, text)
+    })
 }
 fn option<'a>(key: &'static str, value: Option<&'a [u8]>) -> bu_opt::OptionValue<'a> {
     bu_opt::OptionValue {
@@ -99,255 +91,463 @@ fn option<'a>(key: &'static str, value: Option<&'a [u8]>) -> bu_opt::OptionValue
         value: value.map(OsStr::from_bytes),
     }
 }
-/// Edit the databases, and say what else the new account needs.
-pub(super) fn prepare(db: &mut Db, a: &Args, user: &[u8]) -> Result<edit::Files> {
+/// The number that an option has to be.
+fn id(a: &Args, key: &str) -> Result<Option<u32>> {
+    let wrong = |value| Kind::Combination.with(format!("--{key} needs a number, not '{}'", shown(value)));
+    a.get(key).map(|value| parse::id(value).ok_or_else(|| wrong(value))).transpose()
+}
+
+/// Add a user to a group.
+pub(super) fn enroll(db: &mut Db, a: &Args, policy: &Policy, user: &[u8], group: &[u8]) -> Result<()> {
+    if a.has("system") || a.has("group") {
+        return fatal(USAGE, "fatal: Specify only one name in this mode.");
+    }
+    existing(&db.users, "user", user)?;
+    existing(&db.groups, "group", group)?;
+    let (level, text) = join(db, user, group)?;
+    policy.say(level, &text);
+    Ok(())
+}
+/// The answer is what to say about it.
+fn join(db: &mut Db, user: &[u8], group: &[u8]) -> Result<(Level, String)> {
+    let row = existing(&db.groups, "group", group)?;
+    if members(&db.groups[row][3]).any(|member| member == user) {
+        let text = format!("The user `{}' is already a member of `{}'.", shown(user), shown(group));
+        return Ok((Level::Warn, text));
+    }
+    let add = Args(bu_opt::Parsed {
+        options: vec![option("add", Some(user))],
+        operands: vec![],
+    });
+    groups::manage(db, &add, 0, group)?;
+    Ok((Level::Info, format!("Adding user `{}' to group `{}' ...", shown(user), shown(group))))
+}
+
+/// Say that all IDs of a range are taken.
+fn exhausted(kind: &str, ids: &RangeInclusive<u32>, end: &str, system: bool) -> String {
+    let middle = if system { "SYS_" } else { "" };
+    format!(
+        "warn: No {kind} is available in the range {}-{} (FIRST_{middle}{end} - LAST_{middle}{end}).",
+        ids.start(),
+        ids.end()
+    )
+}
+
+/// addgroup, and adduser --group for a group alone.
+pub(super) fn add_group(db: &mut Db, a: &Args, policy: &Policy, group: &[u8]) -> Result<()> {
     let system = a.has("system");
-    if let [_, group] = a.0.operands.as_slice() {
-        if a.0
-            .options
-            .iter()
-            .any(|o| !matches!(o.name, "root" | "quiet"))
-        {
-            return Err(Kind::Combination.with("incompatible options"));
+    let ids = policy.range(a, "GID", system)?;
+    let asked = id(a, "gid")?;
+    let name = shown(group);
+    if let Some(i) = index(&db.groups, group) {
+        if !system {
+            return fatal(EXISTS, format!("fatal: The group `{name}' already exists."));
         }
-        existing(&db.users, "user", user)?;
-        existing(&db.groups, "group", name(group.as_bytes())?)?;
-        let group_row = index(&db.groups, group.as_bytes()).map(|i| &db.groups[i]);
-        if group_row.is_some_and(|row| members(&row[3]).any(|member| member == user)) {
-            let (user, group) = (shown(user), shown(group.as_bytes()));
-            bu_sys::eprintln!("warn: The user `{user}' is already a member of `{group}'.");
-            return Ok(edit::Files::default());
-        }
-        let add = Args(bu_opt::Parsed {
-            options: vec![option("add", Some(user))],
-            operands: vec![],
-        });
-        groups::manage(db, &add, 0, name(group.as_bytes())?)?;
-        return Ok(edit::Files::default());
-    }
-    one(a)?;
-    let groups = ["group", "ingroup", "gid"];
-    if groups.iter().filter(|key| a.has(key)).count() > 1 {
-        return fatal(CONFLICT, EXCLUSIVE);
-    }
-    if index(&db.users, user).is_none() {
-        // A name that only --allow-all-names lets through is one that groupadd(8)
-        // refuses, so it permits no more than the others.
-        check_name(user, system, BAD_NAMES.iter().any(|key| a.has(key)))?;
-    }
-    if a.has("group") && !system {
-        if a.0
-            .options
-            .iter()
-            .any(|o| !matches!(o.name, "root" | "group" | "quiet") && !BAD_NAMES.contains(&o.name))
-        {
-            return Err(Kind::Combination.with("incompatible options"));
-        }
-        if index(&db.groups, user).is_some() {
-            let text = format!("fatal: The group `{}' already exists.", shown(user));
-            return fatal(EXISTS, text);
-        }
-        let gid = allocate(&db.groups, None, range(a, false)?).ok_or("ID range exhausted")?;
-        edit::insert_group(db, user, gid)?;
-        return Ok(edit::Files::default());
-    }
-    if let Some(i) = index(&db.users, user) {
-        if system
-            && (100..1000).contains(&number(&db.users[i][2])?)
-            && a.get("uid").is_none_or(|id| id == db.users[i][2])
-        {
-            return Ok(edit::Files::default());
-        }
-        if system {
-            let text = format!(
-                "fatal: The user `{}' already exists, but is not a system user. Exiting.",
-                shown(user)
-            );
+        let found = number(&db.groups[i][2])?;
+        if !ids.contains(&found) {
+            let text = format!("err: The group `{name}' already exists and is not a system group. Exiting.");
             return fatal(WRONG_KIND, text);
         }
-        let text = format!("fatal: The user `{}' already exists.", shown(user));
-        return fatal(EXISTS, text);
+        if asked.is_some_and(|gid| gid != found) {
+            let text = format!("err: The group `{name}' already exists, but has a different GID. Exiting.");
+            return fatal(WRONG_KIND, text);
+        }
+        policy.info(&format!("The group `{name}' already exists as a system group."));
+        return Ok(());
     }
+    check_name(a, policy, group)?;
+    let pool = Pool::load(policy, "GID")?;
+    let gid = match asked.or(pool.id(group)) {
+        Some(gid) if gid == 0 || !free(&db.groups, gid) => {
+            return fatal(ID_USED, format!("fatal: The GID `{gid}' is already in use."));
+        }
+        Some(gid) => gid,
+        None => {
+            policy.info(&format!("Selecting GID from range {} to {} ...", ids.start(), ids.end()));
+            allocate(ids.clone(), &[&db.groups], &[&pool]).ok_or_else(|| {
+                let word = if system { "err" } else { "fatal" };
+                let first = exhausted("GID", &ids, "GID", system);
+                Failure::whole(NO_FREE_ID, format!("{first}\n{word}: The group `{name}' was not created."))
+            })?
+        }
+    };
+    policy.info(&format!("Adding group `{name}' (GID {gid}) ..."));
+    edit::insert_group(db, group, gid)
+}
+
+/// The group of all users, by its name, and None if they shall have none.
+fn users_group(db: &Db, policy: &Policy, user: &[u8]) -> Result<Option<Vec<u8>>> {
+    if policy.sets("USERS_GID") && policy.sets("USERS_GROUP") {
+        let text = format!(
+            "warn: USERS_GID and USERS_GROUP both given in configuration. This is an error.\n\
+             fatal: The user `{}' was not created.",
+            shown(user)
+        );
+        return fatal(DISAGREE, text);
+    }
+    match (policy.value("USERS_GID"), policy.value("USERS_GROUP")) {
+        (b"-1", _) => Ok(None),
+        (b"", b"") => Ok(Some(b"users".to_vec())),
+        (b"", name) => Ok(Some(name.to_vec())),
+        (_, _) => {
+            let gid = policy.number("USERS_GID")?;
+            let row = db.groups.iter().find(|row| parse::id(&row[2]) == Some(gid));
+            Ok(Some(row.map_or_else(|| gid.to_string().into_bytes(), |row| row[0].clone())))
+        }
+    }
+}
+
+/// An account that is new in the databases, and what it needs outside of them.
+pub(super) struct Added {
+    pub files: edit::Files,
+    /// What to say of its groups.
+    notes: Vec<(Level, String)>,
+    login: Vec<u8>,
+    /// The mode that a new home gets, or None for one that is not made.
+    home: Option<u32>,
+    system: bool,
+    /// The directory whose files a new home gets, and the names that stay out.
+    skeleton: Option<PathBuf>,
+    ignored: Regex,
+}
+
+/// Edit the databases for a new user, and say what else the account needs.
+pub(super) fn add_user(db: &mut Db, a: &Args, policy: &Policy, root: &Path, user: &[u8]) -> Result<Option<Added>> {
+    let system = a.has("system");
+    let who = shown(user);
+    if ["group", "ingroup", "gid"].iter().filter(|key| a.has(key)).count() > 1 {
+        return fatal(CONFLICT, EXCLUSIVE);
+    }
+    let ids = policy.range(a, "UID", system)?;
+    let asked = id(a, "uid")?;
+    if let Some(i) = index(&db.users, user) {
+        let found = number(&db.users[i][2])?;
+        if system && ids.contains(&found) && asked.is_none_or(|id| id == found) {
+            policy.info(&format!("The system user `{who}' already exists. Exiting.\n"));
+            return Ok(None);
+        }
+        let more = if system { ", but is not a system user. Exiting." } else { "." };
+        let text = format!("fatal: The user `{who}' already exists{more}");
+        return fatal(if system { WRONG_KIND } else { EXISTS }, text);
+    }
+    check_name(a, policy, user)?;
     db.reserve_login(user)?;
-    let private = a.has("group") || !system && !a.has("ingroup") && !a.has("gid");
-    if let Some(group) = a.get("ingroup").or(a.get("gid")) {
-        existing(&db.groups, "group", group)?;
-    }
+    let (uids, gids) = (Pool::load(policy, "UID")?, Pool::load(policy, "GID")?);
+    let [comment, home, shell] = uids.get(user).fields;
+
+    // The group: one of the user's own, or one that is there.
+    let everybody = if system { None } else { users_group(db, policy, user)? };
+    let mut group = match (a.get("ingroup"), id(a, "gid")?) {
+        (Some(name), _) => {
+            if name.iter().all(u8::is_ascii_digit) {
+                check_name(a, policy, name)?;
+            }
+            Some(existing(&db.groups, "group", name)?)
+        }
+        (None, Some(gid)) => {
+            let row = db.groups.iter().position(|row| parse::id(&row[2]) == Some(gid));
+            let none = || Failure::whole(MISSING, format!("fatal: No group with GID {gid} found."));
+            Some(row.ok_or_else(none)?)
+        }
+        (None, None) if system || policy.yes("USERGROUPS") => None,
+        (None, None) => match &everybody {
+            Some(name) => Some(existing(&db.groups, "group", name)?),
+            None => {
+                let text = "fatal: no primary GID for user set. User not created.";
+                return fatal(NO_GROUP, text);
+            }
+        },
+    };
+    let private = group.is_none() && (!system || a.has("group"));
+
     if a.get("home").is_some_and(|home| !home.starts_with(b"/")) {
         return fatal(BAD_HOME, "fatal: The home dir must be an absolute path.");
     }
-    if let Some(home) = a.get("home").filter(|_| !system && a.has("no-create-home") && a.get("home") != Some(b"/nonexistent")) {
-        if let Err(e) = ac::reach_home(&root_path(a)?, path(home)) {
-            let (home, why) = (shown(home), bu_diag::file_error(&e));
-            bu_sys::eprintln!("warn: The home dir {home} you specified can't be accessed: {why}\n");
+    if !system {
+        policy.info(&format!("Adding user `{who}' ..."));
+        if let Some(home) = a.get("home").filter(|home| *home != b"/nonexistent") {
+            match ac::reach_home(root, path(home)) {
+                Ok(()) if !a.has("no-create-home") => {
+                    policy.warn(&format!("The home dir {} you specified already exists.\n", shown(home)));
+                }
+                Err(e) if a.has("no-create-home") => {
+                    let (home, why) = (shown(home), bu_diag::file_error(&e));
+                    policy.warn(&format!("The home dir {home} you specified can't be accessed: {why}\n"));
+                }
+                _ => {}
+            }
         }
     }
-    let ids = range(a, system)?;
-    let kind = if system { "SYSTEM_" } else { "" };
-    let uid = match a.get("uid") {
-        Some(uid) if system && !free(&db.users, number(uid)?) => {
-            let text = format!(
-                "fatal: The user `{}' already exists with a different UID. Exiting.",
-                shown(user)
-            );
+    // The group of a system user has an ID of its own, unless the user's was asked for.
+    let pair = !system && !a.has("ingroup");
+    let spent = || {
+        let kind = if pair { "UID/GID pair" } else { "UID" };
+        let first = exhausted(kind, &ids, "UID", system);
+        Failure::whole(NO_FREE_ID, format!("{first}\nfatal: The user `{who}' was not created."))
+    };
+    let uid = match asked.or(uids.id(user)) {
+        Some(uid) if system && !free(&db.users, uid) => {
+            let text = format!("fatal: The user `{who}' already exists with a different UID. Exiting.");
             return fatal(WRONG_KIND, text);
         }
-        Some(uid) => number(uid)?,
-        // The group of a system user takes the same ID only when it is free.
-        None => allocate(&db.users, (private && !system).then_some(&db.groups), ids).ok_or_else(
-            || {
-                let text = format!(
-                    "warn: No {} is available in the range {}-{} (FIRST_{kind}UID - LAST_{kind}UID).\n\
-                     fatal: The user `{}' was not created.",
-                    if private { "UID/GID pair" } else { "UID" },
-                    ids.0,
-                    ids.1,
-                    shown(user)
-                );
-                Failure::whole(NO_FREE_ID, text)
-            },
-        )?,
-    };
-    let gid: &[u8] = if private {
-        if !system && index(&db.groups, user).is_some() {
-            let text = format!("fatal: The group `{}' already exists.", shown(user));
-            return fatal(EXISTS, text);
-        }
-        if index(&db.groups, user).is_none() {
-            let gid = if free(&db.groups, uid) {
-                uid
-            } else if system {
-                allocate(&db.groups, None, ids).ok_or("ID range exhausted")?
-            } else {
-                return fatal(ID_USED, format!("fatal: The GID {uid} is already in use."));
+        // An ID of the pool that another account has.
+        Some(uid) if asked.is_none() && !free(&db.users, uid) => return Err(spent()),
+        Some(uid) => uid,
+        None => {
+            let kind = if pair { "UID/GID" } else { "UID" };
+            let end = if pair { "" } else { "\n" };
+            policy.info(&format!("Selecting {kind} from range {} to {} ...{end}", ids.start(), ids.end()));
+            let (tables, pools): (&[&Table], &[&Pool]) = match pair {
+                true => (&[&db.users, &db.groups], &[&uids, &gids]),
+                false => (&[&db.users], &[&uids]),
             };
+            allocate(ids.clone(), tables, pools).ok_or_else(spent)?
+        }
+    };
+    let taken = |gid| fatal(ID_USED, format!("fatal: The GID {gid} is already in use."));
+    if private && system {
+        let there = index(&db.groups, user);
+        let gid = match asked {
+            _ if there.is_some() => None,
+            Some(uid) if !free(&db.groups, uid) => return taken(uid),
+            Some(uid) => Some(uid),
+            None => {
+                let ids = policy.range(a, "GID", true)?;
+                policy.info(&format!("Selecting GID from range {} to {} ...", ids.start(), ids.end()));
+                Some(allocate(ids.clone(), &[&db.groups], &[&gids]).ok_or_else(|| {
+                    let first = exhausted("GID", &ids, "GID", true);
+                    Failure::whole(NO_FREE_ID, format!("{first}\nfatal: The user `{who}' was not created."))
+                })?)
+            }
+        };
+        policy.info(&format!("Adding system user `{who}' (UID {uid}) ..."));
+        if let Some(gid) = gid {
+            policy.info(&format!("Adding new group `{who}' (GID {gid}) ..."));
             edit::insert_group(db, user, gid)?;
         }
-        user
-    } else if let Some(group) = a.get("ingroup").or(a.get("gid")) {
-        group
-    } else if index(&db.groups, b"nogroup").is_none()
-        && db
-            .groups
-            .iter()
-            .any(|g| g[0] == b"nobody" && g[2] == b"65534")
-    {
-        b"nobody"
-    } else {
-        if index(&db.groups, b"nogroup").is_none() {
-            edit::insert_group(db, b"nogroup", 65534)?
+        group = index(&db.groups, user);
+    } else if private {
+        if index(&db.groups, user).is_some() {
+            return fatal(EXISTS, format!("fatal: The group `{who}' already exists."));
         }
-        b"nogroup"
-    };
-    let default_home = [b"/home/".as_slice(), user].concat();
-    let home = a.get("home").unwrap_or(if system {
-        b"/nonexistent"
-    } else {
-        &default_home
+        if !free(&db.groups, uid) {
+            return taken(uid);
+        }
+        policy.info(&format!("Adding new group `{who}' ({uid}) ..."));
+        edit::insert_group(db, user, uid)?;
+        group = index(&db.groups, user);
+    } else if system {
+        policy.info(&format!("Adding system user `{who}' (UID {uid}) ..."));
+        if group.is_none() {
+            // Another system calls the group of the user nobody by that name.
+            let nobody = db.groups.iter().position(|g| g[0] == b"nobody" && g[2] == b"65534");
+            group = index(&db.groups, b"nogroup").or(nobody);
+            if group.is_none() {
+                edit::insert_group(db, b"nogroup", 65534)?;
+                group = index(&db.groups, b"nogroup");
+            }
+        }
+    }
+    let group = db.groups[group.ok_or("missing primary group")?].clone();
+    let (named, gid) = (shown(&group[0]), shown(&group[2]));
+    policy.info(&match system {
+        true => format!("Adding new user `{who}' (UID {uid}) with group `{named}' ..."),
+        false => format!("Adding new user `{who}' ({uid}) with group `{named} ({gid})' ..."),
     });
-    let shell = a
-        .get("shell")
-        .unwrap_or(if system || a.has("disabled-login") {
-            b"/usr/sbin/nologin"
-        } else if cfg!(target_os = "breenix") {
-            b"/bin/bsh"
-        } else {
-            b"/bin/bash"
-        });
-    let id = uid.to_string();
+
+    let usual = match system {
+        true => b"/nonexistent".to_vec(),
+        false => usual_home(policy, user, &group[0]),
+    };
+    let home = a.get("home").map(<[u8]>::to_vec).or(home).unwrap_or(usual);
+    let nologin = (system || a.has("disabled-login")).then(|| b"/usr/sbin/nologin".to_vec());
+    let shell = match (a.get("shell"), nologin) {
+        (Some(shell), _) => shell.to_vec(),
+        (None, Some(nologin)) if !system => nologin,
+        (None, nologin) => shell.or(nologin).unwrap_or_else(|| policy.value("DSHELL").to_vec()),
+    };
+    let uid = uid.to_string();
     let mut options = vec![
-        option("uid", Some(id.as_bytes())),
-        option("gid", Some(gid)),
-        option("home-dir", Some(home)),
-        option("shell", Some(shell)),
+        option("uid", Some(uid.as_bytes())),
+        option("gid", Some(&group[2])),
+        option("home-dir", Some(&home)),
+        option("shell", Some(&shell)),
         option("no-create-home", None),
     ];
     if system {
         options.push(option("system", None))
-    } else if let Some(i) = index(&db.groups, b"users") {
-        if gid != b"users" && gid != db.groups[i][2] {
-            options.push(option("groups", Some(b"users")));
-        }
-        if a.has("add-extra-groups") {
-            bu_sys::eprintln!("warn: The user `{}' is already a member of `users'.", shown(user));
-        }
-    } else {
-        bu_sys::eprintln!("warn: The group `users' does not exist.");
     }
-    if let Some(v) = a.get("comment").or(a.get("gecos")) {
-        options.push(option("comment", Some(v)))
+    let comment = a.get("comment").or(a.get("gecos")).map(<[u8]>::to_vec).or(comment);
+    if let Some(comment) = &comment {
+        options.push(option("comment", Some(comment)))
     }
     let args = Args(bu_opt::Parsed {
         options,
         operands: vec![],
     });
-    let added = edit::add(db, &args, &root_path(a)?, user);
-    let files = added.map_err(|why| match why.kind {
-        Kind::IdTaken => Kind::Status(FAILED).with(why),
-        _ => why,
-    })?;
+    let files = edit::add(db, &args, root, user).map_err(|why| Kind::Status(FAILED).with(why))?;
+
+    let (mut others, mut notes) = (vec![], vec![]);
+    if !system {
+        if policy.yes("USERGROUPS") {
+            others.extend(everybody);
+        }
+        if policy.either(a, "add-extra-groups", "ADD_EXTRA_GROUPS") || a.has("add_extra_groups") {
+            let names = policy.value("EXTRA_GROUPS").split(u8::is_ascii_whitespace);
+            others.extend(names.filter(|name| !name.is_empty()).map(<[u8]>::to_vec));
+        }
+    }
+    if !others.is_empty() {
+        let all = shown(&others.join(&b", "[..])).to_string();
+        notes.push((Level::Info, format!("Adding new user `{who}' to supplemental / extra groups `{all}' ...")));
+    }
+    for name in others {
+        if index(&db.groups, &name).is_none() {
+            notes.push((Level::Warn, format!("The group `{}' does not exist.", shown(&name))));
+        } else if name != group[0] {
+            notes.push(join(db, user, &name)?);
+        }
+    }
     if !system && !a.has("disabled-password") && !a.has("disabled-login") {
         let n = lookup(&db.passwords, user)?;
         let Ok(password) = passwords::insisted() else {
-            return fatal(ABORTED, format!("fatal: The user `{}' was not created.", shown(user)));
+            return fatal(ABORTED, format!("fatal: The user `{who}' was not created."));
         };
         db.passwords[n][1] = password;
     }
-    if !system && !a.has("comment") && !a.has("gecos") {
+    if !system && comment.is_none() {
         let n = lookup(&db.users, user)?;
         db.users[n][4] = profile::agreed(user)?;
     }
-    Ok(files)
+
+    let mode = match system {
+        true => policy.mode("SYS_DIR_MODE"),
+        false if policy.yes("SETGID_HOME") => policy.mode("DIR_MODE") | 0o2000,
+        false => policy.mode("DIR_MODE"),
+    };
+    let place = shown(&home);
+    let made = if a.has("no-create-home") {
+        policy.info(&format!("Not creating home directory `{place}' as requested."));
+        None
+    } else if home == b"/nonexistent" {
+        policy.info(&format!("Not creating `{place}'."));
+        None
+    } else {
+        Some(mode)
+    };
+    Ok(Some(Added {
+        files,
+        notes,
+        login: user.to_vec(),
+        home: made,
+        skeleton: skeleton(policy, root, system)?,
+        ignored: policy.pattern("SKEL_IGNORE_REGEX")?,
+        system,
+    }))
 }
-/// Make the files of the new account, and its home, before the databases change.
-pub(super) fn create(
-    root: &Path,
-    db: &Db,
-    a: &Args,
-    user: &[u8],
-    files: &edit::Files,
-) -> Result<ac::Made> {
-    let mut made = files.before(root)?;
-    if a.0.operands.len() != 1 || a.has("no-create-home") || a.has("group") && !a.has("system") {
-        return Ok(made);
+/// DHOME, a directory for the group with GROUPHOMES, one for the first letter with
+/// LETTERHOMES, and the login.
+fn usual_home(policy: &Policy, user: &[u8], group: &[u8]) -> Vec<u8> {
+    let mut home = policy.value("DHOME").to_vec();
+    while home.last() == Some(&b'/') {
+        home.pop();
     }
-    let row = &db.users[lookup(&db.users, user)?];
-    if row[5] == b"/nonexistent" {
-        return Ok(made);
+    let group = policy.yes("GROUPHOMES").then_some(group);
+    let letter = policy.yes("LETTERHOMES").then_some(&user[..1]);
+    for part in group.into_iter().chain(letter).chain([user]) {
+        home.push(b'/');
+        home.extend(part);
     }
-    let home = path(&row[5]);
-    made.create_parents(root, home)?;
-    let dest = ac::home_path(root, home)?;
-    let (uid, gid) = (number(&row[2])?, number(&row[3])?);
-    if let Some(owner) = edit::home_there(root, home).map_err(|why| Kind::Status(FAILED).with(why))? {
-        if a.has("system") {
+    home
+}
+/// The directory of SKEL. One that a file names has to be there.
+fn skeleton(policy: &Policy, root: &Path, system: bool) -> Result<Option<PathBuf>> {
+    let dir = policy.value("SKEL");
+    if system || dir.is_empty() {
+        return Ok(None);
+    }
+    let missing = |why: &str| {
+        let text = format!("fatal: The directory `{}' of SKEL {why}.", shown(dir));
+        Failure::whole(NO_SKELETON, text)
+    };
+    if !parse::absolute(dir) {
+        return Err(missing("is not an absolute path"));
+    }
+    if policy.sets("SKEL") && !root.join(path(edit::relative(dir))).is_dir() {
+        return Err(missing("does not exist"));
+    }
+    Ok(Some(path(dir).to_owned()))
+}
+
+impl Added {
+    /// Make the files of the new account, and its home, before the databases change.
+    pub(super) fn create(&self, root: &Path, db: &Db, policy: &Policy) -> Result<ac::Made> {
+        let mut made = self.files.before(root)?;
+        let Some(mode) = self.home else {
+            return Ok(made);
+        };
+        let row = &db.users[lookup(&db.users, &self.login)?];
+        let home = path(&row[5]);
+        made.create_parents(root, home)?;
+        let dest = ac::home_path(root, home)?;
+        let (uid, gid) = (number(&row[2])?, number(&row[3])?);
+        let shown = shown(&row[5]);
+        if let Some(owner) = edit::home_there(root, home).map_err(|why| Kind::Status(FAILED).with(why))? {
+            if self.system {
+                return Ok(made);
+            }
+            policy.warn(&format!("The home directory `{shown}' already exists.  Not touching this directory."));
+            if owner != uid {
+                policy.warn(&format!(
+                    "Warning: The home directory `{shown}' does not belong to the user you are \
+                     currently creating."
+                ));
+            }
             return Ok(made);
         }
-        let home = shown(&row[5]);
-        bu_sys::eprintln!(
-            "warn: The home directory `{home}' already exists.  Not touching this directory."
-        );
-        if owner != uid {
-            bu_sys::eprintln!(
-                "warn: Warning: The home directory `{home}' does not belong to the user you are \
-                 currently creating."
-            );
+        policy.info(&format!("Creating home directory `{shown}' ..."));
+        if !self.system && bu_sys::user_ids().1 == 0 {
+            let mut skeletons = vec![];
+            if let Some(dir) = &self.skeleton {
+                policy.info(&format!("Copying files from `{}' ...", super::shown(dir.as_os_str().as_bytes())));
+                skeletons.push(dir.as_path());
+                if !policy.sets("SKEL") {
+                    skeletons.push(Path::new(ac::SKELETONS[1]));
+                }
+            }
+            // The original sees the names as find(1) gives them.
+            let ignored = |name: &Path| {
+                let name = [b"./", name.as_os_str().as_bytes()].concat();
+                self.ignored.is_match_bytes(&name).unwrap_or(false)
+            };
+            made.fill_home(root, home, (uid, gid), mode, &skeletons, &ignored)?;
+            return Ok(made);
         }
-        return Ok(made);
+        made.empty_home(&dest)?;
+        // The command sets umask 077. Set the final mode while the newly created
+        // directory is still owned by its creator.
+        if self.system {
+            fs::set_permissions(&dest, fs::Permissions::from_mode(mode)).map_err(ioerr)?;
+        }
+        if bu_sys::user_ids().1 == 0 {
+            std::os::unix::fs::chown(&dest, Some(uid), Some(gid)).map_err(ioerr)?;
+        }
+        Ok(made)
     }
-    if !a.has("system") && bu_sys::user_ids().1 == 0 {
-        let skeletons = ac::SKELETONS.map(Path::new);
-        made.fill_home(root, home, (uid, gid), 0o700, &skeletons)?;
-        return Ok(made);
+    /// What comes once the account is there, and no lock is held any more.
+    pub(super) fn finish(&self, db: &Db, policy: &Policy) -> Result<()> {
+        for (level, text) in &self.notes {
+            policy.say(*level, text);
+        }
+        if self.system {
+            return Ok(());
+        }
+        let quota = policy.value("QUOTAUSER");
+        if !quota.is_empty() {
+            policy.info(&format!("Setting quota for user `{}' to values of user `{}' ...", shown(&self.login), shown(quota)));
+            policy.helper("edquota", &[b"-p", quota, &self.login])?;
+        }
+        let row = &db.users[lookup(&db.users, &self.login)?];
+        policy.hook("adduser.local", &[&row[0], &row[2], &row[3], &row[5]])
     }
-    made.empty_home(&dest)?;
-    // The command sets umask 077. Set the final service mode while the
-    // newly created directory is still owned by its creator.
-    if a.has("system") {
-        fs::set_permissions(&dest, fs::Permissions::from_mode(0o755)).map_err(ioerr)?;
-    }
-    if bu_sys::user_ids().1 == 0 {
-        std::os::unix::fs::chown(&dest, Some(uid), Some(gid)).map_err(ioerr)?;
-    }
-    Ok(made)
 }

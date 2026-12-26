@@ -5,6 +5,8 @@ addgroup \- Create a group
 .B addgroup [OPTION]... GROUP
 .SH DESCRIPTION
 addgroup adds GROUP to the group files with the next free ID. A regular group gets an ID from 1000, and a system group one from 100 to 999.
+.BR adduser.conf (5)
+can set other ranges, and an ID for a name.
 .SH OPTIONS
 .TP
 .B \-\-system
@@ -20,9 +22,23 @@ Choose a free ID from here.
 Up to here.
 .TP
 .B \-\-allow\-bad\-names, \-\-allow\-all\-names
-Permit periods, and a digit or an underscore in front, also. A name with any other character cannot be in the account files.
+Permit names that NAME_REGEX does not, such as those with a period, or with a digit or an underscore in front. A name with any other character cannot be in the account files.
 .TP
-.B \-\-quiet, \-\-verbose, \-\-debug, \-\-group, \-\-home DIR, \-\-shell PATH, \-\-disabled\-password, \-\-disabled\-login
+.B \-\-conf FILE
+Read the settings from this file and not from /etc/adduser.conf. Only the last \-\-conf counts.
+.TP
+.B \-q, \-\-quiet
+Print warnings and errors only, which is the default.
+.TP
+.B \-\-verbose, \-\-debug
+Say on standard output what is done as well. The two show the same.
+.TP
+.B \-\-stdoutmsglevel LEVEL, \-\-stderrmsglevel LEVEL, \-\-logmsglevel LEVEL
+The least level of the messages that go to standard output, standard error, or the system log:
+trace, debug, info, warn, err, or fatal. See
+.BR adduser.conf (5).
+.TP
+.B \-\-group, \-\-home DIR, \-\-shell PATH, \-\-uid ID, \-\-comment TEXT, \-\-no\-create\-home, \-\-disabled\-password, \-\-disabled\-login
 Accepted without effect.
 .TP
 .B \-R, \-\-root DIR
@@ -31,7 +47,7 @@ Use an offline account tree owned by the caller.
 .B \-h, \-\-help
 Show this help and exit.
 .TP
-.B \-\-version
+.B \-v, \-\-version
 Show version information and exit.
 .SH EXIT STATUS
 .TP
@@ -43,6 +59,17 @@ The ID is in use, or no ID is free.
 .TP
 .B 31, 51, 54
 The name is not valid, the options are wrong, or the caller is not root.
+.TP
+.B 72, 73, 74
+A configuration file or a pool file cannot be read, or is not valid.
+.SH EXAMPLE
+.nf
+addgroup \-\-gid 1500 printers
+.fi
+.SH SEE ALSO
+.BR adduser.conf (5),
+.BR adduser (8),
+.BR delgroup (8)
 .SH HOSTS
 On macOS the accounts are not in /etc/passwd, so addgroup refuses there with status 82,
 unless \-R names another tree.

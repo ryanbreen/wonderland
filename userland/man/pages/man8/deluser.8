@@ -8,9 +8,14 @@ deluser \- Remove a user, or take one out of a group
 .SH DESCRIPTION
 deluser removes USER from the account files, and with two names it takes the user out of the group. delgroup(8) removes a group.
 .PP
-The files change together under the account locks. The home directory is removed after that, and only with \-\-remove-home. Root's account stays, and so does a user with running processes.
+The files change together under the account locks. The home directory and other files are removed after that, and only with \-\-remove\-home or \-\-remove\-all\-files. Root's account stays, and so does a user with running processes.
 .PP
-Backups and the removal of files outside the home directory are refused with status 56.
+The user's crontab goes with the account, so that a later user of the same name does not get it.
+.PP
+At the end deluser runs /usr/local/sbin/deluser.local if that is a program, with the name, the user ID, the group ID, and the home as arguments, but not for an offline tree. If the program fails, the exit status is 82.
+.PP
+.BR deluser.conf (5)
+has the defaults of the options below.
 .SH OPTIONS
 .TP
 .B \-\-group
@@ -22,11 +27,36 @@ Remove only a system user, and accept that it does not exist.
 .B \-\-remove\-home
 Also remove the user's home directory and mail. If either belongs to another user, or if the home is a file, the user goes, that file stays, and the exit status is 82. The original removes a home and mail of another user. If a home that would be removed is also that of another account, or has another account's home in it, deluser refuses with status 82 and changes nothing. That holds for every name of the directory, also by a link or a bind mount. The original removes it. deluser also refuses, on Linux and Breenix, when a directory from elsewhere, or a file system that is mounted in another place too, is mounted in the home or on it, because its files would go too. In a chroot(8), only /proc can tell whether a file system has another place outside. Where that does not show the mounts of the whole system, deluser refuses for each home that is a mount point. The root directory is never removed, though the original does: with it as the home, by whatever name, the user goes and the exit status is 82. An empty home counts as missing. Every directory above the home must belong to root, and only root may be able to write to it. Otherwise deluser refuses too, where the original removes the home. A link there is followed if it belongs to root, and below the DIR of \-\-root it leads below DIR. If the home or the mail is a link, only the link is removed.
 .TP
-.B \-\-only\-if\-empty
-Accepted with \-\-group, without effect.
+.B \-\-remove\-all\-files
+Remove every file that the user owns, the home and the mail among them, and each directory of theirs that is empty by then. What others have in the user's directories stays. The places of NO_DEL_PATHS in
+.BR deluser.conf (5)
+stay too, and by default those are nearly all directories at the top except /home. Links are not followed. The files are looked for while the account is there, and removed once it is gone.
 .TP
-.B \-\-quiet, \-\-verbose, \-\-debug
+.B \-\-backup
+With \-\-remove\-home or \-\-remove\-all\-files, or the setting for one, first write all that goes to USER.tar.gz in the current directory, which only root can read. The names in it start below the root directory. If the archive cannot be written, or a file with its name is there, deluser stops with status 82 and nothing changes. The original replaces an earlier backup, and leaves the directories and their rights out.
+.TP
+.B \-\-backup\-to DIR
+The same, in this directory. It may not be one that goes.
+.TP
+.B \-\-backup\-suffix SUFFIX
+Compress the backup in the way that this ending stands for: .gz, .bz2, .xz, .lzma, or .zst, with or without the period. With another one, or without the program for it, deluser says so and uses .gz.
+.TP
+.B \-\-only\-if\-empty
 Accepted without effect.
+.TP
+.B \-\-conf FILE
+Read the settings from this file and not from /etc/adduser.conf and /etc/deluser.conf. Only the last \-\-conf counts.
+.TP
+.B \-q, \-\-quiet
+Print warnings and errors only, which is the default.
+.TP
+.B \-\-verbose, \-\-debug
+Say on standard output what is done as well. The two show the same.
+.TP
+.B \-\-stdoutmsglevel LEVEL, \-\-stderrmsglevel LEVEL, \-\-logmsglevel LEVEL
+The least level of the messages that go to standard output, standard error, or the system log:
+trace, debug, info, warn, err, or fatal. See
+.BR adduser.conf (5).
 .TP
 .B \-R, \-\-root DIR
 Use an offline account tree owned by the caller.
@@ -34,7 +64,7 @@ Use an offline account tree owned by the caller.
 .B \-h, \-\-help
 Show this help and exit.
 .TP
-.B \-\-version
+.B \-v, \-\-version
 Show version information and exit.
 .SH EXIT STATUS
 .TP
@@ -50,8 +80,32 @@ The options or names are wrong, or conflict.
 .B 54, 55
 Only root may do this, or it would remove root's account.
 .TP
+.B 72
+A configuration file cannot be read, or is not valid.
+.TP
+.B 81
+tar(1) is not there.
+.TP
 .B 82
-An account file could not be read or changed, and the files stay as they were. Or the account is gone, but its home directory or its mailbox could not be removed.
+An account file could not be read or changed, and the files stay as they were. Or the account is gone, but its home directory, its mailbox, or another file could not be removed.
+.SH EXAMPLE
+.nf
+deluser \-\-remove\-home \-\-backup\-to /var/backups ann
+.fi
+.SH LIMITS
+\-\-no\-preserve\-root is refused, so no option removes root's account. The original's message for it names that option, and so does this one. With \-\-remove\-all\-files, files of a user who has the same ID in another place, such as a container, go as well, as with the original.
+.SH FILES
+.TP
+.I /etc/deluser.conf
+.TP
+.I /etc/adduser.conf
+.TP
+.I /usr/local/sbin/deluser.local
+.SH SEE ALSO
+.BR deluser.conf (5),
+.BR delgroup (8),
+.BR adduser (8),
+.BR userdel (8)
 .SH HOSTS
 On macOS the accounts are not in /etc/passwd, so deluser refuses there with status 82,
 unless \-R names another tree.

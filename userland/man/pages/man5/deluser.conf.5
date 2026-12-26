@@ -1,0 +1,60 @@
+.TH DELUSER.CONF 5 "December 2026" "Wonderland" "File Formats"
+.SH NAME
+deluser.conf \- the settings of deluser and delgroup
+.SH DESCRIPTION
+The lines of /etc/deluser.conf are like those of
+.BR adduser.conf (5),
+and an error stops the command in the same way. deluser and delgroup read that file first, and this
+one after it, so what is set here counts. Either file can have the settings of the other.
+.SH SETTINGS
+A setting with 0, or empty, is off, and with anything else it is on. An option of the command line
+turns on what is off here. None turns off what is on.
+.TP
+.B REMOVE_HOME
+Remove the home and the mail of the user, as \-\-remove\-home does. The default is 0.
+.TP
+.B REMOVE_ALL_FILES
+Remove every file that the user owns, as \-\-remove\-all\-files does. The default is 0.
+.TP
+.B BACKUP
+First write what these two remove to an archive, as \-\-backup does. The default is 0.
+.TP
+.B BACKUP_TO
+The directory of the archive. The default is the current directory.
+.TP
+.B BACKUP_SUFFIX
+How to compress it: .gz, .bz2, .xz, .lzma, or .zst. The default is .gz.
+.TP
+.B NO_DEL_PATHS
+Patterns, with blanks between them. What has a path that one of them matches stays, with all that is
+in it, and deluser says so. The default leaves the usual directories at the top alone, so that only
+/home, other directories at the top, and the home and the mail of the user are searched:
+^/bin$ ^/boot$ ^/dev$ ^/etc$ ^/lib ^/media$ ^/mnt$ ^/opt$ ^/proc$ ^/root$ ^/run$ ^/sbin$ ^/srv$
+^/sys$ ^/tmp$ ^/usr$ ^/var$
+.TP
+.B EXCLUDE_FSTYPES
+A pattern for the kinds of file systems that \-\-remove\-all\-files does not search. The default is
+(proc|sysfs|usbfs|devtmpfs|devpts|afs).
+.TP
+.B ONLY_IF_EMPTY
+Keep a group that has members, as \-\-only\-if\-empty of
+.BR delgroup (8)
+does. The default is 0.
+.SH EXAMPLE
+.nf
+# /etc/deluser.conf
+REMOVE_HOME = 1
+BACKUP = 1
+BACKUP_TO = /var/backups/users
+.fi
+.SH DIFFERENCES
+The original does not look at NO_DEL_PATHS for the home and the mail, though its manual page says
+so. Here they count when the file has the setting. It also does not know BACKUP_SUFFIX in the file,
+which its manual page has.
+.SH FILES
+.TP
+.I /etc/deluser.conf
+.SH SEE ALSO
+.BR deluser (8),
+.BR delgroup (8),
+.BR adduser.conf (5)

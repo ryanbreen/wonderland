@@ -948,6 +948,8 @@ Console locking.
 
 ## Files that the commands read
 
+- [`adduser.conf`](adduser.conf.5.md): The settings of adduser, addgroup, deluser, and delgroup
+- [`deluser.conf`](deluser.conf.5.md): The settings of deluser and delgroup
 - [`inetd.conf`](inetd.conf.5.md): Network service definitions
 - [`interfaces`](interfaces.5.md): Network interfaces for ifup and ifdown
 - [`magic`](magic.5.md): Pattern files for [file(1)](file.md)

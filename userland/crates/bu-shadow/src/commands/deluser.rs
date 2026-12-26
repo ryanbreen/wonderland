@@ -1,16 +1,15 @@
-//! deluser, addgroup, and delgroup: Debian's policy layer over the shared
+//! adduser, addgroup, deluser, and delgroup: Debian's policy layer over the shared
 //! account edits. Scripts depend on adduser(8)'s exit values, so each refusal
 //! here carries its own.
+use super::adduser::Added;
+use super::policy::Policy;
+use super::sweep::{Kept, Sweep};
 use super::*;
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
-use std::ops::RangeInclusive;
 
-const EXISTS: u8 = 11;
 const MISSING: u8 = 12;
 const WRONG_KIND: u8 = 13;
-const ID_USED: u8 = 21;
-const NO_FREE_ID: u8 = 22;
 const NOT_EMPTY: u8 = 41;
 const NOT_A_MEMBER: u8 = 42;
 const PRIMARY: u8 = 43;
@@ -18,12 +17,45 @@ const USAGE: u8 = 51;
 const CONFLICT: u8 = 53;
 const NOT_ROOT: u8 = 54;
 const IS_ROOT: u8 = 55;
-const NOT_INSTALLED: u8 = 56;
 pub(crate) const FAILED: u8 = 82;
 
-const SYSTEM: RangeInclusive<u32> = 100..=999;
-const REGULAR: RangeInclusive<u32> = 1000..=59999;
+const ADDUSER: &str = "\
+Usage: adduser [OPTION]... USER
+  or:  adduser --group [OPTION]... GROUP
+  or:  adduser [OPTION]... USER GROUP
+Create a user or a group, or put a user into a group.
 
+  --system            create a system user, without a password
+  --group             create a group, or with --system a user with a group of
+                        its own
+  --home DIR          the home directory
+  --no-create-home    do not make it
+  --shell PATH        the login shell
+  --comment TEXT, --gecos TEXT
+                      the public profile; without it adduser asks
+  --disabled-password do not ask for a password, and leave it locked
+  --disabled-login    the same, with the login shell /usr/sbin/nologin
+  --uid ID            use this user ID
+  --firstuid ID       choose a free user ID from here
+  --lastuid ID        up to here
+  --firstgid ID, --lastgid ID
+                      the same for a group ID
+  --gid ID            the primary group by its ID, or the ID of a new group
+  --ingroup GROUP     the primary group by its name
+  --add-extra-groups  put the user into the groups of EXTRA_GROUPS as well
+  --allow-bad-names   permit names that NAME_REGEX does not
+  --allow-all-names   the same: other names fit in no account file
+  --conf FILE         read the settings here, not in /etc/adduser.conf
+  -q, --quiet         print warnings and errors only, the default
+  --verbose, --debug  say what is done as well
+  --stdoutmsglevel LEVEL, --stderrmsglevel LEVEL, --logmsglevel LEVEL
+                      the least level of what goes to standard output,
+                        standard error, or the log: trace, debug, info, warn,
+                        err, or fatal
+  -R, --root DIR      use an offline account tree owned by the caller
+  -h, --help          show this help and exit
+  -v, --version       show version information and exit
+";
 const ADDGROUP: &str = "\
 Usage: addgroup [OPTION]... GROUP
 Create a group with no members.
@@ -32,14 +64,21 @@ Create a group with no members.
   --gid ID            use this group ID
   --firstgid ID       choose a free ID from here
   --lastgid ID        up to here
-  --allow-bad-names   permit periods, and a digit or an underscore in front
+  --allow-bad-names   permit names that NAME_REGEX does not
   --allow-all-names   the same: other names fit in no account file
-  --quiet, --verbose, --debug, --group, --home DIR, --shell PATH,
-  --disabled-password, --disabled-login
+  --conf FILE         read the settings here, not in /etc/adduser.conf
+  -q, --quiet         print warnings and errors only, the default
+  --verbose, --debug  say what is done as well
+  --stdoutmsglevel LEVEL, --stderrmsglevel LEVEL, --logmsglevel LEVEL
+                      the least level of what goes to standard output,
+                        standard error, or the log: trace, debug, info, warn,
+                        err, or fatal
+  --group, --home DIR, --shell PATH, --uid ID, --comment TEXT,
+  --no-create-home, --disabled-password, --disabled-login
                       accepted without effect
   -R, --root DIR      use an offline account tree owned by the caller
   -h, --help          show this help and exit
-  --version           show version information and exit
+  -v, --version       show version information and exit
 ";
 const DELUSER: &str = "\
 Usage: deluser [OPTION]... USER
@@ -50,45 +89,85 @@ Remove a user, or take a user out of a group. Use delgroup to remove a group.
   --system            remove only a system user, and accept that it does not
                         exist
   --remove-home       also remove the user's home directory and mail
-  --only-if-empty     accepted with --group, without effect
-  --quiet, --verbose, --debug
-                      accepted without effect
+  --remove-all-files  also remove every file that the user owns, except in the
+                        places of NO_DEL_PATHS
+  --backup            first write what these two remove to USER.tar.gz
+  --backup-to DIR     the same, in this directory
+  --backup-suffix .gz|.bz2|.xz|.lzma|.zst
+                      how to compress the backup
+  --only-if-empty     accepted without effect
+  --conf FILE         read the settings here, not in /etc/deluser.conf and
+                        /etc/adduser.conf
+  -q, --quiet         print warnings and errors only, the default
+  --verbose, --debug  say what is done as well
+  --stdoutmsglevel LEVEL, --stderrmsglevel LEVEL, --logmsglevel LEVEL
+                      the least level of what goes to standard output,
+                        standard error, or the log: trace, debug, info, warn,
+                        err, or fatal
   -R, --root DIR      use an offline account tree owned by the caller
   -h, --help          show this help and exit
-  --version           show version information and exit
+  -v, --version       show version information and exit
 ";
 const DELGROUP: &str = "\
 Usage: delgroup [OPTION]... GROUP
-Remove a group. A group that is any user's primary group stays.
+  or:  delgroup [OPTION]... USER GROUP
+Remove a group, or take a user out of one. A group that is any user's primary
+group stays.
 
   --system            remove only a system group, and accept that it does not
                         exist
   --only-if-empty     keep a group that has members
-  --quiet, --verbose, --debug, --group, --remove-home
+  --conf FILE         read the settings here, not in /etc/deluser.conf and
+                        /etc/adduser.conf
+  -q, --quiet         print warnings and errors only, the default
+  --verbose, --debug  say what is done as well
+  --stdoutmsglevel LEVEL, --stderrmsglevel LEVEL, --logmsglevel LEVEL
+                      the least level of what goes to standard output,
+                        standard error, or the log: trace, debug, info, warn,
+                        err, or fatal
+  --group, --remove-home, --remove-all-files, --backup, --backup-to DIR,
+  --backup-suffix SUFFIX
                       accepted without effect
   -R, --root DIR      use an offline account tree owned by the caller
   -h, --help          show this help and exit
-  --version           show version information and exit
+  -v, --version       show version information and exit
 ";
-const ADD: &[Spec] = &[
+const ADD_USER: &[Spec] = &[
     Spec::new("system", None, Arg::Flag),
     Spec::new("group", None, Arg::Flag),
-    Spec::new("gid", None, Arg::Required),
-    Spec::new("firstgid", None, Arg::Required),
-    Spec::new("lastgid", None, Arg::Required),
-    Spec::new("allow-bad-names", None, Arg::Flag),
-    Spec::new("allow-all-names", None, Arg::Flag),
     Spec::new("home", None, Arg::Required),
     Spec::new("shell", None, Arg::Required),
     Spec::new("disabled-password", None, Arg::Flag),
     Spec::new("disabled-login", None, Arg::Flag),
+    Spec::new("no-create-home", None, Arg::Flag),
+    Spec::new("comment", None, Arg::Required),
+    Spec::new("gecos", None, Arg::Required),
+    Spec::new("allow-bad-names", None, Arg::Flag),
+    Spec::new("allow-badname", None, Arg::Flag),
+    Spec::new("force-badname", None, Arg::Flag),
+    Spec::new("allow-all-names", None, Arg::Flag),
+    Spec::new("add-extra-groups", None, Arg::Flag),
+    Spec::new("add_extra_groups", None, Arg::Flag),
+    Spec::new("firstuid", None, Arg::Required),
+    Spec::new("lastuid", None, Arg::Required),
+    Spec::new("firstgid", None, Arg::Required),
+    Spec::new("lastgid", None, Arg::Required),
+    Spec::new("ingroup", None, Arg::Required),
+    Spec::new("uid", None, Arg::Required),
+    Spec::new("gid", None, Arg::Required),
+    Spec::new("conf", None, Arg::Required),
     Spec::new("quiet", Some('q'), Arg::Flag),
     Spec::new("verbose", None, Arg::Flag),
     Spec::new("debug", None, Arg::Flag),
+    Spec::new("stdoutmsglevel", None, Arg::Required),
+    Spec::new("stderrmsglevel", None, Arg::Required),
+    Spec::new("logmsglevel", None, Arg::Required),
     Spec::new("root", Some('R'), Arg::Required),
     Spec::new("help", Some('h'), Arg::Flag),
-    Spec::new("version", None, Arg::Flag),
+    Spec::new("version", Some('v'), Arg::Flag),
 ];
+/// addgroup is adduser --group, and takes the same options.
+const ADD_GROUP: &[Spec] = ADD_USER;
 const DELETE: &[Spec] = &[
     Spec::new("system", None, Arg::Flag),
     Spec::new("group", None, Arg::Flag),
@@ -98,19 +177,23 @@ const DELETE: &[Spec] = &[
     Spec::new("backup", None, Arg::Flag),
     Spec::new("backup-to", None, Arg::Required),
     Spec::new("backup-suffix", None, Arg::Required),
+    Spec::new("conf", None, Arg::Required),
     Spec::new("quiet", Some('q'), Arg::Flag),
     Spec::new("verbose", None, Arg::Flag),
     Spec::new("debug", None, Arg::Flag),
+    Spec::new("stdoutmsglevel", None, Arg::Required),
+    Spec::new("stderrmsglevel", None, Arg::Required),
+    Spec::new("logmsglevel", None, Arg::Required),
     Spec::new("root", Some('R'), Arg::Required),
     Spec::new("help", Some('h'), Arg::Flag),
-    Spec::new("version", None, Arg::Flag),
+    Spec::new("version", Some('v'), Arg::Flag),
 ];
 
 type Done<T = ()> = Result<T>;
 fn refuse<T>(status: u8, why: impl Into<String>) -> Done<T> {
     Err(Kind::Status(status).with(why))
 }
-pub(super) fn not_root(action: &str) -> Failure {
+fn not_root(action: &str) -> Failure {
     let side = if action == "add" { "to" } else { "from" };
     let text = format!("fatal: Only root may {action} a user or group {side} the system.");
     Failure::whole(NOT_ROOT, text)
@@ -130,7 +213,8 @@ fn shown(name: &[u8]) -> impl std::fmt::Display + '_ {
 pub(crate) fn main(tool: &str, version: &str, argv: &[OsString]) -> ExitCode {
     let diag = Diagnostics(tool);
     let (help, specs) = match tool {
-        "addgroup" => (ADDGROUP, ADD),
+        "adduser" => (ADDUSER, ADD_USER),
+        "addgroup" => (ADDGROUP, ADD_GROUP),
         "delgroup" => (DELGROUP, DELETE),
         _ => (DELUSER, DELETE),
     };
@@ -154,24 +238,20 @@ pub(crate) fn main(tool: &str, version: &str, argv: &[OsString]) -> ExitCode {
 }
 
 fn run(tool: &str, a: &Args) -> Done {
-    let names = a.0.operands.as_slice();
+    let names: Vec<&[u8]> = a.0.operands.iter().map(|name| name.as_bytes()).collect();
+    let adds = matches!(tool, "adduser" | "addgroup");
+    if !matches!(names.len(), 1 | 2) {
+        return fatal(USAGE, "fatal: Only one or two names allowed.");
+    }
     if tool == "addgroup" && names.len() == 2 {
-        return refuse(USAGE, "two names do not say what to do; see adduser");
-    }
-    if names.is_empty() || names.len() > 2 || tool == "delgroup" && names.len() == 2 {
-        return refuse(USAGE, "expected one name");
-    }
-    for option in ["remove-all-files", "backup", "backup-to", "backup-suffix"] {
-        if a.has(option) {
-            return refuse(NOT_INSTALLED, format!("--{option} is not supported"));
-        }
+        return fatal(USAGE, "fatal: addgroup with two arguments is an unspecified operation.");
     }
     let uid = bu_sys::user_ids();
     let root = root_path(a)?;
     if !a.has("root") {
         super::has_account_files()?;
     }
-    let denied = not_root(if tool == "addgroup" { "add" } else { "remove" });
+    let denied = not_root(if adds { "add" } else { "remove" });
     if !a.has("root") && uid != (0, 0) {
         return Err(denied);
     }
@@ -183,189 +263,251 @@ fn run(tool: &str, a: &Args) -> Done {
     if uid.0 != uid.1 || live && uid.1 != 0 {
         return Err(denied);
     }
-    bu_sys::replace_umask(0o077);
-    let old = snapshot(&root)?;
-    let mut db = old.clone();
-    let word = names[0].as_bytes();
-    // adduser 3.152's deluser ignores --group: it removes the user NAME.
-    let group = tool == "delgroup";
-    let mut files = None;
-    let edited = match names {
-        [_] if tool == "addgroup" => add_group(&mut db, a, word),
-        [_] if group => delete_group(&mut db, a, word),
-        [_] => delete_user(&mut db, a, &root, word, live).map(|found| files = found),
-        [_, from] => leave(&mut db, a, word, from.as_bytes()),
-        _ => return refuse(USAGE, "expected one name"),
-    };
-    let result = edited.and_then(|()| {
-        if old != db {
-            guarded(&root, &old, |_| publish(&root, &old, &db))?;
-        }
-        Ok(())
-    });
+    let mask = bu_sys::replace_umask(0o077);
+    let policy = Policy::load(tool, a, &root, live)?;
+    let work = Work { tool, a, policy: &policy, root: &root, live };
+    let done = work.edit(&names);
     if live {
-        let label = std::str::from_utf8(word).unwrap_or("-");
-        let label = if parse::known_name(word) { label } else { "-" };
-        ac::audit(&root, tool, label, result.is_ok());
+        let label = std::str::from_utf8(names[0]).unwrap_or("-");
+        let label = if parse::known_name(names[0]) { label } else { "-" };
+        ac::audit(&root, tool, label, done.is_ok());
     }
-    result?;
-    match files {
-        Some(files) => files.run(tool),
-        None => Ok(()),
-    }
+    bu_sys::replace_umask(mask);
+    let result = done.and_then(|(db, next)| match next {
+        Next::Nothing => Ok(()),
+        Next::Added(added) => added.finish(&db, &policy),
+        Next::Removed(removed) => removed.finish(&work),
+    });
+    result.inspect_err(|why| policy.log_failure(why))
 }
 
-fn add_group(db: &mut Db, a: &Args, group: &[u8]) -> Done {
-    if index(&db.groups, group).is_none() {
-        let bad = adduser::BAD_NAMES.iter().any(|key| a.has(key));
-        adduser::check_name(group, a.has("system"), bad)?;
-    }
-    let id = |key| match a.get(key).map(parse::id) {
-        Some(None) => refuse(USAGE, format!("--{key} needs a number")),
-        found => Ok(found.flatten()),
-    };
-    let gid = id("gid")?;
-    if let Some(i) = index(&db.groups, group) {
-        if !a.has("system") {
-            return fatal(
-                EXISTS,
-                format!("fatal: The group {} already exists.", quoted(group)),
-            );
-        }
-        let found = number(&db.groups[i][2])?;
-        if !SYSTEM.contains(&found) || gid.is_some_and(|gid| gid != found) {
-            return refuse(
-                WRONG_KIND,
-                format!("group '{}' exists with other properties", shown(group)),
-            );
-        }
-        return Ok(());
-    }
-    let range = if a.has("system") { SYSTEM } else { REGULAR };
-    let mut range =
-        id("firstgid")?.unwrap_or(*range.start())..=id("lastgid")?.unwrap_or(*range.end());
-    let used = |gid: &u32| *gid == 0 || db.groups.iter().any(|g| parse::id(&g[2]) == Some(*gid));
-    let gid = match gid {
-        Some(gid) if used(&gid) => {
-            return fatal(
-                ID_USED,
-                format!("fatal: The GID `{gid}' is already in use."),
-            )
-        }
-        Some(gid) => gid,
-        None => match range.find(|gid| !used(gid)) {
-            Some(gid) => gid,
-            None => return refuse(NO_FREE_ID, "no free group ID in the range"),
-        },
-    };
-    edit::insert_group(db, group, gid)
-}
-
-/// With --system, a name that does not exist is already removed. The
-/// reference warns about a missing group and says nothing about a user.
-fn find(rows: &Table, a: &Args, kind: &str, name: &[u8]) -> Done<Option<usize>> {
-    let Some(i) = index(rows, name) else {
-        if a.has("system") {
-            if kind == "group" {
-                bu_sys::eprintln!("warn: The group {} does not exist.", quoted(name));
-            }
-            return Ok(None);
-        }
-        let word = if kind == "group" { "warn" } else { "fatal" };
-        return fatal(
-            MISSING,
-            format!("{word}: The {kind} {} does not exist.", quoted(name)),
-        );
-    };
-    if a.has("system") && !SYSTEM.contains(&number(&rows[i][2])?) {
-        let word = if kind == "group" { "fatal" } else { "warn" };
-        return fatal(
-            WRONG_KIND,
-            format!(
-                "{word}: The {kind} {} is not a system {kind}. Exiting.",
-                quoted(name)
-            ),
-        );
-    }
-    Ok(Some(i))
-}
-
-fn delete_group(db: &mut Db, a: &Args, group: &[u8]) -> Done {
-    let Some(i) = find(&db.groups, a, "group", group)? else {
-        return Ok(());
-    };
-    // The reference runs groupdel and relays its refusal and status.
-    if let Some(user) = db.users.iter().find(|u| u[3] == db.groups[i][2]) {
-        return fatal(
-            FAILED,
-            format!(
-                "groupdel: cannot remove the primary group of user '{}'\n\
-                 fatal: `/sbin/groupdel {}' returned error code 8. Exiting.",
-                shown(&user[0]),
-                shown(group)
-            ),
-        );
-    }
-    if a.has("only-if-empty") && members(&db.groups[i][3]).next().is_some() {
-        return fatal(
-            NOT_EMPTY,
-            format!("fatal: The group {} is not empty!", quoted(group)),
-        );
-    }
-    edit::remove_group(db, i);
-    Ok(())
-}
-
-/// The answer is the files to remove once the account is gone.
-fn delete_user(
-    db: &mut Db,
-    a: &Args,
-    root: &Path,
-    user: &[u8],
+struct Work<'a> {
+    tool: &'a str,
+    a: &'a Args<'a>,
+    policy: &'a Policy,
+    root: &'a Path,
     live: bool,
-) -> Done<Option<edit::Removal>> {
-    if a.has("only-if-empty") && !a.has("group") {
-        return refuse(CONFLICT, "--only-if-empty needs --group");
-    }
-    let Some(i) = find(&db.users, a, "user", user)? else {
-        return Ok(None);
-    };
-    let uid = number(&db.users[i][2])?;
-    if uid == 0 {
-        return fatal(
-            IS_ROOT,
-            "fatal: WARNING: You are just about to delete the root account (uid 0). Usually \
-             this is never required as it may render the whole system unusable. If you really \
-             want this, call deluser with parameter --no-preserve-root. Stopping now without \
-             having performed any action",
-        );
-    }
-    let home = db.users[i][5].clone();
-    let none = Args(bu_opt::Parsed::default());
-    edit::user(db, "userdel", &none, root, user, live).map_err(|why| match why.kind {
-        // The reference runs userdel and relays its refusal and status.
-        Kind::InUse => {
-            let user = shown(user);
-            let text = format!(
-                "userdel: {why}\n\
-                 fatal: `/usr/sbin/userdel {user}' returned error code 8. Exiting."
-            );
-            Failure::whole(FAILED, text)
+}
+/// What follows once the databases have changed.
+enum Next {
+    Nothing,
+    Added(Added),
+    Removed(Removed),
+}
+impl Work<'_> {
+    fn edit(&self, names: &[&[u8]]) -> Done<(Db, Next)> {
+        let Self { tool, a, policy, root, .. } = *self;
+        let old = snapshot(root)?;
+        let mut db = old.clone();
+        let mut next = Next::Nothing;
+        match (tool, names) {
+            ("adduser", [user, group]) => adduser::enroll(&mut db, a, policy, user, group)?,
+            ("adduser", [user]) if a.has("system") || !a.has("group") => {
+                if let Some(added) = adduser::add_user(&mut db, a, policy, root, user)? {
+                    next = Next::Added(added);
+                }
+            }
+            ("adduser" | "addgroup", [group, ..]) => adduser::add_group(&mut db, a, policy, group)?,
+            (_, [user, group]) => leave(&mut db, a, policy, user, group)?,
+            // adduser 3.152's deluser ignores --group: it removes the user NAME.
+            ("delgroup", [group]) => self.delete_group(&mut db, group)?,
+            (_, [user, ..]) => {
+                if let Some(removed) = self.delete_user(&mut db, user)? {
+                    next = Next::Removed(removed);
+                }
+            }
+            (_, []) => {}
         }
-        _ => why,
-    })?;
-    if !a.has("remove-home") {
-        return Ok(None);
+        if old != db {
+            guarded(root, &old, |_| match &next {
+                Next::Added(added) => {
+                    db.check(&old)?;
+                    let made = added.create(root, &db, policy)?;
+                    publish(root, &old, &db)?;
+                    made.keep();
+                    added.files.after(root, tool)
+                }
+                _ => publish(root, &old, &db),
+            })?;
+        }
+        Ok((db, next))
     }
-    let removal = edit::Removal::find("deluser", root, user, &home, uid)?;
-    if let Some(why) = removal.shares_home(db, root)? {
-        return refuse(FAILED, format!("shared home: {why}"));
-    }
-    Ok(Some(removal))
 }
 
-fn leave(db: &mut Db, a: &Args, user: &[u8], group: &[u8]) -> Done {
-    for option in ["group", "system", "remove-home", "only-if-empty"] {
+impl Work<'_> {
+    /// With --system, a name that does not exist is already removed.
+    fn find(&self, rows: &Table, kind: &str, name: &[u8]) -> Done<Option<usize>> {
+        let (group, system) = (kind == "group", self.a.has("system"));
+        let Some(i) = index(rows, name) else {
+            if system {
+                let text = format!("The {kind} {} does not exist", quoted(name));
+                match group {
+                    true => self.policy.warn(&format!("{text}.")),
+                    false => self.policy.info(&format!("{text}, but --system was given. Exiting.")),
+                }
+                return Ok(None);
+            }
+            let word = if group { "warn" } else { "fatal" };
+            return fatal(MISSING, format!("{word}: The {kind} {} does not exist.", quoted(name)));
+        };
+        if system {
+            let ids = self.policy.range(self.a, if group { "GID" } else { "UID" }, true)?;
+            if !ids.contains(&number(&rows[i][2])?) {
+                let word = if group { "fatal" } else { "warn" };
+                let text = format!("{word}: The {kind} {} is not a system {kind}. Exiting.", quoted(name));
+                return fatal(WRONG_KIND, text);
+            }
+        }
+        Ok(Some(i))
+    }
+
+    fn delete_group(&self, db: &mut Db, group: &[u8]) -> Done {
+        let Some(i) = self.find(&db.groups, "group", group)? else {
+            return Ok(());
+        };
+        // The reference runs groupdel and relays its refusal and status.
+        if let Some(user) = db.users.iter().find(|u| u[3] == db.groups[i][2]) {
+            return fatal(
+                FAILED,
+                format!(
+                    "groupdel: cannot remove the primary group of user '{}'\n\
+                     fatal: `/sbin/groupdel {}' returned error code 8. Exiting.",
+                    shown(&user[0]),
+                    shown(group)
+                ),
+            );
+        }
+        if self.policy.either(self.a, "only-if-empty", "ONLY_IF_EMPTY")
+            && members(&db.groups[i][3]).next().is_some()
+        {
+            return fatal(NOT_EMPTY, format!("fatal: The group {} is not empty!", quoted(group)));
+        }
+        self.policy.info(&format!("Removing group {} ...", quoted(group)));
+        edit::remove_group(db, i);
+        Ok(())
+    }
+
+    /// The answer is what to remove once the account is gone.
+    fn delete_user(&self, db: &mut Db, user: &[u8]) -> Done<Option<Removed>> {
+        let Self { a, policy, root, live, .. } = *self;
+        let Some(i) = self.find(&db.users, "user", user)? else {
+            return Ok(None);
+        };
+        let uid = number(&db.users[i][2])?;
+        if uid == 0 {
+            return fatal(
+                IS_ROOT,
+                "fatal: WARNING: You are just about to delete the root account (uid 0). Usually \
+                 this is never required as it may render the whole system unusable. If you really \
+                 want this, call deluser with parameter --no-preserve-root. Stopping now without \
+                 having performed any action",
+            );
+        }
+        let row = db.users[i].clone();
+        let none = Args(bu_opt::Parsed::default());
+        edit::user(db, "userdel", &none, root, user, live).map_err(|why| match why.kind {
+            // The reference runs userdel and relays its refusal and status.
+            Kind::InUse => {
+                let user = shown(user);
+                let text = format!(
+                    "userdel: {why}\n\
+                     fatal: `/usr/sbin/userdel {user}' returned error code 8. Exiting."
+                );
+                Failure::whole(FAILED, text)
+            }
+            _ => why,
+        })?;
+        let everything = policy.either(a, "remove-all-files", "REMOVE_ALL_FILES");
+        let files = if everything || policy.either(a, "remove-home", "REMOVE_HOME") {
+            self.files(db, &row, uid, everything)?
+        } else {
+            Doomed::None
+        };
+        policy.info(&format!("Removing user {} ...", quoted(user)));
+        Ok(Some(Removed { row, files }))
+    }
+
+    /// Find what goes with an account, and back it up if that is asked for.
+    fn files(&self, db: &Db, row: &Row, uid: u32, everything: bool) -> Done<Doomed> {
+        let Self { a, policy, root, .. } = *self;
+        let (user, home) = (&row[0], &row[5]);
+        policy.info("Looking for files to backup/remove ...");
+        let removal = edit::Removal::find("deluser", root, user, home, uid)?;
+        if !everything {
+            if let Some(why) = removal.shares_home(db, root)? {
+                return refuse(FAILED, format!("shared home: {why}"));
+            }
+        }
+        let backup = a.has("backup-to") || policy.either(a, "backup", "BACKUP");
+        let kept = match everything || policy.sets("NO_DEL_PATHS") {
+            true => Some(Kept::load(policy, everything)?),
+            false => None,
+        };
+        if kept.is_none() && !backup {
+            return Ok(Doomed::Home(removal));
+        }
+        let places = removal.places();
+        let sweep = match &kept {
+            Some(kept) if everything => Sweep::owned(root, uid, &places, kept, policy)?,
+            _ => Sweep::of(root, &places, kept.as_ref(), policy)?,
+        };
+        if backup {
+            let to = path(a.get("backup-to").unwrap_or_else(|| policy.value("BACKUP_TO")));
+            let suffix = a.get("backup-suffix").unwrap_or_else(|| policy.value("BACKUP_SUFFIX"));
+            let inside = fs::canonicalize(to).is_ok_and(|to| {
+                places.iter().any(|place| fs::canonicalize(place).is_ok_and(|place| to.starts_with(place)))
+            });
+            if inside {
+                let to = quoted(to.as_os_str().as_bytes());
+                return fatal(FAILED, format!("fatal: The backup cannot go to {to}, which is removed as well."));
+            }
+            sweep.back_up(policy, root, user, to, suffix)?;
+        }
+        Ok(match kept {
+            Some(_) => Doomed::Files(sweep),
+            None => Doomed::Home(removal),
+        })
+    }
+}
+
+/// An account that is gone from the databases, and what goes with it.
+struct Removed {
+    row: Row,
+    files: Doomed,
+}
+enum Doomed {
+    None,
+    Home(edit::Removal),
+    Files(Sweep),
+}
+impl Removed {
+    fn finish(self, work: &Work) -> Done {
+        let Work { tool, policy, root, .. } = *work;
+        if !matches!(self.files, Doomed::None) {
+            policy.info("Removing files ...");
+        }
+        let removed = match &self.files {
+            Doomed::None => Ok(()),
+            Doomed::Home(removal) => removal.run(tool),
+            Doomed::Files(sweep) => sweep.remove(tool, root),
+        };
+        // A later user of this name must not get it.
+        policy.info("Removing crontab ...");
+        let table = root.join("var/spool/cron/crontabs").join(path(&self.row[0]));
+        match fs::remove_file(&table) {
+            Err(e) if !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => {
+                policy.warn(&format!("Cannot remove {}: {}.", quoted(table.as_os_str().as_bytes()), bu_diag::file_error(&e)));
+            }
+            _ => {}
+        }
+        let row = &self.row;
+        let hook = policy.hook("deluser.local", &[&row[0], &row[2], &row[3], &row[5]]);
+        removed.and(hook)
+    }
+}
+
+fn leave(db: &mut Db, a: &Args, policy: &Policy, user: &[u8], group: &[u8]) -> Done {
+    for option in ["group", "system"] {
         if a.has(option) {
             return refuse(CONFLICT, format!("--{option} takes one name"));
         }
@@ -392,6 +534,7 @@ fn leave(db: &mut Db, a: &Args, user: &[u8], group: &[u8]) -> Done {
             format!("fatal: The user {user} is not a member of group {group}."),
         );
     }
+    policy.info(&format!("Removing user {} from group {} ...", quoted(user), quoted(group)));
     let delete = Args(bu_opt::Parsed {
         options: vec![bu_opt::OptionValue {
             name: "delete",

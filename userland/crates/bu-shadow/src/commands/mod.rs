@@ -15,6 +15,8 @@ mod groups;
 mod locks;
 mod logins;
 pub(crate) mod passwords;
+mod policy;
+mod sweep;
 pub(super) use locks::locked;
 mod porttime;
 pub(super) mod profile;
@@ -121,10 +123,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         return logins::run(&root_path(a)?, a);
     }
     if !offline && effective != 0 {
-        return Err(match tool {
-            "adduser" => deluser::not_root("add"),
-            _ => denied(tool),
-        });
+        return Err(denied(tool));
     }
     let root = root_path(a)?;
     let live = is_live(&root)?;
@@ -194,14 +193,12 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
                     .ok_or("unknown group")?[0]
             }
         },
-        "adduser" => adduser::label(a)?,
         _ => one(a)?,
     };
     let label = &label.to_vec()[..];
     // No terminal, pipe input, or password derivation under the write lock.
     let mut action = || {
         let mut homes = None;
-        let mut files = edit::Files::default();
         match tool {
             "passwd" => {
                 passwords::change(&root, &mut db, a, uid, label)?;
@@ -215,7 +212,6 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
             "groupmems" => batch::membership(&mut db, a, label)?,
             "chsh" | "chfn" => profile::change(&root, &mut db, tool, a, uid, label)?,
             "gpasswd" => groups::manage(&mut db, a, uid, label)?,
-            "adduser" => files = adduser::prepare(&mut db, a, label)?,
             _ => return Err("unknown account operation".into()),
         }
         // Another program's lock stops passwd also when the entry is as asked.
@@ -225,18 +221,15 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
         }
         guarded(&root, &old, |_| {
             db.check(&old)?;
-            let made = match tool {
-                "adduser" => adduser::create(&root, &db, a, label, &files)?,
-                _ => match homes {
-                    Some(homes) => batch::homes(&root, &db, homes)?,
-                    None => ac::Made::default(),
-                },
+            let made = match homes {
+                Some(homes) => batch::homes(&root, &db, homes)?,
+                None => ac::Made::default(),
             };
             if old != db {
                 publish(&root, &old, &db)?;
             }
             made.keep();
-            files.after(&root, tool)
+            Ok(())
         })
     };
     let result = action();
