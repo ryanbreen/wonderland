@@ -229,12 +229,13 @@ pub fn finish(name: impl AsRef<std::ffi::OsStr>, result: io::Result<()>) -> Exit
 /// it takes them for a group, all of the caller's own group and all processes, so they are
 /// refused here, like a number that no process can have.
 pub fn kill_process_group(leader: u32) -> io::Result<()> {
-    let group = i32::try_from(leader).ok().filter(|&group| group > 1);
-    let group = group.ok_or(io::ErrorKind::InvalidInput)?;
-    match signal::kill(-group, signal::SIGKILL) {
-        Err(error) if error.raw_os_error() == Some(os::ESRCH) => Ok(()),
-        killed => killed,
-    }
+    let Ok(group @ 2..) = i32::try_from(leader) else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    signal::kill(-group, signal::SIGKILL).or_else(|error| match error.raw_os_error() {
+        Some(os::ESRCH) => Ok(()),
+        _ => Err(error),
+    })
 }
 
 /// Have reads and writes that would wait fail with `WouldBlock`. That holds for the open
