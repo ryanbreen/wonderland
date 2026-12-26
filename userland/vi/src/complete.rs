@@ -19,6 +19,8 @@ pub(crate) enum What {
     Local,
     Lines,
     Files,
+    /// What can come next on a command line of ex.
+    Commands,
 }
 
 /// The keys that the one after Ctrl-X is for.
@@ -118,7 +120,7 @@ impl Visual {
         let mode = self.editor.flag("showmode");
         match (self.insertion.prefix, &self.insertion.completion) {
             (Some(_), _) if !mode => None,
-            (Some(Prefix::Any), _) => Some("-- ^X mode (^E^F^L^N^P^Y)".into()),
+            (Some(Prefix::Any), _) => Some("-- ^X mode (^E^F^L^N^P^V^Y)".into()),
             (Some(Prefix::Scroll), _) => Some("-- (insert) Scroll (^E/^Y)".into()),
             (None, Some(c)) if !mode => Some(c.status.clone()),
             (None, Some(c)) => {
@@ -127,6 +129,7 @@ impl Visual {
                     What::Local => "Keyword Local completion (^N^P)",
                     What::Lines => "Whole line completion (^L^N^P)",
                     What::Files => "File name completion (^F^N^P)",
+                    What::Commands => "Command-line completion (^V^N^P)",
                 };
                 let adding = if c.adding { "Adding " } else { "" };
                 let whole = format!("-- {adding}{name} {}", c.status);
@@ -168,7 +171,9 @@ impl Visual {
         let listed = c.list && !self.visible().is_empty();
         let settled = c.is_settled();
         let by = match (key, c.what) {
-            (Key::Byte(14), _) | (Key::Byte(6), What::Files) => Some((Move::Next, true)),
+            (Key::Byte(14), _)
+            | (Key::Byte(6), What::Files)
+            | (Key::Byte(22 | 17), What::Commands) => Some((Move::Next, true)),
             (Key::Byte(16), _) | (Key::Byte(12), What::Lines) => Some((Move::Previous, true)),
             (Key::Down, _) if listed => Some((Move::Next, false)),
             (Key::Up, _) if listed => Some((Move::Previous, false)),
@@ -292,7 +297,13 @@ impl Visual {
             11 | 20 => return self.lacks("Completion from a dictionary is not available"),
             15 | 21 => return self.lacks("Completion by a function is not available"),
             19 | b's' => return self.lacks("Spell checking is not available"),
-            22 => return self.lacks("Completion of commands is not available"),
+            17 | 22 => What::Commands,
+            18 => return self.lacks("Completion from registers is not available"),
+            // It ends a completion.
+            26 => {
+                self.keys.pop();
+                return Ok(true);
+            }
             29 => return self.lacks("Completion from tags is not available"),
             _ => return Ok(false),
         };
@@ -351,7 +362,7 @@ impl Visual {
         let earlier = self.insertion.completion.take().filter(|c| {
             let words = |what| matches!(what, What::Words | What::Local);
             let alike = c.what == what || words(c.what) && words(what);
-            alike && c.shown.is_some() && what != What::Files
+            alike && c.shown.is_some() && !matches!(what, What::Files | What::Commands)
         });
         let line = self.line(self.pos.row);
         let before = &line[..self.pos.col];
@@ -362,6 +373,10 @@ impl Visual {
                 .take_while(|&&b| b == b' ' || b == b'\t')
                 .count(),
             What::Files => before.len() - before.iter().rev().take_while(|b| in_name(b)).count(),
+            What::Commands => self
+                .editor
+                .endings(before)
+                .map_or(before.len(), |found| found.0),
         };
         let mut keys = self.keys.len();
         let mut unedited = before[start..].to_vec();
@@ -453,6 +468,17 @@ impl Visual {
             What::Words | What::Local => self.known_words(&typed, start, what, backward),
             What::Lines => self.lines_like(&typed, backward),
             What::Files => files(&self.editor, &typed),
+            What::Commands => {
+                let before = &self.line(start.row)[..self.pos.col];
+                let endings = self.editor.endings(before).map(|found| found.1);
+                let whole = |ending: bu_lines::Ending| Match {
+                    text: ending.text,
+                    file: None,
+                    below: false,
+                    end: None,
+                };
+                endings.unwrap_or_default().into_iter().map(whole).collect()
+            }
         };
         if let Some(c) = &mut self.insertion.completion {
             c.backward = backward;
@@ -1148,7 +1174,7 @@ fn continues(what: What, character: &[u8]) -> bool {
     match what {
         What::Words | What::Local => class > 1,
         What::Lines => character.first().is_some_and(|b| !b.is_ascii_control()),
-        What::Files => character.first().is_some_and(in_name),
+        What::Files | What::Commands => character.first().is_some_and(in_name),
     }
 }
 

@@ -69,7 +69,8 @@ recovery_question() (
     printf 'q\033:qa!\r' >quit
     printf 'o\033:set ro?\rx:w\r:q!\r' >only
     printf 'e:s/original/both/|x\r' >edit
-    try ":!$vi -s quit doc; echo \$? >left\r:!$vi -s only doc\r:!$vi -s edit doc\r:q!\r"
+    # The file is not what it was, so there is a question about that when edit is done.
+    try ":!$vi -s quit doc; echo \$? >left\r:!$vi -s only doc\r:!$vi -s edit doc\ro\r:q!\r"
     grep -q 'STILL RUNNING' screen
     grep -q '  readonly' screen
     printf '1\n' | cmp - left
@@ -109,7 +110,8 @@ recovery_waits() (
             printf 'original\n' >doc
             printf 'other\n' >other
             printf "$2$answer\033${5-}:qa!\r" >inner
-            printf ":!$vi -s inner $1\r:q!\r" >outer
+            # Enter also answers the question about a file that is not what it was.
+            printf ":!$vi -s inner $1\r\r\r:q!\r" >outer
             script -q /dev/null "$vi" -s outer doc >screen </dev/null
             grep -q 'STILL RUNNING' screen
             if test "$answer" = q

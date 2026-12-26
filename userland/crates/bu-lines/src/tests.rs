@@ -1103,12 +1103,15 @@ struct Script {
 }
 
 impl Asks for Script {
-    fn agree(&self, question: &str) -> (bool, String) {
+    fn agree(&self, _: &[u8], question: &str) -> (bool, String) {
         self.asked.borrow_mut().extend(question.bytes());
         (self.answers.borrow_mut().remove(0) == b'y', String::new())
     }
     fn ask(&self, _: &[u8], _: &Opener) -> Answer {
         Answer::Edit
+    }
+    fn warn(&self, text: &[u8], keys: &str, letters: &[u8]) -> (Option<u8>, bool) {
+        (self.choose(text, keys, letters), false)
     }
     fn choose(&self, question: &[u8], _: &str, letters: &[u8]) -> Option<u8> {
         self.asked.borrow_mut().extend(question);
@@ -1591,4 +1594,266 @@ fn a_copy_goes_to_the_disk_after_so_many_keys_or_a_rest() {
         e.keep_copy(1);
         assert_eq!(copies(e, name).len(), 0);
     });
+}
+
+#[test]
+fn a_copy_whose_name_says_unfinished_counts_if_all_of_it_is_there() {
+    with_file("renamed", b"one\n", |e, dir| {
+        let path = dir.join("doc");
+        let name = path.as_os_str().as_bytes();
+        run(e, format!("set directory={}", dir.display())).unwrap();
+        run(e, "s/$/!/").unwrap();
+        e.preserve().unwrap();
+        let copy = copies(e, name).remove(0).path.clone();
+        let data = fs::read(&copy).unwrap();
+        // No process has this number.
+        let left = dir.join(".bu-ex-2147483646-1.new");
+        fs::rename(&copy, &left).unwrap();
+        assert_eq!(copy_of(e, name).0.text, b"one!\n");
+        assert!(left.exists());
+        // One that a crash cut, and one that has its size and not its text, go away.
+        let blank = [&data[..data.len() - 5], &[0; 5]].concat();
+        for torn in [&data[..data.len() - 1], &blank] {
+            fs::write(&left, torn).unwrap();
+            assert_eq!(copies(e, name).len(), 0);
+            assert!(!left.exists());
+            fs::write(&left, &data).unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&left, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+    });
+}
+
+/// Measured with FileChangedShell, whose answers reload and edit are those of l and a.
+#[test]
+fn a_file_is_read_again_as_it_was_or_as_a_new_one() {
+    // How the file was opened, its new bytes, the answer, and the options and the text then.
+    const RUNS: &[(&str, &[u8], &str, &str, &str)] = &[
+        (
+            "e ++enc=latin1",
+            b"\xc3\xa9x\n",
+            "l",
+            "latin1 unix",
+            "\u{c3}\u{a9}x\n",
+        ),
+        (
+            "e ++enc=latin1",
+            b"\xc3\xa9x\n",
+            "a",
+            "utf-8 unix",
+            "\u{e9}x\n",
+        ),
+        (
+            "e ++ff=unix",
+            b"a\r\nb\r\n",
+            "l",
+            "utf-8 unix",
+            "a\r\nb\r\n",
+        ),
+        ("e ++ff=unix", b"a\r\nb\r\n", "a", "utf-8 dos", "a\nb\n"),
+        ("set ff=dos", b"a\nb\n", "l", "utf-8 dos", "a\nb\n"),
+        (
+            "set autoread",
+            b"a\r\nb\r\n",
+            "",
+            "utf-8 unix",
+            "a\r\nb\r\n",
+        ),
+    ];
+    for (how, data, answer, options, text) in RUNS {
+        with_file("read-again", b"one\n", |e, dir| {
+            e.asker = Some(std::rc::Rc::new(Script {
+                answers: std::cell::RefCell::new(answer.as_bytes().to_vec()),
+                asked: Default::default(),
+            }));
+            e.ask = true;
+            run(e, "set fencs=utf-8,latin1").unwrap();
+            run(e, how).unwrap();
+            run(e, "set ro").unwrap();
+            fs::write(dir.join("doc"), data).unwrap();
+            run(e, "checktime").unwrap();
+            let form = e.buffer.form;
+            let now = format!("{} {}", form.encoding.name(), form.ends.name());
+            assert_eq!(now, *options, "{how} {answer}");
+            assert_eq!(e.buffer.bytes(), text.as_bytes(), "{how} {answer}");
+            assert!(e.readonly(), "{how} {answer}");
+        });
+    }
+}
+
+/// With binary the text is the bytes of the file, whatever the form of the text before was and
+/// whatever a command says of the form, also after the file was read again.
+#[test]
+fn a_binary_text_has_the_bytes_of_its_file_after_every_reload() {
+    let all: Vec<u8> = (0..=255).collect();
+    let files = [
+        [&all[..], b"\r\n", &all, b"\r\n\x1a"].concat(),
+        b"\xef\xbb\xbfa\r\nb\r\n".to_vec(),
+        b"a\rb\r\x1a".to_vec(),
+        b"\xe9\r\n\xff\xfe\r\n".to_vec(),
+        b"\x1a".to_vec(),
+    ];
+    let before = [
+        "set nobin",
+        "set ff=dos",
+        "set ff=mac",
+        "set fenc=latin1",
+        "set fenc=utf-16",
+        "set bomb",
+        "e! ++ff=dos",
+        "e! ++ff=mac ++enc=latin1",
+        "e! ++enc=utf-16le",
+    ];
+    let reloads = [
+        "e!",
+        "l",
+        "checktime",
+        "e! ++ff=dos",
+        "e! ++ff=mac",
+        "e! ++enc=latin1",
+        "e! ++enc=utf-16",
+        "e! ++bin ++ff=dos ++enc=latin1",
+    ];
+    for (first, how) in before.iter().flat_map(|b| reloads.map(|how| (b, how))) {
+        with_file("bytes", b"one\r\ntwo\r\n", |e, dir| {
+            e.asker = Some(std::rc::Rc::new(Script {
+                answers: std::cell::RefCell::new(vec![b'l'; files.len()]),
+                asked: Default::default(),
+            }));
+            e.ask = true;
+            run(e, first).unwrap();
+            run(e, "w!|set bin").unwrap();
+            if how == "checktime" {
+                run(e, "set autoread").unwrap();
+            }
+            for bytes in &files {
+                fs::write(dir.join("doc"), bytes).unwrap();
+                // With an answer the question is about the reload.
+                let command = if how == "l" { "checktime" } else { how };
+                run(e, command).unwrap();
+                run(e, "set modified|w!").unwrap();
+                let now = fs::read(dir.join("doc")).unwrap();
+                assert!(now == *bytes, "{first} {how}: {now:x?}");
+            }
+        });
+    }
+}
+
+/// Measured: also for a file that was in a list before, but not for a text that is here.
+#[test]
+fn noswapfile_is_about_the_files_whose_text_it_reads() {
+    for (commands, copied) in [
+        ("n @/doc @/b|noswapfile e @/b", false),
+        ("n @/doc @/b|noswapfile n", false),
+        ("noswapfile e!", false),
+        ("noswapfile e @/b|e @/doc|e @/b", false),
+        ("set hidden|e @/b|e @/doc|noswapfile e @/b", true),
+        ("noswapfile e @/b|e @/doc", true),
+        ("noswapfile badd @/b|e @/b", true),
+        ("noswapfile enew", false),
+    ] {
+        with_file("uncopied", b"one\n", |e, dir| {
+            fs::write(dir.join("b"), "two\n").unwrap();
+            for command in commands.split('|') {
+                run(e, command.replace('@', dir.to_str().unwrap())).unwrap();
+            }
+            assert_eq!(e.flag("swapfile"), copied, "{commands}");
+        });
+    }
+}
+
+#[test]
+fn verbose_names_what_changed_an_option_and_not_what_asked_for_it() {
+    with_file("origins", b"", |e, dir| {
+        let file = dir.join("set");
+        fs::write(&file, "set ts=4\n").unwrap();
+        run(e, format!("source {}", file.display())).unwrap();
+        run(e, "set ts").unwrap();
+        run(e, "set ts=x").unwrap_err();
+        let said = printed(e, "verbose set ts?");
+        assert!(said.ends_with("/set line 1\n"), "{said}");
+        run(e, "set ts=3").unwrap();
+        assert_eq!(printed(e, "verbose set ts?"), "  tabstop=3\n");
+    });
+}
+
+#[test]
+fn a_file_of_commands_that_ends_early_is_left_all_the_same() {
+    struct Full;
+    impl Write for Full {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::StorageFull.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    with_file("ended", b"one\ntwo\n", |e, dir| {
+        let commands = dir.join("commands");
+        fs::write(&commands, "nothing\n").unwrap();
+        e.ask = true;
+        let line = format!("source {}", commands.display());
+        let result = e.command(line.as_bytes(), &mut io::empty(), &mut Full);
+        assert_eq!(result, Err(WRITE));
+        // A range that is backwards asks only outside of such files.
+        e.asker = Some(std::rc::Rc::new(Script {
+            answers: std::cell::RefCell::new(b"y".to_vec()),
+            asked: Default::default(),
+        }));
+        assert_eq!(run(e, "2,1d"), Ok(()));
+        assert!(e.buffer.is_empty());
+    });
+}
+
+#[test]
+fn a_file_that_another_program_changes_is_written_or_read_again_as_the_answer_says() {
+    // Commands with the answers, what the file and the text hold then, and the questions.
+    const RUNS: &[(&str, &str, &str, &str, usize)] = &[
+        ("s/^/x/|w", "y", "xone\n", "xone\n", 1),
+        ("s/^/x/|w!", "n", "other\n", "xone\n", 1),
+        // After a no the commands of the line go on.
+        ("s/^/x/|w|s/^/y/", "n", "other\n", "yxone\n", 1),
+        ("s/^/x/|wq", "n", "other\n", "xone\n", 1),
+        // A no is about one write, so that the next one says why it fails.
+        ("s/^/x/|update|w other", "n", "other\n", "xone\n", 1),
+        ("checktime", "l", "other\n", "other\n", 1),
+        ("checktime", "E", "other\n", "one\n", 1),
+        ("checktime|checktime", "o", "other\n", "one\n", 1),
+        ("checktime|s/^/x/|w", "oy", "xone\n", "xone\n", 2),
+        ("set autoread|checktime", "", "other\n", "other\n", 0),
+        (
+            "set autoread|s/^/x/|checktime",
+            "l",
+            "other\n",
+            "other\n",
+            1,
+        ),
+        ("set writeany|s/^/x/|w", "y", "xone\n", "xone\n", 1),
+    ];
+    for (line, answers, file, text, questions) in RUNS {
+        with_file("other", b"one\n", |e, dir| {
+            let script = std::rc::Rc::new(Script {
+                answers: std::cell::RefCell::new(answers.as_bytes().to_vec()),
+                asked: Default::default(),
+            });
+            e.asker = Some(script.clone());
+            e.ask = true;
+            fs::write(dir.join("doc"), "other\n").unwrap();
+            for command in line.split('|') {
+                let _ = run(e, command);
+            }
+            let held = fs::read_to_string(dir.join("doc")).unwrap();
+            let kept = String::from_utf8(e.buffer.bytes()).unwrap();
+            let asked = script.asked.borrow();
+            let asked = String::from_utf8_lossy(&asked);
+            let asked = asked.matches("really").count() + asked.matches("Warning").count();
+            assert_eq!(
+                (&held[..], &kept[..], asked),
+                (*file, *text, *questions),
+                "{line}"
+            );
+            assert!(script.answers.borrow().is_empty(), "{line}");
+            assert!(!e.done(), "{line}");
+        });
+    }
 }

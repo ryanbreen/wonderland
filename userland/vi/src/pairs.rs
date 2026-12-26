@@ -247,6 +247,88 @@ impl Visual {
         marks
     }
 
+    /// The start or the end of the nth method before or after the cursor. A method is what
+    /// is in braces in the outermost pair of braces, that of a class. Where there is no other
+    /// method, it is the brace that starts or ends the class.
+    pub(crate) fn methods(&self, back: bool, ends: bool, n: usize) -> Result<Pos> {
+        let mut p = self.pos;
+        for _ in 0..n {
+            match self.method(p, back, ends) {
+                Some(next) => p = next,
+                // Measured: only backward some of them are better than none.
+                None if back && p != self.pos => break,
+                None => return Err(NONE),
+            }
+        }
+        Ok(p)
+    }
+
+    fn method(&self, mut p: Pos, back: bool, ends: bool) -> Option<Pos> {
+        // On a brace that ends something the cursor is in it for what is before, and out of
+        // it for what comes after.
+        let brace = self.line(p.row).get(p.col).copied();
+        let opens = brace == Some(b'{') && !back;
+        let closes = brace == Some(b'}') && !back;
+        let mut around = Vec::new();
+        let mut at = p;
+        while let Some(open) = self.unmatched(at, b'{', true, 1, true) {
+            around.push(open);
+            at = open;
+        }
+        if closes && !around.is_empty() {
+            around.remove(0);
+        }
+        around.reverse();
+        around.extend(opens.then_some(p));
+        if let Some(&own) = around.get(1) {
+            // Out of the method that the cursor is in.
+            if back && !ends {
+                return Some(own);
+            }
+            p = if back {
+                own
+            } else {
+                self.unmatched(own, b'}', false, 1, true)?
+            };
+            if !back && ends {
+                return Some(p);
+            }
+        }
+        let wanted = if back { b'}' } else { b'{' };
+        let next = self.next_brace(p, back)?;
+        let inside = !around.is_empty();
+        if !inside || self.line(next.row)[next.col] != wanted || back == ends {
+            return Some(next);
+        }
+        // The other end of the method that starts or ends there.
+        self.unmatched(next, if back { b'{' } else { b'}' }, back, 1, true)
+    }
+
+    /// The first brace in a direction that is not in a string.
+    fn next_brace(&self, p: Pos, back: bool) -> Option<Pos> {
+        let find = |row: usize| {
+            let line = self.line(row);
+            if !line.iter().any(|b| matches!(b, b'{' | b'}')) {
+                return None;
+            }
+            let marks = self.marks_in(row, |col| matches!(line[col], b'{' | b'}'));
+            let mut cols = marks
+                .into_iter()
+                .filter(|&(_, inside)| inside != Some(true))
+                .map(|mark| mark.0)
+                .filter(|&col| match back {
+                    true => row < p.row || col < p.col,
+                    false => row > p.row || col > p.col,
+                });
+            let col = if back { cols.last() } else { cols.next() };
+            col.map(|col| Pos::new(row, col))
+        };
+        match back {
+            true => (1..=p.row).rev().find_map(find),
+            false => (p.row..=self.end()).find_map(find),
+        }
+    }
+
     /// The first end of a comment from a place on: where its / is.
     fn comment_end(&self, p: Pos) -> Option<Pos> {
         (p.row..=self.end()).find_map(|row| {

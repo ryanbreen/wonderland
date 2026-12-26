@@ -5,6 +5,7 @@ use crate::motion::{next, Pos, Shape};
 use crate::rows::Rows;
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::{coded, Columns, ListChars};
+use bu_screen::Key;
 use std::borrow::Cow;
 
 pub(crate) const PLAIN: Columns = Columns {
@@ -460,8 +461,70 @@ impl Visual {
     fn preview(&self) -> Option<Pos> {
         let re = self.editor.search_again(self.typed_search()?)?;
         re.limit(SHOWN);
-        self.search_with(&re, self.pos, self.asking == Some(b'?'), false, 1)
+        let from = self.search_start.unwrap_or(self.pos);
+        self.search_with(&re, from, self.asking == Some(b'?'), false, 1)
             .ok()
+    }
+
+    /// Ctrl-G and Ctrl-T go to the match after and before the one that shows while a search
+    /// is typed, and Ctrl-L takes one more character from it. Returns whether the key was one
+    /// of those. Vim's reference manual, incsearch.
+    pub(crate) fn incremental_key(&mut self, key: &Key) -> bool {
+        let Key::Byte(b @ (7 | 12 | 20)) = *key else {
+            return false;
+        };
+        if !matches!(self.asking, Some(b'/' | b'?')) || !self.editor.flag("incsearch") {
+            return false;
+        }
+        let Some(re) = self
+            .typed_search()
+            .and_then(|line| self.editor.search_again(line))
+        else {
+            return true;
+        };
+        let Some(shown) = self.preview() else {
+            return true;
+        };
+        if b == 12 {
+            let hit = re.find_from(&self.editor.buffer, shown.row, shown.col);
+            if let Some(end) = hit.ok().flatten().map(|hit| hit.to()) {
+                let line = self.line(end.row);
+                let more = line.get(end.col..).unwrap_or_default();
+                let mut more = more[..next(more, 0).min(more.len())].to_vec();
+                if matches!(more[..], [b'.' | b'*' | b'[' | b'~' | b'^' | b'$' | b'\\'])
+                    || self.asking.is_some_and(|sign| more == [sign])
+                {
+                    more.insert(0, b'\\');
+                }
+                if self.editor.flag("smartcase") && self.editor.flag("ignorecase") {
+                    let typed = String::from_utf8_lossy(self.prompt.line());
+                    if let (false, Ok(text)) = (
+                        typed.chars().any(char::is_uppercase),
+                        std::str::from_utf8(&more),
+                    ) {
+                        more = text.to_lowercase().into_bytes();
+                    }
+                }
+                self.prompt.insert(&more);
+            }
+            return true;
+        }
+        let (forward, down) = (b == 7, self.asking == Some(b'/'));
+        if forward == down {
+            // The search goes on from there.
+            let start = self.search_start.replace(shown);
+            if self.preview().is_none() {
+                self.search_start = start;
+            }
+        } else if let Ok(there) = self.search_with(&re, shown, down, false, 1) {
+            // It starts where this match is the first one.
+            self.search_start = Some(match self.step(there, down) {
+                Some(before) => before,
+                None if down => Pos::new(0, 0),
+                None => Pos::new(there.row, usize::MAX),
+            });
+        }
+        true
     }
 
     pub(crate) fn columns(&self) -> Columns {

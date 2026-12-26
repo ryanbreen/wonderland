@@ -26,7 +26,7 @@ basenc	GNU Coreutils	9.7	coreutils 9.7-3	18	https://ftp.gnu.org/gnu/coreutils/	u
 bash	GNU Bash	5.2.37	bash 5.2.37-2+b10	268	https://ftp.gnu.org/gnu/bash/	5.2.37	0	freebsd 1 (unknown)	5.2.37	bash 5.2.37-2+b10	same
 bc	GNU bc	1.07.1	bc 1.07.1-4+b1	58	https://ftp.gnu.org/gnu/bc/	unknown	0	none	1.07.1	bc 1.07.1-4+b1	same
 beep	beep	1.4.9	beep 1.4.9-1.1+b1	4	https://github.com/spkr-beep/beep/releases	unknown	0	none	1.4.9	beep 1.4.9-1.1+b1	same
-bits	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	5	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
+bits	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	7	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 blkdiscard	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	10	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 blkid	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	40	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 blockdev	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	11	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
@@ -43,7 +43,7 @@ bzip2recover	bzip2	1.0.8	bzip2 1.0.8-6	12	https://sourceware.org/bzip2/	1.0.8	0	
 bzless	bzip2	1.0.8	bzip2 1.0.8-6	8	https://sourceware.org/bzip2/	1.0.8	0	none	1.0.8	bzip2 1.0.8-6	same
 bzmore	bzip2	1.0.8	bzip2 1.0.8-6	8	https://sourceware.org/bzip2/	1.0.8	0	none	1.0.8	bzip2 1.0.8-6	same
 c++filt	GNU Binutils	2.44	binutils 2.44-3	6	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
-cal	util-linux	2.41.6	util-linux 2.41.6-1.fc43	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
+cal	ncal	12.1.8+b1	ncal 12.1.8+b1	21	https://tracker.debian.org/pkg/bsdmainutils	unknown	8	none	12.1.8+b1	ncal 12.1.8+b1	same
 captoinfo	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	6	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 cat	GNU Coreutils	9.7	coreutils 9.7-3	13	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 catman	man-db	2.13.1	man-db 2.13.1-1	8	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
@@ -70,7 +70,7 @@ clear	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	12	https://ftp.gnu.org
 clockdiff	iputils	20240905	iputils-clockdiff 3:20240905-3	1	https://github.com/iputils/iputils/releases	unknown	0	none	20240905	iputils-clockdiff 3:20240905-3	same
 cmp	GNU Diffutils	3.10	diffutils 1:3.10-4	43	https://ftp.gnu.org/gnu/diffutils/	unknown	0	none	3.10	diffutils 1:3.10-4	same
 col	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	8	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
-colcrt	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	10	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	2	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
+colcrt	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	11	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	3	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
 colrm	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	2	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
 column	util-linux	2.41.5	bsdextrautils 2.41.5-0+deb13u1	56	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdextrautils 2.41.5-0+deb13u1	same
 comm	GNU Coreutils	9.7	coreutils 9.7-3	12	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
@@ -79,7 +79,7 @@ cp	GNU Coreutils	9.7	coreutils 9.7-3	91	https://ftp.gnu.org/gnu/coreutils/	unkno
 cpio	GNU cpio	2.15	cpio 2.15+dfsg-2	138	https://ftp.gnu.org/gnu/cpio/	unknown	0	none	2.15	cpio 2.15+dfsg-2	same
 cron	cron	3.0pl1	cron 3.0pl1-197	2	https://tracker.debian.org/pkg/cron	unknown	0	none	3.0pl1	cron 3.0pl1-197	same
 crond	cron	3.0pl1	cron 3.0pl1-197	1	https://tracker.debian.org/pkg/cron	own	1	none	1.7.2	cronie 1.7.2-4	other
-cronnext	cronie	1.7.2	cronie 1.7.2-4	19	https://github.com/cronie-crond/cronie/releases	unknown	0	none	1.7.2	cronie 1.7.2-4	same
+cronnext	cronie	1.7.2	cronie 1.7.2-4	20	https://github.com/cronie-crond/cronie/releases	unknown	0	none	1.7.2	cronie 1.7.2-4	same
 crontab	cron	3.0pl1	cron 3.0pl1-197	16	https://tracker.debian.org/pkg/cron	unknown	0	none	3.0pl1	cron 3.0pl1-197	same
 csplit	GNU Coreutils	9.7	coreutils 9.7-3	25	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 ctrlaltdel	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
@@ -124,7 +124,7 @@ elfedit	GNU Binutils	2.44	binutils 2.44-3	8	https://ftp.gnu.org/gnu/binutils/	un
 enosys	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	26	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 env	GNU Coreutils	9.7	coreutils 9.7-3	13	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 envsubst	GNU gettext	0.23.1	gettext-base 0.23.1-2	14	https://ftp.gnu.org/gnu/gettext/	unknown	0	none	0.23.1	gettext-base 0.23.1-2	same
-ex	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	48	https://github.com/vim/vim/tags	unknown	0	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
+ex	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	58	https://github.com/vim/vim/tags	unknown	0	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
 exch	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 expand	GNU Coreutils	9.7	coreutils 9.7-3	14	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 expiry	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	3	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
@@ -206,7 +206,7 @@ hostname	hostname	3.25	hostname 3.25	2	https://tracker.debian.org/pkg/hostname	u
 hugetop	procps	4.0.7	procps 4.0.7-2.1	10	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	none	none	no package
 hwclock	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	15	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 i386	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	47	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	x86_64 7 (util-linux 2.41.5-0+deb13u1)	2.41.5	util-linux 2.41.5-0+deb13u1	same
-iconv	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	65	https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
+iconv	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	70	https://ftp.gnu.org/gnu/glibc/	unknown	0	none	2.41	libc-bin 2.41-12+deb13u6	same
 id	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 2 (FreeBSD 15.2); macos 2 (unknown)	9.7	coreutils 9.7-3	same
 ifconfig	net-tools	2.10	net-tools 2.10-1.3	35	https://sourceforge.net/projects/net-tools/files/	unknown	0	none	2.10	net-tools 2.10-1.3	same
 ifdown	ifupdown	0.8.44	ifupdown 0.8.44+deb13u1	21	https://tracker.debian.org/pkg/ifupdown	unknown	0	none	0.8.44	ifupdown 0.8.44+deb13u1	same
@@ -549,7 +549,7 @@ uuencode	GNU Sharutils	4.15.2	sharutils 1:4.15.2-12	7	https://ftp.gnu.org/gnu/sh
 uuidgen	util-linux	2.41.5	uuid-runtime 2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	uuid-runtime 2.41.5-0+deb13u1	same
 uuidparse	util-linux	2.41.5	uuid-runtime 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	uuid-runtime 2.41.5-0+deb13u1	same
 vdir	GNU Coreutils	9.7	coreutils 9.7-3	9	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-vi	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	72	https://github.com/vim/vim/tags	unknown	5	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
+vi	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	76	https://github.com/vim/vim/tags	unknown	5	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
 view	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	4	https://github.com/vim/vim/tags	unknown	0	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
 vigr	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	not compared
 vipw	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	not compared

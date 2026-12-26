@@ -278,6 +278,13 @@ impl Editor {
         self.forced.binary.unwrap_or_else(|| self.flag("binary"))
     }
 
+    /// Whether a file is read as the bytes that it has. With binary a text is written like that,
+    /// so nothing else, neither ++ff= nor what an earlier text of the file had, may take a byte
+    /// from it or turn one into another.
+    fn takes_bytes(&self, data: &[u8], whole: bool) -> bool {
+        whole && !data.is_empty() && self.binary()
+    }
+
     /// Turn what was read into text. A text of its own has the form from then on, and one
     /// that comes into another has only its own. Returns the form, what Vim says, the size,
     /// which counts the characters as the editor has them, and whether bytes that are no
@@ -288,7 +295,10 @@ impl Editor {
         whole: bool,
     ) -> (Form, String, usize, bool) {
         let mut form = Form::default();
-        let line = self.decode_characters(data, &mut form);
+        let line = match self.takes_bytes(data, whole) {
+            true => None,
+            false => self.decode_characters(data, &mut form),
+        };
         let mark = if form.mark {
             form.encoding.mark().len()
         } else {
@@ -297,6 +307,7 @@ impl Editor {
         let size = mark + data.len();
         let known = formats(self.value("fileformats")).unwrap_or_default();
         form.ends = match (self.forced.ends, &known[..]) {
+            _ if self.takes_bytes(data, whole) => Format::Unix,
             (Some(ends), _) => ends,
             _ if self.binary() => Format::Unix,
             (None, &[ends]) => ends,
@@ -304,7 +315,12 @@ impl Editor {
             (None, []) => self.buffer.form.ends,
             (None, known) => Format::of(data, known).unwrap_or_default(),
         };
+        // With binary Ctrl-Z is text as well.
+        let end = data.last().copied().filter(|&b| b == 26 && self.binary());
         let missing = form.ends.decode(data);
+        if end.is_some() && data.last() != Some(&26) {
+            data.push(26);
+        }
         form.open = !data.is_empty() && !data.ends_with(b"\n");
         let mut flags = String::new();
         if missing {

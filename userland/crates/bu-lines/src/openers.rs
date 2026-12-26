@@ -50,7 +50,11 @@ pub trait Asks {
     fn choose(&self, question: &[u8], keys: &str, letters: &[u8]) -> Option<u8>;
     /// Ask something whose answer is y or n, and nothing else. Also returns the lines that the
     /// question left on the screen, one for each other key.
-    fn agree(&self, question: &str) -> (bool, String);
+    /// `above` is what the question is about, on lines above it.
+    fn agree(&self, above: &[u8], question: &str) -> (bool, String);
+    /// The same as `choose`, below the output of a shell command if that is on the terminal,
+    /// with a text of whole lines. Also returns whether that text stays there.
+    fn warn(&self, text: &[u8], keys: &str, letters: &[u8]) -> (Option<u8>, bool);
     /// The command that starts next writes below the text, which stays on the screen.
     fn stay(&self) {}
 }

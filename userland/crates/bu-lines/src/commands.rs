@@ -4,8 +4,12 @@ use super::{
     buffers::Each,
     columns::Columns,
     command_line,
+    folders::Reach,
     maps::WindowCommand,
-    more, read_line, seen,
+    modifiers::{unmodified, Modifier},
+    more, read_line,
+    redirect::{Tee, UNKEPT},
+    seen,
     settings::{ListChars, Scope},
     substitute::replacement_field,
     Editor, Input, Result, ADDRESS, EMPTY, MODIFIED, UNKNOWN, WRITE,
@@ -204,7 +208,12 @@ pub(crate) fn separator(editor: &Editor, cmd: u8, args: &[u8]) -> Result<Option<
     {
         return Ok(None);
     }
-    let mut rest = args;
+    // Blanks in front of the pattern of a substitution are no part of it.
+    let mut rest = if cmd == b's' {
+        args.trim_ascii_start()
+    } else {
+        args
+    };
     let fields = |b: &u8| !b.is_ascii_alphanumeric() && !b" &|\"\\".contains(b);
     if cmd == b's' && rest.first().is_some_and(fields) {
         let delim = take(&mut rest)?;
@@ -482,17 +491,21 @@ impl Editor {
         let caller = std::mem::replace(&mut self.caller, waiting.caller);
         let result = match self.step(waiting.step, out) {
             Err(error) if self.caller.is_some() || !self.sources.is_empty() => {
-                self.checkpoint()?;
-                if self.sources.is_empty() && !std::mem::replace(&mut self.headed, true) {
-                    let head = b"Error detected while processing command line:\n";
-                    out.write_all(head).map_err(|_| WRITE)?;
-                }
-                self.report(error, out).map(|()| false)
+                self.report_there(error, out).map(|()| false)
             }
             result => result.map(|()| true),
         };
         (self.sources, self.caller) = (sources, caller);
         result
+    }
+    /// Say what is wrong at the place that a step came from.
+    fn report_there(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+        self.checkpoint()?;
+        if self.sources.is_empty() && !std::mem::replace(&mut self.headed, true) {
+            let head = b"Error detected while processing command line:\n";
+            out.write_all(head).map_err(|_| WRITE)?;
+        }
+        self.report(error, out)
     }
     fn step(&mut self, step: Later, out: &mut dyn Write) -> Result<()> {
         // Only a screen keeps commands waiting, and there keys are the answers.
@@ -621,6 +634,12 @@ impl Editor {
             ed_suffix(None, s)
         }
     }
+    /// A line as :print shows it.
+    pub(crate) fn printed_row(&self, row: usize) -> Vec<u8> {
+        let chars = ListChars::parse(self.value("listchars")).filter(|_| self.flag("list"));
+        let text = self.buffer.line(row).unwrap_or_default();
+        printed(text, self.num("tabstop").max(1), chars.as_ref())
+    }
     pub(crate) fn print(
         &mut self,
         lo: usize,
@@ -640,6 +659,9 @@ impl Editor {
         for i in lo..=hi {
             self.checkpoint()?;
             let text = &self.buffer.lines[i - 1].text;
+            if !self.sifts(text) {
+                continue;
+            }
             if self.numbered || matches!(how, b'n' | b'#' | NUMBERED_LIST) {
                 // Measured: a script has wider numbers than a terminal.
                 if self.options.ex {
@@ -917,6 +939,7 @@ impl Editor {
         })();
         self.in_global = false;
         self.buffer.watch(false);
+        self.keep_written(true);
         if self.options.ex && !self.waits() {
             self.tell_substitutions();
         }
@@ -943,6 +966,12 @@ impl Editor {
         let mut next = Some(line);
         let mut chained = false;
         while let Some(part) = next.take() {
+            // What a modifier said of the command before is about that one.
+            let quiet = (self.buffer.unnoted, self.buffer.locked, self.buffer.noted);
+            (self.buffer.unnoted, self.buffer.locked) = (false, false);
+            if quiet.0 || quiet.2 .1.is_some() {
+                self.buffer.noted = (self.buffer.edits(), None);
+            }
             self.asked_more = self.asked_more.saturating_sub(1);
             self.checkpoint()?;
             if self.options.ex {
@@ -954,6 +983,12 @@ impl Editor {
             let chain = said && (chained || part.contains(&b'|'));
             let (lines, earlier) = (self.buffer.len(), chain.then(|| self.take_note()));
             let result = self.single(part, &mut next, input, out);
+            if self.ask && self.buffer.revision() == before.1 {
+                // The whole line is one change there, and this one has no part in it.
+                self.buffer.unnoted |= quiet.0;
+                self.buffer.locked |= quiet.1;
+                self.buffer.noted = quiet.2;
+            }
             chained |= next.is_some();
             if let Some(earlier) = earlier.filter(|_| chained) {
                 // Measured: only at the end is it said how many lines a join took away.
@@ -1004,7 +1039,7 @@ impl Editor {
             return;
         }
         let changed = (dot, revision) != (self.buffer.dot, self.buffer.revision());
-        if !changed && !(done && moves(part)) {
+        if !changed && !(done && moves(unmodified(part))) {
             self.typed = typed;
             return;
         }
@@ -1028,7 +1063,26 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         self.detail.clear();
-        let result = self.single_with(line, next, input, out);
+        let result = match self.redirect.is_some() && !self.keeping {
+            true => {
+                let mut tee = Tee(out, self.written.clone());
+                let before = std::mem::take(&mut self.note);
+                self.keeping = true;
+                let result = self.single_with(line, next, input, &mut tee);
+                self.keeping = false;
+                self.keep_written(false);
+                match self.note.is_empty() {
+                    true => self.note = before,
+                    false => self.keep_message(&self.note.clone().into_bytes()),
+                }
+                result
+            }
+            false => self.single_with(line, next, input, out),
+        };
+        let result = match result {
+            Ok(()) if !self.keeping && std::mem::take(&mut self.unkept) => Err(UNKEPT),
+            result => result,
+        };
         if let Err(ADDRESS | BACKWARDS | more::NO_RANGE | "Argument required") = result {
             // Measured: these errors name the command, unless it is all that was typed. One of
             // :g has its own name.
@@ -1039,7 +1093,7 @@ impl Editor {
         }
         result
     }
-    fn single_with<'a>(
+    pub(crate) fn single_with<'a>(
         &mut self,
         line: &'a [u8],
         next: &mut Option<&'a [u8]>,
@@ -1094,14 +1148,34 @@ impl Editor {
         }
         // ed has none of these, and its own commands start with the same letters.
         if let Some((what, bang)) = ex.then(|| more::command(&mut s)).flatten() {
+            let modifier = what.modifier(s);
             if range.is_some() {
                 what.allow_range(counted.is_some())?;
             }
-            let end = what.end(self, s);
+            if let Some(modifier) = modifier {
+                let split = {
+                    use Modifier::{Beside, Paged, Placed};
+                    matches!(modifier, Placed(_) | Beside | Paged)
+                };
+                if range.is_none() || !split {
+                    return self.modified(modifier, bang, s, next, input, out);
+                }
+            }
+            let end = match what {
+                more::More::Substitute { magic } => {
+                    // A bar in the pattern or in the replacement is a part of it.
+                    let before = self.flag("magic");
+                    self.set_flag("magic", magic);
+                    let end = separator(self, b's', s);
+                    self.set_flag("magic", before);
+                    end?
+                }
+                _ => what.end(self, s),
+            };
             *next = end.map(|end| &s[end + 1..]);
             let args = &s[..end.unwrap_or(s.len())];
             if what.only_tells() && self.silent() {
-                return self.more(what, bang, range, args, input, &mut io::sink());
+                return self.unseen(|editor, out| editor.more(what, bang, range, args, input, out));
             }
             return self.more(what, bang, range, args, input, out);
         }
@@ -1229,9 +1303,10 @@ impl Editor {
             }
             b'=' => {
                 print = self.print_suffix(s)?;
-                if !self.silent() {
-                    let row = range.map_or(self.buffer.len(), |r| r.1);
-                    writeln!(out, "{row}").map_err(|_| WRITE)?;
+                let row = range.map_or(self.buffer.len(), |r| r.1);
+                match self.silent() {
+                    true => self.keep_message(row.to_string().as_bytes()),
+                    false => writeln!(out, "{row}").map_err(|_| WRITE)?,
                 }
             }
             b'a' | b'i' | b'c' => {
@@ -1284,6 +1359,9 @@ impl Editor {
                         None => read_line(input.text()),
                         first => Ok(first),
                     };
+                    if let (Ok(Some(text)), None) = (&line, &input.list) {
+                        self.keep_typed(text);
+                    }
                     match line {
                         Ok(Some(mut text)) if text != b"." => {
                             if ex && self.flag("beautify") {
@@ -1494,7 +1572,12 @@ impl Editor {
                     true => first_command(&mut s)?,
                     false => None,
                 };
-                self.file_command(cmd, range, s, force, out)?;
+                let written = self.file_command(cmd, range, s, force, out);
+                if std::mem::take(&mut self.declined) && (cmd != b'X' || !self.ask) {
+                    // Measured: the commands after it on the line run all the same.
+                    return Ok(());
+                }
+                written?;
                 self.run_first(first, input, out)?;
                 if cmd == b'X' {
                     // Measured: wq does not leave text that its file does not have, in ed
@@ -1503,7 +1586,9 @@ impl Editor {
                 }
             }
             b'!' => self.escape(range, s, out)?,
-            b'F' if self.silent() && s.trim_ascii().is_empty() => {}
+            b'F' if self.silent() && s.trim_ascii().is_empty() => {
+                self.unseen(|editor, out| editor.show_args(out))?;
+            }
             b'F' if ex && s.trim_ascii().is_empty() => self.show_args(out)?,
             b'N' | b'L' | b'F' if ex => {
                 let mut s = trimmed(s);
@@ -1513,42 +1598,31 @@ impl Editor {
                 self.run_first(first, input, out)?;
             }
             b'I' if ex => {
-                if !force && self.buffer.modified() && !self.name.starts_with(b"/") {
-                    return Err(MODIFIED);
-                }
-                let path = match trimmed(s) {
-                    b"" => std::env::var_os("HOME").ok_or("HOME is unset")?,
-                    b"-" => {
-                        let before = self.last_folder.clone();
-                        before.ok_or("No previous directory")?.into_os_string()
-                    }
-                    path => OsStr::from_bytes(&self.filename(path)?).to_owned(),
-                };
-                let before = std::env::current_dir().ok();
-                // LOCPATH can be relative to the directory of the start.
-                bu_nls::own_places();
-                self.change_folder(&path, force)?;
-                self.last_folder = before;
-                if let Some(folder) = std::env::current_dir().ok().filter(|_| self.ask) {
-                    self.note = folder.display().to_string();
-                }
+                self.go_to_folder(Reach::All, s, force)?;
             }
             b'P' if ex => self.preserve()?,
             b'T' if ex => self.recover(&self.filename(trimmed(s))?, force)?,
-            b'J' if self.silent() => {}
             b'J' if ex => {
-                writeln!(out, "Wonderland ex {}", self.options.version).map_err(|_| WRITE)?
+                let version = format!("Wonderland ex {}", self.options.version);
+                match self.silent() {
+                    true => self.keep_message(version.as_bytes()),
+                    false => writeln!(out, "{version}").map_err(|_| WRITE)?,
+                }
             }
             b'H' if ex => {
+                self.unrestricted()?;
+                self.expect_changes();
                 out.flush().map_err(|_| WRITE)?;
                 std::process::Command::new(OsStr::from_bytes(self.value("shell")))
                     .status()
                     .map_err(|_| "Cannot execute shell")?;
             }
             b'K' if ex => {
+                self.unrestricted()?;
                 if self.flag("autowrite") && self.buffer.modified() && !force {
                     self.file_command(b'w', None, b"", false, out)?;
                 }
+                self.expect_changes();
                 out.flush().map_err(|_| WRITE)?;
                 bu_sys::process::kill(std::process::id() as i32, bu_sys::signal::SIGSTOP)
                     .map_err(|_| "Cannot suspend")?;
@@ -1580,6 +1654,7 @@ impl Editor {
                     self.jumped = true;
                     self.shift(lo, hi, cmd == b'>')?;
                 }
+                self.fruitless = !self.ask;
                 let times = if more == 0 { "time" } else { "times" };
                 let what = format!("{}ed {} {times}", char::from(cmd), more + 1);
                 self.note(hi - lo + 1, &what);

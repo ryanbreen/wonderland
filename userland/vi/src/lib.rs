@@ -31,7 +31,7 @@ use bu_diag::Diagnostics;
 use bu_lines::{Editor, Options};
 use bu_opt::{Arg, OptionValue, Spec};
 use bu_screen::{Decoder, Input, Key};
-use bu_sys::signal::{SIGINT, SIGQUIT};
+use bu_sys::signal::{self, SIGINT, SIGQUIT};
 use console::{Console, ExOutput};
 use edit::Visual;
 use pager::After;
@@ -53,10 +53,13 @@ view starts read-only. Use :w! for an explicit write.
   -p[N]        the same, each on a tab page (vi, view)
   -c COMMAND   run COMMAND once the first file is open
   +COMMAND     the same; +LINE goes to that line
+  --cmd COMMAND
+               run COMMAND before the startup files are read
+  --clean      read no startup file, and start as for a user who has none
   -S FILE      run the commands in FILE once the first file is open
-  -r           recover saved edits, or list available recovery files
+  -r, -L       recover saved edits, or list available recovery files
   -t TAG       open the definition named by TAG
-  -e           start in ex, where -s suppresses prompts and notices (vi, view)
+  -e, -E       start in ex, where -s suppresses prompts and notices (vi, view)
   -i NONE      keep no history of commands between sessions, which is always so
   -b           read and write files as they are, without a newline that is missing
                at the end, line ends of other systems, or encodings
@@ -67,13 +70,19 @@ view starts read-only. Use :w! for an explicit write.
   -R           require an explicit override to write the current file
   -s           suppress prompts and notices (ex)
   -s SCRIPT    read typed keys from SCRIPT first (vi, view)
-  -u FILE      read FILE at the start and no other startup file; NONE reads none
+  -u FILE      read FILE at the start and no other startup file; NONE reads none,
+               and DEFAULTS is --clean
   -v           start in screen mode, as vi does
   -w ROWS      set the scrolling window
   -w FILE      append typed keys to FILE
   -W FILE      write typed keys to FILE
-  --help       show this guide
+  -Z           run no command of the shell, and do not stop at Ctrl-Z
+  --ttyfail    end with an error if input or output is no terminal
+  -h, -?, --help
+               show this guide
   --version    identify this build
+  -f, --nofork, --literal, --noplugin, --not-a-term, -U FILE, -X
+               change nothing, because what they ask for is always so
 The file - is the text that comes through a pipe (vi, view). In ex, - is -s.
 ";
 // Vim reads -s as a script of typed keys in screen mode and as silent mode in ex.
@@ -91,6 +100,20 @@ macro_rules! options {
             Spec::short_only("visual", 'v'),
             Spec::short_only("binary", 'b'),
             Spec::short_only("line", 'e'),
+            // Vim's -E differs from -e only in the text that a pipe brings to a script.
+            Spec::short_only("line", 'E'),
+            Spec::short_only("restricted", 'Z'),
+            Spec::new("cmd", None, Arg::Required),
+            Spec::new("clean", None, Arg::Flag),
+            // These ask for what is always so: no plug-ins, names of files as they are, no
+            // process of its own, and no warning about what is no terminal.
+            Spec::new("noplugin", None, Arg::Flag),
+            Spec::new("literal", None, Arg::Flag),
+            Spec::new("nofork", Some('f'), Arg::Flag),
+            Spec::new("not-a-term", None, Arg::Flag),
+            Spec::new("ttyfail", None, Arg::Flag),
+            // The startup file of a window system.
+            Spec::short_value("window file", 'U'),
             Spec::short_only("nocopy", 'n'),
             Spec::short_only("usual", 'N'),
             // There is no connection to an X server.
@@ -99,8 +122,10 @@ macro_rules! options {
             Spec::short_only("unwritten", 'm'),
             Spec::short_only("unchanged", 'M'),
             Spec::short_only("recover", 'r'),
+            Spec::short_only("recover", 'L'),
             Spec::new("tag", Some('t'), Arg::Required),
-            Spec::new("help", None, Arg::Flag),
+            Spec::new("help", Some('h'), Arg::Flag),
+            Spec::short_only("help", '?'),
             Spec::new("version", None, Arg::Flag),
             $($more)*
         ]
@@ -121,6 +146,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 fn has_line_mode(args: &[OsString]) -> bool {
     let mut args = args.iter().map(|word| word.as_bytes());
     while let Some(word) = args.next().filter(|&word| word != b"--") {
+        if word == b"--cmd" {
+            args.next();
+            continue;
+        }
         let Some(letters) = word
             .strip_prefix(b"-")
             .filter(|rest| !rest.starts_with(b"-"))
@@ -129,10 +158,10 @@ fn has_line_mode(args: &[OsString]) -> bool {
         };
         for (at, letter) in letters.iter().enumerate() {
             match letter {
-                b'e' => return true,
+                b'e' | b'E' => return true,
                 b's' => return false,
                 b'o' | b'O' | b'p' => break,
-                b'W' | b'u' | b'c' | b'S' | b'w' | b't' | b'i' => {
+                b'W' | b'u' | b'U' | b'c' | b'S' | b'w' | b't' | b'i' => {
                     if at + 1 == letters.len() {
                         args.next();
                     }
@@ -197,6 +226,7 @@ pub fn run_with_args(
     let mut input = false;
     let mut silent = false;
     let mut recover = false;
+    let mut ttyfail = false;
     let mut tag = None;
     let mut keys = Vec::new();
     let mut record = None;
@@ -250,7 +280,7 @@ pub fn run_with_args(
                     "[-s SCRIPT] [-o[N]|-O[N]|-p[N]] "
                 };
                 return diag.help(
-                    &format!("Usage: {name} [-bemMnNrRX] {flags}[-c COMMAND] [-t TAG] [-u FILE] [-w ROWS|-w FILE] [-W FILE] [FILE ...|-]\n{HELP}"),
+                    &format!("Usage: {name} [-bemMnNrRZ] {flags}[--clean] [--cmd COMMAND] [-c COMMAND] [-t TAG] [-u FILE] [-w ROWS|-w FILE] [-W FILE] [FILE ...|-]\n{HELP}"),
                     0,
                 );
             }
@@ -266,7 +296,11 @@ pub fn run_with_args(
             "line" => visual = false,
             "nocopy" => settings.push("set noswapfile"),
             "usual" => opts.usual = true,
-            "local" => {}
+            "local" | "noplugin" | "literal" | "nofork" | "not-a-term" | "window file" => {}
+            "restricted" => opts.restricted = true,
+            "cmd" => opts.before.push(opt.value.unwrap().as_bytes().to_vec()),
+            "clean" => opts.startup = Some("DEFAULTS".into()),
+            "ttyfail" => ttyfail = true,
             "history" if opt.value == Some(OsStr::new("NONE")) => {}
             "history" => return diag.error("-i takes only NONE: no history is kept", 1),
             "startup" => opts.startup = opt.value.map(OsStr::to_owned),
@@ -336,6 +370,9 @@ pub fn run_with_args(
     if let Some(file) = files.first().filter(|_| input) {
         return too_many(&diag, file);
     }
+    if ttyfail && !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
+        return diag.error("with --ttyfail, input and output have to be a terminal", 1);
+    }
     // Text that is not saved is kept when nobody reads the output any more.
     if let Err(e) = bu_sys::ignore_sigpipe() {
         return diag.error(e, 1);
@@ -346,6 +383,14 @@ pub fn run_with_args(
     }
 
     let script = opts.script;
+    let restricted = opts.restricted;
+    if restricted {
+        // The shell that Ctrl-Z would lead to is out of reach on the lines of ex too.
+        let ignored = signal::sigaction(signal::SIGTSTP, Some(&signal::Sigaction::ignore()), None);
+        if let Err(e) = ignored {
+            return diag.error(bu_diag::file_error(&e), 1);
+        }
+    }
     let mut editor = Editor::new(opts);
     if let Some(file) = &record {
         match file.try_clone() {
@@ -373,12 +418,12 @@ pub fn run_with_args(
         };
     }
     if editor.done() {
-        return ExitCode::SUCCESS;
+        return editor.exit.unwrap_or(0).into();
     }
     let warning = editor.take_note();
     // A file starts at its first line on the screen, and at its last one without it.
     editor.ask = visual;
-    let console = Rc::new(Console::new(keys, record));
+    let console = Rc::new(Console::new(keys, record, restricted));
     if visual {
         editor.asker = Some(console.clone());
     }
@@ -405,7 +450,16 @@ pub fn run_with_args(
         if let Err(e) = result {
             return match console.end(e) {
                 Some(status) => status,
-                None => diag.operand(file, e),
+                // Measured: with -s nothing is said of it, and ex has another status than vi.
+                None if recover && silent => ExitCode::from(2),
+                None => {
+                    let status = diag.operand(file, e);
+                    if recover && !visual {
+                        ExitCode::from(2)
+                    } else {
+                        status
+                    }
+                }
             };
         }
     }
@@ -509,6 +563,22 @@ fn acknowledge() -> io::Result<()> {
     stdout.flush()
 }
 
+/// Stop until the shell lets the editor go on. Other programs can have changed files then.
+fn stop(vi: &mut Visual, console: &Console) -> io::Result<()> {
+    if console.restricted {
+        return console.parts()?.suspend();
+    }
+    vi.editor.expect_changes();
+    console.parts()?.suspend()?;
+    let mut said = Vec::new();
+    vi.look_around(&mut said);
+    if !said.is_empty() {
+        let rows = console.parts()?.tty.size().0;
+        vi.print(&said, rows);
+    }
+    Ok(())
+}
+
 fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     let mut previous = Vec::<Vec<u8>>::new();
     let mut ring = false;
@@ -608,7 +678,8 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 }
                 if key == Some(Key::Byte(26)) && vi.idle() {
                     // Ctrl-Z reaches the editor as a key.
-                    parts.suspend()?;
+                    drop(own);
+                    stop(vi, console)?;
                     continue;
                 }
                 drop(own);
@@ -624,6 +695,15 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     None => vi.give_up(&mut out),
                 }
                 let worked = bu_lines::end_work();
+                let covered = console.parts()?.screen.is_none();
+                if vi.editor.is_unsure() && (!covered || vi.editor.hushed) {
+                    if covered {
+                        let mut parts = console.parts()?;
+                        parts.tty.raw()?;
+                        parts.resume()?;
+                    }
+                    vi.look_around(&mut out);
+                }
                 let mut own = console.parts()?;
                 let parts = &mut *own;
                 if worked && parts.screen.is_some() {
@@ -666,7 +746,19 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                         io::stdout().write_all(&left)?;
                     }
                     io::stdout().write_all(b"\n")?;
-                    parts.tty.raw()?;
+                    if vi.editor.is_unsure() {
+                        // The question comes below what the command wrote.
+                        drop(own);
+                        let mut said = Vec::new();
+                        vi.look_around(&mut said);
+                        for line in said.split_inclusive(|&b| b == b'\n') {
+                            io::stdout().write_all(line.trim_ascii_end())?;
+                            io::stdout().write_all(b"\r\n")?;
+                        }
+                        console.parts()?.tty.raw()?;
+                    } else {
+                        parts.tty.raw()?;
+                    }
                     acknowledge()?;
                 }
             }
@@ -693,7 +785,10 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     active.invalidate();
                 }
             }
-            Input::Suspend => parts.suspend()?,
+            Input::Suspend => {
+                drop(own);
+                stop(vi, console)?;
+            }
             Input::Eof => return Err(io::Error::other("terminal input closed")),
         }
     }

@@ -20,21 +20,29 @@ const COUNT: usize = {
     lines + 1
 };
 
-/// Characters that are written as a byte that is another one, or their second one.
-#[rustfmt::skip]
-const ALSO: &[(char, u8, &str)] = &[
-    ('\u{203e}', 0xbc, "CP1122 CP1140 CP1141 CP1142 CP1143 CP1144 CP1145 CP1147 CP1148 CP1149 CP1157 IBM1164"),
-    ('\u{203e}', 0xa1, "CP1146"),
-    ('\u{203e}', 0xaf, "IBM1163"),
-    ('\u{d0}', 0xd0, "IBM1163"),
-    ('\u{d0}', 0xac, "CP1153 IBM1164"),
-    ('\u{e48}', 0xed, "IBM1160 CP9030"),
-    ('\u{e49}', 0xee, "IBM1160 CP9030"),
-    ('\u{e4a}', 0xef, "IBM1160 CP9030"),
-    ('\u{b7}', 0xb7, "CP4909"),
-    ('\u{3d5}', 0xf6, "CP4909"),
-    ('\u{b7}', 0xdd, "CP4971"),
-    ('\u{3d5}', 0xbd, "CP4971"),
+/// Rows of four bytes: the number of a set, a byte, and a character that is written as that
+/// byte, though it reads as another one, or though another one reads as it too.
+const WRITTEN: &[u8] = include_bytes!("single_byte/written.bin");
+
+/// The sets in which an accent comes before its letter, as in ISO 6937 and ITU-T T.51.
+const ACCENTED: [&str; 4] = ["ANSI_X3.110-1983", "ISO-IR-90", "ISO_6937", "T.61-8BIT"];
+
+/// For each accent, the letters that it goes with, and what they are with it. With a space
+/// it is a character of its own.
+const ACCENTS: [(u8, &str); 13] = [
+    (0xc1, "AÀEÈIÌOÒUÙaàeèiìoòuù"),
+    (0xc2, " ´AÁCĆEÉIÍLĹNŃOÓRŔSŚUÚYÝZŹaácćeéiílĺnńoórŕsśuúyýzź"),
+    (0xc3, "AÂCĈEÊGĜHĤIÎJĴOÔSŜUÛWŴYŶaâcĉeêgĝhĥiîjĵoôsŝuûwŵyŷ"),
+    (0xc4, "AÃIĨNÑOÕUŨaãiĩnñoõuũ"),
+    (0xc5, " ¯AĀEĒIĪOŌUŪaāeēiīoōuū"),
+    (0xc6, " ˘AĂGĞUŬaăgğuŭ"),
+    (0xc7, " ˙CĊEĖGĠIİZŻcċeėgġzż"),
+    (0xc8, " ¨AÄEËIÏOÖUÜYŸaäeëiïoöuüyÿ"),
+    (0xca, " ˚AÅUŮaåuů"),
+    (0xcb, " ¸CÇGĢKĶLĻNŅRŖSŞTŢcçgģkķlļnņrŗsştţ"),
+    (0xcd, " ˝OŐUŰoőuű"),
+    (0xce, " ˛AĄEĘIĮUŲaąeęiįuų"),
+    (0xcf, " ˇCČDĎEĚLĽNŇRŘSŠTŤZŽcčdďeělľnňrřsštťzž"),
 ];
 
 /// The names of each set, the first one that of its character map.
@@ -52,10 +60,9 @@ pub fn find(is_name: impl Fn(&str) -> bool) -> Option<(Option<u8>, &'static str)
 }
 
 pub fn name(set: u8) -> &'static str {
-    names()
-        .nth(set.into())
-        .and_then(|mut names| names.next())
-        .unwrap_or_default()
+    static FIRST: OnceLock<Vec<&'static str>> = OnceLock::new();
+    let first = FIRST.get_or_init(|| names().filter_map(|mut names| names.next()).collect());
+    first.get(usize::from(set)).copied().unwrap_or_default()
 }
 
 /// Whether the printable characters of ASCII have their own bytes in all sets of a name.
@@ -82,13 +89,53 @@ pub fn read(set: u8, byte: u8) -> Option<char> {
 
 pub fn write(set: u8, c: char) -> Option<u8> {
     let has = |byte: &u8| read(set, *byte) == Some(c);
-    // Most text is in ASCII, and most sets have that where it is.
-    if let Some(own) = u8::try_from(c).ok().filter(has) {
+    // Most text is in ASCII, and most sets have that where it is. Only the number sign is
+    // written as another byte though its own reads as it, in ISO 6937-2.
+    if let Some(own) = u8::try_from(c).ok().filter(has).filter(|&own| own != b'#') {
         return Some(own);
     }
-    let mut rows = ALSO.iter().filter(|row| row.0 == c);
-    let row = rows.find(|row| row.2.split(' ').any(|known| known == name(set)));
-    row.map(|row| row.1).or_else(|| (0..=255).find(has))
+    let [low, high] = u16::try_from(u32::from(c)).ok()?.to_le_bytes();
+    let mut rows = WRITTEN.chunks_exact(4);
+    let row = rows.find(|row| row[0] == set && row[2..] == [low, high]);
+    row.map(|row| row[1]).or_else(|| (0..=255).find(has))
+}
+
+/// The letters that an accent goes with, each with what it is then.
+fn accented(letters: &str) -> impl Iterator<Item = [char; 2]> + '_ {
+    let mut chars = letters.chars();
+    std::iter::from_fn(move || Some([chars.next()?, chars.next()?]))
+}
+
+/// Whether an accent and its letter are two bytes of a set.
+pub fn has_accents(set: u8) -> bool {
+    ACCENTED.contains(&name(set))
+}
+
+/// Whether a byte is an accent, though two of them go with no letter.
+pub fn is_accent(set: u8, byte: u8) -> bool {
+    (0xc1..0xd0).contains(&byte) && has_accents(set)
+}
+
+/// The character of an accent and the letter after it.
+pub fn read_accented(set: u8, accent: u8, letter: u8) -> Option<char> {
+    // Only the older standard has this. A tilde that is written has its own byte.
+    if (name(set), accent, letter) == ("ISO-IR-90", 0xc4, b' ') {
+        return Some('~');
+    }
+    let (_, letters) = ACCENTS.iter().find(|row| row.0 == accent)?;
+    let mut rows = accented(letters);
+    rows.find(|row| row[0] == char::from(letter))
+        .map(|row| row[1])
+}
+
+pub fn write_accented(set: u8, c: char) -> Option<[u8; 2]> {
+    if !has_accents(set) {
+        return None;
+    }
+    ACCENTS.iter().find_map(|&(accent, letters)| {
+        let letter = accented(letters).find(|row| row[1] == c)?[0];
+        Some([accent, letter as u8])
+    })
 }
 
 /// A letter, a mark, and the character that both stand for.

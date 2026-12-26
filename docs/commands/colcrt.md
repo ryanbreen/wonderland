@@ -4,7 +4,7 @@
 
 Show underlines and half-line motion on a terminal.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 10 of its [14 test cases](../../userland/colcrt/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 11 of its [14 test cases](../../userland/colcrt/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
