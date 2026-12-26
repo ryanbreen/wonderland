@@ -326,10 +326,14 @@ impl Db {
         let secrets = self.secrets.iter().flatten();
         let group = self.groups.iter().find(|g| lists(g, 3));
         if let Some(group) = group.or_else(|| secrets.into_iter().find(|g| lists(g, 2))) {
+            let known = index(&self.groups, &group[0]).is_some();
             let (group, name) = (shown(&group[0]), shown(name));
+            let remedy = match known {
+                true => format!("groupmems -g '{group}' -d '{name}' takes the name out"),
+                false => "only gshadow has that group, and grpconv takes it out".into(),
+            };
             return Err(Kind::Exists.with(format!(
-                "group '{group}' still names '{name}', and the account would get its rights; \
-                 groupmems -g '{group}' -d '{name}' takes the name out"
+                "group '{group}' still names '{name}', and the account would get its rights; {remedy}"
             )));
         }
         Ok(())

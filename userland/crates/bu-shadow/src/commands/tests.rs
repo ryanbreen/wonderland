@@ -1503,6 +1503,20 @@ fn pwunconv_loses_no_password() {
 
 /// pwconv makes shadow first, and pwunconv removes it last. A login works when one
 /// of them stops between its two files, and the command can be repeated.
+/// Without it the account would open to everybody.
+#[test]
+fn pwconv_keeps_a_password_behind_an_empty_field() {
+    let root = tree("kept", false);
+    fs::write(root.join("etc/passwd"), "ann::1:10::/:/bin/sh\nbob::2:10::/:/bin/sh\n").unwrap();
+    fs::write(root.join("etc/shadow"), "ann:$6$a$b:5::::::\nbob:!:5::::::\n").unwrap();
+    convert::run(&root, "pwconv", true).unwrap();
+    let shadow = fs::read_to_string(root.join("etc/shadow")).unwrap();
+    assert!(shadow.starts_with("ann:$6$a$b:5::::::\nbob::"), "{shadow}");
+    let passwd = fs::read_to_string(root.join("etc/passwd")).unwrap();
+    assert_eq!(passwd, "ann:x:1:10::/:/bin/sh\nbob:x:2:10::/:/bin/sh\n");
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn a_login_finds_a_password_in_the_middle_of_a_conversion() {
     let root = tree("half-conv", true);

@@ -36,6 +36,8 @@ A line of passwd or shadow that is no entry stays in its place. When passwd has 
 
 Without `/etc/passwd` at all, pwconv reports that, and its exit status is 1. The original says nothing.
 
+When the field of a user in passwd is empty and shadow has a password, pwconv keeps the password, puts x in passwd, and says so. The original puts the empty field in shadow, which opens the account to everybody.
+
 A new shadow has the group and the mode of the other of shadow and gshadow. Without that one, it has mode 0640 and the group named shadow, or mode 0600 if group has no such name. That of the original has mode 0440.
 
 ## Where it works

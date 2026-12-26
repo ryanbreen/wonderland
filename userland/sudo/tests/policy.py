@@ -488,11 +488,12 @@ def test_askpass():
         put("/etc/sudo.conf", "# Path askpass /none\nPath askpass /tmp/ask\n", mode)
         assert plain("-Ak", "id")[0] == status, mode
     os.unlink("/etc/sudo.conf")
-    # One that does not end holds sudo no longer than passwd_timeout, or a signal.
+    # One that does not end holds sudo no longer than passwd_timeout, or a signal. Nor does a program that it
+    # started, which has the standard error that is waited for here.
     policy("Defaults !lecture, passwd_timeout=0.02\nua ALL=(root) ALL\n")
-    for first, status, says in ((f"echo '{GOOD.decode()}'; ", 0, b""), ("exec >&-; ", 1, b"no password was provided"),
-                                ("", 1, b"timed out reading password")):
-        put("/tmp/ask", f"#!/bin/sh\necho $$ > /tmp/ask.pid\n{first}exec sleep 30\n", 0o755)
+    for first, status, says in ((f"echo '{GOOD.decode()}'; exec ", 0, b""), ("exec >&-; exec ", 1, b"no password was provided"),
+                                ("exec ", 1, b"timed out reading password"), ("", 1, b"timed out reading password")):
+        put("/tmp/ask", f"#!/bin/sh\necho $$ > /tmp/ask.pid\n{first}sleep 30\n:\n", 0o755)
         put("/tmp/ask.pid", "", 0o666)
         start = time.monotonic()
         done = plain("-Ak", "id", "-u", env=ask)

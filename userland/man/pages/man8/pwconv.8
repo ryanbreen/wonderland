@@ -28,6 +28,8 @@ Print the program version.
 .SH DIFFERENCES
 Without /etc/passwd at all, pwconv reports that, and its exit status is 1. The original says nothing.
 .PP
+When the field of a user in passwd is empty and shadow has a password, pwconv keeps the password, puts x in passwd, and says so. The original puts the empty field in shadow, which opens the account to everybody.
+.PP
 A new shadow has the group and the mode of the other of shadow and gshadow. Without that one, it has mode 0640 and the group named shadow, or mode 0600 if group has no such name. That of the original has mode 0440.
 .SH HOSTS
 On macOS the accounts are not in /etc/passwd, so pwconv refuses there with status 1,
