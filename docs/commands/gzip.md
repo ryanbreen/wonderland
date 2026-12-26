@@ -4,7 +4,7 @@
 
 Compress files or expand compressed data.
 
-Compared with **GNU Gzip 1.13**, the version in Debian 13, in 60 of its [70 test cases](../../userland/gzip/suite).
+Compared with **GNU Gzip 1.13**, the version in Debian 13, in 60 of its [72 test cases](../../userland/gzip/suite).
 
 ## Examples
 
@@ -41,7 +41,7 @@ For file output, refuse an existing destination unless forced. When standard inp
   Process directory contents, including subdirectories. A file that has the suffix already, or none when decoding, testing, or listing, is passed over without a message, unless `-v` is given. A symbolic link is an error. With `-f`, follow symbolic links to files. Never descend through directory links.
 
 - **`-l`**, **`--list`**\
-  Show sizes, savings, and output names. For a sequence of gzip members, the expanded size describes the last member. With several operands, a line with the totals follows.
+  Show sizes, savings, and output names. For a sequence of gzip members, the expanded size describes the last member. With several operands, a line with the totals follows. A file with other bytes after its last member has a line too, next to the warning, where gzip 1.13 prints none.
 
 - **`-t`**, **`--test`**\
   Decode without writing the contents. Check stored checksums where present.
@@ -71,7 +71,7 @@ For file output, refuse an existing destination unless forced. When standard inp
   Suppress optional warnings, list headings, and totals. Exit status still reflects warnings, except the one for a file with no known suffix. An existing destination is still reported.
 
 - **`-v`**, **`--verbose`**\
-  Report file conversions or successful integrity checks on standard error. With `-l`, include the method, checksum, and timestamp.
+  Report file conversions or successful integrity checks on standard error. Zero bytes after the last member, such as those of a tape, then give a warning and exit status 2. Without `-v` they are passed over. Other bytes there always give the warning. With `-l`, include the method, checksum, and timestamp.
 
 - **`-a`**, **`--ascii`**\
   Warn unless quiet. Leave line endings unchanged.

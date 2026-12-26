@@ -8,7 +8,9 @@ pub struct Stats {
     pub checksum: u32,
     pub header: u64,
     pub members: u64,
+    /// Whether anything but zero bytes follows the last member, and whether such bytes do.
     pub trailing: bool,
+    pub padded: bool,
     /// Final component of the first member's FNAME (RFC 1952 section 2.3.1).
     pub basename: Vec<u8>,
     pub mtime: u32,
@@ -137,8 +139,10 @@ fn gzip_header(input: &mut impl Read, work: &mut Work, stats: &mut Stats) -> io:
         while next()? != 0 {}
     }
     if flags & 2 != 0 {
-        if u16::from_le_bytes(read(input)?) != crc as u16 {
-            return Err(invalid("header checksum error"));
+        let (sum, crc) = (u16::from_le_bytes(read(input)?), crc as u16);
+        if sum != crc {
+            let text = format!("header checksum 0x{sum:04x} != computed checksum 0x{crc:04x}");
+            return Err(io::Error::new(io::ErrorKind::InvalidData, text));
         }
         size += 2;
     }
@@ -323,6 +327,7 @@ fn members<I: Inflate>(
                     }
                     work.charge(1)?;
                     result.trailing = byte != 0;
+                    result.padded = byte == 0;
                 }
                 loop {
                     let bytes = input.fill_buf()?;
@@ -331,7 +336,9 @@ fn members<I: Inflate>(
                     }
                     let n = bytes.len();
                     work.charge(n as u64)?;
-                    result.trailing |= bytes.iter().any(|&b| b != 0);
+                    let more = bytes.iter().any(|&b| b != 0);
+                    result.trailing |= more;
+                    result.padded |= !more;
                     input.consume(n);
                 }
             }

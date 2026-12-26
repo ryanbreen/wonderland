@@ -618,6 +618,20 @@
    ]
   },
   {
+   "id": "extract-path",
+   "argv": [
+    "-x",
+    "-pd",
+    "path.lzo"
+   ],
+   "source": "gnu",
+   "fixture": "packed",
+   "tree": [
+    "d",
+    "sub"
+   ]
+  },
+  {
    "id": "path",
    "argv": [
     "-dP",
@@ -1092,7 +1106,7 @@
    "id": "path-twice",
    "argv": [
     "-p",
-    "-x",
+    "-p",
     "f"
    ],
    "source": "manual",

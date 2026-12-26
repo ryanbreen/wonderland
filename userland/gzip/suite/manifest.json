@@ -188,6 +188,20 @@
       ]
     },
     {
+      "id": "header-sum",
+      "source": "gnu",
+      "argv": [
+        "-t"
+      ]
+    },
+    {
+      "id": "padded",
+      "source": "gnu",
+      "argv": [
+        "-tv"
+      ]
+    },
+    {
       "id": "sizes",
       "source": "gnu",
       "argv": [

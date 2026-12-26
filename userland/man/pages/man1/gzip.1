@@ -50,7 +50,8 @@ Never descend through directory links.
 .B \-l, \-\-list
 Show sizes, savings, and output names. For a sequence of gzip members,
 the expanded size describes the last member. With several operands, a line with
-the totals follows.
+the totals follows. A file with other bytes after its last member has a line too, next to the warning,
+where gzip 1.13 prints none.
 .TP
 .B \-t, \-\-test
 Decode without writing the contents. Check stored checksums where present.
@@ -94,6 +95,8 @@ destination is still reported.
 .TP
 .B \-v, \-\-verbose
 Report file conversions or successful integrity checks on standard error.
+Zero bytes after the last member, such as those of a tape, then give a warning and exit status 2.
+Without \-v they are passed over. Other bytes there always give the warning.
 With \-l, include the method, checksum, and timestamp.
 .TP
 .B \-a, \-\-ascii

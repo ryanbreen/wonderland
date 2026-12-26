@@ -140,7 +140,9 @@ impl Conversion {
             return Ok(());
         }
         if opts.test {
-            return err.write_all(b" OK\n");
+            // For standard input the line about bytes after the end has said so.
+            let said = path.is_none() && (self.stats.trailing || self.stats.padded);
+            return err.write_all(if said { b"" } else { b" OK\n" });
         }
         if path.is_none() && opts.decode {
             return Ok(());
@@ -281,8 +283,9 @@ impl Run {
         } else {
             bu_diag::file_error(&e)
         };
-        // Refusals, of a format or a terminal, have no line before them.
-        let refused = reason.ends_with(" -- not supported");
+        // Refusals, of a format or a terminal, have no line before them, nor does a bad header.
+        let unsupported = reason.ends_with(" -- not supported");
+        let refused = unsupported || reason.starts_with("header checksum ");
         if name == "stdin" && e.kind() != io::ErrorKind::Other && !refused
             || matches!(
                 e.kind(),
@@ -293,7 +296,7 @@ impl Run {
         }
         out.write_all(b"gzip: ")?;
         out.write_all(name.as_bytes())?;
-        let predicate = refused && !reason.starts_with("unknown method");
+        let predicate = unsupported && !reason.starts_with("unknown method");
         let colon = if predicate || e.kind() == io::ErrorKind::Unsupported {
             ""
         } else {
@@ -307,7 +310,7 @@ impl Run {
         let (kind, text) = (e.kind(), e.to_string());
         let looks = self.opts.test || self.opts.list;
         let sum = text.ends_with("crc error") || text.ends_with("length error");
-        let refused = text.ends_with(" -- not supported") || text == "header checksum error";
+        let refused = text.ends_with(" -- not supported") || text.starts_with("header checksum ");
         self.broken = match kind {
             io::ErrorKind::UnexpectedEof => true,
             io::ErrorKind::InvalidData => !(refused || looks && sum),
@@ -463,10 +466,15 @@ impl Run {
                 ))
             }
         };
-        if stats.trailing {
+        if stats.trailing || stats.padded && self.opts.verbose {
+            let what = if stats.trailing {
+                "garbage"
+            } else {
+                "zero bytes"
+            };
             self.message(
                 path.map_or(OsStr::new("stdin"), Path::as_os_str),
-                ": decompression OK, trailing garbage ignored",
+                &format!(": decompression OK, trailing {what} ignored"),
                 2,
                 true,
             );

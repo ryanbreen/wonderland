@@ -4,7 +4,7 @@
 
 Compress files quickly or restore lzop files.
 
-Compared with **lzop 1.04**, the version in Debian 13, in 97 of its [116 test cases](../../userland/lzop/suite).
+Compared with **lzop 1.04**, the version in Debian 13, in 97 of its [117 test cases](../../userland/lzop/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 
@@ -54,7 +54,7 @@ To restore, strip `.lzo` or `.lzop`, in any letter case, or change `.tzo` to `.t
   Restore the original data.
 
 - **`-x`**, **`--extract`**\
-  Restore the stored paths below the current directory, like `-dPp`.
+  Restore the stored paths below the current directory, like `-dPp`. With `-pDIR`, restore them below DIR.
 
 - **`-t`**, **`--test`**\
   Check the data and write nothing. Each result goes to standard error.

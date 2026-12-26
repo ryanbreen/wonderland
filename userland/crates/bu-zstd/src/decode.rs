@@ -608,13 +608,14 @@ fn open(r: &mut Input, mut memory: Box<Memory>, limits: &Limits<'_>) -> Result<F
         window = base + (base / 8) * (x as u64 & 7)
     }
     let id = read(r, [0, 1, 2, 4][h & 3])? as u32;
+    let size = [usize::from(single), 2, 4, 8][h >> 6];
+    let expected = read(r, size)? + if size == 2 { 256 } else { 0 };
+    if h & 8 != 0 {
+        return Err(fault(Fault::Reserved));
+    }
     if id != 0 && limits.dictionary.is_none_or(|d| d.id != id) {
         return Err(fault(Fault::Dictionary));
     }
-    let size = [usize::from(single), 2, 4, 8][h >> 6];
-    let expected = read(r, size)? + if size == 2 { 256 } else { 0 };
-    // Bit 3 is reserved.
-    check(h & 8 == 0)?;
     if single {
         window = expected
     }

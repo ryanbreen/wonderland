@@ -183,12 +183,11 @@ impl<'a, W: Write> Window<'a, W> {
     ) -> Result<Self> {
         // Budget the dictionary before consuming any payload. Grow on demand
         // so that a tiny file with a large preset stays small.
-        // Reserve the decoder working set before admitting a dictionary.
-        if limit <= MIB {
-            return Err(io::Error::other(MemoryNeeded(MIB)));
-        }
-        if size + MIB > limit {
-            return Err(io::Error::other(MemoryNeeded(size + MIB)));
+        let need = decoder_memory(size, &filters);
+        if need > limit {
+            // xz 5.8.1 names no more than the first MiB. That is right only for a lower limit.
+            let need = if limit <= MIB { MIB } else { need };
+            return Err(io::Error::other(MemoryNeeded(need)));
         }
         Ok(Self {
             out,
@@ -438,7 +437,8 @@ fn legacy(i: &mut Input<impl Read>, out: &mut impl Write, opt: Options, prop: u8
         return Err(error(FORMAT));
     }
     let len = u64::from_le_bytes(h[4..].try_into().unwrap());
-    let tables = 1536usize << (prop % 9 + prop / 9 % 5);
+    // Only codes with more contexts than LZMA2 allows need more than the usual memory.
+    let tables = (1536usize << (prop % 9 + prop / 9 % 5)).saturating_sub(1536 << 4);
     let mut window = Window::new(
         out,
         dict.max(4096),

@@ -289,7 +289,7 @@ fn reason(coding: Coding, error: &io::Error) -> Undecoded {
         "not in gzip format" => "incorrect header check",
         text if text.starts_with("unknown method ") => "unknown compression method",
         text if text.ends_with(" -- not supported") => "unknown header flags set",
-        "header checksum error" => "header crc mismatch",
+        text if text.starts_with("header checksum ") => "header crc mismatch",
         "invalid compressed data--crc error" | "Adler-32 mismatch" => "incorrect data check",
         "invalid compressed data--length error" => "incorrect length check",
         _ => "invalid compressed data",
