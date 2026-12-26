@@ -50,3 +50,7 @@ type-twice	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf
 map	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
 map-value-twice	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
 format-twice	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+unsupported-directive	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12; manual: the original does this directive, which this server refuses
+unsupported-word	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12; manual: the original does this word of listen, which this server refuses
+unsupported-value	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12; manual: the original does this value, which this server refuses
+version	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12; manual: the version of this program, and its own name beside it

@@ -394,7 +394,8 @@ fn directive(reader: &mut Reader<'_>, source: &mut Source, words: &[Vec<u8>], en
 
 /// The paths that a pattern with *, ?, and [] matches, sorted as sort(1) has them.
 fn glob(pattern: &[u8]) -> Vec<Vec<u8>> {
-    let mut found = vec![PathBuf::from("/")];
+    let is_absolute = pattern.starts_with(b"/");
+    let mut found = vec![PathBuf::from(if is_absolute { "/" } else { "" })];
     let parts = pattern.split(|byte| *byte == b'/').filter(|part| !part.is_empty());
     for part in parts {
         let is_plain = !part.iter().any(|byte| b"*?[".contains(byte));
@@ -404,7 +405,9 @@ fn glob(pattern: &[u8]) -> Vec<Vec<u8>> {
                 next.push(folder.join(OsStr::from_bytes(part)));
                 continue;
             }
-            let entries = fs::read_dir(&folder).into_iter().flatten().flatten();
+            let here = folder.as_os_str().is_empty();
+            let entries = fs::read_dir(if here { Path::new(".") } else { &folder });
+            let entries = entries.into_iter().flatten().flatten();
             for name in entries.map(|entry| entry.file_name()) {
                 let is_hidden = name.as_bytes().starts_with(b".") && !part.starts_with(b".");
                 if !is_hidden && fits(part, name.as_bytes()) {

@@ -291,7 +291,7 @@ fn start(asked: Asked) -> std::io::Result<ExitCode> {
     if asked.dump {
         let mut out = std::io::stdout().lock();
         for (path, bytes) in dump {
-            write!(out, "# configuration file {path}:\n")?;
+            writeln!(out, "# configuration file {path}:")?;
             out.write_all(&bytes)?;
             out.write_all(b"\n")?;
         }

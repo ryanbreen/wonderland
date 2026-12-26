@@ -1,0 +1,2 @@
+{prog}: [emerg] the "ssl" parameter of the "listen" directive is not supported in ./unsupported-word:5
+{prog}: configuration file ./unsupported-word test failed

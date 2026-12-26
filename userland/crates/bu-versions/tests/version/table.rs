@@ -343,6 +343,7 @@ const COMMANDS: &[Row] = &[
     ("newuidmap", "newuidmap", portable!(::newuidmap::main)),
     ("newusers", "newusers", portable!(::newusers::main)),
     ("ngettext", "ngettext", portable!(::ngettext::main)),
+    ("nginx", "nginx", portable!(::nginx::main)),
     ("nice", "nice", portable!(::nice::main)),
     ("nisdomainname", "nisdomainname", portable!(::nisdomainname::main)),
     ("nl", "nl", portable!(::nl::main)),

@@ -334,6 +334,7 @@ newgrp = { path = "../../newgrp" }
 newuidmap = { path = "../../newuidmap" }
 newusers = { path = "../../newusers" }
 ngettext = { path = "../../ngettext" }
+nginx = { path = "../../nginx" }
 nice = { path = "../../nice" }
 nisdomainname = { path = "../../nisdomainname" }
 nl = { path = "../../nl" }

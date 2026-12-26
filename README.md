@@ -5,7 +5,7 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **594 commands.** 592 stand in for programs from 89 existing packages. The other two are
+- **595 commands.** 593 stand in for programs from 90 existing packages. The other two are
   a new POSIX shell, and a player of tones that we made just for Breenix.
   [Every one is listed below](#every-command).
 - **806,000 lines of Rust**, tests included, not counting blank lines and comments. No
@@ -114,6 +114,7 @@ the project's test tools and shared libraries.
 |---|---:|---|
 | **curl** | 1 | [`curl`](docs/commands/curl.md) |
 | **GNU Wget** | 1 | [`wget`](docs/commands/wget.md) |
+| **nginx** | 1 | [`nginx`](docs/commands/nginx.md) |
 | **OpenSSH**<br>`sshd` serves connections on Linux and Breenix | 2 | [`ssh`](docs/commands/ssh.md) [`sshd`](docs/commands/sshd.md) |
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
 | **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
@@ -214,6 +215,10 @@ their own right:
   sessions in one connection. Users log in with public keys or certificates, which a
   revocation list can take back. It forwards ports, Unix sockets, and the client's agent, and
   refuses an address for a while after repeated failed logins.
+- **`nginx`** serves files by a configuration written for the original: servers by name,
+  locations with regular expressions, rewrites, variables and maps, ranges, compression,
+  listings, passwords, rules by address, and logs in formats of your own. A new
+  configuration takes over without a dropped request, and a wrong one changes nothing.
 - **`ftp`** has all 77 commands of the original, with macros, resumed transfers, and
   transfers between two servers.
 - **`ntpd`** keeps the clock by the servers that agree, serves the time to other hosts within
@@ -255,7 +260,7 @@ their own right:
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. They set French, German, Japanese, and some other pages by the
   rules of their language. `man` also reads compressed pages, and old pages in the character
-  set that their language had before UTF-8. 600 manual pages come with the commands.
+  set that their language had before UTF-8. 602 manual pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
   **`unzip`** opens encrypted archives, AES included, and archives in several parts.
@@ -275,8 +280,8 @@ And some things about the whole pile:
   [15 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 11 CVEs, the version
   we compared against does something risky, so we do something safer. For example, `tar`,
   `cpio`, and `unzip` won't write an archive member through an existing symbolic link.
-- **We test the commands together.** Eight [shell batteries](userland/batteries/README.md)
-  push data through 116 commands in 1,141 steps, and check the output, the exit status,
+- **We test the commands together.** Nine [shell batteries](userland/batteries/README.md)
+  push data through 118 commands in 1,209 steps, and check the output, the exit status,
   and the files after each one.
 - **We run other people's scripts.** We took
   [100 scripts from 100 projects](userland/batteries/real-world/README.md) that use `curl`
@@ -295,7 +300,7 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 611 names, 584 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 612 names, 585 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
   6 with no original yet. The last two are `psh` and `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
@@ -333,6 +338,7 @@ either, it isn't here.
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
 | [`ssh`](docs/commands/ssh.md) | Several sessions over one shared connection, security keys, X11 forwarding, tunnels, and keys with a passphrase in OpenSSH's own format, unless the agent has them. |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
+| [`nginx`](docs/commands/nginx.md) | HTTPS, HTTP/2, proxying, FastCGI, caches, and limits on the rate of requests. It refuses a directive that it lacks, and names its line. |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
@@ -452,7 +458,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 698 workspace members.
+one, and `--workspace` builds the 699 workspace members.
 
 ### A static Linux binary
 
@@ -595,13 +601,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,178 cases. bcapture records the 14,072 marked
-`"source":"gnu"`, and the 1,106 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,628 rows, for 582 commands: 14,486 name a pinned reference
-program (467 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 15,234 cases. bcapture records the 14,124 marked
+`"source":"gnu"`, and the 1,110 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,684 rows, for 583 commands: 14,542 name a pinned reference
+program (471 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 588 of 15,178
-cases have no ORACLE row (588 of the 1,106 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 588 of 15,234
+cases have no ORACLE row (588 of the 1,110 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

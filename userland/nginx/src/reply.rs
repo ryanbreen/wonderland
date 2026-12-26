@@ -193,10 +193,22 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
         && reply.kind.as_ref().is_some_and(|kind| settings.gzip_types.has(kind))
         && reply.length.is_none_or(|length| length >= settings.gzip_min_length);
 
-    // expires and add_header speak of the answer as it is before it is packed.
+    // expires and add_header speak of the answer as it is before it is packed, and can ask
+    // for each field that is there so far, those of the lines before them among them.
     let mut more = Fields::default();
+    let can_chunk = x.request.version >= 11 && settings.chunked_transfer_encoding;
+    let has_end = reply.length.is_some() || can_chunk || matches!(status, 204 | 304);
+    let is_asked = matches!(settings.expires, Expires::Variable(_))
+        || settings.add_header.iter().any(|added| added.value.plain().is_none());
+    x.head = match is_asked {
+        true => first_fields(x, &settings, &reply, has_end && keeps(x, &settings, is_ending)),
+        false => Vec::new(),
+    };
     if is_usual(status) {
         expires(x, &settings, &reply, &mut more);
+        for (name, value) in &more.list {
+            x.head.extend([name.as_bytes(), b": ", value, b"\r\n"].concat());
+        }
     }
     let mut etag = reply.etag.clone().map(String::into_bytes);
     let mut modified = reply.modified.map(bu_http::date::format);
@@ -212,6 +224,7 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
             continue;
         }
         if !value.is_empty() {
+            x.head.extend([added.name.as_bytes(), b": ", &value, b"\r\n"].concat());
             more.add(&added.name, value);
         }
     }
@@ -257,7 +270,6 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
     if has_trailer {
         reply.length = None;
     }
-    let can_chunk = x.request.version >= 11 && settings.chunked_transfer_encoding;
     let is_chunked = reply.length.is_none() && !has_no_body && can_chunk;
     // HTTP/0.9 has a body alone.
     let has_head = x.request.version != 9;
@@ -415,6 +427,36 @@ fn base(x: &mut Exchange, settings: &Settings) -> Vec<u8> {
     base
 }
 
+/// What $sent_http_... has while the head is made.
+fn first_fields(x: &Exchange, settings: &Settings, reply: &Reply, keeps: bool) -> Vec<u8> {
+    let mut head = b"\n".to_vec();
+    let mut line = |name: &str, value: &[u8]| {
+        head.extend([name.as_bytes(), b": ", value, b"\r\n"].concat());
+    };
+    if let Some(kind) = &reply.kind {
+        line("Content-Type", kind);
+    }
+    if let Some(length) = reply.length {
+        line("Content-Length", length.to_string().as_bytes());
+    }
+    if let Some(date) = reply.modified {
+        line("Last-Modified", bu_http::date::format(date).as_bytes());
+    }
+    if let Some(etag) = &reply.etag {
+        line("ETag", etag.as_bytes());
+    }
+    if let Some(location) = &x.location {
+        line("Location", &location.to);
+    }
+    if let Some(realm) = &x.realm {
+        line("WWW-Authenticate", &[b"Basic realm=\"", &realm[..], b"\""].concat());
+    }
+    line("Connection", if keeps { b"keep-alive" } else { b"close" });
+    if let Some(seconds) = settings.keepalive_timeout.1.filter(|_| keeps) {
+        line("Keep-Alive", format!("timeout={seconds}").as_bytes());
+    }
+    head
+}
 fn expires(x: &mut Exchange, settings: &Settings, reply: &Reply, fields: &mut Fields) {
     let mut expires = settings.expires.clone();
     if let Expires::Variable(value) = &expires {

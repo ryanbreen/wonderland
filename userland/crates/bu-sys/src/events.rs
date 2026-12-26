@@ -3,7 +3,6 @@
 //! what changed, so what a caller leaves unread comes back with the next wait.
 use crate::signal::SignalSet;
 use std::{
-    collections::HashMap,
     fs::File,
     io,
     os::fd::{AsRawFd, BorrowedFd},
@@ -156,14 +155,14 @@ mod epoll {
     #[derive(Clone, Copy, Default)]
     #[cfg_attr(target_arch = "x86_64", repr(C, packed))]
     #[cfg_attr(not(target_arch = "x86_64"), repr(C))]
-    struct Record {
+    struct EpollEvent {
         events: u32,
         data: u64,
     }
 
     pub struct Set {
         fd: OwnedFd,
-        records: Vec<Record>,
+        records: Vec<EpollEvent>,
     }
     impl Set {
         pub fn new() -> io::Result<Self> {
@@ -172,7 +171,7 @@ mod epoll {
             Ok(Self {
                 // SAFETY: the descriptor is new, so nothing else owns it.
                 fd: unsafe { OwnedFd::from_raw_fd(fd as i32) },
-                records: vec![Record::default(); 512],
+                records: vec![EpollEvent::default(); 512],
             })
         }
         pub fn control(
@@ -189,7 +188,7 @@ mod epoll {
                 Interest::Nothing => 0,
             };
             let ask = |events| {
-                let record = Record {
+                let record = EpollEvent {
                     events,
                     data: token,
                 };
@@ -250,7 +249,7 @@ mod poll {
 
     /// struct pollfd of poll(2).
     #[repr(C)]
-    struct Record {
+    struct PollFd {
         fd: i32,
         events: i16,
         revents: i16,
@@ -258,9 +257,9 @@ mod poll {
 
     #[derive(Default)]
     pub struct Set {
-        records: Vec<Record>,
+        records: Vec<PollFd>,
         tokens: Vec<u64>,
-        places: HashMap<i32, usize>,
+        places: std::collections::HashMap<i32, usize>,
     }
     impl Set {
         pub fn put(&mut self, fd: BorrowedFd<'_>, token: u64, interest: Interest) {
@@ -270,7 +269,7 @@ mod poll {
                 Interest::Write => OUT,
                 Interest::Nothing => 0,
             };
-            let record = Record {
+            let record = PollFd {
                 fd,
                 events,
                 revents: 0,
@@ -333,7 +332,7 @@ mod poll {
             // signal set of 128 bytes.
             unsafe extern "C" {
                 fn ppoll(
-                    fds: *mut Record,
+                    fds: *mut PollFd,
                     count: usize,
                     time: *const [i64; 2],
                     mask: *const [u64; 16],
@@ -354,7 +353,7 @@ mod poll {
         fn wait_with(&mut self, limit: i32, all: SignalSet, welcome: SignalSet) -> io::Result<i32> {
             // SAFETY: the signature follows poll(2), whose count is an unsigned int here.
             unsafe extern "C" {
-                fn poll(fds: *mut Record, count: u32, timeout: i32) -> i32;
+                fn poll(fds: *mut PollFd, count: u32, timeout: i32) -> i32;
             }
             SignalSet(all.0 & !welcome.0).restore()?;
             // SAFETY: poll(2) reads and updates the records of the exclusive vector, whose

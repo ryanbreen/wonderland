@@ -1,0 +1,6 @@
+GET /files/letters.txt HTTP/1.1
+Host: one.test
+Range: bytes=1-2
+If-Range: "x"
+Connection: close
+

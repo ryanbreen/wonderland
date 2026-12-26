@@ -1,0 +1,98 @@
+#!/bin/sh
+# battery: web-server. A site is served by nginx, and curl and nc ask it for pages, parts of
+# files, passwords, and things that are wrong, while its settings change.
+# Run by userland/battery (see userland/batteries/README.md), one line a step.
+# locale: C.UTF-8
+# mask: encoded .pid,.log a process number, and the times of messages
+# commands:
+#   cat
+#   cp
+#   curl
+#   cut
+#   grep
+#   mv
+#   nc
+#   nginx
+#   sleep
+#   sort
+#   tr
+#   uniq
+#   wc
+# end
+# The configuration, and the start.
+nginx -t -p . -e error.log -c site.conf
+nginx -T -q -p . -e error.log -c site.conf | wc -l
+nginx -s stop -p . -e error.log -c site.conf
+nginx -p . -e error.log -c site.conf
+grep -c '^[0-9]*$' site.pid
+nginx -t -q -p . -e error.log -c site.conf
+# Pages.
+curl -sS http://127.0.0.1:18099/
+curl -sS -i http://127.0.0.1:18099/about | grep -v '^Date'
+curl -sS -i http://127.0.0.1:18099/docs | grep -v '^Date'
+curl -sS -L -w '%{num_redirects} %{url_effective}\n' http://127.0.0.1:18099/docs
+curl -sS -i http://127.0.0.1:18099/old | grep -v '^Date'
+curl -sS http://127.0.0.1:18099/old/guide.html
+curl -sS -i http://127.0.0.1:18099/nowhere | grep -v '^Date'
+curl -sS -i -X DELETE http://127.0.0.1:18099/about | grep -v '^Date'
+curl -sS 'http://127.0.0.1:18099/say/anna?lang=fr'
+curl -sS http://127.0.0.1:18099/say/anna
+curl -sS http://127.0.0.1:18099/say/ANNA
+# Names of servers.
+curl -sS -H 'Host: a.two.test' http://127.0.0.1:18099/
+curl -sS -H 'Host: a.two.test' -H 'X-Kind: plain' http://127.0.0.1:18099/
+curl -sS -H 'Host: two.test' http://127.0.0.1:18099/about
+# Files.
+curl -sS http://127.0.0.1:18099/files/ | cut -d '"' -f 2-8
+curl -sS -i http://127.0.0.1:18099/files/letters.txt | grep -v '^Date\|^Expires'
+curl -sS -r 2-4 http://127.0.0.1:18099/files/letters.txt
+curl -sS -r -3 -i http://127.0.0.1:18099/files/letters.txt | grep -v '^Date\|^Expires'
+curl -sS -r 90- -o part.txt -w '%{http_code} %header{content-range}\n' http://127.0.0.1:18099/files/letters.txt
+curl -sS -r 0-1,4-5 http://127.0.0.1:18099/files/letters.txt | grep -c '^Content-Range: bytes'
+curl -sS -H 'Accept-Encoding: gzip' -D - -o packed.gz http://127.0.0.1:18099/files/letters.txt | grep -v '^Date\|^Expires'
+curl -sS --compressed http://127.0.0.1:18099/files/letters.txt
+curl -sS -z site/files/letters.txt -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/files/letters.txt
+curl -sS --etag-save tag.txt -o letters.txt http://127.0.0.1:18099/files/letters.txt
+curl -sS --etag-compare tag.txt -w '%{http_code}\n' http://127.0.0.1:18099/files/letters.txt
+curl -sS -H 'If-Match: "other"' -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/files/letters.txt
+curl -sS -o none.txt -w '[%header{cache-control}]\n' http://127.0.0.1:18099/typed/style.css
+curl -sS -o none.txt -w '[%header{cache-control}]\n' http://127.0.0.1:18099/typed/letters.txt
+nc 127.0.0.1 18099 < other-tag.req | tr -d '\r' | grep '^HTTP\|^abc'
+# Who may.
+curl -sS -o none.txt -D - http://127.0.0.1:18099/private/ | grep '^HTTP\|^WWW'
+curl -sS -u user:secret http://127.0.0.1:18099/private/
+curl -sS -u user:wrong -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/private/
+curl -sS -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/closed/
+curl -sS http://127.0.0.1:18099/read/guide.html
+curl -sS -d x -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/read/guide.html
+curl -sS -d 0123456789 -w '%{http_code}\n' http://127.0.0.1:18099/small/
+curl -sS -d 0123456789a -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/small/
+# Requests that curl does not make.
+nc 127.0.0.1 18099 < old-version.req | grep -v '^Date'
+nc 127.0.0.1 18099 < no-host.req | grep -v '^Date'
+nc 127.0.0.1 18099 < climbs.req | grep -v '^Date'
+nc 127.0.0.1 18099 < bad-escape.req | grep -v '^Date'
+nc 127.0.0.1 18099 < nonsense.req | grep -v '^Date'
+nc 127.0.0.1 18099 < two.req | grep -v '^Date\|^Expires'
+nc 127.0.0.1 18099 < two-lengths.req | grep -v '^Date'
+nc 127.0.0.1 18099 < two-hosts.req | grep -v '^Date'
+# Other settings while it runs: wrong ones change nothing.
+cp wrong.conf servers.conf
+nginx -t -p . -e error.log -c site.conf
+nginx -s reload -p . -e error.log -c site.conf
+cp changed.conf servers.conf
+nginx -s reload -p . -e error.log -c site.conf | sleep 0.5
+curl -sS -o none.txt -w '%{http_code} %{redirect_url}\n' http://127.0.0.1:18099/old
+# The logs.
+cat requests.txt
+mv requests.txt before.txt
+nginx -s reopen -p . -e error.log -c site.conf | sleep 0.5
+curl -sS -e http://a.test/ http://127.0.0.1:18099/about
+cat requests.txt
+cut -d ' ' -f 6 before.txt | sort | uniq -c
+grep -o 'client sent invalid .*, client' error.log | sort | uniq -c
+# The end.
+nginx -s quit -p . -e error.log -c site.conf | sleep 0.5
+curl -sS http://127.0.0.1:18099/
+cat site.pid
+nginx -s quit -p . -e error.log -c site.conf

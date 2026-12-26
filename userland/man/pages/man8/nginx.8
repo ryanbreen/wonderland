@@ -102,8 +102,8 @@ A worker that ends for any other reason is started again.
 Serve the directory /srv/site on port 8080 in the foreground, as any user, with this
 configuration in site.conf:
 .PP
-.nf
 .RS
+.nf
 daemon off;
 error_log stderr;
 pid site.pid;
@@ -120,23 +120,23 @@ http {
         root /srv/site;
     }
 }
-.RE
 .fi
+.RE
 .PP
-.nf
 .RS
+.nf
 nginx \-t \-p . \-c site.conf
 nginx \-p . \-c site.conf
-.RE
 .fi
+.RE
 .PP
 Take on a changed configuration, but only if it is good:
 .PP
-.nf
 .RS
+.nf
 nginx \-t && nginx \-s reload
-.RE
 .fi
+.RE
 .SH LIMITS
 nginx serves files and fixed answers over HTTP/1.1 and older versions. HTTPS, HTTP/2, HTTP/3,
 proxying, FastCGI, caches, limits on the rate of requests and the number of connections,
@@ -147,8 +147,8 @@ and so do parameters and values that are missing.
 The configuration that Debian's package brings has ssl_protocols and ssl_prefer_server_ciphers, so it
 needs those two lines taken out.
 .PP
-The server cannot be replaced by a new program while it runs: it only logs USR2. A log
-that WINCH, HUP, and the others leave names the sender only where the system tells it.
+The server cannot be replaced by a new program while it runs: it only logs USR2. The
+log names the process that sent a signal only where the system tells it.
 .PP
 Workers have names of their own in the list of processes on Linux only. They never write a
 core file on Linux, because they gave up the rights of root, so worker_rlimit_core matters only

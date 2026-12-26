@@ -1,0 +1,360 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man5/nginx.conf.5. Do not edit it by hand. -->
+
+# nginx.conf
+
+Settings of the web server.
+
+> [!NOTE]
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Examples](#examples) · [Description](#description) · [The server itself](#the-server-itself) · [Sites and files](#sites-and-files) · [Answers](#answers) · [Requests and connections](#requests-and-connections) · [Logs](#logs) · [Variables](#variables) · [Limits](#limits) · [Related](#related)
+
+## Examples
+
+A site with pages that a program made, whose addresses have no ending, and with files that never change:
+
+```
+user www-data;
+worker_processes auto;
+events {}
+http {
+    include mime.types;
+    sendfile on;
+    tcp_nopush on;
+    gzip on;
+    gzip_types text/css image/svg+xml;
+    server {
+        listen 80;
+        listen [::]:80;
+        server_name example.org www.example.org;
+        root /srv/site;
+        error_page 404 /404.html;
+        location / {
+            try_files $uri $uri.html $uri/ =404;
+        }
+        location /assets/ {
+            expires 1y;
+            add_header Cache-Control immutable;
+        }
+        location = /old {
+            return 301 /new;
+        }
+    }
+}
+```
+
+## Description
+
+[nginx(8)](nginx.md) reads `/etc/nginx/nginx.conf`, or the file that `-c` names. A simple directive is a name and its words, and ends with a semicolon. A block directive has other directives between braces in place of the semicolon. Spaces, tabs, and ends of lines separate words, and # begins a comment where a word could begin.
+
+Quotes of either kind keep a word with spaces together. A backslash keeps the next character from ending a word or a quoted text. In quotes and outside, \\t, \\r, and \\n are a tab, a carriage return, and a line feed.
+
+A size is a number of bytes, or one with k, m, or g behind it. A time has ms, s, m, h, d, w, M (30 days), or y behind each of its numbers, as in 1h 30m, and is in seconds without them. on and off say whether something is done.
+
+`include FILE` may stand anywhere, and puts the directives of FILE there. With \*, ?, or \[ in it, it stands for all files that match, in the order of their names, or none.
+
+A block takes the settings of the block around it, and what it says itself comes in place of them. Directives that can be there several times, such as `add_header`, `error_page`, allow, and `access_log`, come in place of all of those further out.
+
+A directive that is not on this page stops the start, with an error that names the file and the line. So does a value that this page does not name. Nothing is left out without a word.
+
+### Blocks
+
+- **`events { }`**\
+  The settings of connections. The block has to be there, and may be empty.
+
+- **`http { }`**\
+  Everything about HTTP. It has servers, and settings for all of them.
+
+- **`server { }`**\
+  One site: its addresses, its names, and its locations.
+
+- **`location [=|~|~*|^~] URI { }`**\
+  Settings for the requests whose URI fits. It can be in a server and in another location.
+
+- **`location @NAME { }`**\
+  A location that only `error_page` and `try_files` lead to.
+
+- **`limit_except METHOD ... { }`**\
+  In a location: allow, deny, `auth_basic`, `auth_basic_user_file`, and `access_log` for all other methods. GET includes HEAD.
+
+- **`if (CONDITION) { }`**\
+  In a server and a location: settings and steps for the requests for which CONDITION holds. It is a variable, which holds unless it is empty or 0; `$VARIABLE` = TEXT or != TEXT; `$VARIABLE` \~ PATTERN, or \~\* without regard to case; or `-f`, `-d`, `-e`, or `-x` and the path of a file, a directory, one of either, or an executable one. A ! ahead of \~, \~\*, and the last four turns them around.
+
+- **`types { TYPE ENDING ...; }`**\
+  The type of a file by the ending of its name. Without it, html, gif, and jpg are known.
+
+- **`map SOURCE $VARIABLE { VALUE RESULT; ... }`**\
+  In http: gives `$VARIABLE` the RESULT of the VALUE that SOURCE has. A VALUE with \~ or \~\* ahead of it is a pattern. default has the result for all others, hostnames lets names with a star at one end match, and volatile works the result out for each use. A backslash ahead of a value that is one of these words, or that begins with \~, takes it as it is.
+
+### Which server answers
+
+Of the servers with the address and the port of the connection, the one whose name the request asks for in its Host field: first by the whole name, then by the longest name that begins with a star, then by the longest that ends with one, and then by the first pattern. If none has it, the server with `default_server` answers, or else the first one.
+
+### Which location counts
+
+nginx takes %XX in the URI apart, resolves . and .. in it, and makes one slash of several. A location with = counts if it is the whole URI. Of the others without a pattern, the longest that the URI begins with is kept. If it has ^\~, it counts. Otherwise the first pattern that matches counts, in the order of the file, and then the one that was kept. In a location with others in it, the same happens again.
+
+A URI that leads out of its root with .. is refused.
+
+## The server itself
+
+These stand at the top of the file.
+
+- **`daemon on|off`**\
+  Go into the background (default on).
+
+- **`error_log FILE|stderr [LEVEL]`**\
+  Where messages go, also in http, server, and location. LEVEL is debug, info, notice, warn, error (the default), crit, alert, or emerg, and messages below it are left out. It can be there several times. A control character in a message becomes a question mark.
+
+- **`master_process on|off`**\
+  Whether there are workers (default on). Without them, one process does everything, for a system with little room.
+
+- **`pid FILE`**\
+  The file with the number of the master (default `/run/nginx.pid`).
+
+- **`user NAME [GROUP]`**\
+  The account of the workers (default nobody), and their group (default the group of that name). Only root can say so.
+
+- **`worker_processes NUMBER|auto`**\
+  How many workers there are (default 1), or one for each processor.
+
+- **`worker_cpu_affinity MASK ...|auto [MASK]`**\
+  The processors of each worker, as a row of 0 and 1 with the first processor at its right end.
+
+- **`worker_priority NUMBER`**\
+  The nice value of the workers (default 0).
+
+- **`worker_rlimit_nofile NUMBER`**, **`worker_rlimit_core SIZE`**\
+  The most files that a worker may have open, and the largest core file.
+
+- **`worker_shutdown_timeout TIME`**\
+  How long a worker that ends waits for its connections (default for ever).
+
+- **`working_directory DIRECTORY`**\
+  The directory in which the workers run.
+
+These stand in events.
+
+- **`worker_connections NUMBER`**\
+  How many connections one worker may have (default 512). When there are no more, one that waits for another request is closed for a new one.
+
+- **`multi_accept on|off`**\
+  Whether a worker accepts all new connections at once (default off).
+
+- **`use epoll|poll`**\
+  How a worker waits. The default is epoll on Linux and Breenix, and poll elsewhere.
+
+## Sites and files
+
+- **`listen ADDRESS[:PORT]|PORT|unix:PATH [WORD ...]`**\
+  In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets. `default_server` makes the server the one that answers for unknown names. The other words are for the address, and stand at one of its listen lines only: `backlog=NUMBER`, bind, deferred, `fastopen=NUMBER`, `ipv6only=on|off` (default on), `rcvbuf=SIZE`, reuseport, `sndbuf=SIZE`, and `so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]`.
+
+- **`server_name NAME ...`**\
+  In a server: its names. A name can begin or end with a star for one or more parts, .NAME is NAME and \*.NAME, and \~ begins a pattern, whose groups are variables afterwards.
+
+- **`root DIRECTORY`**\
+  The directory to which the URI is added (default html).
+
+- **`alias PATH`**\
+  In a location: the path that comes in place of the part of the URI that the location names. In a location with a pattern, it is the whole path.
+
+- **`index FILE ...`**\
+  The files that answer for a URI with a slash at its end (default index.html). The last one can be a URI.
+
+- **`try_files FILE ... URI|=STATUS`**\
+  In a server and a location: the first of the files that exists answers. A slash at the end asks for a directory. If none exists, the request goes on with URI, or ends with STATUS.
+
+- **`internal`**\
+  In a location: only for the requests that `error_page`, index, rewrite, and `try_files` send there.
+
+- **`autoindex on|off`**\
+  List a directory without an index file (default off).
+
+- **`autoindex_exact_size on|off`**, **`autoindex_localtime on|off`**\
+  Show sizes in bytes (default on), and times in the zone of the server (default off).
+
+- **`autoindex_format html|xml|json|jsonp`**\
+  The form of the list. For jsonp, the argument callback names the function, and has to be a name.
+
+- **`default_type TYPE`**\
+  The type of a file whose ending types does not have (default text/plain).
+
+- **`etag on|off`**\
+  Send the ETag of a file, which is made of its time and its size (default on).
+
+- **`if_modified_since off|exact|before`**\
+  When If-Modified-Since leads to 304: never, at the same time (the default), or at the same or a later one.
+
+- **`max_ranges NUMBER`**\
+  How many parts of a file one request may ask for. With more, the whole file goes out. 0 allows none.
+
+- **`log_not_found on|off`**\
+  Log files that are missing (default on).
+
+- **`sendfile on|off`**\
+  Let the kernel send files (default off).
+
+- **`sendfile_max_chunk SIZE`**\
+  How much of a file goes out before other connections have their turn (default 2m).
+
+- **`tcp_nopush on|off`**, **`tcp_nodelay on|off`**\
+  Fill packets while sendfile sends a file (default off), and send what is left at once (default on).
+
+## Answers
+
+- **`add_header NAME VALUE [always]`**\
+  Add a field to answers with the status 200, 201, 204, 206, 301, 302, 303, 304, 307, or 308, or to all with always. An empty VALUE adds none.
+
+- **`add_trailer NAME VALUE [always]`**\
+  Add a field behind the body, which is then sent in chunks.
+
+- **`expires [modified] TIME|epoch|max|off`**\
+  Send Expires and Cache-Control for so long from now, or from the time of the file. `@TIME` is a time of day.
+
+- **`charset NAME|off`**, **`charset_types TYPE ...`**\
+  Name the character set in Content-Type for these types. Text is not converted.
+
+- **`error_page STATUS ... [=[STATUS]] URI`**\
+  Answer an error with URI: a path of this server, a `@NAME`, or an address for a redirect. = gives the answer another status, or the one that URI has.
+
+- **`recursive_error_pages on|off`**\
+  Whether an answer that came from `error_page` can lead to another (default off).
+
+- **`return STATUS [TEXT]`**, **`return STATUS URL`**, **`return URL`**\
+  End with this status, and a text as the body, or a redirect for 301, 302, 303, 307, and 308. 444 closes the connection without an answer.
+
+- **`rewrite PATTERN URI [last|break|redirect|permanent]`**\
+  Put URI in place of the URI that PATTERN matches. `$1` to `$9` are its groups. last looks for a location again, break goes on in this one, and the other two answer with 302 and 301. So does a URI that begins with http://, https://, or `$scheme`. A ? at its end leaves out the arguments of the request.
+
+- **`set $VARIABLE VALUE`**, **`break`**\
+  Give a variable a value, and end the steps of rewrite, return, set, and if.
+
+- **`rewrite_log on|off`**, **`uninitialized_variable_warn on|off`**\
+  Log the steps of rewrite at the level notice (default off), and warn about a variable without a value (default on).
+
+- **`absolute_redirect`**, **`port_in_redirect`**, **`server_name_in_redirect on|off`**\
+  Whether redirects have the scheme and the name (default on), the port (default on), and the first name of the server in place of the one that the client used (default off).
+
+- **`server_tokens on|off|build`**\
+  Whether answers name the version of the server (default on).
+
+- **`msie_padding on|off`**\
+  Make error pages longer than 512 bytes for old browsers (default on).
+
+- **`chunked_transfer_encoding on|off`**\
+  Allow chunks for HTTP/1.1 (default on).
+
+### Compression
+
+- **`gzip on|off`**\
+  Compress answers for clients that take gzip (default off).
+
+- **`gzip_types TYPE ...`**\
+  The types that are compressed, besides text/html. \* is all of them.
+
+- **`gzip_comp_level 1..9`**, **`gzip_buffers NUMBER SIZE`**\
+  How hard it tries (default 1), and how much of an answer is compressed at a time (default 32 4k).
+
+- **`gzip_min_length SIZE`**, **`gzip_http_version 1.0|1.1`**\
+  The shortest answer (default 20) and the oldest version of HTTP (default 1.1) for which it does.
+
+- **`gzip_proxied off|any|expired|no-cache|no-store|private|no_last_modified|no_etag|auth ...`**\
+  Which answers to requests with a Via field are compressed (default off).
+
+- **`gzip_disable PATTERN|msie6 ...`**\
+  The browsers for which nothing is compressed.
+
+- **`gzip_vary on|off`**\
+  Send Vary: Accept-Encoding (default off).
+
+- **`gzip_static on|off|always`**\
+  Send FILE.gz in place of FILE where it exists: to clients that take gzip, or to all (default off).
+
+## Requests and connections
+
+- **`client_max_body_size SIZE`**\
+  The largest body of a request (default 1m), or 0 for any. A larger one gets 413. Files need no body, and it is read and dropped.
+
+- **`client_header_buffer_size SIZE`**, **`large_client_header_buffers NUMBER SIZE`**\
+  The room for the head of a request (default 1k, and then up to 4 of 8k). A longer line gets 414 or 400.
+
+- **`client_header_timeout TIME`**, **`send_timeout TIME`**\
+  How long a client may take for the head of a request, and between two steps of taking the answer (default 60s each).
+
+- **`keepalive_timeout TIME [TIME]`**\
+  How long a connection waits for another request (default 75s, 0 for not at all). The second time goes out as Keep-Alive.
+
+- **`keepalive_requests NUMBER`**, **`keepalive_time TIME`**\
+  How many requests a connection may have (default 1000), and for how long (default 1h).
+
+- **`keepalive_disable none|msie6|safari ...`**\
+  The browsers whose connections close after a request with a body (default msie6).
+
+- **`limit_rate SIZE`**, **`limit_rate_after SIZE`**\
+  How many bytes of an answer go out in a second (default 0 for as many as there can be), and how many go out ahead of that. The variable `$limit_rate` counts for more.
+
+- **`lingering_close on|off|always`**, **`lingering_time TIME`**, **`lingering_timeout TIME`**\
+  Whether what a client still sends is read after the last answer, in all (default 30s) and at a time (default 5s).
+
+- **`reset_timedout_connection on|off`**\
+  Reset connections that take too long, and those that end with 444 (default off).
+
+- **`ignore_invalid_headers`**, **`underscores_in_headers`**, **`merge_slashes on|off`**\
+  Leave out fields with an invalid name (default on), take an underscore in names as valid (default off), and make one slash of several in a URI (default on).
+
+### Who may
+
+- **`allow ADDRESS|NETWORK|unix:|all`**, **`deny ADDRESS|NETWORK|unix:|all`**\
+  The first line that the address of the client matches counts. Others get 403.
+
+- **`auth_basic TEXT|off`**, **`auth_basic_user_file FILE`**\
+  Ask for a name and a password. A line of FILE has NAME:HASH, where HASH is one that the system's crypt(3) takes, `$apr1$`, {SHA}, {SSHA}, or {PLAIN}. [mkpasswd(1)](mkpasswd.md) makes some of them. A path that is not absolute starts at the directory of the configuration. Without HTTPS, everyone on the way can read the password.
+
+- **`satisfy all|any`**\
+  Whether both the address and the password have to be right (the default), or one of them.
+
+## Logs
+
+- **`access_log FILE [FORMAT] [buffer=SIZE] [flush=TIME] [if=CONDITION]`**\
+  Write a line for each request (default `/var/log/nginx/access.log`), or none with off. FILE can have variables, and is then opened for each line. buffer keeps lines back until there are so many bytes, or for the time of flush. With if, only requests for which CONDITION is not empty or 0 have a line.
+
+- **`log_format NAME [escape=default|json|none] TEXT ...`**\
+  In http: what a line has. combined is there without it. escape says how a value that a client sent is made safe: \\xXX, as in JSON, or not at all.
+
+## Variables
+
+`$args`, `$query_string`, `$arg_NAME`, `$is_args`, `$uri`, `$document_uri`, `$request_uri`, `$request_filename`, `$document_root`, and `$realpath_root` are about the URI and its file.
+
+`$request`, `$request_method`, `$server_protocol`, `$scheme`, `$host`, `$http_NAME`, `$cookie_NAME`, `$content_length`, `$content_type`, `$remote_user`, `$request_length`, `$request_id`, `$request_completion`, and `$request_time` are about the request.
+
+`$status`, `$body_bytes_sent`, `$bytes_sent`, `$sent_http_NAME`, `$sent_trailer_NAME`, `$gzip_ratio`, and `$limit_rate` are about the answer.
+
+`$remote_addr`, `$binary_remote_addr`, `$remote_port`, `$proxy_add_x_forwarded_for`, `$server_addr`, `$server_port`, `$server_name`, `$connection`, `$connection_requests`, `$connection_time`, and `$pipe` are about the connection.
+
+`$hostname`, `$msec`, `$nginx_version`, `$pid`, `$time_iso8601`, and `$time_local` are about the server.
+
+The variables of HTTPS, HTTP/2, the PROXY protocol, upstream servers, and saved bodies (`$https`, `$ssl_*`, `$http2`, `$proxy_protocol_*`, `$upstream_*`, and `$request_body`) are known and have no value, so that a `log_format` can have them.
+
+## Limits
+
+These are missing, and stop the start:
+
+- HTTPS, HTTP/2, and HTTP/3: `ssl_*`, http2, http3, and the words ssl, http2, quic, and `proxy_protocol` of listen
+- proxying and everything that uses it: `proxy_*`, upstream, `fastcgi_*`, `uwsgi_*`, `scgi_*`, `grpc_*`, `memcached_*`, mirror, `auth_request`, and resolver
+- `limit_req`, `limit_conn`, and their zones
+- ssi, `sub_filter`, addition, dav, flv, mp4, slice, `secure_link`, geo, `split_clients`, userid, `valid_referers`, `random_index`, `stub_status`, `real_ip_*`, `image_filter`, xslt, and perl
+- the blocks mail and stream, and `load_module`
+- aio, directio, `disable_symlinks`, `open_file_cache`, `open_log_file_cache`, and `pcre_jit`, except as off, and `accept_mutex`, except as off
+- env, `timer_resolution`, `thread_pool`, `output_buffers`, `postpone_output`, `auth_delay`, `msie_refresh`, and `http2_*`
+- logs to syslog: and memory:, and gzip= of `access_log`
+- `charset_map` and `source_charset`
+
+A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_buffer_size`, `client_body_temp_path`, `client_body_in_single_buffer`, and `client_body_timeout`, because no body is kept; `lock_file`, because nothing needs the lock; and `log_subrequest`, because there are no subrequests.
+
+Patterns are those of PCRE that grep `-P` has.
+
+## Related
+
+[nginx(8)](nginx.md), [curl(1)](curl.md), [grep(1)](grep.md), [mkpasswd(1)](mkpasswd.md), [logrotate(8)](logrotate.md)
+
+[Manual page](../../userland/man/pages/man5/nginx.conf.5) · [All commands](README.md)

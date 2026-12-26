@@ -63,7 +63,7 @@ pub fn time(word: &[u8]) -> Option<Duration> {
 pub fn seconds(word: &[u8]) -> Option<i64> {
     let time = time(word)?;
     let is_whole = !word.ends_with(b"ms") && time.subsec_millis() == 0;
-    is_whole.then(|| time.as_secs() as i64)
+    is_whole.then_some(time.as_secs() as i64)
 }
 
 #[test]

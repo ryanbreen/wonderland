@@ -320,6 +320,7 @@ newgrp
 newuidmap
 newusers
 ngettext
+nginx
 nice
 nisdomainname
 nl

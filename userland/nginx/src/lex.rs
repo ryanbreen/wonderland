@@ -53,8 +53,7 @@ impl Source {
         let byte = *self.bytes.get(self.at)?;
         self.at += 1;
         if byte == b'\n' {
-            // The end of the last line is no line of its own in a message.
-            self.line += usize::from(self.at < self.bytes.len());
+            self.line += 1;
         }
         Some(byte)
     }

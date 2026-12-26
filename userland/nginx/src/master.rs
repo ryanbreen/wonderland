@@ -294,16 +294,16 @@ impl Master<'_> {
         }
         if let Some(nice) = main.priority {
             if let Err(error) = process::setpriority(process::Scope::Process, 0, nice) {
-                self.say(Level::Alert, &failed(&format!("setpriority({nice})"), &error.into()));
+                self.say(Level::Alert, &failed(&format!("setpriority({nice})"), &error));
             }
         }
         if let Some(user) = &main.user {
             process::take_account_groups(&user.name, user.gid, &user.groups)
-                .map_err(|error| failed(&format!("initgroups({}, {})", user.name.escape_ascii(), user.gid), &error.into()))?;
+                .map_err(|error| failed(&format!("initgroups({}, {})", user.name.escape_ascii(), user.gid), &error))?;
             process::setresgid(user.gid, user.gid, user.gid)
-                .map_err(|error| failed(&format!("setgid({})", user.gid), &error.into()))?;
+                .map_err(|error| failed(&format!("setgid({})", user.gid), &error))?;
             process::setresuid(user.uid, user.uid, user.uid)
-                .map_err(|error| failed(&format!("setuid({})", user.uid), &error.into()))?;
+                .map_err(|error| failed(&format!("setuid({})", user.uid), &error))?;
         }
         if let Some(masks) = &main.processors {
             // The last mask is for all the workers that have none of their own.
@@ -406,5 +406,5 @@ pub fn send(config: &Config, number: i32) -> Result<(), (Level, String)> {
     let shown = as_path(&path).display();
     let pid = pid.ok_or_else(|| (Level::Error, format!("invalid PID number \"{text}\" in \"{shown}\"")))?;
     process::kill(pid, number)
-        .map_err(|error| (Level::Alert, format!("kill({pid}, {number}) failed ({})", cause(&error.into()))))
+        .map_err(|error| (Level::Alert, format!("kill({pid}, {number}) failed ({})", cause(&error))))
 }

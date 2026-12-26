@@ -402,9 +402,11 @@ impl Connection {
             if most == 0 {
                 return wait(&mut self.deadline, Interest::Write);
             }
+            let asked;
             let result = if output.at < output.ready.len() {
                 let bytes = &output.ready[output.at..];
-                let result = self.stream.write(&bytes[..bytes.len().min(most)]);
+                asked = bytes.len().min(most);
+                let result = self.stream.write(&bytes[..asked]);
                 output.at += result.as_ref().map_or(0, |count| *count);
                 result
             } else {
@@ -416,8 +418,8 @@ impl Connection {
                             return Sent::Broken;
                         };
                         let mut at = from;
-                        let count = usize::try_from(to - from).unwrap_or(usize::MAX).min(most);
-                        let result = send_file(self.stream.fd(), file, &mut at, count);
+                        asked = usize::try_from(to - from).unwrap_or(usize::MAX).min(most);
+                        let result = send_file(self.stream.fd(), file, &mut at, asked);
                         output.moved(at);
                         match result {
                             Ok(0) => {
@@ -442,6 +444,10 @@ impl Connection {
                 Ok(count) => {
                     x.sent += count as u64;
                     left -= count;
+                    // The system took what it had room for.
+                    if count < asked {
+                        return wait(&mut self.deadline, Interest::Write);
+                    }
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
