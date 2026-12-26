@@ -202,11 +202,26 @@ pub fn reset_on_close(fd: BorrowedFd<'_>) -> io::Result<()> {
     set_bytes(fd, level, option, linger.as_flattened())
 }
 
-/// Set an option by its numbers, which the caller takes from the system's own
-/// headers, to a value of any length.
+/// The options whose value can be longer than four bytes and holds no address: IP_OPTIONS,
+/// SO_LINGER, and SO_BINDTODEVICE of ip(7) and socket(7), and the first two of ip(4) and
+/// setsockopt(2) on FreeBSD and macOS.
+const PLAIN: &[(i32, i32)] = if cfg!(any(target_os = "linux", target_os = "breenix")) {
+    &[(0, 4), (1, 13), (1, 25)]
+} else {
+    &[(0, 1), (0xffff, 0x80)]
+};
+/// The length of an integer. An address is longer on every system that this crate knows.
+const SHORT: usize = 4;
+
+/// Set an option by its numbers, which the caller takes from the system's own headers. The value
+/// has at most four bytes, unless the option is in `PLAIN`: the kernel follows an address in the
+/// value of some others, such as SO_ATTACH_FILTER of Linux, wherever it leads.
 pub fn set_bytes(fd: BorrowedFd<'_>, level: i32, option: i32, value: &[u8]) -> io::Result<()> {
-    let len = u32::try_from(value.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
-    // SAFETY: the kernel reads the live value, within the length given.
+    let is_known = value.len() <= SHORT || PLAIN.contains(&(level, option));
+    let len = u32::try_from(value.len()).ok().filter(|_| is_known);
+    let len = len.ok_or(io::ErrorKind::InvalidInput)?;
+    // SAFETY: the kernel reads the live value, within the length given, and by the check above
+    // the value holds no address.
     checked(unsafe { setsockopt(fd.as_raw_fd(), level, option, value.as_ptr().cast(), len) })
 }
 
@@ -303,7 +318,7 @@ pub fn ahead_of_urgent(fd: BorrowedFd<'_>) -> io::Result<bool> {
             read: *mut [u32; 32],
             write: *mut [u32; 32],
             except: *mut [u32; 32],
-            time: *const [i64; 2],
+            time: *mut [i64; 2],
         ) -> i32;
         #[cfg(target_os = "linux")]
         fn ioctl(fd: i32, request: usize, ...) -> i32;
@@ -321,15 +336,15 @@ pub fn ahead_of_urgent(fd: BorrowedFd<'_>) -> io::Result<bool> {
         return Ok(false);
     };
     *word = bit;
-    // SAFETY: the call reads the time of zero, and reads and writes the set, whose size is
-    // that of an fd_set. The number is below its number of bits. Std has no select.
+    // SAFETY: the set has the size of an fd_set, and the number is below its number of bits.
+    // The time is ours to write too: Linux puts what is left of it there. Std has no select.
     let count = unsafe {
         select(
             number + 1,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
             &mut set,
-            &[0; 2],
+            &mut [0; 2],
         )
     };
     checked(count)?;

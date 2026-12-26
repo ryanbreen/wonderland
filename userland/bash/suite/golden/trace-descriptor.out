@@ -19,3 +19,9 @@ hi
 bash: line 1: BASH_XTRACEFD: 77: invalid value for trace file descriptor
 0
 = 0
+bash: line 1: BASH_XTRACEFD: 8: cannot open as FILE
+0
+= 0
+s: line 1: BASH_XTRACEFD: 255: cannot open as FILE
+on
+= 0

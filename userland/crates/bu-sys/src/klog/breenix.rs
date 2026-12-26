@@ -32,13 +32,13 @@ const GETAFFINITY: u64 = SETAFFINITY + 1;
 
 /// syslog(2). Only the read actions 2 to 4 dereference the buffer, and mod.rs
 /// passes them `len == buf.len()`. The others ignore the pointer.
-pub fn syslog(action: u64, buf: &mut [u8], len: usize) -> Result<usize> {
+pub fn syslog(action: i32, buf: &mut [u8], len: usize) -> Result<usize> {
     if matches!(action, 2..=4) && len > buf.len() {
         return Err(ErrorKind::InvalidInput.into());
     }
     // SAFETY: a read action writes at most len bytes, which the check above
     // keeps within the exclusive slice; other actions ignore the pointer.
-    result(unsafe { syscall3(SYSLOG, action, buf.as_mut_ptr() as u64, len as u64) })
+    result(unsafe { syscall3(SYSLOG, action as u64, buf.as_mut_ptr() as u64, len as u64) })
         .map(|n| n as usize)
 }
 
@@ -212,7 +212,7 @@ pub fn set_zone(_: i32) -> Result<()> {
 /// Read the rate the userspace realtime fast path consumes, independently of
 /// the parameters adjtimex returns. Only this one atomic is sampled.
 pub fn published_rate() -> Result<i64> {
-    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::atomic::{fence, AtomicI64, Ordering};
     extern "C" {
         fn getauxval(kind: u64) -> u64;
     }
@@ -224,5 +224,8 @@ pub fn published_rate() -> Result<i64> {
     // SAFETY: the kernel maps AT_BREENIX_CLOCK read-only for the process
     // lifetime; the rate is its eighth aligned word (libbreenix clock_page.rs).
     let rate = unsafe { &*(address as *const AtomicI64).add(7) };
-    Ok(rate.load(Ordering::Acquire))
+    // Only a Relaxed load may read memory that this process cannot write.
+    let rate = rate.load(Ordering::Relaxed);
+    fence(Ordering::Acquire);
+    Ok(rate)
 }
