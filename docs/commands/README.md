@@ -515,7 +515,7 @@ Processes and memory.
 - [`pgrep`](pgrep.md): List process IDs matching a name or other criteria
 - [`pidwait`](pidwait.md): Wait for processes selected by name or ID
 - [`pkill`](pkill.md): Signal processes selected by name and attributes
-- [`pmap`](pmap.md): Inspect the memory mappings of processes
+- [`pmap`](pmap.md): List the memory mappings of processes
 - [`ps`](ps.md): Show a snapshot of processes and threads
 - [`pwdx`](pwdx.md): Show the working directories of running processes
 - [`skill`](skill.md): Signal selected processes
