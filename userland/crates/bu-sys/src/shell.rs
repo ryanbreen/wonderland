@@ -7,7 +7,7 @@
 use super::os;
 use super::{flag_word, FlagWord, Signal, SignalSet};
 use std::{
-    ffi::{c_char, c_void, CStr, CString},
+    ffi::{c_char, CStr, CString},
     io,
     os::{
         fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
@@ -168,7 +168,7 @@ pub fn start(
         fn posix_spawn(
             pid: *mut i32,
             path: *const c_char,
-            actions: *const c_void,
+            actions: *const std::ffi::c_void,
             attributes: *const Record,
             args: *const *const c_char,
             env: *const *const c_char,

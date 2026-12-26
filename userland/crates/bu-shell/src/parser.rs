@@ -191,6 +191,16 @@ enum Needs {
     End,
 }
 
+/// Where a word is, for how the shell shows the `$'...'` in it.
+#[derive(Clone, Copy, PartialEq)]
+enum Strung {
+    No,
+    /// In an expansion that is in double quotes, at any depth.
+    Inside,
+    /// There, and in the word of `${x-...}`, where the quotes go.
+    Word,
+}
+
 struct Pending {
     delimiter: Bytes,
     quoted: bool,
@@ -225,6 +235,7 @@ pub struct Parser<'a> {
     respelled: Vec<(Range<usize>, Bytes)>,
     /// Whether this is the subscript of an expansion in double quotes.
     inside: bool,
+    strung: Strung,
     /// Whether this is in a word, and not at its start.
     inner: bool,
     /// Whether that word is a here-document, where `$'` has no meaning.
@@ -306,6 +317,7 @@ impl<'a> Parser<'a> {
             header: 0,
             respelled: Vec::new(),
             inside: false,
+            strung: Strung::No,
             inner: false,
             here: false,
             scanning: false,
@@ -2341,12 +2353,15 @@ impl<'a> Parser<'a> {
             }
             Some(b'{') => {
                 self.skip(2);
-                let outer = self.empties;
-                if outer == Empties::Outer {
+                let outer = (self.empties, self.strung);
+                if self.empties == Empties::Outer {
                     self.empties = Empties::Vanish;
                 }
+                if quoted || self.strung != Strung::No {
+                    self.strung = Strung::Inside;
+                }
                 let part = self.braced(mode);
-                self.empties = outer;
+                (self.empties, self.strung) = outer;
                 part?
             }
             Some(b'(') => {
@@ -2484,6 +2499,7 @@ impl<'a> Parser<'a> {
         let flags = (self.inner, self.here, self.exact);
         let more = (self.again, self.hides, self.replaces, self.dialect);
         let empties = std::mem::replace(&mut self.empties, Empties::Stay);
+        let strung = std::mem::replace(&mut self.strung, Strung::No);
         (self.inner, self.here, self.exact) = (false, false, false);
         if std::mem::take(&mut self.again) {
             // The level counts for these when they run.
@@ -2496,7 +2512,7 @@ impl<'a> Parser<'a> {
         self.pending = pending;
         (self.inner, self.here, self.exact) = flags;
         (self.again, self.hides, self.replaces, self.dialect) = more;
-        self.empties = empties;
+        (self.empties, self.strung) = (empties, strung);
         list.inspect_err(|error| {
             let start = &b"command substitution: "[..];
             let message = [start, &error.message].concat();
@@ -2715,6 +2731,9 @@ impl<'a> Parser<'a> {
             b'-' | b'=' | b'?' | b'+' => {
                 self.skip(1 + usize::from(colon));
                 let begins = self.input.pos;
+                if self.strung == Strung::Inside {
+                    self.strung = Strung::Word;
+                }
                 let mut word = self.word(match mode {
                     // The word is the message, whose quotes go.
                     _ if action == b'?' && self.dialect.hiding => Mode::Brace,
@@ -2994,11 +3013,16 @@ impl<'a> Parser<'a> {
     fn shown_quoted(&mut self, mode: Mode) -> Parsed<Bytes> {
         let start = self.input.pos - 2;
         let text = self.ansi_quoted()?;
-        let bare = mode == Mode::QuotedBrace;
-        let plain = |b: &u8| !b"\"'`\\${}[]:".contains(b);
+        let nested = mode == Mode::Brace && self.strung == Strung::Word;
+        let bare = nested || mode == Mode::QuotedBrace;
+        // The reference shows all text so, but some then has another meaning.
+        let plain = |b: &u8| match nested {
+            true => is_plain(*b),
+            false => !b"\"'`\\${}[]:".contains(b),
+        };
         if bare && text.iter().all(plain) {
             self.respell(start, self.input.pos, text.clone());
-        } else if !bare && !self.inside {
+        } else if mode != Mode::QuotedBrace && !self.inside {
             let quoted = crate::quote::single(&text);
             self.respell(start, self.input.pos, quoted);
         }
