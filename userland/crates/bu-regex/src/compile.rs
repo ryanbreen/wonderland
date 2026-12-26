@@ -122,6 +122,8 @@ fn class(name: &[u8]) -> Result<Class> {
 }
 
 const PENDING: u32 = u32::MAX;
+/// Set in the group of a `Reset` while its code is a copy.
+const COPIED: u32 = 1 << 31;
 const DUP_MAX: u32 = 32767;
 const MAX_INSTS: usize = 1 << 18;
 
@@ -451,8 +453,8 @@ impl Parser<'_> {
         Ok((lo, hi))
     }
 
-    /// Copy the code in [s, e) to the end of the program. Measured: a round of a group in
-    /// a copy counts, even if it need not be and has no text.
+    /// Copy the code in [s, e) to the end of the program. The end of `parse` says what
+    /// becomes of a `Reset` in a copy.
     fn copy(&mut self, s: u32, e: u32) -> Result<()> {
         let base = self.len();
         for k in s..e {
@@ -464,8 +466,8 @@ impl Parser<'_> {
                     t
                 }
             });
-            if let Inst::Reset(n) = inst {
-                inst = Inst::Save(2 * n + 1);
+            if let Inst::Reset(n) = &mut inst {
+                *n |= COPIED;
             }
             self.emit(inst)?;
         }
@@ -932,10 +934,19 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
     parser.prog.nsub = parser.groups as usize;
     let slots = 2 * (parser.groups + 1);
     for inst in &mut parser.prog.insts {
-        if let Inst::Save(k) = inst {
-            if *k >= PENDING - parser.prog.rounds {
+        match inst {
+            Inst::Save(k) if *k >= PENDING - parser.prog.rounds => {
                 *k = slots + (PENDING - 1 - *k);
             }
+            // Measured: a round in a copy counts, even if it need not be and has no text,
+            // unless a back-reference asks for the text.
+            Inst::Reset(n) if *n & COPIED != 0 => {
+                *n &= !COPIED;
+                if !parser.prog.backrefs {
+                    *inst = Inst::Save(2 * *n + 1);
+                }
+            }
+            _ => {}
         }
     }
     Ok(parser.prog)

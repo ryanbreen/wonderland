@@ -167,7 +167,8 @@ fn scan_matches(
         let line = &block[range.clone()];
         let mut from = 0;
         let mut hit = false;
-        while let Some(span) = re.find(line, from)? {
+        let mut pending = Default::default();
+        while let Some(span) = re.find(line, from, &mut pending)? {
             if !hit && printer.opts.number {
                 *number += newlines(&block[counted..range.start]) + 1;
                 counted = pos;
@@ -717,7 +718,11 @@ Try 'grep --help' for more information."
     if o.list != Some(false)
         && (o.max == Some(0)
             || !o.invert && o.patterns.is_empty()
-            || o.invert && !o.exact && !o.word && o.patterns.iter().all(Vec::is_empty))
+            || o.invert
+                && !o.exact
+                && !o.word
+                && !o.patterns.is_empty()
+                && o.patterns.iter().all(Vec::is_empty))
     {
         return ExitCode::FAILURE;
     }

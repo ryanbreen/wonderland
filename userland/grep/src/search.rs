@@ -212,6 +212,10 @@ pub enum Lines<'a> {
     },
 }
 
+/// The next match of the texts and that of the expression of `Lines::Many` in a line, once
+/// each is known. The inner one is none if there are no more.
+pub type Pending = [Option<Option<Range<usize>>>; 2];
+
 impl Lines<'_> {
     /// The first line of BLOCK with a match, without its LF. FROM is where a line starts.
     pub fn line(&self, block: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
@@ -246,14 +250,36 @@ impl Lines<'_> {
         }
     }
 
-    pub fn find(&self, line: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
+    /// The next match in LINE at FROM or later. PENDING is for the later calls for this line,
+    /// so that a side without a match does not read the rest of it again for each of them.
+    pub fn find(
+        &self,
+        line: &[u8],
+        from: usize,
+        pending: &mut Pending,
+    ) -> io::Result<Option<Range<usize>>> {
         match self {
             Self::Texts(s) => Ok(s.literals.find(line, from, s.word, s.exact)),
             Self::Many(s, re, _) => {
-                let text = s.literals.find(line, from, s.word, s.exact);
-                let other = re.find_at_bytes(line, from).map_err(io::Error::other)?;
-                let both = [text, other].into_iter().flatten();
-                Ok(both.max_by_key(|r| (std::cmp::Reverse(r.start), r.end)))
+                let [text, other] = pending;
+                let over = |known: &Option<Option<Range<usize>>>| match known {
+                    Some(found) => found.as_ref().is_some_and(|r| r.start < from),
+                    None => true,
+                };
+                if over(text) {
+                    *text = Some(s.literals.find(line, from, s.word, s.exact));
+                }
+                if over(other) {
+                    // A text can end inside a character.
+                    let places = from..=line.len();
+                    let from = places.into_iter().find(|&i| s.charset.is_boundary(line, i));
+                    let from = from.unwrap_or(line.len());
+                    *other = Some(re.find_at_bytes(line, from).map_err(io::Error::other)?);
+                }
+                let both = [text, other].into_iter().flatten().flatten();
+                Ok(both
+                    .max_by_key(|r| (std::cmp::Reverse(r.start), r.end))
+                    .cloned())
             }
             Self::Expression { perl: Some(re), .. } => {
                 re.find_at_bytes(line, from).map_err(io::Error::other)
@@ -485,6 +511,10 @@ impl Search {
             }
             starts.finish();
         }
+        // An empty text is everywhere, also after the last line of a block.
+        if texts.iter().any(|text| text.is_empty()) {
+            prefixes = None;
+        }
         if !arms.is_empty() {
             regex.push(Pattern::Posix(
                 bu_regex::Regex::union(arms, o.word, o.exact).map_err(diagnostic)?,
@@ -530,8 +560,9 @@ impl Search {
         starts: Option<&Starts>,
     ) -> Result<Option<Range<usize>>, bu_regex::Error> {
         if let Some(starts) = starts {
-            // The questions asked. Where they are many, one search for all is faster.
-            let (mut asked, mut over) = (0, false);
+            // The bytes read to answer questions. Where they are many, one search for all
+            // is faster.
+            let (mut read, mut over) = (0, false);
             let first = from;
             let mut line = from..from;
             let found = starts.set.visit(block, from, |at, state| {
@@ -543,20 +574,21 @@ impl Search {
                 }
                 let text = &block[line.clone()];
                 let owners = &starts.owners[&state];
-                asked += owners.len();
-                over = asked > 1000 + 2 * (at - first);
-                if over {
-                    return Ok(true);
-                }
                 for owner in owners {
-                    let hit = match owner {
+                    over = read > 1000 + 4 * (at - first);
+                    if over {
+                        return Ok(true);
+                    }
+                    let (hit, count) = match owner {
                         Some(i) => starts.patterns[*i].starts_at(text, at - line.start)?,
-                        None if !self.word && !self.exact => true,
+                        None if !self.word && !self.exact => (true, 0),
                         None => {
                             let all = &self.literals;
-                            all.find(text, 0, self.word, self.exact).is_some()
+                            let found = all.find(text, 0, self.word, self.exact);
+                            (found.is_some(), text.len())
                         }
                     };
+                    read += 1 + count;
                     if hit {
                         return Ok(true);
                     }
@@ -639,5 +671,40 @@ impl Search {
             }
         }
         Ok(spans)
+    }
+}
+
+#[test]
+fn a_long_line_is_not_read_again_from_each_place() {
+    let words = |tail: &str, last: &str| {
+        let words = (0..16).map(|i| format!("word{i}{tail}"));
+        words.chain([last.to_owned()]).collect::<Vec<_>>()
+    };
+    let start = std::time::Instant::now();
+    for (patterns, word, piece, matches) in [
+        (words("", "a.*z"), false, "a", 0),
+        (words(".*q", "a.*z"), false, "a", 0),
+        (words(".*q", "ab"), true, "xab ", 0),
+        (words("", "[0-9]+"), false, "1,", 45_000),
+    ] {
+        let options = Options {
+            mode: 'E',
+            charset: Charset::Utf8,
+            patterns: patterns.into_iter().map(String::into_bytes).collect(),
+            word,
+            ..Default::default()
+        };
+        let search = Search::new(&options).unwrap();
+        let lines = search.lines().unwrap();
+        let block = piece.repeat(90_000 / piece.len()) + "\n";
+        let line = lines.line(block.as_bytes(), 0).unwrap();
+        assert_eq!(line.is_some(), matches != 0);
+        let (mut from, mut count, mut pending) = (0, 0, Pending::default());
+        while let Some(span) = lines.find(block.as_bytes(), from, &mut pending).unwrap() {
+            from = span.end;
+            count += 1;
+        }
+        assert_eq!(count, matches);
+        assert!(start.elapsed().as_secs() < 10, "{piece}");
     }
 }

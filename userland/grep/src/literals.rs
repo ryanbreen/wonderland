@@ -325,13 +325,26 @@ impl Set {
                     literal,
                     ..
                 } = self.states[next as usize];
-                if literal && test(self.start(block, pos, depth as usize), next)? {
-                    return Ok(true);
+                if literal {
+                    let start = self.start(block, pos, depth as usize);
+                    if self.whole(block, start..pos, depth) && test(start, next)? {
+                        return Ok(true);
+                    }
                 }
                 next = output;
             }
         }
         Ok(false)
+    }
+
+    /// Whether SPAN, where a text of DEPTH was found, starts where a character does.
+    fn whole(&self, text: &[u8], span: Range<usize>, depth: u32) -> bool {
+        if self.broken {
+            // The last of its bytes can be a part of a character here.
+            self.charset.is_boundary(text, span.start) && self.is(&text[span])
+        } else {
+            depth > 0 || self.charset.is_boundary(text, span.start)
+        }
     }
 
     /// The longest text that ends in STATE at END and stands where it may, with the
@@ -348,12 +361,7 @@ impl Set {
                 continue;
             }
             let start = self.start(text, end, state.depth as usize);
-            let whole = if self.broken {
-                // The last of its bytes can be a part of a character here.
-                self.charset.is_boundary(text, start) && self.is(&text[start..end])
-            } else {
-                state.depth > 0 || self.charset.is_boundary(text, start)
-            };
+            let whole = self.whole(text, start..end, state.depth);
             if whole && !(word && super::search::ends_word(self.charset, &text[..start])) {
                 return Some((start, state.depth));
             }

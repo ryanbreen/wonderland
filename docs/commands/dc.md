@@ -20,7 +20,7 @@ dc -e '3 4 + 2 * p'
 dc [OPTION]... [FILE]...
 ```
 
-Push numbers before operators. The example prints 14. Use +, `-`, \*, /, and ^ for arithmetic and v for a square root. p prints the top, f the whole stack, and q quits. At a terminal, `Ctrl-C` stops the macros of a line, and at the prompt it ends dc.
+Push numbers before operators. The example prints 14. Use +, `-`, \*, /, and ^ for arithmetic and v for a square root. p prints the top, f the whole stack, and q quits. At a terminal, `Ctrl-C` stops the macros of a line, and at the prompt it ends dc. One long calculation goes on to its end, as in the original.
 
 Use k for precision and i and o for input and output bases. Store with s followed by a register letter and retrieve with l and the letter. Enclose commands in brackets and run them with x.
 

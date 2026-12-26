@@ -99,13 +99,16 @@ impl Union {
         self.regex.is_match_bytes(text)
     }
 
-    /// Whether a match starts at AT.
-    pub fn starts_at(&self, text: &[u8], at: usize) -> Result<bool, Error> {
+    /// Whether a match starts at AT, and how many bytes were read to tell.
+    pub fn starts_at(&self, text: &[u8], at: usize) -> Result<(bool, usize), Error> {
         if let Some(answer) = self.regex.ask(|scanner, p| scanner.starts(p, text, at)) {
             return Ok(answer);
         }
         let found = self.find_at_bytes(text, at)?;
-        Ok(found.is_some_and(|found| found.start == at))
+        Ok((
+            found.is_some_and(|found| found.start == at),
+            text.len() - at,
+        ))
     }
 
     pub fn find_in_chunk(

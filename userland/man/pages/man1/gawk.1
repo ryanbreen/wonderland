@@ -218,7 +218,7 @@ digits as PREC asks for. The original has binary fractions, so that 0.1 + 0.2 ==
 true here and not there, and digits past the precision differ. PREC takes a number and no
 name such as "quad", and ROUNDMODE changes nothing. sqrt(), exp(), log(), sin(), cos(),
 atan2(), and a power that is a fraction are as precise as without \-M, and what is too small
-or too large for a double is zero or infinity.
+or too large for a double is zero or infinity. So is a power with more than 10 million digits.
 .PP
 The flag \(aq groups digits in one way with and without \-M. Under \-M, the original
 puts marks between the spaces and zeros that fill a width in %d too, leaves out marks

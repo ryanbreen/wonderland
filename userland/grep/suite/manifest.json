@@ -959,6 +959,10 @@
     {"id": "fold-odd-letters", "argv": ["-noi", "-e", "ß", "-e", "å", "-e", "k", "-e", "σ", "-e", "ω", "-e", "θ"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "fold-class", "argv": ["-ni", "^[[:upper:]]$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
     {"id": "invert-empty-among-others", "argv": ["-vc", "-e", "b", "-e", ""], "source": "gnu"},
-    {"id": "many-patterns", "argv": ["-noi", "-f", "list"], "source": "gnu", "fixture": "many-patterns", "env": {"LC_ALL": "C.UTF-8"}}
+    {"id": "many-patterns", "argv": ["-noi", "-f", "list"], "source": "gnu", "fixture": "many-patterns", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "invert-no-patterns", "argv": ["-vn", "-f", "/dev/null"], "source": "gnu"},
+    {"id": "blank-in-a-long-list", "argv": ["-n", "-f", "list"], "source": "gnu", "fixture": "blank-list"},
+    {"id": "byte-and-class", "argv": ["-aEob", "-e", {"hex": "c3"}, "-e", "[x]"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "reference-after-an-empty-round", "argv": ["-En", "^(([^,]*)*,){2}\\2$"], "source": "gnu"}
   ]
 }

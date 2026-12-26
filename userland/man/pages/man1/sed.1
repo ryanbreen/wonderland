@@ -75,7 +75,8 @@ language, the original also takes that letter in the other case and with accents
 .PP
 A back-reference to a group that a repetition with a bound took from an empty text, as in
 ($)+\e1 or (b*){2}\e1, matches an empty text, as POSIX says. The original finds nothing
-for these, and does match (b*)+\e1.
+for these, and does match (b*)+\e1. A round without text right after one with text does not
+count, so \e2 is the last field in (([^,]*)*,){2}\e2. The original lets it be empty too.
 .PP
 In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above
 U+10FFFF. In the original each such sequence is one character.

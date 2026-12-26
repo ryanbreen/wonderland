@@ -29,7 +29,7 @@ Read the files in order, then standard input. Enter an expression to print its v
 
 `read()` takes one number from standard input, and the character that ends it. What is on the rest of the line is for the next `read()`. At the end of the input it gives 0.
 
-At a terminal, `Ctrl-C` stops the statements that run, and does not end bc.
+At a terminal, `Ctrl-C` stops the statements that run, and does not end bc. As in the original, a `read()` that waits stops with the next line, and one long calculation goes on to its end.
 
 ## Options
 

@@ -77,7 +77,7 @@ A range with an end outside ASCII, such as one from a-grave to u-umlaut, goes by
 
 An equivalence class such as \[\[=a=]] has its one character alone. In the locale of a language, the original also takes that letter in the other case and with accents.
 
-A back-reference to a group that a repetition with a bound took from an empty text, as in (\$)+\\1 or (b\*){2}\\1, matches an empty text, as POSIX says. The original finds nothing for these, and does match (b\*)+\\1.
+A back-reference to a group that a repetition with a bound took from an empty text, as in (\$)+\\1 or (b\*){2}\\1, matches an empty text, as POSIX says. The original finds nothing for these, and does match (b\*)+\\1. A round without text right after one with text does not count, so \\2 is the last field in ((\[^,]\*)\*,){2}\\2. The original lets it be empty too.
 
 In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above U+10FFFF. In the original each such sequence is one character.
 

@@ -9,7 +9,9 @@ const NONE: usize = usize::MAX;
 /// If the program has a `Reset`, the starts and the ends follow again, as they were when a
 /// group last closed with text in it. A round that does not count goes back to that, if its
 /// group had matched by then. All groups do, so one around it can start where it did at
-/// that time, as in GNU's programs.
+/// that time, as in GNU's programs. With back-references, that would be a wrong text to
+/// compare. There a round does not count only if the group's last one had text and ended
+/// at the same place, and the groups around it stay as they are.
 type Slots = Vec<usize>;
 
 #[cfg(test)]
@@ -65,8 +67,14 @@ fn mark(p: &Prog, inst: Inst, slots: &mut Slots, pos: usize, mut change: impl Fn
     }
     let closes = k % 2 == 1;
     let empty = closes && slots[k - 1] == pos;
-    if empty && matches!(inst, Inst::Reset(_)) && slots[kept + k] != NONE {
-        for i in 0..groups {
+    let last = slots[kept + k];
+    let (first, spare) = if p.backrefs {
+        (k - k % 2, last == pos && slots[kept + k - k % 2] != pos)
+    } else {
+        (0, last != NONE)
+    };
+    if empty && matches!(inst, Inst::Reset(_)) && spare {
+        for i in first..groups {
             let old = slots[kept + i];
             set(slots, i, old);
         }
@@ -110,6 +118,27 @@ fn a_repeated_group_keeps_its_last_text() {
             .map(|span| span.clone().map_or("", |span| &text[span]))
             .collect();
         assert_eq!(groups.join("|"), expected, "{pattern} {text}");
+    }
+}
+
+/// As Debian's grep -E has them, except that it takes an empty text for some of these too.
+#[test]
+fn a_reference_has_the_text_before_an_empty_round() {
+    for (pattern, text, matches) in [
+        (r"^(([^,]*)*,){2}\2$", "one,two,two", true),
+        (r"^(([^,]*)*,){2}\2$", "one,two,one", false),
+        (r"^(([^,]*)*,){1,2}\2$", "one,two,two", true),
+        (r"^(([^,]*)*,)+\2$", "one,two,two", true),
+        (r"^(([^,]*)+,){2}\2$", "one,two,two", true),
+        (r"^(([^,]*)*,){2}\2$", "one,,", true),
+        // The group around it starts where its own round does.
+        (r"^(([^,]*)*,)*\1$", "one,,,", true),
+        (r"^((a?)*b){2}\1$", "abbb", true),
+        (r"^(((a?)*b)*c){2}\3$", "abcabca", true),
+    ] {
+        let re = crate::Regex::new(pattern, crate::Options::default()).unwrap();
+        assert_eq!(re.is_match(text), Ok(matches), "{pattern} {text}");
+        assert_eq!(re.find(text).map(|m| m.is_some()), Ok(matches));
     }
 }
 

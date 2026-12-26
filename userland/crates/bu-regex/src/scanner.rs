@@ -651,14 +651,15 @@ impl Scanner {
         }
     }
 
-    /// Whether a match starts at AT.
-    pub(super) fn starts(&mut self, p: &Prog, text: &[u8], at: usize) -> Option<bool> {
+    /// Whether a match starts at AT, and how many bytes were read to tell.
+    pub(super) fn starts(&mut self, p: &Prog, text: &[u8], at: usize) -> Option<(bool, usize)> {
         let a = ready(&mut self.longest, p, &self.kinds, Starts::One)?;
         let entry = match at {
             0 => a.first,
             _ => a.later[a.class_before(p, text, at)],
         };
-        Some(Self::longest(a, p, text, at, entry)?.0.is_some())
+        let (end, reached) = Self::longest(a, p, text, at, entry)?;
+        Some((end.is_some(), reached - at))
     }
 
     /// The leftmost longest match at FROM or later. None if this takes too

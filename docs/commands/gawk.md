@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 229 and with **GNU Awk 5.4.2** in 1 of its [230 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 229 and with **GNU Awk 5.4.2** in 1 of its [231 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -150,7 +150,7 @@ A number in ENVIRON reaches a command as its text, where the original gives an e
 
 Under `-N` or `-P`, the value of `-v` can have the decimal mark of the locale, as an input field can. The original reads such a value only up to the mark.
 
-Under `-M`, whole numbers are exact, and a fraction is a decimal one with about as many digits as PREC asks for. The original has binary fractions, so that 0.1 + 0.2 == 0.3 is true here and not there, and digits past the precision differ. PREC takes a number and no name such as "quad", and ROUNDMODE changes nothing. `sqrt()`, `exp()`, `log()`, `sin()`, `cos()`, `atan2()`, and a power that is a fraction are as precise as without `-M`, and what is too small or too large for a double is zero or infinity.
+Under `-M`, whole numbers are exact, and a fraction is a decimal one with about as many digits as PREC asks for. The original has binary fractions, so that 0.1 + 0.2 == 0.3 is true here and not there, and digits past the precision differ. PREC takes a number and no name such as "quad", and ROUNDMODE changes nothing. `sqrt()`, `exp()`, `log()`, `sin()`, `cos()`, `atan2()`, and a power that is a fraction are as precise as without `-M`, and what is too small or too large for a double is zero or infinity. So is a power with more than 10 million digits.
 
 The flag ' groups digits in one way with and without `-M`. Under `-M`, the original puts marks between the spaces and zeros that fill a width in %d too, leaves out marks of more than one byte, and makes groups of three in %f and %g in every locale.
 

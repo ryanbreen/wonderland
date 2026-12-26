@@ -144,6 +144,17 @@ fn update(m: Math, x: f64, y: f64) -> Option<f64> {
     })
 }
 
+/// The most digits of an exact power under -M.
+const LONGEST: f64 = 10_000_000.;
+
+/// The common logarithm of the digits of N, taken as a whole number.
+fn length(n: &bu_num::Number) -> f64 {
+    let digits = n.to_string().replace(['-', '.'], "");
+    let digits = digits.trim_start_matches('0');
+    let lead = format!("0.{}", &digits[..digits.len().min(17)]);
+    lead.parse().map_or(0., f64::log10).max(-1.) + digits.len() as f64
+}
+
 /// The remainder has the sign of X. Whole numbers need no long division.
 #[inline]
 fn remainder(x: f64, y: f64) -> f64 {
@@ -477,13 +488,29 @@ impl Vm {
             Math::Mul => l.mul(&r, scale),
             Math::Div if !r.is_zero() => l.div(&r, scale).ok()?,
             Math::Rem if !r.is_zero() => l.rem(&r, 0).ok()?,
-            // A whole number to a whole power is exact, whatever its length.
-            Math::Pow
-                if y.fract() == 0.
-                    && (y.abs() <= 100_000.
-                        || l.scale() == 0 && y * a.num().abs().log10() < 100_000_000.) =>
-            {
-                l.pow(y as i64, scale).ok()?
+            Math::Pow => {
+                // A double cannot tell whether a large exponent is odd.
+                let whole = r.scale() == 0;
+                let odd = whole && !r.rem(&2.into(), 0).ok()?.is_zero();
+                let one = bu_num::Number::from(1);
+                if whole && (l == one || l.add(&one).is_zero()) {
+                    if odd {
+                        l
+                    } else {
+                        one
+                    }
+                } else if y.fract() == 0.
+                    && length(&l) * y.abs() <= LONGEST
+                    // A power below that is zero at any scale, as a double is.
+                    && y >= -100_000.
+                    && (l.scale() == 0 || y <= 100_000.)
+                {
+                    l.pow(y as i64, scale).ok()?
+                } else if odd && l.is_negative() {
+                    return Some(Num(-a.num().abs().powf(y)));
+                } else {
+                    return None;
+                }
             }
             _ => return None,
         };

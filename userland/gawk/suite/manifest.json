@@ -660,6 +660,7 @@
     {"id": "alternate-fraction", "argv": ["BEGIN { printf \"%#X %#x %#o %#5x|%-#5x|%#05x %#.3x %#.0x [%.0x] %#x %#.0o\\n\", .1, -.1, .5, .5, .5, .5, .5, .5, .5, 0, 0 }"], "source": "gnu"},
     {"id": "constant-zero-divisors", "argv": ["BEGIN { print 1 / 0\nprint 5 % -0\nprint 1 / (0)\nf(; }"], "source": "gnu"},
     {"id": "zero-in-parentheses", "argv": ["BEGIN { print (0) ? 1 / (0) : 2; print (1) % (0) }"], "source": "gnu"},
-    {"id": "bignum-long-power", "argv": ["-M", "BEGIN { x = 5^4^3^2; print length(x), x % 1000007; print 1^10000000000, (-1)^10000000001 }"], "source": "gnu"}
+    {"id": "bignum-long-power", "argv": ["-M", "BEGIN { x = 5^4^3^2; print length(x), x % 1000007; print 1^10000000000, (-1)^10000000001 }"], "source": "gnu"},
+    {"id": "bignum-large-exponents", "argv": ["-M", "BEGIN { n = 10^20; print (-1)^n, (-1)^(n + 1), (-1)^-(n + 1), (-2)^(n + 1), 10^(-1000000000) }"], "source": "gnu"}
   ]
 }
