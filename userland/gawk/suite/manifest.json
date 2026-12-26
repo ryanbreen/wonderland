@@ -652,6 +652,19 @@
     {"id": "namespace-reserved", "argv": ["BEGIN { print report::length }"], "source": "gnu"},
     {"id": "environment-copied-path", "argv": ["BEGIN { ENVIRON[\"X\"] = ENVIRON[\"AWKPATH\"]; system(\"echo $X\") }"], "source": "gnu"},
     {"id": "read-is-scalar", "argv": ["BEGIN { x; print typeof(x); y = x; x[1] = 1 }"], "source": "gnu"},
-    {"id": "read-is-scalar-lint", "argv": ["--lint", "BEGIN { y = x; z = y; w = x; x[1] = 1 }"], "source": "gnu"}
+    {"id": "read-is-scalar-lint", "argv": ["--lint", "BEGIN { y = x; z = y; w = x; x[1] = 1 }"], "source": "gnu"},
+    {"id": "empty-separator-posix", "argv": ["--posix", "BEGIN { FS = \"\" }\n{ print NF, $1; $0 = \"c\\nd\"; print NF, split($0, a), split($0, a, //), split($0, a, \"\") }"], "source": "gnu"},
+    {"id": "empty-separator-paragraphs", "argv": ["--traditional", "BEGIN { RS = \"\"; FS = \"\" }\n{ print NF \": \" $1 }"], "source": "gnu"},
+    {"id": "split-by-nothing", "argv": ["BEGIN { n = split(\"abc\", a, //, s); print n, a[1], a[3], length(s) }"], "source": "gnu"},
+    {"id": "match-an-earlier-round", "argv": ["BEGIN { match(\"k=1,b\", /(([a-z]+)(=([0-9]+))?,?)*$/, m); print m[2], m[4]; match(\"bcb\", /(b(c?))*/, m); print (2 in m), \"[\" m[2] \"]\" }"], "source": "gnu"},
+    {"id": "alternate-fraction", "argv": ["BEGIN { printf \"%#X %#x %#o %#5x|%-#5x|%#05x %#.3x %#.0x [%.0x] %#x %#.0o\\n\", .1, -.1, .5, .5, .5, .5, .5, .5, .5, 0, 0 }"], "source": "gnu"},
+    {"id": "constant-zero-divisors", "argv": ["BEGIN { print 1 / 0\nprint 5 % -0\nprint 1 / (0)\nf(; }"], "source": "gnu"},
+    {"id": "zero-in-parentheses", "argv": ["BEGIN { print (0) ? 1 / (0) : 2; print (1) % (0) }"], "source": "gnu"},
+    {"id": "bignum-long-power", "argv": ["-M", "BEGIN { x = 5^4^3^2; print length(x), x % 1000007; print 1^10000000000, (-1)^10000000001 }"], "source": "gnu"},
+    {"id": "bignum-large-exponents", "argv": ["-M", "BEGIN { n = 10^20; print (-1)^n, (-1)^(n + 1), (-1)^-(n + 1), (-2)^(n + 1), 10^(-1000000000) }"], "source": "gnu"},
+    {"id": "bignum-power-sizes", "argv": ["-M", "{ print (-1)^$1, 2^$2, ($3^-100000 > 1), ($3^100000 < 1), $4^$5, $5^-$4 }"], "source": "gnu"},
+    {"id": "bignum-power-precision", "argv": ["-M", "BEGIN { PREC = 100000; print (2^(-100001) * 10^30104 > 1) }"], "source": "gnu"},
+    {"id": "bignum-small-fractions", "argv": ["-M", "BEGIN { x = 1e-30 * 1e-5; print x, x / 3, 1 / 2^100, x % 1, !x; y = 2^-2000; print y, !y, (y > 0), -y; printf \"%.3e %d %.3g\\n\", y, y, 2^-1070; for (e = 1; 1 + e > 1; e /= 2) n++; print (n < 100) }"], "source": "gnu"},
+    {"id": "bignum-precision-names", "argv": ["-M", "-v", "PREC=foo", "BEGIN { print 1 / 3; PREC = \"Quad\"; printf \"%.33f\\n\", 1 / 3; PREC = 0; printf \"%.33f\\n\", 1 / 3; PREC = \"0x64\"; PREC = -1; PREC = \"100x\"; printf \"%.30f %s\\n\", 1 / 3, PREC }"], "source": "gnu"}
   ]
 }

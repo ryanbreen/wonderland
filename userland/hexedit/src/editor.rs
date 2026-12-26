@@ -230,10 +230,17 @@ impl Editor {
         Ok(())
     }
     pub(super) fn search(&self, needle: Vec<u8>, reverse: bool) -> Search {
+        // A search backward goes to the last byte of a match, so that the next one
+        // finds another.
+        let length = needle.len() as u64;
         Search {
             needle,
             reverse,
-            at: if reverse { self.pos } else { self.pos + 1 },
+            at: if reverse {
+                (self.pos + 1).saturating_sub(length)
+            } else {
+                self.pos + 1
+            },
         }
     }
     /// Look at the next positions, and move to a match.
@@ -260,7 +267,8 @@ impl Editor {
             windows.position(|s| s == search.needle)
         };
         if let Some(n) = found {
-            self.seek(from + n as u64);
+            let last = if search.reverse { overlap } else { 0 };
+            self.seek(from + (n + last) as u64);
             return Ok(Progress::Found);
         }
         let last = if search.reverse {

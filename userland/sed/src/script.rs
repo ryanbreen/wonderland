@@ -586,7 +586,8 @@ impl Parser<'_> {
         if self.config.posix && "eFQRTWvz".contains(c) {
             return Err(unknown);
         }
-        if end.is_some() && "qQ".contains(c) {
+        let single = if self.config.posix { "q=ailr" } else { "qQ" };
+        if end.is_some() && single.contains(c) {
             return Err("command only uses one address".into());
         }
         if c == ':' && start.is_some() {

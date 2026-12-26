@@ -187,10 +187,6 @@ impl<W: Write> Output<'_, W> {
 
     pub fn row(&mut self, row: &Row, selected: bool) -> io::Result<()> {
         let o = self.opts;
-        if o.only && !o.invert && (!selected || row.hits.is_empty()) {
-            self.previous = row.line;
-            return Ok(());
-        }
         // For -o only the emitted spans need to be valid text.
         let check = o.binary != Binary::Text && o.charset == Charset::Utf8;
         if !o.only && check && std::str::from_utf8(&row.bytes).is_err() {

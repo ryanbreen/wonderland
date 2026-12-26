@@ -356,6 +356,8 @@ struct Parser<'a> {
     space: bool,
     depth: usize,
     action: &'static str,
+    /// Each division by a constant zero, as an error to print.
+    zeros: Vec<String>,
 }
 
 impl<'a> Parser<'a> {
@@ -944,6 +946,13 @@ impl<'a> Parser<'a> {
                         },
                         printing,
                     )?;
+                    // Parentheses leave this to the run, which may never come here.
+                    if matches!(op, "/" | "%") && !grouped && zero(&right) {
+                        let which = if op == "%" { " in `%'" } else { "" };
+                        let place = self.cfg.place(self.spot().line);
+                        self.zeros
+                            .push(format!("{place}: error: division by zero attempted{which}"));
+                    }
                     // As in x && y = 1, where only y can be assigned to.
                     let assigned = matches!(
                         self.tok,
@@ -1626,9 +1635,15 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
         depth: 0,
         action: "",
         space: false,
+        zeros: Vec::new(),
     };
     p.scan(source);
-    let mut program = p.program().map_err(|err| complaint(cfg, &p, &err))?;
+    let parsed = p.program().map_err(|err| complaint(cfg, &p, &err));
+    let mut errors = std::mem::take(&mut p.zeros);
+    let parsed = parsed.map_err(|err| errors.push(err));
+    let Some(mut program) = parsed.ok().filter(|_| errors.is_empty()) else {
+        return Err(errors.join(&format!("\n{}: ", cfg.name())));
+    };
     program.comments = comments.take().into_iter().collect();
     if !keep || cfg.profile.is_none() {
         uncalled(cfg, &program)?;
@@ -1637,6 +1652,14 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
         check(cfg, &program)?;
     }
     Ok(program)
+}
+
+fn zero(e: &Expr) -> bool {
+    match e {
+        Expr::Num(n) => n.parse() == Ok(0.),
+        Expr::Unary(op, e) => op == "-" && zero(e),
+        _ => false,
+    }
 }
 
 /// The bit for `length' among the words already warned about.
@@ -1692,15 +1715,8 @@ fn uncalled(cfg: &Config, program: &Program) -> Parsed<()> {
 /// Look for mistakes that only the whole program shows.
 fn check(cfg: &Config, program: &Program) -> Parsed<()> {
     let mut found = None;
-    let zero = |e: &Expr| matches!(e, Expr::Num(n) if n.parse() == Ok(0.));
     let mut look = |local: &[String], e: &Expr, line| {
         let message = match e {
-            Expr::Binary(op, _, b)
-                if matches!(op.as_str(), "/" | "%") && zero(b) =>
-            {
-                let which = if op == "%" { " in `%'" } else { "" };
-                format!("error: division by zero attempted{which}")
-            }
             Expr::Var(id) if program.functions.contains_key(id) && !local.contains(id) => format!(
                 "error: function `{id}' called with space between name and `(',\nor used as a variable or an array"
             ),

@@ -31,8 +31,8 @@ IN PLACE.
 Use quoted CSV fields with -k. Select byte positions in strings with -b.
 .TP
 .B \-M, \-n
-Use large integers or allow octal and hexadecimal input. -M does not
-guarantee arbitrary precision for fractions.
+Use large integers or allow octal and hexadecimal input. Fractions under -M are not
+those of the original: see LIMITS.
 With \-n, octal and hexadecimal input keeps its spelling when it is printed.
 .TP
 .B \-P, \-\-posix, \-c, \-S
@@ -213,6 +213,29 @@ empty value.
 Under \-N or \-P, the value of \-v can have the decimal mark of the locale, as an
 input field can. The original reads such a value only up to the mark.
 .PP
+Under \-M, whole numbers are exact, and a fraction is a decimal one. It has about as many digits
+as PREC asks for after the point, or after the zeros there if it is less than one. The original
+has binary fractions, so that 0.1 + 0.2 == 0.3 is true here and not there, 2^\-300 * 2^300 == 1
+is true there and not here, and digits past the precision differ. A number keeps the digits
+it is written with, also past PREC: (\-1)^100000000000000000001.0 is \-1 here, and 1 there.
+.PP
+PREC takes a number of bits, of which 100,000 count at most, or one of the names half, single,
+double, quad, and oct. Anything else, such as 0, gets a warning and leaves the precision as it
+was. ROUNDMODE changes nothing. sqrt(), exp(), log(), sin(), cos(), atan2(), a power to a
+fraction, and a number written with an exponent, such as 1e\-400, are as precise as without \-M,
+and what is too small or too large for a double is zero or infinity there. A power with more
+than 10 million digits is infinity, and what has more than 10 million zeros after its point
+is zero.
+.PP
+A zero has no sign: \-0.0 prints as 0 with %g and %f, where the original prints \-0.
+.PP
+With \-\-posix and \-\-traditional, \ew, \e<, and their kind are still operators, match() takes a
+third argument, and split() a fourth. The original takes the letter for itself, with a warning,
+and refuses the arguments.
+.PP
+PROCINFO has no api_major, api_minor, gmp_version, mpfr_version, prec_max, or prec_min, and does
+not list the groups of the process as group1, group2, and so on.
+.PP
 The flag \(aq groups digits in one way with and without \-M. Under \-M, the original
 puts marks between the spaces and zeros that fill a width in %d too, leaves out marks
 of more than one byte, and makes groups of three in %f and %g in every locale.
@@ -220,8 +243,9 @@ of more than one byte, and makes groups of three in %f and %g in every locale.
 \-L finds less than the original does. It says nothing about a field or an
 element that was never set, a pattern on the right of an assignment or a
 comparison, an argument of length() that is not a string, an indirect call, a
-parameter with the name of a global variable, a pipe that is never closed, or a
-source without a last newline.
+parameter with the name of a global variable, a pipe that is never closed, a
+source without a last newline, length() of an array, or substr() with a start of 0 or a
+fraction.
 .PP
 A for loop over an array visits text subscripts in byte order, and then
 integers from the lowest. The original's order depends on how the array was
@@ -240,6 +264,15 @@ In gsub(), gensub(), and split(), a pattern that matches an empty string
 matches between characters, and not inside one as in the original.
 An RS that can match an empty string separates records only where it matches
 some text. The original loses text there.
+.PP
+In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above
+U+10FFFF. In the original an expression such as a[^x]b matches the second kind.
+.PP
+With IGNORECASE, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are letters
+without case. In the original each of them and the letter of today stand for one another.
+.PP
+After an empty last round of a repeated group, match() gives the text of the round before.
+match("one,two,two", /(([^,]*)*,){2}/, z) sets z[2] to two, and the original leaves it empty.
 .PP
 \e<, \e>, \ey, and \eB take no operator such as +. The original accepts one, and
 then finds nothing.

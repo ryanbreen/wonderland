@@ -398,9 +398,12 @@ fn run(p: Parsed) -> io::Result<u8> {
         3 => {}
         _ => return Err(operand_usage("extra operand", p.operands[3])),
     }
-    // THEIRS takes part in both comparisons, so the reference refuses a
-    // second '-' only beside it; MINE and BASE may both read stdin.
-    if p.operands[2] == "-" && (p.operands[0] == "-" || p.operands[1] == "-") {
+    // The file that takes part in both comparisons is read twice, so the reference
+    // refuses a second '-' beside it. The other two may both be standard input, but not
+    // for a merge, which reads MINE again.
+    let anchor = if mode == "report" { 2 } else { 1 };
+    let stdin = |i: usize| p.operands[i] == "-";
+    if stdin(anchor) && (stdin(0) || stdin(3 - anchor)) || merge && stdin(0) && stdin(2) {
         return Err(io::Error::other(
             "'-' specified for more than one input file",
         ));
@@ -436,7 +439,6 @@ fn run(p: Parsed) -> io::Result<u8> {
         Some(data) => data.split_inclusive(|&c| c == b'\n').collect(),
         None => lines[0].clone(),
     };
-    let anchor = if mode == "report" { 2 } else { 1 };
     let finder = program.map(|program| Finder {
         program,
         options: [

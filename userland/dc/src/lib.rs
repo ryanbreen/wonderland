@@ -2,12 +2,18 @@
 use bu_diag::{file_error, Diagnostics};
 use bu_num::Number as N;
 use bu_opt::{Arg, Spec};
+use bu_sys::{
+    handlers::caught,
+    signal::{sigaction, Sigaction, SIGINT},
+};
 use std::{
+    cmp::Ordering,
     collections::HashMap,
     io::{self, BufRead, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::{ffi::OsStrExt, process::CommandExt},
     process::ExitCode,
     rc::Rc,
+    sync::OnceLock,
 };
 type Result<T> = std::result::Result<T, String>;
 fn num(n: impl TryInto<u64>) -> N {
@@ -68,7 +74,8 @@ impl Default for Value {
 }
 #[derive(Default)]
 struct Register {
-    value: Value,
+    /// None until something is stored, which L tells apart from 0.
+    value: Option<Value>,
     array: HashMap<i64, Value>,
 }
 struct Machine {
@@ -79,6 +86,8 @@ struct Machine {
     output: u32,
     width: usize,
     limit: usize,
+    /// How many times Ctrl-C had come before this line from a terminal began.
+    interrupts: Option<u32>,
 }
 // Unlike bc, dc accumulates even digits larger than the current radix.
 fn number(token: &str, base: u32) -> std::result::Result<N, bu_num::Error> {
@@ -111,8 +120,16 @@ fn number(token: &str, base: u32) -> std::result::Result<N, bu_num::Error> {
 
 fn output(bytes: &[u8]) -> Result<()> {
     // Std's handle hides that the descriptor is closed.
+    static TERMINAL: OnceLock<bool> = OnceLock::new();
     bu_sys::stdout_ready()
         .and_then(|()| io::stdout().write_all(bytes))
+        .and_then(|()| {
+            // What n prints is there while the next commands run.
+            if bytes.ends_with(b"\n") || !*TERMINAL.get_or_init(|| bu_sys::isatty_fd(1)) {
+                return Ok(());
+            }
+            io::stdout().flush()
+        })
         .map_err(|e| write_error(&e))
 }
 
@@ -302,7 +319,22 @@ impl Machine {
                 }
             }
             let program = (path == "-").then_some(&mut f as &mut dyn BufRead);
-            if self.execute(&line, 0, program)? {
+            // Ctrl-C stops the macros of a line. At the prompt it ends the run.
+            let was = if terminal {
+                let mut was = Sigaction::default();
+                sigaction(SIGINT, Some(&Sigaction::counted()), Some(&mut was))
+                    .map_err(|e| file_error(&e))?;
+                self.interrupts = Some(caught(SIGINT));
+                Some(was)
+            } else {
+                None
+            };
+            let quit = self.execute(&line, 0, program)?;
+            if let Some(was) = was {
+                sigaction(SIGINT, Some(&was), None).map_err(|e| file_error(&e))?;
+                self.interrupts = None;
+            }
+            if quit {
                 return Ok(true);
             }
         }
@@ -322,7 +354,18 @@ impl Machine {
         while let Some((code, offset, depth)) = frames.pop() {
             let mut it = code[offset..].iter().copied().map(char::from).peekable();
 
-            while let Some(mut c) = it.next() {
+            while it.peek().is_some() {
+                let count = self.interrupts.map(|_| caught(SIGINT));
+                if count != self.interrupts {
+                    self.interrupts = count;
+                    bu_sys::eprintln!("\nInterrupt!");
+                    if depth > base {
+                        // The line goes on after the macro that it started.
+                        frames.retain(|(_, _, level)| *level == base);
+                        break;
+                    }
+                }
+                let Some(mut c) = it.next() else { break };
                 let mut call = None;
                 let mut invert = false;
                 if c == '!' && it.peek().is_some_and(|x| "<=>".contains(*x)) {
@@ -342,9 +385,9 @@ impl Machine {
                 // available for the following commands, including f.
                 let needed = match c {
                     '|' => 3,
-                    '+' | '-' | '*' | '/' | '%' | '~' | '^' | ':' | '<' | '>' | '=' => 2,
+                    '+' | '-' | '*' | '/' | '%' | '~' | '^' => 2,
                     'p' | 'n' | 'P' | 'a' | 'd' | 'R' | 'v' | 'i' | 'o' | 'k' | 'Z' | 'X' | 's'
-                    | 'S' | ';' | 'x' | 'Q' => 1,
+                    | 'S' | ':' | ';' | 'x' | 'Q' => 1,
                     _ => 0,
                 };
                 if self.stack.len() < needed {
@@ -369,6 +412,7 @@ impl Machine {
                             .collect();
                         io::stdout().flush().map_err(|e| bu_diag::file_error(&e))?;
                         std::process::Command::new("/bin/sh")
+                            .arg0("sh")
                             .arg("-c")
                             .arg(std::ffi::OsStr::from_bytes(&cmd))
                             .status()
@@ -512,10 +556,10 @@ impl Machine {
                         let name = name.unwrap();
                         let value = self.pop()?;
                         if c == 's' {
-                            self.reg(name).value = value
+                            self.reg(name).value = Some(value)
                         } else {
                             self.regs.entry(name).or_default().push(Register {
-                                value,
+                                value: Some(value),
                                 ..Default::default()
                             })
                         }
@@ -523,23 +567,30 @@ impl Machine {
                     'l' | 'L' => {
                         let name = name.unwrap();
                         let v = if c == 'l' {
-                            self.reg(name).value.clone()
+                            self.reg(name).value.clone().unwrap_or_default()
                         } else {
-                            let Some(r) = self.regs.get_mut(&name).and_then(Vec::pop) else {
+                            let Some(value) = self.reg(name).value.take() else {
                                 bu_sys::eprintln!("dc: stack register {} is empty", letter(name));
                                 continue;
                             };
-                            if self.regs[&name].is_empty() {
+                            let register = self.regs.get_mut(&name).unwrap();
+                            register.pop();
+                            if register.is_empty() {
                                 self.regs.remove(&name);
                             }
-                            r.value
+                            value
                         };
                         self.stack.push(v)
                     }
                     ':' | ';' => {
                         let name = name.unwrap();
                         let index = parameter.unwrap();
-                        let value = if c == ':' { Some(self.pop()?) } else { None };
+                        let value = if c == ':' { self.stack.pop() } else { None };
+                        // By now the index is gone.
+                        if c == ':' && value.is_none() {
+                            bu_sys::eprintln!("dc: stack empty");
+                            continue;
+                        }
                         if !(0..=i32::MAX.into()).contains(&index) {
                             bu_sys::eprintln!("dc: array index must be a nonnegative integer");
                             continue;
@@ -562,18 +613,29 @@ impl Machine {
                     },
                     '<' | '>' | '=' => {
                         let name = name.unwrap();
-                        let [.., Value::Number(y), Value::Number(x)] = &self.stack[..] else {
-                            bu_sys::eprintln!("dc: non-numeric value");
-                            continue;
+                        // What cannot be compared stays, and counts as equal.
+                        let order = match &self.stack[..] {
+                            [.., Value::Number(y), Value::Number(x)] => {
+                                let order = x.cmp(y);
+                                self.stack.truncate(self.stack.len() - 2);
+                                order
+                            }
+                            [_, _, ..] => {
+                                bu_sys::eprintln!("dc: non-numeric value");
+                                Ordering::Equal
+                            }
+                            _ => {
+                                bu_sys::eprintln!("dc: stack empty");
+                                Ordering::Equal
+                            }
                         };
                         let matched = match c {
-                            '<' => x < y,
-                            '>' => x > y,
-                            _ => x == y,
+                            '<' => order.is_lt(),
+                            '>' => order.is_gt(),
+                            _ => order.is_eq(),
                         };
-                        self.stack.truncate(self.stack.len() - 2);
                         if matched != invert {
-                            match self.reg(name).value.clone() {
+                            match self.reg(name).value.clone().unwrap_or_default() {
                                 Value::Text(s) => call = Some(s),
                                 number => self.stack.push(number),
                             }
@@ -698,6 +760,7 @@ fn run(argv: impl Iterator<Item = std::ffi::OsString>) -> Result<ExitCode> {
             })
             .unwrap_or(70),
         limit: usize::MAX,
+        interrupts: None,
     };
     let mut used = false;
     for o in opts.options {

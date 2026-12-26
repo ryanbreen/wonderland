@@ -513,7 +513,7 @@ Different from bash:
 - `Ctrl-C` while the condition of an `if` runs ends the whole command. The original then runs what comes after else.
 - `RANDOM` gives other numbers for the same seed.
 - An associative array lists its subscripts in the order in which they came.
-- In the expression after =\~, an equivalence class such as \[\[=a=]] has its one character alone.
+- In the expression after =\~, an equivalence class such as \[\[=a=]] has its one character alone. After an empty last round of a repeated group, `BASH_REMATCH` has the text of the round before: \[\[ one,two,two =\~ ((\[^,]\*)\*,){2} ]] gives two for the second group, and the original gives an empty text.
 - `declare -f` shows a command substitution as it was written.
 - `set +B` counts from the next line.
 - Function calls that nest too deeply end with a message, after about 16,000 levels on Linux. The original has no limit of its own, and crashes when its stack is full.
