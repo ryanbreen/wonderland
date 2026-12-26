@@ -477,7 +477,14 @@ impl Vm {
             Math::Mul => l.mul(&r, scale),
             Math::Div if !r.is_zero() => l.div(&r, scale).ok()?,
             Math::Rem if !r.is_zero() => l.rem(&r, 0).ok()?,
-            Math::Pow if y.fract() == 0. && y.abs() <= 100_000. => l.pow(y as i64, scale).ok()?,
+            // A whole number to a whole power is exact, whatever its length.
+            Math::Pow
+                if y.fract() == 0.
+                    && (y.abs() <= 100_000.
+                        || l.scale() == 0 && y * a.num().abs().log10() < 100_000_000.) =>
+            {
+                l.pow(y as i64, scale).ok()?
+            }
             _ => return None,
         };
         let mut s = n.to_string();

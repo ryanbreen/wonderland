@@ -659,6 +659,7 @@
     {"id": "match-an-earlier-round", "argv": ["BEGIN { match(\"k=1,b\", /(([a-z]+)(=([0-9]+))?,?)*$/, m); print m[2], m[4]; match(\"bcb\", /(b(c?))*/, m); print (2 in m), \"[\" m[2] \"]\" }"], "source": "gnu"},
     {"id": "alternate-fraction", "argv": ["BEGIN { printf \"%#X %#x %#o %#5x|%-#5x|%#05x %#.3x %#.0x [%.0x] %#x %#.0o\\n\", .1, -.1, .5, .5, .5, .5, .5, .5, .5, 0, 0 }"], "source": "gnu"},
     {"id": "constant-zero-divisors", "argv": ["BEGIN { print 1 / 0\nprint 5 % -0\nprint 1 / (0)\nf(; }"], "source": "gnu"},
-    {"id": "zero-in-parentheses", "argv": ["BEGIN { print (0) ? 1 / (0) : 2; print (1) % (0) }"], "source": "gnu"}
+    {"id": "zero-in-parentheses", "argv": ["BEGIN { print (0) ? 1 / (0) : 2; print (1) % (0) }"], "source": "gnu"},
+    {"id": "bignum-long-power", "argv": ["-M", "BEGIN { x = 5^4^3^2; print length(x), x % 1000007; print 1^10000000000, (-1)^10000000001 }"], "source": "gnu"}
   ]
 }

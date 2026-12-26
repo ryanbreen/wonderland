@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 228 and with **GNU Awk 5.4.2** in 1 of its [229 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 229 and with **GNU Awk 5.4.2** in 1 of its [230 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -50,7 +50,7 @@ Use print with OFS between values or printf for an explicit format. split fills 
   Use quoted CSV fields with `-k`. Select byte positions in strings with `-b`.
 
 - **`-M`**, **`-n`**\
-  Use large integers or allow octal and hexadecimal input. `-M` does not guarantee arbitrary precision for fractions. With `-n`, octal and hexadecimal input keeps its spelling when it is printed.
+  Use large integers or allow octal and hexadecimal input. Fractions under `-M` are not those of the original: see [Limits](#limits). With `-n`, octal and hexadecimal input keeps its spelling when it is printed.
 
 - **`-P`**, **`--posix`**, **`-c`**, **`-S`**\
   Request POSIX or traditional rules, which have no modules, no namespaces, and no lines that start with @. With `-c`, a character that \\x or an octal escape names in a pattern stands for itself. Sandbox mode blocks external commands, redirections, and modules.
@@ -149,6 +149,8 @@ The names of network files, which start with /inet/, /inet4/, or /inet6/, are re
 A number in ENVIRON reaches a command as its text, where the original gives an empty value.
 
 Under `-N` or `-P`, the value of `-v` can have the decimal mark of the locale, as an input field can. The original reads such a value only up to the mark.
+
+Under `-M`, whole numbers are exact, and a fraction is a decimal one with about as many digits as PREC asks for. The original has binary fractions, so that 0.1 + 0.2 == 0.3 is true here and not there, and digits past the precision differ. PREC takes a number and no name such as "quad", and ROUNDMODE changes nothing. `sqrt()`, `exp()`, `log()`, `sin()`, `cos()`, `atan2()`, and a power that is a fraction are as precise as without `-M`, and what is too small or too large for a double is zero or infinity.
 
 The flag ' groups digits in one way with and without `-M`. Under `-M`, the original puts marks between the spaces and zeros that fill a width in %d too, leaves out marks of more than one byte, and makes groups of three in %f and %g in every locale.
 

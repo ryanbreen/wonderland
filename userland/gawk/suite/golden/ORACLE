@@ -227,3 +227,4 @@ match-an-earlier-round	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca446
 alternate-fraction	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
 constant-zero-divisors	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
 zero-in-parentheses	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+bignum-long-power	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2

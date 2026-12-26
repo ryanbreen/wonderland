@@ -31,8 +31,8 @@ IN PLACE.
 Use quoted CSV fields with -k. Select byte positions in strings with -b.
 .TP
 .B \-M, \-n
-Use large integers or allow octal and hexadecimal input. -M does not
-guarantee arbitrary precision for fractions.
+Use large integers or allow octal and hexadecimal input. Fractions under -M are not
+those of the original: see LIMITS.
 With \-n, octal and hexadecimal input keeps its spelling when it is printed.
 .TP
 .B \-P, \-\-posix, \-c, \-S
@@ -212,6 +212,13 @@ empty value.
 .PP
 Under \-N or \-P, the value of \-v can have the decimal mark of the locale, as an
 input field can. The original reads such a value only up to the mark.
+.PP
+Under \-M, whole numbers are exact, and a fraction is a decimal one with about as many
+digits as PREC asks for. The original has binary fractions, so that 0.1 + 0.2 == 0.3 is
+true here and not there, and digits past the precision differ. PREC takes a number and no
+name such as "quad", and ROUNDMODE changes nothing. sqrt(), exp(), log(), sin(), cos(),
+atan2(), and a power that is a fraction are as precise as without \-M, and what is too small
+or too large for a double is zero or infinity.
 .PP
 The flag \(aq groups digits in one way with and without \-M. Under \-M, the original
 puts marks between the spaces and zeros that fill a width in %d too, leaves out marks
