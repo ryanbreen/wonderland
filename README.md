@@ -342,7 +342,7 @@ either, it isn't here.
 | [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. 32-bit and big-endian files. |
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
 | [`ldd`](docs/commands/ldd.md) | The loader's cache, so a library that only the cache names is not found. |
-| [`cal`](docs/commands/cal.md) | Marking today, month names in other languages, and the options `-A`, `-B`, and `-d` of Debian's `cal`. |
+| [`cal`](docs/commands/cal.md) | Marking today, names of months and days in other languages, and the options `-A`, `-B`, and `-m MONTH` of Debian's `cal`. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
 | [`infocmp`](docs/commands/infocmp.md) | Descriptions as C source (`-e`, `-E`), comparing files (`-F`), and 17 other options. |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |

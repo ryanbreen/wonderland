@@ -7,7 +7,7 @@ Print monthly or yearly calendars.
 Compared with **util-linux 2.41.6** in all of its [9 test cases](../../userland/cal/suite).
 
 > [!NOTE]
-> **What's missing:** Marking today, month names in other languages, and the options `-A`, `-B`, and `-d` of Debian's `cal`.
+> **What's missing:** Marking today, names of months and days in other languages, and the options `-A`, `-B`, and `-m MONTH` of Debian's `cal`.
 
 ## Examples
 
