@@ -215,7 +215,6 @@ impl Resource {
 #[cfg(target_os = "breenix")]
 pub fn prepare_case_child(command: &mut std::process::Command, caps: &[(Resource, u64)]) {
     use std::os::unix::process::CommandExt;
-    use std::ptr::{null, null_mut};
 
     // Copy dynamic case limits in the parent, before fork.
     let caps = caps.to_vec();
