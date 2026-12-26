@@ -298,7 +298,7 @@ several in a URI (default on).
 The first line that the address of the client matches counts. Others get 403.
 .TP
 .BR auth_basic " TEXT|off, " auth_basic_user_file " FILE"
-Ask for a name and a password. A line of FILE has NAME:HASH, where HASH is one that the system's crypt(3) takes, $apr1$,
+Ask for a name and a password. A line of FILE has NAME:HASH, where HASH is one for crypt(3), $apr1$,
 {SHA}, {SSHA}, or {PLAIN}. mkpasswd(1) makes some of them. A path that is not absolute starts at the directory of the configuration.
 Without HTTPS, everyone on the way can read the password.
 .TP
@@ -388,5 +388,8 @@ tables grow as they need to; client_body_buffer_size, client_body_temp_path, cli
 no body is kept; lock_file, because nothing needs the lock; and log_subrequest, because there are no subrequests.
 .PP
 Patterns are those of PCRE that grep \-P has.
+.PP
+A password hashed with yescrypt, which mkpasswd makes on Debian, is right only where the system's library
+checks it: on Linux, in a program that is not static.
 .SH SEE ALSO
 nginx(8), curl(1), grep(1), mkpasswd(1), logrotate(8)

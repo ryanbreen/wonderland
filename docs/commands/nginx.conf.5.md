@@ -308,7 +308,7 @@ These stand in events.
   The first line that the address of the client matches counts. Others get 403.
 
 - **`auth_basic TEXT|off`**, **`auth_basic_user_file FILE`**\
-  Ask for a name and a password. A line of FILE has NAME:HASH, where HASH is one that the system's crypt(3) takes, `$apr1$`, {SHA}, {SSHA}, or {PLAIN}. [mkpasswd(1)](mkpasswd.md) makes some of them. A path that is not absolute starts at the directory of the configuration. Without HTTPS, everyone on the way can read the password.
+  Ask for a name and a password. A line of FILE has NAME:HASH, where HASH is one for crypt(3), `$apr1$`, {SHA}, {SSHA}, or {PLAIN}. [mkpasswd(1)](mkpasswd.md) makes some of them. A path that is not absolute starts at the directory of the configuration. Without HTTPS, everyone on the way can read the password.
 
 - **`satisfy all|any`**\
   Whether both the address and the password have to be right (the default), or one of them.
@@ -352,6 +352,8 @@ These are missing, and stop the start:
 A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_buffer_size`, `client_body_temp_path`, `client_body_in_single_buffer`, and `client_body_timeout`, because no body is kept; `lock_file`, because nothing needs the lock; and `log_subrequest`, because there are no subrequests.
 
 Patterns are those of PCRE that grep `-P` has.
+
+A password hashed with yescrypt, which mkpasswd makes on Debian, is right only where the system's library checks it: on Linux, in a program that is not static.
 
 ## Related
 
