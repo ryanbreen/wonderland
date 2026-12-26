@@ -111,8 +111,13 @@ the top, middle, and bottom of the screen.
 Sentences, paragraphs, and sections.
 .TP
 .B %, [(, [{, ]), ]}
-The matching bracket, and the bracket around the cursor. With a count, \fB%\fR goes to that
-percentage of the file.
+The matching bracket, and the bracket around the cursor. Brackets inside "..." match each other, and those outside skip
+them, as they skip \(aq(\(aq. \fB%\fR also goes between the ends of a /* comment */ and through the lines #if, #else, and #endif.
+With a count, \fB%\fR goes to that percentage of the file.
+.TP
+.B [#, ]#, [*, ]*, [/, ]/
+The #if, #else, or #endif around the cursor, before it or after it, and the start of the comment before it and the end of
+the one after it.
 .TP
 .B /, ?, n, N, *, #, g*, g#
 Search forward or backward for a pattern, repeat the search, and search for the word at
@@ -348,6 +353,8 @@ Move the window to a page of its own.
 .SH COMMAND LINE
 A command takes the lines that a range names: \fB5\fR, \fB2,8\fR, \fB%\fR for all lines, \fB.\fR for this one, \fB$\fR for the last,
 \fB\(aqa\fR for a mark, and \fB/PATTERN/\fR for a match, each with \fB+\fR and \fB\-\fR to go further.
+If its first line is after its last one, vi asks whether to swap them: y does, and n runs nothing. In a :g, and
+in a command given with \-c or + it is an error, and :sil swaps them without a question.
 .PP
 Tab completes a command, the name of a file, a folder, a buffer, or an option, and what comes after :! and :set
 OPTION=. Where several fit, Tab and Ctrl-N go to the next one, Shift-Tab and Ctrl-P to the one before, Ctrl-E brings back
@@ -372,6 +379,9 @@ part of the text went there.
 .TP
 .B :q, :q!, :qa, ZQ
 Leave, and leave without saving.
+.TP
+.B :cq, :N cq
+Leave without saving with status 1, or N, so that the program that started vi, such as git, knows that you gave up.
 .TP
 .B :e FILE, :e!, :e #, :r FILE, :r !COMMAND
 Edit another file, read this one again, go back to the last file, and read a file or the output of a
@@ -790,7 +800,10 @@ comes after another command and a |, as in :2ka|a, takes its text only from afte
 kept, where Vim drops it and the rest.
 .IP \(bu 2
 A number in front of :clo, :hid, :on, and :q can only be the one of the window with the cursor. After Q, :sp and the other
-commands that open a window are refused. A range that goes backwards is refused, where Vim asks to turn it around.
+commands that open a window are refused, and the lines that it writes stay on the terminal and not on the screen of vi.
+.IP \(bu 2
+[m, ]m, [M, and ]M, which go to a method, are missing. A string that goes on after a \e at the end of a line is one string
+for %, however many lines it has.
 .IP \(bu 2
 A mapping takes no <script>, and one that maps to itself stops after 32 steps.
 .IP \(bu 2
@@ -845,6 +858,8 @@ A repeated J joins as many lines as its count asks for, also after one that reac
 text.
 .IP \(bu 2
 In the format mac, a filter that changes nothing leaves the bytes of the text as they were.
+.IP \(bu 2
+A line that starts with U+FEFF keeps it when it passes through a command. Vim drops it.
 .IP \(bu 2
 With smartindent, text from a register is not indented again.
 .SH EXAMPLES

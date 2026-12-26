@@ -219,7 +219,8 @@ All punctuation is special after \ev, and only the backslash after \eV. \ec igno
 0 if all went well, and 1 if a command failed or left a text without lines. 2 if a file for \-s, \-w, or \-W cannot be opened.
 .SH LIMITS
 Vim's commands beyond these are missing, among them command, execute, and all that need scripts. The commands for
-windows and tab pages, history, and the options \-o, \-O, and \-p, are refused until visual starts vi. A range that goes backwards is refused. sort takes no l. In a file name {a,b} is plain
+windows and tab pages, history, and the options \-o, \-O, and \-p, are refused until visual starts vi. A range that goes
+backwards is refused, as Vim does where it cannot ask, and silent swaps its lines. sort takes no l. In a file name {a,b} is plain
 text. There is one argument list for all windows, without arglocal and argglobal. There is no line editing on a terminal. The
 option confirm and the command of this name ask nothing here: what would need an answer fails as without them. The LIMITS of
 .BR vi (1)

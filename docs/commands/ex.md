@@ -71,7 +71,7 @@ A file starts at its last line. A range without a command prints its lines, and 
 
 ## Limits
 
-Vim's commands beyond these are missing, among them command, execute, and all that need scripts. The commands for windows and tab pages, history, and the options `-o`, `-O`, and `-p`, are refused until visual starts vi. A range that goes backwards is refused. sort takes no l. In a file name {a,b} is plain text. There is one argument list for all windows, without arglocal and argglobal. There is no line editing on a terminal. The option confirm and the command of this name ask nothing here: what would need an answer fails as without them. The [Limits](#limits) of [vi(1)](vi.md) apply too. On a terminal, ex shows U+0080 to U+009F and bytes that are not UTF-8 as codes such as \<9b>, where Vim sends them as they are. To a file or a pipe it writes them unchanged.
+Vim's commands beyond these are missing, among them command, execute, and all that need scripts. The commands for windows and tab pages, history, and the options `-o`, `-O`, and `-p`, are refused until visual starts vi. A range that goes backwards is refused, as Vim does where it cannot ask, and silent swaps its lines. sort takes no l. In a file name {a,b} is plain text. There is one argument list for all windows, without arglocal and argglobal. There is no line editing on a terminal. The option confirm and the command of this name ask nothing here: what would need an answer fails as without them. The [Limits](#limits) of [vi(1)](vi.md) apply too. On a terminal, ex shows U+0080 to U+009F and bytes that are not UTF-8 as codes such as \<9b>, where Vim sends them as they are. To a file or a pipe it writes them unchanged.
 
 ## Lines
 
