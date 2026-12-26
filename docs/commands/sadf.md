@@ -7,7 +7,7 @@ Export recorded system activity.
 Compared with **sysstat 12.7.5**, the version in Debian 13, in all of its [8 test cases](../../userland/sadf/suite).
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **What's missing:** SVG pictures (`-g`), raw counters (`-r`), and converting the files of older versions (`-c`). [Limits](#limits) has more.
 
 ## Usage
 
