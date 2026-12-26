@@ -35,6 +35,15 @@
       ],
       "fixture": "logical",
       "source": "gnu"
+    },
+    {
+      "id": "no-table",
+      "argv": [
+        "-s",
+        "blank"
+      ],
+      "source": "gnu",
+      "fixture": "blank"
     }
   ]
 }

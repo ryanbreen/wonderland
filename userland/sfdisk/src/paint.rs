@@ -1,0 +1,45 @@
+//! --color: headings in bold and warnings in red, in the words of terminal-colors.d(5).
+use super::*;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+static ON: AtomicBool = AtomicBool::new(false);
+
+/// Take what --color was given, or None without the option. `auto` means at a terminal.
+pub fn choose(option: Option<Option<&OsStr>>) -> Result<()> {
+    let mode = option.flatten().unwrap_or(OsStr::new("auto"));
+    ON.store(
+        match mode.as_bytes() {
+            b"always" => true,
+            b"never" => false,
+            b"auto" => {
+                let plain = std::env::var_os("TERM").is_none_or(|term| term == "dumb");
+                !plain && std::env::var_os("NO_COLOR").is_none() && io::IsTerminal::is_terminal(&io::stdout())
+            }
+            _ => {
+                let mode = mode.to_string_lossy();
+                return Err(Error::other(format!("unsupported color mode: '{mode}'")));
+            }
+        },
+        Relaxed,
+    );
+    Ok(())
+}
+/// The sequences that begin and end a style.
+fn style(code: &'static str) -> [&'static str; 2] {
+    if ON.load(Relaxed) {
+        [code, "\x1b[0m"]
+    } else {
+        ["", ""]
+    }
+}
+pub fn bold() -> [&'static str; 2] {
+    style("\x1b[1m")
+}
+pub fn green() -> [&'static str; 2] {
+    style("\x1b[32m")
+}
+/// Tell something on standard error, as a line of its own.
+pub fn warn(text: &str) -> Result<()> {
+    let [on, off] = style("\x1b[31m");
+    writeln!(bu_sys::messages(), "{on}{text}{off}")
+}

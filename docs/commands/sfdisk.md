@@ -4,10 +4,10 @@
 
 Change partition tables from scripts.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [88 test cases](../../userland/sfdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 88 of its [97 test cases](../../userland/sfdisk/suite).
 
 > [!NOTE]
-> **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. `sfdisk` does not move a partition's data with it. [Limits](#limits) has more.
+> **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. [Limits](#limits) has more.
 
 ## Usage
 
@@ -69,11 +69,20 @@ A disk may hold a file system or something else of its own beside its table, and
 - **`--bytes`**\
   Show sizes in bytes with `--list` and `--list-free`
 
+- **`--color[=always|auto|never]`**\
+  Show headings in bold and warnings in red: always, never, or with auto, the default, when standard output is a terminal, `NO_COLOR` is not set, and TERM is not dumb
+
 - **`-f`**, **`--force`**\
   Write to a disk that is in use
 
+- **`--lock[=yes|no|nonblock]`**\
+  Before a change, take an exclusive flock(2) on the disk, so that udev and others that take it wait. yes, the default, also written as 1, waits for whoever has it; nonblock ends then with status 1; and no is also written as 0. Without `--lock`, the variable `LOCK_BLOCK_DEVICE` can hold the mode
+
+- **`--move-data[=LOG]`**\
+  With `--partno`, carry what the partition holds to its new start, before the table is written. The places may overlap. Each step is noted in the file LOG-PARTITION.move, or in `~/sfdisk-PARTITION.move` for `@default`. This moves the first partition up by 100 MiB: `echo +100M, | sfdisk --move-data -N 1 /dev/sdb`. If it is interrupted where the places overlap, the data is lost, so make a copy first
+
 - **`-N`**, **`--partno N`**\
-  Change this partition alone, keeping the fields that the script omits. A size of + extends it to the next partition or to the end of the disk. A start or a size with a sign changes the old one by so much: ", +1G" makes the partition 1 GiB larger, and `"-1M,"` moves its start back by 1 MiB. The data in the partition is not moved. `-N` wins over `--append`, and a disk without a table is refused
+  Change this partition alone, keeping the fields that the script omits. A size of + extends it to the next partition or to the end of the disk. A start or a size with a sign changes the old one by so much: ", +1G" makes the partition 1 GiB larger, and `"-1M,"` moves its start back by 1 MiB. The data stays where it is without `--move-data`. `-N` wins over `--append`, and a disk without a table is refused
 
 - **`-n`**, **`--no-act`**\
   Do everything except write
@@ -98,6 +107,12 @@ A disk may hold a file system or something else of its own beside its table, and
 
 - **`-X`**, **`--label TYPE`**\
   Create a dos or gpt table when the script names none
+
+- **`-L`**, **`--Linux`**\
+  Say that this option is deprecated, and do nothing else
+
+- **`-u`**, **`--unit S`**\
+  Count in sectors, as sfdisk always does. Another unit is refused
 
 - **`-h`**, **`--help`**\
   Show this guide
@@ -165,7 +180,11 @@ A disk may hold a file system or something else of its own beside its table, and
 
 Disks must have sectors of 512 bytes. A DOS table has four primary partitions, of which one may be extended, with at most 60 logical ones in it. A logical partition needs one free sector before it for its boot record; the reference refuses some starts that are closer than 1 MiB to another partition. A second extended partition is refused, and so is a change that moves the extended partition, takes its type away, or leaves a logical one outside: the reference does all of this, and loses the logical partitions. When a boot record is damaged, the table can only be shown, dumped, and replaced by a new one.
 
-A GPT has 128 entries. When one of its copies is damaged, the other one is used, and the next change writes both. When its protective DOS table is damaged so that it looks like another one, the disk is shown as a DOS disk with a warning. Such a table can't be changed, not even with `--delete`; the reference changes it. A script for a new table still replaces it.
+A GPT has 128 entries. When one of its copies is damaged, the other one is used, and the next change writes both. When its protective DOS table is damaged so that it looks like another one, the disk is shown as a DOS disk with a warning. Such a table can't be changed, not even with `--delete`; the reference changes it. A script for a new table still replaces it. The same is so for a disk that ends before its GPT does, such as a copy that was cut short.
+
+When a partition reaches past the end of the disk, nothing else changes before it is deleted or made smaller; the reference makes such changes.
+
+`--move-data` changes nothing, not even the table, when the partition gets smaller or is in use, when a boot record of a logical partition is where the data would go, or when the log can't be written. The reference writes the table then, and leaves the data behind. It takes an extended partition too, which is refused here. It shows no progress.
 
 A partition with data in its first sector does not become an extended one, whose boot record goes there. Delete it first.
 
@@ -175,7 +194,7 @@ Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF-16. A size of
 
 The reference also takes a partition number after DISK, and changes the partition one above it. That is refused here: use `--partno`.
 
-These options are not supported: `--color`, `--discard-free`, `--label-nested`, `--lock`, `--move-data`, `--sector-size`, and `--relocate` with gpt-bak-mini. `--list` and `--show-size` without a DISK leave out RAM disks.
+These options are not supported: `--discard-free`, `--label-nested`, `--sector-size`, and `--relocate` with gpt-bak-mini. `--list` and `--show-size` without a DISK leave out RAM disks.
 
 ## Related
 

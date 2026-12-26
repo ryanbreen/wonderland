@@ -113,8 +113,8 @@ pub struct Table {
     odd: bool,
     /// The second copy of a GPT is not at the end of the disk, which has grown.
     pub displaced: bool,
-    /// The disk has a GPT that its MBR hides.
-    hidden: bool,
+    /// Why this DOS table, which stands in front of a GPT, cannot be changed.
+    hidden: Option<&'static str>,
 }
 impl Table {
     pub fn new(sectors: usize, gpt: bool) -> Result<Self> {
@@ -153,7 +153,7 @@ impl Table {
             loaded: false,
             odd: false,
             displaced: false,
-            hidden: false,
+            hidden: None,
         })
     }
     /// What partitions are aligned to, in sectors: 1 MiB, but one sector on a
@@ -193,13 +193,19 @@ impl Table {
             .enumerate()
             .filter_map(|(i, p)| p.as_ref().map(|p| (i + 1, p)))
     }
+    /// Refuse a protective table whose GPT cannot be read: its own entry is no partition.
+    pub fn readable(&self) -> Result<()> {
+        let protective = self.parts().any(|(_, p)| p.kind == "ee");
+        match self.hidden.filter(|_| protective) {
+            Some(why) => Err(Error::other(why)),
+            None => Ok(()),
+        }
+    }
     /// Refuse to change a table whose logical partitions could not all be read,
     /// or one that stands in the way of a GPT.
     pub fn changeable(&self) -> Result<()> {
-        if self.hidden {
-            return Err(Error::other(
-                "the disk has a GPT that its MBR does not show; the MBR can only be replaced by a new table, not changed",
-            ));
+        if let Some(why) = self.hidden {
+            return Err(Error::other(why));
         }
         if !self.odd {
             return Ok(());
@@ -223,13 +229,16 @@ impl Table {
         {
             return Err(invalid());
         }
+        let wrong = |i: usize, what: &str| Err(Error::other(format!("partition {i} {what}")));
         for (i, p) in self.parts() {
-            if p.size == 0
-                || p.start < self.first
-                || p.start > self.last
-                || p.size > self.last - p.start + 1
-            {
-                return Err(invalid());
+            if p.size == 0 {
+                return wrong(i, "has no sectors");
+            }
+            if p.start < self.first {
+                return wrong(i, "starts before the first sector that the table can use");
+            }
+            if p.start > self.last || p.size > self.last - p.start + 1 {
+                return wrong(i, "ends after the last sector that the table can use");
             }
             if self.gpt {
                 if p.name.encode_utf16().count() > 36
@@ -271,7 +280,8 @@ impl Table {
         if m[510..] != [85, 170] {
             return Ok(None);
         }
-        if protective && gpt::is_there(f, &h, sectors)? {
+        let cut = protective && gpt::is_cut(f, sectors)?;
+        if protective && !cut && gpt::is_there(f, &h, sectors)? {
             return gpt::load(f, &m, sectors).map(Some);
         }
         let mut t = Self::empty(sectors, false)?;
@@ -279,11 +289,12 @@ impl Table {
         dos::load(f, &m, &mut t)?;
         // The protective entry with a damaged type, or without its entry. A DOS
         // table that took the place of a GPT has partitions elsewhere.
-        t.hidden = t.parts().all(|(_, p)| p.start == 1)
-            && (intact(f, 1)? || intact(f, sectors - 1)?);
-        if t.hidden {
-            let note = "The disk has a GPT that its MBR does not show.";
-            t.notes.push(note.into());
+        if cut {
+            t.hidden = Some("the disk ends before its GPT does; make it as long as it was, or replace the table");
+            t.notes.push("The disk ends before its GPT does.".into());
+        } else if t.parts().all(|(_, p)| p.start == 1) && (intact(f, 1)? || intact(f, sectors - 1)?) {
+            t.hidden = Some("the disk has a GPT that its MBR does not show; the MBR can only be replaced by a new table, not changed");
+            t.notes.push("The disk has a GPT that its MBR does not show.".into());
         }
         Ok(Some(t))
     }

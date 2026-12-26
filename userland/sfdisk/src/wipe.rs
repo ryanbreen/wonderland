@@ -167,7 +167,7 @@ impl Found {
             if table && !editor {
                 text.push('\n')
             }
-            writeln!(bu_sys::messages(), "{text}")?;
+            crate::paint::warn(&text)?;
             if table || editor {
                 return Ok(());
             }

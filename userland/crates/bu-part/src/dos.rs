@@ -977,6 +977,19 @@ mod tests {
     }
 
     #[test]
+    fn a_disk_that_ends_before_its_gpt_cannot_be_changed() {
+        let mut f = image("cut", 131072, |_| {});
+        Table::new(131072, true).unwrap().save(&mut f).unwrap();
+        f.set_len(1000 * 512).unwrap();
+        let t = Table::load(&mut f).unwrap().unwrap();
+        assert!(!t.gpt && t.readable().is_err() && t.changeable().is_err());
+        assert!(crate::list::read(&mut f, 512, 1000, None).is_err());
+        // Its protective entry alone stands for nothing.
+        put(&mut f, 1, 0, &[0; 512]);
+        assert!(Table::load(&mut f).unwrap().unwrap().readable().is_ok());
+    }
+
+    #[test]
     fn a_primary_partition_in_an_extended_one_is_told() {
         let mut f = disk("inside", &[]);
         put(&mut f, 0, 478, &slot(0, 0x83, 40960, 2048));

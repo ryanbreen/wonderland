@@ -64,12 +64,20 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     if !ty.is_file() {
         bu_probe::need_devices()?;
     }
+    if ty.is_block_device() {
+        // What the kernel kept of the disk may be older than the disk, as where the file of
+        // a loop device has changed. Without the right to drop it, it still serves.
+        let _ = Block::Flush.apply(f.as_fd());
+    }
     // The kernel can read a table that counts in larger sectors, but we cannot.
     let small = bu_probe::sector(&f)? == 512;
     let table = match small {
         true => bu_part::Table::load(&mut f)?,
         false => None,
     };
+    if let Some(table) = &table {
+        table.readable()?;
+    }
     let problems = table.iter().flat_map(|t| match t.gpt {
         true => Vec::new(),
         false => t.problems(),
@@ -124,13 +132,19 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     if summary && !small {
         return Err(io::Error::other("the summary needs sectors of 512 bytes"));
     }
-    if let Some(table) = table.filter(|_| summary) {
+    if summary {
         out.write_all(std::fs::canonicalize(path)?.as_os_str().as_bytes())?;
-        write!(
-            out,
-            ": {} partitions",
-            if table.gpt { "gpt" } else { "msdos" }
-        )?;
+        let kind = match &table {
+            Some(table) if table.gpt => "gpt",
+            // Without a table, a file system is one partition over the whole disk.
+            None if bu_probe::identify(&mut f)?.iter().any(|s| !s.partition) => "loop",
+            _ => "msdos",
+        };
+        write!(out, ": {kind} partitions")?;
+        let Some(table) = table else {
+            writeln!(out, "{}", if kind == "loop" { " 1" } else { "" })?;
+            return Ok(true);
+        };
         // A protective entry covers the disk, and one of type 0 is empty.
         let shown = |&(i, p): &(usize, &bu_part::Partition)| {
             table.gpt || i <= 4 && !matches!(p.kind.as_str(), "0" | "ee")

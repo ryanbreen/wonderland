@@ -22,6 +22,12 @@ pub struct Mode<'a> {
     pub wipe_partitions: Wipe,
     /// Copy the table before a change, to files whose names may start with this.
     pub backup: Option<Option<&'a OsStr>>,
+    /// Lock the disk, as --lock was given.
+    pub lock: Option<Option<&'a OsStr>>,
+    /// Carry the data of a partition that moves, and where to log that.
+    pub carry: Option<Option<&'a OsStr>>,
+    /// The partition that --partno names is in use.
+    pub held: bool,
 }
 
 /// Copy the table that is to change, if there is one and --backup asks for it.
@@ -40,8 +46,8 @@ pub fn copied(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) ->
     Ok(backup::save(name, path, &mut f, &t, prefix, mode.quiet, out)? == 0)
 }
 
-/// Open the disk for writing. Without --force or --no-reread, one that is in
-/// use is refused.
+/// Open the disk for writing, and lock it if that is asked for. Without --force or
+/// --no-reread, one that is in use is refused.
 pub fn open_disk(
     name: &str,
     path: &OsStr,
@@ -49,11 +55,17 @@ pub fn open_disk(
     checked: bool,
     out: &mut impl Write,
 ) -> Result<Option<File>> {
+    let locked = |file: Option<File>| {
+        if let Some(file) = &file {
+            bu_probe::lock(file, name, path, mode.lock)?;
+        }
+        Ok(file)
+    };
     if mode.no_act {
-        return open(name, path, false);
+        return locked(open(name, path, false)?);
     }
     if !checked || mode.unchecked {
-        return open_shared(name, path);
+        return locked(open_shared(name, path)?);
     }
     let shown = |out: &mut dyn Write, text: &str| {
         if mode.quiet {
@@ -68,19 +80,18 @@ pub fn open_disk(
     if used {
         shown(out, "FAILED")?;
         out.flush()?;
-        writeln!(
-            bu_sys::messages(),
+        paint::warn(
             "This disk is currently in use - repartitioning is probably a bad idea.\n\
              Umount all file systems, and swapoff all swap partitions on this disk.\n\
-             Use the --no-reread flag to suppress this check.\n"
+             Use the --no-reread flag to suppress this check.\n",
         )?;
         if !mode.force {
             report(name, &[b"Use the --force flag to overrule all checks."])?;
             return Ok(None);
         }
-        return open_shared(name, path);
+        return locked(open_shared(name, path)?);
     }
-    let file = open(name, path, true)?;
+    let file = locked(open(name, path, true)?)?;
     if file.is_some() {
         shown(out, "OK")?;
     }
@@ -122,11 +133,8 @@ pub fn write(t: &Table, f: &mut File, mode: Mode<'_>, out: &mut impl Write) -> R
 /// What follows a table the kernel did not take.
 pub const STALE: &str = "The kernel still uses the old table. The new table will be used at the next reboot or after you run partprobe(8) or partx(8).";
 pub fn reread_failed(e: &Error) -> Result<()> {
-    writeln!(
-        bu_sys::messages(),
-        "Re-reading the partition table failed.: {}",
-        bu_diag::file_error(e)
-    )
+    let why = bu_diag::file_error(e);
+    paint::warn(&format!("Re-reading the partition table failed.: {why}"))
 }
 
 /// The report of a new partition.
@@ -183,6 +191,10 @@ pub fn from_script(
 ) -> Result<u8> {
     let bytes = bu_probe::size(f)? as usize;
     let terminal = io::stdin().is_terminal();
+    let before = match plan {
+        Plan::One(n) => old.as_ref().and_then(|t| Some((n, t.slots.get(n - 1)?.clone()?))),
+        _ => None,
+    };
     let manner = Manner {
         disk: mode.wipe,
         partitions: mode.wipe_partitions,
@@ -233,10 +245,21 @@ pub fn from_script(
         }
         return Ok(0);
     }
+    let carry = match (mode.carry, before) {
+        (Some(log), Some((n, old))) => shift::Move::new(path, n, &old, &table, mode.held, log)?,
+        _ => None,
+    };
     if !mode.no_act {
         // A table that cannot be written costs nothing.
         table.check(f)?;
         found.remove(&table)?;
+        if let Some(carry) = &carry {
+            if !mode.quiet {
+                carry.show(out, false)?;
+                out.flush()?;
+            }
+            carry.carry(f)?;
+        }
         // This also removes the boot code of the old table.
         if mode.wipe == Wipe::Always && table.is_new() {
             f.rewind()?;
@@ -244,6 +267,10 @@ pub fn from_script(
         }
     }
     write(&table, f, mode, out)?;
+    if let Some(carry) = carry.filter(|_| mode.no_act && !mode.quiet) {
+        carry.show(out, true)?;
+        writeln!(out, "Your data has not been moved (--no-act).")?;
+    }
     Ok(0)
 }
 
@@ -532,7 +559,7 @@ pub fn script<W: Write>(
         let named = String::from_utf8_lossy(bytes);
         if let Some((key, v)) = named.split_once(':').filter(|(key, _)| !key.contains('=')) {
             if replace && table.is_some() {
-                return Err(invalid());
+                return give_up(out, &[&unknown], quiet);
             }
             // A table that stays keeps its own label, whatever the headers of
             // a dump say.
@@ -616,7 +643,7 @@ const NO_HEADERS: &str = "Failed to apply script headers, disk label not created
 fn give_up(out: &mut impl Write, why: &[&str], quiet: bool) -> Result<Option<Done>> {
     out.flush()?;
     for text in why {
-        writeln!(bu_sys::messages(), "{text}")?
+        paint::warn(text)?
     }
     if !quiet {
         writeln!(out, "Leaving.\n")?
@@ -628,7 +655,11 @@ fn give_up(out: &mut impl Write, why: &[&str], quiet: bool) -> Result<Option<Don
 fn chosen(name: &str, operands: &[&OsStr]) -> Result<Option<Vec<usize>>> {
     let mut list = Vec::new();
     for arg in operands {
-        match arg.to_str().and_then(|s| s.parse().ok()).filter(|&n| n > 0) {
+        match arg.to_str().and_then(|s| s.parse().ok()) {
+            Some(0) => {
+                report(name, &[b"partition number must be a positive number"])?;
+                return Ok(None);
+            }
             Some(n) => list.push(n),
             None => {
                 report(
@@ -786,6 +817,9 @@ pub fn action(
             };
             let before = t.id.clone();
             if t.set_id(value.to_str().unwrap_or_default()).is_err() {
+                if t.gpt {
+                    paint::warn("Failed to parse your UUID.")?;
+                }
                 return refuse(&[b"failed to set disklabel ID"]);
             }
             say(
@@ -814,7 +848,7 @@ pub fn action(
             }
             if let ("part-type", Some(Ok(kind))) = (what, value.map(|v| kind(gpt, v))) {
                 if let Err(e) = t.retype(n - 1, &kind) {
-                    writeln!(bu_sys::messages(), "{e}")?;
+                    paint::warn(&e.to_string())?;
                     return refuse("failed to set partition type");
                 }
             }

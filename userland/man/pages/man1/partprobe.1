@@ -15,11 +15,13 @@ disk is in use, the others are refreshed one by one, and the one in use can only
 get another size. If the kernel keeps one that has changed otherwise, partprobe
 names it and ends with status 1. A disk with sectors of another size than 512 bytes has no
 summary, and while it is in use it is refused and stays as it was. When it is not, the kernel
-reads its table.
+reads its table. A disk that ends before its GPT does is refused, and the kernel keeps what it
+has.
 .SH OPTIONS
 .TP
 .B \-s, \-\-summary
-Print the table type and partition numbers
+Print the table type and partition numbers. A disk without a table shows as msdos without
+partitions, and one with a file system in its place as loop with the partition 1
 .TP
 .B \-d, \-\-dry\-run
 Leave the kernel table unchanged

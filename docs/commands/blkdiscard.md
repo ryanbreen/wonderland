@@ -19,13 +19,13 @@ Discard the sectors of DEVICE, every one of them unless `-o` or `-l` narrows the
 ## Options
 
 - **`-o`**, **`--offset BYTES`**\
-  Start here; a multiple of the sector size.
+  Start here; a multiple of the sector size. A number may be hexadecimal after 0x and end in K, M, G, KiB, KB, and so on.
 
 - **`-l`**, **`--length BYTES`**\
   Clear this many bytes, stopping at the device's end; a multiple of the sector size.
 
 - **`-p`**, **`--step BYTES`**\
-  Clear this much per request.
+  Clear this much per request; a multiple of the sector size.
 
 - **`-s`**, **`--secure`**\
   Discard securely, so that copies the device keeps are erased too.

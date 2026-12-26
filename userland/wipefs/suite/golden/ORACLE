@@ -14,3 +14,5 @@ both	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wip
 headers	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wipefs	util-linux 2.41.5-0+deb13u1
 headers-doubtful	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wipefs	util-linux 2.41.5-0+deb13u1
 headers-no-act	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wipefs	util-linux 2.41.5-0+deb13u1
+offset-none	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wipefs	util-linux 2.41.5-0+deb13u1
+lock-bad	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wipefs manual: wipefs -a --lock=foo disk; the reference says the same and exits with status 0, although it erased nothing	util-linux 2.41.5-0+deb13u1

@@ -11,6 +11,7 @@ use std::{
 mod editor;
 use bu_part::Table;
 use sfdisk::{
+    paint,
     wipe::{Manner, Wipe},
     View,
 };
@@ -23,8 +24,10 @@ Show or edit the partition table of a disk, a block device or an image file.
   -B, --protect-boot        Keep the boot code, as is always done
       --bytes               Show sizes in bytes
   -c, --compatibility[=nondos]  Accepted; the DOS mode is not supported
-  -L, --color[=auto|never]  Accepted; nothing is shown in color
+  -L, --color[=WHEN]        Use colors: always, never, or auto, at a terminal only
   -l, --list                Show partitions, of every disk by default
+      --lock[=MODE]         Lock the disk in the editor: yes, no, or nonblock,
+                            which ends if another program has it
   -o, --output LIST         Show these columns, or +NAME for one more
   -s, --getsz               Show sizes in units of 1024 bytes
   -t, --type dos|gpt        Recognize only this kind of table
@@ -48,6 +51,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("getsz", Some('s'), Arg::Flag),
     Spec::new("list", Some('l'), Arg::Flag),
     Spec::new("list-details", Some('x'), Arg::Flag),
+    Spec::new("lock", None, Arg::Optional),
     Spec::new("output", Some('o'), Arg::Required),
     Spec::new("protect-boot", Some('B'), Arg::Flag),
     Spec::new("sector-size", Some('b'), Arg::Required),
@@ -89,6 +93,11 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
+/// The value of a short option, which may be written with an equals sign.
+fn plain(value: &OsStr) -> &OsStr {
+    OsStr::from_bytes(value.as_bytes().strip_prefix(b"=").unwrap_or(value.as_bytes()))
+}
+
 /// `None` stands for a command line that asks for nothing that can be done.
 fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
     let mut view = View::default();
@@ -96,14 +105,12 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
         editor: true,
         ..Manner::default()
     };
-    let (mut list, mut sizes, mut only) = (false, false, None);
+    let (mut list, mut sizes, mut only, mut lock) = (false, false, None, None);
+    let color = p.options.iter().rev().find(|o| o.name == "color");
+    paint::choose(color.map(|o| o.value.map(plain)))?;
     for o in &p.options {
-        // The value of a short option may be written with an equals sign.
-        let value = o.value.map(|v| v.to_string_lossy());
-        let value = value
-            .as_deref()
-            .map(|v| v.strip_prefix('=').unwrap_or(v))
-            .unwrap_or_default();
+        let value = o.value.map(|v| plain(v).to_string_lossy());
+        let value = value.as_deref().unwrap_or_default();
         let refuse = |text: String| Err(Error::other(text));
         match o.name {
             "list" => list = true,
@@ -130,11 +137,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
                 "dos" => return refuse("the DOS mode is not supported".into()),
                 _ => return refuse(format!("unknown compatibility mode '{value}'")),
             },
-            "color" => match value {
-                "" | "auto" | "never" => {}
-                "always" => return refuse("output in color is not supported".into()),
-                _ => return refuse(format!("unsupported color mode: '{value}'")),
-            },
+            "lock" => lock = Some(o.value),
             "sector-size" => match value.parse::<u32>() {
                 Ok(512) => {}
                 Ok(1024 | 2048 | 4096) => {
@@ -156,7 +159,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
         if view.cylinders {
             return Err(Error::other("the editor works in sectors only"));
         }
-        return start(path, only, view, manner, out, name).map(Some);
+        return start(path, only, view, manner, lock, out, name).map(Some);
     }
     if p.operands.is_empty() {
         return sfdisk::list_disks(name, view, out).map(|_| Some(0));
@@ -207,12 +210,14 @@ fn start(
     only: Option<bool>,
     view: View<'_>,
     manner: Manner,
+    lock: Option<Option<&OsStr>>,
     out: &mut impl Write,
     name: &str,
 ) -> Result<u8> {
+    let [on, off] = paint::green();
     writeln!(
         out,
-        "\nWelcome to fdisk (Wonderland {}).\nChanges will remain in memory only, until you decide to write them.\nBe careful before using the write command.\n",
+        "{on}\nWelcome to fdisk (Wonderland {}).\n{off}Changes will remain in memory only, until you decide to write them.\nBe careful before using the write command.\n",
         env!("CARGO_PKG_VERSION")
     )?;
     out.flush()?;
@@ -227,10 +232,10 @@ fn start(
     let Some(mut f) = opened else {
         return Ok(1);
     };
+    bu_probe::lock(&f, name, path, lock)?;
     if busy {
-        writeln!(
-            bu_sys::messages(),
-            "This disk is currently in use - repartitioning is probably a bad idea.\nIt's recommended to umount all file systems, and swapoff all swap\npartitions on this disk.\n"
+        paint::warn(
+            "This disk is currently in use - repartitioning is probably a bad idea.\nIt's recommended to umount all file systems, and swapoff all swap\npartitions on this disk.\n",
         )?;
     }
     let table = sfdisk::load_grown(&mut f)?;
@@ -243,5 +248,5 @@ fn start(
             )));
         }
     }
-    editor::edit(&mut f, path, table, view, manner, out)
+    editor::edit(&mut f, path, table, view, manner, busy, out)
 }

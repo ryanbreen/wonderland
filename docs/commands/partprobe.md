@@ -4,7 +4,7 @@
 
 Refresh partition information.
 
-Compared with **GNU Parted 3.6**, the version in Debian 13, in all of its [4 test cases](../../userland/partprobe/suite).
+Compared with **GNU Parted 3.6**, the version in Debian 13, in 4 of its [5 test cases](../../userland/partprobe/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -14,12 +14,12 @@ Compared with **GNU Parted 3.6**, the version in Debian 13, in all of its [4 tes
 partprobe [-ds] [DEVICE ...]
 ```
 
-Tell the kernel to refresh partition tables. Image files are read only. The summary reads classic MBR or GPT tables with 512-byte sectors. The reader accepts an MBR with logical partitions, or 128 GPT entries. The summary puts the numbers of the logical partitions in angle brackets after the extended one that holds them. A table whose partitions overlap is refused. Without operands, enumerate devices from `/proc/partitions`, limited to 1 MiB and 4096 entries. Only root may refresh a table. While a partition of the disk is in use, the others are refreshed one by one, and the one in use can only get another size. If the kernel keeps one that has changed otherwise, partprobe names it and ends with status 1. A disk with sectors of another size than 512 bytes has no summary, and while it is in use it is refused and stays as it was. When it is not, the kernel reads its table.
+Tell the kernel to refresh partition tables. Image files are read only. The summary reads classic MBR or GPT tables with 512-byte sectors. The reader accepts an MBR with logical partitions, or 128 GPT entries. The summary puts the numbers of the logical partitions in angle brackets after the extended one that holds them. A table whose partitions overlap is refused. Without operands, enumerate devices from `/proc/partitions`, limited to 1 MiB and 4096 entries. Only root may refresh a table. While a partition of the disk is in use, the others are refreshed one by one, and the one in use can only get another size. If the kernel keeps one that has changed otherwise, partprobe names it and ends with status 1. A disk with sectors of another size than 512 bytes has no summary, and while it is in use it is refused and stays as it was. When it is not, the kernel reads its table. A disk that ends before its GPT does is refused, and the kernel keeps what it has.
 
 ## Options
 
 - **`-s`**, **`--summary`**\
-  Print the table type and partition numbers
+  Print the table type and partition numbers. A disk without a table shows as msdos without partitions, and one with a file system in its place as loop with the partition 1
 
 - **`-d`**, **`--dry-run`**\
   Leave the kernel table unchanged

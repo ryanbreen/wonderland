@@ -397,7 +397,7 @@ fn chosen(entries: Vec<Entry>, types: Option<&[u8]>, s: &Settings) -> ExitCode {
     // Without a mount table (a host with no /proc), a target is mounted when
     // it is a directory on another device than its parent, or the root.
     let mounted = std::fs::read("/proc/mounts").ok().map(|d| table(&d));
-    let chosen = entries
+    let mut chosen: Vec<_> = entries
         .into_iter()
         .filter_map(|mut e| {
             let kind = match &mounted {
@@ -414,6 +414,17 @@ fn chosen(entries: Vec<Entry>, types: Option<&[u8]>, s: &Settings) -> ExitCode {
             Some(Candidate { entry: e, kind })
         })
         .collect();
+    // Of two lines for one filesystem the first counts, and the last line is trimmed
+    // first, as in the reference.
+    let mut seen = Vec::new();
+    chosen.retain(|c| {
+        use std::os::unix::fs::MetadataExt;
+        let device = std::fs::metadata(OsStr::from_bytes(&c.entry.target)).map(|m| m.dev()).ok();
+        let again = device.is_some_and(|device| seen.contains(&device));
+        seen.extend(device);
+        !again || passed_over(&c.entry, &c.kind, types)
+    });
+    chosen.reverse();
     many(chosen, types, s)
 }
 
@@ -466,14 +477,10 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         let value = o.value.map(OsStr::as_bytes);
         let number = |what: &str| {
             let text = value.unwrap_or_default();
-            std::str::from_utf8(text).ok().and_then(units::parse).ok_or_else(|| {
-                diag.error(
-                    format_args!(
-                        "failed to parse {what}: '{}': Invalid argument",
-                        String::from_utf8_lossy(text)
-                    ),
-                    1,
-                )
+            bu_intarg::size(OsStr::from_bytes(text)).map_err(|bad| {
+                let why = if bad == bu_intarg::Bad::Range { bu_intarg::RANGE_TEXT } else { "Invalid argument" };
+                let text = String::from_utf8_lossy(text);
+                diag.error(format_args!("failed to parse {what}: '{text}': {why}"), 1)
             })
         };
         match o.name {
@@ -499,6 +506,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 Err(code) => return code,
             },
         }
+    }
+    if u8::from(all) + u8::from(fstab) + u8::from(listed_in.is_some()) > 1 {
+        return diag.error("mutually exclusive arguments: --fstab --listed-in --all", 1);
     }
     let table_mode = all || fstab || listed_in.is_some();
     match (table_mode, parsed.operands.len()) {

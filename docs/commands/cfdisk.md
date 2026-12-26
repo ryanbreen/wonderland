@@ -7,7 +7,7 @@ Inspect disk layouts and edit partition tables in images.
 Compared with **util-linux 2.41.5**, the version in Debian 13, in 3 of its [7 test cases](../../userland/cfdisk/suite).
 
 > [!NOTE]
-> **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. `sfdisk` does not move a partition's data with it. [Limits](#limits) has more.
+> **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. [Limits](#limits) has more.
 
 ## Usage
 
@@ -15,7 +15,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 3 of its [7 te
 cfdisk [-rz] [-L[WHEN]] [--lock[=MODE]] [-b 512] [IMAGE]
 ```
 
-Open the selected disk or image and list its partitions and free space in sector order. The default path is `/dev/sda`. Real devices are read only. Changes can be saved to an image file, and to a block device that is not in use: one that is opens for reading alone.
+Open the selected disk or image and list its partitions and free space in sector order. The default path is `/dev/sda`. Changes can be saved to an image file, and to a block device that is not in use: one that is opens for reading alone.
 
 Choose dos or gpt for a new table. Changes stay in memory until you request a write with uppercase W and confirm by typing yes and Enter. Quitting discards outstanding edits. Saving can destroy data. Changing a partition boundary does not resize its file system.
 
@@ -31,7 +31,7 @@ Choose dos or gpt for a new table. Changes stay in memory until you request a wr
   Highlight the current row. Choose always, never, or auto. The default auto setting honors `NO_COLOR`.
 
 - **`--lock[=MODE]`**\
-  Use an exclusive lock. Set MODE to yes or 1 to wait, nonblock to fail on contention, or no or 0 to proceed without a lock. The option overrides `LOCK_BLOCK_DEVICE`. Without either setting, no lock is taken.
+  Use an exclusive lock. Set MODE to yes or 1 to wait, which is also the default, nonblock to fail on contention, or no or 0 to proceed without a lock. The option overrides `LOCK_BLOCK_DEVICE`. Without either setting, no lock is taken.
 
 - **`-b`**, **`--sector-size SIZE`**\
   Select the logical sector size. This editor supports 512 bytes.
@@ -44,7 +44,7 @@ Choose dos or gpt for a new table. Changes stay in memory until you request a wr
 
 ## Limits
 
-Supported labels are DOS and GPT with 128 entries. Script import is unavailable. A partition on a free row inside an extended one is a logical one, and one on another row is a primary one. The extended partition can't become smaller than its logical ones need. A DOS table whose boot record for a logical partition is damaged is refused by every command that edits. So is a DOS table that hides a GPT, as a damaged protective one does. Use `-z` to begin with a new table.
+Supported labels are DOS and GPT with 128 entries. Script import is unavailable. A partition on a free row inside an extended one is a logical one, and one on another row is a primary one. The extended partition can't become smaller than its logical ones need. A DOS table whose boot record for a logical partition is damaged is refused by every command that edits. So is a DOS table that hides a GPT, as a damaged protective one does, and the table of a disk that ends before its GPT does. Use `-z` to begin with a new table.
 
 ## Keys
 

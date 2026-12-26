@@ -8,7 +8,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Error, Result, Write},
-    os::{fd::AsRawFd, unix::ffi::OsStrExt},
+    os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
 };
@@ -60,10 +60,7 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
     let mut read_only = false;
     let mut blank = false;
     let mut color = std::env::var_os("NO_COLOR").is_none();
-    let env_lock = std::env::var_os("LOCK_BLOCK_DEVICE");
-    let mut lock = env_lock
-        .as_deref()
-        .map_or(b"no".as_slice(), OsStr::as_bytes);
+    let mut lock = None;
     for option in parsed.options {
         let value = option.value.map(OsStr::as_bytes);
         match option.name {
@@ -77,7 +74,7 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
             }
             "zero" => blank = true,
             "read-only" => read_only = true,
-            "lock" => lock = value.unwrap_or(b"yes"),
+            "lock" => lock = Some(option.value),
             "color" => {
                 color = match value.unwrap_or(b"auto") {
                     b"auto" => std::env::var_os("NO_COLOR").is_none(),
@@ -127,13 +124,7 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
             return Ok(ExitCode::FAILURE);
         }
     };
-    // Same exclusive and nonblocking operation bits as flock(1).
-    match lock {
-        b"0" | b"no" => (),
-        b"1" | b"yes" => bu_sys::launch::lock_number(file.as_raw_fd(), 2)?,
-        b"nonblock" => bu_sys::launch::lock_number(file.as_raw_fd(), 2 | 4)?,
-        _ => return Err(Error::other("invalid lock mode")),
-    }
+    bu_probe::lock(&file, "cfdisk", path.as_os_str(), lock)?;
     let table = if blank { None } else { sfdisk::load_grown(&mut file)? };
     sfdisk::notes(table.as_ref())?;
     let bytes = bu_probe::size(&file)?;

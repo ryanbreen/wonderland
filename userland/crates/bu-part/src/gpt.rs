@@ -8,6 +8,12 @@ pub(super) fn is_there(f: &mut File, h: &[u8], sectors: usize) -> Result<bool> {
     Ok(&h[..8] == b"EFI PART" || intact(f, sectors - 1)?)
 }
 
+/// Whether the GPT of a disk that was larger is here: its second copy would lie behind
+/// the end.
+pub(super) fn is_cut(f: &mut File, sectors: usize) -> Result<bool> {
+    Ok(intact(f, 1)? && quad(&read(f, 512, 512)?, 32) >= sectors)
+}
+
 /// The header in sector AT and its entries from sector POS on, unless they are
 /// damaged. One that is good and made otherwise than ours is refused.
 fn copy(f: &mut File, at: usize, pos: usize) -> Result<Option<(Vec<u8>, Vec<u8>)>> {

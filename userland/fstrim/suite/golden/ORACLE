@@ -16,3 +16,4 @@ listed-empty	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60ba
 listed-missing-empty	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 fstrim -I missing:empty	util-linux 2.41.5-0+deb13u1; manual: bcapture reads exit status 255 as a failure of the container; run in the image under bcapture's container flags, the reference printed nothing and exited 255, as this golden records
 listed-unmounted	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 fstrim	util-linux 2.41.5-0+deb13u1
 listed-memory	sha256:ca6ff457536b51cd76fd826bd77df96e09a159028c447b6ca29bab1a60bab023 fstrim	util-linux 2.41.5-0+deb13u1
+lists	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 fstrim	util-linux 2.41.5-0+deb13u1

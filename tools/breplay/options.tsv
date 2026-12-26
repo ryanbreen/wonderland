@@ -81,7 +81,7 @@ ifquery	-l --state	-l,--list --state --read-environment -a,--all --allow -v,--ve
 #witness	e2fsck	-b	headless-named-alone	-fy	-b	513	disk
 #witness	e2fsck	-B	headless-named	-fy	-b	1537	-B	1024	disk
 fdisk	-l	-l,--list -b:,--sector-size: -B,--protect-boot -c?,--compatibility? -L?,--color? -x,--list-details --lock? -n,--noauto-pt --nocheck-collisions -o:,--output: --bytes -s,--getsz -t:,--type: -u?,--units? -C:,--cylinders: -H:,--heads: -S:,--sectors: -w:,--wipe: -W:,--wipe-partitions: -V,--version
-sfdisk	-d -l	-d,--dump -l,--list -J,--json -q,--quiet -a,--append -A,--activate -b,--backup --bytes -f,--force -F,--list-free -g,--show-geometry -n,--no-act -N:,--partno: -o:,--output: -s,--show-size -T,--list-types -u:,--unit: -V,--verify -X:,--label: --delete --disk-id --part-type --part-label --part-uuid --part-attrs --no-reread --no-tell-kernel
+sfdisk	-d -l	-d,--dump -l,--list -J,--json -q,--quiet -a,--append -A,--activate -b,--backup --bytes -f,--force -F,--list-free -g,--show-geometry -n,--no-act -N:,--partno: -o:,--output: -s,--show-size -T,--list-types -u:,--unit: -V,--verify -X:,--label: --delete --disk-id --part-type --part-label --part-uuid --part-attrs --no-reread --no-tell-kernel --color? --lock? --move-data? -L,--Linux
 tune2fs	-l -L -c -C -m -r	-l -L: -c: -C: -m: -r: -e: -f -i: -I: -j -J: -o: -u: -g: -E: -M: -O: -Q: -T: -U: -z:
 dumpe2fs	-h -g	-h -g -b -f -i -m -x -V -o:
 e2label	@file @source-dest	@file @source-dest
@@ -316,7 +316,7 @@ wc	-l -w -c -m -L --files0-from	-l,--lines -w,--words -m,--chars -c,--bytes -L,-
 whereis	-b -m -s	-b -B: -m -M: -s -S: -f -u -g -l
 which	-a --skip-dot --show-tilde	-a,--all --skip-dot --show-dot --skip-tilde --show-tilde --tty-only -i,--read-alias --skip-alias --read-functions --skip-functions
 who	-a -b -H -m -q -u	-a,--all -b,--boot -d,--dead -H,--heading -l,--login --lookup -m -p,--process -q,--count -r,--runlevel -s,--short -t,--time -T,-w,--mesg,--message,--writable -u,--users
-wipefs	-a -n	-a,--all -n,--no-act -o:,--offset: -i,--noheadings -q,--quiet -t:,--types: -b?,--backup? -f,--force -J,--json -O:,--output: -p,--parsable
+wipefs	-a -n	-a,--all -n,--no-act -o:,--offset: -i,--noheadings -q,--quiet -t:,--types: -b?,--backup? -f,--force --lock? -J,--json -O:,--output: -p,--parsable
 write	@user	@user
 #witness	write	@user	no-terminal	absent-login
 xargs	-0 -n -P -I -r -d -a -t	-0,--null -d:,--delimiter: -a:,--arg-file: -e?,--eof?,-E:,--E: -I:,--I:,-i?,--replace? -l?,--max-lines?,-L:,--L: -n:,--max-args: -s:,--max-chars: -x,--exit -P:,--max-procs: --process-slot-var: -r,--no-run-if-empty -t,--verbose -p,--interactive -o,--open-tty --show-limits

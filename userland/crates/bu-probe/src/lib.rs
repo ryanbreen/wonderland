@@ -3,11 +3,13 @@
 pub mod devices;
 pub mod entry;
 mod formats;
+mod lock;
 pub mod tags;
 mod target;
 mod window;
 use bu_uuid::Uuid;
 use std::io::{self, Read, Seek, SeekFrom, Write};
+pub use lock::lock;
 pub use target::{
     image, image_file, image_in_use, image_shared, in_use, is_divided, mount_point, need_devices,
     refuse_in_use, reread, sector, size, update, Refused, Use,

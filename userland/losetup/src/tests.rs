@@ -227,7 +227,7 @@ fn no_overlap_allows_only_separate_ranges() {
 /// A caller that asked for a device it cannot write through does not get one
 /// that it can.
 #[test]
-fn no_overlap_finds_only_a_read_only_device_for_a_read_only_request() {
+fn no_overlap_finds_a_device_that_is_read_only_as_asked() {
     let mut fake = Fake::new("reuse");
     fake.output("loop1 @/img");
     let refused = "losetup: @/img: /dev/loop1 shows this data, but is not read-only\n";
@@ -236,8 +236,9 @@ fn no_overlap_finds_only_a_read_only_device_for_a_read_only_request() {
     fake.output("-d loop1");
     fake.output("-r loop2 @/img");
     assert_eq!(fake.output("-r -L -f --show @/img"), "/dev/loop2\n");
-    // A file that takes no writes gets such a device without -r.
-    assert_eq!(fake.output("-L -f --show @/img"), "/dev/loop2\n");
+    // Who asks for a device to write to does not get that one.
+    let refused = "losetup: @/img: overlapping read-only loop device exists\n";
+    assert_eq!(fake.message("-L -f --show @/img"), refused);
 }
 
 #[test]

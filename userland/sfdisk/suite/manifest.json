@@ -99,7 +99,7 @@
         "U"
       ],
       "source": "gnu",
-      "fixture": "image"
+      "fixture": "small"
     },
     {
       "id": "delete-one",
@@ -322,7 +322,7 @@
         "-"
       ],
       "source": "gnu",
-      "fixture": "image"
+      "fixture": "small"
     },
     {
       "id": "list-bytes",
@@ -1022,6 +1022,114 @@
         "disk"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "move-data",
+      "argv": [
+        "--move-data",
+        "-N",
+        "1",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "data",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "move-data-no-act",
+      "argv": [
+        "--move-data",
+        "-n",
+        "-N",
+        "1",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "data",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "move-data-alone",
+      "argv": [
+        "--move-data",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "data",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "color-list",
+      "argv": [
+        "--color=always",
+        "-l",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "logical"
+    },
+    {
+      "id": "color-free",
+      "argv": [
+        "--color=always",
+        "-F",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt"
+    },
+    {
+      "id": "color-bad",
+      "argv": [
+        "--color=foo",
+        "-l",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "logical"
+    },
+    {
+      "id": "lock-bad",
+      "argv": [
+        "--lock=foo",
+        "--delete",
+        "disk",
+        "1"
+      ],
+      "source": "gnu",
+      "fixture": "data",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "unit-sectors",
+      "argv": [
+        "-uS",
+        "-L",
+        "-d",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "data"
+    },
+    {
+      "id": "unit-cylinders",
+      "argv": [
+        "-uC",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "data",
+      "tree": [
+        "disk"
+      ]
     }
   ]
 }

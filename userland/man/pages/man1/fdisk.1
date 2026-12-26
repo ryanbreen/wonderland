@@ -46,11 +46,18 @@ Show sizes in bytes
 .B \-c, \-\-compatibility[=nondos]
 Accepted; the DOS mode is refused
 .TP
-.B \-L, \-\-color[=auto|never]
-Accepted; nothing is shown in color, and always is refused
+.B \-L, \-\-color[=always|auto|never]
+Show headings in bold and warnings in red: always, never, or with auto, the default, when
+standard output is a terminal, NO_COLOR is not set, and TERM is not dumb
 .TP
 .B \-l, \-\-list
 Show the partitions of each DISK, or of every disk
+.TP
+.B \-\-lock[=yes|no|nonblock]
+Take an exclusive flock(2) on DISK while it is edited, so that udev and others that take it
+wait. yes, the default, also written as 1, waits for whoever has it; nonblock ends then with
+status 1; and no is also written as 0. Without \-\-lock, the variable LOCK_BLOCK_DEVICE can hold
+the mode. \-\-list and \-\-getsz take no lock
 .TP
 .B \-o, \-\-output LIST
 Show these columns, separated by commas; +LIST adds to the usual ones
@@ -154,10 +161,12 @@ table, and w then writes the new one.
 A GPT has 128 entries. When one of its copies is damaged, the other one is used, and
 w writes both. When its protective DOS table is damaged so that it looks like
 another one, the same commands are refused as for a damaged boot record,
-where the reference makes the changes. SGI, Sun, and BSD
+where the reference makes the changes. The same is so for a disk that ends before its GPT
+does, such as a copy that was cut short. When a partition reaches past the end of the disk, w is
+refused until it is deleted or made smaller; the reference writes such a table. SGI, Sun, and BSD
 labels, hybrid tables, the editing of positions in cylinders, and the discarding
 of sectors are not supported, and neither are
-\-\-noauto\-pt, \-\-lock, \-\-cylinders, \-\-heads, and \-\-sectors.
+\-\-noauto\-pt, \-\-cylinders, \-\-heads, and \-\-sectors.
 .PP
 A type that is not known leaves the partition as it was, where the reference may
 set type 0, which stands for no partition. A UUID that another partition has is

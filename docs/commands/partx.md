@@ -9,7 +9,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [45
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **Bugs:** GPT is read only with 512-byte sectors. On a disk with 4096-byte logical sectors, or with `-S` 4096, listing, `-a`, and `-u` refuse a GPT table as "failed to read partition table" and change nothing. `-d` does not read the table, so it works on such a disk. DOS tables are read at any sector size.
+> See [Bugs](#bugs) for what is missing or different.
 
 ## Usage
 
@@ -23,7 +23,7 @@ Read the MBR or GPT partition table on DISK and list it, or change the kernel's 
 ## Options
 
 - **`-a`**, **`--add`**\
-  Add the table's partitions to the kernel's list.
+  Add the table's partitions to the kernel's list. For an image file, partx attaches a loop device first and adds them there; losetup `-j` names it, and losetup `-d` detaches it.
 
 - **`-d`**, **`--delete`**\
   Remove partitions from the kernel's list. Removing one that is not there is not an error, and neither is `-d` on a disk the kernel lists with no partitions left. A reversed `--nr` range is still refused.
@@ -44,7 +44,7 @@ Read the MBR or GPT partition table on DISK and list it, or change the kernel's 
   Print one line per partition in the older form.
 
 - **`-o`**, **`--output LIST`**\
-  The columns to print, separated by commas: NR, START, END, SECTORS, SIZE, NAME, UUID, TYPE, FLAGS, and SCHEME.
+  The columns to print, separated by commas: NR, START, END, SECTORS, SIZE, NAME, UUID, TYPE, FLAGS, and SCHEME. +LIST adds to the usual ones.
 
 - **`--output-all`**\
   Print every column.
@@ -70,13 +70,17 @@ Read the MBR or GPT partition table on DISK and list it, or change the kernel's 
 - **`-v`**, **`--verbose`**\
   Describe each step.
 
+## Bugs
+
+GPT is read only with 512-byte sectors. On a disk with 4096-byte logical sectors, or with `-S` 4096, listing, `-a`, and `-u` refuse a GPT table as "failed to read partition table" and change nothing. `-d` does not read the table, so it works on such a disk. DOS tables are read at any sector size. A disk that ends before its GPT does is refused in the same way, where util-linux's partx finds no partitions on it and says nothing.
+
 ## Exit status
 
 0 on success, 1 on failure.
 
 ## Where it works
 
-Listing works on every host. Adding, removing, and updating use BLKPG, which Linux and Breenix serve on a whole disk with root. Adding the partitions of an image file needs a loop device. partx does not attach one, so `-a` on an image is refused: attach the image with losetup `-P`. macOS and FreeBSD have no BLKPG.
+Listing works on every host. Adding, removing, and updating use BLKPG, which Linux and Breenix serve on a whole disk with root. macOS and FreeBSD have no BLKPG, and a kernel without loop devices adds nothing for an image file.
 
 ## Related
 

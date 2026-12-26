@@ -11,6 +11,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("backup", Some('b'), Arg::Optional),
     Spec::new("force", Some('f'), Arg::Flag),
     Spec::new("json", Some('J'), Arg::Flag),
+    Spec::new("lock", None, Arg::Optional),
     Spec::new("no-act", Some('n'), Arg::Flag),
     Spec::new("noheadings", Some('i'), Arg::Flag),
     Spec::new("offset", Some('o'), Arg::Required),
@@ -23,16 +24,18 @@ const OPTIONS: &[Spec] = &[
 ];
 const HELP: &str = "Usage: wipefs [OPTIONS] DEVICE...
 List the signatures on block devices and image files. Erasure changes only the
-identifying bytes, and refuses a device that is mounted or in use.
+identifying bytes, and without --force refuses a device that is in use.
   -a, --all            Erase every signature
   -o, --offset N       Erase the signature at this decimal or 0x offset
   -t, --types LIST     Only these comma-separated types, or none of them after no
   -b, --backup[=DIR]   Keep the erased bytes in DIR, the home folder by default
-  -f, --force          Erase partition tables that are not on a whole disk
+  -f, --force          Erase a device that is in use too, and partition tables that
+                       are not on a whole disk
   -n, --no-act         Show the operation without writing
   -q, --quiet          Omit erasure reports
   -i, --noheadings     Omit column names
   -J, --json           Show the list as JSON
+      --lock[=MODE]    Take an exclusive lock before erasing: yes, no, or nonblock
   -O, --output LIST    Choose UUID, LABEL, LENGTH, TYPE, OFFSET, USAGE, and DEVICE
   -p, --parsable       Print offset,uuid,label,type lines
   -h, --help           Show this guide
@@ -95,7 +98,8 @@ fn back_up(
     let mut name = OsString::from("wipefs-");
     name.push(device.file_name().unwrap_or(device.as_os_str()));
     name.push(format!("-0x{:08x}.bak", sig.offset));
-    let path = Path::new(dir).join(name);
+    // An empty folder name is the root, not this folder.
+    let path = Path::new(if dir.is_empty() { OsStr::new("/") } else { dir }).join(name);
     let file = OpenOptions::new()
         .write(true)
         .create(true)
@@ -147,11 +151,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let mut offsets = Vec::new();
     for opt in p.options.iter().filter(|o| o.name == "offset") {
         let value = opt.value.unwrap_or_default();
-        let s = value.to_str().unwrap_or("");
-        match s
-            .strip_prefix("0x")
-            .map_or_else(|| s.parse::<u64>(), |v| u64::from_str_radix(v, 16))
-        {
+        match bu_intarg::size(value) {
             Ok(n) => offsets.push(n),
             // The reference quotes the value's bytes (case bad-offset).
             Err(_) => {
@@ -181,20 +181,34 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let home = std::env::var_os("HOME");
     let backup = match (has("backup"), value("backup"), &home) {
         (false, ..) => None,
-        (_, Some(dir), _) => Some(dir),
+        // The equals sign after a short option is not part of its value.
+        (_, Some(dir), _) => {
+            Some(OsStr::from_bytes(dir.as_bytes().strip_prefix(b"=").unwrap_or(dir.as_bytes())))
+        }
         (_, None, Some(home)) => Some(home.as_os_str()),
         _ => return complain(&[b"failed to create a signature backup, $HOME undefined"]),
     };
     let types = value("types");
     let mut rows = Vec::new();
+    // Read again once all is erased: `wipefs -a sdb sdb1` names a partition that is gone
+    // as soon as the kernel looks at sdb.
+    let mut changed = Vec::new();
     for name in &p.operands {
         let path = Path::new(name);
-        let mut file = match bu_probe::image(path, write) {
+        let opened = match write && has("force") {
+            true => bu_probe::image_shared(path),
+            false => bu_probe::image(path, write),
+        };
+        let mut file = match opened {
             Ok(file) => file,
             // The reference's line for an image it cannot open (cases missing
             // and missing-bytes); the name keeps its bytes.
-            Err(e) if e.raw_os_error().is_some() => {
-                let reason = bu_diag::file_error(&e);
+            Err(e) if e.raw_os_error().is_some() || e.kind() == io::ErrorKind::InvalidInput => {
+                let reason = match e.raw_os_error() {
+                    Some(_) => bu_diag::file_error(&e),
+                    None if write && path.is_dir() => "Is a directory".into(),
+                    None => "Invalid argument".into(),
+                };
                 return complain(&[
                     b"error: ",
                     name.as_bytes(),
@@ -204,6 +218,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             }
             Err(e) => return Err(e),
         };
+        if write {
+            let option = p.options.iter().rev().find(|o| o.name == "lock");
+            bu_probe::lock(&file, "wipefs", name, option.map(|o| o.value))?;
+        }
         let nested = erase && !has("force") && !whole_disk(&file)?;
         let (mut seen, mut spared, mut reread) = (Vec::new(), false, false);
         loop {
@@ -244,7 +262,14 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
                             ]);
                         }
                     }
-                    bu_probe::erase(&mut file, &sig)?;
+                    if let Err(e) = bu_probe::erase(&mut file, &sig) {
+                        let what = format!(
+                            ": failed to erase {} magic string at offset 0x{:08x}: ",
+                            sig.kind, sig.offset
+                        );
+                        let why = bu_diag::file_error(&e);
+                        return complain(&[name.as_bytes(), what.as_bytes(), why.as_bytes()]);
+                    }
                     removed = true;
                     reread |= sig.partition;
                 }
@@ -267,6 +292,11 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
                 break;
             }
         }
+        for offset in offsets.iter().filter(|at| !seen.contains(at)) {
+            if !has("quiet") {
+                complain(&[name.as_bytes(), format!(": offset {offset:#x} not found").as_bytes()])?;
+            }
+        }
         if spared && !has("quiet") {
             complain(&[b"Use the --force option to force erase."])?;
         }
@@ -274,14 +304,17 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             file.sync_all()?;
         }
         if reread {
-            if let Some(result) = bu_probe::reread(&file)? {
-                if !has("quiet") {
-                    out.write_all(name.as_bytes())?;
-                    let text = result
-                        .as_ref()
-                        .map_or_else(bu_diag::file_error, |_| "Success".into());
-                    writeln!(out, ": calling ioctl to re-read partition table: {text}")?;
-                }
+            changed.push(name);
+        }
+    }
+    for name in changed {
+        if let Some(result) = bu_probe::reread(&File::open(name)?)? {
+            if !has("quiet") {
+                out.write_all(name.as_bytes())?;
+                let text = result
+                    .as_ref()
+                    .map_or_else(bu_diag::file_error, |_| "Success".into());
+                writeln!(out, ": calling ioctl to re-read partition table: {text}")?;
             }
         }
     }

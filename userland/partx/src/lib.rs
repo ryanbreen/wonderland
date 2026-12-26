@@ -4,9 +4,9 @@
 //! Listing reads the MBR (with its logical partitions) or GPT through bu-part.
 //! Adding, deleting, and updating use BLKPG on the whole disk, which Breenix
 //! answers for root on a whole-disk node; the kernel's own list of a disk's
-//! partitions comes from /proc/partitions. The reference attaches a loop device
-//! to add the partitions of an image file, and this one refuses to. The layout
-//! and messages follow util-linux 2.41.5's partx as captured in the pinned
+//! partitions comes from /proc/partitions. To add the partitions of an image
+//! file, it is attached to a loop device first, which stays. The layout and
+//! messages follow util-linux 2.41.5's partx as captured in the pinned
 //! image.
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
@@ -19,6 +19,8 @@ use bu_sys::{
     disk::Block,
     storage::{self, Partition},
 };
+use bu_loop::Refused;
+use bu_sys::loopdev::Setup;
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
@@ -30,6 +32,7 @@ use std::{
             fs::FileTypeExt,
         },
     },
+    path::Path,
     process::ExitCode,
 };
 
@@ -132,8 +135,14 @@ impl Column {
     }
 }
 
+/// The columns of a list, after the usual ones if it starts with a plus sign.
 pub fn columns(list: &str) -> Result<Vec<Column>, String> {
-    list.split(',')
+    let (mut found, list) = match list.strip_prefix('+') {
+        Some(more) => (COLUMNS[..7].iter().map(|&(c, _)| c).collect(), more),
+        None => (Vec::new(), list),
+    };
+    let more: Result<Vec<Column>, String> = list
+        .split(',')
         .map(|word| {
             COLUMNS
                 .iter()
@@ -141,7 +150,9 @@ pub fn columns(list: &str) -> Result<Vec<Column>, String> {
                 .map(|&(c, _)| c)
                 .ok_or_else(|| format!("unknown column: {word}"))
         })
-        .collect()
+        .collect();
+    found.extend(more?);
+    Ok(found)
 }
 
 /// `--nr`: M, M:, :N, M:N, or the older M-N; 0 means "not given".
@@ -406,13 +417,10 @@ fn partitions_of(partitions: &[u8], device: u64) -> Option<Vec<u32>> {
 /// The partitions -a, -d, and -u act on: the range given, with its defaults
 /// and negatives resolved against `last`, the highest number on the disk or
 /// in the kernel's list, and capped there when either list was read
-/// (`known`). A reversed range is refused, but the default selection of a
-/// disk known to have no partitions left is empty, so repeating -d succeeds.
+/// (`known`). A reversed range is refused, as is the default selection of a
+/// disk without partitions.
 fn selection(given: (i64, i64), last: i64, known: bool) -> Result<(i64, i64), String> {
     let (low, high) = resolve(given, last);
-    if given == (0, 0) && last == 0 && known {
-        return Ok((1, 0));
-    }
     if low > high {
         return Err(format!("specified range <{low}:{high}> does not make sense"));
     }
@@ -479,7 +487,33 @@ fn table(f: &mut File, block: bool, r: &Request) -> io::Result<(Listing, u64)> {
     Ok((listing, sector))
 }
 
-fn show(diag: &Diagnostics, disk: &OsStr, r: &Request, only: Option<u32>) -> ExitCode {
+/// What -v says of the choice of partitions, before and after the table is read.
+fn verbose_choice(disk: &OsStr, partition: Option<&OsStr>, given: (i64, i64)) {
+    let mut line = b"partition: ".to_vec();
+    line.extend_from_slice(partition.map_or(b"none", OsStr::as_bytes));
+    line.extend_from_slice(b", disk: ");
+    line.extend_from_slice(disk.as_bytes());
+    line.extend_from_slice(format!(", lower: {}, upper: {}\n", given.0, given.1).as_bytes());
+    let _ = bu_sys::Stdout.write_all(&line);
+}
+
+fn verbose_type(disk: &OsStr, scheme: Scheme) {
+    let mut line = disk.as_bytes().to_vec();
+    line.extend_from_slice(format!(": partition table type '{}' detected\n", scheme.name()).as_bytes());
+    let _ = bu_sys::Stdout.write_all(&line);
+}
+
+/// The range with its negatives counted, and 0 for an end that was not given.
+fn verbose_range((low, high): (i64, i64), last: i64) {
+    let fix = |n: i64| if n < 0 { (last + n + 1).max(0) } else { n };
+    let _ = writeln!(bu_sys::Stdout, "range recount: max partno={last}, lower={}, upper={}", fix(low), fix(high));
+}
+
+fn show(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Request, only: Option<u32>) -> ExitCode {
+    let given = r.range.unwrap_or_else(|| only.map_or((0, 0), |n| (i64::from(n), i64::from(n))));
+    if r.verbose {
+        verbose_choice(disk, partition, given);
+    }
     let mut f = match File::open(disk) {
         Ok(f) if f.metadata().is_ok_and(|m| !m.is_dir()) => f,
         _ => return fail(diag, disk, "failed to initialize blkid prober"),
@@ -489,11 +523,12 @@ fn show(diag: &Diagnostics, disk: &OsStr, r: &Request, only: Option<u32>) -> Exi
         Ok(t) => t,
         Err(e) => return fail(diag, disk, e),
     };
-    let last = listing.entries.iter().map(|e| e.number).max().unwrap_or(0);
-    let (low, high) = match only {
-        Some(n) => (i64::from(n), i64::from(n)),
-        None => resolve(r.range.unwrap_or((0, 0)), i64::from(last)),
-    };
+    let last = listing.entries.iter().map(|e| e.number).max().unwrap_or(0).into();
+    if r.verbose {
+        verbose_type(disk, listing.scheme);
+        verbose_range(given, last);
+    }
+    let (low, high) = resolve(given, last);
     let chosen: Vec<&Entry> = listing
         .entries
         .iter()
@@ -521,9 +556,32 @@ fn show(diag: &Diagnostics, disk: &OsStr, r: &Request, only: Option<u32>) -> Exi
     diag.finish(out.write_all(text.as_bytes()), 0)
 }
 
+/// Attach an image file to a free loop device, whose partitions can then be added.
+fn attached(diag: &Diagnostics, image: &OsStr, verbose: bool) -> Result<OsString, ExitCode> {
+    let mut kernel = bu_loop::System;
+    let mut loops = bu_loop::Loops { root: Path::new("/"), kernel: &mut kernel };
+    let real = std::fs::canonicalize(image).unwrap_or_else(|_| image.into());
+    let setup = Setup { reference: real.into_os_string().into_vec(), ..Setup::default() };
+    let refuse = |e: &io::Error| {
+        fail(diag, image, format_args!("cannot set up a loop device: {}", bu_diag::file_error(e)))
+    };
+    // Another process can take the free device first.
+    for left in (0..16).rev() {
+        let device = loops.free().map_err(|e| refuse(&e))?;
+        if verbose {
+            let _ = writeln!(bu_sys::Stdout, "Trying to use '{}' for the loop device", device.display());
+        }
+        match loops.kernel.attach(&device, Path::new(image), &setup) {
+            Ok(_) => return Ok(device.into_os_string()),
+            Err(Refused::Attach(e)) if left > 0 && e.kind() == io::ErrorKind::ResourceBusy => {}
+            Err(Refused::Open(e) | Refused::Attach(e)) => return Err(refuse(&e)),
+        }
+    }
+    Err(refuse(&io::ErrorKind::ResourceBusy.into()))
+}
+
 /// -a, -d, and -u on a whole disk.
 fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Request, only: Option<u32>) -> ExitCode {
-    let name = disk.as_bytes();
     let meta = match std::fs::metadata(disk) {
         Ok(m) => m,
         Err(e) => return fail(diag, disk, bu_diag::file_error(&e)),
@@ -532,13 +590,28 @@ fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Reque
     if !regular && !meta.file_type().is_block_device() {
         return fail(diag, disk, "not a block device");
     }
-    match (r.mode, regular) {
-        (Mode::Delete, true) => return fail(diag, disk, "cannot delete partitions"),
-        (Mode::Add, true) => {
-            return fail(diag, disk, "cannot set up a loop device: Operation not supported")
-        }
-        _ => {}
+    let given = r.range.unwrap_or_else(|| only.map_or((0, 0), |n| (i64::from(n), i64::from(n))));
+    if r.verbose {
+        verbose_choice(disk, partition, given);
     }
+    if regular && r.mode == Mode::Delete {
+        return fail(diag, disk, "cannot delete partitions");
+    }
+    let mut loop_device = None;
+    if regular && r.mode == Mode::Add {
+        // An image without a table gets no loop device.
+        if let Err(e) = File::open(disk).and_then(|mut f| table(&mut f, false, r)) {
+            let why = bu_diag::file_error(&e);
+            return fail(diag, disk, why);
+        }
+        match attached(diag, disk, r.verbose) {
+            Ok(device) => loop_device = Some(device),
+            Err(code) => return code,
+        }
+    }
+    let regular = regular && loop_device.is_none();
+    let disk = loop_device.as_deref().unwrap_or(disk);
+    let name = disk.as_bytes();
     let mut f = match File::open(disk) {
         Ok(f) => f,
         Err(e) => {
@@ -548,15 +621,7 @@ fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Reque
             )
         }
     };
-    let given = r.range.unwrap_or_else(|| only.map_or((0, 0), |n| (i64::from(n), i64::from(n))));
     let mut out = bu_sys::Stdout;
-    if r.verbose {
-        let _ = out.write_all(b"partition: ");
-        let _ = out.write_all(partition.map_or(&b"none"[..], OsStr::as_bytes));
-        let _ = out.write_all(b", disk: ");
-        let _ = out.write_all(name);
-        let _ = writeln!(out, ", lower: {}, upper: {}", given.0, given.1);
-    }
     let kernel = kernel_partitions(&f);
     let listing = if r.mode == Mode::Delete {
         None
@@ -564,8 +629,7 @@ fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Reque
         match table(&mut f, !regular, r) {
             Ok(t) => {
                 if r.verbose {
-                    let _ = out.write_all(name);
-                    let _ = writeln!(out, ": partition table type '{}' detected", t.0.scheme.name());
+                    verbose_type(disk, t.0.scheme);
                 }
                 Some(t)
             }
@@ -576,9 +640,14 @@ fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Reque
     let listed = kernel.as_ref().and_then(|k| k.last().copied()).unwrap_or(0);
     let last = i64::from(on_disk.max(listed));
     if r.verbose && r.mode == Mode::Add {
-        let _ = writeln!(out, "range recount: max partno={last}, lower={}, upper={}", given.0, given.1);
+        verbose_range(given, last);
     }
-    let (low, high) = match selection(given, last, listing.is_some() || kernel.is_some()) {
+    // -v tells of every number that -d was given, also of those that are not there.
+    let known = listing.is_some() || kernel.is_some();
+    let every = known && r.verbose && r.mode == Mode::Delete;
+    let (low, high) = match selection(given, last, known && !every) {
+        // No kernel has this many partitions of a disk.
+        Ok((low, high)) if every => (low, high.min(last.max(256))),
         Ok(range) => range,
         Err(why) => return diag.error(why, 1),
     };
@@ -608,7 +677,7 @@ fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Reque
         match r.mode {
             Mode::Delete => match storage::partition(&f, Partition::Delete, number, 0, 0) {
                 Ok(()) => report(&mut out, n, "removed"),
-                Err(e) if e.raw_os_error() == Some(ENXIO) => {}
+                Err(e) if e.raw_os_error() == Some(ENXIO) => report(&mut out, n, "doesn't exist"),
                 Err(e) => {
                     warn(n, "deleting", &e);
                     failed.push(n);
@@ -736,6 +805,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                 })
             }
             _ => match value.parse::<u64>() {
+                Ok(0) => r.sector = None,
                 Ok(n) if n >= 512 && n.is_power_of_two() => r.sector = Some(n),
                 _ => {
                     return diag.error(format_args!("invalid sector size argument: '{value}'"), 1)
@@ -816,13 +886,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                     }
                     Some(n)
                 }
+                // One that the kernel does not know yet has no node. Its name says which it is.
+                Some((whole, n)) if std::fs::metadata(part).is_err() && whole == real(&disk) => Some(n),
                 _ => return diag.plain_operand(part, "failed to get partition number"),
             }
         }
     };
     match r.mode {
         Mode::Add | Mode::Delete | Mode::Update => change(&diag, &disk, partition, &r, only),
-        _ => show(&diag, &disk, &r, only),
+        _ => show(&diag, &disk, partition, &r, only),
     }
 }
 
@@ -954,7 +1026,7 @@ mod tests {
     #[test]
     fn selections() {
         // -d on a disk with nothing left to remove succeeds with nothing to do.
-        assert_eq!(selection((0, 0), 0, true), Ok((1, 0)));
+        assert!(selection((0, 0), 0, true).is_err());
         assert!(selection((0, 0), 0, false).is_err());
         assert_eq!(selection((0, 0), 3, true), Ok((1, 3)));
         assert_eq!(selection((2, 0), 3, true), Ok((2, 3)));

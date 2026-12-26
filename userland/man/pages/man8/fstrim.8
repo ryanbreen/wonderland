@@ -34,14 +34,16 @@ command line names when /etc/fstab leaves it out.
 .TP
 .B \-I, \-\-listed\-in FILES
 The first of these colon-separated tables that has entries, and only
-the filesystems it lists.
+the filesystems it lists. A filesystem that several entries name is trimmed
+once, and the last entry goes first.
 .TP
 .B \-t, \-\-types LIST
 With \-a, \-A, or \-I, only these filesystem types; a leading no
 excludes them instead.
 .TP
 .B \-o, \-\-offset BYTES
-Start this far into the filesystem.
+Start this far into the filesystem. A number may be hexadecimal after 0x and
+end in K, M, G, KiB, KB, and so on.
 .TP
 .B \-l, \-\-length BYTES
 Search this many bytes for free blocks.

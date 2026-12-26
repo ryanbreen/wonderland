@@ -13,14 +13,15 @@ signature, blkdiscard names it in a warning first.
 .SH OPTIONS
 .TP
 .B \-o, \-\-offset BYTES
-Start here; a multiple of the sector size.
+Start here; a multiple of the sector size. A number may be hexadecimal after
+0x and end in K, M, G, KiB, KB, and so on.
 .TP
 .B \-l, \-\-length BYTES
 Clear this many bytes, stopping at the device's end; a multiple of the
 sector size.
 .TP
 .B \-p, \-\-step BYTES
-Clear this much per request.
+Clear this much per request; a multiple of the sector size.
 .TP
 .B \-s, \-\-secure
 Discard securely, so that copies the device keeps are erased too.

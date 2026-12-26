@@ -36,8 +36,12 @@ Options:
   -a, --append          Keep the partitions that are there
   -b, --backup          Copy the sectors of the table to files before a change
       --bytes           Show sizes in bytes with -l and -F
+      --color[=WHEN]    Use colors: always, never, or auto, at a terminal only
   -f, --force           Write to a disk that is in use
+      --lock[=MODE]     Take a lock on the disk before a change: yes, no, or
+                        nonblock, which ends if another program has it
   -N, --partno N        Change one partition
+      --move-data[=LOG] Carry what this partition holds to its new start
   -n, --no-act          Do everything except write
       --no-reread       Do not check whether the disk is in use
       --no-tell-kernel  Do not have the kernel read the new table
@@ -51,6 +55,8 @@ Options:
   -W, --wipe-partitions WHEN
                         Remove what a new partition holds, in the same way
   -X, --label TYPE      Create a dos or gpt table if the script names none
+  -L, --Linux, -u, --unit S
+                        For old scripts; sectors are the only unit
   -h, --help            Show this guide
   -v, --version         Show the package version
 Use label: dos or label: gpt before the partition lines. The end of the script,
@@ -60,6 +66,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("activate", Some('A'), Arg::Flag),
     Spec::new("append", Some('a'), Arg::Flag),
     Spec::new("bytes", None, Arg::Flag),
+    Spec::new("color", None, Arg::Optional),
     Spec::new("delete", None, Arg::Flag),
     Spec::new("disk-id", None, Arg::Flag),
     Spec::new("dump", Some('d'), Arg::Flag),
@@ -69,6 +76,9 @@ const OPTIONS: &[Spec] = &[
     Spec::new("list", Some('l'), Arg::Flag),
     Spec::new("list-free", Some('F'), Arg::Flag),
     Spec::new("list-types", Some('T'), Arg::Flag),
+    Spec::new("Linux", Some('L'), Arg::Flag),
+    Spec::new("lock", None, Arg::Optional),
+    Spec::new("move-data", None, Arg::Optional),
     Spec::new("no-act", Some('n'), Arg::Flag),
     Spec::new("no-reread", None, Arg::Flag),
     Spec::new("no-tell-kernel", None, Arg::Flag),
@@ -83,6 +93,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("reorder", Some('r'), Arg::Flag),
     Spec::new("show-geometry", Some('g'), Arg::Flag),
     Spec::new("show-size", Some('s'), Arg::Flag),
+    Spec::new("unit", Some('u'), Arg::Required),
     Spec::new("verify", Some('V'), Arg::Flag),
     Spec::new("backup", Some('b'), Arg::Flag),
     Spec::new("backup-file", Some('O'), Arg::Required),
@@ -124,6 +135,8 @@ pub fn main(mut argv: impl Iterator<Item = OsString>) -> ExitCode {
 use bu_part::{random, Partition, Table};
 mod backup;
 pub mod change;
+pub mod paint;
+mod shift;
 pub mod wipe;
 use bu_uuid::Uuid;
 use std::ffi::OsStr;
@@ -785,11 +798,12 @@ pub fn list(
     }
     // Only whole sectors count.
     let bytes = bytes / 512 * 512;
-    write!(out, "Disk ")?;
+    let [on, off] = paint::bold();
+    write!(out, "{on}Disk ")?;
     out.write_all(path)?;
-    writeln!(
+    write!(
         out,
-        ": {}, {bytes} bytes, {} sectors",
+        ": {}, {bytes} bytes, {} sectors\n{off}",
         human(bytes, true),
         bytes / 512
     )?;
@@ -999,7 +1013,9 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
     if !view.quiet {
         writeln!(out)?
     }
-    for row in [&titles].into_iter().chain(&rows) {
+    let [on, off] = paint::bold();
+    for (n, row) in [&titles].into_iter().chain(&rows).enumerate() {
+        let [on, off] = if n == 0 { [on, off] } else { [""; 2] };
         for (k, cell) in row.iter().enumerate() {
             let last = k + 1 == row.len();
             let pad = widths[k].saturating_sub(length(cell));
@@ -1008,6 +1024,7 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
                 "Attrs" => !t.gpt,
                 _ => true,
             };
+            write!(out, "{on}")?;
             // Nothing is padded at the end of a line but a number.
             if right && !(last && cell.is_empty()) {
                 write!(out, "{:pad$}", "")?
@@ -1016,6 +1033,7 @@ fn parts(out: &mut impl Write, path: &[u8], t: &Table, view: View<'_>) -> Result
             if !right && !last {
                 write!(out, "{:pad$}", "")?
             }
+            write!(out, "{off}")?;
             out.write_all(if last { b"\n" } else { b" " })?
         }
     }
@@ -1085,8 +1103,20 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     let (mut append, mut one, mut label) = (false, None, None);
     let mut action = "";
     let mut view = View::default();
+    let color = p.options.iter().rev().find(|o| o.name == "color");
+    paint::choose(color.map(|o| o.value))?;
     for o in &p.options {
         match o.name {
+            "color" => {}
+            "lock" => mode.lock = Some(o.value),
+            "move-data" => mode.carry = Some(o.value),
+            "Linux" => report(name, &[b"--Linux option is unnecessary and deprecated"])?,
+            "unit" if o.value.is_some_and(|v| v == "S") => {}
+            "unit" => {
+                let value = o.value.unwrap_or_default();
+                report(name, &[b"unsupported unit '", value.as_bytes(), b"'"])?;
+                return Ok(1);
+            }
             "quiet" => {
                 mode.quiet = true;
                 view.quiet = true
@@ -1140,6 +1170,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             other if action.is_empty() || action == other => action = other,
             _ => return Err(Error::other("only one command may be given")),
         }
+    }
+    if mode.carry.is_some() && one.is_none() {
+        report(name, &[b"--movedata requires -N"])?;
+        return Ok(1);
     }
     match action {
         "list-types" => {
@@ -1203,6 +1237,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             if !change::changeable(name, path, Table::load(&mut f)?.as_ref(), n)? {
                 return Ok(1);
             }
+            // The disk itself is about to be held here, and its partitions with it.
+            let node = node(path.as_bytes(), n);
+            let node = Path::new(OsStr::from_bytes(&node));
+            mode.held = matches!(bu_probe::in_use(node), Ok(Some(_)));
         }
         if !change::copied(name, path, mode, out)? {
             return Ok(1);
@@ -1287,7 +1325,7 @@ pub fn load_grown(f: &mut std::fs::File) -> Result<Option<Table>> {
 /// Tell what is odd about a table that was read.
 pub fn notes(t: Option<&Table>) -> Result<()> {
     for note in t.into_iter().flat_map(|t| &t.notes) {
-        writeln!(bu_sys::messages(), "{note}")?
+        paint::warn(note)?
     }
     Ok(())
 }
@@ -1385,8 +1423,10 @@ fn process(
         "list-free" => free(out, t, path, view)?,
         "verify" if view.quiet => {}
         "verify" => {
+            let [on, off] = paint::bold();
+            write!(out, "{on}")?;
             out.write_all(path)?;
-            writeln!(out, ":")?;
+            write!(out, ":\n{off}")?;
             verify(out, t)?
         }
         _ => dump(out, t, path, action == "json")?,
@@ -1471,11 +1511,12 @@ pub fn free(out: &mut impl Write, t: &Table, path: &[u8], view: View<'_>) -> Res
     let gaps = all_gaps(t);
     let total: usize = gaps.iter().map(|(_, n)| n).sum();
     if !view.quiet {
-        write!(out, "Unpartitioned space ")?;
+        let [on, off] = paint::bold();
+        write!(out, "{on}Unpartitioned space ")?;
         out.write_all(path)?;
         writeln!(
             out,
-            ": {}, {} bytes, {total} sectors\nUnits: sectors of 1 * 512 = 512 bytes\nSector size (logical/physical): 512 bytes / {} bytes",
+            ": {}, {} bytes, {total} sectors\n{off}Units: sectors of 1 * 512 = 512 bytes\nSector size (logical/physical): 512 bytes / {} bytes",
             human(total * 512, true),
             total * 512,
             sizes(path)[0]
@@ -1508,15 +1549,15 @@ pub fn free(out: &mut impl Write, t: &Table, path: &[u8], view: View<'_>) -> Res
     if !view.quiet {
         writeln!(out)?
     }
-    let mut line = |cells: [&str; 4]| {
+    let mut line = |cells: [&str; 4], [on, off]: [&str; 2]| {
         let cells: Vec<_> = (0..4)
-            .map(|i| format!("{:>1$}", cells[i], widths[i]))
+            .map(|i| format!("{on}{:>1$}{off}", cells[i], widths[i]))
             .collect();
         writeln!(out, "{}", cells.join(" "))
     };
-    line(titles)?;
+    line(titles, paint::bold())?;
     for r in &rows {
-        line([&r[0], &r[1], &r[2], &r[3]])?
+        line([&r[0], &r[1], &r[2], &r[3]], [""; 2])?
     }
     Ok(())
 }

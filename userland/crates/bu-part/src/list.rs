@@ -88,6 +88,8 @@ pub fn read(
         }
         f.seek(SeekFrom::Start(0))?;
         let table = crate::Table::load(f)?.ok_or_else(invalid)?;
+        // One that is there and cannot be read is not the same as no partitions.
+        table.readable()?;
         // The protective entry of a GPT that is gone stands for no partition.
         if !table.gpt {
             return Ok(Some(Listing {

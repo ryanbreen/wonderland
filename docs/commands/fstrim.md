@@ -4,7 +4,7 @@
 
 Discard a mounted filesystem's unused blocks.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [18 test cases](../../userland/fstrim/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 18 of its [19 test cases](../../userland/fstrim/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -28,13 +28,13 @@ Ask the filesystem mounted at DIRECTORY to discard the blocks it is not using, w
   The filesystems `/etc/fstab` names, and the root filesystem the kernel command line names when `/etc/fstab` leaves it out.
 
 - **`-I`**, **`--listed-in FILES`**\
-  The first of these colon-separated tables that has entries, and only the filesystems it lists.
+  The first of these colon-separated tables that has entries, and only the filesystems it lists. A filesystem that several entries name is trimmed once, and the last entry goes first.
 
 - **`-t`**, **`--types LIST`**\
   With `-a`, `-A`, or `-I`, only these filesystem types; a leading no excludes them instead.
 
 - **`-o`**, **`--offset BYTES`**\
-  Start this far into the filesystem.
+  Start this far into the filesystem. A number may be hexadecimal after 0x and end in K, M, G, KiB, KB, and so on.
 
 - **`-l`**, **`--length BYTES`**\
   Search this many bytes for free blocks.
