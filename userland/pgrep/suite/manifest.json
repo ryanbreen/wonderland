@@ -127,6 +127,7 @@
     {"id": "age-fraction", "argv": ["-c", "-O", "0.5", "-P", "2147483647"], "source": "gnu"},
     {"id": "age-unit", "argv": ["-O", "5m"], "source": "manual"},
     {"id": "no-user", "argv": ["-u", ""], "source": "manual"},
-    {"id": "large-user", "argv": ["-u", "99999999999"], "source": "manual"}
+    {"id": "large-user", "argv": ["-u", "99999999999"], "source": "manual"},
+    {"id": "options-of-others", "argv": ["--echo", "--queue", "4", "-c", "-P", "2147483647", "bt1c_missing"], "source": "gnu"}
   ]
 }

@@ -324,7 +324,7 @@ pub fn run(
         }
         // This can take a while, so the process is looked at again after it.
         let name = whole_name(proc, &row);
-        if !still_selected(proc, &row) {
+        if !still_selected(proc, row.pid, &row) {
             continue;
         }
         if by_group {

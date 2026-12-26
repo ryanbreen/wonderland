@@ -26,20 +26,20 @@ fn write_args(out: &mut impl Write, comm: &[u8], argv: &[Vec<u8>], quote: bool) 
     Ok(())
 }
 
-/// The selector options. Only pgrep lists names and arguments (pgrep(1)),
-/// so pkill and pidwait reject -l and -a as unknown, as the reference does.
-/// The pidwait of procps 4.0.4 takes the long names, for what its -e shows.
+/// The selector options. In procps 4.0.4 the three commands share the long names, and each
+/// has the letters of its own options alone. So pkill and pidwait refuse -l and -a, and
+/// take --list-full, for what their -e shows.
 pub fn options(name: &str) -> Vec<Spec> {
-    let short = |letter| Some(letter).filter(|_| name != "pidwait");
+    let (list, send) = (name == "pgrep", name == "pkill");
     let mut table = vec![
         Spec::new("env", None, Required),
-        Spec::new("lightweight", Some('w'), Flag),
+        Spec::new("lightweight", (!send).then_some('w'), Flag),
         Spec::new("logpidfile", Some('L'), Flag),
-        Spec::new("queue", Some('q'), Required),
+        Spec::new("queue", send.then_some('q'), Required),
         Spec::new("ignore-ancestors", Some('A'), Flag),
         Spec::new("count", Some('c'), Flag),
-        Spec::new("delimiter", short('d'), Required),
-        Spec::new("echo", Some('e'), Flag),
+        Spec::new("delimiter", list.then_some('d'), Required),
+        Spec::new("echo", (!list).then_some('e'), Flag),
         Spec::new("full", Some('f'), Flag),
         Spec::new("pidfile", Some('F'), Required),
         Spec::new("pgroup", Some('g'), Required),
@@ -50,9 +50,9 @@ pub fn options(name: &str) -> Vec<Spec> {
         Spec::new("newest", Some('n'), Flag),
         Spec::new("oldest", Some('o'), Flag),
         Spec::new("older", Some('O'), Required),
-        Spec::new("pid", Some('p'), Required),
+        // --pid is short for --pidfile there.
+        Spec::short_value("pid", 'p'),
         Spec::new("parent", Some('P'), Required),
-        Spec::new("shell-quote", Some('Q'), Flag),
         Spec::new("runstates", Some('r'), Required),
         Spec::new("session", Some('s'), Required),
         Spec::new("terminal", Some('t'), Required),
@@ -62,13 +62,14 @@ pub fn options(name: &str) -> Vec<Spec> {
         Spec::new("exact", Some('x'), Flag),
         Spec::new("cgroup", None, Required),
         Spec::new("nslist", None, Required),
-        Spec::new("quiet", None, Flag),
         Spec::new("signal", None, Required),
         Spec::new("ns", None, Required),
+        Spec::new("list-full", list.then_some('a'), Flag),
+        Spec::new("list-name", list.then_some('l'), Flag),
     ];
-    if name != "pkill" {
-        table.push(Spec::new("list-full", short('a'), Flag));
-        table.push(Spec::new("list-name", short('l'), Flag));
+    if list {
+        table.push(Spec::new("shell-quote", Some('Q'), Flag));
+        table.push(Spec::new("quiet", None, Flag));
     }
     table
 }
@@ -84,9 +85,10 @@ pgrep: -l show names, -a show arguments, -Q quote them, -d set a separator, --qu
 --ns PID selects by namespaces: cgroup,ipc,mnt,net,pid,time, or those of --nslist, also user,uts.
 The last of a selector that is given twice counts.
 -L requires a locked -F file.
-pgrep and pidwait: -w selects individual threads.
+pgrep and pidwait: -w selects individual threads, as --lightweight does for pkill.
 pkill: -q INTEGER queues a value. -SIGNAL or --signal selects the signal, -e reports deliveries
-pidwait: -e names each process first, with --list-full by its command line
+pidwait: -e names each process first
+--list-full makes -e of pkill and pidwait show the command line.
 Use --inverse for the complement (-v also works outside pkill).";
 
 #[derive(Default)]
@@ -162,11 +164,21 @@ fn includes(ids: &[u32], value: Option<u32>) -> bool {
     ids.is_empty() || value.is_some_and(|id| ids.contains(&id))
 }
 
+/// The signals that a process or a thread has handlers for, one bit for each. The mask in
+/// proc_pid_stat(5) ends before the real-time signals. SigCgt of proc_pid_status(5) has all.
+fn caught(proc: &Proc, place: &str, row: &Stat) -> u64 {
+    let status = proc.status_at(place).ok();
+    let mask = status.as_ref().and_then(|status| status.get(b"SigCgt"));
+    mask.and_then(|mask| u64::from_str_radix(std::str::from_utf8(mask).ok()?, 16).ok())
+        .or_else(|| row.field(34).map(|mask| mask as u64))
+        .unwrap_or_default()
+}
+
 impl Filter<'_> {
     /// Whether a process is meant, or a thread of it. `place` is where proc(5) has that one,
     /// because a thread can have user and group IDs, a cgroup, and namespaces of its own.
     fn accepts(&self, proc: &Proc, pid: u32, place: &str, row: &Stat) -> bool {
-        // proc_pid_stat(5): pgrp, session and sigcatch. proc_pid_status(5):
+        // proc_pid_stat(5): pgrp and session. proc_pid_status(5):
         // the first two UID columns are real and effective respectively.
         let field = |n| row.field(n).and_then(|v| u32::try_from(v).ok());
         let own = |key, column| {
@@ -181,12 +193,9 @@ impl Filter<'_> {
             && (self.states.is_empty() || self.states.contains(&row.state))
             && (self.tty.is_empty() || self.tty.contains(&bu_proc::terminal(row.tty).as_bytes()))
             && self.before.is_none_or(|limit| start(row) <= limit)
-            && self.handler.is_none_or(|sig| {
-                sig > 0
-                    && row
-                        .field(34)
-                        .is_some_and(|mask| mask & (1i128 << (sig - 1)) != 0)
-            })
+            && self
+                .handler
+                .is_none_or(|sig| sig > 0 && caught(proc, place, row) >> (sig - 1) & 1 != 0)
             && (self.uid.is_empty() || includes(&self.uid, own(b"Uid", 0)))
             && (self.euid.is_empty() || includes(&self.euid, own(b"Uid", 1)))
             && (self.gid.is_empty() || includes(&self.gid, own(b"Gid", 0)))
@@ -290,11 +299,12 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
     let send = name == "pkill";
     let has = |name: &str| args.options.iter().any(|o| o.name == name);
     let threads = has("lightweight");
-    if threads && send {
-        return Err(syntax("-w is unavailable with pkill"));
-    }
+    let usage = |what: &str| {
+        let more = format!("{what}\nTry `{name} --help' for more information.");
+        io::Error::new(io::ErrorKind::InvalidInput, more)
+    };
     if has("logpidfile") && !has("pidfile") {
-        return Err(syntax("-L requires -F"));
+        return Err(usage("-L without -F makes no sense"));
     }
     let mut queue = None;
     let mut filter = Filter::default();
@@ -325,10 +335,7 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                     filter.env.push(word);
                 }
             }
-            "queue" => {
-                if !send {
-                    return Err(syntax("-q requires pkill"));
-                }
+            "queue" if send => {
                 queue = Some(
                     std::str::from_utf8(raw)
                         .ok()
@@ -339,11 +346,6 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
             }
             "cgroup" => filter.cgroup = words.collect(),
             "mrelease" => return Err(syntax("process_mrelease is unavailable")),
-            "shell-quote" | "quiet" if !list => {
-                return Err(syntax("output option requires pgrep"))
-            }
-            "delimiter" if send => return Err(syntax("output option requires pgrep")),
-            "echo" if list => return Err(syntax("-e requires pkill or pidwait")),
             "delimiter" => {
                 delim = raw;
                 continue;
@@ -442,13 +444,11 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
         [word] => Some(regex(word.as_bytes(), has("ignore-case"))?),
         [] if criteria => None,
         words => {
-            let what = if words.is_empty() {
+            return Err(usage(if words.is_empty() {
                 "no matching criteria specified"
             } else {
                 "only one pattern can be provided"
-            };
-            let more = format!("{what}\nTry `{name} --help' for more information.");
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, more));
+            }));
         }
     };
     let full = has("full");
@@ -626,10 +626,15 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
     if send {
         let selected = rows.len();
         let mut success = false;
+        // A signal for a thread goes to its process, once for each, as in the original.
+        let target = |(row, argv): (Stat, _)| {
+            let process = groups.get(&row.pid).copied().unwrap_or(row.pid);
+            (process, row, argv)
+        };
         bu_diag::stdout(|out| {
             success = deliver(
                 proc,
-                rows.into_iter().map(|(row, _)| row).collect(),
+                rows.into_iter().map(target).collect(),
                 sig,
                 has("echo"),
                 out,
@@ -674,29 +679,37 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
 
 fn deliver(
     proc: &Proc,
-    mut rows: Vec<Stat>,
+    mut rows: Vec<(u32, Stat, Option<Arguments>)>,
     sig: i32,
     echo: bool,
     out: &mut impl Write,
     mut send_signal: impl FnMut(i32, i32) -> io::Result<()>,
 ) -> io::Result<bool> {
-    rows.retain(|row| {
-        if !still_selected(proc, row) {
+    let mut sent = BTreeSet::new();
+    rows.retain(|(process, row, _)| {
+        if !still_selected(proc, *process, row) {
+            // Its process may have ended by the signal for another thread.
+            return sent.contains(process);
+        }
+        if let Err(e) = send_signal(*process as i32, sig) {
+            let gone = e.raw_os_error() == Some(bu_sys::errno::ESRCH);
+            if gone && sent.contains(process) {
+                return true;
+            }
+            let reason = bu_diag::file_error(&e);
+            bu_sys::eprintln!("pkill: killing pid {} failed: {reason}", row.pid);
             return false;
         }
-        if let Err(e) = send_signal(row.pid as i32, sig) {
-            bu_sys::eprintln!(
-                "pkill: killing pid {} failed: {}",
-                row.pid,
-                bu_diag::file_error(&e)
-            );
-            return false;
-        }
+        sent.insert(*process);
         true
     });
     if echo {
-        for row in &rows {
-            out.write_all(&printable(&row.comm, false))?;
+        for (_, row, argv) in &rows {
+            let argv = argv.as_ref().map(|argv| argv.as_slice());
+            let mut name = Vec::new();
+            write_listing(&mut name, &row.comm, argv, false)?;
+            // A listing starts with the space that follows a process ID.
+            out.write_all(&name[1..])?;
             writeln!(out, " killed (pid {})", row.pid)?;
         }
     }
@@ -708,7 +721,7 @@ fn broken_echo_does_not_interrupt_delivery() {
     let (proc, row) = fixture("echo", "worker");
     fs::create_dir(proc.process(43)).unwrap();
     fs::write(proc.process(43).join("stat"), "43 (worker) S 7 0 0 0").unwrap();
-    let rows = vec![row, proc.stat(43).unwrap()];
+    let rows = vec![(42, row, None), (43, proc.stat(43).unwrap(), None)];
     let mut sent = Vec::new();
     let result = deliver(&proc, rows, SIGTERM, true, &mut &mut [][..], |pid, _| {
         sent.push(pid);
@@ -716,6 +729,28 @@ fn broken_echo_does_not_interrupt_delivery() {
     });
     assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WriteZero);
     assert_eq!(sent, [42, 43]);
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+}
+
+/// As --lightweight -e --list-full of procps 4.0.4: a line for each thread that was selected,
+/// also when its process ends by the first signal.
+#[test]
+fn a_signal_for_each_thread_goes_to_its_process() {
+    let (proc, row) = fixture("each", "worker");
+    let task = proc.process(42).join("task/88");
+    fs::create_dir_all(&task).unwrap();
+    fs::write(task.join("stat"), "88 (helper) S 7 0 0 0").unwrap();
+    let thread = proc.task_stat(42, 88).unwrap();
+    let argv: Arguments = Rc::new(vec![b"work".to_vec(), b"now".to_vec()]);
+    let rows = vec![(42, row, None), (42, thread, Some(argv))];
+    let (mut sent, mut out) = (Vec::new(), Vec::new());
+    let done = deliver(&proc, rows, SIGTERM, true, &mut out, |pid, _| {
+        sent.push(pid);
+        fs::remove_dir_all(proc.process(42))
+    });
+    assert!(done.unwrap());
+    assert_eq!(sent, [42]);
+    assert_eq!(out, b"worker killed (pid 42)\nwork now killed (pid 88)\n");
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }
 
