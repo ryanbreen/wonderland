@@ -15,6 +15,8 @@ pub enum Kind {
     Any,
     Commands,
     Files,
+    /// Files, or those that the word matches as a pattern.
+    Paths,
     Users,
     Hosts,
     Variables,

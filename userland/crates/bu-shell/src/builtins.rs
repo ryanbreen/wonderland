@@ -1225,9 +1225,10 @@ fn describe(
         } else {
             shell.value(b"PATH").unwrap_or_default()
         };
-        let mut found = shell.search_path(name, &path);
+        let path_variable = path;
+        let mut found = shell.search_path(name, &path_variable);
         // Here a file that cannot run counts when no other is there.
-        let counts = shell.bash && !shell.option(Opt::Posix) && !path.is_empty();
+        let counts = shell.bash && !shell.option(Opt::Posix) && !path_variable.is_empty();
         let denied = matches!(found, Found::Denied(_)) && counts;
         if let (Found::Denied(path), true) = (&found, denied) {
             found = Found::Path(path.clone());
@@ -1241,7 +1242,9 @@ fn describe(
                 // gives in POSIX mode only, and for -V without a slash always.
                 let given = name.contains(&b'/');
                 let whole = verbose && command == b"command" && !given;
-                let explicit = command == b"type" && given || shell.lenient() && !whole;
+                let empty = shell.bash && path_variable.is_empty();
+                let explicit =
+                    command == b"type" && given || shell.lenient() && !whole && (given || !empty);
                 if !explicit && !path.starts_with(b"/") {
                     let pwd = match directory::logical(shell) {
                         Ok(pwd) => pwd,

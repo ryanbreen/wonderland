@@ -417,7 +417,12 @@ impl<'a> Word<'a> {
         let braces = word.starts_with(b"${");
         let name = word.strip_prefix(if braces { &b"${"[..] } else { b"$" });
         let name = name.unwrap_or(word);
-        let signs: [&[u8]; 2] = if braces { [b"${", b"}"] } else { [b"$", b""] };
+        let signs: [&[u8]; 2] = match (braces, word.starts_with(b"$")) {
+            (true, _) => [b"${", b"}"],
+            (_, true) => [b"$", b""],
+            // The key for variables also completes a name alone.
+            _ => [b"", b""],
+        };
         let names = shell.names().filter(|own| own.starts_with(name));
         let mut names: Vec<_> = names.cloned().collect();
         let whole = |own: &Bytes| [signs[0], own, signs[1]].concat();
@@ -439,6 +444,11 @@ impl<'a> Word<'a> {
         names.retain(|(own, _)| own.starts_with(name));
         names.sort_unstable();
         names.dedup();
+        if !self.typed.starts_with(b"~") {
+            // The key for users also completes a name alone.
+            let names = names.into_iter().map(|(name, _)| name).collect();
+            return Some(self.matches(names, b" "));
+        }
         let single = names.len() == 1;
         let whole = |(name, home): (Bytes, Bytes)| {
             // A list shows which of them have a directory.
@@ -882,6 +892,14 @@ impl Words<'_> {
             Kind::Variables => return word.variables(shell),
             Kind::Glob => return word.pattern(shell, b"*"),
             Kind::Any => {}
+            Kind::Paths => {
+                let found = some(word.files(shell));
+                let magic = word.raw().iter().any(|b| b"*?[".contains(b));
+                return match found {
+                    None if magic => word.pattern(shell, b""),
+                    found => found,
+                };
+            }
         }
         let open = word.place.quote.map(|(_, at)| at + 1);
         let start = open.unwrap_or(word.place.start).max(word.place.start);

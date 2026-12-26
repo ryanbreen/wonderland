@@ -141,8 +141,10 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   `x=out f` with `local -a x` it gets the text `x=out`.
 - In a function, `local -a x` of a read-only variable with a text keeps the text as the first
   element. The reference empties it without a word.
-- `! prog &` ends with the opposite of the status of `prog`, as POSIX says. The reference drops
-  the `!`.
+- `! prog &` ends with the opposite of the status of `prog`, as POSIX says, so that a `$( )`
+  around it lasts until then. The reference drops the `!`.
+- In `x=1 y=$(set) prog`, the `set` lists `x=1`. The reference leaves it out, though `$x` has
+  the value there.
 - The action for EXIT that a loop in the background sets runs at its end.
 - `declare -g x=2` in `x=1 f` is for the global `x` also when that is an array. The reference
   then changes the one of the call.
@@ -183,6 +185,9 @@ At a terminal:
   changed text into another entry. After `history -d` of old entries, it can also leave new
   commands out of the file.
 - In vi mode, a change whose motion fails does nothing. The reference erases a part.
+- In vi mode, Ctrl-W always erases the word before the cursor. The reference erases only the
+  blanks before a word when the cursor is at its start, and nothing after `cw` with a new word.
+- The keys `=`, `*`, and `\` of vi mode also complete after a variable, as in `$HOME/a`.
 - The mark of `C-x C-x` moves with the text that is typed before it.
 - A trap that prints during `read -e` prints below the line, which is then drawn again. A
   notice of `set -b` also draws the prompt again.

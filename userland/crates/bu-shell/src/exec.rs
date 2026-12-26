@@ -2260,7 +2260,8 @@ impl Shell {
         let found = self.search_path(name, &self.value(b"PATH").unwrap_or_default());
         if let Found::Path(path) = &found {
             // In psh, `cd` would change the meaning of a relative one.
-            if self.bash || path.starts_with(b"/") {
+            let empty = || self.value(b"PATH").is_none_or(|path| path.is_empty());
+            if self.bash && !empty() || path.starts_with(b"/") {
                 self.hashed.insert(name.to_vec(), (path.clone(), 1));
             }
         }

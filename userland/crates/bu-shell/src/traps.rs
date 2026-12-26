@@ -792,6 +792,7 @@ impl Shell {
     pub fn run_exit_trap(&mut self) {
         self.loops = 0;
         self.returns = 0;
+        self.jobs.forget_waited();
         self.run_exit_action();
     }
 

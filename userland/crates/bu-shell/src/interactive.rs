@@ -135,11 +135,21 @@ impl Drop for Raw {
     }
 }
 
-fn window() -> (usize, usize) {
+fn told_window() -> bu_sys::terminal::Winsize {
     let size = window_size(io::stdin().as_fd());
     let size = size.or_else(|_| window_size(io::stderr().as_fd()));
-    let size = size.unwrap_or_default();
-    (size.ws_row.into(), size.ws_col.into())
+    size.unwrap_or_default()
+}
+
+/// The rows and the columns of the screen. A terminal such as a serial line
+/// does not tell them, and counts as one of the usual size.
+fn window() -> (usize, usize) {
+    let size = told_window();
+    let or = |count: u16, usual| match count {
+        0 => usual,
+        count => count.into(),
+    };
+    (or(size.ws_row, 24), or(size.ws_col, 80))
 }
 
 /// Drop the rest of a paste after a key in it sent a signal, because the
@@ -376,7 +386,11 @@ impl Shell {
     /// only a new size counts.
     pub fn follow_size(&mut self, always: bool) {
         let size = window();
-        if size.0 == 0 || size.1 == 0 || !always && size == self.typing.size {
+        let told = told_window();
+        if always && (told.ws_row == 0 || told.ws_col == 0) {
+            return;
+        }
+        if !always && size == self.typing.size {
             return;
         }
         self.typing.size = size;
@@ -855,7 +869,7 @@ impl Shell {
             return Ok(Waited::Signal);
         }
         let pastes = drawing.editor.is_pasting();
-        if !pastes && window() != drawing.editor.size && window().1 != 0 {
+        if !pastes && window() != drawing.editor.size {
             drawing.editor.size = window();
             self.follow_size(false);
             if asked.command && self.traps.follows_window() {

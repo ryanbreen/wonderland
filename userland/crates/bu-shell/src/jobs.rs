@@ -130,6 +130,9 @@ pub struct Job {
     /// Whether the user heard of its end. It leaves the list at the next
     /// prompt, so that `wait` still finds it before that.
     told: bool,
+    /// Whether `wait` had its end in a script. `kill` and `jobs` still find it
+    /// by its ID.
+    waited: bool,
     /// A process substitution, which is a job only to `wait`.
     hidden: bool,
     /// The rest of a pipeline that the shell left, which `wait` leaves alone.
@@ -357,7 +360,32 @@ impl Jobs {
     /// their numbers.
     fn recall(&mut self) -> Vec<usize> {
         let told = std::mem::take(&mut self.told).into_iter();
-        let back = told.map(|job| {
+        self.put_back(told.collect())
+    }
+
+    /// The same, for those that `wait` told of.
+    fn recall_waited(&mut self) -> Vec<usize> {
+        let waited = self.told.extract_if(.., |job| job.waited).collect();
+        self.put_back(waited)
+    }
+
+    /// At the end of the shell, only the list has jobs.
+    pub fn forget_waited(&mut self) {
+        self.told.clear();
+    }
+
+    /// Take jobs that were recalled out of the list again.
+    fn dismiss(&mut self, recalled: &[usize]) {
+        for &number in recalled {
+            if let Some(index) = self.index(number) {
+                let job = self.take(index);
+                self.told.push(job);
+            }
+        }
+    }
+
+    fn put_back(&mut self, jobs: Vec<Job>) -> Vec<usize> {
+        let back = jobs.into_iter().map(|job| {
             let number = job.number;
             let place = self.list.partition_point(|other| other.number < number);
             self.list.insert(place, job);
@@ -442,7 +470,7 @@ impl Jobs {
     }
 
     /// Find a job by its ID, as XBD 3.182 defines it.
-    fn find(&self, id: &[u8]) -> Result<usize, Missing> {
+    fn find(&self, id: &[u8], text: impl Fn(&Job) -> Bytes) -> Result<usize, Missing> {
         let name = id.strip_prefix(b"%").unwrap_or(id);
         let [current, previous] = self.order();
         let by_number = |n: Option<usize>| n.and_then(|n| self.index(n)).ok_or(Missing::Job);
@@ -454,9 +482,9 @@ impl Jobs {
         if name.iter().all(u8::is_ascii_digit) {
             return by_number(number(name).and_then(|n| n.try_into().ok()));
         }
-        let matches = |job: &Job| match name.strip_prefix(b"?") {
-            Some(part) => part.is_empty() || job.text.windows(part.len()).any(|w| w == part),
-            None => job.text.starts_with(name),
+        let matches = |job: &Job| match (text(job), name.strip_prefix(b"?")) {
+            (text, Some(part)) => part.is_empty() || text.windows(part.len()).any(|w| w == part),
+            (text, None) => text.starts_with(name),
         };
         let mut found = (0..self.list.len()).filter(|&i| matches(&self.list[i]));
         match (found.next(), found.next()) {
@@ -706,6 +734,7 @@ impl Shell {
             modes: None,
             changed: false,
             told: false,
+            waited: false,
             hidden: false,
             left: false,
             kept: false,
@@ -1320,14 +1349,19 @@ impl Shell {
         index
     }
 
+    /// Find a job by its ID or by its text as the shell shows it.
+    fn job_named(&self, id: &[u8]) -> Result<usize, Missing> {
+        self.jobs.find(id, |job| self.job_text(job))
+    }
+
     /// Find a job for a built-in, or write why it is missing.
     fn find_job(&self, command: &str, id: &[u8]) -> Option<usize> {
         let found = if self.jobs.inherited && ["bg", "fg", "wait"].contains(&command) {
             Err(Missing::Job)
         } else {
-            match self.jobs.find(id) {
+            match self.job_named(id) {
                 // In bash the only job is the previous one as well.
-                Err(Missing::Job) if self.bash && id == b"%-" => self.jobs.find(b"%+"),
+                Err(Missing::Job) if self.bash && id == b"%-" => self.job_named(b"%+"),
                 found => found,
             }
         };
@@ -1437,6 +1471,11 @@ pub fn jobs(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         }
     };
     let mut text = Vec::new();
+    let recalled = if ids.is_empty() {
+        Vec::new()
+    } else {
+        shell.jobs.recall_waited()
+    };
     if ids.is_empty() {
         let shown = |job: &Job| !job.hidden && wanted(job);
         chosen.extend((0..shell.jobs.list.len()).filter(|&i| shown(&shell.jobs.list[i])));
@@ -1465,7 +1504,10 @@ pub fn jobs(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             let index = shell.jobs.index(number);
             if let Some(index) = index.filter(|&i| shell.jobs.list[i].ended()) {
                 let job = shell.jobs.remove(index);
-                shell.jobs.told.push(job);
+                shell.jobs.told.push(Job {
+                    waited: false,
+                    ..job
+                });
             }
         }
         shell.drop_ended(|job| told.contains(&job.number));
@@ -1473,6 +1515,7 @@ pub fn jobs(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             job.changed &= !told.contains(&job.number);
         }
     }
+    shell.jobs.dismiss(&recalled);
     Ok(status)
 }
 
@@ -1482,7 +1525,7 @@ fn with_processes(shell: &mut Shell, words: &[Bytes]) -> Flow<i32> {
         return Ok(0);
     }
     let words = words.iter().map(|word| {
-        let job = word.starts_with(b"%").then(|| shell.jobs.find(word));
+        let job = word.starts_with(b"%").then(|| shell.job_named(word));
         match job {
             Some(Ok(index)) => shell.jobs.list[index].id().to_string().into(),
             Some(Err(Missing::Ambiguous)) => {
@@ -1525,6 +1568,7 @@ pub fn disown(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let mut status = 0;
     for id in ids {
+        let recalled = shell.jobs.recall_waited();
         match shell.find_job_or_process("disown", id) {
             Some(index) => {
                 let number = shell.jobs.list[index].number;
@@ -1532,6 +1576,7 @@ pub fn disown(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             }
             None => status = 1,
         }
+        shell.jobs.dismiss(&recalled);
     }
     Ok(status)
 }
@@ -1576,7 +1621,7 @@ fn controlled(shell: &mut Shell, args: &[Bytes], synopsis: &str) -> Result<Vec<B
     }
     shell.poll_jobs();
     if ids.is_empty() {
-        if shell.bash && (shell.jobs.inherited || shell.jobs.find(b"%+").is_err()) {
+        if shell.bash && (shell.jobs.inherited || shell.job_named(b"%+").is_err()) {
             shell.error_about(&[&args[0], &b": current"[..]].concat(), "no such job");
             return Err(1);
         }
@@ -1963,12 +2008,7 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
             let recalled = shell.jobs.recall();
             let found = shell.find_job("wait", word);
             let found = found.map(|index| shell.jobs.list[index].number);
-            for &number in &recalled {
-                if let Some(index) = shell.jobs.index(number) {
-                    let job = shell.jobs.take(index);
-                    shell.jobs.told.push(job);
-                }
-            }
+            shell.jobs.dismiss(&recalled);
             if let Some(number) = found.filter(|number| recalled.contains(number)) {
                 // Nothing knows them after this.
                 let told = std::mem::take(&mut shell.jobs.told);
@@ -2044,7 +2084,10 @@ fn wait_for(shell: &mut Shell, ids: &[Bytes], ends: bool, last: &mut Option<i32>
                 let job = shell.jobs.remove(index);
                 shell.jobs.told.clear();
                 if shell.bash && !shell.interactive && !job.hidden {
-                    shell.jobs.told.push(job);
+                    shell.jobs.told.push(Job {
+                        waited: true,
+                        ..job
+                    });
                 }
             }
         }
@@ -2098,7 +2141,17 @@ pub fn kill(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     for word in words {
         let result = if word.starts_with(b"%") {
             shell.poll_jobs();
-            let Some(index) = shell.find_job("kill", word) else {
+            let mut recalled = shell.jobs.recall_waited();
+            let index = shell.find_job("kill", word);
+            let found = index.map(|index| shell.jobs.list[index].number);
+            // One that ended is no error, and the next `jobs` tells of it again.
+            let ended = found.is_some_and(|number| recalled.contains(&number));
+            recalled.retain(|number| Some(*number) != found);
+            shell.jobs.dismiss(&recalled);
+            if ended {
+                continue;
+            }
+            let Some(index) = found.and_then(|number| shell.jobs.index(number)) else {
                 status = 1;
                 continue;
             };

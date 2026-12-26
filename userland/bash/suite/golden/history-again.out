@@ -10,3 +10,12 @@ newest
 4	 echo oldest
 5	 echo newest
 6	 echo newest
+1	 echo oldest
+2	 echo newest
+3	 echo newest
+4	 echo oldest
+5	 echo newest
+6	 echo newest
+7	 fc -l 999
+8	 fc -l 999
+!! a!b
