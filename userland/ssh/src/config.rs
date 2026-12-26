@@ -754,7 +754,11 @@ pub fn tokens(settings: &Settings, facts: &Facts) -> Tokens {
     let host = settings.host(facts);
     let port = settings.word("port").to_vec();
     let user = settings.user(facts);
-    let jump = settings.some("proxyjump").unwrap_or_default().to_vec();
+    // The last host in between, without a user and a port.
+    let jumps = settings.some("proxyjump").unwrap_or_default();
+    let last = jumps.rsplit(|b| *b == b',').next();
+    let last = last.and_then(|last| Target::read(last, true));
+    let jump = last.map_or(Vec::new(), |last| last.host);
     let short = facts.machine.split(|b| *b == b'.').next();
     let mut tokens = Tokens::default();
     let sum = [&facts.machine[..], &host, &port, &user, &jump].concat();
@@ -795,27 +799,36 @@ pub fn absent(error: &io::Error) -> bool {
         NotFound | PermissionDenied | NotADirectory | IsADirectory
     )
 }
-/// Whether /etc/group has nobody in a group but the owner.
-fn lonely(group: u32, owner: &[u8]) -> bool {
-    let all = fs::read("/etc/group").unwrap_or_default();
-    let mut lines = all.split(|b| *b == b'\n').filter_map(|line| {
-        let mut fields = line.split(|b| *b == b':').skip(2);
-        Some((fields.next()?, fields.next()?))
-    });
-    lines.all(|(number, members)| {
-        let mut members = members.split(|b| *b == b',');
-        number != group.to_string().as_bytes() || members.all(|one| one.is_empty() || one == owner)
-    })
+/// Whether the owner is the one account in a group, by the files of groups and of accounts. An
+/// account whose own group it is counts too, though no list names it. Without one of the files,
+/// nobody knows who else is in it.
+pub fn lonely([groups, accounts]: [&Path; 2], group: u32, owner: &[u8]) -> bool {
+    let (Ok(groups), Ok(accounts)) = (fs::read(groups), fs::read(accounts)) else {
+        return false;
+    };
+    // The names in one field of the lines that have the group in another.
+    let names = |text: &[u8], at: usize, names: usize| -> Vec<Vec<u8>> {
+        let lines = text.split(|b| *b == b'\n').filter_map(|line| {
+            let fields: Vec<_> = line.split(|b| *b == b':').collect();
+            let number: u32 = std::str::from_utf8(fields.get(at)?).ok()?.parse().ok()?;
+            let names = fields.get(names).filter(|_| number == group)?;
+            Some(names.split(|b| *b == b',').map(<[u8]>::to_vec))
+        });
+        lines.flatten().filter(|name| !name.is_empty()).collect()
+    };
+    let all = [names(&groups, 2, 3), names(&accounts, 3, 0)].concat();
+    !all.is_empty() && all.iter().all(|name| name == owner)
 }
 /// Whether nobody but the owner can change a file, or a group that is the owner's alone.
 fn tight(status: &fs::Metadata) -> bool {
     match status.mode() & 0o22 {
         0 => true,
         0o20 => {
+            let files = ["/etc/group", "/etc/passwd"].map(Path::new);
             let alone = |name: &[u8]| {
                 bu_sys::shell::home_directory(name).is_some()
                     && status.gid() == status.uid()
-                    && lonely(status.gid(), name)
+                    && lonely(files, status.gid(), name)
             };
             let owner = bu_sys::listed_owner(status.uid());
             owner.is_some_and(|owner| alone(owner.as_bytes()))

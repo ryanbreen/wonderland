@@ -236,7 +236,8 @@ impl Book {
         all.collect()
     }
 
-    /// Put keys behind the others in the user's first file.
+    /// Put keys behind the others in the user's first file. One write at its end does it: other
+    /// programs add their lines without our lock, and those stay.
     pub fn add(&self, plan: &Plan, keys: &[&[u8]]) -> io::Result<()> {
         let Some(file) = &self.first else {
             return Err(io::ErrorKind::NotFound.into());
@@ -343,6 +344,7 @@ impl Book {
                     new.set_permissions(status.permissions())?;
                     new.sync_all()?;
                     // The original adds lines without the lock. The old keys stay for now then.
+                    // One that comes between this look and the new name is lost, as ssh(1) says.
                     match fs::read(&whole)? == text {
                         true => fs::rename(&name, &whole),
                         false => Err(io::ErrorKind::ResourceBusy.into()),

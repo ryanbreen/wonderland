@@ -524,7 +524,7 @@ impl Plan {
         let number = number.or_else(|| bu_inet::parse_ip(&host).map(|ip| ip.to_string()));
         settings.set("hostname", number.map_or(host, String::into_bytes));
         let all = tokens(settings, facts);
-        let user = all.only(b"dhiklnpu").expand(&settings.user(facts), true);
+        let user = all.only(b"Ldhijklnpu").expand(&settings.user(facts), true);
         let user = user.map_err(|why| fail(&format!("User: {why}")))?;
         if !user.is_empty() && !user_is_plain(&user) {
             return Err(fail("remote username contains invalid characters"));
@@ -705,6 +705,13 @@ impl Plan {
             if !matches!(settings.word(name), b"no" | b"false") {
                 return no(shown, why);
             }
+        }
+        if settings.word("pubkeyauthentication") == b"host-bound" {
+            // The original logs in all the same where the server has no such logins. Here none has.
+            return no(
+                "PubkeyAuthentication host-bound",
+                "logins do not name the key of the host",
+            );
         }
         if settings.word("controlmaster") != b"false" {
             return no("ControlMaster", "connections are not shared");

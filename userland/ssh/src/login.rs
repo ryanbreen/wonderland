@@ -269,7 +269,13 @@ impl Entrance<'_> {
                 .map_err(|why| log::error(&format!("IdentityFile: {why}")))
                 .ok()
         };
-        let read = |path: &Path| key::line(first_line(&fs::read(path).ok()?));
+        let read = |path: &Path| {
+            // It can be the file of a private key.
+            let mut text = fs::read(path).ok()?;
+            let key = key::line(first_line(&text));
+            bu_sys::wipe(&mut text);
+            key
+        };
         let certified = |path: &Path| read(path).filter(|key| Certificate::is(key));
         let mut files: Vec<Identity> = Vec::new();
         let certificates: Vec<Vec<u8>> = settings
@@ -421,14 +427,14 @@ impl Entrance<'_> {
     fn open(&self, one: &Identity) -> Option<Key> {
         let path = one.file.as_ref()?;
         let failed = |why: &str| log::error(&format!("Load key \"{}\": {why}", one.name));
-        let mut text = match fs::read(path) {
-            Ok(text) => text,
+        let found = fs::metadata(path).and_then(|status| Ok((status, fs::read(path)?)));
+        let (status, mut text) = match found {
+            Ok(found) => found,
             Err(error) => {
                 failed(&bu_diag::file_error(&error).to_string());
                 return None;
             }
         };
-        let status = fs::metadata(path).ok()?;
         if status.uid() == bu_sys::user_ids().0 && status.mode() & 0o77 != 0 {
             for line in [
                 BAR,
@@ -445,6 +451,7 @@ impl Entrance<'_> {
                 log::error(line);
             }
             failed("bad permissions");
+            bu_sys::wipe(&mut text);
             return None;
         }
         let mut read = Key::read(&text, None);

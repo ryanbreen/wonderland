@@ -37,7 +37,7 @@ ssh takes its settings from the command line, then from `~/.ssh/config`, and the
 
 Each line has a keyword and its arguments. The case of a keyword does not matter, and one = may stand between the two. Blank lines and lines that start with # are left out, and so is the rest of a line after a word that starts with #. Quotes keep the spaces of an argument together. A line with an unknown keyword or a wrong value is an error, and ssh does not connect.
 
-`~/.ssh/config` has to be yours or root's, and nobody else may write to it. The same goes for each file that Include names. A group may write to them when it has your name and nobody else is in it.
+`~/.ssh/config` has to be yours or root's, and nobody else may write to it. The same goes for each file that Include names. A group may write to them when it has the number of your account, and `/etc/group` and `/etc/passwd` name you alone in it.
 
 ## Blocks
 
@@ -132,7 +132,7 @@ Lines before the first Host or Match are for every host. After one, they are for
   End the connection after so many without an answer. It is 3 otherwise.
 
 - **`IPQoS`**\
-  The mark for packets of a session with a terminal, and one for all others, such as af21, cs1, lowdelay, a number, or none. It is ef and cs1 otherwise.
+  The mark for packets of a session with a terminal, and one for all others, such as af21, cs1, le, a number, or none. It is ef and cs1 otherwise. The older names lowdelay, throughput, and reliability count as none.
 
 - **`Compression`**\
   yes, or no: compress what goes both ways.
@@ -225,7 +225,7 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
   What to try, in this order: publickey, keyboard-interactive, and password.
 
 - **`PubkeyAuthentication`**, **`KbdInteractiveAuthentication`**, **`PasswordAuthentication`**\
-  yes, or no.
+  yes, or no. PubkeyAuthentication can also be unbound, which is the same as yes here. host-bound is an error: see [Limits](#limits).
 
 - **`KbdInteractiveDevices`**\
   What to name to the server as the way in which it should ask.
@@ -337,7 +337,7 @@ In a value, these stand for something else:
     %d   your home directory
     %h   the host, after HostName
     %i   your user ID
-    %j   ProxyJump
+    %j   the last host of ProxyJump, without its user and port
     %k   HostKeyAlias, or the host of the command line
     %L   the name of this computer without its domain
     %l   the name of this computer
@@ -347,13 +347,14 @@ In a value, these stand for something else:
     %u   your user name
 ```
 
-They count in CertificateFile, ControlPath, IdentityAgent, IdentityFile, Include, LocalCommand, LocalForward and RemoteForward with sockets, Match exec, RemoteCommand, RevokedHostKeys, and UserKnownHostsFile. User has them without %r, %j, and %C, HostName has %h, and ProxyCommand has %h, %n, %p, and %r. The same values, other than HostName, ProxyCommand, LocalCommand, RemoteCommand, and Match exec, can have `${NAME}` for a variable of the environment. \~ at the start of a path is your home directory, and \~NAME that of another user.
+They count in CertificateFile, ControlPath, IdentityAgent, IdentityFile, Include, LocalCommand, LocalForward and RemoteForward with sockets, Match exec, RemoteCommand, RevokedHostKeys, and UserKnownHostsFile. User has them without %r and %C, HostName has %h, and ProxyCommand has %h, %n, %p, and %r. The same values, other than HostName, ProxyCommand, LocalCommand, RemoteCommand, and Match exec, can have `${NAME}` for a variable of the environment. \~ at the start of a path is your home directory, and \~NAME that of another user.
 
 ## Limits
 
 ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. These ask for something that ssh lacks. With another value than no, none, or their usual one, ssh says so and does not connect:
 
 - AddKeysToAgent, CanonicalizeHostname, CheckHostIP, ControlMaster, GSSAPIKeyExchange, HostbasedAuthentication, KnownHostsCommand, LogVerbose, ObscureKeystrokeTiming, PKCS11Provider, ProxyUseFdpass, SecurityKeyProvider, Tunnel, VerifyHostKeyDNS, and VisualHostKey
+- PubkeyAuthentication host-bound. A login never names the key of the host, which the agent needs for keys that `ssh-add -h` limits to some hosts. The original logs in without that when the server does not know such logins, and says nothing.
 - ControlPath, when an ssh of OpenSSH listens there
 - ForwardX11, when DISPLAY has a value
 

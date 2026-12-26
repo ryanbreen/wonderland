@@ -1,12 +1,20 @@
 //! Which hosts are trusted, and what happens to the files of known hosts. The keys and the
 //! certificates in test-keys.txt were made for this by ssh-keygen of Debian 13.
 use crate::{
+    config::lonely,
     options::{self, Plan, Request},
     reach::{hosts_before, Peer},
     trust::{check, Book, Trusted},
 };
 use bu_ssh::key;
-use std::{ffi::OsString, fs, os::unix::fs::PermissionsExt, path::PathBuf, thread};
+use std::{
+    ffi::OsString,
+    fs,
+    io::Write,
+    os::unix::fs::{MetadataExt, PermissionsExt},
+    path::PathBuf,
+    thread,
+};
 
 /// A key or a certificate by its name, as a file has it.
 fn text(name: &str) -> &'static str {
@@ -227,6 +235,100 @@ fn connections_side_by_side_lose_no_keys() {
     let mut all: Vec<_> = all.map(|line| filled(&line)).collect();
     all.sort_unstable();
     assert!(lines == all, "{} lines of {}", lines.len(), all.len());
+}
+#[test]
+fn a_program_without_the_lock_loses_no_host_to_one_that_is_added() {
+    let home = Home::new("append");
+    // With its end of line, which the other program here does not look for.
+    let known = home.known("x {ca}\n");
+    let number = || fs::metadata(&known).unwrap().ino();
+    let before = number();
+    const EACH: usize = 200;
+    thread::scope(|scope| {
+        // Debian's ssh adds a line in one write, and asks nobody.
+        scope.spawn(|| {
+            for at in 0..EACH {
+                let mut file = fs::File::options().append(true).open(&known).unwrap();
+                let line = filled(&format!("theirs-{at} {{ca}}\n"));
+                file.write_all(line.as_bytes()).unwrap();
+            }
+        });
+        for at in 0..EACH {
+            let plan = home.plan(&["HashKnownHosts=no", &format!("HostKeyAlias=ours-{at}")]);
+            Book::read(&plan).add(&plan, &[&bytes("host")]).unwrap();
+            // The server has one more key, and none that has to go.
+            let book = Book::read(&plan);
+            let news = book.news(&plan, &[&bytes("host"), &bytes("rsa")]);
+            book.learn(&plan, &news).unwrap();
+        }
+    });
+    // It is the same file, to whose end both wrote.
+    assert_eq!(number(), before);
+    let text = fs::read_to_string(&known).unwrap();
+    let mut lines: Vec<_> = text.lines().filter(|line| !line.is_empty()).collect();
+    lines.sort_unstable();
+    let all = (0..EACH).flat_map(|at| {
+        let theirs = format!("theirs-{at} {{ca}}");
+        [
+            theirs,
+            format!("ours-{at} {{host}}"),
+            format!("ours-{at} {{rsa}}"),
+        ]
+    });
+    let mut all: Vec<_> = all
+        .chain(["x {ca}".into()])
+        .map(|line| filled(&line))
+        .collect();
+    all.sort_unstable();
+    assert!(lines == all, "{} lines of {}", lines.len(), all.len());
+}
+#[test]
+fn a_group_is_the_owners_alone_only_without_any_other_account() {
+    let home = Home::new("group");
+    let files = [home.0.join("group"), home.0.join("passwd")];
+    let account = |name: &str, group: u32| format!("{name}:x:{group}:{group}::/:/bin/sh\n");
+    let una = account("una", 1000);
+    for (groups, accounts, want) in [
+        ("una:x:1000:\n", una.clone(), true),
+        ("una:x:1000:una\nall:x:100:ben,una\n", una.clone(), true),
+        ("una:x:1000:una,ben\n", una.clone(), false),
+        // Another name of the same group.
+        ("una:x:1000:\nmore:x:1000:ben\n", una.clone(), false),
+        // No list names an account whose own group it is.
+        ("una:x:1000:\n", una.clone() + &account("ben", 1000), false),
+        ("una:x:1000:\n", una.clone() + &account("ben", 1001), true),
+        ("una:x:1000:\n", account("ben", 1000), false),
+        ("una:x:1000:\n", String::new(), false),
+    ] {
+        fs::write(&files[0], groups).unwrap();
+        fs::write(&files[1], &accounts).unwrap();
+        let [group, passwd] = &files;
+        let lone = lonely([group, passwd], 1000, b"una");
+        assert_eq!(lone, want, "{groups} {accounts}");
+        // Without one of the two files nobody knows.
+        let none = home.0.join("none");
+        assert!(!lonely([&none, passwd], 1000, b"una"));
+        assert!(!lonely([group, &none], 1000, b"una"));
+    }
+}
+#[test]
+fn a_user_has_the_name_of_this_computer_and_a_login_is_not_bound() {
+    let user = |value: &str| {
+        let plan = planned(["-q", "-F", "none", "-o", &format!("User={value}"), "web"]);
+        plan.map(|plan| (plan.settings.text("user").into_owned(), plan))
+    };
+    let (name, plan) = user("a-%L%j").unwrap();
+    let machine = String::from_utf8_lossy(&plan.facts.machine).into_owned();
+    assert_eq!(name, format!("a-{}", machine.split('.').next().unwrap()));
+    assert!(user("%r").is_none() && user("%C").is_none());
+    let jumps = ["-J", "ben@one:22,una@[::1]:23", "-o", "User=x%j", "web"];
+    let plan = planned(["-q", "-F", "none"].into_iter().chain(jumps)).unwrap();
+    assert_eq!(plan.settings.text("user"), "x::1");
+    for (value, fine) in [("yes", true), ("unbound", true), ("host-bound", false)] {
+        let option = format!("PubkeyAuthentication={value}");
+        let plan = planned(["-q", "-F", "none", "-o", &option, "web"]).unwrap();
+        assert_eq!(plan.refused().is_none(), fine, "{value}");
+    }
 }
 #[test]
 fn an_included_file_that_others_can_change_is_an_error() {

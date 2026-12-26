@@ -13,7 +13,7 @@ that starts with #. Quotes keep the spaces of an argument together. A line with 
 value is an error, and ssh does not connect.
 .PP
 ~/.ssh/config has to be yours or root's, and nobody else may write to it. The same goes for each file that Include names.
-A group may write to them when it has your name and nobody else is in it.
+A group may write to them when it has the number of your account, and /etc/group and /etc/passwd name you alone in it.
 .SH BLOCKS
 Lines before the first Host or Match are for every host. After one, they are for the hosts that it names, up to the next
 one.
@@ -115,8 +115,8 @@ with BatchMode it is 300.
 End the connection after so many without an answer. It is 3 otherwise.
 .TP
 .B IPQoS
-The mark for packets of a session with a terminal, and one for all others, such as af21, cs1, lowdelay, a number, or none.
-It is ef and cs1 otherwise.
+The mark for packets of a session with a terminal, and one for all others, such as af21, cs1, le, a number, or none.
+It is ef and cs1 otherwise. The older names lowdelay, throughput, and reliability count as none.
 .TP
 .B Compression
 yes, or no: compress what goes both ways.
@@ -219,7 +219,7 @@ The socket of the agent, SSH_AUTH_SOCK, a variable as $NAME, or none.
 What to try, in this order: publickey, keyboard\-interactive, and password.
 .TP
 .BR PubkeyAuthentication ", " KbdInteractiveAuthentication ", " PasswordAuthentication
-yes, or no.
+yes, or no. PubkeyAuthentication can also be unbound, which is the same as yes here. host\-bound is an error: see LIMITS.
 .TP
 .B KbdInteractiveDevices
 What to name to the server as the way in which it should ask.
@@ -337,7 +337,7 @@ In a value, these stand for something else:
     %d   your home directory
     %h   the host, after HostName
     %i   your user ID
-    %j   ProxyJump
+    %j   the last host of ProxyJump, without its user and port
     %k   HostKeyAlias, or the host of the command line
     %L   the name of this computer without its domain
     %l   the name of this computer
@@ -348,7 +348,7 @@ In a value, these stand for something else:
 .fi
 .PP
 They count in CertificateFile, ControlPath, IdentityAgent, IdentityFile, Include, LocalCommand, LocalForward and RemoteForward with sockets,
-Match exec, RemoteCommand, RevokedHostKeys, and UserKnownHostsFile. User has them without %r, %j, and %C, HostName has %h, and
+Match exec, RemoteCommand, RevokedHostKeys, and UserKnownHostsFile. User has them without %r and %C, HostName has %h, and
 ProxyCommand has %h, %n, %p, and %r. The same values, other than HostName, ProxyCommand, LocalCommand, RemoteCommand, and
 Match exec, can have ${NAME} for a variable of the environment. ~ at the start of a path is your home directory, and ~NAME that of another user.
 .SH EXAMPLES
@@ -375,6 +375,10 @@ another value than no, none, or their usual one, ssh says so and does not connec
 .IP \(bu 2
 AddKeysToAgent, CanonicalizeHostname, CheckHostIP, ControlMaster, GSSAPIKeyExchange, HostbasedAuthentication, KnownHostsCommand, LogVerbose,
 ObscureKeystrokeTiming, PKCS11Provider, ProxyUseFdpass, SecurityKeyProvider, Tunnel, VerifyHostKeyDNS, and VisualHostKey
+.IP \(bu 2
+PubkeyAuthentication host\-bound. A login never names the key of the host, which the agent needs for keys that
+.B ssh\-add \-h
+limits to some hosts. The original logs in without that when the server does not know such logins, and says nothing.
 .IP \(bu 2
 ControlPath, when an ssh of OpenSSH listens there
 .IP \(bu 2

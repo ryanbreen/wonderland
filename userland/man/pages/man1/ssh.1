@@ -3,7 +3,7 @@
 ssh \- log in on another computer, and run commands there
 .SH SYNOPSIS
 .B ssh
-.RB [ \-46AaCfGgNnqsTtVvx ]
+.RB [ \-46AaCfGgkNnqsTtVvx ]
 .RB [ \-B " INTERFACE" ]
 .RB [ \-b " ADDRESS" ]
 .RB [ \-c " CIPHERS" ]
@@ -144,8 +144,8 @@ The key that starts an escape: a character, ^ and a letter for a control key, or
 Read FILE in place of ~/.ssh/config and /etc/ssh/ssh_config. none reads no file.
 .TP
 .B \-f
-Go to the background once you are logged in and all of \-L, \-R, and \-D listen. It means \-n too, and
-needs a command or \-N.
+Go to the background once you are logged in and \-L and \-D listen. ssh waits for the server's answer about
+\-R too when ExitOnForwardFailure is yes. \-f means \-n too, and needs a command or \-N.
 .TP
 .B \-G
 Show the settings that count for HOST, and do not connect.
@@ -299,6 +299,11 @@ one.
 .IP \(bu 2
 Keys of security devices (ed25519\-sk and ecdsa\-sk).
 .IP \(bu 2
+Keys that
+.B ssh\-add \-h
+of OpenSSH limits to some hosts. ssh does not tell the agent which host it is connected to, so the agent refuses to
+sign.
+.IP \(bu 2
 Algorithms with SHA-1, MD5, 3DES, CBC, or UMAC, the key exchange sntrup761x25519, and the groups 16 and 18 of
 Diffie-Hellman. \-Q lists those that ssh has. A list with some that it lacks counts without them, and one with no other is an error.
 .IP \(bu 2
@@ -322,6 +327,20 @@ A ProxyJump for all hosts leaves out the host that ssh connects to. When hosts l
 ProxyCommand, ssh ends with an error after 32 of them. The original starts more programs without an end in both cases.
 .IP \(bu 2
 \-G shows a list of algorithms without those that ssh lacks.
+.SS Two programs and one known_hosts
+Each ssh of Wonderland waits for the others before it changes the file. Other programs, such as the ssh of OpenSSH, do not wait. When
+one of them changes the file at the same moment, this can happen:
+.IP \(bu 2
+Both add a host. Both lines are there, because ssh adds its line in one write at the end of the file. When both add the same host, it
+is there twice, which does no harm.
+.IP \(bu 2
+UpdateHostKeys takes out a key that the server has no more. For that, ssh writes a new file and puts it in the place of the old one. If the old one
+has changed by then, ssh leaves it as it is. A line that comes in the instant after this last look is lost, and the other program asks
+about its host again.
+.IP \(bu 2
+The other program writes a new file, as
+.B ssh\-keygen \-R
+does. A line that ssh adds in the meantime can be lost, and ssh asks about the host again.
 .SH SECURITY
 This client has had no outside audit. Do not rely on it to protect secrets.
 .SH SEE ALSO

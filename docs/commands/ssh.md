@@ -49,7 +49,7 @@ ssh web.example.com 'tar cz logs' | tar xz
 ## Usage
 
 ```
-ssh [-46AaCfGgNnqsTtVvx] [-B INTERFACE] [-b ADDRESS] [-c CIPHERS] [-D LISTEN]
+ssh [-46AaCfGgkNnqsTtVvx] [-B INTERFACE] [-b ADDRESS] [-c CIPHERS] [-D LISTEN]
     [-E FILE] [-e KEY] [-F FILE] [-i FILE] [-J HOSTS] [-L FORWARD] [-l USER]
     [-m MACS] [-o KEYWORD=VALUE] [-P TAG] [-p PORT] [-R FORWARD] [-S PATH] [-W HOST:PORT]
     [USER@]HOST [COMMAND [ARGUMENT...]]
@@ -162,7 +162,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
   Read FILE in place of `~/.ssh/config` and `/etc/ssh/ssh_config`. none reads no file.
 
 - **`-f`**\
-  Go to the background once you are logged in and all of `-L`, `-R`, and `-D` listen. It means `-n` too, and needs a command or `-N`.
+  Go to the background once you are logged in and `-L` and `-D` listen. ssh waits for the server's answer about `-R` too when ExitOnForwardFailure is yes. `-f` means `-n` too, and needs a command or `-N`.
 
 - **`-G`**\
   Show the settings that count for HOST, and do not connect.
@@ -280,6 +280,7 @@ These are missing too:
 
 - A key with a passphrase in the format of OpenSSH, which begins with BEGIN OPENSSH PRIVATE KEY. ssh says so and goes on with the next key. An agent can hold it, or `ssh-keygen -p -m PEM -f FILE` of OpenSSH writes it in a form that ssh reads. Keys of that format without a passphrase work, and so do keys in PEM and PKCS#8 with one.
 - Keys of security devices (ed25519-sk and ecdsa-sk).
+- Keys that `ssh-add -h` of OpenSSH limits to some hosts. ssh does not tell the agent which host it is connected to, so the agent refuses to sign.
 - Algorithms with SHA-1, MD5, 3DES, CBC, or UMAC, the key exchange sntrup761x25519, and the groups 16 and 18 of Diffie-Hellman. `-Q` lists those that ssh has. A list with some that it lacks counts without them, and one with no other is an error.
 - A server that asks for a new password. The login fails, and says why.
 - The keywords that [ssh\_config(5)](ssh_config.5.md) names under [Limits](#limits).
@@ -292,6 +293,14 @@ It differs from the original here:
 - A name of a user with a \$ is an error. In a ProxyCommand, a LocalCommand, or a Match exec with %r, your shell would expand it, and someone who gives you an address could add options with it.
 - A ProxyJump for all hosts leaves out the host that ssh connects to. When hosts lead back to each other by ProxyJump or ProxyCommand, ssh ends with an error after 32 of them. The original starts more programs without an end in both cases.
 - `-G` shows a list of algorithms without those that ssh lacks.
+
+### Two programs and one known\_hosts
+
+Each ssh of Wonderland waits for the others before it changes the file. Other programs, such as the ssh of OpenSSH, do not wait. When one of them changes the file at the same moment, this can happen:
+
+- Both add a host. Both lines are there, because ssh adds its line in one write at the end of the file. When both add the same host, it is there twice, which does no harm.
+- UpdateHostKeys takes out a key that the server has no more. For that, ssh writes a new file and puts it in the place of the old one. If the old one has changed by then, ssh leaves it as it is. A line that comes in the instant after this last look is lost, and the other program asks about its host again.
+- The other program writes a new file, as `ssh-keygen -R` does. A line that ssh adds in the meantime can be lost, and ssh asks about the host again.
 
 ## Related
 
