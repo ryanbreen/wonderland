@@ -117,6 +117,7 @@ program	beep	beep
 program	logoutd	shadow-utils
 program	psh	none
 program	setpgid	util-linux
+program	tones	none
 program	vigr	shadow-utils
 program	vipw	shadow-utils
 options	bzip2	1.0.8
@@ -124,6 +125,7 @@ options	crond	own
 options	klogd	own
 options	psh	none
 options	tar	1.35
+options	tones	own
 note	gawk	Debian's `gawk` has no `--csv`, so that case ran 5.4.2 from Homebrew.
 note	chsh	Debian's `chsh` has no `-l`, so that case ran util-linux's.
 note	zip	Zip gave the expected output. UnZip read back archives that our `zip` made.

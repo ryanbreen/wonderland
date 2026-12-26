@@ -9,7 +9,7 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-26. The original's own version decides, so the revision of
-Debian's package can differ. The 609 installed names stand like this:
+Debian's package can differ. The 610 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
@@ -17,11 +17,11 @@ Debian's package can differ. The 609 installed names stand like this:
 | 4 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 15 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
-| 1 | nothing to match: `psh` is Wonderland's own |
+| 2 | nothing to match: `psh` and `tones` are Wonderland's own |
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 609 names are installed, second
+expected output, or that read ours back, and its version. 610 names are installed, second
 spellings such as `mkfs-ext2` for `mkfs.ext2` included. 602 of them have such records,
 from 89 projects, and 6 have none. Being listed does not mean that every option works: see
 the [status](../README.md#status).
@@ -29,7 +29,7 @@ the [status](../README.md#status).
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 123 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 125 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -78,14 +78,14 @@ the one that these cases were run from.
 | [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 327 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
 | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 131 | `nroff` |
 | [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 57 | `info` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,903 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,907 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | no package | bsdextrautils 2.38.1-5+deb12u4, util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | 51 | `last lastb mesg utmpdump write` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux 2.42.4-2.fc46, util-linux-extra 2.42.4-1 | 35 | `getino irqtop lsclocks` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 14 | `addpart delpart` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | 2.41.5 | util-linux-extra 2.42.4-1 | 7 | `lsirq` |
 | [ncal](https://tracker.debian.org/pkg/bsdmainutils) | 12.1.8+b1 | same | ncal 12.1.8+b1 | 21 | `cal` |
-| [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 273 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
+| [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 276 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.7 | no package | procps 4.0.7-2.1 | 10 | `hugetop` |
 | [psmisc](https://gitlab.com/psmisc/psmisc/-/tags) | 23.7 | same | psmisc 23.7-2 | 39 | `fuser killall peekfd prtstat pslog pstree` |
 | [lsof](https://github.com/lsof-org/lsof/releases) | 4.99.4 | same | lsof 4.99.4+dfsg-2 | 17 | `lsof` |
@@ -96,7 +96,7 @@ the one that these cases were run from.
 | [sudo](https://www.sudo.ws/releases/stable/) | 1.9.16p2 | same | sudo 1.9.16p2-3+deb13u9 | 97 | `sudo sudoedit sudoreplay visudo` |
 | [cron](https://tracker.debian.org/pkg/cron) | 3.0pl1 | same | cron 3.0pl1-197 | 18 | `cron crontab` |
 | [cron](https://tracker.debian.org/pkg/cron) | 3.0pl1 | cronie 1.7.2 | cron 3.0pl1-197 | 1 | `crond` |
-| [cronie](https://github.com/cronie-crond/cronie/releases) | 1.7.2 | same | cronie 1.7.2-4 | 19 | `cronnext` |
+| [cronie](https://github.com/cronie-crond/cronie/releases) | 1.7.2 | same | cronie 1.7.2-4 | 20 | `cronnext` |
 | [anacron](https://tracker.debian.org/pkg/anacron) | 2.3 | same | anacron 2.3-43 | 5 | `anacron` |
 | [logrotate](https://github.com/logrotate/logrotate/releases) | 3.22.0 | same | logrotate 3.22.0-1+b2 | 12 | `logrotate` |
 | [sysvinit](https://github.com/slicer69/sysvinit/releases) | 3.14 | same | sysvinit-core 3.14-4, sysvinit-utils 3.14-4 | 36 | `halt killall5 pidof poweroff reboot runlevel shutdown telinit` |
@@ -134,7 +134,7 @@ the one that these cases were run from.
 | [attr](https://download.savannah.nongnu.org/releases/attr/) | 2.5.2 | same | attr 1:2.5.2-3 | 13 | `attr getfattr setfattr` |
 | [pciutils](https://www.kernel.org/pub/software/utils/pciutils/) | 3.13.0 | same | pciutils 1:3.13.0-2 | 70 | `lspci` |
 | [usbutils](https://www.kernel.org/pub/linux/utils/usb/usbutils/) | 018 | same | usbutils 1:018-2 | 9 | `lsusb` |
-| [GNU ncurses](https://ftp.gnu.org/gnu/ncurses/) | 6.5+20250216 | same | ncurses-bin 6.5+20250216-2 | 139 | `captoinfo clear infocmp infotocap reset tabs tic toe tput tset` |
+| [GNU ncurses](https://ftp.gnu.org/gnu/ncurses/) | 6.5+20250216 | same | ncurses-bin 6.5+20250216-2 | 157 | `captoinfo clear infocmp infotocap reset tabs tic toe tput tset` |
 | [kbd](https://www.kernel.org/pub/linux/utils/kbd/) | 2.7.1 | same | kbd 2.7.1-2 | 148 | `chvt deallocvt dumpkeys fgconsole getkeycodes kbd_mode kbdinfo kbdrate loadkeys loadunimap mapscrn psfaddtable psfgettable psfstriptable psfxtable resizecons setfont setkeycodes setleds setvtrgb showconsolefont showkey unicode_start unicode_stop` |
 | [vlock](https://tracker.debian.org/pkg/vlock) | 2.2.2 | same | vlock 2.2.2-12+b1 | 3 | `vlock` |
 | [fbset](https://tracker.debian.org/pkg/fbset) | 2.1 | same | fbset 2.1-34 | 3 | `fbset` |
@@ -252,9 +252,10 @@ written by hand.
 
 | Program | Original that the record names | Its other cases | Our own cases |
 |---|---|---|---|
+| `bits` | none | 7 | `bytes` |
 | `cal` | none | 21 | `iso-date date-name year-start weeks weeks-sunday middle reform-rule iso` |
 | `chvt` | kbd 2.7.1 | 2 | `switch bad-byte extra chvt-switches chvt-waits chvt-bad-number` |
-| `colcrt` | none | 10 | `raw grouped-help` |
+| `colcrt` | none | 12 | `motion raw grouped-help` |
 | `crond` | none | 1 | `startup` |
 | `deallocvt` | kbd 2.7.1 | 1 | `release unused busy bad-number` |
 | `dircolors` | none | 12 | `bterm` |
@@ -276,10 +277,10 @@ written by hand.
 | `ntpd` | NTPsec 1.2.3 | 3 | `clock ignored options` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
 | `patch` | GNU patch 2.8 | 174 | `ed` |
-| `pgrep` | procps 4.0.4 | 25 | `environment` |
+| `pgrep` | procps 4.0.4 | 26 | `environment` |
 | `pidof` | sysvinit 3.14 | 10 | `separator` |
 | `pidstat` | sysstat 12.7.5 | 5 | `usage` |
-| `pkill` | procps 4.0.4 | 12 | `release` |
+| `pkill` | procps 4.0.4 | 13 | `release` |
 | `poweroff` | sysvinit 3.14 | 1 | `invalid` |
 | `reboot` | sysvinit 3.14 | 2 | `invalid` |
 | `sa1` | sysstat 12.7.5 | 0 | `usage` |
@@ -304,6 +305,8 @@ written by hand.
 GNU Bash 5.2.37 (bash 5.2.37-2+b10), 1 of its cases are compared with util-linux 2.41.5
 (util-linux 2.41.5-0+deb13u1).
 
+`tones` is Wonderland's own and stands in for no program.
+
 No original gave the expected output of a case of the programs below, so they claim no
 version. Their cases were written by hand.
 
@@ -320,8 +323,9 @@ version. Their cases were written by hand.
 
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
-version for 46 names, below. The lists of `crond` and `klogd` are of our own manuals'
-options, and `psh` has no original manual. For the other 560 names the version is unknown.
+version for 46 names, below. The lists of `crond`, `klogd`, and `tones` are of our own
+manuals' options, and `psh` has no original manual. For the other 560 names the version is
+unknown.
 
 | Project | Manual | Commands |
 |---|---|---|
@@ -404,7 +408,7 @@ for each installed name:
 - `standing`: `same` for a command whose recorded cases all came from Debian stable's
   version, `other` for one with cases from another version or another project's program,
   `no package` for one that no package in Debian stable has, `not compared` for one with
-  no record, and `own` for `psh`.
+  no record, and `own` for `psh` and `tones`.
 
 A program measured against several packages has a list in each of `project`, `version`,
 `package`, `cases`, and `announced`, separated by a semicolon and a space, in one order:

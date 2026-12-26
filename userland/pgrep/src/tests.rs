@@ -68,6 +68,25 @@ fn a_long_text_counts_to_its_end() {
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }
 
+/// The mask of proc_pid_stat(5) ends with signal 31, and only Linux and Breenix have the
+/// other one.
+#[test]
+fn a_handler_for_a_real_time_signal_counts() {
+    let (proc, _) = fixture("handler", "worker");
+    let dir = proc.process(42);
+    let stat = format!("42 (worker) S 7 {}{}", "0 ".repeat(29), 1 << 14);
+    fs::write(dir.join("stat"), stat).unwrap();
+    let handles = |signal| {
+        let words = ["--quiet", "-H"].map(OsString::from);
+        let (parsed, _) = parse_args("pgrep", &words).unwrap();
+        select::run(&proc, "pgrep", parsed, signal).unwrap()
+    };
+    assert_eq!([15, 34, 64, 0].map(handles), [true, false, false, false]);
+    fs::write(dir.join("status"), "SigCgt:\t8000000200000000\n").unwrap();
+    assert_eq!([15, 34, 64, 0].map(handles), [false, true, true, false]);
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+}
+
 // cgroups(7): a cgroup v2 membership is the "0::PATH" line of
 // /proc/PID/cgroup. A process without that file (Breenix, or one that has
 // gone) matches no name, as the pinned reference's --cgroup=test does.
@@ -177,7 +196,11 @@ fn a_group_without_others_is_over() {
             fs::write(task.join("stat"), format!("{id} (x) {state} 7 7 0 0")).unwrap();
         }
         assert_eq!(others(&proc, 7, 42).unwrap(), expected, "{state}");
-        assert_eq!(lasting(&proc, 43, true).unwrap().is_some(), expected, "{state}");
+        assert_eq!(
+            lasting(&proc, 43, true).unwrap().is_some(),
+            expected,
+            "{state}"
+        );
     }
     // kill(2) tells of another group.
     assert!(others(&proc, 8, 42).unwrap());
@@ -361,15 +384,26 @@ fn the_last_of_a_selector_counts() {
         ("--env", "ID=41", "ID=42"),
         ("--ns", "41", "42"),
     ] {
-        assert_eq!(chosen(&proc, &[option, a, option, b]), [false, true], "{option}");
-        assert_eq!(chosen(&proc, &[option, b, option, a]), [true, false], "{option}");
+        assert_eq!(
+            chosen(&proc, &[option, a, option, b]),
+            [false, true],
+            "{option}"
+        );
+        assert_eq!(
+            chosen(&proc, &[option, b, option, a]),
+            [true, false],
+            "{option}"
+        );
         if option != "-F" && option != "--ns" {
             let both = format!("{a},{b}");
             assert_eq!(chosen(&proc, &[option, &both]), [true, true], "{option}");
         }
     }
     // The file that does not count is not read.
-    assert_eq!(chosen(&proc, &["-F", &missing, "-F", &second]), [false, true]);
+    assert_eq!(
+        chosen(&proc, &["-F", &missing, "-F", &second]),
+        [false, true]
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -378,7 +412,11 @@ fn an_empty_word_in_a_list_is_passed_over() {
     let proc = two("empty");
     for option in ["-u", "-U", "-G", "-g", "-s", "-P", "-p"] {
         for list in ["42,", ",42", "42,,42"] {
-            assert_eq!(chosen(&proc, &[option, list]), [false, true], "{option} {list}");
+            assert_eq!(
+                chosen(&proc, &[option, list]),
+                [false, true],
+                "{option} {list}"
+            );
         }
     }
     assert_eq!(chosen(&proc, &["--cgroup", "/42,"]), [false, true]);
@@ -404,7 +442,10 @@ fn an_empty_word_in_a_list_is_passed_over() {
         assert_eq!(error([option, ","]), message);
     }
     for option in ["-u", "-U", "-G", "-P", "-g", "-s"] {
-        assert_eq!(error([option, "99999999999"]), "number too large: 99999999999");
+        assert_eq!(
+            error([option, "99999999999"]),
+            "number too large: 99999999999"
+        );
     }
     assert_eq!(error(["-P", "x"]), "not a number: x");
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();

@@ -229,7 +229,7 @@ fn publish(path: &Path, data: &[u8], owner: Option<(u32, u32)>) -> io::Result<()
 /// read under.
 fn checked(data: &[u8], name: &OsStr) -> io::Result<()> {
     let Err(e) = bu_cron::check(data) else {
-        for line in bu_cron::warnings(data) {
+        for line in bu_cron::warnings(data, true) {
             writeln!(bu_sys::messages(), "{line}")?;
         }
         return Ok(());

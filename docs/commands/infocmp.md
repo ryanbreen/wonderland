@@ -2,39 +2,162 @@
 
 # infocmp
 
-Inspect compiled terminal descriptions.
+Print or compare terminal descriptions.
 
-Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [11 test cases](../../userland/infocmp/suite).
+Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [25 test cases](../../userland/infocmp/suite).
 
 > [!NOTE]
-> **What's missing:** Descriptions as C source (`-e`, `-E`), comparing files (`-F`), and 17 other options. [Limits](#limits) has more.
+> **What's missing:** Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). [Limits](#limits) has more.
+
+## Examples
+
+How a terminal inside tmux differs from xterm:
+
+```
+    infocmp -d tmux-256color xterm-256color
+```
+
+Take your terminal's description to a system that does not know it:
+
+```
+    infocmp -x | ssh host 'tic -x -o ~/.terminfo -'
+```
 
 ## Usage
 
 ```
-infocmp [-01CIx] [-A dir] [-B dir] [name ...]
+infocmp [option ...] [-A directory] [-B directory] [terminal ...]
 ```
 
-Read a compiled term(5) entry and print its capabilities. With no name, consult TERM. With two names, compare their capabilities. Use `-A` for the first directory and `-B` for the remaining lookups.
+Print the compiled description of a terminal as terminfo source. Without a name, take the terminal in TERM.
 
-Use `-1` for one capability per line, `-C` for termcap, `-I` for terminfo, and `-x` to include extensions. Use `-d` for differences, `-c` for shared values, or `-n` for absent capabilities.
+With two names, print how they differ: `F:T` says that only the second has a flag, and `NULL` stands for a number or a string that is not there. One name with `-c`, `-d`, `-n`, or `-u` is compared to the terminal in TERM. These options take more than two names too.
 
-TERMINFO names a directory to look in first, or holds a compiled entry itself: hex: or b64: with the entry in hexadecimal or base64, as `tic -I -Q` prints it. Each place in `TERMINFO_DIRS`, with colons between them, may do the same.
+Descriptions are looked for in TERMINFO, `.terminfo` in the home directory, the places in `TERMINFO_DIRS`, `/etc/terminfo`, `/lib/terminfo`, and `/usr/share/terminfo`. TERMINFO names a directory to look in first, or holds a compiled entry itself: hex: or b64: with the entry in hexadecimal or base64, as `-Q` prints it. Each place in `TERMINFO_DIRS`, with colons between them, may do the same.
+
+## Options
+
+### What to print
+
+- **`-d`**\
+  What differs between two terminals. Of more than two, the first is compared with the second alone, as with the reference.
+
+- **`-c`**\
+  What all have with the same value. A flag that none has counts too.
+
+- **`-n`**\
+  The numbers and strings that none has.
+
+- **`-u`**\
+  The first terminal as a source that builds on the others: what it changes, what it cancels, and a use= for each of them.
+
+- **`-I`**\
+  Terminfo, by the order of the long names. This also prints what only termcap had, such as OTbs.
+
+- **`-l`**\
+  Terminfo, by the order of its names, as without an option.
+
+- **`-L`**\
+  Terminfo with the long names.
+
+- **`-C`**\
+  Termcap, with what the BSD systems had. What does not fit in 1,023 bytes is left out in steps, and a comment names each.
+
+- **`-K`**\
+  Termcap that BSD's library reads.
+
+- **`-r`**\
+  With `-C`, also what the BSD systems did not have.
+
+- **`-T`**\
+  Termcap at any length.
+
+- **`-R system`**\
+  Only what this older system had: SVr1, Ultrix, HP, AIX, or BSD.
+
+- **`-e`**\
+  An initializer for a structure in C.
+
+- **`-E`**\
+  The tables in C that `-e` names. Both options may be given. The numbers are of type short, or of type int if one of them is above 32767.
+
+- **`-Q n`**\
+  The compiled entry in hexadecimal (1), base64 (2), or both (3).
+
+- **`-x`**, **`-a`**\
+  Also capabilities that no table names.
+
+- **`-t`**\
+  Leave out the capabilities that are commented out, also those that termcap cannot express.
+
+- **`-U`**\
+  Taken as by [tic(1)](tic.md). A compiled entry has nothing left to fill in.
+
+### How to print it
+
+- **`-s d|i|l|c`**\
+  Sort the capabilities of each kind by their place in the database, their terminfo names, the long names, or the termcap names.
+
+- **`-0`**, **`-1`**\
+  All capabilities on one line, or one on each line.
+
+- **`-w n`**\
+  Lines of this width. The usual one is 60.
+
+- **`-W`**\
+  With `-w`, break a string that is longer than a line.
+
+- **`-f`**\
+  Print a string with conditions over several lines, indented by its conditions.
+
+- **`-g`**, **`-G`**\
+  Print character constants, such as %'x', as numbers, such as `%{120}`, or the other way around.
+
+- **`-p`**\
+  Compare strings without their padding.
+
+- **`-q`**\
+  No headings, and `-` for a value that is not there.
+
+### Where to look
+
+- **`-A directory`**\
+  Look for the first terminal here.
+
+- **`-B directory`**\
+  Look for the others here.
+
+- **`-D`**\
+  Print the places where descriptions are looked for and that are there.
+
+### About the program
+
+- **`-v n`**\
+  Tell what is done on standard error, with n above 0.
+
+- **`-V`**\
+  Print the version.
 
 ## Limits
 
-The options `-a`, `-e`, `-E`, `-f`, `-F`, `-g`, `-G`, `-i`, `-K`, `-l`, `-p`, `-Q`, `-r`, `-R`, `-t`, `-T`, `-u`, `-U`, `-v`, and `-W` are refused. `infotocap -I` reads what infocmp prints, and takes many of them.
-
-`-I` and `-sl` sort by the terminfo names here; the reference sorts by the long names, and then also prints what only termcap had, such as OTbs. `-sc` sorts by the terminfo names too, not by those of termcap.
-
-When two terminals are compared, `-c` and `-n` print both values, where the reference prints one or none, and `-d` can differ too.
-
-`-C` does not always say in a comment what was left out for its size, as the reference does.
+`-i`, which explains the strings that start and reset a terminal, and `-F`, which compares two sources, are refused. So is `-Q` with `-u`.
 
 With `-L`, a backslash is printed twice, as in the source; the reference prints one, which reads back as something else.
 
-The `-D` list names every directory that would be looked in, also those that do not exist. The reference's list differs.
+With `-R HP`, the escape characters in meml and memu are printed as \\E, and not as they are. With `-C` and `HP` or `AIX`, bs is left out, which those systems did not have. With `-R AIX`, box1 has the characters of the terminal, while the reference writes a wrong one for mach-gnu and mach-gnu-color.
+
+With `-x` and more than two terminals, the reference mixes up the capabilities that no table names, or crashes. Here each is compared as the others are.
+
+With `-C` and `-W`, the length that a warning tells can be some bytes less than the reference's.
+
+A quotation mark or a backslash in a terminal's names is written as an escape by `-E`, so that a compiler takes it. For the same reason the names in C of a terminal such as 3b1 start with an underscore, and the numbers are of type int where a short would cut one. The reference does neither.
+
+With `-u`, a number is printed when an earlier one of the others cancels it and a later one has it. The reference leaves it out, and the source then compiles without it.
 
 Every description in `TERMINFO_DIRS` is read; the reference reads only the first.
+
+## Related
+
+[infotocap(1)](infotocap.md), [tic(1)](tic.md), [toe(1)](toe.md), terminfo(5)
 
 [Manual page](../../userland/man/pages/man1/infocmp.1) · [All commands](README.md)

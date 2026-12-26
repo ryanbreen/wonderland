@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "own",
+      "kind": "file",
+      "text": "sample|Test entry, am, Foo=x, ZZ,\nchild|Other entry, use=sample, Bar#3, Foo@,\n"
+    }
+  ]
+}

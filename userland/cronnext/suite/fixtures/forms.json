@@ -1,0 +1,5 @@
+{
+  "entries": [
+    {"path": "table", "kind": "file", "text": "7~7 0 * * * picked\n-9 1 * * * quiet\n0 */30 29 2 * leap\n9~7 0 * * * backward\n"}
+  ]
+}

@@ -505,6 +505,7 @@ const COMMANDS: &[Row] = &[
     ("timeout", "timeout", portable!(::timeout::main)),
     ("tload", "tload", portable!(::tload::main)),
     ("toe", "toe", portable!(::toe::main)),
+    ("tones", "tones", portable!(::tones::main)),
     ("top", "top", portable!(::top::main)),
     ("touch", "touch", portable!(::touch::main)),
     ("tput", "tput", portable!(::tput::main)),

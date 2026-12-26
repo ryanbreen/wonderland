@@ -175,6 +175,7 @@ fn layout(e: &Entry, o: &tools::Options, cuts: &Cuts, reduce: bool, out: &mut Ve
     out.push(b':');
     let has = |k: &str| e.caps.contains_key(k.as_bytes());
     let strict = o.has(b'K');
+    let last = source::older(e, cuts.subset);
     let mut kinds: [Vec<Field>; 4] = Default::default();
     for (name, v) in &e.caps {
         let spec = find(name);
@@ -187,6 +188,9 @@ fn layout(e: &Entry, o: &tools::Options, cuts: &Cuts, reduce: bool, out: &mut Ve
             _ => cuts.leaves_out(name, spec),
         } || name == b"rs2" && e.caps.get(b"OTrs".as_slice()) == Some(v)
         {
+            continue;
+        }
+        if last.iter().any(|(n, _)| n == name) {
             continue;
         }
         let cap: &[u8] = match (spec, name.as_slice()) {
@@ -236,7 +240,8 @@ fn layout(e: &Entry, o: &tools::Options, cuts: &Cuts, reduce: bool, out: &mut Ve
     if has("ich") || has("ich1") {
         // Without these a termcap program would not insert at all.
         for (name, cap) in [("smir", b"im"), ("rmir", b"ei")] {
-            if !has(name) && !e.cancel.iter().any(|c| c == name.as_bytes()) {
+            let known = e.named.contains_key(name.as_bytes());
+            if !has(name) && !known && !e.cancel.iter().any(|c| c == name.as_bytes()) {
                 kinds[2].push((false, cap, [cap.as_slice(), b"="].concat()));
             }
         }
@@ -263,15 +268,35 @@ fn layout(e: &Entry, o: &tools::Options, cuts: &Cuts, reduce: bool, out: &mut Ve
             kinds[spec.map_or(2, |k| k.kind)].push((spec.is_none(), cap, item));
         }
     }
-    for list in &mut kinds {
+    let order = o.sort.unwrap_or(b'c');
+    for (kind, list) in kinds.iter_mut().enumerate() {
         list.sort();
+        // The other orders go by the terminfo capability with the termcap name.
+        if order != b'c' {
+            list.sort_by_cached_key(|(own, cap, _)| {
+                let mut specs = catalog().iter();
+                let spec = specs.find(|k| !own && k.kind == kind && k.termcap() == *cap);
+                source::place(order, cap, spec)
+            });
+        }
     }
     kinds[3] = e
         .uses
         .iter()
         .map(|u| (false, &b"tc"[..], [b"tc=", u.as_slice()].concat()))
         .collect();
-    let items = kinds.map(|k| k.into_iter().map(|(.., item)| item).collect());
+    let mut items = kinds.map(|k| k.into_iter().map(|(.., item)| item).collect::<Vec<_>>());
+    if !cuts.acsc {
+        let style = if strict {
+            Style::Strict
+        } else {
+            Style::Termcap
+        };
+        items[2].extend(
+            last.iter()
+                .map(|(name, t)| [*name, b"=", &escape(t, style)].concat()),
+        );
+    }
     lay_out(&items, o, true, out);
 }
 

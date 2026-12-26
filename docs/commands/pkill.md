@@ -4,7 +4,7 @@
 
 Signal processes selected by name and attributes.
 
-Compared with **procps 4.0.4**, the version in Debian 13, in 12 of its [13 test cases](../../userland/pkill/suite).
+Compared with **procps 4.0.4**, the version in Debian 13, in 13 of its [14 test cases](../../userland/pkill/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -59,9 +59,24 @@ A LIST has commas between its words. The last of an option that is given twice c
 - **`-e`**, **`-c`**\
   Report deliveries or print a count.
 
+- **`--list-full`**\
+  With `-e`, name each process by its whole command line. Without `-e` this has no effect.
+
+- **`--lightweight`**\
+  Select individual threads. The signal goes to the process of each, so a process gets it once for every thread that is selected. With `--inverse`, one thread that does not match is enough: when worker has a thread named helper, pkill `--lightweight` `--inverse` worker signals worker too, as the original does.
+
+- **`--list-name`**, **`--delimiter TEXT`**\
+  Taken without effect, as by the original. They are for the list of pgrep.
+
 ## Limits
 
-`-m` (`--mrelease`) is refused. Thread selection with `-w` and pgrep output options `-l`, `-a`, `-d`, `-Q` and `--quiet` are refused. Use `--inverse` for inversion. A process name is at most 15 bytes long, and the rest of a longer one is cut off. Use `-f` to match a longer name in the command line. The original reads the first 128 KiB of it, so that a word that is cut there can match. This reads all of it, and all of the environment for `--env`, up to 6 MiB, which is the most that a program can be given. A process that shows more is not selected, and a message names it.
+`-m` (`--mrelease`) is refused. Debian's pkill, of procps 4.0.4, does not have it either, nor `-p` and `--env`. In both, `--pid` is short for `--pidfile`.
+
+`-q` refuses an empty value, a word, and a number that is too large, with status 2. The original takes them, and sends 0 or the lower half of the number.
+
+Without a pattern, the original's `-e` leaves out the name: " killed (pid 42)".
+
+A process name is at most 15 bytes long, and the rest of a longer one is cut off. Use `-f` to match a longer name in the command line. The original reads the first 128 KiB of it, so that a word that is cut there can match. This reads all of it, and all of the environment for `--env`, up to 6 MiB, which is the most that a program can be given. A process that shows more is not selected, and a message names it.
 
 The original takes an empty word in a list for the number 0. So `-u` with "1234," also selects the processes of root there, and `-g` and `-s` those of its own process group or session. Here an empty word is passed over, and a list without any other is an error, as is a number that is too large for an ID.
 

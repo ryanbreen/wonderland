@@ -496,6 +496,7 @@ time = { path = "../../time" }
 timeout = { path = "../../timeout" }
 tload = { path = "../../tload" }
 toe = { path = "../../toe" }
+tones = { path = "../../tones" }
 top = { path = "../../top" }
 touch = { path = "../../touch" }
 tput = { path = "../../tput" }
