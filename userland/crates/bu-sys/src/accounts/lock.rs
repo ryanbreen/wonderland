@@ -104,9 +104,8 @@ fn set_lock(fd: i32, lock: bool) -> io::Result<()> {
         fn fcntl(fd: i32, command: i32, ...) -> i32;
     }
     let mut record = whole_file(lock);
-    // SAFETY: the descriptor is borrowed by the caller for the call, and
-    // F_SETLKW reads the host's struct flock behind the exclusive borrow.
-    // Std has no record locks.
+    // SAFETY: the descriptor is borrowed by the caller for the call, and F_SETLKW reads the
+    // host's struct flock behind the exclusive borrow.
     if unsafe { fcntl(fd, SETLKW, &mut record as *mut Flock) } < 0 {
         return Err(io::Error::last_os_error());
     }

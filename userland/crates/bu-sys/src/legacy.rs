@@ -124,9 +124,8 @@ fn set_times_at(
     } else {
         0
     };
-    // SAFETY: utimensat(2) only reads the terminated path and two native
-    // timestamps, which outlive the call. Std sets times only through an
-    // open file, and without the NOW and OMIT markers.
+    // SAFETY: utimensat(2) only reads the terminated path and two native timestamps, which
+    // outlive the call.
     if unsafe { utimensat(dir, path.as_ptr(), times.as_ptr(), flags) } == -1 {
         return Err(io::Error::last_os_error());
     }
@@ -141,8 +140,7 @@ pub fn make_node(path: &std::path::Path, mode: u32, device: u64) -> io::Result<(
         fn mknod(path: *const std::ffi::c_char, mode: u32, device: u64) -> i32;
     }
     let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
-    // SAFETY: mknod(2) only reads the terminated path, which outlives the
-    // call. Std cannot create special nodes.
+    // SAFETY: mknod(2) only reads the terminated path, which outlives the call.
     if unsafe { mknod(path.as_ptr(), mode, device) } == -1 {
         return Err(io::Error::last_os_error());
     }
@@ -191,11 +189,6 @@ pub fn process_gone(pid: i32) -> bool {
     )
 }
 
-#[cfg(target_os = "breenix")]
-extern "C" {
-    fn setsid() -> i32;
-}
-
 /// What `prepare_case_child` caps, each by the name that getrlimit(2) gives it.
 #[cfg(target_os = "breenix")]
 #[derive(Clone, Copy)]
@@ -235,16 +228,13 @@ pub fn prepare_case_child(command: &mut std::process::Command, caps: &[(Resource
     let caps = caps.to_vec();
     let prepare = move || {
         // Drop the caller's terminal. The child still leads its own group for cleanup.
-        // SAFETY: setsid(2) only returns an integer. Std cannot start a
-        // session.
-        if unsafe { setsid() } < 0 {
+        if numbers::setsid() < 0 {
             return Err(io::Error::last_os_error());
         }
         caps.iter().try_for_each(|&(resource, cap)| resource.lower(cap))
     };
-    // SAFETY: the callback owns a copy of the limits and only makes system
-    // calls on its stack, so it neither allocates nor takes a lock after the
-    // fork. Std has no safe hook between fork and exec.
+    // SAFETY: the callback owns a copy of the limits and only makes system calls on its
+    // stack, so it neither allocates nor takes a lock after the fork.
     unsafe { command.pre_exec(prepare) };
 }
 
@@ -291,9 +281,8 @@ pub fn wait_for_child<T>(mut scan: impl FnMut() -> io::Result<Option<T>>) -> io:
         #[cfg(target_os = "breenix")]
         let waited = {
             use libbreenix::syscall::{nr, raw};
-            // SAFETY: rt_sigtimedwait(2) only reads the live mask, whose size
-            // is the last argument. The null record and timeout are skipped.
-            // Std cannot wait for a signal.
+            // SAFETY: rt_sigtimedwait(2) only reads the live mask, whose size is the last
+            // argument. The null record and timeout are skipped.
             let ret =
                 unsafe { raw::syscall4(nr::SIGTIMEDWAIT, &mask.0 as *const u64 as u64, 0, 0, 8) };
             Error::from_syscall(ret as i64).map_err(os_error)
@@ -314,9 +303,8 @@ pub fn wait_for_child<T>(mut scan: impl FnMut() -> io::Result<Option<T>>) -> io:
 #[cfg(target_os = "breenix")]
 pub fn child_directory(cmd: &mut std::process::Command, dir: std::fs::File) {
     use std::os::{fd::AsFd, unix::process::CommandExt};
-    // SAFETY: the callback owns the open directory and makes one fchdir
-    // system call, so it neither allocates nor takes a lock after the fork.
-    // Std's current_dir takes a path, which a rename can redirect.
+    // SAFETY: the callback owns the open directory and makes one fchdir system call, so it
+    // neither allocates nor takes a lock after the fork.
     unsafe {
         cmd.pre_exec(move || {
             libbreenix::process::fchdir(descriptor(dir.as_fd())).map_err(os_error)

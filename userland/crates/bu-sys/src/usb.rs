@@ -14,7 +14,6 @@ const PATIENCE_MS: u32 = 5000;
 /// The length in `setup` is replaced by that of `answer`.
 #[cfg(target_os = "linux")]
 pub fn control_read(fd: BorrowedFd<'_>, setup: Setup, answer: &mut [u8]) -> io::Result<usize> {
-    use std::os::fd::AsRawFd;
     #[repr(C)]
     struct Transfer {
         request_type: u8,
@@ -40,32 +39,22 @@ pub fn control_read(fd: BorrowedFd<'_>, setup: Setup, answer: &mut [u8]) -> io::
         data: answer.as_mut_ptr(),
     };
     // USBDEVFS_CONTROL, _IOWR('U', 0, struct usbdevfs_ctrltransfer)
-    let request = 0xc000_5500 | (std::mem::size_of::<Transfer>() as u32) << 16;
+    let request = 0xc000_5500 | std::mem::size_of::<Transfer>() << 16;
     // SAFETY: the structure has the layout of usbdevfs_ctrltransfer. Its data
     // pointer is live and writable for `length` bytes, which is at most the
     // length of `answer`, and the call ends before either borrow does.
-    let got = unsafe { ioctl(fd.as_raw_fd(), request as _, &mut transfer as *mut Transfer) };
-    usize::try_from(got).map_err(|_| io::Error::last_os_error())
+    unsafe { crate::calls::ioctl(fd, request, &raw mut transfer as usize) }
 }
 
 /// Reserve an interface that no driver uses, which the kernel requires before
 /// a request to the interface. `false` releases it.
 #[cfg(target_os = "linux")]
 pub fn claim_interface(fd: BorrowedFd<'_>, interface: u8, claim: bool) -> io::Result<()> {
-    use std::os::fd::AsRawFd;
-    let mut number = u32::from(interface);
+    let number = u32::from(interface);
     // USBDEVFS_CLAIMINTERFACE and USBDEVFS_RELEASEINTERFACE
-    let request: u32 = if claim { 0x8004_550f } else { 0x8004_5510 };
+    let request = if claim { 0x8004_550f } else { 0x8004_5510 };
     // SAFETY: both requests read one unsigned int, live during the call.
-    if unsafe { ioctl(fd.as_raw_fd(), request as _, &mut number as *mut u32) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
-extern "C" {
-    fn ioctl(fd: i32, request: usize, ...) -> i32;
+    unsafe { crate::calls::ioctl(fd, request, &raw const number as usize) }.map(drop)
 }
 
 #[cfg(not(target_os = "linux"))]

@@ -392,31 +392,24 @@ pub fn prepare_case_child(command: &mut Command, caps: &[(Resource, u64)]) {
     let cap_limits = move || {
         for &(resource, cap) in &caps {
             let mut limits = [0; 2];
-            // SAFETY: getrlimit(2) writes two 64-bit words to the exclusive
-            // array. Std has no resource limits.
+            // SAFETY: getrlimit(2) writes two 64-bit words to the exclusive array.
             checked(unsafe { getrlimit(resource as i32, &mut limits) })?;
             let limits = limits.map(|limit| limit.min(cap));
-            // SAFETY: setrlimit(2) only reads two live 64-bit words. Std has
-            // no resource limits.
+            // SAFETY: setrlimit(2) only reads two live 64-bit words.
             checked(unsafe { setrlimit(resource as i32, &limits) })?;
         }
         Ok(())
     };
-    // SAFETY: the callback owns a copy of the limits and only makes system
-    // calls on its stack, so it neither allocates nor takes a lock after the
-    // fork. Std has no safe hook between fork and exec.
+    // SAFETY: the callback owns a copy of the limits and only makes system calls on its
+    // stack, so it neither allocates nor takes a lock after the fork.
     unsafe { command.pre_exec(cap_limits) };
 }
 
 /// Apply fallocate(2) flags to an open file range.
 pub fn fallocate(file: &std::fs::File, mode: u32, start: u64, len: u64) -> io::Result<()> {
     use std::os::fd::AsRawFd;
-    extern "C" {
-        fn fallocate(fd: i32, mode: i32, offset: i64, len: i64) -> i32;
-    }
-    // SAFETY: std lacks range allocation flags. The call takes only
-    // scalar arguments and a live file descriptor.
-    if unsafe { fallocate(file.as_raw_fd(), mode as i32, start as i64, len as i64) } == 0 {
+    let fd = file.as_raw_fd();
+    if crate::numbers::fallocate(fd, mode as i32, start as i64, len as i64) == 0 {
         Ok(())
     } else {
         Err(io::Error::last_os_error())

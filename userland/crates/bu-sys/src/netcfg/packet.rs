@@ -76,10 +76,9 @@ impl AsFd for PacketSocket {
 
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod c {
-    // SAFETY: the signatures follow socket(2), bind(2), sendto(2), and
-    // recvfrom(2), with the address passed as bytes.
+    // SAFETY: the signatures follow bind(2), sendto(2), and recvfrom(2), with the address
+    // passed as bytes.
     unsafe extern "C" {
-        pub fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
         pub fn bind(fd: i32, addr: *const u8, len: u32) -> i32;
         pub fn sendto(fd: i32, buf: *const u8, len: usize, flags: i32, to: *const u32, tolen: u32)
             -> isize;
@@ -99,15 +98,9 @@ impl PacketSocket {
     /// socket(AF_PACKET, SOCK_DGRAM, protocol), which packet(7) gives only
     /// to a privileged process (CAP_NET_RAW).
     pub fn open(protocol: u16) -> io::Result<Self> {
-        use std::os::fd::FromRawFd;
         let wire = i32::from(protocol.to_be());
-        // SAFETY: socket(2) takes three integers and returns a descriptor.
-        let fd = unsafe { c::socket(AF_PACKET, SOCK_DGRAM | SOCK_CLOEXEC, wire) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: the descriptor is new, and nothing else owns it.
-        Ok(Self { fd: unsafe { OwnedFd::from_raw_fd(fd) } })
+        let fd = crate::numbers::open_socket(AF_PACKET, SOCK_DGRAM | SOCK_CLOEXEC, wire)?;
+        Ok(Self { fd })
     }
 
     /// Take only `to`'s protocol on its interface (bind(2)).

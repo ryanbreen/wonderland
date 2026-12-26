@@ -12,17 +12,11 @@ pub fn disable_atime_updates() -> std::io::Result<()> {
     const IOPOL_TYPE_VFS_ATIME_UPDATES: i32 = 2;
     const IOPOL_SCOPE_PROCESS: i32 = 0;
     const IOPOL_ATIME_UPDATES_OFF: i32 = 1;
-    extern "C" {
-        fn setiopolicy_np(kind: i32, scope: i32, policy: i32) -> i32;
-    }
-    // SAFETY: setiopolicy_np(3) takes three integers. Std has no I/O policy.
-    let result = unsafe {
-        setiopolicy_np(
-            IOPOL_TYPE_VFS_ATIME_UPDATES,
-            IOPOL_SCOPE_PROCESS,
-            IOPOL_ATIME_UPDATES_OFF,
-        )
-    };
+    let result = crate::numbers::setiopolicy_np(
+        IOPOL_TYPE_VFS_ATIME_UPDATES,
+        IOPOL_SCOPE_PROCESS,
+        IOPOL_ATIME_UPDATES_OFF,
+    );
     if result == -1 {
         return Err(std::io::Error::last_os_error());
     }
@@ -112,13 +106,13 @@ pub(crate) fn is_pipe(fd: i32) -> bool {
         fn fstat(fd: i32, out: *mut Stat) -> i32;
     }
     let mut stat = std::mem::MaybeUninit::<Stat>::zeroed();
-    // SAFETY: fstat(2) checks the number and writes one record no larger than
-    // Stat to the private buffer. Std asks only about a File it owns.
+    // SAFETY: fstat(2) checks the number and writes one record no larger than Stat to the
+    // private buffer.
     if unsafe { fstat(fd, stat.as_mut_ptr()) } != 0 {
         return false;
     }
-    // SAFETY: Stat holds only integers, so the zeroed record was valid before
-    // the call filled it. Core has no safe zeroed value.
+    // SAFETY: Stat holds only integers, so the zeroed record was valid before the call
+    // filled it.
     let stat = unsafe { stat.assume_init() };
     u32::from(stat.mode) & S_IFMT == S_IFIFO
 }

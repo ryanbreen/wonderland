@@ -5,14 +5,12 @@ use std::io;
 #[cfg(target_os = "breenix")]
 extern "C" {
     fn uname(fields: *mut [[u8; 65]; 6]) -> i32;
-    fn umask(mask: u32) -> u32;
 }
 
 #[cfg(target_os = "breenix")]
 pub fn system_fields() -> io::Result<[std::ffi::OsString; 6]> {
     let mut fields = [[0; 65]; 6];
-    // SAFETY: uname(2) writes six 65-byte fields to the exclusive array. Std
-    // does not report the system's names.
+    // SAFETY: uname(2) writes six 65-byte fields to the exclusive array.
     if unsafe { uname(&mut fields) } != 0 {
         return Err(io::Error::last_os_error());
     }
@@ -71,7 +69,6 @@ pub fn network_interfaces() -> io::Result<Vec<crate::NetworkInterface>> {
 pub fn set_hostname(name: &[u8]) -> io::Result<()> {
     use libbreenix::syscall::{nr, raw};
     // SAFETY: sethostname(2) only reads name.len() bytes of the live slice.
-    // Std cannot set the host name.
     let rc =
         unsafe { raw::syscall2(nr::SETHOSTNAME, name.as_ptr() as u64, name.len() as u64) } as i64;
     if rc < 0 {
@@ -83,16 +80,13 @@ pub fn set_hostname(name: &[u8]) -> io::Result<()> {
 /// Changes the process-wide mask. Use only in a single-threaded command.
 #[cfg(target_os = "breenix")]
 pub fn replace_umask(mask: u32) -> u32 {
-    // SAFETY: umask(2) takes one integer and cannot fail. Std has no file
-    // mode mask.
-    unsafe { umask(mask) }
+    crate::numbers::umask(mask)
 }
 
 #[cfg(target_os = "breenix")]
 pub fn sync_storage() {
     // The box toolchain does not export a C sync entry point.
-    // SAFETY: sync(2) takes no arguments and cannot fail. Std syncs only one
-    // file.
+    // SAFETY: sync(2) takes no arguments and cannot fail.
     unsafe { libbreenix::syscall::raw::syscall0(libbreenix::syscall::nr::SYNC) };
 }
 

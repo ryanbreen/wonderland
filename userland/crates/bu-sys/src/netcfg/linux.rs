@@ -1,11 +1,11 @@
 //! Linux backend: ioctl(2) on a datagram socket, and a NETLINK_ROUTE socket
 //! for each route change.
 use crate::icmp6::{control_header, recvmsg, Header, Vector};
+use crate::socket::set_bytes;
 use std::io::{Error, ErrorKind, Result};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 
 extern "C" {
-    fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
     #[link_name = "ioctl"]
     fn c_ioctl(fd: i32, request: usize, ...) -> i32;
     fn sendto(fd: i32, buf: *const u8, len: usize, flags: i32, to: *const u32, tolen: u32)
@@ -19,13 +19,6 @@ extern "C" {
         fromlen: *mut u32,
     ) -> isize;
     fn bind(fd: i32, addr: *const u8, len: u32) -> i32;
-    fn setsockopt(
-        fd: i32,
-        level: i32,
-        name: i32,
-        value: *const std::ffi::c_void,
-        length: u32,
-    ) -> i32;
 }
 
 const AF_INET: i32 = 2;
@@ -45,13 +38,7 @@ const MSG_TRUNC: i32 = 0x20;
 const ENOBUFS: i32 = 105;
 
 fn open(domain: i32, kind: i32, protocol: i32) -> Result<OwnedFd> {
-    // SAFETY: socket(2) takes scalar arguments only.
-    let fd = unsafe { socket(domain, kind | SOCK_CLOEXEC, protocol) };
-    if fd < 0 {
-        return Err(Error::last_os_error());
-    }
-    // SAFETY: socket(2) returned a new descriptor that nothing else owns.
-    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    crate::numbers::open_socket(domain, kind | SOCK_CLOEXEC, protocol)
 }
 
 /// The caller passes one of the requests that mod.rs admits, each of which
@@ -115,10 +102,8 @@ pub fn netlink(protocol: i32, request: &[u8], take: Take) -> Result<()> {
     // Ask for the kernel's own words with an error, and for no copy of the
     // request, and for a dump that heeds the filter in its request. A kernel
     // without any of them still answers.
-    let on = 1i32;
     for option in [NETLINK_EXT_ACK, NETLINK_CAP_ACK, NETLINK_GET_STRICT_CHK] {
-        // SAFETY: the option value is one readable int for this call.
-        unsafe { setsockopt(fd, SOL_NETLINK, option, (&raw const on).cast(), 4) };
+        let _ = set_bytes(socket.as_fd(), SOL_NETLINK, option, &1i32.to_ne_bytes());
     }
     // struct sockaddr_nl, as in rtnetlink above.
     let kernel = [AF_NETLINK as u32, 0, 0];
@@ -156,9 +141,8 @@ fn receive<'a>(socket: &OwnedFd, datagram: &'a mut [u8]) -> Result<(&'a [u8], Op
             control_len: size_of_val(&control),
             flags: 0,
         };
-        // SAFETY: the sockaddr_nl, the vector, the datagram, and the control
-        // buffer are distinct live buffers of the lengths given. With
-        // MSG_TRUNC the kernel still writes no more than the buffer's size.
+        // SAFETY: the address, the vector, the datagram, and the control buffer are
+        // distinct live buffers of the lengths given.
         let n = unsafe { recvmsg(socket.as_raw_fd(), &mut header, MSG_TRUNC) };
         if n < 0 {
             let error = Error::last_os_error();
@@ -207,38 +191,18 @@ impl Listener {
             return Err(Error::last_os_error());
         }
         for group in groups {
-            // SAFETY: the option value is one readable int for this call.
-            let rc = unsafe {
-                setsockopt(
-                    socket.as_raw_fd(),
-                    SOL_NETLINK,
-                    NETLINK_ADD_MEMBERSHIP,
-                    (&raw const *group).cast(),
-                    4,
-                )
-            };
-            if rc < 0 {
-                return Err(Error::last_os_error());
-            }
+            set_bytes(
+                socket.as_fd(),
+                SOL_NETLINK,
+                NETLINK_ADD_MEMBERSHIP,
+                &group.to_ne_bytes(),
+            )?;
         }
         Ok(Self(socket, vec![0; DATAGRAM], None))
     }
     pub fn everywhere(&self) -> Result<()> {
-        let fd = self.0.as_raw_fd();
-        let on = 1i32;
-        // SAFETY: the option value is one readable int for this call.
-        match unsafe {
-            setsockopt(
-                fd,
-                SOL_NETLINK,
-                NETLINK_LISTEN_ALL_NSID,
-                (&raw const on).cast(),
-                4,
-            )
-        } {
-            0 => Ok(()),
-            _ => Err(Error::last_os_error()),
-        }
+        let on = 1i32.to_ne_bytes();
+        set_bytes(self.0.as_fd(), SOL_NETLINK, NETLINK_LISTEN_ALL_NSID, &on)
     }
     pub fn namespace(&self) -> Option<u32> {
         self.2

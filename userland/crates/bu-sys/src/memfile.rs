@@ -22,8 +22,7 @@ pub fn memory_file(name: &CStr, contents: &[u8], least: i32) -> io::Result<i32> 
         fn memfd_create(name: *const c_char, flags: u32) -> i32;
         fn fcntl(fd: i32, command: i32, ...) -> i32;
     }
-    // SAFETY: memfd_create(2) reads the NUL-terminated name, which outlives the
-    // call. Std has no files in memory.
+    // SAFETY: memfd_create(2) reads the NUL-terminated name, which outlives the call.
     let fd = unsafe { memfd_create(name.as_ptr(), MFD_CLOEXEC | MFD_ALLOW_SEALING) };
     if fd < 0 {
         return Err(io::Error::last_os_error());
@@ -31,7 +30,7 @@ pub fn memory_file(name: &CStr, contents: &[u8], least: i32) -> io::Result<i32> 
     // SAFETY: the call returned this new descriptor, so this is its only owner.
     let mut file = unsafe { File::from_raw_fd(fd) };
     file.write_all(contents)?;
-    // SAFETY: the command takes an integer, not a pointer. Std has no seals.
+    // SAFETY: the command takes an integer, not a pointer.
     if unsafe { fcntl(fd, F_ADD_SEALS, SEALS) } < 0 {
         return Err(io::Error::last_os_error());
     }

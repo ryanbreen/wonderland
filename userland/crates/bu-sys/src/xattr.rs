@@ -42,8 +42,7 @@ fn count(n: isize) -> io::Result<usize> {
 
 /// Write the names into `names` and return their total length.
 pub fn list(file: &File, names: &mut [u8]) -> io::Result<usize> {
-    // SAFETY: the call writes at most names.len() bytes to that exclusive
-    // slice. Std cannot list attributes.
+    // SAFETY: the call writes at most names.len() bytes to that exclusive slice.
     count(unsafe {
         flistxattr(
             file.as_raw_fd(),
@@ -58,8 +57,8 @@ pub fn list(file: &File, names: &mut [u8]) -> io::Result<usize> {
 /// Read one value into `value` and return its length.
 pub fn get(file: &File, name: &[u8], value: &mut [u8]) -> io::Result<usize> {
     let name = CString::new(name)?;
-    // SAFETY: name is NUL-terminated and outlives the call, which writes at
-    // most value.len() bytes to that exclusive slice. Std cannot read one.
+    // SAFETY: name is NUL-terminated and outlives the call, which writes at most value.len()
+    // bytes to that exclusive slice.
     let read = |value: &mut [u8]| count(unsafe {
         fgetxattr(
             file.as_raw_fd(),
@@ -91,9 +90,8 @@ fn whole(
 /// Create or replace one value.
 pub fn set(file: &File, name: &[u8], value: &[u8]) -> io::Result<()> {
     let name = CString::new(name)?;
-    // SAFETY: name is NUL-terminated, and the call only reads it and
-    // value.len() bytes of value. The flag word 0 creates or replaces.
-    // Std cannot set an attribute.
+    // SAFETY: name is NUL-terminated, and the call only reads it and value.len() bytes of
+    // value. The flag word 0 creates or replaces.
     super::os::posix::checked(unsafe {
         fsetxattr(
             file.as_raw_fd(),
@@ -109,8 +107,7 @@ pub fn set(file: &File, name: &[u8], value: &[u8]) -> io::Result<()> {
 
 pub fn remove(file: &File, name: &[u8]) -> io::Result<()> {
     let name = CString::new(name)?;
-    // SAFETY: the call only reads the NUL-terminated name, which outlives
-    // it. Std cannot remove an attribute.
+    // SAFETY: the call only reads the NUL-terminated name, which outlives it.
     super::os::posix::checked(unsafe {
         fremovexattr(
             file.as_raw_fd(),

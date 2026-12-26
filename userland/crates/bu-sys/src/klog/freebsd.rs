@@ -10,15 +10,14 @@ pub use super::macos::{
     adjtimex, ioprio, published_rate, rtc, rtc_alarm, rtc_request, seek, set_zone, slew, syslog,
 };
 
+use crate::numbers;
+
 mod c {
     // struct sched_param is one int, the priority.
     extern "C" {
-        pub fn sched_getscheduler(pid: i32) -> i32;
         pub fn sched_getparam(pid: i32, priority: *mut i32) -> i32;
         pub fn sched_setparam(pid: i32, priority: *const i32) -> i32;
         pub fn sched_setscheduler(pid: i32, policy: i32, priority: *const i32) -> i32;
-        pub fn sched_get_priority_min(policy: i32) -> i32;
-        pub fn sched_get_priority_max(policy: i32) -> i32;
         pub fn sched_rr_get_interval(pid: i32, interval: *mut i64) -> i32;
         pub fn cpuset_getaffinity(
             level: i32,
@@ -57,8 +56,7 @@ fn native(policy: u32) -> Result<i32> {
 }
 
 pub fn sched_getscheduler(pid: u32) -> Result<u32> {
-    // SAFETY: the call takes and returns integers.
-    let policy = checked(unsafe { c::sched_getscheduler(pid as i32) })?;
+    let policy = checked(numbers::sched_getscheduler(pid as i32))?;
     let found = POLICIES.iter().position(|&p| p == policy);
     found.map(|n| n as u32).ok_or_else(invalid)
 }
@@ -88,13 +86,10 @@ pub fn sched_setscheduler(pid: u32, policy: u32, priority: i32) -> Result<()> {
 
 pub fn sched_priority_range(policy: u32) -> Result<(i32, i32)> {
     let policy = native(policy)?;
-    // SAFETY: both calls take and return integers.
-    unsafe {
-        Ok((
-            checked(c::sched_get_priority_min(policy))?,
-            checked(c::sched_get_priority_max(policy))?,
-        ))
-    }
+    Ok((
+        checked(numbers::sched_get_priority_min(policy))?,
+        checked(numbers::sched_get_priority_max(policy))?,
+    ))
 }
 
 pub fn sched_rr_get_interval(pid: u32) -> Result<Timespec> {

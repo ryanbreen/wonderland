@@ -7,13 +7,13 @@
 //! answers ENOSYS.
 #[cfg(target_os = "linux")]
 use crate::calls::number;
-use crate::calls::{call, shared};
+use crate::calls::{call, descriptor, shared};
 use std::{
-    ffi::{CString, OsStr},
+    ffi::{CStr, CString, OsStr},
     fs::File,
     io::{self, Read},
     os::{
-        fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+        fd::{AsRawFd, BorrowedFd, OwnedFd},
         unix::ffi::OsStrExt,
     },
 };
@@ -44,15 +44,6 @@ fn text(text: &OsStr) -> io::Result<CString> {
     Ok(CString::new(text.as_bytes())?)
 }
 
-/// Own the descriptor a call returned.
-///
-/// # Safety
-/// `result` must come from a call that has just made a new descriptor.
-unsafe fn descriptor(result: io::Result<usize>) -> io::Result<OwnedFd> {
-    // SAFETY: the descriptor is new, so nothing else owns it.
-    result.map(|fd| unsafe { OwnedFd::from_raw_fd(fd as i32) })
-}
-
 /// A file system that is being set up, or changed.
 pub struct Context(File);
 
@@ -76,10 +67,11 @@ impl Context {
         unsafe { descriptor(call(shared::FSPICK, args)) }.map(|fd| Self(fd.into()))
     }
 
-    fn configure(&self, command: usize, key: usize, value: usize) -> io::Result<()> {
-        let args = [self.0.as_raw_fd() as usize, command, key, value, 0, 0];
-        // SAFETY: the callers below pass null, or terminated strings that outlive the call,
-        // which only reads them.
+    fn configure(&self, command: usize, key: Option<&CStr>, value: Option<&CStr>) -> io::Result<()> {
+        let address = |text: Option<&CStr>| text.map_or(0, |text| text.as_ptr() as usize);
+        let args = [self.0.as_raw_fd() as usize, command, address(key), address(value), 0, 0];
+        // SAFETY: the call only reads the terminated strings, which outlive it, and skips
+        // null.
         unsafe { call(shared::FSCONFIG, args) }.map(drop)
     }
 
@@ -88,19 +80,19 @@ impl Context {
         let key = text(key)?;
         let value = value.map(text).transpose()?;
         match &value {
-            None => self.configure(0, key.as_ptr() as usize, 0),
-            Some(value) => self.configure(1, key.as_ptr() as usize, value.as_ptr() as usize),
+            None => self.configure(0, Some(&key), None),
+            Some(value) => self.configure(1, Some(&key), Some(value)),
         }
     }
 
     /// Make the file system, or find the one that its device has.
     pub fn create(&self) -> io::Result<()> {
-        self.configure(6, 0, 0)
+        self.configure(6, None, None)
     }
 
     /// Apply the options to a file system that is mounted.
     pub fn reconfigure(&self) -> io::Result<()> {
-        self.configure(7, 0, 0)
+        self.configure(7, None, None)
     }
 
     /// A mount of the file system that is attached nowhere yet: fsmount(2).
@@ -267,9 +259,6 @@ pub fn part_of_tree(tree: BorrowedFd<'_>, path: &OsStr) -> io::Result<OwnedFd> {
 /// returns.
 #[cfg(target_os = "linux")]
 pub fn user_namespace(users: &str, groups: &str) -> io::Result<File> {
-    extern "C" {
-        fn pause() -> i32;
-    }
     // SIGCHLD, and PR_SET_PDEATHSIG with SIGKILL.
     const CHILD_SIGNAL: usize = 17;
     const FATE: [usize; 6] = [1, 9, 0, 0, 0, 0];
@@ -279,12 +268,10 @@ pub fn user_namespace(users: &str, groups: &str) -> io::Result<File> {
     // killed, and takes no lock and no memory.
     let child = unsafe { call(number::CLONE, [flags, 0, 0, 0, 0, 0]) }?;
     if child == 0 {
-        // SAFETY: prctl(2) takes integers here, and pause(2) takes nothing.
-        unsafe {
-            let _ = call(number::PRCTL, FATE);
-            loop {
-                pause();
-            }
+        // SAFETY: prctl(2) takes integers here.
+        let _ = unsafe { call(number::PRCTL, FATE) };
+        loop {
+            crate::numbers::pause();
         }
     }
     let map = || {

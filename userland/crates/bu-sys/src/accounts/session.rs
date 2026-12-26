@@ -160,6 +160,10 @@ pub fn wait_ready(fds: &mut [Ready<'_>], timeout: Option<Duration>) -> io::Resul
 
 /// Close each open descriptor from `lowest` up, so that a command gets only the
 /// standard streams.
+///
+/// Nothing may use an `OwnedFd`, `File`, or other std handle of a closed number
+/// afterwards, or drop it once another file has the number. Neither the compiler
+/// nor this function checks that.
 pub fn close_from(lowest: u32) -> io::Result<()> {
     imp::close_from(lowest)
 }
@@ -289,6 +293,7 @@ mod imp {
 #[cfg(not(target_os = "breenix"))]
 mod imp {
     use super::Ready;
+    use crate::numbers;
     use std::{io, os::fd::AsRawFd, time::Duration};
 
     // The request and count types match the other declarations in this crate.
@@ -301,27 +306,14 @@ mod imp {
     #[cfg(not(target_os = "linux"))]
     type Count = u32;
     extern "C" {
-        fn getuid() -> u32;
         fn getgroups(size: i32, list: *mut u32) -> i32;
-        fn setuid(uid: u32) -> i32;
         fn ioctl(fd: i32, request: Request, ...) -> i32;
-        fn tcgetpgrp(fd: i32) -> i32;
-        fn tcsetpgrp(fd: i32, group: i32) -> i32;
         fn poll(fds: *mut PollFd, count: Count, timeout: i32) -> i32;
     }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     extern "C" {
-        fn setresuid(r: u32, e: u32, s: u32) -> i32;
-        fn setresgid(r: u32, e: u32, s: u32) -> i32;
         fn getresuid(r: *mut u32, e: *mut u32, s: *mut u32) -> i32;
         fn getresgid(r: *mut u32, e: *mut u32, s: *mut u32) -> i32;
-    }
-    #[cfg(target_os = "macos")]
-    extern "C" {
-        fn geteuid() -> u32;
-        fn getgid() -> u32;
-        fn getegid() -> u32;
-        fn setgid(gid: u32) -> i32;
     }
 
     /// struct pollfd from poll(2), one layout on the hosts this file builds for.
@@ -349,8 +341,7 @@ mod imp {
     }
 
     pub fn real_uid() -> u32 {
-        // SAFETY: getuid(2) takes no arguments and cannot fail.
-        unsafe { getuid() }
+        numbers::getuid()
     }
     pub fn groups() -> Vec<u32> {
         let mut list = vec![0u32; 1024];
@@ -381,10 +372,8 @@ mod imp {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     pub fn set_ids(uid: u32, gid: u32, list: &[u32]) -> io::Result<()> {
         set_groups(list)?;
-        // SAFETY: setresgid(2) takes three IDs by value.
-        checked(unsafe { setresgid(gid, gid, gid) })?;
-        // SAFETY: setresuid(2) takes three IDs by value.
-        checked(unsafe { setresuid(uid, uid, uid) }).map(drop)
+        checked(numbers::setresgid(gid, gid, gid))?;
+        checked(numbers::setresuid(uid, uid, uid)).map(drop)
     }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     pub fn ids_are(uid: u32, gid: u32) -> bool {
@@ -411,44 +400,35 @@ mod imp {
         } else {
             set_groups(list)?;
         }
-        // SAFETY: setgid(2) takes one ID by value.
-        checked(unsafe { setgid(gid) })?;
-        // SAFETY: setuid(2) takes one ID by value.
-        checked(unsafe { setuid(uid) }).map(drop)
+        checked(numbers::setgid(gid))?;
+        checked(numbers::setuid(uid)).map(drop)
     }
     #[cfg(target_os = "macos")]
     pub fn ids_are(uid: u32, gid: u32) -> bool {
-        // SAFETY: these four calls take no arguments and cannot fail.
-        unsafe { [getuid(), geteuid()] == [uid; 2] && [getgid(), getegid()] == [gid; 2] }
+        [numbers::getuid(), numbers::geteuid()] == [uid; 2]
+            && [numbers::getgid(), numbers::getegid()] == [gid; 2]
     }
 
     pub fn regain_root() -> bool {
-        // SAFETY: setuid(2) takes one ID by value. It succeeds only when the
-        // process may still become root, which is the failure being checked.
-        unsafe { setuid(0) == 0 }
+        // It succeeds only when the process may still become root, which is the
+        // failure being checked.
+        numbers::setuid(0) == 0
     }
 
     pub fn set_controlling_terminal(fd: i32) -> io::Result<()> {
-        // SAFETY: TIOCSCTTY takes an integer, not a pointer. Std cannot set a
-        // controlling terminal.
+        // SAFETY: TIOCSCTTY takes an integer, not a pointer.
         checked(unsafe { ioctl(fd, TIOCSCTTY, 0i32) }).map(drop)
     }
     pub fn foreground_group(fd: i32) -> io::Result<i32> {
-        // SAFETY: tcgetpgrp(3) takes a descriptor by value.
-        checked(unsafe { tcgetpgrp(fd) })
+        checked(numbers::tcgetpgrp(fd))
     }
     pub fn set_foreground_group(fd: i32, group: i32) -> io::Result<()> {
-        // SAFETY: tcsetpgrp(3) takes a descriptor and a group by value.
-        checked(unsafe { tcsetpgrp(fd, group) }).map(drop)
+        checked(numbers::tcsetpgrp(fd, group)).map(drop)
     }
 
     #[cfg(target_os = "linux")]
     pub fn hang_up() -> io::Result<()> {
-        extern "C" {
-            fn vhangup() -> i32;
-        }
-        // SAFETY: vhangup(2) takes no arguments.
-        checked(unsafe { vhangup() }).map(drop)
+        checked(numbers::vhangup()).map(drop)
     }
     #[cfg(not(target_os = "linux"))]
     pub fn hang_up() -> io::Result<()> {

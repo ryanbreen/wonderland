@@ -21,8 +21,8 @@ pub fn statfs(path: &Path) -> io::Result<FsStatus> {
     }
     let name = std::ffi::CString::new(path.as_os_str().as_bytes())?;
     let mut result = Statfs::default();
-    // SAFETY: statfs(2) reads the terminated name and writes one C-layout
-    // record to the exclusive local. Std does not report filesystem status.
+    // SAFETY: statfs(2) reads the terminated name and writes one C-layout record to the
+    // exclusive local.
     if unsafe { path_statfs(name.as_ptr(), &mut result) } == -1 {
         return Err(io::Error::last_os_error());
     }

@@ -47,8 +47,9 @@ struct Calls {
     /// The object is a live SecTrust.
     evaluate: unsafe extern "C" fn(Object, *mut Object) -> bool,
 }
-// SAFETY: The functions can be called from any thread, and the one pointer is
-// to a constant of the system.
+// SAFETY: The functions can be called from any thread, and the one pointer is to a constant
+// of the system. Every object that `trust` makes stays in that call, on one thread, so no two
+// threads share one that changes.
 unsafe impl Send for Calls {}
 // SAFETY: As above.
 unsafe impl Sync for Calls {}

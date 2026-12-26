@@ -468,9 +468,8 @@ impl Keys {
     /// Encrypt independent blocks in place.
     #[inline]
     pub fn encrypt(&self, blocks: &mut [Block]) {
-        // SAFETY: own::blocks is safe code whose one requirement is the
-        // features that ready detected, without which there is no Keys. Core has
-        // no safe way to reach these instructions.
+        // SAFETY: own::blocks is safe code whose one requirement is the features that
+        // ready detected, without which there is no Keys.
         unsafe { own::blocks(&self.0, blocks, false) }
     }
 

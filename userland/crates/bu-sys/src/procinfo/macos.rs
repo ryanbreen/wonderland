@@ -244,7 +244,6 @@ extern "C" {
         new: *const u8,
         size: usize,
     ) -> i32;
-    fn getsid(pid: i32) -> i32;
     fn mach_timebase_info(info: *mut [u32; 2]) -> i32;
     fn mach_host_self() -> u32;
     static mach_task_self_: u32;
@@ -275,7 +274,6 @@ fn failure() -> io::Error {
 fn info<T>(pid: u32, flavor: i32, arg: u64) -> io::Result<Box<T>> {
     let mut value = Box::<T>::new_uninit();
     // SAFETY: the buffer is size_of::<T>() writable bytes, the size passed.
-    // Std has no process table.
     let n = unsafe {
         proc_pidinfo(
             pid as i32,
@@ -302,7 +300,6 @@ fn fd_info<T>(pid: u32, fd: i32, flavor: i32) -> io::Result<Box<T>> {
     // fills part of them.
     unsafe { ptr::write_bytes(value.as_mut_ptr(), 0, 1) };
     // SAFETY: the buffer is size_of::<T>() writable bytes, the size passed.
-    // Std has no descriptor table of another process.
     let n = unsafe {
         proc_pidfdinfo(
             pid as i32,
@@ -452,8 +449,7 @@ pub fn task(pid: u32) -> io::Result<Task> {
         _ if task.as_ref().is_some_and(|t| t.numrunning > 0) => b'R',
         _ => b'S',
     };
-    // SAFETY: getsid(2) takes a PID and returns an integer.
-    let sid = unsafe { getsid(pid as i32) };
+    let sid = crate::numbers::getsid(pid as i32);
     Ok(Task {
         pid: bsd.pid,
         ppid: bsd.ppid,
@@ -541,8 +537,8 @@ pub fn thread(pid: u32, id: u64) -> io::Result<Thread> {
 fn sysctl_bytes(mib: &[i32], room: usize) -> io::Result<Vec<u8>> {
     let mut data = vec![0u8; room];
     let mut length = room;
-    // SAFETY: the name has mib.len() integers and the buffer length bytes.
-    // A null new value makes the call a read. Std has no sysctl.
+    // SAFETY: the name has mib.len() integers and the buffer length bytes. A null new value
+    // makes the call a read.
     let r = unsafe {
         sysctl(
             mib.as_ptr(),
@@ -563,8 +559,8 @@ fn sysctl_bytes(mib: &[i32], room: usize) -> io::Result<Vec<u8>> {
 fn sysctl_value<T: Copy>(name: &[u8]) -> io::Result<T> {
     let mut value = MaybeUninit::<T>::zeroed();
     let mut length = size_of::<T>();
-    // SAFETY: the name is terminated and the buffer holds length bytes.
-    // A null new value makes the call a read. Std has no sysctl.
+    // SAFETY: the name is terminated and the buffer holds length bytes. A null new value makes
+    // the call a read.
     let r = unsafe {
         sysctlbyname(
             name.as_ptr().cast(),
