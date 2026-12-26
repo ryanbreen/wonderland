@@ -4,7 +4,7 @@
 
 List the locks that processes have on files.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 2 of its [8 test cases](../../userland/lslocks/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 6 of its [8 test cases](../../userland/lslocks/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

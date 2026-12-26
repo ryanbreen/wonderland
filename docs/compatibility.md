@@ -13,8 +13,8 @@ Debian's package can differ. The 607 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 581 | Debian stable's version, in every recorded case |
-| 3 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
+| 580 | Debian stable's version, in every recorded case |
+| 4 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 16 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
 | 1 | nothing to match: `psh` is Wonderland's own |
@@ -29,7 +29,7 @@ the [status](../README.md#status).
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 118 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 116 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -78,11 +78,12 @@ the one that these cases were run from.
 | [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 327 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
 | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 131 | `nroff` |
 | [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 57 | `info` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,808 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,840 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | no package | bsdextrautils 2.38.1-5+deb12u4, util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | 51 | `last lastb mesg utmpdump write` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 25 | `addpart cal delpart irqtop` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux-extra 2.42.4-1 | 19 | `getino lsclocks` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 23 | `addpart cal delpart` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux 2.42.4-2.fc46, util-linux-extra 2.42.4-1 | 35 | `getino irqtop lsclocks` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | 2.41.5 | util-linux-extra 2.42.4-1 | 7 | `lsirq` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 243 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.7 | no package | procps 4.0.7-2.1 | 10 | `hugetop` |
 | [psmisc](https://gitlab.com/psmisc/psmisc/-/tags) | 23.7 | same | psmisc 23.7-2 | 39 | `fuser killall peekfd prtstat pslog pstree` |
@@ -161,6 +162,7 @@ cases are to be captured again from Debian stable's.
 | `chsh` | shadow-utils 4.17.5 (7), util-linux 2.41.6 (1) | 4.17.5 | Debian's `chsh` has no `-l`, so that case ran util-linux's. |
 | `crond` | cron 3.0pl1 (1) | cronie 1.7.2 | Its case ran `cron`, the daemon of Debian's cron, whose `-L` ours has. Debian 13's `crond` is cronie's, which has no `-L`. |
 | `gawk` | GNU Awk 5.2.1 (234), GNU Awk 5.4.2 (1) | 5.2.1 | Debian's `gawk` has no `--csv`, so that case ran 5.4.2 from Homebrew. |
+| `lsirq` | util-linux 2.42.4 (7), util-linux 2.41.5 (6) | 2.41.5 |  |
 
 ## Commands that Debian stable does not have
 
@@ -176,12 +178,12 @@ the named version from another source.
 | `getino` | util-linux 2.42.4 (16) | util-linux-extra 2.42.4-1 | Debian testing (forky). It is new in util-linux 2.42. |
 | `groupmems` | shadow-utils 4.13.1 (4) | passwd 1:4.13.1+dfsg1-0+deb12u1 | Debian 12. Debian 13's shadow-utils packages do not have it. |
 | `hugetop` | procps 4.0.7 (10) | procps 4.0.7-2.1 | openSUSE Tumbleweed. Debian 13's procps does not have it. |
-| `irqtop` | util-linux 2.41.6 (2) | util-linux 2.41.6-1.fc43 | Fedora 43. Debian 13's util-linux packages do not have it, and its `irqtop` package is another program. |
+| `irqtop` | util-linux 2.42.4 (8) | util-linux 2.42.4-2.fc46 | Fedora Rawhide. Debian 13's util-linux packages do not have it, and its `irqtop` package is another program. |
 | `klogd` | sysklogd 1.5.1 (2) | sysklogd 1.5.1-r5 | Alpine Linux 3.20. Debian 13 has no sysklogd package, and its `klogd` is BusyBox's. |
 | `last` | util-linux 2.38.1 (23) | util-linux 2.38.1-5+deb12u4 | Debian 12. Debian 13's `last`, in `wtmpdb`, is another program. |
 | `lastb` | util-linux 2.38.1 (9) | util-linux 2.38.1-5+deb12u4 | Debian 12. Debian 13's util-linux packages do not have it. |
 | `lastlog` | shadow-utils 4.13.1 (6) | login 1:4.13.1+dfsg1-0+deb12u1 | Debian 12. Debian 13's shadow-utils packages do not have it. |
-| `lsclocks` | util-linux 2.42.4 (3) | util-linux-extra 2.42.4-1 | Debian unstable. Debian 13's util-linux packages do not have it. |
+| `lsclocks` | util-linux 2.42.4 (11) | util-linux-extra 2.42.4-1 | Debian unstable. Debian 13's util-linux packages do not have it. |
 | `mesg` | util-linux 2.38.1 (8) | util-linux 2.38.1-5+deb12u4 | Debian 12. Debian 13's util-linux packages do not have it. |
 | `utmpdump` | util-linux 2.38.1 (6) | util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | Debian 12. Debian 13's util-linux packages do not have it. |
 | `write` | util-linux 2.38.1 (5) | bsdextrautils 2.38.1-5+deb12u4 | Debian 12. Debian 13's util-linux packages do not have it. |
@@ -266,7 +268,6 @@ written by hand.
 | `loadkeys` | kbd 2.7.1 | 2 | `us uk de fr dvorak default overlay bad-map` |
 | `lscpu` | util-linux 2.41.5 | 38 | `extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches` |
 | `lsipc` | util-linux 2.41.5 | 10 | `segment queue semaphore-set` |
-| `lsirq` | util-linux 2.41.5 | 2 | `order pairs` |
 | `mpstat` | sysstat 12.7.5 | 4 | `usage` |
 | `ntpd` | NTPsec 1.2.3 | 3 | `clock ignored options` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |

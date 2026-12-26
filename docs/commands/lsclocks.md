@@ -4,7 +4,7 @@
 
 List the clocks of the system.
 
-Compared with **util-linux 2.42.4** in 3 of its [11 test cases](../../userland/lsclocks/suite).
+Compared with **util-linux 2.42.4** in all of its [11 test cases](../../userland/lsclocks/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

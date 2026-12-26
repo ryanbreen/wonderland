@@ -4,7 +4,7 @@
 
 Run a command with a scheduling policy, or show or change that of a process.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 3 of its [15 test cases](../../userland/chrt/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 14 of its [15 test cases](../../userland/chrt/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

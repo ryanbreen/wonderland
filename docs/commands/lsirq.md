@@ -4,7 +4,7 @@
 
 List how often each interrupt came.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 2 of its [13 test cases](../../userland/lsirq/suite).
+Compared with **util-linux 2.42.4** in 7 and with **util-linux 2.41.5** in 6 of its [13 test cases](../../userland/lsirq/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

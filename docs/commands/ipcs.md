@@ -4,7 +4,7 @@
 
 List the System V objects that processes use to communicate.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 9 of its [10 test cases](../../userland/ipcs/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [10 test cases](../../userland/ipcs/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

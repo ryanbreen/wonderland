@@ -4,7 +4,7 @@
 
 Report how much of each file is in memory.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 3 of its [7 test cases](../../userland/fincore/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [7 test cases](../../userland/fincore/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

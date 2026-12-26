@@ -231,6 +231,10 @@ impl Choice {
         if data.len() as u64 > LIMIT {
             return Err(failed("read", "it is larger than 16 MiB"));
         }
+        if data.is_empty() {
+            // So a container hides it.
+            return Err(failed("read", "it is empty"));
+        }
         let reading = Reading::parse(&data, self.soft, self.cpus.as_ref());
         reading.ok_or_else(|| failed("read", "it is not a table of interrupts"))
     }

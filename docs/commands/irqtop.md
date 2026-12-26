@@ -4,7 +4,7 @@
 
 Watch how often each interrupt comes.
 
-Compared with **util-linux 2.41.6** in 2 of its [8 test cases](../../userland/irqtop/suite).
+Compared with **util-linux 2.42.4** in all of its [8 test cases](../../userland/irqtop/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
