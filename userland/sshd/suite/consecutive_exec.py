@@ -10,7 +10,7 @@ A master (ssh -M) makes the connection, and each command is a client of its cont
 client would connect by itself if the master were gone, so its ProxyCommand is one that fails. The
 master's log has the messages of the connection (RFC 4254, sections 5.1, 5.3, and 6.10), which have
 to come in order for each command: the server confirms the channel (91), sends the exit status, and
-closes the channel (97), and the client closes it too.
+closes the channel (97). The client closes it too, at any time after the confirmation.
 """
 import re
 import subprocess
@@ -85,15 +85,15 @@ class Connection:
     def missing(self, before: int) -> str | None:
         """The first message that a command still lacks in the log after this offset."""
         log = self.log.read_bytes()[before:].decode(errors="replace")
-        at = 0
-        for message in (CONFIRMED, STATUS):
-            found = log.find(message, at)
-            if found < 0:
-                return message
-            at = found
-        # Either side may close first.
-        for message in (CLOSED, CLOSES):
-            if not re.search(rf"{message}\b", log[at:]):
+        confirmed = log.find(CONFIRMED)
+        if confirmed < 0:
+            return CONFIRMED
+        status = log.find(STATUS, confirmed)
+        if status < 0:
+            return STATUS
+        # The client may close as soon as it has the server's end of file, before the exit status.
+        for message, start in ((CLOSED, status), (CLOSES, confirmed)):
+            if not re.search(rf"{message}\b", log[start:]):
                 return message
         return None
 
