@@ -9,11 +9,11 @@ to a new one, nothing here speaks for it until its output has been captured and 
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
 security updates, on 2026-12-26. The original's own version decides, so the revision of
-Debian's package can differ. The 607 installed names stand like this:
+Debian's package can differ. The 609 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 580 | Debian stable's version, in every recorded case |
+| 582 | Debian stable's version, in every recorded case |
 | 4 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 16 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
 | 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
@@ -21,8 +21,8 @@ Debian's package can differ. The 607 installed names stand like this:
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
-expected output, or that read ours back, and its version. 607 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 600 of them have such records,
+expected output, or that read ours back, and its version. 609 names are installed, second
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 602 of them have such records,
 from 88 projects, and 6 have none. Being listed does not mean that every option works: see
 the [status](../README.md#status).
 
@@ -58,7 +58,7 @@ the one that these cases were run from.
 | [tree](https://gitlab.com/OldManProgrammer/unix-tree/-/tags) | 2.2.1 | same | tree 2.2.1-1 | 64 | `tree` |
 | [pv](https://www.ivarch.com/programs/pv.shtml) | 1.9.31 | same | pv 1.9.31-1 | 50 | `pv` |
 | [moreutils](https://tracker.debian.org/pkg/moreutils) | 0.69 | same | moreutils 0.69-1+b1 | 5 | `ts` |
-| [dos2unix](https://dos2unix.sourceforge.io/) | 7.5.2 | same | dos2unix 7.5.2-1+b1 | 42 | `dos2unix unix2dos` |
+| [dos2unix](https://dos2unix.sourceforge.io/) | 7.5.2 | same | dos2unix 7.5.2-1+b1 | 44 | `dos2unix mac2unix unix2dos unix2mac` |
 | [GNU tar](https://ftp.gnu.org/gnu/tar/) | 1.35 | same | tar 1.35+dfsg-3.1 | 407 | `tar` |
 | [GNU Gzip](https://ftp.gnu.org/gnu/gzip/) | 1.13 | same | gzip 1.13-1+deb13u1 | 204 | `gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew` |
 | [bzip2](https://sourceware.org/bzip2/) | 1.0.8 | same | bzip2 1.0.8-6 | 183 | `bunzip2 bzcat bzcmp bzdiff bzegrep bzfgrep bzgrep bzip2 bzip2recover bzless bzmore` |
@@ -78,7 +78,7 @@ the one that these cases were run from.
 | [man-db](https://download.savannah.nongnu.org/releases/man-db/) | 2.13.1 | same | man-db 2.13.1-1 | 327 | `accessdb apropos catman lexgrog man man-recode manconv mandb manpath whatis zsoelim` |
 | [GNU groff](https://ftp.gnu.org/gnu/groff/) | 1.23.0 | same | groff-base 1.23.0-9 | 131 | `nroff` |
 | [GNU Texinfo](https://ftp.gnu.org/gnu/texinfo/) | 7.1.1 | same | info 7.1.1-1+b1 | 57 | `info` |
-| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,896 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
+| [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.5 | same | bsdextrautils 2.41.5-0+deb13u1, bsdutils 1:2.41.5-0+deb13u1, fdisk 2.41.5-0+deb13u1, login 1:4.16.0-2+really2.41.5-0+deb13u1, mount 2.41.5-0+deb13u1, util-linux 2.41.5-0+deb13u1, util-linux-extra 2.41.5-0+deb13u1, uuid-runtime 2.41.5-0+deb13u1 | 1,903 | `agetty bits blkdiscard blkid blockdev cfdisk chcpu chmem choom chrt col colcrt colrm column coresched ctrlaltdel dmesg enosys exch fadvise fallocate fdisk fincore findfs findmnt flock fsck fsck-minix fsck.minix fsfreeze fstrim getopt getty hardlink hd hexdump hwclock i386 ionice ipcmk ipcrm ipcs isosize linux32 linux64 logger login look losetup lsblk lscpu lsfd lsipc lsirq lslocks lslogins lsmem lsns mcookie mkfs mkfs-minix mkfs.minix mkswap more mount mountpoint namei newgrp nologin nsenter partx pipesz prlimit readprofile rename renice resizepart rev rtcwake runuser script scriptlive scriptreplay setarch setpriv setsid setterm sfdisk sg su sulogin swaplabel swapoff swapon switch_root taskset uclampset ul umount uname26 unshare uuidgen uuidparse waitpid wall wdctl whereis wipefs x86_64` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.38.1 | no package | bsdextrautils 2.38.1-5+deb12u4, util-linux 2.38.1-5+deb12u3, util-linux 2.38.1-5+deb12u4 | 51 | `last lastb mesg utmpdump write` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | no package | util-linux 2.41.6-1.fc43 | 23 | `addpart cal delpart` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux 2.42.4-2.fc46, util-linux-extra 2.42.4-1 | 35 | `getino irqtop lsclocks` |
@@ -320,7 +320,7 @@ version. Their cases were written by hand.
 [`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's options,
 but not the version of the manual that the list was made from. A suite's notes show that
 version for 46 names, below. The lists of `crond` and `klogd` are of our own manuals'
-options, and `psh` has no original manual. For the other 558 names the version is unknown.
+options, and `psh` has no original manual. For the other 560 names the version is unknown.
 
 | Project | Manual | Commands |
 |---|---|---|

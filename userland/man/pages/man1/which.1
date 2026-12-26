@@ -12,7 +12,9 @@ Normally print the first match for each name.
 Print later matches too.
 .TP
 .B \-\-skip\-dot, \-\-show\-dot
-Skip dot-prefixed directories or preserve ./ on relative matches.
+Skip the directories in PATH that are not absolute, such as . and bin, or print a
+match below the current directory with ./ if its directory in PATH, or the COMMAND,
+starts with a dot, as ../here does.
 .TP
 .B \-\-skip\-tilde, \-\-show\-tilde
 Skip home matches and tilde directories or abbreviate home for a non-root

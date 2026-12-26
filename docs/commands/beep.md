@@ -4,7 +4,7 @@
 
 Play tones on the speaker.
 
-Compared with **beep 1.4.9**, the version in Debian 13, in 3 of its [4 test cases](../../userland/beep/suite).
+Compared with **beep 1.4.9**, the version in Debian 13, in all of its [4 test cases](../../userland/beep/suite).
 
 **Where it works:** Linux: yes · macOS: only the terminal's bell · FreeBSD: only the terminal's bell · Breenix: yes, with a sound device
 

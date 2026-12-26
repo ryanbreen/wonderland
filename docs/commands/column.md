@@ -4,10 +4,12 @@
 
 Arrange lines in columns, or line up their fields as a table.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [49 test cases](../../userland/column/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [56 test cases](../../userland/column/suite).
 
 > [!NOTE]
-> **Limits:** A tree of more than 192 levels is printed as a list.
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Environment](#environment) · [Notes](#notes) · [Related](#related)
 
 ## Examples
 
@@ -85,7 +87,7 @@ The width is `-c`, the variable COLUMNS, that of the terminal, or 80.
 - **`-R`**, **`--table-right COLUMNS`**\
   Align these columns to the right.
 
-COLUMNS holds names, numbers from 1, and numbers from the last column, such as `-1`, with commas between. But for `-O` it also holds ranges, such as 2-4, and a dash for the columns without a name, and 0 alone is every column.
+COLUMNS holds names, numbers from 1, and numbers from the last column, such as `-1`, with commas between. The lists of the other options, but not that of `-O`, can also hold ranges, such as 2-4, and a dash for the columns without a name. There, 0 alone is every column.
 
 ### Tables that are too wide
 
@@ -101,7 +103,7 @@ A table can be wider than the output, unless one of these options says which col
   Do not let the longest cells of these columns set the width. Such a cell runs over, and the rest of its row is on the next line. Without `-E`, this is so for the last column.
 
 - **`-m`**, **`--table-maxout`**\
-  Fill the whole width.
+  Fill the whole width. In a very narrow output, a column can then give up all of its width, and is left out.
 
 ### Trees
 
@@ -122,11 +124,23 @@ A table can be wider than the output, unless one of these options says which col
 - **`-n`**, **`--table-name NAME`**\
   Name the table. The name is table without this.
 
+## Limits
+
+A tree of more than 192 levels is printed as a list.
+
+Which columns of a table that is too wide give way, and by how much, is as in the original. Where the widths in two columns are the same but in another order, rounding can make it the other column. With the lines "a bbb", "aaa b", and "aaaaaa bbbbbb", `-t` `-T` 0 `-c` 8 leaves 5 characters for the first column, and the original 2.
+
+## Environment
+
+In the C locale, only ASCII is text. Every other byte of the input is printed as \\xNN, as it is in any locale where it is not UTF-8.
+
 ## Notes
 
 The original takes width= and strictwidth in PROPERTIES too, but they do nothing there, and other properties of that column are lost with `width=`. Here, they are passed over alone.
 
-Where the original wraps a cell of a tree, it leaves out some of its text, which this one does not. A color ends with a cell that is cut, and with each line of one that is wrapped. The original prints the sequence of the color as text there. With `json=number`, the original prints any text without quotation marks, and this one only numbers.
+Where the original wraps a cell of a tree, it leaves out some of its text, which this one does not. A color ends with a cell that is cut, and with each line of one that is wrapped, and goes on in the next line. The original prints the sequence of the color as text there. Other sequences in text that is cut off, such as one that erases a line, are cut off too. With `json=number`, the original prints any text without quotation marks, and this one only numbers.
+
+In the C locale, the original does not finish some tables with a heading that is not ASCII, and prints part of a byte twice where it wraps a cell of such text. This one does neither.
 
 ## Related
 

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod grid;
+mod style;
 mod table;
 
 use bu_diag::Diagnostics;
@@ -185,7 +186,7 @@ fn list(text: &str, all: &[Field], order: bool) -> io::Result<Vec<usize>> {
             _ if name == "-" && !order => (0..count).filter(|&i| all[i].name.is_empty()).collect(),
             Some((from, to)) => (usize::saturating_sub(from, 1)..count.min(to)).collect(),
             // The original passes over a number from the back that is too large.
-            None if name.starts_with('-') => find(name, all).into_iter().collect(),
+            None if name.starts_with('-') && !order => find(name, all).into_iter().collect(),
             None => vec![find(name, all)?],
         };
         for i in found {
@@ -197,18 +198,33 @@ fn list(text: &str, all: &[Field], order: bool) -> io::Result<Vec<usize>> {
     Ok(columns)
 }
 
-/// The lines of a file, with each byte that is not text as \xHH.
+/// The lines of a file, with each byte that is not text as \xHH. In the C locale only ASCII
+/// is text.
 fn read(input: impl BufRead, keep: bool, lines: &mut Vec<String>) -> io::Result<()> {
     use std::fmt::Write as _;
+    let ascii = bu_table::ascii_only();
     for raw in input.split(b'\n') {
         let raw =
             raw.map_err(|e| io::Error::other(format!("read failed: {}", bu_diag::file_error(&e))))?;
         let mut line = String::with_capacity(raw.len());
-        for chunk in raw.utf8_chunks() {
-            line.push_str(chunk.valid());
-            for byte in chunk.invalid() {
+        let escape = |line: &mut String, bytes: &[u8]| {
+            for byte in bytes {
                 write!(line, "\\x{byte:02x}").unwrap();
             }
+        };
+        for chunk in raw.utf8_chunks() {
+            if ascii && !chunk.valid().is_ascii() {
+                for c in chunk.valid().chars() {
+                    if c.is_ascii() {
+                        line.push(c);
+                    } else {
+                        escape(&mut line, c.encode_utf8(&mut [0; 4]).as_bytes());
+                    }
+                }
+            } else {
+                line.push_str(chunk.valid());
+            }
+            escape(&mut line, chunk.invalid());
         }
         if !line.trim().is_empty() {
             lines.push(line)
@@ -265,7 +281,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "table-header-repeat" => repeat = true,
             "table-maxout" => fill = true,
             "input-separator" | "separator" => {
-                let Some(chars) = o.value.unwrap().to_str() else {
+                let text = |s: &&str| s.is_ascii() || !bu_table::ascii_only();
+                let Some(chars) = o.value.unwrap().to_str().filter(text) else {
                     return diag.error("failed to parse input separator: Invalid or incomplete multibyte or wide character",1);
                 };
                 sep = Some(chars);

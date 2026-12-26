@@ -16,6 +16,8 @@
     {"id": "missing-in-folder", "argv": ["sub/nosuch", "../nosuch", "/no/such"], "source": "gnu"},
     {"id": "read-alias", "argv": ["-i", "--show-dot", "ll", "./tool", "pip", "plain"], "fixture": "tools", "source": "gnu"},
     {"id": "read-both", "argv": ["-i", "--read-functions", "--show-dot", "./tool", "run", "ll"], "fixture": "tools", "source": "gnu"},
-    {"id": "skip-reading", "argv": ["-i", "--read-functions", "--skip-alias", "--skip-functions", "--show-dot", "./tool"], "fixture": "tools", "source": "gnu"}
+    {"id": "skip-reading", "argv": ["-i", "--read-functions", "--skip-alias", "--skip-functions", "--show-dot", "./tool"], "fixture": "tools", "source": "gnu"},
+    {"id": "skip-dot-relative", "argv": ["--skip-dot", "tool"], "env": {"PATH": "sub"}, "fixture": "relative-subdir", "source": "manual"},
+    {"id": "show-dot-parent", "argv": ["--show-dot", "tool"], "env": {"PATH": "./sub/../sub"}, "fixture": "relative-subdir", "source": "manual"}
   ]
 }

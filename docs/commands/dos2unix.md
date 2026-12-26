@@ -4,7 +4,7 @@
 
 Convert CRLF endings to newlines.
 
-Compared with **dos2unix 7.5.2**, the version in Debian 13, in 27 of its [30 test cases](../../userland/dos2unix/suite).
+Compared with **dos2unix 7.5.2**, the version in Debian 13, in 29 of its [32 test cases](../../userland/dos2unix/suite).
 
 ## Examples
 
@@ -40,7 +40,7 @@ Turn each carriage return and line feed into a single line feed. Files are chang
   Take the mode by name: `ascii`, `7bit`, `iso`, or `mac`. Capital letters are the same.
 
 - **`-c mac`**\
-  Convert the line breaks of the first Macintosh, which are carriage returns. A carriage return and line feed pair is left alone.
+  Convert the line breaks of the first Macintosh, which are carriage returns. A carriage return and line feed pair is left alone. Under the name `mac2unix`, the program does this without the option.
 
 - **`-e`**, **`--add-eol`**\
   End the last line with a line break if it has none. `--no-add-eol` turns this off.
@@ -65,10 +65,10 @@ Turn each carriage return and line feed into a single line feed. Files are chang
 A byte order mark shows that a file is UTF-8, UTF-16, or GB18030. Its characters are never taken for those of a code page. A file of UTF-16 becomes UTF-8.
 
 - **`-b`**, **`--keep-bom`**\
-  Keep a byte order mark.
+  Keep a byte order mark. A file that is read with `-ul` or `-ub` gets one if it has none.
 
 - **`-r`**, **`--remove-bom`**\
-  Remove a byte order mark, and turn off `-m`.`This`is`the`default.
+  Remove a byte order mark, and turn off `-m`. This is the default.
 
 - **`-m`**, **`--add-bom`**\
   Start the result with a byte order mark.
@@ -114,10 +114,10 @@ A byte order mark shows that a file is UTF-8, UTF-16, or GB18030. Its characters
   Convert nothing. Print a line for each file: how many line breaks of DOS, Unix, and Mac it has, its byte order mark, whether it is text or binary, and its name. The flags choose columns: `d` for DOS, `u` for Unix, `m` for Mac, `b` for the mark, `t` for text or binary, and `e` for the end of the last line. With `c` only the files that a conversion would change are printed, and with no column but their name. With `h` the columns have titles, with `p` a name is printed without its folder, and with `0` a line ends with a zero byte. Short flags follow the letter, as in `-ic`.
 
 - **`-v`**, **`--verbose`**\
-  Say how many line breaks were converted, and what mark was read or written.
+  Say how many line breaks were converted, what mark was read or written, and what encoding `-ul` or `-ub` assumes.
 
 - **`-q`**, **`--quiet`**\
-  Print no messages. A file that is skipped or missing is then no failure.
+  Print no messages. A file that does not exist is then no failure.
 
 - **`-L`**, **`--license`**\
   Print the license.
@@ -130,7 +130,7 @@ A byte order mark shows that a file is UTF-8, UTF-16, or GB18030. Its characters
 
 ## Exit status
 
-0 if every file was converted or skipped. Otherwise it is the number of the system error of the last file that failed, such as 2 for a missing file, or 1.
+0 if every file was converted or skipped, and all of the output was taken. Otherwise it is the number of the system error of the last file that failed, such as 2 for a missing file, or 1.
 
 ## Notes
 
@@ -144,8 +144,8 @@ This differs from dos2unix 7.5.2:
 - With `-i` nothing is written, with `-n` too. The original converts such a pair, and replaces the second file.
 - With `-n` the last name without a partner is an error, and a folder or a device is no new file. The original does nothing in the first case, and leaves a temporary file in the second.
 - A new file never gets the set-user-ID and set-group-ID bits of its input.
-- Text that cannot be written to standard output is an error.
-- A file that cannot be read or converted is an error with `-q` too, and text on standard output that ends at a binary symbol is one always. The original exits with 0 for most of these.
+- Text that cannot be written to standard output is an error, also when nobody reads it any more. Its status is 1, and not the number of the system error.
+- A file that cannot be reached, read, or converted is an error with `-q` too, and text on standard output that ends at a binary symbol is one always. The original exits with 0 for most of these.
 - Bad UTF-16 on standard input ends with status 1, not 0.
 - UTF-16 becomes UTF-8 in every locale. The original writes the character set of the locale, and fails where that lacks a character.
 - One-letter options may be joined, as in `-kq`.

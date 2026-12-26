@@ -364,8 +364,8 @@ fn stream(
     breaks.report.mark = mark;
     breaks.report.wide = wide;
     let mut converted = Vec::with_capacity(buffer.len() * 2);
-    let is_marked = mark.is_some() || (wide.is_some() && how.keep_wide);
-    if how.add_mark || (how.keep_mark && is_marked) {
+    // UTF-16 counts as marked, with a mark or without one.
+    if how.add_mark || (how.keep_mark && (mark.is_some() || wide.is_some())) {
         let written = match (mark, wide) {
             (_, Some(wide)) if how.keep_wide => wide,
             (Some(Encoding::Gb18030), _) => Encoding::Gb18030,

@@ -4,7 +4,7 @@
 
 Find executable files along the search path.
 
-Compared with **GNU which 2.21**, the version in Debian 13, in 12 of its [14 test cases](../../userland/which/suite).
+Compared with **GNU which 2.21**, the version in Debian 13, in 12 of its [16 test cases](../../userland/which/suite).
 
 ## Examples
 
@@ -34,7 +34,7 @@ Search PATH in order. A slash in the command selects a path directly. Normally p
   Print later matches too.
 
 - **`--skip-dot`**, **`--show-dot`**\
-  Skip dot-prefixed directories or preserve ./ on relative matches.
+  Skip the directories in PATH that are not absolute, such as . and bin, or print a match below the current directory with ./ if its directory in PATH, or the COMMAND, starts with a dot, as ../here does.
 
 - **`--skip-tilde`**, **`--show-tilde`**\
   Skip home matches and tilde directories or abbreviate home for a non-root caller.

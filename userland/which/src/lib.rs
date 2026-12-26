@@ -208,7 +208,8 @@ impl Search<'_> {
             let dot = (direct && candidate.is_relative() && !candidate.starts_with("~"))
                 || candidate.as_os_str().as_bytes().starts_with(b".")
                 || (!direct && dir.as_os_str().is_empty());
-            if dot && self.skip_dot {
+            let relative = candidate.is_relative() && !candidate.starts_with("~");
+            if relative && self.skip_dot {
                 continue;
             }
             let expanded = if let Ok(rest) = candidate.strip_prefix("~") {

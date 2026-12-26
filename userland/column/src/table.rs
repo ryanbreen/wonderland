@@ -1,4 +1,5 @@
 //! A table: its columns, how it fits a width, and how it is printed.
+use crate::style::{self, Style};
 use bu_table::{json_string, Need, Place, Tree};
 use std::{
     collections::HashMap,
@@ -89,43 +90,29 @@ fn split(text: &str, room: usize) -> (&str, &str) {
     text.split_at(fits.map(|(_, part)| part.len()).sum())
 }
 
-/// What a text that was cut off holds for the terminal, such as the end of a color, which
-/// would go on in all that follows.
+/// The colors and links in a text that was cut off, such as the end of a color, which would go
+/// on in all that follows. A sequence that moves the cursor or erases is cut off with the text.
 fn sequences(text: &str) -> impl Iterator<Item = &str> {
     let parts = parts(text).map(|(_, part)| part);
-    parts.filter(|part| part.len() > 1 && part.starts_with('\x1b'))
+    parts.filter(|part| part.starts_with("\x1b]8;") || style::codes(part).is_some())
 }
 
-/// A text in lines of `room`. A character that is wider has a line of its own. A color ends
-/// with each line, and starts again on the next.
+/// A text in lines of `room`. A character that is wider has a line of its own. The colors end
+/// with each line, and start again on the next.
 fn wrapped(mut text: &str, room: usize) -> Vec<String> {
     let mut lines = Vec::new();
-    let mut colors: Vec<&str> = Vec::new();
+    let mut style = Style::default();
     loop {
         let (mut line, mut rest) = split(text, room);
         if line.is_empty() {
             let len = parts(text).next().map_or(0, |(_, part)| part.len());
             (line, rest) = text.split_at(len);
         }
-        let mut whole = colors.concat() + line;
-        for color in sequences(line) {
-            let Some(codes) = color
-                .strip_prefix("\x1b[")
-                .and_then(|c| c.strip_suffix('m'))
-            else {
-                continue;
-            };
-            let (first, more) = codes.split_once(';').unwrap_or((codes, ""));
-            if first.bytes().all(|b| b == b'0') {
-                colors.clear();
-                if more.is_empty() {
-                    continue;
-                }
-            }
-            colors.retain(|earlier| *earlier != color);
-            colors.push(color);
+        let mut whole = style.to_string() + line;
+        for codes in sequences(line).filter_map(style::codes) {
+            style.apply(codes);
         }
-        if !colors.is_empty() && !rest.is_empty() {
+        if style != Style::default() && !rest.is_empty() {
             whole.push_str("\x1b[0m");
         }
         lines.push(whole);
@@ -174,7 +161,9 @@ impl Table<'_> {
         width(row.get(i).copied().unwrap_or(""))
     }
 
-    fn widths(&self, places: Option<&[Place]>) -> Vec<usize> {
+    /// The width of each column, or none for one that is not there: with -m, a column can give
+    /// up all of its width.
+    fn widths(&self, places: Option<&[Place]>) -> Vec<Option<usize>> {
         let gap = width(&String::from_utf8_lossy(self.glue));
         let gaps = gap * self.shown.len().saturating_sub(1);
         let heading = |i: usize| {
@@ -198,39 +187,34 @@ impl Table<'_> {
             widths[i] = cells(i).max().unwrap_or(0).max(heading(i));
         }
         let total: usize = self.shown.iter().map(|&i| widths[i]).sum();
-        let Some(room) = self.room else {
-            return widths;
+        let Some(room) = self.room.filter(|&room| total + gaps > room || self.fill) else {
+            return widths.into_iter().map(Some).collect();
         };
-        if total + gaps <= room && !self.fill {
-            return widths;
-        }
         let needs = self.shown.iter().map(|&i| {
-            // A column always has a character.
-            Need::new(heading(i).max(1), &cells(i).collect::<Vec<_>>())
+            // A column with any text always has a character.
+            Need::new(heading(i).max(widths[i].min(1)), &cells(i).collect::<Vec<_>>())
         });
         let needs: Vec<_> = needs.collect();
         let mut fitted: Vec<_> = self.shown.iter().map(|&i| widths[i]).collect();
-        if total + gaps > room {
-            let columns = self.shown.iter().map(|&i| {
-                let field = &self.fields[i];
-                bu_table::Column {
-                    cut: field.cut || field.wrap,
-                    spill: field.spill,
-                    right: field.right,
-                    // Its width is not a part of the room.
-                    least: 1,
-                    ..bu_table::Column::text("")
-                }
-            });
-            let columns: Vec<_> = columns.collect();
-            bu_table::fit(&columns, &needs, &mut fitted, room, gap);
-        } else {
-            bu_table::fill(&needs, &mut fitted, room - total - gaps);
-        }
+        let columns = self.shown.iter().map(|&i| {
+            let field = &self.fields[i];
+            bu_table::Column {
+                cut: field.cut || field.wrap,
+                spill: field.spill,
+                right: field.right,
+                // Its width is not a part of the room.
+                least: 1,
+                ..bu_table::Column::text("")
+            }
+        });
+        let columns: Vec<_> = columns.collect();
+        bu_table::fit(&columns, &needs, &mut fitted, room, gap, self.fill);
+        let mut whole = vec![0; widths.len()];
         for (&i, fitted) in self.shown.iter().zip(fitted) {
-            widths[i] = fitted;
+            (whole[i], widths[i]) = (widths[i], fitted);
         }
-        widths
+        let is_there = |(width, whole)| (width > 0 || whole == 0).then_some(width);
+        widths.into_iter().zip(whole).map(is_there).collect()
     }
 
     pub fn print(&self, out: &mut impl Write) -> io::Result<()> {
@@ -252,7 +236,7 @@ impl Table<'_> {
     fn row(
         &self,
         out: &mut impl Write,
-        widths: &[usize],
+        widths: &[Option<usize>],
         row: &[&str],
         place: Option<&Place>,
     ) -> io::Result<()> {
@@ -266,16 +250,17 @@ impl Table<'_> {
             }
             _ => "",
         };
+        let end = self.shown.iter().rposition(|&i| widths[i].is_some());
         // The cells that go on below, with the lines of each.
         let mut lines: Vec<(usize, Vec<String>)> = Vec::new();
-        for &i in self
-            .shown
-            .iter()
-            .filter(|&&i| self.fields[i].wrap && !self.fields[i].cut)
-        {
+        for &i in &self.shown {
+            let Some(limit) = widths[i].filter(|_| self.fields[i].wrap && !self.fields[i].cut)
+            else {
+                continue;
+            };
             let text = row.get(i).copied().unwrap_or("");
             // The lines of the tree are not wrapped.
-            let room = widths[i].saturating_sub(width(art(i, true))).max(1);
+            let room = limit.saturating_sub(width(art(i, true))).max(1);
             if width(text) > room {
                 lines.push((i, wrapped(text, room)));
             }
@@ -286,8 +271,10 @@ impl Table<'_> {
             .max()
             .unwrap_or(1)
         {
+            let mut is_first = true;
             for (j, &i) in self.shown.iter().enumerate() {
-                if j > 0 {
+                let Some(room) = widths[i] else { continue };
+                if !std::mem::take(&mut is_first) {
                     out.write_all(self.glue)?;
                 }
                 let mut text = match lines.iter().find(|(column, _)| *column == i) {
@@ -295,29 +282,29 @@ impl Table<'_> {
                     None if n == 0 => row.get(i).copied().unwrap_or(""),
                     None => "",
                 };
-                let last = j + 1 == self.shown.len() && !self.fill;
+                let last = Some(j) == end;
                 let art = art(i, n == 0);
-                if last && text.is_empty() && art.is_empty() {
+                if last && !self.fill && text.is_empty() && art.is_empty() {
                     break;
                 }
                 let before = width(art);
                 let mut rest = "";
                 if self.fields[i].cut {
-                    (text, rest) = split(text, widths[i].saturating_sub(before));
+                    (text, rest) = split(text, room.saturating_sub(before));
                 }
                 let used = before + width(text);
-                let pad = widths[i].saturating_sub(used);
+                let pad = room.saturating_sub(used);
                 let right = self.fields[i].right && n == 0;
                 if right {
                     bu_io::pad(out, b' ', pad)?;
                 }
                 write!(out, "{art}{text}")?;
                 sequences(rest).try_for_each(|part| out.write_all(part.as_bytes()))?;
-                if used > widths[i] && !last {
+                if used > room && (!last || (self.fill && !self.fields[i].right)) {
                     // The rest of the row starts below, where its column does.
                     writeln!(out)?;
                     self.indent(out, widths, j, place)?;
-                } else if !right && !last {
+                } else if !right && (self.fill || !last) {
                     bu_io::pad(out, b' ', pad)?;
                 }
             }
@@ -326,11 +313,12 @@ impl Table<'_> {
         Ok(())
     }
 
-    /// The columns up to the one at `last`, empty but for the tree.
+    /// The columns up to the one at `last`, empty but for the tree. As in the original, those
+    /// without any width count with their gap here.
     fn indent(
         &self,
         out: &mut impl Write,
-        widths: &[usize],
+        widths: &[Option<usize>],
         last: usize,
         place: Option<&Place>,
     ) -> io::Result<()> {
@@ -343,7 +331,7 @@ impl Table<'_> {
                 _ => "",
             };
             write!(out, "{below}")?;
-            bu_io::pad(out, b' ', widths[i].saturating_sub(width(below)))?;
+            bu_io::pad(out, b' ', widths[i].unwrap_or(0).saturating_sub(width(below)))?;
         }
         Ok(())
     }
@@ -460,12 +448,14 @@ mod tests {
     #[test]
     fn a_color_stays_in_its_cell() {
         let text = "\x1b[1mab\x1b[31mcd\x1b[0mef";
-        let lines = ["\x1b[1mab\x1b[31m\x1b[0m", "\x1b[1m\x1b[31mcd\x1b[0m", "ef"];
+        let lines = ["\x1b[1mab\x1b[31m\x1b[0m", "\x1b[1;31mcd\x1b[0m", "ef"];
         assert_eq!(wrapped(text, 2), lines);
         let link = "\x1b]8;;x\x1b\\name\x1b]8;;\x07";
         let (shown, rest) = split(link, 8);
         assert_eq!(shown, "\x1b]8;;x\x1b\\na");
         assert_eq!(sequences(rest).collect::<String>(), "\x1b]8;;\x07");
+        let moves = "a\x1b[2Kb\x1b[H\x1b[31mc\x1b]0;title\x07\x1b[?25l\x1b[m";
+        assert_eq!(sequences(moves).collect::<String>(), "\x1b[31m\x1b[m");
         let table = Table {
             fields: vec![
                 Field {
@@ -485,7 +475,7 @@ mod tests {
         };
         let mut out = Vec::new();
         table.print(&mut out).unwrap();
-        assert_eq!(out, b"\x1b[31mlong\x1b[0m z\n");
+        assert_eq!(out, b"\x1b[31mlo\x1b[0m z\n");
     }
 
     #[test]

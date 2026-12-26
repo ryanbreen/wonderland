@@ -86,6 +86,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 fn help(name: &str) -> String {
     let (from, to) = match name {
         "unix2dos" => ("LF", "CRLF"),
+        "mac2unix" => ("CR", "LF"),
+        "unix2mac" => ("LF", "CR"),
         _ => ("CRLF", "LF"),
     };
     format!(
@@ -147,13 +149,20 @@ fn page(name: &str) -> Option<High> {
 
 pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
-    let d = Diagnostics(name);
-    let args = argv.skip(1).collect::<Vec<_>>();
+    let mut argv = argv;
+    let called = argv.next().unwrap_or_default();
+    let args = argv.collect::<Vec<_>>();
     let to_dos = name == "unix2dos";
-    let (from, to) = if to_dos {
-        (Break::Unix, Break::Dos)
-    } else {
-        (Break::Dos, Break::Unix)
+    // Each program has a second name, with which it starts as with `-c mac`.
+    let mac = if to_dos { "unix2mac" } else { "mac2unix" };
+    let is_mac = Path::new(&called).file_name() == Some(OsStr::new(mac));
+    let name = if is_mac { mac } else { name };
+    let d = Diagnostics(name);
+    let (from, to) = match (to_dos, is_mac) {
+        (true, false) => (Break::Unix, Break::Dos),
+        (true, true) => (Break::Unix, Break::Mac),
+        (false, false) => (Break::Dos, Break::Unix),
+        (false, true) => (Break::Mac, Break::Unix),
     };
     let mut mode = Mode {
         how: How {

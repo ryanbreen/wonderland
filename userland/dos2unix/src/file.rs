@@ -5,7 +5,7 @@ use crate::{
     info::Columns,
     Job, Level, Links, Mode,
 };
-use bu_sys::OpenFlags;
+use bu_sys::{DataOutput, OpenFlags};
 use std::{
     ffi::OsStr,
     fmt::Display,
@@ -22,7 +22,7 @@ use std::{
 enum Failure {
     /// A file that was left alone, which is no error.
     Skipped,
-    /// There is no such file, which is no error when quiet.
+    /// There is no such file, which is no error when quiet. Any other failure is one.
     Missing(u8),
     Status(u8),
     /// The reason, which a line about the file that it kept from its end follows.
@@ -73,6 +73,7 @@ impl<'a> Session<'a> {
     /// Standard input to standard output, or the report of `-i` on it.
     pub(crate) fn filter(&mut self, mode: &Mode) -> u8 {
         let input = io::stdin().lock();
+        self.say_assumed(mode);
         if let Some(columns) = mode.info {
             let (found, result) = inspect(&mode.how, input);
             if let Err(e) = result {
@@ -81,7 +82,7 @@ impl<'a> Session<'a> {
             }
             return self.print(columns, mode, &found, None);
         }
-        let (report, result) = convert(&mode.how, input, &mut bu_sys::Stdout);
+        let (report, result) = convert(&mode.how, input, &mut DataOutput);
         let name = OsStr::new("stdin");
         match result {
             Ok(()) => {
@@ -111,12 +112,8 @@ impl<'a> Session<'a> {
 
     /// Standard output that took less than the text is an error, quiet or not.
     fn unwritable(&self, e: &io::Error) -> u8 {
-        if let Some(reason) = bu_diag::write_reason(e) {
-            bu_diag::Diagnostics(self.name).error(reason, 1);
-        } else {
-            bu_diag::Diagnostics(self.name)
-                .error(format_args!("write error: {}", bu_diag::file_error(e)), 1);
-        }
+        let reason = bu_diag::file_error(e);
+        bu_diag::Diagnostics(self.name).error(format_args!("write error: {reason}"), 1);
         1
     }
 
@@ -170,7 +167,11 @@ impl<'a> Session<'a> {
             Err(e) => {
                 missing(self, &e);
                 skipped(self);
-                return Err(Failure::Missing(errno(&e)));
+                return Err(if e.kind() == io::ErrorKind::NotFound {
+                    Failure::Missing(errno(&e))
+                } else {
+                    Failure::Status(errno(&e))
+                });
             }
         };
         if !meta.is_file() {
@@ -198,6 +199,7 @@ impl<'a> Session<'a> {
                 missing(self, &e);
                 Failure::Status(errno(&e))
             })?;
+            self.say_assumed(mode);
             let (found, result) = inspect(&mode.how, input);
             if let Err(e) = result {
                 missing(self, &e);
@@ -218,8 +220,9 @@ impl<'a> Session<'a> {
             skipped(self);
             return Err(Failure::Skipped);
         }
+        self.say_assumed(mode);
         let (report, result) = match &place {
-            None => convert(&mode.how, input, &mut bu_sys::Stdout),
+            None => convert(&mode.how, input, &mut DataOutput),
             Some(to) => self.replace(job, &meta, input, to)?,
         };
         match result {
@@ -370,15 +373,24 @@ impl<'a> Session<'a> {
         found: &Report,
         name: Option<&[u8]>,
     ) -> u8 {
-        let result = bu_diag::stdout(|out| {
+        let mut text = Vec::new();
+        let result = (|| {
             if !std::mem::replace(&mut self.has_header, true) {
-                columns.header(name.is_some(), out)?;
+                columns.header(name.is_some(), &mut text)?;
             }
-            columns.print(&mode.how, found, name, out)
-        });
+            columns.print(&mode.how, found, name, &mut text)?;
+            DataOutput.write_all(&text)
+        })();
         match result {
             Ok(()) => 0,
             Err(e) => self.unwritable(&e),
+        }
+    }
+
+    /// The encoding that a file without a mark is read in, which comes before all else.
+    fn say_assumed(&self, mode: &Mode) {
+        if let (Level::Verbose, Some(wide)) = (mode.level, mode.how.assume) {
+            self.say(mode, &[b"Assuming ", wide.name().as_bytes(), b" encoding."]);
         }
     }
 

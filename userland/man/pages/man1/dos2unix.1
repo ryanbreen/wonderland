@@ -27,7 +27,9 @@ Capital letters are the same.
 .TP
 .B \-c mac
 Convert the line breaks of the first Macintosh, which are carriage returns. A
-carriage return and line feed pair is left alone.
+carriage return and line feed pair is left alone. Under the name
+.BR mac2unix ,
+the program does this without the option.
 .TP
 .B \-e, \-\-add\-eol
 End the last line with a line break if it has none.
@@ -60,11 +62,16 @@ characters are never taken for those of a code page. A file of UTF-16 becomes
 UTF-8.
 .TP
 .B \-b, \-\-keep\-bom
-Keep a byte order mark.
+Keep a byte order mark. A file that is read with
+.B \-ul
+or
+.B \-ub
+gets one if it has none.
 .TP
 .B \-r, \-\-remove\-bom
 Remove a byte order mark, and turn off
-.BR \-m . This is the default.
+.BR \-m .
+This is the default.
 .TP
 .B \-m, \-\-add\-bom
 Start the result with a byte order mark.
@@ -136,10 +143,15 @@ a line ends with a zero byte. Short flags follow the letter, as in
 .BR \-ic .
 .TP
 .B \-v, \-\-verbose
-Say how many line breaks were converted, and what mark was read or written.
+Say how many line breaks were converted, what mark was read or written, and what
+encoding
+.B \-ul
+or
+.B \-ub
+assumes.
 .TP
 .B \-q, \-\-quiet
-Print no messages. A file that is skipped or missing is then no failure.
+Print no messages. A file that does not exist is then no failure.
 .TP
 .B \-L, \-\-license
 Print the license.
@@ -150,8 +162,8 @@ Print the options.
 .B \-V, \-\-version
 Print the version.
 .SH EXIT STATUS
-0 if every file was converted or skipped. Otherwise it is the number of the
-system error of the last file that failed, such as 2 for a missing file, or 1.
+0 if every file was converted or skipped, and all of the output was taken.
+Otherwise it is the number of the system error of the last file that failed, such as 2 for a missing file, or 1.
 .SH EXAMPLES
 Write a copy with the line ends of Unix, and leave the original alone.
 .EX
@@ -190,9 +202,10 @@ the second.
 .IP \(bu 2
 A new file never gets the set-user-ID and set-group-ID bits of its input.
 .IP \(bu 2
-Text that cannot be written to standard output is an error.
+Text that cannot be written to standard output is an error, also when nobody reads
+it any more. Its status is 1, and not the number of the system error.
 .IP \(bu 2
-A file that cannot be read or converted is an error with
+A file that cannot be reached, read, or converted is an error with
 .B \-q
 too, and text on standard output that ends at a binary symbol is one always. The
 original exits with 0 for most of these.

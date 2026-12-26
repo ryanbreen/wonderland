@@ -82,6 +82,13 @@
     {"id": "wrap-undefined", "argv": ["-t", "-W", "note", "wide"], "fixture": "truncate", "source": "gnu"},
     {"id": "dash-is-a-file", "argv": ["-"], "source": "gnu"},
     {"id": "escapes", "argv": ["-t", "-o|"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
-    {"id": "all-empty", "argv": ["-tL"], "source": "gnu"}
+    {"id": "all-empty", "argv": ["-tL"], "source": "gnu"},
+    {"id": "cut-two", "argv": ["-t", "-s:", "-c14", "-T1,3"], "source": "gnu"},
+    {"id": "wrap-two", "argv": ["-t", "-s:", "-c14", "-W1,2"], "source": "gnu"},
+    {"id": "spill-two", "argv": ["-t", "-s:", "-c14", "-E1,3", "-T2"], "source": "gnu"},
+    {"id": "maxout-uneven", "argv": ["-t", "-s:", "-m", "-c40"], "source": "gnu"},
+    {"id": "maxout-narrow", "argv": ["-t", "-s:", "-m", "-c8", "-W1,2"], "source": "gnu"},
+    {"id": "order-dash", "argv": ["-t", "-O", "-"], "source": "gnu"},
+    {"id": "ascii-locale", "argv": ["-t"], "env": {"LC_ALL": "C"}, "source": "gnu"}
   ]
 }

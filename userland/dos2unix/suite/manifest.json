@@ -68,6 +68,8 @@
     {"id": "no-file", "argv": ["no/file", "."], "source": "gnu"},
     {"id": "pair-targets", "argv": ["-F", "-n", "a", "folder", "a", "none"], "source": "gnu", "fixture": "pair-targets"},
     {"id": "info-pair", "argv": ["-n", "-i", "d", "u"], "tree": ["d", "u"], "source": "manual", "fixture": "info"},
-    {"id": "quiet-closed", "argv": ["-q", "-O", "d"], "stdout_closed": true, "source": "manual", "fixture": "info"}
+    {"id": "quiet-closed", "argv": ["-q", "-O", "d"], "stdout_closed": true, "source": "manual", "fixture": "info"},
+    {"id": "assume-mark", "argv": ["-b", "-ul", "le", "-v", "-ub", "be"], "tree": ["le", "be"], "source": "gnu", "fixture": "assume-wide"},
+    {"id": "quiet-unreachable", "argv": ["-q", "-O", "d/x"], "source": "manual", "fixture": "info"}
   ]
 }

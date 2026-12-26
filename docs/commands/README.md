@@ -202,7 +202,9 @@ Pipe progress.
 ### dos2unix
 
 - [`dos2unix`](dos2unix.md): Convert CRLF endings to newlines
+- [`mac2unix`](dos2unix.md): Convert CRLF endings to newlines
 - [`unix2dos`](unix2dos.md): Convert newlines to CRLF endings
+- [`unix2mac`](unix2dos.md): Convert newlines to CRLF endings
 
 ## Archives and compression
 

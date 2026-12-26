@@ -5,7 +5,7 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **590 commands.** 589 stand in for programs from 88 existing packages, and the other
+- **592 commands.** 591 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
 - **789,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
@@ -48,7 +48,7 @@ the project's test tools and shared libraries.
 | **tree** | 1 | [`tree`](docs/commands/tree.md) |
 | **pv**<br>pipe progress | 1 | [`pv`](docs/commands/pv.md) |
 | **moreutils** | 1 | [`ts`](docs/commands/ts.md) |
-| **dos2unix** | 2 | [`dos2unix`](docs/commands/dos2unix.md) [`unix2dos`](docs/commands/unix2dos.md) |
+| **dos2unix** | 4 | [`dos2unix`](docs/commands/dos2unix.md) [`mac2unix`](docs/commands/dos2unix.md) [`unix2dos`](docs/commands/unix2dos.md) [`unix2mac`](docs/commands/unix2dos.md) |
 
 ### Archives and compression
 
@@ -577,13 +577,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,060 cases. bcapture records the 13,987 marked
-`"source":"gnu"`, and the 1,073 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,518 rows, for 581 commands: 14,386 name a pinned reference
+The suites' manifests hold 15,072 cases. bcapture records the 13,996 marked
+`"source":"gnu"`, and the 1,076 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,527 rows, for 581 commands: 14,395 name a pinned reference
 program (452 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 580 of 15,060
-cases have no ORACLE row (580 of the 1,073 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 583 of 15,072
+cases have no ORACLE row (583 of the 1,076 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

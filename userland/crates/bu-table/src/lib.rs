@@ -6,7 +6,7 @@
 #![forbid(unsafe_code)]
 mod fit;
 mod tree;
-pub use fit::{fill, fit, Need};
+pub use fit::{fit, Need};
 pub use tree::{Group, Place, Tree};
 
 use bu_locale::{units, wcwidth};
@@ -288,7 +288,7 @@ impl Table {
             .collect();
         let mut widths: Vec<usize> = needs.iter().zip(&self.columns).map(|(need, column)| need.width(column)).collect();
         if let Some(room) = self.width {
-            fit(&self.columns, &needs, &mut widths, room, 1);
+            fit(&self.columns, &needs, &mut widths, room, 1, false);
         }
         if headings {
             let title = |(j, column)| [self.branch(j, &" ".repeat(indent)), self.title(column).as_bytes()].concat();
