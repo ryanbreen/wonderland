@@ -106,15 +106,19 @@ The master takes these signals:
   Accept no more connections, and end when those that are there have their answers, or after `worker_shutdown_timeout`.
 
 - **`HUP`**\
-  Read the configuration again. If it is good, new workers take new connections with it, and the old ones finish what they have. An address that both have stays open meanwhile, so no connection is refused. If the configuration is wrong, the error log says why, and everything goes on as before. The same holds if none of the new workers can start, for example because `working_directory` does not exist. A connection that waits for another request is closed, as at any other time; clients then open a new one.
+  Read the configuration again. If it is good, new workers take new connections with it, and the old ones finish what they have. An address that both have stays open meanwhile, so no connection is refused. If the configuration is wrong, the error log says why, and everything goes on as before. A connection that waits for another request is closed, as at any other time; clients then open a new one.
+
+  The old workers go only once all of the new ones serve. If one of them cannot start, for example because `working_directory` does not exist or because there are too many processes, or if it does not serve within ten seconds, the old workers and the old configuration stay, and the error log says so. The original goes on with the new workers that it has, and with reuseport some clients then wait for an answer that never comes. A worker that is stuck does not hold up another reload or the end of the server: it is killed after five seconds.
+
+  A client that has just come to an address that the new configuration lacks loses its connection. So does one at the socket of a worker that goes, where there are fewer workers than before and listen has reuseport.
 
 - **`USR1`**\
-  Open the log files again, for example after they were renamed. The new files belong to the user of the workers. Only their owner can write to them, and everyone can read them (mode 644).
+  Open the log files again, for example after they were renamed. The new files belong to the user of the workers. Only their owner can write to them, and everyone can read them (mode 644). In the foreground (daemon off), the umask of whoever started the server can take more away: with 077, they have mode 600.
 
 - **`WINCH`**\
   Have the workers finish, but stay. HUP starts new ones. In the foreground it has no effect, because a terminal sends it when its window changes.
 
-A worker that ends for any other reason is started again.
+A worker that ends for any other reason is started again. If that cannot be, the others serve its clients, and the socket that it had to itself with reuseport is closed. The same goes for a worker that cannot start with the server. When no worker is left, all addresses are closed, so clients are refused and do not wait. HUP then opens them again.
 
 With `master_process` off, the one process takes TERM, INT, QUIT, HUP, and USR1 itself. HUP closes the connections that wait for another request, and the others after their answer.
 
@@ -126,9 +130,13 @@ With `master_process` off, the one process takes TERM, INT, QUIT, HUP, and USR1 
 
 `/etc/nginx/nginx.conf`, `/var/log/nginx/access.log`, `/run/nginx.pid`, `/usr/share/nginx/html`
 
+Wonderland brings no nginx.conf, no html directory, and no mime.types, which many configurations include. An include of a file that is not there stops the start. The example below needs none of them.
+
 ## Limits
 
 nginx serves files and fixed answers over HTTP/1.1 and older versions. HTTPS, HTTP/2, HTTP/3, proxying, FastCGI, caches, limits on the rate of requests and the number of connections, mail, and other streams are missing. [nginx.conf(5)](nginx.conf.5.md) lists every directive that is there. The others stop the start with a message that names the file and the line, and so do parameters and values that are missing.
+
+The Server field and the pages for errors name this program and its own version, as in nginx/0.1.0 (Wonderland), and `$nginx_version` has that version, too. None of them says 1.26.3, the version whose behavior it follows.
 
 The configuration that Debian's package brings has `ssl_protocols` and `ssl_prefer_server_ciphers`, so it needs those two lines taken out.
 

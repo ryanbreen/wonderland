@@ -1,6 +1,6 @@
 //! The head of a request: RFC 9112, and what the documentation says of buffers, slashes, and
 //! names of fields.
-use crate::conf::Settings;
+use crate::{conf::Settings, log::shown};
 
 /// A part of the bytes of a request.
 type Span = (usize, usize);
@@ -224,8 +224,7 @@ impl Parser {
             let text = "client sent too long URI while reading client request line";
             return Some(Next::Bad(414, text.into()));
         }
-        let shown = String::from_utf8_lossy(&line[..line.len().min(2000)]);
-        let shown = shown.trim_end();
+        let shown = shown(line[..line.len().min(2000)].trim_ascii_end());
         Some(bad(494, &format!("too long header line: \"{shown}...\"")))
     }
 
@@ -319,10 +318,7 @@ impl Parser {
     }
 
     fn field(&mut self, line: &[u8], settings: &Settings) -> Option<Next> {
-        let invalid = |line: &[u8]| {
-            let shown = String::from_utf8_lossy(line);
-            format!("invalid header line: \"{shown}\"")
-        };
+        let invalid = |line: &[u8]| format!("invalid header line: \"{}\"", shown(line));
         let size = line.iter().take_while(|byte| **byte != b':').count();
         let (name, value) = (&line[..size], line.get(size + 1..));
         // Whatever could make another server see other fields ends the request.
@@ -342,11 +338,7 @@ impl Parser {
                     .position(|byte| b"\0\r".contains(byte))
                     .unwrap_or(0),
             };
-            let shown = format!(
-                "{}\\x{:02x}...",
-                String::from_utf8_lossy(&line[..end]),
-                line[end]
-            );
+            let shown = format!("{}\\x{:02x}...", shown(&line[..end]), line[end]);
             return Some(bad(400, &format!("invalid header line: \"{shown}\"")));
         }
         let Some(value) = value else {
@@ -379,19 +371,14 @@ impl Parser {
                 400,
                 &format!(
                     "duplicate header line: \"{}\", previous value: \"{}\"",
-                    String::from_utf8_lossy(line),
-                    format_args!(
-                        "{}: {}",
-                        String::from_utf8_lossy(&line[..size]),
-                        String::from_utf8_lossy(before)
-                    )
+                    shown(line),
+                    format_args!("{}: {}", shown(&line[..size]), shown(before))
                 ),
             ))
         };
         match &name[..] {
             b"host" => {
                 if let Some(before) = known() {
-                    let shown = |value: &[u8]| String::from_utf8_lossy(value).into_owned();
                     return Some(bad(
                         400,
                         &format!(
@@ -468,7 +455,7 @@ impl Parser {
                 return bad(400, "HTTP/1.0 request with \"Transfer-Encoding\" header");
             }
             if !encoding.eq_ignore_ascii_case(b"chunked") {
-                let shown = String::from_utf8_lossy(&encoding);
+                let shown = shown(&encoding);
                 return bad(501, &format!("unknown \"Transfer-Encoding\": \"{shown}\""));
             }
             if request.body != Length::Nothing {

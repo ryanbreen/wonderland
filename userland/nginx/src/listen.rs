@@ -121,7 +121,8 @@ impl Stream {
 
 /// A socket, or one for each worker, and the sites that share it.
 pub struct Listener {
-    pub sockets: RefCell<Vec<Socket>>,
+    /// Nothing stands for the socket of a worker that is somebody else's, or that is gone.
+    pub sockets: RefCell<Vec<Option<Socket>>>,
     /// The one that is bound comes first.
     pub sites: Vec<Site>,
 }
@@ -137,13 +138,45 @@ impl Listener {
     ) -> io::Result<T> {
         let sockets = self.sockets.borrow();
         match sockets.get(worker % sockets.len().max(1)) {
-            Some(socket) => act(socket),
-            None => Err(io::ErrorKind::NotConnected.into()),
+            Some(Some(socket)) => act(socket),
+            _ => Err(io::ErrorKind::NotConnected.into()),
         }
     }
     /// Whether the workers wait at one socket.
     pub fn is_shared(&self) -> bool {
         self.sockets.borrow().len() == 1
+    }
+    /// Keep only the socket of this worker, where each has its own.
+    pub fn keep(&self, worker: usize) {
+        if !self.is_shared() {
+            for (number, socket) in self.sockets.borrow_mut().iter_mut().enumerate() {
+                if number != worker {
+                    *socket = None;
+                }
+            }
+        }
+    }
+    /// Close the socket of a worker that is gone for good, if it had its own. The system then
+    /// gives its clients to the others.
+    pub fn give_up(&self, worker: usize) {
+        if !self.is_shared() {
+            if let Some(socket) = self.sockets.borrow_mut().get_mut(worker) {
+                *socket = None;
+            }
+        }
+    }
+    /// Let clients come to the sockets of this process that `When::Later` left alone. Those that
+    /// listen already go on.
+    pub fn begin(&self) -> io::Result<()> {
+        for socket in self.sockets.borrow().iter().flatten() {
+            if let Socket::Net(socket) = socket {
+                socket::set_listening(socket.as_fd(), backlog(&self.sites[0].options))?;
+            }
+        }
+        Ok(())
+    }
+    pub fn is_closed(&self) -> bool {
+        self.sockets.borrow().is_empty()
     }
     /// Stop waiting there, as far as this process is concerned.
     pub fn close(&self) {
@@ -373,14 +406,23 @@ pub fn gather(sites: Vec<Site>) -> Vec<Listener> {
     listeners
 }
 
-/// Make the sockets that no listener of before has. A test only shows that it could: it waits at
-/// none of them, because a server that runs may share its address with others (reuseport), and
-/// would lose the clients that came here.
+/// When clients can come to a new socket.
+#[derive(Clone, Copy, PartialEq)]
+pub enum When {
+    Now,
+    /// Once a worker looks after it, and calls `Listener::begin`.
+    Later,
+    /// Never: this is a test, and only shows that the socket can be had. A server that runs may
+    /// share its address with others (reuseport), and would lose the clients that came here.
+    Never,
+}
+
+/// Make the sockets that no listener of before has.
 pub fn open(
     listeners: &[Listener],
     before: &[Listener],
     workers: usize,
-    is_test: bool,
+    when: When,
     tell: &dyn Fn(crate::conf::Level, &str),
 ) -> Result<(), String> {
     use crate::conf::Level;
@@ -402,11 +444,11 @@ pub fn open(
         let sockets = old(listener).map(|old| old.sockets.borrow());
         for socket in sockets
             .iter()
-            .flat_map(|sockets| sockets.iter())
+            .flat_map(|sockets| sockets.iter().flatten())
             .take(wanted(listener))
         {
             let copy = socket.copy().map_err(|error| error.to_string())?;
-            listener.sockets.borrow_mut().push(copy);
+            listener.sockets.borrow_mut().push(Some(copy));
         }
     }
     for _ in 0..5 {
@@ -415,11 +457,11 @@ pub fn open(
             let mut sockets = listener.sockets.borrow_mut();
             while sockets.len() < wanted(listener) {
                 let address = listener.address();
-                match bind(address, &listener.sites[0].options, is_test) {
-                    Ok(socket) => sockets.push(socket),
+                match bind(address, &listener.sites[0].options, when) {
+                    Ok(socket) => sockets.push(Some(socket)),
                     Err((call, error)) => {
                         let is_taken = error.kind() == io::ErrorKind::AddrInUse;
-                        if is_taken && is_test {
+                        if is_taken && when == When::Never {
                             break;
                         }
                         let text = format!("{call} {address} failed ({})", cause(&error));
@@ -442,22 +484,24 @@ pub fn open(
     Err("still could not bind()".into())
 }
 
+fn backlog(options: &Options) -> i32 {
+    options.backlog.unwrap_or(match cfg!(target_os = "linux") {
+        true => 511,
+        false => -1,
+    })
+}
 fn bind(
     address: &Address,
     options: &Options,
-    is_test: bool,
+    when: When,
 ) -> Result<Socket, (&'static str, io::Error)> {
-    let backlog = options.backlog.unwrap_or(match cfg!(target_os = "linux") {
-        true => 511,
-        false => -1,
-    });
     match address {
         Address::Local(path) => {
             let socket = UnixListener::bind(path).map_err(|error| ("bind() to", error))?;
             // Whoever can reach the folder may connect.
             let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o666));
             let ready = || {
-                socket::set_listening(socket.as_fd(), backlog)?;
+                socket::set_listening(socket.as_fd(), backlog(options))?;
                 socket.set_nonblocking(true)
             };
             ready().map_err(|error| ("listen() to", error))?;
@@ -467,8 +511,8 @@ fn bind(
             let fd = socket::create(*address, Kind::Stream).map_err(|error| ("socket()", error))?;
             prepare(&fd, *address, options).map_err(|error| ("setsockopt()", error))?;
             socket::set_local(fd.as_fd(), *address).map_err(|error| ("bind() to", error))?;
-            if !is_test {
-                socket::set_listening(fd.as_fd(), backlog)
+            if when == When::Now {
+                socket::set_listening(fd.as_fd(), backlog(options))
                     .map_err(|error| ("listen() to", error))?;
             }
             let socket = TcpListener::from(fd);

@@ -281,7 +281,7 @@ And some things about the whole pile:
   we compared against does something risky, so we do something safer. For example, `tar`,
   `cpio`, and `unzip` won't write an archive member through an existing symbolic link.
 - **We test the commands together.** Nine [shell batteries](userland/batteries/README.md)
-  push data through 118 commands in 1,209 steps, and check the output, the exit status,
+  push data through 118 commands in 1,218 steps, and check the output, the exit status,
   and the files after each one.
 - **We run other people's scripts.** We took
   [100 scripts from 100 projects](userland/batteries/real-world/README.md) that use `curl`

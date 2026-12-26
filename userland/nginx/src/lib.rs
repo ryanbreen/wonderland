@@ -290,7 +290,11 @@ fn start(asked: Asked) -> std::io::Result<ExitCode> {
         Err(text) => return fail(&second, Level::Emerg, &text),
     };
     let workers = config.main.workers();
-    if let Err(text) = listen::open(&config.listeners, &[], workers, asked.test, &tell) {
+    let when = match asked.test {
+        true => listen::When::Never,
+        false => listen::When::Now,
+    };
+    if let Err(text) = listen::open(&config.listeners, &[], workers, when, &tell) {
         listen::unlink(&config.listeners, &[]);
         return fail(&second, Level::Emerg, &text);
     }

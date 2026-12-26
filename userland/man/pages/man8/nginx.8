@@ -82,19 +82,30 @@ worker_shutdown_timeout.
 Read the configuration again. If it is good, new workers take new connections with it, and the
 old ones finish what they have. An address that both have stays open meanwhile, so no
 connection is refused. If the configuration is wrong, the error log says why, and everything
-goes on as before. The same holds if none of the new workers can start, for example because
-working_directory does not exist. A connection that waits for another request is closed, as at any other time;
+goes on as before. A connection that waits for another request is closed, as at any other time;
 clients then open a new one.
+.IP
+The old workers go only once all of the new ones serve. If one of them cannot start, for example because
+working_directory does not exist or because there are too many processes, or if it does not serve within ten
+seconds, the old workers and the old configuration stay, and the error log says so. The original goes on
+with the new workers that it has, and with reuseport some clients then wait for an answer that never comes.
+A worker that is stuck does not hold up another reload or the end of the server: it is killed after five seconds.
+.IP
+A client that has just come to an address that the new configuration lacks loses its connection. So does one at the
+socket of a worker that goes, where there are fewer workers than before and listen has reuseport.
 .TP
 .B USR1
 Open the log files again, for example after they were renamed. The new files belong to the
-user of the workers. Only their owner can write to them, and everyone can read them (mode 644).
+user of the workers. Only their owner can write to them, and everyone can read them (mode 644). In the foreground
+(daemon off), the umask of whoever started the server can take more away: with 077, they have mode 600.
 .TP
 .B WINCH
 Have the workers finish, but stay. HUP starts new ones. In the foreground it has no effect,
 because a terminal sends it when its window changes.
 .PP
-A worker that ends for any other reason is started again.
+A worker that ends for any other reason is started again. If that cannot be, the others serve its clients, and
+the socket that it had to itself with reuseport is closed. The same goes for a worker that cannot start with the server.
+When no worker is left, all addresses are closed, so clients are refused and do not wait. HUP then opens them again.
 .PP
 With master_process off, the one process takes TERM, INT, QUIT, HUP, and USR1 itself. HUP closes the connections that
 wait for another request, and the others after their answer.
@@ -102,6 +113,9 @@ wait for another request, and the others after their answer.
 0 when the server started, the configuration is good, or the signal was sent; 1 for any error.
 .SH FILES
 /etc/nginx/nginx.conf, /var/log/nginx/access.log, /run/nginx.pid, /usr/share/nginx/html
+.PP
+Wonderland brings no nginx.conf, no html directory, and no mime.types, which many configurations include. An include of
+a file that is not there stops the start. The example below needs none of them.
 .SH EXAMPLES
 Serve the directory /srv/site on port 8080 in the foreground, as any user, with this
 configuration in site.conf:
@@ -147,6 +161,9 @@ proxying, FastCGI, caches, limits on the rate of requests and the number of conn
 mail, and other streams are missing. nginx.conf(5) lists every directive that is
 there. The others stop the start with a message that names the file and the line,
 and so do parameters and values that are missing.
+.PP
+The Server field and the pages for errors name this program and its own version, as in nginx/0.1.0 (Wonderland), and
+$nginx_version has that version, too. None of them says 1.26.3, the version whose behavior it follows.
 .PP
 The configuration that Debian's package brings has ssl_protocols and ssl_prefer_server_ciphers, so it
 needs those two lines taken out.

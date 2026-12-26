@@ -3,11 +3,11 @@ use crate::{
     body::Intake,
     conf::*,
     listen::Stream,
-    log::{cause, report, Clock},
+    log::{cause, report, shown, Clock},
     names::Match,
     reply::{self, Output, Turn},
     request::{Next, Parser},
-    serve::{as_path, Exchange, Link},
+    serve::{Exchange, Link},
     units,
     vars::is_wanted,
 };
@@ -630,7 +630,7 @@ fn write_logs(x: &mut Exchange) {
                     io::Write::write_all(&mut crate::log::open(&path)?, &line)
                 };
                 if let Err(error) = write() {
-                    let path = as_path(&path).display();
+                    let path = shown(&path);
                     x.log(
                         Level::Crit,
                         &format!(

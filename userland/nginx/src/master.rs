@@ -1,7 +1,7 @@
 //! The process that reads the configuration, holds the sockets and logs, and keeps the workers.
 use crate::{
     conf::*,
-    listen,
+    listen::{self, Listener, When},
     log::{cause, failure, report, Clock, MODE},
     read::{self, Fault, Ways},
     serve::as_path,
@@ -9,14 +9,17 @@ use crate::{
     worker::{End, Worker},
 };
 use bu_sys::{
-    events::Poller,
+    events::{Interest, Poller},
     process,
     shell::{self, Fork, Limit},
 };
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, PipeReader, PipeWriter, Read, Write},
-    os::unix::{fs::OpenOptionsExt, process::ExitStatusExt},
+    os::{
+        fd::AsFd,
+        unix::{fs::OpenOptionsExt, process::ExitStatusExt},
+    },
     process::ExitCode,
     rc::Rc,
     time::{Duration, Instant},
@@ -26,12 +29,38 @@ use std::{
 const FATAL: i32 = 2;
 /// How long workers have to end at once before they are killed.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// How long the workers of a reload have until all of them serve.
+const BEGINNING: Duration = Duration::from_secs(10);
 
 struct Child {
     pid: i32,
     number: usize,
+    /// Whether it has said that it serves.
+    is_ready: bool,
+    /// Whether it is one of a reload that is not over.
+    is_new: bool,
     /// Whether it was told to end.
     is_leaving: bool,
+    /// When it is killed.
+    until: Option<Instant>,
+}
+impl Child {
+    /// Tell it to end. One that does not serve yet may be stuck, and has no clients to lose.
+    fn dismiss(&mut self, number: i32) {
+        self.is_leaving = true;
+        if number == signals::STOP || !self.is_ready {
+            self.until = self.until.or(Some(Instant::now() + PATIENCE));
+        }
+        let _ = process::kill(self.pid, number);
+    }
+}
+
+/// A reload whose workers do not all serve yet.
+struct Reload {
+    old: Rc<Config>,
+    until: Instant,
+    /// The old workers that ended meanwhile, by their numbers.
+    lost: Vec<usize>,
 }
 
 pub struct Master<'a> {
@@ -41,10 +70,10 @@ pub struct Master<'a> {
     /// Whether the server has left its terminal.
     is_daemon: bool,
     children: Vec<Child>,
+    reload: Option<Reload>,
+    /// Where each worker writes its process number once it serves.
+    reports: (PipeReader, PipeWriter),
 }
-
-/// Where new workers say that they serve, until they have done so.
-type Ready = Option<(PipeReader, PipeWriter)>;
 
 /// The logs of the top, and the clock to write to them with.
 fn tell(config: &Config, clock: &Clock, level: Level, text: &str) {
@@ -138,6 +167,8 @@ pub fn run(ways: &Ways, config: Config, pid: File) -> io::Result<ExitCode> {
         clock,
         is_daemon,
         children: Vec::new(),
+        reload: None,
+        reports: io::pipe()?,
     };
     let result = match has_master {
         true => master.manage(&mut signals),
@@ -177,25 +208,34 @@ impl Master<'_> {
         let line = std::env::args_os().map(|word| word.to_string_lossy().into_owned());
         let line: Vec<_> = line.collect();
         bu_sys::Title::new().set(&format!("nginx: master process {}", line.join(" ")));
-        // It waits for signals alone.
+        // It waits for signals, the reports of workers, and the end of a time. Nothing else may
+        // hold it up.
+        bu_sys::nonblocking(self.reports.0.as_fd())?;
         let mut poller = Poller::new()?;
+        poller.add(self.reports.0.as_fd(), 0, Interest::Read)?;
         let mut events = Vec::new();
-        self.start_workers(signals)?;
-        // Whether the server ends, and when it stops waiting for that.
+        self.start_workers(signals);
+        // Whether the server ends.
         let mut is_ending = false;
-        let mut last = None;
         loop {
-            let limit = last.map(|last: Instant| last.saturating_duration_since(Instant::now()));
+            let times = self.children.iter().filter_map(|child| child.until);
+            let next = times.chain(self.reload.as_ref().map(|reload| reload.until));
+            let limit = next
+                .min()
+                .map(|next| next.saturating_duration_since(Instant::now()));
             poller.wait(&mut events, limit, signals.welcome)?;
-            if last.is_some_and(|last| last <= Instant::now()) {
-                self.signal(9);
-                last = None;
+            self.hear();
+            self.look_at_reload(signals);
+            for child in &mut self.children {
+                if child.until.is_some_and(|until| until <= Instant::now()) {
+                    child.until = None;
+                    let _ = process::kill(child.pid, 9);
+                }
             }
             for (number, what) in [(signals::STOP, "exiting"), (signals::INTERRUPT, "exiting")] {
                 if let Some(text) = signals.take(number) {
                     self.say(Level::Notice, &format!("{text}, {what}"));
                     is_ending = true;
-                    last = last.or(Some(Instant::now() + PATIENCE));
                     self.signal(signals::STOP);
                 }
             }
@@ -237,23 +277,42 @@ impl Master<'_> {
                 self.say(Level::Notice, &text);
             }
             self.reap(signals, is_ending);
+            self.look_at_reload(signals);
             if is_ending && self.children.is_empty() {
                 return Ok(());
             }
         }
     }
-    /// Send all workers a signal that ends them.
+    /// Send all workers a signal that ends them. A reload has nothing to wait for then.
     fn signal(&mut self, number: i32) {
+        self.finish_reload();
         for child in &mut self.children {
-            child.is_leaving = true;
-            let _ = process::kill(child.pid, number);
+            child.dismiss(number);
+        }
+    }
+    /// Take note of the workers that have said that they serve.
+    fn hear(&mut self) {
+        // Each report has four bytes, and comes as a whole.
+        let mut bytes = [0; 256];
+        while let Ok(size @ 1..) = self.reports.0.read(&mut bytes) {
+            for pid in bytes[..size].chunks_exact(4) {
+                for child in &mut self.children {
+                    if child.pid.to_ne_bytes() == *pid {
+                        child.is_ready = true;
+                        child.until = None;
+                    }
+                }
+            }
         }
     }
     fn reopen(&mut self) {
         self.say(Level::Notice, "reopening logs");
         let owner = self.config.main.user.as_ref().map(|user| user.uid);
-        if let Err(text) = self.config.logs.open(owner) {
-            self.say(Level::Emerg, &text);
+        let old = self.reload.as_ref().map(|reload| &reload.old);
+        for config in std::iter::once(&self.config).chain(old) {
+            if let Err(text) = config.logs.open(owner) {
+                self.say(Level::Emerg, &text);
+            }
         }
         if self.is_daemon {
             take_errors(&self.config);
@@ -263,83 +322,152 @@ impl Master<'_> {
         }
     }
 
-    /// Read the configuration again, and let new workers take over from those of before. If none
-    /// of the new ones gets as far as to serve, the old ones and their configuration stay.
+    /// Read the configuration again, and start its workers. Those of before go on until all of
+    /// the new ones serve.
     fn replace_workers(&mut self, signals: &mut Signals) {
+        self.abandon(
+            "another reload came before all new worker processes served",
+            signals,
+        );
         let Some(old) = self.reload() else {
             return;
         };
-        let before = self.children.len();
-        let started = self.start_workers(signals);
-        if matches!(started, Ok(true)) {
-            self.clear_away(&old);
-            for child in &mut self.children[..before] {
-                child.is_leaving = true;
-                let _ = process::kill(child.pid, signals::QUIT);
-            }
+        self.reload = Some(Reload {
+            old,
+            until: Instant::now() + BEGINNING,
+            lost: Vec::new(),
+        });
+        self.start_workers(signals);
+    }
+    /// End a reload if all of its workers serve, or if its time is up.
+    fn look_at_reload(&mut self, signals: &mut Signals) {
+        let Some(reload) = &self.reload else {
             return;
+        };
+        let mut new = self.children.iter().filter(|child| child.is_new);
+        if new.all(|child| child.is_ready) {
+            self.finish_reload();
+        } else if reload.until <= Instant::now() {
+            self.abandon("a new worker process does not begin to serve", signals);
         }
-        for child in &mut self.children[before..] {
-            child.is_leaving = true;
+    }
+    /// Let the old workers go, and close the sockets that only they had.
+    fn finish_reload(&mut self) {
+        let Some(reload) = self.reload.take() else {
+            return;
+        };
+        self.clear_away(&reload.old);
+        for child in &mut self.children {
+            if !std::mem::take(&mut child.is_new) && !child.is_leaving {
+                child.dismiss(signals::QUIT);
+            }
         }
-        let new = self.change(old);
+    }
+    /// Go back to the old workers and their configuration, if a reload is not over. With some of
+    /// the new workers alone, clients would wait at the sockets of the others.
+    fn abandon(&mut self, why: &str, signals: &mut Signals) {
+        let Some(reload) = self.reload.take() else {
+            return;
+        };
+        for child in &mut self.children {
+            if std::mem::take(&mut child.is_new) {
+                child.dismiss(signals::QUIT);
+            }
+        }
+        let new = self.change(reload.old);
         self.clear_away(&new);
-        let why = started.map_or_else(|error| format!(" ({})", cause(&error)), |_| String::new());
         self.say(
             Level::Alert,
-            &format!("no new worker process serves{why}, going on with the old configuration"),
+            &format!("{why}, going on with the old configuration"),
         );
+        for number in reload.lost {
+            self.start_again(number, signals);
+        }
     }
-    /// Start the workers, and wait until each of them serves or has failed. False means that
-    /// none serves.
-    fn start_workers(&mut self, signals: &mut Signals) -> io::Result<bool> {
+    fn start_workers(&mut self, signals: &mut Signals) {
         self.say(Level::Notice, "start worker processes");
-        // Each worker has an end to write to, and closes it once it has served or failed.
-        let mut ready = Some(io::pipe()?);
+        let mut missing = Vec::new();
         for number in 0..self.config.main.workers() {
-            self.start(number, signals, &mut ready);
+            if self.start(number, signals) {
+                continue;
+            }
+            if self.reload.is_some() {
+                return self.abandon("a new worker process could not be started", signals);
+            }
+            missing.push(number);
         }
-        let mut reports = Vec::new();
-        if let Some((mut reader, writer)) = ready {
-            drop(writer);
-            reader.read_to_end(&mut reports)?;
-        }
-        Ok(!reports.is_empty())
+        missing.into_iter().for_each(|number| self.give_up(number));
     }
-    fn start(&mut self, number: usize, signals: &mut Signals, ready: &mut Ready) {
+    fn start_again(&mut self, number: usize, signals: &mut Signals) {
+        if !self.start(number, signals) {
+            self.give_up(number);
+        }
+    }
+    /// Go on without a worker. No client may wait at a socket that nobody looks after.
+    fn give_up(&self, number: usize) {
+        for listener in &self.config.listeners {
+            listener.give_up(number);
+        }
+        let is_closed = self.config.listeners.iter().all(Listener::is_closed);
+        if !is_closed && self.children.iter().all(|child| child.is_leaving) {
+            self.say(
+                Level::Alert,
+                "no worker process is left, so all addresses are closed",
+            );
+            listen::close(&self.config.listeners);
+        }
+    }
+    /// Start a worker. False means that there can be no more processes.
+    fn start(&mut self, number: usize, signals: &mut Signals) -> bool {
         match shell::fork() {
             Ok(Fork::Parent(pid)) => {
                 self.say(Level::Notice, &format!("start worker process {pid}"));
                 self.children.push(Child {
                     pid,
                     number,
+                    is_ready: false,
+                    is_new: self.reload.is_some(),
                     is_leaving: false,
+                    until: None,
                 });
+                true
             }
-            Ok(Fork::Child) => std::process::exit(self.work(number, signals, ready.take())),
+            Ok(Fork::Child) => std::process::exit(self.work(number, signals)),
             Err(error) => {
                 let text = format!(
                     "fork() failed while spawning \"worker process\" ({})",
                     cause(&error)
                 );
                 self.say(Level::Alert, &text);
+                false
             }
         }
     }
     /// The whole life of a worker, and the code that it ends with.
-    fn work(&mut self, number: usize, signals: &mut Signals, ready: Ready) -> i32 {
+    fn work(&mut self, number: usize, signals: &mut Signals) -> i32 {
         let title = bu_sys::Title::new();
         title.set("nginx: worker process");
+        // A socket stays open for clients as long as any process has it, so this one keeps only
+        // those that it looks after. Nothing that can wait comes before that.
+        if let Some(reload) = self.reload.take() {
+            reload.old.listeners.iter().for_each(Listener::close);
+        }
+        for listener in &self.config.listeners {
+            listener.keep(number);
+        }
         if let Err(text) = self.settle(number) {
             self.say(Level::Emerg, &text);
             return FATAL;
         }
-        let ended =
-            Worker::new(Rc::clone(&self.config), number, Some(title)).and_then(|mut worker| {
-                if let Some((_reader, mut writer)) = ready {
-                    // A master that is gone has no use for it.
-                    let _ = writer.write_all(b"\n");
-                }
+        let ended = self
+            .config
+            .listeners
+            .iter()
+            .try_for_each(Listener::begin)
+            .and_then(|()| Worker::new(Rc::clone(&self.config), number, Some(title)))
+            .and_then(|mut worker| {
+                // A master that is gone has no use for it.
+                let _ = self.reports.1.write_all(&std::process::id().to_ne_bytes());
                 worker.run(signals)
             });
         if let Err(error) = ended {
@@ -431,14 +559,23 @@ impl Master<'_> {
             if child.is_leaving || is_ending {
                 continue;
             }
+            if child.is_new {
+                self.abandon("a new worker process ended", signals);
+                continue;
+            }
+            if let Some(reload) = &mut self.reload {
+                reload.lost.push(child.number);
+                continue;
+            }
             if status.code() == Some(FATAL) {
                 let text = format!(
                     "worker process {pid} exited with fatal code {FATAL} and cannot be respawned"
                 );
                 self.say(Level::Alert, &text);
+                self.give_up(child.number);
                 continue;
             }
-            self.start(child.number, signals, &mut None);
+            self.start_again(child.number, signals);
         }
     }
 
@@ -464,11 +601,16 @@ impl Master<'_> {
         };
         // Whether there is a master was settled when the server started.
         config.main.master = self.config.main.master;
+        let when = match config.main.master {
+            Some(false) => When::Now,
+            _ => When::Later,
+        };
+        let workers = config.main.workers();
         if let Err(text) = listen::open(
             &config.listeners,
             &self.config.listeners,
-            config.main.workers(),
-            false,
+            workers,
+            when,
             &say,
         ) {
             say(Level::Emerg, &text);

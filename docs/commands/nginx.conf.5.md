@@ -11,14 +11,21 @@ Settings of the web server.
 
 ## Examples
 
-A site with pages that a program made, whose addresses have no ending, and with files that never change:
+A site with pages that a program made, whose addresses have no ending, and with files that never change. Wonderland brings no mime.types, so the example has its own types. With Debian's file beside the configuration, include mime.types; can stand in their place:
 
 ```
 user www-data;
 worker_processes auto;
 events {}
 http {
-    include mime.types;
+    types {
+        text/html html;
+        text/css css;
+        text/javascript js;
+        image/svg+xml svg;
+        image/jpeg jpg;
+        font/woff2 woff2;
+    }
     sendfile on;
     tcp_nopush on;
     gzip on;
@@ -104,7 +111,7 @@ These stand at the top of the file.
   Go into the background (default on).
 
 - **`error_log FILE|stderr [LEVEL]`**\
-  Where messages go, also in http, server, and location. LEVEL is debug, info, notice, warn, error (the default), crit, alert, or emerg, and messages below it are left out. It can be there several times. A control character in a message becomes a question mark.
+  Where messages go, also in http, server, and location. LEVEL is debug, info, notice, warn, error (the default), crit, alert, or emerg, and messages below it are left out. It can be there several times. A control character in a message becomes a question mark. In a name or a line that a client sent, a quote becomes \\x22 and a backslash \\x5C, so that a client cannot write other parts of the line.
 
 - **`master_process on|off`**\
   Whether there are workers (default on). Without them, one process does everything, for a system with little room, whatever `worker_processes` says. A reload does not change it.
@@ -147,7 +154,7 @@ These stand in events.
 ## Sites and files
 
 - **`listen ADDRESS[:PORT]|PORT|unix:PATH [WORD ...]`**\
-  In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets. `default_server` makes the server the one that answers for unknown names. The other words are for the address, and stand at one of its listen lines only: `backlog=NUMBER`, bind, deferred, `fastopen=NUMBER`, `ipv6only=on|off` (default on), `rcvbuf=SIZE`, reuseport, `sndbuf=SIZE`, and `so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]`.
+  In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets. `default_server` makes the server the one that answers for unknown names. The other words are for the address, and stand at one of its listen lines only: `backlog=NUMBER`, bind, deferred, `fastopen=NUMBER`, `ipv6only=on|off` (default on), `rcvbuf=SIZE`, reuseport, `sndbuf=SIZE`, and `so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]`. With reuseport, each worker has a socket of its own, and the system shares the clients out.
 
 - **`server_name NAME ...`**\
   In a server: its names. A name can begin or end with a star for one or more parts, .NAME is NAME and \*.NAME, and \~ begins a pattern, whose groups are variables afterwards.
@@ -236,7 +243,7 @@ These stand in events.
   Whether redirects have the scheme and the name (default on), the port (default on), and the first name of the server in place of the one that the client used (default off).
 
 - **`server_tokens on|off|build`**\
-  Whether answers name the version of the server (default on).
+  Whether answers and the pages for errors name the version of the server (default on). It is that of this program, as in nginx/0.1.0 (Wonderland), and not 1.26.3, the version whose behavior it follows. With off, it is nginx alone.
 
 - **`msie_padding on|off`**\
   Make error pages longer than 512 bytes for old browsers (default on).
@@ -331,7 +338,7 @@ These stand in events.
 
 `$remote_addr`, `$binary_remote_addr`, `$remote_port`, `$proxy_add_x_forwarded_for`, `$server_addr`, `$server_port`, `$server_name`, `$connection`, `$connection_requests`, `$connection_time`, and `$pipe` are about the connection.
 
-`$hostname`, `$msec`, `$nginx_version`, `$pid`, `$time_iso8601`, and `$time_local` are about the server.
+`$hostname`, `$msec`, `$nginx_version`, `$pid`, `$time_iso8601`, and `$time_local` are about the server. `$nginx_version` is the version of this program, as in 0.1.0.
 
 The variables of HTTPS, HTTP/2, the PROXY protocol, upstream servers, and saved bodies (`$https`, `$ssl_*`, `$http2`, `$proxy_protocol_*`, `$upstream_*`, and `$request_body`) are known and have no value, so that a `log_format` can have them.
 
@@ -339,15 +346,17 @@ The variables of HTTPS, HTTP/2, the PROXY protocol, upstream servers, and saved 
 
 These are missing, and stop the start:
 
-- HTTPS, HTTP/2, and HTTP/3: `ssl_*`, http2, http3, and the words ssl, http2, quic, and `proxy_protocol` of listen
+- HTTPS, HTTP/2, and HTTP/3: ssl, `ssl_*`, http2, `http2_*`, http3, `http3_*`, `quic_*`, and the words ssl, http2, quic, and `proxy_protocol` of listen
 - proxying and everything that uses it: `proxy_*`, upstream, `fastcgi_*`, `uwsgi_*`, `scgi_*`, `grpc_*`, `memcached_*`, mirror, `auth_request`, and resolver
 - `limit_req`, `limit_conn`, and their zones
 - ssi, `sub_filter`, addition, dav, flv, mp4, slice, `secure_link`, geo, `split_clients`, userid, `valid_referers`, `random_index`, `stub_status`, `real_ip_*`, `image_filter`, xslt, and perl
+- gunzip and `gunzip_buffers`, `empty_gif`, and `modern_browser`, `ancient_browser`, `modern_browser_value`, and `ancient_browser_value`
 - the blocks mail and stream, and `load_module`
 - aio, directio, `disable_symlinks`, `open_file_cache`, `open_log_file_cache`, and `pcre_jit`, except as off, and `accept_mutex`, except as off
-- env, `timer_resolution`, `thread_pool`, `output_buffers`, `postpone_output`, `auth_delay`, `msie_refresh`, and `http2_*`
+- env, `timer_resolution`, `thread_pool`, `worker_aio_requests`, `accept_mutex_delay`, `debug_connection`, `debug_points`, and `ssl_engine`
+- `output_buffers`, `postpone_output`, `subrequest_output_buffer_size`, `connection_pool_size`, `request_pool_size`, `read_ahead`, `send_lowat`, `aio_write`, `directio_alignment`, `open_file_cache_errors`, `open_file_cache_min_uses`, `open_file_cache_valid`, `client_body_in_file_only`, `auth_delay`, and `msie_refresh`
 - logs to syslog: and memory:, and gzip= of `access_log`
-- `charset_map` and `source_charset`
+- `charset_map`, `source_charset`, and `override_charset`
 
 A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_buffer_size`, `client_body_temp_path`, `client_body_in_single_buffer`, and `client_body_timeout`, because no body is kept; `lock_file`, because nothing needs the lock; and `log_subrequest`, because there are no subrequests.
 

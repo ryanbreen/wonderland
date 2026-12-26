@@ -30,4 +30,5 @@ socket. Its goldens come from the reference.
 `cargo test -p nginx` covers what neither shows: the head of a request and its body when
 they arrive in pieces, heads that are wrong or too long, the ranges that a file can give,
 rules for IPv4 and IPv6 addresses, the lines of a password file, the pace of an answer
-under `limit_rate`, and the values of times and sizes.
+under `limit_rate`, the values of times and sizes, quotes of a client in the error log, and
+a reload that has fewer sockets than before.

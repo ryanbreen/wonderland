@@ -1,7 +1,7 @@
 //! What a location has to give: a file, its packed twin, an index, or a list of a folder.
 use crate::{
     conf::*,
-    log::failure,
+    log::{failure, shown},
     request::{encode, Escaped},
     serve::{as_path, is_unsafe, Body, Exchange, Location, Outcome, Piece, Reply},
 };
@@ -80,7 +80,7 @@ pub fn find(x: &mut Exchange) -> Outcome {
         if x.settings().autoindex && reads {
             return listing(x, &file);
         }
-        let shown = String::from_utf8_lossy(&file);
+        let shown = shown(&file);
         x.log(
             Level::Error,
             &format!("directory index of \"{shown}\" is forbidden"),
@@ -108,7 +108,7 @@ pub fn find(x: &mut Exchange) -> Outcome {
         return Outcome::Status(301);
     }
     if !found.is_file() {
-        let shown = String::from_utf8_lossy(&file);
+        let shown = shown(&file);
         x.log(Level::Crit, &format!("\"{shown}\" is not a regular file"));
         return Outcome::Status(404);
     }
@@ -237,7 +237,7 @@ fn index(x: &mut Exchange, folder: &[u8]) -> Option<Outcome> {
             } else {
                 "is not found"
             };
-            let shown = String::from_utf8_lossy(&file);
+            let shown = shown(&file);
             if code != 404 || settings.log_not_found {
                 x.log(
                     level,

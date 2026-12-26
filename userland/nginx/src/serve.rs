@@ -5,7 +5,7 @@ use crate::{
     conf::*,
     content,
     listen::Address,
-    log::{failure, report, Clock},
+    log::{failure, report, shown, Clock},
     pages,
     request::{decode, encode, Escaped, Length, Request},
     value::{Part, Value, Var},
@@ -225,7 +225,6 @@ impl Exchange {
         if !logs.iter().any(|(_, least)| level <= *least) {
             return;
         }
-        let shown = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
         let mut line = format!(
             "{text}, client: {}, server: {}",
             self.link.client(),
@@ -285,7 +284,7 @@ impl Exchange {
     /// Count another URI. False means that there were too many.
     fn turn(&mut self, doing: &str) -> bool {
         if self.turns == 0 {
-            let path = String::from_utf8_lossy(&self.path).into_owned();
+            let path = shown(&self.path);
             let text = format!("rewrite or internal redirection cycle while {doing} \"{path}\"");
             self.log(Level::Error, &text);
             // An error page would only go on with it.
@@ -308,7 +307,7 @@ impl Exchange {
     fn by_name(&mut self, name: &[u8]) -> Outcome {
         let server = self.config.servers[self.server].node;
         let Some(&node) = self.config.nodes[server].named.get(name) else {
-            let name = String::from_utf8_lossy(name);
+            let name = shown(name);
             self.log(
                 Level::Error,
                 &format!("could not find named location \"{name}\""),
@@ -509,26 +508,18 @@ impl Exchange {
         }
     }
     fn rewrite(&mut self, rewrite: &Rewrite) -> Flow {
-        let shown = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
         let logs = self.settings().rewrite_log;
+        let pattern = String::from_utf8_lossy(&rewrite.pattern.text);
         let Some(groups) = rewrite.pattern.captures(&self.path) else {
             self.groups = None;
             if logs {
-                let text = format!(
-                    "\"{}\" does not match \"{}\"",
-                    shown(&rewrite.pattern.text),
-                    shown(&self.path)
-                );
+                let text = format!("\"{pattern}\" does not match \"{}\"", shown(&self.path));
                 self.log(Level::Notice, &text);
             }
             return Flow::On;
         };
         if logs {
-            let text = format!(
-                "\"{}\" matches \"{}\"",
-                shown(&rewrite.pattern.text),
-                shown(&self.path)
-            );
+            let text = format!("\"{pattern}\" matches \"{}\"", shown(&self.path));
             self.log(Level::Notice, &text);
         }
         self.matched(&rewrite.pattern, self.path.clone(), groups);
@@ -665,9 +656,9 @@ impl Exchange {
                 return Some(Err(if is_missing { 403 } else { 500 }));
             }
         };
-        let name = String::from_utf8_lossy(&user).into_owned();
+        let name = shown(&user);
         let Some(stored) = access::stored(&bytes, &user) else {
-            let path = String::from_utf8_lossy(&path);
+            let path = shown(&path);
             self.log(
                 Level::Error,
                 &format!("user \"{name}\" was not found in \"{path}\""),
@@ -777,7 +768,7 @@ impl Exchange {
         climbs(file, &is_own)
     }
     pub fn log_outside(&self, file: &[u8]) {
-        let shown = String::from_utf8_lossy(file);
+        let shown = shown(file);
         self.log(
             Level::Error,
             &format!("\"{shown}\" leads out of its folder"),

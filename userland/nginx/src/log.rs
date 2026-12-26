@@ -44,8 +44,13 @@ impl Default for Files {
 
 /// open() failed, with the number of the error ahead of its text, as every message has it.
 pub fn failure(call: &str, path: &[u8], error: &io::Error) -> String {
-    let path = String::from_utf8_lossy(path);
-    format!("{call} \"{path}\" failed ({})", cause(error))
+    format!("{call} \"{}\" failed ({})", shown(path), cause(error))
+}
+/// Text from outside as it stands between the quotes of a message. It cannot end them, so that
+/// no client writes parts of a line. `report` takes care of control characters.
+pub fn shown(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    text.replace('\\', "\\x5C").replace('"', "\\x22")
 }
 pub fn cause(error: &io::Error) -> String {
     match error.raw_os_error() {
@@ -54,7 +59,8 @@ pub fn cause(error: &io::Error) -> String {
     }
 }
 
-/// The mode of a new file. A server in the background has no umask that would take rights away.
+/// The mode of a new file. A server in the background has no umask that would take rights away,
+/// and one in the foreground has that of whoever started it.
 pub const MODE: u32 = 0o644;
 pub fn open(path: &[u8]) -> io::Result<File> {
     OpenOptions::new()
@@ -218,7 +224,7 @@ pub fn report(
     let connection = connection.map_or(String::new(), |number| format!("*{number} "));
     let time = clock.now().error.clone();
     // A name or a line from a client writes no line of its own.
-    let clean = |byte: char| if byte.is_ascii_control() { '?' } else { byte };
+    let clean = |byte: char| if byte.is_control() { '?' } else { byte };
     let text: String = text.chars().map(clean).collect();
     let line = format!(
         "{time} [{}] {pid}#{pid}: {connection}{text}\n",
@@ -288,4 +294,12 @@ pub fn escape(way: Escape, value: Option<&[u8]>, line: &mut Vec<u8>) {
             }
         }
     }
+}
+
+#[test]
+fn text_of_a_client_stays_between_its_quotes() {
+    assert_eq!(
+        shown("/é\", host: \"b\\".as_bytes()),
+        r"/é\x22, host: \x22b\x5C"
+    );
 }
