@@ -122,9 +122,9 @@ impl System for Host {
     /// unopened, so no file is taken for a clock.
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
     fn pin(&mut self, path: &Path) -> io::Result<Option<(u64, u64)>> {
-        use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
         self.pinned = None;
-        let held = File::options().read(true).custom_flags(bu_sys::OpenFlags::PATH as i32).open(path)?;
+        let held = bu_sys::pin(path)?;
         let meta = held.metadata()?;
         self.pinned = Some(held);
         Ok(meta.file_type().is_char_device().then(|| split(meta.rdev())))
@@ -297,16 +297,17 @@ fn ctime(zone: &Zone, t: i64) -> String {
         .map_or_else(|| format!("{t}\n"), |s| s + "\n")
 }
 
-/// The zone's standard offset west of UTC and its name, as tzset(3) sets
-/// timezone and tzname[0]: of this year's January and July offsets, the
-/// one further west, since daylight time moves clocks east.
+/// The zone's standard offset west of UTC, and the name of its daylight time, or its only
+/// name, as Debian's prints them: tzset(3)'s timezone and tzname[daylight]. Daylight time
+/// is the one of this year's January and July offsets that is further east.
 fn standard(zone: &Zone, now: i64) -> (i64, String) {
     let year = broken_down(&Zone::utc(), false, now)[5];
     let january = utc_seconds(&[0, 0, 12, 1, 0, year, 0, 0, 0]);
     let july = utc_seconds(&[0, 0, 12, 1, 6, year, 0, 0, 0]);
-    let t = if offset(zone, july) < offset(zone, january) { july } else { january };
-    let name = Timestamp::new(t, 0).ok().and_then(|s| zone.format(s, "%Z").ok()).unwrap_or_default();
-    (-offset(zone, t), name)
+    let (winter, summer) = (offset(zone, january), offset(zone, july));
+    let daylight = if summer > winter { july } else { january };
+    let name = Timestamp::new(daylight, 0).ok().and_then(|s| zone.format(s, "%Z").ok()).unwrap_or_default();
+    (-winter.min(summer), name)
 }
 
 /// The --date forms the reference documents: YYYYMMDDhhmmss, a date and
@@ -477,6 +478,9 @@ fn wake(o: &Options, zone: &Zone, now: i64, system: &mut dyn System, out: &mut d
             }
         },
     };
+    // The zone counts for a clock on local time, and for --date, which was read before.
+    let utc = Zone::utc();
+    let zone = if local { zone } else { &utc };
     if o.verbose {
         let _ = writeln!(out, "{}", if local { "Using local time." } else { "Using UTC time." });
     }
@@ -518,7 +522,6 @@ fn wake(o: &Options, zone: &Zone, now: i64, system: &mut dyn System, out: &mut d
     let delta = now - rtc;
     if o.verbose {
         let (west, name) = standard(zone, now);
-        let utc = Zone::utc();
         let _ = write!(
             out,
             "\tdelta   = {delta}\n\ttzone   = {west}\n\ttzname  = {name}\n\

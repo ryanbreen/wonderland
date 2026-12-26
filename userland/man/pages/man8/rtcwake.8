@@ -33,6 +33,9 @@ wake the system or the file is missing. The modes no, on, show, and disable
 do not need it. When the system is awake again, the spent alarm is turned
 off.
 .PP
+Times are shown in UTC for a clock that keeps UTC, and in local time for one that keeps
+that. The time of \-\-date is local time either way.
+.PP
 Whether the clock keeps UTC or local time comes from the third line of the
 adjust file, /etc/adjtime, unless \-u or \-l says. Without the file, rtcwake
 assumes UTC and says so.
@@ -104,6 +107,8 @@ Show the help and exit.
 Show the version and exit.
 .SH EXIT STATUS
 0 on success, 1 on an error, and 127 when off finds no shutdown command.
+.SH LIMITS
+The original also stops show and disable when the clock may not wake the system.
 .SH EXAMPLE
 Set the alarm for an hour from now, without going to sleep.
 .EX

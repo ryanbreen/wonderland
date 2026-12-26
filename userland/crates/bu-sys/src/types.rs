@@ -174,14 +174,22 @@ impl OpenFlags {
     pub const DIRECTORY: u32 = os::fs::O_DIRECTORY;
     pub const NOFOLLOW: u32 = os::fs::O_NOFOLLOW;
     pub const NONBLOCK: u32 = os::fs::O_NONBLOCK;
-    /// open(2) O_PATH: resolve the path and hold the file it names without
-    /// opening the file itself, so a device's driver is not asked to open.
-    #[cfg(any(target_os = "linux", target_os = "breenix"))]
-    pub const PATH: u32 = os::fs::O_PATH;
     /// Without O_CREAT, open(2) gives O_EXCL a meaning only for block
     /// devices: refuse the open while the device is in use (mounted).
     pub const EXCL: u32 = os::fs::O_EXCL;
 }
+
+/// Hold the file that `path` leads to, without opening the file itself: open(2) with O_PATH.
+/// This needs no permission on the file, and no driver sees an open. Never ask
+/// `OpenOptionsExt::custom_flags` for O_PATH: std leaves the bits of the access mode out of
+/// those flags, and musl counts this one among them, because its O_SEARCH is the same bit.
+/// A static program then opens the file for reading.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub fn pin(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let (parent, name) = (None, path);
+    crate::Entry { parent, name }.pin(true, false)
+}
+
 pub struct Access;
 impl Access {
     pub const READ: u32 = os::fs::R_OK;

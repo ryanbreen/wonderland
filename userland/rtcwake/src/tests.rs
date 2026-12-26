@@ -466,9 +466,16 @@ fn a_local_clock_is_read_in_the_local_zone() {
     f.rtc = Ok([0, 0, 15, 22, 11, 126, 2, 355, 0]);
     let (status, out, _) = call(&mut f, &["-m", "no", "-s", "60", "-v"]);
     assert_eq!(status, 0);
-    assert!(out.starts_with("Using local time.\n\tdelta   = 2496\n\ttzone   = 18000\n\ttzname  = EST\n"));
+    assert!(out.starts_with("Using local time.\n\tdelta   = 2496\n\ttzone   = 18000\n\ttzname  = EDT\n"));
     assert!(out.contains("wakeup using /dev/rtc0 at Tue Dec 22 15:01:01 2026\n"));
     assert!(f.calls.contains(&"RTC_WKALM_SET enabled=1 tm=[1, 1, 15, 22, 11, 126, -1, -1, -1]".to_owned()));
+    // With a clock on UTC, the zone counts only for the date that is asked for.
+    let mut f = fake();
+    f.zone = Zone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+    let (status, out, _) = call(&mut f, &["-m", "no", "-u", "-v", "--date", "2026-12-22 16:00:00"]);
+    assert_eq!(status, 0);
+    assert!(out.starts_with("Using UTC time.\n\tdelta   = 2496\n\ttzone   = 0\n\ttzname  = UTC\n"));
+    assert!(out.contains("wakeup using /dev/rtc0 at Tue Dec 22 20:18:24 2026\n"));
 }
 
 #[test]
