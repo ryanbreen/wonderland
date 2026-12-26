@@ -1,11 +1,16 @@
 //! CRC-32 and CRC-64/XZ by carry-less multiplication. Tables reduce the
 //! folded word.
-use super::{crc32_tables, crc64_tables, IEEE_POLY, XZ_POLY};
-use bu_sys::cpu::fold;
+use super::{crc32_tables, crc64_tables, high_tables, IEEE_POLY, XZ_POLY};
+use bu_sys::cpu::{fold, fold_high};
 
 pub fn crc32(state: u32, bytes: &[u8]) -> Option<u32> {
     let (word, rest) = fold::<{ IEEE_POLY as u64 }>(u64::from(state), bytes)?;
     Some(crc32_tables(crc32_tables(0, &word), rest))
+}
+
+pub fn high(state: u32, bytes: &[u8]) -> Option<u32> {
+    let (word, rest) = fold_high::<{ IEEE_POLY as u64 }>(state, bytes)?;
+    Some(high_tables(high_tables(0, &word), rest))
 }
 
 pub fn crc64(state: u64, bytes: &[u8]) -> Option<u64> {
@@ -29,6 +34,11 @@ fn folds_match_the_tables() {
                     assert_eq!(
                         crc32(seed, bytes),
                         Some(crc32_tables(seed, bytes)),
+                        "{start}..{end}"
+                    );
+                    assert_eq!(
+                        high(seed, bytes),
+                        Some(high_tables(seed, bytes)),
                         "{start}..{end}"
                     );
                     folded += 1;

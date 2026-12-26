@@ -6,9 +6,11 @@ mod crc;
 mod md5;
 mod sha;
 mod sha3;
+mod sum;
 pub use md5::Md5;
 pub use sha::hidden;
 pub use sha3::Shake;
+pub use sum::{Bsd, Sysv};
 
 pub trait Digest {
     /// Feed the next bytes. An empty slice has no effect.
@@ -23,6 +25,8 @@ pub trait Digest {
 /// Returns None for an unsupported name or length combination.
 pub fn new(name: &str, bits: Option<usize>) -> Option<Box<dyn Digest>> {
     Some(match (name, bits) {
+        ("bsd", None) => Box::new(Bsd::default()),
+        ("sysv", None) => Box::new(Sysv::default()),
         ("crc", None) => Box::new(crc::Crc::posix()),
         ("crc32b", None) => Box::new(crc::Crc::reflected()),
         ("md5", None) => Box::new(md5::Md5::new()),

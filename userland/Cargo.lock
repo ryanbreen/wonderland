@@ -6673,6 +6673,7 @@ name = "sum"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-hash",
  "bu-io",
  "bu-opt",
  "bu-sys",
