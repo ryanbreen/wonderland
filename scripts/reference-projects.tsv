@@ -136,7 +136,6 @@ note	vigr	Debian 13's changes the system's own files in an editor. Without that 
 note	vipw	Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts.
 apart	logoutd	**shadow-utils 4.13**, as NixOS 23.05 built it
 reader	zip	UnZip
-own	beep	repeat
 own	chvt	switch bad-byte extra chvt-switches chvt-waits chvt-bad-number
 own	deallocvt	release unused busy bad-number
 own	dnsdomainname	refuse

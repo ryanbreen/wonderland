@@ -2848,12 +2848,12 @@ dependencies = [
 name = "column"
 version = "0.1.5"
 dependencies = [
- "bu-case",
  "bu-diag",
  "bu-io",
  "bu-locale",
  "bu-opt",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -3195,7 +3195,7 @@ name = "dos2unix"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
+ "bu-locale",
  "bu-opt",
  "bu-sys",
 ]
@@ -6439,8 +6439,10 @@ dependencies = [
 name = "shred"
 version = "0.1.1"
 dependencies = [
+ "bu-choice",
+ "bu-cipher",
  "bu-diag",
- "bu-human",
+ "bu-intarg",
  "bu-opt",
  "bu-quote",
  "bu-sys",
@@ -6481,10 +6483,13 @@ dependencies = [
 name = "skill"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-holds",
+ "bu-opt",
  "bu-proc",
  "bu-sys",
+ "kill",
 ]
 
 [[package]]
@@ -6627,8 +6632,11 @@ name = "strings"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-elf",
+ "bu-intarg",
  "bu-locale",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
 ]
 

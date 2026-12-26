@@ -1,0 +1,6 @@
+       2       0       0  no_bom    text    d
+       0       1       0  no_bom    text    u
+       0       0       2  no_bom    text    m
+       1       1       0  UTF-16LE  text    wide
+       1       0       0  UTF-8     text    mark
+       1       1       0  no_bom    binary  binary

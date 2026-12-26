@@ -3,22 +3,54 @@
 ts \- prefix each input line with a timestamp
 .SH SYNOPSIS
 .B ts
-[OPTION]... [FORMAT]
+.RB [ \-i | \-s ]
+.RB [ \-m ]
+.RI [ FORMAT ]
+.br
+.B ts \-r
+.RI [ FORMAT ]
 .SH DESCRIPTION
 FORMAT uses strftime conversions. The default is %b %d %H:%M:%S in
 local time, or %H:%M:%S for elapsed time. Use %.S, %.T, or %.s for
 microseconds. The first interval begins at startup.
 .SH OPTIONS
 .TP
+.B \-r
+Add nothing. Replace each date in the input by its age, such as 15m5s ago, or
+by the date in FORMAT. These are found, in any place of a line:
+.RS
+.IP \(bu 2
+Dec 26 10:00:00, as in the log of a system
+.IP \(bu 2
+Sat, 26 Dec 2026 10:00:00 +0100, as in mail, also with the name of a zone, and
+also without the day of the week, the year, or the zone
+.IP \(bu 2
+26/Dec/2026:10:00:00 +0100, as in the log of a web server
+.IP \(bu 2
+Sat Dec 26 10:00, as
+.BR last (1)
+has it
+.IP \(bu 2
+2026-12-26T10:00:00.5Z or 2026-12-26T10:00:00+01:00
+.PP
+A date without a year is in the twelve months up to the end of this one, and
+one without a zone is in local time.
+.RE
+.TP
 .B \-s, \-\-since
 Measure time from startup.
 .TP
 .B \-i, \-\-increment
-Measure time since the preceding line.
+Measure time since the preceding line. With
+.B \-s
+too, this one counts.
 .TP
 .B \-m, \-\-monotonic
 Use the monotonic clock.
 .SH ENVIRONMENT
+.TP
+.B TZ
+The time zone.
 .TP
 .BR LC_ALL ", " LC_TIME ", " LANG
 The first one that is not empty names the locale, and its language is that of
@@ -26,13 +58,38 @@ the names and formats of the time. Under C, POSIX,
 or a locale that is not installed, they are in English.
 .BR locale (1)
 says where the files of a locale are.
-.SH LIMITS
-A letter outside ASCII in a name of a day or month is written as the locale has it. The
-original writes it in ISO 8859\-1, whatever the character set of the locale is.
-.PP
-%% is a percent sign wherever it stands. The original puts microseconds into %%.S.
-.SH EXAMPLE
+.SH EXIT STATUS
+0, 1 for a failure, or 255 for a wrong option.
+.SH EXAMPLES
 Put the time before each line of a build.
 .EX
 make 2>&1 | ts '%H:%M:%S'
 .EE
+.PP
+Say how long ago each line of a log was written.
+.EX
+tail /var/log/syslog | ts -r
+.EE
+.SH LIMITS
+.B \-r
+leaves a time in ISO 8601 with a Z but no fraction as it is, and one with neither
+an offset nor a fraction. The original does too. Dates in other languages than
+English are left as well.
+.PP
+A name of a file after FORMAT is refused. The original reads it, and runs it as
+a command if it ends in a vertical bar.
+.SH NOTES
+A letter outside ASCII in a name of a day or month is written as the locale has it. The
+original writes it in ISO 8859\-1, whatever the character set of the locale is.
+.PP
+%% is a percent sign wherever it stands. The original puts microseconds into %%.S.
+.PP
+These differ from the
+.B \-r
+of the original. A date that is none, such as Feb 30, stays, where the original
+writes the start of 1970. The minutes of +01:30 belong to the offset, and it leaves
+them in the line. A word of three letters after a date is left unless it is a zone
+in capital letters, and one before it, such as ERR, unless it is a day of the week. %.S, %.T, and %.s work.
+.SH SEE ALSO
+.BR date (1),
+.BR strftime (3)

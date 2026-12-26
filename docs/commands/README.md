@@ -202,7 +202,9 @@ Pipe progress.
 ### dos2unix
 
 - [`dos2unix`](dos2unix.md): Convert CRLF endings to newlines
+- [`mac2unix`](dos2unix.md): Convert CRLF endings to newlines
 - [`unix2dos`](unix2dos.md): Convert newlines to CRLF endings
+- [`unix2mac`](unix2dos.md): Convert newlines to CRLF endings
 
 ## Archives and compression
 
@@ -395,7 +397,7 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`col`](col.md): Reorder lines after reverse cursor motion
 - [`colcrt`](colcrt.md): Display text with half-line motion
 - [`colrm`](colrm.md): Remove a range of text columns
-- [`column`](column.md): Arrange text in columns or aligned tables
+- [`column`](column.md): Arrange lines in columns, or line up their fields as a table
 - [`coresched`](coresched.md): Show or change the core scheduling cookie of tasks
 - [`ctrlaltdel`](ctrlaltdel.md): Show or set what Ctrl-Alt-Del does
 - [`delpart`](delpart.md): Tell the kernel to forget a partition
@@ -513,9 +515,9 @@ Processes and memory.
 - [`pmap`](pmap.md): Inspect the memory mappings of processes
 - [`ps`](ps.md): Show a snapshot of processes and threads
 - [`pwdx`](pwdx.md): Show the working directories of running processes
-- [`skill`](skill.md): Signal selected processes
+- [`skill`](skill.md): Send a signal to chosen processes
 - [`slabtop`](slabtop.md): Monitor kernel object caches
-- [`snice`](snice.md): Set the nice value of selected processes
+- [`snice`](snice.md): Change the priority of chosen processes
 - [`sysctl`](sysctl.md): Read or change kernel parameters
 - [`tload`](tload.md): Plot load averages
 - [`top`](top.md): Watch what processes use, and act on them
@@ -808,7 +810,7 @@ Object files and archives.
 - [`ranlib`](ranlib.md): Refresh the symbol index of an archive
 - [`readelf`](readelf.md): Inspect ELF64 objects
 - [`size`](size.md): Measure ELF section sizes
-- [`strings`](strings.md): Locate printable runs in binary input
+- [`strings`](strings.md): Print the printable runs of characters in files
 - [`strip`](strip.md): Remove symbolic or debugging information from ELF files
 
 ### e2fsprogs
@@ -934,7 +936,7 @@ Console locking.
 
 ### beep
 
-- [`beep`](beep.md): Play tones on the PC speaker
+- [`beep`](beep.md): Play tones on the speaker
 
 ### xterm
 

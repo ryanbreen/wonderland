@@ -67,7 +67,7 @@ pub fn int32(arg: &OsStr) -> Result<i32, Bad> {
 /// An unsigned whole number in base 0 of strtoumax(3): `0x` for hexadecimal,
 /// a leading `0` for octal, otherwise decimal. Returns the value and the rest
 /// of the argument after the digits.
-fn unsigned_prefix(text: &[u8]) -> Option<(u128, &[u8])> {
+pub fn unsigned(text: &[u8]) -> Option<(u128, &[u8])> {
     let (radix, body) = match text {
         [b'0', b'x' | b'X', rest @ ..] if rest.first().is_some_and(u8::is_ascii_hexdigit) => {
             (16, rest)
@@ -103,7 +103,7 @@ pub fn size(arg: &OsStr) -> Result<u64, Bad> {
         return Err(Bad::Invalid);
     }
     let text = text.strip_prefix(b"+").unwrap_or(text);
-    let (whole, mut rest) = unsigned_prefix(text).ok_or(Bad::Invalid)?;
+    let (whole, mut rest) = unsigned(text).ok_or(Bad::Invalid)?;
     let mut fraction: Vec<u8> = Vec::new();
     if let Some(after) = rest.strip_prefix(b".") {
         let digits = after.iter().take_while(|b| b.is_ascii_digit()).count();

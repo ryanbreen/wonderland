@@ -2,11 +2,11 @@
 
 # beep
 
-Play tones on the PC speaker.
+Play tones on the speaker.
 
-Compared with **beep 1.4.9**, the version in Debian 13, in 3 of its [4 test cases](../../userland/beep/suite).
+Compared with **beep 1.4.9**, the version in Debian 13, in all of its [4 test cases](../../userland/beep/suite).
 
-**Where it works:** Linux: yes · macOS: only the terminal's bell · FreeBSD: only the terminal's bell · Breenix: only the terminal's bell
+**Where it works:** Linux: yes · macOS: only the terminal's bell · FreeBSD: only the terminal's bell · Breenix: yes, with a sound device
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -45,7 +45,7 @@ tail -f /var/log/auth.log | grep --line-buffered Failed | beep -f 1000 -r 2 -s
 beep [-e DEVICE] [--verbose] [TONE] [-n TONE]...
 ```
 
-Play one or more tones on the speaker inside a PC, to say that something is done or went wrong. Each *TONE* is any of `-f`, `-l`, `-r`, `-d`, `-D`, `-s`, and `-c`, and what it does not name has the usual value. The last use of an option counts.
+Play one or more tones on the speaker of the machine, to say that something is done or went wrong. Each *TONE* is any of `-f`, `-l`, `-r`, `-d`, `-D`, `-s`, and `-c`, and what it does not name has the usual value. The last use of an option counts.
 
 On Linux, beep uses the first of these that it can open and that plays tones:
 
@@ -54,7 +54,9 @@ On Linux, beep uses the first of these that it can open and that plays tones:
 
 If there is none, beep says "Could not open any device", and exits 1. That is what happens on a machine without a speaker, and without pcspkr, unless you are root.
 
-Breenix, macOS, and FreeBSD have no such device. There beep rings the terminal's bell, and the terminal decides how it sounds, if it sounds at all. With `-e` it rings nothing, and fails.
+On Breenix, beep uses `/dev/sound`, which is there on a machine with a sound device that Breenix has a driver for, or else `/dev/tty0`, the console. Both take root, or the user who owns the seat, and play a soft tone.
+
+Where Breenix lets it use neither, and on macOS and FreeBSD, which have no such device, beep rings the terminal's bell, and the terminal decides how it sounds, if it sounds at all. With `-e` it rings nothing, and fails.
 
 ## Options
 
@@ -89,7 +91,7 @@ Lengths, pauses, and counts go up to 300000.
   Start another tone. What came before `-n` does not count for it.
 
 - **`-e`**, **`--device=DEVICE`**\
-  Use this event device or console, and look for no other. Only Linux has one that plays, so on Breenix, macOS, and FreeBSD this is an error, with status 1.
+  Use this event device, console, or sound device of Breenix, and look for no other. macOS and FreeBSD have none that plays, so there this is an error, with status 1.
 
 - **`--verbose`**, **`--debug`**\
   Say which device plays, and what, on standard output.
@@ -102,10 +104,10 @@ Lengths, pauses, and counts go up to 300000.
 
 ## Limits
 
-- The terminal's bell has a pitch of its own, so on Breenix, macOS, and FreeBSD beep checks `-f`, and does nothing else with it.
-- A console plays no tone under 19 Hertz, and takes a lower one for 18.
-- Two beeps at once share one speaker, and the one that ends first silences it.
-- A tone plays on if `kill -KILL` or `kill -STOP` hits beep during it, because no program can act on those. Another `beep` silences it.
+- The terminal's bell has a pitch of its own, so where beep rings that, it checks `-f`, and does nothing else with it.
+- A console and `/dev/sound` play no tone under 19 Hertz, and take a lower one for 18.
+- Two beeps at once share one speaker, and the one that ends first silences it. On `/dev/sound` each has its own tone.
+- A tone plays on if `kill -KILL` or `kill -STOP` hits beep during it, because no program can act on those. Another `beep` silences it. `/dev/sound` falls silent when beep is killed.
 
 ## Environment
 
@@ -118,7 +120,7 @@ Lengths, pauses, and counts go up to 300000.
 
 ## Notes
 
-On Linux, beep does not run with root's rights through `sudo`, or as a setuid program, as the original does not. Give yourself access to the device instead.
+On Linux and Breenix, beep does not run with root's rights through `sudo`, or as a setuid program, as the original does not. Give yourself access to the device instead.
 
 The errors about devices go to standard output, as the original's do. With `-s` and `-c`, the bell goes to standard error, so that the copy is exact.
 

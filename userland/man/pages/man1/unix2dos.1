@@ -2,34 +2,227 @@
 .SH NAME
 unix2dos \- convert newlines to CRLF endings
 .SH SYNOPSIS
-.B unix2dos [OPTION]... [FILE]...
+.B unix2dos
+.RI [ OPTION "]... [" FILE ]...
+.br
+.B unix2dos
+.RI [ OPTION ]...
+.B \-n
+.I INPUT OUTPUT
+\&...
 .SH DESCRIPTION
-Insert a carriage return before bare line feeds. Existing CRLF pairs stay
-paired. With no paths filter standard input. Named files are replaced by
-default and an existing UTF-8 byte order mark is retained.
+Put a carriage return before each line feed that has none. Files are changed in
+place. With no files, convert standard input to standard output. A byte order
+mark is kept.
 .SH OPTIONS
+.SS What is converted
 .TP
-.B \-n, \-o
-With -n supply input and output names in pairs. With -o replace each named
-input.
+.B \-ascii, \-c ascii
+Convert line breaks only. This is the default.
 .TP
-.B \-k, \-q
-Keep file dates or silence routine messages.
+.B \-c, \-\-convmode \fIMODE\fP
+Take the mode by name:
+.BR ascii ", " 7bit ", " iso ", or " mac .
+Capital letters are the same.
 .TP
-.B \-f, \-s
-Force conversion of files containing binary bytes or restore the usual
-check that skips such files.
+.B \-c mac
+Write the line breaks of the first Macintosh, which are carriage returns. A
+carriage return and line feed pair is left alone. Under the name
+.BR unix2mac ,
+the program does this without the option.
 .TP
-.B \-b, \-r, \-m
-Retain, remove or add a UTF-8 byte order mark.
+.B \-e, \-\-add\-eol
+End the last line with a line break if it has none.
+.B \-\-no\-add\-eol
+turns this off.
 .TP
-.B \-l, \-e
-Add a second line break at converted endings or complete a final
-unterminated line.
-.SH EXAMPLE
+.B \-l, \-\-newline
+Write two line breaks for each one converted.
+.TP
+.B \-f, \-\-force
+Convert files that hold control characters too, which are skipped as binary
+files otherwise. Tab, form feed, and line breaks are no sign of a binary file.
+.B \-s
+or
+.B \-\-safe
+turns this off.
+.TP
+.B \-iso, \-c iso
+Convert characters between code page 437 and ISO 8859-1 as well. A character
+that the other set lacks becomes a period.
+.TP
+.B \-1252, \-437, \-850, \-860, \-863, \-865
+The same with that code page.
+.TP
+.B \-7, \-c 7bit
+Turn each byte from 128 on into a space.
+.SS Unicode
+A byte order mark shows that a file is UTF-8, UTF-16, or GB18030. Its
+characters are never taken for those of a code page. A file of UTF-16 becomes
+UTF-8.
+.TP
+.B \-b, \-\-keep\-bom
+Keep a byte order mark. This is the default. A file that is read with
+.B \-ul
+or
+.B \-ub
+gets one if it has none.
+.TP
+.B \-r, \-\-remove\-bom
+Remove a byte order mark, and turn off
+.BR \-m .
+.TP
+.B \-m, \-\-add\-bom
+Start the result with a byte order mark.
+.TP
+.B \-u, \-\-keep\-utf16
+Write UTF-16 as UTF-16, in the same byte order.
+.TP
+.B \-ul, \-\-assume\-utf16le
+Read a file without a mark as UTF-16 with the low byte first.
+.TP
+.B \-ub, \-\-assume\-utf16be
+Read a file without a mark as UTF-16 with the high byte first.
+.SS Files
+.TP
+.B \-n, \-\-newfile
+Take the names after this in pairs, an input and the new file to write.
+.TP
+.B \-o, \-\-oldfile
+Convert each file in place. This is the default.
+.TP
+.B \-O, \-\-to\-stdout
+Write to standard output, and leave the files alone.
+.TP
+.B \-k, \-\-keepdate
+Give the result the times of its input.
+.TP
+.B \-S, \-\-skip\-symlink
+Leave symbolic links alone, and do not write to one with
+.BR \-n .
+This is the default.
+.TP
+.B \-F, \-\-follow\-symlink
+Convert the file that a symbolic link names.
+.TP
+.B \-R, \-\-replace\-symlink
+Replace the link by the converted file, and leave the other file alone.
+.TP
+.B \-\-allow\-chown
+Convert a file even when its new copy cannot have the same owner and group.
+.B \-\-no\-allow\-chown
+is the default, which leaves such a file alone.
+.SS Reports
+.TP
+.B \-i, \-\-info\fR[=\fIFLAGS\fR]\fP
+Convert nothing. Print a line for each file: how many line breaks of DOS, Unix,
+and Mac it has, its byte order mark, whether it is text or binary, and its name.
+The flags choose columns:
+.B d
+for DOS,
+.B u
+for Unix,
+.B m
+for Mac,
+.B b
+for the mark,
+.B t
+for text or binary, and
+.B e
+for the end of the last line. With
+.B c
+only the files that a conversion would change are printed, and with no column but
+their name. With
+.B h
+the columns have titles, with
+.B p
+a name is printed without its folder, and with
+.B 0
+a line ends with a zero byte. Short flags follow the letter, as in
+.BR \-ic .
+.TP
+.B \-v, \-\-verbose
+Say how many line breaks were converted, what mark was read or written, and what
+encoding
+.B \-ul
+or
+.B \-ub
+assumes.
+.TP
+.B \-q, \-\-quiet
+Print no messages. A file that does not exist is then no failure.
+.TP
+.B \-L, \-\-license
+Print the license.
+.TP
+.B \-h, \-\-help
+Print the options.
+.TP
+.B \-V, \-\-version
+Print the version.
+.SH EXIT STATUS
+0 if every file was converted or skipped, and all of the output was taken.
+Otherwise it is the number of the system error of the last file that failed, such as 2 for a missing file, or 1.
+.SH EXAMPLES
 Write a copy with the line ends of Windows, and leave the original alone.
 .EX
 unix2dos -n report.lf report.txt
 .EE
+.PP
+Show the line breaks of two files.
+.EX
+unix2dos -ih report.lf report.txt
+.EE
+.SH NOTES
+Options hold for the files after them. All arguments are checked before the
+first file is changed.
+.PP
+A converted file is written beside the old one, and takes its place when it is
+whole. Another hard link to the old file keeps the old text.
+.PP
+This differs from dos2unix 7.5.2:
+.IP \(bu 2
+UTF-16 that ends in the middle of a character is an error, and its file stays as
+it was. The original drops the rest without a word. With
+.BR \-u ,
+both keep half of a pair of surrogates.
+.IP \(bu 2
+With
+.B \-i
+nothing is written, with
+.B \-n
+too. The original converts such a pair, and replaces the second file.
+.IP \(bu 2
+With
+.B \-n
+the last name without a partner is an error, and a folder or a device is no new
+file. The original does nothing in the first case, and leaves a temporary file in
+the second.
+.IP \(bu 2
+A new file never gets the set-user-ID and set-group-ID bits of its input.
+.IP \(bu 2
+Text that cannot be written to standard output is an error, also when nobody reads
+it any more. Its status is 1, and not the number of the system error.
+.IP \(bu 2
+A file that cannot be reached, read, or converted is an error with
+.B \-q
+too, and text on standard output that ends at a binary symbol is one always. The
+original exits with 0 for most of these.
+.IP \(bu 2
+Bad UTF-16 on standard input ends with status 1, not 0.
+.IP \(bu 2
+UTF-16 becomes UTF-8 in every locale. The original writes the character set of
+the locale, and fails where that lacks a character.
+.IP \(bu 2
+One-letter options may be joined, as in
+.BR \-kq .
+.IP \(bu 2
+Two carriage returns and a line feed stay as they are. The original adds a third.
+.IP \(bu 2
+With
+.B \-863
+the characters that the code page lacks become periods. The original writes the
+bytes that they have in other code pages.
 .SH SEE ALSO
-dos2unix(1)
+.BR dos2unix (1),
+.BR iconv (1)

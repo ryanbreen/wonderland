@@ -1,0 +1,8 @@
+ID  PARENT  NAME
+1   0       root
+2   1       ├─kid
+3   2       │ └─grandkid
+4   1       └─other
+5   5       self
+6   7       a
+7   6       └─b

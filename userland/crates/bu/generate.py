@@ -19,7 +19,7 @@ chown chgrp chmod
 chvt fgconsole
 cksum b2sum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum
 cp install mv
-dos2unix unix2dos
+dos2unix unix2dos mac2unix unix2mac
 grep egrep fgrep
 gzip gunzip uncompress zcat
 hexdump hd
@@ -66,7 +66,7 @@ PUBLIC = {"c++filt", "mkfs.minix", "fsck.minix", "mkfs.fat", "mkfs.vfat", "mkfs.
 OUTSIDE = {"battery", "fixtured"}
 # Names a package answers under besides its own, read from argv[0] by the package.
 NAMES = {"linux32": "setarch", "linux64": "setarch", "uname26": "setarch", "i386": "setarch",
-         "x86_64": "setarch"}
+         "x86_64": "setarch", "mac2unix": "dos2unix", "unix2mac": "unix2dos"}
 
 
 def row(name, families):

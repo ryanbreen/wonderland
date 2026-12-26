@@ -48,6 +48,12 @@
         "bogus"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "list", "argv": ["--list"], "source": "gnu"},
+    {"id": "table", "argv": ["-L"], "source": "gnu"},
+    {"id": "ask-and-list", "argv": ["-i", "-n", "-c", "nosuchname"], "source": "gnu"},
+    {"id": "accepted-options", "argv": ["+21", "-f", "-w", "-n", "--ns", "1", "--nslist", "uts", "-c", "nosuchname"], "source": "gnu"},
+    {"id": "tell", "argv": ["-30", "-v", "-c", "nosuchname"], "source": "gnu"},
+    {"id": "unknown-terminal-matches-nothing", "argv": ["-n", "-t", "nosuchtty", "-p", "{pid}"], "env": {"BTEST_PROCESS": "alive"}, "source": "manual"}
   ]
 }

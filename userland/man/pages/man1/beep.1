@@ -1,6 +1,6 @@
 .TH BEEP 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-beep \- play tones on the PC speaker
+beep \- play tones on the speaker
 .SH SYNOPSIS
 .B beep
 .RB [ \-e
@@ -10,7 +10,7 @@ beep \- play tones on the PC speaker
 .RB [ \-n
 .IR TONE ]...
 .SH DESCRIPTION
-Play one or more tones on the speaker inside a PC, to say that something is done or went
+Play one or more tones on the speaker of the machine, to say that something is done or went
 wrong. Each
 .I TONE
 is any of
@@ -27,8 +27,12 @@ module is loaded. Its permissions decide who may beep.
 If there is none, beep says "Could not open any device", and exits 1. That is what
 happens on a machine without a speaker, and without pcspkr, unless you are root.
 .PP
-Breenix, macOS, and FreeBSD have no such device. There beep rings the terminal's bell, and
-the terminal decides how it sounds, if it sounds at all. With
+On Breenix, beep uses /dev/sound, which is there on a machine with a sound device that
+Breenix has a driver for, or else /dev/tty0, the console. Both take root, or the user who
+owns the seat, and play a soft tone.
+.PP
+Where Breenix lets it use neither, and on macOS and FreeBSD, which have no such device, beep
+rings the terminal's bell, and the terminal decides how it sounds, if it sounds at all. With
 .B \-e
 it rings nothing, and fails.
 .SH OPTIONS
@@ -65,8 +69,8 @@ Start another tone. What came before
 does not count for it.
 .TP
 .BR \-e ", " \-\-device= \fIDEVICE\fR
-Use this event device or console, and look for no other. Only Linux has one that plays,
-so on Breenix, macOS, and FreeBSD this is an error, with status 1.
+Use this event device, console, or sound device of Breenix, and look for no other. macOS
+and FreeBSD have none that plays, so there this is an error, with status 1.
 .TP
 .BR \-\-verbose ", " \-\-debug
 Say which device plays, and what, on standard output.
@@ -106,13 +110,14 @@ tail -f /var/log/auth.log | grep --line-buffered Failed | beep -f 1000 -r 2 -s
 .EE
 .SH LIMITS
 .IP \(bu 2
-The terminal's bell has a pitch of its own, so on Breenix, macOS, and FreeBSD beep checks
+The terminal's bell has a pitch of its own, so where beep rings that, it checks
 .BR \-f ,
 and does nothing else with it.
 .IP \(bu 2
-A console plays no tone under 19 Hertz, and takes a lower one for 18.
+A console and /dev/sound play no tone under 19 Hertz, and take a lower one for 18.
 .IP \(bu 2
-Two beeps at once share one speaker, and the one that ends first silences it.
+Two beeps at once share one speaker, and the one that ends first silences it. On
+/dev/sound each has its own tone.
 .IP \(bu 2
 A tone plays on if
 .B "kill \-KILL"
@@ -120,9 +125,9 @@ or
 .B "kill \-STOP"
 hits beep during it, because no program can act on those. Another
 .B beep
-silences it.
+silences it. /dev/sound falls silent when beep is killed.
 .SH NOTES
-On Linux, beep does not run with root's rights through
+On Linux and Breenix, beep does not run with root's rights through
 .BR sudo ,
 or as a setuid program, as the original does not. Give yourself access to the device
 instead.
