@@ -53,7 +53,7 @@ Each *FONT* is a file, or the name of one in `/usr/share/consolefonts`, such as 
 
 With no *FONT* and nothing to save, map, or reset, setfont loads the font called default in that folder, or else default8x16.
 
-A PSF file, of either version, says which characters its glyphs are for, and setfont loads that Unicode map with it. A file without a header has 256 glyphs, 8 pixels wide, with one byte for each row; it leaves the map in use as it is. A code page file, 9780 bytes long, has the same 256 glyphs with 8, 14, and 16 rows, and `-8`, `-14`, or `-16` says which to load. A font is up to 64 pixels wide and 128 high.
+A PSF file, of either version, says which characters its glyphs are for, and setfont loads that Unicode map with it. If it has no such table, setfont empties the map in use, as the original does, and Linux's console shows characters outside ASCII as question marks. Give such a font a map with `-u`, or keep the one in use with `-u none`. A file without a header has 256 glyphs, 8 pixels wide, with one byte for each row; it leaves the map in use as it is. A code page file, 9780 bytes long, has the same 256 glyphs with 8, 14, and 16 rows, and `-8`, `-14`, or `-16` says which to load. A font is up to 64 pixels wide and 128 high.
 
 Saving comes first, then the screen map, the font, and the Unicode map. Loading takes root.
 
@@ -62,7 +62,7 @@ Saving comes first, then the screen map, the font, and the Unicode map. Loading 
 Each option is a word of its own. `-fv` is not `-f -v`, and `-om` is not `-o m`.
 
 - **`-o`**, **`--output-font=FILE`**\
-  Save the font in use to *FILE*. It is written as PSF version 1 if it is 8 pixels wide, up to 32 high, and has 256 or 512 glyphs, and as version 2 if not.
+  Save the font in use to *FILE*. It is written as PSF version 1 if it is 8 pixels wide, up to 32 high, and has 256 or 512 glyphs, and as version 2 if not. It has no Unicode map, so use `-O` for a font to load again later.
 
 - **`-O`**, **`--output-fullfont=FILE`**\
   The same, with the Unicode map.
@@ -92,7 +92,7 @@ Each option is a word of its own. `-fv` is not `-f -v`, and `-om` is not `-o m`.
   Load the *MAP* of `-u` even if it is empty.
 
 - **`-R`**, **`--reset`**\
-  Load the font that the kernel has built in, with a map for its characters. It takes no *FONT*.
+  Load the font that the kernel has built in, with a map for its characters. `-u none` leaves the map in use here too. `-R` takes no *FONT*.
 
 - **`-C`**, **`--console=DEVICE`**\
   Use this console. Without it, setfont uses standard input, the terminal it runs on, or the console that is shown, whichever is a console first.

@@ -25,7 +25,13 @@ and nothing to save, map, or reset, setfont loads the font called default in
 that folder, or else default8x16.
 .PP
 A PSF file, of either version, says which characters its glyphs are for, and
-setfont loads that Unicode map with it. A file without a header has 256 glyphs,
+setfont loads that Unicode map with it. If it has no such table, setfont empties
+the map in use, as the original does, and Linux's console shows characters outside
+ASCII as question marks. Give such a font a map with
+.BR \-u ,
+or keep the one in use with
+.BR "\-u none" .
+A file without a header has 256 glyphs,
 8 pixels wide, with one byte for each row; it leaves the map in use as it is. A
 code page file, 9780 bytes long, has the same 256 glyphs with 8, 14, and 16 rows,
 and
@@ -51,7 +57,9 @@ is not
 Save the font in use to
 .IR FILE .
 It is written as PSF version 1 if it is 8 pixels wide, up to 32 high, and has 256
-or 512 glyphs, and as version 2 if not.
+or 512 glyphs, and as version 2 if not. It has no Unicode map, so use
+.B \-O
+for a font to load again later.
 .TP
 .BR \-O ", " \-\-output\-fullfont= \fIFILE\fR
 The same, with the Unicode map.
@@ -108,7 +116,10 @@ of
 even if it is empty.
 .TP
 .BR \-R ", " \-\-reset
-Load the font that the kernel has built in, with a map for its characters. It
+Load the font that the kernel has built in, with a map for its characters.
+.B \-u none
+leaves the map in use here too.
+.B \-R
 takes no
 .IR FONT .
 .TP

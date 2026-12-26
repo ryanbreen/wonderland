@@ -234,7 +234,8 @@ impl Work {
             })?;
         }
         if self.reset {
-            reset(screen, report)?;
+            let keep = self.unicode_map.as_deref() == Some(OsStr::new("none"));
+            reset(screen, keep, report)?;
         } else if self.default_font() {
             let path = default(self.size).ok_or_else(|| {
                 report.say(format_args!("Unable to find file: default"));
@@ -387,7 +388,8 @@ impl Work {
             REFUSED
         })?;
         // A font without a header says nothing of its characters, so the map
-        // in use stays.
+        // in use stays. A PSF font without a table empties it, as with kbd's
+        // setfont.
         if font.table.is_none() || self.unicode_map.is_some() {
             return Ok(());
         }
@@ -473,13 +475,17 @@ const PAGE_437: &str = "\0☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕
 ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐\
 └┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}";
 
-/// Load the kernel's own font, and a map for it. The kernel leaves the map of
-/// the last font in place, which is wrong for this one.
-fn reset(screen: &File, report: &mut Report<'_>) -> Result<(), u8> {
+/// Load the kernel's own font, and a map for it unless the one in use is to
+/// stay. The kernel leaves the map of the last font in place, which is wrong
+/// for this one.
+fn reset(screen: &File, keep: bool, report: &mut Report<'_>) -> Result<(), u8> {
     console::set_default_font(screen).map_err(|e| {
         report.refused("KDFONTOP", &e);
         REFUSED
     })?;
+    if keep {
+        return Ok(());
+    }
     let characters = PAGE_437.chars().zip(0u16..).skip(1);
     let pairs: Vec<[u16; 2]> = characters.map(|(c, i)| [c as u16, i]).collect();
     map(screen, &pairs, report)
