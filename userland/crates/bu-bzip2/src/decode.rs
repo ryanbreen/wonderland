@@ -220,7 +220,8 @@ impl<T: Row> Task for Symbols<'_, '_, T> {
         for &index in selectors {
             let table = &tables[usize::from(index)];
             let first = last.len;
-            // `more` is false when the block ends in the group.
+            // `more` is false when the block ends in the group. A damaged group is charged for
+            // what was done before the damage.
             let (symbols, bytes, more) = match bits.input.buffer().first_chunk() {
                 Some(window) => {
                     // Oldest bit on top.
@@ -229,19 +230,21 @@ impl<T: Row> Task for Symbols<'_, '_, T> {
                         left: bits.left,
                         next: 0,
                     };
-                    let (symbols, more) = last.group(table, &mut held, window)?;
-                    // Give whole bytes back. Fewer than eight bits stay.
-                    let bytes = held.next - held.left as usize / 8;
-                    bits.left = held.left % 8;
+                    let (symbols, more) = last.group(table, &mut held, window);
+                    // Give whole bytes back, but not those that were taken before this group:
+                    // up to 16 bits may be left of them, and the group may be one short code.
+                    let back = (held.left as usize / 8).min(held.next);
+                    let bytes = held.next - back;
+                    bits.left = held.left - 8 * back as u32;
                     bits.bits = held.bits.unbounded_shr(64 - bits.left);
                     (symbols, bytes, more)
                 }
                 None => {
-                    let (mut symbols, mut more) = (0, true);
-                    while more && symbols < GROUP {
+                    let (mut symbols, mut more) = (0, Ok(true));
+                    while matches!(more, Ok(true)) && symbols < GROUP {
                         symbols += 1;
                         let mut top = last.front.top();
-                        more = last.push(&mut top, table.read(bits)?)?;
+                        more = table.read(bits).and_then(|s| last.push(&mut top, s));
                         last.front.put(top);
                     }
                     (symbols, 0, more)
@@ -249,7 +252,7 @@ impl<T: Row> Task for Symbols<'_, '_, T> {
             };
             bits.input.consume(bytes);
             bits.meter.charge(bytes + symbols + last.len - first)?;
-            if !more {
+            if !more? {
                 let (len, mut firsts, mut sum) = (last.len, last.seen, 0);
                 for first in &mut firsts {
                     (*first, sum) = (sum, sum + *first);
@@ -336,13 +339,14 @@ impl<T: Row, F: Front> Last<'_, T, F> {
     }
 
     /// Take a whole group, whose bits are all in `window`, or what the block still has of it.
+    /// Returns the number of symbols, and false at the end of the block.
     #[inline(always)]
     fn group(
         &mut self,
         table: &Table,
         held: &mut Held,
         window: &[u8; WINDOW],
-    ) -> Result<(usize, bool)> {
+    ) -> (usize, Result<bool>) {
         let mut top = self.front.top();
         for pair in 0..GROUP / 2 {
             // 56 bits are enough for two symbols.
@@ -355,17 +359,21 @@ impl<T: Row, F: Front> Last<'_, T, F> {
                 let (symbol, len) = if entry != 0 {
                     (usize::from(entry >> 5), u32::from(entry & 31))
                 } else {
-                    table.long(held.bits)?
+                    match table.long(held.bits) {
+                        Ok(found) => found,
+                        Err(e) => return (2 * pair + i, Err(e)),
+                    }
                 };
                 held.bits <<= len & 31;
                 held.left -= len;
-                if !self.push(&mut top, symbol)? {
-                    return Ok((2 * pair + i, false));
+                match self.push(&mut top, symbol) {
+                    Ok(true) => {}
+                    end => return (2 * pair + i, end),
                 }
             }
         }
         self.front.put(top);
-        Ok((GROUP, true))
+        (GROUP, Ok(true))
     }
 }
 
