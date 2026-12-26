@@ -10,9 +10,10 @@
 use super::{
     code::{Op, ERRNO},
     modules::reason,
+    streams::{Lost, Stream},
     value::Value,
     vm::Vm,
-    ByteSlice, OsStr, OsStrExt, Res,
+    ByteSlice, Flow, OsStr, OsStrExt, Res,
 };
 use bu_sys::ScratchFile;
 use std::{
@@ -62,8 +63,8 @@ struct Edit {
     folder: PathBuf,
     new: ScratchFile,
     file: File,
-    /// Where standard output went before.
-    stdout: OwnedFd,
+    /// Where standard output went before, and its buffer.
+    stdout: (OwnedFd, Stream),
 }
 
 fn path(name: &[u8]) -> &Path {
@@ -122,6 +123,11 @@ impl Edits {
         kept.push(id);
         Ok(())
     }
+}
+
+/// A file never gets its name back with a part missing, whatever PROCINFO says.
+fn cut_short(lost: Lost) -> Res<()> {
+    Err(Flow::Fail(Box::new(crate::Failure::Write(lost.text))))
 }
 
 impl Vm {
@@ -198,7 +204,7 @@ impl Vm {
         if !matches!(self.edits.started, Some((i, _)) if i == index) {
             return Ok(());
         }
-        self.streams.flush_standard().map_err(|(_, e)| e)?;
+        self.streams.flush_standard().map_or(Ok(()), cut_short)?;
         let edit = self.edits.active.as_ref();
         if edit.is_some_and(|e| e.file.metadata().is_ok_and(|m| m.len() == 0)) {
             self.drop_edit();
@@ -210,7 +216,7 @@ impl Vm {
     pub(super) fn drop_edit(&mut self) {
         self.edits.started = None;
         if let Some(edit) = self.edits.active.take() {
-            let _ = self.streams.restore(&edit.stdout);
+            let _ = self.streams.restore(edit.stdout);
         }
     }
 
@@ -286,8 +292,12 @@ impl Vm {
             self.warn("inplace::end: in-place editing not active");
             return Ok(Value::Num(0.));
         };
-        self.streams.restore(&edit.stdout)?;
-        self.streams.flush_files()?;
+        self.streams
+            .restore(edit.stdout)?
+            .map_or(Ok(()), cut_short)?;
+        for (path, lost) in self.streams.flush_files() {
+            self.unwritten(lost.by("flush to", &path))?;
+        }
         let shown = name.diagnostic();
         let file = edit.folder.join(path(name));
         let before = identity(&file).ok().and_then(|id| self.edits.kept.get(&id));

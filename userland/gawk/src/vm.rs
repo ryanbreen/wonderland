@@ -12,7 +12,7 @@ use super::{
     lint::Once,
     modules, parser, pattern,
     record::{Record, Span, Splitter},
-    streams::{nameless, standard, Environment, Lost, Separator, Streams, DEFAULTS},
+    streams::{nameless, standard, Environment, Kind, Lost, Separator, Streams, DEFAULTS},
     syntax,
     table::{Key, Look, Table},
     units,
@@ -50,6 +50,8 @@ const BUDGET: usize = 512 << 20;
 pub(super) enum Place {
     Global(usize),
     Special(u32),
+    /// NR, FNR, or NF as an element of SYMTAB, which can be read and not be changed.
+    Counted(u32),
     Local(usize),
     Field(usize),
     Item(Array, Value),
@@ -881,7 +883,7 @@ impl Vm {
     pub(super) fn describe(&self, place: &Place) -> String {
         match place {
             Place::Global(slot) => self.names[*slot].clone(),
-            Place::Special(slot) => SPECIAL[*slot as usize].to_owned(),
+            Place::Special(slot) | Place::Counted(slot) => SPECIAL[*slot as usize].to_owned(),
             Place::Local(at) => {
                 let name = self.local_name(at - self.base);
                 let origins = self.stack[*at].array().map(|array| self.origins(&array));
@@ -1045,6 +1047,32 @@ impl Vm {
         self.pop().array().unwrap_or_default()
     }
 
+    /// The array in the element KEY of ARRAY, which is to lose an element, or nothing.
+    fn found(&self, array: &Array, key: &Value) -> Res<Value> {
+        let hold;
+        let look = look!(self, key, hold);
+        let inner = array.borrow().get(look).cloned();
+        match inner {
+            Some(inner @ Arr(_)) => Ok(inner),
+            Some(_) => {
+                let name = self.describe(&Place::Item(array.clone(), key.clone()));
+                Err(self.scalar_misused("", &name))
+            }
+            None => {
+                if self.lint {
+                    self.not_there(array, key)?;
+                }
+                Ok(Unset)
+            }
+        }
+    }
+    #[cold]
+    fn not_there(&self, array: &Array, key: &Value) -> Res<()> {
+        let (name, key) = (self.array_name(array), key.plain());
+        let key = key.diagnostic();
+        self.remark(&format!("delete: index `{key}' not in array `{name}'"))
+    }
+
     /// The slot of the variable that the text on the stack names.
     fn symbol(&mut self, assigned: bool) -> Res<usize> {
         let id = self.pop();
@@ -1078,13 +1106,16 @@ impl Vm {
                 let key = self.pop();
                 Place::Item(self.pop_array(), key)
             }
-            Target::Symbol => Place::of(self.symbol(true)?),
+            Target::Symbol => match Place::of(self.symbol(true)?) {
+                Place::Special(slot @ (NR | FNR | NF)) => Place::Counted(slot),
+                place => place,
+            },
         })
     }
     pub(super) fn read(&mut self, place: &Place) -> Res<Value> {
         match place {
             Place::Global(slot) => self.global(*slot),
-            Place::Special(slot) => self.special(*slot),
+            Place::Special(slot) | Place::Counted(slot) => self.special(*slot),
             Place::Local(at) => self.local(*at),
             Place::Field(i) => self.field(*i),
             Place::Item(array, key) => {
@@ -1108,6 +1139,7 @@ impl Vm {
                 self.globals[slot] = v.kept();
             }
             Place::Special(slot) => self.set_special(slot, v)?,
+            Place::Counted(_) => {}
             Place::Local(at) => {
                 if matches!(self.stack[at], Arr(_) | Pending(_)) {
                     if self.stack[at].array().is_some() {
@@ -1827,6 +1859,14 @@ impl Vm {
                     };
                     self.stack.push(Arr(inner));
                 }
+                Op::SubArrayFound => {
+                    let key = self.pop();
+                    let inner = match self.pop().array() {
+                        Some(array) => self.found(&array, &key)?,
+                        None => Unset,
+                    };
+                    self.stack.push(inner);
+                }
                 Op::SymbolArray => {
                     let slot = self.symbol(false)?;
                     let a = self.global_array(slot)?;
@@ -2170,15 +2210,20 @@ impl Vm {
                     self.stack.push(Num(n as f64));
                 }
                 Op::Delete(target) => {
+                    let base = self.stack.len().checked_sub(2);
+                    if let (Target::Item, Some(base)) = (target, base) {
+                        if self.stack[base].array().is_none() {
+                            self.stack.truncate(base);
+                            continue;
+                        }
+                    }
                     let Place::Item(array, key) = self.place(target)? else {
                         unreachable!()
                     };
                     let hold;
                     let look = look!(self, key, hold);
                     if self.lint && array.borrow().get(look).is_none() {
-                        let (name, key) = (self.array_name(&array), key.plain());
-                        let key = key.diagnostic();
-                        self.remark(&format!("delete: index `{key}' not in array `{name}'"))?;
+                        self.not_there(&array, &key)?;
                     }
                     array.borrow_mut().remove(look);
                 }
@@ -2377,7 +2422,7 @@ impl Vm {
     fn output(&mut self, dest: Dest, path: Option<Value>, data: &[u8]) -> Res<()> {
         let Some(path) = path else {
             let printed = self.streams.print(data, b"");
-            return printed.or_else(|e| self.unwritten(b"", e));
+            return printed.or_else(|lost| self.unwritten(lost));
         };
         if self.cfg.sandbox {
             return Err("redirection not allowed in sandbox mode".into());
@@ -2395,17 +2440,15 @@ impl Vm {
         if self.lint {
             self.redirected(&name, &path, Ok(dest))?;
         }
-        let Err((lost, failure)) = self.streams.output(dest, &path, data) else {
-            return Ok(());
-        };
-        if !lost.is_empty() {
-            return self.unwritten(&lost, failure);
+        if dest == Dest::Pipe && !self.streams.is_open(Kind::PipeOutput, &path) {
+            // What was printed comes before what the command prints.
+            let path = path.to_vec();
+            self.flush_all()?;
+            let printed = self.streams.output(dest, &path, data);
+            return printed.or_else(|lost| self.unwritten(lost));
         }
-        // Standard output could not be written before the command was started.
-        let path = path.to_vec();
-        self.unflushed(vec![(lost, failure)])?;
-        let output = self.streams.output(dest, &path, data);
-        output.or_else(|(path, e)| self.unwritten(&path, e))
+        let printed = self.streams.output(dest, &path, data);
+        printed.or_else(|lost| self.unwritten(lost))
     }
     /// PROCINFO, where the program can say how gawk is to work.
     pub(super) fn settings(&self) -> Option<&Array> {
@@ -2432,33 +2475,37 @@ impl Vm {
                 path => own(path),
             }
     }
-    /// Go on after each flush that failed, with a warning, if PROCINFO says so.
-    pub(super) fn unflushed(&mut self, lost: Vec<Lost>) -> Res<()> {
-        for (path, e) in lost {
-            let why = match &e {
-                Flow::Fail(e) => e.text().rsplit(": ").next().unwrap_or_default().to_owned(),
-                _ => String::new(),
-            };
-            self.unwritten(&path, e)?;
-            self.warn(&match standard(&path) {
-                true => format!("error writing standard output: {why}"),
-                false => format!("file flush of `{}' failed: {why}", path.diagnostic()),
-            });
+    /// Write out all that was printed. Whether some was lost, which a warning has told then.
+    pub(super) fn flush_all(&mut self) -> Res<bool> {
+        let mut any = self.flush_standard()?;
+        for (path, mut lost) in self.streams.flush_files() {
+            let text = format!("file flush of `{}' failed: {}", path.diagnostic(), lost.why);
+            lost.text.clone_from(&text);
+            self.unwritten(lost)?;
+            self.warn(&text);
+            any = true;
         }
-        Ok(())
+        Ok(any)
     }
-    /// Go on after a failed output if PROCINFO says so for PATH, and keep the reason.
+    /// The same for standard output.
+    pub(super) fn flush_standard(&mut self) -> Res<bool> {
+        let Some(lost) = self.streams.flush_standard() else {
+            return Ok(false);
+        };
+        let text = format!("error writing standard output: {}", lost.why);
+        self.unwritten(lost)?;
+        self.warn(&text);
+        Ok(true)
+    }
+    /// Go on after LOST output if PROCINFO says so for each name that it was printed under, and
+    /// keep the reason.
     #[cold]
-    pub(super) fn unwritten(&mut self, path: &[u8], failure: Flow) -> Res<()> {
-        match failure {
-            Flow::Fail(e) if self.nonfatal(path) => {
-                // The reason comes last, after what was tried.
-                let why = e.text().rsplit(": ").next().unwrap_or_default().to_owned();
-                self.failed(&why);
-                Ok(())
-            }
-            failure => Err(failure),
+    pub(super) fn unwritten(&mut self, lost: Lost) -> Res<()> {
+        if lost.names.iter().all(|path| self.nonfatal(path)) {
+            self.failed(&lost.why);
+            return Ok(());
         }
+        Err(Flow::Fail(Box::new(crate::Failure::Write(lost.text))))
     }
 
     /// The subscripts of ARRAY in ORDER.

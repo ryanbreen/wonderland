@@ -9,7 +9,7 @@ use super::{
 };
 use bu_regex::find_byte;
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     ffi::OsString,
     fs::{File, OpenOptions},
     io::{self, BufRead, BufReader, IsTerminal, Read, Write},
@@ -39,10 +39,15 @@ fn terminal() -> bool {
 /// The open descriptor that a name such as /dev/fd/3 stands for. Another open
 /// of the name would start at the beginning of the file and could empty it.
 fn descriptor(path: &[u8]) -> Option<File> {
+    bu_sys::shell::duplicate_number(numbered(path)?)
+        .ok()
+        .map(File::from)
+}
+/// The number in a name such as /dev/fd/3.
+fn numbered(path: &[u8]) -> Option<i32> {
     let digits = path.strip_prefix(b"/dev/fd/")?;
     let digits = digits.iter().all(u8::is_ascii_digit).then_some(digits)?;
-    let n = std::str::from_utf8(digits).ok()?.parse().ok()?;
-    bu_sys::shell::duplicate_number(n).ok().map(File::from)
+    std::str::from_utf8(digits).ok()?.parse().ok()
 }
 
 /// Input from a descriptor that others may read too: the main input, a getline
@@ -422,7 +427,7 @@ impl Environment {
 pub(super) struct Streams {
     open: Vec<Channel>,
     /// In a cell for a warning, which can come where nothing else may change.
-    stdout: Cell<Option<Box<dyn Write>>>,
+    stdout: RefCell<Stream>,
     pub(super) environ: Environment,
 }
 #[derive(Clone, Copy, PartialEq, PartialOrd, Eq, Ord)]
@@ -434,6 +439,13 @@ pub(super) enum Kind {
     Coprocess,
 }
 impl Kind {
+    pub(super) fn of(dest: Dest) -> Self {
+        match dest {
+            Dest::Pipe => Self::PipeOutput,
+            Dest::Coprocess => Self::Coprocess,
+            _ => Self::Output,
+        }
+    }
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Input | Self::Output => "file",
@@ -452,11 +464,182 @@ impl Kind {
         }
     }
 }
-/// Output that was lost: what it was for, or nothing for standard output, and the error.
-pub(super) type Lost = (Vec<u8>, Flow);
+/// Output that did not reach its file.
+#[derive(Clone)]
+pub(super) struct Lost {
+    /// What the program called the file when it printed that, or nothing for standard output.
+    pub(super) names: Vec<Vec<u8>>,
+    pub(super) why: String,
+    /// What to say if this ends the program.
+    pub(super) text: String,
+}
+impl Lost {
+    /// Output to PATH, which could not be opened, or is closed.
+    fn refused(path: &[u8], text: String) -> Self {
+        // The reason comes last, after what was tried.
+        let why = text.rsplit(": ").next().unwrap_or_default().to_owned();
+        let names = vec![path.to_vec()];
+        Self { names, why, text }
+    }
+    /// The same, found by ACTION on what the program calls PATH here.
+    pub(super) fn by(mut self, action: &str, path: &[u8]) -> Self {
+        let name = match path {
+            b"" => "standard output".into(),
+            path => path.diagnostic().to_string(),
+        };
+        self.text = format!("{action} \"{name}\" failed: {}", self.why);
+        self
+    }
+}
+
+/// Output to one open file, whatever names lead to it. What a write or a flush loses is kept
+/// here until the program has told of it, and no later success makes up for it.
+pub(super) struct Stream {
+    sink: Box<dyn Write>,
+    held: Vec<u8>,
+    /// How much is held before it is written.
+    room: usize,
+    /// Each line is written at once.
+    lines: bool,
+    /// Whether a pipe that nobody reads ends the program.
+    standard: bool,
+    /// The names under which what is held was printed.
+    names: Vec<Vec<u8>>,
+    lost: Option<Lost>,
+}
+impl Default for Stream {
+    fn default() -> Self {
+        let mode = std::env::var("_STDBUF_O").ok();
+        let (sink, room): (Box<dyn Write>, _) = match &mode {
+            // Its own buffer is written when a line ends, and before input is read.
+            None if terminal() => (Box::new(io::stdout()), 0),
+            None => (Box::new(bu_sys::Stdout), Self::ROOM),
+            Some(size) => {
+                let size = size.parse().ok().filter(|&n| n <= isize::MAX as usize);
+                (Box::new(bu_sys::Stdout), size.unwrap_or(Self::ROOM))
+            }
+        };
+        let mut stream = Self::new(sink, room);
+        stream.lines = mode.as_deref() == Some("L");
+        stream.standard = true;
+        stream
+    }
+}
+impl Stream {
+    const ROOM: usize = 8192;
+    fn new(sink: Box<dyn Write>, room: usize) -> Self {
+        Self {
+            sink,
+            held: Vec::new(),
+            room,
+            lines: false,
+            standard: false,
+            names: Vec::new(),
+            lost: None,
+        }
+    }
+    fn file(file: File) -> Self {
+        Self::new(Box::new(file), Self::ROOM)
+    }
+    /// Print DATA, for which the program used NAME.
+    #[inline]
+    fn write(&mut self, name: &[u8], data: &[u8]) -> Result<(), Lost> {
+        if data.len() < self.room - self.held.len() && !self.lines {
+            if self.names.last().is_none_or(|last| last != name) {
+                self.note(name, data);
+            }
+            self.held.extend_from_slice(data);
+            return Ok(());
+        }
+        self.write_now(name, data)
+    }
+    /// Remember that DATA was printed under NAME, if there is any.
+    #[cold]
+    fn note(&mut self, name: &[u8], data: &[u8]) {
+        if !data.is_empty() && !self.names.iter().any(|n| n == name) {
+            self.names.push(name.to_vec());
+            self.held.reserve(self.room - self.held.len());
+        }
+    }
+    #[inline(never)]
+    fn write_now(&mut self, name: &[u8], data: &[u8]) -> Result<(), Lost> {
+        let ended = self.lines && data.contains(&b'\n');
+        let mut sent = Ok(());
+        if data.len() >= self.room - self.held.len() {
+            sent = self.send();
+            if sent.is_ok() {
+                self.names.clear();
+            }
+        }
+        self.note(name, data);
+        if sent.is_ok() {
+            if data.len() < self.room {
+                self.held.extend_from_slice(data);
+                if ended {
+                    sent = self.send();
+                }
+            } else {
+                sent = self.sink.write_all(data);
+            }
+        }
+        match sent {
+            Ok(()) => Ok(()),
+            Err(e) => Err(self.keep(e).clone().by("print to", name)),
+        }
+    }
+    /// Write what is held. Nothing of it is held any more, also if that fails.
+    fn send(&mut self) -> io::Result<()> {
+        let sent = self.sink.write_all(&self.held);
+        self.held.clear();
+        sent
+    }
+    /// Keep what an error lost with what was lost before.
+    #[cold]
+    fn keep(&mut self, e: io::Error) -> &Lost {
+        let why = || bu_diag::file_error(&outlived(e, self.standard)).to_string();
+        let lost = self.lost.get_or_insert_with(|| Lost {
+            names: Vec::new(),
+            why: why(),
+            text: String::new(),
+        });
+        for name in self.names.drain(..) {
+            if !lost.names.contains(&name) {
+                lost.names.push(name);
+            }
+        }
+        lost
+    }
+    /// Write what is held. What fails is kept.
+    fn flush(&mut self) {
+        match self.send().and_then(|()| self.sink.flush()) {
+            Ok(()) => self.names.clear(),
+            Err(e) => {
+                self.keep(e);
+            }
+        }
+    }
+    /// Write what is held, and give all that was lost, to be told of now.
+    fn flushed(&mut self) -> Option<Lost> {
+        self.flush();
+        self.lost.take()
+    }
+    /// The same for what was printed under NAME, which is not used any more. What was lost
+    /// under other names stays.
+    fn closed(&mut self, name: &[u8]) -> Option<Lost> {
+        self.flush();
+        let lost = self.lost.as_mut()?;
+        let i = lost.names.iter().position(|n| n == name)?;
+        let mut own = lost.clone();
+        own.names = vec![lost.names.remove(i)];
+        if lost.names.is_empty() {
+            self.lost = None;
+        }
+        Some(own.by("flush to", name))
+    }
+}
 /// Whether PATH stands for standard output.
 pub(super) fn standard(path: &[u8]) -> bool {
-    matches!(path, b"" | b"-" | b"/dev/stdout" | b"/dev/fd/1")
+    matches!(path, b"" | b"-" | b"/dev/stdout") || numbered(path) == Some(1)
 }
 struct Channel {
     kind: Kind,
@@ -464,7 +647,9 @@ struct Channel {
     append: bool,
     path: Vec<u8>,
     input: Option<Reader>,
-    output: Option<Box<dyn Write>>,
+    output: Option<Stream>,
+    /// What is printed here goes to standard output.
+    shared: bool,
     child: Option<Child>,
 }
 /// The error of a redirection with no name behind OPERATOR.
@@ -484,18 +669,6 @@ fn shell(cmd: &[u8], environ: &Environment) -> Command {
     sh.arg0("sh").arg("-c").arg(OsStr::from_bytes(cmd));
     environ.apply(&mut sh);
     sh
-}
-/// Output that did not reach PATH, or standard output if that is empty.
-fn unwritten<'a>(action: &'a str, path: &'a [u8]) -> impl Fn(io::Error) -> Flow + 'a {
-    move |e| {
-        let name = match path {
-            b"" => "standard output".into(),
-            path => path.diagnostic().to_string(),
-        };
-        let why = bu_diag::file_error(&outlived(e, path.is_empty()));
-        let text = format!("{action} \"{name}\" failed: {why}");
-        Flow::Fail(Box::new(crate::Failure::Write(text)))
-    }
 }
 /// The error of an output. Nobody reads standard output any more if it was a pipe, and that
 /// ends the program as it does others. The commands of the program are no reason to.
@@ -521,6 +694,7 @@ impl Channel {
             path: path.to_owned(),
             input: None,
             output: None,
+            shared: kind == Kind::Output && standard(path),
             child: None,
         };
         match kind {
@@ -528,10 +702,12 @@ impl Channel {
             Kind::Input => channel.input = Some(Reader::open(path)?),
             Kind::Output => {
                 channel.output = Some(match path {
-                    // Track close() by path, but share the ordinary stdout writer.
-                    path if standard(path) => return Ok(channel),
-                    b"/dev/stderr" | b"/dev/fd/2" => Box::new(io::stderr()),
-                    _ => Box::new(io::BufWriter::new(match descriptor(path) {
+                    // It is known by its name, but has no buffer of its own.
+                    _ if channel.shared => return Ok(channel),
+                    _ if path == b"/dev/stderr" || numbered(path) == Some(2) => {
+                        Stream::new(Box::new(io::stderr()), 0)
+                    }
+                    _ => Stream::file(match descriptor(path) {
                         Some(file) => file,
                         None => OpenOptions::new()
                             .create(true)
@@ -539,7 +715,7 @@ impl Channel {
                             .append(append)
                             .truncate(!append)
                             .open(OsStr::from_bytes(path))?,
-                    })),
+                    }),
                 });
             }
             _ => {
@@ -555,42 +731,27 @@ impl Channel {
                     channel.input = Some(Reader::new(Box::new(BufReader::new(input))))
                 }
                 if let Some(output) = child.stdin.take() {
-                    channel.output = Some(Box::new(output))
+                    channel.output = Some(Stream::new(Box::new(output), 0))
                 }
                 channel.child = Some(child);
             }
         }
         Ok(channel)
     }
-    /// Whether what is printed here goes to standard output.
-    fn shared(&self) -> bool {
-        self.kind == Kind::Output && standard(&self.path)
-    }
-    fn close(&mut self, direction: &[u8]) -> Res<i32> {
+    /// Close it, or one DIRECTION of a coprocess. What was lost comes with the status.
+    fn close(&mut self, direction: &[u8]) -> Res<(i32, Option<Lost>)> {
         if direction != b"to" {
             self.input.take();
         }
-        let result = if direction != b"from" {
-            self.output.take().map(|mut writer| writer.flush())
-        } else {
-            None
-        };
-        let status = if self.input.is_none() && self.output.is_none() {
-            self.child
-                .take()
-                .map(|mut child| child.wait())
-                .transpose()?
-                .map_or(0, ended)
-        } else {
-            0
-        };
-        match result.transpose() {
-            Err(e) if self.kind != Kind::Input => Err(unwritten("flush to", &self.path)(e)),
-            result => {
-                result?;
-                Ok(status)
-            }
-        }
+        let output = (direction != b"from").then(|| self.output.take());
+        let lost = output
+            .flatten()
+            .and_then(|mut out| out.flushed())
+            .map(|lost| lost.by("flush to", &self.path));
+        let over = self.input.is_none() && self.output.is_none();
+        let child = over.then(|| self.child.take()).flatten();
+        let status = child.map(|mut child| child.wait()).transpose()?;
+        Ok((status.map_or(0, ended), lost))
     }
 }
 
@@ -627,169 +788,111 @@ impl Streams {
             .as_mut()
             .ok_or_else(|| "input end already closed".into())
     }
-    /// Write DATA to PATH. If standard output has to be written first and cannot be, nothing is
-    /// done yet, and the error is that of standard output.
+    /// Print DATA to PATH.
     pub(super) fn output(&mut self, dest: Dest, path: &[u8], data: &[u8]) -> Result<(), Lost> {
-        let kind = match dest {
-            Dest::Pipe => Kind::PipeOutput,
-            Dest::Coprocess => Kind::Coprocess,
-            _ => Kind::Output,
-        };
-        if kind != Kind::Output && !self.is_open(kind, path) {
-            self.flush_standard()?;
+        let kind = Kind::of(dest);
+        let channel = self.channel(kind, path, dest == Dest::Append);
+        let c = channel.map_err(|e| {
+            let why = match e {
+                Flow::Fail(e) => e.text().to_owned(),
+                _ => String::new(),
+            };
+            let text = match kind {
+                Kind::Coprocess => format!(
+                    "cannot open two way pipe `{}' for input/output: {why}",
+                    path.diagnostic()
+                ),
+                _ => why,
+            };
+            Lost::refused(path, text)
+        })?;
+        match &mut c.output {
+            Some(out) => out.write(path, data),
+            None if c.shared => self.print(data, path),
+            None => Err(Lost::refused(path, "output end already closed".into())),
         }
-        self.write(kind, path, dest == Dest::Append, data)
-            .map_err(|e| (path.to_vec(), e))
-    }
-    fn write(&mut self, kind: Kind, path: &[u8], append: bool, data: &[u8]) -> Res<()> {
-        let c = match self.channel(kind, path, append) {
-            Err(Flow::Fail(e)) if kind == Kind::Coprocess => {
-                let (path, why) = (path.diagnostic(), e.text());
-                let text = "cannot open two way pipe";
-                return Err(format!("{text} `{path}' for input/output: {why}").into());
-            }
-            channel => channel?,
-        };
-
-        if let Some(out) = &mut c.output {
-            out.write_all(data).map_err(unwritten("print to", path))?;
-            return Ok(());
-        }
-        if kind != Kind::Output {
-            return Err("output end already closed".into());
-        }
-        self.print(data, path)
     }
     /// Write to standard output, which the program called PATH if it did. It is the last to be
     /// closed at the end, so that the output of pipes comes first.
     #[inline]
-    pub(super) fn print(&mut self, data: &[u8], path: &[u8]) -> Res<()> {
-        self.stdout
-            .get_mut()
-            .get_or_insert_with(|| {
-                if terminal() && std::env::var_os("_STDBUF_O").is_none() {
-                    Box::new(io::stdout())
-                } else {
-                    Box::new(bu_io::Output::stdout(bu_sys::Stdout))
-                }
-            })
-            .write_all(data)
-            .map_err(|e| unwritten("print to", path)(outlived(e, true)))
+    pub(super) fn print(&mut self, data: &[u8], path: &[u8]) -> Result<(), Lost> {
+        self.stdout.get_mut().write(path, data)
     }
-    /// Send standard output to FILE, and return where it went before.
-    pub(super) fn redirect(&mut self, file: &File) -> Res<OwnedFd> {
-        self.flush_standard().map_err(|(_, e)| e)?;
+    /// Send standard output to FILE. Return where it went before, and its buffer, with what was
+    /// lost of it.
+    pub(super) fn redirect(&mut self, file: &File) -> Res<(OwnedFd, Stream)> {
+        self.settle();
         let before = io::stdout().as_fd().try_clone_to_owned()?;
-        bu_sys::launch::redirect(file, 1)?;
         // Write to the file itself, because standard output may have been closed.
-        self.stdout
-            .set(Some(Box::new(io::BufWriter::new(file.try_clone()?))));
-        Ok(before)
+        let new = Stream::file(file.try_clone()?);
+        bu_sys::launch::redirect(file, 1)?;
+        Ok((before, self.stdout.replace(new)))
     }
-    /// Send standard output to where it went BEFORE.
-    pub(super) fn restore(&mut self, before: &OwnedFd) -> Res<()> {
-        let flushed = self.flush_standard();
-        // Bytes that could not be written must not go there instead.
-        self.stdout.set(None);
-        bu_sys::launch::redirect(before, 1)?;
-        flushed.map_err(|(_, e)| e)
+    /// Send standard output to where it went BEFORE, and return what was lost since.
+    pub(super) fn restore(&mut self, (before, stream): (OwnedFd, Stream)) -> Res<Option<Lost>> {
+        let lost = self.stdout.replace(stream).flushed();
+        bu_sys::launch::redirect(&before, 1)?;
+        Ok(lost.map(|lost| lost.by("flush to", b"")))
     }
-    /// Close PATH. The status is -1 if it is not open, and if output for it was lost.
-    pub(super) fn close(&mut self, path: &[u8], direction: &[u8]) -> Res<(i32, Vec<Lost>)> {
-        if !matches!(direction, b"" | b"to" | b"from") {
-            return Err("close: expected to or from".into());
+    /// Close what was opened last of what PATH is open as. The status is -1 if that is nothing,
+    /// and if output for it was lost.
+    pub(super) fn close(&mut self, path: &[u8], direction: &[u8]) -> Res<(i32, Option<Lost>)> {
+        let Some(i) = self.open.iter().rposition(|c| c.path == path) else {
+            return Ok((-1, None));
+        };
+        if self.open[i].child.is_some() {
+            // What was printed comes before what the command prints at its end.
+            self.settle();
         }
-        // Explicit close publishes a heading before a child emits its results.
-        let mut lost = Vec::new();
-        let child = |c: &Channel| c.path == path && c.child.is_some();
-        if self.open.iter().any(child) {
-            lost.extend(self.flush_standard().err());
+        let c = &mut self.open[i];
+        let direction = match c.kind {
+            Kind::Coprocess => direction,
+            _ => b"",
+        };
+        let closed = c.close(direction);
+        let shared = c.shared;
+        if c.input.is_none() && c.output.is_none() {
+            self.open.remove(i);
         }
-        let mut status = -1;
-        let mut i = 0;
-        while i < self.open.len() {
-            let c = &mut self.open[i];
-            if c.path == path {
-                let shared = c.shared();
-                let mut closed = c.close(match c.kind {
-                    Kind::Coprocess => direction,
-                    _ => b"",
-                });
-                // It is not open any more, also if that failed.
-                let over = c.input.is_none() && c.output.is_none();
-                if shared {
-                    closed = self.close_shared(path).map(|()| 0);
-                }
-                status = closed.unwrap_or_else(|e| {
-                    lost.push((path.to_vec(), e));
-                    -1
-                });
-                if over {
-                    self.open.remove(i);
-                    continue;
-                }
-            }
-            i += 1;
+        let (status, mut lost) = closed?;
+        if shared {
+            lost = self.stdout.get_mut().closed(path);
         }
-        Ok((status, lost))
+        Ok((if lost.is_some() { -1 } else { status }, lost))
     }
-    /// Write out what was printed to PATH, a name for standard output that was closed.
-    fn close_shared(&mut self, path: &[u8]) -> Res<()> {
-        self.flush_stdout().map_err(unwritten("flush to", path))
-    }
-    /// Write out what was printed. What fails is held on, and the next flush tells of it.
+    /// Write out what was printed to standard output. What is lost is told of later.
     pub(super) fn settle(&self) {
-        let mut stdout = self.stdout.take();
-        if let Some(out) = &mut stdout {
-            let _ = out.flush();
-        }
-        self.stdout.set(stdout);
+        self.stdout.borrow_mut().flush();
     }
-    /// Write out what was printed. What cannot be written is given up, so that it is told of once.
-    fn flush_stdout(&mut self) -> io::Result<()> {
-        let flushed = self.stdout.get_mut().as_mut().map_or(Ok(()), |o| o.flush());
-        if flushed.is_err() {
-            self.stdout.set(None);
-        }
-        flushed.map_err(|e| outlived(e, true))
+    /// Write out what was printed to standard output, and give what was lost.
+    pub(super) fn flush_standard(&mut self) -> Option<Lost> {
+        let mut lost = self.stdout.get_mut().flushed()?;
+        lost.text = format!("fflush: cannot flush standard output: {}", lost.why);
+        Some(lost)
     }
-    pub(super) fn flush_standard(&mut self) -> Result<(), Lost> {
-        self.flush_stdout().map_err(|e| {
-            let why = bu_diag::file_error(&e);
-            let text = format!("fflush: cannot flush standard output: {why}");
-            (
-                Vec::new(),
-                Flow::Fail(Box::new(crate::Failure::Write(text))),
-            )
-        })
+    /// Write out what was printed to files and commands, and give what was lost with its name.
+    pub(super) fn flush_files(&mut self) -> Vec<(Vec<u8>, Lost)> {
+        let flush = |c: &mut Channel| Some((c.path.clone(), c.output.as_mut()?.flushed()?));
+        self.open.iter_mut().filter_map(flush).collect()
     }
-    /// Write out what was printed to PATH, or to all if it is empty. The status is -1 if there is
-    /// no such output, and if some was lost.
-    pub(super) fn flush(&mut self, path: &[u8]) -> (i32, Vec<Lost>) {
-        let mut lost = Vec::new();
-        let shared = self.open.iter().any(|c| c.path == path && c.shared());
-        let mut found = shared
-            || path.is_empty()
-            || matches!(path, b"/dev/stdout" | b"/dev/fd/1" | b"/dev/stderr");
-        if found {
-            let own = if shared { path.to_vec() } else { Vec::new() };
-            lost.extend(self.flush_standard().err().map(|(_, e)| (own, e)));
-            let _ = io::stderr().flush();
+    /// Write out what was printed to PATH. There is no such output if this gives nothing, and
+    /// something was lost if it gives that.
+    pub(super) fn flush(&mut self, path: &[u8]) -> Option<Option<Lost>> {
+        let mut found = None;
+        for c in self.open.iter_mut().filter(|c| c.path == path) {
+            let out = match &mut c.output {
+                Some(out) => out,
+                None if c.shared => self.stdout.get_mut(),
+                None => continue,
+            };
+            let lost = out.flushed().map(|mut lost| {
+                let name = path.diagnostic();
+                lost.text = format!("fflush: cannot flush file `{name}': {}", lost.why);
+                lost
+            });
+            found = Some(found.flatten().or(lost));
         }
-        for c in &mut self.open {
-            if path.is_empty() || c.path == path {
-                if let Some(out) = &mut c.output {
-                    if let Err(e) = out.flush() {
-                        let (path, why) = (c.path.diagnostic(), bu_diag::file_error(&e));
-                        let text = format!("fflush: cannot flush file `{path}': {why}");
-                        let e = Flow::Fail(Box::new(crate::Failure::Write(text)));
-                        lost.push((c.path.clone(), e));
-                    }
-                    found = true
-                }
-            }
-        }
-        (if found && lost.is_empty() { 0 } else { -1 }, lost)
+        found
     }
     /// What else PATH is open as, from the last on, until it is found as KIND. That itself is
     /// among them if it was opened to be written in the other way.
@@ -808,37 +911,28 @@ impl Streams {
     pub(super) fn is_open(&self, kind: Kind, path: &[u8]) -> bool {
         self.open.iter().any(|c| c.kind == kind && c.path == path)
     }
-    /// The kind of the first that PATH is open as.
+    /// The kind of the last that PATH is open as.
     pub(super) fn kind(&self, path: &[u8]) -> Option<Kind> {
-        self.open.iter().find(|c| c.path == path).map(|c| c.kind)
+        self.open.iter().rfind(|c| c.path == path).map(|c| c.kind)
     }
     /// Close what was opened last of what is still open.
-    pub(super) fn close_last(&mut self) -> Option<(Kind, Vec<u8>, Res<i32>)> {
+    #[allow(clippy::type_complexity)]
+    pub(super) fn close_last(&mut self) -> Option<(Kind, Vec<u8>, Res<(i32, Option<Lost>)>)> {
         let mut c = self.open.pop()?;
-        let status = if c.shared() {
-            self.close_shared(&c.path).map(|()| 0)
-        } else {
-            c.close(b"")
-        };
-        Some((c.kind, c.path, status))
+        let mut closed = c.close(b"");
+        if c.shared {
+            closed = Ok((0, self.stdout.get_mut().closed(&c.path)));
+        }
+        Some((c.kind, c.path, closed))
     }
     /// What PATH is, if it is open only to read from it.
     pub(super) fn reading(&self, path: &[u8]) -> Option<&'static str> {
-        let channel = self.open.iter().find(|c| c.path == path)?;
+        let channel = self.open.iter().rfind(|c| c.path == path)?;
         match channel.kind {
             Kind::Input => Some("file"),
             Kind::PipeInput => Some("pipe"),
             _ => None,
         }
-    }
-    /// Write out what was printed to files.
-    pub(super) fn flush_files(&mut self) -> Res<()> {
-        for c in self.open.iter_mut().filter(|c| c.kind == Kind::Output) {
-            if let Some(out) = &mut c.output {
-                out.flush().map_err(unwritten("flush to", &c.path))?;
-            }
-        }
-        Ok(())
     }
     pub(super) fn system(&mut self, cmd: &[u8]) -> Res<i32> {
         if cmd.is_empty() {
@@ -846,8 +940,11 @@ impl Streams {
         }
         Ok(ended(shell(cmd, &self.environ).status()?))
     }
+    /// Write out the rest of standard output, and tell of all that was lost and not told yet.
     pub(super) fn finish(&mut self) -> Res<()> {
-        self.flush_stdout()
-            .map_err(|e| Flow::Fail(Box::new(crate::Failure::Stdout(bu_diag::file_error(&e)))))
+        match self.stdout.get_mut().flushed() {
+            Some(lost) => Err(Flow::Fail(Box::new(crate::Failure::Stdout(lost.why)))),
+            None => Ok(()),
+        }
     }
 }

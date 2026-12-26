@@ -1,0 +1,11 @@
+{prog}: cmd. line:1: warning: multidimensional arrays are a gawk extension
+{prog}: cmd. line:1: warning: multidimensional arrays are a gawk extension
+{prog}: cmd. line:1: warning: multidimensional arrays are a gawk extension
+{prog}: cmd. line:1: warning: multidimensional arrays are a gawk extension
+{prog}: cmd. line:1: warning: multidimensional arrays are a gawk extension
+{prog}: cmd. line:1: warning: delete: index `1' not in array `a'
+{prog}: cmd. line:1: warning: reference to uninitialized element `a["1"]'
+{prog}: cmd. line:1: warning: reference to uninitialized element `a["1"]["1"]'
+{prog}: cmd. line:1: warning: delete: index `2' not in array `a["1"]'
+{prog}: cmd. line:1: warning: delete: index `2' not in array `a'
+{prog}: cmd. line:1: warning: `length(array)' is a gawk extension

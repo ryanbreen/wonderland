@@ -142,6 +142,15 @@ fn lost_output_belongs_to_its_file() {
     assert_eq!(vm.get("why").plain().to_vec(), b"Bad file descriptor");
     // It was opened anew, and did not go to standard output.
     assert_eq!(vm.get("second").num(), -1.);
+    // Open to be read as well, it is closed last opened first, and the input has no say in the
+    // output. The original gives 0 for both.
+    let source = format!(
+        r#"BEGIN {{ PROCINFO["NONFATAL"]; f = "{path}"
+        print "x" > f; getline x < f; input = close(f); output = close(f) }}"#
+    );
+    let vm = execute(&source, Default::default());
+    assert_eq!(vm.get("input").num(), 0.);
+    assert_eq!(vm.get("output").num(), -1.);
 }
 
 #[test]

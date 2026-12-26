@@ -12,8 +12,9 @@ use bu_num::{Context, Round};
 use std::{borrow::Cow, io::Write, rc::Rc};
 use Value::*;
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 enum Size {
+    #[default]
     None,
     Fixed(usize),
     /// An argument, by its position or the next one, and where the format
@@ -27,6 +28,8 @@ struct Spec {
     width: Size,
     precision: Size,
     position: Option<usize>,
+    /// Widths that another one follows. Each still takes its value.
+    unused: Vec<Size>,
     kind: u8,
     /// Nothing but the kind is given.
     bare: bool,
@@ -38,6 +41,11 @@ struct Spec {
 enum Piece {
     Text(Vec<u8>),
     Spec(Spec),
+    /// A directive that is text, or %. Its sizes still take their values, and its position
+    /// has to be there.
+    Idle(Vec<Size>, Option<usize>),
+    /// The format is wrong from here on.
+    Wrong(&'static str),
 }
 
 #[derive(Debug, Default)]
@@ -54,23 +62,24 @@ const SIZES: &str = "hlLzjt";
 
 const LIMIT: usize = 1_000_000;
 
+const DOLLAR: &str = "`$' is not permitted in awk formats";
+const COUNT: &str = "must use `count$' on all formats or none";
+/// The same at a star after a position, in the words of the original.
+const COUNT_TWICE: &str = "fatal: must use `count$' on all formats or none";
+
 /// The position that a `$` ends, which awk's own formats, as opposed to
 /// gawk's, must not have.
 fn positional(input: &mut &str, traditional: bool) -> Res<Option<usize>> {
     let rest = input.trim_start_matches(|c: char| c.is_ascii_digit());
-    if let Some(tail) = rest.strip_prefix('$') {
-        if traditional {
-            return Err("`$' is not permitted in awk formats".into());
-        }
-        let n = match &input[..input.len() - rest.len()] {
-            "" => 0,
-            digits => digits.parse().unwrap_or(usize::MAX),
-        };
-        *input = tail;
-        Ok(Some(n))
-    } else {
-        Ok(None)
+    let Some(tail) = rest.strip_prefix('$') else {
+        return Ok(None);
+    };
+    if traditional {
+        return Err(DOLLAR.into());
     }
+    let n = input[..input.len() - rest.len()].parse();
+    *input = tail;
+    Ok(Some(n.unwrap_or(usize::MAX)))
 }
 
 /// Read a size from INPUT, the end of a format of LEN bytes. POSITIONS says
@@ -120,7 +129,8 @@ impl Format {
                 idle = false;
                 continue;
             }
-            let position = positional(&mut input, traditional)?;
+            let mut position = None;
+            let (mut unused, mut wrong) = (Vec::new(), None);
             let len = fmt.len();
             let (mut flags, mut width, mut precision) = (String::new(), Size::None, Size::None);
             // Flags, the width, and the letters for the size of a C type stand in any
@@ -137,15 +147,51 @@ impl Format {
                         (precision, open) = (Size::None, false);
                         continue;
                     }
+                    // A place without a number, which only a star may stand before.
+                    '*' if !traditional && input.starts_with("*$") && (open || !dotted) => {
+                        wrong = Some(match (position, dotted) {
+                            (Some(_), _) => COUNT_TWICE,
+                            (_, true) => "`$' not permitted after period in format",
+                            _ => COUNT,
+                        });
+                        break None;
+                    }
                     '0'..='9' | '*' if open => {
                         let found = size(&mut input, len, traditional, !traditional)?;
                         (precision, open) = (found.unwrap_or(Size::None), false);
                         continue;
                     }
-                    '0' if !dotted && matches!(width, Size::None) => flags.push(c),
+                    '$' if traditional => return Err(DOLLAR.into()),
+                    // The number in front of it is no width then.
+                    '$' => {
+                        let n = match std::mem::take(&mut width) {
+                            Size::Fixed(n) => n,
+                            star => {
+                                unused.push(star);
+                                0
+                            }
+                        };
+                        position = Some(n);
+                        wrong = match n {
+                            _ if dotted => Some("`$' not permitted after period in format"),
+                            0 => Some("argument index with `$' must be > 0"),
+                            _ => None,
+                        };
+                        if wrong.is_some() {
+                            break None;
+                        }
+                    }
                     ' ' | '-' | '+' | '#' | '\'' if !dotted => flags.push(c),
+                    '0' if !dotted && matches!(width, Size::None) => flags.push(c),
                     '0'..='9' | '*' if !dotted => {
-                        width = size(&mut input, len, traditional, true)?.unwrap_or(Size::None);
+                        if c == '0' {
+                            flags.push(c);
+                        }
+                        let found = size(&mut input, len, traditional, true)?;
+                        let before = std::mem::replace(&mut width, found.unwrap_or(Size::None));
+                        if matches!(before, Size::Arg(..)) {
+                            unused.push(before);
+                        }
                         continue;
                     }
                     '.' if !dotted => (precision, dotted, open) = (Size::Fixed(0), true, true),
@@ -163,6 +209,11 @@ impl Format {
                 input = &input[1..];
             };
             idle = false;
+            if let Some(wrong) = wrong {
+                pieces.push(Piece::Wrong(wrong));
+                input = "";
+                break;
+            }
             match kind {
                 Some(b'%') => {
                     let what = match (matches!(width, Size::None), dotted) {
@@ -173,6 +224,8 @@ impl Format {
                     };
                     let text_of = |what| (None, format!("{what} ignored for `%%' specifier"));
                     remarks.extend(what.map(text_of));
+                    unused.extend([width, precision]);
+                    pieces.push(Piece::Idle(unused, position));
                     text.push(b'%');
                     input = &input[1..];
                 }
@@ -191,12 +244,13 @@ impl Format {
                         width,
                         precision,
                         position,
+                        unused,
                         kind,
                         at,
                     }));
                 }
                 // Unknown and incomplete directives are literal text. Leave
-                // the next character for the outer scan and consume no value.
+                // the next character for the outer scan.
                 other => {
                     let sized = |c: char| SIZES.contains(c);
                     if let Some(c) = other.map(char::from) {
@@ -207,6 +261,8 @@ impl Format {
                         }
                     }
                     idle = true;
+                    unused.extend([width, precision]);
+                    pieces.push(Piece::Idle(unused, position));
                     text.push(b'%');
                     text.extend(raw(&rest[..rest.len() - input.len()]));
                 }
@@ -220,6 +276,11 @@ impl Format {
         if !text.is_empty() {
             pieces.push(Piece::Text(text));
         }
+        // Most of them take nothing.
+        pieces.retain(|piece| match piece {
+            Piece::Idle(sizes, None) => sizes.iter().any(|size| matches!(size, Size::Arg(..))),
+            _ => true,
+        });
         let general = match pieces.as_slice() {
             [Piece::Spec(Spec {
                 flags,
@@ -233,16 +294,30 @@ impl Format {
         };
         // Every value is asked for by its position, or none is.
         let (mut numbered, mut ordered) = (false, false);
-        for piece in &pieces {
-            if let Piece::Spec(spec) = piece {
-                numbered |= spec.position.is_some();
-                let sizes = [&spec.width, &spec.precision];
-                ordered |= spec.position.is_none()
-                    || sizes.iter().any(|size| matches!(size, Size::Arg(None, _)));
+        for at in 0..pieces.len() {
+            let (kind, sizes, position) = match &pieces[at] {
+                Piece::Spec(spec) => {
+                    let sizes = [&spec.width, &spec.precision];
+                    (
+                        true,
+                        spec.unused.iter().chain(sizes).collect(),
+                        spec.position,
+                    )
+                }
+                Piece::Idle(sizes, position) => {
+                    (false, sizes.iter().collect::<Vec<_>>(), *position)
+                }
+                _ => continue,
+            };
+            let star = sizes.iter().any(|size| matches!(size, Size::Arg(None, _)));
+            let twice = numbered && star;
+            numbered |= position.is_some();
+            ordered |= star || kind && position.is_none();
+            if numbered && ordered {
+                pieces.truncate(at);
+                pieces.push(Piece::Wrong(if twice { COUNT_TWICE } else { COUNT }));
+                break;
             }
-        }
-        if numbered && ordered {
-            return Err("must use `count$' on all formats or none".into());
         }
         let text = fmt;
         Ok(Self {
@@ -256,7 +331,6 @@ impl Format {
     #[cold]
     fn missing(&self, position: Option<usize>, supplied: usize, at: usize) -> String {
         match position {
-            Some(0) => "argument index with `$' must be > 0".into(),
             Some(i) if i > supplied => {
                 format!("argument index {i} greater than total number of supplied arguments")
             }
@@ -369,16 +443,23 @@ impl Vm {
     ) -> Res<()> {
         let mut index = 0;
         for piece in &format.pieces {
-            let spec = match piece {
+            let (spec, unused, position) = match piece {
                 Piece::Text(s) => {
                     out.extend_from_slice(s);
                     continue;
                 }
-                Piece::Spec(spec) => spec,
+                Piece::Spec(spec) => {
+                    if spec.bare && !plain && self.format_bare(out, spec.kind, args.get(index))? {
+                        index += 1;
+                        continue;
+                    }
+                    (Some(spec), &spec.unused, spec.position)
+                }
+                Piece::Idle(sizes, position) => (None, sizes, *position),
+                Piece::Wrong(what) => return Err((*what).into()),
             };
-            if spec.bare && !plain && self.format_bare(out, spec.kind, args.get(index))? {
-                index += 1;
-                continue;
+            if position.is_some_and(|i| i > args.len()) {
+                return Err(format.missing(position, args.len(), 0).into());
             }
             let mut get = |pos: Option<usize>| {
                 let i = pos.unwrap_or_else(|| {
@@ -387,7 +468,6 @@ impl Vm {
                 });
                 i.checked_sub(1).and_then(|i| args.get(i))
             };
-            let mut left = spec.flags.contains('-');
             let mut size = |size: &Size| -> Res<Option<i64>> {
                 Ok(match size {
                     Size::None => None,
@@ -399,6 +479,14 @@ impl Vm {
                     },
                 })
             };
+            let mut left = false;
+            for unused in unused {
+                left |= size(unused)?.is_some_and(|n| n < 0);
+            }
+            let Some(spec) = spec else {
+                continue;
+            };
+            left |= spec.flags.contains('-');
             let width = size(&spec.width)?.unwrap_or(0);
             left |= width < 0;
             let width = width.unsigned_abs() as usize;

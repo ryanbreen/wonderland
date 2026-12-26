@@ -94,10 +94,14 @@ in the program. /dev/fd/N is the descriptor N that the program was started with.
 .PP
 A file or command that cannot be written ends the program. If PROCINFO["NONFATAL"] exists, or
 PROCINFO[NAME, "NONFATAL"] for the file or command NAME alone, the program goes on, and ERRNO
-says what happened. close() and fflush() are \-1 then. For what print writes without a name, NAME
-is "\-" or "/dev/stdout". If the last of that is lost at the end, there is a warning, and the exit
-status is 1 all the same. While a file is edited in place, what is lost of it always ends the
-program, and the file stays as it was. An example:
+says what happened. close() and fflush() are \-1 then. fflush() without a name, system(), and a new
+pipe write out everything, and print a warning for what standard output lost. What is printed
+belongs to the name that it was printed under, and for a print without a name, NAME is "\-" or
+"/dev/stdout". Output is held back for a while, so a loss can show later than the print that
+caused it. It is kept until it has been told, whatever succeeds in between. If the last of what was
+printed without a name is lost at the end, there is a warning, and the exit status is 1 all the same.
+While a file is edited in place, what is lost of it always ends the program, and the file stays as it
+was. An example:
 .PP
 .nf
 gawk 'BEGIN { f = "/mnt/log"; PROCINFO[f, "NONFATAL"]
@@ -244,7 +248,8 @@ refused as files and behind |&. Nothing is connected or run.
 here. filefuncs has no fts(). \-r, \-O, and \-s do not change evaluation.
 There are no message catalogs, so a string marked for translation stands for
 itself. A program to print keeps comments, but not a line broken inside a
-statement, and a library read with \-i appears as part of it.
+statement, and a library read with \-i appears as part of it. Inside a name space, the
+original prints awk::gensub() as gensub(), which is another function there.
 .PP
 A number in ENVIRON reaches a command as its text, where the original gives an
 empty value.
@@ -281,7 +286,21 @@ puts marks between the spaces and zeros that fill a width in %d too, leaves out 
 of more than one byte, and makes groups of three in %f and %g in every locale.
 .PP
 With PROCINFO["NONFATAL"], close() of a file is \-1 when the last of what was printed could not be
-written. The original gives 0 there, as if the file were complete.
+written. The original gives 0 there, as if the file were complete, and fflush("/dev/stdout") is 1.
+The original also ends with status 0 and no word of lost output after a warning, after fflush() of
+a name that is not open, after an edit in place, and where /dev/fd/1 has NONFATAL and the output was
+printed without a name. After a write to a coprocess that has ended, ERRNO is Broken pipe, where the
+original leaves it empty.
+.PP
+A setting changed through SYMTAB, as in SYMTAB["FS"] = ":", takes effect. In the original only the
+text of the variable changes. In both, NR, FNR, and NF cannot be changed there.
+.PP
+typeof() of a parameter is unassigned once the global variable that was passed for it has a value.
+The original says untyped. In a format such as %*1$$d a second $ is an error here.
+.PP
+Some errors at the end of the source, as for print (1 without its closing sign, name the last line,
+and the original names the one after it. An error that the original repeats for each use of a name
+is told once.
 .PP
 A typed pattern such as @/10/ in a variable is 0 beside a number and beside another typed pattern,
 as in the original, so @/a/ and @/b/ are equal. Beside anything else it is its text. The original
@@ -290,7 +309,9 @@ it is its text, where the original can take 0 for each of them.
 .PP
 \-L says nothing about @include, SYMTAB, an empty program, a source without a last newline,
 an assignment behind && or || in a condition, the RT of a last record without a separator, or the
-fractions that lshift(), rshift(), and compl() lose under \-M. In a function that was
+fractions that and(), or(), xor(), lshift(), rshift(), and compl() lose under \-M. For an OFMT that
+is no number format, such as abc, it has one warning fewer. In a function that was given a field
+that the record does not have, it can warn of the parameter too. In a function that was
 given an array by another function, it can name the array by the parameter of either.
 .PP
 %s of strftime() is the timestamp that it was given. When the third argument asks for UTC, the

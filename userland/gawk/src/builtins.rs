@@ -78,7 +78,7 @@ fn local(name: Option<String>) -> Zone {
 // Normalize overflowing months, days and times before applying the local
 // zone. Relative days are calendar days even across a daylight saving change.
 // A seventh number says whether the clock was in daylight saving time.
-fn mktime(s: &str, zone: &Zone, near: &mut i64) -> Option<i64> {
+fn mktime(s: &str, zone: &Zone, utc: bool, near: &mut i64) -> Option<i64> {
     let mut parts = s.split_whitespace();
     let mut next = || parts.next()?.parse::<i32>().ok().map(i64::from);
     let y = next()?;
@@ -97,7 +97,13 @@ fn mktime(s: &str, zone: &Zone, near: &mut i64) -> Option<i64> {
         sec % 60
     );
     let wall = Zone::utc().parse(&stamp, Timestamp::new(0, 0).ok()?).ok()?;
-    zone.told(wall.seconds(), dst, near).ok()
+    let mut other = *near;
+    let time = zone.told(wall.seconds(), dst, near).ok()?;
+    // A zone that never had daylight saving time gets an hour of it, except UTC by its own name.
+    let none = dst == Some(true)
+        && !utc
+        && zone.told(wall.seconds(), Some(false), &mut other).ok() == Some(time);
+    Some(if none { time - 3600 } else { time })
 }
 
 impl Vm {
@@ -606,51 +612,17 @@ impl Vm {
                     *word = self.text(v)?.to_vec();
                 }
                 let [path, direction] = words;
-                let kind = self.streams.kind(&path);
-                let (status, lost) = match name {
+                if name == Builtin::Close && n > 1 && !matches!(&*direction, b"to" | b"from") {
+                    return Err("close: second argument must be `to' or `from'".into());
+                }
+                let status = match name {
                     Builtin::System => {
-                        let (_, lost) = self.streams.flush(b"");
-                        self.unflushed(lost)?;
-                        (self.streams.system(&path), false)
+                        self.flush_all()?;
+                        self.streams.system(&path)
                     }
-                    Builtin::Close => match self.streams.close(&path, &direction) {
-                        Err(e) => (Err(e), false),
-                        Ok((status, lost)) => {
-                            let any = !lost.is_empty();
-                            for (path, e) in lost {
-                                self.unwritten(&path, e)?;
-                            }
-                            (Ok(status), any)
-                        }
-                    },
-                    _ => {
-                        let (status, lost) = self.streams.flush(&path);
-                        let any = !lost.is_empty();
-                        self.unflushed(lost)?;
-                        (Ok(status), any)
-                    }
+                    Builtin::Close => self.close(&path, &direction, n > 1),
+                    _ => self.flush(&path).map(|done| if done { 0 } else { -1 }),
                 };
-                if let (true, Builtin::Close, Ok(status)) = (self.lint, name, &status) {
-                    self.closed(&path, kind, n > 1, *status)?;
-                }
-                match (name, &status) {
-                    _ if lost => {}
-                    (Builtin::Close, Ok(-1)) => {
-                        self.failed("close of redirection that was never opened");
-                    }
-                    (Builtin::Fflush, Ok(-1)) => {
-                        let shown = path.diagnostic();
-                        self.warn(&match self.streams.reading(&path) {
-                            Some(what) => format!(
-                                "fflush: cannot flush: {what} `{shown}' opened for reading, not writing"
-                            ),
-                            None => format!(
-                                "fflush: `{shown}' is not an open file, pipe or co-process"
-                            ),
-                        });
-                    }
-                    _ => {}
-                }
                 Num(match status {
                     // POSIX says less of what a command came to, and more of its signal.
                     Ok(1..) if self.cfg.posix && name == Builtin::Close => 0.,
@@ -671,6 +643,49 @@ impl Vm {
         };
         self.stack.truncate(base);
         Ok(v)
+    }
+
+    /// Close the file or command PATH. The status is -1 if it was not open, or not all that was
+    /// printed could be written.
+    fn close(&mut self, path: &[u8], direction: &[u8], given: bool) -> Res<i32> {
+        let kind = self.streams.kind(path);
+        let (status, lost) = self.streams.close(path, direction)?;
+        if let Some(lost) = lost {
+            self.unwritten(lost)?;
+        }
+        if self.lint {
+            self.closed(path, kind, given, status)?;
+        }
+        if kind.is_none() {
+            self.failed("close of redirection that was never opened");
+        }
+        Ok(status)
+    }
+
+    /// Write out what was printed to PATH, or all if that is empty. Whether nothing was lost.
+    fn flush(&mut self, path: &[u8]) -> Res<bool> {
+        if path.is_empty() {
+            return Ok(!self.flush_all()?);
+        }
+        if let Some(lost) = self.streams.flush(path) {
+            let done = lost.is_none();
+            lost.map_or(Ok(()), |lost| self.unwritten(lost))?;
+            return Ok(done);
+        }
+        match path {
+            b"/dev/stdout" => return Ok(!self.flush_standard()?),
+            // Nothing of it is held.
+            b"/dev/stderr" => return Ok(true),
+            _ => {}
+        }
+        let shown = path.diagnostic();
+        self.warn(&match self.streams.reading(path) {
+            Some(what) => {
+                format!("fflush: cannot flush: {what} `{shown}' opened for reading, not writing")
+            }
+            None => format!("fflush: `{shown}' is not an open file, pipe or co-process"),
+        });
+        Ok(false)
     }
 
     /// Functions that change nothing.
@@ -780,7 +795,7 @@ impl Vm {
                 if self.lint {
                     self.date(&text)?;
                 }
-                let time = mktime(&text, &zone, &mut near);
+                let time = mktime(&text, &zone, utc, &mut near);
                 if !utc {
                     self.offset.set(near);
                 }

@@ -297,6 +297,8 @@ pub(super) enum Op {
     Gensub(Regex, bool),
     Sort(u32, bool),
     Delete(Target),
+    /// The array in an element that is deleted from, or nothing if it is not there.
+    SubArrayFound,
     DeleteAll,
     Next,
     NextFile,
@@ -858,6 +860,18 @@ impl<'a> Compiler<'a> {
             _ => return Err(syntax("syntax error")),
         }
         Ok(())
+    }
+    /// Push an array to delete from. No element is made on the way to it.
+    fn array_found(&mut self, e: &'a Expr) -> Done {
+        match e {
+            Expr::Index(base, keys) if !self.is_table(base, true) => {
+                self.array_found(base)?;
+                self.key(keys)?;
+                self.emit(Op::SubArrayFound);
+                Ok(())
+            }
+            _ => self.array(e),
+        }
     }
     fn key(&mut self, keys: &'a [Expr]) -> Done {
         for key in keys {
@@ -1481,8 +1495,15 @@ impl<'a> Compiler<'a> {
                 return Err((2, format!("fatal: `delete' is not allowed with {name}")));
             }
             Stmt::Delete(e) => match e {
-                Expr::Index(..) => {
-                    let target = self.target(e)?;
+                Expr::Index(base, keys) => {
+                    let target = match &**base {
+                        Expr::Index(..) => {
+                            self.array_found(base)?;
+                            self.key(keys)?;
+                            Target::Item
+                        }
+                        _ => self.target(e)?,
+                    };
                     self.emit(Op::Delete(target));
                 }
                 _ => {

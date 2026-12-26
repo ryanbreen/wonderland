@@ -218,7 +218,11 @@ impl Names {
                 };
                 let name = match name.strip_prefix('@') {
                     Some(id) => format!("@{}", self.name(id)),
-                    None if modules::BUILTINS.contains(&name.as_str()) => name.clone(),
+                    None if modules::BUILTINS.contains(&name.as_str()) => {
+                        // Without awk:: a function that gawk added to awk is the program's own.
+                        let own = !self.space.is_empty() && parser::NEW.contains(&name.as_str());
+                        format!("{}{name}", if own { "awk::" } else { "" })
+                    }
                     None => self.name(name),
                 };
                 format!("{name}({}{more})", self.list(args))

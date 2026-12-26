@@ -428,11 +428,11 @@ impl Vm {
     /// and only a status other than 0 can end it as an error.
     pub(super) fn close_all(&mut self, ended: bool) -> Res<()> {
         let mut result = Ok(());
-        while let Some((kind, path, status)) = self.streams.close_last() {
+        while let Some((kind, path, closed)) = self.streams.close_last() {
             if self.lint && ended && result.is_ok() {
                 self.streams.settle();
                 let place = format!("{}: {}warning:", self.cfg.name(), self.record_place());
-                if let Ok(status @ 1..) = status {
+                if let Ok((status @ 1.., _)) = closed {
                     let text = failed(kind, &path, status);
                     if self.lint_fatal() {
                         result = Err(text.into());
@@ -443,8 +443,11 @@ impl Vm {
                 let (what, path) = (kind.name(), path.diagnostic());
                 bu_sys::eprintln!("{place} no explicit close of {what} `{path}' provided");
             }
-            let status = status.map(|_| ());
-            result = result.and(status.or_else(|e| self.unwritten(&path, e)));
+            let told = match closed {
+                Ok((_, Some(lost))) => self.unwritten(lost),
+                closed => closed.map(|_| ()),
+            };
+            result = result.and(told);
         }
         result
     }
