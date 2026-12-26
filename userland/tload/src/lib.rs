@@ -1,10 +1,11 @@
-//! tload(1). Keep samples in load units so resizing can rescale the history.
+//! tload(1): the load average of the last minute as a graph that scrolls.
 #![forbid(unsafe_code)]
+use bu_opt::{Arg, Parsed, Spec};
 #[cfg(not(target_os = "breenix"))]
 use bu_sys::load_averages;
 use std::{
     collections::VecDeque,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io::{self, Write},
     os::fd::AsFd,
     process::ExitCode,
@@ -25,125 +26,176 @@ fn load_averages() -> io::Result<[f64; 3]> {
     }
     Ok(a)
 }
-fn graph(output: impl Write + AsFd, delay: u32, scale: Option<usize>) -> io::Result<()> {
+/// The size that the graph has where the output is not a terminal.
+const NO_TERMINAL: (usize, usize) = (25, 80);
+
+/// One reading, and the rows per unit of load that its column is drawn with.
+/// Each reading has its own scale: a high load doesn't make the columns before
+/// and after it smaller.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Sample {
+    load: f64,
+    scale: f64,
+}
+impl Sample {
+    /// The character of this column in `row` of `rows`, counted from 1 at the
+    /// bottom. A tick between two rows stands in the upper one, and one that
+    /// is less than a row above the screen stands in the top row.
+    fn mark(&self, row: usize, rows: usize) -> u8 {
+        let top = row == rows;
+        let row = row as f64;
+        let units = if top {
+            ((row + 1.) / self.scale).ceil() - 1.
+        } else {
+            (row / self.scale).floor()
+        };
+        let tick = units >= 1. && units * self.scale > row - 1.;
+        match (tick, row <= (self.load * self.scale).trunc()) {
+            (true, true) => b'=',
+            (true, false) => b'-',
+            (false, true) => b'*',
+            (false, false) => b' ',
+        }
+    }
+}
+
+/// Halve `scale` until a column for `load` fits in `rows`.
+fn fit(mut scale: f64, load: f64, rows: usize) -> f64 {
+    while load * scale >= rows as f64 {
+        scale /= 2.;
+    }
+    scale
+}
+
+/// The screen: the columns from the left, the averages over the top row, and
+/// the last column free.
+fn draw(samples: &VecDeque<Sample>, averages: [f64; 3], rows: usize, cols: usize) -> Vec<Vec<u8>> {
+    let mut lines = vec![vec![b' '; cols]; rows];
+    for (i, line) in lines.iter_mut().rev().enumerate() {
+        for (cell, sample) in line.iter_mut().zip(samples) {
+            *cell = sample.mark(i + 1, rows);
+        }
+    }
+    let [one, five, fifteen] = averages;
+    let label = format!(" {one:.2}, {five:.2}, {fifteen:.2} ");
+    // On a terminal narrower than the averages, they go on in the next row.
+    for (cell, byte) in lines.iter_mut().flatten().zip(label.bytes()) {
+        *cell = byte;
+    }
+    lines
+}
+
+fn graph(output: impl Write + AsFd, delay: u32, scale: Option<f64>) -> io::Result<()> {
     let mut samples = VecDeque::new();
     let fd = output.as_fd().try_clone_to_owned()?;
     let mut display = bu_screen::Screen::primary(output, false);
     loop {
         let size = bu_sys::terminal::window_size(fd.as_fd()).unwrap_or_default();
-        let rows = match size.ws_row {
-            0 => 24,
-            n => usize::from(n),
-        };
-        let cols = match size.ws_col {
-            0 => 80,
-            n => usize::from(n),
-        };
+        let given = |n: u16, default| if n == 0 { default } else { usize::from(n) };
+        let rows = given(size.ws_row, NO_TERMINAL.0);
+        let cols = given(size.ws_col, NO_TERMINAL.1);
         if rows * cols > 4_194_304 {
             return Err(io::Error::other("terminal too large"));
         }
-        let [now, five, fifteen] = load_averages()?;
-        samples.push_back(now);
-        samples.drain(..samples.len().saturating_sub(cols));
-        let peak = samples.iter().copied().fold(1., f64::max);
-        let tick = scale.unwrap_or_else(|| ((rows - 1) as f64 / peak).max(1.) as usize);
-        let mut lines = vec![vec![b' '; cols]; rows];
-        for (x, &n) in samples.iter().enumerate() {
-            let height = (n * tick as f64).round() as usize;
-            for (i, line) in lines.iter_mut().rev().enumerate() {
-                line[x] = match ((i + 1) % tick == 0, i < height) {
-                    (true, true) => b'=',
-                    (true, false) => b'-',
-                    (false, true) => b'*',
-                    _ => b' ',
-                };
-            }
-        }
-        let label = format!(" {now:.2}, {five:.2}, {fifteen:.2}");
-        for (b, c) in lines[0].iter_mut().zip(label.bytes()) {
-            *b = c
-        }
-        display.draw(rows, cols, &lines, false)?;
+        let averages = load_averages()?;
+        // The average as it is shown, in hundredths.
+        let load = (averages[0] * 100.).round() / 100.;
+        let scale = fit(scale.unwrap_or(rows as f64), load, rows);
+        samples.push_back(Sample { load, scale });
+        samples.drain(..samples.len().saturating_sub(cols.max(2) - 1));
+        display.draw(rows, cols, &draw(&samples, averages, rows, cols), false)?;
         bu_sys::wait_interval(u64::from(delay) * 1_000_000_000)?;
     }
 }
-fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
-    let (mut scale, mut delay, mut path) = (None, 5, None);
-    let mut args = argv.skip(1);
-    let bad = || io::Error::other("expected a positive scale or delay and at most one terminal");
-    while let Some(a) = args.next() {
-        let s = a.as_encoded_bytes();
-        match s {
-            b"-h" | b"--help" => {
-                bu_sys::println!("Usage: tload [-s SCALE] [-d SECONDS] [TTY]\nGraph recent load with SCALE rows per unit. Refresh every five seconds by default.");
-                return Ok(());
-            }
-            b"-V" | b"--version" => {
-                bu_sys::println!(
-                    "{}",
-                    bu_diag::version_line("tload", env!("CARGO_PKG_VERSION"))
-                );
-                return Ok(());
-            }
-            b"--" => {
-                if path.is_none() {
-                    path = args.next()
+
+struct Options<'a> {
+    scale: Option<f64>,
+    delay: u32,
+    terminal: Option<&'a OsStr>,
+}
+
+fn options<'a>(parsed: &Parsed<'a>) -> Result<Options<'a>, String> {
+    let mut o = Options { scale: None, delay: 5, terminal: parsed.operands.first().copied() };
+    for option in &parsed.options {
+        let text = option.value.unwrap_or_default().to_string_lossy();
+        let number = text.trim_ascii_start();
+        let bad = || format!("failed to parse argument: '{text}'");
+        match option.name {
+            "delay" => {
+                let n = number.parse::<i64>().map_err(|_| bad())?;
+                if n < 1 {
+                    return Err("delay must be positive integer".into());
                 }
-                if args.next().is_some() {
-                    return Err(bad());
-                }
-                break;
+                o.delay = u32::try_from(n).map_err(|_| "too large delay value")?;
             }
-            [b'-', ..] => {
-                let (opt, v) = [b"--scale".as_slice(), b"--delay", b"-s", b"-d"]
-                    .into_iter()
-                    .find_map(|opt| Some((opt, s.strip_prefix(opt)?)))
-                    .ok_or_else(bad)?;
-                let next;
-                let value = if v.is_empty() {
-                    next = args.next().ok_or_else(bad)?;
-                    next.to_str()
-                } else {
-                    std::str::from_utf8(if opt.len() > 2 {
-                        v.strip_prefix(b"=").ok_or_else(bad)?
-                    } else {
-                        v
-                    })
-                    .ok()
-                };
-                let n = match value.map(|t| (t, t.parse::<u32>())) {
-                    Some((_, Ok(n))) if n > 0 => n,
-                    Some((t, Err(_))) => {
-                        return Err(io::Error::other(format!("failed to parse argument: '{t}'")))
-                    }
-                    _ => return Err(bad()),
-                };
-                if opt == b"-d" || opt == b"--delay" {
-                    delay = n
-                } else {
-                    scale = Some(n as usize)
+            "scale" => {
+                let n = number.parse::<f64>().ok().filter(|n| n.is_finite()).ok_or_else(bad)?;
+                if n < 0. {
+                    return Err("scale cannot be negative".into());
                 }
+                // 0 asks for the scale that no -s gives.
+                o.scale = (n > 0.).then_some(n);
             }
-            _ if path.is_none() => path = Some(a),
-            _ => return Err(bad()),
+            _ => unreachable!(),
         }
     }
-    match path {
-        Some(path) => graph(
-            std::fs::File::options().write(true).open(path)?,
-            delay,
-            scale,
-        ),
-        None => graph(bu_sys::stdout(), delay, scale),
-    }
+    Ok(o)
 }
+
+fn run(parsed: &Parsed) -> io::Result<()> {
+    let o = options(parsed).map_err(io::Error::other)?;
+    let Some(path) = o.terminal else {
+        return graph(bu_sys::stdout(), o.delay, o.scale);
+    };
+    let named = |reason: &dyn std::fmt::Display| {
+        io::Error::other(format!("{}: {reason}", path.to_string_lossy()))
+    };
+    let file = std::fs::File::options()
+        .write(true)
+        .open(path)
+        .map_err(|e| named(&bu_diag::file_error(&e)))?;
+    // A graph would write over the start of an ordinary file.
+    if !bu_sys::isatty(file.as_fd()) {
+        return Err(named(&"not a terminal"));
+    }
+    graph(file, o.delay, o.scale)
+}
+
+const HELP: &str = "Usage: tload [-s SCALE] [-d SECONDS] [TTY]
+  -s, --scale N    Draw N rows per unit of load (default: the height of the
+                   terminal), or fewer where the load does not fit
+  -d, --delay N    Add a column every N seconds (default 5)
+  -h, --help       Show usage
+  -V, --version    Show the release
+Graph the load average of the last minute on TTY or standard output.
+";
+const OPTIONS: &[Spec] = &[
+    Spec::new("scale", Some('s'), Arg::Required),
+    Spec::new("delay", Some('d'), Arg::Required),
+    Spec::new("help", Some('h'), Arg::Flag),
+    Spec::new("version", Some('V'), Arg::Flag),
+];
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
-    match run(argv) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            bu_sys::eprintln!("tload: {}", bu_diag::file_error(&e));
-            ExitCode::FAILURE
+    let diag = bu_diag::Diagnostics("tload");
+    let args: Vec<_> = argv.skip(1).collect();
+    let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
+        Ok(p) => p,
+        Err(e) => return diag.usage_os(&e, 1),
+    };
+    for option in &parsed.options {
+        match option.name {
+            "help" => return diag.help(HELP, 0),
+            "version" => return diag.version(env!("CARGO_PKG_VERSION"), 0),
+            _ => {}
         }
     }
+    match run(&parsed) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => diag.error(bu_diag::file_error(&e), 1),
+    }
 }
+
+#[cfg(test)]
+mod tests;

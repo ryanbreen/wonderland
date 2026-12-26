@@ -4,11 +4,48 @@ tload \- plot load averages
 .SH SYNOPSIS
 .B tload [\-s SCALE] [\-d SECONDS] [TTY]
 .SH DESCRIPTION
-Write a scrolling history of the one-minute load to the selected terminal
-or standard output. The first line gives the one-, five-, and fifteen-minute
-averages. Interrupt the command to stop it.
+Draw the load average of the last minute as a graph on TTY, or on the standard
+output. The top row gives the averages of the last minute, 5 minutes, and 15
+minutes. Each reading adds a column on the right, and when the screen is full,
+the graph moves one column to the left. Interrupt tload to stop it.
 .PP
-Use \-s for a fixed number of rows per load unit. Otherwise the graph
-adapts to the visible samples. Use \-d to change the five-second interval.
+A column is as high as the load. A
+.B *
+is a row of it, and at each whole unit of load there is a tick: a
+.B =
+inside the column, and a
+.B \-
+above it. So a column with two
+.B =
+marks a load of 2 or more.
+.PP
+One unit of load has as many rows as the screen. Where the load doesn't fit,
+the rows of a unit are halved until it does, for that column only: the ticks
+of a high load stand closer than those of the columns beside it.
+.SH OPTIONS
+.TP
+.B \-s, \-\-scale SCALE
+Give one unit of load SCALE rows instead, which can be a fraction. It is halved
+in the same way. 0 means the height of the screen.
+.TP
+.B \-d, \-\-delay SECONDS
+Read the load after each of this whole number of seconds instead of 5.
+.TP
+.B \-h, \-\-help
+Show the options.
+.TP
+.B \-V, \-\-version
+Show the release.
+.SH EXAMPLES
+Draw the load every 2 seconds, with 4 rows for each process that runs:
+.PP
+.nf
+    tload \-d 2 \-s 4
+.fi
+.SH DIFFERENCES
+The tload of procps writes over the start of an ordinary file that is given as
+TTY, and ours refuses anything that isn't a terminal. When the size of the
+terminal changes, ours draws the columns that it has again. On a screen of one
+row, ours shows the averages, and that of procps stays empty.
 .SH SEE ALSO
-uptime(1), proc_loadavg(5)
+uptime(1), w(1), proc_loadavg(5)

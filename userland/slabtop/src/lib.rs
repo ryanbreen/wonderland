@@ -3,8 +3,9 @@
 use bu_opt::{Arg, Parsed, Spec};
 use bu_screen::{Event, InputMode, Screen, Terminal};
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     io::{self, Read, Write},
+    num::IntErrorKind,
     process::ExitCode,
     time::Duration,
 };
@@ -84,13 +85,40 @@ fn sort(caches: &mut [Cache], key: u8) {
         b'c' => c.cache_pages(),
         b'l' => c.slabs as u128,
         b'v' => c.used as u128,
-        b'n' => 0,
         b'p' => c.pages as u128,
         b's' => c.size as u128,
         b'u' => c.percent(),
         _ => c.total as u128,
     };
-    caches.sort_unstable_by(|a, b| value(b).cmp(&value(a)).then(a.name.cmp(b.name)));
+    // Caches that tie keep the order of slabinfo(5).
+    if key == b'n' {
+        caches.sort_by(|a, b| a.name.cmp(b.name));
+    } else {
+        caches.sort_by_key(|c| std::cmp::Reverse(value(c)));
+    }
+}
+
+/// The key that the first letter of a -s word names. Anything else ranks by
+/// objects, the default.
+fn sort_key(word: &[u8]) -> u8 {
+    word.first()
+        .map(u8::to_ascii_lowercase)
+        .filter(|k| KEYS.contains(k))
+        .unwrap_or(b'o')
+}
+
+/// The seconds of a -d value: a whole number, blanks before it allowed.
+fn interval(value: &OsStr) -> Result<u64, String> {
+    let text = value.to_string_lossy();
+    match text.trim_ascii_start().parse::<i64>() {
+        Ok(n) if n > 0 => Ok(n as u64),
+        Ok(_) => Err("delay must be positive integer".into()),
+        Err(e) => {
+            let large = matches!(e.kind(), IntErrorKind::PosOverflow | IntErrorKind::NegOverflow);
+            let reason = if large { ": Numerical result out of range" } else { "" };
+            Err(format!("illegal delay: '{text}'{reason}"))
+        }
+    }
 }
 
 fn units(bytes: f64, human: bool) -> String {
@@ -111,6 +139,8 @@ fn units(bytes: f64, human: bool) -> String {
     unreachable!()
 }
 
+/// The line above the headings of the caches, counted from 0.
+const HEADING: usize = 6;
 fn report(rows: &[Cache], page: u64, human: bool, out: &mut impl Write) -> io::Result<()> {
     let sum = |f: fn(&Cache) -> u128| rows.iter().map(f).sum::<u128>();
     let total = sum(|c| c.total.into());
@@ -124,7 +154,7 @@ fn report(rows: &[Cache], page: u64, human: bool, out: &mut impl Write) -> io::R
             }
         };
         let title = format!("Active / Total {label} (% used)");
-        writeln!(out, " {title:<34}: {} / {} ({pct:.1}%)", show(a), show(b))
+        writeln!(out, " {title:<35}: {} / {} ({pct:.1}%)", show(a), show(b))
     };
     summary("Objects", sum(|c| c.active.into()), total)?;
     summary("Slabs", sum(|c| c.used.into()), sum(|c| c.slabs.into()))?;
@@ -145,7 +175,8 @@ fn report(rows: &[Cache], page: u64, human: bool, out: &mut impl Write) -> io::R
     )?;
     writeln!(
         out,
-        "  OBJS ACTIVE  USE OBJ SIZE  SLABS OBJ/SLAB CACHE SIZE NAME"
+        "  OBJS ACTIVE  USE OBJ SIZE  SLABS OBJ/SLAB CACHE SIZE {:<23}",
+        "NAME"
     )?;
     for c in rows {
         let allocated = c.cache_pages() * page as u128;
@@ -166,7 +197,7 @@ fn report(rows: &[Cache], page: u64, human: bool, out: &mut impl Write) -> io::R
             cache
         )?;
         out.write_all(c.name)?;
-        out.write_all(b"\n")?;
+        writeln!(out, "{:1$}", "", 23usize.saturating_sub(c.name.len()))?;
     }
     Ok(())
 }
@@ -195,23 +226,12 @@ fn run(parsed: Parsed) -> io::Result<()> {
         return Err(io::Error::other("unexpected operand"));
     }
     for o in parsed.options {
-        let value = o.value.unwrap_or_default().as_encoded_bytes();
+        let value = o.value.unwrap_or_default();
         match o.name {
             "once" => once = true,
             "human" => human = true,
-            "delay" => {
-                delay = Some(
-                    std::str::from_utf8(value)
-                        .ok()
-                        .and_then(|v| v.parse::<u32>().ok())
-                        .filter(|&d| d > 0)
-                        .ok_or_else(|| io::Error::other("expected positive delay"))?,
-                )
-            }
-            "sort" => match value {
-                [k] if KEYS.contains(&k.to_ascii_lowercase()) => key = k.to_ascii_lowercase(),
-                _ => return Err(io::Error::other("unknown sort criterion")),
-            },
+            "delay" => delay = Some(interval(value).map_err(io::Error::other)?),
+            "sort" => key = sort_key(value.as_encoded_bytes()),
             _ => unreachable!(),
         }
     }
@@ -230,13 +250,16 @@ fn run(parsed: Parsed) -> io::Result<()> {
         let (rows, cols) = terminal.window();
         let mut data = Vec::new();
         snapshot(key, page, human, &mut data)?;
-        let lines: Vec<_> = data
+        let mut lines: Vec<_> = data
             .split(|&c| c == b'\n')
             .take(rows)
             .map(|s| s[..s.len().min(cols)].to_vec())
             .collect();
+        if let Some(line) = lines.get_mut(HEADING) {
+            *line = [b"\x1b[7m", line.as_slice(), b"\x1b[m"].concat();
+        }
         screen.draw(rows, cols, &lines, false)?;
-        match terminal.wait(Duration::from_secs(delay.unwrap_or(3).into()))? {
+        match terminal.wait(Duration::from_secs(delay.unwrap_or(3)))? {
             Event::Key(b'q' | b'Q') | Event::Eof | Event::Signal(_) => return Ok(()),
             Event::Key(k) if KEYS.contains(&k.to_ascii_lowercase()) => key = k.to_ascii_lowercase(),
             Event::Suspend => screen.suspend(&terminal, false)?,
