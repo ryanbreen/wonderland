@@ -1256,6 +1256,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-glob"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-collate",
+ "bu-locale",
+]
+
+[[package]]
 name = "bu-harness"
 version = "0.1.0"
 dependencies = [
@@ -1716,6 +1725,7 @@ dependencies = [
  "bu-collate",
  "bu-diag",
  "bu-fmt",
+ "bu-glob",
  "bu-inet",
  "bu-jobs",
  "bu-lines",

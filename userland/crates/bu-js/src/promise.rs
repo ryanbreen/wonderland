@@ -200,7 +200,8 @@ impl Vm {
         self.heap.charge(80);
         self.alloc_with(proto, Kind::Promise(Box::new(p)))
     }
-    pub(crate) fn is_promise(&self, v: Value) -> Option<ObjId> {
+    /// The promise that a value is.
+    pub fn is_promise(&self, v: Value) -> Option<ObjId> {
         v.obj()
             .filter(|o| matches!(self.heap.o(*o).kind, Kind::Promise(_)))
     }

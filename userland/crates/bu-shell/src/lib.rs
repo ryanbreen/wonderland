@@ -4,6 +4,7 @@
 //! box.
 #![forbid(unsafe_code)]
 use bu_diag::{file_error, Diagnostics, CANNOT_EXECUTE, NOT_FOUND, TROUBLE};
+use bu_glob as pattern;
 use bu_sys::signal::SIGINT;
 use input::Input;
 use options::Parsed;
@@ -38,7 +39,6 @@ mod mail;
 mod operations;
 mod options;
 mod parser;
-mod pattern;
 mod printer;
 mod programmed;
 mod prompt;

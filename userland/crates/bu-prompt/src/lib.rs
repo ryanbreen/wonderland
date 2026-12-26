@@ -17,3 +17,4 @@ pub mod settings;
 pub mod terminal;
 mod text;
 mod vi;
+pub mod words;

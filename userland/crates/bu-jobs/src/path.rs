@@ -1,5 +1,14 @@
 //! Where a program is.
-use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt, path::Path};
+use bu_prompt::{
+    settings::Settings,
+    words::{names_in, starts},
+};
+use std::{
+    ffi::OsStr,
+    fs,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    path::Path,
+};
 
 type Bytes = Vec<u8>;
 
@@ -29,6 +38,29 @@ pub fn candidates<'a>(name: &'a [u8], path: &'a [u8]) -> impl Iterator<Item = By
         let slash: &[u8] = if directory.ends_with(b"/") { b"" } else { b"/" };
         [directory, slash, name].concat()
     })
+}
+
+/// The names of the programs in these directories that start with a text, for a completion.
+pub fn program_names(typed: &[u8], path: &[u8], settings: &Settings) -> Vec<Bytes> {
+    let mut all = Vec::new();
+    // One directory often has several names, as `/bin` and `/usr/bin`.
+    let mut seen = Vec::new();
+    for directory in candidates(b"", path) {
+        let file = fs::metadata(OsStr::from_bytes(&directory));
+        let Ok(own) = file.map(|file| (file.dev(), file.ino())) else {
+            continue;
+        };
+        if seen.contains(&own) {
+            continue;
+        }
+        seen.push(own);
+        for name in names_in(&directory) {
+            if starts(&name, typed, settings) && is_executable(&[&directory[..], &name].concat()) {
+                all.push(name);
+            }
+        }
+    }
+    all
 }
 
 pub fn search(name: &[u8], path: &[u8]) -> Found {

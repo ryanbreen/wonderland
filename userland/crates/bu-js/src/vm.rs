@@ -445,9 +445,9 @@ impl Vm {
     }
     /// End the script for good. The error passes every handler, but code that settles a
     /// promise with an error could still lose it, so each safe point from here on gives it
-    /// again until the host has it.
+    /// again until the host has it. A function of the host gives this back to end the script.
     #[cold]
-    fn end<T>(&mut self) -> Res<T> {
+    pub fn end<T>(&mut self) -> Res<T> {
         self.ending = true;
         self.heap.due = true;
         self.ticks = 1;
@@ -651,6 +651,11 @@ impl Vm {
         let key = self.heap.key(name);
         // A plain object refuses nothing.
         let _ = self.define_plain(o, key, value, WC);
+    }
+    /// The same, and loops, `JSON.stringify`, and `show` see it.
+    pub fn define_visible(&mut self, o: ObjId, name: &str, value: Value) {
+        let key = self.heap.key(name);
+        let _ = self.define_plain(o, key, value, WEC);
     }
     /// Rejected promises that no code took care of, since the last time that this was asked.
     pub fn unhandled_rejections(&mut self) -> Vec<Value> {
