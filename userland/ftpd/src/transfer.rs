@@ -105,17 +105,38 @@ pub(crate) fn size(file: &Path, meta: &Metadata, kind: Kind) -> io::Result<u64> 
 }
 
 /// Where in a text file a transfer goes on that has moved `sent` bytes of it.
-fn text_offset(file: &File, sent: u64) -> io::Result<u64> {
+/// Nothing, if the file does not have as many.
+fn text_offset(file: &File, sent: u64) -> io::Result<Option<u64>> {
     let mut bytes = BufReader::with_capacity(BLOCK, file).bytes();
     let (mut at, mut moved) = (0, 0);
     while moved < sent {
         match bytes.next().transpose()? {
-            None => break,
+            None => return Ok(None),
             Some(b) => moved += 1 + u64::from(b == b'\n'),
         }
         at += 1;
     }
-    Ok(at)
+    Ok(Some(at))
+}
+
+/// Go to where a transfer goes on that has moved `sent` bytes. The result is
+/// whether the file reaches that far.
+fn resume(file: &mut File, sent: u64, ascii: bool) -> io::Result<bool> {
+    let at = if ascii {
+        text_offset(file, sent)?
+    } else {
+        (sent <= file.metadata()?.len()).then_some(sent)
+    };
+    if let Some(at) = at {
+        file.seek(SeekFrom::Start(at))?;
+    }
+    Ok(at.is_some())
+}
+/// The client's copy and the file here cannot be of the same content.
+fn too_far(sent: u64, text: &[u8]) -> Reply {
+    let sent = sent.to_string();
+    let what = b"Action not taken: invalid REST value ";
+    say("554", &[what, sent.as_bytes(), b" for ", text, b"."])
 }
 
 /// Text from the network: CRLF ends a line, and CR NUL is a CR.
@@ -330,22 +351,18 @@ impl Session {
             Ok(None) => return Ok(say("550", &[text, b": not a plain file."])),
             Err(e) => return Ok(refuse("550", text, &e)),
         };
+        let ascii = self.kind == Kind::Ascii;
         if let Some(sent) = restart {
-            let ascii = self.kind == Kind::Ascii;
-            let at = if ascii {
-                text_offset(&input, sent)
-            } else {
-                Ok(sent)
-            };
-            if let Err(e) = at.and_then(|at| input.seek(SeekFrom::Start(at))) {
-                return Ok(refuse("550", text, &e));
+            match resume(&mut input, sent, ascii) {
+                Ok(true) => (),
+                Ok(false) => return Ok(too_far(sent, text)),
+                Err(e) => return Ok(refuse("550", text, &e)),
             }
         }
         let socket = match self.open(own, Some(size))? {
             Ok(socket) => socket,
             Err(reply) => return Ok(reply),
         };
-        let ascii = self.kind == Kind::Ascii;
         let mut data = self.data(socket, Some(size));
         let result = send(&mut input, ascii, &mut data);
         let (count, stopped) = (data.count, data.aborted);
@@ -367,12 +384,14 @@ impl Session {
         own: &[u8],
         restart: Option<u64>,
     ) -> io::Result<Reply> {
-        // What is appended goes to the end, wherever REST points.
-        let restart = restart.filter(|_| verb == "STOR");
+        // What is appended goes to the end, wherever REST points, and one at 0
+        // is no restart.
+        let restart = restart.filter(|&at| verb == "STOR" && at > 0);
+        let ascii = self.kind == Kind::Ascii;
         let mut name = own.to_vec();
         let mut options = OpenOptions::new();
         // To resume a text file, its line ends have to be counted.
-        options.write(true).read(restart.is_some());
+        options.write(true).read(ascii && restart.is_some());
         let opened = if verb == "STOU" {
             options.create_new(true);
             let mut next = 1;
@@ -395,33 +414,18 @@ impl Session {
             }
             options.create(restart.is_none());
             options.append(verb == "APPE");
-            options.truncate(verb == "STOR" && restart.is_none());
+            options.truncate(false);
             options.open(path(&name))
         };
         let mut output = match opened {
             Ok(output) => output,
             Err(e) => return Ok(refuse("553", text, &e)),
         };
-        let ascii = self.kind == Kind::Ascii;
         if let Some(sent) = restart {
-            let at = if ascii {
-                text_offset(&output, sent)
-            } else {
-                Ok(sent)
-            };
-            let placed = at.and_then(|at| {
-                let length = output.metadata()?.len();
-                output.seek(SeekFrom::Start(at)).map(|at| at <= length)
-            });
-            match placed {
+            match resume(&mut output, sent, ascii) {
                 Ok(true) => (),
                 // A gap would leave a file that looks whole and is not.
-                Ok(false) => {
-                    return Ok(say(
-                        "554",
-                        &[text, b": the file ends before the restart point."],
-                    ))
-                }
+                Ok(false) => return Ok(too_far(sent, text)),
                 Err(e) => return Ok(refuse("553", text, &e)),
             }
         }
@@ -429,6 +433,12 @@ impl Session {
             Ok(socket) => socket,
             Err(reply) => return Ok(reply),
         };
+        // Not before there is a connection: without one, the file stays as it is.
+        if verb == "STOR" && restart.is_none() {
+            if let Err(e) = output.set_len(0) {
+                return Ok(refuse("452", b"Error writing file", &e));
+            }
+        }
         let mut data = self.data(socket, None);
         let result = receive(&mut data, ascii, &mut output);
         let (count, stopped) = (data.count, data.aborted);
@@ -461,7 +471,7 @@ impl Session {
         // NLST with an option is a list of ls, and without one plain names.
         let options = text.starts_with(b"-") && fs::symlink_metadata(path(text)).is_err();
         let names = match verb {
-            "NLST" if !options => match listing::names(text, &self.home) {
+            "NLST" if !options => match listing::names(text, &self.place) {
                 Ok(names) => Some(names),
                 Err(e) if e.raw_os_error().is_none() => {
                     return Ok(say("550", &[e.to_string().as_bytes(), b"."]))
@@ -486,7 +496,7 @@ impl Session {
         // MLSD has its line ends already, whatever the type.
         let ascii = self.kind == Kind::Ascii && verb != "MLSD";
         // The connection borrows the session, so the list has its own copies.
-        let (home, zone) = (self.home.clone(), self.zone.clone());
+        let (place, zone) = (self.place.clone(), self.zone.clone());
         let mut data = self.data(socket, None);
         let lines = Lines {
             ascii,
@@ -496,7 +506,7 @@ impl Session {
         let mut out = io::BufWriter::with_capacity(BLOCK, lines);
         let result = match names {
             Some(names) => out.write_all(&names),
-            None => listing::Ls::new(verb == "LIST", &zone).run(text, &home, &mut out),
+            None => listing::Ls::new(verb == "LIST", &zone, &place).run(text, &mut out),
         }
         .and_then(|()| out.flush());
         drop(out);
@@ -510,7 +520,7 @@ impl Session {
     }
 
     fn machine_list(&self, text: &[u8]) -> io::Result<Vec<u8>> {
-        let own = super::names::untilde(text, &self.home);
+        let own = super::names::untilde(text, &self.place);
         let place = if text.is_empty() {
             Path::new(".")
         } else {

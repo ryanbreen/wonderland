@@ -164,6 +164,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Err(error) => return wrong(&error),
     };
     let mut opts = Options::default();
+    let mut capped = false;
     let number = |value: &OsStr| session::decimal::<u32>(value.as_bytes());
     for option in parsed.options {
         let value = option.value.unwrap_or_default();
@@ -214,6 +215,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             }),
             "max-timeout" => number(value).is_some_and(|n| {
                 opts.longest = Duration::from_secs(n.into());
+                capped = true;
                 true
             }),
             "umask" => value
@@ -244,7 +246,12 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         wrong(OsStr::new("surplus arguments"));
         return 1.into();
     }
-    opts.longest = opts.longest.max(opts.idle);
+    // A limit that was given holds for the time at the start too.
+    if capped {
+        opts.idle = opts.idle.min(opts.longest);
+    } else {
+        opts.longest = opts.longest.max(opts.idle);
+    }
     match login::run(opts) {
         Ok(status) => status.into(),
         Err(e) => diag.finish(Err(e), 1),

@@ -105,6 +105,8 @@ pub(crate) struct Control {
     pub stream: TcpStream,
     decoder: Decoder,
     lines: VecDeque<Line>,
+    /// How many of the lines the transfer that runs has looked at.
+    looked: usize,
     /// Whether the client has closed the connection.
     ended: bool,
     pub failed: bool,
@@ -116,6 +118,7 @@ impl Control {
             stream,
             decoder: Decoder::default(),
             lines: VecDeque::new(),
+            looked: 0,
             ended: false,
             failed: false,
         }
@@ -142,6 +145,7 @@ impl Control {
         loop {
             let left = remaining(deadline)?;
             if let Some(line) = self.lines.pop_front() {
+                self.looked = 0;
                 return Ok(Some(line));
             }
             if self.ended {
@@ -167,6 +171,7 @@ impl Control {
     /// Go on from what `rest` gave.
     pub fn resume(&mut self, rest: &[u8]) {
         self.lines.clear();
+        self.looked = 0;
         self.decoder = Decoder::default();
         let mut parts = rest.split(|&b| b == b'\n').peekable();
         while let Some(part) = parts.next() {
@@ -190,17 +195,27 @@ impl Control {
         (&self.stream).write_all(&quoted)
     }
 
+    /// Whether some lines came together with the command of this transfer.
+    fn unseen(&self) -> bool {
+        self.looked < self.lines.len()
+    }
+
     /// Serve the commands that a client may give while a file moves, and keep
     /// the others for later, as RFC 959 §4.1.1 has it.
     /// The result is whether the client asked to stop.
     fn during(&mut self, status: impl Fn() -> String) -> io::Result<bool> {
-        let kept = self.lines.len();
-        self.read()?;
-        if self.ended {
-            return Err(io::ErrorKind::UnexpectedEof.into());
+        if !self.unseen() {
+            self.read()?;
+            if self.ended {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
         }
+        // An empty line takes room too.
+        let size = |line: &Line| 1 + line.as_ref().map_or(0, Vec::len);
         let mut stop = false;
-        for line in self.lines.split_off(kept) {
+        let new = self.lines.split_off(self.looked);
+        let mut held = self.lines.iter().map(size).sum::<usize>();
+        for line in new {
             let is = |name: &[u8]| {
                 line.as_ref()
                     .is_some_and(|line| line.eq_ignore_ascii_case(name))
@@ -211,12 +226,14 @@ impl Control {
                 stop = true;
             } else if is(b"STAT") {
                 self.reply(format!("213 Status: {}\r\n", status()).as_bytes())?;
-            } else if self.lines.iter().flatten().map(Vec::len).sum::<usize>() < AHEAD {
+            } else if held < AHEAD {
+                held += size(&line);
                 self.lines.push_back(line);
             } else {
                 self.reply(b"503 A transfer is in progress.\r\n")?;
             }
         }
+        self.looked = self.lines.len();
         Ok(stop)
     }
 
@@ -226,7 +243,11 @@ impl Control {
         let deadline = deadline(limit);
         loop {
             let left = remaining(deadline)?;
-            let (ready, asked) = bu_inet::ready_either(listener, Some(self.stream.as_fd()), left)?;
+            let (ready, asked) = if self.unseen() {
+                (false, true)
+            } else {
+                bu_inet::ready_either(listener, Some(self.stream.as_fd()), left)?
+            };
             if asked && self.during(|| "waiting for the data connection".into())? {
                 return Ok(false);
             }
@@ -261,7 +282,9 @@ impl Data<'_> {
                 return Err(io::ErrorKind::ConnectionAborted.into());
             }
             let left = remaining(deadline)?;
-            if bu_inet::ready(&self.control.stream, false, Some(Duration::ZERO))?.0 {
+            if self.control.unseen()
+                || bu_inet::ready(&self.control.stream, false, Some(Duration::ZERO))?.0
+            {
                 let (count, size) = (self.count, self.size);
                 let asked = self.control.during(|| match size {
                     Some(size) => format!("{count} of {size} bytes transferred"),

@@ -4,7 +4,7 @@
 use super::{
     commands::{self, Takes, COMMANDS, SITE},
     control::{deadline, Control},
-    names::{path, untilde},
+    names::{path, untilde, Place},
     transfer::{self, Channel, Kind},
     Log, Options,
 };
@@ -18,7 +18,7 @@ use std::{
         ffi::OsStrExt,
         fs::{MetadataExt, PermissionsExt},
     },
-    path::{Path, PathBuf},
+    path::Path,
     time::Duration,
 };
 
@@ -49,9 +49,7 @@ pub(crate) struct Session {
     pub options: Options,
     pub log: Log,
     pub who: Who,
-    /// The session's root is not the system's.
-    pub confined: bool,
-    pub home: PathBuf,
+    pub place: Place,
     pub host: Vec<u8>,
     pub peer: SocketAddr,
     pub peer_name: Vec<u8>,
@@ -128,8 +126,10 @@ impl Session {
             control,
             log,
             who: Who::Nobody,
-            confined: false,
-            home: PathBuf::from("/"),
+            place: Place {
+                home: "/".into(),
+                confined: false,
+            },
             host: host.unwrap_or_default(),
             peer,
             peer_name,
@@ -172,13 +172,16 @@ impl Session {
                 Some(Some(line)) => line,
             };
             let (verb, text) = split(&line);
+            // Neither a log nor a reply repeats a password, even one that was
+            // sent in a wrong way.
+            let start = line.trim_ascii_start().get(..4);
+            let secret = start.is_some_and(|start| start.eq_ignore_ascii_case(b"PASS"));
+            let shown = if secret { b"PASS ???" } else { &line[..] };
             if self.options.debug {
-                let secret = verb.eq_ignore_ascii_case(b"PASS");
-                let shown = if secret { b"PASS ???" } else { &line[..] };
                 self.log.debug(&[b"command: ", shown].concat());
             }
             let Some(entry) = commands::find(COMMANDS, verb) else {
-                self.reply(&say("500", &[b"'", &line, b"': command not recognized"]))?;
+                self.reply(&say("500", &[b"'", shown, b"': command not recognized"]))?;
                 continue;
             };
             if !entry.done {
@@ -239,7 +242,7 @@ impl Session {
         restart: Option<u64>,
         rename: Option<Vec<u8>>,
     ) -> io::Result<Reply> {
-        let own = untilde(text, &self.home);
+        let own = untilde(text, &self.place);
         let file = path(&own);
         Ok(match verb {
             "TYPE" => self.set_type(text),
@@ -290,22 +293,27 @@ impl Session {
             "STAT" if text.is_empty() => self.status()?,
             "STAT" => {
                 self.reply(&[b"211- status of ", text, b":\r\n"].concat())?;
-                let mut lines = Vec::new();
-                let listed = super::listing::Ls::new(true, &self.zone).run(text, &self.home, &mut lines);
-                if let Err(e) = listed {
-                    lines.extend(refuse("  ", text, &e));
+                let mut lost = None;
+                let mut out = io::BufWriter::with_capacity(
+                    65536,
+                    Between {
+                        session: self,
+                        part: Vec::new(),
+                        lost: &mut lost,
+                    },
+                );
+                let listed = super::listing::Ls::new(true, &self.zone, &self.place)
+                    .run(text, &mut out)
+                    .and_then(|()| out.flush());
+                drop(out);
+                let mut last = Vec::new();
+                match (lost, listed) {
+                    (Some(e), _) => return Err(e),
+                    (None, Err(e)) => last.extend(refuse("  ", text, &e)),
+                    (None, Ok(())) => (),
                 }
-                let mut shown = Vec::new();
-                for line in lines.split_inclusive(|&b| b == b'\n') {
-                    // RFC 959 §4.2. A line in between cannot start with a code.
-                    if line[0].is_ascii_digit() {
-                        shown.push(b' ');
-                    }
-                    shown.extend(line.strip_suffix(b"\n").unwrap_or(line));
-                    shown.extend(b"\r\n");
-                }
-                shown.extend(b"211 End of Status\r\n");
-                shown
+                last.extend(b"211 End of Status\r\n");
+                last
             }
             "SITE" => self.site(text),
             "PWD" | "XPWD" => match env::current_dir() {
@@ -315,7 +323,7 @@ impl Session {
             "CWD" | "XCWD" | "CDUP" | "XCUP" => {
                 let to = match verb {
                     "CDUP" | "XCUP" => Path::new(".."),
-                    _ if text.is_empty() => &self.home,
+                    _ if text.is_empty() => &self.place.home,
                     _ => file,
                 };
                 match env::set_current_dir(to) {
@@ -515,7 +523,7 @@ impl Session {
                 let Some(mode) = octal(mode) else {
                     return say("501", &[b"CHMOD: Mode value must be between 0 and 0777"]);
                 };
-                let own = untilde(name, &self.home);
+                let own = untilde(name, &self.place);
                 match fs::set_permissions(path(&own), fs::Permissions::from_mode(mode)) {
                     Ok(()) => say("200", &[b"CHMOD command successful."]),
                     Err(e) => refuse("550", name, &e),
@@ -572,6 +580,44 @@ impl Session {
         }
         out.extend(b"\r\n211 End of status\r\n");
         Ok(out)
+    }
+}
+
+/// Lines of a list on their way into the middle of a reply.
+struct Between<'a> {
+    session: &'a Session,
+    /// The start of a line whose end has not come.
+    part: Vec<u8>,
+    /// Why the client is gone.
+    lost: &'a mut Option<io::Error>,
+}
+impl Write for Between<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        // After an error, the buffer in front of this must not try again.
+        if self.lost.is_some() {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        self.part.extend(bytes);
+        let whole = self.part.iter().rposition(|&b| b == b'\n');
+        let rest = self.part.split_off(whole.map_or(0, |at| at + 1));
+        let mut shown = Vec::with_capacity(self.part.len() + self.part.len() / 16);
+        for line in self.part.split_inclusive(|&b| b == b'\n') {
+            // RFC 959 §4.2. A line in between cannot start with a code.
+            if line[0].is_ascii_digit() {
+                shown.push(b' ');
+            }
+            shown.extend(line.strip_suffix(b"\n").unwrap_or(line));
+            shown.extend(b"\r\n");
+        }
+        self.part = rest;
+        if let Err(e) = self.session.reply(&shown) {
+            *self.lost = Some(e);
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 

@@ -1,6 +1,7 @@
 use super::{
     control::Control,
-    login::{accept_session, SESSIONS_OF_ONE},
+    login::{accept_session, client, SESSIONS_OF_ONE},
+    names::Place,
     session::{Event, Session, Who},
     transfer::Kind,
     Log, Options,
@@ -10,14 +11,22 @@ use std::{
     io::{Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
     os::unix::ffi::OsStrExt,
+    path::Path,
 };
+
+fn place(home: &Path) -> Place {
+    Place {
+        home: home.into(),
+        confined: false,
+    }
+}
 
 /// Serve a client that has logged in, in this directory.
 fn serve(stream: TcpStream, kind: Kind) {
     let mut session = Session::new(Control::new(stream), Options::default(), Log::open()).unwrap();
     session.who = Who::User("u".into());
     session.kind = kind;
-    session.home = std::env::current_dir().unwrap();
+    session.place.home = std::env::current_dir().unwrap();
     if let Ok(Event::Quit) = session.talk(None) {
         session.reply(b"221 Goodbye.\r\n").unwrap();
     }
@@ -357,7 +366,7 @@ fn wildcard_crosses_private_directory() {
     fs::set_permissions(root.join("b"), fs::Permissions::from_mode(0o000)).unwrap();
     let results = ["*/d.txt", "*/*.txt"].map(|pattern| {
         let pattern = root.join(pattern).into_os_string().into_encoded_bytes();
-        super::listing::names(&pattern, &root)
+        super::listing::names(&pattern, &place(&root))
     });
     fs::set_permissions(root.join("b"), fs::Permissions::from_mode(0o700)).unwrap();
     fs::remove_dir_all(&root).unwrap();
@@ -369,20 +378,94 @@ fn wildcard_crosses_private_directory() {
     }
 }
 
-/// A resumed upload never leaves a hole in a file, and one at an offset within it
-/// replaces what follows.
+/// A resumed upload never leaves a hole in a file, a resumed download never makes
+/// a client believe that its longer copy is whole, and an upload that gets no
+/// connection leaves the file as it was.
 #[test]
-fn an_upload_past_the_end_is_refused() {
+fn a_transfer_that_cannot_start_changes_nothing() {
     let path = std::env::temp_dir().join(format!("ftpd-rest-{}", std::process::id()));
     fs::write(&path, b"0123").unwrap();
     let name = path.as_os_str().as_bytes();
     let (mut ftp, server) = control();
-    ftp.expect(b"TYPE", Some(b"I"), b'2').unwrap();
-    ftp.expect(b"EPSV", None, b'2').unwrap();
-    ftp.expect(b"REST", Some(b"9"), b'3').unwrap();
-    ftp.expect(b"STOR", Some(name), b'5').unwrap();
+    for kind in [b"I", b"A"] {
+        ftp.expect(b"TYPE", Some(kind), b'2').unwrap();
+        for verb in [b"STOR", b"RETR"] {
+            ftp.expect(b"EPSV", None, b'2').unwrap();
+            ftp.expect(b"REST", Some(b"9"), b'3').unwrap();
+            ftp.expect(verb, Some(name), b'5').unwrap();
+        }
+    }
+    let nobody = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = nobody.local_addr().unwrap().port();
+    drop(nobody);
+    let to = format!("|1|127.0.0.1|{port}|");
+    ftp.expect(b"EPRT", Some(to.as_bytes()), b'2').unwrap();
+    ftp.expect(b"STOR", Some(name), b'4').unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"0123");
     fs::remove_file(&path).unwrap();
     ftp.expect(b"QUIT", None, b'2').unwrap();
     server.join().unwrap();
+}
+
+#[test]
+fn abor_can_come_together_with_the_transfer() {
+    let mut c = raw_control();
+    c.get_mut()
+        .write_all(b"EPSV\r\nNOOP\r\nRETR Cargo.toml\r\nABOR\r\nPWD\r\n")
+        .unwrap();
+    for code in [b"229", b"200", b"150", b"426", b"226", b"257"] {
+        let line = bu_ftp::reply(&mut c, std::io::sink()).unwrap();
+        assert_eq!(&line[..3], code);
+    }
+}
+
+/// With -L, a link can lead back up. No directory is listed below itself.
+#[test]
+fn a_list_ends_at_a_cycle() {
+    let root = std::env::temp_dir().join(format!("ftpd-cycle-{}", std::process::id()));
+    fs::create_dir_all(root.join("d")).unwrap();
+    for name in ["d/up", "d/again"] {
+        std::os::unix::fs::symlink("..", root.join(name)).unwrap();
+    }
+    let zone = bu_time::Zone::utc();
+    let mut out = Vec::new();
+    let text = [b"-1RL ", root.as_os_str().as_bytes()].concat();
+    let place = place(&root);
+    let result = super::listing::Ls::new(false, &zone, &place).run(&text, &mut out);
+    fs::remove_dir_all(&root).unwrap();
+    result.unwrap();
+    let text = String::from_utf8(out).unwrap();
+    let shown = text.replace(root.to_str().unwrap(), "ROOT");
+    assert_eq!(
+        shown,
+        "d\n\nROOT/d:\nagain\nup\nagain: directory causes a cycle\nup: directory causes a cycle\n"
+    );
+}
+
+/// All words of a command have one budget, and each file that they name costs.
+#[test]
+fn patterns_cannot_multiply_the_files() {
+    let root = std::env::temp_dir().join(format!("ftpd-many-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    for n in 0..100 {
+        fs::write(root.join(n.to_string()), []).unwrap();
+    }
+    let word = format!("{}/{{,,,,,,,}}{{,,,,,,,}}*", root.display());
+    let (place, zone) = (place(&root), bu_time::Zone::utc());
+    let [one, four] = [1, 4].map(|words| {
+        let text = vec![&word[..]; words].join(" ");
+        super::listing::Ls::new(true, &zone, &place).run(text.as_bytes(), &mut std::io::sink())
+    });
+    fs::remove_dir_all(&root).unwrap();
+    one.unwrap();
+    assert_eq!(four.unwrap_err().to_string(), "Too many files");
+}
+
+#[test]
+fn an_ipv6_network_is_one_client() {
+    let of = |ip: &str| client(ip.parse().unwrap());
+    assert_eq!(of("2001:db8:0:1::5"), of("2001:db8:0:1:ffff::9"));
+    assert_ne!(of("2001:db8:0:1::5"), of("2001:db8:0:2::5"));
+    assert_eq!(of("::ffff:192.0.2.1"), of("192.0.2.1"));
+    assert_ne!(of("::ffff:192.0.2.1"), of("::ffff:192.0.2.2"));
 }

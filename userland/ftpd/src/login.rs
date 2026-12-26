@@ -3,6 +3,7 @@
 //! group IDs, and user IDs.
 use super::{
     control::Control,
+    names::Place,
     session::{refuse, say, Event, Session, Who},
     Log, Options,
 };
@@ -32,7 +33,7 @@ const LOGIN: Duration = Duration::from_secs(120);
 const REPLY: Duration = Duration::from_secs(60);
 /// The wrong passwords of one connection.
 const FAILURES: u32 = 5;
-/// The sessions at once with -D, and those of one address.
+/// The sessions at once with -D, and those of one client.
 pub(crate) const SESSIONS: usize = 128;
 pub(crate) const SESSIONS_OF_ONE: usize = 32;
 /// Whether the passwords and login records of this system are in files that this
@@ -107,6 +108,15 @@ fn listen(port: u16, six: Option<bool>) -> io::Result<TcpListener> {
     }
 }
 
+/// What counts as one client: an IPv4 address, or an IPv6 network of 64 bits,
+/// in which one host can have every address (RFC 4291 section 2.5.4).
+pub(crate) fn client(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).into(),
+        ip => ip,
+    }
+}
+
 pub(crate) fn accept_session(
     listener: TcpListener,
     mut fork: impl FnMut() -> io::Result<Fork>,
@@ -131,8 +141,9 @@ pub(crate) fn accept_session(
             }
         }
         // RFC 959 §5.4. Refuse excess sessions with a nonblocking write.
+        let peer = client(peer.ip());
         if sessions.len() >= SESSIONS
-            || sessions.iter().filter(|&&(_, ip)| ip == peer.ip()).count() >= SESSIONS_OF_ONE
+            || sessions.iter().filter(|&&(_, ip)| ip == peer).count() >= SESSIONS_OF_ONE
         {
             if stream.set_nonblocking(true).is_ok() {
                 let _ = stream.write_all(b"421 Too many sessions\r\n");
@@ -141,7 +152,7 @@ pub(crate) fn accept_session(
         }
         match fork() {
             Ok(Fork::Child) => return Ok(stream),
-            Ok(Fork::Parent(pid)) => sessions.push((pid, peer.ip())),
+            Ok(Fork::Parent(pid)) => sessions.push((pid, peer)),
             Err(_) => sleep(Duration::from_millis(100)),
         }
     }
@@ -267,15 +278,16 @@ fn authenticate(name: &[u8], password: &Secret, defs: &LoginDefs) -> Result<Logi
         .as_ref()
         .map_or("UNKNOWN", |s| &s.entry.account.name)
         .to_owned();
+    // An account that may not log in is refused before its password is looked
+    // at. Afterward, the time of the refusal would tell a right password.
+    let found = found.and_then(|status| {
+        let current = status.age == PasswordAge::Current;
+        let may = current && admitted(&status, defs) && bu_sys::user_ids() == (0, 0);
+        may.then_some(status).ok_or_else(|| "not admitted".into())
+    });
     let Ok(status) = bu_login::su::check(found, password) else {
         return Err(shown);
     };
-    if status.age != PasswordAge::Current
-        || !admitted(&status, defs)
-        || bu_sys::user_ids() != (0, 0)
-    {
-        return Err(shown);
-    }
     let account = status.entry.account;
     let confined = match bu_inet::config("/etc/ftpchroot") {
         Ok(file) => listed(&file, &[account.name.as_bytes()]),
@@ -424,11 +436,6 @@ fn admit(session: &mut Session, defs: &LoginDefs, failures: &mut u32) -> io::Res
                 session.reply(&say("221", &[b"Goodbye."]))?;
                 return Ok(None);
             }
-            Event::User(..) if *failures >= FAILURES => {
-                let text = b"Service not available, closing control connection.";
-                session.reply(&say("421", &[text]))?;
-                return Ok(None);
-            }
             Event::User(user, _) => {
                 name = None;
                 session.who = Who::Nobody;
@@ -466,7 +473,14 @@ fn admit(session: &mut Session, defs: &LoginDefs, failures: &mut u32) -> io::Res
                     session.log.notice(&line.concat());
                 }
                 defs.fail_wait();
-                say("530", &[b"Login incorrect."])
+                let mut reply = say("530", &[b"Login incorrect."]);
+                if *failures >= FAILURES {
+                    let text = b"Service not available, closing control connection.";
+                    reply.extend(say("421", &[text]));
+                    session.reply(&reply)?;
+                    return Ok(None);
+                }
+                reply
             }
         };
         session.reply(&reply)?;
@@ -529,8 +543,10 @@ fn work(session: &mut Session, login: &Login, mut notify: io::PipeWriter) -> io:
         env::set_current_dir("/")?;
         home = "/".into();
     }
-    session.home = home;
-    session.confined = login.confined;
+    session.place = Place {
+        home,
+        confined: login.confined,
+    };
     session.who = if login.guest {
         Who::Guest
     } else {
@@ -558,7 +574,7 @@ fn work(session: &mut Session, login: &Login, mut notify: io::PipeWriter) -> io:
                 return Ok(0);
             }
             Ok(Event::Gone) => return Ok(session_status(session)),
-            Ok(Event::User(..)) if session.confined => {
+            Ok(Event::User(..)) if session.place.confined => {
                 session.reply(&say("530", &[b"Can't change user from guest login."]))?;
             }
             Ok(Event::User(_, line)) => {

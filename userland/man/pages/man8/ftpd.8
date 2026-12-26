@@ -91,7 +91,9 @@ End a session after this much silence. The default is 900. Zero is no limit.
 .TP
 .BI \-T " SECONDS" "\fR, \fP\-\-max\-timeout=" SECONDS
 The longest silence that a client can ask for with SITE IDLE. The default is
-7200.
+7200. A session starts with no longer one either, unless
+.B \-t
+is 0. Zero lets a client ask for nothing, and sets no limit.
 .TP
 .BI \-u " MODE" "\fR, \fP\-\-umask=" MODE
 The file mode creation mask of each session, in octal. The default is 027.
@@ -115,14 +117,23 @@ Its shell is in
 .IP \(bu 2
 It has a password, and neither the password nor the account has expired.
 .IP \(bu 2
-It is not root, or
+It is not root, or ROOT_LOGIN in
 .BR login.defs (5)
-lets root log in from the network.
+lets root log in. Without that item, root can log in on Linux and cannot on
+Breenix. To keep root out, name it in
+.IR /etc/ftpusers .
 .PP
 The session then runs with the user ID and the groups of the account, and starts
 in its home. If
 .I /etc/ftpchroot
-names the account, its home is the root of the session.
+names the account, its home is the root of the session. The names of users and
+groups in lists, and the homes that
+.BI ~ USER
+stands for, then come from
+.I etc/passwd
+and
+.I etc/group
+below that root. Without them, lists show numbers.
 .PP
 Someone who gives the name
 .B anonymous
@@ -146,8 +157,8 @@ Otherwise ftpd refuses the session, and logs why.
 A login has to be complete after two minutes. After five wrong passwords, ftpd
 closes the connection. With
 .BR \-D ,
-it serves up to 128 sessions at once, and up to 32 from one address. Others get
-the reply 421.
+it serves up to 128 sessions at once, and up to 32 from one client, which is an
+IPv4 address or an IPv6 network of 64 bits. Others get the reply 421.
 .PP
 On Linux and Breenix, utmp, wtmp, and lastlog have each login, and btmp has each
 refused one.
@@ -266,8 +277,12 @@ refuse a value that is not a number. The original takes 0 for it.
 .IP \(bu 2
 An account whose password has expired is refused.
 .IP \(bu 2
-An upload with REST to an offset after the end of the file is refused, because the
-original leaves a hole there. APPE always adds at the end.
+REST to an offset after the end of the file is refused, by STOR because the
+original leaves a hole there, and by RETR because the original sends nothing and
+reports success. APPE always adds at the end.
+.IP \(bu 2
+An upload that gets no data connection leaves the file as it was. The original
+empties it.
 .IP \(bu 2
 Every command gets a reply. The original leaves unknown ones, and wrong values of
 some others, without one.
@@ -278,8 +293,9 @@ The security commands of RFC 2228, such as AUTH and PROT, are answered with 502,
 the original answers them. So there is no FTP over TLS.
 ACCT, SMNT, REIN, and the mail commands are answered so too.
 .PP
-A command can have 4096 bytes. A pattern can have 4096 alternatives in braces and
-directories on its way.
+A command can have 4096 bytes. All its patterns together can have 4096 alternatives
+in braces and directories on their way. They can name all files of the first
+directory that they look into, and 20000 more.
 .SH SEE ALSO
 .BR ftp (1),
 .BR inetd (8),

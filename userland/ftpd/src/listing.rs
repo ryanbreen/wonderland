@@ -1,6 +1,6 @@
 //! What LIST, NLST, and STAT show of files: the lines of ls(1), with its
 //! options, made here, because an anonymous session has no programs.
-use super::names::{expand, path};
+use super::names::{expand, path, Budget, Place};
 use bu_sys::accounts::database::Table;
 use bu_time::{Timestamp, Zone};
 use std::{
@@ -15,8 +15,6 @@ use std::{
     path::Path,
 };
 
-/// How many alternatives in braces and directories on the way a pattern can have.
-const MOST: usize = 4096;
 /// A file older than half a year shows its year in place of its time.
 const HALF_YEAR: i64 = 365 / 2 * 86400;
 const WIDTH: usize = 80;
@@ -57,8 +55,11 @@ pub(crate) struct Ls<'a> {
     seconds: bool,
     question: bool,
     zone: &'a Zone,
+    place: &'a Place,
     now: i64,
     names: [HashMap<u32, Vec<u8>>; 2],
+    /// With -L, the device and inode of each directory above the current one.
+    trail: Vec<(u64, u64)>,
 }
 
 struct Item {
@@ -69,7 +70,7 @@ struct Item {
 
 impl<'a> Ls<'a> {
     /// `long` is what LIST and STAT start from.
-    pub fn new(long: bool, zone: &'a Zone) -> Self {
+    pub fn new(long: bool, zone: &'a Zone, place: &'a Place) -> Self {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         Self {
             shape: if long { Shape::Long } else { Shape::Lines },
@@ -89,8 +90,10 @@ impl<'a> Ls<'a> {
             seconds: false,
             question: false,
             zone,
+            place,
             now: now.map_or(0, |now| now.as_secs() as i64),
             names: Default::default(),
+            trail: Vec::new(),
         }
     }
 
@@ -167,7 +170,7 @@ impl<'a> Ls<'a> {
 
     /// List what the words of a command name. `text` is a file of its own when
     /// there is one, whatever is in its name.
-    pub fn run(&mut self, text: &[u8], home: &Path, out: &mut dyn Write) -> io::Result<()> {
+    pub fn run(&mut self, text: &[u8], out: &mut dyn Write) -> io::Result<()> {
         let mut text = text;
         while text.starts_with(b"-") && text.len() > 1 && fs::symlink_metadata(path(text)).is_err()
         {
@@ -192,8 +195,9 @@ impl<'a> Ls<'a> {
             vec![text.to_vec()]
         } else {
             let mut words = Vec::new();
+            let mut budget = Budget::default();
             for word in text.split(|&b| b == b' ').filter(|word| !word.is_empty()) {
-                words.append(&mut expand(word, home, MOST)?);
+                words.append(&mut expand(word, self.place, &mut budget)?);
             }
             words
         };
@@ -210,7 +214,8 @@ impl<'a> Ls<'a> {
         self.show(&files, out)?;
         let mut above = !files.is_empty();
         for item in directories {
-            self.directory(&item.name, words.len() > 1, &mut above, out)?;
+            let own = (item.meta.dev(), item.meta.ino());
+            self.directory(&item.name, own, words.len() > 1, &mut above, out)?;
         }
         Ok(())
     }
@@ -218,6 +223,7 @@ impl<'a> Ls<'a> {
     fn directory(
         &mut self,
         name: &[u8],
+        own: (u64, u64),
         title: bool,
         above: &mut bool,
         out: &mut dyn Write,
@@ -260,13 +266,25 @@ impl<'a> Ls<'a> {
                 .filter(|item| item.meta.is_dir() && item.name != b"." && item.name != b"..")
                 .map(|item| {
                     let slash: &[u8] = if name.ends_with(b"/") { b"" } else { b"/" };
-                    [name, slash, &item.name].concat()
+                    let own = (item.meta.dev(), item.meta.ino());
+                    ([name, slash, &item.name].concat(), own)
                 })
                 .collect::<Vec<_>>();
             drop(items);
-            for name in below {
-                self.directory(&name, true, above, out)?;
+            self.trail.push(own);
+            for (name, own) in below {
+                // Only through a link can a directory be below itself.
+                if self.follow && self.trail.contains(&own) {
+                    let base = path(&name)
+                        .file_name()
+                        .map_or(&name[..], OsStrExt::as_bytes);
+                    let base = self.plain(base);
+                    out.write_all(&[&base, b": directory causes a cycle\n".as_slice()].concat())?;
+                } else {
+                    self.directory(&name, own, true, above, out)?;
+                }
             }
+            self.trail.pop();
         }
         Ok(())
     }
@@ -308,8 +326,13 @@ impl<'a> Ls<'a> {
         if self.numbers {
             return id.to_string().into_bytes();
         }
+        let place = self.place;
         let known = &mut self.names[usize::from(table == Table::Groups)];
-        let named = || table.name_of(id).unwrap_or_else(|| id.to_string().into());
+        let named = || {
+            place
+                .name_of(table, id)
+                .unwrap_or_else(|| id.to_string().into())
+        };
         known.entry(id).or_insert_with(named).clone()
     }
 
@@ -476,13 +499,14 @@ fn commas(cells: &[Vec<u8>]) -> Vec<u8> {
 
 /// The names that NLST gives, without a look at the options of ls. Nothing at
 /// all is an error of the client's.
-pub(crate) fn names(pattern: &[u8], home: &Path) -> io::Result<Vec<u8>> {
+pub(crate) fn names(pattern: &[u8], place: &Place) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
     let alone = pattern.is_empty();
+    let mut budget = Budget::default();
     let given = if alone {
         vec![b".".to_vec()]
     } else {
-        expand(pattern, home, MOST)?
+        expand(pattern, place, &mut budget)?
     };
     // Of a pattern's files, a client can fetch only the plain ones.
     let several = pattern.iter().any(|b| b"~{[*?".contains(b));
@@ -501,8 +525,12 @@ pub(crate) fn names(pattern: &[u8], home: &Path) -> io::Result<Vec<u8>> {
         let Ok(entries) = fs::read_dir(file) else {
             continue;
         };
+        let free = budget.first();
         for entry in entries {
             let entry = entry?;
+            if !free {
+                budget.file()?;
+            }
             if several && !fs::metadata(entry.path()).is_ok_and(|meta| meta.is_file()) {
                 continue;
             }

@@ -4,7 +4,7 @@
 
 Serve FTP file transfers.
 
-Compared with **GNU Inetutils 2.6**, the version in Debian 13, in 4 of its [5 test cases](../../userland/ftpd/suite).
+Compared with **GNU Inetutils 2.6**, the version in Debian 13, in all of its [5 test cases](../../userland/ftpd/suite).
 
 **Where it works:** Linux: yes · macOS: only anonymous clients · FreeBSD: only anonymous clients · Breenix: yes
 
@@ -76,7 +76,7 @@ FTP sends passwords and file contents in clear text. On a network that you do no
   End a session after this much silence. The default is 900. Zero is no limit.
 
 - **`-T SECONDS`**, **`--max-timeout=SECONDS`**\
-  The longest silence that a client can ask for with SITE IDLE. The default is 7200.
+  The longest silence that a client can ask for with SITE IDLE. The default is 7200. A session starts with no longer one either, unless `-t` is 0. Zero lets a client ask for nothing, and sets no limit.
 
 - **`-u MODE`**, **`--umask=MODE`**\
   The file mode creation mask of each session, in octal. The default is 027.
@@ -97,15 +97,15 @@ An account can log in with its password when all of this is true:
 - `/etc/ftpusers` does not name it.
 - Its shell is in `/etc/shells`.
 - It has a password, and neither the password nor the account has expired.
-- It is not root, or login.defs(5) lets root log in from the network.
+- It is not root, or `ROOT_LOGIN` in login.defs(5) lets root log in. Without that item, root can log in on Linux and cannot on Breenix. To keep root out, name it in `/etc/ftpusers`.
 
-The session then runs with the user ID and the groups of the account, and starts in its home. If `/etc/ftpchroot` names the account, its home is the root of the session.
+The session then runs with the user ID and the groups of the account, and starts in its home. If `/etc/ftpchroot` names the account, its home is the root of the session. The names of users and groups in lists, and the homes that `~USER` stands for, then come from `etc/passwd` and `etc/group` below that root. Without them, lists show numbers.
 
 Someone who gives the name `anonymous` or `ftp` gets the account `ftp`, with any password, if there is such an account and `/etc/ftpusers` names neither. The home of that account is the root of the session. On macOS the account is `anonymous`, because the `ftp` there is Apple's own, and its home cannot be changed.
 
 Nobody but root may be able to change a directory above a home that becomes a root. The home itself has to belong to root or to the account. Otherwise ftpd refuses the session, and logs why.
 
-A login has to be complete after two minutes. After five wrong passwords, ftpd closes the connection. With `-D`, it serves up to 128 sessions at once, and up to 32 from one address. Others get the reply 421.
+A login has to be complete after two minutes. After five wrong passwords, ftpd closes the connection. With `-D`, it serves up to 128 sessions at once, and up to 32 from one client, which is an IPv4 address or an IPv6 network of 64 bits. Others get the reply 421.
 
 On Linux and Breenix, utmp, wtmp, and lastlog have each login, and btmp has each refused one.
 
@@ -178,13 +178,14 @@ Where ftpd differs from GNU Inetutils:
 - `-6` is IPv6 only. The original takes IPv4 connections with it too.
 - `-t`, `-T`, and `-u` refuse a value that is not a number. The original takes 0 for it.
 - An account whose password has expired is refused.
-- An upload with REST to an offset after the end of the file is refused, because the original leaves a hole there. APPE always adds at the end.
+- REST to an offset after the end of the file is refused, by STOR because the original leaves a hole there, and by RETR because the original sends nothing and reports success. APPE always adds at the end.
+- An upload that gets no data connection leaves the file as it was. The original empties it.
 - Every command gets a reply. The original leaves unknown ones, and wrong values of some others, without one.
 - ABOR and STAT work in a transfer whether a client marks them as urgent or not.
 
 The security commands of RFC 2228, such as AUTH and PROT, are answered with 502, as the original answers them. So there is no FTP over TLS. ACCT, SMNT, REIN, and the mail commands are answered so too.
 
-A command can have 4096 bytes. A pattern can have 4096 alternatives in braces and directories on its way.
+A command can have 4096 bytes. All its patterns together can have 4096 alternatives in braces and directories on their way. They can name all files of the first directory that they look into, and 20000 more.
 
 ## Related
 

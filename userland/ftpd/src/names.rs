@@ -1,11 +1,107 @@
 //! The names that a client gives: a tilde for a home, and for lists the
 //! patterns of csh(1). No shell is started.
+use bu_accounts::parse;
+use bu_sys::accounts::database::{self, Table};
 use std::{
     ffi::OsStr,
-    fs, io,
+    fs::{self, File},
+    io::{self, Read},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
+
+/// Where a session is, for the names of files, users, and groups.
+#[derive(Clone)]
+pub(crate) struct Place {
+    pub home: PathBuf,
+    /// The session's root is not the system's.
+    pub confined: bool,
+}
+
+impl Place {
+    /// The name of a user or a group.
+    pub fn name_of(&self, table: Table, id: u32) -> Option<Vec<u8>> {
+        if !self.confined {
+            return table.name_of(id);
+        }
+        match table {
+            Table::Users => confined("/etc/passwd", |line| {
+                let row = parse::Passwd::public(line).filter(|row| row.uid == id)?;
+                Some(row.fields[0].to_vec())
+            }),
+            Table::Groups => confined("/etc/group", |line| {
+                let row = parse::Group::parse(line).filter(|row| row.gid == id)?;
+                Some(row.fields[0].to_vec())
+            }),
+        }
+    }
+
+    fn home_of(&self, user: &[u8]) -> Option<Vec<u8>> {
+        if !self.confined {
+            return database::user(user).map(|user| user.home);
+        }
+        confined("/etc/passwd", |line| {
+            let row = parse::Passwd::public(line).filter(|row| row.fields[0] == user)?;
+            Some(row.fields[5].to_vec())
+        })
+    }
+}
+
+/// The first line that `pick` takes of an account file below the session's root.
+/// Nothing in such a session asks the C library for a name. The files of that
+/// root can be the client's, and some C libraries load the libraries that
+/// /etc/nsswitch.conf names there, and so run the client's code.
+fn confined<T>(file: &str, pick: impl FnMut(&[u8]) -> Option<T>) -> Option<T> {
+    /// The client can make the file as long as it likes.
+    const MOST: u64 = 1 << 20;
+    let mut text = Vec::new();
+    File::open(file)
+        .ok()?
+        .take(MOST)
+        .read_to_end(&mut text)
+        .ok()?;
+    text.split(|&b| b == b'\n').find_map(pick)
+}
+
+/// What the patterns of one command can still cost. One directory is read for
+/// nothing, however many files it has, as in a list of it without a pattern.
+pub(crate) struct Budget {
+    /// Alternatives in braces, and directories on the way.
+    ways: usize,
+    files: usize,
+    /// Names that a pattern is compared with.
+    looks: usize,
+    begun: bool,
+}
+impl Default for Budget {
+    fn default() -> Self {
+        Self {
+            ways: 4096,
+            files: 20_000,
+            looks: 1_000_000,
+            begun: false,
+        }
+    }
+}
+impl Budget {
+    fn way(&mut self) -> io::Result<()> {
+        charge(&mut self.ways, "Too many alternatives")
+    }
+    pub fn file(&mut self) -> io::Result<()> {
+        charge(&mut self.files, "Too many files")
+    }
+    fn look(&mut self) -> io::Result<()> {
+        charge(&mut self.looks, "Too many files")
+    }
+    /// Whether the directory that is read now is the first one.
+    pub fn first(&mut self) -> bool {
+        !std::mem::replace(&mut self.begun, true)
+    }
+}
+fn charge(left: &mut usize, error: &'static str) -> io::Result<()> {
+    *left = left.checked_sub(1).ok_or_else(|| io::Error::other(error))?;
+    Ok(())
+}
 
 pub(crate) fn path(name: &[u8]) -> &Path {
     Path::new(OsStr::from_bytes(name))
@@ -23,7 +119,7 @@ pub(crate) fn exists(file: &Path) -> io::Result<bool> {
 }
 
 /// A name with its leading `~` or `~USER` replaced, unless a file has the name as it is.
-pub(crate) fn untilde(name: &[u8], home: &Path) -> Vec<u8> {
+pub(crate) fn untilde(name: &[u8], place: &Place) -> Vec<u8> {
     let Some(rest) = name.strip_prefix(b"~") else {
         return name.to_vec();
     };
@@ -33,9 +129,9 @@ pub(crate) fn untilde(name: &[u8], home: &Path) -> Vec<u8> {
     let end = rest.iter().position(|&b| b == b'/').unwrap_or(rest.len());
     let (user, tail) = rest.split_at(end);
     let home = if user.is_empty() {
-        Some(home.as_os_str().as_bytes().to_vec())
+        Some(place.home.as_os_str().as_bytes().to_vec())
     } else {
-        bu_sys::accounts::database::user(user).map(|user| user.home)
+        place.home_of(user)
     };
     match home {
         Some(home) if home == b"/" && !tail.is_empty() => tail.to_vec(),
@@ -45,9 +141,11 @@ pub(crate) fn untilde(name: &[u8], home: &Path) -> Vec<u8> {
 }
 
 /// The files that a pattern names, in order. One that names none stands for itself.
-/// `most` limits the alternatives in braces and the directories on the way.
-pub(crate) fn expand(pattern: &[u8], home: &Path, most: usize) -> io::Result<Vec<Vec<u8>>> {
-    let mut budget = most;
+pub(crate) fn expand(
+    pattern: &[u8],
+    place: &Place,
+    budget: &mut Budget,
+) -> io::Result<Vec<Vec<u8>>> {
     let mut found = Vec::new();
     let mut pending = vec![pattern.to_vec()];
     while let Some(name) = pending.pop() {
@@ -57,27 +155,27 @@ pub(crate) fn expand(pattern: &[u8], home: &Path, most: usize) -> io::Result<Vec
         }
         if let Some((start, alternatives, end)) = braces(&name) {
             for alternative in alternatives.into_iter().rev() {
-                charge(&mut budget)?;
+                budget.way()?;
                 pending.push([&name[..start], alternative, &name[end + 1..]].concat());
             }
             continue;
         }
-        let name = untilde(&name, home);
+        let name = untilde(&name, place);
         let before = found.len();
         if name.iter().any(|b| b"*?[".contains(b)) {
-            matches(&name, &mut budget, &mut found)?;
+            matches(&name, budget, &mut found)?;
             found[before..].sort_unstable();
         } else if exists(path(&name)).unwrap_or(false) {
             found.push(name);
         }
     }
     if found.is_empty() {
-        found.push(untilde(pattern, home));
+        found.push(untilde(pattern, place));
     }
     Ok(found)
 }
 
-fn matches(name: &[u8], budget: &mut usize, found: &mut Vec<Vec<u8>>) -> io::Result<()> {
+fn matches(name: &[u8], budget: &mut Budget, found: &mut Vec<Vec<u8>>) -> io::Result<()> {
     let root = if name.starts_with(b"/") { "/" } else { "" };
     let mut parents = vec![PathBuf::from(root)];
     let mut parts = name
@@ -89,11 +187,14 @@ fn matches(name: &[u8], budget: &mut usize, found: &mut Vec<Vec<u8>>) -> io::Res
         let pattern = OsStr::from_bytes(part);
         let mut next = Vec::new();
         for parent in parents {
-            let mut visit = |child: PathBuf| -> io::Result<()> {
+            let mut visit = |child: PathBuf, budget: &mut Budget, free: bool| -> io::Result<()> {
                 if last {
+                    if !free {
+                        budget.file()?;
+                    }
                     found.push(child.into_os_string().into_encoded_bytes());
                 } else if child.is_dir() {
-                    charge(budget)?;
+                    budget.way()?;
                     next.push(child);
                 }
                 Ok(())
@@ -101,7 +202,7 @@ fn matches(name: &[u8], budget: &mut usize, found: &mut Vec<Vec<u8>>) -> io::Res
             if !part.iter().any(|b| b"*?[".contains(b)) {
                 let child = parent.join(pattern);
                 if exists(&child).unwrap_or(false) {
-                    visit(child)?;
+                    visit(child, budget, false)?;
                 }
                 continue;
             }
@@ -114,23 +215,20 @@ fn matches(name: &[u8], budget: &mut usize, found: &mut Vec<Vec<u8>>) -> io::Res
             let Ok(entries) = fs::read_dir(directory) else {
                 continue;
             };
+            let free = budget.first();
             for entry in entries {
                 let base = entry?.file_name();
+                if !free {
+                    budget.look()?;
+                }
                 let hidden = base.as_bytes().starts_with(b".") && !part.starts_with(b".");
                 if !hidden && bu_walk::matches(pattern, &base) {
-                    visit(parent.join(base))?;
+                    visit(parent.join(base), budget, free)?;
                 }
             }
         }
         parents = next;
     }
-    Ok(())
-}
-
-fn charge(budget: &mut usize) -> io::Result<()> {
-    *budget = budget
-        .checked_sub(1)
-        .ok_or_else(|| io::Error::other("Too many alternatives"))?;
     Ok(())
 }
 
