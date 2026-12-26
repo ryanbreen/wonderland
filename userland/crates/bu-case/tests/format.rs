@@ -46,7 +46,11 @@ fn a_fixture_is_made_as_it_says_in_any_order() {
         {"path":"shut","kind":"directory","mode":"0750","mtime":86400},
         {"path":"closed","kind":"directory","mode":"0"},
         {"path":"closed/plain","kind":"file","text":"é{uid}\n","mode":"4755"},
-        {"path":"closed/none","kind":"file"}
+        {"path":"closed/none","kind":"file"},
+        {"path":"closed/in","kind":"directory","mode":"0500","mtime":7},
+        {"path":"closed/in/ner","kind":"directory","mode":"0111","mtime":8},
+        {"path":"closed/in/ner/most","kind":"file"},
+        {"path":"closed.d","kind":"file"}
     ]}"#,
     )
     .unwrap();
@@ -57,9 +61,13 @@ fn a_fixture_is_made_as_it_says_in_any_order() {
     let link = root.join("closed-link");
     let closed = fs::metadata(root.join("closed")).unwrap().mode() & 0o7777;
     fs::set_permissions(root.join("closed"), fs::Permissions::from_mode(0o700)).unwrap();
-    let modes = ["shut", "shut/data", "closed/plain", "closed/none"]
+    let modes = ["shut", "shut/data", "closed/plain", "closed/none", "closed/in", "closed/in/ner"]
         .map(|name| fs::metadata(root.join(name)).unwrap().mode() & 0o7777);
-    let times = ["shut", "shut/data"].map(|name| fs::metadata(root.join(name)).unwrap().mtime());
+    let times = ["shut", "shut/data", "closed/in", "closed/in/ner"]
+        .map(|name| fs::metadata(root.join(name)).unwrap().mtime());
+    for name in ["closed/in", "closed/in/ner"] {
+        fs::set_permissions(root.join(name), fs::Permissions::from_mode(0o700)).unwrap();
+    }
     let data = fs::read(root.join("shut/data")).unwrap();
     let plain = fs::read_to_string(root.join("closed/plain")).unwrap();
     let none = fs::read(root.join("closed/none")).unwrap();
@@ -73,8 +81,8 @@ fn a_fixture_is_made_as_it_says_in_any_order() {
 
     assert_eq!(data, b"\x00\xffBC\xffa\x00\xffz");
     assert_eq!((plain.as_str(), none.as_slice()), ("é{uid}\n", &b""[..]));
-    assert_eq!((modes, closed), ([0o750, 0o640, 0o4755, 0o644], 0));
-    assert_eq!(times, [86400, 1234567890]);
+    assert_eq!((modes, closed), ([0o750, 0o640, 0o4755, 0o644, 0o500, 0o111], 0));
+    assert_eq!(times, [86400, 1234567890, 7, 8]);
     assert_eq!(target.as_os_str().as_encoded_bytes(), b"da\xff");
     for error in [again, behind, absent] {
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
@@ -220,10 +228,19 @@ fn a_mistake_in_a_suite_is_an_error_with_its_place() {
     let whole = |text: &str| Suite::parse(text).map(drop).unwrap_err();
     let one = r#"{"id":"a-0","argv":[],"source":"gnu"}"#;
     let shared = format!(r#"{{"id":"a",{base},{fuzz}}}"#);
-    for cases in [format!("{one},{one}"), format!("{one},{shared}")] {
-        let text = format!(r#"{{"format":1,"program":"x","binary":"x","cases":[{cases}]}}"#);
-        assert!(whole(&text).contains("case 2: the ID a-0"), "{text}");
+    let suite = |cases: &str| format!(r#"{{"format":1,"program":"x","binary":"x","cases":[{cases}]}}"#);
+    let plain = one.replace("a-0", "a");
+    for (cases, id) in [
+        (format!("{one},{one}"), "a-0"),
+        (format!("{one},{shared}"), "a-0"),
+        (format!("{plain},{shared}"), "a"),
+    ] {
+        let error = whole(&suite(&cases));
+        assert!(error.contains(&format!("case 2: the ID {id} is")), "{cases}: {error}");
     }
+    // The cases of these two rows are a-0, a-1, a-0-0, and a-0-1.
+    let longer = shared.replace(r#""a","argv""#, r#""a-0","argv""#);
+    assert_eq!(Suite::parse(&suite(&format!("{shared},{longer}"))).unwrap().cases.len(), 4);
     assert!(whole("{\"format\":1,\n\"cases\":[}").starts_with("line 2, column 10: "));
     assert!(whole(r#"{"format":2,"program":"x","binary":"x","cases":[]}"#).contains("format"));
     assert!(whole(r#"{"format":1,"program":"x","binary":"x","cases":[]}"#).contains("cases"));

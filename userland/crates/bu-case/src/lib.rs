@@ -87,7 +87,9 @@ impl Suite {
             return Err("no cases".into());
         }
         let mut cases = Vec::new();
-        let mut ids = BTreeSet::new();
+        // A row with `fuzz` stands for many cases. Its own ID names their input, and theirs
+        // name their goldens, so neither may be there twice.
+        let (mut rows_seen, mut ids) = (BTreeSet::new(), BTreeSet::new());
         for (index, row) in rows.into_iter().enumerate() {
             let number = index + 1;
             let mut fields = Fields::new(row).map_err(|e| format!("case {number}: {e}"))?;
@@ -95,12 +97,14 @@ impl Suite {
                 .required_string("id")
                 .map_err(|e| format!("case {number}: {e}"))?;
             let made = Case::parse(&id, fields).map_err(|e| format!("case {id}: {e}"))?;
-            // A case of many also uses the ID that they share, for their input.
-            let shared = made.iter().any(|case| case.id != id).then_some(&id);
-            for name in made.iter().map(|case| &case.id).chain(shared) {
-                if !ids.insert(name.clone()) {
-                    return Err(format!("case {number}: the ID {name} is there twice"));
+            let twice = |name: &str| format!("case {number}: the ID {name} is there twice");
+            for case in &made {
+                if !ids.insert(case.id.clone()) {
+                    return Err(twice(&case.id));
                 }
+            }
+            if let Some(row) = rows_seen.replace(id) {
+                return Err(twice(&row));
             }
             cases.extend(made);
         }

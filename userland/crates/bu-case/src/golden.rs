@@ -1,8 +1,8 @@
+use std::collections::VecDeque;
 use std::fmt::Write;
-use std::fs::File;
-use std::io::{self, Read};
 use std::ops::Range;
 use std::path::Path;
+use std::{fs, io};
 
 pub const MAX_OUTPUT: usize = 1024 * 1024;
 
@@ -67,15 +67,14 @@ fn ends(status: &str) -> bool {
         .is_ok_and(|number| number >= least && number.to_string() == digits)
 }
 
+/// A golden, which is a file of the suite and no larger than what a run may write.
 fn read_output(path: &Path) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    File::open(path)?
-        .take(MAX_OUTPUT as u64 + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() > MAX_OUTPUT {
-        return Err(io::Error::other(format!("more than {MAX_OUTPUT} bytes")));
+    let found = fs::metadata(path)?;
+    if !found.is_file() || found.len() > MAX_OUTPUT as u64 {
+        let reason = format!("not a file of at most {MAX_OUTPUT} bytes");
+        return Err(io::Error::other(reason));
     }
-    Ok(bytes)
+    fs::read(path)
 }
 
 /// Say where a run differs from its golden, in the first of its two outputs and its status
@@ -104,48 +103,54 @@ pub fn first_difference(
 /// How many equal lines to show on each side of the ones that differ.
 const CONTEXT: usize = 2;
 
-/// Two different outputs as one hunk of `diff -u` (POSIX diff, "Diff -u Output Format"),
-/// from the first line that differs to the last. Of bytes that are no text, where they
-/// first differ, and what is there.
+/// Two different outputs as one hunk of `diff -u` (POSIX diff, "Diff -u Output Format"). Of
+/// bytes that are no text, where they first differ, and what is there.
 fn diff(stream: &str, want: &[u8], got: &[u8]) -> String {
     let (Ok(want_text), Ok(got_text)) = (std::str::from_utf8(want), std::str::from_utf8(got)) else {
         return diff_bytes(stream, want, got);
     };
-    let want: Vec<&str> = want_text.split_inclusive('\n').collect();
-    let got: Vec<&str> = got_text.split_inclusive('\n').collect();
-    let same = |(a, b): &(&&str, &&str)| a == b;
-    let before = want.iter().zip(&got).take_while(same).count();
-    let after = want[before..].iter().rev().zip(got[before..].iter().rev()).take_while(same).count();
-    let first = before.saturating_sub(CONTEXT);
-    let shown = after.min(CONTEXT);
-    let ends = [want.len() - after, got.len() - after];
-    let range = |end: usize| match end + shown - first {
-        1 => format!("{}", first + 1),
-        // An empty range names the line before it.
-        0 => format!("{first},0"),
-        count => format!("{},{count}", first + 1),
+    let rows = marked(want_text, got_text);
+    let differs = |row: &(char, &str)| row.0 != ' ';
+    let from = rows.iter().position(differs).unwrap_or(0).saturating_sub(CONTEXT);
+    let last = rows.iter().rposition(differs).unwrap_or(0);
+    let hunk = &rows[from..rows.len().min(last + 1 + CONTEXT)];
+    // All rows above the hunk are in both files, so it begins at the same line of each.
+    let range = |mark: char| match hunk.iter().filter(|row| [' ', mark].contains(&row.0)).count() {
+        // Of no lines, the range names the one before them.
+        0 => format!("{mark}{from},0"),
+        1 => format!("{mark}{}", from + 1),
+        count => format!("{mark}{},{count}", from + 1),
     };
-    let mut out = format!(
-        "--- expected.{stream}\n+++ actual.{stream}\n@@ -{} +{} @@\n",
-        range(ends[0]),
-        range(ends[1])
-    );
-    let parts = [
-        (' ', &want[first..before]),
-        ('-', &want[before..ends[0]]),
-        ('+', &got[before..ends[1]]),
-        (' ', &want[ends[0]..ends[0] + shown]),
-    ];
-    for (mark, lines) in parts {
-        for line in lines {
-            out.push(mark);
-            out.push_str(line);
-            if !line.ends_with('\n') {
-                out.push_str("\n\\ No newline at end of file\n");
-            }
-        }
+    let mut report = format!("--- expected.{stream}\n+++ actual.{stream}\n");
+    let _ = writeln!(report, "@@ {} {} @@", range('-'), range('+'));
+    for (mark, line) in hunk {
+        let _ = match line.strip_suffix('\n') {
+            Some(line) => writeln!(report, "{mark}{line}"),
+            None => writeln!(report, "{mark}{line}\n\\ No newline at end of file"),
+        };
     }
-    out
+    report
+}
+
+/// The lines of both texts, each with the mark that it has in a unified diff. What they have
+/// in common at the start and at the end is there once, and all between is a change.
+fn marked<'a>(want: &'a str, got: &'a str) -> Vec<(char, &'a str)> {
+    let mut want: VecDeque<&str> = want.split_inclusive('\n').collect();
+    let mut got: VecDeque<&str> = got.split_inclusive('\n').collect();
+    let mut rows = Vec::new();
+    while !want.is_empty() && want.front() == got.front() {
+        got.pop_front();
+        rows.extend(want.pop_front().map(|line| (' ', line)));
+    }
+    let mut end = Vec::new();
+    while !want.is_empty() && want.back() == got.back() {
+        got.pop_back();
+        end.extend(want.pop_back().map(|line| (' ', line)));
+    }
+    rows.extend(want.into_iter().map(|line| ('-', line)));
+    rows.extend(got.into_iter().map(|line| ('+', line)));
+    rows.extend(end.into_iter().rev());
+    rows
 }
 
 fn diff_bytes(stream: &str, want: &[u8], got: &[u8]) -> String {
