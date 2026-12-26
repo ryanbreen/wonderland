@@ -1,23 +1,87 @@
 .TH FINCORE 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-fincore \- report how many pages of each file are in memory
+fincore \- report how much of each file is in memory
 .SH SYNOPSIS
 .B fincore
 [OPTION]... FILE...
 .SH DESCRIPTION
-Query file mappings with mincore. RES includes the entire final
-resident page, even if the file ends partway through it. SIZE is the
-logical file size. Residency can change while the command is running.
+Linux keeps the contents of files in memory, in pages, so that it does not read them again.
+fincore shows how much of each FILE is there. It does not read the files, and what it shows can
+change at any time.
+.PP
+A folder, a device, and anything else but a regular file has no such pages, and is passed over.
+The last page counts as a whole one, so that RES can be more than SIZE.
 .SH OPTIONS
 .TP
+.B \-J, \-\-json
+Write JSON. It leaves out no column name, and \-r has no effect on it.
+.TP
 .B \-b, \-\-bytes
-Print exact byte counts.
+Write exact sizes, in bytes, and not with a unit such as 4.8M.
 .TP
 .B \-n, \-\-noheadings
-Leave out column names.
+Leave out the column names.
 .TP
 .B \-o, \-\-output LIST
-Select RES, PAGES, SIZE, or FILE in comma-separated order.
+Show the columns that LIST names, with a comma between them. With a + before them, show them
+after the usual ones, which are RES, PAGES, SIZE, and FILE.
+.TP
+.B \-\-output\-all
+Show every column.
 .TP
 .B \-r, \-\-raw
-Separate values with one space.
+Separate the values with one space, and write a space in a name as \ex20.
+.TP
+.B \-h, \-\-help
+Show a summary.
+.TP
+.B \-V, \-\-version
+Show the release.
+.SH COLUMNS
+.TP
+.B PAGES, RES
+What is in memory, as a count of pages and as a size.
+.TP
+.B SIZE, FILE
+The size of the file, and its name.
+.TP
+.B DIRTY_PAGES, DIRTY
+What is changed in memory and is not yet written to the disk.
+.TP
+.B WRITEBACK_PAGES, WRITEBACK
+What is being written to the disk now.
+.TP
+.B EVICTED_PAGES, EVICTED
+What was in memory and had to leave it.
+.TP
+.B RECENTLY_EVICTED_PAGES, RECENTLY_EVICTED
+What left it so recently that it would still be there with a little more memory.
+.SH EXIT STATUS
+1 if a file could not be opened, and for a wrong option. The other files are shown all the same.
+.SH EXAMPLES
+See whether a database is in memory.
+.EX
+fincore /var/lib/app/data.db
+.EE
+.PP
+Show how much of a log is still to be written.
+.EX
+fincore \-o +DIRTY /var/log/syslog
+.EE
+.SH LIMITS
+The counts come from cachestat(2), which Linux has since 6.5. It answers only a user who owns the
+file or may write to it. For any other user, a message says so, and mincore(2) gives RES and
+PAGES alone. The rest are then empty, or null in JSON. The original shows WRITEBACK as zero then.
+macOS, FreeBSD, and Breenix have only mincore(2).
+.PP
+cachestat(2) counts no pages for a file on an overlay file system, such as the one of a
+container, so the counts are zero there, as with the original.
+.PP
+For a file with changed pages the original shows the number of changed bytes in WRITEBACK_PAGES,
+and a size to match in WRITEBACK, though nothing is being written: 5001216 pages and 19.1G for a
+file of 4.8M. Here both are 0 then.
+.PP
+In JSON the original writes the sizes of DIRTY, WRITEBACK, EVICTED, and RECENTLY_EVICTED without
+quotation marks, which no JSON reader takes. Here they are strings.
+.SH SEE ALSO
+free(1), sync(1)

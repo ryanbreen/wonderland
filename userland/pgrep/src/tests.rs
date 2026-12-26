@@ -177,6 +177,7 @@ fn a_group_without_others_is_over() {
             fs::write(task.join("stat"), format!("{id} (x) {state} 7 7 0 0")).unwrap();
         }
         assert_eq!(others(&proc, 7, 42).unwrap(), expected, "{state}");
+        assert_eq!(lasting(&proc, 43, true).unwrap().is_some(), expected, "{state}");
     }
     // kill(2) tells of another group.
     assert!(others(&proc, 8, 42).unwrap());

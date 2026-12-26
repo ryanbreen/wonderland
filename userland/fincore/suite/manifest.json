@@ -22,6 +22,10 @@
       "source": "gnu",
       "fixture": "sample"
     },
-    {"id": "missing", "argv": ["missing"], "source": "gnu"}
+    {"id": "missing", "argv": ["missing"], "source": "gnu"},
+    {"id":"json","argv":["-Jbo","SIZE,FILE","small",".","missing","empty"],"source":"gnu","fixture":"sample"},
+    {"id":"more-columns","argv":["-no","+size,file","empty"],"source":"gnu","fixture":"sample"},
+    {"id":"unknown-column","argv":["-o","res,BOGUS,file","empty"],"source":"gnu","fixture":"sample"},
+    {"id":"no-file","argv":["-J"],"source":"gnu"}
   ]
 }

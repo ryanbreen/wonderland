@@ -66,6 +66,16 @@
         "abc"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "id-kinds",
+      "argv": [
+        "-m",
+        "-q",
+        "-i",
+        "0"
+      ],
+      "source": "gnu"
     }
   ]
 }

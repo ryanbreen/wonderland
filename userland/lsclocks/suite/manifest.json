@@ -27,6 +27,83 @@
         "BAD"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "system-json",
+      "argv": [
+        "--no-discover-rtc",
+        "--no-discover-dynamic",
+        "-J",
+        "-o",
+        "ID,NAME,TYPE,CLOCK"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "system-raw",
+      "argv": [
+        "--no-discover-rtc",
+        "--no-discover-dynamic",
+        "-nr",
+        "-o",
+        "NAME",
+        "-o",
+        "id,clock"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "dynamic",
+      "argv": [
+        "-d",
+        "/dev/null",
+        "--no-discover-dynamic",
+        "--no-discover-rtc",
+        "-o",
+        "NAME,TYPE,ID,CLOCK"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-process",
+      "argv": [
+        "-c",
+        "2000000000"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "bad-process",
+      "argv": [
+        "--cpu-clock",
+        "0"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-dynamic",
+      "argv": [
+        "--no-discover-dynamic",
+        "-d",
+        "missing"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-rtc",
+      "argv": [
+        "--no-discover-rtc",
+        "-x",
+        "missing"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "option",
+      "argv": [
+        "-z"
+      ],
+      "source": "gnu"
     }
   ]
 }

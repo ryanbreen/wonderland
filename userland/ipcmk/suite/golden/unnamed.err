@@ -1,0 +1,2 @@
+{prog}: name is required for POSIX IPC
+Try '{prog} --help' for more information.

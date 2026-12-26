@@ -1,360 +1,330 @@
-//! lsclocks(1).
+//! lsclocks(1) of util-linux 2.42.4, from its manual page and its output.
 #![forbid(unsafe_code)]
-use bu_opt::{Arg::*, Spec};
+use bu_diag::Diagnostics;
+use bu_opt::{Arg, Parsed, Spec};
+use bu_table::{Column, Format, Table};
 use bu_time::{Timestamp, Zone};
-use std::{ffi::OsString, process::ExitCode};
 use std::{
+    ffi::{OsStr, OsString},
+    fs::{self, File},
     io::{self, Write},
-    os::fd::AsRawFd,
-    path::PathBuf,
+    os::{fd::AsRawFd, unix::ffi::OsStrExt},
+    path::Path,
+    process::ExitCode,
 };
-const NAME: &str = "lsclocks";
-fn fail(msg: impl AsRef<std::ffi::OsStr>) -> ! {
-    bu_run::fail(NAME, msg, 1)
-}
-pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::quiet_sigpipe();
-    let args: Vec<_> = argv.skip(1).collect();
-    let p = bu_opt::parse_native(
-        &[
-            Spec::new("json", Some('J'), Flag),
-            Spec::new("noheadings", Some('n'), Flag),
-            Spec::new("output", Some('o'), Required),
-            Spec::new("output-all", None, Flag),
-            Spec::new("raw", Some('r'), Flag),
-            Spec::new("time", Some('t'), Required),
-            Spec::new("no-discover-dynamic", None, Flag),
-            Spec::new("dynamic-clock", Some('d'), Required),
-            Spec::new("no-discover-rtc", None, Flag),
-            Spec::new("rtc", Some('x'), Required),
-            Spec::new("cpu-clock", Some('c'), Required),
-            Spec::new("help", Some('h'), Flag),
-            Spec::new("version", Some('V'), Flag),
-        ],
-        &args,
-        false,
-        |_| false,
-    )
-    .unwrap_or_else(|mut e| {
-        e.push(format!("\nTry '{NAME} --help' for more information."));
-        fail(e)
-    });
-    for o in &p.options {
-        match o.name {
-            "help" => {
-                bu_sys::println!("Usage: lsclocks [-Jnr] [-o LIST] [-t CLOCK]\nUse -t for a single timestamp or -o to choose table columns.\nUse -n to omit headings, -r for raw values, and -J for JSON.\nAdd a process CPU clock with -c, a dynamic device with -d, or a hardware clock with -x.\n-J,--json\n-n,--noheadings\n-o ARG,--output ARG\n--output-all\n-r,--raw\n-t ARG,--time ARG\n--no-discover-dynamic\n-d ARG,--dynamic-clock ARG\n--no-discover-rtc\n-x ARG,--rtc ARG\n-c ARG,--cpu-clock ARG\n-h,--help\n-V,--version");
-                return ExitCode::SUCCESS;
-            }
-            "version" => {
-                return bu_diag::Diagnostics(NAME).version(env!("CARGO_PKG_VERSION"), 0);
-            }
-            _ => (),
-        }
-    }
 
-    let (mut json, mut raw, mut headings) = (false, false, true);
-    let mut select = None;
-    let mut columns = std::env::var("LSCLOCKS_COLUMNS")
-        .unwrap_or_else(|_| "ID,NAME,TYPE,TIME,RESOL,ISO_TIME".into());
-    let mut devices = Vec::new();
-    let mut cpu = Vec::new();
-    let (mut ptp, mut rtc) = (true, true);
-    for o in p.options {
-        let v = o.value.unwrap_or_default();
-        match o.name {
-            "json" => json = true,
-            "raw" => raw = true,
-            "noheadings" => headings = false,
-            "output" => {
-                columns = v
-                    .to_str()
-                    .unwrap_or_else(|| bad("unknown column: ", v))
-                    .to_ascii_uppercase()
-            }
-            "output-all" => columns = ALL.join(","),
-            "time" => select = Some(v),
-            "cpu-clock" => cpu.push(
-                v.to_str()
-                    .and_then(|s| s.parse::<u32>().ok())
-                    .filter(|&id| id <= 0x0fff_ffff)
-                    .unwrap_or_else(|| fail("invalid pid")),
-            ),
-            "dynamic-clock" | "rtc" => devices.push((PathBuf::from(v), o.name == "rtc")),
-            "no-discover-dynamic" => ptp = false,
-            "no-discover-rtc" => rtc = false,
-            _ => unreachable!(),
-        }
+const COLUMNS: [Column; 10] = [
+    Column::text("TYPE"),
+    Column::number("ID", 0),
+    Column::text("CLOCK"),
+    Column::text("NAME"),
+    Column::number("TIME", 0),
+    right("ISO_TIME"),
+    right("RESOL"),
+    Column::number("RESOL_RAW", 0),
+    right("REL_TIME"),
+    Column::number("NS_OFFSET", 0),
+];
+const USUAL: &[u8] = b"ID,NAME,TYPE,TIME,RESOL,ISO_TIME";
+/// The clocks of clock_gettime(2), by their numbers.
+const SYSTEM: [(i32, &str); 9] = [
+    (0, "realtime"),
+    (1, "monotonic"),
+    (4, "monotonic-raw"),
+    (5, "realtime-coarse"),
+    (6, "monotonic-coarse"),
+    (7, "boottime"),
+    (8, "realtime-alarm"),
+    (9, "boottime-alarm"),
+    (11, "tai"),
+];
+
+const fn right(name: &'static str) -> Column {
+    Column { right: true, ..Column::text(name) }
+}
+
+/// Seconds and nanoseconds.
+type Time = [i64; 2];
+
+struct Clock {
+    kind: &'static str,
+    id: Option<i32>,
+    label: OsString,
+    name: OsString,
+    time: Option<Time>,
+    resolution: Option<Time>,
+}
+
+fn label(name: &str) -> String {
+    format!("CLOCK_{}", name.to_ascii_uppercase().replace('-', "_"))
+}
+fn number([seconds, nanos]: Time) -> String {
+    format!("{seconds}.{nanos:09}")
+}
+/// A time in UTC, whatever zone the machine is in.
+fn iso([seconds, nanos]: Time) -> String {
+    let time = u32::try_from(nanos).ok().and_then(|nanos| Timestamp::new(seconds, nanos).ok());
+    time.and_then(|time| Zone::utc().format(time, "%Y-%m-%dT%H:%M:%S.%N+00:00").ok()).unwrap_or_default()
+}
+/// How long a clock has run, in years of 365.25 days. A part that is 0 is left out.
+fn relative([seconds, nanos]: Time) -> String {
+    const DAY: i64 = 86400;
+    const YEAR: i64 = DAY * 1461 / 4;
+    let days = seconds % YEAR / DAY;
+    let rest = seconds % YEAR % DAY;
+    let parts = [
+        (seconds / YEAR, "y", 0),
+        (days, "d", 3),
+        (rest / 3600, "h", 2),
+        (rest / 60 % 60, "m", 2),
+        (rest % 60, "s", 2),
+        (nanos, "ns", 9),
+    ];
+    let shown = parts.iter().filter(|(part, ..)| *part != 0);
+    let words: Vec<_> = shown.map(|(part, unit, width)| format!("{part:>width$}{unit}")).collect();
+    words.join(" ").trim_start().to_owned()
+}
+fn resolution([seconds, nanos]: Time) -> String {
+    match (seconds, nanos) {
+        (1.., _) => format!("{seconds}s"),
+        _ if nanos % 1_000_000 == 0 => format!("{}ms", nanos / 1_000_000),
+        _ if nanos % 1000 == 0 => format!("{}us", nanos / 1000),
+        _ => format!("{nanos}ns"),
     }
-    if !p.operands.is_empty() {
-        fail("unexpected operand")
-    }
-    let cols: Vec<_> = columns.split(',').collect();
-    for c in &cols {
-        if !ALL.contains(c) {
-            fail(format!("unknown column: {c}"))
-        }
-    }
-    let mut clocks = Vec::new();
-    for (id, name) in [
-        (0, "realtime"),
-        (1, "monotonic"),
-        (4, "monotonic-raw"),
-        (5, "realtime-coarse"),
-        (6, "monotonic-coarse"),
-        (7, "boottime"),
-        (8, "realtime-alarm"),
-        (9, "boottime-alarm"),
-        (11, "tai"),
-    ] {
-        if let Ok(v) = bu_sys::util::clock(id) {
-            clocks.push(Clock {
-                id,
-                name: name.into(),
-                kind: "sys",
-                v,
-            })
-        }
-    }
-    for pid in cpu {
-        let id = (!(pid as i32) << 3) | 2;
-        let v = bu_sys::util::clock(id).unwrap_or_else(|e| fail(bu_run::file_error(&e)));
-        clocks.push(Clock {
-            id,
-            name: format!("pid-{pid}").into(),
-            kind: "cpu",
-            v,
-        });
-    }
-    if ptp || rtc {
-        if let Ok(entries) = std::fs::read_dir("/dev") {
-            for entry in entries.flatten() {
-                let name = entry.file_name();
-                let Some(s) = name.to_str() else { continue };
-                for (prefix, enabled) in [("ptp", ptp), ("rtc", rtc)] {
-                    if enabled
-                        && s.strip_prefix(prefix)
-                            .is_some_and(|n| n.parse::<u32>().is_ok())
-                    {
-                        devices.push((entry.path(), prefix == "rtc"))
-                    }
-                }
-            }
-        }
-    }
-    for (path, is_rtc) in devices {
-        let file = std::fs::File::open(&path).unwrap_or_else(|e| fail(bu_run::file_error(&e)));
-        let id = (!file.as_raw_fd() << 3) | 3;
-        let v = if is_rtc {
-            read_rtc(&file)
-        } else {
-            bu_sys::util::clock(id).unwrap_or_else(|e| fail(bu_run::file_error(&e)))
-        };
-        clocks.push(Clock {
-            id,
-            name: path.into_os_string(),
-            kind: if is_rtc { "rtc" } else { "ptp" },
-            v,
+}
+
+impl Clock {
+    fn system(id: i32, name: &str) -> Option<Self> {
+        let [time, resolution] = bu_sys::util::clock(id).ok()?;
+        Some(Self {
+            kind: "sys",
+            id: Some(id),
+            label: label(name).into(),
+            name: name.into(),
+            time: Some(time),
+            resolution: Some(resolution),
         })
     }
-    if let Some(s) = select {
-        let c = clocks
-            .iter()
-            .find(|c| {
-                c.name == s
-                    || c.label() == s.as_encoded_bytes()
-                    || c.id.to_string().as_bytes() == s.as_encoded_bytes()
-            })
-            .unwrap_or_else(|| bad("Unknown clock: ", s));
-        bu_sys::println!("{}", stamp(c.v[0]));
-        return ExitCode::SUCCESS;
+
+    /// The clock of an open device, such as that of a network card. A device without one is
+    /// shown with nothing.
+    fn dynamic(path: &OsStr, file: &File) -> Self {
+        let read = bu_sys::util::clock((!file.as_raw_fd() << 3) | 3).ok();
+        let [time, resolution] = [0, 1].map(|at| read.map(|read| read[at]));
+        Self { kind: "ptp", id: None, label: path.into(), name: path.into(), time, resolution }
     }
-    let mut rows: Vec<Vec<Vec<u8>>> = Vec::new();
-    if headings && !json {
-        rows.push(cols.iter().map(|s| s.as_bytes().to_vec()).collect())
+
+    fn hardware(path: &OsStr, file: &File) -> Result<Self, String> {
+        let time = read_rtc(file).map_err(|e| {
+            let path = path.to_string_lossy();
+            format!("ioctl(RTC_RD_NAME) to {path} to read the time failed: {}", bu_diag::file_error(&e))
+        })?;
+        let time = Some([time, 0]);
+        Ok(Self { kind: "rtc", id: None, label: path.into(), name: path.into(), time, resolution: None })
     }
-    for c in clocks {
-        rows.push(cols.iter().map(|k| c.value(k)).collect())
-    }
-    let mut out = bu_sys::stdout();
-    if table(&mut out, &cols, &rows, json, raw).is_err() {
-        return ExitCode::FAILURE;
-    }
-    ExitCode::SUCCESS
-}
-fn bad(prefix: &str, s: &std::ffi::OsStr) -> ! {
-    let mut m = OsString::from(prefix);
-    m.push(s);
-    fail(m)
-}
-fn stamp([s, n]: [i64; 2]) -> String {
-    format!("{s}.{n:09}")
-}
-const ALL: [&str; 10] = [
-    "TYPE",
-    "ID",
-    "CLOCK",
-    "NAME",
-    "TIME",
-    "ISO_TIME",
-    "RESOL_RAW",
-    "RESOL",
-    "REL_TIME",
-    "NS_OFFSET",
-];
-struct Clock {
-    id: i32,
-    name: OsString,
-    kind: &'static str,
-    v: [[i64; 2]; 2],
-}
-impl Clock {
-    fn label(&self) -> Vec<u8> {
-        if self.kind != "sys" {
-            return vec![];
-        }
-        let mut name = b"CLOCK_".to_vec();
-        name.extend(self.name.as_encoded_bytes().iter().map(|&b| {
-            if b == b'-' {
-                b'_'
-            } else {
-                b.to_ascii_uppercase()
-            }
-        }));
-        name
-    }
-    fn value(&self, key: &str) -> Vec<u8> {
-        let [[s, n], [rs, rn]] = self.v;
-        match key {
-            "TYPE" => self.kind.into(),
-            "ID" => self.id.to_string(),
-            "CLOCK" => return self.label(),
-            "NAME" => return self.name.as_encoded_bytes().to_vec(),
-            "TIME" => stamp([s, n]),
-            "RESOL_RAW" => stamp([rs, rn]),
-            "ISO_TIME" => Timestamp::new(s, n as u32)
-                .and_then(|t| Zone::utc().format(t, "%Y-%m-%dT%H:%M:%S.%N+00:00"))
-                .unwrap_or_default(),
-            "REL_TIME" => format!(
-                "{}d {:02}:{:02}:{:02}",
-                s / 86400,
-                s / 3600 % 24,
-                s / 60 % 60,
-                s % 60
-            ),
-            "RESOL" => {
-                if rs > 0 {
-                    format!("{rs}s")
-                } else if rn % 1000000 == 0 {
-                    format!("{}ms", rn / 1000000)
-                } else if rn % 1000 == 0 {
-                    format!("{}us", rn / 1000)
-                } else {
-                    format!("{rn}ns")
-                }
-            }
-            "NS_OFFSET" => std::fs::read_to_string("/proc/self/timens_offsets")
-                .ok()
-                .and_then(|data| {
-                    data.lines().find_map(|line| {
-                        let mut f = line.split_whitespace();
-                        if self.name != f.next()? {
-                            return None;
-                        }
-                        Some(stamp([f.next()?.parse().ok()?, f.next()?.parse().ok()?]))
-                    })
-                })
-                .unwrap_or_default(),
-            _ => unreachable!(),
-        }
-        .into_bytes()
-    }
-}
-fn table(
-    out: &mut impl Write,
-    cols: &[&str],
-    rows: &[Vec<Vec<u8>>],
-    json: bool,
-    raw: bool,
-) -> io::Result<()> {
-    let widths: Vec<_> = (0..cols.len())
-        .map(|i| rows.iter().map(|r| r[i].len()).max().unwrap_or(0))
-        .collect();
-    if json {
-        write!(out, "{{\n   \"clocks\": [\n")?
-    }
-    for (j, r) in rows.iter().enumerate() {
-        if json {
-            if j == 0 {
-                write!(out, "      ")?
-            } else {
-                write!(out, ",")?
-            }
-            writeln!(out, "{{")?
-        }
-        for (i, v) in r.iter().enumerate() {
-            let numeric = matches!(cols[i], "ID" | "TIME" | "RESOL_RAW" | "NS_OFFSET");
-            if json {
-                if i > 0 {
-                    writeln!(out, ",")?
-                }
-                write!(out, "         \"{}\": ", cols[i].to_ascii_lowercase())?;
-                if v.is_empty() {
-                    write!(out, "null")?
-                } else if numeric {
-                    out.write_all(v)?
-                } else {
-                    write!(out, "\"")?;
-                    for &b in v {
-                        match b {
-                            b'"' | b'\\' => out.write_all(&[b'\\', b])?,
-                            0..=31 | 128..=255 => write!(out, "\\u00{b:02x}")?,
-                            _ => out.write_all(&[b])?,
-                        }
-                    }
-                    write!(out, "\"")?
-                }
-            } else {
-                if i > 0 {
-                    write!(out, " ")?
-                }
-                let pad = widths[i] - v.len();
-                let right = numeric || matches!(cols[i], "RESOL" | "ISO_TIME");
-                if right && !raw {
-                    write!(out, "{:pad$}", "")?
-                }
-                out.write_all(v)?;
-                if !right && !raw && i + 1 < r.len() {
-                    write!(out, "{:pad$}", "")?
-                }
-            }
-        }
-        if json {
-            write!(out, "\n      }}")?
+
+    fn process(pid: i32) -> Result<Self, String> {
+        // A clock has 29 bits for the process. Linux gives no PID that needs more.
+        let clock = if pid < 1 << 28 {
+            bu_sys::util::clock((!pid << 3) | 2)
         } else {
-            writeln!(out)?
+            Err(io::ErrorKind::InvalidInput.into())
+        };
+        let failed = |e: io::Error| {
+            // The clock of a process that is not there is no clock (clock_gettime(2)).
+            let gone = e.kind() == io::ErrorKind::InvalidInput && bu_sys::process_gone(pid);
+            let reason = if gone { "No such process".into() } else { bu_diag::file_error(&e).to_string() };
+            format!("Could not get CPU clock of process {pid}: {reason}")
+        };
+        let [time, resolution] = clock.map_err(failed)?;
+        let name = pid.to_string().into();
+        let (time, resolution) = (Some(time), Some(resolution));
+        Ok(Self { kind: "cpu", id: None, label: OsString::new(), name, time, resolution })
+    }
+
+    fn cell(&self, column: &Column, offsets: &str) -> Vec<u8> {
+        let text = match column.name {
+            "TYPE" => self.kind.into(),
+            "ID" => self.id.map(|id| id.to_string()).unwrap_or_default(),
+            "CLOCK" => return self.label.as_bytes().to_vec(),
+            "NAME" => return self.name.as_bytes().to_vec(),
+            "TIME" => self.time.map(number).unwrap_or_default(),
+            "ISO_TIME" => self.time.map(iso).unwrap_or_default(),
+            "RESOL" => self.resolution.map(resolution).unwrap_or_default(),
+            "RESOL_RAW" => self.resolution.map(number).unwrap_or_default(),
+            "REL_TIME" => self.time.map(relative).unwrap_or_default(),
+            _ if self.id.is_none() => String::new(),
+            _ => offset(offsets, &self.name).unwrap_or_default(),
+        };
+        text.into_bytes()
+    }
+}
+
+/// By how many seconds a time namespace moves a clock (time_namespaces(7)).
+fn offset(offsets: &str, name: &OsStr) -> Option<String> {
+    let mut found = offsets.lines().map(str::split_ascii_whitespace);
+    found.find_map(|mut words| if words.next()? == name { words.next().map(str::to_owned) } else { None })
+}
+
+/// The message to end with, or None where the original says nothing.
+type Failure = Option<String>;
+
+type Add<'a> = &'a mut dyn FnMut(&OsStr, &File) -> Result<(), Failure>;
+
+/// The devices in /dev whose names start so, and after them the ones that were asked for.
+fn devices(start: &str, search: bool, asked: &[&OsStr], add: Add) -> Result<(), Failure> {
+    let entries = if search { fs::read_dir("/dev").ok() } else { None };
+    let names = entries.into_iter().flatten().flatten().map(|entry| entry.file_name());
+    let mut names: Vec<_> = names.filter(|name| name.as_bytes().starts_with(start.as_bytes())).collect();
+    names.sort();
+    for name in names {
+        let path = Path::new("/dev").join(name);
+        // Who may not read a clock that was only found does not see it.
+        if let Ok(file) = File::open(&path) {
+            add(path.as_os_str(), &file)?;
         }
     }
-    if json {
-        writeln!(out, "\n   ]\n}}")?
+    // The original shows the last one that was asked for first.
+    for path in asked.iter().rev() {
+        let failed = |e| format!("Could not open {}: {}", path.to_string_lossy(), bu_diag::file_error(&e));
+        add(path, &File::open(path).map_err(failed)?)?;
     }
     Ok(())
 }
+
+fn columns(parsed: &Parsed) -> Result<Vec<Column>, Failure> {
+    let find = |word: &[u8]| COLUMNS.into_iter().find(|column| column.name.as_bytes().eq_ignore_ascii_case(word));
+    if parsed.options.iter().any(|option| option.name == "output-all") {
+        return Ok(COLUMNS.to_vec());
+    }
+    let list = parsed.options.iter().rev().find(|option| option.name == "output").and_then(|option| option.value);
+    let usual = std::env::var_os("LSCLOCKS_COLUMNS");
+    let usual = usual.as_deref().map_or(USUAL, OsStr::as_bytes);
+    let Some(list) = list.map(OsStr::as_bytes) else { return bu_table::list(usual, find) };
+    let Some(more) = list.strip_prefix(b"+") else { return bu_table::list(list, find) };
+    let mut columns = bu_table::list(usual, find)?;
+    columns.extend(bu_table::list(more, find)?);
+    Ok(columns)
+}
+
+fn run(parsed: &Parsed) -> Result<(), Failure> {
+    let failed = |e: io::Error| Some(bu_diag::file_error(&e).to_string());
+    let has = |name| parsed.options.iter().any(|option| option.name == name);
+    let values = |name| parsed.options.iter().filter(move |option| option.name == name).filter_map(|option| option.value);
+    let pid = |value: &OsStr| {
+        bu_intarg::decimal(value, 1, i32::MAX.into())
+            .map(|pid| pid as i32)
+            .map_err(|bad| bu_intarg::message("invalid PID argument", value, bad))
+    };
+    let pids = values("cpu-clock").map(pid).collect::<Result<Vec<_>, _>>()?;
+    let mut out = bu_sys::stdout();
+    if let Some(wanted) = values("time").next_back() {
+        let is = |(id, name): &&(i32, &str)| {
+            [id.to_string(), (*name).to_owned(), label(name)].iter().any(|known| wanted == known.as_str())
+        };
+        let clock = SYSTEM.iter().find(is).and_then(|(id, name)| Clock::system(*id, name));
+        let time = clock.and_then(|clock| clock.time).ok_or(format!("Unknown clock: {}", wanted.to_string_lossy()))?;
+        return writeln!(out, "{}", number(time)).and_then(|()| out.flush()).map_err(failed);
+    }
+    let columns = columns(parsed)?;
+    let mut clocks: Vec<_> = SYSTEM.iter().filter_map(|(id, name)| Clock::system(*id, name)).collect();
+    let asked: Vec<_> = values("dynamic-clock").collect();
+    devices("ptp", !has("no-discover-dynamic"), &asked, &mut |path, file| {
+        clocks.push(Clock::dynamic(path, file));
+        Ok(())
+    })?;
+    let asked: Vec<_> = values("rtc").collect();
+    devices("rtc", !has("no-discover-rtc"), &asked, &mut |path, file| {
+        clocks.push(Clock::hardware(path, file)?);
+        Ok(())
+    })?;
+    for pid in pids.into_iter().rev() {
+        clocks.push(Clock::process(pid)?);
+    }
+    let offsets = fs::read_to_string("/proc/self/timens_offsets").unwrap_or_default();
+    let row = |clock: &Clock| columns.iter().map(|column| clock.cell(column, &offsets)).collect();
+    let rows = clocks.iter().map(row).collect();
+    let format = match () {
+        _ if has("raw") => Format::Raw,
+        _ if has("json") => Format::Json,
+        _ => Format::Table,
+    };
+    let table = Table { name: "clocks", columns, rows, ..Table::default() };
+    table.print(&mut out, format, !has("noheadings")).and_then(|()| out.flush()).map_err(failed)
+}
+
+/// The time of a hardware clock (rtc(4)), taken for UTC.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
-fn read_rtc(file: &std::fs::File) -> [[i64; 2]; 2] {
+fn read_rtc(file: &File) -> io::Result<i64> {
     use std::os::fd::AsFd;
-    let [s, m, h, d, mon, y, ..] = bu_machine::process::rtc_read(file.as_fd())
-        .unwrap_or_else(|e| fail(bu_run::file_error(&e)));
-    let text = format!(
-        "{:04}-{:02}-{d:02} {h:02}:{m:02}:{s:02}",
-        i64::from(y) + 1900,
-        i64::from(mon) + 1
-    );
-    let time = Zone::utc()
-        .parse(&text, Timestamp::new(0, 0).unwrap())
-        .unwrap_or_else(|_| fail("invalid RTC time"));
-    [[time.seconds(), 0], [1, 0]]
+    let [s, m, h, d, month, year, ..] = bu_sys::klog::rtc_read(file.as_fd())?;
+    let text = format!("{:04}-{:02}-{d:02} {h:02}:{m:02}:{s:02}", i64::from(year) + 1900, i64::from(month) + 1);
+    let start = Timestamp::new(0, 0).map_err(|_| io::ErrorKind::InvalidData)?;
+    let time = Zone::utc().parse(&text, start).map_err(|_| io::ErrorKind::InvalidData)?;
+    Ok(time.seconds())
 }
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
-fn read_rtc(_file: &std::fs::File) -> [[i64; 2]; 2] {
-    fail("RTC not supported")
+fn read_rtc(_file: &File) -> io::Result<i64> {
+    Err(io::ErrorKind::Unsupported.into())
 }
+
+const HELP: &str = "Usage: lsclocks [OPTION]...
+List the clocks of the system, with the time and the resolution of each.
+  -J, --json                Write JSON
+  -n, --noheadings          Leave out the column names
+  -o, --output LIST         Show these columns, or with a leading + add them to the usual ones
+      --output-all          Show every column
+  -r, --raw                 Separate the values with one space
+  -t, --time CLOCK          Show only the time of this clock of the system
+      --no-discover-dynamic Do not look for clocks of network cards and such in /dev
+  -d, --dynamic-clock PATH  Show the clock of this device too
+      --no-discover-rtc     Do not look for hardware clocks in /dev
+  -x, --rtc PATH            Show this hardware clock too
+  -c, --cpu-clock PID       Show the processor time of this process too
+  -h, --help                Show this summary
+  -V, --version             Show the release
+Columns: TYPE, ID, CLOCK, NAME, TIME, ISO_TIME, RESOL, RESOL_RAW, REL_TIME, and NS_OFFSET
+";
+const OPTIONS: &[Spec] = &[
+    Spec::new("json", Some('J'), Arg::Flag),
+    Spec::new("noheadings", Some('n'), Arg::Flag),
+    Spec::new("output", Some('o'), Arg::Required),
+    Spec::new("output-all", None, Arg::Flag),
+    Spec::new("raw", Some('r'), Arg::Flag),
+    Spec::new("time", Some('t'), Arg::Required),
+    Spec::new("no-discover-dynamic", None, Arg::Flag),
+    Spec::new("no-discover-rtc", None, Arg::Flag),
+    Spec::new("dynamic-clock", Some('d'), Arg::Required),
+    Spec::new("cpu-clock", Some('c'), Arg::Required),
+    Spec::new("rtc", Some('x'), Arg::Required),
+    Spec::new("help", Some('h'), Arg::Flag),
+    Spec::new("version", Some('V'), Arg::Flag),
+];
+
+pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
+    let diag = Diagnostics("lsclocks");
+    let args: Vec<_> = argv.skip(1).collect();
+    let (parsed, end) = bu_opt::getopt_partial(OPTIONS, &args);
+    match parsed.options.iter().find(|o| matches!(o.name, "help" | "version")).map(|o| o.name) {
+        Some("help") => return diag.help(HELP, 0),
+        Some(_) => return diag.version(env!("CARGO_PKG_VERSION"), 0),
+        None => {}
+    }
+    if let Err(e) = end {
+        return diag.usage_os(&e, 1);
+    }
+    if !parsed.operands.is_empty() {
+        // The original gives no reason.
+        bu_sys::eprintln!("Try 'lsclocks --help' for more information.");
+        return ExitCode::FAILURE;
+    }
+    match run(&parsed) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(Some(message)) => diag.error(message, 1),
+        Err(None) => ExitCode::FAILURE,
+    }
+}
+
+#[cfg(test)]
+mod tests;

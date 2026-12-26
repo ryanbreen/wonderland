@@ -1,3 +1,11 @@
 unknown	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsclocks	util-linux-extra 2.42.4-1
 column	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsclocks	util-linux-extra 2.42.4-1
 json	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsclocks	util-linux-extra 2.42.4-1
+system-json	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsclocks	util-linux-extra 2.42.4-1
+system-raw	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsclocks	util-linux-extra 2.42.4-1
+dynamic	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsclocks	util-linux-extra 2.42.4-1
+no-process	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsclocks	util-linux-extra 2.42.4-1
+bad-process	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsclocks	util-linux-extra 2.42.4-1
+no-dynamic	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsclocks	util-linux-extra 2.42.4-1
+no-rtc	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsclocks	util-linux-extra 2.42.4-1
+option	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsclocks	util-linux-extra 2.42.4-1

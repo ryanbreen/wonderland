@@ -391,7 +391,7 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`chcpu`](chcpu.md): Change the state of CPUs
 - [`chmem`](chmem.md): Set memory online or offline
 - [`choom`](choom.md): Show or change a process's out-of-memory adjustment
-- [`chrt`](chrt.md): Query scheduling policy or run under a chosen policy
+- [`chrt`](chrt.md): Run a command with a scheduling policy, or show or change that of a process
 - [`col`](col.md): Reorder lines after reverse cursor motion
 - [`colcrt`](colcrt.md): Display text with half-line motion
 - [`colrm`](colrm.md): Remove a range of text columns
@@ -405,7 +405,7 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`fadvise`](fadvise.md): Advise the kernel about file access
 - [`fallocate`](fallocate.md): Reserve file space or discard data in a range
 - [`fdisk`](fdisk.md): Show or edit the partition table of a disk
-- [`fincore`](fincore.md): Report how many pages of each file are in memory
+- [`fincore`](fincore.md): Report how much of each file is in memory
 - [`findfs`](findfs.md): Locate a filesystem by label or UUID
 - [`findmnt`](findmnt.md): Query the mount tree
 - [`flock`](flock.md): Run a command while holding a file lock
@@ -422,10 +422,10 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`hwclock`](hwclock.md): Read and set the hardware clock
 - [`i386`](setarch.md): Run a program with another execution domain or personality flags
 - [`ionice`](ionice.md): Read or assign I/O priority
-- [`ipcmk`](ipcmk.md): Create interprocess communication objects
-- [`ipcrm`](ipcrm.md): Remove System V shared memory, queues or semaphore sets
-- [`ipcs`](ipcs.md): Inspect System V interprocess communication objects
-- [`irqtop`](irqtop.md): Watch interrupt counters
+- [`ipcmk`](ipcmk.md): Make objects that processes use to communicate
+- [`ipcrm`](ipcrm.md): Remove objects that processes use to communicate
+- [`ipcs`](ipcs.md): List the System V objects that processes use to communicate
+- [`irqtop`](irqtop.md): Watch how often each interrupt comes
 - [`isosize`](isosize.md): Measure an ISO 9660 volume
 - [`last`](last.md): List past sessions
 - [`lastb`](lastb.md): List failed logins
@@ -436,12 +436,12 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`look`](look.md): Find dictionary entries by prefix
 - [`losetup`](losetup.md): Set up and control loop devices
 - [`lsblk`](lsblk.md): List block devices
-- [`lsclocks`](lsclocks.md): Display clock values and resolutions
+- [`lsclocks`](lsclocks.md): List the clocks of the system
 - [`lscpu`](lscpu.md): Show the processors and how they are arranged
 - [`lsfd`](lsfd.md): List the files that processes have open or mapped
 - [`lsipc`](lsipc.md): List IPC objects and the limits on them
-- [`lsirq`](lsirq.md): List interrupt counts
-- [`lslocks`](lslocks.md): List local file locks
+- [`lsirq`](lsirq.md): List how often each interrupt came
+- [`lslocks`](lslocks.md): List the locks that processes have on files
 - [`lslogins`](lslogins.md): List accounts and login activity
 - [`lsmem`](lsmem.md): List the ranges of memory blocks and whether each is online
 - [`lsns`](lsns.md): List namespaces
