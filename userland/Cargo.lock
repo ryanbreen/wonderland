@@ -2529,7 +2529,7 @@ dependencies = [
 
 [[package]]
 name = "captoinfo"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bu-terminfo",
 ]
@@ -4155,14 +4155,14 @@ dependencies = [
 
 [[package]]
 name = "infocmp"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bu-terminfo",
 ]
 
 [[package]]
 name = "infotocap"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bu-terminfo",
 ]
@@ -6833,7 +6833,7 @@ dependencies = [
 
 [[package]]
 name = "tic"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bu-terminfo",
 ]
@@ -6869,7 +6869,7 @@ dependencies = [
 
 [[package]]
 name = "toe"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bu-terminfo",
 ]

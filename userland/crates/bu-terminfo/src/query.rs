@@ -49,7 +49,9 @@ impl Entry {
     pub fn initialization(&self, reset: bool) -> Vec<u8> {
         let text = |wanted: &str, usual: &str| {
             let text = if reset { self.text(wanted) } else { None };
-            text.or_else(|| self.text(usual)).map(unpadded).unwrap_or_default()
+            text.or_else(|| self.text(usual))
+                .map(unpadded)
+                .unwrap_or_default()
         };
         let mut out = text("rs1", "is1");
         out.extend(text("rs2", "is2"));

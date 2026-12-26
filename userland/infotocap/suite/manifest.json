@@ -42,6 +42,87 @@
       ],
       "source": "gnu",
       "fixture": "src"
+    },
+    {
+      "id": "limit",
+      "argv": [
+        "desc"
+      ],
+      "source": "gnu",
+      "fixture": "full"
+    },
+    {
+      "id": "commented",
+      "argv": [
+        "-a",
+        "-T",
+        "-1",
+        "desc"
+      ],
+      "source": "gnu",
+      "fixture": "full"
+    },
+    {
+      "id": "system",
+      "argv": [
+        "-R",
+        "BSD",
+        "desc"
+      ],
+      "source": "gnu",
+      "fixture": "full"
+    },
+    {
+      "id": "bsd-form",
+      "argv": [
+        "-K",
+        "-T",
+        "desc"
+      ],
+      "source": "gnu",
+      "fixture": "full"
+    },
+    {
+      "id": "readable",
+      "argv": [
+        "-I",
+        "-f",
+        "-1",
+        "-e",
+        "wide",
+        "desc"
+      ],
+      "source": "gnu",
+      "fixture": "full"
+    },
+    {
+      "id": "wrapped",
+      "argv": [
+        "-I",
+        "-W",
+        "-w40",
+        "-G",
+        "desc"
+      ],
+      "source": "gnu",
+      "fixture": "full"
+    },
+    {
+      "id": "mistakes",
+      "argv": [
+        "odd"
+      ],
+      "source": "gnu",
+      "fixture": "full"
+    },
+    {
+      "id": "check",
+      "argv": [
+        "-c",
+        "desc"
+      ],
+      "source": "gnu",
+      "fixture": "full"
     }
   ]
 }

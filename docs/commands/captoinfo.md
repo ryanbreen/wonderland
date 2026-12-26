@@ -7,14 +7,124 @@ Translate termcap into terminfo.
 Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [4 test cases](../../userland/captoinfo/suite).
 
 > [!NOTE]
-> **What's missing:** The options `-a`, `-f`, `-g`, `-G`, `-R`, `-t`, `-v`, and `-W`.
+> See [Limits](#limits) for what is missing or different.
+
+## Examples
+
+Translate an old file.
+
+```sh
+captoinfo /etc/termcap
+```
+
+One capability on each line, for one terminal.
+
+```sh
+captoinfo -1 -e vt100 terminals.tc
+```
 
 ## Usage
 
 ```
-captoinfo [-1x] [-e names] [-wN] source
+captoinfo [options] [file]
 ```
 
-Read a termcap description and print the corresponding terminfo fields. Use a lone dash for standard input. Use `-1` to separate fields onto lines, `-wN` to set the output width, and `-e` to select names from a comma-separated list. The converter uses the same parser as [tic(1)](tic.md).
+Read termcap descriptions and print them as terminfo, with the comments between them. A dash is standard input. Without a file, the one named in TERMCAP is read, or `/etc/termcap`. Terminfo source is read too.
+
+A termcap entry takes some capabilities for granted, such as a bell and a carriage return. They are added, and so is the map of a VT100's line characters when the entry has strings that start and stop them.
+
+Mistakes in the source are reported on standard error with their line, column, and terminal, and the rest is translated.
+
+## Options
+
+- **`-1`**\
+  One capability on each line.
+
+- **`-0`**\
+  All capabilities on one line.
+
+- **`-a`**\
+  Keep the capabilities that a dot before the name comments out, with their dots. Also takes capabilities that no table names, as `-x` does.
+
+- **`-c`**\
+  Check the source, and print nothing but what is wrong with it, what would be left out for its size, and the length of an entry that stays too long.
+
+- **`-C`**\
+  Print termcap.
+
+- **`-D`**\
+  Print the directories where compiled descriptions are looked for.
+
+- **`-e names`**\
+  Only the entries with one of these names, with commas between them. A value with a slash is a file that holds the names.
+
+- **`-f`**\
+  Print a string with conditions over several lines, indented by its conditions.
+
+- **`-g`**\
+  Print character constants, such as %'x', as numbers, such as `%{120}`.
+
+- **`-G`**\
+  Print number constants as characters, where the character can be printed.
+
+- **`-I`**\
+  Print terminfo, which is the default.
+
+- **`-K`**\
+  Print termcap in the form that BSD reads: \\072 for a colon, and no string that needs more than BSD's operators.
+
+- **`-L`**\
+  Print terminfo with the long names of the capabilities.
+
+- **`-N`**\
+  Leave out what a termcap entry takes for granted, such as a bell and a carriage return.
+
+- **`-q`**\
+  Leave out the comments of the source.
+
+- **`-o directory,-Q[n],-s`**\
+  Taken, but these only change what [tic(1)](tic.md) does when it installs entries.
+
+- **`-R system`**\
+  Only the capabilities that an older system had: SVr1, Ultrix, HP, AIX, or BSD. Any other name leaves out nothing.
+
+- **`-r`**\
+  Put in the place of each use= or tc= what it names, also in termcap that is printed.
+
+- **`-T`**\
+  Do not keep to the size limits of old programs: 1023 bytes for termcap, and 4096 for terminfo.
+
+- **`-t`**\
+  Leave out the capabilities that are commented out, also those that termcap cannot express.
+
+- **`-U`**\
+  Print what the source says, without the defaults of termcap.
+
+- **`-v[n]`**\
+  Tell on standard error how the output is sorted, its width, and its form.
+
+- **`-W`**\
+  With `-w` and terminfo output, break a string that is longer than a line.
+
+- **`-w[n]`**\
+  The width of the output, 60 columns by default.
+
+- **`-x`**\
+  Keep capabilities that no table names. Otherwise each is reported and left out.
+
+- **`-V`**\
+  Print the version.
+
+## Limits
+
+A description that the reference misreads is read by its own rules here. A canceled flag, such as am@, stays canceled, while the reference prints it as set. The capability after an empty field, such as km in "am,, km", is kept. With `-L`, a backslash is printed twice, as in the source; the reference prints one, which reads back as something else.
+
+A map of line characters is not made from the capabilities that XENIX and AIX had for them (box1, G1, and others).
+
+A description in TERMCAP itself is not read, only a file named there.
+
+## Related
+
+[infotocap(1)](infotocap.md), [infocmp(1)](infocmp.md), [tic(1)](tic.md), terminfo(5)
 
 [Manual page](../../userland/man/pages/man1/captoinfo.1) · [All commands](README.md)

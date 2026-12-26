@@ -15,7 +15,9 @@ use std::{
 mod binary;
 mod expand;
 mod query;
+mod scan;
 mod source;
+mod termcap;
 mod tools;
 pub use expand::{expand, parameters, Parameter};
 pub use query::Capability;
@@ -50,6 +52,9 @@ struct Name {
     short: &'static [u8],
     cap: &'static [u8],
     long: &'static [u8],
+    /// The older systems that had it: SVr1, Ultrix, HP, AIX, and BSD, each by
+    /// its first letter. P marks a string that takes parameters.
+    subsets: &'static [u8],
 }
 fn catalog() -> &'static [Name] {
     static TABLE: OnceLock<Vec<Name>> = OnceLock::new();
@@ -68,6 +73,7 @@ fn catalog() -> &'static [Name] {
                     short: f[2].as_bytes(),
                     cap: f[3].as_bytes(),
                     long: f[4].as_bytes(),
+                    subsets: f[5].as_bytes(),
                 }
             })
             .collect()

@@ -1,6 +1,7 @@
 use super::*;
-use source::{parse, render, resolve};
-use std::io::Read;
+use scan::{read, Source};
+use source::{render, resolve, Style};
+use std::{io::Read, os::unix::ffi::OsStringExt};
 
 /// A diagnostic in the reference's words, kept as bytes so that names that
 /// are not UTF-8 reach stderr unchanged. `prefix` puts the command's name
@@ -32,14 +33,56 @@ fn synopsis(name: &str) -> String {
     match name {
         "toe" => "usage: toe [-ahsuUV] [-v n] [file...]".into(),
         "infocmp" => "Usage: infocmp [options] [-A directory] [-B directory] [termname...]".into(),
-        _ => format!("Usage: {}", compiler_usage(name)),
+        _ => format!("Usage: {}\n{OPTIONS}", compiler_usage(name)),
     }
+}
+/// What the three names of the compiler take.
+const OPTIONS: &str = "
+Options:
+  -0         format translation output all capabilities on one line
+  -1         format translation output one capability per line
+  -a         retain commented-out capabilities (sets -x also)
+  -C         translate entries to termcap source form
+  -D         print list of tic's database locations (first must be writable)
+  -c         check only, validate input without compiling or translating
+  -e<names>  translate/compile only entries named by comma-separated list
+  -f         format complex strings for readability
+  -G         format %{number} to %'char'
+  -g         format %'char' to %{number}
+  -I         translate entries to terminfo source form
+  -K         translate entries to termcap source form with BSD syntax
+  -L         translate entries to full terminfo source form
+  -N         disable smart defaults for source translation
+  -o<dir>    set output directory for compiled entry writes
+  -Q[n]      dump compiled description
+  -q    brief listing, removes headers
+  -R<name>   restrict translation to given terminfo/termcap version
+  -r         force resolution of all use entries in source translation
+  -s         print summary statistics
+  -T         remove size-restrictions on compiled description
+  -t         suppress commented-out capabilities
+  -U         suppress post-processing of entries
+  -V         print version
+  -W         wrap long strings according to -w[n] option
+  -v[n]      set verbosity level
+  -w[n]      set format width for translation output
+  -x         treat unknown capabilities as user-defined
+
+Parameters:
+  <file>     file to translate or compile";
+/// An error that was already told.
+pub(super) fn reported() -> io::Error {
+    message(&[], false, false)
 }
 
 pub(super) struct Options {
     flags: Vec<u8>,
     pub width: usize,
     pub sort: u8,
+    /// The older system to keep to (-R), by its first letter.
+    pub subset: Option<u8>,
+    /// What stands before the name of another description.
+    pub uses: &'static [u8],
     dirs: [Option<PathBuf>; 2],
     output: Option<PathBuf>,
     select: Vec<Vec<u8>>,
@@ -58,6 +101,8 @@ impl Options {
             },
             width: 60,
             sort: b'i',
+            subset: None,
+            uses: if name == "infotocap" { b"tc=" } else { b"use=" },
             dirs: [None, None],
             output: None,
             select: vec![],
@@ -86,14 +131,27 @@ impl Options {
                 let required = match name {
                     "infocmp" => b"ABsw".as_slice(),
                     "toe" => b"uU",
-                    _ => b"eo",
+                    _ => b"eoR",
                 };
                 let allowed = match name {
                     "infocmp" => b"01cCdDILnqVx".as_slice(),
                     "toe" => b"ahsV",
-                    _ => b"01cCDIKLNqrsTUVx",
+                    _ => b"01acCDfgGIKLNqrsTtUVWx",
                 };
-                if required.contains(&f) || matches!(f, b'w' | b'Q') {
+                let compiler = !matches!(name, "infocmp" | "toe");
+                if compiler && matches!(f, b'w' | b'Q' | b'v') {
+                    // The number is the digits that follow.
+                    let n = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+                    let digits = std::str::from_utf8(&rest[..n]).unwrap_or_default();
+                    rest = &rest[n..];
+                    if f == b'w' {
+                        o.width = digits.parse().unwrap_or(0);
+                    } else {
+                        o.flags.push(f);
+                    }
+                    continue;
+                }
+                if required.contains(&f) || f == b'w' {
                     let v = if !rest.is_empty() {
                         let s = OsStr::from_bytes(rest).to_owned();
                         rest = &[];
@@ -113,11 +171,24 @@ impl Options {
                         b'A' | b'B' => o.dirs[(f - b'A') as usize] = Some(v.into()),
                         b'o' => o.output = Some(v.into()),
                         b'e' => {
-                            o.select = v
-                                .as_bytes()
-                                .split(|&c| c == b',')
+                            // A name with a slash is a file with the list.
+                            let names = if v.as_bytes().contains(&b'/') {
+                                load(&v)?
+                            } else {
+                                v.into_vec()
+                            };
+                            o.select = names
+                                .split(|&c| c == b',' || c.is_ascii_whitespace())
+                                .filter(|n| !n.is_empty())
                                 .map(<[u8]>::to_vec)
                                 .collect()
+                        }
+                        b'R' => {
+                            // The reference takes any other name for none.
+                            o.subset = [b"SVr1".as_slice(), b"Ultrix", b"HP", b"AIX", b"BSD"]
+                                .iter()
+                                .find(|n| **n == v.as_bytes())
+                                .map(|n| n[0]);
                         }
                         b'w' => {
                             o.width = v.to_str().and_then(|s| s.parse().ok()).ok_or_else(|| {
@@ -135,11 +206,26 @@ impl Options {
                 } else if !allowed.contains(&f) {
                     return Err(message(&[b"invalid option -- '", &[f], b"'"], true, true));
                 }
-                if b"CILK".contains(&f) {
-                    o.flags.retain(|x| !b"CILK".contains(x));
+                if b"CIL".contains(&f) {
+                    o.flags.retain(|x| !b"CIL".contains(x));
+                }
+                match f {
+                    b'0' => {
+                        o.width = usize::MAX;
+                        o.flags.retain(|&x| x != b'1');
+                    }
+                    b'1' => {
+                        o.width = 0;
+                        o.flags.retain(|&x| x != b'0');
+                    }
+                    _ => (),
                 }
                 o.flags.push(f);
             }
+        }
+        // infocmp keeps to what BSD's termcap had.
+        if name == "infocmp" && o.has(b'C') {
+            o.subset = Some(b'B');
         }
         Ok(o)
     }
@@ -161,7 +247,7 @@ fn toe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
         let source = o.files.first().ok_or_else(bad)?;
         let data =
             load(source).map_err(|_| message(&[b"can't open ", source.as_bytes()], true, false))?;
-        for e in parse(&data, o)? {
+        for e in read(&data, source.as_bytes(), o, true)?.entries {
             for parent in &e.uses {
                 let (key, val) = if o.has(b'u') {
                     (e.id(), parent.as_slice())
@@ -274,6 +360,9 @@ fn describe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
             path(out, from)?;
             writeln!(out)?;
         }
+        if o.has(b'C') {
+            return termcap::render(e, o, out, true).map(|_| ());
+        }
         return render(e, o, out);
     }
     for (other, _) in &entries[1..] {
@@ -322,7 +411,7 @@ fn describe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
                             Some(Value::Number(n)) => write!(out, "{n}")?,
                             Some(Value::Text(t)) => {
                                 out.write_all(b"'")?;
-                                out.write_all(&source::escape(t, false))?;
+                                out.write_all(&source::escape(t, Style::Terminfo))?;
                                 out.write_all(b"'")?
                             }
                             None => out.write_all([b"F".as_slice(), b"NULL", b"NULL"][kind])?,
@@ -392,63 +481,193 @@ fn run(name: &str, version: &str, o: Options, out: &mut dyn Write) -> io::Result
             compiler_usage(name)
         )));
     }
-    let data = if let Some(f) = o.files.first() {
-        load(f).map_err(|e| {
-            if name == "tic" {
-                let reason = bu_diag::file_error(&e);
-                message(
-                    &[b"cannot open '", f.as_bytes(), b"': ", reason.as_bytes()],
-                    true,
-                    false,
-                )
-            } else {
-                e
-            }
-        })?
-    } else if name == "captoinfo" {
-        load(&env::var_os("TERMCAP").unwrap_or_else(|| "/etc/termcap".into()))?
-    } else if name == "tic" {
-        return Err(io::Error::other(format!(
-            "File name needed.  Usage:\n\t{}",
-            compiler_usage(name)
-        )));
-    } else {
-        return Err(bad());
+    compile(name, &o, out)
+}
+/// Translate, check, or install the descriptions of a source.
+fn compile(name: &str, o: &Options, out: &mut dyn Write) -> io::Result<()> {
+    let show = o.flags.iter().any(|f| b"ICL".contains(f));
+    let termcap = o.has(b'C');
+    let check = o.has(b'c');
+    let cap = env::var_os("TERMCAP").unwrap_or_else(|| "/etc/termcap".into());
+    let from = match o.files.first() {
+        Some(f) => f,
+        None if name == "captoinfo" => &cap,
+        None => {
+            return Err(io::Error::other(format!(
+                "File name needed.  Usage:\n\t{}",
+                compiler_usage(name)
+            )))
+        }
     };
-    let all = parse(&data, &o)?;
+    let data = if from != "-" && Path::new(from).is_dir() {
+        Err(message(
+            &[b"cannot open '", from.as_bytes(), b"'; it is not a file"],
+            true,
+            false,
+        ))
+    } else {
+        load(from).map_err(|e| {
+            let reason = bu_diag::file_error(&e);
+            message(
+                &[b"cannot open '", from.as_bytes(), b"': ", reason.as_bytes()],
+                true,
+                false,
+            )
+        })
+    }?;
+    if o.has(b'v') && (show || check) {
+        let (order, form) = match () {
+            () if termcap => ("termcap name", 2),
+            () if o.has(b'L') => ("C variable", 1),
+            () => ("terminfo name", 0),
+        };
+        let version = match o.subset {
+            None => 0,
+            Some(b'H') => 2,
+            Some(b'A') => 3,
+            Some(b'B') => 4,
+            Some(_) => 1,
+        };
+        bu_sys::eprintln!("{name}: sorting by {order} order");
+        let width = o.width.min(65535);
+        bu_sys::eprintln!("{name}: width = {width}, tversion = {version}, outform = {form}");
+    }
+    let file: &[u8] = if from == "-" {
+        b"<stdin>"
+    } else {
+        from.as_bytes()
+    };
+    let source = read(&data, file, o, false)?;
     let root = o
         .output
         .clone()
         .or_else(|| env::var_os("TERMINFO").map(PathBuf::from))
         .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".terminfo")));
     let mut count = 0;
-    for e in &all {
+    let Source {
+        entries: all,
+        before,
+        after,
+        lines,
+    } = &source;
+    let length = |what: &str, e: &Entry, n: usize| {
+        let text = message(
+            &[
+                what.as_bytes(),
+                e.id(),
+                format!(" entry is {n} bytes long").as_bytes(),
+            ],
+            true,
+            false,
+        );
+        tell(name, &text)
+    };
+    let mut whole = o.has(b'r') || check || !show;
+    let mut resolved = Vec::new();
+    if whole {
+        for e in all {
+            match resolve(e, all, &mut vec![]) {
+                Ok(r) => resolved.push(r),
+                Err(_) if show || check => {
+                    let end = format!("\", line {lines}, terminal '");
+                    let used = e.uses.first().map_or(b"".as_slice(), |u| u);
+                    let text = [
+                        b"\"",
+                        file,
+                        end.as_bytes(),
+                        e.id(),
+                        b"': resolution of use=",
+                        used,
+                        b" failed",
+                    ];
+                    tell(name, &message(&text, false, false))?;
+                    if !check {
+                        return Err(reported());
+                    }
+                    whole = false;
+                    break;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    for (i, e) in all.iter().enumerate() {
         if !o.select.is_empty() && !e.aliases().any(|a| o.select.iter().any(|s| s == a)) {
             continue;
         }
-        let display = o.flags.iter().any(|f| b"ICLK".contains(f));
-        let resolved;
-        let item = if !display || o.has(b'r') || o.has(b'c') {
-            resolved = resolve(e, &all, &mut vec![])?;
-            &resolved
-        } else {
-            e
-        };
-        if o.has(b'c') {
-            item.encode()?;
+        if check {
+            let Some(r) = resolved.get(i).filter(|_| whole) else {
+                continue;
+            };
+            if !show {
+                r.encode()?;
+                continue;
+            }
+            let mut quiet = Vec::new();
+            let long = if termcap {
+                termcap::too_long(r, o)
+            } else {
+                render(r, o, &mut quiet)?;
+                Some(quiet.len() - 1).filter(|n| *n > 4096)
+            };
+            if let Some(n) = long {
+                length("resolved ", e, n)?;
+            }
+            if termcap {
+                if let Some(n) = termcap::render(r, o, out, false)? {
+                    length("", e, n)?;
+                }
+            }
             continue;
         }
-        if display {
-            render(item, &o, out)?
+        let item = if whole { &resolved[i] } else { e };
+        if show {
+            if !o.has(b'q') {
+                out.write_all(&before[i])?;
+            }
+            if termcap {
+                if let Some(n) = termcap::render(item, o, out, true)? {
+                    out.flush()?;
+                    length("", e, n)?;
+                }
+            } else {
+                render(item, o, out)?
+            }
         } else {
             install(root.as_deref().ok_or_else(bad)?, item)?
         }
         count += 1
     }
-    if o.has(b's') {
-        bu_sys::eprintln!("{count} entries processed.")
+    if show && !check && !o.has(b'q') {
+        out.write_all(after)?;
+    }
+    if o.has(b's') && !show {
+        let root = root.unwrap_or_default();
+        let place = root.canonicalize().unwrap_or(root);
+        bu_sys::eprintln!("{count} entries written to {}", place.display())
     }
     Ok(())
+}
+/// Write a diagnostic.
+fn tell(name: &str, e: &io::Error) -> io::Result<()> {
+    let Some(m) = e.get_ref().and_then(|r| r.downcast_ref::<Message>()) else {
+        return writeln!(io::stderr().lock(), "{name}: {}", bu_diag::file_error(e));
+    };
+    if m.text.is_empty() {
+        return Ok(());
+    }
+    let mut text = if m.prefix {
+        format!("{name}: ").into_bytes()
+    } else {
+        vec![]
+    };
+    text.extend_from_slice(&m.text);
+    text.push(b'\n');
+    if m.usage {
+        text.extend_from_slice(synopsis(name).as_bytes());
+        text.push(b'\n');
+    }
+    io::stderr().lock().write_all(&text)
 }
 /// Run tic, toe, infocmp, captoinfo or infotocap; `version` is the command's own.
 pub fn command(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
@@ -460,24 +679,7 @@ pub fn command(name: &str, version: &str, argv: impl Iterator<Item = OsString>) 
     {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            let mut err = io::stderr().lock();
-            let _ = match e.get_ref().and_then(|r| r.downcast_ref::<Message>()) {
-                Some(m) => {
-                    let mut text = if m.prefix {
-                        format!("{name}: ").into_bytes()
-                    } else {
-                        vec![]
-                    };
-                    text.extend_from_slice(&m.text);
-                    text.push(b'\n');
-                    if m.usage {
-                        text.extend_from_slice(synopsis(name).as_bytes());
-                        text.push(b'\n');
-                    }
-                    err.write_all(&text)
-                }
-                None => writeln!(err, "{name}: {}", bu_diag::file_error(&e)),
-            };
+            let _ = tell(name, &e);
             ExitCode::FAILURE
         }
     }
@@ -486,7 +688,9 @@ pub fn command(name: &str, version: &str, argv: impl Iterator<Item = OsString>) 
 #[test]
 fn listing_order() {
     let o = Options::read("infocmp", ["-1x".into()].into_iter()).unwrap();
-    let e = parse(b"term, AX, am, OTbs, cub1=X, cub=Y, AZ=Z,", &o).unwrap();
+    let e = &read(b"term, AX, am, OTbs, cub1=X, cub=Y, AZ=Z,", b"-", &o, true)
+        .unwrap()
+        .entries;
     let mut out = vec![];
     render(&e[0], &o, &mut out).unwrap();
     assert_eq!(
@@ -498,9 +702,10 @@ fn listing_order() {
 #[test]
 fn export_padding() {
     let o = Options::read("infotocap", ["-1".into()].into_iter()).unwrap();
-    let e = parse(br"term, el=\E[K$<3>, sgr=%?%p1%tX%;,", &o).unwrap();
+    let source = br"term, el=\E[K$<3>, sgr=%?%p1%tX%;,";
+    let e = &read(source, b"-", &o, true).unwrap().entries;
     let mut out = vec![];
-    render(&e[0], &o, &mut out).unwrap();
+    termcap::render(&e[0], &o, &mut out, true).unwrap();
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.contains(r":ce=3\E[K:") && text.contains(":..sa=%?%p1%tX%;:"),
@@ -511,7 +716,8 @@ fn export_padding() {
 #[test]
 fn import_keys() {
     let o = Options::read("captoinfo", std::iter::empty()).unwrap();
-    let e = parse(br"term:@7=\EOF:#2=\E[1;2H:cl=50\E[H\E[J:", &o).unwrap();
+    let source = br"term:@7=\EOF:#2=\E[1;2H:cl=50\E[H\E[J:";
+    let e = &read(source, b"-", &o, true).unwrap().entries;
     assert_eq!(e[0].text("kend"), Some(&b"\x1bOF"[..]));
     assert_eq!(e[0].text("kHOM"), Some(&b"\x1b[1;2H"[..]));
     assert_eq!(e[0].text("clear"), Some(&b"\x1b[H\x1b[J$<50/>"[..]));

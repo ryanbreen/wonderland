@@ -4,17 +4,145 @@
 
 Translate terminfo into termcap.
 
-Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [4 test cases](../../userland/infotocap/suite).
+Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in 4 of its [12 test cases](../../userland/infotocap/suite).
 
 > [!NOTE]
-> **What's missing:** The options `-a`, `-f`, `-g`, `-G`, `-R`, `-t`, `-v`, and `-W`.
+> See [Limits](#limits) for what is missing or different.
+
+## Examples
+
+Print the terminal's description as termcap, whole.
+
+```sh
+infocmp | infotocap -T -
+```
+
+One capability on each line, and only those of BSD.
+
+```sh
+infotocap -1 -R BSD terminals.ti
+```
+
+See whether the entries of a file fit.
+
+```sh
+infotocap -c terminals.ti
+```
+
+Read a long terminfo string.
+
+```sh
+infocmp xterm | infotocap -I -f -1 -
+```
 
 ## Usage
 
 ```
-infotocap [-1x] [-e names] [-wN] source
+infotocap [options] file
 ```
 
-Read a terminfo description and print the corresponding termcap fields. Use a lone dash for standard input. Use `-1` to separate fields onto lines, `-wN` to set the output width, and `-e` to select names from a comma-separated list. The converter uses the same parser as [tic(1)](tic.md).
+Read terminfo descriptions and print them as termcap, with the comments between them. A dash is standard input. Termcap source is read too.
+
+The capabilities of an entry are sorted by their termcap names: flags, then numbers, then strings. A string that termcap cannot express is printed as a comment, with two dots before its name.
+
+Programs that read termcap often have room for 1023 bytes. An entry that is longer loses, in this order and only as far as needed, what is commented out, the string for all attributes (sa), the map of line characters (ac), what BSD's termcap did not have, and function keys. A comment before the entry names each of these. An entry that is still longer is printed whole, with a warning. `-T` prints everything instead.
+
+Mistakes in the source are reported on standard error with their line, column, and terminal, and the rest is translated. The status is then still 0. A source that cannot be read or has no entry at its start gives 1.
+
+## Options
+
+- **`-1`**\
+  One capability on each line.
+
+- **`-0`**\
+  All capabilities on one line.
+
+- **`-a`**\
+  Keep the capabilities that a dot before the name comments out, with their dots. Also takes capabilities that no table names, as `-x` does.
+
+- **`-c`**\
+  Check the source, and print nothing but what is wrong with it, what would be left out for its size, and the length of an entry that stays too long.
+
+- **`-C`**\
+  Print termcap, which is the default.
+
+- **`-D`**\
+  Print the directories where compiled descriptions are looked for.
+
+- **`-e names`**\
+  Only the entries with one of these names, with commas between them. A value with a slash is a file that holds the names.
+
+- **`-f`**\
+  Print a string with conditions over several lines, indented by its conditions.
+
+- **`-g`**\
+  Print character constants, such as %'x', as numbers, such as `%{120}`.
+
+- **`-G`**\
+  Print number constants as characters, where the character can be printed.
+
+- **`-I`**\
+  Print terminfo.
+
+- **`-K`**\
+  Print termcap in the form that BSD reads: \\072 for a colon, and no string that needs more than BSD's operators.
+
+- **`-L`**\
+  Print terminfo with the long names of the capabilities.
+
+- **`-N`**\
+  Leave out what a termcap entry takes for granted, such as a bell and a carriage return.
+
+- **`-q`**\
+  Leave out the comments of the source.
+
+- **`-o directory,-Q[n],-s`**\
+  Taken, but these only change what [tic(1)](tic.md) does when it installs entries.
+
+- **`-R system`**\
+  Only the capabilities that an older system had: SVr1, Ultrix, HP, AIX, or BSD. Any other name leaves out nothing.
+
+- **`-r`**\
+  Put in the place of each use= or tc= what it names, also in termcap that is printed.
+
+- **`-T`**\
+  Do not keep to the size limits of old programs: 1023 bytes for termcap, and 4096 for terminfo.
+
+- **`-t`**\
+  Leave out the capabilities that are commented out, also those that termcap cannot express.
+
+- **`-U`**\
+  Print what the source says, without the defaults of termcap.
+
+- **`-v[n]`**\
+  Tell on standard error how the output is sorted, its width, and its form.
+
+- **`-W`**\
+  With `-w` and terminfo output, break a string that is longer than a line.
+
+- **`-w[n]`**\
+  The width of the output, 60 columns by default.
+
+- **`-x`**\
+  Keep capabilities that no table names. Otherwise each is reported and left out.
+
+- **`-V`**\
+  Print the version.
+
+## Limits
+
+A description that the reference misreads is read by its own rules here. A canceled flag, such as am@, stays canceled, while the reference prints it as set. The capability after an empty field, such as km in "am,, km", is kept. With `-L`, a backslash is printed twice, as in the source; the reference prints one, which reads back as something else.
+
+A map of line characters is not made from the capabilities that XENIX and AIX had for them (box1, G1, and others).
+
+With `-R HP` the strings meml and memu are printed under their names with their escapes, which the reference drops.
+
+The checks that compare each string in the two forms, which the reference makes with `-cv`, are not made.
+
+The `-D` list names every directory that would be looked in, also those that do not exist.
+
+## Related
+
+[captoinfo(1)](captoinfo.md), [infocmp(1)](infocmp.md), [tic(1)](tic.md), terminfo(5)
 
 [Manual page](../../userland/man/pages/man1/infotocap.1) · [All commands](README.md)
