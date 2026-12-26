@@ -289,7 +289,7 @@ pub fn ahead_of_urgent(fd: BorrowedFd<'_>) -> io::Result<bool> {
             read: *mut [u32; 32],
             write: *mut [u32; 32],
             except: *mut [u32; 32],
-            time: *const [i64; 2],
+            time: *mut [i64; 2],
         ) -> i32;
         #[cfg(target_os = "linux")]
         fn ioctl(fd: i32, request: usize, ...) -> i32;
@@ -307,15 +307,15 @@ pub fn ahead_of_urgent(fd: BorrowedFd<'_>) -> io::Result<bool> {
         return Ok(false);
     };
     *word = bit;
-    // SAFETY: the call reads the time of zero, and reads and writes the set, whose size is
-    // that of an fd_set. The number is below its number of bits. Std has no select.
+    // SAFETY: the set has the size of an fd_set, and the number is below its number of bits.
+    // The time is ours to write: Linux puts what is left of it there.
     let count = unsafe {
         select(
             number + 1,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
             &mut set,
-            &[0; 2],
+            &mut [0; 2],
         )
     };
     checked(count)?;

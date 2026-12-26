@@ -1,5 +1,6 @@
 //! openlog(3) keeps the address of the tag, and no document says that closelog(3) lets it go.
 //! So the tag of the last message must still be there after the message.
+#![cfg(target_os = "macos")]
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 

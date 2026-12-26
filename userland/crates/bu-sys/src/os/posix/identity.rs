@@ -290,10 +290,7 @@ mod tables {
         fn setpwent();
         fn getpwent() -> *const Passwd;
         fn endpwent();
-        // int on macOS and void elsewhere (getgrent(3)).
-        #[cfg(target_os = "macos")]
-        fn setgrent() -> i32;
-        #[cfg(not(target_os = "macos"))]
+        // No result, as in <grp.h>. The getgrent(3) of macOS says int.
         fn setgrent();
         fn getgrent() -> *const Group;
         fn endgrent();
