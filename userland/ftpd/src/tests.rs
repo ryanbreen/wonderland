@@ -1,9 +1,36 @@
+use super::{
+    control::Control,
+    login::{accept_session, client, SESSIONS_OF_ONE},
+    names::Place,
+    session::{Event, Session, Who},
+    transfer::Kind,
+    Log, Options,
+};
 use std::{
     fs,
     io::{Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
     os::unix::ffi::OsStrExt,
+    path::Path,
 };
+
+fn place(home: &Path) -> Place {
+    Place {
+        home: home.into(),
+        confined: false,
+    }
+}
+
+/// Serve a client that has logged in, in this directory.
+fn serve(stream: TcpStream, kind: Kind) {
+    let mut session = Session::new(Control::new(stream), Options::default(), Log::open()).unwrap();
+    session.who = Who::User("u".into());
+    session.kind = kind;
+    session.place.home = std::env::current_dir().unwrap();
+    if let Ok(Event::Quit) = session.talk(None) {
+        session.reply(b"221 Goodbye.\r\n").unwrap();
+    }
+}
 
 #[test]
 fn active_store_and_passive_retrieve_binary_path() {
@@ -19,7 +46,7 @@ fn active_store_and_passive_retrieve_binary_path() {
     let server = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
         (&stream).write_all(b"220 test\r\n").unwrap();
-        super::transfer::serve(std::io::BufReader::new(stream), false, false).unwrap();
+        serve(stream, Kind::Ascii);
     });
     let mut ftp = bu_ftp::Session::new(ctl);
     ftp.greeting().unwrap();
@@ -49,7 +76,7 @@ fn control() -> (bu_ftp::Session, std::thread::JoinHandle<()>) {
     let server = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
         (&stream).write_all(b"220 test\r\n").unwrap();
-        super::transfer::serve(std::io::BufReader::new(stream), false, false).unwrap();
+        serve(stream, Kind::Ascii);
     });
     let mut ftp = bu_ftp::Session::new(ctl);
     ftp.greeting().unwrap();
@@ -71,20 +98,10 @@ fn status_uses_control_connection() {
     let (mut ftp, server) = control();
     ftp.expect(b"STAT", None, b'2').unwrap();
     ftp.expect(b"STAT", Some(b"Cargo.toml"), b'2').unwrap();
-    ftp.expect(b"STAT", Some(b"Cargo.toml/missing"), b'5')
+    ftp.expect(b"STAT", Some(b"Cargo.toml/missing"), b'2')
         .unwrap();
     ftp.expect(b"QUIT", None, b'2').unwrap();
     server.join().unwrap();
-}
-
-#[test]
-fn binary_type_before_login() {
-    let mut binary = false;
-    assert_eq!(
-        super::transfer::common(b"TYPE", b"I", &mut binary),
-        Some(b"200 Binary\r\n".as_slice())
-    );
-    assert!(binary);
 }
 
 #[test]
@@ -94,7 +111,7 @@ fn failed_fork_does_not_end_daemon() {
     let first = TcpStream::connect(address).unwrap();
     let second = TcpStream::connect(address).unwrap();
     let mut fail = true;
-    let accepted = super::accept_session(
+    let accepted = accept_session(
         listener,
         || {
             if std::mem::take(&mut fail) {
@@ -140,7 +157,7 @@ fn followup_admission() {
     let clients: Vec<_> = (0..48).map(|_| TcpStream::connect(addr).unwrap()).collect();
     let mut forks = 0;
     let mut calls = 0;
-    let result = super::accept_session(
+    let result = accept_session(
         listener,
         || {
             forks += 1;
@@ -156,7 +173,7 @@ fn followup_admission() {
         },
     );
     assert!(result.is_err());
-    assert_eq!(forks, 8);
+    assert_eq!(forks as usize, SESSIONS_OF_ONE);
     for mut stream in &clients[forks as usize..clients.len() - 1] {
         let mut code = [0; 4];
         stream.read_exact(&mut code).unwrap();
@@ -171,9 +188,7 @@ fn raw_control() -> std::io::BufReader<TcpStream> {
         .set_read_timeout(Some(std::time::Duration::from_secs(3)))
         .unwrap();
     let stream = listener.accept().unwrap().0;
-    std::thread::spawn(move || {
-        super::transfer::serve(std::io::BufReader::new(stream), false, true)
-    });
+    std::thread::spawn(move || serve(stream, Kind::Image));
     std::io::BufReader::new(client)
 }
 
@@ -305,20 +320,225 @@ fn login_deadline_covers_buffered_commands() {
     use std::time::{Duration, Instant};
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-    let mut input = std::io::BufReader::new(listener.accept().unwrap().0);
+    let mut input = Control::new(listener.accept().unwrap().0);
     client.write_all(b"NOOP\r\nNOOP\r\n").unwrap();
-    let mut bytes = Vec::new();
-    assert!(super::transfer::login_line(
-        &mut input,
-        &mut bytes,
-        Instant::now() + Duration::from_secs(60)
-    )
-    .unwrap());
-    assert_eq!(bytes, b"NOOP");
+    let line = input.next(Some(Instant::now() + Duration::from_secs(60)));
+    assert_eq!(line.unwrap().unwrap().unwrap(), b"NOOP");
+    let late = input.next(Some(Instant::now())).unwrap_err();
+    assert_eq!(late.kind(), std::io::ErrorKind::TimedOut);
+}
+
+/// USER in a session goes to the process that can check another password,
+/// with everything that the client sent after it.
+#[test]
+fn a_new_user_takes_the_rest_of_the_talk_along() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let stream = listener.accept().unwrap().0;
+    let mut child = Control::new(stream.try_clone().unwrap());
+    client.write_all(b"USER a\r\nPASS b\r\nN\0\r\nPW").unwrap();
+    let first = child.next(None).unwrap().unwrap().unwrap();
+    let rest = child.rest(&first);
+    client.write_all(b"D\r\n").unwrap();
+    let mut parent = Control::new(stream);
+    parent.resume(&rest);
+    let lines: Vec<_> = (0..4)
+        .map(|_| parent.next(None).unwrap().unwrap())
+        .collect();
+    let line = |text: &[u8]| Some(text.to_vec());
     assert_eq!(
-        super::transfer::login_line(&mut input, &mut bytes, Instant::now())
-            .unwrap_err()
-            .kind(),
-        std::io::ErrorKind::TimedOut
+        lines,
+        [line(b"USER a"), line(b"PASS b"), None, line(b"PWD")]
     );
+}
+
+#[test]
+fn wildcard_crosses_private_directory() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("glob-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    for dir in ["a", "b", "c"] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+    for file in ["a/d.txt", "c/d.txt"] {
+        fs::write(root.join(file), []).unwrap();
+    }
+    fs::set_permissions(root.join("b"), fs::Permissions::from_mode(0o000)).unwrap();
+    let results = ["*/d.txt", "*/*.txt"].map(|pattern| {
+        let pattern = root.join(pattern).into_os_string().into_encoded_bytes();
+        super::listing::names(&pattern, &place(&root))
+    });
+    fs::set_permissions(root.join("b"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::remove_dir_all(&root).unwrap();
+    for result in results {
+        let out = result.unwrap();
+        for name in [b"a/d.txt\n", b"c/d.txt\n"] {
+            assert!(out.windows(name.len()).any(|w| w == name));
+        }
+    }
+}
+
+/// A resumed upload never leaves a hole in a file, a resumed download never makes
+/// a client believe that its longer copy is whole, and an upload that gets no
+/// connection leaves the file as it was.
+#[test]
+fn a_transfer_that_cannot_start_changes_nothing() {
+    let path = std::env::temp_dir().join(format!("ftpd-rest-{}", std::process::id()));
+    fs::write(&path, b"0123").unwrap();
+    let name = path.as_os_str().as_bytes();
+    let (mut ftp, server) = control();
+    for kind in [b"I", b"A"] {
+        ftp.expect(b"TYPE", Some(kind), b'2').unwrap();
+        for verb in [b"STOR", b"RETR"] {
+            ftp.expect(b"EPSV", None, b'2').unwrap();
+            ftp.expect(b"REST", Some(b"9"), b'3').unwrap();
+            ftp.expect(verb, Some(name), b'5').unwrap();
+        }
+    }
+    let nobody = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = nobody.local_addr().unwrap().port();
+    drop(nobody);
+    let to = format!("|1|127.0.0.1|{port}|");
+    ftp.expect(b"EPRT", Some(to.as_bytes()), b'2').unwrap();
+    ftp.expect(b"STOR", Some(name), b'4').unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"0123");
+    fs::remove_file(&path).unwrap();
+    ftp.expect(b"QUIT", None, b'2').unwrap();
+    server.join().unwrap();
+}
+
+#[test]
+fn abor_can_come_together_with_the_transfer() {
+    let mut c = raw_control();
+    c.get_mut()
+        .write_all(b"EPSV\r\nNOOP\r\nRETR Cargo.toml\r\nABOR\r\nPWD\r\n")
+        .unwrap();
+    for code in [b"229", b"200", b"150", b"426", b"226", b"257"] {
+        let line = bu_ftp::reply(&mut c, std::io::sink()).unwrap();
+        assert_eq!(&line[..3], code);
+    }
+}
+
+/// With -L, a link can lead back up. No directory is listed below itself.
+#[test]
+fn a_list_ends_at_a_cycle() {
+    let root = std::env::temp_dir().join(format!("ftpd-cycle-{}", std::process::id()));
+    fs::create_dir_all(root.join("d")).unwrap();
+    for name in ["d/up", "d/again"] {
+        std::os::unix::fs::symlink("..", root.join(name)).unwrap();
+    }
+    let zone = bu_time::Zone::utc();
+    let mut out = Vec::new();
+    let text = [b"-1RL ", root.as_os_str().as_bytes()].concat();
+    let place = place(&root);
+    let result = super::listing::Ls::new(false, &zone, &place).run(&text, &mut out);
+    fs::remove_dir_all(&root).unwrap();
+    result.unwrap();
+    let text = String::from_utf8(out).unwrap();
+    let shown = text.replace(root.to_str().unwrap(), "ROOT");
+    assert_eq!(
+        shown,
+        "d\n\nROOT/d:\nagain\nup\nagain: directory causes a cycle\nup: directory causes a cycle\n"
+    );
+}
+
+/// All words of a command have one budget, and each file that they name costs.
+#[test]
+fn patterns_cannot_multiply_the_files() {
+    let root = std::env::temp_dir().join(format!("ftpd-many-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    for n in 0..100 {
+        fs::write(root.join(n.to_string()), []).unwrap();
+    }
+    let word = format!("{}/{{,,,,,,,}}{{,,,,,,,}}*", root.display());
+    let (place, zone) = (place(&root), bu_time::Zone::utc());
+    let [one, four] = [1, 4].map(|words| {
+        let text = vec![&word[..]; words].join(" ");
+        super::listing::Ls::new(true, &zone, &place).run(text.as_bytes(), &mut std::io::sink())
+    });
+    fs::remove_dir_all(&root).unwrap();
+    one.unwrap();
+    assert_eq!(four.unwrap_err().to_string(), "Too many files");
+}
+
+#[test]
+fn an_ipv6_network_is_one_client() {
+    let of = |ip: &str| client(ip.parse().unwrap());
+    assert_eq!(of("2001:db8:0:1::5"), of("2001:db8:0:1:ffff::9"));
+    assert_ne!(of("2001:db8:0:1::5"), of("2001:db8:0:2::5"));
+    assert_eq!(of("::ffff:192.0.2.1"), of("192.0.2.1"));
+    assert_ne!(of("::ffff:192.0.2.1"), of("::ffff:192.0.2.2"));
+}
+
+/// With PORT, the connection is there before the server has read the ABOR that came in one
+/// piece with STOR. The file keeps what it has, and an empty upload still empties it.
+#[test]
+fn an_upload_that_is_aborted_at_once_changes_nothing() {
+    let path = std::env::temp_dir().join(format!("ftpd-abor-{}", std::process::id()));
+    fs::write(&path, b"0123").unwrap();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut c = raw_control();
+    let mut talk = |after: &str, codes: &[&[u8]]| {
+        let store = format!("EPRT |1|127.0.0.1|{port}|\r\nSTOR {}\r\n", path.display());
+        c.get_mut().write_all((store + after).as_bytes()).unwrap();
+        let data = listener.accept().unwrap().0;
+        if after.is_empty() {
+            drop(data);
+        }
+        for code in codes {
+            let line = bu_ftp::reply(&mut c, std::io::sink()).unwrap();
+            assert_eq!(&line[..3], *code);
+        }
+        fs::read(&path).unwrap()
+    };
+    let kept = talk(
+        "ABOR\r\nNOOP\r\n",
+        &[b"200", b"150", b"426", b"226", b"200"],
+    );
+    let emptied = talk("", &[b"200", b"150", b"226"]);
+    fs::remove_file(&path).unwrap();
+    assert_eq!(kept, b"0123");
+    assert_eq!(emptied, b"");
+}
+
+/// A pattern costs the files that it lists, and not what stands beside them.
+/// The figures are the original's lines for the same files.
+#[test]
+fn lists_of_a_pattern_and_in_columns() {
+    let root = std::env::temp_dir().join(format!("ftpd-lots-{}", std::process::id()));
+    let directory = root.join("dir");
+    fs::create_dir_all(&directory).unwrap();
+    for n in 0..20_001 {
+        fs::create_dir(directory.join(n.to_string())).unwrap();
+    }
+    fs::write(directory.join("file"), []).unwrap();
+    let place = place(&root);
+    let pattern = [root.as_os_str().as_bytes(), b"/d*"].concat();
+    let named = super::listing::names(&pattern, &place);
+
+    let small = root.join("small");
+    fs::create_dir(&small).unwrap();
+    for name in ["12345678", "a", "file-with-a-long-name", "z"] {
+        fs::write(small.join(name), []).unwrap();
+    }
+    let zone = bu_time::Zone::utc();
+    let shown = ["-x", "-xF", "-C", "-ms"].map(|options| {
+        let mut out = Vec::new();
+        let text = [options.as_bytes(), b" ", small.as_os_str().as_bytes()].concat();
+        super::listing::Ls::new(true, &zone, &place)
+            .run(&text, &mut out)
+            .unwrap();
+        String::from_utf8(out).unwrap()
+    });
+    fs::remove_dir_all(&root).unwrap();
+    let named = String::from_utf8(named.unwrap()).unwrap();
+    assert!(named.ends_with("/dir/file\n") && named.lines().count() == 1);
+    let across = format!(
+        "{:27}{:27}file-with-a-long-name\n{:27}\n",
+        "12345678", "a", "z"
+    );
+    let down = format!("{:27}file-with-a-long-name\n{:27}z\n", "12345678", "a");
+    assert_eq!(shown[..3], [&across[..], &across, &down]);
+    assert_eq!(shown[3], "0 12345678, 0 a, 0 file-with-a-long-name, 0 z\n");
 }

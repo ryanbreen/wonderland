@@ -116,7 +116,7 @@ the project's test tools and shared libraries.
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
 | **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
 | **iputils** | 4 | [`arping`](docs/commands/arping.md) [`clockdiff`](docs/commands/clockdiff.md) [`ping6`](docs/commands/ping6.md) [`tracepath`](docs/commands/tracepath.md) |
-| **GNU Inetutils**<br>`ftpd` serves connections only on Breenix | 8 | [`ftp`](docs/commands/ftp.md) [`ftpd`](docs/commands/ftpd.md) [`inetd`](docs/commands/inetd.md) [`ping`](docs/commands/ping.md) [`syslogd`](docs/commands/syslogd.md) [`telnet`](docs/commands/telnet.md) [`telnetd`](docs/commands/telnetd.md) [`traceroute`](docs/commands/traceroute.md) |
+| **GNU Inetutils**<br>`ftpd` serves only anonymous clients on macOS and FreeBSD | 8 | [`ftp`](docs/commands/ftp.md) [`ftpd`](docs/commands/ftpd.md) [`inetd`](docs/commands/inetd.md) [`ping`](docs/commands/ping.md) [`syslogd`](docs/commands/syslogd.md) [`telnet`](docs/commands/telnet.md) [`telnetd`](docs/commands/telnetd.md) [`traceroute`](docs/commands/traceroute.md) |
 | **BIND 9**<br>DNS lookups | 3 | [`dig`](docs/commands/dig.md) [`host`](docs/commands/host.md) [`nslookup`](docs/commands/nslookup.md) |
 | **whois** | 2 | [`mkpasswd`](docs/commands/mkpasswd.md) [`whois`](docs/commands/whois.md) |
 | **OpenBSD netcat** | 1 | [`nc`](docs/commands/nc.md) |
@@ -354,7 +354,7 @@ either, it isn't here.
 | [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | only checks its settings | yes |
 | [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
 | [`lsusb`](docs/commands/lsusb.md) | yes | no | no | yes |
-| [`ftpd`](docs/commands/ftpd.md) | no | no | no | yes |
+| [`ftpd`](docs/commands/ftpd.md) | yes | only anonymous clients | only anonymous clients | yes |
 | [`stdbuf`](docs/commands/stdbuf.md) | yes | only for Wonderland's commands | only for Wonderland's commands | yes |
 | [`loadkeys`](docs/commands/loadkeys.md), [`dumpkeys`](docs/commands/dumpkeys.md), [`setfont`](docs/commands/setfont.md), [`setkeycodes`](docs/commands/setkeycodes.md) | no | no | no | yes |
 
@@ -570,12 +570,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,592 cases. bcapture records the 13,523 marked
+The suites' manifests hold 14,593 cases. bcapture records the 13,524 marked
 `"source":"gnu"`, and the 1,069 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,055 rows, for 580 commands: 13,923 name a pinned reference
+ORACLE files hold 14,056 rows, for 580 commands: 13,924 name a pinned reference
 program (453 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,592
+no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,593
 cases have no ORACLE row (574 of the 1,069 marked `manual`).
 <!-- goldens: end -->
 
