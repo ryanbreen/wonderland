@@ -267,15 +267,21 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
 
 /// Have the owner of an account choose a new password, during a login for which the
 /// old one is too old. A change of the entry in the meantime fails the update. `ask`
-/// shows a prompt and gives the answer, or nothing if there is none.
-pub fn renew(login: &str, ask: &mut dyn FnMut(&str) -> std::result::Result<Secret, ()>) -> ac::Result<()> {
+/// shows a prompt and gives the answer, or nothing if there is none. With `quiet`,
+/// for a caller that serves somebody without a terminal, nothing goes to its own
+/// output, and the error is the last reason. The log gets its record either way.
+pub fn renew(
+    login: &str,
+    quiet: bool,
+    ask: &mut dyn FnMut(&str) -> std::result::Result<Secret, ()>,
+) -> ac::Result<()> {
     let root = Path::new("/");
     trusted(root)?;
     let mask = bu_sys::replace_umask(0o077);
     let mut update = || {
         let mut before = snapshot(root)?;
         let mut db = before.clone();
-        renew_row(root, &mut db, login, &mut |prompt| ask(prompt).map_err(|()| Kind::Ended.with("")))?;
+        renew_row(root, &mut db, login, quiet, &mut |prompt| ask(prompt).map_err(|()| Kind::Ended.with("")))?;
         rebase(root, &mut before, &mut db, login.as_bytes())?;
         guarded(root, &before, |_| publish(root, &before, &db))
     };
@@ -285,11 +291,28 @@ pub fn renew(login: &str, ask: &mut dyn FnMut(&str) -> std::result::Result<Secre
     result.map_err(String::from)
 }
 
-fn renew_row(root: &Path, db: &mut Db, login: &str, ask: &mut dyn FnMut(&str) -> Result<Secret>) -> Result<()> {
+fn renew_row(
+    root: &Path,
+    db: &mut Db,
+    login: &str,
+    quiet: bool,
+    ask: &mut dyn FnMut(&str) -> Result<Secret>,
+) -> Result<()> {
     let c = edit::Defaults::load(root)?;
     let row = db.password(name(login.as_bytes())?, |user| undated(&c, user, b""))?;
-    db.passwords[row][1] = passwords::own(&db.passwords[row], false, ask)
-        .map_err(|_| Failure::from("Authentication token manipulation error"))?;
+    let mut last = String::from("Authentication token manipulation error");
+    let mut say = |why: &str| match quiet {
+        true => last = why.into(),
+        false => passwords::aloud(why),
+    };
+    let new = if db.passwords[row][1].is_empty() {
+        // Nobody has shown whose account it is, so the first one to come would have it.
+        say("The account has no password, and only root can give it one.");
+        Err(Failure::from(""))
+    } else {
+        passwords::own(&db.passwords[row], quiet, &mut say, ask)
+    };
+    db.passwords[row][1] = new.map_err(|_| Failure::from(last))?;
     db.passwords[row][2] = ac::today().to_string().into_bytes();
     Ok(())
 }

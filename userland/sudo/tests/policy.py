@@ -149,6 +149,16 @@ def test_a_password_that_must_be_changed():
     shadow("ub", 2, "0")
     policy("%wheel ALL=(root) NOPASSWD: ALL\n")
     assert plain("-n", "id", "-u", uid=2002, groups=(2002, 10))[:2] == (0, b"0\n")
+    # A remembered password does, and so do root and a caller who stays the same.
+    policy("Defaults timestamp_type=global\n" + ROOT_RULE + "%wheel ALL=(ALL) ALL\n")
+    shadow("ub", 2, "20000")
+    assert plain("-S", "-v", uid=2002, groups=(2002, 10), input=b"new-one-2\n")[0] == 0
+    assert plain("-n", "id", "-u", uid=2002, groups=(2002, 10))[:2] == (0, b"0\n")
+    shadow("ub", 2, "0")
+    shadow("root", 2, "0")
+    for uid, groups, user in ((2002, (2002, 10), "root"), (2002, (2002, 10), "ub"), (0, (), "root")):
+        status, out, err = plain("-n", "-u", user, "id", uid=uid, groups=groups)
+        assert status == 1 and b"uid=" not in out and b"unable to change expired password" in err, (uid, user, err)
 
 
 def test_signals_restore_the_echo():

@@ -780,7 +780,7 @@ impl Call<'_> {
         if other.is_none() && request.command.is_empty() {
             self.known();
         }
-        self.authenticate(!free)?;
+        self.authenticate(!free, false)?;
         if subject.account.uid != self.caller.account.uid && self.caller.account.uid != 0 {
             let zero = Known::find(db, OsStr::new("root"))?;
             let mut all = false;
@@ -881,7 +881,7 @@ impl Call<'_> {
         self.settle(db, &target, None)?;
         let free = self.free(self.defaults.verifypw);
         let known = self.known();
-        let shown = self.authenticate(!free)?;
+        let shown = self.authenticate(!free, false)?;
         if !known && self.caller.account.uid != 0 {
             return Err(self.may_not_run());
         }
@@ -1469,7 +1469,7 @@ impl Call<'_> {
         } else {
             Some((Matter::NoUser, b"user NOT in sudoers"))
         };
-        self.authenticate(!same && asks)?;
+        self.authenticate(asks, same)?;
         if let Some(grant) = grant {
             self.flag_admin();
             return Ok(Permit {
@@ -1567,15 +1567,33 @@ impl Call<'_> {
 
     /// Make sure the caller is the account's owner, unless `needed` is false.
     /// The answer is whether a password showed it, now or on record.
-    fn authenticate(&self, needed: bool) -> Result<bool, u8> {
+    fn authenticate(&self, needed: bool, same: bool) -> Result<bool, u8> {
         let exempt = |name: &Vec<u8>| self.caller.person.groups.contains(name);
         let exempt = self.defaults.exempt_group.as_ref().is_some_and(exempt);
-        if !needed || exempt || self.caller.account.uid == 0 {
+        // The account whose password counts has to be good for a login, whether or
+        // not anybody types that password. That holds for root too.
+        let own = session::inspect(root(), &self.asked.name);
+        let own = own.ok().filter(|own| !own.expired && own.age != PasswordAge::Inactive);
+        let Some(own) = own else {
+            return Err(self.refuse_as("caller", Matter::Unasked, REQUIRED, &[LOCKED]));
+        };
+        let due = own.age == PasswordAge::ChangeRequired;
+        drop(own);
+        if !needed || exempt {
+            return Ok(false);
+        }
+        if self.caller.account.uid == 0 || same {
+            if due {
+                self.ask(true)?;
+            }
             return Ok(false);
         }
         let timeout = self.defaults.timestamp_timeout;
         let stamp = self.stamp.as_ref().filter(|_| !self.request.fresh);
         if stamp.is_some_and(|stamp| stamp.valid(timeout)) {
+            if due {
+                self.ask(true)?;
+            }
             return Ok(true);
         }
         if self.request.non_interactive {
@@ -1586,7 +1604,7 @@ impl Call<'_> {
                 &[REQUIRED],
             ));
         }
-        self.ask()?;
+        self.ask(false)?;
         if let Some(stamp) = stamp.filter(|_| !self.request.no_update && timeout != 0.0) {
             if let Err(e) = stamp.update() {
                 say(&[
@@ -1644,18 +1662,26 @@ impl Call<'_> {
         Err(self.refuse_as("password-expired", Matter::Unasked, REQUIRED, &parts))
     }
 
-    /// Ask for the password until it is right or the tries are used.
-    fn ask(&self) -> Result<(), u8> {
+    /// Ask for the password until it is right or the tries are used. For a caller who
+    /// needs to show none (`known`), only have the one changed that is due.
+    fn ask(&self, known: bool) -> Result<(), u8> {
+        const NO_PROGRAM: &[u8] = b"no askpass program specified, try setting SUDO_ASKPASS";
+        const NO_TERMINAL: &[u8] = b"a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper";
         let stdin = io::stdin();
         let mut program = None;
+        // Why there is nobody to ask. The change that is due then fails for it.
+        let mut nobody = None;
         let terminal = if self.request.stdin {
             None
         } else if self.request.askpass {
             program = askpass::program();
             if program.is_none() {
-                let _ = self.log(Some("terminal"));
-                self.tell(Matter::Unasked, Some(REQUIRED));
-                return Err(fail(&[b"no askpass program specified, try setting SUDO_ASKPASS"]));
+                if !known {
+                    let _ = self.log(Some("terminal"));
+                    self.tell(Matter::Unasked, Some(REQUIRED));
+                    return Err(fail(&[NO_PROGRAM]));
+                }
+                nobody = Some(NO_PROGRAM);
             }
             None
         } else {
@@ -1666,9 +1692,10 @@ impl Call<'_> {
                 program = askpass::program();
             }
             if open.is_none() && program.is_none() && !self.defaults.visiblepw {
-                return Err(self.refuse_as("terminal", Matter::Unasked, REQUIRED, &[
-                    b"a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper",
-                ]));
+                if !known {
+                    return Err(self.refuse_as("terminal", Matter::Unasked, REQUIRED, &[NO_TERMINAL]));
+                }
+                nobody = Some(NO_TERMINAL);
             }
             open
         };
@@ -1684,7 +1711,7 @@ impl Call<'_> {
         // sudoers has minutes, and 0 for no end.
         let patience = Some(self.defaults.passwd_timeout).filter(|minutes| *minutes > 0.0);
         let patience = patience.map(|minutes| Duration::from_secs_f64(minutes * 60.0));
-        if let Some(text) = self.lecture() {
+        if let Some(text) = self.lecture().filter(|_| !known) {
             if terminal.is_none() {
                 let _ = io::stderr().lock().write_all(&text);
             } else {
@@ -1693,6 +1720,13 @@ impl Call<'_> {
         }
         // By the program for it, the terminal, or standard input.
         let read = |prompt: &[u8]| -> Result<Result<Secret, Stop>, u8> {
+            if self.request.non_interactive {
+                return Ok(Err(Stop::End));
+            }
+            if let Some(why) = nobody {
+                say(&[why]);
+                return Ok(Err(Stop::End));
+            }
             let deadline = patience.map(|wait| Instant::now() + wait);
             let start = |program: &OsString| {
                 let prompt = prompt.strip_prefix(b"\x07").unwrap_or(prompt);
@@ -1718,6 +1752,16 @@ impl Call<'_> {
                 input.secret(prompt)
             })
         };
+        let change = || {
+            self.renew(|prompt| read(prompt).unwrap_or(Err(Stop::End)))?;
+            match ENDING.into_iter().find(|&sig| caught(sig) != 0) {
+                Some(sig) => input::die(sig),
+                None => Ok(()),
+            }
+        };
+        if known {
+            return change();
+        }
         let mut wrong = 0;
         while wrong < self.defaults.passwd_tries {
             let secret = match read(&prompt)? {
@@ -1754,7 +1798,7 @@ impl Call<'_> {
                     unblock.restore().map_err(error)?;
                     if status.age == PasswordAge::ChangeRequired {
                         // The right password, but it has to be changed first.
-                        self.renew(|prompt| read(prompt).unwrap_or(Err(Stop::End)))?;
+                        change()?;
                     }
                     if let Some(sig) = ENDING.into_iter().find(|&sig| caught(sig) != 0) {
                         input::die(sig)

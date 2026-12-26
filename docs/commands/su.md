@@ -44,7 +44,7 @@ A command from `-c` runs in a session of its own, without a terminal to send inp
 
 su checks passwords hashed with SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, or the NT hash in every build. Only a Linux build that is not static also checks the yescrypt (`$y$`) that Debian's passwd writes, with the system's libcrypt. With any other hash, su says that it cannot check the password, starts nothing, and records why. [passwd(5)](passwd.5.md) says more.
 
-An expired or inactive account is refused, also when root asks. su says so after the right password, and not before. When the password of USER is due for a change, su asks for the current one and for a new one before it starts anything, also when root asks, as Debian's su does. It warns in the days before that.
+An expired or inactive account is refused, also when root asks. su says so after the right password, and not before. When the password of USER is due for a change, su asks for the current one and for a new one before it starts anything, also when root asks, as Debian's su does. An account without a password gets none this way: only root can set the first one, with passwd. Debian's su lets the next caller choose it. su warns in the days before a change is due.
 
 A refusal is recorded before the delay, so ending su does not hide it.
 

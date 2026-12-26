@@ -58,7 +58,7 @@ The rules judge the path of the command after the symbolic links in its director
 
 A file without a #! line that is no program runs with `/bin/sh`, as in the original.
 
-A caller whose account has expired, or whose password is past its grace period, cannot use sudo. One whose password is due for a change chooses a new one after the password, and the command runs then. A rule without a password does not ask for that.
+A caller whose account has expired, or whose password is past its grace period, cannot use sudo. One whose password is due for a change chooses a new one after the password, and the command runs then. That holds too when sudo remembers the password, when the caller stays the same user, and for root, whose account and password can be past their end like any other. A rule without a password does not ask for a new one.
 
 ## Options
 

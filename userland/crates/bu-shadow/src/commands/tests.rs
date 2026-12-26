@@ -9,7 +9,7 @@ fn decode(bytes: &[u8], name: &str) -> Option<Table> {
 fn passwd_default_cost() {
     let secret = Secret(b"new\xffpassword".to_vec());
     let mut ask = |_: &str| Ok(Secret(secret.0.clone()));
-    let field = passwords::new_password(6, None, &mut ask).unwrap();
+    let field = passwords::new_password(6, None, &mut passwords::aloud, &mut ask).unwrap();
     assert!(field.starts_with(b"$6$rounds=500000$"));
 }
 
@@ -70,9 +70,27 @@ fn renewal_default_cost() {
     db.passwords[0][1] = passwords::Method::default().hash(&old.0).unwrap();
     let mut answers = [&old, &new, &new].into_iter();
     let mut ask = |_: &str| Ok(Secret(answers.next().unwrap().0.clone()));
-    renew_row(Path::new("/"), &mut db, "ann", &mut ask).unwrap();
+    renew_row(Path::new("/"), &mut db, "ann", false, &mut ask).unwrap();
     assert!(db.passwords[0][1].starts_with(b"$6$rounds=500000$"));
     passwords::verify(&db.passwords[0][1], &new).unwrap();
+}
+
+/// An empty field would let anybody set the password, so nobody is asked for one.
+#[test]
+fn a_renewal_needs_a_password_and_quietly_gives_the_reason() {
+    let mut db = password_db();
+    db.passwords[0][1].clear();
+    let before = db.clone();
+    let mut ask = |_: &str| -> Result<Secret> { panic!("asked") };
+    let why = renew_row(Path::new("/"), &mut db, "ann", true, &mut ask).unwrap_err();
+    assert_eq!(why.to_string(), "The account has no password, and only root can give it one.");
+    assert!(db == before);
+
+    db.passwords[0][1] = passwords::Method::default().hash(b"Old-word-1").unwrap();
+    let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-3"].into_iter();
+    let mut ask = |_: &str| Ok(Secret(answers.next().unwrap().to_vec()));
+    let why = renew_row(Path::new("/"), &mut db, "ann", true, &mut ask).unwrap_err();
+    assert_eq!(why.to_string(), "Sorry, passwords do not match.");
 }
 
 /// Nothing says how old a password without an entry in shadow(5) is.
@@ -84,7 +102,7 @@ fn a_minimum_age_holds_no_password_of_passwd() {
     db.passwords.clear();
     db.users[0][1] = passwords::Method::default().hash(b"Old-word-1").unwrap();
     let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-2"].into_iter();
-    renew_row(&root, &mut db, "ann", &mut |_| Ok(Secret(answers.next().unwrap().to_vec()))).unwrap();
+    renew_row(&root, &mut db, "ann", false, &mut |_| Ok(Secret(answers.next().unwrap().to_vec()))).unwrap();
     let today = ac::today().to_string().into_bytes();
     assert_eq!(db.passwords[0][2..4], [today, b"5".to_vec()]);
     fs::remove_dir_all(root).unwrap();
@@ -1584,7 +1602,7 @@ fn a_password_that_has_to_be_changed_can_be() {
         let line = format!("ann:{hash}:{last}:{min}:{max}:7:{inactive}::");
         let row: Row = line.split(':').map(|field| field.as_bytes().to_vec()).collect();
         let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-2"].into_iter();
-        let new = passwords::own(&row, true, &mut |_| Ok(Secret(answers.next().unwrap().to_vec())));
+        let new = passwords::own(&row, true, &mut passwords::aloud, &mut |_| Ok(Secret(answers.next().unwrap().to_vec())));
         assert_eq!(new.is_ok(), taken, "{last} {min} {max}");
     }
 }

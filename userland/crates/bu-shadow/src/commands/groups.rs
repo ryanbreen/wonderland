@@ -76,7 +76,7 @@ pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()
     } else if a.has("restrict") {
         b"!".to_vec()
     } else if modes == 0 {
-        passwords::new_password(1, None, &mut passwords::answer)?
+        passwords::new_password(1, None, &mut passwords::aloud, &mut passwords::answer)?
     } else {
         // The members alone are no reason for a new gshadow(5).
         if bare && !a.has("administrators") {
