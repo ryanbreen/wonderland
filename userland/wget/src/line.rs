@@ -273,6 +273,7 @@ impl Security {
             identity: identity.as_ref(),
             oldest,
             suites: secret.as_ref().map_or(&[], |own| &own.suites),
+            ccm: true,
             session: way.session.as_ref(),
             watch: way.watch.as_ref(),
             keys: KeyLog::environment(),
@@ -1049,7 +1050,6 @@ pub(super) fn send<'a>(
         }
         Err(e) if e.kind() == InvalidData => {
             opt.say(format_args!("-1\n"));
-            opt.brief(format_args!("{}:\n", show(url)));
             opt.note(format_args!(
                 "{} ERROR -1: Malformed status line.\n",
                 clock()

@@ -62,8 +62,11 @@ impl<'a> Der<'a> {
         }
     }
     pub fn number(&mut self) -> Option<u32> {
+        self.long()?.try_into().ok()
+    }
+    pub fn long(&mut self) -> Option<u64> {
         let bytes = self.integer()?;
-        (bytes.len() <= 4).then(|| bytes.iter().fold(0u32, |n, &b| (n << 8) | u32::from(b)))
+        (bytes.len() <= 8).then(|| bytes.iter().fold(0, |n, &b| n << 8 | u64::from(b)))
     }
     pub fn oid(&mut self) -> Option<&'a [u8]> {
         self.read(6)

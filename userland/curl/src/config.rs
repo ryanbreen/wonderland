@@ -30,6 +30,8 @@ pub(crate) struct Line {
     pub(crate) value: Option<Vec<u8>>,
     /// Whether more follows the value than a comment, which counts for nothing.
     pub(crate) more: bool,
+    /// Whether the text after the option says no, as in "--remote-name = false".
+    pub(crate) no: bool,
 }
 
 /// The option of a line and its value: `-o file`, `--output file`,
@@ -55,10 +57,18 @@ pub(crate) fn option(line: &[u8]) -> Option<Line> {
             (value.to_vec(), !matches!(more, [] | [b'#', ..]))
         }
     };
+    // After dashes, an equals sign is the value, and the word behind it counts for nothing.
+    let said = |b: &u8| !b.is_ascii_whitespace() && !b"=:\"".contains(b);
+    let start = rest.iter().position(said).unwrap_or(rest.len());
+    let mut said = rest[start..].split(|b| b.is_ascii_whitespace() || *b == b'"');
+    let said = said.next().unwrap_or_default();
+    let mut words = [&b"false"[..], b"no", b"off", b"0"].into_iter();
+    let no = words.any(|word| said.eq_ignore_ascii_case(word));
     Some(Line {
         word: [if dashed { &b""[..] } else { b"--" }, name].concat(),
         value: (!rest.is_empty()).then_some(value),
         more,
+        no,
     })
 }
 
@@ -125,5 +135,15 @@ fn lines() {
         ("data = \"a\" b", false),
     ] {
         assert_eq!(option(line.as_bytes()).unwrap().more, want, "{line}");
+    }
+    for (line, want) in [
+        ("remote-name = false", true),
+        ("--remote-name = \"False\"", true),
+        ("--remote-name =off # b", true),
+        ("-O no", true),
+        ("-O = yes", false),
+        ("-O", false),
+    ] {
+        assert_eq!(option(line.as_bytes()).unwrap().no, want, "{line}");
     }
 }

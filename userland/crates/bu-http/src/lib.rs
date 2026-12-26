@@ -205,28 +205,35 @@ pub const HEADER: usize = 307_200;
 /// How many fields it can have, with those of interim replies.
 pub const ROWS: usize = 5000;
 /// The version, the status, and the reason of a first line as careless servers write it: a
-/// version of HTTP/2 or 3 or in small letters for one of HTTP/1.0, a tab for a blank, and no
-/// blank behind the status.
+/// version of HTTP/2 or 3 or in small letters for one of HTTP/1.0, with no status at all, a tab
+/// for a blank, and no blank behind the status.
 fn careless(first: &[u8]) -> Result<(&'static str, u16, &[u8]), Malformed> {
     let end = first.iter().position(|b| matches!(b, b' ' | b'\t'));
     let (name, rest) = first.split_at(end.unwrap_or(first.len()));
-    let version = match name {
-        b"HTTP/1.1" => "1.1",
-        b"HTTP/1.0" => "1",
-        b"HTTP/2" | b"HTTP/3" => return Err(Malformed::Later(name[5] as char)),
-        _ if name.starts_with(b"HTTP/2.") || name.starts_with(b"HTTP/3.") => "1",
-        _ if name.starts_with(b"HTTP/1") => return Err(Malformed::Start),
-        _ if name.starts_with(b"HTTP/") => return Err(Malformed::Version),
-        _ if name.to_ascii_uppercase().starts_with(b"HTTP/") => "1",
-        _ => return Err(Malformed::Start),
-    };
     let rest = rest.get(1..).unwrap_or_default();
     let digits = rest
         .get(..3)
         .filter(|own| own.iter().all(u8::is_ascii_digit));
     let digits = digits.and_then(|own| std::str::from_utf8(own).ok()?.parse().ok());
-    let status = digits.ok_or(Malformed::Start)?;
     let blank = rest.get(3).is_none_or(|b| matches!(b, b' ' | b'\t'));
+    let (version, strict) = match name {
+        b"HTTP/1.1" => ("1.1", true),
+        b"HTTP/1.0" => ("1", true),
+        // The whole first line of another protocol.
+        b"HTTP/2" | b"HTTP/3" if digits.is_some() && blank && rest.len() > 3 => {
+            return Err(Malformed::Later(name[5] as char));
+        }
+        _ if name.starts_with(b"HTTP/2") || name.starts_with(b"HTTP/3") => ("1", false),
+        _ if name.starts_with(b"HTTP/1") => return Err(Malformed::Start),
+        _ if name.starts_with(b"HTTP/") => return Err(Malformed::Version),
+        _ if name.to_ascii_uppercase().starts_with(b"HTTP/") => ("1", false),
+        _ => return Err(Malformed::Start),
+    };
+    let status = match digits.filter(|status| strict || blank && *status >= 100) {
+        Some(status) => status,
+        None if strict => return Err(Malformed::Start),
+        None => return Ok((version, 200, rest)),
+    };
     match status {
         0..100 => Err(Malformed::Status),
         100..200 if !blank => Err(Malformed::Tail),

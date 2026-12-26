@@ -436,6 +436,28 @@ fn a_secret_header_stays_with_its_server() {
     assert!(other.log.lock().unwrap()[0].1.contains("X-Plain: yes"));
 }
 
+/// The suite's /echo sorts them, so its cases do not see the order.
+#[test]
+fn the_fields_of_the_user_come_last_or_in_place() {
+    let site = Site::new(|_, _| html("ok"));
+    let url = format!("http://{}/", site.origin);
+    let args = [
+        "-qO/dev/null",
+        "--header=X-A: 1",
+        "--header=Accept: b/c",
+        "--header=Content-Length: 1",
+        "--post-data=abc",
+        &url,
+    ];
+    assert_eq!(wget(&args), 0);
+    let fields = site.fields();
+    let names = fields.lines().filter_map(|line| line.split_once(':'));
+    let names: Vec<_> = names.map(|(name, _)| name).collect();
+    let want = "Host User-Agent Accept Accept-Encoding Connection Content-Type Content-Length X-A";
+    assert_eq!(names.join(" "), want);
+    assert!(fields.contains("Accept: b/c\r\n") && fields.contains("Content-Length: 3\r\n"));
+}
+
 #[test]
 fn a_secret_header_goes_to_the_same_host_over_tls() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();

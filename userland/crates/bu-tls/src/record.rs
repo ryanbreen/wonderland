@@ -38,14 +38,19 @@ pub(super) enum Kind {
     Aes128,
     Aes256,
     ChaCha,
+    /// AES again, in the mode of RFC 6655.
+    Ccm128,
+    Ccm256,
 }
 impl Kind {
     pub(super) fn key(self) -> usize {
-        if self == Self::Aes128 {
-            16
-        } else {
-            32
+        match self {
+            Self::Aes128 | Self::Ccm128 => 16,
+            _ => 32,
         }
+    }
+    pub(super) fn ccm(self) -> bool {
+        matches!(self, Self::Ccm128 | Self::Ccm256)
     }
     /// The part of the nonce that comes from the keys in TLS 1.2. The rest
     /// is in each record.
@@ -81,15 +86,16 @@ const fn cbc(id: u16, kind: Kind, mac: usize, by: By) -> Suite {
 }
 pub(super) const AES: Suite = suite(0x1301, Kind::Aes128, 256);
 /// The TLS 1.3 suites (RFC 8446 appendix B.4), in the order of preference.
-pub(super) const MODERN: [Suite; 3] = [
+pub(super) const MODERN: [Suite; 4] = [
     suite(0x1302, Kind::Aes256, 384),
     suite(0x1303, Kind::ChaCha, 256),
     AES,
+    suite(0x1304, Kind::Ccm128, 256),
 ];
-/// The TLS 1.2 suites (RFC 5246 appendix A.5, RFC 5288, RFC 5289, RFC 7905, and
-/// RFC 8422 section 6). First comes what keeps past connections closed, and then
+/// The TLS 1.2 suites (RFC 5246 appendix A.5, RFC 5288, RFC 5289, RFC 6655, RFC 7251,
+/// RFC 7905, and RFC 8422 section 6). First comes what keeps past connections closed, and then
 /// CBC and the server's own key.
-pub(super) const OLDER: [Suite; 31] = [
+pub(super) const OLDER: [Suite; 37] = [
     aead(0xc02c, Kind::Aes256, 384, By::Ecdsa),
     aead(0xc030, Kind::Aes256, 384, By::Curve),
     aead(0x009f, Kind::Aes256, 384, By::Field),
@@ -99,6 +105,10 @@ pub(super) const OLDER: [Suite; 31] = [
     aead(0xc02b, Kind::Aes128, 256, By::Ecdsa),
     aead(0xc02f, Kind::Aes128, 256, By::Curve),
     aead(0x009e, Kind::Aes128, 256, By::Field),
+    aead(0xc0ad, Kind::Ccm256, 256, By::Ecdsa),
+    aead(0xc09f, Kind::Ccm256, 256, By::Field),
+    aead(0xc0ac, Kind::Ccm128, 256, By::Ecdsa),
+    aead(0xc09e, Kind::Ccm128, 256, By::Field),
     cbc(0xc024, Kind::Aes256, 384, By::Ecdsa),
     cbc(0xc028, Kind::Aes256, 384, By::Curve),
     cbc(0x006b, Kind::Aes256, 256, By::Field),
@@ -113,6 +123,8 @@ pub(super) const OLDER: [Suite; 31] = [
     cbc(0x0033, Kind::Aes128, 160, By::Field),
     aead(0x009d, Kind::Aes256, 384, By::Rsa),
     aead(0x009c, Kind::Aes128, 256, By::Rsa),
+    aead(0xc09d, Kind::Ccm256, 256, By::Rsa),
+    aead(0xc09c, Kind::Ccm128, 256, By::Rsa),
     cbc(0x003d, Kind::Aes256, 256, By::Rsa),
     cbc(0x003c, Kind::Aes128, 256, By::Rsa),
     cbc(0x0035, Kind::Aes256, 160, By::Rsa),
@@ -161,6 +173,7 @@ pub(super) fn prf(bits: usize, secret: &[u8], name: &[u8], seed: &[u8], size: us
 
 pub(super) enum Cipher {
     Aes(gcm::Gcm),
+    Ccm(ccm::Ccm),
     ChaCha([u8; 32]),
     /// This makes and reads whole records of TLS 1.2, and has no tags.
     Cbc(Cbc),
@@ -169,6 +182,7 @@ impl Cipher {
     pub(super) fn new(kind: Kind, key: &[u8]) -> Self {
         match kind {
             Kind::ChaCha => Self::ChaCha(key.try_into().unwrap()),
+            _ if kind.ccm() => Self::Ccm(ccm::Ccm::new(aes::Aes::new(key))),
             _ => Self::Aes(gcm::Gcm::new(aes::Aes::new(key))),
         }
     }
@@ -176,6 +190,7 @@ impl Cipher {
         match self {
             Self::ChaCha(key) => chacha::seal(key, nonce, aad, data),
             Self::Aes(gcm) => gcm.seal(nonce, aad, data),
+            Self::Ccm(ccm) => ccm.seal(nonce, aad, data),
             Self::Cbc(_) => [0; 16],
         }
     }
@@ -188,6 +203,7 @@ impl Cipher {
         let good = match self {
             Self::ChaCha(key) => chacha::open(key, nonce, aad, data, tag),
             Self::Aes(gcm) => gcm.open(nonce, aad, data, tag),
+            Self::Ccm(ccm) => ccm.open(nonce, aad, data, tag),
             Self::Cbc(_) => false,
         };
         match good {

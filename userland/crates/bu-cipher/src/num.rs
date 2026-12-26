@@ -277,7 +277,7 @@ impl<const N: usize> Field<N> {
         r
     }
     /// A power whose exponent is public and small, but above zero.
-    pub fn small_power(&self, a: Num<N>, exponent: u32) -> Num<N> {
+    pub fn small_power(&self, a: Num<N>, exponent: u64) -> Num<N> {
         (0..exponent.ilog2()).rev().fold(a, |r, i| {
             let r = self.square(r);
             if exponent >> i & 1 == 1 {
