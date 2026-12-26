@@ -26,8 +26,8 @@ impl Union {
     pub fn candidate(&self, block: &[u8], from: usize) -> Result<Option<Range<usize>>, Error> {
         match self.needles.as_ref().filter(|_| block.ends_with(b"\n")) {
             Some(needles) if from < block.len() => {
-                let place = needles.find(block, from);
-                Ok(place.map(|place| around(block, from, place)))
+                let place = needles.find(&self.regex.0, block, from);
+                Ok(place.map(|(place, _)| around(block, from, place)))
             }
             _ => self.line(block, from),
         }
@@ -42,11 +42,11 @@ impl Union {
             // looks at every byte, if there are many.
             let mut wrong = 0;
             while wrong < 16 || start - from > 256 * wrong {
-                let Some(place) = needles.find(block, start) else {
+                let Some((place, sure)) = needles.find(&self.regex.0, block, start) else {
                     return Ok(None);
                 };
                 let line = around(block, start, place);
-                if needles.whole || self.is_match_bytes(&block[line.clone()])? {
+                if sure || self.is_match_bytes(&block[line.clone()])? {
                     return Ok(Some(line));
                 }
                 wrong += 1;
@@ -82,7 +82,7 @@ impl Union {
         }
         if p.fragments {
             if p.backrefs {
-                return Ok(super::capture::search(p, text, from, false, (true, true))?
+                return Ok(super::capture::search(p, text, from, (true, true))?
                     .and_then(|mut slots| slots[0].take()));
             }
             return Ok(dfa::fragments(p, text, from));
@@ -97,6 +97,18 @@ impl Union {
             return Ok(dfa::fragments(p, text, 0).is_some());
         }
         self.regex.is_match_bytes(text)
+    }
+
+    /// Whether a match starts at AT, and how many bytes were read to tell.
+    pub fn starts_at(&self, text: &[u8], at: usize) -> Result<(bool, usize), Error> {
+        if let Some(answer) = self.regex.ask(|scanner, p| scanner.starts(p, text, at)) {
+            return Ok(answer);
+        }
+        let found = self.find_at_bytes(text, at)?;
+        Ok((
+            found.is_some_and(|found| found.start == at),
+            text.len() - at,
+        ))
     }
 
     pub fn find_in_chunk(
@@ -117,6 +129,13 @@ impl Regex {
         self.0.backrefs
     }
 
+    /// Whether every match starts where a line does.
+    pub fn is_anchored(&self) -> bool {
+        let mut insts = self.0.insts.iter();
+        let first = insts.find(|inst| !matches!(inst, Inst::Save(_)));
+        matches!(first, Some(Inst::Assert(Assert::LineStart)))
+    }
+
     /// Mandatory initial run of literals, and whether it is the entire language.
     /// Stop at the first branch, even if both arms might share more text.
     pub fn literal_prefix(&self) -> (String, bool) {
@@ -124,7 +143,7 @@ impl Regex {
         let mut literal = true;
         for inst in &self.0.insts {
             match inst {
-                Inst::Save(_) | Inst::Clear(..) => {}
+                Inst::Save(_) | Inst::Reset(_) => {}
                 Inst::Assert(_) => literal = false,
                 Inst::Rune(bu_bytes::Unit::Scalar(c)) => prefix.push(*c),
                 Inst::Match => return (prefix, literal),
@@ -165,6 +184,7 @@ impl Regex {
         }
         let mut exits = Vec::new();
         let count = parts.len();
+        p.nsub = parts.iter().map(|part| part.0.nsub).max().unwrap_or(0);
         for (i, Regex(mut arm, _)) in parts.into_iter().enumerate() {
             if arm.charset != p.charset
                 || arm.word_edges != p.word_edges
@@ -191,13 +211,19 @@ impl Regex {
                     p.fragments = true;
                 }
                 compile::targets(inst, |j| j + offset);
-                if let Inst::Bracket(index) = inst {
-                    *index += p.brackets.len() as u32;
+                match inst {
+                    Inst::Bracket(index) => *index += p.brackets.len() as u32,
+                    // The slots of the loops follow those of all groups.
+                    Inst::Save(k) if *k as usize > 2 * arm.nsub + 1 => {
+                        *k += 2 * (p.nsub - arm.nsub) as u32;
+                    }
+                    _ => {}
                 }
             }
             p.brackets.append(&mut arm.brackets);
             p.backrefs |= arm.backrefs;
-            p.nsub = p.nsub.max(arm.nsub);
+            p.rounds = p.rounds.max(arm.rounds);
+            p.resets |= arm.resets;
             p.insts.append(&mut arm.insts);
             exits.push(p.insts.len() - 1);
         }

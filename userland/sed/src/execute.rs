@@ -88,7 +88,8 @@ impl Range {
         let stop = match end {
             Address::Line(line, 0) => n >= *line,
             Address::Relative(extra) => n - first >= *extra,
-            Address::Multiple(step) => *step == 0 || (n > first && n % step == 0),
+            // The end is known from the start, and n or N can go past it.
+            Address::Multiple(step) => *step == 0 || n / step > first / step,
             _ => patterns.matches(end, input, text)?,
         };
         if stop {
@@ -114,9 +115,9 @@ fn shell(command: &ByteString) -> io::Result<Vec<u8>> {
         .output()?
         .stdout)
 }
-fn evaluate(record: &mut Record) -> io::Result<()> {
+fn evaluate(record: &mut Record, end: u8) -> io::Result<()> {
     let mut result = shell(&record.text)?;
-    if result.last() == Some(&b'\n') {
+    if result.last() == Some(&end) {
         result.pop();
     }
     record.text = ByteString(result);
@@ -144,9 +145,11 @@ pub fn run(
     while input.read(&mut space)? {
         let mut pc = 0;
         let mut success = false;
+        let mut replaced = false;
         let mut print = !config.quiet;
         let mut start = 0;
         let mut quit = None;
+        let mut abrupt = false;
         if config.debug {
             let name = if input.name == b"-" {
                 "'STDIN'".to_owned()
@@ -204,11 +207,12 @@ pub fn run(
                         trace,
                     )? {
                         success = true;
+                        replaced = true;
                         if sub.print {
                             out.print(&space, false)?
                         }
                         if sub.evaluate {
-                            evaluate(&mut space)?
+                            evaluate(&mut space, sep)?
                         }
                         if sub.after {
                             out.print(&space, false)?
@@ -289,7 +293,8 @@ pub fn run(
                     false,
                 )?,
                 Action::Number(kind, status) => {
-                    if *kind == 'Q' {
+                    abrupt = *kind == 'Q';
+                    if abrupt {
                         print = false;
                         queue = Default::default();
                     }
@@ -337,7 +342,10 @@ pub fn run(
                 }
                 Action::Text('e', command) => {
                     if command.is_empty() {
-                        evaluate(&mut space)?
+                        evaluate(&mut space, sep)?;
+                        // The original keeps the missing end of the last line only for a
+                        // text that s changed.
+                        space.terminated |= !replaced;
                     } else {
                         let mut child = Command::new("/bin/sh")
                             .arg0("sh")
@@ -367,7 +375,7 @@ pub fn run(
                 }
             }
         }
-        if config.debug {
+        if config.debug && quit.is_none() {
             writeln!(out.dest, "END-OF-CYCLE:")?
         }
         if print {
@@ -375,6 +383,10 @@ pub fn run(
         }
         queue.flush(out)?;
         if quit.is_some() {
+            // Here the last line gets the end that its file lacks.
+            if !abrupt {
+                out.begin()?;
+            }
             return Ok(quit);
         }
     }

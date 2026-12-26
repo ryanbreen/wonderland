@@ -22,6 +22,8 @@ diff3 [OPTION]... MINE BASE THEIRS
 
 MINE and THEIRS are edits of BASE. By default each report lists the affected lines in all three files. A number after the separator identifies the file that differs from the other two. Merge mode marks unresolved changes by default. Other selection modes produce an ed script unless combined with merge mode. An ed script cannot say that a file ends without a newline, so a message says it for each comparison and file with a change there. Exit status is 1 for marked conflicts and 2 for trouble.
 
+One of the files can be `-`, which is standard input. Without an option that asks for a merge or a script, MINE and BASE can both be. BASE then gets all that is there, and MINE is empty, also if standard input is the file THEIRS. The original can show no difference there if the file is less than a few seconds old. With `-m`, MINE can be `-` here, which the original refuses.
+
 ## Options
 
 - **`-m`**, **`--merge`**\

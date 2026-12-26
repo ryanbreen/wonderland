@@ -1,7 +1,6 @@
 //! printf formats. A format is taken apart once and kept, and the plain
 //! conversions are written without the general formatter.
 use super::{
-    code::PREC,
     raw, syntax, units,
     value::{
         decimal_float, float, integer, localize, non_decimal, number, point, whole, Text, Value,
@@ -455,6 +454,8 @@ impl Vm {
         let mut text = Vec::new();
         if matches!(kind, b'd' | b'i' | b'u' | b'x' | b'X' | b'o') {
             if let Some((negative, digits)) = whole_digits(exact, n, kind) {
+                // A fraction below one keeps its prefix, though its digits are 0.
+                let zero = n == 0.;
                 if negative {
                     text.push(b'-');
                 } else if matches!(kind, b'd' | b'i') {
@@ -469,7 +470,7 @@ impl Vm {
                     }
                     _ => digits,
                 };
-                whole_text(&mut text, &digits, spec, width, precision, side);
+                whole_text(&mut text, &digits, zero, spec, width, precision, side);
                 pad(out, &text, text.len(), width, side);
                 return Ok(());
             }
@@ -478,10 +479,9 @@ impl Vm {
         let general = !matches!(kind | 32, b'a' | b'e' | b'f' | b'g');
         let kind = if general { b'g' } else { kind };
         let places = precision.unwrap_or(6);
-        // A fraction has the precision of a double unless PREC gives more.
-        let exact = exact.filter(|s| {
-            !s.contains('.') || !n.is_finite() || n == 0. || self.globals[PREC as usize].num() > 53.
-        });
+        // A fraction has the precision of a double, unless PREC gives more or the double
+        // has fewer digits.
+        let exact = exact.filter(|s| !s.contains('.') || !n.is_normal() || self.precision > 53.);
         if !matches!(kind, b'a' | b'A') && (exact.is_some() || !special && places <= 1000) {
             if !n.is_sign_negative() {
                 text.extend(sign);
@@ -641,13 +641,13 @@ fn whole_digits(exact: Option<&str>, n: f64, kind: u8) -> Option<(bool, Text<'st
 fn whole_text(
     text: &mut Vec<u8>,
     digits: &[u8],
+    zero: bool,
     spec: &Spec,
     width: usize,
     precision: Option<usize>,
     side: Pad,
 ) {
     let alternate = spec.flags.contains('#');
-    let zero = digits == b"0";
     if zero && precision == Some(0) {
         text.clear();
         if alternate && matches!(spec.kind, b'x' | b'X' | b'o') {

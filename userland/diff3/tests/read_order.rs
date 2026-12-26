@@ -130,3 +130,23 @@ exit 1
     let words = "diff3: diff failed: the changes do not fit the files\n";
     assert_eq!(got, (2, String::new(), words.into()));
 }
+
+/// The first comparison reads all of standard input, and MINE finds nothing there, also
+/// where it is THEIRS too. So says diff3 of Debian 13 of a file that is a few seconds old.
+/// Right after the file was written it can miss the difference.
+#[test]
+fn standard_input_that_is_the_third_file_is_read_once() {
+    let dir = scratch("twice");
+    let got = Command::new(env!("CARGO_BIN_EXE_diff3"))
+        .current_dir(&dir)
+        .args(["-", "-", "stdin"])
+        .stdin(File::open(dir.join("stdin")).unwrap())
+        .output()
+        .unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(got.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(got.stdout).unwrap(),
+        "====1\n1:0a\n2:1c\n3:1c\n  stdin\n"
+    );
+}

@@ -204,6 +204,15 @@
     {"id": "large-skip", "argv": ["left", "right", "9223372036854775808"], "fixture": "pair", "source": "gnu"},
     {"id": "two-skips", "argv": ["-l", "-i", "1:0", "-i", "0", "left", "right"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "two-skips"},
     {"id": "bad-first-skip", "argv": ["-i", "1x:0", "left", "right"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "bad-first-skip"},
-    {"id": "skip-before-extra", "argv": ["left", "right", "x", "1", "2"], "fixture": "pair", "source": "gnu"}
+    {"id": "skip-before-extra", "argv": ["left", "right", "x", "1", "2"], "fixture": "pair", "source": "gnu"},
+    {"id": "unit-alone", "argv": ["-n", "K", "left", "right"], "fixture": "pair", "source": "gnu"},
+    {"id": "zero-units", "argv": ["-n", "0M", "left", "right"], "fixture": "pair", "source": "gnu"},
+    {"id": "bytes-without-a-unit", "argv": ["-n", "1B", "left", "right"], "fixture": "pair", "source": "gnu"},
+    {"id": "lowercase-unit", "argv": ["-n", "1m", "left", "right"], "fixture": "pair", "source": "gnu"},
+    {"id": "count-bases", "argv": ["-l", "-i", "0x1:01", "-n", "0b110", "left", "right"], "fixture": "pair", "source": "gnu"},
+    {"id": "hexadecimal-count", "argv": ["-n", "0xAF", "-i", "0x0k", "left", "right"], "fixture": "pair", "source": "gnu"},
+    {"id": "octal-count", "argv": ["-n", "08", "left", "right"], "fixture": "pair", "source": "gnu"},
+    {"id": "decimal-unit", "argv": ["-n", "KD", "-i", "0kD", "left", "right"], "source": "gnu", "fixture": "pair"},
+    {"id": "decimal-unit-alone", "argv": ["-n", "2D", "left", "right"], "source": "gnu", "fixture": "pair"}
   ]
 }

@@ -225,13 +225,11 @@ pub(super) struct Choices {
 impl Choices {
     fn new(p: &Prog) -> Option<Self> {
         // A group of literal alternatives with a common final bracket.
-        let [Inst::Clear(..), Inst::Save(_), branches @ .., Inst::Save(_), Inst::Bracket(index)] =
-            body(p)?
-        else {
+        let [Inst::Save(_), branches @ .., Inst::Save(_), Inst::Bracket(index)] = body(p)? else {
             return None;
         };
         let mut arms = Vec::new();
-        let mut pc = 3;
+        let mut pc = 2;
         let end = pc + branches.len();
         while let Inst::Split(a, b) = p.insts[pc] {
             let next = b as usize;

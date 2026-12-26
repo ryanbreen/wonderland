@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "f",
+      "kind": "file",
+      "text": "print \"go\"; while (1) x = x + 1\n"
+    }
+  ]
+}

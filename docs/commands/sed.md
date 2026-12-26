@@ -4,7 +4,7 @@
 
 Edit a stream with addressed commands.
 
-Compared with **GNU sed 4.9**, the version in Debian 13, in all of its [129 test cases](../../userland/sed/suite).
+Compared with **GNU sed 4.9**, the version in Debian 13, in all of its [139 test cases](../../userland/sed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -54,7 +54,7 @@ Use s/old/new/g to replace every match, y/abc/ABC/ to map characters, p to print
   Restart ranges for each file, read NUL records, flush promptly or select native byte streams.
 
 - **`-l N`**, **`--debug`**, **`--posix`**\
-  Set the wrap width of the l command, trace execution, or keep to what POSIX defines. With `--posix` the commands e, F, Q, R, T, v, W, and z, the flags I, M, and e, the addresses FIRST\~STEP, 0, +N, and \~N, one-line text for a, c, and i, the case conversions, and the expression operators \\w, \\b, \\+, and their kind are not special, and N at the end of the input prints nothing.
+  Set the wrap width of the l command, trace execution, or keep to what POSIX defines. With `--posix` the commands e, F, Q, R, T, v, W, and z, the flags I, M, and e, the addresses FIRST\~STEP, 0, +N, and \~N, one-line text for a, c, and i, the case conversions, and the expression operators \\w, \\b, \\+, and their kind are not special, and N at the end of the input prints nothing. The commands =, a, i, l, q, and r take one address at most.
 
 - **`--sandbox`**\
   Reject the commands e, r, and w, their variants R and W, and the flags e and w, before any input is read.
@@ -76,6 +76,14 @@ Where each byte is a character, \\U, \\L, \\u, and \\l leave a byte outside ASCI
 A range with an end outside ASCII, such as one from a-grave to u-umlaut, goes by the numbers of the characters in C.UTF-8. The original refuses it there.
 
 An equivalence class such as \[\[=a=]] has its one character alone. In the locale of a language, the original also takes that letter in the other case and with accents.
+
+A back-reference to a group that a repetition with a bound took from an empty text, as in (\$)+\\1 or (b\*){2}\\1, matches an empty text, as POSIX says. The original finds nothing for these, and does match (b\*)+\\1. A round without text right after one with text does not count, so \\2 is the last field in ((\[^,]\*)\*,){2}\\2. The original lets it be empty too. In the new text of an s command such a group is always empty there: s/((\[^,]\*)\*,){2}/\[\\2]/ makes \[]two of one,two,two, and \[two]two here.
+
+r `/dev/stdin` reads a redirected file once, for the first line that asks for it. The original reads it again for each line. A pipe gives its text only once in both.
+
+In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above U+10FFFF. In the original an expression such as a\[^x]b matches the second kind.
+
+With the flag I, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are letters without case. In the original one of them in an expression also stands for the letter of today, and that letter stands for it only in a line that has the letter of today too.
 
 \\b, \\B, \\\<, and \\> take no operator such as \*. The original accepts one in a basic expression, and then finds nothing.
 

@@ -202,7 +202,8 @@ impl<W: Write> Output<W> {
         out.immediate |= bu_sys::isatty_fd(1);
         out
     }
-    fn begin(&mut self) -> io::Result<()> {
+    /// Write the end of the line before, if it had none.
+    pub fn begin(&mut self) -> io::Result<()> {
         if self.pending {
             self.dest.write_all(&[self.sep])?;
             self.pending = false
@@ -318,8 +319,9 @@ impl AppendQueue<'_> {
                 out.raw(&self.text[pos..end])?;
             }
             pos = end;
+            // A file that is not there ends the line before all the same.
+            out.begin()?;
             if let Ok(mut reader) = side_input(path) {
-                out.begin()?;
                 out.dest.flush()?;
                 io::copy(&mut reader, &mut out.dest)
                     .map_err(|e| failure(b"read error on ", path, e))?;

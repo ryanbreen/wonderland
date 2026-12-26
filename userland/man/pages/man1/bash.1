@@ -1178,6 +1178,10 @@ gives other numbers for the same seed.
 An associative array lists its subscripts in the order in which they came.
 .IP \(bu 2
 In the expression after =~, an equivalence class such as [[=a=]] has its one character alone.
+After an empty last round of a repeated group,
+.B BASH_REMATCH
+has the text of the round before: [[ one,two,two =~ (([^,]*)*,){2} ]] gives two for the second
+group, and the original gives an empty text.
 .IP \(bu 2
 .B "declare \-f"
 shows a command substitution as it was written.

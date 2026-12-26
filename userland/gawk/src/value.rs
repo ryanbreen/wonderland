@@ -234,6 +234,8 @@ impl Value {
     pub(super) fn truth(&self) -> bool {
         match self {
             Num(n) => *n != 0.,
+            // It can be too small for a double.
+            Big(s) => s.bytes().any(|b| matches!(b, b'1'..=b'9')),
             _ => match self.numeric() {
                 Some(n) => n != 0.,
                 None => self.bytes().is_some_and(|s| !s.is_empty()),

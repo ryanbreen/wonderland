@@ -4,10 +4,10 @@
 
 Search records with extended regular expressions.
 
-Compared with **GNU Grep 3.11**, the version in Debian 13, in all of its [2 test cases](../../userland/egrep/suite).
+Compared with **GNU Grep 3.11**, the version in Debian 13, in all of its [3 test cases](../../userland/egrep/suite).
 
 > [!NOTE]
-> **Limits:** A search with a back-reference ends with an error when one record takes more than 50 million steps, as records of many thousand characters can. The original has no such limit.
+> See [Limits](#limits) for what is missing or different.
 
 ## Examples
 
@@ -61,6 +61,14 @@ Read lines from files or standard input. Exit 0 for a selection, 1 for none or 2
 
 - **`--color[=WHEN]`**, **`--colour[=WHEN]`**, **`--line-buffered`**\
   Apply `GREP_COLORS` always, never or automatically. Use line buffering to flush each result.
+
+## Limits
+
+A search with a back-reference ends with an error when one record takes more than 50 million steps, as records of many thousand characters can. The original has no such limit.
+
+A back-reference to a group that a repetition with a bound took from an empty text, as in (a\*){,2}\\1, matches an empty text, and nothing in the original.
+
+The other limits of grep `-E` hold here too: see [Limits](#limits) in [grep(1)](grep.md).
 
 ## Related
 

@@ -1,12 +1,17 @@
 //! Capture slots and back-reference execution derived from Breenix libc
 //! regex/exec.rs. Only a back-reference needs to explore losing histories.
-use super::{dfa, Captures, Context, Error, Inst, Prog};
-use std::{
-    cmp::Ordering,
-    collections::{BTreeMap, HashMap, VecDeque},
-};
+use super::{dfa, Assert, Captures, Context, Error, Inst, Prog};
+use std::collections::HashSet;
 
 const NONE: usize = usize::MAX;
+/// The start and the end of each group, and where the rounds of loops began.
+///
+/// If the program has a `Reset`, the starts and the ends follow again, as they were when a
+/// group last closed with text in it. A round that does not count goes back to that, if its
+/// group had matched by then. All groups do, so one around it can start where it did at
+/// that time, as in GNU's programs. With back-references, that would be a wrong text to
+/// compare. There a round does not count only if the group's last one had text and ended
+/// at the same place, and the groups around it stay as they are.
 type Slots = Vec<usize>;
 
 #[cfg(test)]
@@ -32,11 +37,109 @@ fn repeated_unit_skips_unequal_ascii_but_keeps_scalar_starts() {
         },
     )
     .unwrap();
-    assert_eq!(folded.find("kK"), Ok(Some(0..4)));
+    assert_eq!(folded.find("sſ"), Ok(Some(0..3)));
 }
 
 fn blank(p: &Prog) -> Slots {
-    vec![NONE; 2 * (p.nsub + 1)]
+    let groups = 2 * (p.nsub + 1);
+    let kept = if p.resets { groups } else { 0 };
+    vec![NONE; groups + p.rounds as usize + kept]
+}
+
+/// Do what INST, a `Save` or a `Reset`, does at POS. CHANGE gets each slot that changes,
+/// with what it held.
+fn mark(p: &Prog, inst: Inst, slots: &mut Slots, pos: usize, mut change: impl FnMut(usize, usize)) {
+    let groups = 2 * (p.nsub + 1);
+    let kept = groups + p.rounds as usize;
+    let mut set = |slots: &mut Slots, i: usize, to: usize| {
+        if slots[i] != to {
+            change(i, slots[i]);
+            slots[i] = to;
+        }
+    };
+    let k = match inst {
+        Inst::Save(k) => k as usize,
+        Inst::Reset(n) => 2 * n as usize + 1,
+        _ => unreachable!(),
+    };
+    if !p.resets || k >= groups {
+        return set(slots, k, pos);
+    }
+    let closes = k % 2 == 1;
+    let empty = closes && slots[k - 1] == pos;
+    let last = slots[kept + k];
+    let (first, spare) = if p.backrefs {
+        (k - k % 2, last == pos && slots[kept + k - k % 2] != pos)
+    } else {
+        (0, last != NONE)
+    };
+    if empty && matches!(inst, Inst::Reset(_)) && spare {
+        for i in first..groups {
+            let old = slots[kept + i];
+            set(slots, i, old);
+        }
+        return;
+    }
+    set(slots, k, pos);
+    if closes && slots[k - 1] != pos {
+        for i in 0..groups {
+            let now = slots[i];
+            set(slots, kept + i, now);
+        }
+    }
+}
+
+/// The match and the groups that sed 4.9 of Debian 13 shows. They stand for one rule: a group
+/// keeps what it took in the last round that it took part in.
+#[test]
+fn a_repeated_group_keeps_its_last_text() {
+    for (pattern, text, expected) in [
+        ("(a|b(c))*", "bca", "bca|a|c"),
+        ("((a)|b)*", "ab", "ab|b|a"),
+        ("((a)|(b))*", "aba", "aba|a|a|b"),
+        ("((a)|b){2}", "ab", "ab|b|a"),
+        ("((a)|b){1,3}", "ab", "ab|b|a"),
+        ("((a)|b)+", "ab", "ab|b|a"),
+        ("(b(c?))*", "bcb", "bcb|b|"),
+        ("(b(c)?)*", "bcb", "bcb|b|c"),
+        ("(a|)*", "a", "a|a"),
+        ("(a|){3}", "a", "a|"),
+        ("(x|(a?))*", "axa", "axa|a|a"),
+        ("((a*)*b)*", "aabb", "aabb|aabb|aa"),
+        // The first way, not the longest group.
+        ("(a|ab)(c|bcd)(d*)", "abcd", "abcd|a|bcd|"),
+        (r"((foo)|bar)*-\2", "foobar-foo", "foobar-foo|bar|foo"),
+        ("^(([a-z]+)(=([0-9]+))?,?)*$", "a=1,b", "a=1,b|b|b|=1|1"),
+    ] {
+        let re = crate::Regex::new(pattern, crate::Options::default()).unwrap();
+        let groups = re.captures(text).unwrap().unwrap();
+        let groups: Vec<_> = groups
+            .iter()
+            .map(|span| span.clone().map_or("", |span| &text[span]))
+            .collect();
+        assert_eq!(groups.join("|"), expected, "{pattern} {text}");
+    }
+}
+
+/// As Debian's grep -E has them, except that it takes an empty text for some of these too.
+#[test]
+fn a_reference_has_the_text_before_an_empty_round() {
+    for (pattern, text, matches) in [
+        (r"^(([^,]*)*,){2}\2$", "one,two,two", true),
+        (r"^(([^,]*)*,){2}\2$", "one,two,one", false),
+        (r"^(([^,]*)*,){1,2}\2$", "one,two,two", true),
+        (r"^(([^,]*)*,)+\2$", "one,two,two", true),
+        (r"^(([^,]*)+,){2}\2$", "one,two,two", true),
+        (r"^(([^,]*)*,){2}\2$", "one,,", true),
+        // The group around it starts where its own round does.
+        (r"^(([^,]*)*,)*\1$", "one,,,", true),
+        (r"^((a?)*b){2}\1$", "abbb", true),
+        (r"^(((a?)*b)*c){2}\3$", "abcabca", true),
+    ] {
+        let re = crate::Regex::new(pattern, crate::Options::default()).unwrap();
+        assert_eq!(re.is_match(text), Ok(matches), "{pattern} {text}");
+        assert_eq!(re.find(text).map(|m| m.is_some()), Ok(matches));
+    }
 }
 
 #[test]
@@ -89,14 +192,14 @@ fn subset_and_tags_agree_with_exhaustive_paths() {
             let text: String = (0..bits.ilog2())
                 .map(|i| if bits & (1 << i) == 0 { 'a' } else { 'b' })
                 .collect();
-            let expected = backtrack(&p, text.as_bytes(), 0, false, false, (true, true)).unwrap();
+            let expected = backtrack(&p, text.as_bytes(), 0, false, (true, true)).unwrap();
             assert_eq!(
                 dfa::find(&p, text.as_bytes(), 0, (true, true)),
                 expected.as_ref().and_then(|caps| caps[0].clone()),
                 "{pattern} {text:?}"
             );
             assert_eq!(
-                search(&p, text.as_bytes(), 0, false, (true, true)).unwrap(),
+                search(&p, text.as_bytes(), 0, (true, true)).unwrap(),
                 expected,
                 "{pattern} {text:?}"
             );
@@ -111,8 +214,8 @@ fn relaxed_search_agrees_with_exhaustive_paths() {
             crate::compile::parse(pattern.as_bytes(), crate::Options::default(), false).unwrap();
         for text in ["", "aa", "aba", "x;é;é;", "aabbba", "éé\nba", "ba;ba;a;"] {
             assert_eq!(
-                search(&p, text.as_bytes(), 0, false, (true, true)).unwrap(),
-                backtrack(&p, text.as_bytes(), 0, false, false, (true, true)).unwrap(),
+                search(&p, text.as_bytes(), 0, (true, true)).unwrap(),
+                backtrack(&p, text.as_bytes(), 0, false, (true, true)).unwrap(),
                 "{pattern} {text:?}"
             );
         }
@@ -142,50 +245,17 @@ fn public(p: &Prog, slots: Slots) -> Captures {
         .collect()
 }
 
-fn update(inst: Inst, slots: &mut [usize], pos: usize) {
-    match inst {
-        Inst::Clear(a, b) => slots[2 * a as usize..2 * b as usize].fill(NONE),
-        Inst::Save(k) => slots[k as usize] = pos,
-        _ => unreachable!(),
-    }
-}
-
-// Both histories are at the same position. An open group extends to here.
-fn better(p: &Prog, text: &[u8], pos: usize, new: &[usize], old: &[usize], gnu: bool) -> bool {
-    let length = |s: &[usize], i: usize| {
-        let start = s[i];
-        (start != NONE).then(|| p.charset.units(&text[start..s[i + 1].min(pos)]).count())
-    };
-    if new[1] != old[1] {
-        return new[1] > old[1];
-    }
-    if !gnu {
-        for i in (2..2 * (p.nsub + 1)).step_by(2) {
-            if new[i..i + 2] == old[i..i + 2] {
-                continue;
-            }
-            match length(new, i).cmp(&length(old, i)) {
-                Ordering::Equal => {}
-                Ordering::Greater => return true,
-                Ordering::Less => return false,
-            }
-        }
-    }
-    false
-}
-
 pub(super) fn search(
     p: &Prog,
     text: &[u8],
     from: usize,
-    gnu: bool,
     edges: (bool, bool),
 ) -> Result<Option<Captures>, Error> {
     if from > text.len() || !p.fragments && !p.charset.is_boundary(text, from) {
         return Err(Error::Offset);
     }
     if p.backrefs {
-        return backtrack(p, text, from, gnu, !p.fragments, edges);
+        return backtrack(p, text, from, !p.fragments, edges);
     }
     let Some(span) = dfa::find(p, text, from, edges) else {
         return Ok(None);
@@ -193,87 +263,57 @@ pub(super) fn search(
     if p.nsub == 0 {
         return Ok(Some(vec![Some(span)]));
     }
-    // The DFA fixes the span. Replay only this region with capture registers.
-    let mut current = VecDeque::from([(0u32, blank(p))]);
-    let mut best: Option<Slots> = None;
+    // The DFA fixes the span. Replay only this region with capture registers. The
+    // first way to a place wins, where the first target of each branch goes first.
+    let mut current = vec![(0u32, blank(p))];
     let mut pos = span.start;
     loop {
         let cx = Context::at(text, pos, p);
-        let mut next = VecDeque::new();
-        let mut seen = HashMap::<u32, Slots>::new();
-        // Breadth-first relaxation coalesces histories at each depth.
-        // A simple epsilon path visits at most m PCs. A nullable loop
-        // can additionally participate once without consuming input.
-        // GNU ties instead follow ordered split edges depth first.
-        let mut queued = BTreeMap::new();
-        let mut rounds = 0;
-        while !current.is_empty() || !queued.is_empty() {
-            if current.is_empty() {
-                rounds += 1;
-                if rounds > 2 * p.insts.len() {
-                    return Err(Error::Limit);
-                }
-                current.extend(std::mem::take(&mut queued));
+        let mut next = Vec::new();
+        let mut seen = HashSet::new();
+        while let Some((pc, mut slots)) = current.pop() {
+            if !seen.insert(pc) {
+                continue;
             }
-            let (pc, mut slots) = current.pop_front().unwrap();
-            if let Some(old) = seen.get(&pc) {
-                if gnu || !better(p, text, pos, &slots, old, gnu) {
-                    continue;
-                }
-            }
-            seen.insert(pc, slots.clone());
-            let mut push = |target, s: Slots| {
-                if gnu {
-                    current.push_front((target, s));
-                } else {
-                    let old = queued.entry(target).or_insert_with(|| s.clone());
-                    if better(p, text, pos, &s, old, gnu) {
-                        *old = s;
-                    }
-                }
-            };
             match p.insts[pc as usize] {
-                Inst::Match => {
-                    if best
-                        .as_ref()
-                        .is_none_or(|old| better(p, text, pos, &slots, old, gnu))
-                    {
-                        best = Some(slots);
-                    }
-                }
+                Inst::Match if pos == span.end => return Ok(Some(public(p, slots))),
+                Inst::Match => {}
                 Inst::Split(a, b) => {
-                    push(b, slots.clone());
-                    push(a, slots);
+                    current.push((b, slots.clone()));
+                    current.push((a, slots));
                 }
-                Inst::Jmp(a) => push(a, slots),
-                inst @ (Inst::Clear(..) | Inst::Save(_)) => {
-                    update(inst, &mut slots, pos);
-                    push(pc + 1, slots);
+                Inst::Jmp(a) => current.push((a, slots)),
+                inst @ (Inst::Save(_) | Inst::Reset(_)) => {
+                    mark(p, inst, &mut slots, pos, |_, _| {});
+                    current.push((pc + 1, slots));
                 }
                 Inst::Assert(a) => {
                     if cx.holds(a, p.newline, edges) {
-                        push(pc + 1, slots);
+                        current.push((pc + 1, slots));
                     }
                 }
                 inst => {
                     if pos < span.end && cx.next.is_some_and(|c| p.takes(inst, c)) {
-                        next.push_back((pc + 1, slots));
+                        next.push((pc + 1, slots));
                     }
                 }
             }
         }
-        if pos == span.end || next.is_empty() {
-            break;
+        if next.is_empty() {
+            return Err(Error::Pattern);
         }
+        next.reverse();
         current = next;
         pos += cx.next.unwrap().width();
     }
-    Ok(Some(public(p, best.ok_or(Error::Pattern)?)))
 }
+
+/// The most steps that one search takes.
+const STEPS: usize = 50_000_000;
 
 pub(super) fn charge(steps: &mut usize) -> Result<(), Error> {
     *steps += 1;
-    if *steps > 50_000_000 {
+    if *steps > STEPS {
         return Err(Error::Limit);
     }
     Ok(())
@@ -338,28 +378,44 @@ fn reference(
 enum Step {
     Try(u32, usize),
     Exit(u32, usize, usize),
-    RestoreLoop(u32, usize),
     RestoreSlot(usize, usize),
 }
 
-// Iterative undo stack, with a progress guard for potentially empty loops.
+// Iterative undo stack.
 // Exhaustion is an error even if a shorter match was already found.
 fn backtrack(
     p: &Prog,
     text: &[u8],
     from: usize,
-    gnu: bool,
     filter: bool,
     edges: (bool, bool),
 ) -> Result<Option<Captures>, Error> {
-    paths(p, text, from, gnu, filter, None, edges, false)
+    filtered(p, text, from, filter, edges, false)
+}
+
+/// As `paths` says. Most texts take fewer steps than the filter alone.
+fn filtered(
+    p: &Prog,
+    text: &[u8],
+    from: usize,
+    filter: bool,
+    edges: (bool, bool),
+    any: bool,
+) -> Result<Option<Captures>, Error> {
+    if filter {
+        let few = STEPS - 1000 - 16 * (text.len() - from).min(1 << 20);
+        match paths(p, text, from, false, None, edges, any, few) {
+            Err(Error::Limit) => {}
+            found => return found,
+        }
+    }
+    paths(p, text, from, filter, None, edges, any, 0)
 }
 
 /// Whether P, which has back-references, matches in TEXT. This ends at the
 /// first match, where finding its span and groups compares all others to it.
 pub(super) fn is_match(p: &Prog, text: &[u8]) -> Result<bool, Error> {
-    let found = paths(p, text, 0, false, !p.fragments, None, (true, true), true)?;
-    Ok(found.is_some())
+    Ok(filtered(p, text, 0, !p.fragments, (true, true), true)?.is_some())
 }
 
 pub(super) fn separator(
@@ -375,10 +431,10 @@ pub(super) fn separator(
         text,
         from,
         false,
-        false,
         Some(&mut live),
         (true, true),
         false,
+        0,
     )?;
     Ok((caps.and_then(|mut v| v[0].take()), live))
 }
@@ -391,7 +447,7 @@ fn repeated_unit(p: &Prog) -> usize {
         return 0;
     }
     match p.insts.as_slice() {
-        [Inst::Save(0), Inst::Clear(..), Inst::Save(2), Inst::Rune(_)
+        [Inst::Save(0), Inst::Save(2), Inst::Rune(_)
         | Inst::Bracket(_)
         | Inst::Word(_)
         | Inst::Space(_)
@@ -410,24 +466,21 @@ fn paths(
     p: &Prog,
     text: &[u8],
     from: usize,
-    gnu: bool,
     filter: bool,
     mut live: Option<&mut usize>,
     edges: (bool, bool),
     any: bool,
+    mut steps: usize,
 ) -> Result<Option<Captures>, Error> {
     let mut work = blank(p);
-    let mut last = vec![NONE; p.insts.len()];
     let mut stack = Vec::new();
-    let mut steps = 0;
     // Without a loop, each path has a pattern-bounded reach. Try starts
     // lazily so an early match never pays for the rest of the record.
     // Only unbounded repeats emit backward jumps.
     let filter = filter
-        && p.insts
-            .iter()
-            .enumerate()
-            .any(|(pc, inst)| matches!(inst, Inst::Jmp(to) if *to as usize <= pc));
+        && p.insts.iter().enumerate().any(
+            |(pc, inst)| matches!(inst, Inst::Jmp(to) | Inst::Split(to, _) if *to as usize <= pc),
+        );
     let candidates = if filter {
         super::candidates::search(p, text, from, &mut steps, edges)?
     } else {
@@ -437,6 +490,12 @@ fn paths(
         }
     };
     let mut starts = candidates.starts.into_iter().rev();
+    // Nothing can start past the first place.
+    let first = p.insts.iter().find(|inst| !matches!(inst, Inst::Save(_)));
+    let start = Assert::LineStart;
+    let anchored = live.is_none()
+        && !p.newline
+        && matches!(first, Some(Inst::Assert(a)) if *a == start || *a == Assert::TextStart);
     // Partial separators must retain incomplete starts.
     let repeats = if live.is_none() { repeated_unit(p) } else { 0 };
     let mut byte_starts =
@@ -467,10 +526,6 @@ fn paths(
         stack.push(Step::Try(0, start));
         while let Some(step) = stack.pop() {
             let (mut pc, mut pos) = match step {
-                Step::RestoreLoop(i, old) => {
-                    last[i as usize] = old;
-                    continue;
-                }
                 Step::RestoreSlot(i, old) => {
                     work[i] = old;
                     continue;
@@ -503,36 +558,27 @@ fn paths(
                         if any {
                             return Ok(Some(public(p, work)));
                         }
-                        if best
-                            .as_ref()
-                            .is_none_or(|old| better(p, text, pos.max(old[1]), &work, old, gnu))
-                        {
+                        // The first of the longest ways.
+                        if best.as_ref().is_none_or(|old| work[1] > old[1]) {
                             best = Some(work.clone());
                         }
                         break;
                     }
                     Inst::Jmp(a) => {
-                        // A star over one consuming atom must advance on
-                        // every trip. Only its exit needs an undo entry.
-                        let consuming = pc == a + 2
-                            && matches!(
-                                p.insts[a as usize + 1],
-                                Inst::Rune(_)
-                                    | Inst::Bracket(_)
-                                    | Inst::Word(_)
-                                    | Inst::Space(_)
-                                    | Inst::Any
-                                    | Inst::AnyButNewline
-                            );
-                        if a <= pc && !consuming {
-                            let prev = &mut last[pc as usize];
-                            if *prev == pos {
-                                break;
-                            }
-                            stack.push(Step::RestoreLoop(pc, *prev));
-                            *prev = pos;
-                        }
                         pc = a;
+                        continue;
+                    }
+                    // The end of a round, of a kind that can have no text. Such a round
+                    // is the last one.
+                    Inst::Split(a, b) if a <= pc => {
+                        let start = match p.insts[a as usize] {
+                            Inst::Save(k) => k,
+                            _ => match p.insts[a as usize + 1] {
+                                Inst::Save(k) => k,
+                                _ => unreachable!(),
+                            },
+                        };
+                        pc = if work[start as usize] == pos { b } else { a };
                         continue;
                     }
                     Inst::Split(a, b) => {
@@ -550,16 +596,10 @@ fn paths(
                         pc = a;
                         continue;
                     }
-                    Inst::Clear(..) | Inst::Save(_) => {
-                        let range = match inst {
-                            Inst::Clear(a, b) => 2 * a as usize..2 * b as usize,
-                            Inst::Save(k) => k as usize..k as usize + 1,
-                            _ => unreachable!(),
-                        };
-                        for i in range {
-                            stack.push(Step::RestoreSlot(i, work[i]));
-                        }
-                        update(inst, &mut work, pos);
+                    Inst::Save(_) | Inst::Reset(_) => {
+                        mark(p, inst, &mut work, pos, |i, old| {
+                            stack.push(Step::RestoreSlot(i, old));
+                        });
                     }
                     Inst::Assert(a) => {
                         if !Context::at(text, pos, p).holds(a, p.newline, edges) {
@@ -587,6 +627,12 @@ fn paths(
                         }
                         pos += 1;
                     }
+                    _ if text.get(pos).is_some_and(u8::is_ascii) => {
+                        if p.takes_ascii(pc) >> text[pos] & 1 == 0 {
+                            break;
+                        }
+                        pos += 1;
+                    }
                     _ => {
                         let next = p.charset.units(&text[pos..]).next();
                         let Some(c) = next.filter(|&c| p.takes(inst, c)) else {
@@ -600,6 +646,9 @@ fn paths(
         }
         if let Some(slots) = best {
             return Ok(Some(public(p, slots)));
+        }
+        if anchored {
+            break;
         }
     }
     Ok(None)

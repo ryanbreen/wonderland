@@ -220,3 +220,16 @@ namespace-reserved	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc
 environment-copied-path	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 gawk	gawk 1:5.2.1-2+b2
 read-is-scalar	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
 read-is-scalar-lint	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+empty-separator-posix	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+empty-separator-paragraphs	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+split-by-nothing	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+match-an-earlier-round	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+alternate-fraction	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+constant-zero-divisors	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+zero-in-parentheses	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+bignum-long-power	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+bignum-large-exponents	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+bignum-power-sizes	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+bignum-power-precision	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+bignum-small-fractions	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2
+bignum-precision-names	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 gawk	gawk 1:5.2.1-2+b2

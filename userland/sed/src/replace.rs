@@ -119,7 +119,7 @@ pub fn apply(
             span.map(|span| vec![Some(span)])
         } else {
             regex
-                .gnu_captures_at_bytes(text, from)
+                .captures_at_bytes(text, from)
                 .map_err(io::Error::other)?
         };
         let Some(groups) = found else { break };

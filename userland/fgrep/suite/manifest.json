@@ -18,6 +18,7 @@
         "missing"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "limit-only-context", "argv": ["-m1", "-A2", "-on", "b"], "source": "gnu"}
   ]
 }
