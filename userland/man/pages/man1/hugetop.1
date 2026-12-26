@@ -13,7 +13,7 @@ page size and its free and total pages, as in
 node(s): 2.0Mi \- 5/8, 1.0Gi \- 1/2
 .PP
 Then come the processes that hold huge pages, each with its process ID, its
-shared and private huge pages, and its command name.
+shared and private huge pages in KiB, and its command name.
 .PP
 Without \-o, hugetop redraws the display on the terminal every few seconds
 until q is typed or it is interrupted. With \-o, it writes the display once
@@ -33,8 +33,8 @@ Show a summary line for each NUMA node.
 Write the display once and exit.
 .TP
 .BR \-H ", " \-\-human
-Show the processes' huge pages as sizes (Ki, Mi, Gi, and so on) rather than
-as counts of pages.
+Show the processes' huge pages in units (Ki, Mi, Gi, and so on) that keep the
+number to three characters, rounded down.
 .TP
 .BR \-h ", " \-\-help
 Show the help and exit.
@@ -58,16 +58,20 @@ Each process's
 and
 .I Private_Hugetlb
 totals.
-.TP
-.I /proc/meminfo
-.IR Hugepagesize ,
-the page size the counts are in.
 .SH NOTES
 A system that lists no NUMA nodes, or a node without the
 .I hugepages
 directory, has no per-node huge page attributes, and hugetop writes
 \(lqPer NUMA node huge page attributes not supported\(rq and exits 1.
 Breenix lists no nodes, so it answers so.
+.PP
+Another user's processes are shown only to root, as the kernel keeps their
+totals to their owner.
+.PP
+The reference adds the nodes' pools by their place in each node's directory. That
+gives wrong sums when the nodes do not have the same page sizes; here the
+sizes are matched. It also draws for 80 columns until the terminal's size
+changes, and here the first display already has the terminal's width.
 .SH EXAMPLE
 Show once how the huge pages are used, for each memory node, in readable sizes.
 .EX
