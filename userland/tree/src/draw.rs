@@ -64,8 +64,8 @@ impl<'a> Tree<'a> {
             let (node, contents) = self.reader.root(root)?;
             let read = self.options.listed()
                 || !matches!(&contents, Contents::Entries(list) if list.is_empty());
-            if node.meta.mode == 0 {
-                // Nothing by that name.
+            if self.nothing(&node) {
+                // It counts as neither.
             } else if node.directory() || node.ready.is_some() || self.options.listed() {
                 let error = matches!(&contents, Contents::Problem(p) if p.starts_with("error"));
                 self.directories += usize::from(read && !error);
@@ -86,6 +86,11 @@ impl<'a> Tree<'a> {
             }
         }
         self.finish(out)
+    }
+
+    /// Whether this is a root and there is nothing by its name, so that nothing is known of it.
+    fn nothing(&self, node: &Node) -> bool {
+        self.open.is_empty() && node.meta.mode == 0
     }
 
     fn count(&mut self, node: &Node) {
@@ -236,18 +241,15 @@ impl<'a> Tree<'a> {
         if html && !self.options.no_indent {
             out.write_all(b"\t")?;
         }
-        let mut facts = self.text.facts(&node.meta).into_bytes();
+        let mut facts = match self.nothing(&node) {
+            true => Vec::new(),
+            false => self.text.facts(&node.meta),
+        };
         if !facts.is_empty() {
             if html {
                 facts.extend_from_slice(b"  ");
-                let blank = facts.iter().map(|&b| {
-                    if b == b' ' {
-                        "&nbsp;".into()
-                    } else {
-                        char::from(b).to_string()
-                    }
-                });
-                facts = blank.collect::<String>().into_bytes();
+                let words: Vec<_> = facts.split(|&b| b == b' ').collect();
+                facts = words.join(&b"&nbsp;"[..]);
             }
             facts.extend_from_slice(if html { b"&nbsp;&nbsp;" } else { b"  " });
         }
@@ -412,6 +414,9 @@ impl<'a> Tree<'a> {
         if let Some(target) = node.target.as_ref().filter(|_| !self.open.is_empty()) {
             pairs.push(("target", target.text.clone(), false));
         }
+        if self.nothing(node) {
+            return pairs;
+        }
         let mut add = |name, value: String, number| pairs.push((name, value.into_bytes(), number));
         if o.inode {
             add("inode", meta.ino.to_string(), true);
@@ -430,10 +435,16 @@ impl<'a> Tree<'a> {
             add("group", group(meta.gid), false);
         }
         if o.size {
-            add("size", self.text.size(meta.size), o.scale.is_none());
+            // XML has the number itself, also with -h and --si.
+            let plain = o.scale.is_none() || o.format == Format::Xml;
+            let size = match plain {
+                true => meta.size.to_string(),
+                false => self.text.size(meta.size),
+            };
+            add("size", size, plain);
         }
         if o.date {
-            add("time", self.text.time(meta), false);
+            pairs.push(("time", self.text.time(meta), false));
         }
         pairs
     }

@@ -4397,6 +4397,7 @@ dependencies = [
  "bu-opt",
  "bu-sys",
  "bu-syslog",
+ "dmesg",
 ]
 
 [[package]]
@@ -7010,6 +7011,7 @@ dependencies = [
  "bu-collate",
  "bu-diag",
  "bu-io",
+ "bu-nls",
  "bu-opt",
  "bu-sys",
  "bu-time",

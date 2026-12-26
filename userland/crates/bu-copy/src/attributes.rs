@@ -17,7 +17,7 @@ const SET_ID: u32 = 0o6000;
 /// The permissions of the group and of others.
 const SHARED: u32 = 0o077;
 
-fn unsupported(error: &io::Error) -> bool {
+pub(super) fn unsupported(error: &io::Error) -> bool {
     // Std has no kind for ENOTSUP of macOS, which differs from EOPNOTSUPP.
     #[cfg(target_os = "macos")]
     if error.raw_os_error() == Some(bu_sys::errno::ENOTSUP) {

@@ -6,6 +6,9 @@ Show the settings of the locale and the values of its categories.
 
 Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [16 test cases](../../userland/locale/suite).
 
+> [!NOTE]
+> **Limits:** A write that fails is an error with status 1, and the original says nothing and ends with 0. Without character maps in `/usr/share/i18n/charmaps`, `-m` in the original is an error. Without `/usr/lib/locale`, C.UTF-8 in the original gives a warning and stands for C.
+
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Environment](#environment) · [Other commands](#other-commands) · [Files](#files) · [Related](#related)
 
 ## Examples
@@ -45,7 +48,7 @@ The values come from the compiled files of the locale, which [localedef(1)](loca
   List the character maps in `/usr/share/i18n/charmaps`, or the character sets that are built in if none are there.
 
 - **`-v`**, **`--verbose`**\
-  With `-a`, write where each locale is and what its `LC_IDENTIFICATION` says.
+  With `-a`, write where each locale is and what its `LC_IDENTIFICATION` says. Those in the archive come first, and a name has at most 15 characters.
 
 - **`-c`**, **`--category-name`**\
   Print the category on a line before the values of each operand.
