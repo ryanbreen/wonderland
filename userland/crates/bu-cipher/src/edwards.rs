@@ -259,10 +259,15 @@ pub enum Name {
 }
 impl Name {
     pub fn of(oid: &[u8]) -> Option<Self> {
-        match oid {
-            [43, 101, 112] => Some(Self::Ed25519),
-            [43, 101, 113] => Some(Self::Ed448),
-            _ => None,
+        [Self::Ed25519, Self::Ed448]
+            .into_iter()
+            .find(|name| name.oid() == oid)
+    }
+    /// The object identifier (RFC 8410 section 3).
+    pub fn oid(self) -> &'static [u8] {
+        match self {
+            Self::Ed25519 => &[43, 101, 112],
+            Self::Ed448 => &[43, 101, 113],
         }
     }
     /// The bytes of a key, private or public.

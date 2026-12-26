@@ -1006,6 +1006,7 @@ name = "bu-case"
 version = "0.1.0"
 dependencies = [
  "bu-hash",
+ "bu-json",
 ]
 
 [[package]]
@@ -1020,6 +1021,7 @@ name = "bu-cipher"
 version = "0.1.0"
 dependencies = [
  "bu-hash",
+ "bu-num",
  "bu-sys",
 ]
 
@@ -1360,6 +1362,10 @@ dependencies = [
  "bu-sys",
  "bu-time",
 ]
+
+[[package]]
+name = "bu-json"
+version = "0.1.0"
 
 [[package]]
 name = "bu-keyboard"

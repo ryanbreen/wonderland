@@ -28,6 +28,7 @@ name = "bu-case"
 version = "0.1.0"
 dependencies = [
  "bu-hash",
+ "bu-json",
 ]
 
 [[package]]
@@ -35,6 +36,7 @@ name = "bu-cipher"
 version = "0.1.0"
 dependencies = [
  "bu-hash",
+ "bu-num",
  "bu-sys",
 ]
 
@@ -88,6 +90,14 @@ name = "bu-flate"
 version = "0.1.0"
 dependencies = [
  "bu-crc",
+]
+
+[[package]]
+name = "bu-fmt"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-nls",
 ]
 
 [[package]]
@@ -151,6 +161,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-json"
+version = "0.1.0"
+
+[[package]]
 name = "bu-krb5"
 version = "0.1.0"
 dependencies = [
@@ -194,6 +208,13 @@ version = "0.1.0"
 dependencies = [
  "bu-hash",
  "bu-mac",
+]
+
+[[package]]
+name = "bu-num"
+version = "0.1.0"
+dependencies = [
+ "bu-fmt",
 ]
 
 [[package]]
