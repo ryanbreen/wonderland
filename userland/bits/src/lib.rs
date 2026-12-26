@@ -7,6 +7,20 @@ use std::{
 };
 use std::{ffi::OsString, process::ExitCode};
 const NAME: &str = "bits";
+const HELP: &str = "Usage: bits [option]... [SET]...
+Combine sets of bits, and print the result as a mask or a list.
+A set is a list, such as 1,4-7,10-20:2, or a hexadecimal mask, such as 0xeec2
+or ,ff,00000000. It adds its bits to the result. With & before it, only bits
+that both have stay; with ^, its bits change; with ~, its bits go; | adds too.
+Without a set, read one from each line of standard input.
+
+  -m, --mask           a hexadecimal mask (the default)
+  -g, --grouped-mask   a hexadecimal mask in groups of 32 bits
+  -b, --binary         a binary mask
+  -l, --list           a list
+  -w, --width N        leave out bits from N up (8192, or up to 131072)
+  -h, --help           print this help
+  -V, --version        print the version";
 fn fail(msg: impl AsRef<std::ffi::OsStr>) -> ! {
     bu_run::fail(NAME, msg, 1)
 }
@@ -34,7 +48,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for o in &p.options {
         match o.name {
             "help" => {
-                bu_sys::println!("Usage: bits [-blgm] [-w WIDTH] [SET]...\nWrite the union of decimal ranges and hexadecimal masks.\nPrefix a set with &, ^, or ~ to intersect, toggle, or clear its bits.\nWith no sets, read one per input line.\nSelect binary (-b), grouped hex (-g), ranges (-l), or hex (-m).\nThe width defaults to 8192 and cannot exceed 131072.\nThe reference release rejects -e and -f.\n-b,--binary\n-g,--grouped-mask\n-l,--list\n-m,--mask\n-w ARG,--width ARG\n-h,--help\n-V,--version");
+                bu_sys::println!("{HELP}");
                 return ExitCode::SUCCESS;
             }
             "version" => {
@@ -49,34 +63,31 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     for o in p.options {
         match o.name {
             "width" => {
-                width = o
-                    .value
-                    .and_then(|v| v.to_str()?.parse::<usize>().ok())
-                    .filter(|&n| n > 0)
-                    .unwrap_or_else(|| fail("invalid width"));
-                if width > 131072 {
-                    fail(format!(
-                        "invalid --width: '{width}': Numerical result out of range"
-                    ))
-                }
+                let text = o.value.map(|v| v.to_string_lossy().into_owned());
+                width = read_width(&text.unwrap_or_default()).unwrap_or_else(|e| fail(e));
             }
-            _ => {
-                if mode.replace(o.name).is_some() {
-                    fail("mutually exclusive conversion modes")
-                }
-            }
+            _ => mode = Some(o.name),
         }
     }
     let mut result = BTreeSet::new();
     let mut apply = |word: &[u8]| {
-        let s = std::str::from_utf8(word).unwrap_or_else(|_| fail("invalid mask"));
+        let word = word.trim_ascii();
         let op = word.first().copied();
-        let input = if matches!(op, Some(b'&' | b'^' | b'~')) {
-            &s[1..]
-        } else {
-            s
+        let input = match op {
+            Some(b'&' | b'^' | b'~' | b'|') => &word[1..],
+            _ => word,
         };
-        let group = parse(input, width).unwrap_or_else(|| fail("invalid mask or list"));
+        let s = String::from_utf8_lossy(input);
+        let mask = s.starts_with(',') || s.starts_with("0x") || s.starts_with("0X");
+        let group = if mask {
+            parse_mask(&s[1..], width)
+        } else {
+            parse_list(&s, width)
+        };
+        let group = group.unwrap_or_else(|| {
+            let what = if mask { "mask" } else { "list" };
+            fail(format!("error: invalid bit {what}: {s}"))
+        });
         match op {
             Some(b'&') => result.retain(|n| group.contains(n)),
             Some(b'~') => result.retain(|n| !group.contains(n)),
@@ -105,42 +116,59 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
     ExitCode::SUCCESS
 }
-fn parse(input: &str, width: usize) -> Option<BTreeSet<usize>> {
+fn read_width(text: &str) -> Result<usize, String> {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let number = !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit());
+    let n = text.parse::<usize>().ok();
+    match n.filter(|n| *n <= 131072) {
+        Some(n) if n > 0 && number => Ok(n),
+        None if number => Err(format!(
+            "invalid --width: '{text}': Numerical result out of range"
+        )),
+        _ => Err(format!("invalid --width: '{text}'")),
+    }
+}
+/// The bits of a hexadecimal mask, without its first character. Commas between
+/// the digits have no meaning.
+fn parse_mask(text: &str, width: usize) -> Option<BTreeSet<usize>> {
+    let digits = text.strip_prefix(['x', 'X']).unwrap_or(text);
     let mut bits = BTreeSet::new();
-    if let Some(hex) = input
-        .strip_prefix("0x")
-        .or_else(|| input.strip_prefix("0X"))
-        .or_else(|| input.strip_prefix(','))
-    {
-        let groups = input.starts_with(',');
-        for (i, chunk) in hex.rsplit(',').enumerate() {
-            if chunk.is_empty() || (groups && chunk.len() > 8) || (!groups && i > 0) {
-                return None;
-            }
-            for (j, digit) in chunk.chars().rev().enumerate() {
-                let value = digit.to_digit(16)?;
-                for b in 0..4 {
-                    let pos = i * 32 + j * 4 + b;
-                    if pos < width && value & (1 << b) != 0 {
-                        bits.insert(pos);
-                    }
-                }
-            }
+    let digits = digits.chars().rev().filter(|&c| c != ',');
+    for (i, digit) in digits.enumerate() {
+        let value = digit.to_digit(16)?;
+        let set = (0..4).filter(|b| value & (1 << b) != 0);
+        bits.extend(set.map(|b| i * 4 + b).filter(|&n| n < width));
+    }
+    Some(bits)
+}
+/// The bits of a list of numbers and ranges. A range can have a step.
+fn parse_list(text: &str, width: usize) -> Option<BTreeSet<usize>> {
+    let mut bits = BTreeSet::new();
+    let list = text.strip_suffix(',').unwrap_or(text);
+    if text.is_empty() {
+        return Some(bits);
+    }
+    // A number too long for the machine is above every width.
+    let number = |s: &str| {
+        let digits = !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+        digits.then(|| s.parse().unwrap_or(usize::MAX))
+    };
+    for item in list.split(',') {
+        let (range, step) = item.split_once(':').unwrap_or((item, "1"));
+        let (a, b) = range.split_once('-').unwrap_or((range, range));
+        let (a, b, step) = (number(a)?, number(b)?, number(step)?);
+        if b < a || step == 0 {
+            return None;
         }
-    } else {
-        for range in input.split(',') {
-            let (a, b) = range.split_once('-').unwrap_or((range, range));
-            let (a, b) = (a.parse::<usize>().ok()?, b.parse::<usize>().ok()?);
-            if b < a {
-                return None;
-            }
-            bits.extend(a..=b.min(width - 1))
-        }
+        bits.extend((a..=b.min(width - 1)).step_by(step));
     }
     Some(bits)
 }
 fn render(out: &mut impl Write, set: &BTreeSet<usize>, mode: &str) -> io::Result<()> {
     if mode == "list" {
+        if set.is_empty() {
+            return Ok(());
+        }
         let mut it = set.iter().copied().peekable();
         let mut sep = "";
         while let Some(a) = it.next() {
