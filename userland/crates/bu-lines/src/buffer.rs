@@ -60,6 +60,8 @@ pub struct Buffer {
     /// The form of its file, and what it was when that was read or written.
     pub(crate) form: Form,
     saved_form: Form,
+    /// Other versions of the text that count as saved, because :set nomodified said so.
+    waived: Vec<u64>,
     /// A last line without an end stays so in the file.
     pub(crate) keeps_end: bool,
     /// What the options were that binary changed: textwidth, wrapmargin, and expandtab.
@@ -85,6 +87,9 @@ pub struct Buffer {
     /// :keepjumps, or not the marks [ and ], as after :lockmarks.
     pub unnoted: bool,
     pub(crate) locked: bool,
+    /// Which of the edits of that change count for the mark and the list, where a command line
+    /// has others too.
+    pub(crate) noted: (usize, Option<usize>),
     /// The mark . goes to the first line that the command that runs changes, not to the last.
     first: bool,
     history: History,
@@ -115,7 +120,8 @@ impl Buffer {
         if !self.keeps_end {
             form.open = saved.open;
         }
-        !self.passing && (self.version != self.saved || form != saved)
+        let same = self.version == self.saved || self.waived.contains(&self.version);
+        !self.passing && (!same || form != saved)
     }
     /// How many bytes end a line in the file.
     pub fn end(&self) -> usize {
@@ -141,10 +147,30 @@ impl Buffer {
     }
     /// The text is in no file, though nothing has changed it.
     pub(crate) fn unsaved(&mut self) {
-        self.saved = self.version.wrapping_sub(1);
+        self.waived.retain(|&version| version != self.version);
+        if self.saved == self.version {
+            // No version of the text has this number, so no undo comes to it.
+            self.saved = u64::MAX;
+        }
+    }
+    /// The text counts as saved, though its file has another one. Undoing its changes comes to
+    /// what the file has as well.
+    pub(crate) fn waive(&mut self) {
+        if self.modified() {
+            self.waived.push(self.version);
+        }
+        self.keep_form();
+    }
+    /// What the text is compared with to say whether it has changes.
+    pub(crate) fn what_is_saved(&self) -> (u64, Vec<u64>, Form) {
+        (self.saved, self.waived.clone(), self.saved_form)
+    }
+    pub(crate) fn save_as(&mut self, saved: (u64, Vec<u64>, Form)) {
+        (self.saved, self.waived, self.saved_form) = saved;
     }
     pub(crate) fn saved(&mut self) {
         self.saved = self.version;
+        self.waived.clear();
         self.keep_form();
     }
     /// The text is what a file has.
@@ -683,6 +709,7 @@ impl Buffer {
     }
     pub fn finish(&mut self) -> bool {
         let span = self.span.take();
+        let (from, to) = std::mem::take(&mut self.noted);
         let Some(edit) = self.pending.edits.last() else {
             self.mark_span(span);
             return false;
@@ -695,11 +722,14 @@ impl Buffer {
         self.marked = self.version;
         self.mark_span(span.or(ends));
         let edits = &self.pending.edits;
+        let edits = &edits[..to.unwrap_or(edits.len()).min(edits.len())];
+        let edits = &edits[from.min(edits.len())..];
         let Some(edit) = (if self.first {
             edits.iter().min_by_key(|edit| edit.at)
         } else {
             edits.last()
-        }) else {
+        })
+        .or(self.pending.edits.last()) else {
             return false;
         };
         // The mark . is where the last change was. A screen editor sets its column.
@@ -723,9 +753,26 @@ impl Buffer {
             self.held = Some(0);
         }
     }
+    /// How many edits the change that has started has.
+    pub(crate) fn edits(&self) -> usize {
+        self.pending.edits.len()
+    }
+    /// Where the change that has started worked so far.
+    pub(crate) fn worked(&self) -> Option<[(usize, usize); 2]> {
+        let last = self.pending.edits.last();
+        let lines = |edit: &Edit| [edit.at + 1, edit.at + edit.remove.max(1)].map(|row| (row, 0));
+        self.span.or(last.map(lines))
+    }
+    pub(crate) fn work_again(&mut self, span: Option<[(usize, usize); 2]>) {
+        self.span = span;
+    }
     /// Say where the command that runs worked, from its first character to its last.
     pub fn span(&mut self, from: (usize, usize), to: (usize, usize)) {
         self.span = Some([from, to]);
+    }
+    /// Where the command that runs said that it worked.
+    pub fn spanned(&self) -> Option<[(usize, usize); 2]> {
+        self.span
     }
     /// Say which lines the command that runs worked on.
     pub fn span_lines(&mut self, lo: usize, hi: usize) {

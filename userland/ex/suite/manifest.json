@@ -142,6 +142,12 @@
     {"id": "restricted", "argv": ["-E", "-s", "-Z", "--clean", "--cmd", "set sw=2 so=3", "-c", "set sw? so?", "-c", "r !echo hi", "-c", "!echo hi", "-c", "1d|wq", "doc"], "source": "gnu", "fixture": "stage", "tree": ["doc"]},
     {"id": "read-only-start", "argv": ["-R", "-s", "doc"], "source": "gnu", "fixture": "stage", "tree": ["doc"]},
     {"id": "recover-none", "argv": ["-r", "-s", "absent"], "source": "gnu", "fixture": "stage"},
-    {"id": "redirected", "argv": ["-s", "-c", "redir >list", "-c", "ls", "-c", "set sw?", "-c", "2=", "-c", "2p", "-c", "redir END", "-c", "ls", "-c", "q", "doc"], "source": "gnu", "fixture": "stage", "tree": ["list"]}
+    {"id": "redirected", "argv": ["-s", "-c", "redir >list", "-c", "ls", "-c", "set sw?", "-c", "2=", "-c", "2p", "-c", "redir END", "-c", "ls", "-c", "q", "doc"], "source": "gnu", "fixture": "stage", "tree": ["list"]},
+    {"id": "redirected-script", "argv": ["-s", "doc"], "source": "gnu", "fixture": "kept", "tree": ["list", "part", "named"]},
+    {"id": "set-modified", "argv": ["-s", "doc"], "source": "gnu", "fixture": "stage", "tree": ["doc"]},
+    {"id": "shift-empty", "argv": ["-s", "doc"], "source": "gnu", "fixture": "empty", "tree": ["doc"]},
+    {"id": "filter-empty", "argv": ["-s", "doc"], "source": "gnu", "fixture": "empty", "tree": ["doc"]},
+    {"id": "filter-nothing", "argv": ["-s", "doc"], "source": "gnu", "fixture": "empty", "tree": ["doc"]},
+    {"id": "binary-reload", "argv": ["-s", "doc"], "source": "gnu", "fixture": "formats", "tree": ["one", "two", "three"]}
   ]
 }

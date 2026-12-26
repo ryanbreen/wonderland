@@ -2,10 +2,12 @@
 //! various.txt.
 use super::{Editor, RegisterShape, Result, WRITE};
 use std::{
+    cell::{Cell, RefCell},
     ffi::OsStr,
     fs::{File, OpenOptions},
     io::{ErrorKind, Write},
     os::unix::ffi::OsStrExt,
+    rc::Rc,
 };
 
 /// Vim says nothing of it, and goes on without what the file did not take.
@@ -17,13 +19,35 @@ pub(crate) enum Redirect {
     Register(u8, Vec<u8>),
 }
 
+/// What a command wrote since something was kept last. A message comes after it.
+#[derive(Default)]
+pub(crate) struct Written {
+    text: RefCell<Vec<u8>>,
+    known: Cell<bool>,
+}
+
+impl Written {
+    pub(crate) fn add(&self, bytes: &[u8]) {
+        if !self.known.get() {
+            self.text.borrow_mut().extend(bytes);
+        }
+    }
+    /// Write something that was kept already.
+    pub(crate) fn again<T>(&self, write: impl FnOnce() -> T) -> T {
+        let before = self.known.replace(true);
+        let result = write();
+        self.known.set(before);
+        result
+    }
+}
+
 /// Text that goes to the screen, with a copy.
-pub(crate) struct Tee<'a>(pub &'a mut dyn Write, pub Vec<u8>);
+pub(crate) struct Tee<'a>(pub &'a mut dyn Write, pub Rc<Written>);
 
 impl Write for Tee<'_> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         let count = self.0.write(bytes)?;
-        self.1.extend(&bytes[..count]);
+        self.1.add(&bytes[..count]);
         Ok(count)
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -57,7 +81,9 @@ impl Editor {
             }
             _ => return Err(self.blame(args, "Not an argument")),
         };
-        self.redirect = to;
+        // What was written so far belongs to where it went until now.
+        self.keep_written(false);
+        (self.redirect, self.below) = (to, false);
         self.redirected(b"")
     }
 
@@ -94,12 +120,61 @@ impl Editor {
         }
     }
 
+    fn put_in_redirect(&mut self, text: &[u8]) {
+        if self.redirect.is_some() && self.redirected(text).is_err() {
+            self.redirect = None;
+            self.unkept = true;
+        }
+    }
+
     /// Keep a message. Measured: each starts a line of its own, and so does a command that a
     /// person types.
     pub fn keep_message(&mut self, text: &[u8]) {
-        if self.redirect.is_some() && self.redirected(&[b"\n", text].concat()).is_err() {
-            self.redirect = None;
-            self.unkept = true;
+        self.keep_written(false);
+        self.put_in_redirect(&[b"\n", text].concat());
+        self.below = true;
+    }
+
+    /// Keep what the command that runs wrote so far, whose lines end where those of the messages
+    /// start. Measured: with -s each line that is printed keeps its end too, but not the last one
+    /// of :g, which `open` says.
+    pub(crate) fn keep_written(&mut self, open: bool) {
+        let text = std::mem::take(&mut *self.written.text.borrow_mut());
+        if text.is_empty() || self.redirect.is_none() {
+            return;
+        }
+        let text = text.strip_suffix(b"\n").unwrap_or(&text);
+        if self.silent() && !self.hushing {
+            let text = text.split(|&b| b == b'\n');
+            let lines = text.flat_map(|line| [b"\n", line, b"\n"].concat());
+            let mut lines: Vec<u8> = lines.collect();
+            lines.truncate(lines.len() - usize::from(open));
+            self.put_in_redirect(&lines);
+        } else {
+            self.put_in_redirect(&[b"\n", text].concat());
+        }
+        self.below = true;
+    }
+
+    /// Keep a line that ex read as a command.
+    pub(crate) fn keep_command(&mut self, line: &[u8]) {
+        let start: &[u8] = if self.below { b"\n:" } else { b":" };
+        self.put_in_redirect(&[start, line, b"\n"].concat());
+        self.below = false;
+    }
+
+    /// Keep a line that ex read as text.
+    pub(crate) fn keep_typed(&mut self, line: &[u8]) {
+        self.fed = true;
+        self.put_in_redirect(&[line, b"\n"].concat());
+    }
+
+    /// Keep the line that ex goes to. Measured: it comes right after what was there.
+    pub(crate) fn keep_row(&mut self, row: usize) {
+        if self.redirect.is_some() {
+            let line = self.printed_row(row);
+            self.put_in_redirect(&line);
+            self.below = true;
         }
     }
 
@@ -114,8 +189,7 @@ impl Editor {
         result
     }
 
-    /// Keep what a command wrote, whose lines end where those of the messages start.
-    pub(crate) fn keep_output(&mut self, text: &[u8]) {
+    fn keep_output(&mut self, text: &[u8]) {
         if !text.is_empty() {
             self.keep_message(text.strip_suffix(b"\n").unwrap_or(text));
         }

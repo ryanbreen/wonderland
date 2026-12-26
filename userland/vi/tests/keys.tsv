@@ -1429,6 +1429,102 @@ text 237	1	1		:snomagic/foo/x|d\r	x|d a\nfoo b\n	1	1
 text 237	1	1		:snomagic/f.o/x|s/f.o/y/\r	=	1	1	
 text 238	1	1		:keepj 2\rxgg`.x	ab\n\nef\n	2	1	d
 text 238	1	1		:keepj 2\rxGg;x	ab\n\nef\n	2	1	d
+text 233	1	1		ylvep	o two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	one
+text 233	1	1		ylvepgvd	 two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	o
+text 233	1	1		yiwwvepgvd	one  three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	5	one
+text 233	1	1		ylwvePgvd	one  three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	5	o
+text 233	1	1		yyjviwpgvd	one two three\n\n\n five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	one two three
+text 233	1	1		yyjVpgvd	one two three\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	one two three\n
+text 233	1	1		yjjVpgvd	one two three\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	one two three\nfour five six\n
+text 233	1	1		ylVpgvd	four five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	o\n
+text 233	1	1		ylVjpgvd	seven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	o\n
+text 233	1	1		yjjviwpgvd	one two three\n\n\n five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	one two three\nfour five six
+text 233	1	1		l\x16jyjj0vjpgvd	one two three\nfour five six\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	n eight()\no
+text 233	1	1		l\x16jyjj0Vpgvd	one two three\nfour five six\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	3	n\no\n
+text 233	1	1		l\x16jyjj0\x16jlpgvd	one two three\nfour five six\nven {\neight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	n\no
+text 233	1	1		ylj\x16jlpgvd	one two three\nur five six\noven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	o
+text 233	1	1		yyj\x16jlpgvd	one two three\nur five six\nven {\n\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	4	1	one two three
+text 233	1	1		yw$vpgvd	one two thre\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	12	one 
+text 233	1	1		ywj$v0pgvd	one two three\n\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	one 
+text 233	1	1		ylvep`<iA\e`>iB\e	BAo two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	one
+text 233	1	1		yyjviwp`<iA\e`>iB\e	one two three\n\nAone two thrBee\n five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	13	four
+text 233	1	1		ylVp`<iA\e`>iB\e	ABo\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	2	one two three\n
+text 233	1	1		yiwjviw2pgvd	one two three\n five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	oneone
+text 233	1	1		yiwjviw2p`<iA\e`>iB\e	one two three\nAoneoBne five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	6	four
+text 233	1	1		"_ylqaq"ayljvepgvd	one two three\n five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	o
+text 233	1	1		ylvep.gvd	o three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	w
+text 233	1	1		ylwv2epu gvd	one \nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	4	two three
+text 233	1	1		ylwveP`<iA\e`>iB\e	one BAo three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	5	o
+text 233	1	1		yyVjp`<iA\e`>iB\e	Aone two threBe\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	14	one two three\nfour five six\n
+text 233	1	1		ylvd:let @x=1\rvepgvd	 two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	o
+text 233	1	1		v2ly3jviwpgvd	one two three\nfour five six\nseven {\neight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	4	1	one
+text 233	1	1		ywjvawpgvd	one two three\nfive six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	one 
+text 233	1	1		yljvepgv\egvd	one two three\n five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	o
+text 233	1	1		"_ddyljve"_pgvd	four five six\n{\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	 
+text 233	1	1		yy3jVpgvd	one two three\nfour five six\nseven {\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	4	3	one two three\n
+text 233	1	1		l\x16jyjj0v$pgvd	one two three\nfour five six\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	n  eight()\no
+text 233	1	1		:keepj s/one/X/|3s/s/Y/\rjxggg;g;	X two three\nfour five six\nYeven {\n eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	 
+text 233	1	1		:keepj s/one/X/c|3s/s/Y/\ryjxggg;g;	X two three\nfour five six\nYeven {\n eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	 
+text 233	1	1		ylvepugvd	 two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	one
+text 233	1	1		ylvepu\x12gvd	 two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	o
+text 233	1	1		ylvepxuugvd	 two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	one
+text 233	1	1		ylvepxugvd	 two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	o
+text 233	1	1		:keepj normal x\rjxggg;	ne two three\nour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	f
+text 233	1	1		:keepj normal 5G\r''	=	1	1	
+text 233	1	1		:lockm normal x\rjylgg`[	ne two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	f
+text 233	1	1		:lockm s/one/X/c\rqjylgg`[	=	2	1	f
+text 233	1	1		yyj\x16jlp	one two three\nur five six\nven {\none two three\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	4	1	fo\nse
+text 233	1	1		yyj\x16jlp`<iA\ej`>iB\ej	one two three\nur five six\nven {\nAone two thrBee\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	5	9	fo\nse
+text 233	1	1		yyj\x16jlP	one two three\none two three\nur five six\nven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	one two three\n
+text 233	1	1		yjj\x16jlp	one two three\nur five six\nven {\none two three\nfour five six\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	4	1	fo\nse
+text 233	1	1		yyj\x162jlp	one two three\nur five six\nven {\neight()\none two three\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	5	1	fo\nse\n  
+text 233	1	1		yyG\x16klp	one two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\none two three\nast (a) b\n	9	1	\nl
+text 233	1	1		ylvep.`<iA\ej`>iB\ej	BAwo three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	o t
+text 233	1	1		yyjVp.gvr*	one two three\n*******\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	one two three\n
+text 233	1	1		yiwjviwpjviwpgvr*	one two three\none five six\n**** {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	seven
+text 233	1	1		:lockm s/one/X/|3s/s/Y/\rgg`[	X two three\nfour five six\nYeven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	
+text 233	1	1		:3s/s/Y/|lockm s/i/X/\rgg`[	one two three\nfour five six\nYeven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	
+text 233	1	1		:3s/s/Y/|keepj 1s/o/X/\rjxggg;g;	Xne two three\nour five six\nYeven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	f
+text 233	1	1		ylvepj.	o two three\nr five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	fou
+text 233	1	1		yyjVp.	one two three\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	one two three\n
+text 233	1	1		yyjVpjj.	one two three\none two three\nseven {\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	4	3	  eight()\n
+text 233	1	1		yiwjviwpj0.	one two three\none five six\nn {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	seve
+text 233	1	1		yiwjviwPj0.	one two three\none five six\nn {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	one
+text 233	1	1		yl\x16jpjj.	one two three\noour five six\neven {\n eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	s\n 
+text 233	1	1		yyjviwp.	one two three\n\ntwo three\n five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	one 
+text 233	1	1		"ayiwjviw"apj0.	one two three\none five six\nn {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	seve
+text 233	1	1		yiwjviw2pj0.	one two three\noneone five six\nn {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	seve
+text 233	1	1		yjjVpjj.	one two three\none two three\nfour five six\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	4	3	seven {\n
+text 233	1	1		yyj\x16jpjj.	one two three\nour five six\neven {\none two three\n  eight()\n nine\n\nten "eleven" x\n\nlast (a) b\n	6	1	 \n}
+text 233	1	1		:keepj 3s/s/Y/|3s/v/X/\rjxggg;g;	one two three\nfour five six\nYeXen {\n eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	 
+text 233	1	1		yyjj\x16klp	one two three\nur five six\none two three\nven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	fo\nse
+text 233	1	1		yyjj\x16klP	one two three\none two three\nur five six\nven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	one two three\n
+text 233	1	1		yyjj\x162kp	ne two three\none two three\nour five six\neven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	o\nf\ns
+text 233	1	1		yy6jl\x162jP	one two three\nfour five six\nseven {\n  eight()\n  nine\n}\none two three\ntn "eleven" x\n\nlst (a) b\n	7	1	one two three\n
+text 233	1	1		yyG\x16lp	one two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nst (a) b\none two three\n	10	1	la
+text 233	1	1		yyG\x16$p	one two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\n\none two three\n	10	1	last (a) b
+text 233	1	1		yyG\x16$P	one two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\none two three\n\n	9	1	one two three\n
+text 233	1	1		yjj\x16$p	one two three\n\none two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	four five six
+text 233	1	1		yy6jl\x16jp	one two three\nfour five six\nseven {\n  eight()\n  nine\n}\nn "eleven" x\n\none two three\nlast (a) b\n	9	1	te\n
+text 233	1	1		ylwvep.gvr*	one *ree\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	5	o t
+text 233	1	1		ylwvepj.gvr*	one * three\nfourve six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	5	 fi
+text 233	1	1		:keepj s/one/X/c\ryjxggg;	X two three\nour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	f
+text 233	1	1		:keepj s/one/X/c\rqjxggg;	one two three\nour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	f
+text 233	1	1		:keepj %s/e/X/gc\rnnljxggg;	one two threX\nour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	f
+text 233	1	1		:lockm s/one/X/c\rnjylgg`[	=	2	1	f
+text 233	1	1		:lockm 2d\rjylgg`[	one two three\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	 
+text 233	1	1		:lockm 2ka\rjylgg`[	=	2	1	f
+text 233	1	1		:smagic /o/x|d\r	x|dne two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	
+text 233	1	1		:snomagic /o/x|d\r	x|dne two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	
+text 233	1	1		:s /o/x|d\r	x|dne two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	
+text 233	1	1		:s /o/x|d/g\r	x|dne twx|d three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	
+text 233	1	1		:smagic  /o/x|d/|s/t/|/\r	x|dne |wo three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	
+text 233	1	1		:sno /o./x/|d\r	=	1	1	
+text 233	1	1		:%s /o/x|d\r	x|dne two three\nfx|dur five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	
+text 233	1	1		:g/o/s /o/x|d\r	x|dne two three\nfx|dur five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	1	
+text 233	1	1		:& |d\r	=	1	1	
+text 233	1	1		:s/o/x/ |d\r	four five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	xne two three\n
+text 233	1	1		:sm /o/x/ |sm |d\r	four five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	xne twx three\n
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

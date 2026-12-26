@@ -222,6 +222,12 @@ pub struct Editor {
     /// Where :redir keeps what commands say, and whether one of them runs.
     redirect: Option<redirect::Redirect>,
     keeping: bool,
+    /// What that one wrote and :redir does not have yet, and whether something was kept since
+    /// ex read its last command.
+    written: Rc<redirect::Written>,
+    below: bool,
+    /// The command read lines of text.
+    fed: bool,
     /// The file of :redir did not take all of it, and no command has said so yet.
     unkept: bool,
     /// What a command wants of the screen editor next: the keys of insert mode, and whether
@@ -286,6 +292,8 @@ pub struct Editor {
     unsure: bool,
     /// The last write did not happen, because the user said so.
     declined: bool,
+    /// A command of ex worked on the one line of an empty text and left it empty.
+    fruitless: bool,
     /// The text is read-only only because an undo brought back one that lacks some of its file.
     held_back: bool,
     /// What a command says about the form of the file that it reads or writes.
@@ -583,10 +591,15 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         if !self.running {
-            // What :keepjumps said was about the command before.
-            (self.unnoted, self.buffer.unnoted) = (false, false);
+            self.forget_modifiers();
         }
         self.grouped(|editor| editor.execute(line, input, out))
+    }
+    /// What :keepjumps and :lockmarks left to do is about the command that they were for.
+    pub fn forget_modifiers(&mut self) {
+        self.unnoted = false;
+        (self.buffer.unnoted, self.buffer.locked) = (false, false);
+        self.buffer.noted = (0, None);
     }
     /// Run what is left of a command line that has its answers.
     pub fn go_on(&mut self, out: &mut dyn Write) -> Result<()> {
@@ -762,6 +775,10 @@ impl Editor {
             let previous = self.buffer.revision();
             let file = self.number;
             let blank = line.iter().all(|b| b" \t:".contains(b));
+            if self.options.ex {
+                self.keep_command(&line);
+            }
+            (self.fruitless, self.fed) = (false, false);
             let result = if self.options.ex && blank {
                 self.next_line(out)
             } else {
@@ -780,23 +797,34 @@ impl Editor {
                 }
             } else if self.options.ex
                 && self.buffer.is_empty()
-                && previous != self.buffer.revision()
+                && (previous != self.buffer.revision() || self.fruitless)
+                && !self.quit
                 && file == self.number
             {
                 // Measured: a line that leaves no text ends like this, also in a script.
                 self.diagnose(EMPTY, out)?;
-            } else if self.options.ex && !self.options.script {
+            } else if self.options.ex {
                 let note = self.take_note();
                 let filtered = note.ends_with("filtered");
                 if previous != self.buffer.revision() && self.buffer.modified() {
-                    // The edit goes on without a copy, and says so once.
-                    self.keep_line(line.len() + 1, out)?;
+                    if !self.options.script {
+                        // The edit goes on without a copy, and says so once.
+                        self.keep_line(line.len() + 1, out)?;
+                    }
                     let row = self.buffer.current();
                     // What was done to a file that was left says more than another's line.
                     let left = file != self.number && !note.is_empty();
                     if self.flag("autoprint") && row != 0 && !filtered && !self.shown && !left {
-                        self.print(row, row, b'p', out)?;
+                        if !self.fed {
+                            self.keep_row(row);
+                        }
+                        if !self.options.script {
+                            self.print(row, row, b'p', out)?;
+                        }
                     }
+                }
+                if self.options.script {
+                    continue;
                 }
                 // The line that a command leaves says more than how many it changed.
                 if !self.shown && !note.is_empty() {
@@ -848,6 +876,7 @@ impl Editor {
             return Err("At the last line");
         }
         self.buffer.dot = next;
+        self.keep_row(next);
         if self.silent() {
             return Ok(());
         }

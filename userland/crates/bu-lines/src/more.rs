@@ -992,6 +992,7 @@ impl Editor {
             More::Align(side) => {
                 let row = self.buffer.dot;
                 self.align(range.unwrap_or(here), side, args)?;
+                self.fruitless = !self.ask;
                 if !self.ask {
                     // Measured: without a screen the current line stays.
                     self.went = None;

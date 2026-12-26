@@ -127,6 +127,13 @@ impl Editor {
     }
 
     fn look_at_file(&mut self, out: &mut dyn Write) -> Result<()> {
+        match self.silent() {
+            true => self.unseen(Self::tell_of_file),
+            false => self.tell_of_file(out),
+        }
+    }
+
+    fn tell_of_file(&mut self, out: &mut dyn Write) -> Result<()> {
         let Some(change) = self.change_of_file() else {
             return Ok(());
         };

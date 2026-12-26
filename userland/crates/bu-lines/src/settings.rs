@@ -86,6 +86,7 @@ const OPTIONS: &[Entry] = &[
     ("matchtime", "mat", Number(5)),
     ("mesg", "", Flag(true)),
     ("modifiable", "ma", Flag(true)),
+    ("modified", "mod", Flag(false)),
     ("more", "", Flag(true)),
     ("nrformats", "nf", Text(b"bin,octal,hex")),
     ("number", "nu", Flag(false)),
@@ -292,7 +293,7 @@ const LACKING: &str = "\
     jop keymap kmp keyprotocol kpc langmenu lm lines lispwords lw lispoptions lop makeef mef \
     makeencoding menc makeprg mp maxcombine mco maxfuncdepth mfd maxmapdepth mmd maxmem mm \
     maxmempattern mmp maxmemtot mmt menuitems mis messagesopt mopt mkspellmem msm modelineexpr \
-    mle modified mod mousemodel mousem mousetime mouset previewheight pvh previewpopup pvp \
+    mle mousemodel mousem mousetime mouset previewheight pvh previewpopup pvp \
     printdevice pdev printencoding penc printfont pfn printheader pheader printmbcharset pmbcs \
     printmbfont pmbfn printoptions popt quoteescape qe redrawtime rdt rightleftcmd rlc \
     scrollopt sbo sessionoptions ssop shellcmdflag shcf shellpipe sp shellquote shq shellredir \
@@ -645,11 +646,13 @@ impl Editor {
     ) -> Result<()> {
         let before = (self.local(), self.buffer.form);
         let own = (self.unlisted, self.buffer.before_binary);
+        let saved = self.buffer.what_is_saved();
         if scope == Scope::Global {
             // The values of a new file take the place of this one's for a moment.
             let fresh = self.settings.fresh.clone();
             self.set_local(fresh);
             self.buffer.form = self.settings.fresh_form();
+            self.buffer.waive();
         }
         self.settings.touched.clear();
         let status = self.settings.strings.get("statusline").cloned();
@@ -690,6 +693,7 @@ impl Editor {
             self.set_local(before.0);
             self.buffer.form = before.1;
             (self.unlisted, self.buffer.before_binary) = own;
+            self.buffer.save_as(saved);
         }
         result
     }
@@ -705,6 +709,7 @@ impl Editor {
             "endofline" => !self.buffer.form.open,
             "bomb" => self.buffer.form.mark,
             "buflisted" => !self.unlisted,
+            "modified" => self.buffer.modified(),
             _ => self.settings.flags.get(key).copied().unwrap_or(default),
         }
     }
@@ -899,6 +904,9 @@ impl Editor {
             "endofline" => return self.buffer.form.open = !on,
             "bomb" => return self.buffer.form.mark = on,
             "buflisted" => return self.unlisted = !on,
+            "modified" if !on => return self.buffer.waive(),
+            "modified" if self.buffer.modified() => return,
+            "modified" => return self.buffer.unsaved(),
             "prompt" => {
                 self.prompt = on && !self.options.script;
                 if self.prompt {
@@ -1007,7 +1015,9 @@ impl Editor {
         *s = rest;
         if let Some(tail) = blanks(rest).strip_prefix(b"?") {
             *s = tail;
-            return match lookup(name) {
+            // Measured: it shows the option with "no" in front of it too.
+            let flag = || name.strip_prefix(b"no").and_then(lookup);
+            return match lookup(name).or_else(|| flag().filter(|e| matches!(e.2, Flag(_)))) {
                 Some(entry) => self.show_option(entry, false, out),
                 None => show_fixed(name, out),
             };

@@ -25,6 +25,14 @@ pub struct Selection {
     goal: Option<usize>,
 }
 
+/// The last selection before and after a text was put over it, each with the revision of the
+/// file that it belongs to.
+#[derive(Clone, Copy)]
+pub(crate) struct Replaced {
+    file: usize,
+    sides: [(u64, Option<Selection>); 2],
+}
+
 /// How large a selection was, for a repeat at another place.
 #[derive(Clone, Copy)]
 pub struct Size {
@@ -701,6 +709,10 @@ impl Visual {
     }
 
     fn keep_selection(&mut self, anchor: Pos, pos: Pos, shape: Shape) {
+        if self.repeating {
+            // Measured: what dot works on was not selected.
+            return;
+        }
         self.selected = Some(Selection {
             anchor,
             pos,
@@ -714,6 +726,32 @@ impl Visual {
         }
         let _ = self.editor.buffer.mark(b'<', from.row, from.col);
         let _ = self.editor.buffer.mark(b'>', to.row, to.col);
+    }
+
+    /// The text that was put over a selection is the last selection now, in the same mode.
+    fn select_put(&mut self, shape: Shape, before: (u64, Option<Selection>)) {
+        let Some([from, to]) = self.editor.buffer.spanned() else {
+            return;
+        };
+        let (from, to) = (Pos::new(from.0, from.1), Pos::new(to.0, to.1));
+        self.keep_selection(from, self.clamp(to, false), shape);
+        self.replaced = Some(Replaced {
+            file: self.editor.number(),
+            sides: [before, (self.editor.buffer.revision(), self.selected)],
+        });
+    }
+
+    /// Undoing that brings the selection back that the text went over, and redoing it the text.
+    pub(crate) fn select_undone(&mut self) {
+        let now = (self.editor.number(), self.editor.buffer.revision());
+        let Some(known) = self.replaced.filter(|known| known.file == now.0) else {
+            return;
+        };
+        let side = known.sides.iter().find(|side| side.0 == now.1);
+        if let Some(last) = side.and_then(|side| side.1) {
+            self.keep_selection(last.anchor, last.pos, last.shape);
+            self.selected = Some(last);
+        }
     }
 
     /// The last selection, for \%V in a pattern.
@@ -1201,7 +1239,11 @@ impl Visual {
                 self.join(from.row, end.row.max(from.row + 1), op == b'j')?;
             }
             b'<' | b'>' => self.shift(from, end.row, op == b'>', n)?,
-            b'p' | b'P' => self.put_over(from, end, shape, n, op == b'P')?,
+            b'p' | b'P' => {
+                let before = (self.editor.buffer.revision(), self.selected);
+                self.put_over(from, end, shape, n, op == b'P')?;
+                self.select_put(shape, before);
+            }
             b'I' | b'A' => {
                 let line = self.line(end.row);
                 let col = match self.pos.col {
@@ -1362,6 +1404,7 @@ impl Visual {
         let name = self.register.take().unwrap_or(b'"');
         // A register can hold a text of no characters, which is not the same as nothing.
         let empty = || (vec![Text::default()], RegisterShape::Chars);
+        let row = self.pos.row;
         let found = match self.contents(name) {
             Err(_) if self.editor.buffer.register(name).is_some() => Ok(empty()),
             found => found,
@@ -1370,14 +1413,16 @@ impl Visual {
         let to = if lines { end } else { self.selection_end(end) };
         let last = end.row == self.end();
         let short = end.col >= prev(self.line(end.row), self.line(end.row).len());
+        // Measured: dot repeats the deletion, and puts nothing. After P it keeps no text either.
+        self.keys = vec![Key::Byte(b'd')];
         if keep {
             self.register = Some(b'_');
+            self.keys = b"\"_d".iter().copied().map(Key::Byte).collect();
         }
         let (data, kind) = match found {
             Ok(found) => found,
             Err(error) => {
-                // The selection is gone all the same. Measured: dot repeats the deletion.
-                self.keys = vec![Key::Byte(b'd')];
+                // The selection is gone all the same.
                 if shape == Shape::Block {
                     let block = self.block_between(from, end, self.selected_to_end);
                     self.operate_block(b'd', block, 1)?;
@@ -1398,6 +1443,13 @@ impl Visual {
                 return Err(TOO_LONG);
             }
             self.operate_block(b'd', block, 1)?;
+            if kind == RegisterShape::Lines {
+                // Measured: lines go below the row that the cursor was in, or above the block
+                // with P.
+                self.unsay();
+                self.pos.row = if keep { block.top } else { row };
+                return self.put_text(&data, kind, !keep, n, false);
+            }
             if kind == RegisterShape::Chars && data.len() == 1 {
                 // Text from within a line goes into each line of the block.
                 self.unsay();
@@ -1412,6 +1464,7 @@ impl Visual {
                     }
                 }
                 self.pos = Pos::new(at.row, at.col + text.len().saturating_sub(1));
+                self.span(at, Pos::new(at.row, at.col + text.len()));
                 return Ok(());
             }
         } else {
@@ -1419,6 +1472,7 @@ impl Visual {
         }
         self.unsay();
         if data.iter().all(|line| line.is_empty()) && kind == RegisterShape::Chars && !lines {
+            self.span(self.pos, self.pos);
             return Ok(());
         }
         if lines {
@@ -1428,6 +1482,7 @@ impl Visual {
                 if self.editor.buffer.is_empty() {
                     let lines = (0..n).flat_map(|_| data.iter().cloned()).collect();
                     self.editor.buffer.edit(0, 0, lines)?;
+                    self.editor.buffer.span_lines(1, self.end());
                     self.pos = Pos::new(1, first(self.line(1)));
                     return Ok(());
                 }

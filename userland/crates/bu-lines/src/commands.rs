@@ -208,7 +208,12 @@ pub(crate) fn separator(editor: &Editor, cmd: u8, args: &[u8]) -> Result<Option<
     {
         return Ok(None);
     }
-    let mut rest = args;
+    // Blanks in front of the pattern of a substitution are no part of it.
+    let mut rest = if cmd == b's' {
+        args.trim_ascii_start()
+    } else {
+        args
+    };
     let fields = |b: &u8| !b.is_ascii_alphanumeric() && !b" &|\"\\".contains(b);
     if cmd == b's' && rest.first().is_some_and(fields) {
         let delim = take(&mut rest)?;
@@ -629,6 +634,12 @@ impl Editor {
             ed_suffix(None, s)
         }
     }
+    /// A line as :print shows it.
+    pub(crate) fn printed_row(&self, row: usize) -> Vec<u8> {
+        let chars = ListChars::parse(self.value("listchars")).filter(|_| self.flag("list"));
+        let text = self.buffer.line(row).unwrap_or_default();
+        printed(text, self.num("tabstop").max(1), chars.as_ref())
+    }
     pub(crate) fn print(
         &mut self,
         lo: usize,
@@ -928,6 +939,7 @@ impl Editor {
         })();
         self.in_global = false;
         self.buffer.watch(false);
+        self.keep_written(true);
         if self.options.ex && !self.waits() {
             self.tell_substitutions();
         }
@@ -954,9 +966,11 @@ impl Editor {
         let mut next = Some(line);
         let mut chained = false;
         while let Some(part) = next.take() {
-            if !self.ask {
-                // Each command of a line is a change of its own.
-                self.buffer.unnoted = false;
+            // What a modifier said of the command before is about that one.
+            let quiet = (self.buffer.unnoted, self.buffer.locked, self.buffer.noted);
+            (self.buffer.unnoted, self.buffer.locked) = (false, false);
+            if quiet.0 || quiet.2 .1.is_some() {
+                self.buffer.noted = (self.buffer.edits(), None);
             }
             self.asked_more = self.asked_more.saturating_sub(1);
             self.checkpoint()?;
@@ -969,6 +983,12 @@ impl Editor {
             let chain = said && (chained || part.contains(&b'|'));
             let (lines, earlier) = (self.buffer.len(), chain.then(|| self.take_note()));
             let result = self.single(part, &mut next, input, out);
+            if self.ask && self.buffer.revision() == before.1 {
+                // The whole line is one change there, and this one has no part in it.
+                self.buffer.unnoted |= quiet.0;
+                self.buffer.locked |= quiet.1;
+                self.buffer.noted = quiet.2;
+            }
             chained |= next.is_some();
             if let Some(earlier) = earlier.filter(|_| chained) {
                 // Measured: only at the end is it said how many lines a join took away.
@@ -1045,16 +1065,12 @@ impl Editor {
         self.detail.clear();
         let result = match self.redirect.is_some() && !self.keeping {
             true => {
-                let mut tee = Tee(out, Vec::new());
+                let mut tee = Tee(out, self.written.clone());
                 let before = std::mem::take(&mut self.note);
                 self.keeping = true;
                 let result = self.single_with(line, next, input, &mut tee);
                 self.keeping = false;
-                match self.silent() && !tee.1.is_empty() {
-                    // Measured: what -s shows keeps its last newline.
-                    true => self.keep_message(&tee.1),
-                    false => self.keep_output(&tee.1),
-                }
+                self.keep_written(false);
                 match self.note.is_empty() {
                     true => self.note = before,
                     false => self.keep_message(&self.note.clone().into_bytes()),
@@ -1343,6 +1359,9 @@ impl Editor {
                         None => read_line(input.text()),
                         first => Ok(first),
                     };
+                    if let (Ok(Some(text)), None) = (&line, &input.list) {
+                        self.keep_typed(text);
+                    }
                     match line {
                         Ok(Some(mut text)) if text != b"." => {
                             if ex && self.flag("beautify") {
@@ -1554,7 +1573,7 @@ impl Editor {
                     false => None,
                 };
                 let written = self.file_command(cmd, range, s, force, out);
-                if std::mem::take(&mut self.declined) && cmd != b'X' {
+                if std::mem::take(&mut self.declined) && (cmd != b'X' || !self.ask) {
                     // Measured: the commands after it on the line run all the same.
                     return Ok(());
                 }
@@ -1635,6 +1654,7 @@ impl Editor {
                     self.jumped = true;
                     self.shift(lo, hi, cmd == b'>')?;
                 }
+                self.fruitless = !self.ask;
                 let times = if more == 0 { "time" } else { "times" };
                 let what = format!("{}ed {} {times}", char::from(cmd), more + 1);
                 self.note(hi - lo + 1, &what);

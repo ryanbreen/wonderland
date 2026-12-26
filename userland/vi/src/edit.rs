@@ -6,7 +6,7 @@ use crate::insert::{plain_key, Insertion, Quote};
 use crate::line_window::LineWindow;
 use crate::motion::{first, next, prev, Keys, Offset, Pos, Shape};
 
-use crate::operate::{Selection, Size};
+use crate::operate::{Replaced, Selection, Size};
 use crate::pager::Pager;
 use crate::places::Where;
 use crate::prompt::Prompt;
@@ -235,6 +235,8 @@ pub struct Visual {
     /// The number of the file whose text started here last.
     shown: Option<usize>,
     pub(crate) selected: Option<Selection>,
+    /// What selection a text was put over last.
+    pub(crate) replaced: Option<Replaced>,
     pub(crate) expansion: usize,
     /// Where the search that is being typed starts, after Ctrl-G or Ctrl-T.
     pub(crate) search_start: Option<Pos>,
@@ -493,6 +495,9 @@ impl Visual {
         } else {
             key
         };
+        if self.idle() {
+            self.editor.forget_modifiers();
+        }
         self.keys.push(key.clone());
         let result = self.assemble(key, out);
         let result = result.and_then(|()| self.settle_line_window(out));
@@ -1136,8 +1141,15 @@ impl Visual {
         let (op, n) = self.take_count()?;
         let start = self.pos;
         let from = self.search_start.unwrap_or(start);
-        let found = self.search_line(kind, &line, n.max(1), from);
-        self.search_start = None;
+        let mut found = self.search_line(kind, &line, n.max(1), from);
+        if self.search_start.take().is_some() && kind == b'/' {
+            // Measured: a match at the start of the text that Ctrl-G or Ctrl-T came to is
+            // passed over at Enter.
+            let top = Pos::new(1, 0);
+            if matches!(found, Ok((p, _)) if p == top) {
+                found = self.search_line(kind, &line, n.max(1), top);
+            }
+        }
         let (p, shape) = found?;
         self.operate_after_search(op, p, shape)?;
         if op.is_none() {
@@ -1655,6 +1667,7 @@ impl Visual {
         self.jump_and(|vi| {
             let place = vi.editor.travel(steps)?;
             vi.go(place);
+            vi.select_undone();
             let note = vi.editor.take_note();
             vi.say(note);
             Ok(())

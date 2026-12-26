@@ -3,7 +3,9 @@
 //! the lines after it still run.
 use super::{
     commands::{trimmed, Later},
-    recovery, seen, Editor, Input, Result, REFUSED, WRITE,
+    recovery,
+    redirect::Written,
+    seen, Editor, Input, Result, REFUSED, WRITE,
 };
 use std::{
     env,
@@ -12,6 +14,7 @@ use std::{
     io::{self, Write},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 const UNSAFE: &str = "Not read, because another user can write to it or it cannot be opened";
@@ -62,6 +65,8 @@ fn is(line: &[u8], names: &[&str]) -> bool {
 struct Output<'a> {
     kept: String,
     out: &'a mut dyn Write,
+    /// :redir has it already.
+    written: Rc<Written>,
 }
 
 impl Output<'_> {
@@ -78,7 +83,7 @@ impl Write for Output<'_> {
     fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
         let kept = std::mem::take(&mut self.kept);
         if !kept.is_empty() {
-            writeln!(self.out, "{kept}")?;
+            self.written.again(|| writeln!(self.out, "{kept}"))?;
         }
         self.out.write_all(bytes)
     }
@@ -338,6 +343,7 @@ impl Editor {
         let out = &mut Output {
             kept: String::new(),
             out,
+            written: self.written.clone(),
         };
         self.sources.push((name.to_vec(), 0));
         let result = self.run_from(name, text, first, wrong, input, out);
@@ -397,11 +403,17 @@ impl Editor {
                         self.report(error, out)?;
                     }
                 }
-                Ok(()) if !self.starting && !self.options.script => {
+                Ok(()) if !self.starting => {
                     // Measured: what is said of a file takes the place of what the last
                     // command said of one.
                     let note = self.take_note();
-                    if self.ask && (note.starts_with('"') || note.ends_with(" yanked")) {
+                    if self.keeping && !note.is_empty() {
+                        // :redir gets each as it comes.
+                        self.keep_message(note.as_bytes());
+                    }
+                    if self.options.script {
+                        // Nobody sees it.
+                    } else if self.ask && (note.starts_with('"') || note.ends_with(" yanked")) {
                         if note.contains("\" ") && note.contains(" --") {
                             // What :f says takes the place of nothing.
                             out.release()?;
@@ -413,7 +425,8 @@ impl Editor {
                         out.release()?;
                         told = true;
                     } else if !note.is_empty() && !(self.ask && told) {
-                        writeln!(out, "{note}").map_err(|_| WRITE)?;
+                        let shown = self.written.clone().again(|| writeln!(out, "{note}"));
+                        shown.map_err(|_| WRITE)?;
                         told = true;
                     }
                 }
@@ -431,6 +444,11 @@ impl Editor {
     /// whose commands run.
     pub(crate) fn report(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
         if !self.ask || error == REFUSED {
+            if error != REFUSED && self.redirect.is_some() && !self.sources.is_empty() {
+                for line in self.place_of_error() {
+                    self.keep_message(&line);
+                }
+            }
             return self.diagnose(error, out);
         }
         let error = self.explain(error);
@@ -440,6 +458,23 @@ impl Editor {
             text.push(b'\n');
             return out.write_all(&text).map_err(|_| WRITE);
         }
+        let mut lines = self.place_of_error();
+        lines.push(error);
+        for line in lines {
+            if !self.keeping {
+                self.keep_message(&line);
+            }
+            let mut text = seen(&line).into_owned();
+            self.messages.push(line);
+            text.push(b'\n');
+            out.write_all(&text).map_err(|_| WRITE)?;
+        }
+        Ok(())
+    }
+
+    /// Where the error is that a command of a file has, in lines above it. Those that the last
+    /// error had are not said again.
+    fn place_of_error(&mut self) -> Vec<Vec<u8>> {
         let line = self.sources.last().map_or(0, |source| source.1);
         let mut place = Vec::new();
         for (i, (name, line)) in self.sources.iter().enumerate() {
@@ -469,15 +504,8 @@ impl Editor {
         if known.is_none_or(|(_, old)| *old != line) {
             lines.push(format!("line {line:4}:").into_bytes());
         }
-        lines.push(error);
         self.reported = Some((place, line));
-        for line in lines {
-            let mut text = seen(&line).into_owned();
-            self.messages.push(line);
-            text.push(b'\n');
-            out.write_all(&text).map_err(|_| WRITE)?;
-        }
-        Ok(())
+        lines
     }
 
     /// The file that a :source command names.

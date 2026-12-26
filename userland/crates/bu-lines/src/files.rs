@@ -6,14 +6,23 @@ use super::{
     encoding::Encoding,
     file,
     format::{strip_crlf, Forced, Form},
+    interrupted,
     names::{Pattern, Rules},
     seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, REFUSED, RESTRICTED, UNOPENED,
     UNREADABLE, WRITE,
+};
+use bu_sys::{
+    isatty,
+    screen::{self, ECHO, ICANON, ISIG, VMIN, VTIME},
+    set_terminal_attributes,
+    terminal::TCSANOW,
+    terminal_attributes,
 };
 use std::{
     ffi::OsStr,
     fs,
     io::{self, Read, Seek, Write},
+    os::fd::AsFd,
     os::unix::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
@@ -23,6 +32,48 @@ use std::{
     process::{Command, ExitStatus, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
 };
+
+/// Ask below the lines of ex, where one key without Enter is the answer. Measured: what was
+/// typed before the question is no answer, and the text about a yes takes the question's line.
+fn agreed_below(question: &str) -> io::Result<bool> {
+    let (stdin, mut out) = (io::stdin(), bu_sys::stdout());
+    let tty = stdin.as_fd();
+    let saved = terminal_attributes(tty)?;
+    let mut single = saved;
+    // Ctrl-C is an answer too.
+    single.c_lflag &= !(ECHO | ICANON | ISIG);
+    (single.c_cc[VMIN], single.c_cc[VTIME]) = (1, 0);
+    screen::discard_input(tty)?;
+    set_terminal_attributes(tty, TCSANOW, &single)?;
+    let mut ask = || loop {
+        write!(out, "{question}")?;
+        out.flush()?;
+        let mut key = [0];
+        let count = loop {
+            match screen::read_input(tty, &mut key) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted && !interrupted() => {}
+                result => break result?,
+            }
+        };
+        match key[0] {
+            b'y' if count > 0 => {
+                write!(out, "\r{:1$}\r", "", question.len())?;
+                return Ok(true);
+            }
+            b'n' | 3 | 0x1b | 0 => {
+                writeln!(out, "n")?;
+                return Ok(false);
+            }
+            b' '..=b'~' => writeln!(out, "{}", char::from(key[0]))?,
+            _ => writeln!(out)?,
+        }
+    };
+    let result = ask();
+    // The rest of the key, or what was typed after it, is no command.
+    screen::discard_input(tty)?;
+    set_terminal_attributes(tty, TCSANOW, &saved)?;
+    result
+}
 
 /// What was read from a file or a command.
 pub(crate) struct Reading {
@@ -472,8 +523,10 @@ impl Editor {
             out.write_all(&data).map_err(|_| WRITE)?;
             return Err(FILTER_FAILED);
         }
-        if self.buffer.is_empty() && self.options.ex && matches!(&data[..], b"" | b"\n") {
+        let nothing = data.is_empty() || self.ask && data == b"\n";
+        if self.buffer.is_empty() && self.options.ex && nothing {
             // Measured: a text without lines stays one.
+            self.fruitless = !self.ask;
             return Ok(());
         }
         self.rework(lo, hi, buffer::split(&data).collect());
@@ -820,22 +873,41 @@ impl Editor {
         Ok(pattern)
     }
     fn asks_to_write_over(&self) -> bool {
-        self.ask && self.asker.is_some()
+        match self.ask {
+            true => self.asker.is_some(),
+            false => self.asks_below(),
+        }
+    }
+    /// Whether ex can ask the one who types its commands.
+    fn asks_below(&self) -> bool {
+        self.options.ex && !self.options.script && {
+            isatty(io::stdin().as_fd()) && isatty(io::stdout().as_fd())
+        }
     }
     /// Ask whether to write to a file that another program changed. Measured: ! does not
     /// say so before the question, and after a no the command has not failed.
     fn write_over(&mut self, name: &[u8], out: &mut dyn Write) -> Result<()> {
         const WARNING: &str = "WARNING: The file has been changed since reading it!!!\n";
         const QUESTION: &str = "Do you really want to write to it (y/n)?";
-        let Some(asker) = self.asker.clone().filter(|_| self.ask) else {
+        let asker = self.asker.clone().filter(|_| self.ask);
+        if asker.is_none() && !self.asks_below() {
             return Ok(());
-        };
+        }
         let mut text = Vec::new();
         if !self.hushing {
             text.extend([Self::quoted(name).as_bytes(), b"\n"].concat());
         }
         text.extend_from_slice(WARNING.as_bytes());
         self.asked += 1;
+        let Some(asker) = asker else {
+            out.write_all(&text).map_err(|_| WRITE)?;
+            out.flush().map_err(|_| WRITE)?;
+            self.declined = !agreed_below(QUESTION).unwrap_or(false);
+            return match self.declined {
+                true => Err(REFUSED),
+                false => Ok(()),
+            };
+        };
         let (agreed, others) = asker.agree(&text, QUESTION);
         text.extend_from_slice(others.as_bytes());
         if !agreed {
@@ -1099,6 +1171,10 @@ impl Editor {
                         tell_status(status, out)?;
                     }
                 } else {
+                    if self.options.ex {
+                        // Measured: the name is said first, and then again with the size.
+                        self.keep_message(format!("{} ", Self::quoted(&name)).as_bytes());
+                    }
                     self.keep_text_of(path);
                     let result = if cmd == b'W' {
                         fs::OpenOptions::new()

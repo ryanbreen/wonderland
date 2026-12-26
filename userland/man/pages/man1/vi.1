@@ -3,7 +3,7 @@
 vi \- edit text on a terminal screen
 .SH SYNOPSIS
 .B vi
-[\-RZ] [\-\-clean | \-u VIMRC] [\-\-cmd COMMAND] [\-c COMMAND | +COMMAND] [\-t TAG] [\-o[N] | \-O[N] | \-p[N]] [\-w ROWS] [\-s SCRIPT]
+[\-RZ] [\-\-clean | \-u VIMRC] [\-\-cmd COMMAND] [\-c COMMAND | +COMMAND] [\-S FILE] [\-t TAG] [\-o[N] | \-O[N] | \-p[N]] [\-w ROWS] [\-s SCRIPT]
 [\-w FILE | \-W FILE] [FILE ... | \-]
 .br
 .B vi \-r
@@ -65,12 +65,17 @@ Start read-only. Only :w! writes the file.
 .BI \-s " SCRIPT"
 Type the keys in the file SCRIPT first, then read the terminal.
 .TP
+.BI \-S " FILE"
+Run the commands in FILE once the first file is open, in the order in which it and those of \-c are given.
+.TP
 .BI \-t " TAG"
 Open the file that defines TAG, and go to the definition. The option \fBtags\fR names the files
 that list them.
 .TP
 .BI \-u " VIMRC"
 Read the settings in the file VIMRC, and none of the files that FILES lists. NONE and NORC read none.
+With NONE Vim also turns its option compatible on, so that it shows no ruler and a second \fBu\fR takes back the first.
+vi does neither.
 .TP
 .BI \-w " ROWS"
 Set the option \fBwindow\fR to a number of rows.
@@ -235,6 +240,9 @@ is among the columns, lines, words, and bytes. In a selection, \fBg Ctrl-G\fR co
 .B g<
 Show again what the last command printed.
 .TP
+.B gs, gV
+Wait a second, or as many as the count says, as :sl does. \fBgV\fR does nothing: it stands in mappings for Vim's Select mode.
+.TP
 .B Ctrl-\e Ctrl-N, Ctrl-\e Ctrl-G
 Leave the text that is typed, a selection, or a command line. A mapping can start with these keys to work everywhere.
 .TP
@@ -247,7 +255,8 @@ or \fB{\fR, \fB[\fR, and \fB<\fR a pair of brackets, \fBt\fR a pair of XML tags,
 string. \fBciw\fR changes a word, and \fBda(\fR deletes a pair of parentheses with its text.
 .SS Selecting
 \fBv\fR selects characters, \fBV\fR lines, and Ctrl-V a block of columns. Motions extend the selection, \fBo\fR
-goes to its other end, and \fBgv\fR selects the same text again. The operators then take the selection.
+goes to its other end, and \fBgv\fR selects the same text again, or after \fBp\fR over a selection the text that
+was put there. The operators then take the selection.
 In a block, \fBI\fR and \fBA\fR insert the text on each line, \fB$\fR extends each line to its end, and \fBr\fR, \fBc\fR, and \fBp\fR
 work on every line. A colon starts a command line for the selected lines, and so does \fB!\fR, for a command that they pass through.
 .SS Registers
@@ -503,17 +512,24 @@ Type KEYS as commands, once or on each line of the range. :norm! uses no mapping
 Sort lines, set their indent, center them, align them on the right, and change tabs to blanks or back.
 \fB:sort u\fR keeps one of equal lines, \fBn\fR sorts by number, and \fB!\fR reverses the order.
 .TP
-.B :sil, :keepj, :keepp, :keepalt, :lockm, :nos, :filt /PATTERN/, :verb
+.B :sil, :keepj, :keepp, :keepalt, :keepma, :lockm, :nos, :noa, :leg, :filt /PATTERN/, :verb
 In front of another command: say nothing, note no jump, keep the last pattern, keep the file that \fB#\fR names, keep the
 marks in their rows, make no copy for \-r of a file whose text is read, show only the lines that match of what :p, :ls, :reg,
 :marks, :map, :set, and :mes list, or with :filt! the others, and say where an option got its value, as in \fB:verb set ts?\fR. After :sil, :uns has a command speak all the same.
+:keepma, :noa, and :leg run a command as it is: marks stay when lines pass through a command, and there are no automatic
+commands and no script language.
 .TP
 .B :redir >FILE, :redir @a, :redir END
 Keep what the next commands say in a file or a register too, and stop that. >> and @A add to what is there.
-When the file cannot be written, as on a full disk, vi says so and stops that. Vim says nothing.
+When the file cannot be written, as on a full disk, vi says so and stops that. Vim says nothing. Vim keeps some notes
+twice, such as that of :w, and also what keys such as \fBu\fR say. vi keeps each note of a command once, and none of a key.
 .TP
-.B :star, :startr, :stopi
-Start to insert as \fBi\fR does, or with ! as \fBA\fR, replace as \fBR\fR, and stop that, for a command that a key maps to.
+.B :star, :startr, :startg, :stopi
+Start to insert as \fBi\fR does, or with ! as \fBA\fR, replace as \fBR\fR or \fBgR\fR, and stop that, for a command that a key maps to.
+.TP
+.B :as, :sw, :cle, :mod
+Show the character at the cursor as \fBga\fR does, name the copy that is kept for \-r, forget the jumps of this window, and draw the
+screen again.
 .TP
 .B :sm, :sno
 Replace as :s does, with the option magic on, or off.
@@ -594,7 +610,9 @@ Save the text in another format from now on. The option fileformat (ff) belongs 
 .B :set noeol, :set nofixeol, :set bin
 A file whose last line has no newline opens with [noeol], and the option endofline (eol) is off. The newline is written
 all the same, unless fixendofline (fixeol) is off or binary (bin) is on. With bin every byte is text, nothing is
-converted, and textwidth, wrapmargin, and expandtab are off until nobin. ++bin and ++nobin do that for one :e, or for one
+converted, and textwidth, wrapmargin, and expandtab are off until nobin. A file that is read again with bin
+has its bytes as they are, whatever format or encoding it had, and ++ff and ++enc change nothing for it. Vim takes the
+carriage returns away with ++ff=dos. ++bin and ++nobin do that for one :e, or for one
 :r or :w.
 .SH ENCODINGS
 The text is UTF-8 in the editor. A file that is not is converted when it opens, vi says [converted], and :w writes it as it was.
@@ -755,7 +773,7 @@ undone and no text is kept for it.
 .SS Files and commands
 \fBautoprint\fR (ap), \fBautoread\fR (ar), \fBbelloff\fR (bo), \fBbinary\fR (bin), \fBbomb\fR, \fBbuflisted\fR (bl), \fBdirectory\fR (dir), \fBendofline\fR (eol),
 \fBerrorbells\fR (eb), \fBexrc\fR, \fBfileencoding\fR (fenc), \fBfileencodings\fR (fencs), \fBfileformat\fR (ff), \fBfileformats\fR (ffs),
-\fBfixendofline\fR (fixeol), \fBmodifiable\fR (ma), without which no text changes, \fBwrite\fR, without which no file is written, \fBhistory\fR
+\fBfixendofline\fR (fixeol), \fBmodifiable\fR (ma), without which no text changes, \fBmodified\fR (mod), which :set nomod turns off so that the text counts as saved, \fBwrite\fR, without which no file is written, \fBhistory\fR
 (hi), which is how many command lines and searches are kept, \fBkeywordprg\fR (kp), \fBmesg\fR, \fBpath\fR (pa), whose folders can have \fB*\fR for
 any folder in one and \fB**\fR for all folders below it, 30 deep or as deep as a number after the \fB**\fR says, \fBprompt\fR, \fBreadonly\fR (ro),
 \fBredraw\fR, \fBremap\fR, \fBshell\fR (sh), \fBslowopen\fR (slow), \fBswapfile\fR (swf), \fBswapsync\fR (sws), \fBtaglength\fR (tl), \fBtags\fR (tag), \fBterm\fR,
@@ -864,7 +882,9 @@ previews, lists of errors, or keymaps. The line of the pages follows the cursor,
 Text can be selected, and is not typed over at once as in Vim's Select mode, which \fBgh\fR, \fBgH\fR, and Ctrl-G in a selection
 start there. \fBg@\fR is missing, because its option operatorfunc needs the script language, and so is Ctrl-\e Ctrl-O.
 .IP \(bu 2
-incsearch shows no match for the pattern of :s and :g. Tab completes no
+\fBu\fR after \fBp\fR over a selection brings back the selection of that time for \fBgv\fR. Vim does so for every change.
+.IP \(bu 2
+incsearch shows no match for the pattern of :s and :g. After Ctrl-G or Ctrl-T has gone around the end of the text, no note says so. Tab completes no
 tags, mappings, or commands that vi does not have. A line that is longer than the screen moves sideways, where Vim folds it. A list
 of names that is longer than the screen shows its end.
 .IP \(bu 2
@@ -890,7 +910,7 @@ Only vi asks about a file that is open elsewhere, and only about one that it ope
 not ask, and :w to such a file does not either. An editor of another kind is not known, but the one that saves last is told
 that the file has changed.
 .IP \(bu 2
-:g cannot run :so. In an empty text, :>, :<, and :center are no change that has to be saved. :sil! norm stops where one of its commands fails, and Vim goes on with the next. The text of :append, :insert, and :change gets no indentation of its own on the command line, and one that
+:g cannot run :so. In an empty text, :>, :<, and :center are no change that has to be saved, and in Vim they are. :sil! norm stops where one of its commands fails, and Vim goes on with the next. The text of :append, :insert, and :change gets no indentation of its own on the command line, and one that
 comes after another command and a |, as in :2ka|a, takes its text only from after a second one. A " in text after a | is
 kept, where Vim drops it and the rest.
 .IP \(bu 2
@@ -946,8 +966,6 @@ Repeating the change of a selection that $ extended takes the rest of each line.
 characters as the first time.
 .IP \(bu 2
 A block keeps the columns that the screen shows after O, across tabs, and across wide characters.
-.IP \(bu 2
-Repeating p or P over a selection puts text there again. Vim only deletes the text that was there.
 .IP \(bu 2
 A repeated J joins as many lines as its count asks for, also after one that reached the end of the
 text.

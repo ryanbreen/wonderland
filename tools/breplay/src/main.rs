@@ -274,6 +274,7 @@ fn path_shell(program: &str, case: &Case) -> bool {
             (program, case.id.as_str()),
             ("vi", "filter-lines")
                 | ("ex", "filter" | "list-edits" | "name-changes" | "shell-names")
+                | ("ex", "binary-reload" | "filter-empty" | "filter-nothing")
                 | ("nano", "speller")
                 | ("script" | "scriptlive", "shell-by-name")
         )

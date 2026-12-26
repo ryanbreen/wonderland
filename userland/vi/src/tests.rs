@@ -939,6 +939,27 @@ fn nothing_changes_text_that_is_not_modifiable() {
     }
 }
 
+/// Measured in Vim, key by key: Enter passes over a match at the very start of the text that
+/// Ctrl-G or Ctrl-T came to, and stays at any other.
+#[test]
+fn enter_takes_the_match_that_ctrl_g_came_to() {
+    for (keys, row, col) in [
+        ("/o\x07\r", 2, 1),
+        ("/o\x07\x07\r", 3, 6),
+        ("/o\x07\x07\x07\r", 1, 6),
+        ("/o\x07\x07\x07\x07\r", 1, 6),
+        ("/o\x14\r", 1, 6),
+        ("/o\x14\x14\r", 3, 6),
+        ("j?o\x14\r", 1, 0),
+    ] {
+        let vi = edit(
+            b"one two\nfour\nseven o",
+            [b":set is\r", keys.as_bytes()].concat().as_slice(),
+        );
+        assert_eq!((vi.pos.row, vi.pos.col), (row, col), "{keys:?}");
+    }
+}
+
 /// Measured: an arrow after Ctrl-G U leaves the cursor at text that gR did not write.
 #[test]
 fn backspace_over_cells_takes_whole_characters() {

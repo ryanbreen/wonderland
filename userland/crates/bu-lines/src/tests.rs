@@ -1681,6 +1681,64 @@ fn a_file_is_read_again_as_it_was_or_as_a_new_one() {
     }
 }
 
+/// With binary the text is the bytes of the file, whatever the form of the text before was and
+/// whatever a command says of the form, also after the file was read again.
+#[test]
+fn a_binary_text_has_the_bytes_of_its_file_after_every_reload() {
+    let all: Vec<u8> = (0..=255).collect();
+    let files = [
+        [&all[..], b"\r\n", &all, b"\r\n\x1a"].concat(),
+        b"\xef\xbb\xbfa\r\nb\r\n".to_vec(),
+        b"a\rb\r\x1a".to_vec(),
+        b"\xe9\r\n\xff\xfe\r\n".to_vec(),
+        b"\x1a".to_vec(),
+    ];
+    let before = [
+        "set nobin",
+        "set ff=dos",
+        "set ff=mac",
+        "set fenc=latin1",
+        "set fenc=utf-16",
+        "set bomb",
+        "e! ++ff=dos",
+        "e! ++ff=mac ++enc=latin1",
+        "e! ++enc=utf-16le",
+    ];
+    let reloads = [
+        "e!",
+        "l",
+        "checktime",
+        "e! ++ff=dos",
+        "e! ++ff=mac",
+        "e! ++enc=latin1",
+        "e! ++enc=utf-16",
+        "e! ++bin ++ff=dos ++enc=latin1",
+    ];
+    for (first, how) in before.iter().flat_map(|b| reloads.map(|how| (b, how))) {
+        with_file("bytes", b"one\r\ntwo\r\n", |e, dir| {
+            e.asker = Some(std::rc::Rc::new(Script {
+                answers: std::cell::RefCell::new(vec![b'l'; files.len()]),
+                asked: Default::default(),
+            }));
+            e.ask = true;
+            run(e, first).unwrap();
+            run(e, "w!|set bin").unwrap();
+            if how == "checktime" {
+                run(e, "set autoread").unwrap();
+            }
+            for bytes in &files {
+                fs::write(dir.join("doc"), bytes).unwrap();
+                // With an answer the question is about the reload.
+                let command = if how == "l" { "checktime" } else { how };
+                run(e, command).unwrap();
+                run(e, "set modified|w!").unwrap();
+                let now = fs::read(dir.join("doc")).unwrap();
+                assert!(now == *bytes, "{first} {how}: {now:x?}");
+            }
+        });
+    }
+}
+
 /// Measured: also for a file that was in a list before, but not for a text that is here.
 #[test]
 fn noswapfile_is_about_the_files_whose_text_it_reads() {

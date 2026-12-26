@@ -1,7 +1,12 @@
 //! The commands that go in front of another one and change how that one runs: Vim's reference
 //! manual, :silent, :keepjumps, and the others of their kind.
-use super::{maps::Side, more, Editor, Input, Result, WRITE};
-use std::io::Write;
+use super::{
+    maps::Side,
+    more,
+    redirect::{Tee, Written},
+    Editor, Input, Result, WRITE,
+};
+use std::{io::Write, rc::Rc};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Modifier {
@@ -43,11 +48,13 @@ pub(crate) struct Sieve {
 
 /// What goes to the terminal of a command that says nothing: only that a program needs it.
 /// The text is for :redir.
-struct Hushed<'a>(&'a mut dyn Write, Vec<u8>);
+struct Hushed<'a>(&'a mut dyn Write, Option<Rc<Written>>);
 
 impl Write for Hushed<'_> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.1.extend(bytes);
+        if let Some(written) = &self.1 {
+            written.add(bytes);
+        }
         Ok(bytes.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -120,18 +127,25 @@ impl Editor {
                 let earlier = std::mem::take(&mut self.note);
                 let before = std::mem::replace(&mut self.hushing, true);
                 let loud = std::mem::take(&mut self.loud);
-                let mut hushed = Hushed(out, Vec::new());
-                let result = self.single_with(rest, next, input, &mut hushed);
-                self.keep_output(&hushed.1);
+                self.hushing = before;
+                self.keep_written(false);
+                self.hushing = true;
+                let written = self.redirect.is_some().then(|| self.written.clone());
+                let result = self.single_with(rest, next, input, &mut Hushed(out, written));
+                self.keep_written(false);
                 if !self.note.is_empty() {
                     self.keep_message(&self.note.clone().into_bytes());
                 }
+                // Measured: on a terminal the next command comes right after it.
+                self.below &= self.silent();
                 self.hushing = before;
                 self.note = earlier;
                 self.quiet = true;
                 let loud = std::mem::replace(&mut self.loud, loud);
                 self.hushed = loud.is_empty() && (result.is_ok() || bang);
-                out.write_all(&loud).map_err(|_| WRITE)?;
+                let written = self.written.clone();
+                let shown = written.again(|| out.write_all(&loud));
+                shown.map_err(|_| WRITE)?;
                 match bang && !self.waits() {
                     true => Ok(()),
                     false => result,
@@ -139,11 +153,15 @@ impl Editor {
             }
             Modifier::Unsilent if self.hushing => {
                 let mut said = Vec::new();
+                self.keep_written(false);
                 self.hushing = false;
-                let result = self.single_with(rest, next, input, &mut said);
+                let mut tee = Tee(&mut said, self.written.clone());
+                let result = self.single_with(rest, next, input, &mut tee);
+                self.keep_written(false);
                 self.hushing = true;
                 let note = self.take_note();
                 if !note.is_empty() {
+                    self.keep_message(note.as_bytes());
                     said.extend([note.as_bytes(), b"\n"].concat());
                 }
                 self.loud.append(&mut said);
@@ -190,6 +208,7 @@ impl Editor {
                 let (file, changes) = (self.number, self.buffer.changes.clone());
                 let marks = PLACES.map(|key| self.buffer.mark_of(key));
                 let version = self.buffer.revision();
+                let edits = self.buffer.edits();
                 let result = self.single_with(rest, next, input, out);
                 self.jumps = jumps;
                 (self.jumped, self.unnoted) = (false, true);
@@ -199,16 +218,26 @@ impl Editor {
                         self.buffer.put_mark(key, mark);
                     }
                     // Without a change of its own it is not about the next one.
-                    self.buffer.unnoted |= self.buffer.revision() != version || self.waits();
+                    let changed = self.buffer.revision() != version;
+                    if changed && edits > self.buffer.noted.0 && !self.waits() {
+                        // What the line did before it is still noted.
+                        self.buffer.noted.1 = Some(edits);
+                    } else {
+                        self.buffer.unnoted |= changed || self.waits();
+                    }
                 }
                 result
             }
             Modifier::LockMarks => {
                 let (file, rows) = (self.number, self.buffer.mark_rows());
+                let (version, worked) = (self.buffer.revision(), self.buffer.worked());
                 let result = self.single_with(rest, next, input, out);
                 if file == self.number {
                     self.buffer.put_rows(&rows);
-                    self.buffer.locked = true;
+                    self.buffer.work_again(worked);
+                    // Another change of the same line sets its marks all the same.
+                    let changed = self.buffer.revision() != version || self.waits();
+                    self.buffer.locked = changed && worked.is_none();
                 }
                 result
             }
