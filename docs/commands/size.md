@@ -7,6 +7,8 @@ Measure ELF section sizes.
 Compared with **GNU Binutils 2.44**, the version in Debian 13, in 10 of its [11 test cases](../../userland/size/suite).
 
 > [!NOTE]
+> **What's missing:** 32-bit and big-endian files.
+>
 > **Limits:** This command reads little-endian ELF64 files, and archives of them. It reads no other format, so `--target=binary` is refused.
 
 ## Examples

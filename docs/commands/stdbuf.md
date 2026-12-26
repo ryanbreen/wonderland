@@ -6,6 +6,8 @@ Run a command with other buffers for its standard streams.
 
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [4 test cases](../../userland/stdbuf/suite).
 
+**Where it works:** Linux: yes · macOS: only for Wonderland's commands · FreeBSD: only for Wonderland's commands · Breenix: yes
+
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
