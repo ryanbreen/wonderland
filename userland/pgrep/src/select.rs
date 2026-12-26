@@ -415,19 +415,17 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                     argv
                 }
             };
-            let argv = if has("list-full") || has("shell-quote") {
-                named(proc.cmdline(pid).unwrap_or_default())
-            } else {
-                vec![]
-            };
+            let mut argv = vec![];
             if let Some(re) = &re {
                 if selected {
                     selected = if full {
-                        let Some(argv) = proc.whole_cmdline(pid).unwrap_or(Some(vec![])) else {
+                        let Some(whole) = proc.whole_cmdline(pid).unwrap_or(Some(vec![])) else {
                             unknown("arguments");
                             continue;
                         };
-                        matches(re, &named(argv).join(&b' '), has("exact"))?
+                        // What was searched is what is listed, with the end of a long one.
+                        argv = named(whole);
+                        matches(re, &argv.join(&b' '), has("exact"))?
                     } else {
                         matches(re, &row.comm, has("exact"))?
                     }
@@ -438,6 +436,9 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                 continue;
             }
             if selected != inverse {
+                if argv.is_empty() && (has("list-full") || has("shell-quote")) {
+                    argv = named(proc.cmdline(pid).unwrap_or_default());
+                }
                 rows.push((row, argv))
             }
         }

@@ -4376,6 +4376,7 @@ dependencies = [
 name = "killall"
 version = "0.1.5"
 dependencies = [
+ "bu-sys",
  "pgrep",
 ]
 

@@ -56,7 +56,7 @@ Apply an extended expression to process names. Supply at least one criterion. Di
 
 ## Limits
 
-Breenix refuses `--ns`, `--nslist` and `-m` (`--mrelease`). Queued values (`-q`) and delivery reports (`-e`) require pkill. A process name is at most 15 bytes long, and the rest of a longer one is cut off. Use `-f` to match a longer name in the command line. The original reads the first 128 KiB of it, so that a word that is cut there can match. This reads all of it, and all of the environment for `--env`, up to 6 MiB, which is the most that a program can be given. A process that shows more is not selected, and a message names it.
+Breenix refuses `--ns`, `--nslist` and `-m` (`--mrelease`). Queued values (`-q`) and delivery reports (`-e`) require pkill. A process name is at most 15 bytes long, and the rest of a longer one is cut off. Use `-f` to match a longer name in the command line. The original reads the first 128 KiB of it, so that a word that is cut there can match. This reads all of it, and all of the environment for `--env`, up to 6 MiB, which is the most that a program can be given. A process that shows more is not selected, and a message names it. `-a` and `-Q` list the first 128 KiB of a command line, as the original does, but with `-f` all that was searched.
 
 ## Related
 
