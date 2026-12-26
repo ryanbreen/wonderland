@@ -336,8 +336,10 @@ pub struct Shell {
     /// What a message names: the script, or the file that `.` reads.
     pub source: Bytes,
     pub line: usize,
-    /// The line that the action of a trap such as ERR is for.
-    pub fixed_line: Option<usize>,
+    /// The line of the command that failed, while the action for ERR runs. In
+    /// `BASH_LINENO` it is that of each call there, so a function that writes
+    /// messages can name it from any depth.
+    pub failed_line: Option<usize>,
     /// The lines before the function that runs, which bash does not count for
     /// one that a command typed at a prompt calls.
     pub lines_before: usize,
@@ -549,7 +551,7 @@ impl Shell {
             source: name.clone(),
             name,
             line: 0,
-            fixed_line: None,
+            failed_line: None,
             lines_before: 0,
             typed_lines: 0,
             parameters,

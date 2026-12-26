@@ -37,21 +37,21 @@ pub mod errno;
 mod file_status;
 #[cfg(target_os = "linux")]
 pub use file_status::birth_time;
-pub mod acl;
 pub mod handlers;
 pub mod heap;
 pub mod hoard;
+#[cfg(feature = "measure")]
+pub mod measure;
 pub mod icmp;
 pub mod icmp6;
 pub mod klog;
 pub mod libcrypt;
 pub mod loopdev;
-#[cfg(feature = "measure")]
-pub mod measure;
 pub mod mounting;
 pub mod namespace;
 pub mod netcfg;
 pub mod nis;
+pub mod acl;
 pub mod persona;
 pub mod privilege;
 pub mod procctl;
@@ -99,8 +99,8 @@ pub mod udp;
 pub type Mode = os::abi::Mode;
 mod children;
 pub use children::{children, Child};
-mod conceal;
 pub mod front;
+mod conceal;
 pub use conceal::conceal;
 mod found;
 pub use found::{Found, Look};
@@ -113,22 +113,22 @@ mod residency;
 pub use residency::resident_pages;
 mod scratch;
 pub mod screen;
+pub mod storage;
 pub mod server;
 pub mod sha;
 pub mod shell;
 pub mod socket;
 mod started;
-pub mod storage;
 pub use started::started_by;
 mod stdio;
 #[cfg(target_os = "macos")]
 mod trust;
 #[cfg(target_os = "macos")]
 pub use trust::system_trusts;
-pub mod watch;
 #[cfg_attr(target_os = "freebsd", path = "xattr/freebsd.rs")]
 #[cfg_attr(target_os = "breenix", path = "xattr/breenix.rs")]
 pub mod xattr;
+pub mod watch;
 pub use scratch::ScratchFile;
 use std::io::{self, Write};
 use std::process::ExitCode;
@@ -355,7 +355,11 @@ fn flag_word(fd: i32, command: FlagWord, value: i32) -> io::Result<i32> {
 
 /// Set and clear status flags of an open file, such as O_APPEND. The result
 /// holds those it has afterward: a system may leave out one that it lacks.
-pub fn change_status(fd: std::os::fd::BorrowedFd<'_>, set: i32, clear: i32) -> io::Result<i32> {
+pub fn change_status(
+    fd: std::os::fd::BorrowedFd<'_>,
+    set: i32,
+    clear: i32,
+) -> io::Result<i32> {
     use std::os::fd::AsRawFd;
     let fd = fd.as_raw_fd();
     let flags = flag_word(fd, FlagWord::GetStatus, 0)?;
@@ -391,11 +395,7 @@ pub fn lock_memory() -> io::Result<()> {
 pub fn watchdog_ioctl(fd: std::os::fd::BorrowedFd<'_>, timeout: Option<i32>) -> io::Result<i32> {
     use std::os::fd::AsRawFd;
     let mut seconds = timeout.unwrap_or_default();
-    let request: u64 = if timeout.is_some() {
-        0xc0045706
-    } else {
-        0x80045705
-    };
+    let request: u64 = if timeout.is_some() { 0xc0045706 } else { 0x80045705 };
     #[cfg(target_os = "breenix")]
     {
         use libbreenix::syscall::{nr, raw};

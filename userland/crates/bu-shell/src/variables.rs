@@ -895,6 +895,7 @@ impl Shell {
     pub fn notice(&mut self, name: &[u8]) {
         match name {
             b"HISTSIZE" | b"HISTFILESIZE" => self.follow_history(name),
+            b"MAIL" | b"MAILPATH" if self.interactive => self.learn_mail(name),
             b"GLOBIGNORE" if self.bash && !self.option(Opt::Privileged) => {
                 self.ignored_names = self.value(name);
                 if self
@@ -962,6 +963,8 @@ impl Shell {
                     | b"HISTFILESIZE"
                     | b"GLOBIGNORE"
                     | b"BASH_COMPAT"
+                    | b"MAIL"
+                    | b"MAILPATH"
             );
             if !watched {
                 variable.export |= all;

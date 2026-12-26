@@ -74,6 +74,10 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `compgen -A binding` lists the commands that this editor has, and `compgen -A signal` the
   names that the C library gives to the real-time signals.
 - `compgen -A hostname` also completes `user@name`.
+- Mail that comes in the same second as the last look at the file is announced. The
+  reference compares whole seconds, and says nothing.
+- `shell-expand-line`, which is Alt with Ctrl-E, keeps the quotes that a word needs, so that the
+  line still means the same. The reference takes them out, and makes `rm a b` of `rm "a b"`.
 - A process that `disown` took off the list keeps its status for `wait`. The case
   `disown-status` shows it.
 - `jobs -x` finds the jobs of the shell inside `$( )`, and without job control it gives the

@@ -622,7 +622,7 @@ impl Shell {
                     continue;
                 }
                 let statuses = self.statuses.clone();
-                self.run_action(action, "trap")?;
+                self.run_action(action, "trap", 1)?;
                 self.statuses = statuses;
                 continue;
             }
@@ -674,7 +674,7 @@ impl Shell {
             };
             self.jobs.ends -= 1;
             let statuses = self.statuses.clone();
-            result = self.run_action(action, "trap");
+            result = self.run_action(action, "trap", 1);
             self.statuses = statuses;
             self.poll_jobs();
         }
@@ -734,18 +734,24 @@ impl Shell {
             return Ok(());
         };
         self.traps.busy.push(number);
-        let fixed = self.fixed_line.replace(self.line);
+        // The lines of the action go on from that of the command.
+        let before = std::mem::take(&mut self.lines_before);
+        let failed = self.failed_line;
+        if number == ERR {
+            self.failed_line = Some(self.line);
+        }
         let statuses = self.statuses.clone();
         let last_word = self.last_word.clone();
         let label = match number {
             ERR => "error trap",
             DEBUG => "debug trap",
-            _ => "trap",
+            _ => "return trap",
         };
-        let result = self.run_action(action, label);
+        let result = self.run_action(action, label, self.line);
         self.last_word = last_word;
         self.statuses = statuses;
-        self.fixed_line = fixed;
+        self.lines_before = before;
+        self.failed_line = failed;
         self.traps.busy.pop();
         result
     }
@@ -765,13 +771,12 @@ impl Shell {
         result
     }
 
-    fn run_action(&mut self, action: Bytes, label: &'static str) -> Flow {
+    /// Run an action, whose first line has a number.
+    fn run_action(&mut self, action: Bytes, label: &'static str, first: usize) -> Flow {
         let (status, line) = (self.status, self.line);
         let outer = self.trapped.replace((status, self.returns));
         // `set -e` also ends an action that interrupted a condition.
         let guarded = std::mem::take(&mut self.guarded);
-        // An error in an action for ERR or DEBUG has the line of the command.
-        let first = if label == "trap" { 1 } else { line };
         let result = self.run_inside(&mut Input::text(action, first), label);
         self.guarded = guarded;
         self.trapped = outer;

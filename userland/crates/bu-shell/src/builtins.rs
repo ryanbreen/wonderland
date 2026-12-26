@@ -675,7 +675,6 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let source = std::mem::replace(&mut shell.source, file.clone());
     let line = shell.line;
-    let fixed = shell.fixed_line.take();
     let before = std::mem::take(&mut shell.lines_before);
     if shell.bash {
         shell.calls.push(Call {
@@ -709,7 +708,6 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if shell.bash {
         shell.calls.pop();
     }
-    shell.fixed_line = fixed;
     shell.lines_before = before;
     shell.line = line;
     shell.source = source;

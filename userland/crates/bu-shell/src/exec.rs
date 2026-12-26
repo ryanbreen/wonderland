@@ -531,7 +531,7 @@ impl Shell {
             return Ok(());
         };
         let refused = self.announce(others)?;
-        self.line = self.counted(others[0].line);
+        self.line = self.line_of(others[0].line);
         let (reader, writer) = self.pipe()?;
         let end = reader.as_raw_fd();
         let mut job = self.new_job(pipeline.text.clone());
@@ -575,7 +575,7 @@ impl Shell {
     fn launch_pipeline(&mut self, pipeline: &Pipeline, foreground: bool) -> Flow<Job> {
         let commands = &pipeline.commands;
         let refused = self.announce(commands)?;
-        self.line = self.counted(commands[0].line);
+        self.line = self.line_of(commands[0].line);
         let text = pipeline.text.clone();
         let job = self.launch(commands.len(), text, foreground, &|shell, i| {
             // The words of a simple command there count as those of the shell.
@@ -586,7 +586,7 @@ impl Shell {
         // The trap for ERR shows the line of the last one.
         let counts = |command: &&Command| !matches!(command.kind, Kind::Brace(_));
         if let Some(last) = commands.iter().rfind(counts) {
-            self.line = self.counted(last.line);
+            self.line = self.line_of(last.line);
         }
         job
     }
@@ -985,6 +985,7 @@ impl Shell {
         if starts || tail && !self.stays() {
             self.traps.nest(self.bash);
             self.nested = true;
+            self.failed_line = None;
             self.subshells += 1;
             self.substitutes = false;
             self.jobs.nest(self.bash);
@@ -1007,6 +1008,7 @@ impl Shell {
                 shell.line = shell.line_of(command.line);
             }
             shell.nested = true;
+            shell.failed_line = None;
             shell.jobs.nest(shell.bash);
             shell.list(list, true)
         })?;
@@ -2067,16 +2069,11 @@ impl Shell {
     }
 
     /// `$LINENO` for a line of what the shell reads.
-    fn counted(&self, line: usize) -> usize {
+    fn line_of(&self, line: usize) -> usize {
         match self.lines_before {
             0 => line,
             before => line.saturating_sub(before).max(1),
         }
-    }
-
-    /// The same, inside the action of a trap as well.
-    fn line_of(&self, line: usize) -> usize {
-        self.fixed_line.unwrap_or_else(|| self.counted(line))
     }
 
     pub fn call(&mut self, function: &Function, mut words: Vec<Bytes>) -> Flow {
@@ -2094,11 +2091,10 @@ impl Shell {
             self.calls.push(Call {
                 name,
                 file: function.file.clone(),
-                line,
+                line: self.failed_line.unwrap_or(line),
             });
         }
         let counted = self.count_arguments(&words);
-        let fixed = self.fixed_line.take();
         let before = self.lines_before;
         self.lines_before = if self.bash && self.session && self.scripts.is_empty() {
             function.body.line.saturating_sub(1)
@@ -2120,7 +2116,7 @@ impl Shell {
         let (mut result, mut refused) = (Ok(()), false);
         if self.traps.pseudo {
             // The function itself is a command to DEBUG.
-            self.line = self.counted(function.body.line);
+            self.line = self.line_of(function.body.line);
             match self.debug_answer() {
                 Ok(0) => {}
                 Ok(answer) => {
@@ -2137,7 +2133,6 @@ impl Shell {
         if let Some(traps) = traps {
             self.bring_back_pseudo(traps);
         }
-        self.fixed_line = fixed;
         self.lines_before = before;
         if let Some(source) = source {
             self.source = source;
