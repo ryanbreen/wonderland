@@ -7,6 +7,7 @@ pub use lookup::full_name;
 
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
+use bu_sys::interface_addresses;
 use std::{
     ffi::OsStr,
     fs::File,
@@ -70,42 +71,6 @@ fn from_file(path: &OsStr, boot: bool) -> io::Result<Option<Vec<u8>>> {
     } else {
         Err(io::Error::other("empty hostname file"))
     }
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
-use bu_sys::interface_addresses;
-
-#[cfg(target_os = "breenix")]
-fn interface_addresses() -> io::Result<Vec<IpAddr>> {
-    use libbreenix::{
-        error::Error,
-        netdev::{self, InterfaceRequest},
-        types::Fd,
-    };
-    use std::{
-        net::{Ipv4Addr, UdpSocket},
-        os::fd::AsRawFd,
-    };
-
-    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
-    let fd = Fd::from_raw(socket.as_raw_fd() as u64);
-    let os_error = |Error::Os(errno)| io::Error::from_raw_os_error(errno as i32);
-    // SIOCGIFCONF lists every IPv4 alias. Leave a spare row beyond the
-    // kernel's MAX_ADDRESSES so a full buffer cannot silently truncate it.
-    let mut rows = [InterfaceRequest::new(""); 9];
-    let count = netdev::configured(fd, &mut rows).map_err(os_error)?;
-    if count >= rows.len() {
-        return Err(io::Error::other("incomplete interface list"));
-    }
-    let mut addresses = Vec::new();
-    for row in &mut rows[..count] {
-        let ip = row.ip();
-        netdev::interface(fd, netdev::SIOCGIFFLAGS, row).map_err(os_error)?;
-        if row.half() & (netdev::IFF_UP | netdev::IFF_LOOPBACK) == netdev::IFF_UP {
-            addresses.push(ip.into());
-        }
-    }
-    Ok(addresses)
 }
 
 /// The name of each address that has one, each ending with a space as Debian's do.

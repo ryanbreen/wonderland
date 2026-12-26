@@ -72,7 +72,7 @@ With no options, print the same node name as uname `-n`. If several queries are 
 
 ## Limits
 
-A new name may contain up to 64 bytes. Each dot-separated label must start and end with an ASCII letter or digit. Interior hyphens are allowed. The addresses that `-i` prints can differ from those of the interfaces, which `-I` prints. No other source of names is asked for `-A`: on macOS, a name known only to the local network's multicast DNS is not found. On Breenix, `-I` and `-A` list IPv4 addresses only. The `-y`, `--yp`, and `--nis` options are missing; use [nisdomainname(1)](nisdomainname.md).
+A new name may contain up to 64 bytes. Each dot-separated label must start and end with an ASCII letter or digit. Interior hyphens are allowed. The addresses that `-i` prints can differ from those of the interfaces, which `-I` prints. No other source of names is asked for `-A`: on macOS, a name known only to the local network's multicast DNS is not found. The `-y`, `--yp`, and `--nis` options are missing; use [nisdomainname(1)](nisdomainname.md).
 
 ## Related
 
