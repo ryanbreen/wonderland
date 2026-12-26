@@ -3552,6 +3552,7 @@ dependencies = [
  "bu-diag",
  "bu-opt",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -4294,6 +4295,7 @@ dependencies = [
  "bu-opt",
  "bu-proc",
  "bu-sys",
+ "bu-table",
  "bu-time",
 ]
 

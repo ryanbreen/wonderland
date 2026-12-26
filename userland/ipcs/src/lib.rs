@@ -485,17 +485,7 @@ fn date(zone: &bu_time::Zone, sec: u64, full: bool) -> String {
 }
 
 fn size(n: u64, human: bool) -> String {
-    if !human {
-        return n.to_string();
-    }
-    let mut amount = n as f64;
-    for unit in ["B", "K", "M", "G", "T", "P", "E"] {
-        if amount < 1024.0 {
-            return format!("{}{unit}", format!("{amount:.1}").trim_end_matches(".0"));
-        }
-        amount /= 1024.0;
-    }
-    n.to_string()
+    if human { bu_table::size(n) } else { n.to_string() }
 }
 
 /// The size of so many pages, or the largest that fits in a word. The usual

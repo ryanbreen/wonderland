@@ -2,9 +2,28 @@
 
 # fincore
 
-Report how many pages of each file are in memory.
+Report how much of each file is in memory.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [3 test cases](../../userland/fincore/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 3 of its [7 test cases](../../userland/fincore/suite).
+
+> [!NOTE]
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Columns](#columns) · [Exit status](#exit-status) · [Related](#related)
+
+## Examples
+
+See whether a database is in memory.
+
+```sh
+fincore /var/lib/app/data.db
+```
+
+Show how much of a log is still to be written.
+
+```sh
+fincore -o +DIRTY /var/log/syslog
+```
 
 ## Usage
 
@@ -12,20 +31,70 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [3 
 fincore [OPTION]... FILE...
 ```
 
-Query file mappings with mincore. RES includes the entire final resident page, even if the file ends partway through it. SIZE is the logical file size. Residency can change while the command is running.
+Linux keeps the contents of files in memory, in pages, so that it does not read them again. fincore shows how much of each FILE is there. It does not read the files, and what it shows can change at any time.
+
+A folder, a device, and anything else but a regular file has no such pages, and is passed over. The last page counts as a whole one, so that RES can be more than SIZE.
 
 ## Options
 
+- **`-J`**, **`--json`**\
+  Write JSON. It leaves out no column name, and `-r` has no effect on it.
+
 - **`-b`**, **`--bytes`**\
-  Print exact byte counts.
+  Write exact sizes, in bytes, and not with a unit such as 4.8M.
 
 - **`-n`**, **`--noheadings`**\
-  Leave out column names.
+  Leave out the column names.
 
 - **`-o`**, **`--output LIST`**\
-  Select RES, PAGES, SIZE, or FILE in comma-separated order.
+  Show the columns that LIST names, with a comma between them. With a + before them, show them after the usual ones, which are RES, PAGES, SIZE, and FILE.
+
+- **`--output-all`**\
+  Show every column.
 
 - **`-r`**, **`--raw`**\
-  Separate values with one space.
+  Separate the values with one space, and write a space in a name as \\x20.
+
+- **`-h`**, **`--help`**\
+  Show a summary.
+
+- **`-V`**, **`--version`**\
+  Show the release.
+
+## Limits
+
+The counts come from cachestat(2), which Linux has since 6.5. It answers only a user who owns the file or may write to it. For any other user, a message says so, and mincore(2) gives RES and PAGES alone. The rest are then empty, or null in JSON. The original shows WRITEBACK as zero then. macOS, FreeBSD, and Breenix have only mincore(2).
+
+cachestat(2) counts no pages for a file on an overlay file system, such as the one of a container, so the counts are zero there, as with the original.
+
+In JSON the original writes the sizes of DIRTY, WRITEBACK, EVICTED, and `RECENTLY_EVICTED` without quotation marks, which no JSON reader takes. Here they are strings.
+
+## Columns
+
+- **`PAGES`**, **`RES`**\
+  What is in memory, as a count of pages and as a size.
+
+- **`SIZE`**, **`FILE`**\
+  The size of the file, and its name.
+
+- **`DIRTY_PAGES`**, **`DIRTY`**\
+  What is changed in memory and is not yet written to the disk.
+
+- **`WRITEBACK_PAGES`**, **`WRITEBACK`**\
+  What is being written to the disk now.
+
+- **`EVICTED_PAGES`**, **`EVICTED`**\
+  What was in memory and had to leave it.
+
+- **`RECENTLY_EVICTED_PAGES`**, **`RECENTLY_EVICTED`**\
+  What left it so recently that it would still be there with a little more memory.
+
+## Exit status
+
+1 if a file could not be opened, and for a wrong option. The other files are shown all the same.
+
+## Related
+
+[free(1)](free.md), [sync(1)](sync.md)
 
 [Manual page](../../userland/man/pages/man1/fincore.1) · [All commands](README.md)

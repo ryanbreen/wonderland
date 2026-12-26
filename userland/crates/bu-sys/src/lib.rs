@@ -110,7 +110,7 @@ pub use mode::mode_string;
 pub use types::*;
 mod pager;
 mod residency;
-pub use residency::resident_pages;
+pub use residency::{cached_pages, page_size, resident_pages, CachedPages};
 mod scratch;
 pub mod screen;
 pub mod storage;

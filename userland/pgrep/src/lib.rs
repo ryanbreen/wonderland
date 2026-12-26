@@ -14,7 +14,11 @@ use bu_opt::{
 };
 use bu_proc::{Proc, Stat};
 use bu_regex::{Options, Regex};
-use bu_sys::{process::kill, signal::*};
+use bu_sys::{
+    process::kill,
+    procctl::{wait_exits, Watch},
+    signal::*,
+};
 use std::{
     collections::BTreeSet,
     ffi::{OsStr, OsString},
@@ -145,7 +149,22 @@ fn others(proc: &Proc, group: i32, me: u32) -> io::Result<bool> {
     Ok(!rest.is_empty())
 }
 
+/// When a process that is still there started. pidwait does not wait for its parent to collect
+/// it, as killall does.
+fn lasting(proc: &Proc, pid: u32, pidwait: bool) -> io::Result<Option<i128>> {
+    match proc.stat(pid) {
+        Ok(row) if pidwait && !alive(proc, &row) => Ok(None),
+        Ok(row) => Ok(Some(start(&row))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 fn wait_for(proc: &Proc, targets: Vec<(i32, i128)>, pidwait: bool) -> io::Result<()> {
+    // pidwait learns of an end at once, where the system tells of it. Each watch takes a
+    // descriptor, so there are not many.
+    let watch = |&(pid, _): &(i32, i128)| pidwait.then(|| Watch::open(pid).ok()).flatten();
+    let mut watches: Vec<Watch> = targets.iter().take(200).filter_map(watch).collect();
     wait::wait(
         targets,
         |pid| {
@@ -158,14 +177,21 @@ fn wait_for(proc: &Proc, targets: Vec<(i32, i128)>, pidwait: bool) -> io::Result
                 }
                 _ => (),
             }
-            match proc.stat(pid as u32) {
-                Ok(row) if pidwait && row.state == b'Z' => Ok(None),
-                Ok(row) => Ok(Some(start(&row))),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-                Err(e) => Err(e),
+            lasting(proc, pid as u32, pidwait)
+        },
+        || {
+            if watches.is_empty() {
+                return wait_tick();
+            }
+            let open: Vec<_> = watches.iter().collect();
+            match wait_exits(&open, Some(Duration::from_secs(1))) {
+                Ok(over) => {
+                    let mut at = 0..;
+                    watches.retain(|_| at.next().is_some_and(|i| !over.contains(&i)));
+                }
+                Err(_) => watches.clear(),
             }
         },
-        wait_tick,
     ) // killall(1), --wait
 }
 

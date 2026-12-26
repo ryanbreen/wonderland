@@ -100,6 +100,7 @@ pub(crate) mod shared {
     pub const LANDLOCK_CREATE_RULESET: usize = 444;
     pub const LANDLOCK_ADD_RULE: usize = 445;
     pub const LANDLOCK_RESTRICT_SELF: usize = 446;
+    pub const CACHESTAT: usize = 451;
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
     pub const FCHMODAT2: usize = 452;
 }

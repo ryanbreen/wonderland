@@ -175,6 +175,16 @@ pub fn width(text: &[u8]) -> usize {
     units(text).map(|(c, _)| wcwidth(c).max(0) as usize).sum()
 }
 
+/// A size in the largest unit that leaves a whole part, to the nearest tenth.
+pub fn size(bytes: u64) -> String {
+    let (mut value, mut unit) = (bytes as f64, 0);
+    while value >= 1024. {
+        value /= 1024.;
+        unit += 1;
+    }
+    format!("{}{}", (value * 10.).round() / 10., b"BKMGTPE"[unit] as char)
+}
+
 impl Table {
     /// The rows in the order to print, and the width of the lines that join
     /// groups. A tree too deep to draw, or one with a cycle, prints as a list.
@@ -618,6 +628,13 @@ mod tests {
         assert_eq!(at(36), "a            b           3\nlongest name kind of row a long cell\n");
         assert_eq!(at(30), "a         b        3\nlongest name\n          kind of  a long cell\n");
         assert_eq!(at(1), "a    b    3\nlongest name\n     kind a long cell\n");
+    }
+
+    /// As fincore of util-linux 2.41.5 shows files of these sizes.
+    #[test]
+    fn a_size_is_rounded_to_a_tenth() {
+        let sizes = [0, 1023, 1024, 1280, 1048524, 1048575, 5000000, u64::MAX];
+        assert_eq!(sizes.map(size), ["0B", "1023B", "1K", "1.3K", "1023.9K", "1024K", "4.8M", "16E"]);
     }
 
     #[test]

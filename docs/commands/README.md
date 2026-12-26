@@ -405,7 +405,7 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`fadvise`](fadvise.md): Advise the kernel about file access
 - [`fallocate`](fallocate.md): Reserve file space or discard data in a range
 - [`fdisk`](fdisk.md): Show or edit the partition table of a disk
-- [`fincore`](fincore.md): Report how many pages of each file are in memory
+- [`fincore`](fincore.md): Report how much of each file is in memory
 - [`findfs`](findfs.md): Locate a filesystem by label or UUID
 - [`findmnt`](findmnt.md): Query the mount tree
 - [`flock`](flock.md): Run a command while holding a file lock
@@ -422,9 +422,9 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`hwclock`](hwclock.md): Read and set the hardware clock
 - [`i386`](setarch.md): Run a program with another execution domain or personality flags
 - [`ionice`](ionice.md): Read or assign I/O priority
-- [`ipcmk`](ipcmk.md): Create interprocess communication objects
-- [`ipcrm`](ipcrm.md): Remove System V shared memory, queues or semaphore sets
-- [`ipcs`](ipcs.md): Inspect System V interprocess communication objects
+- [`ipcmk`](ipcmk.md): Make objects that processes use to communicate
+- [`ipcrm`](ipcrm.md): Remove objects that processes use to communicate
+- [`ipcs`](ipcs.md): List the System V objects that processes use to communicate
 - [`irqtop`](irqtop.md): Watch interrupt counters
 - [`isosize`](isosize.md): Measure an ISO 9660 volume
 - [`last`](last.md): List past sessions
