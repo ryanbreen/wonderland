@@ -8,9 +8,9 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 - **594 commands.** 592 stand in for programs from 89 existing packages. The other two are
   a new POSIX shell, and a player of tones that we made just for Breenix.
   [Every one is listed below](#every-command).
-- **801,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **806,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 15,000 test cases.** For more than 13,900 of them, the expected output was
+- **More than 15,100 test cases.** For more than 13,900 of them, the expected output was
   recorded by running the real tool.
 
 There's no release yet, and [plenty is unfinished](#status).
@@ -194,8 +194,8 @@ their own right:
   recovery of edits that were never saved. It has windows, tab pages, and undo branches,
   completes words, lines, and file names, indents C code, jumps to files, declarations, and
   tags, and types digraphs. It keeps the line ends of files from Windows, asks before it
-  opens a file that another `vi` has open, and reads the settings and key mappings in your
-  vimrc.
+  opens a file that another `vi` has open, or writes over one that another program has
+  changed, and reads the settings and key mappings in your vimrc.
 - **`less`** shows only the lines that match a pattern, runs shell commands and your editor,
   keeps a history, and reads your own key bindings.
 - **`top`** has the original's fields, colors, filters, and four windows, and each of the
@@ -255,7 +255,7 @@ their own right:
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. They set French, German, Japanese, and some other pages by the
   rules of their language. `man` also reads compressed pages, and old pages in the character
-  set that their language had before UTF-8. 599 manual pages come with the commands.
+  set that their language had before UTF-8. 600 manual pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
   **`unzip`** opens encrypted archives, AES included, and archives in several parts.
@@ -300,7 +300,7 @@ stand:
   6 with no original yet. The last two are `psh` and `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
 - **Options.** We've [listed 8,909 options and modes](tools/breplay/options.tsv), and
-  5,440 of them (61.1%) are used in at least one test. For the ones people use every day,
+  5,451 of them (61.2%) are used in at least one test. For the ones people use every day,
   it's 91%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.

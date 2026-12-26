@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 76 of its [82 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 76 of its [81 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > **What's missing:** Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. [Limits](#limits) has more.
