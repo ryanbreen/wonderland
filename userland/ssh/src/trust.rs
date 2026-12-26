@@ -371,13 +371,13 @@ fn flaw(plan: &Plan, book: &Book, certificate: &Certificate) -> Option<&'static 
     // One without names is for every host.
     let listed = certificate.principals.is_empty() || certificate.names(book.bare.as_bytes());
     Some(match signed {
-        None => "its signature is wrong",
-        Some(false) => "its signature is of a kind that is not allowed",
-        _ if !certificate.host => "not a host certificate",
-        _ if now < certificate.after => "not yet valid",
-        _ if now >= certificate.before => "expired",
-        _ if !certificate.limits.is_empty() => "it has limits that are not known",
-        _ if !listed => "name is not a listed principal",
+        None => "Certificate invalid: its signature is wrong",
+        Some(false) => "Certificate signed with disallowed algorithm",
+        _ if !certificate.host => "Certificate invalid: not a host certificate",
+        _ if now < certificate.after => "Certificate invalid: not yet valid",
+        _ if now >= certificate.before => "Certificate invalid: expired",
+        _ if !certificate.limits.is_empty() => "Certificate contains unsupported critical options",
+        _ if !listed => "Certificate invalid: name is not a listed principal",
         _ => return None,
     })
 }
@@ -451,7 +451,7 @@ pub fn check(plan: &Plan, book: &Book, peer: &Peer, key: &[u8]) -> Result<Truste
                 }
                 None => {}
                 Some(why) => {
-                    log::error(&format!("Certificate invalid: {why}"));
+                    log::error(why);
                     if !loose {
                         return Err(failed());
                     }

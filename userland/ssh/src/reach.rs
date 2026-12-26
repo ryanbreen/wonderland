@@ -37,6 +37,14 @@ pub struct Peer {
     carrier: Option<Child>,
 }
 impl Peer {
+    /// One that nothing is known about.
+    #[cfg(test)]
+    pub fn unknown() -> Self {
+        Self {
+            address: None,
+            carrier: None,
+        }
+    }
     /// `ADDRESS port NUMBER`.
     pub fn name(&self) -> String {
         match self.address {

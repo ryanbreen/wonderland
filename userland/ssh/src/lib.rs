@@ -15,6 +15,8 @@ mod place;
 mod reach;
 mod show;
 mod terminal;
+#[cfg(test)]
+mod tests;
 mod tokens;
 mod trust;
 
