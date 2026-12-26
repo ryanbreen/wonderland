@@ -191,11 +191,27 @@ pub fn reset_on_close(fd: BorrowedFd<'_>) -> io::Result<()> {
     set_bytes(fd, level, option, linger.as_flattened())
 }
 
-/// Set an option by its numbers, which the caller takes from the system's own
-/// headers, to a value of any length.
+/// The options whose value can be longer than four bytes and holds no address: IP_OPTIONS,
+/// SO_LINGER, and SO_BINDTODEVICE of ip(7) and socket(7), and the first two of ip(4) and
+/// setsockopt(2) on FreeBSD and macOS.
+const PLAIN: &[(i32, i32)] = if cfg!(any(target_os = "linux", target_os = "breenix")) {
+    &[(0, 4), (1, 13), (1, 25)]
+} else {
+    &[(0, 1), (0xffff, 0x80)]
+};
+/// An address does not fit in four bytes on any system that this crate knows.
+const SHORT: usize = 4;
+const _: () = assert!(SHORT < size_of::<usize>());
+
+/// Set an option by its numbers, which the caller takes from the system's own headers. The value
+/// has at most four bytes, unless the option is in `PLAIN`: the kernel follows an address in the
+/// value of some others, such as SO_ATTACH_FILTER of Linux, wherever it leads.
 pub fn set_bytes(fd: BorrowedFd<'_>, level: i32, option: i32, value: &[u8]) -> io::Result<()> {
-    let len = u32::try_from(value.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
-    // SAFETY: [A4 I15] the kernel reads the live value, within the length given.
+    let is_known = value.len() <= SHORT || PLAIN.contains(&(level, option));
+    let len = u32::try_from(value.len()).ok().filter(|_| is_known);
+    let len = len.ok_or(io::ErrorKind::InvalidInput)?;
+    // SAFETY: [A4 I15] the kernel reads the live value, within the length given, and by the check
+    // above the value holds no address.
     checked(unsafe { setsockopt(fd.as_raw_fd(), level, option, value.as_ptr().cast(), len) })
 }
 

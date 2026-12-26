@@ -316,7 +316,9 @@ fn shielded_child() -> io::Result<()> {
 fn shared_descriptor() -> io::Result<()> {
     use std::io::Read;
     let (mut reader, writer) = io::pipe()?;
-    let script = format!("echo shared >&{}", writer.as_raw_fd());
+    // Debian's sh takes one digit after >&, and the number has two while other tests have files open.
+    let place = if cfg!(target_os = "linux") { "/dev/fd/" } else { "&" };
+    let script = format!("echo shared >{place}{}", writer.as_raw_fd());
     let shell = || {
         let mut shell = Command::new("/bin/sh");
         shell

@@ -464,6 +464,16 @@ mod tests {
     #[test]
     fn a_program_that_runs_alone_starts_no_other() {
         use crate::shell::{fork, wait, Fork};
+        // Only a process with one thread may fork, so this test runs itself again as one.
+        const ALONE: &str = "--test-threads=1";
+        if !std::env::args().any(|arg| arg == ALONE) {
+            let name = "privilege::tests::a_program_that_runs_alone_starts_no_other";
+            let mut again = Command::new(std::env::current_exe().unwrap());
+            let result = again.args([name, "--exact", ALONE]).output().unwrap();
+            let text = String::from_utf8_lossy(&result.stdout);
+            assert!(result.status.success() && text.contains("1 passed"), "{text}");
+            return;
+        }
         let status = |script: &str| {
             let words = ["sh", "-c", script].map(OsStr::new);
             match fork().unwrap() {

@@ -5,6 +5,12 @@
 # at its end, `strs` a list of them with a null pointer at its end, `in T` what is only read,
 # `out T` what is written, `io T` both, and `ptr` an address that another call here gave. A `?`
 # means that it may be null. The page or the header that says so is in brackets.
+#
+# What a call writes besides is not repeated for each: errno(3) of the calling thread, what the C
+# library keeps for itself, and what the handler of a signal writes that comes meanwhile.
+#
+# An invariant with `callers` rests on whoever calls a function that the compiler takes for safe.
+# The check compares its `breakers` with the files whose code has that pattern. I21 is withdrawn.
 
 [A1]  # sig
 say = "Each C function and record that bu-sys declares has the types, sizes, and offsets that the system's headers give it, and a constant has the value of the header's constant of that name."
@@ -15,11 +21,11 @@ from = "the headers that tests/unsafe_headers_test.py names"
 backed = "tested: tests/unsafe_headers_test.py"
 
 [A2]  # num
-say = "A call whose arguments are only numbers, or null, changes no byte of the memory of the process that makes it."
+say = "A call whose arguments are only numbers, or null, writes only to errno and to what the C library keeps for itself, and a program has a reference to neither. When a signal comes meanwhile, its handler answers for what it writes."
 on.breenix = "P2"
 [A2.on.posix]
 covers = ["macos", "linux", "freebsd"]
-from = "the page of each call, DESCRIPTION and RETURN VALUE"
+from = "the page of each call, DESCRIPTION and RETURN VALUE; errno(3); sigaction(2)"
 backed = "argued"
 calls = [
     "fchdir(fd: int) -> 0 | -1 errno  [fchdir(2)]",
@@ -56,7 +62,7 @@ calls = [
     "msgget(key: int, flags: int) -> id | -1 errno  [msgget(2)]",
 ]
 [A2.on.macos]
-from = "the page of each call, DESCRIPTION and RETURN VALUE"
+from = "the page of each call, DESCRIPTION and RETURN VALUE; errno(3); sigaction(2)"
 backed = "argued"
 calls = [
     "fchflags(fd: int, flags: int) -> 0 | -1 errno  [chflags(2)]",
@@ -72,7 +78,7 @@ calls = [
     "ioctl(fd: int, DKIOCSYNCHRONIZECACHE) -> 0 | -1 errno  [sys/disk.h]",
 ]
 [A2.on.linux]
-from = "the page of each call, DESCRIPTION and RETURN VALUE"
+from = "the page of each call, DESCRIPTION and RETURN VALUE; errno(3); sigaction(2)"
 backed = "argued"
 calls = [
     "__libc_current_sigrtmax() -> int  [sigrtmax(3)]",
@@ -101,7 +107,7 @@ calls = [
     "clone(CLONE_NEWUSER | CLONE_NEWNS | SIGCHLD, null, null, null, null) -> pid | 0 in the child | -1 errno  [clone(2)]",
 ]
 [A2.on.freebsd]
-from = "the page of each call, DESCRIPTION and RETURN VALUE"
+from = "the page of each call, DESCRIPTION and RETURN VALUE; errno(3); sigaction(2)"
 backed = "argued"
 calls = [
     "pthread_getthreadid_np() -> int  [pthread_getthreadid_np(3)]",
@@ -565,10 +571,10 @@ backed = { macos = "tested: guard::records", linux = "tested: guard::records", f
 calls = ["uname(record: out utsname) -> 0 | -1 errno  [uname(3)]"]
 
 [A14]  # account
-say = "A lookup of an account writes one record and at most the buffer's length, and every string of a record that it found lies in that buffer."
+say = "A lookup of an account writes one record and at most the buffer's length. Every string of a record that it found is null or ends in a NUL, and lies in that buffer. So does a group's list of members: it is null, or an array of pointers to such strings that ends in a null pointer."
 [A14.on.posix]
 covers = ["macos", "linux", "freebsd"]
-from = "the page of each call, DESCRIPTION and RETURN VALUE"
+from = "the page of each call, DESCRIPTION and RETURN VALUE; POSIX.1-2024 XBD grp.h, gr_mem"
 backed = { macos = "tested: guard::accounts", linux = "tested: guard::accounts", freebsd = "argued" }
 calls = [
     "getpwnam_r(name: str, record: out passwd, text: out [u8; n], n: int, result: out ptr) -> 0 | an error number; gives ptr into text  [getpwnam(3)]",
@@ -578,10 +584,10 @@ calls = [
 ]
 
 [A15]  # cursor
-say = "The record that getpwent or getgrent gives, with its strings, stays unchanged until the next call of the same family in the process."
+say = "The record that getpwent or getgrent gives, with its strings and a group's list of members, stays unchanged until the next call of its family: that of getpwent, getpwnam, and getpwuid, or that of getgrent, getgrnam, and getgrgid. On macOS only a call on the same thread counts. The list and the strings end as those of A14 do."
 [A15.on.posix]
-covers = ["macos", "linux", "freebsd"]
-from = "getpwent(3) and getgrent(3); POSIX.1-2024 XSH getpwent and getgrent, APPLICATION USAGE"
+covers = ["linux", "freebsd"]
+from = "getpwent(3) and getgrent(3), RETURN VALUE or BUGS; POSIX.1-2024 XSH getpwent and getgrent, RETURN VALUE; POSIX.1-2024 XBD grp.h, gr_mem"
 backed = "argued"
 calls = [
     "setpwent() -> none  [getpwent(3)]",
@@ -591,6 +597,18 @@ calls = [
     "getgrent() -> ptr | null; gives static until next getgrent  [getgrent(3)]",
     "endgrent() -> none  [getgrent(3)]",
 ]
+[A15.on.macos]
+from = "getpwent(3) and getgrent(3), DESCRIPTION and BUGS; POSIX.1-2024 XBD grp.h, gr_mem"
+backed = "argued"
+calls = [
+    "setpwent() -> none  [getpwent(3)]",
+    "getpwent() -> ptr | null; gives static until next getpwent  [getpwent(3)]",
+    "endpwent() -> none  [getpwent(3)]",
+    "setgrent() -> none  [getgrent(3)]",
+    "getgrent() -> ptr | null; gives static until next getgrent  [getgrent(3)]",
+    "endgrent() -> none  [getgrent(3)]",
+]
+
 
 [A16]  # logins
 say = "The record that getutxent gives stays unchanged until the next call of its family in the process, and getlastlogx writes one record."
@@ -609,19 +627,13 @@ backed = "argued"
 calls = ["getlastlogx(uid: int, record: out lastlogx) -> record | null  [endutxent(3)]"]
 
 [A17]  # mounts
-say = "The list of mounted volumes has as many records as the call returns, and stays until the next call on FreeBSD, and until free on macOS."
-[A17.on.macos]
-from = "getmntinfo(3), DESCRIPTION"
-backed = "argued"
+say = "getfsstat writes whole records, no more than its size has room for, and returns how many it wrote. Without a buffer it writes nothing and returns how many there are."
+[A17.on.posix]
+covers = ["macos", "freebsd"]
+from = "getfsstat(2), DESCRIPTION and RETURN VALUES"
+backed = { macos = "tested: guard::volumes", freebsd = "argued" }
 calls = [
-    "getmntinfo_r_np(list: out ptr to [statfs; result], mode: int) -> count | 0 errno; gives ptr free with free  [getmntinfo(3)]",
-    "free(block: ptr) -> none  [free(3)]",
-]
-[A17.on.freebsd]
-from = "getmntinfo(3), DESCRIPTION and BUGS"
-backed = "argued"
-calls = [
-    "getmntinfo(list: out ptr to [statfs; result], mode: int) -> count | 0 errno; gives static until next getmntinfo  [getmntinfo(3)]",
+    "getfsstat(records: out? [statfs; n], size: int, mode: int) -> count | -1 errno  [getfsstat(2)]",
 ]
 
 [A18]  # list
@@ -695,9 +707,9 @@ calls = [
 ]
 
 [A23]  # security
-say = "The functions of Security and CoreFoundation keep the Create Rule: what a Create or Copy function gives is live until CFRelease, and any thread may use it."
+say = "The functions of Security and CoreFoundation keep the Create Rule: what a Create or Copy function gives is live until CFRelease. Any thread may call them, and may use an object that no thread changes at the same time. Whoever shares an object that changes needs a lock."
 [A23.on.macos]
-from = "Memory Management Programming Guide for Core Foundation, Ownership Policy; the headers of both frameworks"
+from = "Memory Management Programming Guide for Core Foundation, Ownership Policy; Threading Programming Guide, Thread Safety Summary, Core Foundation; the headers of both frameworks"
 backed = "argued"
 
 [A24]  # mach
@@ -1072,8 +1084,8 @@ kept = ["libs/libbreenix-libc/src/lib.rs", "libs/libbreenix-libc/include"]
 backed = "tested: tests/unsafe_headers_test.py, for what its headers have"
 
 [P2]  # num
-say = "A system call whose arguments are only numbers, or null, changes no byte of the memory of the process that makes it."
-kept = ["kernel/src/syscall/userptr.rs::write_user_bytes"]
+say = "A system call whose arguments are only numbers, or null, writes nothing to the memory of the process that makes it, but the frame of a handler when a signal comes."
+kept = ["kernel/src/syscall/userptr.rs::write_user_bytes", "kernel/src/signal/delivery.rs"]
 backed = "argued"
 
 [P3]  # in
@@ -1190,11 +1202,11 @@ breakers = ["types.rs", "os/signals.rs", "os/posix/notifications.rs"]
 backed = "argued"
 
 [I7]  # early
-say = "The program has no second thread when it calls `conceal`, so nobody reads the arguments while they change."
-owner = "callers of conceal.rs::conceal"
+say = "`show` changes the arguments on macOS only while the process has one thread, so nobody reads them meanwhile."
+owner = "conceal.rs"
 state = ["the arguments of the process"]
-breakers = ["userland/curl/src/options.rs"]
-backed = "argued"
+breakers = ["conceal.rs::show"]
+backed = "tested: conceal::main"
 
 [I8]  # ready
 say = "A value that shows a feature exists only where the processor was asked for that feature."
@@ -1246,23 +1258,17 @@ breakers = ["procinfo/macos.rs", "procinfo/breenix.rs", "procinfo/freebsd.rs"]
 backed = "argued"
 
 [I15]  # options
-say = "No caller names a socket option whose value holds an address."
-owner = "callers of socket.rs::set_bytes"
-state = ["option"]
-breakers = [
-    "icmp.rs",
-    "icmp6.rs",
-    "udp.rs",
-    "netcfg/linux.rs",
-    "userland/socat/src/socket.rs",
-    "userland/crates/bu-inet/src/echo/session.rs",
-]
-backed = "argued"
+say = "A value that `set_bytes` gives to the kernel holds no address: it has at most four bytes, or belongs to an option in PLAIN."
+owner = "socket.rs"
+state = ["PLAIN"]
+breakers = ["socket.rs::PLAIN", "socket.rs::set_bytes"]
+backed = "argued from ip(7) and socket(7), or ip(4) and setsockopt(2), for the options in PLAIN; guard::options shows that others are refused"
 
 [I16]  # gone
-say = "No open file, socket, or directory of the process is used after `close_from` has closed its descriptor."
+say = "After a program has called `close_from`, it uses no open file, socket, or directory whose descriptor that closed, and drops none once another file has the number."
 owner = "callers of accounts/session.rs::close_from"
 state = ["the descriptors from lowest up"]
+callers = '(?<!fn )(?<![.\w])close_from\('
 breakers = [
     "userland/crates/bu-holds/src/patience.rs",
     "userland/crates/bu-shell/src/redirect.rs",
@@ -1278,32 +1284,57 @@ breakers = [
 backed = "argued"
 
 [I17]  # standard
-say = "The number that a caller gives to `close` or `replace` belongs to no value that closes it, or is one of the three standard ones."
-owner = "callers of shell.rs::replace"
+say = "The number that a program gives to `close` belongs to no value that uses it or closes it afterwards. The one that `replace` changes belongs to none either, or is a standard one, or its owner asked for the change."
+owner = "callers of shell.rs::close and shell.rs::replace"
 state = ["the descriptors by their numbers"]
+callers = '\b(?:sys|shell)::(?:close|replace)\b|\bshell::\{[^}]*\b(?:close|replace)\b'
 breakers = [
-    "shell.rs::close",
-    "shell.rs::replace",
+    "os/posix.rs::redirect",
+    "userland/crates/bu-shell/src/bash.rs",
+    "userland/crates/bu-shell/src/exec.rs",
+    "userland/crates/bu-shell/src/redirect.rs",
+    "userland/crates/bu-shell/src/script.rs",
     "userland/crates/bu-shell/src/shell.rs",
-    "userland/crates/bu-login/src/launch.rs",
-    "userland/crates/bu-login/src/job.rs",
-    "userland/sudo/src/lib.rs",
-    "userland/socat/src/lib.rs",
+    "handlers.rs",
+    "stdio.rs",
+    "userland/lsfd/src/waits.rs",
+    "userland/socat/src/channel.rs",
+    "userland/socat/src/program.rs",
 ]
 backed = "argued"
 
 [I18]  # alone
-say = "A process that calls `fork` has one thread, or its child only makes async-signal-safe calls until it calls exec or ends."
+say = "A program that calls `fork` has one thread, or its child only makes calls that are async-signal-safe until it calls exec or ends. In the tests of bu-sys the harness has a second thread, which only waits."
 owner = "callers of shell.rs::fork"
 state = ["the threads of the process"]
+callers = '\b(?:sys|shell)::fork\b|\bshell::\{[^}]*\bfork\b'
 breakers = [
-    "userland/crates/bu-shell/src/shell.rs",
+    "userland/crates/bu-holds/src/patience.rs",
+    "userland/crates/bu-login/src/job.rs",
     "userland/crates/bu-login/src/launch.rs",
     "userland/crates/bu-shadow/src/cleanup.rs",
+    "userland/crates/bu-shadow/src/commands/porttime.rs",
+    "userland/crates/bu-shell/src/jobs.rs",
+    "privilege.rs",
     "userland/ftpd/src/login.rs",
-    "userland/sudo/src/lib.rs",
+    "userland/logsave/src/lib.rs",
+    "userland/lsfd/src/waits.rs",
+    "userland/nsenter/src/lib.rs",
     "userland/socat/src/lib.rs",
+    "userland/socat/src/program.rs",
+    "userland/sshd/src/command.rs",
+    "userland/sshd/src/forward.rs",
+    "userland/sshd/src/server.rs",
     "userland/sshd/src/session.rs",
+    "userland/start-stop-daemon/src/start.rs",
+    "userland/sudo/src/askpass.rs",
+    "userland/sudo/src/lib.rs",
+    "userland/sudo/src/notice.rs",
+    "userland/sudo/src/wait.rs",
+    "userland/unshare/src/lib.rs",
+    "userland/updatedb/src/scan.rs",
+    "userland/watchdog/src/lib.rs",
+    "userland/wget/src/lib.rs",
 ]
 backed = "argued"
 
@@ -1315,21 +1346,14 @@ breakers = ["os/posix.rs::system_log"]
 backed = "tested: the_library_never_holds_a_freed_tag"
 
 [I20]  # listing
-say = "One thread at a time goes through the accounts with getpwent or getgrent, and copies each record before the next call."
+say = "While `LISTING` is held, nobody else in the process calls a function of the family of getpwent or getgrent, and each record is copied before the next call. bu-sys calls no other function of the two: this check refuses a C function that no claim has."
 owner = "os/posix/identity.rs"
 state = ["LISTING"]
 breakers = ["os/posix/identity.rs::all_users", "os/posix/identity.rs::all_groups"]
 backed = "argued"
 
-[I21]  # mountlock
-say = "One thread at a time reads the list of mounted volumes, and copies it before it lets go of the lock."
-owner = "os/posix/filesystem.rs"
-state = ["LOCK"]
-breakers = ["os/posix/filesystem.rs"]
-backed = "argued"
-
 [I22]  # logged
-say = "One thread at a time goes through the login records, and copies each one before the next call."
+say = "While `LOCK` is held, nobody else in the process calls a function of the family of getutxent, and each record is copied before the next call. bu-sys calls that family nowhere else."
 owner = "utmpx.rs"
 state = ["LOCK"]
 breakers = ["utmpx.rs"]

@@ -30,6 +30,12 @@ Each claim is backed in one of three ways:
   does;
 - **argued**: somebody read the document and our code, and nothing more.
 
+A call can also write to memory that none of its arguments names: `errno`, what the C library
+keeps for itself, and what a signal's handler writes, because a signal can come during any call.
+The claims do not repeat that for each call. Rust gives a program no reference to `errno` or to
+the C library's own memory. A handler of ours is safe Rust that writes atomic numbers, or its
+unsafe code names its own claims.
+
 A use counts by its weakest claim. One that compiles for four systems counts four times,
 because a call can keep its word on one system and break it on another. A test on one system
 says nothing about the others.
@@ -38,6 +44,14 @@ says nothing about the others.
 
 - Nobody has shown that this code is safe. A tag shows that the bookkeeping is complete. It
   does not show that the claim is true, or that it is the right one.
+- Four public functions are safe to the compiler, and ask something of their callers all the
+  same: `fork`, `replace`, and `close` in `shell.rs`, and `close_from` in `accounts/session.rs`.
+  The other crates may not write `unsafe`, so these cannot be `unsafe fn`. A program that breaks
+  their rules compiles, closes a file that another part of it still uses, or goes on after a
+  `fork` with a lock that nobody will release. In Rust's own terms, that makes this interface
+  unsound. The rules are claims I16, I17, and I18, about the programs in this repository and no
+  others. The check keeps the lists of callers complete, and somebody read each caller. No test
+  or type keeps the rules.
 - Most uses rest on at least one claim that is only argued. For most calls, that is the manual:
   we did not read the source of any system but Breenix.
 - Silence is the weakest promise. No manual says that a call keeps none of the addresses that it
@@ -75,9 +89,11 @@ from that file and the source.
   on both processors, whichever machine this is. It fails when a use has no claim, when a claim
   says nothing about a system that compiles the use, when a C function belongs to no claim, when
   a use calls a function and does not name its claim, when nothing uses a claim, when a test or
-  a place that a claim names is gone, and when this page is out of date.
+  a place that a claim names is gone, when a file calls `fork`, `replace`, `close`, or
+  `close_from` and its claim does not name that file, and when this page is out of date.
 - `python3 tests/unsafe_headers_test.py` compares the functions, records, and constants with this
-  machine's headers, and says at its top how to compare them with those of another system.
+  machine's headers, and says at its top how to compare them with those of another system. For
+  macOS it also compares the symbols, since some have an older record behind the plain name.
 - `cargo test -p bu-sys --test guard`, in `userland`, makes the calls themselves. Each buffer has
   guard bytes after it, or ends where a closed page begins, and the edge sizes and refused calls
   are among them.
@@ -97,14 +113,14 @@ number is never used again. Then run `python3 scripts/check.py unsafe --write`.
 
 | | macOS | Linux | FreeBSD | Breenix |
 |---|---:|---:|---:|---:|
-| Uses of unsafe | 478 | 464 | 429 | 332 |
-| of these, only in tests and proofs | 67 | 61 | 65 | 25 |
+| Uses of unsafe | 479 | 464 | 431 | 332 |
+| of these, only in tests and proofs | 68 | 61 | 66 | 25 |
 | Uses with a local reason only | 75 | 68 | 66 | 44 |
-| Uses whose claims are all tested | 98 | 90 | 28 | 13 |
+| Uses whose claims are all tested | 101 | 89 | 29 | 13 |
 | Uses whose claims are all tested, and one at least proved | 4 | 4 | 4 | 4 |
-| Uses with a claim that is only argued | 301 | 302 | 331 | 271 |
+| Uses with a claim that is only argued | 299 | 303 | 332 | 271 |
 | Axioms used | 46 | 42 | 41 | 33 |
-| Invariants used | 20 | 18 | 18 | 14 |
+| Invariants used | 19 | 18 | 17 | 14 |
 | Functions that ask something of their callers | 25 | 23 | 23 | 17 |
 
 ### Axioms
@@ -117,10 +133,12 @@ name.
   tests/unsafe_headers_test.py.*
 - Breenix: see P1.
 
-**A2.** A call whose arguments are only numbers, or null, changes no byte of the memory of the
-process that makes it.
+**A2.** A call whose arguments are only numbers, or null, writes only to errno and to what the
+C library keeps for itself, and a program has a reference to neither. When a signal comes
+meanwhile, its handler answers for what it writes.
 
-- macOS, Linux, and FreeBSD: the page of each call, DESCRIPTION and RETURN VALUE. *Argued.*
+- macOS, Linux, and FreeBSD: the page of each call, DESCRIPTION and RETURN VALUE; errno(3);
+  sigaction(2). *Argued.*
 - Breenix: see P2.
 
 **A3.** A call that takes a name reads it up to its first NUL, writes none of it, and keeps no
@@ -208,18 +226,25 @@ of its type and no more.
 - FreeBSD: uname(3), DESCRIPTION. *Argued.*
 - Breenix: see P5.
 
-**A14.** A lookup of an account writes one record and at most the buffer's length, and every
-string of a record that it found lies in that buffer.
+**A14.** A lookup of an account writes one record and at most the buffer's length. Every string
+of a record that it found is null or ends in a NUL, and lies in that buffer. So does a group's
+list of members: it is null, or an array of pointers to such strings that ends in a null
+pointer.
 
-- macOS and Linux: the page of each call, DESCRIPTION and RETURN VALUE. *Tested:
-  guard::accounts.*
-- FreeBSD: the page of each call, DESCRIPTION and RETURN VALUE. *Argued.*
+- macOS and Linux: the page of each call, DESCRIPTION and RETURN VALUE; POSIX.1-2024 XBD grp.h,
+  gr_mem. *Tested: guard::accounts.*
+- FreeBSD: the page of each call, DESCRIPTION and RETURN VALUE; POSIX.1-2024 XBD grp.h, gr_mem.
+  *Argued.*
 
-**A15.** The record that getpwent or getgrent gives, with its strings, stays unchanged until
-the next call of the same family in the process.
+**A15.** The record that getpwent or getgrent gives, with its strings and a group's list of
+members, stays unchanged until the next call of its family: that of getpwent, getpwnam, and
+getpwuid, or that of getgrent, getgrnam, and getgrgid. On macOS only a call on the same thread
+counts. The list and the strings end as those of A14 do.
 
-- macOS, Linux, and FreeBSD: getpwent(3) and getgrent(3); POSIX.1-2024 XSH getpwent and
-  getgrent, APPLICATION USAGE. *Argued.*
+- macOS: getpwent(3) and getgrent(3), DESCRIPTION and BUGS; POSIX.1-2024 XBD grp.h, gr_mem.
+  *Argued.*
+- Linux and FreeBSD: getpwent(3) and getgrent(3), RETURN VALUE or BUGS; POSIX.1-2024 XSH
+  getpwent and getgrent, RETURN VALUE; POSIX.1-2024 XBD grp.h, gr_mem. *Argued.*
 
 **A16.** The record that getutxent gives stays unchanged until the next call of its family in
 the process, and getlastlogx writes one record.
@@ -227,11 +252,11 @@ the process, and getlastlogx writes one record.
 - macOS and FreeBSD: getutxent(3) and endutxent(3), DESCRIPTION. *Argued.*
 - macOS: endutxent(3), DESCRIPTION. *Argued.*
 
-**A17.** The list of mounted volumes has as many records as the call returns, and stays until
-the next call on FreeBSD, and until free on macOS.
+**A17.** getfsstat writes whole records, no more than its size has room for, and returns how
+many it wrote. Without a buffer it writes nothing and returns how many there are.
 
-- macOS: getmntinfo(3), DESCRIPTION. *Argued.*
-- FreeBSD: getmntinfo(3), DESCRIPTION and BUGS. *Argued.*
+- macOS: getfsstat(2), DESCRIPTION and RETURN VALUES. *Tested: guard::volumes.*
+- FreeBSD: getfsstat(2), DESCRIPTION and RETURN VALUES. *Argued.*
 
 **A18.** A list from getaddrinfo or getifaddrs, with all that its records point to, stays
 unchanged until it is freed, and ends in a null pointer.
@@ -260,10 +285,12 @@ record and gives a string inside it.
 - Breenix: see P1.
 
 **A23.** The functions of Security and CoreFoundation keep the Create Rule: what a Create or
-Copy function gives is live until CFRelease, and any thread may use it.
+Copy function gives is live until CFRelease. Any thread may call them, and may use an object
+that no thread changes at the same time. Whoever shares an object that changes needs a lock.
 
-- macOS: Memory Management Programming Guide for Core Foundation, Ownership Policy; the headers
-  of both frameworks. *Argued.*
+- macOS: Memory Management Programming Guide for Core Foundation, Ownership Policy; Threading
+  Programming Guide, Thread Safety Summary, Core Foundation; the headers of both frameworks.
+  *Argued.*
 
 **A24.** The Mach host calls write at most the count that they were given, and the list that
 host_processor_info gives is mapped until vm_deallocate.
@@ -447,10 +474,11 @@ arguments, results, and records, which are those of Linux.
 - Kept in `libs/libbreenix-libc/src/lib.rs` and `libs/libbreenix-libc/include`.
 - *Tested: tests/unsafe_headers_test.py, for what its headers have.*
 
-**P2.** A system call whose arguments are only numbers, or null, changes no byte of the memory
-of the process that makes it.
+**P2.** A system call whose arguments are only numbers, or null, writes nothing to the memory
+of the process that makes it, but the frame of a handler when a signal comes.
 
-- Kept in `kernel/src/syscall/userptr.rs::write_user_bytes`.
+- Kept in `kernel/src/syscall/userptr.rs::write_user_bytes` and
+  `kernel/src/signal/delivery.rs`.
 - *Argued.*
 
 **P3.** A system call reads a name up to its NUL and a buffer up to its length, writes none of
@@ -571,12 +599,12 @@ the type that its flags say, or a number of the system.
 - What could break it: `types.rs`, `os/signals.rs`, and `os/posix/notifications.rs`.
 - *Argued.*
 
-**I7.** The program has no second thread when it calls `conceal`, so nobody reads the arguments
-while they change.
+**I7.** `show` changes the arguments on macOS only while the process has one thread, so nobody
+reads them meanwhile.
 
-- Kept by callers of conceal.rs::conceal. State: `the arguments of the process`.
-- What could break it: `userland/curl/src/options.rs`.
-- *Argued.*
+- Kept by conceal.rs. State: `the arguments of the process`.
+- What could break it: `conceal.rs::show`.
+- *Tested: conceal::main.*
 
 **I8.** A value that shows a feature exists only where the processor was asked for that
 feature.
@@ -627,42 +655,56 @@ only integers.
 - What could break it: `procinfo/macos.rs`, `procinfo/breenix.rs`, and `procinfo/freebsd.rs`.
 - *Argued.*
 
-**I15.** No caller names a socket option whose value holds an address.
+**I15.** A value that `set_bytes` gives to the kernel holds no address: it has at most four
+bytes, or belongs to an option in PLAIN.
 
-- Kept by callers of socket.rs::set_bytes. State: `option`.
-- What could break it: `icmp.rs`, `icmp6.rs`, `udp.rs`, `netcfg/linux.rs`,
-  `userland/socat/src/socket.rs`, and `userland/crates/bu-inet/src/echo/session.rs`.
-- *Argued.*
+- Kept by socket.rs. State: `PLAIN`.
+- What could break it: `socket.rs::PLAIN` and `socket.rs::set_bytes`.
+- *Argued from ip(7) and socket(7), or ip(4) and setsockopt(2), for the options in PLAIN;
+  guard::options shows that others are refused.*
 
-**I16.** No open file, socket, or directory of the process is used after `close_from` has
-closed its descriptor.
+**I16.** After a program has called `close_from`, it uses no open file, socket, or directory
+whose descriptor that closed, and drops none once another file has the number.
 
 - Kept by callers of accounts/session.rs::close_from. State: `the descriptors from lowest up`.
 - What could break it: `userland/crates/bu-holds/src/patience.rs`,
   `userland/crates/bu-shell/src/redirect.rs`, `userland/logsave/src/lib.rs`,
   `userland/lsfd/src/lib.rs`, `userland/lsof/src/lib.rs`, `userland/sshd/src/command.rs`,
   `userland/sshd/src/session.rs`, `userland/sudo/src/askpass.rs`, `userland/sudo/src/lib.rs`,
-  and `userland/sudo/src/notice.rs`.
+  and `userland/sudo/src/notice.rs`. The check finds these callers itself.
 - *Argued.*
 
-**I17.** The number that a caller gives to `close` or `replace` belongs to no value that closes
-it, or is one of the three standard ones.
+**I17.** The number that a program gives to `close` belongs to no value that uses it or closes
+it afterwards. The one that `replace` changes belongs to none either, or is a standard one, or
+its owner asked for the change.
 
-- Kept by callers of shell.rs::replace. State: `the descriptors by their numbers`.
-- What could break it: `shell.rs::close`, `shell.rs::replace`,
-  `userland/crates/bu-shell/src/shell.rs`, `userland/crates/bu-login/src/launch.rs`,
-  `userland/crates/bu-login/src/job.rs`, `userland/sudo/src/lib.rs`, and
-  `userland/socat/src/lib.rs`.
+- Kept by callers of shell.rs::close and shell.rs::replace. State: `the descriptors by their
+  numbers`.
+- What could break it: `os/posix.rs::redirect`, `userland/crates/bu-shell/src/bash.rs`,
+  `userland/crates/bu-shell/src/exec.rs`, `userland/crates/bu-shell/src/redirect.rs`,
+  `userland/crates/bu-shell/src/script.rs`, `userland/crates/bu-shell/src/shell.rs`,
+  `handlers.rs`, `stdio.rs`, `userland/lsfd/src/waits.rs`, `userland/socat/src/channel.rs`, and
+  `userland/socat/src/program.rs`. The check finds these callers itself.
 - *Argued.*
 
-**I18.** A process that calls `fork` has one thread, or its child only makes async-signal-safe
-calls until it calls exec or ends.
+**I18.** A program that calls `fork` has one thread, or its child only makes calls that are
+async-signal-safe until it calls exec or ends. In the tests of bu-sys the harness has a second
+thread, which only waits.
 
 - Kept by callers of shell.rs::fork. State: `the threads of the process`.
-- What could break it: `userland/crates/bu-shell/src/shell.rs`,
-  `userland/crates/bu-login/src/launch.rs`, `userland/crates/bu-shadow/src/cleanup.rs`,
-  `userland/ftpd/src/login.rs`, `userland/sudo/src/lib.rs`, `userland/socat/src/lib.rs`, and
-  `userland/sshd/src/session.rs`.
+- What could break it: `userland/crates/bu-holds/src/patience.rs`,
+  `userland/crates/bu-login/src/job.rs`, `userland/crates/bu-login/src/launch.rs`,
+  `userland/crates/bu-shadow/src/cleanup.rs`,
+  `userland/crates/bu-shadow/src/commands/porttime.rs`, `userland/crates/bu-shell/src/jobs.rs`,
+  `privilege.rs`, `userland/ftpd/src/login.rs`, `userland/logsave/src/lib.rs`,
+  `userland/lsfd/src/waits.rs`, `userland/nsenter/src/lib.rs`, `userland/socat/src/lib.rs`,
+  `userland/socat/src/program.rs`, `userland/sshd/src/command.rs`,
+  `userland/sshd/src/forward.rs`, `userland/sshd/src/server.rs`,
+  `userland/sshd/src/session.rs`, `userland/start-stop-daemon/src/start.rs`,
+  `userland/sudo/src/askpass.rs`, `userland/sudo/src/lib.rs`, `userland/sudo/src/notice.rs`,
+  `userland/sudo/src/wait.rs`, `userland/unshare/src/lib.rs`, `userland/updatedb/src/scan.rs`,
+  `userland/watchdog/src/lib.rs`, and `userland/wget/src/lib.rs`. The check finds these callers
+  itself.
 - *Argued.*
 
 **I19.** The tag that openlog holds lives until the next openlog has replaced it.
@@ -671,23 +713,18 @@ calls until it calls exec or ends.
 - What could break it: `os/posix.rs::system_log`.
 - *Tested: the_library_never_holds_a_freed_tag.*
 
-**I20.** One thread at a time goes through the accounts with getpwent or getgrent, and copies
-each record before the next call.
+**I20.** While `LISTING` is held, nobody else in the process calls a function of the family of
+getpwent or getgrent, and each record is copied before the next call. bu-sys calls no other
+function of the two: this check refuses a C function that no claim has.
 
 - Kept by os/posix/identity.rs. State: `LISTING`.
 - What could break it: `os/posix/identity.rs::all_users` and
   `os/posix/identity.rs::all_groups`.
 - *Argued.*
 
-**I21.** One thread at a time reads the list of mounted volumes, and copies it before it lets
-go of the lock.
-
-- Kept by os/posix/filesystem.rs. State: `LOCK`.
-- What could break it: `os/posix/filesystem.rs`.
-- *Argued.*
-
-**I22.** One thread at a time goes through the login records, and copies each one before the
-next call.
+**I22.** While `LOCK` is held, nobody else in the process calls a function of the family of
+getutxent, and each record is copied before the next call. bu-sys calls that family nowhere
+else.
 
 - Kept by utmpx.rs. State: `LOCK`.
 - What could break it: `utmpx.rs`.

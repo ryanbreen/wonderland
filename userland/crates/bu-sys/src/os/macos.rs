@@ -132,7 +132,7 @@ pub(crate) struct Vfs {
 }
 
 // statfs(2), 64-bit inodes. volume_fields and mounted_volumes check
-// the IDs and counts. getmntinfo_r_np with flag 2 returned / and /dev
+// the IDs and counts. getfsstat with flag 2 returned / and /dev
 // 2168 bytes apart with type, target, and source at 72, 88, and 1112.
 #[repr(C)]
 pub(crate) struct StatFs {
@@ -188,7 +188,7 @@ table! {
         O_APPEND: u32 = 8;
     }
     "stat(2)" => archive_output { S_IFSOCK: u32 = 0o140000; }
-    "getmntinfo(3), getfsstat(2)" => mounted_volumes { MNT_NOWAIT: i32 = 2; }
+    "getfsstat(2)" => mounted_volumes { MNT_NOWAIT: i32 = 2; }
     "clock_gettime(3), clock_settime(3)" => realtime_bounds { CLOCK_REALTIME: i32 = 0; }
     // On macOS 27.0.1, adding 0x40000000 to O_DIRECTORY allowed a
     // 0311 directory open that otherwise failed with EACCES. The bit

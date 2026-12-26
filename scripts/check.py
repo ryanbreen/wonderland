@@ -347,8 +347,25 @@ def named_places(claim):
         elif found and found[1]:
             yield (found[1], "") if found[1].endswith(".py") else (None, found[1].split("::")[-1])
     for place in claim.get("breakers", []) + [claim[key] for key in ("owner",) if key in claim]:
-        path, _, name = place.removeprefix("callers of ").rpartition("::")
-        yield (path or name, name if path else "")
+        for one in place.removeprefix("callers of ").split(" and "):
+            path, _, name = one.rpartition("::")
+            yield (path or name, name if path else "")
+
+
+def check_callers(name, claim, problems):
+    """The files that a claim names are those whose code has its pattern, tests aside."""
+    found = set()
+    for path in tracked("userland/*.rs"):
+        inside = path.relative_to(ROOT).as_posix()
+        if "/tests/" in inside or path.name == "tests.rs" or not path.is_file():
+            continue
+        if re.search(claim["callers"], LITERAL.sub(" ", path.read_text(encoding="utf-8"))):
+            found.add(inside.removeprefix("userland/crates/bu-sys/src/"))
+    found -= set(re.findall(r"([\w/]+\.rs)::", claim["owner"]))
+    named = {place for place in claim["breakers"] if "::" not in place}
+    for place in sorted(found ^ named):
+        problems.append(f"{CLAIMS.name}: {name} " + (f"does not name {place}, which calls it"
+                        if place in found else f"names {place}, which does not call it"))
 
 
 def check_claims(problems):
@@ -364,6 +381,8 @@ def check_claims(problems):
         for system in SYSTEMS:
             for call in claim_calls(claim, system):
                 calls[system][call].add(name)
+        if "callers" in claim:
+            check_callers(name, claim, problems)
         for path, item in named_places(claim):
             there = everything if path is None else next(
                 (LITERAL.sub(" ", p.read_text(encoding="utf-8")) for p in (SYS / "src" / path, ROOT / path)
@@ -458,7 +477,8 @@ def claims_text(claims, tally):
                 lines.append(f"Kept by {claim['owner']}. State: "
                              + series([f"`{state}`" for state in claim["state"]]) + ".")
                 lines.append("What could break it: "
-                             + series([f"`{place}`" for place in claim["breakers"]]) + ".")
+                             + series([f"`{place}`" for place in claim["breakers"]]) + "."
+                             + " The check finds these callers itself." * ("callers" in claim))
             if "backed" in claim:
                 lines.append(f"*{claim['backed'][0].upper() + claim['backed'][1:]}.*")
             out += [textwrap.fill(line, 95, initial_indent="- ", subsequent_indent="  ",

@@ -472,8 +472,8 @@ pub mod launch {
         if to > 2 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        // SAFETY: [A2 I16] dup2(2) takes a live descriptor and a standard stream, which std keeps
-        // open.
+        // SAFETY: [A2 I17] dup2(2) takes a live descriptor and a standard stream, which std never
+        // closes.
         checked(unsafe { dup2(from.as_fd().as_raw_fd(), to as i32) })?;
         crate::stdio::opened(to);
         Ok(())

@@ -238,8 +238,9 @@ mod tables {
     unsafe fn entry(group: &Group) -> Entry {
         let mut members = Vec::new();
         let mut next = group.members;
-        // SAFETY: [caller A14] the list is null, or ends in a null pointer, so each step stays
-        // inside it. macOS puts it anywhere in the buffer, so it is not aligned.
+        // SAFETY: [caller A14 A15] the list is null, or ends in a null pointer, so each step stays
+        // inside it. Each pointer before that one is to a terminated string. macOS puts the list
+        // anywhere in the buffer, so it is not aligned.
         unsafe {
             while !next.is_null() {
                 let member = next.read_unaligned();
@@ -274,8 +275,10 @@ mod tables {
         )
     }
 
-    // getpwent(3) and getgrent(3) keep one position and one record for the
-    // whole process, so one listing runs at a time.
+    // getpwent(3) and getgrent(3) keep one position for the whole process, and on
+    // Linux and FreeBSD one record, which getpwnam(3), getpwuid(3), getgrnam(3),
+    // and getgrgid(3) also use. So one listing runs at a time, and nothing here
+    // calls those four: a lookup calls the form that ends in _r.
     static LISTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     extern "C" {
         fn setpwent();
@@ -289,8 +292,9 @@ mod tables {
     pub fn all_users() -> Vec<User> {
         let _one = LISTING.lock().unwrap_or_else(|held| held.into_inner());
         let mut users = Vec::new();
-        // SAFETY: [A15 I20] LISTING keeps every other listing of this crate out until endpwent, so
-        // each record stays unchanged until the next getpwent, after it has been copied.
+        // SAFETY: [A15 I20] until endpwent, LISTING keeps every other listing out, and no other
+        // call of this family is made. So each record stays unchanged until the next getpwent, and
+        // it has been copied by then.
         unsafe {
             setpwent();
             while let Some(entry) = getpwent().as_ref() {

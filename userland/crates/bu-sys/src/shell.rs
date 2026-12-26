@@ -1,8 +1,10 @@
 //! Process, descriptor, and limit calls for the shell. A shell names
 //! descriptors by number, as its scripts do, and some of them are closed.
 //!
-//! A command that uses `fork`, `replace`, or `close` keeps a rule that the
-//! compiler cannot check. The documentation of each one states it.
+//! A command that uses `fork`, `replace`, or `close` keeps a rule that neither
+//! the compiler nor these functions check: a program that breaks it compiles.
+//! The documentation of each one states the rule, and docs/UNSAFE.md lists the
+//! files that call them, as claims I17 and I18.
 #[cfg(not(target_os = "breenix"))]
 use super::os;
 use super::{flag_word, numbers, FlagWord, Signal, SignalSet};
@@ -123,14 +125,16 @@ pub enum Fork {
 
 /// Copy the calling process.
 ///
-/// Call this only while the process has one thread. The child gets a copy of the
-/// calling thread alone, and a lock that another one held stays locked in it.
+/// Call this only while the process has one thread, or have the child make only
+/// calls that are async-signal-safe. The child gets a copy of the calling thread
+/// alone, and a lock that another one held stays locked in it.
 pub fn fork() -> io::Result<Fork> {
     extern "C" {
         fn fork() -> i32;
     }
-    // SAFETY: [A27 I18] fork(2) takes no arguments. By the rule above, the process has one thread,
-    // so the child can go on with all of its memory and locks.
+    // SAFETY: [A27 A29 I18] fork(2) takes no arguments. Every caller keeps the rule above: with one
+    // thread, the child can go on with all of its memory and locks, and with more, it only makes
+    // calls that are async-signal-safe.
     Ok(match check(unsafe { fork() })? {
         0 => Fork::Child,
         pid => Fork::Parent(pid),
@@ -415,8 +419,9 @@ pub fn open(path: &CStr, flags: u32) -> io::Result<OwnedFd> {
 /// Make `to` another name for `from` that stays open across exec.
 ///
 /// `to` must be a number that no `OwnedFd`, `File`, or other std handle of this
-/// process has, because it would then use a file that is not its own. The
-/// standard streams, which std never closes, are free to change.
+/// process has, because it would then use a file that is not its own, unless the
+/// owner of that handle asks for it. The standard streams, which std never closes,
+/// are free to change.
 pub fn replace(from: i32, to: i32) -> io::Result<()> {
     extern "C" {
         fn dup2(from: i32, to: i32) -> i32;
@@ -425,8 +430,8 @@ pub fn replace(from: i32, to: i32) -> io::Result<()> {
         // dup2(2) would leave the flag as it is.
         return crate::launch::inherit(from, false);
     }
-    // SAFETY: [A2 I17] dup2(2) takes two integers and checks both. By the rule above, no handle has
-    // the replaced number.
+    // SAFETY: [A2 I17] dup2(2) takes two integers and checks both. Every caller keeps the rule
+    // above, so no handle gets a file that its owner did not ask for.
     check(unsafe { dup2(from, to) }).map(|_| ())
 }
 
@@ -464,14 +469,15 @@ pub fn duplicate_number(fd: i32) -> io::Result<OwnedFd> {
 
 /// Close a number that this process got as a number, as a shell does for `>&-`.
 ///
-/// No `OwnedFd`, `File`, or other std handle of this process may have it, because
-/// that would later close the number again, whatever file has it by then.
+/// No `OwnedFd`, `File`, or other std handle that this process still uses or drops
+/// may have it, because that would close the number again, whatever file has it by
+/// then.
 pub fn close(fd: i32) {
     extern "C" {
         fn close(fd: i32) -> i32;
     }
-    // SAFETY: [A2 I17] close(2) takes one integer and checks it. By the rule above, no handle has
-    // the number.
+    // SAFETY: [A2 I17] close(2) takes one integer and checks it. Every caller keeps the rule above,
+    // so no handle has the number.
     unsafe { close(fd) };
 }
 

@@ -331,6 +331,7 @@ class Build:
                 self.kinds.setdefault(found[1], found[2])
                 self.kinds[path, found[1]] = found[2]
         self.constants = {}
+        self.symbols = {}
         for path, found in self.items(CONSTANT):
             self.constants.setdefault(found[1], found[2])
             self.constants[path, found[1]] = found[2]
@@ -388,9 +389,10 @@ class Build:
                 if not check.compiled(self.files[path], found.start(), self.build):
                     continue
                 before = text[max(code.rfind(";", 0, found.start()) + 1, block.end()):found.start()]
-                links = re.findall(r'(?:cfg_attr\((.*?),\s*)?link_name = "(\w+)', before, re.S)
-                name = ([link for condition, link in links
-                         if not condition or check.holds(condition, self.build)] or [found[1]])[0]
+                links = re.findall(r'(?:cfg_attr\((.*?),\s*)?link_name = "([\w$]+)', before, re.S)
+                symbol = ([link for condition, link in links
+                           if not condition or check.holds(condition, self.build)] or [found[1]])[0]
+                name = symbol.partition("$")[0]
                 close = check.closing(code, found.end() - 1)
                 result = re.compile(r"\s*(?:->([^;]+))?;").match(code, close)[1] or "()"
                 parts = [part.partition(":")[2] or part.strip()
@@ -405,6 +407,11 @@ class Build:
                     self.wrong.append(f"{says} has a type that this test does not know")
                     continue
                 self.claim(says, f"{'more' if '...' in parts else 'same'}<{', '.join(kinds)}>(&::{name})")
+                # A header can give a function another symbol. On a Mac with an x86-64 processor,
+                # statfs is statfs$INODE64, and plain statfs fills an older record.
+                self.lines.append(f'extern "C" {{ extern void* const symbol{len(self.lines)}; '
+                                  f"void* const symbol{len(self.lines)} = (void*)&::{name}; }}")
+                self.symbols[f"symbol{len(self.lines) - 1}"] = (says, symbol)
 
     def numbers(self):
         variants = [found for found in self.items(r"\b([A-Z][a-z]\w*) = (0x\w+),") if found[1][1] in NAMES]
@@ -518,10 +525,17 @@ def compare(target, compiler):
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder, "claims.cpp")
         file.write_text(build.text(), encoding="utf-8")
-        result = subprocess.run([*compiler, "-std=c++20", "-fsyntax-only", "-ferror-limit=0", "-Wno-everything",
+        result = subprocess.run([*compiler, "-std=c++20", "-S", "-o", file.with_suffix(".s"), "-ferror-limit=0", "-Wno-everything",
                                  "-W#pragma-messages", "-fno-caret-diagnostics", "-fno-spell-checking", file],
                                 capture_output=True, text=True)
+        made = file.with_suffix(".s").read_text(encoding="utf-8") if result.returncode == 0 else ""
     wrong = build.wrong
+    named = dict(re.findall(r'^"?_?(symbol\d+)"?:.*\n\s*\.(?:quad|xword)\s+"?_?([\w$]+)', made, re.M))
+    if made and named.keys() != build.symbols.keys():
+        wrong.append("the compiler's output lacks symbols that this test asked for")
+    # The other suffixes, such as $DARWIN_EXTSN, choose what a function does, and not its records.
+    wrong += [f"{says} is {named[one]} in the header" for one, (says, symbol) in build.symbols.items()
+              if ("$INODE64" in named.get(one, symbol)) != ("$INODE64" in symbol)]
     for line in result.stderr.splitlines():
         found = re.match(r"(.*?):(\d+):\d+: (?:fatal )?error: (.*)", line)
         # Breenix has headers for a part only, and what they lack is not compared.

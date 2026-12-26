@@ -6,6 +6,10 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [[test]]
+name = "conceal"
+harness = false
+
+[[test]]
 name = "freebsd_wait"
 harness = false
 

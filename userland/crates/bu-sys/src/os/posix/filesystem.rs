@@ -178,40 +178,42 @@ impl FsStatus {
 
 #[cfg(not(target_os = "linux"))]
 pub fn mounts() -> io::Result<Vec<crate::Mount>> {
-    // getmntinfo(3), mounted_volumes. macOS offers a caller-owned result.
-    // FreeBSD reuses static storage, so keep the lock until the copy ends.
+    // getfsstat(2), mounted_volumes. The list is this call's own: getmntinfo(3) keeps one for the
+    // whole process on FreeBSD.
+    #[cfg(target_os = "macos")]
+    type Size = i32;
     #[cfg(target_os = "freebsd")]
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    #[cfg(target_os = "freebsd")]
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    type Size = i64;
     extern "C" {
-        #[cfg_attr(target_os = "macos", link_name = "getmntinfo_r_np")]
-        fn getmntinfo(out: *mut *mut abi::StatFs, flags: i32) -> i32;
-        #[cfg(target_os = "macos")]
-        fn free(ptr: *mut std::ffi::c_void);
+        #[cfg_attr(
+            all(target_os = "macos", target_arch = "x86_64"),
+            link_name = "getfsstat$INODE64"
+        )]
+        fn getfsstat(records: *mut abi::StatFs, size: Size, flags: i32) -> i32;
     }
-    let mut ptr = std::ptr::null_mut();
-    // SAFETY: [A1 A17] the call writes one pointer to the exclusive slot.
-    let count = unsafe { getmntinfo(&mut ptr, abi::MNT_NOWAIT) };
-    if count <= 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: [A17 I21] a positive count is the number of records at ptr, and the copy is made
-    // before the lock or the block is given up.
-    let records = unsafe { std::slice::from_raw_parts(ptr, count as usize) };
-    let mounts = records
+    let count = |found: i32| usize::try_from(found).map_err(|_| io::Error::last_os_error());
+    // SAFETY: [A1 A17] without room for a record, the call only counts.
+    let mut room = count(unsafe { getfsstat(std::ptr::null_mut(), 0, abi::MNT_NOWAIT) })? + 4;
+    let records = loop {
+        let mut records = Vec::<abi::StatFs>::with_capacity(room);
+        let size = Size::try_from(room * size_of::<abi::StatFs>()).map_err(io::Error::other)?;
+        // SAFETY: [A1 A17] the call writes whole records, as many as the size has room for, to the
+        // memory that the list has reserved.
+        let found = count(unsafe { getfsstat(records.as_mut_ptr(), size, abi::MNT_NOWAIT) })?;
+        // A full list may lack a volume that was mounted since.
+        if found < room {
+            // SAFETY: [A17] the call wrote as many records as it says, which is less than `room`.
+            unsafe { records.set_len(found) };
+            break records;
+        }
+        room *= 2;
+    };
+    Ok(records
         .iter()
         .map(|m| crate::Mount {
             source: field(&m.source).to_owned(),
             target: field(&m.target).to_owned(),
             kind: field(&m.name).to_owned(),
         })
-        .collect();
-    // SAFETY: [A17 I21] getmntinfo_r_np gave this process the allocation, and the last borrow of it
-    // ended with the copy.
-    #[cfg(target_os = "macos")]
-    unsafe {
-        free(ptr.cast())
-    };
-    Ok(mounts)
+        .collect())
 }

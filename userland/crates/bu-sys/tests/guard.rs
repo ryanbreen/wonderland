@@ -119,6 +119,9 @@ unsafe extern "C" {
     fn statfs(path: *const c_char, record: *mut u8) -> i32;
     #[cfg_attr(all(target_os = "macos", target_arch = "x86_64"), link_name = "fstatfs$INODE64")]
     fn fstatfs(fd: i32, record: *mut u8) -> i32;
+    #[cfg(not(target_os = "linux"))]
+    #[cfg_attr(all(target_os = "macos", target_arch = "x86_64"), link_name = "getfsstat$INODE64")]
+    fn getfsstat(records: *mut u8, size: Size, flags: i32) -> i32;
     fn msgget(key: Key, flags: i32) -> i32;
     fn msgctl(id: i32, command: i32, record: *mut u8) -> i32;
 }
@@ -130,6 +133,10 @@ type Key = i64;
 type Key = i32;
 #[cfg(not(target_os = "linux"))]
 type Count = u32;
+#[cfg(target_os = "macos")]
+type Size = i32;
+#[cfg(target_os = "freebsd")]
+type Size = i64;
 
 fn file() -> (std::fs::File, CString) {
     static NUMBER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -234,6 +241,10 @@ fn input() {
         let (level, buffer) = if LINUX { (1, 7) } else { (0xffff, 0x1001) };
         let size = Edge::of(&[8192i32]);
         assert_eq!(setsockopt(one.as_raw_fd(), level, buffer, size.at(), 4), 0);
+        if LINUX {
+            // SO_ATTACH_FILTER, whose record holds an address, refuses four bytes.
+            assert_eq!(setsockopt(one.as_raw_fd(), 1, 26, size.at(), 4), -1);
+        }
         let limit = filled(16, |p| getrlimit(0, p)).1;
         assert_eq!(setrlimit(0, Edge::new(&limit).at()), 0);
         assert_eq!(unlink(name.as_ptr()), 0);
@@ -242,6 +253,21 @@ fn input() {
     let mut now = String::new();
     file.read_to_string(&mut now).unwrap();
     assert_eq!(now, "at the edges");
+}
+
+/// An option whose value could hold an address does not reach the kernel.
+#[test]
+fn options() {
+    let one = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let refused = |level, option, len: usize| {
+        let result = bu_sys::socket::set_bytes(one.as_fd(), level, option, &vec![0; len]);
+        result.is_err_and(|error| error.kind() == std::io::ErrorKind::InvalidInput && error.raw_os_error().is_none())
+    };
+    // SO_ATTACH_FILTER and SO_ATTACH_REUSEPORT_CBPF of Linux, and a number of nobody.
+    for option in [26, 51, 9999] {
+        assert!(refused(1, option, 16) && refused(1, option, 5) && !refused(1, option, 4));
+    }
+    bu_sys::socket::reset_on_close(one.as_fd()).unwrap();
 }
 
 /// One record that a call fills: its result, and how far it wrote.
@@ -367,13 +393,47 @@ fn accounts() {
                     let lookup = if is_group { getgrgid_r } else { getpwuid_r };
                     let result = lookup(0, record, text, len, slot);
                     if result == 0 && !(*slot).is_null() {
-                        let name = record.cast::<*const u8>().read();
-                        assert!((text as usize..text as usize + len).contains(&(name as usize)));
+                        let ends = |at: *const u8| {
+                            let left = (text as usize + len).checked_sub(at as usize);
+                            let left = left.filter(|left| (1..=len).contains(left)).unwrap();
+                            assert!((0..left).any(|n| at.add(n).read() == 0));
+                        };
+                        ends(record.cast::<*const u8>().read());
+                        // The members of a group: pointers that end in a null one.
+                        let mut next = record.cast::<*const [*const u8; 1]>().add(3 * usize::from(is_group)).read();
+                        while is_group && !next.is_null() {
+                            assert!((text as usize..=text as usize + len - 8).contains(&(next as usize)));
+                            let [member] = next.read_unaligned();
+                            if member.is_null() {
+                                break;
+                            }
+                            ends(member);
+                            next = next.add(1);
+                        }
                     }
                     result
                 });
                 assert_eq!(result == 0, len == 4096, "{len} bytes: {result}");
             });
+        }
+    }
+}
+
+/// The list of mounted volumes: whole records, as many as there is room for.
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn volumes() {
+    let record = if MACOS { 2168 } else { 2344 };
+    let nowait = 2;
+    // SAFETY: [A1] each size is that of the buffer.
+    unsafe {
+        let all = getfsstat(ptr::null_mut(), 0, nowait) as usize;
+        assert!(all > 1);
+        for len in [record - 1, record, 2 * record - 1, all * record, (all + 2) * record] {
+            let (found, _, written) = filled(len, |p| getfsstat(p, len as Size, nowait));
+            let room = (len / record).min(all);
+            assert!(found as usize == room && written <= room * record, "{len}: {found} {written}");
+            assert!(room == 0 || written > (room - 1) * record);
         }
     }
 }

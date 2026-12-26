@@ -160,6 +160,11 @@ pub fn wait_ready(fds: &mut [Ready<'_>], timeout: Option<Duration>) -> io::Resul
 
 /// Close each open descriptor from `lowest` up, so that a command gets only the
 /// standard streams.
+///
+/// Nothing may use an `OwnedFd`, `File`, or other std handle of a closed number
+/// afterwards, or drop it once another file has the number. Neither the compiler
+/// nor this function checks that. docs/UNSAFE.md lists the files that call it, as
+/// claim I16.
 pub fn close_from(lowest: u32) -> io::Result<()> {
     imp::close_from(lowest)
 }
