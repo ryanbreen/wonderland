@@ -1351,6 +1351,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-keymap"
+version = "0.1.0"
+dependencies = [
+ "bu-bzip2",
+ "bu-flate",
+ "bu-sys",
+ "bu-xz",
+ "bu-zstd",
+]
+
+[[package]]
 name = "bu-krb5"
 version = "0.1.0"
 dependencies = [
@@ -3224,7 +3235,10 @@ dependencies = [
 name = "dumpkeys"
 version = "0.1.5"
 dependencies = [
+ "bu-diag",
  "bu-keyboard",
+ "bu-keymap",
+ "bu-opt",
  "bu-sys",
 ]
 
@@ -4483,7 +4497,10 @@ dependencies = [
 name = "loadkeys"
 version = "0.1.5"
 dependencies = [
+ "bu-diag",
  "bu-keyboard",
+ "bu-keymap",
+ "bu-opt",
  "bu-sys",
 ]
 

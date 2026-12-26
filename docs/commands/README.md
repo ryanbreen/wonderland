@@ -898,13 +898,13 @@ Keyboard, fonts, and virtual consoles.
 
 - [`chvt`](chvt.md): Switch the visible virtual terminal
 - [`deallocvt`](deallocvt.md): Release an unused virtual terminal
-- [`dumpkeys`](dumpkeys.md): Inspect the text console keyboard map
+- [`dumpkeys`](dumpkeys.md): Write the keyboard map of the text console
 - [`fgconsole`](fgconsole.md): Print the foreground virtual terminal number
 - [`getkeycodes`](getkeycodes.md): Print the table from scancodes to keycodes
 - [`kbd_mode`](kbd_mode.md): Inspect or select how the console reports keys
 - [`kbdinfo`](kbdinfo.md): Read or test the state of a virtual console
 - [`kbdrate`](kbdrate.md): Report or set the keyboard's repeat rate and delay
-- [`loadkeys`](loadkeys.md): Select a keyboard map for the text console
+- [`loadkeys`](loadkeys.md): Load a keyboard map for the text console
 - [`loadunimap`](loadunimap.md): Load the console's Unicode map
 - [`mapscrn`](mapscrn.md): Load the console's screen map
 - [`openvt`](openvt.md): Start a program on a spare virtual terminal
