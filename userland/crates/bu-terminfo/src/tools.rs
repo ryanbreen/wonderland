@@ -80,7 +80,8 @@ pub(super) struct Options {
     pub uses: &'static [u8],
     dirs: [Option<PathBuf>; 2],
     output: Option<PathBuf>,
-    select: Vec<Vec<u8>>,
+    /// The names to keep to (-e). An empty list keeps nothing.
+    select: Option<Vec<Vec<u8>>>,
     files: Vec<OsString>,
 }
 impl Options {
@@ -101,7 +102,7 @@ impl Options {
             uses: if name == "infotocap" { b"tc=" } else { b"use=" },
             dirs: [None, None],
             output: None,
-            select: vec![],
+            select: None,
             files: vec![],
         };
         while let Some(a) = args.next() {
@@ -169,17 +170,19 @@ impl Options {
                         b'A' | b'B' => o.dirs[(f - b'A') as usize] = Some(v.into()),
                         b'o' => o.output = Some(v.into()),
                         b'e' => {
-                            // A name with a slash is a file with the list.
-                            let names = if v.as_bytes().contains(&b'/') {
-                                load(&v)?
+                            // A name with a slash is a file with a name on each line.
+                            let (names, between) = if v.as_bytes().contains(&b'/') {
+                                (load_named(&v)?, b'\n')
                             } else {
-                                v.into_vec()
+                                (v.into_vec(), b',')
                             };
-                            o.select = names
-                                .split(|&c| c == b',' || c.is_ascii_whitespace())
-                                .filter(|n| !n.is_empty())
-                                .map(<[u8]>::to_vec)
-                                .collect()
+                            let names = names.split(|&c| c == between).map(<[u8]>::trim_ascii);
+                            o.select = Some(
+                                names
+                                    .filter(|n| !n.is_empty())
+                                    .map(<[u8]>::to_vec)
+                                    .collect(),
+                            )
                         }
                         b'R' => {
                             // The reference takes any other name for none.
@@ -221,6 +224,11 @@ impl Options {
                 o.flags.push(f);
             }
         }
+        // -K alone prints termcap too. ncurses installs the entries then, over
+        // those that are there.
+        if o.has(b'K') && !o.flags.iter().any(|f| b"CIL".contains(f)) {
+            o.flags.push(b'C');
+        }
         // infocmp keeps to what BSD's termcap had.
         if name == "infocmp" && o.has(b'C') {
             o.subset = Some(b'B');
@@ -238,6 +246,17 @@ fn load(p: &OsStr) -> io::Result<Vec<u8>> {
     let mut data = vec![];
     io::stdin().read_to_end(&mut data)?;
     Ok(data)
+}
+/// Read a file of the compiler's, and name it in the error.
+fn load_named(p: &OsStr) -> io::Result<Vec<u8>> {
+    load(p).map_err(|e| {
+        let reason = bu_diag::file_error(&e);
+        message(
+            &[b"cannot open '", p.as_bytes(), b"': ", reason.as_bytes()],
+            true,
+            false,
+        )
+    })
 }
 fn toe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
     if o.has(b'u') || o.has(b'U') {
@@ -508,15 +527,15 @@ fn compile(name: &str, o: &Options, out: &mut dyn Write) -> io::Result<()> {
             false,
         ))
     } else {
-        load(from).map_err(|e| {
-            let reason = bu_diag::file_error(&e);
-            message(
-                &[b"cannot open '", from.as_bytes(), b"': ", reason.as_bytes()],
-                true,
-                false,
-            )
-        })
+        load_named(from)
     }?;
+    if let Some(names) = o.select.as_ref().filter(|_| o.has(b's')) {
+        let mut text = b"Entries that will be compiled:\n".to_vec();
+        for (i, name) in names.iter().enumerate() {
+            text.extend([format!("{}:", i + 1).as_bytes(), name, b"\n"].concat());
+        }
+        io::stderr().lock().write_all(&text)?;
+    }
     if o.has(b'v') && (show || check) {
         let (order, form) = match () {
             () if termcap => ("termcap name", 2),
@@ -595,8 +614,12 @@ fn compile(name: &str, o: &Options, out: &mut dyn Write) -> io::Result<()> {
         }
     }
     for (i, e) in all.iter().enumerate() {
-        if !o.select.is_empty() && !e.aliases().any(|a| o.select.iter().any(|s| s == a)) {
-            continue;
+        // The description counts as a name here.
+        let mut names = e.names.split(|&c| c == b'|');
+        if let Some(wanted) = &o.select {
+            if !names.any(|n| wanted.iter().any(|w| w == n)) {
+                continue;
+            }
         }
         if check {
             let Some(r) = resolved.get(i).filter(|_| whole) else {
@@ -649,7 +672,10 @@ fn compile(name: &str, o: &Options, out: &mut dyn Write) -> io::Result<()> {
     if o.has(b's') && !show {
         let root = root.unwrap_or_default();
         let place = root.canonicalize().unwrap_or(root);
-        bu_sys::eprintln!("{count} entries written to {}", place.display())
+        match count {
+            0 => bu_sys::eprintln!("No entries written"),
+            n => bu_sys::eprintln!("{n} entries written to {}", place.display()),
+        }
     }
     Ok(())
 }
@@ -773,6 +799,32 @@ fn export_padding() {
         text.contains(r":ce=3\E[K:") && text.contains(":..sa=%?%p1%tX%;:"),
         "{text}"
     );
+}
+
+#[test]
+fn bsd_form_prints_and_never_installs() {
+    for (flags, termcap) in [("-K", true), ("-cK", true), ("-KI", false), ("-LK", false)] {
+        let o = Options::read("tic", [flags.into()].into_iter()).unwrap();
+        assert_eq!(o.has(b'C'), termcap, "{flags}");
+        assert!(o.flags.iter().any(|f| b"CIL".contains(f)), "{flags}");
+    }
+}
+
+#[test]
+fn an_escaped_digit_is_no_delay() {
+    let o = Options::read("captoinfo", std::iter::empty()).unwrap();
+    let source = br"term|A terminal:k1=\06123:k2=5\0607\E[K:k3=12\052x:k4=20\E[M:k5=1\
+	2\E[M:";
+    let e = &read(source, b"-", &o, true).unwrap().entries[0];
+    for (key, text) in [
+        ("kf1", "123"),
+        ("kf2", "07\x1b[K$<5/>"),
+        ("kf3", "*x$<12/>"),
+        ("kf4", "\x1b[M$<20/>"),
+        ("kf5", "\x1b[M$<12/>"),
+    ] {
+        assert_eq!(e.text(key), Some(text.as_bytes()), "{key}");
+    }
 }
 
 #[test]

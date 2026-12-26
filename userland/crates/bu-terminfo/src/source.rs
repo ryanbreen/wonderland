@@ -100,9 +100,10 @@ pub(super) fn split_padding(mut s: &[u8]) -> (Vec<u8>, Vec<u8>) {
     (prefix, text)
 }
 /// A termcap string as terminfo writes it: the delay after the text, and
-/// the parameters by number.
-pub(super) fn termcap_text(t: &[u8]) -> Vec<u8> {
-    let n = delay(t);
+/// the parameters by number. `plain` is how many bytes at its start were
+/// written as themselves: a digit after an escape, or from one, is text.
+pub(super) fn termcap_text(t: &[u8], plain: usize) -> Vec<u8> {
+    let n = delay(&t[..plain]);
     let mut text = parameters(&t[n..]);
     if n > 0 {
         text.extend(b"$<");

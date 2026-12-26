@@ -3,7 +3,7 @@
 use crate::{
     inventory,
     names::Names,
-    page::{say, Page},
+    page::{say, shown, Page},
 };
 use std::{
     fs, io,
@@ -197,16 +197,11 @@ impl Device {
     }
 
     /// Vendor and product names, where the list has no name the device's own.
-    pub fn title<'a>(&'a self, names: &'a Names) -> [&'a [u8]; 2] {
+    pub fn title(&self, names: &Names) -> [Vec<u8>; 2] {
         let (vendor, product) = self.ids();
-        [
-            names
-                .vendor(vendor)
-                .map_or(&self.strings[0][..], str::as_bytes),
-            names
-                .product(vendor, product)
-                .map_or(&self.strings[1][..], str::as_bytes),
-        ]
+        let listed = [names.vendor(vendor), names.product(vendor, product)];
+        let own = |i: usize| shown(&self.strings[i]);
+        [0, 1].map(|i| listed[i].map_or_else(|| own(i), |name| name.into()))
     }
 
     /// `ID 1d6b:0002 Vendor Product`. Both spaces stay when a name is empty.
@@ -214,9 +209,9 @@ impl Device {
         let (vendor, product) = self.ids();
         let [maker, model] = self.title(names);
         let mut line = format!("ID {vendor:04x}:{product:04x} ").into_bytes();
-        line.extend_from_slice(maker);
+        line.extend(maker);
         line.push(b' ');
-        line.extend_from_slice(model);
+        line.extend(model);
         line.push(b'\n');
         line
     }

@@ -89,6 +89,60 @@ Device Status:     0x0001
 }
 
 #[test]
+fn a_device_cannot_write_control_characters() {
+    // Strings from sysfs, from a request, and in the address of a web page.
+    let answers = "
+        800600030000 04030904
+        800604030904 0a0341001b000a009b00
+        8006000f0000 050f1d000118100500 38b60834a909a0478bfda0768815b665 00010101
+        c00101000200 090301611b0a07c29b
+    ";
+    let table = answers
+        .lines()
+        .filter_map(|line| line.trim().split_once(' '))
+        .map(|(request, answer)| {
+            let answer = answer.replace(' ', "");
+            (bytes(request).try_into().unwrap(), bytes(&answer))
+        })
+        .collect();
+    let device = Device {
+        speed: "480".into(),
+        descriptors: bytes("120110020000004034127856000101020301090209000001040032"),
+        strings: [
+            b"Maker\x1b[2K".to_vec(),
+            b"Disk\nBus 001 Device 009: ID \xc2\x9b\x9b\x7f".to_vec(),
+            "s\u{e9}rie\x07".into(),
+        ],
+        ..Device::default()
+    };
+    let names = Names::default();
+    let line = "ID 1234:5678 Maker?[2K Disk?Bus 001 Device 009: ID ???\n";
+    assert_eq!(device.id_line(&names), line.as_bytes());
+    let mut view = View {
+        page: Page::default(),
+        names: &names,
+        control: Control::table(table),
+        device: &device,
+    };
+    view.dump();
+    let text = String::from_utf8(view.page.out).unwrap();
+    assert!(
+        !text.chars().any(|c| c.is_control() && c != '\n'),
+        "{text:?}"
+    );
+    for end in [
+        "0x1234 Maker?[2K\n",
+        " 1 Maker?[2K\n",
+        "0x5678 Disk?Bus 001 Device 009: ID ???\n",
+        " 3 s\u{e9}rie?\n",
+        " 4 A???\n",
+        " 1 https://a????\n",
+    ] {
+        assert!(text.contains(end), "{end:?} in {text}");
+    }
+}
+
+#[test]
 fn a_superspeed_device_shows_its_capabilities_and_links() {
     let descriptors = "\
         12010003000000094c17aa5500010203010109027900010100c00009040000020806500007058102\

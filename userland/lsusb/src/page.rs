@@ -47,7 +47,7 @@ impl Page {
     pub fn string(&mut self, indent: usize, width: usize, label: &str, index: u8, text: &[u8]) {
         let label_width = width - 5;
         let _ = write!(self.out, "{:indent$}{label:label_width$}{index:5} ", "");
-        self.out.extend_from_slice(text);
+        self.out.extend(shown(text));
         self.out.push(b'\n');
     }
 
@@ -95,6 +95,21 @@ impl Page {
     pub fn too_short(&mut self) {
         say!(self, "      Warning: Descriptor too short");
     }
+}
+
+/// Text that a device chose for itself, with a question mark for each control
+/// character and for what is not UTF-8. A device must not move the cursor or
+/// add lines of its own.
+pub fn shown(text: &[u8]) -> Vec<u8> {
+    let mark = |c: char| {
+        if c.is_control() || c == char::REPLACEMENT_CHARACTER {
+            '?'
+        } else {
+            c
+        }
+    };
+    let text: String = String::from_utf8_lossy(text).chars().map(mark).collect();
+    text.into_bytes()
 }
 
 /// Each byte as a space and two digits.

@@ -132,6 +132,18 @@ fn processes_that_hold_huge_pages() {
     assert_eq!(lines(&t.0, false, true)[3..], ["       1      4.0Mi      8.0Mi init", "      42         0B      2.0Gi database"]);
 }
 
+#[test]
+fn a_process_cannot_write_control_characters() {
+    for (comm, name) in [
+        (&b"\x1b[1A\x1b[2K\n"[..], "?[1A?[2K"),
+        (b"a\n     1 b\n", "a?     1 b"),
+        (b"\x1bc\x07\x7f\xc2\x9b\xff\n", "?c????"),
+        ("d\u{e9}mon\n".as_bytes(), "d\u{e9}mon"),
+    ] {
+        assert_eq!(shown(comm), name);
+    }
+}
+
 fn call(args: &[&str]) -> (Option<u8>, String, String) {
     let args: Vec<OsString> = args.iter().map(OsString::from).collect();
     let (mut out, mut err) = (Vec::new(), Vec::new());

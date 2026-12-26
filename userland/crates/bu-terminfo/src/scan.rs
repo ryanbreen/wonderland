@@ -124,15 +124,12 @@ impl Scanner<'_> {
                 .position(|&c| c == b'\n')
                 .unwrap_or(self.end - self.at);
         let text = &self.data[self.at..line];
-        let mut stop = text.len();
-        for (i, _) in text.iter().enumerate().filter(|(_, &c)| c == self.sep) {
-            stop = i;
-            // Only a description may hold a comma, and it stands after a bar.
-            let described = text[..i].contains(&b'|');
-            if self.sep == b':' || !described || starts_capability(&text[i + 1..]) {
-                break;
-            }
-        }
+        // Only a description may hold a comma, and it stands after a bar.
+        let ends = |i: &usize| {
+            self.sep == b':' || !text[..*i].contains(&b'|') || starts_capability(&text[i + 1..])
+        };
+        let mut separators = (0..text.len()).filter(|&i| text[i] == self.sep);
+        let stop = separators.find(ends).unwrap_or(text.len());
         let names = text[..stop].trim_ascii_end().to_vec();
         self.at = (self.at + stop + 1).min(self.end);
         names
@@ -306,12 +303,12 @@ impl Scanner<'_> {
             }
             Some(b'#') => Value::Number(self.number(key)),
             Some(b'=') => {
-                let text = self.string(tc);
+                let (text, plain) = self.string(tc);
                 if key == b"tc" || key == b"use" && !tc {
                     self.target(e, &text);
                     return Ok(());
                 }
-                Value::Text(if tc { termcap_text(&text) } else { text })
+                Value::Text(if tc { termcap_text(&text, plain) } else { text })
             }
             c => {
                 let c = c.unwrap_or(b'\n');
@@ -435,18 +432,24 @@ impl Scanner<'_> {
         })
     }
 
-    /// A string up to its separator, its escapes read. A new line ends it
-    /// unless the next one goes on with white space.
-    fn string(&mut self, tc: bool) -> Vec<u8> {
+    /// A string up to its separator, its escapes read, and how many bytes come
+    /// before what the first escape stands for. A new line ends it unless the
+    /// next one goes on with white space.
+    fn string(&mut self, tc: bool) -> (Vec<u8>, usize) {
         let mut v = Vec::new();
+        let mut plain = None;
         let mut long = false;
         // The caret of the operator "%^" stands for itself.
         let mut operator = false;
         while let Some(c) = self.next() {
             let after = operator;
             operator = c == b'%' && !after;
+            let before = v.len();
             match c {
-                _ if c == self.sep => return v,
+                _ if c == self.sep => {
+                    let plain = plain.unwrap_or(v.len());
+                    return (v, plain);
+                }
                 b'^' if after => v.push(c),
                 b'^' => {
                     let Some(x) = self.next() else { break };
@@ -470,6 +473,9 @@ impl Scanner<'_> {
                 }
                 _ => v.push(c),
             }
+            if matches!(c, b'\\' | b'^') && v.len() > before {
+                plain.get_or_insert(before);
+            }
             if v.len() > LONG && !long {
                 long = true;
                 self.warn(
@@ -483,7 +489,8 @@ impl Scanner<'_> {
             let line = self.data[..self.end].trim_ascii_end().len();
             self.warn(line, &[b"Missing separator"]);
         }
-        v
+        let plain = plain.unwrap_or(v.len());
+        (v, plain)
     }
 
     fn escape(&mut self, v: &mut Vec<u8>) {
@@ -539,7 +546,8 @@ impl Scanner<'_> {
 
 /// Whether the text after a comma in the first line of a terminfo
 /// description starts its capabilities: a name in lower case with a value, or
-/// a flag that the table knows. Another comma belongs to the description.
+/// a flag that the table knows. Another comma belongs to the description, as
+/// in ncurses, where "demo|Demo terminal,AX," is a description to its end.
 fn starts_capability(rest: &[u8]) -> bool {
     let rest = rest.trim_ascii_start();
     let n = rest
@@ -562,12 +570,21 @@ fn starts_capability(rest: &[u8]) -> bool {
 /// The characters of a VT100's line drawing, each one its own name.
 const VT100_LINES: &[u8] = b"`afgijklmnopqrstuvwxyz{|}~";
 
-/// The capabilities that a termcap description takes for granted.
+/// The capabilities that a termcap description takes for granted, but for
+/// those that it cancels.
 fn defaults(e: &mut Entry) {
+    let canceled = &e.cancel;
+    let add = |caps: &mut BTreeMap<Vec<u8>, Value>, name: &[u8], text: &[u8]| {
+        if !canceled.iter().any(|c| c == name) {
+            let text = || Value::Text(text.to_vec());
+            caps.entry(name.to_vec()).or_insert_with(text);
+        }
+    };
     if e.caps.contains_key(b"OTbs".as_slice()) {
-        let back = Value::Text(vec![8]);
-        e.caps.entry(b"cub1".to_vec()).or_insert(back);
+        add(&mut e.caps, b"cub1", b"\x08");
     }
+    // A terminal whose carriage return does not work (nc) has none.
+    let no_return = e.caps.contains_key(b"OTnc".as_slice());
     let line = match e.caps.get(b"OTnl".as_slice()) {
         Some(Value::Text(t)) => Some(t.clone()),
         _ => None,
@@ -585,26 +602,21 @@ fn defaults(e: &mut Entry) {
         ("kcud1", b"\n"),
         ("nel", &next),
     ] {
-        if k != "ind" || line.is_none() {
-            e.caps
-                .entry(k.as_bytes().to_vec())
-                .or_insert_with(|| Value::Text(v.to_vec()));
+        if !(k == "ind" && line.is_some() || k == "cr" && no_return) {
+            add(&mut e.caps, k.as_bytes(), v);
         }
     }
     for (k, old) in [("rs2", "OTrs"), ("is3", "OTi2")] {
-        if let Some(v) = e.caps.get(old.as_bytes()).cloned() {
-            e.caps.entry(k.as_bytes().to_vec()).or_insert(v);
+        if let Some(Value::Text(v)) = e.caps.get(old.as_bytes()).cloned() {
+            add(&mut e.caps, k.as_bytes(), &v);
         }
     }
 }
 
 /// A terminal with line drawing, and no map of its characters, is a VT100.
 fn line_characters(e: &mut Entry) {
-    let known = |k: &str| {
-        let k = k.as_bytes();
-        e.caps.contains_key(k) || e.cancel.iter().any(|c| c == k)
-    };
-    if known("smacs") && known("rmacs") && !known("acsc") {
+    let has = |k: &str| e.text(k).is_some();
+    if has("smacs") && has("rmacs") && !has("acsc") && !e.cancel.iter().any(|c| c == b"acsc") {
         let pairs = VT100_LINES.iter().flat_map(|&c| [c, c]).collect();
         e.caps.insert(b"acsc".to_vec(), Value::Text(pairs));
     }
@@ -715,10 +727,10 @@ pub(super) fn read(
             ..Entry::default()
         };
         s.capabilities(&mut e)?;
-        if s.sep == b':' && e.uses.is_empty() && !opts.has(b'N') && !opts.has(b'U') {
-            defaults(&mut e);
-        }
-        if s.sep == b':' {
+        if s.sep == b':' && !opts.has(b'N') && !opts.has(b'U') {
+            if e.uses.is_empty() {
+                defaults(&mut e);
+            }
             line_characters(&mut e);
         }
         if !s.obsolete && !s.unknown {

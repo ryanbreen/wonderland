@@ -300,12 +300,21 @@ fn holders(proc: &Path) -> Vec<Holder> {
             if shared == 0 && private == 0 {
                 return None;
             }
-            let command = fs::read_to_string(entry.path().join("comm")).unwrap_or_default().trim_end_matches('\n').to_owned();
+            let command = shown(&fs::read(entry.path().join("comm")).unwrap_or_default());
             Some(Holder { pid, shared, private, command })
         })
         .collect();
     holders.sort_by_key(|h| h.pid);
     holders
+}
+
+/// A process's name from its comm file, with a question mark for each control
+/// character and for what is not UTF-8. A process names itself, and must not
+/// move the cursor or add rows.
+fn shown(comm: &[u8]) -> String {
+    let name = comm.strip_suffix(b"\n").unwrap_or(comm);
+    let mark = |c: char| if c.is_control() || c == char::REPLACEMENT_CHARACTER { '?' } else { c };
+    String::from_utf8_lossy(name).chars().map(mark).collect()
 }
 
 #[cfg(test)]

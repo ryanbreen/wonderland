@@ -496,7 +496,7 @@ telnetd	GNU Inetutils	2.6	inetutils-telnetd 2:2.6-3+deb13u3	2	https://ftp.gnu.or
 test	GNU Coreutils	9.7	coreutils 9.7-3	41	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 tftp	tftp-hpa	5.2+20240610	tftp-hpa 5.2+20240610-3	5	https://www.kernel.org/pub/software/network/tftp/	unknown	0	none	5.2+20240610	tftp-hpa 5.2+20240610-3	same
 tftpd	tftp-hpa	5.2+20240610	tftpd-hpa 5.2+20240610-3	6	https://www.kernel.org/pub/software/network/tftp/	unknown	0	none	5.2+20240610	tftpd-hpa 5.2+20240610-3	same
-tic	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	10	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
+tic	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	12	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 time	GNU Time	1.9	time 1.9-0.2+b1	4	https://ftp.gnu.org/gnu/time/	unknown	0	none	1.9	time 1.9-0.2+b1	same
 timeout	GNU Coreutils	9.7	coreutils 9.7-3	5	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 tload	procps	4.0.4	procps 2:4.0.4-9	3	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same

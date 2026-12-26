@@ -26,7 +26,7 @@ hugetop shows the huge page pools and the processes that hold huge pages. The fi
 
 node(s): 2.0Mi `-` 5/8, 1.0Gi `-` 1/2
 
-Then come the processes that hold huge pages, each with its process ID, its shared and private huge pages in KiB, and its command name.
+Then come the processes that hold huge pages, each with its process ID, its shared and private huge pages in KiB, and its command name. A process can change its name, so a question mark stands for each control character in it.
 
 Without `-o`, hugetop redraws the display on the terminal every few seconds until q is typed or it is interrupted. With `-o`, it writes the display once to the standard output; lines are cut to the terminal's width, or to 80 columns when the output is not a terminal.
 

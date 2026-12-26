@@ -13,7 +13,8 @@ page size and its free and total pages, as in
 node(s): 2.0Mi \- 5/8, 1.0Gi \- 1/2
 .PP
 Then come the processes that hold huge pages, each with its process ID, its
-shared and private huge pages in KiB, and its command name.
+shared and private huge pages in KiB, and its command name. A process can
+change its name, so a question mark stands for each control character in it.
 .PP
 Without \-o, hugetop redraws the display on the terminal every few seconds
 until q is typed or it is interrupted. With \-o, it writes the display once

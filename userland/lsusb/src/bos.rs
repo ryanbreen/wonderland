@@ -4,7 +4,7 @@ use crate::{
     audio,
     control::{DESCRIPTOR, DEVICE, VENDOR},
     descriptors::{warn, word, View},
-    page::{say, Fields},
+    page::{say, shown, Fields},
 };
 
 #[derive(Default)]
@@ -241,8 +241,8 @@ fn platform(view: &mut View, d: &[u8]) {
     };
     page.out.pop();
     page.out.extend_from_slice(scheme.as_bytes());
-    page.out
-        .extend_from_slice(&url[3..url.len().min(usize::from(url[0]).max(3))]);
+    let end = url.len().min(usize::from(url[0]).max(3));
+    page.out.extend(shown(&url[3..end]));
     page.out.push(b'\n');
 }
 

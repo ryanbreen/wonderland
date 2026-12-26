@@ -159,7 +159,7 @@ impl View<'_> {
         for (i, label) in ["idVendor", "idProduct"].into_iter().enumerate() {
             let line = format!("  {label:19}0x{:04x} ", word(d, 8 + 2 * i));
             self.page.out.extend_from_slice(line.as_bytes());
-            self.page.out.extend_from_slice(title[i]);
+            self.page.out.extend_from_slice(&title[i]);
             self.page.out.push(b'\n');
         }
         self.page.bcd(2, 25, "bcdDevice", word(d, 12));

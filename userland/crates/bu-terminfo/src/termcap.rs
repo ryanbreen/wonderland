@@ -230,7 +230,7 @@ fn layout(e: &Entry, o: &tools::Options, cuts: &Cuts, reduce: bool, out: &mut Ve
     if has("ich") || has("ich1") {
         // Without these a termcap program would not insert at all.
         for (name, cap) in [("smir", b"im"), ("rmir", b"ei")] {
-            if !has(name) {
+            if !has(name) && !e.cancel.iter().any(|c| c == name.as_bytes()) {
                 kinds[2].push((false, cap, [cap.as_slice(), b"="].concat()));
             }
         }

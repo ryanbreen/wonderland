@@ -76,7 +76,7 @@ Mistakes in the source are reported on standard error with their line, column, a
   Print the directories where compiled descriptions are looked for.
 
 - **`-e names`**\
-  Only the entries with one of these names, with commas between them. A value with a slash is a file that holds the names.
+  Only the entries with one of these names, with commas between them. A name may be the description too. A value with a slash is a file with one name on each line; without a name in it, no entry is taken.
 
 - **`-f`**\
   Print a string with conditions over several lines, indented by its conditions.
@@ -140,7 +140,11 @@ Mistakes in the source are reported on standard error with their line, column, a
 
 ## Limits
 
-A description that the reference misreads is read by its own rules here. A canceled flag, such as am@, stays canceled, while the reference prints it as set. The capability after an empty field, such as km in "am,, km", is kept. With `-L`, a backslash is printed twice, as in the source; the reference prints one, which reads back as something else.
+A description that the reference misreads is read by its own rules here. A canceled flag, such as am@, stays canceled, while the reference prints it as set. The capability after an empty field, such as km in "am,, km", is kept. A digit that a termcap string has as an escape, as in `k1=\06123`, belongs to the string, while the reference takes it for a delay.
+
+On the first line of a terminfo description, a flag that no table names stays in the description, as in "demo|Demo terminal,AX, cols#80,", and as with the reference. On a line of its own, AX is a capability.
+
+With `-L`, a backslash is printed twice, as in the source; the reference prints one, which reads back as something else.
 
 A map of line characters is not made from the capabilities that XENIX and AIX had for them (box1, G1, and others).
 

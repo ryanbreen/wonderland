@@ -42,6 +42,8 @@ lsusb -D file
 
 List each device with its bus, its number on the bus, its vendor and product IDs, and their names. With `-v`, decode everything that the device says about itself. With `-t`, draw how the devices are connected.
 
+Where a device's own strings are shown, a question mark stands for each control character, so that a device cannot write to the terminal or add lines.
+
 ## Options
 
 - **`-v`**, **`--verbose`**\

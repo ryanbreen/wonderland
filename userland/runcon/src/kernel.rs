@@ -3,8 +3,8 @@ use std::{
     ffi::OsStr,
     fs::{self, File},
     io::{self, Read, Write},
-    os::unix::process::CommandExt,
-    path::Path,
+    os::unix::{fs::MetadataExt, process::CommandExt},
+    path::{Path, PathBuf},
     process::Command,
 };
 
@@ -104,9 +104,11 @@ impl Kernel for System {
             return error;
         }
         // POSIX: a file that the kernel cannot run is a script for the shell.
+        // The search passed over the files that nobody may execute.
+        let runs = |p: &PathBuf| p.metadata().is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0);
         let found = std::env::var_os("PATH")
             .filter(|_| !command.as_encoded_bytes().contains(&b'/'))
-            .and_then(|path| std::env::split_paths(&path).map(|d| d.join(command)).find(|p| p.is_file()));
+            .and_then(|path| std::env::split_paths(&path).map(|d| d.join(command)).find(runs));
         let mut shell = Command::new("/bin/sh");
         shell.arg(found.as_deref().map_or(command, Path::as_os_str)).args(args);
         bu_sys::preserve_sigpipe(&mut shell).exec()
