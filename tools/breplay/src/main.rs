@@ -316,7 +316,7 @@ fn shell(program: &str, case: &Case) -> bool {
             "crontab" => case.id == "edit",
             "nano" => matches!(case.id.as_str(), "backupdir" | "locking"),
             "anacron" => matches!(case.id.as_str(), "run" | "serial"),
-            "sed" => matches!(case.id.as_str(), "mode" | "permissions" | "shell"),
+            "sed" => matches!(case.id.as_str(), "mode" | "permissions" | "shell" | "shell-last-line"),
             "socat" => case.id.starts_with("system") || case.id.starts_with("shell"),
             "split" => case
                 .argv

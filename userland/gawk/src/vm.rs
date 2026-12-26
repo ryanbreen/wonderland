@@ -648,7 +648,12 @@ impl Vm {
             FPAT => Splitter::Content(self.dynamic(&spec)?),
             _ => {
                 let paragraph = matches!(self.separator, Separator::Paragraph);
-                self.splitter_for(&spec, paragraph)?
+                if spec.is_empty() && self.cfg.traditional {
+                    // No character is empty, so the record stays whole.
+                    Splitter::Char(spec, paragraph)
+                } else {
+                    self.splitter_for(&spec, paragraph)?
+                }
             }
         };
         Ok(())

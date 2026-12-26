@@ -135,7 +135,13 @@ impl Number {
         if exponent < 0 {
             Self::new(false, Nat::small(1), 0).div(&exact, scale)
         } else {
-            Ok(exact.rescale(full.min(scale.max(self.scale))))
+            // A power cut to zero keeps its sign, unlike a product or a quotient, and
+            // compares below zero. The bc manual leaves this out; bc 1.07.1 prints -0.
+            let cut = exact.rescale(full.min(scale.max(self.scale)));
+            Ok(Self {
+                negative: exact.negative,
+                ..cut
+            })
         }
     }
     pub fn sqrt(&self, scale: usize) -> Result<Self, Error> {

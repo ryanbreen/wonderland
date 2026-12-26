@@ -53,7 +53,7 @@ impl Prefix {
         let mut complete = true;
         for (pc, inst) in p.insts.iter().enumerate() {
             match *inst {
-                Inst::Save(_) | Inst::Clear(..) => {}
+                Inst::Save(_) | Inst::Reset(_) => {}
                 Inst::Jmp(to) if to as usize == pc + 1 => {}
                 Inst::Assert(_) => complete = false,
                 Inst::Rune(Unit::Scalar(c)) if (c.is_ascii() || !p.icase) && bytes.len() < 32 => {

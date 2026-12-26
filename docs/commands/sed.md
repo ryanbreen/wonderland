@@ -4,7 +4,7 @@
 
 Edit a stream with addressed commands.
 
-Compared with **GNU sed 4.9**, the version in Debian 13, in all of its [129 test cases](../../userland/sed/suite).
+Compared with **GNU sed 4.9**, the version in Debian 13, in 129 of its [135 test cases](../../userland/sed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -76,6 +76,10 @@ Where each byte is a character, \\U, \\L, \\u, and \\l leave a byte outside ASCI
 A range with an end outside ASCII, such as one from a-grave to u-umlaut, goes by the numbers of the characters in C.UTF-8. The original refuses it there.
 
 An equivalence class such as \[\[=a=]] has its one character alone. In the locale of a language, the original also takes that letter in the other case and with accents.
+
+A back-reference to a group that a repetition with a bound took from an empty text, as in (\$)+\\1 or (b\*){2}\\1, matches an empty text, as POSIX says. The original finds nothing for these, and does match (b\*)+\\1.
+
+In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above U+10FFFF. In the original each such sequence is one character.
 
 \\b, \\B, \\\<, and \\> take no operator such as \*. The original accepts one in a basic expression, and then finds nothing.
 

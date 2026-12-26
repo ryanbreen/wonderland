@@ -4,7 +4,7 @@
 
 Search records for matching patterns.
 
-Compared with **GNU Grep 3.11**, the version in Debian 13, in 198 of its [203 test cases](../../userland/grep/suite).
+Compared with **GNU Grep 3.11**, the version in Debian 13, in 198 of its [205 test cases](../../userland/grep/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -111,6 +111,10 @@ A range with an end outside ASCII, such as one from a-grave to u-umlaut, goes by
 An equivalence class such as \[\[=a=]] has its one character alone. In the locale of a language, the original also takes that letter in the other case and with accents.
 
 With `-E`, a ^ or \$ with \* or ? after it need not match, and such an operator changes nothing after \\b, \\B, \\\<, or \\>. The original does so for most patterns, and differs between locales and with `-o`. Without `-E`, \\b, \\B, \\\<, and \\> take no such operator.
+
+A back-reference to a group that a repetition with a bound took from an empty text, as in (\$)+\\1 or (b\*){2}\\1, matches an empty text, as POSIX says. The original finds nothing for these, and does match (b\*)+\\1.
+
+In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above U+10FFFF. In the original an expression such as a\[^x]b matches the second kind.
 
 With `-w`, the original does not take an empty match where a longer one starts that ends next to a word, so that -\* does not select `-1` there. It does here.
 

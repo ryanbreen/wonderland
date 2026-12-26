@@ -329,7 +329,7 @@ impl Regex {
             }
             return Ok(dfa::find(&self.0, text, from, edges));
         }
-        Ok(capture::search(&self.0, text, from, false, edges)?.and_then(|mut v| v[0].take()))
+        Ok(capture::search(&self.0, text, from, edges)?.and_then(|mut v| v[0].take()))
     }
 
     pub fn captures(&self, text: &str) -> Result<Option<Captures>, Error> {
@@ -339,14 +339,17 @@ impl Regex {
         self.captures_at_bytes(text, 0)
     }
 
-    /// Break equal whole-match ties by subexpression length in group order.
+    /// Where more than one way gives the leftmost longest match, the groups are those of
+    /// the first, by the order of the alternatives and with each repeat as long as it can
+    /// be. A group in a repeat keeps what it matched last, in whichever round that was.
     pub fn captures_at(&self, text: &str, from: usize) -> Result<Option<Captures>, Error> {
         self.captures_at_bytes(text.as_bytes(), from)
     }
-    pub fn captures_at_bytes(&self, text: &[u8], from: usize) -> Result<Option<Captures>, Error> {
-        self.groups(text, from, false)
-    }
-    fn groups(&self, text: &[u8], mut from: usize, gnu: bool) -> Result<Option<Captures>, Error> {
+    pub fn captures_at_bytes(
+        &self,
+        text: &[u8],
+        mut from: usize,
+    ) -> Result<Option<Captures>, Error> {
         if !self.0.backrefs && !self.0.fragments {
             // Find the match first, and then the groups in it.
             let Some(span) = self.find_at_bytes(text, from)? else {
@@ -356,24 +359,11 @@ impl Regex {
                 return Ok(Some(vec![Some(span)]));
             }
             from = span.start;
-            if let Some(groups) = self.ask(|scanner, p| scanner.captures(p, text, span, gnu)) {
+            if let Some(groups) = self.ask(|scanner, p| scanner.captures(p, text, span)) {
                 return Ok(Some(groups));
             }
         }
-        capture::search(&self.0, text, from, gnu, (true, true))
-    }
-
-    /// For sed replacements, prefer the first successful alternative on
-    /// a whole-match tie, as observed with GNU sed.
-    pub fn gnu_captures_at(&self, text: &str, from: usize) -> Result<Option<Captures>, Error> {
-        self.gnu_captures_at_bytes(text.as_bytes(), from)
-    }
-    pub fn gnu_captures_at_bytes(
-        &self,
-        text: &[u8],
-        from: usize,
-    ) -> Result<Option<Captures>, Error> {
-        self.groups(text, from, true)
+        capture::search(&self.0, text, from, (true, true))
     }
 }
 

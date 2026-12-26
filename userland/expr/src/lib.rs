@@ -40,7 +40,7 @@ fn matches(text: &[u8], pattern: &[u8]) -> Result<Vec<u8>, String> {
     )
     .map_err(|e| e.regcomp(pattern))?;
     let spans = re
-        .gnu_captures_at_bytes(text, 0)
+        .captures_at_bytes(text, 0)
         .map_err(|_| "regular expression too large")?
         .filter(|v| v[0].as_ref().is_some_and(|s| s.start == 0));
     if re.group_count() > 0 {

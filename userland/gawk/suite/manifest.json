@@ -652,6 +652,13 @@
     {"id": "namespace-reserved", "argv": ["BEGIN { print report::length }"], "source": "gnu"},
     {"id": "environment-copied-path", "argv": ["BEGIN { ENVIRON[\"X\"] = ENVIRON[\"AWKPATH\"]; system(\"echo $X\") }"], "source": "gnu"},
     {"id": "read-is-scalar", "argv": ["BEGIN { x; print typeof(x); y = x; x[1] = 1 }"], "source": "gnu"},
-    {"id": "read-is-scalar-lint", "argv": ["--lint", "BEGIN { y = x; z = y; w = x; x[1] = 1 }"], "source": "gnu"}
+    {"id": "read-is-scalar-lint", "argv": ["--lint", "BEGIN { y = x; z = y; w = x; x[1] = 1 }"], "source": "gnu"},
+    {"id": "empty-separator-posix", "argv": ["--posix", "BEGIN { FS = \"\" }\n{ print NF, $1; $0 = \"c\\nd\"; print NF, split($0, a), split($0, a, //), split($0, a, \"\") }"], "source": "gnu"},
+    {"id": "empty-separator-paragraphs", "argv": ["--traditional", "BEGIN { RS = \"\"; FS = \"\" }\n{ print NF \": \" $1 }"], "source": "gnu"},
+    {"id": "split-by-nothing", "argv": ["BEGIN { n = split(\"abc\", a, //, s); print n, a[1], a[3], length(s) }"], "source": "gnu"},
+    {"id": "match-an-earlier-round", "argv": ["BEGIN { match(\"k=1,b\", /(([a-z]+)(=([0-9]+))?,?)*$/, m); print m[2], m[4]; match(\"bcb\", /(b(c?))*/, m); print (2 in m), \"[\" m[2] \"]\" }"], "source": "gnu"},
+    {"id": "alternate-fraction", "argv": ["BEGIN { printf \"%#X %#x %#o %#5x|%-#5x|%#05x %#.3x %#.0x [%.0x] %#x %#.0o\\n\", .1, -.1, .5, .5, .5, .5, .5, .5, .5, 0, 0 }"], "source": "gnu"},
+    {"id": "constant-zero-divisors", "argv": ["BEGIN { print 1 / 0\nprint 5 % -0\nprint 1 / (0)\nf(; }"], "source": "gnu"},
+    {"id": "zero-in-parentheses", "argv": ["BEGIN { print (0) ? 1 / (0) : 2; print (1) % (0) }"], "source": "gnu"}
   ]
 }

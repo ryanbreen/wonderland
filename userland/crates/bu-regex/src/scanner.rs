@@ -168,7 +168,7 @@ impl Automaton {
                 match p.insts[pc as usize] {
                     Inst::Split(a, b) => stack.extend([a, b]),
                     Inst::Jmp(a) => stack.push(a),
-                    Inst::Clear(..) | Inst::Save(_) => stack.push(pc + 1),
+                    Inst::Save(_) | Inst::Reset(_) => stack.push(pc + 1),
                     Inst::Assert(a) => {
                         if cx.holds(a, false, (true, true)) {
                             stack.push(pc + 1);
@@ -379,6 +379,20 @@ enum Place {
     Unsure(usize),
 }
 
+/// What a `Reset` can go back to, as `capture::Slots` says.
+#[derive(Default)]
+struct Kept {
+    caps: Captures,
+    starts: Vec<u32>,
+}
+
+impl Kept {
+    fn keep(&mut self, caps: &Captures, starts: &Vec<u32>) {
+        self.caps.clone_from(caps);
+        self.starts.clone_from(starts);
+    }
+}
+
 /// Buffers for finding groups.
 #[derive(Default)]
 struct Walk {
@@ -391,6 +405,7 @@ struct Walk {
     /// The groups, as far as the way to them is settled and off the trail.
     caps: Captures,
     starts: Vec<u32>,
+    kept: Kept,
     choices: Vec<(u32, u32, u32)>,
 }
 
@@ -609,16 +624,13 @@ impl Scanner {
         }
     }
 
-    /// The groups of the match at SPAN. With FIRST, they are those of the first
-    /// way to match it, where the first target of each branch goes first.
-    /// Without, the answer is None if there is more than one way, which takes a
-    /// comparison.
+    /// The groups of the match at SPAN. They are those of the first way to match
+    /// it, where the first target of each branch goes first.
     pub(super) fn captures(
         &mut self,
         p: &Prog,
         text: &[u8],
         span: Range<usize>,
-        first: bool,
     ) -> Option<Captures> {
         let walk = &mut self.walk;
         if walk.takes.is_empty() {
@@ -628,7 +640,8 @@ impl Scanner {
         walk.caps = vec![None; p.nsub + 1];
         walk.starts.clear();
         walk.starts.resize(p.nsub + 1, 0);
-        walk.find(p, text, span, first)?;
+        walk.kept.keep(&walk.caps, &walk.starts);
+        walk.find(p, text, span)?;
         walk.settle(p);
         Some(std::mem::take(&mut walk.caps))
     }
@@ -667,7 +680,7 @@ fn leads(p: &Prog, takes: &[u128]) -> Vec<Lead> {
                     }
                 }
                 Inst::Jmp(a) => all[a as usize],
-                Inst::Clear(..) | Inst::Save(_) | Inst::Assert(_) => all[pc + 1],
+                Inst::Save(_) | Inst::Reset(_) | Inst::Assert(_) => all[pc + 1],
                 Inst::Match => Lead {
                     end: true,
                     ..Default::default()
@@ -697,14 +710,25 @@ impl Walk {
     #[inline(never)]
     fn settle(&mut self, p: &Prog) {
         for (pc, pos) in self.trail.drain(..) {
-            match p.insts[pc as usize] {
-                Inst::Clear(a, b) => self.caps[a as usize..b as usize].fill(None),
-                Inst::Save(k) if k % 2 == 0 => self.starts[k as usize / 2] = pos,
-                Inst::Save(k) => {
-                    let start = self.starts[k as usize / 2];
-                    self.caps[k as usize / 2] = Some(start as usize..pos as usize);
-                }
-                _ => {}
+            let (n, closes) = match p.insts[pc as usize] {
+                Inst::Save(k) => (k as usize / 2, k % 2 == 1),
+                Inst::Reset(n) => (n as usize, true),
+                _ => continue,
+            };
+            if !closes {
+                self.starts[n] = pos;
+                continue;
+            }
+            let start = self.starts[n];
+            let spare = matches!(p.insts[pc as usize], Inst::Reset(_));
+            if spare && start == pos && self.kept.caps[n].is_some() {
+                self.caps.clone_from(&self.kept.caps);
+                self.starts.clone_from(&self.kept.starts);
+                continue;
+            }
+            self.caps[n] = Some(start as usize..pos as usize);
+            if p.resets && start != pos {
+                self.kept.keep(&self.caps, &self.starts);
             }
         }
     }
@@ -721,7 +745,7 @@ impl Walk {
     }
 
     /// Add to the trail. SETTLED says that there is no other way to come back
-    /// to, nor one to compare with what is there. None if it gets too long.
+    /// to. None if it gets too long.
     #[inline]
     fn push(&mut self, p: &Prog, place: (u32, u32), settled: bool) -> Option<()> {
         if self.trail.len() >= TRAIL {
@@ -735,27 +759,27 @@ impl Walk {
         Some(())
     }
 
-    /// Leave a way to match SPAN in the trail: all of it, or with FIRST only
-    /// what it does to groups. Settle the front of a long one.
-    fn find(&mut self, p: &Prog, text: &[u8], span: Range<usize>, first: bool) -> Option<()> {
+    /// Leave in the trail what the first way to match SPAN does to groups. Settle the
+    /// front of a long one.
+    fn find(&mut self, p: &Prog, text: &[u8], span: Range<usize>) -> Option<()> {
         let count = p.insts.len();
         let end = u32::try_from(span.end).ok()?;
         self.trail.clear();
         self.choices.clear();
         self.choices.push((0, span.start as u32, 0));
         // Until there is a choice, no place can be come to again but by a loop
-        // that takes nothing, and that has a choice to leave it.
+        // that can have rounds without text.
         let mut marks = false;
-        let mut found: Option<Vec<(u32, u32)>> = None;
-        let mut again = Vec::new();
+        let mut start = p.rounds > 0;
         while let Some((mut pc, mut at, depth)) = self.choices.pop() {
             self.trail.truncate(depth as usize);
             loop {
                 let next = (at < end).then(|| text[at as usize]);
                 let inst = p.insts[pc as usize];
                 if !marks {
+                    marks = std::mem::take(&mut start);
                     if let Inst::Split(a, b) = inst {
-                        marks = self.can(a, next) && self.can(b, next);
+                        marks |= self.can(a, next) && self.can(b, next);
                     }
                     if marks {
                         let bits = (span.len() + 1) * count;
@@ -769,29 +793,13 @@ impl Walk {
                 if marks {
                     let bit = (at as usize - span.start) * count + pc as usize;
                     if self.visited[bit / 64] >> (bit % 64) & 1 != 0 {
-                        if !first {
-                            again.push((pc, at));
-                        }
                         break;
                     }
                     self.visited[bit / 64] |= 1 << (bit % 64);
                 }
-                if !first {
-                    self.push(p, (pc, at), !marks)?;
-                }
                 match inst {
-                    Inst::Match => {
-                        if at == end {
-                            if first {
-                                return Some(());
-                            }
-                            if found.is_some() {
-                                return None;
-                            }
-                            found = Some(self.trail.clone());
-                        }
-                        break;
-                    }
+                    Inst::Match if at == end => return Some(()),
+                    Inst::Match => break,
                     Inst::Split(a, b) => match (self.can(a, next), self.can(b, next)) {
                         (true, true) => {
                             if self.choices.len() >= LONGEST {
@@ -805,10 +813,10 @@ impl Walk {
                         (false, false) => break,
                     },
                     Inst::Jmp(a) => pc = a,
-                    Inst::Clear(..) | Inst::Save(_) => {
-                        if first {
-                            self.push(p, (pc, at), self.choices.is_empty())?;
-                        }
+                    // Where a round began is known from the places visited.
+                    Inst::Save(k) if k as usize > 2 * p.nsub + 1 => pc += 1,
+                    Inst::Save(_) | Inst::Reset(_) => {
+                        self.push(p, (pc, at), self.choices.is_empty())?;
                         pc += 1;
                     }
                     Inst::Assert(a) => {
@@ -840,10 +848,7 @@ impl Walk {
                 }
             }
         }
-        self.trail = found?;
-        // Another way into a place on the path is another match.
-        let joined = again.iter().any(|place| self.trail.contains(place));
-        (!joined).then_some(())
+        None
     }
 }
 
@@ -938,15 +943,10 @@ fn a_scanner_agrees_with_the_regular_expression() {
                         settled[1] += 1;
                     }
                     if let Some(span) = expected {
-                        let expected =
-                            capture::search(p, &text, from, false, (true, true)).unwrap();
-                        if let Some(caps) = scanner.captures(p, &text, span.clone(), false) {
-                            assert_eq!(Some(caps), expected, "{pattern} {text:?} {from}");
-                            settled[2] += 1;
-                        }
-                        let expected = capture::search(p, &text, from, true, (true, true)).unwrap();
-                        let caps = scanner.captures(p, &text, span, true);
+                        let expected = capture::search(p, &text, from, (true, true)).unwrap();
+                        let caps = scanner.captures(p, &text, span);
                         assert_eq!(caps, expected, "{pattern} {text:?} {from}");
+                        settled[2] += 1;
                     }
                     if from == text.len() {
                         break;
@@ -989,12 +989,10 @@ fn the_groups_of_a_long_repeat_take_little_memory() {
     for pattern in ["^(.)+$", "^((a)|b)*$", "(ab?)+"] {
         let re = Regex::new(pattern, Default::default()).unwrap();
         let mut scanner = Scanner::new(&re.0).unwrap();
-        for first in [true, false] {
-            let caps = scanner.captures(&re.0, &text, 0..end, first).unwrap();
-            assert_eq!(caps[0], Some(0..end), "{pattern}");
-            assert!(caps[1..].iter().all(|group| *group == Some(end - 1..end)));
-            assert!(scanner.walk.trail.capacity() < 100, "{pattern}");
-        }
+        let caps = scanner.captures(&re.0, &text, 0..end).unwrap();
+        assert_eq!(caps[0], Some(0..end), "{pattern}");
+        assert!(caps[1..].iter().all(|group| *group == Some(end - 1..end)));
+        assert!(scanner.walk.trail.capacity() < 100, "{pattern}");
     }
 }
 

@@ -79,7 +79,13 @@ fn refuse(reason: &OsStr) -> ExitCode {
 }
 
 use bu_diff::program::{compare_with, Refusal};
-use std::{ffi::OsStr, fs::File, io::Read, ops::Range, os::unix::ffi::OsStrExt};
+use std::{
+    ffi::OsStr,
+    fs::File,
+    io::{Read, Seek},
+    ops::Range,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+};
 
 type Lines<'a> = Vec<&'a [u8]>;
 type Hunk = [Range<usize>; 3];
@@ -264,6 +270,17 @@ fn complain(parts: &[&[u8]]) {
     }
 }
 
+/// Whether standard input is the file at PATH, from its start.
+fn starts(path: &OsStr) -> bool {
+    let place = |file: std::fs::Metadata| (file.is_file(), file.dev(), file.ino());
+    let input = || -> io::Result<_> {
+        let mut input = bu_sys::stdin_file()?;
+        Ok((place(input.metadata()?), input.stream_position()?))
+    };
+    let file = std::fs::metadata(path).map(place);
+    file.is_ok_and(|file| file.0 && input().is_ok_and(|input| input == (file, 0)))
+}
+
 // The reference compares BASE with THEIRS, then MINE with THEIRS. For any output but
 // the report, it is THEIRS with BASE, then MINE with BASE. Each
 // comparison opens both of its files before reading either, so a missing
@@ -320,8 +337,16 @@ fn read_inputs(operands: &[&OsStr], text: bool, merge: bool) -> io::Result<Optio
             return Ok(None);
         }
         for (i, file) in opened {
+            let [x, y] = pair;
+            let other = OsStr::new(operands[x + y - i]);
             let result = match file {
                 Some(mut file) => file.read_to_end(&mut files[i]),
+                // A file is the same as itself without a look at it, and then standard
+                // input still has it for the other comparison.
+                None if starts(other) => std::fs::read(other).map(|data| {
+                    files[i] = data;
+                    0
+                }),
                 None => bu_sys::stdin().and_then(|mut input| input.read_to_end(&mut files[i])),
             };
             if let Err(e) = result {
@@ -398,9 +423,12 @@ fn run(p: Parsed) -> io::Result<u8> {
         3 => {}
         _ => return Err(operand_usage("extra operand", p.operands[3])),
     }
-    // THEIRS takes part in both comparisons, so the reference refuses a
-    // second '-' only beside it; MINE and BASE may both read stdin.
-    if p.operands[2] == "-" && (p.operands[0] == "-" || p.operands[1] == "-") {
+    // The file that takes part in both comparisons is read twice, so the reference
+    // refuses a second '-' beside it. The other two may both be standard input, but not
+    // for a merge, which reads MINE again.
+    let anchor = if mode == "report" { 2 } else { 1 };
+    let stdin = |i: usize| p.operands[i] == "-";
+    if stdin(anchor) && (stdin(0) || stdin(3 - anchor)) || merge && stdin(0) && stdin(2) {
         return Err(io::Error::other(
             "'-' specified for more than one input file",
         ));
@@ -436,7 +464,6 @@ fn run(p: Parsed) -> io::Result<u8> {
         Some(data) => data.split_inclusive(|&c| c == b'\n').collect(),
         None => lines[0].clone(),
     };
-    let anchor = if mode == "report" { 2 } else { 1 };
     let finder = program.map(|program| Finder {
         program,
         options: [

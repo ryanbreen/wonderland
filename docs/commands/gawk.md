@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 221 and with **GNU Awk 5.4.2** in 1 of its [222 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 221 and with **GNU Awk 5.4.2** in 1 of its [229 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -161,6 +161,8 @@ The reference is GNU Awk 5.2.1, the version in Debian 13. `-k` is an extension f
 `rand()` has a sequence of its own, so a program that sets `srand()` gets other numbers than from the original. PROCINFO\["version"] is Wonderland's version.
 
 Text that is not valid in the locale keeps its bytes. `toupper()`, `tolower()`, and a precision or width in printf can replace or drop such a byte in the original. In `gsub()`, `gensub()`, and `split()`, a pattern that matches an empty string matches between characters, and not inside one as in the original. An RS that can match an empty string separates records only where it matches some text. The original loses text there.
+
+In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above U+10FFFF. In the original each such sequence is one character.
 
 \\\<, \\>, \\y, and \\B take no operator such as +. The original accepts one, and then finds nothing.
 

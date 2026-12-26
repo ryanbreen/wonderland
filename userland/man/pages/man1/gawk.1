@@ -241,6 +241,9 @@ matches between characters, and not inside one as in the original.
 An RS that can match an empty string separates records only where it matches
 some text. The original loses text there.
 .PP
+In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above
+U+10FFFF. In the original each such sequence is one character.
+.PP
 \e<, \e>, \ey, and \eB take no operator such as +. The original accepts one, and
 then finds nothing.
 .PP

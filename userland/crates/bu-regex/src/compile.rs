@@ -33,11 +33,24 @@ pub(crate) enum Inst {
     /// Try the first target, then the second.
     Split(u32, u32),
     Jmp(u32),
+    /// Keep the place in a slot. Those after the slots of the groups hold where the
+    /// current round of a loop began, for a loop that has rounds without text.
     Save(u32),
-    Clear(u32, u32),
+    /// Close a group whose round is one that need not be. If it has no text, it may not
+    /// count: see `capture::Slots`.
+    Reset(u32),
     Assert(Assert),
     Backref(u32),
     Match,
+}
+
+/// Whether some code can match nothing.
+#[derive(Clone, Copy, PartialEq)]
+enum Empty {
+    Never,
+    /// Where an assertion or a back-reference allows it.
+    Sometimes,
+    Always,
 }
 
 pub(crate) struct Prog {
@@ -47,6 +60,10 @@ pub(crate) struct Prog {
     pub(crate) backrefs: bool,
     pub(crate) fragments: bool,
     pub(crate) nsub: usize,
+    /// How many loops keep where their round began.
+    pub(crate) rounds: u32,
+    /// Whether there is a `Reset`.
+    pub(crate) resets: bool,
     pub(crate) word_edges: super::WordEdges,
     pub(crate) latin1_icase: bool,
     pub(crate) icase: bool,
@@ -134,7 +151,10 @@ fn regcomp_refuses_a_repetition_of_nothing() {
         assert_eq!(error, Some(Error::Repetition), "{pattern}");
     }
     for pattern in ["a**", "()a", "|a", "[*]a", "\\*a"] {
-        assert!(parse(pattern.as_bytes(), strict, false).is_ok(), "{pattern}");
+        assert!(
+            parse(pattern.as_bytes(), strict, false).is_ok(),
+            "{pattern}"
+        );
     }
 }
 
@@ -311,7 +331,10 @@ impl Parser<'_> {
 
     fn piece(&mut self, first: bool) -> Result<()> {
         let start = self.len();
+        let group = self.groups;
         let quantifiable = self.atom(first)?;
+        // The code of a group, until a quantifier changes it.
+        let mut group = quantifiable && self.groups > group;
         if self.separator && !quantifiable {
             // After a tac assertion, parse the next symbol as its own atom.
             return Ok(());
@@ -361,7 +384,11 @@ impl Parser<'_> {
             }
             // As in GNU's programs, a quantifier after another applies to
             // all before it. None asks for the shortest match.
-            self.repeat(start, min, max)?;
+            if std::mem::take(&mut group) {
+                self.repeat_group(start, min, max)?;
+            } else {
+                self.repeat(start, min, max)?;
+            }
         }
     }
 
@@ -422,7 +449,8 @@ impl Parser<'_> {
         Ok((lo, hi))
     }
 
-    /// Copy the code in [s, e) to the end of the program.
+    /// Copy the code in [s, e) to the end of the program. Measured: a round of a group in
+    /// a copy counts, even if it need not be and has no text.
     fn copy(&mut self, s: u32, e: u32) -> Result<()> {
         let base = self.len();
         for k in s..e {
@@ -434,12 +462,63 @@ impl Parser<'_> {
                     t
                 }
             });
+            if let Inst::Reset(n) = inst {
+                inst = Inst::Save(2 * n + 1);
+            }
             self.emit(inst)?;
         }
         Ok(())
     }
 
+    /// Whether the code in [s, end) can match nothing.
+    fn empty(&self, s: u32, end: u32) -> Empty {
+        let mut seen = vec![false; (end - s) as usize];
+        // First without what has a condition, and then with it.
+        let mut later = Vec::new();
+        let mut stack = vec![s];
+        let mut answer = Empty::Always;
+        loop {
+            let Some(pc) = stack.pop() else {
+                if later.is_empty() {
+                    return Empty::Never;
+                }
+                answer = Empty::Sometimes;
+                stack.append(&mut later);
+                continue;
+            };
+            if pc == end {
+                return answer;
+            }
+            if std::mem::replace(&mut seen[(pc - s) as usize], true) {
+                continue;
+            }
+            match self.prog.insts[pc as usize] {
+                Inst::Split(a, b) => stack.extend([a, b]),
+                Inst::Jmp(a) => stack.push(a),
+                Inst::Save(_) | Inst::Reset(_) => stack.push(pc + 1),
+                Inst::Assert(_) | Inst::Backref(_) => later.push(pc + 1),
+                _ => {}
+            }
+        }
+    }
+
     fn star(&mut self, s: u32) -> Result<()> {
+        let empty = self.empty(s, self.len());
+        if empty != Empty::Never {
+            // A round without text ends the loop. Where there always is one, it is the
+            // only way out.
+            let round = self.round()?;
+            self.insert(s, round)?;
+            if empty == Empty::Sometimes {
+                self.insert(s, Inst::Split(s + 1, PENDING))?;
+            }
+            let end = self.len() + 1;
+            self.emit(Inst::Split(s, end))?;
+            if empty == Empty::Sometimes {
+                self.set_inst(s, Inst::Split(s + 1, end));
+            }
+            return Ok(());
+        }
         self.insert(s, Inst::Split(s + 1, PENDING))?;
         self.emit(Inst::Jmp(s))?;
         let end = self.len();
@@ -451,6 +530,71 @@ impl Parser<'_> {
         self.insert(s, Inst::Split(s + 1, PENDING))?;
         let end = self.len();
         self.set_inst(s, Inst::Split(s + 1, end));
+        Ok(())
+    }
+
+    /// Where the round of another loop begins. The number of the slot follows when
+    /// all groups are known.
+    fn round(&mut self) -> Result<Inst> {
+        self.prog.rounds += 1;
+        Ok(Inst::Save(PENDING - self.prog.rounds))
+    }
+
+    /// Close the group in [s, end) as in a round that need not be.
+    fn spare(&mut self, s: u32, end: u32) {
+        let last = end as usize - 1;
+        if let (Inst::Save(k), true) = (self.prog.insts[last], self.empty(s, end) != Empty::Never) {
+            self.prog.insts[last] = Inst::Reset(k / 2);
+            self.prog.resets = true;
+        }
+    }
+
+    /// Apply {min,max} to the group in [s, end). Of the rounds that need not be, as many
+    /// as can match are taken, whatever text each then has.
+    fn repeat_group(&mut self, s: u32, min: u32, max: Option<u32>) -> Result<()> {
+        let e = self.len();
+        if max == Some(0) {
+            self.prog.insts.truncate(s as usize);
+            return Ok(());
+        }
+        // Rounds that must be, and then a star or the others.
+        let spare = max.map_or(1, |n| n - min);
+        for _ in 1..min + spare.min(1) {
+            self.copy(s, e)?;
+        }
+        if spare == 0 {
+            return Ok(());
+        }
+        let first = self.len() - (e - s);
+        let end = self.len();
+        let Some(_) = max else {
+            self.spare(first, end);
+            return self.star(first);
+        };
+        let always = self.empty(first, end) == Empty::Always;
+        let mut skips = Vec::new();
+        for _ in 1..spare {
+            skips.push(self.len());
+            self.copy(first, end)?;
+        }
+        skips.push(self.len());
+        self.spare(first, end);
+        if !always {
+            // To leave out one is to leave out those before it too.
+            let count = skips.len() as u32;
+            let mut splits = Vec::new();
+            for (i, skip) in skips.iter().rev().enumerate() {
+                splits.push(Inst::Split(first + i as u32 + 1, skip + count));
+            }
+            if self.prog.insts.len() + splits.len() > MAX_INSTS {
+                return Err(Error::Limit);
+            }
+            for inst in &mut self.prog.insts[first as usize..] {
+                targets(inst, |t| t + count);
+            }
+            let first = first as usize;
+            self.prog.insts.splice(first..first, splits);
+        }
         Ok(())
     }
 
@@ -555,8 +699,6 @@ impl Parser<'_> {
             return Err(Error::Limit);
         }
         self.closed.push(false);
-        let clear = self.len();
-        self.emit(Inst::Clear(n, n + 1))?;
         self.emit(Inst::Save(2 * n))?;
         self.depth += 1;
         self.alternation()?;
@@ -570,7 +712,6 @@ impl Parser<'_> {
             return Err(Error::Parenthesis);
         }
         self.i += if self.ere { 1 } else { 2 };
-        self.set_inst(clear, Inst::Clear(n, self.groups + 1));
         self.emit(Inst::Save(2 * n + 1))?;
         self.closed[(n - 1) as usize] = true;
         Ok(true)
@@ -750,6 +891,8 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
             backrefs: false,
             fragments: false,
             nsub: 0,
+            rounds: 0,
+            resets: false,
             icase: options.icase,
             word_edges: match options.charset {
                 Charset::Utf8 => options.word_edges,
@@ -779,5 +922,13 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
         .iter()
         .any(|i| matches!(i, Inst::Backref(_)));
     parser.prog.nsub = parser.groups as usize;
+    let slots = 2 * (parser.groups + 1);
+    for inst in &mut parser.prog.insts {
+        if let Inst::Save(k) = inst {
+            if *k >= PENDING - parser.prog.rounds {
+                *k = slots + (PENDING - 1 - *k);
+            }
+        }
+    }
     Ok(parser.prog)
 }

@@ -51,11 +51,20 @@ fn usage(reason: &str, word: &[u8]) -> Vec<u8> {
 fn count(raw: &[u8], option: &str) -> Result<u64, Vec<u8>> {
     let invalid = || usage(&format!("invalid {option} value"), raw);
     let s = std::str::from_utf8(raw).map_err(|_| invalid())?;
-    if s.ends_with('b') {
+    // Of the lowercase letters only k is a unit, and a B needs a unit before it.
+    // A unit alone, as in -n K, is one of them.
+    let digits = s.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let unit = &s[digits.len()..];
+    if digits.is_empty() && unit.is_empty()
+        || !unit.is_empty() && !unit.starts_with(['k', 'K', 'M', 'G', 'T', 'P', 'E', 'Z', 'Y'])
+    {
         return Err(invalid());
     }
+    let zero = !digits.is_empty() && digits.bytes().all(|c| c == b'0');
     let number = match s.parse::<u64>() {
         Ok(n) => Some(n),
+        // A block size is never zero, but a count may be 0k.
+        Err(_) if zero => bu_human::parse(unit).map(|_| 0),
         Err(_) => match bu_human::parse(s) {
             Some(bu_human::BlockSize::Fixed(n, _)) => n.get().try_into().ok(),
             _ => None,

@@ -455,6 +455,8 @@ impl Vm {
         let mut text = Vec::new();
         if matches!(kind, b'd' | b'i' | b'u' | b'x' | b'X' | b'o') {
             if let Some((negative, digits)) = whole_digits(exact, n, kind) {
+                // A fraction below one keeps its prefix, though its digits are 0.
+                let zero = n == 0.;
                 if negative {
                     text.push(b'-');
                 } else if matches!(kind, b'd' | b'i') {
@@ -469,7 +471,7 @@ impl Vm {
                     }
                     _ => digits,
                 };
-                whole_text(&mut text, &digits, spec, width, precision, side);
+                whole_text(&mut text, &digits, zero, spec, width, precision, side);
                 pad(out, &text, text.len(), width, side);
                 return Ok(());
             }
@@ -641,13 +643,13 @@ fn whole_digits(exact: Option<&str>, n: f64, kind: u8) -> Option<(bool, Text<'st
 fn whole_text(
     text: &mut Vec<u8>,
     digits: &[u8],
+    zero: bool,
     spec: &Spec,
     width: usize,
     precision: Option<usize>,
     side: Pad,
 ) {
     let alternate = spec.flags.contains('#');
-    let zero = digits == b"0";
     if zero && precision == Some(0) {
         text.clear();
         if alternate && matches!(spec.kind, b'x' | b'X' | b'o') {

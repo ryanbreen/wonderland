@@ -39,11 +39,11 @@ fn places(body: &str) -> Result<usize, Error> {
 /// Unwrapped bc decimal form, e.g. -.25 for negative one quarter.
 impl fmt::Display for Number {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.is_zero() {
-            return f.write_str("0");
-        }
         if self.negative {
             f.write_char('-')?;
+        }
+        if self.is_zero() {
+            return f.write_str("0");
         }
         for i in (0..self.mag.len().max(self.scale)).rev() {
             if i + 1 == self.scale {

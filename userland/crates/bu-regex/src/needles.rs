@@ -343,7 +343,7 @@ fn search(p: &Prog, lo: usize, hi: usize, depth: usize) -> Option<Found> {
             continue;
         }
         match inst {
-            Inst::Save(_) | Inst::Clear(..) | Inst::Match => {}
+            Inst::Save(_) | Inst::Reset(_) | Inst::Match => {}
             Inst::Jmp(to) if to as usize == next => {}
             Inst::Assert(Assert::LineStart | Assert::TextStart) => {
                 if run != b"\n" {

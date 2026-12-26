@@ -36,7 +36,7 @@ pub(super) fn fragments(p: &Prog, text: &[u8], from: usize) -> Option<Range<usiz
             match p.insts[pc as usize] {
                 Inst::Split(a, b) => stack.extend([(start, a), (start, b)]),
                 Inst::Jmp(a) => stack.push((start, a)),
-                Inst::Clear(..) | Inst::Save(_) => stack.push((start, pc + 1)),
+                Inst::Save(_) | Inst::Reset(_) => stack.push((start, pc + 1)),
                 Inst::Assert(a) => {
                     if cx.holds(a, p.newline, (true, true)) {
                         stack.push((start, pc + 1));
@@ -174,7 +174,7 @@ fn transition(
             match p.insts[pc as usize] {
                 Inst::Split(a, b) => stack.extend([b, a]),
                 Inst::Jmp(a) => stack.push(a),
-                Inst::Clear(..) | Inst::Save(_) => stack.push(pc + 1),
+                Inst::Save(_) | Inst::Reset(_) => stack.push(pc + 1),
                 Inst::Assert(a) => {
                     if cx.holds(a, p.newline, edges) {
                         stack.push(pc + 1);

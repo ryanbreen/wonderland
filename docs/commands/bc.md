@@ -4,7 +4,7 @@
 
 Evaluate decimal calculator statements.
 
-Compared with **GNU bc 1.07.1**, the version in Debian 13, in 54 of its [57 test cases](../../userland/bc/suite).
+Compared with **GNU bc 1.07.1**, the version in Debian 13, in 54 of its [61 test cases](../../userland/bc/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -26,6 +26,10 @@ bc [OPTION]... [FILE]...
 ```
 
 Read the files in order, then standard input. Enter an expression to print its value. Set scale for fractional division and ibase and obase for input and output bases. Use define for functions and quit to end the session.
+
+`read()` takes one number from standard input, and the character that ends it. What is on the rest of the line is for the next `read()`. At the end of the input it gives 0.
+
+At a terminal, `Ctrl-C` stops the statements that run, and does not end bc.
 
 ## Options
 
@@ -56,6 +60,10 @@ A line with an error does not run, and each error names its line. An error at th
 A new definition of a function that has an error in its body forgets the function. With an error before the body, such as a name given twice, the function keeps the body it had, and whether it is void follows the new definition.
 
 ## Limits
+
+A line that is typed has the keys of the terminal, such as Backspace. The original also moves in the line with the arrows, brings back earlier lines, and keeps what was typed before a `Ctrl-C`.
+
+In a program that comes from a pipe, `read()` takes the next line of the program. The original does not end there, nor when `read()` finds the end of the input.
 
 After a syntax error the next line starts afresh. GNU bc 1.07.1 can take the next line as part of the one with the error, and then drops it too. An exponent larger than 2147483649 and an array index larger than 16777215 are refused.
 

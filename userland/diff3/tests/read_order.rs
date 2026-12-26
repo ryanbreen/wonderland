@@ -130,3 +130,12 @@ exit 1
     let words = "diff3: diff failed: the changes do not fit the files\n";
     assert_eq!(got, (2, String::new(), words.into()));
 }
+
+/// The programs that compare them find the same file twice, and read nothing.
+#[test]
+fn standard_input_that_is_the_third_file_is_not_read() {
+    let dir = scratch("twice");
+    let got = stdin_offset(&dir, &["-", "-", "stdin"]);
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(got, (0, 0));
+}

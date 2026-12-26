@@ -122,6 +122,13 @@ With -E, a ^ or $ with * or ? after it need not match, and such an operator chan
 nothing after \eb, \eB, \e<, or \e>. The original does so for most patterns, and
 differs between locales and with -o. Without -E, \eb, \eB, \e<, and \e> take no such operator.
 .PP
+A back-reference to a group that a repetition with a bound took from an empty text, as in
+($)+\e1 or (b*){2}\e1, matches an empty text, as POSIX says. The original finds nothing
+for these, and does match (b*)+\e1.
+.PP
+In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above
+U+10FFFF. In the original an expression such as a[^x]b matches the second kind.
+.PP
 With -w, the original does not take an empty match where a longer one starts that ends
 next to a word, so that -* does not select -1 there. It does here.
 .SH EXAMPLES

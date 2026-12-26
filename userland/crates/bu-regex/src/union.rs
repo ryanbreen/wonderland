@@ -82,7 +82,7 @@ impl Union {
         }
         if p.fragments {
             if p.backrefs {
-                return Ok(super::capture::search(p, text, from, false, (true, true))?
+                return Ok(super::capture::search(p, text, from, (true, true))?
                     .and_then(|mut slots| slots[0].take()));
             }
             return Ok(dfa::fragments(p, text, from));
@@ -124,7 +124,7 @@ impl Regex {
         let mut literal = true;
         for inst in &self.0.insts {
             match inst {
-                Inst::Save(_) | Inst::Clear(..) => {}
+                Inst::Save(_) | Inst::Reset(_) => {}
                 Inst::Assert(_) => literal = false,
                 Inst::Rune(bu_bytes::Unit::Scalar(c)) => prefix.push(*c),
                 Inst::Match => return (prefix, literal),
@@ -165,6 +165,7 @@ impl Regex {
         }
         let mut exits = Vec::new();
         let count = parts.len();
+        p.nsub = parts.iter().map(|part| part.0.nsub).max().unwrap_or(0);
         for (i, Regex(mut arm, _)) in parts.into_iter().enumerate() {
             if arm.charset != p.charset
                 || arm.word_edges != p.word_edges
@@ -191,13 +192,19 @@ impl Regex {
                     p.fragments = true;
                 }
                 compile::targets(inst, |j| j + offset);
-                if let Inst::Bracket(index) = inst {
-                    *index += p.brackets.len() as u32;
+                match inst {
+                    Inst::Bracket(index) => *index += p.brackets.len() as u32,
+                    // The slots of the loops follow those of all groups.
+                    Inst::Save(k) if *k as usize > 2 * arm.nsub + 1 => {
+                        *k += 2 * (p.nsub - arm.nsub) as u32;
+                    }
+                    _ => {}
                 }
             }
             p.brackets.append(&mut arm.brackets);
             p.backrefs |= arm.backrefs;
-            p.nsub = p.nsub.max(arm.nsub);
+            p.rounds = p.rounds.max(arm.rounds);
+            p.resets |= arm.resets;
             p.insts.append(&mut arm.insts);
             exits.push(p.insts.len() - 1);
         }

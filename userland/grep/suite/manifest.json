@@ -953,6 +953,8 @@
     {"id": "perl-behind-same-number", "argv": ["-nP", "(?|(a)|(b)).(?<=\\1)"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
     {"id": "perl-not-empty-reset", "argv": ["-nP", "(*NOTEMPTY_ATSTART)^key:\\K.*"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
     {"id": "directory-count", "argv": ["-cH", "x", "."], "source": "gnu"},
-    {"id": "perl-utf-in-c", "argv": ["-anP", "(*UTF)^é$"], "env": {"LC_ALL": "C"}, "source": "gnu"}
+    {"id": "perl-utf-in-c", "argv": ["-anP", "(*UTF)^é$"], "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "only-context-groups", "argv": ["-o", "-n", "-C1", "a"], "source": "gnu"},
+    {"id": "reference-to-an-earlier-round", "argv": ["-En", "^((foo)|bar)*-\\2$"], "source": "gnu"}
   ]
 }

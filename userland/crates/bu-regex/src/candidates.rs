@@ -91,7 +91,7 @@ pub(super) fn search(
                     Inst::Split(..)
                     | Inst::Jmp(_)
                     | Inst::Save(_)
-                    | Inst::Clear(..)
+                    | Inst::Reset(_)
                     | Inst::Backref(_) => current.push(src),
                     Inst::Assert(a) => {
                         if Context::at(text, pos, p).holds(a, p.newline, edges) {
