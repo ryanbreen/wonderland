@@ -1,0 +1,17 @@
+# Programs, echo, and printf in $( ), and what a program finds and leaves.
+a=1 s='a  b' none=
+echo "[$(echo $a $none "$s" $s)]" "[$(echo)]" "$(echo -e 'a\nb\n\n')" "$(printf '%s-%d\n' $a 7)"
+x=$(printf '%d' x); echo "$? $x"; false; x=$(echo $?); echo $x; false; x=$(echo a); echo $?
+echo() { builtin echo f "$@"; }; builtin echo "$(echo 1)"; unset -f echo
+set -u; x=$(echo $nope; echo in); echo "$? [$x]"; set +u
+shopt -s failglob; x=$(echo ./nope*); echo "$? [$x]"; shopt -u failglob
+x=$(cat < none); echo "$? [$x]"; x=$(cat 2>/dev/null none); echo "$? [$x]"; cat < none; echo $?
+x=$(bash -c 'kill -KILL $$' 2>/dev/null); echo $?; echo "$(bash -c 'echo out; echo err >&2' 2>&1 >/dev/null)"
+printf 'echo script $1 $y\n' > s; y=2 bash s 1; x=$(bash s 3); echo "$x"; bash s 4 > f; cat f
+x=$(./s); echo $?; ./s 2> f; echo $?; nosuch > g; echo $?; cat g
+n=0; cat s > "f$((n++))"; echo $n; set -C; cat s > f; echo $?; set +C
+hash -r; x=$(cat s); hash; x=$(env); [[ $x == *_=*/env* ]] && echo named; b=5 env > f; [[ $(< f) == *b=5* ]] && echo $b
+trap '' INT; bash -c trap; trap - INT; trap 'echo usr' USR1; bash -c 'trap; kill -USR1 $PPID'
+x=$(bash -c 'kill -USR1 $PPID; echo in'); echo "$x"
+trap 'echo ended' CHLD; x=$(cat s); x=$(echo b); cat s; trap - CHLD
+set -x; x=$(echo $a); x=$(cat s)

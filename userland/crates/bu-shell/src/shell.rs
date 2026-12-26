@@ -157,7 +157,7 @@ pub struct Frame {
 pub type Options = [bool; OPTIONS.len()];
 
 /// Option letters, with the names `set -o` uses.
-/// The ones after `vi` are only bash's.
+/// The ones after `emacs` are only bash's.
 pub const OPTIONS: [(u8, &str); 27] = [
     (b'a', "allexport"),
     (b'e', "errexit"),
@@ -174,6 +174,7 @@ pub const OPTIONS: [(u8, &str); 27] = [
     (b'v', "verbose"),
     (b'x', "xtrace"),
     (0, "vi"),
+    (0, "emacs"),
     (b'B', "braceexpand"),
     (b'E', "errtrace"),
     (b'T', "functrace"),
@@ -185,10 +186,9 @@ pub const OPTIONS: [(u8, &str); 27] = [
     (b'P', "physical"),
     (0, "posix"),
     (b'p', "privileged"),
-    (0, "emacs"),
 ];
 /// How many of them psh has.
-const POSIX_OPTIONS: usize = 15;
+const POSIX_OPTIONS: usize = 16;
 /// The variable that says how many ends of the file in a row to ignore.
 pub const IGNORED_ENDS: &[u8] = b"IGNOREEOF";
 
@@ -210,18 +210,18 @@ pub enum Opt {
     Verbose = 12,
     XTrace = 13,
     Vi = 14,
-    BraceExpand = 15,
-    ErrTrace = 16,
-    FuncTrace = 17,
-    HistExpand = 18,
-    History = 19,
-    Comments = 20,
-    Keyword = 21,
-    OneCommand = 22,
-    Physical = 23,
-    Posix = 24,
-    Privileged = 25,
-    Emacs = 26,
+    Emacs = 15,
+    BraceExpand = 16,
+    ErrTrace = 17,
+    FuncTrace = 18,
+    HistExpand = 19,
+    History = 20,
+    Comments = 21,
+    Keyword = 22,
+    OneCommand = 23,
+    Physical = 24,
+    Posix = 25,
+    Privileged = 26,
 }
 
 /// How `-D` and its long forms list each `$"..."`.
@@ -321,6 +321,8 @@ pub struct Shell {
     pub outside: bool,
     /// The status from before the last `return`.
     pub before_return: i32,
+    /// The line of the last `return`.
+    pub returned: Option<usize>,
     /// The status that the last action of a trap ended with.
     pub trap_answer: i32,
     /// Whether the last `Unwind::Interrupt` is that of SIGINT.
@@ -460,6 +462,8 @@ pub struct Shell {
     /// Whether this is a command substitution, which does not say how its
     /// commands died.
     pub captured: bool,
+    /// What a built-in writes in a substitution that needs no process.
+    pub sink: RefCell<Option<Bytes>>,
     /// Whether the innermost subshell is a command or process substitution.
     pub substitutes: bool,
     /// How many turns of loops and commands of scripts there were.
@@ -537,6 +541,7 @@ impl Shell {
             starts: false,
             outside: false,
             before_return: 0,
+            returned: None,
             ignored_names: None,
             strings: None,
             restricted: false,
@@ -612,6 +617,7 @@ impl Shell {
             levels: 0,
             trace_file: None,
             captured: false,
+            sink: RefCell::new(None),
             substitutes: false,
             turns: 0,
             regex: None,
@@ -629,7 +635,9 @@ impl Shell {
     }
     pub fn is_set(&self, index: usize) -> bool {
         if self.bash && index == Opt::IgnoreEof as usize {
-            return self.variables.contains_key(IGNORED_ENDS);
+            // One from the environment counts only at a prompt.
+            let own = self.variables.get(IGNORED_ENDS);
+            return own.is_some_and(|own| self.interactive || !own.inherited);
         }
         self.options[index]
     }
@@ -1435,6 +1443,7 @@ impl Host for Shell {
         Dialect {
             bash: self.bash,
             groups: self.toggles.is(Toggle::ExtGlob),
+            late_groups: self.acts_as(51) && !self.toggles.is(Toggle::ExtGlob),
             braces: self.option(Opt::BraceExpand),
             tildes: self.lenient(),
             inner_quotes: self.lenient() && self.toggles.is(Toggle::ExtQuote),
@@ -1470,8 +1479,8 @@ impl Host for Shell {
                 self.typed_lines += lines.iter().filter(|&&b| b == b'\n').count();
             }
             read
-        } else if self.interactive && self.edits() {
-            self.edit_line(first)
+        } else if self.interactive && self.can_edit() {
+            self.read_edited(first)
         } else {
             self.read_plain(first)
         }
@@ -1587,6 +1596,11 @@ impl Shell {
         sys::set_limit(which, next)?;
         self.stack.most.set(stack_room(soft));
         Ok(())
+    }
+
+    /// Whether the limit of the stack is not the one that the shell was given.
+    pub fn is_stack_wide(&self) -> bool {
+        self.stack.given.get().is_some()
     }
 
     /// Go back to the limit of the stack that the shell was given, for a

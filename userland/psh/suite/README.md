@@ -18,7 +18,12 @@ absolute path requirement for `-v` and `-V`, even after `unset PWD`.
 `terminal` writes a word to the terminal from its prompt. Standard error is
 a separate stream in these records, so the screen would not otherwise show
 that the shell is ready for the next key. The other terminal cases begin with
-`exec 2>/dev/tty`, which puts the prompts and the vi-mode line on the screen.
+`exec 2>/dev/tty`, which puts the prompts and the line on the screen.
+
+`editor` and `completion` compare the keys of the default editor with the reference's.
+They start with `stty -icrnl`, because the reference turns that setting off while
+it edits. psh leaves it on, so that a line that is typed ahead still ends for the command
+that reads it.
 
 The cases that start with `more` are about more(1), and stand here because the
 reference reads its commands from standard error. Only a shell can give it the

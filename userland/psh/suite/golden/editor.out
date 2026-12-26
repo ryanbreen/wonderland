@@ -1,0 +1,112 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 5 15 visible true
+1|$ echo one two
+2|one two
+3|$ echo three
+4|three
+5|$ echo one two
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 5 13 visible true
+1|$ echo one two
+2|one two
+3|$ echo three
+4|three
+5|$ echo one xtwo
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 7 3 visible true
+1|$ echo one two
+2|one two
+3|$ echo three
+4|three
+5|$ echo one xtwo
+6|one xtwo
+7|$
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 7 31 visible true
+1|$ echo one two
+2|one two
+3|$ echo three
+4|three
+5|$ echo one xtwo
+6|one xtwo
+7|(reverse-i-search)`thr': echo three
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 9 3 visible true
+1|$ echo one two
+2|one two
+3|$ echo three
+4|three
+5|$ echo one xtwo
+6|one xtwo
+7|$ echo three
+8|three
+9|$
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 10 3 visible true
+1|$ echo one two
+2|one two
+3|$ echo three
+4|three
+5|$ echo one xtwo
+6|one xtwo
+7|$ echo three
+8|three
+9|$ echo lost^C
+10|$
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 13 3 visible true
+1|$ echo one two
+2|one two
+3|$ echo three
+4|three
+5|$ echo one xtwo
+6|one xtwo
+7|$ echo three
+8|three
+9|$ echo lost^C
+10|$ (echo in
+11|> )
+12|in
+13|$
+during 24x80 400:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 14 7 visible true
+1|$ echo one two
+2|one two
+3|$ echo three
+4|three
+5|$ echo one xtwo
+6|one xtwo
+7|$ echo three
+8|three
+9|$ echo lost^C
+10|$ (echo in
+11|> )
+12|in
+13|$ set +o emacs
+14|$ ^[[A
+after 24x80 400:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 16 1 visible true
+1|$ echo one two
+2|one two
+3|$ echo three
+4|three
+5|$ echo one xtwo
+6|one xtwo
+7|$ echo three
+8|three
+9|$ echo lost^C
+10|$ (echo in
+11|> )
+12|in
+13|$ set +o emacs
+14|$ exit
+15|exit
