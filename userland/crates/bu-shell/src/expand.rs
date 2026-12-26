@@ -855,6 +855,17 @@ impl Shell {
         })
     }
 
+    /// Whether a word whose parts are settled can name a descriptor, as `/dev/fd/3` does.
+    pub fn names_descriptor(&self, parts: &[Part]) -> bool {
+        let named = |text: &[u8]| text.windows(3).any(|part| part == b"/fd");
+        parts.iter().any(|part| match part {
+            Part::Lit(text) | Part::Quoted(text) => named(text),
+            Part::Double(parts) => self.names_descriptor(parts),
+            Part::Param(param) => self.direct_value(param).is_some_and(|text| named(text)),
+            _ => false,
+        })
+    }
+
     fn param(&mut self, param: &Param, flags: u8, out: &mut Output) -> Flow<Produced> {
         if let Some(value) = self.direct_value(param) {
             let quoted = flags & QUOTED != 0;

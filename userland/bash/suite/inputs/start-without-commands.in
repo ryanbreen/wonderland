@@ -8,5 +8,7 @@ printf '\0\1' > data; bash ./data; echo $?
 : > empty; bash ./empty; echo $?
 echo 'echo "echo made" > made' > env; bash ./made; echo $?
 echo 'exit 4' > env; bash ./missing; echo $?
+echo 'echo "right $0 $BASH_SOURCE"; nosuch' > right; echo 'echo other' > other
+echo BASH_ARGV0=other > env; bash right; echo $?; bash ./missing; echo $?
 unset BASH_ENV
 (exec 2147483648>file); echo $?

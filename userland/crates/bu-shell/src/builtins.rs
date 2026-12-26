@@ -192,6 +192,27 @@ pub fn only_writes(words: &[Bytes]) -> bool {
     }
 }
 
+/// Whether these words are `command` and start a program.
+pub fn command_starts(words: &[Bytes], shell: &Shell) -> bool {
+    let mut words = words.iter();
+    let mut name = words.next();
+    let mut found = false;
+    while name.is_some_and(|name| name == b"command") {
+        found = true;
+        name = words.next();
+        while let Some(option) = name.filter(|word| word.len() > 1 && word[0] == b'-') {
+            if option.iter().any(|b| b"vV".contains(b)) {
+                return false;
+            }
+            name = words.next();
+            if option == b"--" {
+                break;
+            }
+        }
+    }
+    found && name.is_some_and(|name| known(name, shell).is_none())
+}
+
 /// A built-in of this shell.
 pub fn known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
     if !shell.disabled.is_empty() && shell.disabled.contains(name) {

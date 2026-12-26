@@ -266,9 +266,10 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         shell.invoked = Some(own);
         (Input::script(), "")
     };
-    let is_script = shell.invoked.is_some();
-    if is_script && !shell.bash {
-        if let Err(status) = begin_script(shell) {
+    let own = shell.invoked.clone();
+    let mut script = own.map(|own| (shell.name.clone(), own));
+    if !shell.bash {
+        if let Some(Err(status)) = script.take().map(|names| begin_script(shell, names)) {
             return status;
         }
     }
@@ -315,8 +316,8 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         shell.restrict();
     }
     // bash opens it only after the file that BASH_ENV names has run.
-    if is_script && shell.bash && ready.is_continue() {
-        if let Err(status) = begin_script(shell) {
+    if let Some(names) = script.filter(|_| ready.is_continue()) {
+        if let Err(status) = begin_script(shell, names) {
             return status;
         }
     }
@@ -410,8 +411,12 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
     }
 }
 
-/// Open the script, or say why that fails and give the status for it.
-fn begin_script(shell: &mut Shell) -> Result<(), i32> {
+/// Open the script, or say why that fails and give the status for it. The names are
+/// that of the script and that of the shell, as they were given. The file that
+/// BASH_ENV names can have set BASH_ARGV0, which counts only until now.
+fn begin_script(shell: &mut Shell, (script, own): (Vec<u8>, Vec<u8>)) -> Result<(), i32> {
+    shell.name.clone_from(&script);
+    (shell.script, shell.invoked) = (None, Some(own.clone()));
     let (reason, status, opened) = match open_script(shell) {
         Ok(script) => {
             shell.scripts.insert(0, script);
@@ -419,10 +424,10 @@ fn begin_script(shell: &mut Shell) -> Result<(), i32> {
         }
         Err(failure) => failure,
     };
-    let script = shell.name.clone();
     // bash is the script by the time that it reads one.
     if !shell.bash || !opened {
-        shell.name = shell.invoked.take().unwrap_or_default();
+        shell.name = own;
+        shell.invoked = None;
     }
     complain(shell, &[&script[..], b": ", reason.as_bytes()].concat());
     Err(status.into())

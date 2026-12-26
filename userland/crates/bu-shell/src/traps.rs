@@ -268,9 +268,13 @@ impl Traps {
         !self.numbers.is_empty()
     }
 
-    /// The signals that only the shell itself ignores, or nothing if a program that it
-    /// starts must find another one in another way than execve(2) leaves it.
+    /// The signals that only the shell itself ignores, for a program that it starts.
+    /// This gives nothing if the system has no such start, or if the program must find
+    /// another signal in another way than execve(2) leaves it.
     pub fn defaults(&mut self) -> Option<SignalSet> {
+        if !bu_sys::shell::STARTS {
+            return None;
+        }
         let mut set = SignalSet::default();
         for number in SIGNALS {
             let state = self.states[number as usize];

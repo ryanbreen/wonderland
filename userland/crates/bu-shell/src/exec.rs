@@ -22,15 +22,15 @@ use crate::{
 use bu_diag::{file_error, CANNOT_EXECUTE, FAILURE, NOT_FOUND, TROUBLE};
 use bu_sys::{
     shell::{self as sys, Fork},
-    signal::{SIGCHLD, SIGINT},
+    signal::{SignalSet, SIGCHLD, SIGINT},
 };
 use std::{
     borrow::Cow,
     ffi::{CString, OsStr},
     fs,
-    io::{Read, Write},
+    io::{self, ErrorKind, Read, Write},
     os::{
-        fd::{AsRawFd, IntoRawFd, OwnedFd},
+        fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd},
         unix::ffi::OsStrExt,
     },
     path::Path,
@@ -759,6 +759,9 @@ impl Shell {
         if !settled || !quiet || self.restricted || !self.starts_directly(0, redirects) {
             return Ok(None);
         }
+        if !Self::opens_beside_pipe(redirects) {
+            return Ok(None);
+        }
         let mut fields = Vec::new();
         for word in words {
             if let Argument::Word(word) = word {
@@ -787,6 +790,17 @@ impl Shell {
             self.end_capture(status);
             return Ok(Some(self.captured_text(text)));
         }
+        // A copy turns errexit off, which the program could see.
+        let exported = |shell: &Self| {
+            let options = shell.variables.get(&b"SHELLOPTS"[..]);
+            options.is_some_and(|options| options.export)
+        };
+        if self.drops_errexit() && self.option(Opt::ErrExit) && exported(self) {
+            return Ok(None);
+        }
+        let Some(defaults) = self.traps.defaults() else {
+            return Ok(None);
+        };
         // What a subshell finds is not remembered.
         let path = match self.hashed.get(name) {
             Some((path, _)) if self.option(Opt::HashAll) && is_executable(path) => path.clone(),
@@ -795,30 +809,45 @@ impl Shell {
                 _ => return Ok(None),
             },
         };
-        let (reader, writer) = self.pipe()?;
+        let (mut reader, writer) = self.pipe()?;
+        if !redirects.is_empty() {
+            // A script can name the lower numbers.
+            match sys::duplicate_owned(reader.as_fd()) {
+                Ok(high) => reader = high,
+                Err(_) => return Ok(None),
+            }
+        }
         let scope = self.saved.len();
         let ready = self
             .save(1)
             .and_then(|()| sys::replace(writer.as_raw_fd(), 1));
         drop(writer);
-        let opened = match ready {
-            Ok(()) => self.redirect(redirects),
-            Err(_) => Ok(true),
-        };
-        let pid = if ready.is_ok() && matches!(opened, Ok(true)) {
-            self.start(&fields, &path)
-        } else {
-            None
-        };
-        self.restore(scope);
-        if !opened? {
+        if ready.is_err() {
+            self.restore(scope);
+            return Ok(None);
+        }
+        let opened = self.redirect(redirects);
+        if !matches!(opened, Ok(true)) {
+            self.restore(scope);
+            opened?;
             self.end_capture(FAILURE.into());
             return Ok(Some(Vec::new()));
         }
-        let Some(pid) = pid else {
-            // The copy says why.
-            return Ok(None);
+        let pid = match self.start(&fields, &path, defaults) {
+            Ok(pid) => Ok(pid),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                self.restore(scope);
+                return Err(self.cannot_fork(&error));
+            }
+            // The copy has the files that are open now, because opening one again
+            // can fail, wait, or lose what is in it.
+            Err(_) => self.copy_for_capture(&reader, |shell| {
+                shell.line = shell.line_of(command.line);
+                shell.execute(&fields, Found::Path(path))
+            }),
         };
+        self.restore(scope);
+        let pid = pid?;
         // In bash, a program with redirections has a process in that of the subshell,
         // which does not say how it died.
         let whole = list.ends_in_program();
@@ -834,27 +863,66 @@ impl Shell {
     #[inline(never)]
     pub fn capture(&mut self, whole: bool, run: impl FnOnce(&mut Self) -> Flow) -> Flow<Bytes> {
         let (reader, writer) = self.pipe()?;
+        let end = writer.as_raw_fd();
+        let pid = self.copy_for_capture(&reader, |shell| {
+            let _ = sys::replace(end, 1);
+            sys::close(end);
+            run(shell)
+        })?;
+        drop(writer);
+        self.finish_capture(reader, pid, whole)
+    }
+
+    /// Start the copy of the shell for a substitution whose text comes from `reader`.
+    fn copy_for_capture(
+        &mut self,
+        reader: &OwnedFd,
+        run: impl FnOnce(&mut Self) -> Flow,
+    ) -> Flow<i32> {
         // In bash, `break` ends a substitution that is inside a loop.
         let loops = if self.bash { self.loops } else { 0 };
-        let pid = match self.spawn(None)? {
+        match self.spawn(None)? {
             Fork::Child => {
                 self.loops = loops;
-                drop(reader);
-                if self.lenient() && !self.toggles.is(Toggle::InheritErrExit) {
+                sys::close(reader.as_raw_fd());
+                if self.drops_errexit() {
                     self.set_option(Opt::ErrExit as usize, false);
                 }
                 self.levels += 1;
                 self.captured = true;
                 self.substitutes = true;
                 self.nested = true;
-                let _ = sys::replace(writer.as_raw_fd(), 1);
-                drop(writer);
-                self.finish_child(run);
+                self.finish_child(run)
             }
-            Fork::Parent(pid) => pid,
+            Fork::Parent(pid) => Ok(pid),
+        }
+    }
+
+    /// Whether `set -e` ends at a command substitution.
+    fn drops_errexit(&self) -> bool {
+        self.lenient() && !self.toggles.is(Toggle::InheritErrExit)
+    }
+
+    /// Whether redirections that `starts_directly` allows do the same in the shell as
+    /// in a copy of it while the shell holds a pipe. They name no descriptor that
+    /// could be an end of it, and no message about them gets into it.
+    fn opens_beside_pipe(redirects: &[Redirect]) -> bool {
+        const STANDARD: [&[u8]; 4] = [b"0", b"1", b"2", b"-"];
+        let standard = |redirect: &Redirect| {
+            let named = match &redirect.target {
+                Target::Duplicate { word, .. } => match &word.0[..] {
+                    [Part::Lit(name)] => STANDARD.contains(&&name[..]),
+                    _ => false,
+                },
+                _ => true,
+            };
+            named && redirect.fd.is_none_or(|fd| fd <= 2)
         };
-        drop(writer);
-        self.finish_capture(reader, pid, whole)
+        let errors = |redirect: &Redirect| {
+            redirect.fd == Some(2) || matches!(redirect.target, Target::Both { .. })
+        };
+        let last = redirects.len().saturating_sub(1);
+        redirects.iter().all(standard) && !redirects[..last].iter().any(errors)
     }
 
     /// Read what a process writes for a substitution, and wait for it.
@@ -2087,7 +2155,7 @@ impl Shell {
         let outside = std::mem::take(&mut self.outside);
         let hidden = if assignments.is_some() { own } else { &[] };
         // Those of `command prog` are the program's.
-        let programs = usize::from(outside && words[0] == b"command");
+        let programs = usize::from(outside && builtins::command_starts(words, self));
         self.subshells -= programs;
         let opened = if hidden.is_empty() {
             self.redirect(own)
@@ -2355,33 +2423,41 @@ impl Shell {
     ) -> Flow {
         let stays = !tail || self.stays();
         let outside = std::mem::take(&mut self.outside);
+        let scope = self.saved.len();
+        let mut redirects = redirects;
         if let (true, Found::Path(path)) = (stays, &found) {
-            if self.starts_directly(command, redirects) {
-                let scope = self.saved.len();
-                let started = match self.redirect(redirects) {
-                    Ok(true) => Ok(self.start(words, path)),
-                    Ok(false) => Err(Ok(())),
-                    Err(unwind) => Err(Err(unwind)),
-                };
-                self.restore(scope);
-                match started {
-                    Ok(Some(pid)) => {
+            let direct = self.starts_directly(command, redirects);
+            if let Some(defaults) = direct.then(|| self.traps.defaults()).flatten() {
+                let opened = self.redirect(redirects);
+                if !matches!(opened, Ok(true)) {
+                    self.restore(scope);
+                    self.status = FAILURE.into();
+                    return opened.map(|_| ());
+                }
+                match self.start(words, path, defaults) {
+                    Ok(pid) => {
+                        self.restore(scope);
                         let mut job = self.new_job(self.text.clone());
                         job.join(pid);
                         return self.finish_foreground(job).map(|_| ());
                     }
-                    // A copy of the shell says why, or runs the commands of the file.
-                    Ok(None) => {}
-                    Err(result) => {
-                        self.status = FAILURE.into();
-                        return result;
+                    Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                        self.restore(scope);
+                        return Err(self.cannot_fork(&error));
                     }
+                    // A copy of the shell says why, or runs the commands of the file.
+                    // It has the files that are open now, because opening one again
+                    // can fail, wait, or lose what is in it.
+                    Err(_) => redirects = &[],
                 }
             }
         }
         if stays {
             let mut job = self.new_job(self.text.clone());
             let result = self.spawn(Some((&mut job, true)));
+            if !matches!(result, Ok(Fork::Child)) {
+                self.restore(scope);
+            }
             if result.is_err() {
                 self.take_terminal(&mut job);
             }
@@ -2424,7 +2500,7 @@ impl Shell {
     }
 
     /// Whether a program needs nothing of its process before it starts but the
-    /// redirections, which cannot change the shell.
+    /// redirections, which cannot change the shell or reach its own descriptors.
     fn starts_directly(&self, command: u64, redirects: &[Redirect]) -> bool {
         let settled = |redirect: &Redirect| {
             let word = match &redirect.target {
@@ -2432,7 +2508,11 @@ impl Shell {
                 | Target::Write { word, .. }
                 | Target::Append(word)
                 | Target::Both { word, .. }
-                | Target::Duplicate { word, .. } => word,
+                    if !self.names_descriptor(&word.0) =>
+                {
+                    word
+                }
+                Target::Duplicate { word, .. } => word,
                 _ => return false,
             };
             redirect.variable.is_none() && self.is_settled(&word.0)
@@ -2450,12 +2530,12 @@ impl Shell {
             && plain
     }
 
-    /// Start a program in a process of its own. This gives nothing if the system
-    /// refuses it.
-    fn start(&mut self, words: &[Bytes], path: &Bytes) -> Option<i32> {
-        let defaults = self.traps.defaults()?;
+    /// Start a program in a process of its own, with the signals that `defaults` of
+    /// the traps gives. An error is `WouldBlock` if there can be no more processes,
+    /// and else about the program.
+    fn start(&mut self, words: &[Bytes], path: &Bytes, defaults: SignalSet) -> io::Result<i32> {
         let strings: Result<Vec<_>, _> = words.iter().cloned().map(CString::new).collect();
-        let (arguments, own_path) = (strings.ok()?, CString::new(path.clone()).ok()?);
+        let (arguments, own_path) = (strings?, CString::new(path.clone())?);
         let environment = if self.bash {
             let old = self.variables.insert(b"_".to_vec(), named_program(path));
             let environment = self.environment();
@@ -2468,7 +2548,7 @@ impl Shell {
             self.environment()
         };
         self.poll_before_start();
-        sys::start(&own_path, &arguments, &environment, defaults).ok()
+        sys::start(&own_path, &arguments, &environment, defaults)
     }
 
     /// Find a command and, with `set -h`, remember where it was.

@@ -1,0 +1,7 @@
+# The files of a program that the system refuses are opened once, and as in a copy of the shell.
+set -C; ./p/run > a; echo $?; cat a; x=$(./p/run > b); echo "$? [$x]"; cat b
+./missing > c 2>&1; echo $?; x=$(./missing > d 2>&1); echo "$? [$x]"; x=$(./missing 2>&1); echo $?
+{ ./p/run > e; cat e; x=$(./p/run > f); cat f; } & wait
+exec 3<&-; x=$(cat <&3); echo "$? [$x]"; x=$(cat 2>&1 <&7); echo "$? [${x#*: }]"
+x=$(cat 2>&1 < none); echo "$? [${x#*: }]"; exec 5< a; x=$(cat <&5); echo "$? [$x]"
+x=$(./p/run 2>&1 >&2); echo "$? [$x]"

@@ -711,11 +711,14 @@ impl Shell {
         if let Some(group) = handed {
             self.pass_interrupt(group);
         }
-        result.map_err(|error| {
-            self.error_about(b"cannot fork", &file_error(&error));
-            self.status = 254;
-            Unwind::Abort
-        })
+        result.map_err(|error| self.cannot_fork(&error))
+    }
+
+    /// Say why there is no other process.
+    pub fn cannot_fork(&mut self, error: &io::Error) -> Unwind {
+        self.error_about(b"cannot fork", &file_error(error));
+        self.status = 254;
+        Unwind::Abort
     }
 
     /// An interrupt from just before a job had the terminal is for the job.

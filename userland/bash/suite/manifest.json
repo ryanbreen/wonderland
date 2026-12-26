@@ -96,6 +96,7 @@
     {"id": "trap-return", "argv": [], "source": "gnu"},
     {"id": "trap-lines", "argv": [], "source": "gnu"},
     {"id": "programs-started", "argv": [], "source": "gnu"},
+    {"id": "programs-refused", "argv": [], "source": "gnu", "fixture": "starts"},
     {"id": "trap-lists", "argv": [], "source": "gnu"},
     {"id": "trap-subshells", "argv": [], "source": "gnu"},
     {"id": "exit-in-functions", "argv": [], "source": "gnu"},

@@ -14,6 +14,7 @@
     {"id": "arithmetic-bases", "argv": [], "source": "gnu"},
     {"id": "arithmetic-commands", "argv": [], "source": "manual"},
     {"id": "command-substitution", "argv": [], "source": "gnu"},
+    {"id": "programs-refused", "argv": [], "source": "gnu", "fixture": "starts"},
     {"id": "patterns", "argv": [], "source": "gnu"},
     {"id": "globbing", "argv": [], "source": "gnu", "fixture": "files"},
     {"id": "tilde", "argv": [], "source": "gnu"},

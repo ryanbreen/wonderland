@@ -139,6 +139,9 @@ pub fn fork() -> io::Result<Fork> {
     })
 }
 
+/// Whether `start` can start a program here.
+pub const STARTS: bool = cfg!(not(target_os = "breenix"));
+
 /// Start a program with the descriptors and the signal mask of this process, and
 /// return its number. Those `defaults` that are ignored here are not ignored there.
 /// Std would also reset the mask and SIGPIPE, and cannot pass an entry that is not
