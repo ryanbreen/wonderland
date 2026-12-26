@@ -572,13 +572,14 @@ pub fn user_process(root: &Path, uid: u32) -> Result<Option<u32>> {
 /// The directories whose files a new home gets.
 pub const SKELETONS: [&str; 2] = ["/etc/skel", "/usr/etc/skel"];
 /// Make a home directory from skeletons, of which the first has priority and
-/// any may be missing.
+/// any may be missing. A name in a skeleton that is `ignored` is left out.
 pub fn fill_home(
     root: &Path,
     home: &Path,
     (uid, gid): crate::Ids,
     mode: u32,
     skeletons: &[&Path],
+    ignored: &dyn Fn(&Path) -> bool,
 ) -> Result<()> {
     let path = home_path(root, home)?;
     io(fs::create_dir(&path))?;
@@ -588,7 +589,8 @@ pub fn fill_home(
         for dir in skeletons {
             let skel = root.join(dir.strip_prefix("/").map_err(|_| "invalid skeleton")?);
             if io(skel.try_exists())? {
-                copy_skel(&skel, &path, uid, gid, 0, (dir, home))?;
+                let names = Names { dir, home, inner: Path::new(""), ignored };
+                copy_skel(&skel, &path, uid, gid, 0, &names)?;
             }
         }
         io(fs::set_permissions(&path, fs::Permissions::from_mode(mode)))?;
@@ -601,15 +603,22 @@ pub fn fill_home(
     }
     result
 }
-/// `names` has the skeleton and the home as links in the skeleton name them. A
-/// link into the skeleton leads to the same file in the home.
+/// The skeleton and the home as links in the skeleton name them. A link into the
+/// skeleton leads to the same file in the home.
+struct Names<'a> {
+    dir: &'a Path,
+    home: &'a Path,
+    /// The directory below the skeleton that is copied now.
+    inner: &'a Path,
+    ignored: &'a dyn Fn(&Path) -> bool,
+}
 fn copy_skel(
     from: &Path,
     to: &Path,
     uid: u32,
     gid: u32,
     depth: u32,
-    names: (&Path, &Path),
+    names: &Names,
 ) -> Result<()> {
     if depth > 64 {
         return Err("skeleton nesting exceeds 64 directories".into());
@@ -620,6 +629,10 @@ fn copy_skel(
     }
     for e in io(fs::read_dir(from))? {
         let e = io(e)?;
+        let inner = names.inner.join(e.file_name());
+        if (names.ignored)(&inner) {
+            continue;
+        }
         let src = e.path();
         let dest = to.join(e.file_name());
         let m = io(fs::symlink_metadata(&src))?;
@@ -634,8 +647,8 @@ fn copy_skel(
         }
         if link {
             let target = io(fs::read_link(&src))?;
-            let target = match target.strip_prefix(names.0) {
-                Ok(inner) => names.1.join(inner),
+            let target = match target.strip_prefix(names.dir) {
+                Ok(inner) => names.home.join(inner),
                 Err(_) => target,
             };
             io(std::os::unix::fs::symlink(target, &dest))?;
@@ -648,7 +661,7 @@ fn copy_skel(
             } else if !known.is_some_and(|m| m.is_dir()) {
                 continue;
             }
-            copy_skel(&src, &dest, uid, gid, depth + 1, names)?;
+            copy_skel(&src, &dest, uid, gid, depth + 1, &Names { inner: &inner, ..*names })?;
         } else if m.is_file() {
             let mut source = io(File::open(&src))?;
             let mut f = io(OpenOptions::new()

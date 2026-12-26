@@ -131,10 +131,11 @@ fn other_lines_keep_their_bytes() {
     );
     let mode = fs::metadata(&shadow).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o640);
-    // The line behind a removed record stays too.
+    // The line behind a record that goes stays in its place.
     f.cmd("userdel", &[b"y"]).unwrap();
-    let left = fs::read_to_string(&shadow).unwrap();
-    assert!(left.contains("weird line\n") && !left.contains("$y$"));
+    f.cmd("usermod", &[b"-l", b"z", b"a"]).unwrap();
+    let left = others.replace("y:$y$j9T$salt$hash:20000:0:99999:7:::\n", "");
+    assert_eq!(fs::read_to_string(&shadow).unwrap(), format!("{left}z:!:1:0:99999:7::20001:\n"));
 }
 
 /// login.defs(5) takes -1, no limit, for an aging key it does not set, so
@@ -388,7 +389,6 @@ fn command_status() {
     f.cmd("usermod", &[b"-c", b"new", b"a"]).unwrap();
     // The original's statuses for an option that it does not have.
     for (tool, status) in [
-        ("adduser", 51),
         ("grpck", 1),
         ("newgrp", 1),
         ("newusers", 1),
@@ -402,6 +402,8 @@ fn command_status() {
         let argv = [tool, "--bogus"].into_iter().map(OsString::from);
         assert_eq!(main(tool, "0.0.0", argv), ExitCode::from(status), "{tool}");
     }
+    let argv = ["adduser", "--bogus"].into_iter().map(OsString::from);
+    assert_eq!(debian("adduser", "0.0.0", argv), ExitCode::from(51));
 }
 
 #[test]

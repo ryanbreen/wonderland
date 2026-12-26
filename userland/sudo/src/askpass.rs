@@ -52,21 +52,32 @@ fn named(text: &[u8]) -> Option<OsString> {
 pub struct Helper {
     pid: i32,
     pub answer: Option<io::PipeReader>,
+    /// Whether it leads a process group of its own, with all that it starts.
+    apart: bool,
     /// When passwd_timeout ends.
     pub deadline: Option<Instant>,
 }
 impl Helper {
     pub fn start(call: &Call, program: &OsStr, prompt: &[u8], deadline: Option<Instant>) -> io::Result<Self> {
         let (answer, writer) = io::pipe()?;
+        // One in the background could not read from the terminal, if there is one.
+        let apart = File::open("/dev/tty").is_err();
         let pid = match shell::fork()? {
             Fork::Parent(pid) => pid,
             Fork::Child => {
+                if apart {
+                    let _ = shell::set_group(0, 0);
+                }
                 let why = replace(call, program, prompt, writer);
                 say(&[b"unable to run ", program.as_bytes(), b": ", why.as_bytes()]);
                 std::process::exit(1)
             }
         };
-        Ok(Self { pid, answer: Some(answer), deadline })
+        if apart {
+            // The child may not have come to it yet.
+            let _ = shell::set_group(pid, pid);
+        }
+        Ok(Self { pid, answer: Some(answer), apart, deadline })
     }
 }
 impl Drop for Helper {
@@ -77,7 +88,9 @@ impl Drop for Helper {
             // One that does not end keeps nobody waiting: not behind the time for
             // the password, and not behind a signal that ends sudo.
             if self.deadline.is_some_and(|end| Instant::now() >= end) || ENDING.iter().any(|&sig| caught(sig) != 0) {
-                let _ = bu_sys::signal::kill(self.pid, SIGTERM);
+                // A script does not hand the signal on to the dialog that it opened.
+                let whom = if self.apart { -self.pid } else { self.pid };
+                let _ = bu_sys::signal::kill(whom, SIGTERM);
                 return;
             }
             std::thread::sleep(Duration::from_millis(5));

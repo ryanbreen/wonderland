@@ -187,7 +187,10 @@ pub fn build(
     let mut refused: Vec<Vec<u8>> = Vec::new();
     let mut own_path = false;
     for (name, value) in named.chain(request.set.iter().cloned()) {
-        if !free && !keeps(&name, &value) {
+        // The caller may set what would get through, but not the PATH of the policy.
+        let fixed = name == b"PATH" && defaults.secure_path.is_some();
+        let own = passes(&name, &value) && !listed([&b"LD_*"[..]], &name, b"");
+        if !free && (fixed || !own) {
             refused.push(name);
             continue;
         }
@@ -374,12 +377,14 @@ mod tests {
         )
         .unwrap_err();
         assert!(why.ends_with("variables: EDITOR, LD_PRELOAD"), "{why}");
-        // A variable that the policy keeps may also be set, but PATH stays.
-        let set = run(&["LC_ALL=de", "PATH=/evil", "x"], false, |_| {}).unwrap();
+        // A variable that the policy keeps may also be set, but not the PATH of secure_path.
+        let set = run(&["LC_ALL=de", "x"], false, |_| {}).unwrap();
         assert!(
             set.contains("LC_ALL=de") && set.contains("PATH=/secure"),
             "{set}"
         );
+        let why = run(&["LC_ALL=de", "PATH=/evil", "x"], false, |_| {}).unwrap_err();
+        assert!(why.ends_with("variables: PATH"), "{why}");
         assert!(run(&["LANG=%s", "x"], false, |_| {}).is_err());
         let free = run(
             &["--preserve-env=EDITOR", "LD_PRELOAD=x", "PATH=/mine", "x"],

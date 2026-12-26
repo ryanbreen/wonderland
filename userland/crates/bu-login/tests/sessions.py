@@ -429,6 +429,13 @@ def test_default_environment():
     ):
         done = subprocess.run([BINS / argv[0], *argv[1:]], env=caller, capture_output=True, stdin=subprocess.DEVNULL)
         assert done.stdout.decode() == want + "\n", (argv, want, done)
+    # The variables of the system win, also over PATH and with -m.
+    put("/etc/environment", 'PATH="/etc:/bin" # ours\nPROXY=x\\\ny\nMAIL=no\n')
+    for argv in (("su", "ua"), ("su", "-m", "ua"), ("su", "-", "ua"), ("login", "-f", "ua")):
+        t = Terminal(BINS / argv[0], *argv[1:])
+        t.send(b"echo =$PATH=$PROXY=$MAIL=; exit\r")
+        t.expect(b"=/etc:/bin=xy=/var/mail/ua=").end(0)
+    put("/etc/environment", "")
 
 
 def test_diagnostics_keep_bytes():

@@ -8,13 +8,19 @@ Compared with **adduser 3.152**, the version in Debian 13, in all of its [5 test
 
 [Where it works](#where-it-works) says how the systems differ.
 
+## Examples
+
+```sh
+addgroup --gid 1500 printers
+```
+
 ## Usage
 
 ```
 addgroup [OPTION]... GROUP
 ```
 
-addgroup adds GROUP to the group files with the next free ID. A regular group gets an ID from 1000, and a system group one from 100 to 999.
+addgroup adds GROUP to the group files with the next free ID. A regular group gets an ID from 1000, and a system group one from 100 to 999. [adduser.conf(5)](adduser.conf.5.md) can set other ranges, and an ID for a name.
 
 ## Options
 
@@ -31,9 +37,21 @@ addgroup adds GROUP to the group files with the next free ID. A regular group ge
   Up to here.
 
 - **`--allow-bad-names`**, **`--allow-all-names`**\
-  Permit periods, and a digit or an underscore in front, also. A name with any other character cannot be in the account files.
+  Permit names that `NAME_REGEX` does not, such as those with a period, or with a digit or an underscore in front. A name with any other character cannot be in the account files.
 
-- **`--quiet`**, **`--verbose`**, **`--debug`**, **`--group`**, **`--home DIR`**, **`--shell PATH`**, **`--disabled-password`**, **`--disabled-login`**\
+- **`--conf FILE`**\
+  Read the settings from this file and not from `/etc/adduser.conf`. Only the last `--conf` counts.
+
+- **`-q`**, **`--quiet`**\
+  Print warnings and errors only, which is the default.
+
+- **`--verbose`**, **`--debug`**\
+  Say on standard output what is done as well. The two show the same.
+
+- **`--stdoutmsglevel LEVEL`**, **`--stderrmsglevel LEVEL`**, **`--logmsglevel LEVEL`**\
+  The least level of the messages that go to standard output, standard error, or the system log: trace, debug, info, warn, err, or fatal. See [adduser.conf(5)](adduser.conf.5.md).
+
+- **`--group`**, **`--home DIR`**, **`--shell PATH`**, **`--uid ID`**, **`--comment TEXT`**, **`--no-create-home`**, **`--disabled-password`**, **`--disabled-login`**\
   Accepted without effect.
 
 - **`-R`**, **`--root DIR`**\
@@ -42,7 +60,7 @@ addgroup adds GROUP to the group files with the next free ID. A regular group ge
 - **`-h`**, **`--help`**\
   Show this help and exit.
 
-- **`--version`**\
+- **`-v`**, **`--version`**\
   Show version information and exit.
 
 ## Exit status
@@ -56,8 +74,15 @@ addgroup adds GROUP to the group files with the next free ID. A regular group ge
 - **`31`**, **`51`**, **`54`**\
   The name is not valid, the options are wrong, or the caller is not root.
 
+- **`72`**, **`73`**, **`74`**\
+  A configuration file or a pool file cannot be read, or is not valid.
+
 ## Where it works
 
 On macOS the accounts are not in `/etc/passwd`, so addgroup refuses there with status 82, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
+
+## Related
+
+[adduser.conf(5)](adduser.conf.5.md), [adduser(8)](adduser.md), [delgroup(8)](delgroup.md)
 
 [Manual page](../../userland/man/pages/man8/addgroup.8) · [All commands](README.md)
