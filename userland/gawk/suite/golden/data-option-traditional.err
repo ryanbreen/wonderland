@@ -1,0 +1,1 @@
+{prog}: warning: `--posix'/`--traditional' overrides `--non-decimal-data'

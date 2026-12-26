@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: warning: log: received negative argument -1.5
+{prog}: cmd. line:1: warning: sqrt: received negative argument -4x

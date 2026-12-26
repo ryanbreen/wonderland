@@ -53,7 +53,7 @@ Use print with OFS between values or printf for an explicit format. split fills 
   Use quoted CSV fields with `-k`. Select byte positions in strings with `-b`.
 
 - **`-M`**, **`-n`**\
-  Use large integers or allow octal and hexadecimal input. `-M` does not guarantee arbitrary precision for fractions. With `-n`, octal and hexadecimal input keeps its spelling when it is printed.
+  Compute with whole numbers of any length and binary fractions of any precision, or allow octal and hexadecimal input. [gawk(1)](gawk.md) describes PREC and ROUNDMODE. With `-n`, octal and hexadecimal input keeps its spelling when it is printed.
 
 - **`-P`**, **`--posix`**, **`-c`**, **`-S`**\
   Request POSIX or traditional rules. Sandbox mode blocks external commands and redirections.
