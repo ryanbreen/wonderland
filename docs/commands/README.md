@@ -425,7 +425,7 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`ipcmk`](ipcmk.md): Make objects that processes use to communicate
 - [`ipcrm`](ipcrm.md): Remove objects that processes use to communicate
 - [`ipcs`](ipcs.md): List the System V objects that processes use to communicate
-- [`irqtop`](irqtop.md): Watch interrupt counters
+- [`irqtop`](irqtop.md): Watch how often each interrupt comes
 - [`isosize`](isosize.md): Measure an ISO 9660 volume
 - [`last`](last.md): List past sessions
 - [`lastb`](lastb.md): List failed logins
@@ -440,7 +440,7 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`lscpu`](lscpu.md): Show the processors and how they are arranged
 - [`lsfd`](lsfd.md): List the files that processes have open or mapped
 - [`lsipc`](lsipc.md): List IPC objects and the limits on them
-- [`lsirq`](lsirq.md): List interrupt counts
+- [`lsirq`](lsirq.md): List how often each interrupt came
 - [`lslocks`](lslocks.md): List the locks that processes have on files
 - [`lslogins`](lslogins.md): List accounts and login activity
 - [`lsmem`](lsmem.md): List the ranges of memory blocks and whether each is online

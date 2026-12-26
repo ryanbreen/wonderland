@@ -1,22 +1,107 @@
 .TH IRQTOP 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-irqtop \- watch interrupt counters
+irqtop \- watch how often each interrupt comes
 .SH SYNOPSIS
-.B irqtop [\-bJS] [\-n COUNT] [\-d SECONDS] [\-o LIST] [\-s COLUMN]
+.B irqtop
+[OPTION]...
 .SH DESCRIPTION
-Refresh the interrupt table every three seconds unless \-d sets a
-different period. DELTA shows the increase since the last refresh.
-Use \-n to stop after COUNT displays and \-b for batch output.
-JSON output (\-J) also selects batch mode.
+irqtop reads the kernel's counts of interrupts again and again, and shows them on the screen. The
+first line tells how many interrupts there were in all, how many are new since the last reading,
+the name of the machine, and the time. Below it stands what part of all interrupts each processor
+took, and what part of the new ones, in percent. Then comes a line for each interrupt.
+.SH OPTIONS
+.TP
+.B \-b, \-\-batch
+Write one table after another, and not a screen. This is for a file, and for another program.
+.TP
+.B \-c, \-\-cpu\-stat WHEN
+Show the part of each processor
+.BR always ,
+.BR never ,
+or, as usual, with
+.B auto
+when the terminal is wide enough for all of them.
+.TP
+.B \-C, \-\-cpu\-list LIST
+Count only these processors. LIST holds numbers and ranges with a comma between them, and a
+range may have a step: 0,4\-7,8\-15:2.
+.TP
+.B \-d, \-\-delay SECONDS
+Wait this long between readings, and not 3 seconds. A fraction is allowed. After 0, only a key
+brings another reading.
+.TP
+.B \-J, \-\-json
+Write each table as JSON, below its first line. This turns on \-b.
+.TP
+.B \-n, \-\-iter COUNT
+Stop after this many readings. 0 does not stop.
+.TP
+.B \-o, \-\-output LIST
+Show the columns that LIST names, with a comma between them. With a + before them, show them
+after the usual ones, which are IRQ, TOTAL, DELTA, and NAME.
+.TP
+.B \-s, \-\-sort COLUMN
+Sort by this column. TOTAL, which is the usual one, and DELTA put the largest count first, IRQ
+takes the numbers in the names for numbers, and NAME goes by the alphabet.
+.TP
+.B \-S, \-\-softirq
+Watch the soft interrupts: the work that the kernel puts off until after an interrupt.
+.TP
+.B \-t, \-\-threshold COUNT
+Show only what came at least COUNT times in all. COUNT may have a suffix: 10K is 10 times 1024,
+and 10KB is 10 times 1000. M, G, T, and the rest work in the same way.
+.TP
+.B \-h, \-\-help
+Show a summary.
+.TP
+.B \-V, \-\-version
+Show the release.
+.SH KEYS
+.TP
+.B i, t, d, n
+Sort by IRQ, TOTAL, DELTA, or NAME.
+.TP
+.B q
+Quit. So do Escape and Control-D.
 .PP
-Use \-S for soft interrupts, \-C for a CPU list, \-t for a minimum
-count, and \-c with auto, always, or never for per-CPU totals.
-Choose IRQ, TOTAL, DELTA, or NAME with \-o and sort with \-s.
-In the interactive display press i, t, d, or n to select those sort
-keys. Press q to exit.
-.SH LIMITATIONS
-Breenix exposes /proc/interrupts on ARM64 only. Live reports on x86-64
-require kernel support for that file. Neither architecture exposes
-/proc/softirqs, so \-S fails on Breenix.
+Every key also brings a new reading.
+.SH COLUMNS
+.TP
+.B IRQ
+The number of the interrupt, or the letters that the kernel gives it.
+.TP
+.B TOTAL
+How often it came.
+.TP
+.B DELTA
+How often it came since the last reading.
+.TP
+.B NAME
+The controller, the trigger, and the drivers of an interrupt, or what a soft interrupt is for.
+.SH EXIT STATUS
+1 if the table could not be read, and for a wrong option.
+.SH EXAMPLES
+.TP
+.B irqtop \-s DELTA
+Watch what comes most often now, and not since the machine started.
+.TP
+.B irqtop \-b \-n 2 \-d 10 \-s DELTA
+Write what came within ten seconds, in the second of two tables.
+.SH LIMITS
+Breenix has /proc/interrupts on ARM64 only, and /proc/softirqs on neither processor, so that \-S
+fails there. macOS has no such tables at all.
+.PP
+A processor that is off has no column in the kernel's table. irqtop shows and takes the numbers of
+the processors that the table names, and the irqtop of util-linux counts the columns from 0.
+.PP
+util-linux shows the part of each processor with
+.B auto
+also where it does not fit, and cuts it off. A fraction in \-t is exact: 2.9K is 2969, where
+util-linux makes it 3072.
+.PP
+With \-b, irqtop reads no keys, and Control-C ends it at once, with the status of that signal.
+.PP
+Debian 13 has no irqtop of util-linux. This one follows version 2.42.4.
 .SH SEE ALSO
-proc_interrupts(5)
+.BR lsirq (1),
+.BR proc_interrupts (5)

@@ -150,7 +150,6 @@ own	lesskey	bad-option missing-output-argument extra-operand
 own	loadkeys	us uk de fr dvorak default overlay bad-map
 own	lscpu	extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches
 own	lsipc	segment queue semaphore-set
-own	lsirq	order pairs
 own	mpstat	usage
 own	ntpd	clock ignored options
 own	openvt	switch-wait first occupied force-exec user-root bad-byte
@@ -175,7 +174,7 @@ own	uptime	operand
 own	watchdog	stop
 absent	addpart delpart	Fedora 43. Debian 13's util-linux packages do not have it.
 absent	cal	Fedora 43. Debian 13's `cal`, in `ncal`, is a BSD one, not util-linux's.
-absent	irqtop	Fedora 43. Debian 13's util-linux packages do not have it, and its `irqtop` package is another program.
+absent	irqtop	Fedora Rawhide. Debian 13's util-linux packages do not have it, and its `irqtop` package is another program.
 absent	getino	Debian testing (forky). It is new in util-linux 2.42.
 absent	lsclocks	Debian unstable. Debian 13's util-linux packages do not have it.
 absent	hugetop	openSUSE Tumbleweed. Debian 13's procps does not have it.

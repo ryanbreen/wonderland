@@ -18,7 +18,7 @@ fn digits(text: &[u8]) -> &[u8] {
 /// Compare two names byte by byte, but for the first number that differs. A
 /// number with a leading zero is the digits after a decimal point, and any
 /// other is a whole number: 000, 00, 01, 010, 09, 0, 1, 9, 10.
-fn versions(a: &[u8], b: &[u8]) -> Ordering {
+pub fn versions(a: &[u8], b: &[u8]) -> Ordering {
     let same = a.iter().zip(b).take_while(|(a, b)| a == b).count();
     // The number that holds the first difference may start before it.
     let start = same - a[..same].iter().rev().take_while(|b| b.is_ascii_digit()).count();

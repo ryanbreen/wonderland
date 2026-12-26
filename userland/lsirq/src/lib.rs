@@ -1,416 +1,357 @@
-//! Shared lsirq(1) and irqtop(1) reader for per-CPU interrupt counters.
+//! lsirq(1) of util-linux 2.41.5, with -i as 2.42.4 has it, and irqtop(1) of 2.42.4, from their
+//! manual pages and their output. The counters are those of proc_interrupts(5) and
+//! proc_softirqs(5).
 #![forbid(unsafe_code)]
-use bu_screen::{Event, InputMode, Terminal};
+use bu_diag::Diagnostics;
+use bu_opt::{Arg, Parsed, Spec};
+use bu_table::{Column, Format, Table};
 use std::{
-    collections::BTreeMap,
+    cmp::Ordering,
     ffi::{OsStr, OsString},
-    io::{self, Read, Result, Write},
-    os::{fd::AsFd, unix::ffi::OsStrExt},
-    path::PathBuf,
+    fs::File,
+    io::{Read, Write},
+    os::unix::ffi::OsStrExt,
+    path::Path,
     process::ExitCode,
     time::Duration,
 };
-type Counts = BTreeMap<Vec<u8>, u64>;
-struct Row<'a> {
-    id: &'a [u8],
-    name: &'a [u8],
-    total: u64,
-    delta: u64,
+mod top;
+
+/// What the kernel calls the soft interrupts, whose table names none.
+const SOFT: [(&[u8], &str); 10] = [
+    (b"HI", "high priority tasklet softirq"),
+    (b"TIMER", "timer softirq"),
+    (b"NET_TX", "network transmit softirq"),
+    (b"NET_RX", "network receive softirq"),
+    (b"BLOCK", "block device softirq"),
+    (b"IRQ_POLL", "IO poll softirq"),
+    (b"TASKLET", "normal priority tasklet softirq"),
+    (b"SCHED", "schedule softirq"),
+    (b"HRTIMER", "high resolution timer softirq"),
+    (b"RCU", "RCU softirq"),
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Key {
+    Irq,
+    Total,
+    Delta,
+    Name,
 }
-#[derive(Default)]
-struct Options {
-    top: bool,
-    batch: bool,
-    pairs: bool,
-    json: bool,
-    nohead: bool,
-    soft: bool,
-    cpu: Vec<(u32, u32)>,
-    stats: String,
-    columns: Vec<String>,
-    sort: String,
-    threshold: u64,
-    count: Option<u32>,
-    delay: Duration,
-    path: Option<PathBuf>,
-}
-fn bad() -> io::Error {
-    io::Error::other("invalid option, column, or counter")
-}
-fn num<T: std::str::FromStr>(v: &[u8]) -> Result<T> {
-    std::str::from_utf8(v)
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .ok_or_else(bad)
-}
-fn words(s: &[u8]) -> impl Iterator<Item = &[u8]> {
-    s.split(u8::is_ascii_whitespace).filter(|w| !w.is_empty())
-}
-fn read<'a>(data: &'a [u8], o: &Options, old: &Counts) -> Result<(Vec<Row<'a>>, Counts)> {
-    let mut lines = data.split(|&c| c == 10);
-    let ids = words(lines.next().ok_or_else(bad)?)
-        .map(|w| num::<u32>(w.strip_prefix(b"CPU").ok_or_else(bad)?))
-        .collect::<Result<Vec<_>>>()?;
-    if ids.is_empty() {
-        return Err(bad());
+impl Key {
+    fn named(word: &[u8]) -> Option<Self> {
+        let all = [(Self::Irq, "IRQ"), (Self::Total, "TOTAL"), (Self::Delta, "DELTA"), (Self::Name, "NAME")];
+        all.into_iter().find(|(_, name)| name.as_bytes().eq_ignore_ascii_case(word)).map(|(key, _)| key)
     }
-    let mut rows = vec![];
-    let mut cpus = Counts::new();
-    for line in lines {
-        let Some(pos) = line.iter().position(|&b| b == b':') else {
-            continue;
-        };
-        let id = line[..pos].trim_ascii();
-        let mut rest = line[pos + 1..].trim_ascii();
-        let mut total = 0u64;
-        for &cpu in &ids {
-            let Some(word) = words(rest).next() else {
-                break;
-            };
-            let Ok(n) = num::<u64>(word) else { break };
-            rest = rest[word.len()..].trim_ascii_start();
-            if o.cpu.is_empty() || o.cpu.iter().any(|&(a, b)| (a..=b).contains(&cpu)) {
-                total = total.saturating_add(n);
-                let value = cpus.entry(format!("CPU{cpu}").into_bytes()).or_default();
-                *value = value.saturating_add(n)
-            }
+
+    fn column(self) -> Column {
+        match self {
+            Self::Irq => Column { right: true, ..Column::text("IRQ") },
+            Self::Total => Column::number("TOTAL", 0),
+            Self::Delta => Column::number("DELTA", 0),
+            Self::Name => Column::text("NAME"),
         }
-        rows.push(Row {
-            id,
-            name: rest,
-            total,
-            delta: total.saturating_sub(old.get(id).copied().unwrap_or(total)),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Interrupt {
+    id: Vec<u8>,
+    name: Vec<u8>,
+    total: u64,
+    /// How many came since the last reading.
+    delta: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Processor {
+    number: u32,
+    total: u64,
+    delta: i64,
+}
+
+/// The counters of one reading.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Reading {
+    cpus: Vec<Processor>,
+    rows: Vec<Interrupt>,
+}
+
+/// Processors, as FIRST, LAST, and STEP.
+type CpuList = Vec<(u32, u32, u32)>;
+
+fn cpu_list(text: &str) -> Option<CpuList> {
+    // A plain run of digits: str::parse alone would take a leading plus.
+    let number = |word: &str| word.bytes().all(|b| b.is_ascii_digit()).then(|| word.parse().ok())?;
+    let item = |item: &str| {
+        let Some((first, rest)) = item.split_once('-') else { return number(item).map(|cpu| (cpu, cpu, 1)) };
+        let (last, step) = rest.split_once(':').unwrap_or((rest, "1"));
+        let range = (number(first)?, number(last)?, number(step)?);
+        (range.0 <= range.1 && range.2 > 0).then_some(range)
+    };
+    text.split(',').map(item).collect()
+}
+
+fn words(text: &[u8]) -> impl Iterator<Item = &[u8]> {
+    text.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty())
+}
+
+impl Reading {
+    /// Add up the counters of the processors in `list`, or of all of them. None is a text that is
+    /// not such a table.
+    fn parse(data: &[u8], soft: bool, list: Option<&CpuList>) -> Option<Self> {
+        let mut lines = data.split(|&b| b == b'\n');
+        let number = |word: &[u8]| std::str::from_utf8(word.strip_prefix(b"CPU")?).ok()?.parse().ok();
+        // The numbers that the first line gives: a processor that is off has no column.
+        let numbers = words(lines.next()?).map(number).collect::<Option<Vec<u32>>>()?;
+        if numbers.is_empty() {
+            return None;
+        }
+        let wanted = |cpu: u32| {
+            let holds = |&(first, last, step): &(u32, u32, u32)| (first..=last).contains(&cpu) && (cpu - first).is_multiple_of(step);
+            list.is_none_or(|list| list.iter().any(holds))
+        };
+        let mut cpus: Vec<_> = numbers.iter().map(|&number| Processor { number, total: 0, delta: 0 }).collect();
+        let mut rows = Vec::new();
+        for line in lines {
+            let Some(colon) = line.iter().position(|&b| b == b':') else { continue };
+            let id = line[..colon].trim_ascii().to_vec();
+            let mut rest = words(&line[colon + 1..]).peekable();
+            let mut total = 0u64;
+            for cpu in &mut cpus {
+                // Some rows have fewer counters than there are processors, or only one.
+                let count = |word: &&[u8]| std::str::from_utf8(word).ok()?.parse::<u64>().ok();
+                let Some(n) = rest.peek().and_then(count) else { break };
+                rest.next();
+                if wanted(cpu.number) {
+                    total = total.wrapping_add(n);
+                    cpu.total = cpu.total.wrapping_add(n);
+                }
+            }
+            let name = if soft {
+                let known = SOFT.iter().find(|(name, _)| *name == id);
+                known.map(|(_, meaning)| meaning.as_bytes().to_vec()).unwrap_or_default()
+            } else {
+                rest.collect::<Vec<_>>().join(&b' ')
+            };
+            rows.push(Interrupt { id, name, total, delta: 0 });
+        }
+        cpus.retain(|cpu| wanted(cpu.number));
+        Some(Self { cpus, rows })
+    }
+
+    fn sort(&mut self, key: Key) {
+        self.rows.sort_by(|a, b| {
+            let first = match key {
+                Key::Irq => bu_mount::order::versions(&a.id, &b.id),
+                Key::Total => b.total.cmp(&a.total),
+                Key::Delta => b.delta.cmp(&a.delta),
+                Key::Name => Ordering::Equal,
+            };
+            first.then_with(|| if key == Key::Irq { Ordering::Equal } else { a.name.cmp(&b.name) })
         });
     }
-    rows.sort_by(|a, b| match o.sort.as_str() {
-        "TOTAL" => b.total.cmp(&a.total),
-        "DELTA" => b.delta.cmp(&a.delta),
-        "NAME" => a.name.cmp(b.name),
-        _ => num::<u64>(a.id)
-            .unwrap_or(u64::MAX)
-            .cmp(&num(b.id).unwrap_or(u64::MAX))
-            .then_with(|| a.id.cmp(b.id)),
-    });
-    Ok((rows, cpus))
-}
-fn quote(w: &mut impl Write, v: &[u8], json: bool) -> Result<()> {
-    write!(w, "\"")?;
-    for &c in v {
-        match c {
-            b'"' | b'\\' if json => w.write_all(&[b'\\', c])?,
-            0..=31 if json => write!(w, "\\u{c:04x}")?,
-            b'"' | b'\\' | 96 | b'$' | 0..=31 if !json => write!(w, "\\x{c:02x}")?,
-            _ => w.write_all(&[c])?,
-        }
-    }
-    write!(w, "\"")
-}
-fn render(w: &mut impl Write, o: &Options, rows: &[Row<'_>], cpus: &Counts) -> Result<()> {
-    let mut table = vec![];
-    if o.json {
-        write!(w, "{{\"interrupts\":[")?
-    } else if o.top
-        && o.stats != "never"
-        && (o.stats == "always"
-            || cpus.len() * 16
-                <= bu_sys::terminal_columns(io::stdout().as_fd()).unwrap_or(80) as usize)
-    {
-        for (cpu, n) in cpus {
-            w.write_all(cpu)?;
-            write!(w, ": {n} ")?
-        }
-        writeln!(w)?;
-    }
-    if !o.nohead && !o.json && !o.pairs {
-        table.push(
-            o.columns
-                .iter()
-                .map(|s| s.as_bytes().to_vec())
-                .collect::<Vec<_>>(),
-        )
-    }
-    for r in rows.iter().filter(|r| r.total >= o.threshold) {
-        table.push(
-            o.columns
-                .iter()
-                .map(|k| match k.as_str() {
-                    "IRQ" => r.id.to_vec(),
-                    "TOTAL" => r.total.to_string().into_bytes(),
-                    "DELTA" => r.delta.to_string().into_bytes(),
-                    _ => r.name.to_vec(),
-                })
-                .collect(),
-        );
-    }
-    let mut widths = o.columns.iter().map(String::len).collect::<Vec<_>>();
-    for row in &table {
-        for (n, v) in widths.iter_mut().zip(row) {
-            *n = (*n).max(v.len())
-        }
-    }
-    for (n, row) in table.iter().enumerate() {
-        if o.json {
-            if n > 0 {
-                write!(w, ",")?
-            }
-            write!(w, "{{")?
-        }
-        for (i, v) in row.iter().enumerate() {
-            if i > 0 {
-                write!(w, "{}", if o.json { "," } else { " " })?
-            }
-            let col = &o.columns[i];
-            if o.pairs {
-                write!(w, "{col}=")?;
-                quote(w, v, false)?
-            } else if o.json {
-                write!(w, "\"{}\":", col.to_ascii_lowercase())?;
-                if matches!(col.as_str(), "TOTAL" | "DELTA") {
-                    w.write_all(v)?
-                } else {
-                    quote(w, v, true)?
-                }
-            } else {
-                let pad = widths[i] - v.len();
-                if col != "NAME" {
-                    write!(w, "{:pad$}", "")?
-                }
-                w.write_all(v)?;
-                if col == "NAME" && i + 1 < row.len() {
-                    write!(w, "{:pad$}", "")?
-                }
-            }
-        }
-        if o.json {
-            write!(w, "}}")?
-        } else {
-            writeln!(w)?
-        }
-    }
-    if o.json {
-        writeln!(w, "]}}")?
-    }
-    w.flush()
-}
-/// An output column, or with `sort` the sort key, named as the reference does.
-fn column(s: &str, top: bool, sort: bool) -> Result<String> {
-    let c = s.to_ascii_uppercase();
-    if matches!(c.as_str(), "IRQ" | "TOTAL" | "NAME") || top && c == "DELTA" {
-        Ok(c)
-    } else if sort {
-        Err(io::Error::other("unsupported column name to sort output"))
-    } else {
-        Err(io::Error::other(format!("unknown column: {s}")))
+
+    fn table(&self, keys: &[Key], threshold: u64) -> Table {
+        let cell = |row: &Interrupt, key: &Key| match key {
+            Key::Irq => row.id.clone(),
+            Key::Total => row.total.to_string().into(),
+            Key::Delta => row.delta.to_string().into(),
+            Key::Name => row.name.clone(),
+        };
+        let shown = self.rows.iter().filter(|row| row.total >= threshold);
+        let rows = shown.map(|row| keys.iter().map(|key| cell(row, key)).collect()).collect();
+        let columns = keys.iter().map(|key| key.column()).collect();
+        Table { name: "interrupts", columns, rows, ..Table::default() }
     }
 }
-fn parse(top: bool, mut args: impl Iterator<Item = OsString>) -> Result<Options> {
-    let mut o = Options {
-        top,
-        sort: if top { "DELTA" } else { "TOTAL" }.into(),
-        stats: "auto".into(),
-        delay: Duration::from_secs(3),
-        count: (!top).then_some(1),
-        columns: if top {
-            vec!["IRQ", "TOTAL", "DELTA", "NAME"]
-        } else {
-            vec!["IRQ", "TOTAL", "NAME"]
-        }
-        .into_iter()
-        .map(String::from)
-        .collect(),
-        ..Options::default()
-    };
-    while let Some(arg) = args.next() {
-        let mut flags = arg.as_bytes().strip_prefix(b"-").ok_or_else(bad)?;
-        if flags.is_empty() {
-            return Err(bad());
-        }
-        let mut attached = None;
-        if let Some(long) = flags.strip_prefix(b"-") {
-            let pos = long.iter().position(|&x| x == b'=').unwrap_or(long.len());
-            attached = long.get(pos + 1..);
-            flags = match &long[..pos] {
-                b"output" => b"o",
-                b"sort" => b"s",
-                b"batch" => b"b",
-                b"cpu-stat" => b"c",
-                b"cpu-list" => b"C",
-                b"delay" => b"d",
-                b"json" => b"J",
-                b"iter" if top => b"n",
-                b"noheadings" if !top => b"n",
-                b"pairs" => b"P",
-                b"softirq" => b"S",
-                b"threshold" => b"t",
-                b"input" => b"i",
-                _ => return Err(bad()),
-            };
-        }
-        while let Some((&flag, tail)) = flags.split_first() {
-            flags = tail;
-            match flag {
-                b'J' => {
-                    o.json = true;
-                    o.batch = true
-                }
-                b'P' if !top => o.pairs = true,
-                b'S' => o.soft = true,
-                b'n' if !top => o.nohead = true,
-                b'b' if top => o.batch = true,
-                _ => {
-                    let next;
-                    let v = if let Some(v) = attached.take() {
-                        v
-                    } else if !flags.is_empty() {
-                        flags
-                    } else {
-                        next = args.next().ok_or_else(bad)?;
-                        next.as_bytes()
-                    };
-                    if flag == b'i' && !top {
-                        o.path = Some(PathBuf::from(OsStr::from_bytes(v)));
-                        break;
-                    }
-                    let s = std::str::from_utf8(v).map_err(|_| bad())?;
-                    match flag {
-                        b'n' if top => o.count = Some(num(v)?),
-                        b'd' if top => {
-                            o.delay = Duration::try_from_secs_f64(num(v)?).map_err(|_| bad())?
-                        }
-                        b'c' if top && matches!(s, "never" | "auto" | "always") => {
-                            o.stats = s.into()
-                        }
-                        b's' => o.sort = column(s, top, true)?,
-                        b'o' => {
-                            if !s.starts_with('+') {
-                                o.columns.clear()
-                            }
-                            for c in s.trim_start_matches('+').split(',') {
-                                o.columns.push(column(c, top, false)?)
-                            }
-                        }
-                        b'C' => {
-                            for part in s.split(',') {
-                                let (a, b) = part.split_once('-').unwrap_or((part, part));
-                                let a = num(a.as_bytes())?;
-                                let b = num(b.as_bytes())?;
-                                if b < a {
-                                    return Err(bad());
-                                }
-                                o.cpu.push((a, b))
-                            }
-                        }
-                        b't' => {
-                            let cut = s
-                                .find(|c: char| !c.is_ascii_digit() && c != '.')
-                                .unwrap_or(s.len());
-                            let scale = match s[cut..].to_ascii_uppercase().as_str() {
-                                "" => 1.,
-                                "K" | "KIB" => 1024.,
-                                "M" | "MIB" => 1048576.,
-                                "G" | "GIB" => 1073741824.,
-                                _ => return Err(bad()),
-                            };
-                            o.threshold = (num::<f64>(&v[..cut])? * scale) as u64
-                        }
-                        _ => return Err(bad()),
-                    }
-                    break;
-                }
-            }
-            if attached.is_some() {
-                return Err(bad());
-            }
-        }
-    }
-    if o.json && o.pairs || o.count == Some(0) || o.delay.is_zero() {
-        return Err(bad());
-    }
-    Ok(o)
+
+/// The message to end with, or None where the original says nothing.
+type Failure = Option<String>;
+
+/// What both programs take.
+struct Choice {
+    keys: Vec<Key>,
+    sort: Key,
+    threshold: u64,
+    soft: bool,
+    cpus: Option<CpuList>,
 }
-fn run(mut o: Options) -> Result<()> {
-    // A table comes through -i. Only a test build (feature `fixture-root`)
-    // also reads a recorded tree from the environment.
-    #[cfg(feature = "fixture-root")]
-    let root = PathBuf::from(std::env::var_os("BREENIX_SYSROOT").unwrap_or_else(|| "/".into()));
-    #[cfg(not(feature = "fixture-root"))]
-    let root = PathBuf::from("/");
-    if cfg!(target_os = "macos") && o.path.is_none() && root == OsStr::new("/") {
-        return Err(io::Error::other("not supported on macOS"));
+impl Choice {
+    fn new(parsed: &Parsed, usual: &[Key]) -> Result<Self, Failure> {
+        let mut choice = Self { keys: usual.to_vec(), sort: Key::Total, threshold: 0, soft: false, cpus: None };
+        let mut list = None;
+        for option in &parsed.options {
+            let value = option.value.unwrap_or_default();
+            match option.name {
+                "softirq" => choice.soft = true,
+                "sort" => {
+                    let sort = Key::named(value.as_bytes()).ok_or("unsupported column name to sort output".to_owned())?;
+                    choice.sort = sort;
+                }
+                "threshold" => {
+                    let shown = format!("error: --threshold: '{}'", value.to_string_lossy());
+                    choice.threshold = bu_intarg::size(value).map_err(|bad| match bad {
+                        bu_intarg::Bad::Range => format!("{shown}: {}", bu_intarg::RANGE_TEXT),
+                        _ => format!("{shown}: Invalid argument"),
+                    })?;
+                }
+                "cpu-list" => {
+                    let cpus = value.to_str().and_then(cpu_list);
+                    let failed = || format!("failed to parse CPU list: {}", value.to_string_lossy());
+                    choice.cpus = Some(cpus.ok_or_else(failed)?);
+                }
+                "output" => list = Some(value.as_bytes()),
+                _ => {}
+            }
+        }
+        if let Some(list) = list {
+            let more = list.strip_prefix(b"+");
+            if more.is_none() {
+                choice.keys.clear();
+            }
+            choice.keys.extend(bu_table::list(more.unwrap_or(list), Key::named)?);
+        }
+        Ok(choice)
     }
-    let path = o.path.take().unwrap_or_else(|| {
-        root.join(if o.soft {
-            "proc/softirqs"
-        } else {
-            "proc/interrupts"
-        })
-    });
-    let mut term = if o.top && !o.batch {
-        Some(Terminal::open_in(InputMode::Prompt)?)
-    } else {
-        None
-    };
-    let mut old = Counts::new();
-    let mut out = bu_sys::stdout();
-    loop {
+
+    fn read(&self, file: Option<&OsStr>) -> Result<Reading, Failure> {
         const LIMIT: u64 = 16 * 1024 * 1024;
+        let path = file.map(OsStr::to_owned).unwrap_or_else(|| root().join(if self.soft { "proc/softirqs" } else { "proc/interrupts" }).into());
+        if file.is_none() && cfg!(target_os = "macos") && !Path::new(&path).exists() {
+            return Err(Some("not supported on macOS".into()));
+        }
+        let failed = |verb: &str, why: &str| Some(format!("cannot {verb} {}: {why}", path.to_string_lossy()));
+        let file = File::open(&path).map_err(|e| failed("open", &bu_diag::file_error(&e)))?;
         let mut data = Vec::new();
-        std::fs::File::open(&path)?
-            .take(LIMIT + 1)
-            .read_to_end(&mut data)?;
+        file.take(LIMIT + 1).read_to_end(&mut data).map_err(|e| failed("read", &bu_diag::file_error(&e)))?;
         if data.len() as u64 > LIMIT {
-            return Err(io::Error::other("interrupt table too large (16 MiB limit)"));
+            return Err(failed("read", "it is larger than 16 MiB"));
         }
-        let (rows, cpus) = read(&data, &o, &old)?;
-        if term.is_some() {
-            write!(out, "\x1b[H\x1b[2J")?
-        }
-        render(&mut out, &o, &rows, &cpus)?;
-        old = rows.iter().map(|r| (r.id.to_vec(), r.total)).collect();
-        if let Some(n) = &mut o.count {
-            *n -= 1;
-            if *n == 0 {
-                break;
-            }
-        }
-        if let Some(t) = &mut term {
-            match t.wait(o.delay)? {
-                Event::Key(b'q' | 3) | Event::Eof | Event::Signal(_) => break,
-                Event::Key(b'i') => o.sort = "IRQ".into(),
-                Event::Key(b't') => o.sort = "TOTAL".into(),
-                Event::Key(b'd') => o.sort = "DELTA".into(),
-                Event::Key(b'n') => o.sort = "NAME".into(),
-                Event::Suspend => t.suspend()?,
-                _ => (),
-            }
-        } else {
-            bu_sys::wait_interval(o.delay.as_nanos().try_into().map_err(|_| bad())?)?
-        }
+        let reading = Reading::parse(&data, self.soft, self.cpus.as_ref());
+        reading.ok_or_else(|| failed("read", "it is not a table of interrupts"))
     }
-    Ok(())
 }
-fn entry(name: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
+
+/// Where the live tables are. Only a test build (feature `fixture-root`) takes them from a
+/// recorded tree that the environment names.
+fn root() -> std::path::PathBuf {
+    #[cfg(feature = "fixture-root")]
+    return std::env::var_os("BREENIX_SYSROOT").unwrap_or_else(|| "/".into()).into();
+    #[cfg(not(feature = "fixture-root"))]
+    "/".into()
+}
+
+const HELP: &str = "Usage: lsirq [OPTION]...
+List how often each interrupt came.
+  -C, --cpu-list LIST    Count only these processors, such as 0,2-5 or 0-7:2
+  -i, --input FILE       Read a saved table
+  -J, --json             Write JSON
+  -n, --noheadings       Leave out the column names
+  -o, --output LIST      Show these columns, or with a leading + add them to the usual ones
+  -P, --pairs            Write NAME=\"value\" pairs
+  -s, --sort COLUMN      Sort by this column instead of TOTAL
+  -S, --softirq          List the soft interrupts
+  -t, --threshold COUNT  Show only what came at least COUNT times
+  -h, --help             Show this summary
+  -V, --version          Show the release
+Columns: IRQ, TOTAL, DELTA, and NAME
+";
+const TOP_HELP: &str = "Usage: irqtop [OPTION]...
+Watch how often each interrupt comes.
+  -b, --batch            Write one table after another instead of a screen
+  -c, --cpu-stat WHEN    Show the share of each processor: auto, always, or never
+  -C, --cpu-list LIST    Count only these processors, such as 0,2-5 or 0-7:2
+  -d, --delay SECONDS    Wait this long between readings
+  -J, --json             Write JSON, one table after another
+  -n, --iter COUNT       Stop after this many readings
+  -o, --output LIST      Show these columns, or with a leading + add them to the usual ones
+  -s, --sort COLUMN      Sort by this column instead of TOTAL
+  -S, --softirq          Watch the soft interrupts
+  -t, --threshold COUNT  Show only what came at least COUNT times
+  -h, --help             Show this summary
+  -V, --version          Show the release
+Keys: i, t, d, and n sort by IRQ, TOTAL, DELTA, and NAME, and q quits
+Columns: IRQ, TOTAL, DELTA, and NAME
+";
+const OPTIONS: &[Spec] = &[
+    Spec::new("json", Some('J'), Arg::Flag),
+    Spec::new("pairs", Some('P'), Arg::Flag),
+    Spec::new("noheadings", Some('n'), Arg::Flag),
+    Spec::new("output", Some('o'), Arg::Required),
+    Spec::new("sort", Some('s'), Arg::Required),
+    Spec::new("softirq", Some('S'), Arg::Flag),
+    Spec::new("threshold", Some('t'), Arg::Required),
+    Spec::new("cpu-list", Some('C'), Arg::Required),
+    Spec::new("input", Some('i'), Arg::Required),
+    Spec::new("help", Some('h'), Arg::Flag),
+    Spec::new("version", Some('V'), Arg::Flag),
+];
+const TOP_OPTIONS: &[Spec] = &[
+    Spec::new("batch", Some('b'), Arg::Flag),
+    Spec::new("cpu-stat", Some('c'), Arg::Required),
+    Spec::new("cpu-list", Some('C'), Arg::Required),
+    Spec::new("delay", Some('d'), Arg::Required),
+    Spec::new("json", Some('J'), Arg::Flag),
+    Spec::new("iter", Some('n'), Arg::Required),
+    Spec::new("output", Some('o'), Arg::Required),
+    Spec::new("sort", Some('s'), Arg::Required),
+    Spec::new("softirq", Some('S'), Arg::Flag),
+    Spec::new("threshold", Some('t'), Arg::Required),
+    Spec::new("help", Some('h'), Arg::Flag),
+    Spec::new("version", Some('V'), Arg::Flag),
+];
+
+fn list(parsed: &Parsed) -> Result<(), Failure> {
+    let has = |name| parsed.options.iter().any(|option| option.name == name);
+    let format = match (has("json"), has("pairs")) {
+        (true, true) => return Err(Some("mutually exclusive arguments: --json --pairs".into())),
+        (true, false) => Format::Json,
+        (false, true) => Format::Pairs,
+        (false, false) => Format::Table,
+    };
+    let choice = Choice::new(parsed, &[Key::Irq, Key::Total, Key::Name])?;
+    let file = parsed.options.iter().rev().find(|option| option.name == "input").and_then(|option| option.value);
+    let mut reading = choice.read(file)?;
+    reading.sort(choice.sort);
+    let table = reading.table(&choice.keys, choice.threshold);
+    let mut out = bu_sys::stdout();
+    let written = table.print(&mut out, format, !has("noheadings")).and_then(|()| out.flush());
+    written.map_err(|e| Some(bu_diag::file_error(&e).to_string()))
+}
+
+fn start(name: &str, options: &[Spec], help: &str, run: fn(&Parsed) -> Result<(), Failure>, argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
+    let diag = Diagnostics(name);
     let args: Vec<_> = argv.skip(1).collect();
-    let top = name == "irqtop";
-    if args.iter().any(|v| v == "-V" || v == "--version") {
-        bu_sys::println!("{}", bu_diag::version_line(name, env!("CARGO_PKG_VERSION")));
-        return ExitCode::SUCCESS;
+    let (parsed, end) = bu_opt::getopt_partial(options, &args);
+    match parsed.options.iter().find(|o| matches!(o.name, "help" | "version")).map(|o| o.name) {
+        Some("help") => return diag.help(help, 0),
+        Some(_) => return diag.version(env!("CARGO_PKG_VERSION"), 0),
+        None => {}
     }
-    if args.iter().any(|v| v == "-h" || v == "--help") {
-        bu_sys::println!("Usage: {name} [-SJ] [-o LIST] [-s COLUMN] [-C CPUS] [-t MIN] {}\nSelect interrupt counters by IRQ, TOTAL, or NAME. -S reads soft interrupts. -J emits JSON.",if top{"[-b] [-n COUNT] [-d SECONDS] [-c WHEN] (also DELTA)"}else{"[-nP] [-i FILE]"});
-        return ExitCode::SUCCESS;
+    if let Err(e) = end {
+        return diag.usage_os(&e, 1);
     }
-    if let Err(e) = parse(top, args.into_iter()).and_then(run) {
-        bu_sys::eprintln!("{name}: {}", bu_diag::file_error(&e));
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
+    match run(&parsed) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(Some(message)) => diag.error(message, 1),
+        Err(None) => ExitCode::FAILURE,
     }
 }
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    entry("lsirq", argv)
+    start("lsirq", OPTIONS, HELP, list, argv)
 }
 pub fn top(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    entry("irqtop", argv)
+    start("irqtop", TOP_OPTIONS, TOP_HELP, top::run, argv)
 }
+
+/// A wait in seconds, as strtod(3) reads one. A wait of 0 has no end.
+fn delay(value: &OsStr) -> Option<Duration> {
+    let seconds = value.to_str()?.trim_start().parse().ok()?;
+    let wait = Duration::try_from_secs_f64(seconds).ok()?;
+    Some(if wait.is_zero() { Duration::MAX } else { wait })
+}
+#[cfg(test)]
+mod tests;
