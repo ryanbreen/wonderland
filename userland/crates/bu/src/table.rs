@@ -467,6 +467,7 @@ const COMMANDS: &[Command] = &[
     ("sort", "sort", sort::main),
     ("split", "split", split::main),
     ("ss", "ss", ss::main),
+    ("ssh", "ssh", ssh::main),
     ("sshd", "sshd", sshd::main),
     ("start-stop-daemon", "start-stop-daemon", start_stop_daemon::main),
     ("stat", "stat", stat::main),

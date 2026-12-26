@@ -80,7 +80,7 @@ project	GNU C Library	https://ftp.gnu.org/gnu/glibc/	libc-bin
 project	GNU gettext	https://ftp.gnu.org/gnu/gettext/	gettext-base
 project	curl	https://curl.se/changes.html	curl
 project	GNU Wget	https://ftp.gnu.org/gnu/wget/	wget
-project	OpenSSH	https://www.openssh.org/releasenotes.html	openssh-server
+project	OpenSSH	https://www.openssh.org/releasenotes.html	openssh-client openssh-server
 project	iproute2	https://www.kernel.org/pub/linux/utils/net/iproute2/	iproute2
 project	net-tools	https://sourceforge.net/projects/net-tools/files/	net-tools
 project	iputils	https://github.com/iputils/iputils/releases	iputils-arping iputils-clockdiff iputils-ping iputils-tracepath
@@ -166,6 +166,7 @@ own	sa1	usage
 own	setfont	save-only map-only save-load raw default reset byte-map double bad-map
 own	setkeycodes	extended fixed overflow
 own	showkey	keys scan
+own	ssh	names no-sharing
 own	sshd	unsupported-keyword
 own	su	no-set-id
 own	sudo	no-set-id

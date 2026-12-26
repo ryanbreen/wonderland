@@ -14,7 +14,7 @@ sshd \- serve SSH logins, commands, file transfers, and forwarding
 .SH DESCRIPTION
 sshd accepts SSH version 2 connections. As the account that logged in, it runs
 shells, commands, and the sftp subsystem, and it forwards connections.
-A connection can have many sessions at once, as with ControlMaster of ssh.
+A connection can have many sessions at once, as with ControlMaster of OpenSSH's ssh.
 It reads its settings from /etc/ssh/sshd_config, or from the file
 named with \-f, and then the options on its command line, which win.
 .PP

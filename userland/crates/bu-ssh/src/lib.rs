@@ -10,9 +10,11 @@
 #![forbid(unsafe_code)]
 
 mod agent;
+pub mod algorithms;
 pub mod certificate;
 mod channel;
 mod cipher;
+pub mod config;
 #[cfg(test)]
 mod damaged;
 #[cfg(any(test, feature = "fixture"))]
@@ -20,8 +22,13 @@ pub mod fixture;
 mod host;
 mod kex;
 pub mod key;
-mod known;
+pub mod known;
+mod line;
+mod link;
 mod login;
+pub mod patterns;
+mod pulse;
+pub mod revoked;
 pub mod scp;
 pub mod serve;
 pub mod sftp;
@@ -32,11 +39,14 @@ pub mod wire;
 
 pub use agent::Agent;
 pub use channel::Session;
-pub use host::{kind, Kind};
+pub use host::{is_signed, kind, rsa_bits, Kind};
 pub use key::{Key, Shut};
 pub use known::{Known, Verdict};
-pub use login::{Login, Method};
-pub use transport::{Offer, Unproven};
+pub use line::Line;
+pub use link::{number, Link, Stream};
+pub use login::{Asked, Login, Method};
+pub use pulse::{Beat, Pulse};
+pub use transport::{Agreed, Greeted, Offer, Unproven};
 
 use std::{fmt, io};
 
@@ -50,16 +60,17 @@ pub enum Error {
     Cut,
     /// The other side is no SSH server.
     Foreign,
-    /// Both sides have nothing in common of this kind.
-    Apart(&'static str),
+    /// Both sides have nothing in common of this kind. The second text has what the other one
+    /// offers.
+    Apart(&'static str, String),
     /// Something came changed.
     Altered,
     /// The server did not prove that it has its key.
     Unsigned,
     /// The server broke the protocol.
     Wrong(&'static str),
-    /// The server ended the session, and said why.
-    Left(String),
+    /// The server ended the session, and said why: the number of RFC 4253 section 11.1, and a text.
+    Left(u32, String),
     /// The server refused a channel, or what it was to do.
     Refused(&'static str),
 }
@@ -80,11 +91,11 @@ impl fmt::Display for Error {
             Self::Io(error) => error.fmt(f),
             Self::Cut => f.write_str("the connection ended too soon"),
             Self::Foreign => f.write_str("the server does not speak SSH 2.0"),
-            Self::Apart(what) => write!(f, "the server knows none of our {what}"),
+            Self::Apart(what, _) => write!(f, "the server knows none of our {what}"),
             Self::Altered => f.write_str("a packet was altered on its way"),
             Self::Unsigned => f.write_str("the server did not prove that it has its host key"),
             Self::Wrong(what) => write!(f, "the server sent {what}"),
-            Self::Left(why) => write!(f, "the server ended the session: {why}"),
+            Self::Left(_, why) => write!(f, "the server ended the session: {why}"),
             Self::Refused(what) => write!(f, "the server refused {what}"),
         }
     }

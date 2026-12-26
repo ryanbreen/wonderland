@@ -24,7 +24,6 @@ use crate::{
     door::{Door, Event, Limits},
     file::Config,
     keys::{self, Loaded},
-    line::Line,
     log,
     login::{Ends, Failed, Gate, Login},
     note,
@@ -36,7 +35,7 @@ use crate::{
 use bu_ssh::{
     certificate,
     serve::{self, Server, Terms, EXCHANGES, MACS},
-    Error, Key,
+    Error, Key, Line,
 };
 use bu_sys::{
     shell::{fork, Fork},
@@ -313,7 +312,7 @@ fn serve_client(
         client.local_addr()
     };
     let ends = set().map(|local| Ends { peer, local });
-    let line = ends.and_then(|ends| Ok((ends, Line::new(client, end)?)));
+    let line = ends.and_then(|ends| Ok((ends, Line::new(client.into(), end)?)));
     let (ends, line) = match line {
         Ok(ready) => ready,
         Err(error) => {
@@ -383,7 +382,7 @@ fn serve_client(
         own,
     };
     match Connection::new(line, &visit).run() {
-        Err(Error::Cut | Error::Left(_)) | Ok(()) => 0,
+        Err(Error::Cut | Error::Left(..)) | Ok(()) => 0,
         // The client went away without a word.
         Err(Error::Io(error))
             if matches!(
@@ -417,11 +416,11 @@ fn reason(error: &Error) -> String {
         Error::Io(error) => bu_diag::file_error(error).to_string(),
         Error::Cut => "connection closed by the client".into(),
         Error::Foreign => "the client does not speak SSH 2.0".into(),
-        Error::Apart(what) => format!("no {what} that both sides have"),
+        Error::Apart(what, _) => format!("no {what} that both sides have"),
         Error::Altered => "a packet was altered on its way".into(),
         Error::Wrong(what) => format!("the client sent {what}"),
-        Error::Left(why) => {
-            let why = crate::config::shown(why.as_bytes());
+        Error::Left(_, why) => {
+            let why = bu_ssh::config::shown(why.as_bytes());
             format!("the client ended the session: {why}")
         }
         Error::Unsigned | Error::Refused(_) => error.to_string(),

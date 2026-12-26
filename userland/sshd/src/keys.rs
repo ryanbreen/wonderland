@@ -1,11 +1,14 @@
 //! Host key files: private keys without a password, in the format of OpenSSH or in PEM. A file
 //! has to be the server's alone, and both halves of its key have to belong together.
 use crate::{
-    config::{shown, Settings, Task},
+    config::{Settings, Task},
     file::Config,
     log, Exit,
 };
-use bu_ssh::{certificate::Certificate, wire::Fields, Shut};
+#[cfg(any(target_os = "linux", target_os = "breenix", test))]
+pub use bu_ssh::key::{encode, fingerprint, title as kind};
+pub use bu_ssh::rsa_bits;
+use bu_ssh::{certificate::Certificate, config::shown, Shut};
 use std::{
     fs,
     io::Read,
@@ -61,51 +64,6 @@ fn read(path: PathBuf, mut text: Vec<u8>, least: usize) -> Result<Key, PathBuf> 
     };
     unable(&path, Some(why));
     Err(path)
-}
-
-/// How long a public key is, if it is one of RSA.
-pub fn rsa_bits(key: &[u8]) -> Option<usize> {
-    let mut fields = Fields(key);
-    if fields.string().ok()? != b"ssh-rsa" {
-        return None;
-    }
-    fields.integer().ok()?;
-    let number = fields.integer().ok()?;
-    let first = number.iter().position(|b| *b != 0)?;
-    let zeros = number[first].leading_zeros() as usize;
-    Some((number.len() - first) * 8 - zeros)
-}
-
-/// Base64 with its padding.
-#[cfg(any(target_os = "linux", target_os = "breenix", test))]
-pub fn encode(bytes: &[u8]) -> Vec<u8> {
-    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = Vec::new();
-    for chunk in bytes.chunks(3) {
-        let byte = |at: usize| u32::from(chunk.get(at).copied().unwrap_or(0));
-        let word = byte(0) << 16 | byte(1) << 8 | byte(2);
-        out.extend((0..4).map(|i| match i <= chunk.len() {
-            true => LETTERS[(word >> (18 - 6 * i) & 63) as usize],
-            false => b'=',
-        }));
-    }
-    out
-}
-/// A public key as the logs name it.
-#[cfg(any(target_os = "linux", target_os = "breenix", test))]
-pub fn fingerprint(key: &[u8]) -> String {
-    let text = encode(&bu_cipher::hash(256, key));
-    let text = String::from_utf8_lossy(&text);
-    format!("SHA256:{}", text.trim_end_matches('='))
-}
-/// What a kind of key is called there.
-#[cfg(any(target_os = "linux", target_os = "breenix", test))]
-pub fn kind(key: &[u8]) -> &'static str {
-    match Fields(key).string() {
-        Ok(b"ssh-ed25519") => "ED25519",
-        Ok(b"ssh-rsa") => "RSA",
-        _ => "ECDSA",
-    }
 }
 
 /// The certificate of each key, from the files of HostCertificate. The log has those files that

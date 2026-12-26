@@ -121,7 +121,7 @@ fn item(node: Node, mode: u32) -> Item {
 /// Serve one client until it leaves.
 pub fn serve<S: Read + Write>(stream: S, site: &Site) -> Result<()> {
     match attend(stream, site) {
-        Err(Error::Left(_) | Error::Cut) => Ok(()),
+        Err(Error::Left(..) | Error::Cut) => Ok(()),
         result => result,
     }
 }

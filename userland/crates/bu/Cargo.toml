@@ -473,6 +473,7 @@ sa2 = { path = "../../sa2" }
 sadc = { path = "../../sadc" }
 sadf = { path = "../../sadf" }
 sar = { path = "../../sar" }
+ssh = { path = "../../ssh" }
 sshd = { path = "../../sshd" }
 telnetd = { path = "../../telnetd" }
 wdctl = { path = "../../wdctl" }

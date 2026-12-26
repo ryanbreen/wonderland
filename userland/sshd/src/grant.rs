@@ -1,8 +1,9 @@
 //! What a login may do, as the options in front of a key in an authorized_keys file say
 //! (sshd(8), AUTHORIZED_KEYS FILE FORMAT), and the places of a forwarding that these options
 //! and PermitOpen and PermitListen name.
-use crate::{config::shown, keywords::port_number, patterns};
+use crate::patterns;
 use bu_ssh::certificate::{value, Certificate};
+use bu_ssh::config::{port_number, shown};
 use std::net::IpAddr;
 
 /// HOST:PORT, where a `*` stands for any host or port.

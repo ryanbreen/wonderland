@@ -1,0 +1,43 @@
+Usage: ssh [OPTION...] [USER@]HOST [COMMAND [ARGUMENT...]]
+  or:  ssh [OPTION...] ssh://[USER@]HOST[:PORT] [COMMAND [ARGUMENT...]]
+  or:  ssh -Q KIND
+Log in on another computer, or run a command there.
+
+  -4, -6              use addresses of IPv4, or of IPv6, only
+  -A, -a              let programs there use your agent, or not
+  -B INTERFACE        connect from an address of this interface
+  -b ADDRESS          connect from this address
+  -C                  compress what goes both ways
+  -c CIPHERS          the ciphers, the best one first
+  -D [ADDRESS:]PORT   listen here for programs of SOCKS, and connect from there
+  -E FILE             write messages to FILE, after what it has
+  -e KEY              the escape character, ^KEY, or none; usually ~
+  -F FILE             read this configuration file, and no other
+  -f                  go to the background once you are logged in
+  -G                  show the settings, and do not connect
+  -g                  let other computers use the ports of -L and -D
+  -i FILE             log in with the key in FILE
+  -J HOST[,HOST...]   go by way of these hosts
+  -L [ADDRESS:]PORT:HOST:HOSTPORT
+                      listen here, and connect from there
+  -l USER             log in as USER
+  -m MACS             the message authentication codes, the best one first
+  -N                  run no command, only forward
+  -n                  read nothing from the standard input
+  -o KEYWORD=VALUE    set what a line of the configuration file sets
+  -P TAG              a name for Match tagged in the configuration file
+  -p PORT             the port of the server
+  -Q KIND             show the names of a kind: cipher, kex, key, mac, and others
+  -q                  show no messages
+  -R [ADDRESS:]PORT:HOST:HOSTPORT
+                      listen there, and connect from here
+  -s                  the command names a subsystem
+  -T, -t              have no terminal there, or have one; -tt always
+  -V, --version       show the version
+  -v                  show what happens; more with -vv and -vvv
+  -W HOST:PORT        connect the standard input and output with HOST from there
+  -x                  forward no windows of X
+      --help          show this help
+
+A socket path can stand for a port in -L and -R. The status is that of the
+command, or 255 for an error of ssh. ssh_config(5) has the keywords.

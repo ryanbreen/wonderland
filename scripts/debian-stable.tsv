@@ -78,6 +78,7 @@ package	GNU ncurses	ncurses-bin	6.5+20250216-2	captoinfo clear infocmp infotocap
 package	net-tools	net-tools	2.10-1.3	arp ifconfig ipmaddr iptunnel nameif netstat route
 package	OpenBSD netcat	netcat-openbsd	1.229-1	nc
 package	NTPsec	ntpsec	1.2.3+dfsg1-8	ntpd
+package	OpenSSH	openssh-client	1:10.0p1-7+deb13u4	ssh
 package	OpenSSH	openssh-server	1:10.0p1-7+deb13u4	sshd
 package	GNU Parted	parted	3.6-5+deb13u1	partprobe
 package	shadow-utils	passwd	1:4.17.5-0+deb13u1	chage chfn chgpasswd chpasswd chsh expiry gpasswd groupadd groupdel groupmod grpck grpconv grpunconv newusers passwd pwck pwconv pwunconv useradd userdel usermod vigr vipw

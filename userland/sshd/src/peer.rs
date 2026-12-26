@@ -6,12 +6,7 @@ use std::{
 
 /// Give a connection back if it comes from the address that may have one. Another one is closed
 /// before the server has said anything, and counted in `refused`.
-pub fn admit(
-    client: OwnedFd,
-    peer: IpAddr,
-    allowed: IpAddr,
-    refused: &mut u64,
-) -> Option<OwnedFd> {
+pub fn admit(client: OwnedFd, peer: IpAddr, allowed: IpAddr, refused: &mut u64) -> Option<OwnedFd> {
     if peer == allowed {
         return Some(client);
     }

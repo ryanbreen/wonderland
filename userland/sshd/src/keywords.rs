@@ -3,9 +3,10 @@
 //!
 //! The table is in the order of `-T`. The diagnostics are the original's,
 //! except for the values that it can carry out and this server cannot.
-use crate::{
-    config::{seconds, shown, Startups},
-    patterns,
+use crate::{config::Startups, patterns};
+use bu_ssh::{
+    algorithms::Family,
+    config::{port_number, seconds, shown, timeout},
 };
 use std::{
     ffi::OsString,
@@ -88,7 +89,7 @@ pub enum Form {
     /// One word that nothing here reads.
     Unread,
     /// Names out of a set of algorithms.
-    Algorithms(&'static Family),
+    Algorithms(&'static Family, Shown),
     /// Several words, or a form of its own. The function reads all words.
     Own(Read),
 }
@@ -133,6 +134,11 @@ const FORWARD: &[Shown] = &[
     ("local", "local"),
 ];
 const OPTION: Shown = ("unsupported option \"{v}\".", "missing argument.");
+/// What is wrong with a list of algorithms: its kind, and the text for none.
+const CIPHER_SPEC: Shown = ("SSH2 cipher spec", "{k} missing argument.");
+const MAC_SPEC: Shown = ("SSH2 mac spec", "{k} missing argument.");
+const KEX_SPEC: Shown = ("SSH2 KexAlgorithms", "{k} missing argument.");
+const KEY_SPEC: Shown = ("key types", "Missing argument.");
 const FLAG: Form = Form::Choice(YES_NO, OPTION);
 
 const TUNNELS: &str = "this server makes no tunnels";
@@ -376,11 +382,16 @@ pub const TABLE: &[Keyword] = &[
     global("xauthlocation", File, "", Only(&[], X11)),
     global(
         "ciphers",
-        Algorithms(&Family::CIPHER),
+        Algorithms(&Family::CIPHER, CIPHER_SPEC),
         CIPHERS,
         Judge(ciphers),
     ),
-    global("macs", Algorithms(&Family::MAC), MACS, Judge(macs)),
+    global(
+        "macs",
+        Algorithms(&Family::MAC, MAC_SPEC),
+        MACS,
+        Judge(macs),
+    ),
     matched("banner", File, "none", Every),
     matched("forcecommand", Rest, "none", Judge(force)),
     matched(
@@ -431,31 +442,31 @@ pub const TABLE: &[Keyword] = &[
     ),
     global(
         "kexalgorithms",
-        Algorithms(&Family::EXCHANGE),
+        Algorithms(&Family::EXCHANGE, KEX_SPEC),
         EXCHANGES,
         Judge(exchanges),
     ),
     matched(
         "casignaturealgorithms",
-        Algorithms(&Family::SIGNATURE),
+        Algorithms(&Family::SIGNATURE, KEY_SPEC),
         PLAIN,
         Every,
     ),
     matched(
         "hostbasedacceptedalgorithms",
-        Algorithms(&Family::KEY),
+        Algorithms(&Family::KEY, KEY_SPEC),
         "",
         Every,
     ),
     global(
         "hostkeyalgorithms",
-        Algorithms(&Family::KEY),
+        Algorithms(&Family::KEY, KEY_SPEC),
         KEYS,
         Judge(host_keys),
     ),
     matched(
         "pubkeyacceptedalgorithms",
-        Algorithms(&Family::KEY),
+        Algorithms(&Family::KEY, KEY_SPEC),
         KEYS,
         Every,
     ),
@@ -670,18 +681,20 @@ impl Keyword {
                 b"" => return fatal("Missing argument."),
                 _ => words.one(),
             },
-            Algorithms(family) => {
+            Algorithms(family, (what, missing)) => {
                 if words.first().is_empty() {
-                    return fatal(said(family.missing));
+                    return fatal(said(missing));
                 }
                 match family.names(words.first()) {
                     Ok(names) => vec![names.join(",").into_bytes()],
                     Err(wrong) => {
+                        let kex = *what == KEX_SPEC.0;
+                        let named = || format!("Unsupported KEX algorithm \"{}\"", shown(wrong));
                         return Err(Fault {
-                            before: wrong,
-                            text: Some(format!("Bad {} '{}'.", family.what, shown(words.first()))),
+                            before: kex.then(named),
+                            text: Some(format!("Bad {what} '{}'.", shown(words.first()))),
                             counted: false,
-                        })
+                        });
                     }
                 }
             }
@@ -695,7 +708,7 @@ impl Keyword {
     /// What the server does with these values. Of names that a client can
     /// choose from, those that the server has are left.
     pub fn done(&self, mut values: Values) -> Values {
-        if let Algorithms(Family { ours: [_, ..], .. }) = self.form {
+        if let Algorithms(Family { ours: [_, ..], .. }, _) = self.form {
             values[0] = self.ours(&values[0]);
         } else if self.name == "authenticationmethods" && values.iter().any(one_key) {
             values.retain(one_key);
@@ -705,11 +718,11 @@ impl Keyword {
 
     /// The names of a list that the server has, or `none`.
     fn ours(&self, list: &[u8]) -> Vec<u8> {
-        let Algorithms(family) = &self.form else {
+        let Algorithms(family, _) = &self.form else {
             return list.to_vec();
         };
-        let has = |name: &&[u8]| family.ours.iter().any(|own| own.as_bytes() == *name);
-        let left: Vec<&[u8]> = list.split(|b| *b == b',').filter(has).collect();
+        let mut left: Vec<&[u8]> = list.split(|b| *b == b',').collect();
+        left.retain(|name| family.has(name));
         match left.is_empty() {
             true => b"none".to_vec(),
             false => left.join(&b','),
@@ -762,291 +775,9 @@ fn absolute(value: &[u8]) -> Vec<u8> {
     full.into_os_string().into_vec()
 }
 
-/// The names of one kind of algorithm.
-pub struct Family {
-    /// Those that a line may name.
-    known: &'static [&'static str],
-    /// Those that `+`, `-`, and `^` start from: the original's defaults.
-    usual: &'static [&'static str],
-    /// Those that this server has.
-    ours: &'static [&'static str],
-    /// Whether a list may have wildcards.
-    wild: bool,
-    what: &'static str,
-    missing: &'static str,
-}
-
-const PLAIN_KEYS: &[&str] = &[
-    "ssh-ed25519",
-    "ecdsa-sha2-nistp256",
-    "ecdsa-sha2-nistp384",
-    "ecdsa-sha2-nistp521",
-    "sk-ssh-ed25519@openssh.com",
-    "sk-ecdsa-sha2-nistp256@openssh.com",
-    "rsa-sha2-512",
-    "rsa-sha2-256",
-];
-
-impl Family {
-    const CIPHER: Self = Self {
-        known: &[
-            "3des-cbc",
-            "aes128-cbc",
-            "aes192-cbc",
-            "aes256-cbc",
-            "aes128-ctr",
-            "aes192-ctr",
-            "aes256-ctr",
-            "aes128-gcm@openssh.com",
-            "aes256-gcm@openssh.com",
-            "chacha20-poly1305@openssh.com",
-        ],
-        usual: &[
-            "chacha20-poly1305@openssh.com",
-            "aes128-gcm@openssh.com",
-            "aes256-gcm@openssh.com",
-            "aes128-ctr",
-            "aes192-ctr",
-            "aes256-ctr",
-        ],
-        ours: &[
-            "chacha20-poly1305@openssh.com",
-            "aes128-gcm@openssh.com",
-            "aes256-gcm@openssh.com",
-            "aes128-ctr",
-            "aes192-ctr",
-            "aes256-ctr",
-        ],
-        wild: false,
-        what: "SSH2 cipher spec",
-        missing: "{k} missing argument.",
-    };
-    const MAC: Self = Self {
-        known: &[
-            "hmac-sha1",
-            "hmac-sha1-96",
-            "hmac-sha2-256",
-            "hmac-sha2-512",
-            "hmac-md5",
-            "hmac-md5-96",
-            "umac-64@openssh.com",
-            "umac-128@openssh.com",
-            "hmac-sha1-etm@openssh.com",
-            "hmac-sha1-96-etm@openssh.com",
-            "hmac-sha2-256-etm@openssh.com",
-            "hmac-sha2-512-etm@openssh.com",
-            "hmac-md5-etm@openssh.com",
-            "hmac-md5-96-etm@openssh.com",
-            "umac-64-etm@openssh.com",
-            "umac-128-etm@openssh.com",
-        ],
-        usual: &[
-            "umac-64-etm@openssh.com",
-            "umac-128-etm@openssh.com",
-            "hmac-sha2-256-etm@openssh.com",
-            "hmac-sha2-512-etm@openssh.com",
-            "hmac-sha1-etm@openssh.com",
-            "umac-64@openssh.com",
-            "umac-128@openssh.com",
-            "hmac-sha2-256",
-            "hmac-sha2-512",
-            "hmac-sha1",
-        ],
-        ours: &[
-            "hmac-sha2-256-etm@openssh.com",
-            "hmac-sha2-512-etm@openssh.com",
-            "hmac-sha2-256",
-            "hmac-sha2-512",
-        ],
-        wild: false,
-        what: "SSH2 mac spec",
-        missing: "{k} missing argument.",
-    };
-    const EXCHANGE: Self = Self {
-        known: &[
-            "diffie-hellman-group1-sha1",
-            "diffie-hellman-group14-sha1",
-            "diffie-hellman-group14-sha256",
-            "diffie-hellman-group16-sha512",
-            "diffie-hellman-group18-sha512",
-            "diffie-hellman-group-exchange-sha1",
-            "diffie-hellman-group-exchange-sha256",
-            "ecdh-sha2-nistp256",
-            "ecdh-sha2-nistp384",
-            "ecdh-sha2-nistp521",
-            "curve25519-sha256",
-            "curve25519-sha256@libssh.org",
-            "sntrup761x25519-sha512",
-            "sntrup761x25519-sha512@openssh.com",
-            "mlkem768x25519-sha256",
-        ],
-        usual: &[
-            "mlkem768x25519-sha256",
-            "sntrup761x25519-sha512",
-            "sntrup761x25519-sha512@openssh.com",
-            "curve25519-sha256",
-            "curve25519-sha256@libssh.org",
-            "ecdh-sha2-nistp256",
-            "ecdh-sha2-nistp384",
-            "ecdh-sha2-nistp521",
-        ],
-        ours: &[
-            "mlkem768x25519-sha256",
-            "curve25519-sha256",
-            "curve25519-sha256@libssh.org",
-            "ecdh-sha2-nistp256",
-            "ecdh-sha2-nistp384",
-            "ecdh-sha2-nistp521",
-            "diffie-hellman-group-exchange-sha256",
-            "diffie-hellman-group14-sha256",
-        ],
-        wild: false,
-        what: "SSH2 KexAlgorithms",
-        missing: "{k} missing argument.",
-    };
-    const KEY: Self = Self {
-        known: &[
-            "ssh-ed25519",
-            "ssh-ed25519-cert-v01@openssh.com",
-            "sk-ssh-ed25519@openssh.com",
-            "sk-ssh-ed25519-cert-v01@openssh.com",
-            "ecdsa-sha2-nistp256",
-            "ecdsa-sha2-nistp256-cert-v01@openssh.com",
-            "ecdsa-sha2-nistp384",
-            "ecdsa-sha2-nistp384-cert-v01@openssh.com",
-            "ecdsa-sha2-nistp521",
-            "ecdsa-sha2-nistp521-cert-v01@openssh.com",
-            "sk-ecdsa-sha2-nistp256@openssh.com",
-            "sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",
-            "webauthn-sk-ecdsa-sha2-nistp256@openssh.com",
-            "ssh-rsa",
-            "ssh-rsa-cert-v01@openssh.com",
-            "rsa-sha2-256",
-            "rsa-sha2-256-cert-v01@openssh.com",
-            "rsa-sha2-512",
-            "rsa-sha2-512-cert-v01@openssh.com",
-        ],
-        usual: &[
-            "ssh-ed25519-cert-v01@openssh.com",
-            "ecdsa-sha2-nistp256-cert-v01@openssh.com",
-            "ecdsa-sha2-nistp384-cert-v01@openssh.com",
-            "ecdsa-sha2-nistp521-cert-v01@openssh.com",
-            "sk-ssh-ed25519-cert-v01@openssh.com",
-            "sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",
-            "rsa-sha2-512-cert-v01@openssh.com",
-            "rsa-sha2-256-cert-v01@openssh.com",
-            "ssh-ed25519",
-            "ecdsa-sha2-nistp256",
-            "ecdsa-sha2-nistp384",
-            "ecdsa-sha2-nistp521",
-            "sk-ssh-ed25519@openssh.com",
-            "sk-ecdsa-sha2-nistp256@openssh.com",
-            "rsa-sha2-512",
-            "rsa-sha2-256",
-        ],
-        ours: &[
-            "ssh-ed25519-cert-v01@openssh.com",
-            "ecdsa-sha2-nistp256-cert-v01@openssh.com",
-            "ecdsa-sha2-nistp384-cert-v01@openssh.com",
-            "ecdsa-sha2-nistp521-cert-v01@openssh.com",
-            "rsa-sha2-512-cert-v01@openssh.com",
-            "rsa-sha2-256-cert-v01@openssh.com",
-            "ssh-ed25519",
-            "ecdsa-sha2-nistp256",
-            "ecdsa-sha2-nistp384",
-            "ecdsa-sha2-nistp521",
-            "rsa-sha2-512",
-            "rsa-sha2-256",
-        ],
-        wild: true,
-        what: "key types",
-        missing: "Missing argument.",
-    };
-    const SIGNATURE: Self = Self {
-        known: &[
-            "ssh-ed25519",
-            "sk-ssh-ed25519@openssh.com",
-            "ecdsa-sha2-nistp256",
-            "ecdsa-sha2-nistp384",
-            "ecdsa-sha2-nistp521",
-            "sk-ecdsa-sha2-nistp256@openssh.com",
-            "webauthn-sk-ecdsa-sha2-nistp256@openssh.com",
-            "ssh-rsa",
-            "rsa-sha2-256",
-            "rsa-sha2-512",
-        ],
-        usual: PLAIN_KEYS,
-        ours: &[
-            "ssh-ed25519",
-            "ecdsa-sha2-nistp256",
-            "ecdsa-sha2-nistp384",
-            "ecdsa-sha2-nistp521",
-            "rsa-sha2-512",
-            "rsa-sha2-256",
-        ],
-        ..Self::KEY
-    };
-
-    /// The names that LIST comes to, or the one that is not known where the
-    /// original names it.
-    fn names(&self, list: &[u8]) -> Result<Vec<&'static str>, Option<String>> {
-        let (sign, rest) = match list {
-            [sign @ (b'+' | b'-' | b'^'), rest @ ..] => (*sign, rest),
-            _ => (0, list),
-        };
-        if sign == b'-' {
-            let kept = |name: &&&str| !patterns::list(rest, name.as_bytes());
-            let left: Vec<&'static str> = self.usual.iter().filter(kept).copied().collect();
-            // The original goes on with its defaults when nothing is left.
-            return Ok(if left.is_empty() {
-                self.usual.to_vec()
-            } else {
-                left
-            });
-        }
-        let mut found: Vec<&'static str> = Vec::new();
-        for entry in rest.split(|b| *b == b',').filter(|entry| !entry.is_empty()) {
-            let fits = |name: &&&str| match self.wild {
-                true => patterns::matches(entry, name.as_bytes()),
-                false => name.as_bytes() == entry,
-            };
-            let mut any = false;
-            for name in self.known.iter().filter(fits) {
-                any = true;
-                if !found.contains(name) {
-                    found.push(name);
-                }
-            }
-            if !any {
-                let named = self.what == Self::EXCHANGE.what;
-                return Err(
-                    named.then(|| format!("Unsupported KEX algorithm \"{}\"", shown(entry)))
-                );
-            }
-        }
-        let rest = |found: &[&str]| -> Vec<&'static str> {
-            let new = self.usual.iter().filter(|name| !found.contains(name));
-            new.copied().collect()
-        };
-        match sign {
-            b'+' => {
-                let added: Vec<_> = found
-                    .into_iter()
-                    .filter(|name| !self.usual.contains(name))
-                    .collect();
-                Ok([self.usual, &added].concat())
-            }
-            b'^' => Ok([&found[..], &rest(&found)].concat()),
-            _ => Ok(found),
-        }
-    }
-}
-
 /// Stop at a list with none of the names that the server has: no client could connect.
 fn some(values: &[Vec<u8>], family: &Family) -> Verdict {
-    let names = values[0].split(|b| *b == b',');
-    let ours = |name: &[u8]| family.ours.iter().any(|own| own.as_bytes() == name);
-    match names.into_iter().any(ours) {
+    match values[0].split(|b| *b == b',').any(|name| family.has(name)) {
         true => Verdict::Done,
         false => Verdict::Stop(format!("this server has only {}", family.ours.join(", "))),
     }
@@ -1064,13 +795,6 @@ fn host_keys(values: &[Vec<u8>]) -> Verdict {
     some(values, &Family::KEY)
 }
 
-pub fn port_number(value: &[u8]) -> Option<u16> {
-    let text = std::str::from_utf8(value).ok()?;
-    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.parse::<u16>().ok().filter(|&port| port != 0)
-}
 fn port(words: &Words) -> Result<Values, Fault> {
     if words.first().is_empty() {
         return fatal("missing port number.");
@@ -1183,7 +907,7 @@ fn sftp_options(words: &[Vec<u8>]) -> Verdict {
     verdict
 }
 fn force(values: &[Vec<u8>]) -> Verdict {
-    let Some(words) = crate::config::words(&values[0]) else {
+    let Some(words) = bu_ssh::config::words(&values[0]) else {
         return Verdict::Done;
     };
     match words.split_first() {
@@ -1214,7 +938,7 @@ fn subsystem(words: &Words) -> Result<Values, Fault> {
 }
 /// Whether a command is the SFTP server that is built in, which stands for the usual ones too.
 pub fn own_sftp(command: &[u8]) -> bool {
-    let words = crate::config::words(command).unwrap_or_default();
+    let words = bu_ssh::config::words(command).unwrap_or_default();
     let name = words
         .first()
         .and_then(|word| word.rsplit(|b| *b == b'/').next());
@@ -1223,7 +947,7 @@ pub fn own_sftp(command: &[u8]) -> bool {
 /// Any other command goes to a shell.
 fn sftp(values: &[Vec<u8>]) -> Verdict {
     match own_sftp(&values[1]) {
-        true => sftp_options(&crate::config::words(&values[1]).unwrap_or_default()[1..]),
+        true => sftp_options(&bu_ssh::config::words(&values[1]).unwrap_or_default()[1..]),
         false => Verdict::Done,
     }
 }
@@ -1386,11 +1110,6 @@ fn channel_timeout(words: &Words) -> Result<Values, Fault> {
         }
     }
     Ok(words.all.to_vec())
-}
-/// The kind of a channel, or a pattern for several, and the seconds.
-pub fn timeout(pair: &[u8]) -> Option<(&[u8], u32)> {
-    let at = pair.iter().position(|b| *b == b'=').filter(|at| *at > 0)?;
-    Some((&pair[..at], seconds(&pair[at + 1..])?))
 }
 fn startups(words: &Words) -> Result<Values, Fault> {
     match Startups::parse(words.first()) {

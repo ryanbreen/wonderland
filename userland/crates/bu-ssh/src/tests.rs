@@ -257,7 +257,7 @@ fn a_server_shows_its_lists_before_it_gives_up() {
     let (mut own, theirs) = UnixStream::pair().unwrap();
     own.write_all(&hello).unwrap();
     let site = Site::new(vec![known_key(Kind::Ed25519).unwrap()]);
-    assert!(matches!(serve(theirs, &site), Err(Error::Apart(_))));
+    assert!(matches!(serve(theirs, &site), Err(Error::Apart(..))));
     let mut told = Vec::new();
     own.read_to_end(&mut told).unwrap();
     assert!(told.windows(11).any(|part| part == b"ssh-ed25519"));
