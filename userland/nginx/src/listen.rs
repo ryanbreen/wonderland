@@ -1,8 +1,8 @@
 //! The addresses of listen, and the sockets that wait there.
-use crate::{log::cause, names::ServerNames, units};
+use crate::{log::cause, names::ServerNames, owned::Owned, units};
 use bu_sys::socket::{self, Kind, Setting};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ffi::OsStr,
     fmt, fs, io,
     net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs},
@@ -10,11 +10,12 @@ use std::{
         fd::{AsFd, BorrowedFd, OwnedFd},
         unix::{
             ffi::OsStrExt,
-            fs::{FileTypeExt, PermissionsExt},
+            fs::PermissionsExt,
             net::{UnixListener, UnixStream},
         },
     },
     path::PathBuf,
+    rc::Rc,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,19 +70,19 @@ impl Site {
 
 pub enum Socket {
     Net(TcpListener),
-    Local(UnixListener),
+    Local(UnixListener, Rc<Owned>),
 }
 impl Socket {
     pub fn fd(&self) -> BorrowedFd<'_> {
         match self {
             Self::Net(socket) => socket.as_fd(),
-            Self::Local(socket) => socket.as_fd(),
+            Self::Local(socket, _) => socket.as_fd(),
         }
     }
     fn copy(&self) -> io::Result<Self> {
         Ok(match self {
             Self::Net(socket) => Self::Net(socket.try_clone()?),
-            Self::Local(socket) => Self::Local(socket.try_clone()?),
+            Self::Local(socket, name) => Self::Local(socket.try_clone()?, Rc::clone(name)),
         })
     }
 }
@@ -123,6 +124,8 @@ impl Stream {
 pub struct Listener {
     /// Nothing stands for the socket of a worker that is somebody else's, or that is gone.
     pub sockets: RefCell<Vec<Option<Socket>>>,
+    /// How many of them, the first ones, are those of an earlier configuration too.
+    inherited: Cell<usize>,
     /// The one that is bound comes first.
     pub sites: Vec<Site>,
 }
@@ -165,20 +168,36 @@ impl Listener {
             }
         }
     }
-    /// Let clients come to the sockets of this process that `When::Later` left alone. Those that
-    /// listen already go on.
-    pub fn begin(&self) -> io::Result<()> {
-        for socket in self.sockets.borrow().iter().flatten() {
-            if let Socket::Net(socket) = socket {
-                socket::set_listening(socket.as_fd(), backlog(&self.sites[0].options))?;
-            }
+    fn new(site: Site) -> Self {
+        Self {
+            sockets: RefCell::default(),
+            inherited: Cell::new(0),
+            sites: vec![site],
         }
-        Ok(())
+    }
+    /// Let clients come to the sockets of this process that `When::Later` left alone. Those of an
+    /// earlier configuration listen already, and are not to change before the reload is over.
+    pub fn begin(&self) -> io::Result<()> {
+        let sockets = self.sockets.borrow();
+        let new = sockets.iter().skip(self.inherited.get()).flatten();
+        new.into_iter().try_for_each(|socket| self.listen(socket))
+    }
+    /// Take the sockets of an earlier configuration over for good, with the backlog of this one.
+    pub fn take_over(&self) {
+        let sockets = self.sockets.borrow();
+        for socket in sockets.iter().take(self.inherited.take()).flatten() {
+            // They listen, so there is nothing to lose if the number does not change.
+            let _ = self.listen(socket);
+        }
+    }
+    fn listen(&self, socket: &Socket) -> io::Result<()> {
+        socket::set_listening(socket.fd(), backlog(&self.sites[0].options))
     }
     pub fn is_closed(&self) -> bool {
         self.sockets.borrow().is_empty()
     }
-    /// Stop waiting there, as far as this process is concerned.
+    /// Stop waiting there, as far as this process is concerned. The name of a Unix socket goes
+    /// too, once no other configuration has it.
     pub fn close(&self) {
         self.sockets.borrow_mut().clear();
     }
@@ -190,7 +209,7 @@ impl Listener {
                 stream.set_nonblocking(true)?;
                 Ok((Stream::Net(stream), Some(peer)))
             }
-            Socket::Local(socket) => {
+            Socket::Local(socket, _) => {
                 let (stream, _) = socket.accept()?;
                 stream.set_nonblocking(true)?;
                 Ok((Stream::Local(stream), None))
@@ -377,10 +396,7 @@ pub fn gather(sites: Vec<Site>) -> Vec<Listener> {
         |site| matches!(site.address, Address::Net(address) if address.ip().is_unspecified()),
     );
     for site in wide {
-        listeners.push(Listener {
-            sockets: RefCell::default(),
-            sites: vec![site],
-        });
+        listeners.push(Listener::new(site));
     }
     for site in narrow {
         let shared =
@@ -397,10 +413,7 @@ pub fn gather(sites: Vec<Site>) -> Vec<Listener> {
                 });
         match shared {
             Some(listener) => listener.sites.push(site),
-            None => listeners.push(Listener {
-                sockets: RefCell::default(),
-                sites: vec![site],
-            }),
+            None => listeners.push(Listener::new(site)),
         }
     }
     listeners
@@ -450,6 +463,7 @@ pub fn open(
             let copy = socket.copy().map_err(|error| error.to_string())?;
             listener.sockets.borrow_mut().push(Some(copy));
         }
+        listener.inherited.set(listener.sockets.borrow().len());
     }
     for _ in 0..5 {
         let mut again = false;
@@ -498,6 +512,7 @@ fn bind(
     match address {
         Address::Local(path) => {
             let socket = UnixListener::bind(path).map_err(|error| ("bind() to", error))?;
+            let name = Owned::new(path).map_err(|error| ("bind() to", error))?;
             // Whoever can reach the folder may connect.
             let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o666));
             let ready = || {
@@ -505,7 +520,7 @@ fn bind(
                 socket.set_nonblocking(true)
             };
             ready().map_err(|error| ("listen() to", error))?;
-            Ok(Socket::Local(socket))
+            Ok(Socket::Local(socket, Rc::new(name)))
         }
         Address::Net(address) => {
             let fd = socket::create(*address, Kind::Stream).map_err(|error| ("socket()", error))?;
@@ -561,26 +576,4 @@ fn prepare(fd: &OwnedFd, address: SocketAddr, options: &Options) -> io::Result<(
         socket::set_bytes(fd.as_fd(), 6, 23, &length.to_ne_bytes())?;
     }
     Ok(())
-}
-
-/// Stop waiting for good, and take the names of the sockets away, so that a new server can start.
-pub fn close(listeners: &[Listener]) {
-    unlink(listeners, &[]);
-    listeners.iter().for_each(Listener::close);
-}
-/// Take the names of sockets away that no later configuration has. This comes before the sockets
-/// are closed, since a name whose socket this process never had belongs to another server.
-pub fn unlink(listeners: &[Listener], kept: &[Listener]) {
-    for listener in listeners {
-        let Address::Local(path) = listener.address() else {
-            continue;
-        };
-        let is_kept = kept
-            .iter()
-            .any(|other| other.address() == listener.address());
-        let is_socket = fs::symlink_metadata(path).is_ok_and(|found| found.file_type().is_socket());
-        if !is_kept && !listener.sockets.borrow().is_empty() && is_socket {
-            let _ = fs::remove_file(path);
-        }
-    }
 }

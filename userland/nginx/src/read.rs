@@ -11,6 +11,7 @@ use crate::{
 };
 use bu_time::Zone;
 use std::{
+    cell::RefCell,
     ffi::{OsStr, OsString},
     fs,
     net::Ipv4Addr,
@@ -526,6 +527,7 @@ pub fn configuration(
         stands: reader.names.stands(),
         names: reader.names,
         listeners: listen::gather(reader.sites),
+        pid: RefCell::default(),
         logs: reader.logs,
         prefix: ways.prefix.clone(),
         zone,

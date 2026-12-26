@@ -3,10 +3,11 @@ use crate::{
     listen::Listener,
     log::{Format, LogFile},
     names::ServerNames,
+    owned::Owned,
     value::{Names, Pattern, Value, Var},
 };
 use bu_time::Zone;
-use std::{collections::HashMap, net::IpAddr, rc::Rc, time::Duration};
+use std::{cell::RefCell, collections::HashMap, net::IpAddr, rc::Rc, time::Duration};
 
 /// Where a directive may stand, and what a block is.
 pub mod place {
@@ -450,7 +451,8 @@ pub struct User {
     pub groups: Vec<u32>,
 }
 
-/// A configuration that was read, with its open files and sockets.
+/// A configuration that was read, with its open files and sockets. All that a reload makes is in
+/// here, so that one that fails is undone when this goes away.
 pub struct Config {
     pub main: Main,
     pub nodes: Vec<Node>,
@@ -460,8 +462,18 @@ pub struct Config {
     /// What the variables with a prefix stand for, by their numbers.
     pub stands: Vec<Option<Var>>,
     pub listeners: Vec<Listener>,
+    /// The pid file, once it is written.
+    pub pid: RefCell<Option<Rc<Owned>>>,
     pub logs: crate::log::Files,
     pub prefix: Vec<u8>,
     pub zone: Zone,
     pub hostname: Vec<u8>,
+}
+impl Config {
+    /// Give up the sockets and the pid file, though requests may still go on under this
+    /// configuration. What another one shares stays.
+    pub fn close(&self) {
+        self.listeners.iter().for_each(Listener::close);
+        self.pid.take();
+    }
 }

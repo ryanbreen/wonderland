@@ -2,7 +2,7 @@
 use crate::{
     conf::*,
     conn::{Connection, Shared},
-    listen::{self, Address, Listener, Stream},
+    listen::{Address, Listener, Stream},
     log::{cause, report, Clock},
     serve::Link,
     signals::{self, Signals},
@@ -209,11 +209,7 @@ impl Worker {
             title.set("nginx: worker process is shutting down");
         }
         self.stop_accepting();
-        match self.title {
-            // The names of the sockets are the master's.
-            Some(_) => self.config.listeners.iter().for_each(Listener::close),
-            None => listen::close(&self.config.listeners),
-        }
+        self.config.listeners.iter().for_each(Listener::close);
         self.last = self.config.main.shutdown.map(|time| Instant::now() + time);
         self.let_go();
     }
@@ -240,38 +236,54 @@ impl Worker {
         self.flush();
     }
     /// Serve new connections by another configuration. A request that is here keeps the one of
-    /// before, and its connection ends with it.
+    /// before, and its connection ends with it. If this fails, nothing changes.
     pub fn change(&mut self, config: Rc<Config>) -> io::Result<()> {
+        self.watch(&config)?;
         self.stop_accepting();
         self.let_go();
-        let old = std::mem::replace(&mut self.config, config);
-        old.listeners.iter().for_each(Listener::close);
-        self.before.push(old);
-        self.accept_again()
+        self.before
+            .push(std::mem::replace(&mut self.config, config));
+        self.is_accepting = true;
+        self.resume = None;
+        Ok(())
     }
 
     fn accept_again(&mut self) -> io::Result<()> {
         self.resume = None;
-        if std::mem::replace(&mut self.is_accepting, true) {
-            return Ok(());
-        }
-        for (index, listener) in self.config.listeners.iter().enumerate() {
-            let interest = match listener.is_shared() {
-                true => Interest::Accept,
-                false => Interest::Read,
-            };
-            listener.with(self.number, |socket| {
-                self.poller
-                    .add(socket.fd(), LISTENER | index as u64, interest)
-            })?;
+        if !self.is_accepting {
+            let config = Rc::clone(&self.config);
+            self.watch(&config)?;
+            self.is_accepting = true;
         }
         Ok(())
     }
     fn stop_accepting(&mut self) {
         if std::mem::replace(&mut self.is_accepting, false) {
-            for listener in &self.config.listeners {
-                let _ = listener.with(self.number, |socket| self.poller.remove(socket.fd()));
+            let config = Rc::clone(&self.config);
+            self.leave(&config.listeners);
+        }
+    }
+    /// Wait for clients at all sockets of a configuration, or at none.
+    fn watch(&mut self, config: &Config) -> io::Result<()> {
+        for (index, listener) in config.listeners.iter().enumerate() {
+            let interest = match listener.is_shared() {
+                true => Interest::Accept,
+                false => Interest::Read,
+            };
+            let added = listener.with(self.number, |socket| {
+                let token = LISTENER | index as u64;
+                self.poller.add(socket.fd(), token, interest)
+            });
+            if let Err(error) = added {
+                self.leave(&config.listeners[..index]);
+                return Err(error);
             }
+        }
+        Ok(())
+    }
+    fn leave(&mut self, listeners: &[Listener]) {
+        for listener in listeners {
+            let _ = listener.with(self.number, |socket| self.poller.remove(socket.fd()));
         }
     }
 

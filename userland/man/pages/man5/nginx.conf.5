@@ -99,7 +99,7 @@ The file with the number of the master (default /run/nginx.pid).
 The account of the workers (default nobody), and their group (default the group of that name). Only root can say so.
 .TP
 .BR worker_processes " NUMBER|auto"
-How many workers there are (default 1), or one for each processor.
+How many workers there are (default 1), or one for each processor. Zero is an error, since nobody would answer.
 .TP
 .BR worker_cpu_affinity " MASK ...|auto [MASK]"
 The processors of each worker, as a row of 0 and 1 with the first processor at its right end.

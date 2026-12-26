@@ -3,6 +3,7 @@ use crate::{
     conf::*,
     listen::{self, Listener, When},
     log::{cause, failure, report, Clock, MODE},
+    owned::{self, Owned},
     read::{self, Fault, Ways},
     serve::as_path,
     signals::{self, Signals},
@@ -14,6 +15,7 @@ use bu_sys::{
     shell::{self, Fork, Limit},
 };
 use std::{
+    cell::RefCell,
     fs::{self, File, OpenOptions},
     io::{self, PipeReader, PipeWriter, Read, Write},
     os::{
@@ -39,8 +41,9 @@ struct Child {
     is_ready: bool,
     /// Whether it is one of a reload that is not over.
     is_new: bool,
-    /// Whether it was told to end.
+    /// Whether it was told to end, and whether at once.
     is_leaving: bool,
+    is_stopped: bool,
     /// When it is killed.
     until: Option<Instant>,
 }
@@ -48,14 +51,17 @@ impl Child {
     /// Tell it to end. One that does not serve yet may be stuck, and has no clients to lose.
     fn dismiss(&mut self, number: i32) {
         self.is_leaving = true;
-        if number == signals::STOP || !self.is_ready {
+        self.is_stopped |= number == signals::STOP;
+        if self.is_stopped || !self.is_ready {
             self.until = self.until.or(Some(Instant::now() + PATIENCE));
         }
         let _ = process::kill(self.pid, number);
     }
 }
 
-/// A reload whose workers do not all serve yet.
+/// A reload whose workers do not all serve yet. Its configuration is that of the master for the
+/// time being, and has all that it opened. Until it is over, it changes nothing that the old
+/// workers use.
 struct Reload {
     old: Rc<Config>,
     until: Instant,
@@ -71,6 +77,9 @@ pub struct Master<'a> {
     is_daemon: bool,
     children: Vec<Child>,
     reload: Option<Reload>,
+    /// Whether the logs are to be opened again. That waits for the end of a reload, since only
+    /// then it is clear whose they are.
+    is_reopening: bool,
     /// Where each worker writes its process number once it serves.
     reports: (PipeReader, PipeWriter),
 }
@@ -107,9 +116,13 @@ pub fn open_pid(config: &Config) -> Result<File, String> {
         .open(as_path(&path))
         .map_err(|error| failure("open()", &path, &error))
 }
-fn write_pid(mut file: &File) -> io::Result<()> {
+/// Write the number of this process to the pid file, which it takes away in the end.
+fn write_pid(config: &Config, mut file: &File) -> io::Result<()> {
     file.set_len(0)?;
-    writeln!(file, "{}", std::process::id())
+    writeln!(file, "{}", std::process::id())?;
+    let own = Owned::new(as_path(&pid_path(config)))?;
+    config.pid.replace(Some(Rc::new(own)));
+    Ok(())
 }
 
 /// Run the server with a configuration whose sockets are open.
@@ -145,6 +158,7 @@ pub fn run(ways: &Ways, config: Config, pid: File) -> io::Result<ExitCode> {
     let is_daemon = config.main.daemon != Some(false);
     if is_daemon {
         if let Fork::Parent(_) = shell::fork()? {
+            owned::disown();
             return Ok(ExitCode::SUCCESS);
         }
         process::setsid()?;
@@ -158,7 +172,7 @@ pub fn run(ways: &Ways, config: Config, pid: File) -> io::Result<ExitCode> {
         take_errors(&config);
     }
     let mut signals = Signals::new()?;
-    write_pid(&pid)?;
+    write_pid(&config, &pid)?;
     drop(pid);
     let has_master = config.main.master != Some(false);
     let mut master = Master {
@@ -168,6 +182,7 @@ pub fn run(ways: &Ways, config: Config, pid: File) -> io::Result<ExitCode> {
         is_daemon,
         children: Vec::new(),
         reload: None,
+        is_reopening: false,
         reports: io::pipe()?,
     };
     let result = match has_master {
@@ -188,9 +203,18 @@ impl Master<'_> {
         loop {
             match worker.run(signals)? {
                 End::Reload => {
-                    if let Some(old) = self.reload() {
-                        self.clear_away(&old);
-                        worker.change(Rc::clone(&self.config))?;
+                    let Some(config) = self.read_again() else {
+                        continue;
+                    };
+                    match worker.change(Rc::clone(&config)) {
+                        Ok(()) => {
+                            let old = self.change(config);
+                            self.take_over(&old);
+                        }
+                        Err(error) => {
+                            let text = format!("epoll_ctl() failed ({})", cause(&error));
+                            self.say(Level::Alert, &text);
+                        }
                     }
                 }
                 End::Done | End::Stopped => return Ok(()),
@@ -198,8 +222,7 @@ impl Master<'_> {
         }
     }
     fn end(&mut self) {
-        let _ = fs::remove_file(as_path(&pid_path(&self.config)));
-        listen::unlink(&self.config.listeners, &[]);
+        self.config.close();
         self.say(Level::Notice, "exit");
     }
 
@@ -243,7 +266,7 @@ impl Master<'_> {
                 self.say(Level::Notice, &format!("{text}, shutting down"));
                 is_ending = true;
                 self.signal(signals::QUIT);
-                listen::close(&self.config.listeners);
+                self.config.listeners.iter().for_each(Listener::close);
             }
             if let Some(text) = signals.take(signals::PAUSE) {
                 // A terminal sends it whenever its window changes.
@@ -265,7 +288,7 @@ impl Master<'_> {
             }
             if let Some(text) = signals.take(signals::REOPEN) {
                 self.say(Level::Notice, &format!("{text}, reopening logs"));
-                self.reopen();
+                self.is_reopening = true;
             }
             if let Some(text) = signals.take(signals::UPGRADE) {
                 self.say(
@@ -278,6 +301,9 @@ impl Master<'_> {
             }
             self.reap(signals, is_ending);
             self.look_at_reload(signals);
+            if self.reload.is_none() && std::mem::take(&mut self.is_reopening) {
+                self.reopen();
+            }
             if is_ending && self.children.is_empty() {
                 return Ok(());
             }
@@ -299,7 +325,10 @@ impl Master<'_> {
                 for child in &mut self.children {
                     if child.pid.to_ne_bytes() == *pid {
                         child.is_ready = true;
-                        child.until = None;
+                        // One that ends at once has no clients to wait for.
+                        if !child.is_stopped {
+                            child.until = None;
+                        }
                     }
                 }
             }
@@ -308,11 +337,8 @@ impl Master<'_> {
     fn reopen(&mut self) {
         self.say(Level::Notice, "reopening logs");
         let owner = self.config.main.user.as_ref().map(|user| user.uid);
-        let old = self.reload.as_ref().map(|reload| &reload.old);
-        for config in std::iter::once(&self.config).chain(old) {
-            if let Err(text) = config.logs.open(owner) {
-                self.say(Level::Emerg, &text);
-            }
+        if let Err(text) = self.config.logs.open(owner) {
+            self.say(Level::Emerg, &text);
         }
         if self.is_daemon {
             take_errors(&self.config);
@@ -329,11 +355,11 @@ impl Master<'_> {
             "another reload came before all new worker processes served",
             signals,
         );
-        let Some(old) = self.reload() else {
+        let Some(config) = self.read_again() else {
             return;
         };
         self.reload = Some(Reload {
-            old,
+            old: self.change(config),
             until: Instant::now() + BEGINNING,
             lost: Vec::new(),
         });
@@ -356,7 +382,7 @@ impl Master<'_> {
         let Some(reload) = self.reload.take() else {
             return;
         };
-        self.clear_away(&reload.old);
+        self.take_over(&reload.old);
         for child in &mut self.children {
             if !std::mem::take(&mut child.is_new) && !child.is_leaving {
                 child.dismiss(signals::QUIT);
@@ -374,8 +400,8 @@ impl Master<'_> {
                 child.dismiss(signals::QUIT);
             }
         }
-        let new = self.change(reload.old);
-        self.clear_away(&new);
+        // This undoes the reload, before a worker that starts could get anything of it.
+        self.change(reload.old).close();
         self.say(
             Level::Alert,
             &format!("{why}, going on with the old configuration"),
@@ -414,7 +440,7 @@ impl Master<'_> {
                 Level::Alert,
                 "no worker process is left, so all addresses are closed",
             );
-            listen::close(&self.config.listeners);
+            self.config.listeners.iter().for_each(Listener::close);
         }
     }
     /// Start a worker. False means that there can be no more processes.
@@ -428,6 +454,7 @@ impl Master<'_> {
                     is_ready: false,
                     is_new: self.reload.is_some(),
                     is_leaving: false,
+                    is_stopped: false,
                     until: None,
                 });
                 true
@@ -445,6 +472,7 @@ impl Master<'_> {
     }
     /// The whole life of a worker, and the code that it ends with.
     fn work(&mut self, number: usize, signals: &mut Signals) -> i32 {
+        owned::disown();
         let title = bu_sys::Title::new();
         title.set("nginx: worker process");
         // A socket stays open for clients as long as any process has it, so this one keeps only
@@ -579,9 +607,9 @@ impl Master<'_> {
         }
     }
 
-    /// Read the configuration again, and go on with it. The one of before comes back, whose
-    /// files `clear_away` removes. If the new one does not hold, everything stays as it is.
-    fn reload(&mut self) -> Option<Rc<Config>> {
+    /// Read the configuration again, and open what it needs. If it does not hold, everything
+    /// stays as it is.
+    fn read_again(&self) -> Option<Rc<Config>> {
         self.say(Level::Notice, "reconfiguring");
         let say = |level, text: &str| match text {
             read::HOLDS => (),
@@ -614,21 +642,21 @@ impl Master<'_> {
             &say,
         ) {
             say(Level::Emerg, &text);
-            listen::unlink(&config.listeners, &self.config.listeners);
             return None;
         }
         let new = pid_path(&config);
-        if pid_path(&self.config) != new {
+        if pid_path(&self.config) == new {
+            config.pid = RefCell::clone(&self.config.pid);
+        } else {
             let written = open_pid(&config).and_then(|file| {
-                write_pid(&file).map_err(|error| failure("write()", &new, &error))
+                write_pid(&config, &file).map_err(|error| failure("write()", &new, &error))
             });
             if let Err(text) = written {
                 say(Level::Emerg, &text);
-                listen::unlink(&config.listeners, &self.config.listeners);
                 return None;
             }
         }
-        Some(self.change(Rc::new(config)))
+        Some(Rc::new(config))
     }
     fn change(&mut self, config: Rc<Config>) -> Rc<Config> {
         self.clock = Clock::new(config.zone.clone());
@@ -638,13 +666,10 @@ impl Master<'_> {
         }
         before
     }
-    /// Remove the pid file and the names of sockets that only another configuration has.
-    fn clear_away(&self, other: &Config) {
-        let path = pid_path(other);
-        if path != pid_path(&self.config) {
-            let _ = fs::remove_file(as_path(&path));
-        }
-        listen::unlink(&other.listeners, &self.config.listeners);
+    /// Go on with the present configuration for good, and give up what only the last one has.
+    fn take_over(&self, old: &Config) {
+        self.config.listeners.iter().for_each(Listener::take_over);
+        old.close();
     }
 }
 

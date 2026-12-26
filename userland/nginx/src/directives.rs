@@ -347,7 +347,8 @@ fn worker_processes(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Ou
     }
     let count = match &words[0][..] {
         b"auto" => Some(bu_sys::processor_count(false) as u64),
-        word => units::number(word),
+        // Without a worker nobody would answer the clients that come.
+        word => units::number(word).filter(|count| *count > 0),
     };
     let count = count.ok_or_else(|| invalid("worker_processes"))?;
     reader.main.workers = Some(count.min(1024) as usize);

@@ -11,6 +11,7 @@ mod listen;
 mod log;
 mod master;
 mod names;
+mod owned;
 mod pages;
 mod read;
 mod refused;
@@ -295,13 +296,11 @@ fn start(asked: Asked) -> std::io::Result<ExitCode> {
         false => listen::When::Now,
     };
     if let Err(text) = listen::open(&config.listeners, &[], workers, when, &tell) {
-        listen::unlink(&config.listeners, &[]);
         return fail(&second, Level::Emerg, &text);
     }
     if !asked.test {
         return master::run(&ways, config, pid);
     }
-    listen::unlink(&config.listeners, &[]);
     if asked.dump {
         let mut out = std::io::stdout().lock();
         for (path, bytes) in dump {
