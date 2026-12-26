@@ -20,6 +20,7 @@ use std::{
         unix::{net::UnixStream, process::CommandExt},
     },
     process::{Child, Command, Stdio},
+    str::FromStr,
     thread::sleep,
     time::{Duration, Instant},
 };
@@ -95,8 +96,10 @@ pub fn connect(plan: &Plan) -> Result<Reached, Exit> {
             settings.number("connecttimeout").into(),
         )),
     };
-    let command = if let Some(jumps) = settings.some("proxyjump") {
-        Some(jump(plan, jumps)?)
+    let jumps = settings.some("proxyjump");
+    let jumps = jumps.map(|jumps| hosts_before(plan, jumps));
+    let command = if let Some(jumps) = jumps {
+        jumps.map(|jumps| jump(plan, jumps)).transpose()?
     } else if let Some(text) = settings.some("proxycommand") {
         let all = tokens(settings, &plan.facts).only(b"hnpr");
         let text = all.expand(text, false);
@@ -110,7 +113,16 @@ pub fn connect(plan: &Plan) -> Result<Reached, Exit> {
         let end = limit.map(|limit| Instant::now() + limit);
         Line::new(socket, end).map_err(|error| fail(&format!("ssh: {}", error_text(&error))))
     };
-    if let Some(command) = command {
+    if let Some(mut command) = command {
+        let deep = std::env::var(DEEP).ok();
+        let deep = deep.and_then(|deep| u32::from_str(&deep).ok()).unwrap_or(0);
+        if deep >= MOST {
+            return Err(fail(&format!(
+                "ssh: more than {MOST} hosts in between: a ProxyJump or a ProxyCommand leads back \
+                 to its own host"
+            )));
+        }
+        command.env(DEEP, (deep + 1).to_string());
         let (socket, child) =
             carried(command).map_err(|error| fail(&format!("ssh: {}", error_text(&error))))?;
         return Ok(Reached {
@@ -131,6 +143,28 @@ pub fn connect(plan: &Plan) -> Result<Reached, Exit> {
     })
 }
 
+/// How many programs of ours stand between the first one and this, each of them on the way to
+/// another host, and how many there can be. A circle of hosts would start them without an end.
+const DEEP: &str = "WONDERLAND_SSH_DEPTH";
+const MOST: u32 = 32;
+
+/// Those of the hosts in between that this host needs. One of a block for all hosts can be the
+/// one that this ssh connects to, for another ssh or for the user, and has only those before it
+/// in its way. What the command line has stays as it is.
+pub fn hosts_before<'a>(plan: &Plan, jumps: &'a [u8]) -> Option<&'a [u8]> {
+    let mut start = 0;
+    for one in jumps.split(|b| *b == b',').filter(|_| !plan.led) {
+        let target = Target::read(one, true).unwrap_or_default();
+        let port = target.port.map(|port| port.to_string());
+        let same = target.host.eq_ignore_ascii_case(&plan.facts.host)
+            && port.is_none_or(|port| port == plan.settings.text("port"));
+        if same {
+            return (start > 0).then(|| &jumps[..start - 1]);
+        }
+        start += one.len() + 1;
+    }
+    Some(jumps)
+}
 /// Start a program whose input and output lead to the host.
 fn carried(mut command: Command) -> io::Result<(OwnedFd, Child)> {
     let (own, other) = UnixStream::pair()?;

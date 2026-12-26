@@ -136,6 +136,13 @@ pub struct Reader<'a> {
 struct At<'a> {
     name: &'a str,
     line: usize,
+    whose: Whose,
+}
+/// Where the files that a line includes are.
+#[derive(Clone, Copy, PartialEq)]
+enum Whose {
+    User,
+    System,
 }
 impl<'a> Reader<'a> {
     pub fn new(facts: &'a Facts) -> Self {
@@ -151,6 +158,7 @@ impl<'a> Reader<'a> {
         let at = At {
             name: "command-line",
             line: 0,
+            whose: Whose::User,
         };
         matches!(self.line(&at, text, &mut true, true, 0), Ok(true))
     }
@@ -170,7 +178,7 @@ impl<'a> Reader<'a> {
         let system = Path::new("/etc/ssh/ssh_config");
         match own {
             Some(path) if path.as_os_str() == "none" => Ok(()),
-            Some(path) => match self.file(path, false, true, 0) {
+            Some(path) => match self.file(path, Whose::User, false, true, 0) {
                 Err(Trouble::Io(error)) => {
                     let why = bu_diag::file_error(&error);
                     Err(format!(
@@ -182,9 +190,16 @@ impl<'a> Reader<'a> {
             },
             None => {
                 let user = Path::new(bu_sys::os_str(&self.facts.home)).join(".ssh/config");
-                for (path, checked) in [(&*user, true), (system, false)] {
-                    if let Err(Trouble::Over) = self.file(path, checked, true, 0) {
-                        return Err(String::new());
+                for (path, whose, checked) in
+                    [(&*user, Whose::User, true), (system, Whose::System, false)]
+                {
+                    match self.file(path, whose, checked, true, 0) {
+                        Err(Trouble::Over) => return Err(String::new()),
+                        Err(Trouble::Io(error)) if !absent(&error) => {
+                            let why = bu_diag::file_error(&error);
+                            return Err(format!("Can't read {}: {why}", path.display()));
+                        }
+                        _ => {}
                     }
                 }
                 Ok(())
@@ -193,7 +208,14 @@ impl<'a> Reader<'a> {
     }
 
     /// Read a file. `active` is whether its lines count, which a block that includes it decides.
-    fn file(&mut self, path: &Path, checked: bool, active: bool, deep: u32) -> Result<(), Trouble> {
+    fn file(
+        &mut self,
+        path: &Path,
+        whose: Whose,
+        checked: bool,
+        active: bool,
+        deep: u32,
+    ) -> Result<(), Trouble> {
         let name = path.to_string_lossy();
         if deep > DEEP {
             log("Too many recursive configuration includes");
@@ -216,6 +238,7 @@ impl<'a> Reader<'a> {
             let at = At {
                 name: &name,
                 line: at + 1,
+                whose,
             };
             if !self.line(&at, line, &mut on, active, deep)? {
                 wrong += 1;
@@ -365,19 +388,29 @@ impl<'a> Reader<'a> {
                 return Ok(());
             }
         };
-        let home = env::var_os("HOME").map(OsStringExt::into_vec);
-        let home = home.unwrap_or_else(|| self.facts.home.clone());
-        let word = at_home(&word, &home)?;
-        let path = match word.starts_with(b"/") {
-            true => PathBuf::from(bu_sys::os_string(word)),
-            false => {
-                let own = PathBuf::from(bu_sys::os_string(home)).join(".ssh");
-                own.join(bu_sys::os_str(&word))
+        let (word, folder) = match at.whose {
+            Whose::System if word.starts_with(b"~") => {
+                // The settings of all users do not depend on who asks.
+                return Err(format!("bad include path {}.", shown(&word)).into());
+            }
+            Whose::System => (word, PathBuf::from("/etc/ssh")),
+            Whose::User => {
+                let home = env::var_os("HOME").map(OsStringExt::into_vec);
+                let home = home.unwrap_or_else(|| self.facts.home.clone());
+                let word = at_home(&word, &home)?;
+                (word, PathBuf::from(bu_sys::os_string(home)).join(".ssh"))
             }
         };
+        // A path that starts with / stands for itself.
+        let path = folder.join(bu_sys::os_str(&word));
         for path in patterns::files(&path) {
-            match self.file(&path, false, on, deep + 1) {
-                Err(Trouble::Io(error)) if error.kind() == io::ErrorKind::NotFound => {}
+            // Whoever can write to it can have commands run by ProxyCommand.
+            match self.file(&path, at.whose, true, on, deep + 1) {
+                Err(Trouble::Io(error))
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::IsADirectory
+                    ) => {}
                 Err(Trouble::Io(error)) => {
                     let why = bu_diag::file_error(&error);
                     return Err(
@@ -708,7 +741,8 @@ pub fn host_is_plain(host: &[u8]) -> bool {
     !host.starts_with(b"-") && !host.iter().any(odd)
 }
 pub fn user_is_plain(user: &[u8]) -> bool {
-    let odd = |b: &u8| b.is_ascii_control() || b"\"&'();<>`{|}".contains(b);
+    // A shell without quotes around %r would make several words of a $IFS in it.
+    let odd = |b: &u8| b.is_ascii_control() || b"\"$&'();<>`{|}".contains(b);
     !user.starts_with(b"-")
         && !user.ends_with(b"\\")
         && !user.windows(2).any(|two| two == b" -")
@@ -752,13 +786,36 @@ pub fn shell(command: &[u8]) -> Command {
     made.arg("-c").arg(bu_sys::os_str(command));
     made
 }
+/// Whether a file that cannot be read stands for one that is not there. A read that fails is no
+/// such thing: what the file says would be left out without a word.
+pub fn absent(error: &io::Error) -> bool {
+    use io::ErrorKind::{IsADirectory, NotADirectory, NotFound, PermissionDenied};
+    matches!(
+        error.kind(),
+        NotFound | PermissionDenied | NotADirectory | IsADirectory
+    )
+}
+/// Whether /etc/group has nobody in a group but the owner.
+fn lonely(group: u32, owner: &[u8]) -> bool {
+    let all = fs::read("/etc/group").unwrap_or_default();
+    let mut lines = all.split(|b| *b == b'\n').filter_map(|line| {
+        let mut fields = line.split(|b| *b == b':').skip(2);
+        Some((fields.next()?, fields.next()?))
+    });
+    lines.all(|(number, members)| {
+        let mut members = members.split(|b| *b == b',');
+        number != group.to_string().as_bytes() || members.all(|one| one.is_empty() || one == owner)
+    })
+}
 /// Whether nobody but the owner can change a file, or a group that is the owner's alone.
 fn tight(status: &fs::Metadata) -> bool {
     match status.mode() & 0o22 {
         0 => true,
         0o20 => {
             let alone = |name: &[u8]| {
-                bu_sys::shell::home_directory(name).is_some() && status.gid() == status.uid()
+                bu_sys::shell::home_directory(name).is_some()
+                    && status.gid() == status.uid()
+                    && lonely(status.gid(), name)
             };
             let owner = bu_sys::listed_owner(status.uid());
             owner.is_some_and(|owner| alone(owner.as_bytes()))

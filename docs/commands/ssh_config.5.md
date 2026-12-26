@@ -37,7 +37,7 @@ ssh takes its settings from the command line, then from `~/.ssh/config`, and the
 
 Each line has a keyword and its arguments. The case of a keyword does not matter, and one = may stand between the two. Blank lines and lines that start with # are left out, and so is the rest of a line after a word that starts with #. Quotes keep the spaces of an argument together. A line with an unknown keyword or a wrong value is an error, and ssh does not connect.
 
-`~/.ssh/config` has to be yours or root's, and nobody else may write to it.
+`~/.ssh/config` has to be yours or root's, and nobody else may write to it. The same goes for each file that Include names. A group may write to them when it has your name and nobody else is in it.
 
 ## Blocks
 
@@ -88,7 +88,7 @@ Lines before the first Host or Match are for every host. After one, they are for
   A LIST has patterns with commas between them. A condition with spaces needs quotes.
 
 - **`Include FILE...`**\
-  Read other files here. A name can have the patterns of the shell, and \~ and tokens. Without a / at its start it is in `~/.ssh`, or in `/etc/ssh` for a line of the system's file. A file that is not there is no error.
+  Read other files here. A name can have the patterns of the shell, and \~ and tokens. Without a / at its start it is in `~/.ssh`, or in `/etc/ssh` for a line of the system's file, where \~ is an error. A file that is not there is no error.
 
 ## The connection
 
@@ -111,7 +111,7 @@ Lines before the first Host or Match are for every host. After one, they are for
   Connect from an address of this network interface.
 
 - **`ConnectTimeout`**\
-  How long to wait for the connection and the first steps of the protocol, in seconds or as in 1m30s. Without it, the system's limit counts.
+  How long to wait for the connection and the first steps of the protocol, in seconds or as in 1m30s. The time that you take to answer a question does not count. Without ConnectTimeout, the system's limit counts.
 
 - **`ConnectionAttempts`**\
   How often to try, once a second. It is 1 otherwise.
@@ -120,7 +120,7 @@ Lines before the first Host or Match are for every host. After one, they are for
   Connect through a command: what it reads and writes is the connection. Your shell starts it. It can have %h, %n, %p, and %r. none turns off a later line.
 
 - **`ProxyJump`**\
-  Connect by way of other hosts, with commas between them, as with `-J`. Of ProxyJump and ProxyCommand, the first counts.
+  Connect by way of other hosts, with commas between them, as with `-J`. Of ProxyJump and ProxyCommand, the first counts. In a block for many hosts, one of those in between can be the host that ssh connects to: only those before it count then.
 
 - **`TCPKeepAlive`**\
   yes, or no: let the system find out that the other side is gone.
@@ -185,7 +185,7 @@ Lines before the first Host or Match are for every host. After one, they are for
   A file with keys that count no longer: public keys, one in a line, or a list that ssh-keygen `-k` of OpenSSH makes. When it cannot be read, no host is trusted.
 
 - **`UpdateHostKeys`**\
-  Once logged in, write down other keys that the server proves to have, and take out those that it has no more. yes, no, or ask. It is yes, and no when UserKnownHostsFile names files.
+  Once logged in, write down other keys that the server proves to have, and take out those that it has no more. yes, no, or ask. ask is for a shell on a terminal, and does nothing with a command or BatchMode. It is yes, and no when UserKnownHostsFile names files.
 
 - **`NoHostAuthenticationForLocalhost`**\
   yes: do not check the key of this computer.
@@ -313,7 +313,7 @@ HOSTS has names, addresses, and patterns, with commas between them. ! before one
   yes, no, or the socket of another agent, as a path or `$NAME`. [ssh(1)](ssh.md) says at `-A` what is dangerous about it.
 
 - **`ChannelTimeout`**\
-  Close what is idle for some time, as `KIND=TIME`. A KIND is session, direct-tcpip, `direct-streamlocal@openssh.com`, forwarded-tcpip, `forwarded-streamlocal@openssh.com`, agent-connection, or a pattern. global is for all of them together.
+  Close what is idle for some time, as `KIND=TIME`. A KIND is session:shell, session:command, session:subsystem:NAME, direct-tcpip, `direct-streamlocal@openssh.com`, forwarded-tcpip, `forwarded-streamlocal@openssh.com`, agent-connection, or a pattern. global is for all of them together. session alone fits none of these, as in the original, and session:\* fits each session.
 
 ## Algorithms
 

@@ -1,6 +1,7 @@
 //! What happens once the user is logged in (RFC 4254): the session, the forwarded connections
 //! beside it, and one loop that waits for all of them.
 use crate::{
+    ahead::{Ahead, ENDS},
     ask::ask,
     channel::{Channel, Sink, Source, State, PIECE, ROOM},
     config::shell,
@@ -19,6 +20,7 @@ use crate::{
     trust::{print, Book, News, Trusted},
 };
 use bu_ssh::{
+    certificate::Certificate,
     config::shown,
     key::title,
     number::{
@@ -33,9 +35,7 @@ use bu_sys::{
     accounts::session::{wait_ready, Ready},
     handlers::caught,
     shell::Fork,
-    signal::{
-        self, sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP, SIGWINCH, SIG_IGN,
-    },
+    signal::{self, sigaction, Sigaction, SIGINT, SIGTERM, SIGTSTP, SIGWINCH, SIG_IGN},
 };
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -47,6 +47,7 @@ use std::{
         unix::ffi::OsStrExt,
     },
     path::PathBuf,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -63,8 +64,6 @@ const UNKNOWN: u32 = 3;
 /// How many bytes a program of SOCKS can say ahead of its connection.
 const SAID: usize = 4096;
 const PROVE: &str = "hostkeys-prove-00@openssh.com";
-/// The signals that end the session, or the forwarding without one.
-const ENDS: [i32; 4] = [SIGINT, SIGTERM, SIGHUP, SIGQUIT];
 
 const WRONG: Error = Error::Wrong("a message for a channel that is not there");
 
@@ -122,10 +121,12 @@ enum Main {
 
 pub struct Client<'a> {
     plan: &'a Plan,
-    book: &'a Book,
+    book: Book,
     trusted: Trusted,
     peer: &'a mut Peer,
     line: Link<Line>,
+    /// What is typed while the connection waits for new keys.
+    ahead: Rc<Ahead>,
     channels: BTreeMap<u32, Channel>,
     /// Sockets that listen here have numbers beside those of the channels.
     ears: BTreeMap<u32, Ear>,
@@ -168,13 +169,24 @@ fn error_text(error: &io::Error) -> String {
     bu_diag::file_error(error).to_string()
 }
 fn count() -> [u32; 5] {
-    [SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGWINCH].map(caught)
+    let [a, b, c, d] = ENDS;
+    [a, b, c, d, SIGWINCH].map(caught)
+}
+/// Whether a read failed because the terminal is gone. Nobody types there any more, so that this
+/// is the end of the input, and nothing of it is lost.
+fn hung_up(source: &Source, error: &io::Error) -> bool {
+    // errno.h has these numbers on each system.
+    const EIO: i32 = 5;
+    const ENOTTY: i32 = 25;
+    let state = bu_sys::terminal_attributes(source.file.as_fd());
+    error.raw_os_error() == Some(EIO)
+        && !state.is_err_and(|error| error.raw_os_error() == Some(ENOTTY))
 }
 
 impl<'a> Client<'a> {
     pub fn new(
         plan: &'a Plan,
-        book: &'a Book,
+        book: Book,
         trusted: Trusted,
         peer: &'a mut Peer,
         line: Link<Line>,
@@ -198,6 +210,7 @@ impl<'a> Client<'a> {
             trusted,
             peer,
             line,
+            ahead: Rc::default(),
             channels: BTreeMap::new(),
             ears: BTreeMap::new(),
             far: Vec::new(),
@@ -226,6 +239,9 @@ impl<'a> Client<'a> {
         };
         this.limit = this.timeout("global");
         this.line.stream().be_patient(this.pulse.patience());
+        // An exchange of keys can wait for a server that is gone, and the user can end that.
+        let ahead = this.ahead.clone();
+        this.line.stream().watch(move || ahead.enough());
         this
     }
     /// The time of ChannelTimeout for a kind of channel, or for all of them.
@@ -241,10 +257,18 @@ impl<'a> Client<'a> {
 
     /// Do all of it. What comes back is the status for the program.
     pub fn run(mut self) -> u8 {
-        let stop = match self.go() {
+        let mut stop = match self.go() {
             Err(stop) => stop,
             Ok(never) => match never {},
         };
+        // The user ended a wait for the server.
+        if let Stop::Lost(Error::Io(_)) = &stop {
+            stop = match self.signals() {
+                Err(signal) => signal,
+                Ok(()) if self.ahead.left() => Stop::Leave,
+                Ok(()) => stop,
+            };
+        }
         self.finish(stop)
     }
     fn go(&mut self) -> Result<std::convert::Infallible> {
@@ -283,12 +307,23 @@ impl<'a> Client<'a> {
             return Ok(true);
         }
         let _ = bu_sys::process::setsid();
-        if let Ok(null) = File::open("/dev/null") {
-            bu_sys::launch::redirect(&null, 0)?;
+        // -W is there for its input and output, and those of -J stand for another ssh.
+        if self.plan.straight.is_none() {
+            if let Ok(null) = File::open("/dev/null") {
+                bu_sys::launch::redirect(&null, 0)?;
+            }
         }
         Ok(false)
     }
+    /// Let the user end what waits for the server from here on.
+    fn listen_ahead(&self) {
+        let typing = self.typing();
+        let on = typing.is_some_and(|channel| channel.source.is_some());
+        let [seen @ .., _] = self.seen;
+        self.ahead.begin(on, &self.escape, seen);
+    }
     fn turn(&mut self) -> Result<()> {
+        self.listen_ahead();
         // What has come counts before the time that a channel had for it.
         let all = self.messages()?;
         self.time(all)?;
@@ -297,7 +332,7 @@ impl<'a> Client<'a> {
         self.signals()?;
         self.settle()?;
         self.line.push()?;
-        if self.main == Main::Over && self.channels.is_empty() {
+        if self.main == Main::Over && self.channels.values().all(|channel| channel.expired) {
             return Err(Stop::Exit(self.status.unwrap_or(255)));
         }
         if !self.line.due() {
@@ -524,7 +559,11 @@ impl<'a> Client<'a> {
         };
         let mut channel = Channel::new(State::Asked, "client-session".into());
         channel.sinks = [Sink::shared(io::stdout())?, Sink::shared(io::stderr())?];
-        channel.source = Some(input(settings.yes("stdinnull"))?);
+        let source = input(settings.yes("stdinnull"))?;
+        if self.typed {
+            *self.ahead.terminal.borrow_mut() = Some(source.file.try_clone()?);
+        }
+        channel.source = Some(source);
         let limit = self.timeout(&kind);
         let own = self.open_far(channel, "session", &[])?;
         if let Some(channel) = self.channels.get_mut(&own) {
@@ -674,6 +713,8 @@ impl<'a> Client<'a> {
                 channel.state = State::Open;
                 channel.answered = true;
                 channel.at = Instant::now();
+                let answer = std::mem::take(&mut channel.answer);
+                channel.sinks[0].give(&answer);
                 if is_main && self.plan.straight.is_none() {
                     self.start(own)?;
                 } else if is_main {
@@ -804,13 +845,29 @@ impl<'a> Client<'a> {
     }
     /// The server says which keys it has. It has to prove that before the file gets them.
     fn host_keys(&mut self, mut fields: Fields) -> Result<()> {
-        if !self.trusted.updates || self.plan.settings.word("updatehostkeys") == b"false" {
+        let settings = &self.plan.settings;
+        if !self.trusted.updates || settings.word("updatehostkeys") == b"false" {
+            return Ok(());
+        }
+        // A question can come only where a user is, and not in the middle of a command's work.
+        let alone = !self.plan.terminal || !self.plan.command.is_empty();
+        if settings.word("updatehostkeys") == b"ask" && (alone || settings.yes("batchmode")) {
+            log::debug("UpdateHostKeys=ask needs a shell and someone to ask; disabling");
             return Ok(());
         }
         let mut offered = Vec::new();
         while !fields.0.is_empty() {
             offered.push(fields.string()?);
         }
+        // A list without the key that the server has just used is no list of its keys, and all
+        // that the file has about it would go.
+        let host = self.line.host();
+        let plain = Certificate::read(host).map_or_else(|_| host.to_vec(), |own| own.key);
+        if !offered.contains(&&plain[..]) {
+            return Ok(());
+        }
+        // The user can have added a key by now, here or by another ssh.
+        self.book = Book::read(self.plan);
         let news = self.book.news(self.plan, &offered);
         if news.keys.is_empty() {
             if !news.is_empty() {
@@ -966,6 +1023,13 @@ impl<'a> Client<'a> {
             channel.at = Instant::now();
             let said = std::mem::take(&mut channel.said);
             channel.used += channel.sinks[0].give(&said);
+            if !channel.answer.is_empty() {
+                let answer = std::mem::take(&mut channel.answer);
+                let mut message = channel.message(DATA);
+                message.string(&answer);
+                channel.room = channel.room.saturating_sub(answer.len() as u32);
+                self.line.say(&message)?;
+            }
             if !channel.answered {
                 channel.answered = true;
                 self.opened(own)?;
@@ -1030,20 +1094,23 @@ impl<'a> Client<'a> {
                 }
             };
             channel.said.drain(..used);
-            if here {
-                channel.sinks[0].give(&answer);
-            } else {
+            if !here {
                 channel.used += used as u32;
-                if to.as_ref().is_none_or(|to| allowed(self.plan, to)) {
+            }
+            let Some(to) = to else {
+                if here {
+                    channel.sinks[0].give(&answer);
+                } else {
                     let mut message = channel.message(DATA);
                     message.string(&answer);
                     channel.room = channel.room.saturating_sub(answer.len() as u32);
                     self.line.say(&message)?;
                 }
-            }
-            let Some(to) = to else { continue };
-            let channel = self.channels.get_mut(&own).ok_or(WRONG)?;
+                continue;
+            };
             channel.to = Some(to.clone());
+            // Not before the connection is there.
+            channel.answer = answer;
             if here {
                 let caller = channel.caller.take().unwrap_or(Caller {
                     address: "127.0.0.1".into(),
@@ -1065,6 +1132,15 @@ impl<'a> Client<'a> {
             let reached = dial(self.plan, &to);
             return self.reached(own, reached);
         }
+    }
+
+    /// The session that the user types to.
+    fn typing(&self) -> Option<&Channel> {
+        let Main::Open(own) = self.main else {
+            return None;
+        };
+        let channel = self.channels.get(&own).filter(|_| self.typed);
+        channel.filter(|channel| channel.is_open() && !channel.closed)
     }
 
     /// Say what is due about each channel, and forget those that both sides have closed.
@@ -1228,11 +1304,21 @@ impl<'a> Client<'a> {
         for own in late.map(|(own, _)| *own).collect::<Vec<_>>() {
             log::debug(&format!("channel {own}: closing after its timeout"));
             self.close(own)?;
+            if let Some(channel) = self.channels.get_mut(&own) {
+                channel.expired = true;
+            }
+            if self.main == Main::Open(own) {
+                // Its program there can run on for as long as it likes.
+                self.main = Main::Over;
+                self.terminal.leave();
+            }
         }
         Ok(())
     }
     /// Agree on new keys.
     fn renew(&mut self) -> Result<()> {
+        // An escape of the user can be what brought us here.
+        self.listen_ahead();
         match self.line.renew() {
             Err(Error::Io(error)) if error.kind() == ErrorKind::TimedOut => {
                 return Err(Stop::Silent)
@@ -1272,6 +1358,11 @@ impl<'a> Client<'a> {
             Dial(u32),
             Sink(u32, usize),
             Source(u32),
+        }
+        if !self.ahead.is_empty() && self.line.waiting() < CROWDED {
+            if let (Main::Open(own), Some(true)) = (self.main, self.typing().map(Channel::speaks)) {
+                return self.carry(own);
+            }
         }
         let line = Ready::new(
             self.line.stream().as_fd(),
@@ -1407,9 +1498,22 @@ impl<'a> Client<'a> {
                 // An escape that turns out to be none adds a byte.
                 false => (channel.room as usize).min(channel.most) - usize::from(typed),
             };
-            let size = match source.read(&mut self.piece[9..9 + most]) {
+            let ahead = match typed {
+                true => self.ahead.take(&mut self.piece[9..9 + most]),
+                false => 0,
+            };
+            let read = match ahead {
+                0 => source.read(&mut self.piece[9..9 + most]),
+                size => Ok(size),
+            };
+            let size = match read {
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
                 Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
+                // The far side would take the end of a part for the end of all.
+                Err(e) if self.main == Main::Open(own) && !hung_up(source, &e) => {
+                    log::error(&format!("ssh: standard input: {}", error_text(&e)));
+                    return Err(Stop::Exit(255));
+                }
                 Ok(0) | Err(_) => {
                     channel.source = None;
                     return Ok(());
@@ -1511,6 +1615,8 @@ impl<'a> Client<'a> {
             b'C' => {
                 self.terminal.leave();
                 let command = ask("\r\nssh> ", true).unwrap_or_default();
+                // ^C is for this line alone.
+                self.seen[0] = caught(SIGINT);
                 let done = self.command(command.trim_ascii());
                 self.terminal.enter();
                 done?;
@@ -1539,12 +1645,11 @@ impl<'a> Client<'a> {
                     invalid();
                     return Ok(());
                 };
-                let place = Forward::read(Way::Dynamic, place.trim_ascii());
-                let found = match place {
-                    Some(place) => self.cancel(way, &place.from)?,
-                    None => false,
+                let Some(place) = Forward::read(Way::Dynamic, place.trim_ascii()) else {
+                    log::write("Bad forwarding close specification.");
+                    return Ok(());
                 };
-                log::write(match found {
+                log::write(match self.cancel(way, &place.from)? {
                     true => "Canceled forwarding.",
                     false => "Unknown port forwarding.",
                 });
@@ -1583,7 +1688,14 @@ impl<'a> Client<'a> {
                 .retain(|_, ear| ear.from != *from || ear.to.is_none() != dynamic);
             return Ok(self.ears.len() < before);
         }
-        let Some(at) = self.far.iter().position(|far| far.up && far.from == *from) else {
+        // The port can be one that the server chose.
+        let same = |far: &Far| match (&far.from, from) {
+            (Place::Port(own, _), Place::Port(host, port)) => {
+                own == host && far.port == u32::from(*port)
+            }
+            (own, from) => own == from,
+        };
+        let Some(at) = self.far.iter().position(|far| far.up && same(far)) else {
             return Ok(false);
         };
         let far = self.far.remove(at);

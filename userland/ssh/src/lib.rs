@@ -1,6 +1,7 @@
 //! ssh(1), the SSH client.
 #![forbid(unsafe_code)]
 
+mod ahead;
 mod ask;
 mod channel;
 mod client;
@@ -117,6 +118,8 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
             ));
         }
     }
+    // From here on the user can have questions to answer, which takes as long as it takes.
+    unproven.stream().be_patient(None);
     let trusted = trust::check(plan, &book, &from, unproven.key())?;
     let line = login::enter(plan, unproven.accept(), &from, trusted.sure)?;
     reach::mark(plan, line.stream(), from.address);
@@ -135,7 +138,7 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
             }
         }
     }
-    Ok(Client::new(plan, &book, trusted, &mut from, line).run())
+    Ok(Client::new(plan, book, trusted, &mut from, line).run())
 }
 /// Why there is not even the greeting of a server.
 fn foreign(from: &Peer, error: &Error) -> Exit {

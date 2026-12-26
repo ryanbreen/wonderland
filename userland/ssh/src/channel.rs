@@ -152,6 +152,8 @@ pub struct Channel {
     socket: Option<TcpStream>,
     /// What came from SOCKS, or for a connection that is not there yet.
     pub said: Vec<u8>,
+    /// What a program of SOCKS gets to hear once its connection is there.
+    pub answer: Vec<u8>,
     /// Where the connection goes, and who made one here that has yet to say so.
     pub to: Option<Place>,
     pub caller: Option<Caller>,
@@ -163,6 +165,8 @@ pub struct Channel {
     /// The same for this side.
     pub quiet: bool,
     pub closed: bool,
+    /// It was silent for too long, and nothing waits for the far side to close it.
+    pub expired: bool,
     /// The far side was told that nobody reads what it sends.
     pub deaf: bool,
     /// When something last came or went, and how long nothing may.
@@ -183,6 +187,7 @@ impl Channel {
             source: None,
             socket: None,
             said: Vec::new(),
+            answer: Vec::new(),
             to: None,
             caller: None,
             answered: false,
@@ -190,6 +195,7 @@ impl Channel {
             left_alone: false,
             quiet: false,
             closed: false,
+            expired: false,
             deaf: false,
             at: Instant::now(),
             limit: None,

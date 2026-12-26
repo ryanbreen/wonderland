@@ -98,6 +98,11 @@ fn typed(terminal: &File, prompt: &str, shown: bool) -> io::Result<Option<Vec<u8
             return answer;
         };
         signal::kill(std::process::id() as i32, signal)?;
+        // Whoever counts the signals has to learn of this one before the user can go on.
+        let own = CAUGHT.iter().position(|one| *one == signal);
+        if own.is_some_and(|at| before[at].handler == Sigaction::counted().handler) {
+            return Ok(None);
+        }
     }
 }
 /// Show the prompt, and read a line without its end. Nothing means that the input ended.

@@ -12,7 +12,8 @@ the two. Blank lines and lines that start with # are left out, and so is the res
 that starts with #. Quotes keep the spaces of an argument together. A line with an unknown keyword or a wrong
 value is an error, and ssh does not connect.
 .PP
-~/.ssh/config has to be yours or root's, and nobody else may write to it.
+~/.ssh/config has to be yours or root's, and nobody else may write to it. The same goes for each file that Include names.
+A group may write to them when it has your name and nobody else is in it.
 .SH BLOCKS
 Lines before the first Host or Match are for every host. After one, they are for the hosts that it names, up to the next
 one.
@@ -66,7 +67,7 @@ A LIST has patterns with commas between them. A condition with spaces needs quot
 .TP
 .BI Include " FILE..."
 Read other files here. A name can have the patterns of the shell, and ~ and tokens. Without a / at its start it is in
-~/.ssh, or in /etc/ssh for a line of the system's file. A file that is not there is no error.
+~/.ssh, or in /etc/ssh for a line of the system's file, where ~ is an error. A file that is not there is no error.
 .SH THE CONNECTION
 .TP
 .B HostName
@@ -88,8 +89,8 @@ Connect from this address.
 Connect from an address of this network interface.
 .TP
 .B ConnectTimeout
-How long to wait for the connection and the first steps of the protocol, in seconds or as in 1m30s. Without it, the
-system's limit counts.
+How long to wait for the connection and the first steps of the protocol, in seconds or as in 1m30s. The time that you take
+to answer a question does not count. Without ConnectTimeout, the system's limit counts.
 .TP
 .B ConnectionAttempts
 How often to try, once a second. It is 1 otherwise.
@@ -100,7 +101,8 @@ turns off a later line.
 .TP
 .B ProxyJump
 Connect by way of other hosts, with commas between them, as with \-J. Of ProxyJump and ProxyCommand,
-the first counts.
+the first counts. In a block for many hosts, one of those in between can be the host that ssh connects to: only those
+before it count then.
 .TP
 .B TCPKeepAlive
 yes, or no: let the system find out that the other side is gone.
@@ -173,7 +175,8 @@ cannot be read, no host is trusted.
 .TP
 .B UpdateHostKeys
 Once logged in, write down other keys that the server proves to have, and take out those that it has no more. yes,
-no, or ask. It is yes, and no when UserKnownHostsFile names files.
+no, or ask. ask is for a shell on a terminal, and does nothing with a command or BatchMode. It is yes, and no when
+UserKnownHostsFile names files.
 .TP
 .B NoHostAuthenticationForLocalhost
 yes: do not check the key of this computer.
@@ -303,9 +306,9 @@ yes: remove a file that is where a socket should be.
 yes, no, or the socket of another agent, as a path or $NAME. ssh(1) says at \-A what is dangerous about it.
 .TP
 .B ChannelTimeout
-Close what is idle for some time, as KIND=TIME. A KIND is session, direct\-tcpip,
+Close what is idle for some time, as KIND=TIME. A KIND is session:shell, session:command, session:subsystem:NAME, direct\-tcpip,
 direct\-streamlocal@openssh.com, forwarded\-tcpip, forwarded\-streamlocal@openssh.com, agent\-connection, or a pattern. global is for
-all of them together.
+all of them together. session alone fits none of these, as in the original, and session:* fits each session.
 .SH ALGORITHMS
 .TP
 .BR Ciphers ", " MACs ", " KexAlgorithms

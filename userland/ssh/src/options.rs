@@ -41,6 +41,8 @@ pub struct Plan {
     pub straight: Option<(Vec<u8>, u16)>,
     /// What a further ssh for ProxyJump gets of the options: -F and the level.
     pub handed: Vec<OsString>,
+    /// The hosts in between are from the command line.
+    pub led: bool,
 }
 /// Why nothing runs: the status, after any text went to standard error.
 pub struct Exit(pub u8);
@@ -172,6 +174,7 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
         log::plain("You must specify a subsystem to invoke.");
         return Err(usage());
     }
+    let led = settings.has("proxyjump");
     log::set(Level::named(settings.word("loglevel")));
     log::debug(&format!("{}, {}", crate::VERSION, std::env::consts::OS));
     let (config, level) = (line.config.take(), line.level);
@@ -201,6 +204,7 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
         lost: false,
         straight,
         handed,
+        led,
     });
     plan.settle()?;
     if let Some(what) = refused.filter(|_| !show) {

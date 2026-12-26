@@ -190,6 +190,9 @@ impl<S: Read + Write> Unproven<S> {
     pub fn open(stream: S, offer: Offer) -> Result<Self> {
         Greeted::open(stream, offer)?.agree()
     }
+    pub fn stream(&self) -> &S {
+        &self.0.stream
+    }
     /// The public key of the host, in the form of SSH.
     pub fn key(&self) -> &[u8] {
         &self.0.host

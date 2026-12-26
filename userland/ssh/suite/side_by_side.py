@@ -135,7 +135,7 @@ class Lab:
             self.show(words, status, out, err)
         return status, out, err
 
-    def type(self, *words, keys=(), size=(24, 80), env=None, limit=20, act=None):
+    def type(self, *words, keys=(), size=(24, 80), env=None, limit=20, act=None, quiet=False):
         """Run it on a terminal of its own. `keys` has pairs: a text to wait for, and what to type
         then."""
         env = {"PATH": os.environ["PATH"], "HOME": "/root", "USER": "root", "TERM": "vt100", **(env or {})}
@@ -174,7 +174,11 @@ class Lab:
             os.kill(pid, signal.SIGKILL)
         code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
         os.close(master)
-        self.show(words, status or code, text)
+        if quiet:
+            # The ends of a few lines differ, which a terminal does not show.
+            print("$ ssh", " ".join(clean(str(w)) for w in words), "\n  =", status or code)
+        else:
+            self.show(words, status or code, text)
         return text
 
     def close(self):
@@ -532,6 +536,78 @@ Host far
     words = lab.words(["-f", "-o", "ExitOnForwardFailure=yes", "-L", "2414:127.0.0.1:2400", *TO, "sleep 1"])
     print("  = ", subprocess.run(words, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode)
     print("  got", get(2414, say=b"fork"))
+
+
+@scene
+def mishaps(lab):
+    """What takes long, ends early, or is not there."""
+    Echo(2420)
+    base = ("-p", PORT, "-l", "una", "127.0.0.1")
+
+    def slow(pid, master):
+        time.sleep(2)
+        os.write(master, b"una-pw\r")
+
+    lab.type("-o", "ConnectTimeout=1", *base, "echo in", keys=[("password: ", slow)])
+    for kind in ("session:command", "session:*", "global", "session"):
+        start = time.monotonic()
+        lab.run("-o", f"ChannelTimeout={kind}=1", *TO, "sleep 4; echo done")
+        print("  early", time.monotonic() - start < 3)
+    for words in (("-n",), ("-o", "StdinNull=yes"), ("-f",)):
+        lab.run(*words, "-W", "127.0.0.1:2420", *TO, input=b"through")
+
+    def known():
+        return [line.split()[1] for line in lab.known.read_text().splitlines()]
+
+    ask = ("-i", KEYS / "ed25519", "-o", "UpdateHostKeys=ask", *base)
+    for more, command in ((("-o", "BatchMode=yes"), ()), ((), ("sleep 0.3",)), ((), ())):
+        for answer in ("no\r", "\x03", "yes\r"):
+            lab.fresh()
+            lab.type(*more, *ask, *command, keys=[("Accept", answer), ("$ ", "exit\r")][bool(more or command):], limit=3, quiet=True)
+            print("  known", known())
+    lab.known.unlink()
+    lab.type(*ask, keys=[("fingerprint])? ", "yes\r"), ("Accept", "yes\r"), ("$ ", "exit\r")], quiet=True)
+    print("  known", known())
+
+    # The server says nothing any more, in the middle of an exchange of keys.
+    def frozen(then):
+        def go(pid, master):
+            words = {path.parent: path.read_bytes() for path in Path("/proc").glob("[0-9]*/cmdline")}
+            servers = [int(path.name) for path, line in words.items() if line.startswith(b"sshd-session")]
+            for server in servers:
+                os.kill(server, signal.SIGSTOP)
+            for key in (b"~", b"R"):
+                os.write(master, key)
+                time.sleep(0.3)
+            then(pid, master)
+            stopped.extend(servers)
+        return go
+
+    def leave(pid, master):
+        for key in (b"~", b"."):
+            os.write(master, key)
+            time.sleep(0.3)
+
+    prompt = ("-t", *TO, "PS1='> ' exec bash --norc --noprofile")
+    for then in (leave, *[lambda pid, master, one=one: os.kill(pid, one) for one in (signal.SIGTERM, signal.SIGHUP)]):
+        stopped = []
+        lab.type(*prompt, keys=[("> ", "\r"), ("> ", frozen(then))], limit=5, quiet=True)
+        for server in stopped:
+            os.kill(server, signal.SIGCONT)
+
+    # Whoever speaks SOCKS learns that there is no connection.
+    for option in ("-D", "-R"):
+        client = subprocess.Popen(lab.words(["-N", option, 2415, *TO]), stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        time.sleep(0.8)
+        for port in (1, 2420):
+            peer = socket.create_connection(("127.0.0.1", 2415))
+            peer.sendall(b"\x05\x01\x00")
+            greeting = peer.recv(2)
+            peer.sendall(b"\x05\x01\x00\x01" + bytes([127, 0, 0, 1]) + struct.pack(">H", port))
+            print(" ", option, greeting.hex(), peer.recv(10).hex())
+            peer.close()
+        client.terminate()
+        print(" ", clean(client.communicate()[1].decode()))
 
 
 @scene

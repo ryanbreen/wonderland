@@ -38,7 +38,10 @@ impl Key {
         let own = pem::blocks(text).into_iter();
         let own = own.filter(|(label, _)| *label == b"OPENSSH PRIVATE KEY");
         if let Some((_, body)) = own.take(1).next() {
-            return Self::own(&body.ok_or(Shut::Form)?);
+            let mut body = body.ok_or(Shut::Form)?;
+            let key = Self::own(&body);
+            bu_sys::wipe(&mut body);
+            return key;
         }
         let password = password.filter(|password| !password.is_empty());
         let mut ask = || password.map(<[u8]>::to_vec);

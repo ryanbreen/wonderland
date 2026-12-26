@@ -110,7 +110,10 @@ impl<S: Read + Write> Login<S> {
     fn ask(&mut self, method: &str, rest: impl Fn(&mut Vec<u8>)) -> Result<()> {
         let mut message = self.request(method);
         rest(&mut message);
-        self.line.send(&message)?;
+        let sent = self.line.send(&message);
+        // It can have a password.
+        bu_sys::wipe(&mut message);
+        sent?;
         self.verdict().map(|_| ())
     }
     /// What the server says to a request, or the message that is not about its end.
@@ -220,6 +223,8 @@ impl<S: Read + Write> Login<S> {
     /// Log in with a password. A server that asks for a new one gets none.
     pub fn password(&mut self, password: &[u8]) -> Result<()> {
         self.ask("password", |message| {
+            // Without room, the password would stay where the message was before.
+            message.reserve(password.len() + 8);
             message.push(0);
             message.string(password);
         })
@@ -259,11 +264,15 @@ impl<S: Read + Write> Login<S> {
                 instruction,
                 prompts,
             });
-            let mut reply = vec![ANSWER];
+            let size: usize = answers.iter().map(|answer| answer.len() + 4).sum();
+            let mut reply = Vec::with_capacity(size + 8);
+            reply.push(ANSWER);
             reply.number(answers.len() as u32);
             answers.iter().for_each(|answer| reply.string(answer));
-            self.line.send(&reply)?;
+            let sent = self.line.send(&reply);
+            bu_sys::wipe(&mut reply);
             answers.iter_mut().for_each(|answer| bu_sys::wipe(answer));
+            sent?;
         }
         Ok(())
     }

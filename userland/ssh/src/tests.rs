@@ -2,11 +2,11 @@
 //! certificates in test-keys.txt were made for this by ssh-keygen of Debian 13.
 use crate::{
     options::{self, Plan, Request},
-    reach::Peer,
+    reach::{hosts_before, Peer},
     trust::{check, Book, Trusted},
 };
 use bu_ssh::key;
-use std::{ffi::OsString, fs, path::PathBuf};
+use std::{ffi::OsString, fs, os::unix::fs::PermissionsExt, path::PathBuf, thread};
 
 /// A key or a certificate by its name, as a file has it.
 fn text(name: &str) -> &'static str {
@@ -24,6 +24,12 @@ fn filled(lines: &str) -> String {
         out = out.replace(&format!("{{{name}}}"), text(name));
     }
     out
+}
+fn planned(argv: impl IntoIterator<Item = impl Into<OsString>>) -> Option<Box<Plan>> {
+    match options::read(argv.into_iter().map(Into::into)) {
+        Ok(Request::Run(plan)) => Some(plan),
+        _ => None,
+    }
 }
 struct Home(PathBuf);
 impl Home {
@@ -46,10 +52,7 @@ impl Home {
             argv.extend(["-o".into(), option.into()]);
         }
         argv.push("web".into());
-        match options::read(argv.into_iter()) {
-            Ok(Request::Run(plan)) => plan,
-            _ => panic!("{options:?}"),
-        }
+        planned(argv).unwrap_or_else(|| panic!("{options:?}"))
     }
     fn known(&self, lines: &str) -> PathBuf {
         let known = self.0.join("known");
@@ -192,4 +195,92 @@ fn the_file_gets_new_keys_and_loses_old_ones() {
     // Lines about more than this host stay, and a revoked key does not come back.
     let before = "[web]:2222,y {other}\n[web]:2222 {host}\n@revoked * {rsa}\n";
     assert_eq!(news(before, &["host", "rsa"]), filled(before));
+}
+#[test]
+fn connections_side_by_side_lose_no_keys() {
+    let home = Home::new("race");
+    home.known("");
+    let named = |name: &str| home.plan(&["HashKnownHosts=no", &format!("HostKeyAlias={name}")]);
+    let (host, other) = (bytes("host"), bytes("other"));
+    const EACH: usize = 40;
+    thread::scope(|scope| {
+        for part in 0..4 {
+            let (named, host, other) = (&named, &host, &other);
+            scope.spawn(move || {
+                for at in 0..EACH {
+                    let plan = named(&format!("h{part}-{at}"));
+                    Book::read(&plan).add(&plan, &[other]).unwrap();
+                    // The server has another key now, so that the file is written anew.
+                    let book = Book::read(&plan);
+                    let news = book.news(&plan, &[host]);
+                    book.learn(&plan, &news).unwrap();
+                    // A second connection to the same host finds the key there.
+                    book.add(&plan, &[host]).unwrap();
+                }
+            });
+        }
+    });
+    let text = fs::read_to_string(home.0.join("known")).unwrap();
+    let mut lines: Vec<_> = text.lines().collect();
+    lines.sort_unstable();
+    let all = (0..4).flat_map(|part| (0..EACH).map(move |at| format!("h{part}-{at} {{host}}")));
+    let mut all: Vec<_> = all.map(|line| filled(&line)).collect();
+    all.sort_unstable();
+    assert!(lines == all, "{} lines of {}", lines.len(), all.len());
+}
+#[test]
+fn an_included_file_that_others_can_change_is_an_error() {
+    let home = Home::new("include");
+    let (config, more) = (home.0.join("config"), home.0.join("more"));
+    fs::write(&config, format!("Include {}\n", more.display())).unwrap();
+    fs::write(&more, "Port 2200\n").unwrap();
+    for (mode, fine) in [(0o644, true), (0o600, true), (0o646, false), (0o666, false)] {
+        fs::set_permissions(&more, PermissionsExt::from_mode(mode)).unwrap();
+        let plan = planned(["-q", "-F", config.to_str().unwrap(), "web"]);
+        let port = plan.map(|plan| plan.settings.text("port").into_owned());
+        assert_eq!(port, fine.then(|| "2200".into()), "{mode:o}");
+    }
+}
+#[test]
+fn a_name_that_a_shell_would_expand_is_an_error() {
+    for (user, fine) in [("a.b", true), ("a$IFS-oPort=1", false), ("a$b", false)] {
+        assert_eq!(
+            planned(["-q", "-F", "none", "-l", user, "web"]).is_some(),
+            fine
+        );
+        let jump = format!("{user}@gate");
+        assert_eq!(
+            planned(["-q", "-F", "none", "-J", &jump, "web"]).is_some(),
+            fine
+        );
+    }
+}
+#[test]
+fn a_host_in_between_is_not_in_its_own_way() {
+    let home = Home::new("jumps");
+    let config = home.0.join("config");
+    let before = |jumps: &str, argv: &[&str]| {
+        fs::write(&config, format!("Host *\n ProxyJump {jumps}\n")).unwrap();
+        let first = ["-q", "-F", config.to_str().unwrap()];
+        let plan = planned(first.iter().chain(argv).copied()).unwrap();
+        let jumps = plan.settings.word("proxyjump");
+        let left = hosts_before(&plan, jumps).map(<[u8]>::to_vec);
+        left.map(|left| String::from_utf8(left).unwrap())
+    };
+    for (jumps, argv, want) in [
+        ("gate", &["web"][..], Some("gate")),
+        ("gate", &["gate"], None),
+        ("una@GATE", &["gate"], None),
+        ("one,two", &["one"], None),
+        ("one,two", &["two"], Some("one")),
+        ("one,two", &["web"], Some("one,two")),
+        // Another server on the same computer.
+        ("gate:2200", &["gate"], Some("gate:2200")),
+        ("gate:2200", &["-p", "2200", "gate"], None),
+        ("ssh://gate:2200", &["-p", "2200", "gate"], None),
+        // What the user asks for here and now.
+        ("one", &["-J", "web", "web"], Some("web")),
+    ] {
+        assert_eq!(before(jumps, argv).as_deref(), want, "{jumps} {argv:?}");
+    }
 }

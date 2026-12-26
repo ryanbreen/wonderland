@@ -30,6 +30,10 @@ impl<S: Stream> Link<S> {
     pub fn stream(&self) -> &S {
         &self.0.stream
     }
+    /// The key that the server showed, or a certificate for it.
+    pub fn host(&self) -> &[u8] {
+        &self.0.host
+    }
     /// The hash that names this session, which a login signs.
     pub fn session(&self) -> &[u8] {
         &self.0.session

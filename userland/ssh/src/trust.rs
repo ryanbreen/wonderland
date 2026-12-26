@@ -2,6 +2,7 @@
 //! for a new host the user does.
 use crate::{
     ask::ask,
+    config::absent,
     log,
     options::{Exit, Plan},
     reach::Peer,
@@ -15,11 +16,15 @@ use bu_ssh::{
     revoked, rsa_bits, Kind,
 };
 use std::{
-    fs::{self, DirBuilder, File},
+    fs::{self, DirBuilder, File, OpenOptions},
     io::{self, Read, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    os::{
+        fd::AsFd,
+        unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    thread::sleep,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// A line of a file of known hosts, and where it is.
@@ -124,7 +129,11 @@ impl Book {
                 Ok(text) => entries.extend(lines(file, own, &text)),
                 Err(error) => {
                     let why = bu_diag::file_error(&error);
-                    log::debug(&format!("known hosts: {}: {why}", file.display()));
+                    let line = format!("known hosts: {}: {why}", file.display());
+                    match absent(&error) {
+                        true => log::debug(&line),
+                        false => log::error(&line),
+                    }
                 }
             }
         }
@@ -238,14 +247,20 @@ impl Book {
         }
         let mut options = File::options();
         let options = options.read(true).append(true).create(true).mode(0o644);
-        let mut open = options.open(file)?;
+        let mut open = locked(file, options)?;
         let mut before = Vec::new();
         open.read_to_end(&mut before)?;
         let mut text = Vec::new();
         if before.last().is_some_and(|b| *b != b'\n') {
             text.push(b'\n');
         }
-        for key in keys {
+        // Another ssh to this host can have been faster.
+        let there = lines(file, true, &before);
+        let has = |key: &[u8]| {
+            let mut own = there.iter().filter(|entry| self.exact(entry));
+            own.any(|entry| entry.line.mark == Mark::None && entry.line.key == key)
+        };
+        for key in keys.iter().filter(|key| !has(key)) {
             text.extend(self.entry(plan, key)?);
         }
         open.write_all(&text)
@@ -292,7 +307,6 @@ impl Book {
         files.dedup();
         for file in files {
             let whole = fs::canonicalize(file)?;
-            let text = fs::read(&whole)?;
             // Another ssh can have changed the file in the meantime, so the lines are looked for.
             let old = |line: &[u8]| {
                 Line::read(line).is_some_and(|line| {
@@ -307,9 +321,13 @@ impl Book {
                     })
                 })
             };
+            // What others add from here on waits until the new file is there.
+            let mut open = locked(&whole, File::options().read(true))?;
+            let mut text = Vec::new();
+            open.read_to_end(&mut text)?;
             let kept = text.split_inclusive(|b| *b == b'\n');
             let kept: Vec<u8> = kept.filter(|line| !old(line)).collect::<Vec<_>>().concat();
-            let status = fs::metadata(&whole)?;
+            let status = open.metadata()?;
             let mut name = whole.clone().into_os_string();
             name.push(format!(
                 ".{:016x}",
@@ -324,7 +342,11 @@ impl Book {
                     new.write_all(&kept)?;
                     new.set_permissions(status.permissions())?;
                     new.sync_all()?;
-                    fs::rename(&name, &whole)
+                    // The original adds lines without the lock. The old keys stay for now then.
+                    match fs::read(&whole)? == text {
+                        true => fs::rename(&name, &whole),
+                        false => Err(io::ErrorKind::ResourceBusy.into()),
+                    }
                 });
             if done.is_err() {
                 let _ = fs::remove_file(&name);
@@ -345,6 +367,31 @@ impl Book {
         };
         let kind = bu_ssh::wire::Fields(key).string().unwrap_or_default();
         Ok([name.as_bytes(), b" ", kind, b" ", &encode(key), b"\n"].concat())
+    }
+}
+/// Open a file of known hosts that no other ssh changes until this one lets go of it.
+fn locked(file: &Path, options: &OpenOptions) -> io::Result<File> {
+    /// Nobody needs the lock for longer than it takes to write the file.
+    const MOST: Duration = Duration::from_secs(10);
+    let since = Instant::now();
+    loop {
+        let open = options.open(file)?;
+        match bu_sys::lock_exclusive(open.as_fd()) {
+            Ok(()) => {
+                // The one that had it can have put another file in the place of this one.
+                let (own, now) = (open.metadata()?, fs::metadata(file));
+                if now.is_ok_and(|now| (now.dev(), now.ino()) == (own.dev(), own.ino())) {
+                    return Ok(open);
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            // Some file systems have no locks.
+            Err(_) => return Ok(open),
+        }
+        if since.elapsed() > MOST {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+        sleep(Duration::from_millis(5));
     }
 }
 fn lines(file: &Path, own: bool, text: &[u8]) -> Vec<Entry> {

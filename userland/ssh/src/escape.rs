@@ -13,6 +13,7 @@ pub enum Step {
     Do(u8),
 }
 /// How far the user is with an escape.
+#[derive(Clone)]
 pub struct Escape {
     /// The character. Without one, all keys go to the far side.
     key: Option<u8>,

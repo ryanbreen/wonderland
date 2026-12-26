@@ -2,18 +2,23 @@
 //! login, and while both sides agree on new keys.
 use bu_sys::accounts::session::{wait_ready, Ready};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     fs::File,
     io::{self, ErrorKind, Read, Write},
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     time::{Duration, Instant},
 };
 
+/// How often a long wait looks whether it is still wanted.
+const LOOK: Duration = Duration::from_millis(250);
+
 pub struct Line {
     socket: File,
     /// When it is too late for anything, and how long nothing may come or go in one wait.
     end: Cell<Option<Instant>>,
     patience: Cell<Option<Duration>>,
+    /// Whether the user has had enough of a wait.
+    enough: RefCell<Option<Box<dyn FnMut() -> bool>>>,
     /// How many bytes went out and came in.
     moved: [u64; 2],
 }
@@ -24,14 +29,20 @@ impl Line {
             socket: socket.into(),
             end: Cell::new(end),
             patience: Cell::new(None),
+            enough: RefCell::new(None),
             moved: [0; 2],
         })
     }
-    /// The user is logged in: the time for that has no meaning any more, but a peer that does
-    /// not go on in an exchange of keys can still take too long.
+    /// The time for a login has no meaning any more, but a peer that does not go on in an exchange
+    /// of keys can still take too long.
     pub fn be_patient(&self, patience: Option<Duration>) {
         self.end.set(None);
         self.patience.set(patience);
+    }
+    /// Ask this during each wait, and after each signal that comes in one. A yes ends the wait with
+    /// `ConnectionAborted`.
+    pub fn watch(&self, enough: impl FnMut() -> bool + 'static) {
+        *self.enough.borrow_mut() = Some(Box::new(enough));
     }
     /// How many bytes went out, and how many came in.
     pub fn moved(&self) -> (u64, u64) {
@@ -50,11 +61,18 @@ impl Line {
         let least = [left, patience].into_iter().flatten().min();
         // The signal of a program that ends does not begin the time anew.
         let since = Instant::now();
+        let mut enough = self.enough.borrow_mut();
         loop {
+            if enough.as_mut().is_some_and(|enough| enough()) {
+                return Err(ErrorKind::ConnectionAborted.into());
+            }
             let left = least.map(|least| least.saturating_sub(since.elapsed()));
-            match wait_ready(&mut ready, left) {
+            let look = enough.as_ref().map(|_| LOOK);
+            let next = [left, look].into_iter().flatten().min();
+            match wait_ready(&mut ready, next) {
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) => return Err(e),
+                Ok(0) if next != left => {}
                 Ok(_) => {
                     let late = patience.is_some_and(|most| since.elapsed() >= most);
                     return match late && !ready[0].ready {

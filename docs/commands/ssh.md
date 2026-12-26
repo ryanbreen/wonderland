@@ -174,7 +174,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
   Log in with the key in FILE. The file can also be a public key whose private one the agent has. It can be repeated.
 
 - **`-J HOST[,HOST...]`**\
-  Connect to HOST first, and from there to the server. Each is \[USER@]HOST\[:PORT] or an ssh:// address. An ssh of its own makes each step, so your keys stay here. Of the options, only `-F` and `-v` count for these hosts too. Name the others in [ssh\_config(5)](ssh_config.5.md).
+  Connect to HOST first, and from there to the server. Each is \[USER@]HOST\[:PORT] or an ssh:// address. An ssh of its own makes each step, so your keys stay here. When ProxyJump in [ssh\_config(5)](ssh_config.5.md) names the server itself, only the hosts before it are in between. Of the options, only `-F` and `-v` count for these hosts too. Name the others in [ssh\_config(5)](ssh_config.5.md).
 
 - **`-k`**\
   Give no Kerberos tickets to the server. They are never given.
@@ -192,7 +192,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
   Run no command. This is for `-L`, `-R`, and `-D`.
 
 - **`-n`**\
-  Read nothing from the standard input. ssh in the background needs it.
+  Read nothing from the standard input. ssh in the background needs it. `-W` reads it all the same.
 
 - **`-o KEYWORD=VALUE`**\
   Set what a line of the configuration file sets. It counts before the files.
@@ -288,6 +288,9 @@ It differs from the original here:
 
 - `-v` shows fewer lines, and \~# fewer facts about each connection.
 - An ssh:// address can have an IPv6 address in brackets, which the original refuses.
+- When the standard input cannot be read to its end, ssh says so and ends with status 255. The original sends what it has, as if that were all, and the command on the server can take a part of a file for the whole.
+- A name of a user with a \$ is an error. In a ProxyCommand, a LocalCommand, or a Match exec with %r, your shell would expand it, and someone who gives you an address could add options with it.
+- A ProxyJump for all hosts leaves out the host that ssh connects to. When hosts lead back to each other by ProxyJump or ProxyCommand, ssh ends with an error after 32 of them. The original starts more programs without an end in both cases.
 - `-G` shows a list of algorithms without those that ssh lacks.
 
 ## Related

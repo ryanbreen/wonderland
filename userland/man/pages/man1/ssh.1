@@ -159,7 +159,8 @@ repeated.
 .TP
 .BI \-J " HOST[,HOST...]"
 Connect to HOST first, and from there to the server. Each is [USER@]HOST[:PORT] or an ssh:// address. An ssh of its own makes
-each step, so your keys stay here. Of the options, only \-F and \-v count for these hosts too. Name the others in
+each step, so your keys stay here. When ProxyJump in ssh_config(5) names the server itself, only the hosts before it
+are in between. Of the options, only \-F and \-v count for these hosts too. Name the others in
 ssh_config(5).
 .TP
 .B \-k
@@ -178,7 +179,7 @@ The message authentication codes to offer, with commas between them.
 Run no command. This is for \-L, \-R, and \-D.
 .TP
 .B \-n
-Read nothing from the standard input. ssh in the background needs it.
+Read nothing from the standard input. ssh in the background needs it. \-W reads it all the same.
 .TP
 .BI \-o " KEYWORD=VALUE"
 Set what a line of the configuration file sets. It counts before the files.
@@ -310,6 +311,15 @@ It differs from the original here:
 \-v shows fewer lines, and ~# fewer facts about each connection.
 .IP \(bu 2
 An ssh:// address can have an IPv6 address in brackets, which the original refuses.
+.IP \(bu 2
+When the standard input cannot be read to its end, ssh says so and ends with status 255. The original sends what it
+has, as if that were all, and the command on the server can take a part of a file for the whole.
+.IP \(bu 2
+A name of a user with a $ is an error. In a ProxyCommand, a LocalCommand, or a Match exec with %r, your shell would expand
+it, and someone who gives you an address could add options with it.
+.IP \(bu 2
+A ProxyJump for all hosts leaves out the host that ssh connects to. When hosts lead back to each other by ProxyJump or
+ProxyCommand, ssh ends with an error after 32 of them. The original starts more programs without an end in both cases.
 .IP \(bu 2
 \-G shows a list of algorithms without those that ssh lacks.
 .SH SECURITY

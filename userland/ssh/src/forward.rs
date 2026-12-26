@@ -274,6 +274,11 @@ pub fn local(path: &Path) -> Result<OwnedFd, String> {
     made.map_err(|error| error_text(&error))
 }
 
+/// Whether a read has something to give now, or an end.
+pub fn readable(fd: BorrowedFd<'_>) -> bool {
+    let mut ready = [Ready::new(fd, true, false)];
+    wait_ready(&mut ready, Some(Duration::ZERO)).is_ok() && ready[0].ready
+}
 /// Whether a descriptor can be written now, so that a write of a small piece does not wait.
 pub fn writable(fd: BorrowedFd<'_>) -> bool {
     let mut ready = [Ready::new(fd, false, true)];
