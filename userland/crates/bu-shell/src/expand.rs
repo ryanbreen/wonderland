@@ -338,7 +338,7 @@ impl Shell {
                 }
                 if self.toggles.is(Toggle::FailGlob) {
                     self.error(&[b"no match: ", field.bytes()].concat());
-                    return Err(self.abort());
+                    return Err(self.fail_line());
                 }
                 if self.toggles.is(Toggle::NullGlob) {
                     continue;
@@ -614,12 +614,17 @@ impl Shell {
         match &param.op {
             Op::Bad(text) => {
                 self.error(&[b"${", &text[..], b": bad substitution"].concat());
-                return Err(self.abort());
+                return Err(self.fail_substitution());
+            }
+            Op::Open(text) => {
+                let start = b"bad substitution: no closing `}' in ";
+                self.error(&[start, &text[..]].concat());
+                return Err(self.fail_substitution());
             }
             _ if matches!(&param.name, Name::Element(_, parts) if parts.is_empty() && self.bash) => {
                 let name = [b"${", &spelled(&param.name)[..], b"}"].concat();
                 self.error_about(&name, "bad substitution");
-                return Err(self.abort());
+                return Err(self.fail_substitution());
             }
             Op::Keys => {
                 let Name::Elements(name, every) = &param.name else {
@@ -685,7 +690,7 @@ impl Shell {
             }
             if !known || matches!(param.op, Op::Test { action: b'=', .. }) {
                 self.error_about(&text, "invalid indirect expansion");
-                return Err(self.abort());
+                return Err(self.fail_line());
             }
             if matches!(param.op, Op::Test { .. }) {
                 return self.operate(param, &Name::Var(Vec::new()), flags, out);
@@ -698,7 +703,7 @@ impl Shell {
         };
         let Some(name) = self.named(&value)? else {
             self.error_about(&value, "invalid variable name");
-            return Err(self.abort());
+            return Err(self.fail_line());
         };
         self.operate(param, &name, flags, out)
     }
@@ -835,8 +840,10 @@ impl Shell {
                         return Err(self.abort());
                     };
                     let value = self.expand_one(&word.0, flags & QUOTED)?.bytes;
+                    let before = self.acts_as(51).then(|| value.clone());
                     self.put(&place, value, false)?;
-                    let value = self.place_value(&place).unwrap_or_default();
+                    let after = || self.place_value(&place).unwrap_or_default();
+                    let value = before.unwrap_or_else(after);
                     out.text.extend(&value, result);
                     return Ok(Produced::Something);
                 }
@@ -1018,7 +1025,8 @@ impl Shell {
 
     fn negative_length(&mut self, length: i64) -> crate::shell::Unwind {
         self.error_about(length.to_string().as_bytes(), "substring expression < 0");
-        self.discard()
+        self.status = 1;
+        crate::shell::Unwind::Discard
     }
 
     /// The two numbers of `${name:offset:length}`. An error names the
@@ -1446,7 +1454,7 @@ fn written_operation(op: &Op) -> Bytes {
         }
         Op::Transform(letter) => vec![b'@', *letter],
         Op::Names(every) => vec![*every],
-        Op::Bad(text) => text.clone(),
+        Op::Bad(text) | Op::Open(text) => text.clone(),
     }
 }
 

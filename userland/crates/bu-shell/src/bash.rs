@@ -876,7 +876,7 @@ pub fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             return Ok(1);
         }
         if shell.hashed.is_empty() {
-            if shell.option(Opt::Posix) {
+            if shell.option(Opt::Posix) || has(b'l') && !shell.acts_as(50) {
                 return Ok(0);
             }
             return write_out(shell, b"hash", b"hash: hash table empty\n");

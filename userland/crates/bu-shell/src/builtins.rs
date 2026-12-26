@@ -689,7 +689,13 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     } else {
         &args[1..2]
     };
-    let counted = shell.count_arguments(given);
+    let counted = if shell.bash && args.len() == 2 {
+        // For BASH_ARGV, a file without arguments has its own name as one.
+        shell.arguments.push(given.to_vec());
+        true
+    } else {
+        shell.count_arguments(given)
+    };
     shell.returns += 1;
     shell.scripts.push(script);
     let mut input = Input::script();

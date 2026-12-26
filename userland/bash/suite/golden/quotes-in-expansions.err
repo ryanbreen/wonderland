@@ -1,0 +1,3 @@
+{prog}: line 11: u: no such thing
+{prog}: -c: line 1: unexpected EOF while looking for matching `''
+{prog}: line 1: ${a[}: bad substitution

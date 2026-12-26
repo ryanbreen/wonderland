@@ -32,8 +32,8 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `RANDOM` gives other numbers after a seed. The sequence is not documented.
 - An associative array lists its subscripts in the order in which they came. In the
   reference the order has no meaning.
-- `declare -f` shows a command substitution as it was written. The reference writes it
-  again in its own layout.
+- `declare -f` and `--pretty-print` show a command substitution as it was written. The
+  reference writes it again in its own layout.
 - `set +B` counts from the next line, since a line is read before it runs.
 - Several coprocesses can run at once without a warning. The variables and the unread
   output of one stay until `wait` or the next coprocess.
@@ -107,6 +107,14 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   makes an array that can be read. In the reference it stays a reference too, and using it
   is an error. `-u`, `-i`, `-r`, and `-x` with a list there are for the array, and in the
   reference for the reference.
+- At the compatibility levels up to 51, a subscript in an arithmetic expression expands once, as
+  at 52. The reference expands it twice, so that a command in the text of a variable runs. The
+  numbers of `RANDOM` stay as they are at 50 and below, and extended patterns inside `$( )`
+  need `extglob` at every level.
+- At 44 and below, a subshell that `break` ends in a loop runs its action for EXIT. The
+  reference skips it.
+- When a line has two words such as `"${u:-it's}"`, the quotes of the two do not pair up with
+  each other, and the message can come when the line is read.
 - `umask` accepts `u=g` and `u+s`, and `kill -SIGTERM` works with `--posix`.
 - In `{a..C}`, the backslash between the letters of the two cases stands for itself, and in
   `{$,x}i` the `$` does. The reference drops the one, and expands `$i` for the other.
@@ -186,7 +194,9 @@ At a terminal:
 - The first word after `$(`, a backtick, or `(`, and after a word such as `if` or `!`, is a
   command, whose own specification counts.
 - A completion function that prints does so on a line of its own, below what was typed.
-- With `-o filenames`, a `$` in a name is always quoted.
+- With `-o filenames`, a `$` in a name is always quoted. So it is after a variable, as in
+  `$dir/`, as long as `complete_fullquote` is on. The reference then leaves the `$` alone at
+  either setting, and the line names another file.
 - When `menu-complete` comes back to what was typed, the quote after the cursor that a match
   took is there again. The reference leaves it out.
 - A pattern inside a quote lists nothing. A quote that ended before the cursor stays when TAB

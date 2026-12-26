@@ -40,6 +40,8 @@ pub struct Words<'a> {
     pub shell: &'a mut Shell,
     /// Whether the line is a command, and not one for `read`.
     pub command: bool,
+    /// Whether the `$` of a file stays as it is, after one that expands.
+    pub bare: bool,
 }
 
 /// A word that ends at the cursor, and what can stand there.
@@ -667,6 +669,13 @@ impl Host for Words<'_> {
     ) -> Option<Matches> {
         let mut found = self.find(line, point, kind, settings)?;
         self.unquote_events(line, point, &mut found);
+        let word = line.get(found.start..point).unwrap_or_default();
+        let varies = word.iter().enumerate();
+        let mut varies = varies.filter(|(i, &b)| b == b'$' && (*i == 0 || word[i - 1] != b'\\'));
+        let full = self.shell.toggles.is(Toggle::CompleteFullQuote);
+        let shows = self.shell.toggles.is(Toggle::DirExpand);
+        self.bare =
+            !full && !shows && found.files && found.quote.is_none() && varies.next().is_some();
         Some(found)
     }
 
@@ -683,7 +692,15 @@ impl Host for Words<'_> {
             return parts.join(&[b"\"\\", &[event][..], b"\""].concat()[..]);
         }
         let breaks = self.shell.value(b"COMP_WORDBREAKS");
-        quoted(text, quote, starts, breaks.as_deref().unwrap_or(BREAKS))
+        let breaks = breaks.as_deref().unwrap_or(BREAKS);
+        if self.bare && quote.is_none() {
+            let parts = text.split(|&b| b == b'$');
+            let parts: Vec<_> = parts
+                .map(|part| quoted(part, quote, false, breaks))
+                .collect();
+            return parts.join(&b'$');
+        }
+        quoted(text, quote, starts, breaks)
     }
 
     fn needs_quotes(&mut self, name: &[u8]) -> bool {

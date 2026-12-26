@@ -2,6 +2,7 @@
 //! are as they were written, and the rest has a layout of its own.
 use crate::{
     ast::*,
+    builtins,
     input::{Host, Input},
     parser::{Dialect, Parser},
     shell::{Function, Shell},
@@ -48,6 +49,8 @@ struct Printer {
     /// Whether the commands are those of a function, where each one has a
     /// line of its own.
     inside: bool,
+    /// Whether these are the commands of a script, for `--pretty-print`.
+    script: bool,
 }
 
 /// The text of a word that is kept as its source.
@@ -104,7 +107,7 @@ impl Printer {
                 self.end(";");
                 if self.inside {
                     self.newline();
-                } else if !self.out.ends_with(b"\n") {
+                } else if self.script || !self.out.ends_with(b"\n") {
                     self.put(" ");
                 }
             } else {
@@ -263,7 +266,9 @@ impl Printer {
                 self.put("done");
             }
             Kind::Function { name, body, .. } => {
-                self.put("function ");
+                if !self.script {
+                    self.put("function ");
+                }
                 self.function(name, body);
             }
         }
@@ -434,7 +439,8 @@ impl Printer {
                 (number(1) + if *clobber { ">| " } else { "> " }, word)
             }
             Target::Append(word) => (number(1) + ">> ", word),
-            Target::ReadWrite(word) => (number(0) + "<> ", word),
+            // It has its number also where that is the usual one.
+            Target::ReadWrite(word) => (redirect.fd.unwrap_or(0).to_string() + "<> ", word),
             Target::Both { word, append } => {
                 let operator = if *append { "&>> " } else { "&> " };
                 (operator.to_owned(), word)
@@ -506,6 +512,40 @@ impl Shell {
             printer.out.push(b'\n');
         }
         printer.out
+    }
+
+    /// Print the commands of the input, and run none of them. Lines without a
+    /// command make one empty line, and so does the end.
+    pub fn print_commands(&mut self, input: &mut Input) {
+        let mut empty = false;
+        loop {
+            let command = match Parser::keeping(input, self).complete_command() {
+                Ok(command) => command,
+                Err(error) => {
+                    self.status = 1;
+                    return self.syntax_error(error, "");
+                }
+            };
+            let last = command.is_none();
+            let list = command.unwrap_or_default();
+            if !list.0.is_empty() || !empty {
+                let mut printer = Printer {
+                    script: true,
+                    ..Printer::default()
+                };
+                printer.list(&list);
+                printer.out.push(b'\n');
+                let name = self.program.name.as_bytes();
+                if !matches!(builtins::write_out(self, name, &printer.out), Ok(0)) {
+                    self.status = 1;
+                    return;
+                }
+            }
+            empty = list.0.is_empty();
+            if last {
+                return;
+            }
+        }
     }
 
     /// The body of a function as the environment has it.

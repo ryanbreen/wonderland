@@ -120,6 +120,8 @@ pub enum Op {
     Names(u8),
     /// The text between the braces, reported when it is expanded.
     Bad(Bytes),
+    /// The same from the expansion on, where a quote or a bracket hides its end.
+    Open(Bytes),
 }
 
 /// Where `${x/pattern/text}` replaces.

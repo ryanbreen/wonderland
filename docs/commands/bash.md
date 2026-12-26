@@ -4,12 +4,12 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 252 of its [254 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 255 of its [257 test cases](../../userland/bash/suite).
 
 > [!NOTE]
-> **What's missing:** The `compat` options, and `enable -f`. [Limits](#limits) has more.
+> **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Variables](#variables) · [Expansions](#expansions) · [Commands](#commands) · [Redirections](#redirections) · [Built-in commands](#built-in-commands) · [Restricted shell](#restricted-shell) · [Startup files](#startup-files) · [Prompt](#prompt) · [Editing the line](#editing-the-line) · [Keys and inputrc](#keys-and-inputrc) · [History](#history) · [Completion](#completion) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Variables](#variables) · [Expansions](#expansions) · [Commands](#commands) · [Redirections](#redirections) · [Built-in commands](#built-in-commands) · [Compatibility levels](#compatibility-levels) · [Restricted shell](#restricted-shell) · [Startup files](#startup-files) · [Prompt](#prompt) · [Editing the line](#editing-the-line) · [Keys and inputrc](#keys-and-inputrc) · [History](#history) · [Completion](#completion) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
 
 ## Examples
 
@@ -86,6 +86,9 @@ Long options come before the others.
 
 - **`--help`**\
   Show a guide to the options.
+
+- **`--pretty-print`**\
+  Print the commands of the script or of standard input in the layout of `declare -f` and run none of them. Lines without a command make one empty line. An interactive shell ignores it, with a warning, and so does `-c`, without one.
 
 - **`--version`**\
   Show the version of this program, and the version of bash whose language it has. The variables `BASH_VERSION` and `BASH_VERSINFO` have the second one, for scripts that ask.
@@ -259,11 +262,13 @@ Those of [psh(1)](psh.md), and `bind`, `builtin`, `caller`, `compgen`, `complete
   `-a` reads the words into an array, and `-N` reads exactly that many characters. `-e` edits the line at a terminal, with the keys of the prompt and the completion of file names, and `-i` starts it with TEXT. The others are as in [psh(1)](psh.md).
 
 - **`shopt [-pqsu] [-o] [NAME]...`**\
-  Show the options, or turn them on or off. These have an effect: `assoc_expand_once`, `autocd`, `cdable_vars`, `cdspell`, `checkhash`, `checkjobs`, `checkwinsize`, `cmdhist`, `direxpand`, `dirspell`, `dotglob`, `execfail`, `expand_aliases`, `extdebug`, `extglob`, `extquote`, `failglob`, `force_fignore`, `globskipdots`, `globstar`, `gnu_errfmt`, `histappend`, `histreedit`, `histverify`, `hostcomplete`, `huponexit`, `inherit_errexit`, `interactive_comments`, `lastpipe`, `lithist`, `localvar_inherit`, `localvar_unset`, `mailwarn`, `no_empty_cmd_completion`, `nocaseglob`, `nocasematch`, `noexpand_translation`, `nullglob`, `patsub_replacement`, `progcomp`, `progcomp_alias`, `promptvars`, `shift_verbose`, `sourcepath`, `varredir_close`, and `xpg_echo`.
+  Show the options, or turn them on or off. These have an effect: `assoc_expand_once`, `autocd`, `cdable_vars`, `cdspell`, `checkhash`, `checkjobs`, `checkwinsize`, `cmdhist`, `complete_fullquote`, `direxpand`, `dirspell`, `dotglob`, `execfail`, `expand_aliases`, `extdebug`, `extglob`, `extquote`, `failglob`, `force_fignore`, `globskipdots`, `globstar`, `gnu_errfmt`, `histappend`, `histreedit`, `histverify`, `hostcomplete`, `huponexit`, `inherit_errexit`, `interactive_comments`, `lastpipe`, `lithist`, `localvar_inherit`, `localvar_unset`, `mailwarn`, `no_empty_cmd_completion`, `nocaseglob`, `nocasematch`, `noexpand_translation`, `nullglob`, `patsub_replacement`, `progcomp`, `progcomp_alias`, `promptvars`, `shift_verbose`, `sourcepath`, `varredir_close`, and `xpg_echo`. The names from `compat31` to `compat44` are described in [Compatibility levels](#compatibility-levels).
 
   `extdebug` is for debuggers. It turns on `errtrace` and `functrace`, fills `BASH_ARGC` and `BASH_ARGV`, and lets `declare -F NAME` show the line and the file of a function. When the trap for DEBUG ends with a status other than 0, the command does not run, and with 2 the function or the file returns.
 
   `assoc_expand_once` leaves the subscript of an associative array as it is in the arguments of `let`, `printf`, `read`, `test`, and `unset`. Without `globskipdots`, a pattern that begins with a period finds . and .. too. `gnu_errfmt` writes FILE:LINE: in front of the messages of the shell itself. `noexpand_translation` takes \$"..." as it stands, like single quotes. There are no translations of such strings.
+
+  Without `complete_fullquote`, completion after a variable such as `$dir/` leaves a \$ in the name of a file as it is.
 
   At a prompt, `autocd` goes to a directory whose name is the whole command, `checkjobs` makes `exit` list the running jobs too, and leave only when it is given again, and `huponexit` makes a login shell send SIGHUP to its jobs when it ends. Without it, they go on.
 
@@ -282,6 +287,41 @@ Those of [psh(1)](psh.md), and `bind`, `builtin`, `caller`, `compgen`, `complete
   `-n` waits for the first of the jobs that ends, or of all, and gives its status, or 127 if there is none. The commands of \<( ) and >( ) are no jobs, so they need their number and no `-n`. A job whose end `jobs` has shown can still be waited for once, until the shell starts another process. Without an operand, `wait` waits for them too, unless a redirection of a program or of a subshell started them. `-p` puts the number of the process that the status is of into a variable, and leaves it unset if there is no such process or a signal ended the wait. An element of an array keeps its value then. With job control, `-f` waits until a job ends, and not until it stops.
 
 `export -f` gives a function to the bash commands that the shell starts. A shell takes a function from its environment only if the text is that one function.
+
+## Compatibility levels
+
+A script for an older version of bash can ask for what that version did. The variable `BASH_COMPAT` has the level, as 42 or 4.2, from 31 to 52, which is the level without it. The options `compat31`, `compat32`, `compat40`, `compat41`, `compat42`, `compat43`, and `compat44` of `shopt` set it too, and one of them at most is on. The lines that come after the change follow it. At each level the points of the higher ones hold as well.
+
+- **`51`**\
+  `unset 'NAME[@]'` removes the whole variable, `[[ -v NAME[@] ]]` looks for the subscript @ of an associative array, and `${NAME:=WORD}` gives WORD as it was before the attributes of the variable changed it.
+
+- **`50`**\
+  `hash -l` says that the table is empty.
+
+- **`44`**\
+  `BASH_ARGV` and `BASH_ARGC` have the arguments of the shell also without `extdebug`. `break` and `continue` in ( ) end that subshell when a loop is around it. An assignment before `export` or `readonly` also changes the variable outside the function.
+
+- **`43`**\
+  `break` and `continue` in a function count for the loop that called it. An error in an expansion ends only the line, also in POSIX mode.
+
+- **`42`**\
+  The replacement in `"${NAME/PATTERN/TEXT}"` keeps its quotes. In POSIX mode, single quotes in the word of `"${NAME:-WORD}"` can hide a }.
+
+- **`41`**\
+  In POSIX mode, `time` can have options, and the single quotes in such a word must come in pairs.
+
+- **`40`**\
+  `<` and `>` of \[\[ ]] compare bytes, whatever the locale is.
+
+- **`32`**\
+  After `Ctrl-C`, the next command of a list such as a; b runs.
+
+- **`31`**\
+  Quotes have no effect in the expression after =\~.
+
+```
+BASH_COMPAT=4.2
+```
 
 ## Restricted shell
 
@@ -489,13 +529,9 @@ complete -F greet say
 
 These parts of bash are not there. An option that is not there gives an error, and a command that is not there is not found.
 
-`complete_fullquote` cannot be turned off at a prompt.
-
 Commands: `enable -f`, which reads a built-in from a file.
 
-Options: the `shopt` options that begin with `compat`, which cannot be turned on; and `--pretty-print` when bash starts.
-
-Variables: `BASH_COMPAT`, where every value but 5.2 and 52 gives an error, and `BASH_LOADABLES_PATH`.
+Variables: `BASH_LOADABLES_PATH`.
 
 Different from bash:
 
@@ -511,10 +547,11 @@ Different from bash:
 - Commands in ( ) have no jobs of the shell around them, while those in \$( ) and in a pipeline can list them.
 - In a function, `local -a NAME` of a read-only variable keeps its text as the first element. The original empties it.
 - `Ctrl-C` while the condition of an `if` runs ends the whole command. The original then runs what comes after else.
-- `RANDOM` gives other numbers for the same seed.
+- `RANDOM` gives other numbers for the same seed, at every compatibility level.
+- At level 51 and below, the original expands a subscript in an arithmetic expression twice, so that a command in the text of a variable runs. Here it does not.
 - An associative array lists its subscripts in the order in which they came.
 - In the expression after =\~, an equivalence class such as \[\[=a=]] has its one character alone.
-- `declare -f` shows a command substitution as it was written.
+- `declare -f` and `--pretty-print` show a command substitution as it was written.
 - `set +B` counts from the next line.
 - Function calls that nest too deeply end with a message, after about 16,000 levels on Linux. The original has no limit of its own, and crashes when its stack is full.
 - A trap for CHLD does not run for the children of its own action. A child of the shell that ends while the action runs has its turn after it.

@@ -19,6 +19,7 @@ pub enum Toggle {
     CheckWinSize,
     CmdHist,
     Comments,
+    CompleteFullQuote,
     DirExpand,
     DirSpell,
     DotGlob,
@@ -70,13 +71,13 @@ enum Kind {
     Works(Toggle),
     /// It has an effect, but only the shell itself sets it.
     Told(Toggle),
-    /// It matters only to a shell that reads from a terminal. Such a shell
-    /// refuses a value other than the one it has.
-    Prompt,
-    /// The shell knows only the value that it has.
-    Fixed,
+    /// It asks for what bash did at this level, and one alone can be on.
+    Level(u8),
 }
-use Kind::{Fixed, Prompt, Told, Works};
+use Kind::{Level, Told, Works};
+
+/// The compatibility level of this version.
+pub const LEVEL: u8 = 52;
 
 const TOGGLES: [(&str, bool, Kind); 57] = [
     ("autocd", false, Works(Toggle::AutoCd)),
@@ -87,14 +88,14 @@ const TOGGLES: [(&str, bool, Kind); 57] = [
     ("checkjobs", false, Works(Toggle::CheckJobs)),
     ("checkwinsize", true, Works(Toggle::CheckWinSize)),
     ("cmdhist", true, Works(Toggle::CmdHist)),
-    ("compat31", false, Fixed),
-    ("compat32", false, Fixed),
-    ("compat40", false, Fixed),
-    ("compat41", false, Fixed),
-    ("compat42", false, Fixed),
-    ("compat43", false, Fixed),
-    ("compat44", false, Fixed),
-    ("complete_fullquote", true, Prompt),
+    ("compat31", false, Level(31)),
+    ("compat32", false, Level(32)),
+    ("compat40", false, Level(40)),
+    ("compat41", false, Level(41)),
+    ("compat42", false, Level(42)),
+    ("compat43", false, Level(43)),
+    ("compat44", false, Level(44)),
+    ("complete_fullquote", true, Works(Toggle::CompleteFullQuote)),
     ("direxpand", false, Works(Toggle::DirExpand)),
     ("dirspell", false, Works(Toggle::DirSpell)),
     ("dotglob", false, Works(Toggle::DotGlob)),
@@ -184,6 +185,15 @@ impl Toggles {
         place.into_iter().for_each(|index| self.change(index, on));
     }
 
+    /// Follow the compatibility level.
+    pub fn set_level(&mut self, level: u8) {
+        for (index, (.., kind)) in TOGGLES.iter().enumerate() {
+            if let Level(own) = kind {
+                self.all[index] = *own == level;
+            }
+        }
+    }
+
     fn list(&self) -> impl Iterator<Item = (&'static str, bool)> + '_ {
         TOGGLES.iter().map(|(name, ..)| *name).zip(self.all)
     }
@@ -208,17 +218,21 @@ pub fn set_named(shell: &mut Shell, name: &[u8], on: bool) -> Result<(), Bytes> 
     let Some(index) = place else {
         return Err([name, b": invalid shell option name"].concat());
     };
-    let known = match TOGGLES[index].2 {
-        Works(_) => true,
-        Prompt => !shell.interactive,
+    match TOGGLES[index].2 {
+        Works(_) => {}
         // Nothing can change it, and to ask for that is no error.
         Told(_) => return Ok(()),
-        Fixed => false,
-    };
-    if !known && shell.toggles.all[index] != on {
-        let state = if on { "on" } else { "off" };
-        let reason = format!(": cannot turn {state} this option, which is not supported");
-        return Err([name, reason.as_bytes()].concat());
+        Level(level) => {
+            if on {
+                shell.set_level(level);
+            } else if shell.level == level {
+                shell.set_level(LEVEL);
+            }
+            // The message about a read-only variable is all that is wrong then.
+            let text = shell.level.to_string().into();
+            let _ = shell.try_assign(b"BASH_COMPAT", text);
+            return Ok(());
+        }
     }
     shell.toggles.change(index, on);
     if TOGGLES[index].2 == Works(Toggle::ExtDebug) {

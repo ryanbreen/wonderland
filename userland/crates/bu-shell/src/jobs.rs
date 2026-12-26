@@ -1013,8 +1013,11 @@ impl Shell {
             if !trapped {
                 self.traps.forget_interrupt();
             }
+            let mut goes_on = false;
             let interrupted = if self.bash {
-                // The end of any process of a pipeline counts.
+                // The end of any process of a pipeline counts. Up to bash 3.2
+                // the next command of the list ran.
+                goes_on = self.acts_as(32) && self.loops == 0;
                 reached
                     && job
                         .processes
@@ -1027,7 +1030,7 @@ impl Shell {
                 self.error_text(b"\n");
             }
             // With an action for it, bash still leaves its loops.
-            if interrupted && (!trapped || control && self.bash && self.loops > 0) {
+            if interrupted && !goes_on && (!trapped || control && self.bash && self.loops > 0) {
                 if self.bash {
                     self.statuses = job.statuses();
                 }

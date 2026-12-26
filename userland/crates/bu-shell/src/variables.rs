@@ -11,7 +11,7 @@ use crate::{
     pattern::Charset,
     quote,
     shell::{Flow, Opt, Shell, Unwind},
-    toggles::Toggle,
+    toggles::{Toggle, LEVEL},
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -21,6 +21,8 @@ use std::{
 
 /// How many name references can lead to one another.
 pub const MOST_REFERENCES: usize = 32;
+/// The versions that BASH_COMPAT knows, as bash(1) lists them.
+const LEVELS: [u8; 10] = [31, 32, 40, 41, 42, 43, 44, 50, 51, LEVEL];
 
 #[derive(Clone, Debug, Default)]
 pub struct Map {
@@ -878,6 +880,17 @@ impl Shell {
         Ok(())
     }
 
+    /// Act as the bash of this level did.
+    pub fn set_level(&mut self, level: u8) {
+        self.level = level;
+        self.toggles.set_level(level);
+    }
+
+    /// Whether the shell acts as the bash of this level did, or as an older one.
+    pub fn acts_as(&self, level: u8) -> bool {
+        self.level <= level
+    }
+
     /// Follow a variable that has a new value, or none.
     pub fn notice(&mut self, name: &[u8]) {
         match name {
@@ -894,17 +907,21 @@ impl Shell {
                 }
             }
             // One before the name of a program is for that program.
-            b"BASH_COMPAT" if self.assigning && !self.in_builtin => {}
-            b"BASH_COMPAT" if self.bash => {
-                let level = self.value(name).unwrap_or_default();
-                let reason = match &level[..] {
-                    b"" | b"5.2" | b"52" => return,
-                    b"3.1" | b"3.2" | b"4.0" | b"4.1" | b"4.2" | b"4.3" | b"4.4" | b"5.0"
-                    | b"5.1" | b"31" | b"32" | b"40" | b"41" | b"42" | b"43" | b"44" | b"50"
-                    | b"51" => "this compatibility level is not supported",
-                    _ => "compatibility value out of range",
+            b"BASH_COMPAT" if self.bash && !self.for_program => {
+                let text = self.value(name).unwrap_or_default();
+                let level = match text[..] {
+                    [] => Some(LEVEL),
+                    [a, b'.', b] | [a, b] if a.is_ascii_digit() && b.is_ascii_digit() => {
+                        Some((a - b'0') * 10 + b - b'0')
+                    }
+                    _ => None,
                 };
-                self.error_about(&[b"BASH_COMPAT: ", &level[..]].concat(), reason);
+                let level = level.filter(|level| LEVELS.contains(level));
+                self.set_level(level.unwrap_or(LEVEL));
+                if level.is_none() {
+                    let subject = [b"BASH_COMPAT: ", &text[..]].concat();
+                    self.error_about(&subject, "compatibility value out of range");
+                }
             }
             _ => {}
         }

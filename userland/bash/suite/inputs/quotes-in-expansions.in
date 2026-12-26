@@ -6,3 +6,9 @@ Z
 echo "$'plain'" "${x:+\$'no'}"; y="${x:+$'}'}"; echo "$y"
 set -- a b; printf '%s[%s]\n' "${2:+$'\n'}" x
 shopt -u extquote; eval 'echo "${x:+$'"'a\tb'"'}" "${x/1/$'"'\x41'"'}"'; shopt extquote
+unset u; json='{"a": 1}'
+echo "${u:-'a}b'}" "${json:-'{}'}" "${u:-'{}'}" "${u:-'"$json"'}" "${u:-'$json'}"
+(echo "${u:?no 'such' thing}"); echo $?
+bash -c 'echo "${u:-it'\''s}"; echo after'; echo $?
+bash -c 'a=(1); echo ${a[}; echo next
+echo after'; echo $?

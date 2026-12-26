@@ -617,6 +617,7 @@ impl Shell {
             let mut words = Words {
                 shell: self,
                 command: asked.command,
+                bare: false,
             };
             let point = drawing.editor.point;
             let step = drawing.editor.step(list, &mut words);

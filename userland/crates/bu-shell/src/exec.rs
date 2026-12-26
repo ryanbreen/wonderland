@@ -244,7 +244,7 @@ impl Shell {
         self.run_traps()
     }
 
-    fn syntax_error(&mut self, error: SyntaxError, label: &str) {
+    pub fn syntax_error(&mut self, error: SyntaxError, label: &str) {
         let mut prefix = self.shown_source().to_vec();
         let own = self.bash && self.session;
         // At a prompt a message names the file that has the error, and the
@@ -713,8 +713,11 @@ impl Shell {
     #[inline(never)]
     pub fn capture(&mut self, whole: bool, run: impl FnOnce(&mut Self) -> Flow) -> Flow<Bytes> {
         let (reader, writer) = self.pipe()?;
+        // In bash, `break` ends a substitution that is inside a loop.
+        let loops = if self.bash { self.loops } else { 0 };
         let pid = match self.spawn(None)? {
             Fork::Child => {
+                self.loops = loops;
                 drop(reader);
                 if self.lenient() && !self.toggles.is(Toggle::InheritErrExit) {
                     self.set_option(Opt::ErrExit as usize, false);
@@ -985,7 +988,7 @@ impl Shell {
             self.subshells += 1;
             self.substitutes = false;
             self.jobs.nest(self.bash);
-            self.loops = 0;
+            self.forget_loops();
             return self.list(list, true).or(Err(Unwind::Exit));
         }
         let text = self.text.clone();
@@ -2108,7 +2111,10 @@ impl Shell {
             .then(|| self.set_aside_pseudo(function.trace));
         let parameters = std::mem::replace(&mut self.parameters, words);
         let replaced = self.replaced;
-        let loops = std::mem::take(&mut self.loops);
+        let loops = self.loops;
+        if !self.acts_as(43) {
+            self.loops = 0;
+        }
         self.returns += 1;
         self.frames.push(Frame::default());
         let (mut result, mut refused) = (Ok(()), false);

@@ -96,6 +96,14 @@ Show the input as it is read.
 .B \-\-help
 Show a guide to the options.
 .TP
+.B \-\-pretty\-print
+Print the commands of the script or of standard input in the layout of
+.B "declare \-f"
+and run none of them. Lines without a command make one empty line. An interactive shell ignores
+it, with a warning, and so does
+.BR \-c ,
+without one.
+.TP
 .B \-\-version
 Show the version of this program, and the version of bash whose language it
 has. The variables
@@ -619,7 +627,7 @@ starts it with TEXT. The others are as in
 Show the options, or turn them on or off. These have an effect:
 .BR assoc_expand_once ", " autocd ", " cdable_vars ", " cdspell ", " checkhash ,
 .BR checkjobs ", " checkwinsize ,
-.BR cmdhist ,
+.BR cmdhist ", " complete_fullquote ,
 .BR direxpand ", " dirspell ", " dotglob ", " execfail ,
 .BR expand_aliases ", " extdebug ", " extglob ", " extquote ", " failglob ", " force_fignore ,
 .BR globskipdots ", " globstar ", " gnu_errfmt ", " histappend ", " histreedit ,
@@ -633,6 +641,11 @@ Show the options, or turn them on or off. These have an effect:
 .BR varredir_close ,
 and
 .BR xpg_echo .
+The names from
+.B compat31
+to
+.B compat44
+are described in COMPATIBILITY LEVELS.
 .IP
 .B extdebug
 is for debuggers. It turns on
@@ -660,6 +673,10 @@ a pattern that begins with a period finds . and .. too.
 writes FILE:LINE: in front of the messages of the shell itself.
 .B noexpand_translation
 takes $"..." as it stands, like single quotes. There are no translations of such strings.
+.IP
+Without
+.BR complete_fullquote ,
+completion after a variable such as $dir/ leaves a $ in the name of a file as it is.
 .IP
 At a prompt,
 .B autocd
@@ -729,6 +746,75 @@ waits until a job ends, and not until it stops.
 .B "export \-f"
 gives a function to the bash commands that the shell starts. A shell takes a
 function from its environment only if the text is that one function.
+.SH COMPATIBILITY LEVELS
+A script for an older version of bash can ask for what that version did. The variable
+.B BASH_COMPAT
+has the level, as 42 or 4.2, from 31 to 52, which is the level without it. The options
+.BR compat31 ", " compat32 ", " compat40 ", " compat41 ", " compat42 ", " compat43 ,
+and
+.B compat44
+of
+.B shopt
+set it too, and one of them at most is on. The lines that come after the change follow it.
+At each level the points of the higher ones hold as well.
+.TP
+.B 51
+.B "unset 'NAME[@]'"
+removes the whole variable,
+.B "[[ \-v NAME[@] ]]"
+looks for the subscript @ of an associative array, and ${NAME:=WORD} gives WORD as it was
+before the attributes of the variable changed it.
+.TP
+.B 50
+.B "hash \-l"
+says that the table is empty.
+.TP
+.B 44
+.B BASH_ARGV
+and
+.B BASH_ARGC
+have the arguments of the shell also without
+.BR extdebug .
+.B break
+and
+.B continue
+in ( ) end that subshell when a loop is around it. An assignment before
+.B export
+or
+.B readonly
+also changes the variable outside the function.
+.TP
+.B 43
+.B break
+and
+.B continue
+in a function count for the loop that called it. An error in an expansion ends only the
+line, also in POSIX mode.
+.TP
+.B 42
+The replacement in "${NAME/PATTERN/TEXT}" keeps its quotes. In POSIX mode, single quotes
+in the word of "${NAME:\-WORD}" can hide a }.
+.TP
+.B 41
+In POSIX mode,
+.B time
+can have options, and the single quotes in such a word must come in pairs.
+.TP
+.B 40
+.B <
+and
+.B >
+of [[ ]] compare bytes, whatever the locale is.
+.TP
+.B 32
+After Ctrl\-C, the next command of a list such as a; b runs.
+.TP
+.B 31
+Quotes have no effect in the expression after =~.
+.PP
+.EX
+BASH_COMPAT=4.2
+.EE
 .SH RESTRICTED SHELL
 After its startup files, a restricted shell refuses
 .IP \(bu 2
@@ -1098,25 +1184,11 @@ complete \-F greet say
 These parts of bash are not there. An option that is not there gives an error,
 and a command that is not there is not found.
 .PP
-.B complete_fullquote
-cannot be turned off at a prompt.
-.PP
 Commands:
 .BR "enable \-f" ,
 which reads a built-in from a file.
 .PP
-Options:
-the
-.B shopt
-options that begin with
-.BR compat ,
-which cannot be turned on; and
-.B \-\-pretty\-print
-when bash starts.
-.PP
 Variables:
-.BR BASH_COMPAT ,
-where every value but 5.2 and 52 gives an error, and
 .BR BASH_LOADABLES_PATH .
 .PP
 Different from bash:
@@ -1173,14 +1245,19 @@ Ctrl\-C while the condition of an
 runs ends the whole command. The original then runs what comes after else.
 .IP \(bu 2
 .B RANDOM
-gives other numbers for the same seed.
+gives other numbers for the same seed, at every compatibility level.
+.IP \(bu 2
+At level 51 and below, the original expands a subscript in an arithmetic expression twice, so
+that a command in the text of a variable runs. Here it does not.
 .IP \(bu 2
 An associative array lists its subscripts in the order in which they came.
 .IP \(bu 2
 In the expression after =~, an equivalence class such as [[=a=]] has its one character alone.
 .IP \(bu 2
 .B "declare \-f"
-shows a command substitution as it was written.
+and
+.B \-\-pretty\-print
+show a command substitution as it was written.
 .IP \(bu 2
 .B "set +B"
 counts from the next line.
