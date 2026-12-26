@@ -200,6 +200,9 @@ only with \-q, and the checks of the load, the memory, and an interface need Lin
 .PP
 No random seed is saved before the restart.
 .PP
+A test can run past test\-timeout while something holds up the round, such as a sync that takes
+long. It has failed then all the same, and is killed as soon as the round goes on.
+.PP
 Some of what a test started can go on after watchdog has stopped, as all of it does with Debian's:
 a program that left the process group of the test, such as one that was started with setsid, and
 a group in which every process was replaced between two rounds, because watchdog then no longer

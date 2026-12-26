@@ -192,6 +192,8 @@ The restart and the device work on Linux and Breenix. On macOS and FreeBSD, watc
 
 No random seed is saved before the restart.
 
+A test can run past test-timeout while something holds up the round, such as a sync that takes long. It has failed then all the same, and is killed as soon as the round goes on.
+
 Some of what a test started can go on after watchdog has stopped, as all of it does with Debian's: a program that left the process group of the test, such as one that was started with setsid, and a group in which every process was replaced between two rounds, because watchdog then no longer knows that the group is its own.
 
 ## Differences

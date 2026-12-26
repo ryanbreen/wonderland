@@ -183,6 +183,8 @@ impl Daemon {
                 return Ok(());
             }
             NOT_YET => return Ok(()),
+            // The rest of the round needs no repair any more.
+            _ if self.stopped => return Ok(()),
             HOT | crate::RESET | FORK => return self.down(code),
             _ => (),
         }
@@ -225,8 +227,6 @@ impl Daemon {
     }
     fn mend(&mut self, program: &[u8], words: &[&[u8]]) -> Result<(), Down> {
         let result = self.repair(program, words)?;
-        // Whoever stops the daemon wants no restart, also when the signal came just now.
-        self.nap(Duration::ZERO)?;
         if result == 0 || self.stopped {
             return Ok(());
         }

@@ -334,6 +334,25 @@ fn a_late_repair_can_clean_up() {
     assert_eq!(std::fs::read_to_string(path(&end)).unwrap(), "cleaned\n");
 }
 
+/// A signal to stop can come while a repair is ended, which then counts as a success. What is left
+/// of the round must not restart the machine for all that.
+#[test]
+fn the_rest_of_a_round_restarts_nothing_after_a_signal() {
+    let mut system = System::new("signal", "verbose=1\nretry-timeout=0\nmin-memory=10\n");
+    system.file("meminfo", "MemFree: 0 kB\n");
+    let program = system.program("reset", "exit 255");
+    system.daemon.tests.push(Test::new(&program, false));
+    system.round();
+    system.daemon.nap(Duration::from_millis(500)).unwrap();
+    system.daemon.stopped = true;
+    let lines = system.round();
+    // Both checks failed: the memory, which has no second chance, and the test, which asks for a
+    // restart.
+    assert!(lines.iter().any(|line| line.starts_with("memory available")), "{lines:?}");
+    assert!(lines.iter().any(|line| line.contains("returned 255")), "{lines:?}");
+    assert!(!lines.iter().any(|line| line.starts_with("Shutdown")), "{lines:?}");
+}
+
 /// A service that owns its PID file must not be able to hold the daemon up.
 #[test]
 fn a_pid_file_has_to_be_a_file() {

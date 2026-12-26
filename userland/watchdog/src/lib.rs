@@ -177,7 +177,11 @@ impl Daemon {
     }
 
     /// Stop the machine because of an error, unless it must not be.
-    fn down(&self, code: i32) -> Result<(), Down> {
+    fn down(&mut self, code: i32) -> Result<(), Down> {
+        // Whoever stops the daemon wants no restart, also when the signal came just now.
+        if self.stops(Duration::ZERO) {
+            return Ok(());
+        }
         if !self.options.no_action {
             return Err(Down(code));
         }
@@ -211,6 +215,14 @@ impl Daemon {
         self.down(e.raw_os_error().unwrap_or(FORK))
     }
 
+    /// Whether the daemon has to stop, by a signal that came before or that comes in this time.
+    fn stops(&mut self, wait: Duration) -> bool {
+        // A stopped and continued wait is over early.
+        let signal = launch::wait_signal(self.mask, Some(wait));
+        self.stopped |= !self.ending && matches!(signal, Ok(Some(_)));
+        self.stopped
+    }
+
     /// Let time pass, up to a signal to stop, while the device is fed.
     fn nap(&mut self, time: Duration) -> Result<(), Down> {
         let end = Instant::now() + time;
@@ -219,11 +231,7 @@ impl Daemon {
             let due = Duration::from_secs(1).saturating_sub(self.fed.elapsed());
             // A test that takes too long is killed on time.
             let due = due.min(self.watch_tests().unwrap_or(due)).max(Duration::from_millis(1));
-            match launch::wait_signal(self.mask, Some(left.min(due))) {
-                Ok(Some(_)) if !self.ending => self.stopped = true,
-                // A stopped and continued wait is over early, and the loop goes on.
-                _ => (),
-            }
+            self.stops(left.min(due));
             self.feed()?;
             if self.stopped || Instant::now() >= end {
                 return Ok(());

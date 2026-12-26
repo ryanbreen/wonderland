@@ -1,8 +1,9 @@
 //! logoutd(8), a daemon that ends the logins that porttime(5) does not allow. With -R, one look
 //! that ends nothing.
 use super::*;
-use bu_proc::Proc;
+use bu_proc::{Proc, Stat, USER_HZ};
 use bu_sys::{
+    accounts::Table,
     launch, process, shell,
     terminal::{oflag, O_NOCTTY},
     OpenFlags,
@@ -22,6 +23,9 @@ use std::{
 const ROUND: Duration = Duration::from_secs(60);
 /// The time from the message to SIGHUP, and from that to SIGKILL.
 const GRACE: Duration = Duration::from_secs(10);
+/// How many seconds after its record a process may have started and still be the one that logged
+/// in. The start comes first, but the clock is read in parts, and can be set.
+const SLACK: i128 = 5;
 /// authpriv, as the original logs.
 const NOTICE: u8 = 85;
 const WARNING: u8 = 84;
@@ -214,17 +218,50 @@ fn tell(record: &ut::Record) -> io::Result<()> {
     terminal.write_all(&text.split(|b| *b == b'\n').collect::<Vec<_>>().join(end))
 }
 
-/// When a process started, in the clock ticks of proc_pid_stat(5).
+/// The field of proc_pid_stat(5) with the time of the start, in clock ticks since the boot.
+const START: usize = 22;
+/// When a process started.
 fn start(files: &Proc, pid: i32) -> Option<i128> {
-    files.stat(u32::try_from(pid).ok()?).ok()?.field(22)
+    files.stat(u32::try_from(pid).ok()?).ok()?.field(START)
 }
 
-/// When the process of a record started, if it is still the one that logged in: a record can
-/// outlive it, and the numbers of the process and of the terminal then go to others.
-fn login_start(root: &Path, record: &ut::Record) -> Option<i128> {
+/// Whether the console is the terminal of this name. /dev/console stands for another one, which is
+/// the one that the processes there show.
+fn is_console(root: &Path, name: &str) -> bool {
+    // A container can have a pseudo-terminal in its place.
+    let device = fs::metadata(root.join("dev/console"));
+    if device.is_ok_and(|m| bu_proc::terminal(m.rdev() as u32) == name) {
+        return true;
+    }
+    // Linux: the last of these is behind it, and tty0 is the virtual terminal that was in front.
+    let active = fs::read_to_string(root.join("sys/class/tty/console/active")).unwrap_or_default();
+    match active.split_whitespace().last() {
+        Some("tty0") => name
+            .strip_prefix("tty")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())),
+        last => last == Some(name),
+    }
+}
+
+/// Whether the process with the number of a record, which started at this time, is certainly that
+/// login: a record can outlive it, and the numbers of the process and of the terminal then go to
+/// others. Three things have to agree: the time, the terminal, and the user.
+fn is_login(root: &Path, record: &ut::Record, started: i128) -> bool {
     let files = Proc::new(root);
-    let pid = u32::try_from(record.pid).ok().filter(|pid| *pid > 1)?;
-    let started = start(&files, record.pid)?;
+    let Ok(pid) = u32::try_from(record.pid) else {
+        return false;
+    };
+    // The number of a process is another's only after its end. So the one that had it before the
+    // record is the one that wrote it, also a login that was a getty for days.
+    let boot = files.system_stat().ok().and_then(|rows| {
+        let (_, times) = rows.into_iter().find(|(key, _)| key == b"btime")?;
+        times.first().copied()
+    });
+    let latest = i128::from(record.seconds) + SLACK;
+    if boot.is_none_or(|boot| i128::from(boot) + started / i128::from(USER_HZ) > latest) {
+        return false;
+    }
+
     let path = root.join("dev").join(OsStr::from_bytes(&record.line));
     let is_device = fs::metadata(path).is_ok_and(|m| m.file_type().is_char_device());
     // A terminal goes with its login. Only what never was one, such as the display :0 of a
@@ -233,44 +270,74 @@ fn login_start(root: &Path, record: &ut::Record) -> Option<i128> {
         .iter()
         .any(|name| record.line.starts_with(name));
     if is_terminal && !is_device {
-        return None;
+        return false;
     }
-    let owner = |pid| -> Option<u32> {
+    let is_there = |stat: &Stat| {
+        let name = bu_proc::terminal(stat.tty);
+        !is_device
+            || name.as_bytes() == record.line
+            || stat.tty != 0 && record.line == b"console" && is_console(root, &name)
+    };
+
+    let id_of = |pid| -> Option<u32> {
         let status = files.status(pid).ok()?;
         let mut ids = status.get(b"Uid")?.split(u8::is_ascii_whitespace);
         let id = ids.find(|word| !word.is_empty())?;
         std::str::from_utf8(id).ok()?.parse().ok()
     };
-    let is_user = |id| files.user(id).is_ok_and(|name| name == record.user);
-    let id = owner(pid)?;
-    // The process of a terminal window has no terminal itself, so the user is what counts.
-    if is_user(id) && (id != 0 || !is_device) {
-        return Some(started);
-    }
-    if id != 0 || !is_device {
-        return None;
-    }
-    // Many programs are root's, and so is login(1), which waits for the shell. It is known by
-    // that shell: the user's, on this terminal, with nobody else's process in between.
-    let all = files.select(|_| true).ok()?;
+    // Below another root, the accounts are those of its file.
+    let is_system = root == Path::new("/");
+    let name_of = |id: u32| {
+        if is_system {
+            return Table::Users.name_of(id);
+        }
+        let name = files.user(id).ok()?;
+        (name != id.to_string().into_bytes()).then_some(name)
+    };
+    let expected = if is_system {
+        Table::Users.id_of(&record.user)
+    } else {
+        files.user_id(&record.user).ok().flatten()
+    };
+    let is_user = |id: u32| match expected {
+        Some(expected) => id == expected,
+        None => match name_of(id) {
+            Some(name) => name == record.user,
+            // A directory such as LDAP can have accounts that only the C library of the system
+            // finds. With neither name nor ID known, the terminal and the time have to do.
+            None => id != 0 && is_device,
+        },
+    };
+
+    // The process can be the user's shell, or one that stays above it: login(1) as root, or the
+    // window of the terminal, which has none itself. What counts is the first that is there and
+    // that is not only root's way to the user.
+    let Ok(all) = files.select(|_| true) else {
+        return false;
+    };
     let mut below = vec![pid];
     let mut next = 0;
+    let mut found = false;
     while let Some(&pid) = below.get(next) {
         next += 1;
-        let (Some(id), Some(stat)) = (owner(pid), all.iter().find(|stat| stat.pid == pid)) else {
+        let (Some(id), Some(stat)) = (id_of(pid), all.iter().find(|stat| stat.pid == pid)) else {
             continue;
         };
-        // The console has a second name, which is the one that its processes show.
-        let is_there = bu_proc::terminal(stat.tty).as_bytes() == record.line
-            || stat.tty != 0 && record.line == b"console";
-        if is_user(id) && is_there {
-            return Some(started);
+        let children = all.iter().filter(|stat| stat.ppid == pid);
+        if !is_there(stat) || id == 0 && !is_user(id) {
+            if id == 0 || is_user(id) {
+                below.extend(children.map(|stat| stat.pid));
+            }
+            continue;
         }
-        if is_user(id) || id == 0 {
-            below.extend(all.iter().filter(|stat| stat.ppid == pid).map(|stat| stat.pid));
+        // For a record of root, login(1) itself would do, but the shell can be another user's.
+        let is_anothers = |stat: &Stat| is_there(stat) && id_of(stat.pid).is_some_and(|id| id != 0);
+        if !is_user(id) || id == 0 && children.clone().any(is_anothers) {
+            return false;
         }
+        found = true;
     }
-    None
+    found
 }
 
 /// End one login, whose process started at this time: a message, SIGHUP, and SIGKILL.
@@ -318,6 +385,8 @@ fn serve() -> Result<()> {
     let mut known = Vec::new();
     let mut trouble = String::new();
     let mut current = Vec::new();
+    // The denied logins that nothing was done about: each is logged once.
+    let mut spared: Vec<ut::Record> = Vec::new();
     loop {
         let mut read = |name: &str, writers| match trusted_file(Path::new(name), writers) {
             Ok(text) => text,
@@ -340,12 +409,30 @@ fn serve() -> Result<()> {
             wrong.iter().for_each(|line| log(WARNING, line));
             (current, known) = (rules, text);
         }
-        for record in denied_now(root, &current, &records).unwrap_or_default() {
-            if let Some(started) = login_start(root, &record) {
+        let denied = denied_now(root, &current, &records).unwrap_or_default();
+        spared.retain(|record| denied.contains(record));
+        for record in denied {
+            // Where the process is gone, there is nothing to end.
+            let pid = u32::try_from(record.pid).ok().filter(|pid| *pid > 1);
+            let stat = pid.and_then(|pid| Proc::new(root).stat(pid).ok());
+            let runs = stat.filter(|stat| stat.state != b'Z');
+            let Some(started) = runs.and_then(|stat| stat.field(START)) else {
+                continue;
+            };
+            if is_login(root, &record, started) {
                 // Without a thread, the next round tries again.
                 let _ = thread::Builder::new()
                     .stack_size(128 << 10)
                     .spawn(move || log_off(&record, started));
+            } else if !spared.contains(&record) {
+                let text = format!(
+                    "left process {} alone: it may not be the login of '{}' on '/dev/{}'",
+                    record.pid,
+                    shown(&record.user),
+                    String::from_utf8_lossy(&record.line)
+                );
+                log(NOTICE, &text);
+                spared.push(record);
             }
         }
         thread::sleep(ROUND);
@@ -433,71 +520,167 @@ mod tests {
         assert_eq!(stay("*:*:Th1700-0900", 4, 800), "ann bob");
     }
 
-    /// A record can outlive its login, and the number of the process then goes to another.
-    #[test]
-    fn a_record_ends_only_its_own_login() {
-        let root = std::env::temp_dir().join(format!("logoutd-{}", std::process::id()));
-        for directory in ["proc/70", "proc/71", "etc", "dev/pts"] {
-            fs::create_dir_all(root.join(directory)).unwrap();
+    /// The files of a system with ann and bob, which started at the second 1000.
+    struct System(PathBuf);
+    impl System {
+        fn new(name: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("logoutd-{name}-{}", std::process::id()));
+            for directory in ["proc", "etc", "dev/pts", "sys/class/tty/console"] {
+                fs::create_dir_all(root.join(directory)).unwrap();
+            }
+            let system = Self(root);
+            let accounts =
+                "root:x:0:0::/:/bin/sh\nann:x:1000:1000::/:/bin/sh\nbob:x:1001:1001::/:/bin/sh\n";
+            system.file("etc/passwd", accounts);
+            system.file("proc/stat", "cpu 0 0 0 0\nbtime 1000\n");
+            // The files of /dev only have to be of the right kind.
+            for name in ["dev/pts/3", "dev/console"] {
+                std::os::unix::fs::symlink("/dev/null", system.0.join(name)).unwrap();
+            }
+            system
         }
-        // The files of /dev only have to be of the right kind.
-        std::os::unix::fs::symlink("/dev/null", root.join("dev/pts/3")).unwrap();
-        let file = |name: &str, text: &str| fs::write(root.join(name), text).unwrap();
-        file(
-            "etc/passwd",
-            "ann:x:1000:1000::/:/bin/sh\nbob:x:1001:1001::/:/bin/sh\n",
-        );
-        // Field 7 is the terminal, and 136 is the major number of pts/0.
-        let program = |pid: u32, parent: u32, uid: u32, terminal: u32| {
-            let zeros = "0 ".repeat(14);
-            file(
-                &format!("proc/{pid}/stat"),
-                &format!("{pid} (sh) S {parent} {pid} {pid} {terminal} {zeros}900 0 0\n"),
-            );
-            file(
-                &format!("proc/{pid}/status"),
-                &format!("Name:\tsh\nPid:\t{pid}\nUid:\t{uid}\t{uid}\n"),
-            );
-        };
-        const PTS_3: u32 = 136 << 8 | 3;
-        // Another program of hers on the terminal, which the process of the record did not start.
-        let process = |uid, terminal| {
-            program(70, 1, uid, terminal);
-            program(71, 1, 1000, PTS_3);
-        };
-        let ends = |line: &str| {
+        fn file(&self, name: &str, text: &str) {
+            fs::write(self.0.join(name), text).unwrap();
+        }
+        /// These processes: the number, the parent, the user, and the terminal.
+        fn runs(&self, all: &[(u32, u32, u32, u32)]) {
+            for pid in 70..75 {
+                let _ = fs::remove_dir_all(self.0.join(format!("proc/{pid}")));
+            }
+            for (pid, parent, uid, terminal) in all {
+                fs::create_dir(self.0.join(format!("proc/{pid}"))).unwrap();
+                let zeros = "0 ".repeat(14);
+                self.file(
+                    &format!("proc/{pid}/stat"),
+                    &format!("{pid} (sh) S {parent} {pid} {pid} {terminal} {zeros}900 0 0\n"),
+                );
+                self.file(
+                    &format!("proc/{pid}/status"),
+                    &format!("Name:\tsh\nPid:\t{pid}\nUid:\t{uid}\t{uid}\n"),
+                );
+            }
+        }
+        /// Whether process 70 is the login of a record of this second.
+        fn is_login(&self, user: &str, line: &str, seconds: i64) -> bool {
             let record = ut::Record {
                 pid: 70,
                 line: line.into(),
-                user: "ann".into(),
+                user: user.into(),
+                seconds,
                 ..Default::default()
             };
-            login_start(&root, &record)
+            is_login(&self.0, &record, start(&Proc::new(&self.0), 70).unwrap())
+        }
+    }
+    impl Drop for System {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    // Field 7 is the terminal: 136 is the major number of pts/0, and 4 that of tty0.
+    const PTS_3: u32 = 136 << 8 | 3;
+    const TTY_2: u32 = 4 << 8 | 2;
+
+    /// A record can outlive its login, and the number of the process then goes to another.
+    #[test]
+    fn a_record_ends_only_its_own_login() {
+        let system = System::new("own");
+        let ends = |line: &str| system.is_login("ann", line, 1009);
+        // Her shell, the one in her window, which has no terminal itself, and the one below login.
+        for all in [
+            &[(70, 1, 1000, PTS_3)][..],
+            &[(70, 1, 1000, 0), (71, 70, 1000, PTS_3)],
+            &[
+                (70, 1, 0, PTS_3),
+                (71, 70, 1000, PTS_3),
+                (72, 71, 0, PTS_3),
+                (73, 72, 1001, PTS_3),
+            ],
+        ] {
+            system.runs(all);
+            assert!(ends("pts/3") && ends(":0"), "{all:?}");
+            // The terminals of these are gone.
+            assert!(!ends("pts/4") && !ends("tty9"), "{all:?}");
+            // A getty becomes the login much later, but no login comes after its record.
+            assert!(system.is_login("ann", "pts/3", 90_000));
+            assert!(!system.is_login("ann", "pts/3", 1000));
+        }
+        // Another program of hers on the terminal, which the process of the record did not start.
+        let hers = (74, 1, 1000, PTS_3);
+        for all in [
+            // The number and the terminal are now those of a login of bob: his shell, login above
+            // it, and one of hers below it, from su.
+            &[(70, 1, 1001, PTS_3), hers][..],
+            &[(70, 1, 0, PTS_3), hers],
+            &[(70, 1, 0, PTS_3), (71, 70, 1001, PTS_3), hers],
+            &[
+                (70, 1, 0, PTS_3),
+                (71, 70, 1001, PTS_3),
+                (72, 71, 1000, PTS_3),
+            ],
+            &[(70, 1, 1001, 0), hers],
+        ] {
+            system.runs(all);
+            assert!(!ends("pts/3"), "{all:?}");
+        }
+        // It is hers, but not on this terminal.
+        system.runs(&[(70, 1, 1000, 0), hers]);
+        assert!(!ends("pts/3"));
+    }
+
+    /// login(1) is root's, also above the shell of another user.
+    #[test]
+    fn a_record_of_root_spares_the_login_of_another_user() {
+        let system = System::new("root");
+        let ends = || system.is_login("root", "pts/3", 1009);
+        system.runs(&[(70, 1, 0, PTS_3), (71, 70, 1001, PTS_3)]);
+        assert!(!ends());
+        // sshd, whose process for the user has no terminal.
+        system.runs(&[(70, 1, 0, 0), (71, 70, 1001, 0), (72, 71, 1001, PTS_3)]);
+        assert!(!ends());
+        // The shell of root, below login and by itself, with su in it.
+        system.runs(&[
+            (70, 1, 0, PTS_3),
+            (71, 70, 0, PTS_3),
+            (72, 71, 0, PTS_3),
+            (73, 72, 1001, PTS_3),
+        ]);
+        assert!(ends());
+        system.runs(&[(70, 1, 0, PTS_3), (71, 70, 0, PTS_3), (72, 71, 1001, PTS_3)]);
+        assert!(ends());
+    }
+
+    /// The processes on the console show the name of the terminal that it stands for.
+    #[test]
+    fn the_console_is_not_every_terminal() {
+        let system = System::new("console");
+        let ends = |terminal| {
+            system.runs(&[(70, 1, 0, terminal), (71, 70, 1000, terminal)]);
+            system.is_login("ann", "console", 1009)
         };
-        // Her window, whose program has no terminal itself, her desktop, and login, as root.
-        process(1000, 0);
-        assert_eq!((ends("pts/3"), ends(":0")), (Some(900), Some(900)));
-        process(0, PTS_3);
-        program(71, 70, 1000, PTS_3);
-        assert_eq!(ends("pts/3"), Some(900));
-        // The number and the terminal are now those of a login of bob: his shell, login as root
-        // above his shell, and that shell with one of hers below it, from su.
-        process(1001, PTS_3);
-        assert_eq!(ends("pts/3"), None);
-        process(0, PTS_3);
-        assert_eq!(ends("pts/3"), None);
-        program(71, 70, 1001, PTS_3);
-        assert_eq!(ends("pts/3"), None);
-        fs::create_dir_all(root.join("proc/72")).unwrap();
-        program(72, 71, 1000, PTS_3);
-        assert_eq!(ends("pts/3"), None);
-        fs::remove_dir_all(root.join("proc/72")).unwrap();
-        // The terminal is gone, or the number is that of a process of bob.
-        process(1000, 0);
-        assert_eq!((ends("pts/4"), ends("tty9")), (None, None));
-        process(1001, 0);
-        assert_eq!((ends("pts/3"), ends("pts/4"), ends(":0")), (None, None, None));
-        fs::remove_dir_all(&root).unwrap();
+        assert!(!ends(PTS_3) && !ends(TTY_2));
+        // The one that has its place in a container.
+        let device = fs::metadata("/dev/null").unwrap().rdev() as u32;
+        assert!(ends(device));
+        system.file("sys/class/tty/console/active", "ttyS0 tty0\n");
+        assert!(!ends(PTS_3) && ends(TTY_2));
+        system.file("sys/class/tty/console/active", "tty0 tty2\n");
+        assert!(!ends(PTS_3) && ends(TTY_2) && !ends(TTY_2 + 1));
+    }
+
+    /// The accounts of a directory such as LDAP are not in /etc/passwd.
+    #[test]
+    fn a_user_without_an_entry_is_no_other_user() {
+        let system = System::new("directory");
+        let ends = |line| system.is_login("dora", line, 1009);
+        system.runs(&[(70, 1, 0, PTS_3), (71, 70, 5000, PTS_3)]);
+        assert!(ends("pts/3"));
+        // Without a terminal to compare, or later than the record, it can be anyone.
+        assert!(!ends(":0") && !system.is_login("dora", "pts/3", 1000));
+        // These are known to be others.
+        assert!(!system.is_login("ann", "pts/3", 1009));
+        system.runs(&[(70, 1, 0, PTS_3), (71, 70, 1001, PTS_3)]);
+        assert!(!ends("pts/3"));
     }
 
     #[test]
