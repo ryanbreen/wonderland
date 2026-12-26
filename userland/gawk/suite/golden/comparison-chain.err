@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: BEGIN { print (1 < 2) < 3, 1 ~ 2 == 0, 1 < 2 < 3 }
+{prog}: cmd. line:1:                                              ^ syntax error

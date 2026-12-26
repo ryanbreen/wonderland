@@ -3,7 +3,7 @@
 use super::{
     cli,
     code::{NF, PROCINFO},
-    modules,
+    exact, modules,
     parser::{self, Expr, Program},
     syntax,
     table::Table,
@@ -17,6 +17,7 @@ use Value::*;
 /// Write to a file, or to standard output for "-".
 pub(super) fn write(path: &OsStr, text: &[u8]) -> Result<(), String> {
     if path == "-" || path == "/dev/stdout" {
+        let _ = bu_sys::end_by_sigpipe();
         return bu_diag::stdout(|out| out.write_all(text))
             .map_err(|e| bu_diag::file_error(&e).to_string());
     }
@@ -138,6 +139,15 @@ impl Vm {
         ] {
             add(name, Num(id.into()));
         }
+        for (i, id) in bu_sys::privilege::groups().iter().flatten().enumerate() {
+            add(&format!("group{}", i + 1), Num((*id).into()));
+        }
+        // They say that there is -M, whose arithmetic is a part of this program.
+        let own = format!("Wonderland {}", self.cfg.version);
+        add("gmp_version", Value::text(own.as_bytes()));
+        add("mpfr_version", Value::text(own.as_bytes()));
+        add("prec_min", Num(1.));
+        add("prec_max", Num(exact::MOST));
         for (name, value) in [
             ("FS", "FS"),
             ("version", self.cfg.version),
@@ -198,6 +208,8 @@ impl Vm {
             let v = number.as_ref().unwrap_or(v);
             let text = match (v.array(), v.bytes(), v) {
                 (Some(a), ..) => format!("array, {} elements", a.borrow().len()),
+                (_, Some(s), Pattern(_)) => format!("@/{}/", syntax(s)),
+                (_, _, Bool(b)) => u8::from(*b).to_string(),
                 (_, Some(s), _) => quoted(s),
                 (_, _, Num(n)) => {
                     let mut text = Vec::new();

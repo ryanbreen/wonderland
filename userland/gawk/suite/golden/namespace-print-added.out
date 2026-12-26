@@ -1,0 +1,17 @@
+BEGIN {
+	print ns::f("a"), strftime("%Y", 0), typeof(ns::x), length("ab")
+	asort(ns::y)
+}
+
+{
+	print systime(), toupper($0)
+}
+
+
+@namespace "ns"
+
+
+function f(a)
+{
+	return awk::strtonum(a)
+}

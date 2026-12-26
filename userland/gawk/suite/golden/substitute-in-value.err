@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: BEGIN { x = "aa"; print gsub(/a/, "b", (x)), x }
+{prog}: cmd. line:1:                                           ^ gsub third parameter is not a changeable object

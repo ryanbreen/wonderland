@@ -507,6 +507,10 @@ impl Float {
             Class::Zero => 0.,
             Class::Nan => f64::NAN,
             Class::Infinite => f64::INFINITY,
+            // Its digits fit, and it is far from the limits.
+            Class::Finite if self.digits.bits() <= 53 && self.exponent.abs() < 900 => {
+                self.digits.to_u64().unwrap_or(0) as f64 * 2f64.powi(self.exponent as i32)
+            }
             Class::Finite => {
                 let near = Context::double().plus(self);
                 match near.class {

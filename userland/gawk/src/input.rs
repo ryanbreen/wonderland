@@ -2,7 +2,7 @@
 //! Redirected getline uses a separate reader and never advances NR or FNR.
 use super::{
     cli,
-    code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, PROCINFO, RT},
+    code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, RT},
     modules,
     streams::{nameless, Reader},
     table::Look,
@@ -16,7 +16,7 @@ use Value::{Arr, Num};
 #[derive(Default)]
 pub(super) struct InputFiles {
     index: usize,
-    opened: bool,
+    pub(super) opened: bool,
     /// The file last opened.
     path: Vec<u8>,
     /// Where its name starts, for editing in place.
@@ -83,10 +83,25 @@ impl Vm {
                 )
                 .into());
             }
-            self.globals[ARGIND as usize] = Num(i as f64);
+            if !self.cfg.traditional {
+                self.globals[ARGIND as usize] = Num(i as f64);
+            }
             return Ok(Some(path));
         }
         Ok((!self.input.opened).then(|| "-".into()))
+    }
+    /// Keep the text that ended a record.
+    #[inline]
+    fn ended_by(&mut self, text: Value) {
+        if !self.cfg.traditional {
+            self.globals[RT as usize] = text;
+        }
+    }
+    /// Keep the reason of a failure, or nothing.
+    pub(super) fn failed(&mut self, why: &str) {
+        if !self.cfg.traditional {
+            self.globals[ERRNO as usize] = Value::text(why.as_bytes());
+        }
     }
     pub(super) fn end_file(&mut self) -> Res<()> {
         if self.input.reader.take().is_some() {
@@ -100,7 +115,7 @@ impl Vm {
             if let Some(reader) = &mut self.input.reader {
                 let next = reader.next(&self.separator, self.cfg.bytes, &mut self.scratch)?;
                 if let Some(rt) = next {
-                    self.globals[RT as usize] = rt;
+                    self.ended_by(rt);
                     for slot in [NR, FNR] {
                         let n = &mut self.globals[slot as usize];
                         *n = Num(n.num() + 1.);
@@ -140,7 +155,7 @@ impl Vm {
             };
             self.globals[FILENAME as usize] = Value::text(&path);
             self.globals[FNR as usize] = Num(0.);
-            self.globals[ERRNO as usize] = Value::text(why.as_bytes());
+            self.failed(&why);
             self.input.path.clone_from(&path);
             if self.cfg.inplace.is_some() {
                 self.input.folder = self.folder()?;
@@ -166,6 +181,9 @@ impl Vm {
                 ));
                 continue;
             }
+            if self.lint && !stdin {
+                self.empty_input(&path)?;
+            }
             let mut reader = reader.map_err(|_| {
                 Flow::Fail(Box::new(if stdin {
                     Failure::Write(format!("error reading input file `-': {why}"))
@@ -174,8 +192,9 @@ impl Vm {
                 }))
             })?;
             reader.whole = whole
-                && matches!(&self.globals[PROCINFO as usize],
-                    Arr(a) if a.borrow().get(Look::Bytes(b"readfile")).is_some());
+                && self
+                    .settings()
+                    .is_some_and(|a| a.borrow().get(Look::Bytes(b"readfile")).is_some());
             self.input.reader = Some(reader);
         }
     }
@@ -185,7 +204,7 @@ impl Vm {
         // The place is found even if there is nothing to put there.
         let place = target.map(|t| self.place(t)).transpose()?;
         if let Some(item @ Place::Item(..)) = &place {
-            self.read(item)?;
+            self.look_at(item)?;
         }
         let found = if source == Source::Main {
             self.next_record()
@@ -194,13 +213,17 @@ impl Vm {
             if self.cfg.sandbox {
                 return Err("redirection not allowed in sandbox mode".into());
             }
-            let path = self.text(&path)?;
+            let name = path;
+            let path = self.text(&name)?;
             if path.is_empty() {
                 return Err(nameless(match source {
                     Source::Pipe => "|",
                     Source::Coprocess => "|&",
                     _ => "<",
                 }));
+            }
+            if self.lint {
+                self.redirected(&name, &path, Err(source))?;
             }
             let mut out = std::mem::take(&mut self.scratch);
             let next = self
@@ -210,7 +233,7 @@ impl Vm {
             self.scratch = out;
             next.map(|rt| match rt {
                 Some(rt) => {
-                    self.globals[RT as usize] = rt;
+                    self.ended_by(rt);
                     true
                 }
                 None => false,
@@ -233,7 +256,7 @@ impl Vm {
                 Ok(1.)
             }
             Err(Flow::Fail(e)) if source != Source::Main && matches!(*e, Failure::Error(_)) => {
-                self.globals[ERRNO as usize] = Value::text(e.text().as_bytes());
+                self.failed(e.text());
                 Ok(-1.)
             }
             Err(f) => Err(f),
