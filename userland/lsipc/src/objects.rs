@@ -203,10 +203,12 @@ impl View {
         });
         let Ok(files) = fs::read_dir(&directory) else {
             match kind {
-                Kind::PosixQueues => bu_sys::eprintln!(
+                // Only Linux has a file system to mount there.
+                Kind::PosixQueues if !cfg!(any(target_os = "freebsd", target_os = "macos")) => bu_sys::eprintln!(
                     "{NAME}: /dev/mqueue does not seem to be mounted. \
                      Use 'mount -t mqueue none /dev/mqueue' to mount it."
                 ),
+                Kind::PosixQueues => bu_sys::eprintln!("{NAME}: cannot open /dev/mqueue"),
                 _ => bu_sys::eprintln!("{NAME}: cannot open /dev/shm"),
             }
             return Ok(None);
@@ -306,9 +308,9 @@ impl View {
                 let path = self.root.join("proc/sys/fs/mqueue").join(name);
                 fs::read_to_string(path).ok()?.trim().parse().ok()
             };
-            // The original too counts those that the caller may read. FreeBSD has no folder
-            // that shows them.
-            let used = match cfg!(target_os = "freebsd") {
+            // The original too counts those that the caller may read. FreeBSD and macOS have
+            // no folder that shows them.
+            let used = match cfg!(any(target_os = "freebsd", target_os = "macos")) {
                 true => None,
                 false => Some(self.objects(Kind::PosixQueues)?.map_or(0, |queues| queues.len() as u64)),
             };

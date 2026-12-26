@@ -20,7 +20,7 @@ chgrp --reference=source copy
 chgrp [OPTION]... GROUP FILE...
 ```
 
-Give a group name or numeric ID. A number that is also a name means that name, unless a plus sign stands before it. The file owner stays the same. An empty GROUP changes nothing, but on Linux and FreeBSD even that clears the set-user-ID and set-group-ID bits of a program.
+Give a group name or numeric ID. A number that is also a name means that name, unless a plus sign stands before it. The file owner stays the same. An empty GROUP changes nothing, but on Linux and FreeBSD even that clears the set-user-ID and set-group-ID bits of a program. Where the group may not execute, Linux keeps the set-group-ID bit, and FreeBSD clears it.
 
 ## Options
 

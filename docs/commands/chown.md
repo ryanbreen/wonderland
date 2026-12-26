@@ -26,7 +26,7 @@ chown -R alice:staff project
 chown [OPTION]... OWNER[:GROUP] FILE...
 ```
 
-Use an account name or numeric ID. A number that is also a name means that name, unless a plus sign stands before it. Add a colon and a group to set both. A trailing colon selects the primary group for a named account. A numeric ID with a trailing colon is refused. A leading colon changes only the group. An empty owner, or a colon alone, changes neither. On Linux and FreeBSD even that clears the set-user-ID and set-group-ID bits of a program.
+Use an account name or numeric ID. A number that is also a name means that name, unless a plus sign stands before it. Add a colon and a group to set both. A trailing colon selects the primary group for a named account. A numeric ID with a trailing colon is refused. A leading colon changes only the group. An empty owner, or a colon alone, changes neither. On Linux and FreeBSD even that clears the set-user-ID and set-group-ID bits of a program. Where the group may not execute, Linux keeps the set-group-ID bit, and FreeBSD clears it.
 
 ## Options
 
