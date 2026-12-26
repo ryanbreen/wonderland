@@ -1,0 +1,18 @@
+{prog}: cmd. line:1: warning: regular expression on right of assignment
+{prog}: cmd. line:1: warning: regular expression on right of comparison
+{prog}: cmd. line:1: warning: regexp constant `//' looks like a C++ comment, but is not
+{prog}: cmd. line:1: warning: numeric constant `0x1F' treated as hexadecimal
+{prog}: cmd. line:1: warning: numeric constant `011' treated as octal
+{prog}: cmd. line:1: warning: multidimensional arrays are a gawk extension
+{prog}: cmd. line:1: warning: plain `print' in BEGIN or END rule should probably be `print ""'
+{prog}: cmd. line:1: warning: indirect function calls are a gawk extension
+{prog}: cmd. line:1: warning: match: third argument is a gawk extension
+{prog}: cmd. line:1: warning: POSIX does not allow `\x' escapes
+{prog}: cmd. line:1: warning: sub: string literal as last argument of substitute has no effect
+{prog}: cmd. line:1: warning: concatenation as I/O `>' redirection target is ambiguous
+{prog}: warning: function `f' defined but never called directly
+{prog}: cmd. line:1: warning: function `f': parameter `x' shadows global variable
+{prog}: cmd. line:1: warning: reference to uninitialized element `m["1"]'
+{prog}: cmd. line:1: warning: reference to uninitialized field `$0'
+{prog}: cmd. line:1: warning: reference to uninitialized variable `u'
+{prog}: warning: no explicit close of file `/dev/null' provided

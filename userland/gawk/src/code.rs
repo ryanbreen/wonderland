@@ -3,7 +3,7 @@
 //! rule looks nothing up. An assignment evaluates its right side before the
 //! subscripts and field numbers of its left side, as observed with gawk.
 use super::{
-    cli::Config,
+    cli::{Config, Lint},
     exact, inplace, modules,
     parser::{self, Expr, Pattern, Program, Stmt},
     value::{self, Value},
@@ -216,8 +216,23 @@ pub(super) enum Op {
     GlobalArg(u32),
     LocalArg(u32),
     ItemArg(Target),
+    /// A variable whose length is asked for, which makes it a scalar if it is no array.
+    Measured(Target),
     Field(u32),
     FieldTop,
+    /// The field whose number is in a variable.
+    FieldGlobal(u32),
+    FieldLocal(u32),
+    /// An operation on the last N values that takes them from where they are. The operands
+    /// from this place on say where that is, and each of them pushes one value.
+    ConcatOf(u32, u32),
+    SubstrOf(u32, u32),
+    LengthOf(u32),
+    /// Update a global variable by one operand.
+    UpdateOf(u32, Math, u32),
+    ExtendOf(Target, u32),
+    /// Compare the value on the stack with an operand.
+    JumpCompareOf(Cmp, bool, u32, u32),
     Load(Target),
     GlobalArray(u32),
     LocalArray(u32),
@@ -259,7 +274,8 @@ pub(super) enum Op {
     JumpCaseMatch(u32, u32),
     JumpActive(u32, u32),
     SetActive(u32, bool),
-    IterStart,
+    /// Begin a loop over an array, whose size may change without a word if false.
+    IterStart(bool),
     IterNext(Target, u32),
     IterEnd,
     Print(u32, Dest),
@@ -281,6 +297,8 @@ pub(super) enum Op {
     Gensub(Regex, bool),
     Sort(u32, bool),
     Delete(Target),
+    /// The array in an element that is deleted from, or nothing if it is not there.
+    SubArrayFound,
     DeleteAll,
     Next,
     NextFile,
@@ -308,6 +326,8 @@ pub(super) struct Function {
 pub(super) struct Code {
     pub(super) ops: Vec<Op>,
     pub(super) values: Vec<Value>,
+    /// What pushes the values of the operations that need not have them on the stack.
+    pub(super) operands: Vec<Op>,
     pub(super) regexes: Vec<Vec<u8>>,
     /// The pattern, whether every match counts, and what is changed.
     pub(super) edits: Vec<(Regex, bool, Edit)>,
@@ -321,6 +341,8 @@ pub(super) struct Code {
     pub(super) reads: bool,
     pub(super) ranges: usize,
     pub(super) texts: Vec<String>,
+    /// What the operations say that need an array for a function and find none.
+    pub(super) wanted: HashMap<usize, String>,
     /// What each count is of: a place in the source, and an arm there.
     pub(super) counts: Vec<(usize, usize)>,
     lines: Vec<(usize, usize)>,
@@ -381,6 +403,15 @@ pub(super) fn builtin(name: &str) -> Option<Builtin> {
         "fflush" => Builtin::Fflush,
         _ => return None,
     })
+}
+
+/// The pattern that E is, between slashes or as a value.
+fn fixed(e: &Expr) -> Option<&[u8]> {
+    match e {
+        Expr::Regex(s) => Some(s),
+        Expr::Unary(op, e) if op == "@" => fixed(e),
+        _ => None,
+    }
 }
 
 /// The parameters and the body of a function.
@@ -647,6 +678,7 @@ impl<'a> Compiler<'a> {
             | Op::JumpIf(_, to)
             | Op::JumpCompare(.., to)
             | Op::JumpCompareNum(.., to, _)
+            | Op::JumpCompareOf(.., to, _)
             | Op::JumpGlobalInt(_, _, to, ..)
             | Op::JumpCase(to)
             | Op::JumpCaseMatch(_, to)
@@ -654,6 +686,30 @@ impl<'a> Compiler<'a> {
             | Op::IterNext(_, to) => *to = here,
             op => unreachable!("{op:?}"),
         }
+    }
+    /// Take back the operations that push the last N values, if each is one that only looks a
+    /// value up, and nothing jumps past it. Give their place among the operands.
+    fn operands(&mut self, n: usize) -> Option<u32> {
+        let start = self.here().checked_sub(n).filter(|&at| self.landed <= at)?;
+        let simple = |op: &Op| {
+            matches!(
+                op,
+                Op::Num(_)
+                    | Op::Const(_)
+                    | Op::Global(_)
+                    | Op::Local(_)
+                    | Op::Field(_)
+                    | Op::FieldGlobal(_)
+                    | Op::FieldLocal(_)
+                    | Op::Measured(Target::Global(_) | Target::Local(_))
+            )
+        };
+        if !self.code.ops[start..].iter().all(simple) {
+            return None;
+        }
+        let at = self.code.operands.len() as u32;
+        self.code.operands.extend(self.code.ops.drain(start..));
+        Some(at)
     }
     /// Take back the number that was just pushed, if it was one and nothing
     /// jumps past it.
@@ -708,7 +764,7 @@ impl<'a> Compiler<'a> {
             .code
             .values
             .iter()
-            .position(|v| v.bytes() == Some(s))
+            .position(|v| v.bytes() == Some(s) && !matches!(v, Value::Pattern(_)))
             .unwrap_or_else(|| {
                 self.code.values.push(Value::text(s));
                 self.code.values.len() - 1
@@ -805,6 +861,18 @@ impl<'a> Compiler<'a> {
         }
         Ok(())
     }
+    /// Push an array to delete from. No element is made on the way to it.
+    fn array_found(&mut self, e: &'a Expr) -> Done {
+        match e {
+            Expr::Index(base, keys) if !self.is_table(base, true) => {
+                self.array_found(base)?;
+                self.key(keys)?;
+                self.emit(Op::SubArrayFound);
+                Ok(())
+            }
+            _ => self.array(e),
+        }
+    }
     fn key(&mut self, keys: &'a [Expr]) -> Done {
         for key in keys {
             self.expr(key)?;
@@ -816,11 +884,23 @@ impl<'a> Compiler<'a> {
     }
     /// Push a pattern, unless it is written between slashes.
     fn pattern(&mut self, e: &'a Expr) -> Done<Regex> {
-        if let Expr::Regex(s) = e {
+        if let Some(s) = fixed(e) {
             return Ok(Regex::Fixed(self.regex(s)));
         }
         self.expr(e)?;
         Ok(Regex::Dynamic)
+    }
+    /// Push the array that the function NAME takes as the argument WHICH.
+    fn array_for(&mut self, name: &str, which: &str, e: &'a Expr) -> Done {
+        let wanted = format!("{name}: {which} argument is not an array");
+        if matches!(e, Expr::Var(_) | Expr::Index(..)) {
+            self.array(e)?;
+            self.code.wanted.insert(self.here() - 1, wanted);
+        } else {
+            self.expr(e)?;
+            self.fail(wanted);
+        }
+        Ok(())
     }
 
     /// Jump when the truth of E is WHEN. The caller lands the jumps.
@@ -853,7 +933,10 @@ impl<'a> Compiler<'a> {
                             }
                             _ => Op::JumpCompareNum(cmp, when, 0, n),
                         },
-                        None => Op::JumpCompare(cmp, when, 0),
+                        None => match self.operands(1) {
+                            Some(at) => Op::JumpCompareOf(cmp, when, 0, at),
+                            None => Op::JumpCompare(cmp, when, 0),
+                        },
                     };
                     return Ok(vec![self.emit(op)]);
                 }
@@ -900,7 +983,16 @@ impl<'a> Compiler<'a> {
                     }
                 }
                 self.expr(i)?;
-                self.emit(Op::FieldTop);
+                let op = match self.code.ops.last() {
+                    Some(&Op::Global(i)) if self.landed < self.here() => Op::FieldGlobal(i),
+                    Some(&Op::Local(i)) if self.landed < self.here() => Op::FieldLocal(i),
+                    _ => {
+                        self.emit(Op::FieldTop);
+                        return Ok(());
+                    }
+                };
+                self.code.ops.pop();
+                self.emit(op);
             }
             Expr::Index(..) => {
                 let target = self.target(e)?;
@@ -913,9 +1005,11 @@ impl<'a> Compiler<'a> {
                 self.emit(Op::Tested);
             }
             Expr::Unary(op, a) => match op.as_str() {
-                // The pattern as a string.
                 "@" => match a.as_ref() {
-                    Expr::Regex(s) => self.constant(s),
+                    Expr::Regex(s) => {
+                        self.code.values.push(Value::Pattern(s.as_slice().into()));
+                        self.emit(Op::Const(self.code.values.len() as u32 - 1));
+                    }
                     _ => return Err(syntax("syntax error")),
                 },
                 "!" => {
@@ -1004,10 +1098,15 @@ impl<'a> Compiler<'a> {
         self.expr(b)?;
         self.guard(a);
         let target = self.target(a)?;
-        self.emit(match op {
-            None => Op::Store(target, keep),
-            Some(op) => Op::Update(target, op, keep),
-        });
+        let op = match (op, target) {
+            (None, _) => Op::Store(target, keep),
+            (Some(op), Target::Global(slot)) if !keep => match self.operands(1) {
+                Some(at) => Op::UpdateOf(slot, op, at),
+                None => Op::Update(target, op, keep),
+            },
+            (Some(op), _) => Op::Update(target, op, keep),
+        };
+        self.emit(op);
         Ok(())
     }
     fn binary(&mut self, op: &str, a: &'a Expr, b: &'a Expr) -> Done {
@@ -1058,7 +1157,25 @@ impl<'a> Compiler<'a> {
                 for part in parts.iter().rev() {
                     self.expr(part)?;
                 }
-                self.emit(Op::Concat(parts.len() as u32));
+                let n = parts.len();
+                let at = self.operands(n);
+                if let Some(at) = at.map(|at| at as usize) {
+                    let text = |op: &Op| match op {
+                        Op::Const(i) => self.code.values[*i as usize].bytes(),
+                        _ => None,
+                    };
+                    let all: Option<Vec<_>> = self.code.operands[at..].iter().map(text).collect();
+                    if let Some(text) = all.map(|all| all.concat()) {
+                        self.code.operands.truncate(at);
+                        self.constant(&text);
+                        return Ok(());
+                    }
+                }
+                let op = match at {
+                    Some(at) => Op::ConcatOf(at, n as u32),
+                    None => Op::Concat(n as u32),
+                };
+                self.emit(op);
             }
             _ => {
                 self.expr(a)?;
@@ -1108,24 +1225,50 @@ impl<'a> Compiler<'a> {
             _ => false,
         }
     }
-    /// Compile `s = s x` so that it adds to the bytes S already holds.
+    /// Whether E, which is read only, can tell if an array has an element. A variable that is
+    /// passed to length() can be an array.
+    fn counts(e: &Expr) -> bool {
+        match e {
+            Expr::Field(i) => Self::counts(i),
+            Expr::Index(base, keys) => Self::counts(base) || keys.iter().any(Self::counts),
+            Expr::Call(name, args) => {
+                name == "length" && matches!(args.as_slice(), [Expr::Var(_) | Expr::Index(..)])
+                    || args.iter().any(Self::counts)
+            }
+            Expr::Ternary(test, yes, no) => [test, yes, no].into_iter().any(|e| Self::counts(e)),
+            Expr::Binary(op, a, b) => op == "in" || Self::counts(a) || Self::counts(b),
+            _ => false,
+        }
+    }
+    /// Compile `s = s x` so that it adds to the bytes S already holds. X is evaluated before S
+    /// is read, so nothing in it may tell the difference: --lint would, by what it says first.
     fn extend(&mut self, a: &'a Expr, b: &'a Expr) -> Done<bool> {
-        let Expr::Var(name) = a else {
+        if self.cfg.lint != Lint::Off {
             return Ok(false);
+        }
+        let (base, item) = match a {
+            Expr::Index(base, keys)
+                if keys
+                    .iter()
+                    .all(|key| self.read_only(key) && !Self::counts(key)) =>
+            {
+                (&**base, true)
+            }
+            e => (e, false),
         };
-        if self.table(name).is_some() {
+        if !matches!(base, Expr::Var(name) if self.table(name).is_none()) {
             return Ok(false);
         }
         let mut parts = Vec::new();
         let mut head = b;
         while let Expr::Binary(op, left, right) = head {
-            if op != " " || !self.read_only(right) {
+            if op != " " || !self.read_only(right) || item && Self::counts(right) {
                 return Ok(false);
             }
             parts.push(right);
             head = left;
         }
-        if parts.is_empty() || !matches!(head, Expr::Var(n) if n == name) {
+        if parts.is_empty() || head != a {
             return Ok(false);
         }
         let target = self.target(a)?;
@@ -1135,7 +1278,13 @@ impl<'a> Compiler<'a> {
         for part in parts.iter().rev() {
             self.expr(part)?;
         }
-        self.emit(Op::Extend(target, parts.len() as u32));
+        let alone = (parts.len() == 1 && !item).then(|| self.operands(1));
+        let alone = alone.flatten();
+        let op = match alone {
+            Some(at) => Op::ExtendOf(target, at),
+            None => Op::Extend(target, parts.len() as u32),
+        };
+        self.emit(op);
         Ok(true)
     }
     /// Evaluate E for its effects.
@@ -1181,6 +1330,12 @@ impl<'a> Compiler<'a> {
             Stmt::Located(..) | Stmt::Close(_) => return Err(syntax("syntax error")),
             Stmt::Expr(e) => self.discard(e)?,
             Stmt::Print(formatted, args, redirect) => {
+                // This writes the record, as print alone does.
+                let record = |e: &Expr| matches!(e, Expr::Field(i) if **i == Expr::Num("0".into()));
+                let args = match args.as_slice() {
+                    [e] if !*formatted && record(e) => &[],
+                    args => args,
+                };
                 for arg in args {
                     self.expr(arg)?;
                 }
@@ -1268,7 +1423,17 @@ impl<'a> Compiler<'a> {
             }
             Stmt::ForIn(key, array, body) => {
                 self.array(array)?;
-                self.emit(Op::IterStart);
+                // The usual way to empty an array, before there was another.
+                let empties = match body.as_slice() {
+                    [Stmt::Located(_, one)] => match (&**one, array, key) {
+                        (Stmt::Delete(Expr::Index(from, keys)), Expr::Var(_), Expr::Var(_)) => {
+                            **from == *array && matches!(keys.as_slice(), [k] if k == key)
+                        }
+                        _ => false,
+                    },
+                    _ => false,
+                };
+                self.emit(Op::IterStart(!empties));
                 let target = self.target(key)?;
                 let start = self.emit(Op::IterNext(target, 0));
                 self.count(at, 1);
@@ -1330,8 +1495,15 @@ impl<'a> Compiler<'a> {
                 return Err((2, format!("fatal: `delete' is not allowed with {name}")));
             }
             Stmt::Delete(e) => match e {
-                Expr::Index(..) => {
-                    let target = self.target(e)?;
+                Expr::Index(base, keys) => {
+                    let target = match &**base {
+                        Expr::Index(..) => {
+                            self.array_found(base)?;
+                            self.key(keys)?;
+                            Target::Item
+                        }
+                        _ => self.target(e)?,
+                    };
                     self.emit(Op::Delete(target));
                 }
                 _ => {
@@ -1348,6 +1520,7 @@ impl<'a> Compiler<'a> {
             Op::JumpIf(_, to)
             | Op::JumpCompare(.., to)
             | Op::JumpCompareNum(.., to, _)
+            | Op::JumpCompareOf(.., to, _)
             | Op::JumpGlobalInt(_, _, to, ..) => *to = start as u32,
             op => unreachable!("{op:?}"),
         }
@@ -1358,8 +1531,8 @@ impl<'a> Compiler<'a> {
         for (case, _) in cases {
             jumps.push(match case {
                 None => None,
-                Some(Expr::Regex(s)) => {
-                    let i = self.regex(s);
+                Some(e) if fixed(e).is_some() => {
+                    let i = self.regex(fixed(e).unwrap_or_default());
                     Some(self.emit(Op::JumpCaseMatch(i, 0)))
                 }
                 Some(e) => {
@@ -1448,17 +1621,20 @@ impl<'a> Compiler<'a> {
         match (name, args) {
             ("split" | "patsplit", [text, array, rest @ ..]) => {
                 self.expr(text)?;
-                self.array(array)?;
+                self.array_for(name, "second", array)?;
                 let separator = match rest.first() {
                     None => Separator::Default,
-                    Some(Expr::Regex(s)) if s.is_empty() && name == "split" => Separator::Every,
+                    Some(e) if fixed(e) == Some(b"") && name == "split" => Separator::Every,
                     Some(e) => match self.pattern(e)? {
                         Regex::Fixed(i) => Separator::Fixed(i),
                         Regex::Dynamic => Separator::Dynamic,
                     },
                 };
                 if let Some(e) = rest.get(1) {
-                    self.array(e)?;
+                    if self.cfg.traditional {
+                        self.fail("split: fourth argument is a gawk extension".into());
+                    }
+                    self.array_for(name, "fourth", e)?;
                 }
                 self.emit(Op::Split(separator, name == "patsplit", rest.len() > 1));
                 return Ok(());
@@ -1467,7 +1643,7 @@ impl<'a> Compiler<'a> {
                 self.expr(text)?;
                 let regex = self.pattern(pattern)?;
                 if let Some(e) = rest.first() {
-                    self.array(e)?;
+                    self.array_for(name, "third", e)?;
                 }
                 self.emit(Op::MatchCall(regex, !rest.is_empty()));
                 return Ok(());
@@ -1500,7 +1676,7 @@ impl<'a> Compiler<'a> {
             ("asort" | "asorti", _) => {
                 for (i, e) in args.iter().enumerate() {
                     if i < 2 {
-                        self.array(e)?;
+                        self.array_for(name, ["first", "second"][i], e)?;
                     } else {
                         self.expr(e)?;
                     }
@@ -1523,6 +1699,11 @@ impl<'a> Compiler<'a> {
             match arg {
                 Expr::Var(name) if any && self.table(name).is_none() => {
                     let op = match self.variable(name) {
+                        target @ (Target::Global(_) | Target::Local(_))
+                            if builtin == Builtin::Length =>
+                        {
+                            Op::Measured(target)
+                        }
                         Target::Global(i) | Target::Special(i) => Op::GlobalAny(i),
                         Target::Local(i) => Op::LocalAny(i),
                         _ => unreachable!(),
@@ -1539,7 +1720,7 @@ impl<'a> Compiler<'a> {
                     self.emit(Op::Builtin(builtin, 0));
                     return Ok(());
                 }
-                Expr::Regex(_) if builtin == Builtin::Index && i == 1 => {
+                e if builtin == Builtin::Index && i == 1 && fixed(e).is_some() => {
                     return Err((
                         2,
                         "fatal: index: regexp constant as second argument is not allowed".into(),
@@ -1548,7 +1729,16 @@ impl<'a> Compiler<'a> {
                 _ => self.expr(arg)?,
             }
         }
-        self.emit(Op::Builtin(builtin, count as u32));
+        let at = match builtin {
+            Builtin::Length if count == 1 => self.operands(1),
+            Builtin::Substr => self.operands(count),
+            _ => None,
+        };
+        self.emit(match at {
+            Some(at) if builtin == Builtin::Length => Op::LengthOf(at),
+            Some(at) => Op::SubstrOf(at, count as u32),
+            None => Op::Builtin(builtin, count as u32),
+        });
         Ok(())
     }
 }

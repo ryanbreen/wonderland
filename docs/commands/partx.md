@@ -4,7 +4,7 @@
 
 List a partition table, or tell the kernel about its partitions.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 45 of its [48 test cases](../../userland/partx/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [48 test cases](../../userland/partx/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

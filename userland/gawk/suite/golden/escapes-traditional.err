@@ -1,0 +1,5 @@
+{prog}: cmd. line:1: warning: regexp escape sequence `\w' is not a known regexp operator
+{prog}: cmd. line:1: warning: regexp escape sequence `\s' is not a known regexp operator
+{prog}: cmd. line:1: warning: regexp escape sequence `\y' is not a known regexp operator
+{prog}: cmd. line:1: warning: regexp escape sequence `\<' is not a known regexp operator
+{prog}: cmd. line:1: warning: regexp escape sequence `\`' is not a known regexp operator

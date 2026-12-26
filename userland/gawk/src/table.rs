@@ -52,6 +52,7 @@ impl<'a> Look<'a> {
             .filter(|n| n.abs() < 1_000_000_000_000_000)
             .map(Self::Int)
     }
+    #[inline]
     fn hash(self) -> u32 {
         match self {
             // Neighbors in a loop are neighbors here, eight at a time.
@@ -64,13 +65,47 @@ impl<'a> Look<'a> {
                         h = fold(h ^ u64::from_le_bytes(*chunk));
                     }
                 }
-                let mut last = 0;
-                for &b in chunks.remainder() {
-                    last = last << 8 | u64::from(b);
-                }
+                // The rest is read with bytes that were read before, or some of it twice.
+                let wide = |s: &[u8; 4]| u64::from(u32::from_le_bytes(*s));
+                let last = match (
+                    s.last_chunk::<8>(),
+                    s.first_chunk::<4>(),
+                    s.last_chunk::<4>(),
+                ) {
+                    (Some(last), ..) => u64::from_le_bytes(*last),
+                    (_, Some(first), Some(last)) => wide(first) << 32 | wide(last),
+                    _ => match s {
+                        [] => 0,
+                        [first, .., last] => {
+                            u64::from(*first) << 16 | u64::from(s[1]) << 8 | u64::from(*last)
+                        }
+                        [one] => u64::from(*one),
+                    },
+                };
                 mix(h ^ last)
             }
         }
+    }
+    /// Whether this is B. The texts of most subscripts are too short to be worth a call.
+    #[inline(always)]
+    fn is(self, b: Self) -> bool {
+        let (a, b) = match (self, b) {
+            (Self::Int(a), Self::Int(b)) => return a == b,
+            (Self::Bytes(a), Self::Bytes(b)) if a.len() == b.len() => (a, b),
+            _ => return false,
+        };
+        if a.len() > 16 {
+            return a == b;
+        }
+        if a.len() >= 8 {
+            return a.first_chunk::<8>() == b.first_chunk()
+                && a.last_chunk::<8>() == b.last_chunk();
+        }
+        if a.len() >= 4 {
+            return a.first_chunk::<4>() == b.first_chunk()
+                && a.last_chunk::<4>() == b.last_chunk();
+        }
+        a.iter().zip(b).all(|(a, b)| a == b)
     }
     pub(super) fn key(self) -> Key {
         match self {
@@ -159,7 +194,7 @@ impl Table {
             if at == 0 {
                 return (i, None);
             }
-            if tag == hash && self.entries[at as usize - 1].key.look() == look {
+            if tag == hash && self.entries[at as usize - 1].key.look().is(look) {
                 return (i, Some(at as usize - 1));
             }
             i = (i + 1) & mask;

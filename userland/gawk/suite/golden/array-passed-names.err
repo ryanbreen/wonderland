@@ -1,0 +1,1 @@
+{prog}: cmd. line:1: fatal: attempt to use array `b (from a, from x["p"])' in a scalar context

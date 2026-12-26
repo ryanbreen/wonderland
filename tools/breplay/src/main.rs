@@ -308,6 +308,8 @@ fn shell(program: &str, case: &Case) -> bool {
                 case.id.as_str(),
                 "shell" | "shell-name" | "environment-for-children" | "environment-removed"
                     | "environment-blank" | "environment-default-path" | "environment-copied-path"
+                    | "reader-gone" | "signal-status" | "status-traditional" | "status-posix"
+                    | "lint-files" | "left-open-at-end"
             ),
             "top" => case.id == "inspect-shell",
             "run-parts" => matches!(

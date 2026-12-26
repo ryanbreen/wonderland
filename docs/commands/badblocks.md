@@ -4,7 +4,7 @@
 
 Find the blocks of a disk that do not keep their data.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 13 of its [14 test cases](../../userland/badblocks/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [14 test cases](../../userland/badblocks/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

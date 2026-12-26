@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: BEGIN { print "a" > "x" == 1 }
+{prog}: cmd. line:1:                         ^ syntax error
