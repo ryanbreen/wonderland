@@ -30,3 +30,24 @@ fn promote(stack: &mut [u8], rank: usize) -> u8 {
     }
     byte
 }
+
+/// Where the first four equal bytes in a row end.
+fn fourth(bytes: &[u8]) -> Option<usize> {
+    const WIDE: usize = 32;
+    let same = |four: &[u8]| (four[0] ^ four[1]) | (four[0] ^ four[2]) | (four[0] ^ four[3]) == 0;
+    let mut at = 0;
+    // Whole groups first, without a branch for each byte, so that vectors do it.
+    while let Some(group) = bytes[at..].first_chunk::<{ WIDE + 3 }>() {
+        let mut any = false;
+        for i in 0..WIDE {
+            any |=
+                (group[i] ^ group[i + 1]) | (group[i] ^ group[i + 2]) | (group[i] ^ group[i + 3])
+                    == 0;
+        }
+        if any {
+            break;
+        }
+        at += WIDE;
+    }
+    bytes[at..].windows(4).position(same).map(|i| at + i + 4)
+}
