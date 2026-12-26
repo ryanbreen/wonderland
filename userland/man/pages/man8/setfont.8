@@ -138,7 +138,8 @@ Unicode maps. Debian has its own in /usr/share/consoletrans, from where they loa
 by their path.
 .SH LIMITS
 .IP \(bu 2
-There is no console to load a font into on macOS and FreeBSD.
+macOS has no text console, and FreeBSD's takes other requests, so setfont does
+nothing there.
 .IP \(bu 2
 Breenix's console takes one
 .IR FONT ,

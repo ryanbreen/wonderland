@@ -6242,7 +6242,9 @@ dependencies = [
 name = "setkeycodes"
 version = "0.1.5"
 dependencies = [
+ "bu-diag",
  "bu-keyboard",
+ "bu-opt",
  "bu-sys",
 ]
 

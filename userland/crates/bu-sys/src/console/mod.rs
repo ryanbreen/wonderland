@@ -11,12 +11,12 @@
 //! routing requests, the keyboard mode, and the screen query, and for the
 //! lights, repeat, colour map, screen map, resize, and blanking requests, and
 //! for the keymap, the function strings, and the 8-bit compose table, for
-//! reading the scancode table, and for reading and loading the Unicode map,
-//! though an action's number means another thing on each. The font tables of
-//! GIO_FONTX and PIO_FONTX and the keycodes setkeycodes assigns hold Breenix's
-//! own encodings, so other hosts refuse those as unsupported. Linux's fonts
-//! go through KDFONTOP, which Breenix lacks. macOS has no virtual consoles and
-//! no frame buffer device, so no descriptor there takes any of these requests.
+//! the scancode table, and for reading and loading the Unicode map, though an
+//! action's number means another thing on each. The font tables of GIO_FONTX
+//! and PIO_FONTX hold Breenix's own encoding, so other hosts refuse those as
+//! unsupported. Linux's fonts go through KDFONTOP, which Breenix lacks. macOS
+//! has no virtual consoles and no frame buffer device, so no descriptor there
+//! takes any of these requests.
 
 #[cfg(target_os = "breenix")]
 mod breenix;
@@ -122,7 +122,7 @@ const FBIOGET_VSCREENINFO: u64 = 0x4600;
 const SCREENINFO: usize = 160;
 
 /// Requests whose records hold Breenix's own encodings.
-const BREENIX_TABLES: [u64; 4] = [KDSETKEYCODE, GIO_FONTX, PIO_FONTX, VT_FONTRESET];
+const BREENIX_TABLES: [u64; 3] = [GIO_FONTX, PIO_FONTX, VT_FONTRESET];
 
 /// Requests Breenix's kernel does not serve yet. A VT refuses a request it
 /// does not know with ENOTTY, as any other descriptor does, so a refusal on
@@ -899,6 +899,8 @@ mod tests {
         let e = set_bitmap(&null, &font, 40).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidInput);
         assert_eq!(keycode(&null, 1).unwrap_err().raw_os_error(), enotty);
+        let e = set_keycode(&null, 1, 2).unwrap_err();
+        assert_eq!(e.raw_os_error(), enotty);
         assert_eq!(unicode_map(&null).unwrap_err().raw_os_error(), enotty);
         let e = set_unicode_map(&null, &[[0x41, 1]]).unwrap_err();
         assert_eq!(e.raw_os_error(), enotty);
@@ -921,10 +923,6 @@ mod tests {
     #[test]
     fn breenix_tables_stay_on_breenix() {
         let null = open(Path::new("/dev/null"), Access::ReadWrite, false).unwrap();
-        assert_eq!(
-            set_keycode(&null, 1, 2).unwrap_err().kind(),
-            ErrorKind::Unsupported
-        );
         assert_eq!(font(&null).unwrap_err().kind(), ErrorKind::Unsupported);
         assert_eq!(display().unwrap_err().kind(), ErrorKind::Unsupported);
     }

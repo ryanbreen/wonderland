@@ -108,7 +108,7 @@ Each option is a word of its own. `-fv` is not `-f -v`, and `-om` is not `-o m`.
 
 ## Limits
 
-- There is no console to load a font into on macOS and FreeBSD.
+- macOS has no text console, and FreeBSD's takes other requests, so setfont does nothing there.
 - Breenix's console takes one *FONT*, 8 pixels wide, with 256 or 512 glyphs up to 32 rows high, and has no screen map. So `-d`, `-f`, `-m`, `-om`, `-ou`, `-v`, and the `-N` form are refused there. The fonts breen-8x12 and breen-8x16 are built into setfont, and `--license` shows the terms for them. With no arguments, or with `-R`, it goes back to the console's own typeface, which has no bitmap: `-O` saves a short record for it that setfont reads. Files may not be compressed. In the map of `-u`, each line has a position and the characters for it, and `none` leaves the font without a map. An option that is wrong exits 1.
 
 ## Files
