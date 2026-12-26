@@ -26,6 +26,7 @@ const OPTIONS: &[Entry] = &[
     ("autochdir", "acd", Flag(false)),
     ("autoindent", "ai", Flag(false)),
     ("autoprint", "ap", Flag(true)),
+    ("autoread", "ar", Flag(false)),
     ("autowrite", "aw", Flag(false)),
     ("autowriteall", "awa", Flag(false)),
     ("backup", "bk", Flag(false)),
@@ -185,7 +186,6 @@ const OPTIONS: &[Entry] = &[
 /// is refused. A setting is an option's name, with "no" or with its value.
 const FIXED: &[(&str, &str, &[&str])] = &[
     ("ambiwidth", "ambw", &["=single"]),
-    ("autoread", "ar", &["no"]),
     ("backspace", "bs", &["=indent,eol,start", "=2", "=3"]),
     ("breakindent", "bri", &["no"]),
     ("bufhidden", "bh", &["="]),

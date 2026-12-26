@@ -143,6 +143,17 @@ fn file_text(form: Form, mut part: &[u8]) -> Option<(Vec<u8>, bool)> {
     })
 }
 
+/// Whether each part of a copy is complete.
+pub(crate) fn is_whole(mut data: &[u8]) -> bool {
+    let any = !data.is_empty();
+    while !data.is_empty() {
+        if next(&mut data).is_none() {
+            return false;
+        }
+    }
+    any
+}
+
 /// Make the text out of the parts of a copy, as far as they are complete.
 pub(crate) fn read(mut data: &[u8]) -> io::Result<Kept> {
     let wrong = || io::Error::from(io::ErrorKind::InvalidData);

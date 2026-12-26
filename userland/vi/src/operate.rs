@@ -273,9 +273,11 @@ impl Visual {
                 // Measured: undoing it goes to the second of the lines.
                 self.editor.buffer.return_to(from.row + 1, from.col);
             }
-            self.editor
-                .buffer
-                .edit(from.row - 1, count, vec![indent.into()])?;
+            // Measured: a text without lines gets one when something is typed.
+            if count > 0 {
+                let line = vec![indent.into()];
+                self.editor.buffer.edit(from.row - 1, count, line)?;
+            }
         } else {
             self.editor.buffer.edit(from.row - 1, rows, vec![])?;
             self.pos.row = from.row.min(self.end());
@@ -382,6 +384,9 @@ impl Visual {
     }
 
     fn shift(&mut self, from: Pos, last: usize, right: bool, times: usize) -> Result<()> {
+        if self.editor.buffer.is_empty() {
+            return Ok(());
+        }
         self.set_place(from);
         let text = first(self.line(from.row));
         if let Some(saved) = &mut self.watched {

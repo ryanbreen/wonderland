@@ -509,6 +509,19 @@ fn acknowledge() -> io::Result<()> {
     stdout.flush()
 }
 
+/// Stop until the shell lets the editor go on. Other programs can have changed files then.
+fn stop(vi: &mut Visual, console: &Console) -> io::Result<()> {
+    vi.editor.expect_changes();
+    console.parts()?.suspend()?;
+    let mut said = Vec::new();
+    vi.look_around(&mut said);
+    if !said.is_empty() {
+        let rows = console.parts()?.tty.size().0;
+        vi.print(&said, rows);
+    }
+    Ok(())
+}
+
 fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     let mut previous = Vec::<Vec<u8>>::new();
     let mut ring = false;
@@ -608,7 +621,8 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                 }
                 if key == Some(Key::Byte(26)) && vi.idle() {
                     // Ctrl-Z reaches the editor as a key.
-                    parts.suspend()?;
+                    drop(own);
+                    stop(vi, console)?;
                     continue;
                 }
                 drop(own);
@@ -624,6 +638,15 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     None => vi.give_up(&mut out),
                 }
                 let worked = bu_lines::end_work();
+                let covered = console.parts()?.screen.is_none();
+                if vi.editor.is_unsure() && (!covered || vi.editor.hushed) {
+                    if covered {
+                        let mut parts = console.parts()?;
+                        parts.tty.raw()?;
+                        parts.resume()?;
+                    }
+                    vi.look_around(&mut out);
+                }
                 let mut own = console.parts()?;
                 let parts = &mut *own;
                 if worked && parts.screen.is_some() {
@@ -666,7 +689,19 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                         io::stdout().write_all(&left)?;
                     }
                     io::stdout().write_all(b"\n")?;
-                    parts.tty.raw()?;
+                    if vi.editor.is_unsure() {
+                        // The question comes below what the command wrote.
+                        drop(own);
+                        let mut said = Vec::new();
+                        vi.look_around(&mut said);
+                        for line in said.split_inclusive(|&b| b == b'\n') {
+                            io::stdout().write_all(line.trim_ascii_end())?;
+                            io::stdout().write_all(b"\r\n")?;
+                        }
+                        console.parts()?.tty.raw()?;
+                    } else {
+                        parts.tty.raw()?;
+                    }
                     acknowledge()?;
                 }
             }
@@ -693,7 +728,10 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     active.invalidate();
                 }
             }
-            Input::Suspend => parts.suspend()?,
+            Input::Suspend => {
+                drop(own);
+                stop(vi, console)?;
+            }
             Input::Eof => return Err(io::Error::other("terminal input closed")),
         }
     }

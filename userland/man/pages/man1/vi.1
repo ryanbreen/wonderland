@@ -374,9 +374,9 @@ the text between blanks, the file's name, and the line at the cursor. These keys
 .B :w, :w!, :w FILE, :w >>FILE, :w !COMMAND, :sav FILE, :up, :wq, :x, ZZ
 Save, also over a read-only file, to another file, at the end of one that exists, or as the input of a command, save under
 a new name, save if something changed, and save and leave. A command's input is not a saved file. Without ! a text
-replaces a file only if all of it was read from that file or saved there, and the file has not changed since. So
-only :w! writes it after another program changed it, after :f with a name that exists, and after :w >> or a
-part of the text went there.
+replaces a file only if all of it was read from that file or saved there. So only :w! writes it after :f with a name
+that exists, and after :w >> or a part of the text went there. Where another program has changed the file, each of these
+asks first, also with !: y writes over what it did, and n saves nothing.
 .TP
 .B :q, :q!, :qa, ZQ
 Leave, and leave without saving.
@@ -387,7 +387,14 @@ Leave without saving with status 1, or N, so that the program that started vi, s
 .B :e FILE, :e!, :e #, :r FILE, :r !COMMAND
 Edit another file, read this one again, go back to the last file, and read a file or the output of a
 command into the text. \fBu\fR takes back :e!, in a text of up to 10000 lines.
-.br
+.TP
+.B :checktime, :N checktime
+Look whether another program has changed, removed, or replaced a file, or that of buffer N. vi does so by itself after
+:! and :sh, when it goes on after Ctrl-Z, and when a buffer that was hidden is shown. It asks what to do about a file that changed:
+\fBo\fR or Enter keeps the text here, \fBl\fR reads the file again, which \fBu\fR takes back, and \fBa\fR does so
+with the settings that a new file gets. With the option \fBautoread\fR a text without changes is read again without a question.
+.TP
+.B File names
 Names can have the patterns \fB*\fR, \fB?\fR, \fB[abc]\fR, and \fB**\fR, and \fB%\fR and \fB#\fR with changes such as \fB%:h\fR, which
 .BR ex (1)
 describes under FILE NAMES.
@@ -681,7 +688,7 @@ undone and no text is kept for it.
 .IP \(bu 2
 \fBundoreload\fR (ur) is the number of lines up to which :e of the same file can be undone, or \fB\-1\fR for any number.
 .SS Files and commands
-\fBautoprint\fR (ap), \fBbelloff\fR (bo), \fBbinary\fR (bin), \fBbomb\fR, \fBbuflisted\fR (bl), \fBdirectory\fR (dir), \fBendofline\fR (eol),
+\fBautoprint\fR (ap), \fBautoread\fR (ar), \fBbelloff\fR (bo), \fBbinary\fR (bin), \fBbomb\fR, \fBbuflisted\fR (bl), \fBdirectory\fR (dir), \fBendofline\fR (eol),
 \fBerrorbells\fR (eb), \fBexrc\fR, \fBfileencoding\fR (fenc), \fBfileencodings\fR (fencs), \fBfileformat\fR (ff), \fBfileformats\fR (ffs),
 \fBfixendofline\fR (fixeol), \fBmodifiable\fR (ma), without which no text changes, \fBwrite\fR, without which no file is written, \fBhistory\fR
 (hi), which is how many command lines and searches are kept, \fBkeywordprg\fR (kp), \fBmesg\fR, \fBpath\fR (pa), whose folders can have \fB*\fR for
@@ -689,7 +696,7 @@ any folder in one and \fB**\fR for all folders below it, 30 deep or as deep as a
 \fBredraw\fR, \fBremap\fR, \fBshell\fR (sh), \fBslowopen\fR (slow), \fBswapfile\fR (swf), \fBswapsync\fR (sws), \fBtaglength\fR (tl), \fBtags\fR (tag), \fBterm\fR,
 \fBterse\fR, \fBupdatecount\fR (uc), \fBupdatetime\fR (ut), \fBwarn\fR, and \fBwriteany\fR (wa)
 .SS Settings that change nothing
-A setting that vi always has can be named and changes nothing: \fBnoautoread\fR, \fBbackspace=2\fR or \fBindent,eol,start\fR,
+A setting that vi always has can be named and changes nothing: \fBbackspace=2\fR or \fBindent,eol,start\fR,
 \fBnobreakindent\fR, \fBcmdheight=1\fR, \fBnocompatible\fR, \fBnocopyindent\fR, \fBencoding=utf-8\fR, \fBnomodeline\fR, \fBmouse=\fR, \fBselection=inclusive\fR,
 \fBnospell\fR, \fBnoundofile\fR, \fBviminfo=\fR, \fBvirtualedit=\fR, \fBwinminheight=1\fR, and \fBwinminwidth=1\fR, and others of this kind, which
 \fB:set OPTION?\fR shows. Any other value for these is refused. \fBlazyredraw\fR, \fBttyfast\fR, and \fBwritebackup\fR can have any
@@ -778,8 +785,6 @@ errors; :diffthis and all others that compare texts; :redir; :mksession, :mkview
 :argglobal; :lcd and :tcd; :ball and :sball; :startinsert, :goto, :sleep, and :terminal; the l of :sort; and others that are
 named less often.
 .IP \(bu 2
-Where another program has changed the file, :w and :x give an error, and Vim asks whether to write it. :w! does.
-.IP \(bu 2
 There are no folds and no mouse: the commands with z that fold are refused. So are the keys after Ctrl-W that are not named
 above. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
 .IP \(bu 2
@@ -825,7 +830,7 @@ for %, however many lines it has.
 .IP \(bu 2
 A mapping takes no <script>, and one that maps to itself stops after 32 steps.
 .IP \(bu 2
-These options of Vim are not here, and each says so: autoread, breakindent, cmdheight other than 1, comments, commentstring, copyindent, define,
+These options of Vim are not here, and each says so: breakindent, cmdheight other than 1, comments, commentstring, copyindent, define,
 errorformat, fillchars, formatoptions, grepprg, helpheight, include, iskeyword, makeprg, modeline, mouse, preserveindent, previewheight,
 secure, selection other than inclusive, sessionoptions, spell and what belongs to it, suffixesadd, switchbuf, undodir, undofile,
 viewoptions, viminfo, virtualedit, and others that are named less often. So are those for folds, for colors, among them background,

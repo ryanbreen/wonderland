@@ -586,7 +586,7 @@ impl Editor {
     }
 
     /// A file's name as messages quote it.
-    fn quoted(name: &[u8]) -> String {
+    pub(crate) fn quoted(name: &[u8]) -> String {
         let name = without_controls(name);
         format!("\"{}\"", String::from_utf8_lossy(&name))
     }

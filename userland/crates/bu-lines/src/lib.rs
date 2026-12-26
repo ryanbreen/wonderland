@@ -27,6 +27,7 @@ mod messages;
 mod more;
 mod names;
 mod openers;
+mod outside;
 pub mod pattern;
 mod recovery;
 mod replace;
@@ -255,6 +256,12 @@ pub struct Editor {
     read_only: Option<u64>,
     /// Whether the text can replace the file of its name.
     disk: files::Disk,
+    /// What the user was told about that file, and whether something ran that can have changed
+    /// it or another one that is open.
+    known: outside::Known,
+    unsure: bool,
+    /// The last write did not happen, because the user said so.
+    declined: bool,
     /// The text is read-only only because an undo brought back one that lacks some of its file.
     held_back: bool,
     /// What a command says about the form of the file that it reads or writes.

@@ -7,7 +7,7 @@ use super::{
     file,
     format::{strip_crlf, Forced, Form},
     names::{Pattern, Rules},
-    seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, UNOPENED, UNREADABLE, WRITE,
+    seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, REFUSED, UNOPENED, UNREADABLE, WRITE,
 };
 use std::{
     ffi::OsStr,
@@ -257,8 +257,9 @@ impl Editor {
             if self.buffer.modified() && self.writes_first() {
                 self.save(out)?;
             }
+            let command = self.ex_shell(cmd)?;
             out.flush().map_err(|_| WRITE)?;
-            return self.ex_shell(cmd);
+            return Ok(command);
         }
         if self.options.restricted {
             return Err("Shell access restricted");
@@ -332,6 +333,7 @@ impl Editor {
     // Pass filenames through the environment even for quoted placeholders
     // and repeated commands. No byte of a pathname enters the script.
     fn ex_shell(&mut self, cmd: &[u8]) -> Result<Command> {
+        self.expect_changes();
         let mut script = Vec::new();
         // Measured: the last command has the names that it had when it ran.
         let mut names = match cmd.contains(&b'!') {
@@ -461,6 +463,10 @@ impl Editor {
             out.write_all(&data).map_err(|_| WRITE)?;
             return Err(FILTER_FAILED);
         }
+        if self.buffer.is_empty() && self.options.ex && matches!(&data[..], b"" | b"\n") {
+            // Measured: a text without lines stays one.
+            return Ok(());
+        }
         self.rework(lo, hi, buffer::split(&data).collect());
         self.buffer.focus(lo);
         Ok(())
@@ -483,7 +489,7 @@ impl Editor {
             return Ok(());
         }
         let warn = self.options.ex && !self.options.script && self.flag("warn");
-        if warn && self.buffer.modified() && !self.writes_first() {
+        if warn && self.any_modified() && !self.writes_first() {
             writeln!(out, "[No write since last change]").map_err(|_| WRITE)?;
         }
         let status = self
@@ -507,7 +513,7 @@ impl Editor {
     }
     /// What a file gets of the text, which has its last line or not. Fails, and says where,
     /// if the encoding lacks one of the characters. Vim writes another one there.
-    fn in_form(&self, form: Form, mut text: Vec<u8>, last: bool) -> Result<Vec<u8>> {
+    pub(crate) fn in_form(&self, form: Form, mut text: Vec<u8>, last: bool) -> Result<Vec<u8>> {
         if form.open && last && text.ends_with(b"\n") {
             text.pop();
         }
@@ -649,6 +655,7 @@ impl Editor {
             !self.options.ex && !data.is_empty() && !data.ends_with(b"\n"),
         );
         self.disk = Disk::Unread;
+        self.known = Default::default();
         if self.options.ex {
             self.buffer.form = form;
             self.buffer.keep_form();
@@ -802,6 +809,35 @@ impl Editor {
         let closes = |at: usize| text[at + 1..].iter().skip(1).any(|&b| b == b']');
         pattern.wild.retain(|&at| text[at] != b'[' || closes(at));
         Ok(pattern)
+    }
+    fn asks_to_write_over(&self) -> bool {
+        self.ask && self.asker.is_some()
+    }
+    /// Ask whether to write to a file that another program changed. Measured: ! does not
+    /// say so before the question, and after a no the command has not failed.
+    fn write_over(&mut self, name: &[u8], out: &mut dyn Write) -> Result<()> {
+        const WARNING: &str = "WARNING: The file has been changed since reading it!!!\n";
+        const QUESTION: &str = "Do you really want to write to it (y/n)?";
+        let Some(asker) = self.asker.clone().filter(|_| self.ask) else {
+            return Ok(());
+        };
+        let mut text = Vec::new();
+        if !self.hushing {
+            text.extend([Self::quoted(name).as_bytes(), b"\n"].concat());
+        }
+        text.extend_from_slice(WARNING.as_bytes());
+        self.asked += 1;
+        let (agreed, others) = asker.agree(&text, QUESTION);
+        text.extend_from_slice(others.as_bytes());
+        if !agreed {
+            text.extend([QUESTION.as_bytes(), b"n\n"].concat());
+            self.declined = true;
+        }
+        out.write_all(&text).map_err(|_| WRITE)?;
+        match agreed {
+            true => Ok(()),
+            false => Err(REFUSED),
+        }
     }
     pub(crate) fn file_command(
         &mut self,
@@ -976,7 +1012,9 @@ impl Editor {
                             true => self.disk.refusal(Disk::now(&name)),
                             false => Some(EXISTS),
                         };
-                        let refusal = refusal.filter(|_| !self.flag("writeany"));
+                        // Where somebody can be asked, that comes next.
+                        let asks = refusal == Some(CHANGED) && self.asks_to_write_over();
+                        let refusal = refusal.filter(|_| !asks && !self.flag("writeany"));
                         let question = [b"Overwrite existing file \"", &name[..], b"\"?"].concat();
                         let asked =
                             refusal == Some(EXISTS) && self.asks_whether(&question, false)?;
@@ -988,6 +1026,11 @@ impl Editor {
                             return Err("Partial write requires !");
                         }
                     }
+                }
+                let now = Disk::now(&name);
+                let another = self.options.ex && !pipe && current && now != Disk::Missing;
+                if another && self.disk.refusal(now) == Some(CHANGED) {
+                    self.write_over(&name, out)?;
                 }
                 // Another way to say the name leads to the same file.
                 let refused = self.disk == Disk::Refused && path.is_file() && {
@@ -1106,6 +1149,7 @@ impl Editor {
                         // What it holds is still not in the text.
                     } else if full && !adds && (adopts || current) {
                         self.disk = Disk::now(&name);
+                        self.known = Default::default();
                         self.is_in_file(&name, form);
                         if force && current && !self.compatible {
                             self.options.readonly = false;

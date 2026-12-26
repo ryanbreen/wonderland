@@ -482,17 +482,21 @@ impl Editor {
         let caller = std::mem::replace(&mut self.caller, waiting.caller);
         let result = match self.step(waiting.step, out) {
             Err(error) if self.caller.is_some() || !self.sources.is_empty() => {
-                self.checkpoint()?;
-                if self.sources.is_empty() && !std::mem::replace(&mut self.headed, true) {
-                    let head = b"Error detected while processing command line:\n";
-                    out.write_all(head).map_err(|_| WRITE)?;
-                }
-                self.report(error, out).map(|()| false)
+                self.report_there(error, out).map(|()| false)
             }
             result => result.map(|()| true),
         };
         (self.sources, self.caller) = (sources, caller);
         result
+    }
+    /// Say what is wrong at the place that a step came from.
+    fn report_there(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
+        self.checkpoint()?;
+        if self.sources.is_empty() && !std::mem::replace(&mut self.headed, true) {
+            let head = b"Error detected while processing command line:\n";
+            out.write_all(head).map_err(|_| WRITE)?;
+        }
+        self.report(error, out)
     }
     fn step(&mut self, step: Later, out: &mut dyn Write) -> Result<()> {
         // Only a screen keeps commands waiting, and there keys are the answers.
@@ -1494,7 +1498,12 @@ impl Editor {
                     true => first_command(&mut s)?,
                     false => None,
                 };
-                self.file_command(cmd, range, s, force, out)?;
+                let written = self.file_command(cmd, range, s, force, out);
+                if std::mem::take(&mut self.declined) && cmd != b'X' {
+                    // Measured: the commands after it on the line run all the same.
+                    return Ok(());
+                }
+                written?;
                 self.run_first(first, input, out)?;
                 if cmd == b'X' {
                     // Measured: wq does not leave text that its file does not have, in ed
@@ -1540,6 +1549,7 @@ impl Editor {
                 writeln!(out, "Wonderland ex {}", self.options.version).map_err(|_| WRITE)?
             }
             b'H' if ex => {
+                self.expect_changes();
                 out.flush().map_err(|_| WRITE)?;
                 std::process::Command::new(OsStr::from_bytes(self.value("shell")))
                     .status()
@@ -1549,6 +1559,7 @@ impl Editor {
                 if self.flag("autowrite") && self.buffer.modified() && !force {
                     self.file_command(b'w', None, b"", false, out)?;
                 }
+                self.expect_changes();
                 out.flush().map_err(|_| WRITE)?;
                 bu_sys::process::kill(std::process::id() as i32, bu_sys::signal::SIGSTOP)
                     .map_err(|_| "Cannot suspend")?;

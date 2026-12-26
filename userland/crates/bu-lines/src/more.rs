@@ -87,6 +87,8 @@ pub(crate) enum More {
         split: bool,
     },
     Set(Scope),
+    /// Look whether other programs changed the files that are open.
+    CheckTime,
     Let,
     Messages,
     /// Run a command without what it says, or with ! without its errors too.
@@ -156,6 +158,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("view", 3, More::View),
     ("setlocal", 4, More::Set(Scope::Local)),
     ("setglobal", 4, More::Set(Scope::Global)),
+    ("checktime", 6, More::CheckTime),
     ("update", 2, More::Update),
     ("saveas", 3, More::SaveAs),
     ("enew", 3, More::New),
@@ -539,7 +542,9 @@ impl More {
     /// What the numbers in front of the command are, if they are not those of lines.
     fn unit(self) -> Option<Unit> {
         match self {
-            More::Buffer | More::DeleteBuffer(_) | More::SplitBuffer => Some(Unit::Buffer),
+            More::Buffer | More::DeleteBuffer(_) | More::SplitBuffer | More::CheckTime => {
+                Some(Unit::Buffer)
+            }
             More::Each(List::Buffers) => Some(Unit::Buffer),
             More::Each(List::Arguments) | More::Arguments(_) => Some(Unit::Argument),
             More::EachWindow | More::Close | More::Hide | More::Only => Some(Unit::Window),
@@ -1189,6 +1194,13 @@ impl Editor {
                 return self.run_first(first, input, out);
             }
             More::Set(scope) => return self.set_options(scope, args, out),
+            More::CheckTime => {
+                let only = match (range, args) {
+                    (None, b"") => None,
+                    _ => Some(self.wanted_buffer(range.map(|r| r.1), args)?),
+                };
+                return self.look_at_files(only, out);
+            }
             More::Previous => {
                 let back = number(&mut &args[..])?.or(range.map(|r| r.1)).unwrap_or(1);
                 let to = self

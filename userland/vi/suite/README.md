@@ -25,7 +25,7 @@ it draws the screen. The copy goes to the disk after `updatecount` keys, and whe
 typed for `updatetime`. It has all of the text, or for a file over 1 MiB the name, the size, and
 the time of the file and what is another in the text, so that a change takes no longer in a long
 file. When the changes take much more room than a new copy, vi writes one under a name that ends in
-`.new`, which `-r` does not read, and gives it the name of the old one once it is whole and on the
+`.new`, which `-r` reads only if all of it is there, and gives it the name of the old one once it is whole and on the
 disk. vi writes a copy of all of the text on `:preserve`, on a signal that ends it, and before it
 writes over the file that a copy needs, and removes the copy when it leaves normally.
 [`journal.rs`](../../crates/bu-lines/src/journal.rs) describes the format.

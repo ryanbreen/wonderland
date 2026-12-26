@@ -29,7 +29,7 @@ const FORM: &[u8] = b"Wonderland ex recovery 3\n";
 const LETTER: &[u8] = b"Wonderland ex recovery 2\n";
 const EARLIER: [&[u8]; 2] = [b"Wonderland ex recovery 1\n", b"Breenix ex recovery 1\n"];
 pub(crate) const PREFIX: &str = ".bu-ex-";
-/// The end of the name that a copy has until it is complete. Nobody reads one with it.
+/// The end of the name that a copy has until it is complete.
 const UNFINISHED: &str = ".new";
 
 pub(crate) fn same(a: &Metadata, b: &Metadata) -> bool {
@@ -242,6 +242,15 @@ fn read_record(path: &Path) -> io::Result<Record> {
 }
 
 impl Record {
+    /// Whether nothing of the copy is missing. A system that stopped can leave one that has
+    /// its size and not all of its text.
+    fn is_whole(mut self) -> bool {
+        if self.kind != journal::MAGIC {
+            return self.text().is_ok();
+        }
+        let mut data = Vec::new();
+        self.reader.read_to_end(&mut data).is_ok() && journal::is_whole(&data)
+    }
     /// The text, and the form of the file if the copy says it.
     pub(crate) fn text(mut self) -> io::Result<(Kept, bool)> {
         let mut data = Vec::new();
@@ -638,7 +647,9 @@ impl Editor {
             if !file.as_bytes().starts_with(PREFIX.as_bytes()) {
                 return None;
             }
-            if file.as_bytes().ends_with(UNFINISHED.as_bytes()) {
+            // An editor that was killed left it, or a user gave a complete copy this name.
+            let unfinished = file.as_bytes().ends_with(UNFINISHED.as_bytes());
+            if unfinished && !read_record(&path).is_ok_and(Record::is_whole) {
                 clear_unfinished(&path);
                 return None;
             }

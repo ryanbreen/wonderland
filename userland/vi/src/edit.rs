@@ -1829,6 +1829,24 @@ impl Visual {
         result
     }
 
+    /// Ask about files that other programs changed, after a command that they could have done
+    /// it in.
+    pub(crate) fn look_around(&mut self, out: &mut dyn io::Write) {
+        self.locate();
+        self.editor.loaded = false;
+        let old = (self.editor.buffer.current(), self.editor.buffer.revision());
+        if let Err(error) = self.run_command(|editor| editor.look_around(out)) {
+            self.fail(error);
+        }
+        let note = self.editor.take_note();
+        if !note.is_empty() {
+            self.say(note);
+        }
+        if self.editor.loaded {
+            self.arrive(old);
+        }
+    }
+
     /// Put the cursor where a command line left it.
     pub(crate) fn arrive(&mut self, old: (usize, u64)) {
         if std::mem::take(&mut self.editor.loaded) {

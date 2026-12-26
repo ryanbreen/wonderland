@@ -8,6 +8,7 @@ use super::{
     maps::{Side, TabCommand, WindowCommand},
     names,
     openers::Answer,
+    outside::Known,
     recovery, seen,
     settings::Local,
     Buffer, Editor, Input, Result, TagStack, MODIFIED, WRITE,
@@ -109,6 +110,7 @@ pub(crate) struct Other {
     /// The window that had it is another one, or gone, so that :ls does not know its line.
     apart: bool,
     disk: Disk,
+    pub known: Known,
     pub(crate) recovery: recovery::Recovery,
     local: Local,
 }
@@ -124,6 +126,7 @@ impl Other {
             place: None,
             apart: false,
             disk: Disk::Unread,
+            known: Known::default(),
             recovery: Default::default(),
             local,
         }
@@ -504,6 +507,8 @@ impl Editor {
             self.make_room(number, name, keep);
             self.follow_folder();
             self.loaded = true;
+            // Measured: Vim looks whether the file is another one when it is entered.
+            self.unsure = self.ask;
             // Another window that shows the file has its own place there.
             match self.place.filter(|_| !self.elsewhere.contains(&number)) {
                 Some(place) => self.return_to(place, back),
@@ -696,6 +701,7 @@ impl Editor {
             place,
             apart: false,
             disk: std::mem::take(&mut self.disk),
+            known: std::mem::take(&mut self.known),
             recovery: match keep {
                 true => std::mem::take(&mut self.recovery),
                 false => {
@@ -714,6 +720,7 @@ impl Editor {
         self.unlisted = !next.listed;
         self.name = next.name;
         self.disk = next.disk;
+        self.known = next.known;
         self.recovery = next.recovery;
         self.place = next.place;
         self.left = next.left;

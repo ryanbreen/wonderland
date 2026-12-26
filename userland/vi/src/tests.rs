@@ -481,7 +481,10 @@ fn a_command_for_each_file_waits_for_the_answers() {
 struct Always(bu_lines::Answer);
 
 impl bu_lines::Asks for Always {
-    fn agree(&self, _: &str) -> (bool, String) {
+    fn warn(&self, _: &[u8], _: &str, _: &[u8]) -> (Option<u8>, bool) {
+        (None, false)
+    }
+    fn agree(&self, _: &[u8], _: &str) -> (bool, String) {
         (false, String::new())
     }
     fn ask(&self, _: &[u8], _: &bu_lines::Opener) -> bu_lines::Answer {

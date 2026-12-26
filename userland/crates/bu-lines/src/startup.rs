@@ -315,17 +315,34 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let mut joined = !self.compatible;
-        let mut lines = logical_lines(text, first, joined);
-        let mut at = 0;
-        // Whether a command said something. How many lines came or went is only said first.
-        let mut told = false;
         let out = &mut Output {
             kept: String::new(),
             out,
         };
         self.sources.push((name.to_vec(), 0));
-        let mut rest_from = None;
+        let result = self.run_from(name, text, first, wrong, input, out);
+        // However it ended, what comes next is not in this file.
+        self.sources.pop();
+        if let Some(next) = result? {
+            self.wait(Later::Script(name.to_vec(), text.to_vec(), next));
+        }
+        out.release()
+    }
+    /// The same inside the file. Returns the line where it goes on after an answer.
+    fn run_from(
+        &mut self,
+        name: &[u8],
+        text: &[u8],
+        first: usize,
+        wrong: &mut Vec<Vec<u8>>,
+        input: &mut Input<'_>,
+        out: &mut Output<'_>,
+    ) -> Result<Option<usize>> {
+        let mut joined = !self.compatible;
+        let mut lines = logical_lines(text, first, joined);
+        let mut at = 0;
+        // Whether a command said something. How many lines came or went is only said first.
+        let mut told = false;
         while at < lines.len() && !self.done() {
             if joined == self.compatible {
                 // :set nocompatible counts from the next line on.
@@ -384,15 +401,10 @@ impl Editor {
             }
             at += count;
             if self.waits() {
-                rest_from = lines.get(at).map(|(next, _)| *next);
-                break;
+                return Ok(lines.get(at).map(|(next, _)| *next));
             }
         }
-        self.sources.pop();
-        if let Some(next) = rest_from {
-            self.wait(Later::Script(name.to_vec(), text.to_vec(), next));
-        }
-        out.release()
+        Ok(None)
     }
 
     /// Say what is wrong with a command that others come after, and where it is in a file
