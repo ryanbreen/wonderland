@@ -15,6 +15,7 @@ pub(super) fn parent(path: &Path) -> &Path {
 #[derive(Default)]
 struct Traversal {
     failed: Cell<bool>,
+    stop: Option<fn() -> bool>,
     /// What the event that comes next is about.
     seen: RefCell<Option<Metadata>>,
 }
@@ -22,10 +23,16 @@ impl Traversal {
     fn seen(&self) -> Metadata {
         self.seen.take().expect("an event follows a stat")
     }
+    fn stopped(&self) -> bool {
+        self.stop.is_some_and(|stop| stop())
+    }
+    fn over(&self) -> bool {
+        self.failed.get() || self.stopped()
+    }
 }
 impl FileSystem for Traversal {
     fn stat(&self, path: &Path, follow: bool) -> io::Result<Node> {
-        if self.failed.get() {
+        if self.over() {
             return Err(io::ErrorKind::Interrupted.into());
         }
         let m = match follow {
@@ -42,7 +49,7 @@ impl FileSystem for Traversal {
         Ok(node)
     }
     fn children(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
-        if self.failed.get() {
+        if self.over() {
             return Ok(Vec::new());
         }
         let place = Place {
@@ -74,7 +81,7 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 /// Rename unless there is something at `to`.
-fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+pub(super) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     match bu_sys::server::rename_exclusive(from, to) {
         // Not every file system can do this in one step, so look once more there.
         Err(e) if attributes::unsupported(&e) || e.kind() == io::ErrorKind::InvalidInput => {
@@ -176,7 +183,10 @@ impl Engine {
         // What this copy has created. It can lie inside the source.
         let mut created = HashSet::new();
         let mut inside = false;
-        let traversal = Traversal::default();
+        let traversal = Traversal {
+            stop: self.options.stop,
+            ..Traversal::default()
+        };
         let mut failure = None;
         let mut diagnostics = String::new();
         let options = bu_walk::Options {
@@ -285,7 +295,7 @@ impl Engine {
                         None => {
                             let made = self.create_directory(path, &out, &m).or_else(|e| {
                                 if let Some(saved) = &backup {
-                                    self.at(saved).rename(&self.at(&out))?
+                                    self.put_back(saved, &out, &e)?
                                 }
                                 Err(self.cannot_create(path, &out, &m, e))
                             })?;
@@ -348,6 +358,11 @@ impl Engine {
                 return;
             }
             let entering = matches!(event, Ok(Event::Enter));
+            if !matches!(event, Ok(Event::Leave)) && traversal.stopped() {
+                // Only the directories that are open get what they still need.
+                traversal.failed.set(entering);
+                return;
+            }
             if let Err(e) = visit(path, event) {
                 traversal.failed.set(staging || entering);
                 let e = failed(e, || bu_quote::diagnostic(path));
@@ -417,7 +432,19 @@ impl Engine {
         } else {
             copier.leaf(src, &payload, m, None, first, None)
         };
-        let published = copied.and_then(|()| rename(&payload, dst).map_err(moved));
+        let published = copied.and_then(|()| {
+            rename(&payload, dst).map_err(|e| {
+                // What was said of each file in a directory is no longer so.
+                let told = copier.options.report.and(self.options.warn);
+                if let Some(warn) = told.filter(|_| e.kind() == io::ErrorKind::AlreadyExists) {
+                    let to = self.shown(dst);
+                    warn(&format!(
+                        "another program made {to} during the move, so the copy reported here is removed"
+                    ))
+                }
+                moved(e)
+            })
+        });
         self.links = copier.links;
         // Rebase the names recorded during traversal only after publication.
         // A later operand may be another name for a file in this tree.

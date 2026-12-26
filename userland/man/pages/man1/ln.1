@@ -20,7 +20,8 @@ are refused unless -d or -F requests an attempt.
 Replace an entry, ask first or treat a destination link to a directory as
 a link to replace.
 .BR rm (1)
-says which answers are a yes. The last of -f and -i counts.
+says which answers are a yes. The last of -f and -i counts. With -f, a hard link that the same
+command just made is not replaced, unless numbered backups save it.
 .TP
 .B \-t DIR, \-T
 Use DIR as the destination directory or treat DEST as the exact output
@@ -32,6 +33,15 @@ CONTROL keeps the kind that an earlier one chose. Set the simple suffix with -S.
 .TP
 .B \-v, \-\-verbose
 Report each completed operation.
+.SH LIMITS
+A symbolic link that would replace itself, as with ln -sf l . where l is one, is refused. The
+original replaces it with a link to its own name, and what it led to is lost.
+.PP
+An unknown CONTROL is an error before any link is made. The original makes the link first where DEST
+does not exist, and then fails.
+.PP
+With -b, a second source of the same name moves the new link of the first over the backup of
+the old file, as in the original. Numbered backups keep all of them.
 .SH EXAMPLE
 Make a symbolic link with a relative path.
 .EX

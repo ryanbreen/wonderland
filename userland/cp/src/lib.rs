@@ -6,6 +6,7 @@ use bu_copy::{
 };
 use bu_diag::{file_error, Diagnostics};
 use bu_opt::{Arg, Spec};
+use bu_sys::signal;
 use std::io::BufRead;
 use std::{
     fs,
@@ -347,13 +348,16 @@ pub fn run_with_args(
     end_without_reader();
     REPORTS.take().finish(&Diagnostics(name), status)
 }
+fn has_lost_reader() -> bool {
+    REPORTS.with_borrow(bu_diag::Reports::has_lost_reader)
+}
 /// End as a program does that writes to a pipe that nobody reads. With -v that waits until
-/// no file is half done.
+/// no file is half done, and no directory.
 fn end_without_reader() {
-    if REPORTS.with_borrow(bu_diag::Reports::has_lost_reader) {
-        // A caller that ignores the signal gets an error at the end instead.
+    if has_lost_reader() {
+        // A caller that ignores the signal gets all of the copy, and an error at the end.
         let _ = bu_sys::default_sigpipe();
-        let _ = bu_sys::process::kill(std::process::id() as i32, bu_sys::signal::SIGPIPE);
+        let _ = bu_sys::process::kill(std::process::id() as i32, signal::SIGPIPE);
     }
 }
 fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -460,10 +464,14 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     "symbolic-link" => Operation::SymbolicLink,
                     _ => Operation::AttributesOnly,
                 };
-                if opts.operation != Operation::Copy && opts.operation != op {
+                let link = |op| matches!(op, Operation::HardLink | Operation::SymbolicLink);
+                if link(op) && link(opts.operation) && opts.operation != op {
                     return d.usage("cannot make both hard and symbolic links", 1);
                 }
-                opts.operation = op;
+                // A link has no contents that --attributes-only could leave out.
+                if !link(opts.operation) {
+                    opts.operation = op;
+                }
             }
             "strip-trailing-slashes" => strip = true,
             "sparse" => {
@@ -549,11 +557,15 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         }
     }
     if verbose {
-        if let Err(e) = bu_sys::ignore_sigpipe() {
+        let mut now = signal::Sigaction::default();
+        let known = signal::sigaction(signal::SIGPIPE, None, Some(&mut now));
+        if let Err(e) = known.and_then(|()| bu_sys::ignore_sigpipe()) {
             return d.error(e, 1);
         }
+        if now.handler != signal::SIG_IGN {
+            opts.stop = Some(has_lost_reader);
+        }
         opts.report = Some(report);
-        opts.pause = Some(end_without_reader);
     }
     if opts.clone && opts.sparse != Sparse::Auto {
         return d.usage("--reflink can be used only with --sparse=auto", 1);
@@ -721,6 +733,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         }
     }
     for f in files {
+        end_without_reader();
         let stripped: PathBuf;
         let src = if strip {
             stripped = Path::new(f).iter().collect();

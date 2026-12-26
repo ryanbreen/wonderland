@@ -154,6 +154,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         Err(e) => return diag.usage(e, 1),
     };
     let mut reports = bu_diag::Reports::default();
+    // With -f, a hard link of this command does not give way to the next one, which would lose
+    // it without a word. Symbolic links, a question, and numbered backups are not held to that.
+    let keeps = replace
+        && !symbolic
+        && replacing.overwrite() == Overwrite::Replace
+        && !matches!(backups, Backup::Numbered);
+    let mut made = HashSet::new();
     let mut status = ExitCode::SUCCESS;
     for arg in files {
         let src = Path::new(arg);
@@ -167,6 +174,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let mut saved = None;
         let mut same = false;
         let mut in_the_way = false;
+        let mut just_made = false;
         let result = (|| -> io::Result<bool> {
             if relative {
                 source = realpath::relative(&realpath::missing(parent)?, &realpath::missing(src)?)
@@ -188,6 +196,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     if e.kind() == io::ErrorKind::AlreadyExists
                         && (replace || !matches!(backups, Backup::None)) => {}
                 other => return other.map(|_| true),
+            }
+            if keeps && place(&dst).is_some_and(|place| made.contains(&place)) {
+                just_made = true;
+                return Ok(false);
             }
             let old = dst.symlink_metadata()?;
             if old.is_dir() {
@@ -246,9 +258,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         if same {
             status = diag.error(format!("{} and {} are the same file", q(src), q(&dst)), 1)
         }
+        if just_made {
+            let (to, from) = (q(&dst), q(src));
+            let text = format!("will not overwrite just-created {to} with {from}");
+            status = diag.error(text, 1)
+        }
         if in_the_way {
             let name = bu_diag::input_name(dst.as_os_str());
             status = diag.error(format!("{name}: cannot overwrite directory"), 1)
+        }
+        if keeps && matches!(result, Ok(true)) {
+            made.extend(place(&dst))
         }
         match result {
             Ok(true) if verbose => {
@@ -297,7 +317,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     reports.finish(&diag, status)
 }
 use bu_copy::{Backup, Overwrite, Replacing};
-use std::{fs, io, os::unix::fs::MetadataExt, path::Path};
+use std::{collections::HashSet, ffi::OsString, fs, io, os::unix::fs::MetadataExt, path::Path};
 fn q(p: &Path) -> String {
     bu_quote::diagnostic(p)
 }
@@ -306,11 +326,13 @@ fn parent_dir(path: &Path) -> &Path {
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
 }
+/// The directory of an entry and its name there, however its path is spelled.
+fn place(path: &Path) -> Option<(u64, u64, OsString)> {
+    let parent = parent_dir(path).metadata().ok()?;
+    Some((parent.dev(), parent.ino(), path.file_name()?.to_owned()))
+}
 /// Whether two spellings name one directory entry. Other links to the same
 /// inode are separate entries, which can be replaced without losing the file.
 fn same_entry(a: &Path, b: &Path) -> bool {
-    let parent = |p| parent_dir(p).metadata().map(|m| (m.dev(), m.ino()));
-    a.file_name().is_some()
-        && a.file_name() == b.file_name()
-        && matches!((parent(a), parent(b)), (Ok(a), Ok(b)) if a == b)
+    a.file_name() == b.file_name() && place(a).is_some_and(|a| place(b) == Some(a))
 }

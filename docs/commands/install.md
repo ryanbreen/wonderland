@@ -55,7 +55,7 @@ Install a file with mode 755 unless another mode is given. In directory mode eve
 
 On FreeBSD and macOS a new directory always takes the group of its parent, and so does everything made in it. A set-group-ID bit of the parent has no meaning there, and a directory that install makes does not get it.
 
-The `-C` option conflicts with `-p` and with `-s`. When strip fails and `-b` saved an earlier file, install puts that file back; the original leaves only the backup. Wonderland sets no security labels. With `-s`, the program works on the file's name. Afterward, install gives the owner and mode only to a regular file of its own user with no other name, and fails otherwise. That does not tell what somebody else put there meanwhile, so do not use `-s` in a directory that others can change. `-Z` has no effect and `--context=LABEL` gives a warning. `--preserve-context` also warns and is ignored.
+The `-C` option conflicts with `-p` and with `-s`. When strip fails and `-b` saved an earlier file, install puts that file back; the original leaves only the backup. A backup that would replace a file that the same command just installed is refused, as in install `-b` x/f\~ x/f DIR where DIR has an f; the original replaces it. Wonderland sets no security labels. With `-s`, the program works on the file's name. Afterward, install gives the owner and mode only to a regular file of its own user with no other name, and fails otherwise. That does not tell what somebody else put there meanwhile, so do not use `-s` in a directory that others can change. `-Z` has no effect and `--context=LABEL` gives a warning. `--preserve-context` also warns and is ignored.
 
 ## Related
 

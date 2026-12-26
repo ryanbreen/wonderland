@@ -510,7 +510,12 @@ fn list(out: &mut dyn Write, e: &Entry, p: &Plan, widths: &mut Widths) -> io::Re
         })
         .unwrap_or_default();
     // Each byte outside ASCII is an escape here, in every locale.
-    let quote = |name: &OsStr| bu_quote::Style::Escape.quote_in(name.as_bytes(), Charset::Bytes);
+    let quote = |name: &OsStr| {
+        let name = bu_quote::Style::Escape.quote_in(name.as_bytes(), Charset::Bytes);
+        name.split(|&b| b == b'"')
+            .collect::<Vec<_>>()
+            .join(&b"\\\""[..])
+    };
     write!(
         out,
         "{} {} {} {} ",

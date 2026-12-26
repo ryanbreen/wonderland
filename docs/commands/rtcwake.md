@@ -8,6 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [16
 
 > [!NOTE]
 > **Limits:** The original also stops show and disable when the clock may not wake the system.
+>
+> Where daylight time is the negative one, as in Europe/Dublin and Africa/Casablanca, `-v` shows another name and offset of the zone than the original: IST and 0 in Dublin, where that has GMT and `-3600`.
 
 ## Examples
 

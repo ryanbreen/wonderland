@@ -88,3 +88,4 @@ none-fail-in-a-tree	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9
 backup-kind-kept	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
 debug-skip	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
 verbose-before-failure	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3
+attributes-only-link	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 cp	coreutils 9.7-3

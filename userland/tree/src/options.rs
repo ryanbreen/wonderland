@@ -174,7 +174,7 @@ pub fn parse(words: Vec<OsString>) -> Result<Request, String> {
                     b't' => o.sort = Sort::Modified,
                     b'U' => o.sort = Sort::None,
                     b'c' => (o.sort, o.changed) = (Sort::Changed, true),
-                    b'h' => (o.size, o.scale) = (true, Some(1024)),
+                    b'h' => (o.size, o.scale) = (true, o.scale.or(Some(1024))),
                     b'q' => o.names = Names::Question,
                     b'N' => o.names = Names::Raw,
                     b'A' => o.lines = Lines::Ansi,

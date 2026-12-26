@@ -958,6 +958,7 @@
     {"id": "execdir-changes-next", "argv": ["e/1", "e/2", "-name", "1", "-execdir", "find", "1", "-fprintf", "2", "more", "-samefile", "{}", "+", "-o", "-printf", "%p %s\n"], "source": "manual", "fixture": "gone"},
     {"id": "regex-emacs-newline", "argv": [".", "-regex", "./a.b", "-printf", "%f\\n"], "fixture": "regex-emacs-newline", "source": "gnu"},
     {"id": "id-after-blanks", "argv": ["/", "-maxdepth", "0", "-user", " 0", "-group", "\t+0"], "source": "gnu"},
-    {"id": "output-in-blocks", "argv": ["out", "-fprint", "out", "-size", "0", "-printf", "%p is empty\n"], "source": "gnu", "tree": ["out"]}
+    {"id": "output-in-blocks", "argv": ["out", "-fprint", "out", "-size", "0", "-printf", "%p is empty\n"], "source": "gnu", "tree": ["out"]},
+    {"id": "ls-quote", "argv": ["a\"b", "-ls"], "source": "gnu", "fixture": "ls-quote", "steps": [{"resize": true, "rows": 24, "cols": 132}, {"wait": " a\\\"b", "row": 1, "any_col": true}, {"exit": true, "terminal_only": true}]}
   ]
 }

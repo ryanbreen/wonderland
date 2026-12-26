@@ -4,12 +4,12 @@
 
 Draw a directory hierarchy with entry counts.
 
-Compared with **tree 2.2.1**, the version in Debian 13, in all of its [61 test cases](../../userland/tree/suite).
+Compared with **tree 2.2.1**, the version in Debian 13, in all of its [64 test cases](../../userland/tree/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Limits](#limits) · [What is listed](#what-is-listed) · [What is shown](#what-is-shown) · [Order](#order) · [Form](#form) · [Input](#input) · [Exit status](#exit-status) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [What is listed](#what-is-listed) · [What is shown](#what-is-shown) · [Order](#order) · [Form](#form) · [Input](#input) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -38,14 +38,6 @@ tree [OPTION]... [DIRECTORY]...
 ```
 
 Draw what is below each DIRECTORY, or below the current one, and count the directories and files shown. A link to a directory counts as one, but is only entered with `-l`. Options may come after the names. In a word of several letters, such as `-La`, each letter that needs a value takes the next word.
-
-## Limits
-
-`--info`, `--infofile`, and `-R` with `-L`, which would write a file into each directory at the last level, are not supported.
-
-HTML has a style sheet of its own, with the usual class names. Its links encode every special character, so that no name can end the attribute it stands in. JSON and XML stay well formed when a root cannot be read. In `.gitignore` files the last line that matches decides, as in git, also where an outer file has an exception. Names in JSON and XML that are not UTF-8 are printed as they are, as other versions do, so a strict reader refuses such a listing. So are the words that `--timefmt` takes from a locale other than UTF-8, such as the name of a month in ISO-8859-1. For a listing that a program reads, set `LC_ALL=C` or use a UTF-8 locale.
-
-`--matchdirs` works at every depth.
 
 ## What is listed
 
@@ -82,7 +74,7 @@ HTML has a style sheet of its own, with the usual class names. Its links encode 
   Show the permissions, owner, group, size in bytes, inode number, and device number.
 
 - **`-h`**, **`--si`**\
-  Show sizes scaled by 1024 or by 1000.
+  Show sizes scaled by 1024 or by 1000, which counts if both are given. XML has them in bytes.
 
 - **`--du`**\
   Add to the size of a directory the sizes of all that is listed in it, and report the total.
@@ -141,6 +133,16 @@ HTML has a style sheet of its own, with the usual class names. Its links encode 
 ## Exit status
 
 0, or 2 if a directory could not be read. A root that is a file is no error. 1 is for a mistake on the command line.
+
+## Limits
+
+`--info`, `--infofile`, and `-R` with `-L`, which would write a file into each directory at the last level, are not supported.
+
+HTML has a style sheet of its own, with the usual class names. Its links encode every special character, so that no name can end the attribute it stands in. JSON and XML stay well formed when a root cannot be read. In `.gitignore` files the last line that matches decides, as in git, also where an outer file has an exception. Names in JSON and XML that are not UTF-8 are printed as they are, as other versions do, so a strict reader refuses such a listing. So are the words that `--timefmt` takes from a locale other than UTF-8, such as the name of a month in ISO-8859-1. For a listing that a program reads, set `LC_ALL=C` or use a UTF-8 locale.
+
+`--matchdirs` works at every depth.
+
+A root with more entries than `--filelimit` allows gets the message about that also with `--prune` and `--du`. The original says then that it cannot open the directory, and counts it as a file.
 
 ## Related
 

@@ -33,7 +33,8 @@ keeps its own attributes. Use -x to stay on one filesystem.
 Make hard links, make symbolic links or copy metadata without transferring
 file contents. The source of --attributes-only must be readable all the same. A
 link, or with -r a special file, does not take the place of an existing file
-then: use --remove-destination, or -f for a link. Where links are kept too, as
+then: use --remove-destination, or -f for a link. With -l or -s, --attributes-only
+changes nothing. Where links are kept too, as
 with -a, and SOURCE is a second name of a file that was copied, an existing file at its
 destination keeps its contents, and the original makes it a link to the first copy.
 .TP
@@ -84,7 +85,8 @@ original does not.
 .TP
 .B \-v, \-\-verbose
 Name each file when its copy begins, and each one that is removed. When nobody reads these
-lines any more, as after a pipe to head(1), cp completes the file that it is at and then ends.
+lines any more, as after a pipe to head(1), cp completes the file that it is at, gives the
+directories around it their attributes, copies nothing more, and ends.
 .TP
 .B \-\-debug
 Report each operation as -v does, say which files were skipped, and add how the contents
@@ -144,6 +146,20 @@ backup that would replace or move a link through which SOURCE was named.
 With several directories, a file of a later one is written through a link to a file that an
 earlier one brought, as in the original. --remove-destination puts the file in the link's place.
 Combining --backup with --no-clobber, or with an --update of none or none-fail, fails.
+.PP
+With -rl, a symbolic link gets another name itself. The original makes a link to the
+file that it leads to, and fails where there is none, unless -P or -a is given. With -al, a
+symbolic link does not take the place of an existing file, and in the original it does: add -f.
+.PP
+--parents replaces an existing file at the top of DEST. The original refuses to after an earlier
+source for which it made a directory there. An empty DEST is an error, and the original
+copies the contents of a directory into the current one then.
+.PP
+Where DEST is a symbolic link that leads nowhere, -n and --update=none leave it alone and cp
+ends with status 0. The original leaves it alone too, but gives an error and ends with 1.
+.PP
+On Linux, -u can copy a file that changed within a few milliseconds of DEST, where the original
+finds the two times the same and skips it.
 .PP
 Wonderland sets no security labels. -Z has no effect and
 --context=LABEL gives a warning.

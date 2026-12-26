@@ -47,7 +47,7 @@ Lines that klogd has taken from `/proc/kmsg` and not yet passed on, at most 8 Ki
 
 A line that a program wrote to `/dev/kmsg` keeps its facility, such as user or daemon. The original sends it as kern.info, with the number in front of the text. With `-f`, a line in FILE has its priority and the word kernel too, and the original writes the text alone.
 
-klogd says nothing of its own start and end in the log. It finds no names for addresses in a message, because the kernel does that itself. The options of the original for that, `-i`, `-I`, `-k`, `-p`, and `-x`, and its `-d`, `-o`, `-s`, and `-2` are refused.
+klogd says nothing of its own start and end in the log. It finds no names for addresses in a message, because the kernel does that itself. The options of the original for that, `-i`, `-I`, `-k`, `-p`, and `-x`, and its `-d`, `-o`, `-s`, `-v`, and `-2` are refused.
 
 ## Related
 

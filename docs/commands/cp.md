@@ -4,7 +4,7 @@
 
 Copy files or directory trees.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 90 of its [91 test cases](../../userland/cp/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 91 of its [92 test cases](../../userland/cp/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -52,7 +52,7 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   Recreate the source path under DEST. A directory of that path that is there already keeps its own attributes. Use `-x` to stay on one filesystem.
 
 - **`-l`**, **`-s`**, **`--attributes-only`**\
-  Make hard links, make symbolic links or copy metadata without transferring file contents. The source of `--attributes-only` must be readable all the same. A link, or with `-r` a special file, does not take the place of an existing file then: use `--remove-destination`, or `-f` for a link. Where links are kept too, as with `-a`, and SOURCE is a second name of a file that was copied, an existing file at its destination keeps its contents, and the original makes it a link to the first copy.
+  Make hard links, make symbolic links or copy metadata without transferring file contents. The source of `--attributes-only` must be readable all the same. A link, or with `-r` a special file, does not take the place of an existing file then: use `--remove-destination`, or `-f` for a link. With `-l` or `-s`, `--attributes-only` changes nothing. Where links are kept too, as with `-a`, and SOURCE is a second name of a file that was copied, an existing file at its destination keeps its contents, and the original makes it a link to the first copy.
 
 - **`--sparse=WHEN`**, **`--reflink[=WHEN]`**\
   Choose auto, always or never for hole creation. Cloning in auto mode falls back to a normal copy.
@@ -79,7 +79,7 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   Save replaced entries. CONTROL is none or off, simple or never, existing or nil, or numbered or t, and may be shortened. The last CONTROL counts, and a `-b` or `--backup` without one keeps it. Without any, the variable `VERSION_CONTROL` has it, or else it is existing. Set the simple suffix with `-S`. With `-f` too, cp of a file to its own name makes its backup. If the backup's name is a symbolic link then, cp writes to the file it leads to. This needs exactly that file and that name: a file found under its own name in the DIR that it is copied to is an error, and the backup made before it stays. With `-r` the backup of a file also makes room for a directory. With `-i` too, cp asks before that, and the original does not.
 
 - **`-v`**, **`--verbose`**\
-  Name each file when its copy begins, and each one that is removed. When nobody reads these lines any more, as after a pipe to [head(1)](head.md), cp completes the file that it is at and then ends.
+  Name each file when its copy begins, and each one that is removed. When nobody reads these lines any more, as after a pipe to [head(1)](head.md), cp completes the file that it is at, gives the directories around it their attributes, copies nothing more, and ends.
 
 - **`--debug`**\
   Report each operation as `-v` does, say which files were skipped, and add how the contents were copied. This cp copies with plain reads and writes, so that line always says no.
@@ -105,6 +105,14 @@ Inside a directory that it made or entered, cp works on that directory itself an
 A backup that would replace a file that the same command just made, or an earlier backup of its own, is refused; the original replaces it. So is a backup that would replace or move a link through which SOURCE was named.
 
 With several directories, a file of a later one is written through a link to a file that an earlier one brought, as in the original. `--remove-destination` puts the file in the link's place. Combining `--backup` with `--no-clobber`, or with an `--update` of none or none-fail, fails.
+
+With `-rl`, a symbolic link gets another name itself. The original makes a link to the file that it leads to, and fails where there is none, unless `-P` or `-a` is given. With `-al`, a symbolic link does not take the place of an existing file, and in the original it does: add `-f`.
+
+`--parents` replaces an existing file at the top of DEST. The original refuses to after an earlier source for which it made a directory there. An empty DEST is an error, and the original copies the contents of a directory into the current one then.
+
+Where DEST is a symbolic link that leads nowhere, `-n` and `--update=none` leave it alone and cp ends with status 0. The original leaves it alone too, but gives an error and ends with 1.
+
+On Linux, `-u` can copy a file that changed within a few milliseconds of DEST, where the original finds the two times the same and skips it.
 
 Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
 

@@ -109,6 +109,10 @@ Show the version and exit.
 0 on success, 1 on an error, and 127 when off finds no shutdown command.
 .SH LIMITS
 The original also stops show and disable when the clock may not wake the system.
+.PP
+Where daylight time is the negative one, as in Europe/Dublin and Africa/Casablanca, \-v shows
+another name and offset of the zone than the original: IST and 0 in Dublin, where that has GMT
+and \-3600.
 .SH EXAMPLE
 Set the alarm for an hour from now, without going to sleep.
 .EX

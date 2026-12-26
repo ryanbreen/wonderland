@@ -131,9 +131,10 @@ pub struct Options {
     /// The program that takes the symbols out of an installed file.
     pub strip: Option<OsString>,
     pub report: Option<Report>,
-    /// Called before each file, while none is half done. A program that has lost its reader
-    /// can end here, and never between the end of an old file and the start of a new one.
-    pub pause: Option<fn()>,
+    /// Asked before each file of a tree. After a yes no more of the tree is copied, and
+    /// each directory that was begun still gets its mode and its other attributes. A program
+    /// that has lost its reader ends only between two calls of `run`, when none is half done.
+    pub stop: Option<fn() -> bool>,
     /// Told of a problem that is no failure.
     pub warn: Option<fn(&str)>,
     /// Also report how data were copied.
@@ -171,7 +172,7 @@ impl Default for Options {
             copy_contents: false,
             strip: None,
             report: None,
-            pause: None,
+            stop: None,
             warn: None,
             debug: false,
             clone: false,
@@ -793,18 +794,9 @@ impl Engine {
         cross: bool,
         operand: Option<Entry>,
     ) -> io::Result<Outcome> {
-        if let Some(pause) = self.options.pause {
-            pause()
-        }
         let opts = &self.options;
         let moving = opts.operation == Operation::Move;
         let old = lookup(dst).map_err(cannot("stat", &self.name(dst)))?;
-        // Another program can make the destination before the move does.
-        let vacant = moving
-            && old.is_none()
-            && (opts.overwrite != Overwrite::Replace
-                || opts.update
-                || !matches!(opts.backup, Backup::None));
         let validate_link = || -> io::Result<()> {
             if opts.operation == Operation::SymbolicLink
                 && src.is_relative()
@@ -987,8 +979,10 @@ impl Engine {
             if first.is_none() {
                 self.refuse_clone(src, dst, m, Some(dest))?;
             }
-            backup = opts.backup.name(dst)?;
-            if let Some(path) = &backup {
+            backup = loop {
+                let Some(path) = opts.backup.name(dst)? else {
+                    break None;
+                };
                 // The backup of last time does not come back after a failure, so
                 // find an unreadable source now.
                 let linking = matches!(
@@ -998,18 +992,30 @@ impl Engine {
                 if !moving && !linking && m.is_file() && first.is_none() {
                     open(src)?;
                 }
-                self.check_backup(src, dst, m, target, path, operand.is_none())?;
+                self.check_backup(src, dst, m, target, &path, operand.is_none())?;
+                let free = moving && lookup(&path)?.is_none();
+                let saved = match free {
+                    true => tree::rename_new(dst, &path),
+                    false => self.at(dst).rename(&self.at(&path)),
+                };
+                match saved {
+                    // Another program has taken the name. A numbered backup gets the next one.
+                    Err(e) if free && e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    saved => saved.map_err(cannot("backup", &self.name(dst)))?,
+                }
                 // A staged hard link must follow its first output through
-                // the backup rename. The destination name will be vacant.
+                // the backup rename. The destination name is vacant now.
                 if let Some(previous) = &first {
                     if entry(previous)? == entry(dst)? {
                         first = Some(path.clone());
                     }
                 }
-                let saved = self.at(dst).rename(&self.at(path));
-                saved.map_err(cannot("backup", &self.name(dst)))?;
-            }
+                break Some(path);
+            };
         }
+        // From here on a file at the destination of a move is another program's, which the
+        // move must not replace: there was none before, or it has its backup.
+        let vacant = moving && (old.is_none() || backup.is_some());
         let result = if opts.exchange {
             let done = bu_sys::storage::exchange(src, dst).map(|()| false);
             done.map_err(|e| {
@@ -1022,7 +1028,11 @@ impl Engine {
                 e.kind() == io::ErrorKind::AlreadyExists && matches!(lookup(dst), Ok(Some(_)))
             };
             if vacant && moved.as_ref().is_err_and(came) {
-                // The options decide about the file that is there now.
+                // That file is the destination now, found anew, and the backup of the first
+                // one stays.
+                if let Some(path) = &backup {
+                    self.backups.insert(entry(path)?);
+                }
                 return self.replace(src, dst, m, confirm, cross, operand);
             }
             moved
@@ -1033,7 +1043,7 @@ impl Engine {
         };
         let remove_source = result.or_else(|e| {
             if let Some(path) = &backup {
-                self.at(path).rename(&self.at(dst))?
+                self.put_back(path, dst, &e)?
             }
             Err(e)
         })?;
@@ -1115,6 +1125,22 @@ impl Engine {
             report(src, src, None, Action::Removed);
         }
         Ok(Outcome::Done { backup })
+    }
+
+    /// Give the old file its name back after `error`, but not in the place of a file that
+    /// another program has put there. A copy can have left a part of itself there.
+    fn put_back(&self, saved: &Path, dst: &Path, error: &io::Error) -> io::Result<()> {
+        let taken = |e: &io::Error| e.kind() == io::ErrorKind::AlreadyExists;
+        if self.options.operation == Operation::Move {
+            return tree::rename_new(saved, dst).or_else(|e| match taken(&e) {
+                true => Ok(()),
+                false => Err(e),
+            });
+        }
+        match taken(error) {
+            true => Ok(()),
+            false => self.at(saved).rename(&self.at(dst)),
+        }
     }
 
     /// Whether to look for zeros to skip.

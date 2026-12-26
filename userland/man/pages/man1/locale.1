@@ -79,6 +79,10 @@ The compiled files of one locale.
 .TP
 .B /usr/share/locale/locale.alias
 Other names of locales.
+.SH LIMITS
+A write that fails is an error with status 1, and the original says nothing and ends with 0.
+Without character maps in /usr/share/i18n/charmaps, \-m in the original is an error. Without
+/usr/lib/locale, C.UTF\-8 in the original gives a warning and stands for C.
 .SH EXAMPLES
 Show the character set and how numbers are written.
 .EX

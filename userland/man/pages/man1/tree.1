@@ -51,7 +51,7 @@ Show the permissions, owner, group, size in bytes, inode number, and device
 number.
 .TP
 .B \-h, \-\-si
-Show sizes scaled by 1024 or by 1000.
+Show sizes scaled by 1024 or by 1000, which counts if both are given. XML has them in bytes.
 .TP
 .B \-\-du
 Add to the size of a directory the sizes of all that is listed in it, and
@@ -144,6 +144,10 @@ takes from a locale other than UTF\-8, such as the name of a month in ISO\-8859\
 listing that a program reads, set LC_ALL=C or use a UTF\-8 locale.
 .PP
 \-\-matchdirs works at every depth.
+.PP
+A root with more entries than \-\-filelimit allows gets the message about that also with
+\-\-prune and \-\-du. The original says then that it cannot open the directory, and
+counts it as a file.
 .SH EXAMPLES
 Show two levels, directories first.
 .EX

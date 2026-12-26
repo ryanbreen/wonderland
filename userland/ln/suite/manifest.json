@@ -68,6 +68,8 @@
     {"id": "input-latin", "argv": ["-i", "a", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "input"},
     {"id": "backup-kind-kept", "argv": ["-v", "--backup=simple", "-b", "a", "x"], "fixture": "edges", "source": "gnu"},
     {"id": "directory-in-the-way", "argv": ["-sfT", "a", "dir"], "fixture": "edges", "env": {"LC_ALL": "C"}, "source": "gnu"},
-    {"id": "relative-hard", "argv": ["-r", "a", "b"], "fixture": "edges", "env": {"LC_ALL": "C"}, "source": "gnu"}
+    {"id": "relative-hard", "argv": ["-r", "a", "b"], "fixture": "edges", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "just-made", "argv": ["-fv", "a", "./a", "x", "dir"], "fixture": "edges", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "just-made-numbered", "argv": ["-fv", "--backup=numbered", "a", "./a", "dir"], "fixture": "edges", "env": {"LC_ALL": "C"}, "source": "gnu"}
   ]
 }

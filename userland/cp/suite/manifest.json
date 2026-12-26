@@ -245,6 +245,7 @@
     {"id": "none-fail-in-a-tree", "argv": ["-rT", "--update=none-fail", "src", "other"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "backup-kind-kept", "argv": ["--backup=numbered", "-b", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["old", "old.~1~"], "source": "gnu"},
     {"id": "debug-skip", "argv": ["--debug", "-n", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"},
-    {"id": "verbose-before-failure", "argv": ["-v", "tree/data", "no/such"], "fixture": "links", "env": {"LC_ALL": "C"}, "source": "gnu"}
+    {"id": "verbose-before-failure", "argv": ["-v", "tree/data", "no/such"], "fixture": "links", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "attributes-only-link", "argv": ["-v", "--attributes-only", "-l", "a", "new"], "fixture": "edges", "env": {"LC_ALL": "C"}, "tree": ["new"], "source": "gnu"}
   ]
 }
