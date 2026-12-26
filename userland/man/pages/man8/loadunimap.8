@@ -13,9 +13,10 @@ both. A font that carries its own map does not need this, and
 .BR setfont (8)
 loads a font and a map together.
 .PP
-\fImap\fR is a file. When there is none of that name, loadunimap looks for it
-in /usr/share/unimaps, and there with .uni added too. A \fImap\fR that holds a
-slash is looked for only where it says, as it is and with .uni added.
+\fImap\fR is a file, or the name of one in /usr/share/unimaps. The endings .uni
+and .sfm, and those of gzip, bzip2, xz, and zstd files, may be left out of such
+a name, and of a path. A file by the name itself comes first, also one in the
+current folder. A map may be compressed.
 .SH OPTIONS
 .TP
 .BR \-o ", " \-\-output= \fIfile\fR
@@ -42,6 +43,12 @@ end with a newline. A glyph's number is at most 511.
 The rest of a line that loadunimap does not understand is reported and
 ignored. When two lines name a character, the last one counts. A map that
 names no character is not loaded.
+.SH LIMITS
+.IP \(bu 2
+macOS has no text console, and FreeBSD's takes other requests, so loadunimap does
+nothing there.
+.IP \(bu 2
+The lines of a map may name 1,048,576 characters together, repeated ones included.
 .SH EXIT STATUS
 0 on success, and also when the map was empty and so not loaded; 1 when there
 is no console or it refuses a request; 64 for a usage error, including a
@@ -50,7 +57,8 @@ used or \fIfile\fR cannot be written; and 66 when the map cannot be read.
 .SH FILES
 .TP
 .I /usr/share/unimaps
-Where maps are looked up by name.
+Where maps are looked up by name. Debian has its maps in
+/usr/share/consoletrans, from where they load by their path.
 .SH NOTES
 loadunimap uses the GIO_UNIMAP and PIO_UNIMAP requests of ioctl_console(2);
 loading a map needs root.

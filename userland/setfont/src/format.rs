@@ -1,15 +1,64 @@
 //! The console font in setfont(8)'s files. bu-psf reads and writes the PSF
 //! container. Slot counts, row limits, and single u16 keys are those of
 //! Breenix's console.
+use crate::common::{self, wanted, Work, REFUSED};
+use bu_confont::{Report, DATA, FONT};
 use bu_psf::{Fault, Form};
 use bu_vt::font::Font;
+use std::ffi::OsStr;
 
 // Noto has no exportable bitmap. Our reset record carries little-endian
 // (Unicode, slot) pairs so a backup from the boot console is reloadable.
 const BUILTIN: &[u8] = b"Breenix-Noto-1\n";
-const INVALID: &str = "invalid or unsupported font";
-const BAD_MAP: &str = "invalid Unicode map";
-type Result<T> = std::result::Result<T, &'static str>;
+/// The status to exit with, and why.
+type Bad = (u8, &'static str);
+const INVALID: Bad = (DATA, "invalid font");
+const UNSUPPORTED: Bad = (
+    REFUSED,
+    "the console takes fonts 8 pixels wide and up to 32 high, with 256 or 512 glyphs",
+);
+const BAD_MAP: Bad = (DATA, "invalid Unicode map");
+type Result<T> = std::result::Result<T, Bad>;
+
+/// The fonts that setfont has built in.
+const FONTS: [(&str, &[u8]); 2] = [
+    ("breen-8x12", include_bytes!("../fonts/breen-8x12.psf")),
+    ("breen-8x16", include_bytes!("../fonts/breen-8x16.psf")),
+];
+
+/// Why the console cannot do what the command line asks for.
+pub fn refusal(work: &Work) -> Option<&'static str> {
+    let asked = [
+        (
+            wanted(&work.screen_map).is_some(),
+            "the console has no byte map",
+        ),
+        (
+            work.double,
+            "the font ioctl only accepts 8-pixel-wide glyphs",
+        ),
+        (work.size.is_some(), "code page files are not supported"),
+        (work.verbose > 0, "option '-v' is not supported"),
+        (work.fonts.len() > 1, "the console takes one font"),
+    ];
+    let mut asked = asked.into_iter();
+    asked.find_map(|(asked, reason)| asked.then_some(reason))
+}
+
+/// The font `name`: a file, one that comes with the system, or one built in.
+pub fn load(name: &OsStr, report: &mut Report<'_>) -> std::result::Result<Font, u8> {
+    let bare = name.to_str().map(|n| n.strip_suffix(".psf").unwrap_or(n));
+    let built_in = FONTS.iter().find(|(font, _)| Some(*font) == bare);
+    let font = match built_in {
+        Some((_, data)) if FONT.find(name).is_none() => decode(data),
+        _ => decode(&common::read(&common::find(name, report)?, name, report)?),
+    };
+    font.map_err(|(status, reason)| {
+        let name = name.to_string_lossy();
+        report.say(format_args!("{name}: {reason}"));
+        status
+    })
+}
 
 fn validate(mut map: Vec<[u16; 2]>, slots: usize) -> Result<Vec<[u16; 2]>> {
     map.sort_unstable();
@@ -20,63 +69,6 @@ fn validate(mut map: Vec<[u16; 2]>, slots: usize) -> Result<Vec<[u16; 2]>> {
         return Err(BAD_MAP);
     }
     Ok(map)
-}
-
-pub fn text_map(data: &[u8], slots: usize) -> Result<Vec<[u16; 2]>> {
-    fn number(s: &str) -> Result<u16> {
-        let (digits, base) = if let Some(n) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X"))
-        {
-            (n, 16)
-        } else if s.starts_with('0') {
-            (s, 8)
-        } else {
-            (s, 10)
-        };
-        u16::from_str_radix(digits, base).map_err(|_| BAD_MAP)
-    }
-    fn unicode(s: &str) -> Result<u16> {
-        match s.strip_prefix("U+") {
-            Some(hex) => u16::from_str_radix(hex, 16).map_err(|_| BAD_MAP),
-            None => number(s),
-        }
-    }
-    let mut map = Vec::new();
-    for line in data.split(|&b| b == b'\n') {
-        let body = line.split(|&b| b == b'#').next().unwrap_or_default();
-        let mut words = std::str::from_utf8(body)
-            .map_err(|_| BAD_MAP)?
-            .split_ascii_whitespace();
-        let Some(first) = words.next() else { continue };
-        let pos = number(first)?;
-        if pos as usize >= slots {
-            return Err(BAD_MAP);
-        }
-        for word in words {
-            // psfaddtable(1), TABLE FILE FORMAT. A composed glyph's
-            // components are not individual aliases.
-            if word.contains(',') {
-                for part in word.split(',') {
-                    unicode(part)?;
-                }
-            } else {
-                map.push([unicode(word)?, pos]);
-            }
-        }
-        if map.len() > u16::MAX as usize {
-            return Err(BAD_MAP);
-        }
-    }
-    validate(map, slots)
-}
-
-/// The console maps individual BMP characters, so a font's sequences and
-/// anything past U+ffff are left out.
-fn mappings(table: &bu_psf::Table, slots: usize) -> Result<Vec<[u16; 2]>> {
-    let entries = table.iter().enumerate().flat_map(|(pos, entries)| {
-        let single = entries.iter().filter(|entry| entry.len() == 1);
-        single.filter_map(move |entry| Some([u16::try_from(entry[0]).ok()?, pos as u16]))
-    });
-    validate(entries.collect(), slots)
 }
 
 pub fn decode(data: &[u8]) -> Result<Font> {
@@ -118,17 +110,16 @@ pub fn decode(data: &[u8]) -> Result<Font> {
         || !matches!(font.count, 256 | 512)
         || !(1..=32).contains(&font.size)
     {
-        return Err(INVALID);
+        return Err(UNSUPPORTED);
     }
     let mut rows = vec![[0; 32]; font.count];
     for (slot, glyph) in rows.iter_mut().zip(font.glyphs.chunks_exact(font.size)) {
         slot[..font.size].copy_from_slice(glyph);
     }
-    let table = font.table.unwrap_or_default();
     Ok(Font {
         rows,
         height: font.height as u16,
-        map: mappings(&table, font.count)?,
+        map: font.table.as_ref().map(common::pairs).unwrap_or_default(),
     })
 }
 

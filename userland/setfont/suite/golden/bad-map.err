@@ -1,1 +1,1 @@
-{prog}: invalid Unicode map
+{prog}: bad: Glyph number (0x100) larger than font length
