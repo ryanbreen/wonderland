@@ -9,7 +9,9 @@ selects standard input.
 .SH OPTIONS
 .TP
 .B \-n N, \-c N, \-z
-Count lines or bytes. A leading + starts at position N counting from one.
+Count lines or bytes. A leading + starts at position N counting from one. The last number
+counts, and once one had a +, those after it are positions too, as in the original.
+With a number of 0 nothing is read, unless \-f follows the file.
 Use -z for NUL-delimited records.
 .TP
 .B \-f, \-\-follow[=descriptor|name]
@@ -27,6 +29,9 @@ End following when the writer exits. A warning says when nothing is followed.
 .TP
 .B \-q, \-\-silent, \-v
 Suppress headings or print one for every file.
+.PP
+\-\-\-disable\-inotify and \-\-\-presume\-input\-pipe are accepted. tail always asks at
+intervals whether a file has grown, and knows a pipe by itself.
 .SH ENVIRONMENT
 .TP
 .BR LC_ALL ", " LC_NUMERIC ", " LANG

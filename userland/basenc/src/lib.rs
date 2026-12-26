@@ -152,6 +152,38 @@ fn groups(alphabet: &[u8], lookup: Option<&[u8; 256]>, input: &[u8], out: &mut V
     }
 }
 
+/// How much text the original encodes at a time.
+const PIECE: usize = 30 * 1024;
+
+/// Encode in base 85. Nothing comes out of a piece whose length is wrong.
+fn encode_z85(mut input: impl Read, lines: &mut Lines<impl Write>) -> io::Result<()> {
+    let mut piece = Vec::with_capacity(PIECE);
+    let mut text = Vec::new();
+    loop {
+        piece.clear();
+        input.by_ref().take(PIECE as u64).read_to_end(&mut piece)?;
+        if piece.is_empty() {
+            return Ok(());
+        }
+        let (groups, rest) = piece.as_chunks::<4>();
+        if !rest.is_empty() {
+            let text = "invalid input (length must be multiple of 4 characters)";
+            return Err(io::Error::other(text));
+        }
+        text.clear();
+        for group in groups {
+            let mut value = u32::from_be_bytes(*group);
+            let mut digits = [0; 5];
+            for digit in digits.iter_mut().rev() {
+                *digit = Z85[(value % 85) as usize];
+                value /= 85;
+            }
+            text.extend_from_slice(&digits);
+        }
+        lines.put(&text)?;
+    }
+}
+
 struct Codec<'a> {
     name: &'a str,
     decode: bool,
@@ -184,6 +216,13 @@ impl Codec<'_> {
             column: 0,
             block: Vec::new(),
         };
+        if self.name == "z85" && !self.decode {
+            encode_z85(input, &mut lines)?;
+            if lines.column != 0 {
+                lines.out.write_all(b"\n")?
+            }
+            return Ok(());
+        }
         let mut acc = 0u64;
         let mut bits = 0;
         let mut count = 0usize;
@@ -203,9 +242,12 @@ impl Codec<'_> {
         let mut buf = vec![0; 24 * 1024];
         let mut chunk = 0..0;
         // What a group of base32 gave so far. Input that ends in its padding takes it back,
-        // but with a newline after that padding, the rest of it can be missing.
+        // but with a newline after that padding, the rest of it can be missing. A damaged
+        // group is read to its end to know that: this many characters of it so far, and
+        // whether it is cut short after its padding.
         let mut held = Vec::new();
         let (mut damaged, mut misplaced, mut newline) = (false, false, false);
+        let (mut place, mut ends_padded) = (0, false);
         loop {
             if chunk.is_empty() {
                 chunk = match input.read(&mut buf) {
@@ -224,7 +266,7 @@ impl Codec<'_> {
                     return Err(invalid());
                 }
             }
-            if bits == 0 && padding == 0 {
+            if bits == 0 && padding == 0 && !damaged {
                 let rest = &buf[chunk.clone()];
                 let read = groups(alphabet, self.decode.then_some(&lookup), rest, &mut block);
                 if read != 0 {
@@ -240,6 +282,17 @@ impl Codec<'_> {
                 if b == b'\n' {
                     continue;
                 }
+                if damaged {
+                    if b == b'=' || !self.ignore || lookup[b as usize] != 255 {
+                        place += 1;
+                        ends_padded = b == b'=';
+                    }
+                    if place == group {
+                        ends_padded = false;
+                        break;
+                    }
+                    continue;
+                }
                 if b == b'=' && matches!(alphabet.len(), 32 | 64) {
                     if padding == 0 && (bits >= step || bits == 0 || acc != 0) {
                         misplaced = true;
@@ -247,6 +300,7 @@ impl Codec<'_> {
                     padding += 1;
                     let ends = (count + padding) % group == 0;
                     if misplaced && (ends || step != 5) {
+                        ends_padded = false;
                         damaged = true;
                         break;
                     }
@@ -259,17 +313,19 @@ impl Codec<'_> {
                     }
                     continue;
                 }
+                // Padding is no garbage, not even where the encoding has none.
+                let is_padding = b == b'=';
                 b = lookup[b as usize];
-                if b == 255 {
-                    if self.ignore {
-                        continue;
-                    }
-                    damaged = true;
-                    break;
+                if b == 255 && self.ignore && !is_padding {
+                    continue;
                 }
-                if padding != 0 {
+                if b == 255 || padding != 0 {
                     damaged = true;
-                    break;
+                    place = count % group + padding + 1;
+                    if step != 5 || place == group {
+                        break;
+                    }
+                    continue;
                 }
             } else if lsb {
                 b = b.reverse_bits()
@@ -294,16 +350,10 @@ impl Codec<'_> {
                     }
                 }
                 "z85" => {
-                    acc = acc * if self.decode { 85 } else { 256 } + u64::from(b);
-                    if count == if self.decode { 5 } else { 4 } {
-                        if self.decode {
-                            let group = u32::try_from(acc).map_err(|_| invalid())?;
-                            lines.put(&group.to_be_bytes())?
-                        } else {
-                            for i in (0..5).rev() {
-                                lines.put(&[Z85[(acc / 85u64.pow(i) % 85) as usize]])?
-                            }
-                        }
+                    acc = acc * 85 + u64::from(b);
+                    if count == 5 {
+                        let group = u32::try_from(acc).map_err(|_| invalid())?;
+                        lines.put(&group.to_be_bytes())?;
                         acc = 0;
                         count = 0;
                     }
@@ -321,11 +371,7 @@ impl Codec<'_> {
                             continue;
                         }
                         lines.put(&[if self.decode {
-                            if lsb {
-                                x.reverse_bits()
-                            } else {
-                                x
-                            }
+                            if lsb { x.reverse_bits() } else { x }
                         } else {
                             alphabet[x as usize]
                         }])?;
@@ -340,7 +386,7 @@ impl Codec<'_> {
             damaged |= misplaced;
             padding = 0;
         }
-        if damaged || padding == 0 {
+        if damaged && !(ends_padded && !newline) || !damaged && padding == 0 {
             lines.put(&held)?;
         }
         if damaged {
@@ -352,13 +398,7 @@ impl Codec<'_> {
                     lines.put(&[if self.decode { d } else { alphabet[d as usize] }])?
                 }
             }
-            "z85" if count != 0 => {
-                return Err(if self.decode {
-                    invalid()
-                } else {
-                    io::Error::other("invalid input (length must be multiple of 4 characters)")
-                })
-            }
+            "z85" if count != 0 => return Err(invalid()),
             _ if self.decode => {
                 // Bits that make no byte must be zero, with or without padding.
                 if padding != 0 || bits >= step || acc != 0 || (step < 5 && bits != 0) {
@@ -480,17 +520,15 @@ pub fn run_with_args(
             "decode" => c.decode = true,
             "ignore-garbage" => c.ignore = true,
             "wrap" => {
-                let w = o.value.unwrap().to_str().unwrap_or_default();
-                let Ok(n) = w.parse() else {
-                    return diag.error(
-                        format!(
-                            "invalid wrap size: ‘{}’",
-                            bu_diag::option_value(o.value.unwrap())
-                        ),
-                        1,
-                    );
-                };
-                c.wrap = n
+                let value = o.value.unwrap_or_default();
+                let digits = value.to_str().unwrap_or_default().trim_ascii_start();
+                let digits = digits.strip_prefix('+').unwrap_or(digits);
+                if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                    let value = bu_diag::option_value(value);
+                    return diag.error(format!("invalid wrap size: ‘{value}’"), 1);
+                }
+                // A line longer than any is not broken at all, as with 0.
+                c.wrap = digits.parse::<isize>().map_or(0, isize::unsigned_abs)
             }
             s => c.name = s,
         }
@@ -500,10 +538,7 @@ pub fn run_with_args(
     }
     if parsed.operands.len() > 1 {
         return diag.usage(
-            format!(
-                "extra operand ‘{}’",
-                bu_quote::diagnostic(parsed.operands[1])
-            ),
+            format!("extra operand {}", bu_quote::locale(parsed.operands[1])),
             1,
         );
     }

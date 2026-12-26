@@ -5,7 +5,7 @@ use super::{
 use bu_collate::find;
 use bu_sys::ScratchFile;
 use std::cmp::Ordering;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::ops::Range;
@@ -113,7 +113,7 @@ impl Reader {
                     return Err(match &self.name {
                         Some(name) => failure("read", name, e),
                         None => temporary("cannot read", e),
-                    })
+                    });
                 }
             };
             if ready.is_empty() {
@@ -159,6 +159,12 @@ fn temporary(problem: &str, e: io::Error) -> io::Error {
     let reason = bu_diag::file_error(&e);
     io::Error::other(format!("{problem} temporary file: {reason}"))
 }
+fn cannot_run(program: &OsStr, e: &io::Error) -> io::Error {
+    let (program, reason) = (bu_quote::diagnostic(program), bu_diag::file_error(e));
+    io::Error::other(format!(
+        "couldn't execute compress program {program}: {reason}"
+    ))
+}
 fn finish(mut child: Child) -> io::Result<()> {
     if !child.wait()?.success() {
         return Err(io::Error::other("temporary file compressor failed"));
@@ -194,7 +200,8 @@ impl Storage {
                 .arg("-d")
                 .stdin(file)
                 .stdout(Stdio::piped())
-                .spawn()?;
+                .spawn()
+                .map_err(|e| cannot_run(cmd, &e))?;
             let stdout = child.stdout.take().unwrap();
             let mut reader = Reader::new(Box::new(BufReader::new(stdout)));
             reader.child = Some(child);
@@ -230,25 +237,11 @@ impl Storage {
     ) -> io::Result<ScratchFile> {
         let (run, f) = self.scratch()?;
         if let Some(cmd) = &self.compressor {
-            let mut child = match Command::new(cmd)
+            let mut child = Command::new(cmd)
                 .stdin(Stdio::piped())
                 .stdout(f.try_clone()?)
                 .spawn()
-            {
-                Ok(child) => child,
-                Err(e) if e.kind() == io::ErrorKind::NotFound && self.serial == 1 => {
-                    bu_sys::eprintln!(
-                        "sort: warning: cannot run {}: {}",
-                        bu_quote::diagnostic(cmd),
-                        bu_diag::file_error(&e)
-                    );
-                    self.compressor = None;
-                    let written = bu_io::buffered(f, |w| write(w));
-                    written.map_err(|e| temporary("cannot write", e))?;
-                    return Ok(run);
-                }
-                Err(e) => return Err(e),
-            };
+                .map_err(|e| cannot_run(cmd, &e))?;
             bu_sys::ignore_sigpipe()?;
             let result = bu_io::buffered(child.stdin.take().unwrap(), |w| write(w));
             let status = finish(child);

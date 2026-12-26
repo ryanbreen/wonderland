@@ -14,7 +14,8 @@ base32.
 .TP
 .B \-\-base16, \-\-base58, \-\-z85
 Use hex digits, base58 or groups of four bytes encoded as five Z85
-characters.
+characters. The length of the input must be a multiple of four. If it is not, the text
+stops at a multiple of 30 KiB, and an error follows.
 .TP
 .B \-\-base2msbf, \-\-base2lsbf
 Print bit digits starting with the high or low bit of each byte.
@@ -26,11 +27,11 @@ The = padding of base64 and base32 can be missing at the end, or cut short where
 a newline follows it.
 .TP
 .B \-i, \-\-ignore\-garbage
-Discard bytes outside the alphabet when decoding.
+Discard bytes outside the alphabet when decoding. An = is never discarded.
 .TP
 .B \-w N, \-\-wrap=N
 Break encoded lines at N columns instead of 76. Use zero for a continuous
-string.
+string. A number too large for this machine means the same.
 .SH EXAMPLE
 Write a file as hexadecimal digits.
 .EX

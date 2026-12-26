@@ -46,6 +46,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let files = parsed.operands;
 
     let mut show = [false; 5];
+    const TOTALS: bu_choice::Choices = &[&["auto"], &["always"], &["only"], &["never"]];
     let mut total = "auto";
     let mut list = None;
     let mut debug = false;
@@ -59,9 +60,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             "files0-from" => list = o.value,
             "debug" => debug = true,
             "total" => {
-                total = o.value.unwrap().to_str().unwrap_or("");
-                if !matches!(total, "auto" | "always" | "only" | "never") {
-                    return diag.usage(format!("invalid argument ‘{}’ for ‘--total’\nValid arguments are:\n  - ‘auto’\n  - ‘always’\n  - ‘only’\n  - ‘never’",bu_diag::option_value(o.value.unwrap())), 1);
+                let value = o.value.unwrap_or_default();
+                total = match bu_choice::choose("--total", value, TOTALS) {
+                    Ok(total) => total,
+                    Err(e) => return diag.usage(e, 1),
                 }
             }
             _ => {}
@@ -104,7 +106,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         bu_diag::file_error(&e)
                     ),
                     1,
-                )
+                );
             }
             file => file.and_then(|mut f| {
                 // The columns are only as wide as they must be when the list is

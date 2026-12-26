@@ -4,7 +4,7 @@
 
 Replace runs of blanks with tabs.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [12 test cases](../../userland/unexpand/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 12 of its [14 test cases](../../userland/unexpand/suite).
 
 > [!NOTE]
 > **Limits:** In every locale unexpand counts the columns that UTF-8 text takes on a terminal, so that the text after a tab lines up. The unexpand of GNU Coreutils 9.7 counts each byte as a column, and can put in other tabs after accented or East Asian text.

@@ -33,6 +33,7 @@
     {"id": "space-name", "argv": ["no such/file"], "source": "gnu"},
     {"id": "unpadded", "argv": ["-d"], "source": "gnu"},
     {"id": "unpadded-bits", "argv": ["-d"], "source": "gnu"},
-    {"id": "padding-short-newline", "argv": ["-d"], "source": "gnu"}
+    {"id": "padding-short-newline", "argv": ["-d"], "source": "gnu"},
+    {"id": "wrap-huge", "argv": ["-w", "99999999999999999999"], "source": "gnu"}
   ]
 }

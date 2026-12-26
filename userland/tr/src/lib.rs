@@ -59,7 +59,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 
 use bu_bytes::ByteSlice;
 use bu_locale::Class::*;
-use std::os::unix::ffi::OsStrExt;
+use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
 fn byte(s: &mut &[u8]) -> u8 {
     let b = s[0];
@@ -122,43 +122,64 @@ fn doubts(mut s: &[u8]) {
     }
 }
 
-fn expand(
-    mut s: &[u8],
-    target: Option<usize>,
-    translate: bool,
-    classes: &mut Vec<(usize, bool)>,
-) -> io::Result<Vec<u8>> {
-    let mut v = Vec::new();
-    let mut fill = None;
+/// The bytes of an array, and what matters about how it was written.
+#[derive(Default)]
+struct Array {
+    bytes: Vec<u8>,
+    /// Where each [:lower:] and [:upper:] starts, and whether it is the second.
+    cases: Vec<(usize, bool)>,
+    /// Where each [c*] stands, and its byte.
+    fills: Vec<(usize, u8)>,
+    has_class: bool,
+    /// There is a class other than [:lower:] and [:upper:].
+    has_other_class: bool,
+    has_equivalent: bool,
+    ends_in_class: bool,
+}
+
+fn parse(mut s: &[u8]) -> io::Result<Array> {
+    doubts(s);
+    let mut array = Array::default();
     while !s.is_empty() {
+        let v = &mut array.bytes;
+        array.ends_in_class = false;
         if let Some(rest) = s.strip_prefix(b"[:") {
             if let Some(end) = rest.windows(2).position(|w| w == b":]") {
-                let name = std::str::from_utf8(&rest[..end])
-                    .map_err(|_| io::Error::other("invalid character class"))?;
+                let mut name = Vec::new();
+                let mut raw = &rest[..end];
+                while !raw.is_empty() {
+                    name.push(byte(&mut raw));
+                }
+                let name = name.as_slice();
                 let class = match name {
-                    "alnum" => Alnum,
-                    "alpha" => Alpha,
-                    "blank" => Blank,
-                    "cntrl" => Cntrl,
-                    "digit" => Digit,
-                    "graph" => Graph,
-                    "lower" => Lower,
-                    "print" => Print,
-                    "punct" => Punct,
-                    "space" => Space,
-                    "upper" => Upper,
-                    "xdigit" => Xdigit,
+                    b"alnum" => Alnum,
+                    b"alpha" => Alpha,
+                    b"blank" => Blank,
+                    b"cntrl" => Cntrl,
+                    b"digit" => Digit,
+                    b"graph" => Graph,
+                    b"lower" => Lower,
+                    b"print" => Print,
+                    b"punct" => Punct,
+                    b"space" => Space,
+                    b"upper" => Upper,
+                    b"xdigit" => Xdigit,
+                    b"" => {
+                        let text = "missing character class name '[::]'";
+                        return Err(io::Error::other(text));
+                    }
                     _ => {
-                        return Err(io::Error::other(format!(
-                            "invalid character class ‘{name}’"
-                        )))
+                        let name = bu_quote::locale(OsStr::from_bytes(name));
+                        let text = format!("invalid character class {name}");
+                        return Err(io::Error::other(text));
                     }
                 };
-                if translate && target.is_some() && !matches!(name, "lower" | "upper") {
-                    return Err(io::Error::other("when translating, the only character classes that may appear in\nstring2 are 'upper' and 'lower'"));
-                }
-                if matches!(name, "lower" | "upper") {
-                    classes.push((v.len(), name == "upper"));
+                array.has_class = true;
+                array.ends_in_class = true;
+                if matches!(name, b"lower" | b"upper") {
+                    array.cases.push((v.len(), name == b"upper"));
+                } else {
+                    array.has_other_class = true;
                 }
                 v.extend((0..=127u8).filter(|&b| class.matches(char::from(b))));
                 s = &rest[end + 2..];
@@ -167,16 +188,15 @@ fn expand(
         }
         if let Some(mut rest) = s.strip_prefix(b"[=") {
             if let Some(end) = rest.windows(2).position(|w| w == b"=]") {
-                if translate && target.is_some() {
-                    return Err(io::Error::other(
-                        "[=c=] expressions may not appear in string2 when translating",
-                    ));
-                }
                 let mut item = &rest[..end];
                 if !item.is_empty() {
                     byte(&mut item);
                 }
-                if end == 0 || !item.is_empty() {
+                if end == 0 {
+                    let text = "missing equivalence class character '[==]'";
+                    return Err(io::Error::other(text));
+                }
+                if !item.is_empty() {
                     return Err(io::Error::other(format!(
                         "{}: equivalence class operand must be a single character",
                         rest[..end].diagnostic()
@@ -186,6 +206,7 @@ fn expand(
             if !rest.is_empty() {
                 let b = byte(&mut rest);
                 if let Some(tail) = rest.strip_prefix(b"=]") {
+                    array.has_equivalent = true;
                     v.push(b);
                     s = tail;
                     continue;
@@ -196,7 +217,9 @@ fn expand(
             if !rest.is_empty() {
                 let b = byte(&mut rest);
                 if let Some(count) = rest.strip_prefix(b"*") {
-                    if let Some(end) = count.iter().position(|&c| c == b']') {
+                    // An escape in the count makes this plain text.
+                    let end = count.iter().position(|&c| matches!(c, b']' | b'\\'));
+                    if let Some(end) = end.filter(|&end| count[end] == b']') {
                         let digits = std::str::from_utf8(&count[..end])
                             .map_err(|_| miscounted(&count[..end]))?;
                         let n = if digits.is_empty() {
@@ -209,9 +232,7 @@ fn expand(
                             .map_err(|_| miscounted(&count[..end]))?
                         };
                         if n == 0 {
-                            if target.is_none() || fill.replace((v.len(), b)).is_some() {
-                                return Err(io::Error::other("invalid [c*] repeat construct"));
-                            }
+                            array.fills.push((v.len(), b));
                         } else {
                             v.try_reserve(n).map_err(io::Error::other)?;
                             v.resize(v.len() + n, b);
@@ -244,11 +265,81 @@ fn expand(
             v.push(a)
         }
     }
-    if let Some((at, b)) = fill {
-        let n = target.unwrap().saturating_sub(v.len());
-        v.splice(at..at, std::iter::repeat_n(b, n));
+    Ok(array)
+}
+
+impl Array {
+    /// Let the [c*] of the second array make it as long as the first one.
+    fn fill(&mut self, target: usize) {
+        if let Some(&(at, b)) = self.fills.first() {
+            let n = target.saturating_sub(self.bytes.len());
+            self.bytes.splice(at..at, std::iter::repeat_n(b, n));
+            for (case, _) in &mut self.cases {
+                *case += if *case >= at { n } else { 0 };
+            }
+        }
     }
-    Ok(v)
+}
+
+/// Whether the arrays can be used together. The first one is complemented already if
+/// `complement` is set. The order is that in which the original finds faults.
+fn check(
+    left: &Array,
+    right: &mut Array,
+    translate: bool,
+    complement: bool,
+    truncate: bool,
+) -> Result<(), &'static str> {
+    if !left.fills.is_empty() {
+        return Err("the [c*] repeat construct may not appear in string1");
+    }
+    if right.fills.len() > 1 {
+        return Err("only one [c*] repeat construct may appear in string2");
+    }
+    if !translate {
+        return match right.fills.is_empty() {
+            true => Ok(()),
+            false => Err("the [c*] construct may appear in string2 only when translating"),
+        };
+    }
+    if right.has_equivalent {
+        return Err("[=c=] expressions may not appear in string2 when translating");
+    }
+    if right.has_other_class {
+        return Err(
+            "when translating, the only character classes that may appear in\nstring2 are 'upper' and 'lower'",
+        );
+    }
+    let length = left.bytes.len();
+    right.fill(length);
+    // A class that the first array reaches, or ends at, needs its partner there.
+    let alone = |(case, _): &(usize, bool)| {
+        *case <= length && !left.cases.iter().any(|(partner, _)| partner == case)
+    };
+    if !complement && right.cases.iter().any(alone) {
+        return Err("misaligned [:upper:] and/or [:lower:] construct");
+    }
+    if !truncate && length > right.bytes.len() {
+        if right.bytes.is_empty() {
+            return Err("when not truncating set1, string2 must be non-empty");
+        }
+        if right.ends_in_class {
+            return Err(
+                "when translating with string1 longer than string2,\nthe latter string must not end with a character class",
+            );
+        }
+    }
+    let covers = match right.bytes.len() {
+        n if n < length => !truncate,
+        n => n == length,
+    };
+    let is_one = covers && right.bytes.windows(2).all(|w| w[0] == w[1]);
+    if complement && left.has_class && !is_one {
+        return Err(
+            "when translating with complemented character classes,\nstring2 must map all characters in the domain to one",
+        );
+    }
+    Ok(())
 }
 fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let has = |name| p.options.iter().any(|o| o.name == name);
@@ -257,63 +348,47 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
     let need = if translate || delete && squeeze { 2 } else { 1 };
     if p.operands.len() != need {
         let given = p.operands.len();
-        let named = |at: usize| p.operands[at].as_bytes().diagnostic();
+        let named = |at: usize| bu_quote::locale(p.operands[at]);
         let text = match given {
             0 => "missing operand".to_owned(),
             1 if translate => format!(
-                "missing operand after ‘{}’\nTwo strings must be given when translating.",
+                "missing operand after {}\nTwo strings must be given when translating.",
                 named(0)
             ),
             1 => format!(
-                "missing operand after ‘{}’\n\
+                "missing operand after {}\n\
                  Two strings must be given when both deleting and squeezing repeats.",
                 named(0)
             ),
             2 => format!(
-                "extra operand ‘{}’\n\
+                "extra operand {}\n\
                  Only one string may be given when deleting without squeezing repeats.",
                 named(need)
             ),
-            _ => format!("extra operand ‘{}’", named(need)),
+            _ => format!("extra operand {}", named(need)),
         };
         let text = format!("{text}\nTry 'tr --help' for more information.");
         return Err(io::Error::other(text));
     }
-    let (mut left, mut right) = (Vec::new(), Vec::new());
-    for array in &p.operands {
-        doubts(array.as_bytes());
-    }
-    let mut a = expand(p.operands[0].as_bytes(), None, translate, &mut left)?;
-    if has("complement") || has("") {
-        let mut set = [false; 256];
-        for b in a {
-            set[b as usize] = true
-        }
-        a = (0..=255u8).filter(|&b| !set[b as usize]).collect()
-    }
-    let b = if need == 2 {
-        expand(
-            p.operands[1].as_bytes(),
-            Some(a.len()),
-            translate,
-            &mut right,
-        )?
-    } else {
-        Vec::new()
+    let (complement, truncate) = (has("complement") || has(""), has("truncate-set1"));
+    let mut left = parse(p.operands[0].as_bytes())?;
+    let mut right = match need {
+        2 => parse(p.operands[1].as_bytes())?,
+        _ => Array::default(),
     };
-    if translate && !right.is_empty() {
-        if !has("truncate-set1")
-            && a.len() > b.len()
-            && right.last().is_some_and(|(i, _)| i + 26 == b.len())
-        {
-            return Err(io::Error::other("when translating with string1 longer than string2,\nthe latter string must not end with a character class"));
+    if complement {
+        let mut set = [false; 256];
+        for &b in &left.bytes {
+            set[usize::from(b)] = true
         }
-        if right.iter().any(|&(i, upper)| !left.contains(&(i, !upper))) {
-            return Err(io::Error::other(
-                "misaligned [:upper:] and/or [:lower:] construct",
-            ));
-        }
+        left.bytes = (0..=255u8).filter(|&b| !set[usize::from(b)]).collect()
     }
+    check(&left, &mut right, translate, complement, truncate).map_err(io::Error::other)?;
+    // A class whose partner is the same one changes nothing: what an earlier part of the
+    // arrays says of its bytes stays, but for the first.
+    let mut same = left.cases.clone();
+    same.retain(|case| !complement && right.cases.contains(case));
+    let (mut a, b) = (left.bytes, right.bytes);
     let mut map: [u8; 256] = std::array::from_fn(|i| i as u8);
     let mut keep = [true; 256];
     let mut squash = [false; 256];
@@ -322,16 +397,17 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             squash[c as usize] = true
         }
     }
-    if translate && has("truncate-set1") {
+    if translate && truncate {
         a.truncate(b.len())
     }
     for (i, c) in a.into_iter().enumerate() {
         if delete {
             keep[c as usize] = false
-        } else if translate {
-            map[c as usize] = *b.get(i).or(b.last()).ok_or_else(|| {
-                io::Error::other("when not truncating set1, string2 must be non-empty")
-            })?
+        } else if translate && !same.iter().any(|(at, _)| (at + 1..at + 26).contains(&i)) {
+            // Without -t the last byte serves the rest.
+            if let Some(&to) = b.get(i).or(b.last()) {
+                map[c as usize] = to
+            }
         }
     }
     let unread = |e| io::Error::other(format!("read error: {}", bu_diag::file_error(&e)));

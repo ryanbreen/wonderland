@@ -14,6 +14,17 @@ const OPTIONS: &[Spec] = &[
     Spec::new("initial", Some('i'), Arg::Flag),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
+    // A list right after the dash.
+    Spec::short_optional("0", '0'),
+    Spec::short_optional("1", '1'),
+    Spec::short_optional("2", '2'),
+    Spec::short_optional("3", '3'),
+    Spec::short_optional("4", '4'),
+    Spec::short_optional("5", '5'),
+    Spec::short_optional("6", '6'),
+    Spec::short_optional("7", '7'),
+    Spec::short_optional("8", '8'),
+    Spec::short_optional("9", '9'),
 ];
 use std::io::BufRead;
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
@@ -21,33 +32,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     if let Err(e) = bu_sys::default_sigpipe() {
         return diag.error(e, 1);
     }
-    let mut args: Vec<_> = argv.skip(1).collect();
-    let mut value = false;
-    for arg in args.iter_mut().take_while(|a| *a != "--") {
-        // The list of -t can begin with a dash, too.
-        if std::mem::take(&mut value) {
-            continue;
-        }
-        value = arg.to_str().is_some_and(|s| match s.strip_prefix("--") {
-            Some(word) => {
-                !word.contains('=')
-                    && matches!(
-                        bu_opt::long_option(OPTIONS, word.as_bytes()),
-                        Ok(("tabs", _))
-                    )
-            }
-            None => s
-                .strip_prefix('-')
-                .is_some_and(|w| w.trim_start_matches('i') == "t"),
-        });
-        if let Some(t) = arg
-            .to_str()
-            .and_then(|s| s.strip_prefix('-'))
-            .filter(|t| t.starts_with(|c: char| c.is_ascii_digit()))
-        {
-            *arg = format!("-t{t}").into();
-        }
-    }
+    let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_long(OPTIONS, &args) {
         Ok(p) => p,
         Err(e) => return diag.usage(e, 1),
@@ -69,9 +54,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
 
     for o in parsed.options {
         match o.name {
-            "tabs" => tabs.push(o.value.unwrap().as_encoded_bytes()),
             "initial" => initial = true,
-            _ => {}
+            // An empty name for the list of -t.
+            name => {
+                let digit = if name == "tabs" { "" } else { name };
+                let rest = o.value.unwrap_or_default().as_encoded_bytes();
+                tabs.push([digit.as_bytes(), rest].concat());
+            }
         }
     }
 
@@ -79,7 +68,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         String::from_utf8(bu_quote::Style::Locale.quote_bytes(text))
             .expect("locale quoting escapes malformed bytes")
     };
-    let stops = match bu_fmt::tabs::Stops::parse(tabs, quote) {
+    let stops = match bu_fmt::tabs::Stops::parse(tabs.iter().map(Vec::as_slice), quote) {
         Ok(v) => v,
         Err(errors) => {
             for e in errors {
@@ -131,11 +120,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             continue;
                         }
                         leading = false;
-                        if c == '\x08' {
-                            col = col.saturating_sub(1)
-                        } else {
-                            col += bu_locale::wcwidth(c).max(0) as usize
-                        }
+                        col = match c {
+                            '\x08' => col.saturating_sub(1),
+                            // As in the original, though a terminal shows none of them.
+                            _ if c.is_control() => col + 1,
+                            _ => col + bu_locale::wcwidth(c).max(0) as usize,
+                        };
                         out.write_all(bytes)?
                     }
                 }

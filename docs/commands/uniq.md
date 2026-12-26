@@ -4,7 +4,7 @@
 
 Collapse or select adjacent equal records.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 24 of its [25 test cases](../../userland/uniq/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 24 of its [26 test cases](../../userland/uniq/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

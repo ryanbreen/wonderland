@@ -4,7 +4,7 @@
 
 Read the end of a file and follow new data.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [37 test cases](../../userland/tail/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 37 of its [40 test cases](../../userland/tail/suite).
 
 ## Examples
 
@@ -25,7 +25,7 @@ Print the last ten lines of each input by default. A dash or no file selects sta
 ## Options
 
 - **`-n N`**, **`-c N`**, **`-z`**\
-  Count lines or bytes. A leading + starts at position N counting from one. Use `-z` for NUL-delimited records.
+  Count lines or bytes. A leading + starts at position N counting from one. The last number counts, and once one had a +, those after it are positions too, as in the original. With a number of 0 nothing is read, unless `-f` follows the file. Use `-z` for NUL-delimited records.
 
 - **`-f`**, **`--follow[=descriptor|name]`**\
   Keep reading the open file or track its name through replacement. `-F` follows the name with `--retry` so a missing file can reappear, also after a folder had its name. Without `--retry` such a name is given up. A warning says when `--retry` has no effect.
@@ -38,6 +38,8 @@ Print the last ten lines of each input by default. A dash or no file selects sta
 
 - **`-q`**, **`--silent`**, **`-v`**\
   Suppress headings or print one for every file.
+
+\---disable-inotify and ---presume-input-pipe are accepted. tail always asks at intervals whether a file has grown, and knows a pipe by itself.
 
 ## Environment
 

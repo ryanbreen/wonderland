@@ -353,17 +353,18 @@ impl Job {
             if n != 0 {
                 if more && self.cmp.same(prev.key(), next.key()) {
                     n += 1;
-                    if all && single {
+                    if all && n == 2 {
+                        if method == "prepend" || method == "separate" && printed {
+                            out.write_all(&empty)?
+                        }
+                        printed = true;
+                    }
+                    if all && (single || n == 2) {
                         out.write_all(&prev.text)?;
+                    }
+                    if all && single {
                         std::mem::swap(&mut prev, &mut next);
                     } else if group || all {
-                        if all && n == 2 {
-                            if method == "prepend" || method == "separate" && printed {
-                                out.write_all(&empty)?
-                            }
-                            out.write_all(&prev.text)?;
-                            printed = true;
-                        }
                         out.write_all(&next.text)?
                     }
                     continue;

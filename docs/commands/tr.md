@@ -4,7 +4,7 @@
 
 Translate, delete or squeeze input bytes.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [20 test cases](../../userland/tr/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 20 of its [26 test cases](../../userland/tr/suite).
 
 ## Examples
 
@@ -31,7 +31,7 @@ Read standard input. Each byte in the first array maps to the byte at the same p
 ## Options
 
 - **`-c`**, **`-C`**\
-  Use bytes outside the first array.
+  Use bytes outside the first array. If that has a character class, all of them must become the same byte.
 
 - **`-d`**\
   Remove selected bytes instead of translating them.

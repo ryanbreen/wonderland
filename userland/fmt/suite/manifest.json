@@ -84,6 +84,11 @@
     {"id": "carriage-returns", "argv": ["-u", "-w", "20"], "source": "gnu"},
     {"id": "crown-before-tagged", "argv": ["-t", "-c", "-w", "30"], "source": "gnu"},
     {"id": "split-before-tagged", "argv": ["-t", "-s", "-w", "30"], "source": "gnu"},
-    {"id": "prefix-other-lines", "argv": ["-p", ">"], "source": "gnu"}
+    {"id": "prefix-other-lines", "argv": ["-p", ">"], "source": "gnu"},
+    {"id": "crown-part", "argv": ["-c"], "source": "gnu"},
+    {"id": "tagged-part", "argv": ["-t", "-w", "40"], "source": "gnu"},
+    {"id": "tab-after-seven", "argv": [], "source": "gnu"},
+    {"id": "prefix-lead", "argv": ["-p", " # "], "source": "gnu"},
+    {"id": "prefix-spaces", "argv": ["-p", "  "], "source": "gnu"}
   ]
 }

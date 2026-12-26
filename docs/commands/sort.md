@@ -4,7 +4,7 @@
 
 Order, merge or check records by key.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 116 of its [123 test cases](../../userland/sort/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 116 of its [126 test cases](../../userland/sort/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -51,7 +51,7 @@ Read files or standard input. Compare entire lines unless keys are specified. Us
   Compare decimals, floating point values, scaled sizes, months or versions.
 
 - **`-r`**, **`-s`**, **`-u`**, **`-R`**\
-  Reverse the order, preserve tied input order, emit one record per key or randomize key order. The first 16 bytes of `--random-source=FILE` decide the order when it is given: the same bytes and the same keys give the same order.
+  Reverse the order, preserve tied input order, emit one record per key or randomize key order. The first 16 bytes of `--random-source=FILE` decide the order when it is given: the same bytes and the same keys give the same order, which is that of the original. With the order of a language, that is so on Linux only.
 
 - **`-c`**, **`-C`**, **`--debug`**\
   Report the first disorder, check silently or annotate key positions.
@@ -60,7 +60,10 @@ Read files or standard input. Compare entire lines unless keys are specified. Us
   Merge already sorted inputs or send the result to a file. A merge writes while it reads, unless its output is a file that is already there with `-o`, or one of its inputs. It then reads all of them first, into temporary files if need be. So a merge that fails leaves the file as it was, where the original can have begun to replace it.
 
 - **`-S SIZE`**, **`-T DIR`**, **`--batch-size=N`**\
-  Set the buffer budget, temporary directory, and number of runs per merge. `--compress-program=PROG` packs temporary runs. The budget counts the text, the keys of `-V` and of keys with `-d`, `-f`, or `-i`, the weights of text in the order of a language, and 44 bytes for each record. Records beyond it go to temporary runs. Without `-S`, the budget is 12% of the memory of the machine for regular files, which limit it by their size, and 8 MiB when an input is anything else. With less memory than that, sort writes temporary runs sooner.
+  Set the buffer budget, temporary directory, and number of runs per merge. `--compress-program=PROG` packs temporary runs, and with `-d` unpacks them. If it cannot run, sort stops with status two. The budget counts the text, the keys of `-V` and of keys with `-d`, `-f`, or `-i`, the weights of text in the order of a language, and 44 bytes for each record. Records beyond it go to temporary runs. Without `-S`, the budget is 12% of the memory of the machine for regular files, which limit it by their size, and 8 MiB when an input is anything else. With less memory than that, sort writes temporary runs sooner.
+
+- **`-y[N]`**\
+  Accepted for old scripts, and without effect. It once was a size of memory. The next word belongs to it only if that is a number.
 
 - **`--parallel=N`**\
   Sort in up to N threads. The default is the number of processors that sort can use, and at most 8. The output is the same for every N. Each thread has at least 16384 records in memory to sort, so sort uses fewer for less.

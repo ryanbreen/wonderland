@@ -37,7 +37,11 @@ const OPTIONS: &[Spec] = &[
 struct Options<'a> {
     width: usize,
     goal: usize,
+    /// The prefix without the spaces around it, how many are before it, and how many columns
+    /// a line has at least from its start on.
     prefix: &'a [u8],
+    lead: usize,
+    room: usize,
     uniform: bool,
     split: bool,
     crown: bool,
@@ -93,7 +97,15 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
                     goal = Some(n as usize);
                 }
             }
-            "prefix" => opts.prefix = value.as_bytes(),
+            "prefix" => {
+                let spaces = |b: &&u8| **b == b' ';
+                let value = value.as_bytes();
+                opts.lead = value.iter().take_while(spaces).count();
+                opts.prefix = &value[opts.lead..];
+                opts.room = opts.prefix.len();
+                let after = opts.prefix.iter().rev().take_while(spaces).count();
+                opts.prefix = &opts.prefix[..opts.room - after];
+            }
             "uniform-spacing" => opts.uniform = true,
             "split-only" => opts.split = true,
             "crown-margin" => opts.crown = true,
@@ -249,6 +261,8 @@ struct Paragraph {
     started: bool,
     /// Whether the last word already printed ended a sentence.
     printed: Option<bool>,
+    /// Whether a part of the paragraph was printed.
+    again: bool,
     first: usize,
     rest: usize,
     leading: usize,
@@ -290,9 +304,7 @@ impl Paragraph {
         let mut col = margin;
         let mut last = false;
         while !last {
-            if self.words.len() == WORDS {
-                self.print(opts, out, true)?;
-            }
+            let start = col;
             loop {
                 let bytes = input.fill_buf()?;
                 // Other white space starts a word of its own, with no gap before it.
@@ -304,7 +316,7 @@ impl Paragraph {
                 input.consume(n);
                 col += n;
                 while self.text.len() > BYTES && !self.words.is_empty() {
-                    self.print(opts, out, true)?;
+                    self.print_part(opts, out, start)?;
                 }
                 // Only the rest of a longer word takes part in the choice of lines.
                 while self.text.len() - self.size > BYTES {
@@ -318,6 +330,9 @@ impl Paragraph {
                 if ended {
                     break;
                 }
+            }
+            if self.words.len() == WORDS {
+                self.print_part(opts, out, col)?;
             }
             let text = &self.text[self.size..];
             let punctuation = text
@@ -363,7 +378,7 @@ impl Paragraph {
         }
     }
     fn margin(&self, start: usize) -> usize {
-        if self.before(start).is_none() {
+        if start == 0 && (self.again || self.printed.is_none()) {
             self.first
         } else {
             self.rest
@@ -498,8 +513,9 @@ impl Paragraph {
 
     fn spaces(&self, out: &mut impl Write, mut col: usize, end: usize) -> io::Result<()> {
         if self.tabs {
-            // A tab that advances just one column saves no space.
-            while col / 8 < end / 8 && col % 8 != 7 {
+            // One tab that advances just one column saves no space.
+            let stop = end / 8 * 8;
+            while col < stop && col + 1 != stop {
                 out.write_all(b"\t")?;
                 col += 8 - col % 8;
             }
@@ -513,7 +529,18 @@ impl Paragraph {
     fn start(&self, opts: &Options, out: &mut impl Write, margin: usize) -> io::Result<()> {
         self.spaces(out, 0, self.leading)?;
         out.write_all(opts.prefix)?;
-        self.spaces(out, column(self.leading, opts.prefix), margin)
+        self.spaces(out, self.leading + opts.prefix.len(), margin)
+    }
+    /// Print a part of a paragraph that is too long to be held, while a line of it is read
+    /// up to this column. Measured: with -c and -t, that column is then the indentation of
+    /// the lines, and the line that waits for more has that of a first line.
+    fn print_part(&mut self, opts: &Options, out: &mut impl Write, col: usize) -> io::Result<()> {
+        if opts.crown || opts.tagged && col != self.first {
+            self.rest = col;
+        }
+        self.print(opts, out, true)?;
+        self.again = true;
+        Ok(())
     }
     /// Write the lines and forget their words. Of a part, keep the words of the lines that
     /// wait for more text.
@@ -521,9 +548,12 @@ impl Paragraph {
         let stop = self.breaks(opts, part);
         let (mut i, mut at) = (0, 0);
         while i < stop {
-            let mut col = self.margin(i);
+            let margin = self.margin(i);
+            // The text can start farther right than its margin, after a prefix.
+            let shift = (self.leading + opts.prefix.len()).saturating_sub(margin);
+            let mut col = margin + shift;
             if !std::mem::take(&mut self.started) {
-                self.start(opts, out, col)?;
+                self.start(opts, out, margin)?;
             }
             let end = self.best[i].next;
             for w in &self.words[i..end] {
@@ -541,7 +571,7 @@ impl Paragraph {
                 }
             }
             out.write_all(b"\n")?;
-            self.previous = Some(col);
+            self.previous = Some(col - shift);
         }
         self.printed = self.before(i);
         self.words.drain(..i);
@@ -594,19 +624,47 @@ impl Options<'_> {
         out: &mut impl Write,
     ) -> io::Result<()> {
         let mut head = Vec::new();
-        if let Some(pos) = self.find_prefix(input, &mut head)? {
-            if head.len() == pos + self.prefix.len() {
-                return self.line(p, input, &head, pos, out);
-            }
-            let text = head.split_off(pos + self.prefix.len());
-            return self.line(p, &mut text.as_slice().chain(input), &head, pos, out);
-        }
+        let found = self.find_prefix(input, &mut head)?;
         let blanks = head.iter().take_while(|b| blank(b)).count();
+        let indent = column(0, &head[..blanks]);
         p.tabs |= head[..blanks].contains(&b'\t');
+        // Measured: a tab in the prefix counts as one column.
+        let mut margin = indent + head.len() - blanks;
+        let mut written = margin;
+        if found {
+            let mut tabs = false;
+            take_while(input, blank, |blanks| {
+                margin = column(margin, blanks);
+                tabs |= blanks.contains(&b'\t');
+            })?;
+            // The original has seen this tab when it prints the paragraph before.
+            p.tabs |= tabs;
+            let leading = match self.prefix {
+                [] => indent.min(self.lead),
+                _ => indent,
+            };
+            if line_end(input)? {
+                if margin > leading {
+                    // The original ends this line, even where it is the last and has no end.
+                    p.flush(self, out)?;
+                    p.spaces(out, 0, leading)?;
+                    out.write_all(self.prefix)?;
+                    out.write_all(b"\n")?;
+                    return next_line(input);
+                }
+            } else if indent >= self.lead && margin >= leading + self.room {
+                return self.line(p, input, leading, margin, out);
+            }
+        }
         p.flush(self, out)?;
         if blanks < head.len() || !line_end(input)? {
-            p.spaces(out, 0, column(0, &head[..blanks]))?;
+            p.spaces(out, 0, indent)?;
             out.write_all(&head[blanks..])?;
+        } else {
+            written = margin;
+        }
+        if !line_end(input)? {
+            p.spaces(out, written, margin)?;
         }
         while !line_end(input)? {
             let bytes = input.fill_buf()?;
@@ -621,56 +679,33 @@ impl Options<'_> {
         }
         Ok(())
     }
-    /// Read the indentation and as many more bytes as the prefix has, and
-    /// return the last position of the prefix among them.
-    fn find_prefix(
-        &self,
-        input: &mut impl BufRead,
-        head: &mut Vec<u8>,
-    ) -> io::Result<Option<usize>> {
-        if self.prefix.is_empty() {
-            return Ok(Some(0));
-        }
+    /// Read the indentation and what is there of the prefix. Say whether all of it is.
+    fn find_prefix(&self, input: &mut impl BufRead, head: &mut Vec<u8>) -> io::Result<bool> {
         take_while(&mut input.take(INDENT as u64 + 1), blank, |blanks| {
             head.extend_from_slice(blanks);
         })?;
         let indent = head.len();
         if indent > INDENT {
-            return Ok(None);
+            return Ok(false);
         }
-        while head.len() < indent + self.prefix.len() && !line_end(input)? {
-            head.push(input.fill_buf()?[0]);
+        for b in self.prefix {
+            if input.fill_buf()?.first() != Some(b) {
+                return Ok(false);
+            }
+            head.push(*b);
             input.consume(1);
         }
-        Ok((0..=indent)
-            .rev()
-            .find(|&n| head[n..].starts_with(self.prefix)))
+        Ok(true)
     }
-    /// Read what follows the prefix. The head ends with it, at this position.
+    /// Read what follows the prefix, and the blanks after it.
     fn line(
         &self,
         p: &mut Paragraph,
         input: &mut impl BufRead,
-        head: &[u8],
-        pos: usize,
+        leading: usize,
+        margin: usize,
         out: &mut impl Write,
     ) -> io::Result<()> {
-        let leading = column(0, &head[..pos]);
-        let mut margin = column(0, head);
-        let mut tabs = head.contains(&b'\t');
-        take_while(input, blank, |blanks| {
-            margin = column(margin, blanks);
-            tabs |= blanks.contains(&b'\t');
-        })?;
-        // The original has seen this tab when it prints the paragraph before.
-        p.tabs |= tabs;
-        if line_end(input)? {
-            p.flush(self, out)?;
-            let end = head.iter().rposition(|b| !blank(b)).map_or(0, |n| n + 1);
-            out.write_all(&head[..end])?;
-            out.write_all(b"\n")?;
-            return next_line(input);
-        }
         let new_margin = if p.lines == 1 && (self.crown || self.tagged) {
             self.tagged && margin == p.first
         } else {
@@ -696,7 +731,8 @@ mod tests {
         let opts = Options {
             width: 75,
             goal: 69,
-            prefix: b"> ",
+            prefix: b">",
+            room: 2,
             ..Options::default()
         };
         let mut out = Vec::new();

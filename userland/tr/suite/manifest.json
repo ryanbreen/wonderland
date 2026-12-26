@@ -66,6 +66,12 @@
     {"id": "one-set", "argv": ["a"], "source": "gnu"},
     {"id": "one-set-delete-squeeze", "argv": ["-ds", "a"], "source": "gnu"},
     {"id": "two-sets-delete", "argv": ["-d", "a", "b"], "source": "gnu"},
-    {"id": "doubtful-escapes", "argv": ["\\400b", "xyz\\"], "source": "gnu"}
+    {"id": "doubtful-escapes", "argv": ["\\400b", "xyz\\"], "source": "gnu"},
+    {"id": "class-after-fill", "argv": ["0-9[:lower:]", "[x*][:upper:]"], "source": "gnu"},
+    {"id": "class-complement", "argv": ["-c", "[:alpha:]", "xy"], "source": "gnu"},
+    {"id": "class-complement-one", "argv": ["-c", "[:alpha:]", "[x*]"], "source": "gnu"},
+    {"id": "class-escaped", "argv": ["-d", "[:\\144igit:]"], "source": "gnu"},
+    {"id": "class-empty", "argv": ["[::]", "x"], "source": "gnu"},
+    {"id": "class-same", "argv": ["a-z[:lower:]", "A-Z[:lower:]"], "source": "gnu"}
   ]
 }
