@@ -61,14 +61,14 @@ fn result(value: i64) -> Result<u64> {
 
 /// klogctl(3). Only the read actions 2 to 4 dereference the buffer, and mod.rs
 /// passes them `len == buf.len()`. The others ignore the pointer.
-pub fn syslog(action: u64, buf: &mut [u8], len: usize) -> Result<usize> {
+pub fn syslog(action: i32, buf: &mut [u8], len: usize) -> Result<usize> {
     if matches!(action, 2..=4) && len > buf.len() {
         return Err(ErrorKind::InvalidInput.into());
     }
     let len = i32::try_from(len).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
     // SAFETY: a read action writes at most len bytes, which the check above
     // keeps within the exclusive slice; other actions ignore the pointer.
-    result(unsafe { klogctl(action as i32, buf.as_mut_ptr(), len) }.into()).map(|n| n as usize)
+    result(unsafe { klogctl(action, buf.as_mut_ptr(), len) }.into()).map(|n| n as usize)
 }
 
 pub fn seek(fd: BorrowedFd<'_>, whence: i32) -> Result<()> {

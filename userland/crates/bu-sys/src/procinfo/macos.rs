@@ -1073,11 +1073,11 @@ mod tests {
     #[test]
     fn thread_time_is_in_nanoseconds() {
         extern "C" {
-            fn pthread_threadid_np(thread: usize, id: *mut u64) -> i32;
+            fn pthread_threadid_np(thread: *mut u8, id: *mut u64) -> i32;
         }
         let mut id = 0;
         // SAFETY: a null thread names the caller, and id is writable.
-        assert_eq!(unsafe { pthread_threadid_np(0, &mut id) }, 0);
+        assert_eq!(unsafe { pthread_threadid_np(std::ptr::null_mut(), &mut id) }, 0);
         let me = std::process::id();
         assert!(thread_ids(me).unwrap().contains(&id));
         let _spin = SPIN.lock().unwrap_or_else(|e| e.into_inner());

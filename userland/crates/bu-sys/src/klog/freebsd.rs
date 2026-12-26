@@ -109,6 +109,9 @@ pub fn sched_rr_get_interval(pid: u32) -> Result<Timespec> {
 
 /// cpuset_t: CPU_SETSIZE is 1024 bits, and a shorter mask can fail (ERANGE).
 type Set = [u8; 128];
+/// The C type holds longs.
+#[repr(C, align(8))]
+struct Mask(Set);
 /// CPU_LEVEL_ROOT is every processor that the process may ever use, and
 /// CPU_LEVEL_WHICH the mask of the object itself.
 const ROOT: i32 = 1;
@@ -125,11 +128,11 @@ fn object(id: u32) -> (i32, i64) {
 }
 
 fn affinity(level: i32, id: u32) -> Result<Set> {
-    let mut set = [0; 128];
+    let mut set = Mask([0; 128]);
     let (which, id) = object(id);
     // SAFETY: the call writes at most the size of the private set.
-    checked(unsafe { c::cpuset_getaffinity(level, which, id, set.len(), set.as_mut_ptr()) })?;
-    Ok(set)
+    checked(unsafe { c::cpuset_getaffinity(level, which, id, 128, set.0.as_mut_ptr()) })?;
+    Ok(set.0)
 }
 
 pub fn sched_getaffinity(pid: u32, mask: &mut [u8]) -> Result<usize> {
@@ -158,8 +161,9 @@ pub fn sched_setaffinity(pid: u32, mask: &[u8]) -> Result<()> {
         return Err(invalid());
     }
     let (which, id) = object(pid);
+    let set = Mask(set);
     // SAFETY: the call reads the whole set, which outlives it.
-    checked(unsafe { c::cpuset_setaffinity(WHICH, which, id, set.len(), set.as_ptr()) }).map(drop)
+    checked(unsafe { c::cpuset_setaffinity(WHICH, which, id, 128, set.0.as_ptr()) }).map(drop)
 }
 
 #[cfg(test)]

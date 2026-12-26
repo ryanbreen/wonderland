@@ -8,6 +8,7 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <termios.h>
@@ -61,6 +62,12 @@ static void late_byte(void)
     sent = 1;
 }
 
+// The time ended, or the shell's alarm came first.
+static int late_now(int result)
+{
+    return !sent && fails("late") && (result == 0 || (result < 0 && errno == EINTR));
+}
+
 static int wait_input(struct pollfd *fds, nfds_t n, int ms)
 {
     // Breenix procfs reports no POLLIN at EOF.
@@ -72,12 +79,28 @@ static int wait_input(struct pollfd *fds, nfds_t n, int ms)
         }
     }
     int result = poll(fds, n, ms);
-    // The time ended, or the shell's alarm came first.
-    int expired = result == 0 || (result < 0 && errno == EINTR);
-    if (!sent && fails("late") && n && fds[0].fd == 0 && ms > 0 && expired) {
+    if (n && fds[0].fd == 0 && ms > 0 && late_now(result)) {
         late_byte();
         // Return real readiness, as when the writer ran before we woke.
         return poll(fds, n, 0);
+    }
+    return result;
+}
+
+// On macOS the shell waits for its input alone with this call.
+static int select_input(int count, fd_set *input, fd_set *output, fd_set *other,
+                        const struct timespec *time, const sigset_t *mask)
+{
+    int waits = count == 1 && input && time && (time->tv_sec || time->tv_nsec);
+    fd_set asked;
+    if (input)
+        asked = *input;
+    int result = pselect(count, input, output, other, time, mask);
+    if (waits && late_now(result)) {
+        struct timespec now = {0, 0};
+        late_byte();
+        *input = asked;
+        return pselect(count, input, output, other, &now, mask);
     }
     return result;
 }
@@ -133,4 +156,5 @@ __attribute__((used, section("__DATA,__interpose"))) static const struct {
     {(const void *)is_terminal, (const void *)isatty},
     {(const void *)read_input, (const void *)read},
     {(const void *)wait_input, (const void *)poll},
+    {(const void *)select_input, (const void *)pselect},
 };

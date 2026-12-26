@@ -167,36 +167,45 @@ pub fn close_from(lowest: u32) -> io::Result<()> {
 /// The virtual console requests of ioctl_vt(2) that vlock makes. Only Breenix
 /// and Linux have virtual consoles; elsewhere each reports `Unsupported`.
 pub mod console {
-    use super::imp;
-    use std::{fs::File, io, os::fd::AsRawFd};
+    use crate::console;
+    use std::{fs::File, io};
 
     /// The highest console number vlock works with.
     pub const LAST: u8 = 8;
 
+    /// Elsewhere no descriptor is asked.
+    fn supported() -> io::Result<()> {
+        if cfg!(any(target_os = "breenix", target_os = "linux")) {
+            return Ok(());
+        }
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// The active console, and the bit mask of consoles in use (VT_GETSTATE).
     pub fn state(fd: &File) -> io::Result<(u8, u16)> {
-        let mut state = [0u16; 3];
-        imp::vt_request(fd.as_raw_fd(), 0x5603, state.as_mut_ptr() as usize)?;
-        Ok((state[0] as u8, state[2]))
+        supported()?;
+        console::state(fd).map(|state| (state.active as u8, state.mask))
     }
     /// The first console nobody has open (VT_OPENQRY).
     pub fn free(fd: &File) -> io::Result<Option<u8>> {
-        let mut n = -1i32;
-        imp::vt_request(fd.as_raw_fd(), 0x5600, (&raw mut n) as usize)?;
+        supported()?;
+        let n = console::free(fd)?;
         Ok(u8::try_from(n).ok().filter(|n| (1..=LAST).contains(n)))
     }
     /// Show console `n` and wait until it is shown (VT_ACTIVATE, VT_WAITACTIVE).
     pub fn switch(fd: &File, n: u8) -> io::Result<()> {
-        imp::vt_request(fd.as_raw_fd(), 0x5606, n.into())?;
-        imp::vt_request(fd.as_raw_fd(), 0x5607, n.into())
+        supported()?;
+        console::activate(fd, n.into())?;
+        console::wait_active(fd, n.into())
     }
     /// Turn console switching off, or on again (VT_LOCKSWITCH, VT_UNLOCKSWITCH).
     pub fn lock_switch(fd: &File, lock: bool) -> io::Result<()> {
-        imp::vt_request(fd.as_raw_fd(), if lock { 0x560b } else { 0x560c }, 0)
+        supported()?;
+        console::lock_switch(fd, lock)
     }
     /// Free console `n` (VT_DISALLOCATE).
     pub fn release(fd: &File, n: u8) -> io::Result<()> {
-        imp::vt_request(fd.as_raw_fd(), 0x5608, n.into())
+        supported()?;
+        console::release(fd, n.into())
     }
 }
 
@@ -274,14 +283,6 @@ mod imp {
     }
     pub fn close_from(lowest: u32) -> io::Result<()> {
         libbreenix::io::close_range(lowest, u32::MAX).map_err(os)
-    }
-    pub fn vt_request(raw: i32, op: u64, arg: usize) -> io::Result<()> {
-        use libbreenix::syscall::{nr, raw::syscall3};
-        // SAFETY: the console module passes only ioctl_vt(2) requests whose
-        // argument is a value or a buffer of the request's exact size, live
-        // until the call returns.
-        let rc = unsafe { syscall3(nr::IOCTL, raw as u64, op, arg as u64) };
-        Error::from_syscall(rc as i64).map(drop).map_err(os)
     }
 }
 
@@ -532,17 +533,5 @@ mod imp {
             unsafe { close(fd) };
         }
         Ok(())
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn vt_request(fd: i32, op: Request, arg: usize) -> io::Result<()> {
-        // SAFETY: the console module passes only ioctl_vt(2) requests whose
-        // argument is a value or a buffer of the request's exact size, live
-        // until the call returns.
-        checked(unsafe { ioctl(fd, op, arg) }).map(drop)
-    }
-    #[cfg(not(target_os = "linux"))]
-    pub fn vt_request(_: i32, _: Request, _: usize) -> io::Result<()> {
-        Err(io::ErrorKind::Unsupported.into())
     }
 }

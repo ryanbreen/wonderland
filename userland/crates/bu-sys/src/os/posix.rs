@@ -268,21 +268,25 @@ pub fn system_log(priority: u8, tag: &[u8], body: &[u8]) {
         fn syslog(priority: i32, format: *const c_char, ...);
         fn closelog();
     }
-    static LOG: Mutex<()> = Mutex::new(());
+    // The library keeps the address of the tag, and no document says that
+    // closelog(3) forgets it. So the tag stays here until the next openlog(3)
+    // has replaced it.
+    static LOG: Mutex<Option<CString>> = Mutex::new(None);
     let text = |bytes: &[u8]| {
         let bytes: Vec<u8> = bytes.iter().map(|&b| if b == 0 { b' ' } else { b }).collect();
         CString::new(bytes).unwrap_or_default()
     };
     let (tag, body) = (text(tag), text(body));
-    let _guard = LOG.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: openlog(3) keeps the tag, which lives until closelog(3) lets it
-    // go under the same lock. syslog(3) reads the terminated format, and its %s
-    // the terminated body.
+    let mut kept = LOG.lock().unwrap_or_else(|e| e.into_inner());
+    // SAFETY: openlog(3) keeps the tag, and LOG keeps it live until the next
+    // one has taken its place. syslog(3) reads the terminated format, and its
+    // %s the terminated body.
     unsafe {
         openlog(tag.as_ptr(), 0, 8);
         syslog(priority.into(), c"%s".as_ptr(), body.as_ptr());
         closelog();
     }
+    *kept = Some(tag);
 }
 
 // sync(2) has no arguments and returns void on the three hosts.

@@ -210,7 +210,7 @@ pub fn mounts() -> io::Result<Vec<Mount>> {
         other => other,
     }
 }
-/// macOS and FreeBSD list mounts through getmntinfo(3), which gives each
+/// macOS and FreeBSD list mounts through getfsstat(2), which gives each
 /// one's source, target, and type. The fields it does not give stay empty,
 /// the root within the mounted file system included.
 #[cfg(not(any(target_os = "breenix", target_os = "linux")))]
