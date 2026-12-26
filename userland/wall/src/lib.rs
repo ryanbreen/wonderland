@@ -39,23 +39,33 @@ fn bounded(input: impl Read) -> io::Result<Vec<u8>> {
     Ok(body)
 }
 
-fn message(words: &[&OsStr], elevated: bool, input: impl Read) -> io::Result<Vec<u8>> {
+fn message(words: &[&OsStr], elevated: bool, input: impl Read) -> io::Result<Body> {
+    let whole = |text| Body { text, words: false };
     match words {
-        [] => bounded(input),
+        [] => bounded(input).map(whole),
         [word] if Path::new(word).is_file() => {
             if elevated {
                 return Err(io::Error::other(
                     "cannot read a file with elevated privileges",
                 ));
             }
-            bounded(File::open(word)?)
+            bounded(File::open(word)?).map(whole)
         }
-        _ => Ok(words
-            .iter()
-            .map(|s| s.as_bytes())
-            .collect::<Vec<_>>()
-            .join(&b' ')),
+        _ => {
+            let words: Vec<_> = words.iter().map(|s| s.as_bytes()).collect();
+            Ok(Body {
+                text: words.join(&b' '),
+                words: true,
+            })
+        }
     }
+}
+
+/// The message as it goes to the terminals. Words of the command line end where they end, and
+/// the last line of a file or of standard input covers its row.
+struct Body {
+    text: Vec<u8>,
+    words: bool,
 }
 
 fn finish_row(out: &mut Vec<u8>, columns: usize) {
@@ -63,7 +73,9 @@ fn finish_row(out: &mut Vec<u8>, columns: usize) {
     out.extend_from_slice(b"\r\n");
 }
 
-fn row(out: &mut Vec<u8>, bytes: &[u8]) {
+/// Write a line in rows of 79 columns, and give the columns of the last one, which has no end
+/// yet.
+fn open_row(out: &mut Vec<u8>, bytes: &[u8]) -> usize {
     let mut columns = 0;
     for (offset, unit) in bytes.unit_indices() {
         if unit.scalar() == Some('\t') {
@@ -89,13 +101,22 @@ fn row(out: &mut Vec<u8>, bytes: &[u8]) {
         out.extend_from_slice(&bytes[offset..offset + unit.width()]);
         columns += width;
     }
+    columns
+}
+fn row(out: &mut Vec<u8>, bytes: &[u8]) {
+    let columns = open_row(out, bytes);
     finish_row(out, columns);
 }
 
-fn render(body: &[u8], quiet: bool, root: bool) -> Vec<u8> {
+fn render(body: &Body, quiet: bool) -> Vec<u8> {
     let mut out = Vec::new();
-    if !quiet || !root {
-        let (sender, line) = tty::sender();
+    if !quiet {
+        let (sender, _) = tty::sender();
+        let line = bu_sys::identity::session::terminal_name(1);
+        let line = line.map_or_else(
+            || b"somewhere".to_vec(),
+            |line| tty::printable(OsStr::new(&line).as_bytes()),
+        );
         let date = db::date(&db::zone(), db::now(), "%a %b %e %H:%M:%S %Y");
         let title = [
             b"Broadcast message from ".as_slice(),
@@ -110,22 +131,55 @@ fn render(body: &[u8], quiet: bool, root: bool) -> Vec<u8> {
         // An empty row covers what stood on the line, and the bells end the heading.
         out.push(b'\r');
         row(&mut out, b"");
+        // The heading has one row, and what does not fit is cut off.
+        let start = out.len();
         row(&mut out, &title);
-        let end = out.len() - 2;
-        out.splice(end..end, *b"\x07\x07");
+        let end = out[start..].iter().position(|&b| b == b'\r');
+        out.truncate(start + end.unwrap_or(0));
+        out.extend(b"\x07\x07\r\n");
     }
     row(&mut out, b"");
-    for line in body.split_inclusive(|&c| c == b'\n') {
-        let text = tty::printable(line.strip_suffix(b"\n").unwrap_or(line));
-        row(&mut out, &text);
+    let mut lines: Vec<_> = body.text.split(|&c| c == b'\n').collect();
+    let last = lines.pop().unwrap_or_default();
+    for line in lines {
+        row(&mut out, &tty::printable(line));
+    }
+    if body.words {
+        open_row(&mut out, &tty::printable(last));
+        out.extend(b"\r\n");
+    } else if !last.is_empty() {
+        row(&mut out, &tty::printable(last));
     }
     row(&mut out, b"");
     out
 }
 
-fn group(text: &OsStr) -> Option<u32> {
+fn group(text: &OsStr) -> io::Result<u32> {
+    use bu_sys::accounts::Table::Groups;
     let name = text.as_bytes();
-    bu_sys::identity::parse::id(name).or_else(|| bu_sys::accounts::Table::Groups.id_of(name))
+    if let Some(id) = Groups.id_of(name) {
+        return Ok(id);
+    }
+    let Some(id) = bu_sys::identity::parse::id(name) else {
+        return Err(invalid("group", text));
+    };
+    match Groups.name_of(id) {
+        Some(_) => Ok(id),
+        None => Err(io::Error::other(format!("{id}: unknown gid"))),
+    }
+}
+/// What is wrong with the value of an option that has to be a number.
+fn invalid(what: &str, value: &OsStr) -> io::Error {
+    let value = value.as_bytes();
+    let digits = value.strip_prefix(b"-").unwrap_or(value);
+    let number = !digits.is_empty() && digits.iter().all(u8::is_ascii_digit);
+    let range = if number {
+        ": Numerical result out of range"
+    } else {
+        ""
+    };
+    let what = format!("invalid {what} argument: '");
+    db::cli::fail([what.as_bytes(), value, b"'", range.as_bytes()].concat())
 }
 
 fn member(user: &[u8], gid: u32) -> bool {
@@ -273,8 +327,7 @@ fn run(
     elevated: bool,
     records: impl FnOnce() -> io::Result<Vec<db::Record>>,
 ) -> ExitCode {
-    let mut status = ExitCode::SUCCESS;
-    let result = db::cli::command(
+    db::cli::command(
         "wall",
         env!("CARGO_PKG_VERSION"),
         args,
@@ -293,30 +346,23 @@ fn run(
             for opt in args.options {
                 let value = opt.value.unwrap_or_default();
                 match opt.name {
-                    "nobanner" => quiet = true,
+                    "nobanner" if root => quiet = true,
+                    "nobanner" => {
+                        bu_sys::eprintln!("wall: --nobanner is available only for root");
+                    }
                     "timeout" => {
-                        let Some(n) = db::cli::number::<u32>(value).ok().filter(|n| *n > 0) else {
-                            bu_sys::messages().write_all(
-                                &[
-                                    b"wall: invalid timeout argument: ".as_slice(),
-                                    value.as_bytes(),
-                                    b"\n",
-                                ]
-                                .concat(),
-                            )?;
-                            status = ExitCode::FAILURE;
-                            return Ok(());
-                        };
-                        seconds = n;
+                        seconds =
+                            db::cli::number::<u32>(value).map_err(|_| invalid("timeout", value))?;
+                        if seconds == 0 {
+                            return Err(io::Error::other("invalid timeout argument: 0"));
+                        }
                     }
-                    "group" => {
-                        groups.push(group(value).ok_or_else(|| io::Error::other("unknown group"))?)
-                    }
+                    "group" => groups.push(group(value)?),
                     _ => unreachable!(),
                 }
             }
             let body = message(&args.operands, elevated, input)?;
-            let bytes = render(&body, quiet, root);
+            let bytes = render(&body, quiet);
             let mut records = records()?;
             records.retain(|r| {
                 r.active() && (groups.is_empty() || groups.iter().any(|&g| member(&r.user, g)))
@@ -327,10 +373,5 @@ fn run(
             }
             Ok(())
         },
-    );
-    if result == ExitCode::SUCCESS {
-        status
-    } else {
-        result
-    }
+    )
 }

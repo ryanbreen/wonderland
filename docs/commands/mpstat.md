@@ -30,7 +30,7 @@ With `-P`, `-N`, or more than one report the heading comes with every interval. 
   The share of time that processors spent in each kind of work. This is the report without an option. Guest time is not part of user and nice time here.
 
 - **`-n`**\
-  The same for each NUMA node.
+  The same for each NUMA node. Where the system has no nodes, this and `-N` are ignored, as in the original, and without another choice the report is the one of `-u`.
 
 - **`-I SUM | CPU | SCPU | ALL`**\
   Interrupts each second: SUM is the total of a processor, CPU is each interrupt, and SCPU is each software interrupt. Names can be joined with commas.
@@ -62,7 +62,7 @@ A processor whose guest time grew by more than its user time shows 0 for user ti
 
 The idle time and the time that a processor waited for a disk can go back a little, which shows 0. A processor that went and came back counts from zero.
 
-Some containers have files of interrupts with nothing in them. `-A` then leaves those reports out, and asking for one of them is an error.
+Some containers have files of interrupts with nothing in them. Those reports then have rows without counts, and those of `-I` SUM for single processors show 0.
 
 With `-H` and `-I` CPU, a processor that was added after the start has a line from the next interval on.
 
@@ -79,7 +79,7 @@ With `-H` and `-I` CPU, a processor that was added after the start has a line fr
 
 ## Where it works
 
-A report that the system has no counters for is an error. macOS counts neither interrupts nor nodes, so there only `-u` works. FreeBSD has `-I` SUM too, and Breenix has no software interrupts and no nodes. Linux has nodes only where the kernel was built for them, with `/sys/devices/system/node`.
+A report of interrupts that the system does not count is an error, and `-A` leaves it out. macOS counts neither interrupts nor nodes, so there only `-u` works. FreeBSD has `-I` SUM too, and Breenix has no software interrupts and no nodes. Linux has nodes only where the kernel was built for them, with `/sys/devices/system/node`.
 
 ## Related
 

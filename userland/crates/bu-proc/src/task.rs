@@ -43,7 +43,11 @@ impl Proc {
     }
     /// proc_pid_ns(5): the inode in a link such as "mnt:[4026531841]".
     pub fn namespace(&self, pid: u32, name: &str) -> Option<u64> {
-        let link = self.read_link(format!("{pid}/ns/{name}")).ok()?;
+        self.namespace_at(&pid.to_string(), name)
+    }
+    /// The same of a process such as "42", or of one of its threads, such as "42/task/43".
+    pub fn namespace_at(&self, place: &str, name: &str) -> Option<u64> {
+        let link = self.read_link(format!("{place}/ns/{name}")).ok()?;
         let (_, id) = link.to_str()?.split_once('[')?;
         id.strip_suffix(']')?.parse().ok()
     }

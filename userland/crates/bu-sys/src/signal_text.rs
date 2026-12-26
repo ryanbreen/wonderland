@@ -1,4 +1,4 @@
-use crate::signal::{real_time, Signal};
+use crate::signal::{real_time, signame, Signal, LAST_NAMED, SIGIO};
 
 /// What strsignal(3) says of the signal that ended a program.
 pub fn describe(number: i32) -> String {
@@ -36,4 +36,27 @@ pub fn describe(number: i32) -> String {
         None => "Unknown signal",
     };
     name.into()
+}
+
+/// The names of all signals in rows of at most 77 columns, as fuser(1) and killall(1) list them.
+pub fn list() -> String {
+    let mut text = String::new();
+    let mut columns = 0;
+    for number in 1..=LAST_NAMED {
+        let name = match signame(number) {
+            _ if number == SIGIO => "POLL",
+            name if name.contains("UNKNOWN") => continue,
+            name => name.strip_prefix("SIG").unwrap_or(name),
+        };
+        if columns + name.len() > 77 {
+            text.push('\n');
+            columns = 0;
+        } else if columns > 0 {
+            text.push(' ');
+            columns += 1;
+        }
+        text.push_str(name);
+        columns += name.len();
+    }
+    text
 }

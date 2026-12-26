@@ -80,6 +80,43 @@
         "no-such-account"
       ],
       "source": "gnu"
+    },
+    {
+      "id": "netgroup-member",
+      "argv": [
+        "netgroup",
+        "no-such-group",
+        "host",
+        "user",
+        "domain"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "netgroup-list",
+      "argv": [
+        "netgroup"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "source-of-nothing",
+      "argv": [
+        "-s",
+        "no-such:files",
+        "passwd",
+        "root"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "short-network",
+      "argv": [
+        "networks",
+        "127",
+        "no-such-network"
+      ],
+      "source": "gnu"
     }
   ]
 }
