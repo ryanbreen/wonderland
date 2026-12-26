@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: warning: reference to uninitialized variable `e'
+{prog}: cmd. line:1: fatal: attempt to use scalar `e' as an array

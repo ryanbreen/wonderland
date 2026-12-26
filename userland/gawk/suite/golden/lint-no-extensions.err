@@ -1,0 +1,3 @@
+{prog}: cmd. line:1: warning: POSIX does not allow operator `**'
+{prog}: cmd. line:1: warning: reference to uninitialized element `a["1"]'
+{prog}: cmd. line:1: warning: reference to uninitialized variable `u'

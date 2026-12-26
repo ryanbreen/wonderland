@@ -27,7 +27,7 @@ impl Pattern {
         };
         let pattern = parser::regex_pattern(s, cfg, warn);
         Self::new(&pattern, options).map_err(|e| {
-            let shown = parser::shown(s, cfg.posix);
+            let shown = parser::shown(s, cfg);
             format!("{}: /{}/", e.regcomp(&pattern), shown.diagnostic())
         })
     }

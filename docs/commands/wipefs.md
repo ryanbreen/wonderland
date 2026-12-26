@@ -4,7 +4,7 @@
 
 List or erase the signatures on a device.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 19 of its [21 test cases](../../userland/wipefs/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [21 test cases](../../userland/wipefs/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

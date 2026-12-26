@@ -1,0 +1,22 @@
+{prog}: cmd. line:1: warning: `and' is a gawk extension
+{prog}: cmd. line:1: warning: `lshift' is a gawk extension
+{prog}: cmd. line:1: warning: `mktime' is a gawk extension
+{prog}: cmd. line:1: warning: substr: start index 0 is invalid, using 1
+{prog}: cmd. line:1: warning: substr: non-integer start index 1.5 will be truncated
+{prog}: cmd. line:1: warning: substr: length 9 at start index 1.5 exceeds length of first argument (5)
+{prog}: cmd. line:1: warning: substr: start index 9 is past end of string
+{prog}: cmd. line:1: warning: substr: length 0 is not >= 1
+{prog}: cmd. line:1: warning: substr: source string is zero length
+{prog}: cmd. line:1: warning: substr: received non-numeric second argument
+{prog}: cmd. line:1: warning: substr: received non-string first argument
+{prog}: cmd. line:1: warning: length: received non-string argument
+{prog}: cmd. line:1: warning: index: received non-string second argument
+{prog}: cmd. line:1: warning: toupper: received non-string argument
+{prog}: cmd. line:1: warning: int: received non-numeric argument
+{prog}: cmd. line:1: warning: sqrt: received non-numeric argument
+{prog}: cmd. line:1: warning: atan2: received non-numeric first argument
+{prog}: cmd. line:1: warning: split: null string for third arg is a non-standard extension
+{prog}: cmd. line:1: warning: and: argument 1 is non-numeric
+{prog}: cmd. line:1: warning: lshift(1.500000, 2.000000): fractional values will be truncated
+{prog}: cmd. line:1: warning: mktime: at least one of the values is out of the default range
+{prog}: cmd. line:1: warning: bad `CONVFMT' specification `%d'

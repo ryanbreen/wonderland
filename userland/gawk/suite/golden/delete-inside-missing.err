@@ -1,0 +1,1 @@
+{prog}: cmd. line:1: fatal: attempt to use scalar `a["1"]' as an array

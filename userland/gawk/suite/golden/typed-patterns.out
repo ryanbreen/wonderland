@@ -1,0 +1,5 @@
+regexp regexp regexp string 5+ 0 1 true 1
+4 3
+case
+4
+1 number|bool number

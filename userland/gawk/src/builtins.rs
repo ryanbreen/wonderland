@@ -2,15 +2,16 @@
 //! patterns already resolved.
 use super::{
     case,
-    code::{Builtin, Edit, Regex, Separator, PROCINFO, RLENGTH, RSTART, SUBSEP},
+    code::{Builtin, Edit, Regex, Separator, RLENGTH, RSTART, SUBSEP},
     exact::{self, Exact},
     folded,
+    lint::Once,
     pattern::Matches,
     record::{csv_fields, separators, Splitter},
     syntax,
     table::{Key, Look, Table},
     units,
-    value::{number_order, prefix, Array, Value},
+    value::{number_order, prefix, Array, Shape, Value},
     vm::{subscripted, Place, Vm},
     ByteSlice, Failure, Flow, Res, Unit,
 };
@@ -26,9 +27,12 @@ use Value::*;
 fn kind(v: &Value) -> &'static str {
     match v {
         Num(_) | Big(_) => "number",
+        Bool(_) => "number|bool",
+        Pattern(_) => "regexp",
         _ if v.is_input() && v.numeric().is_some() => "strnum",
         _ if v.bytes().is_some() => "string",
         Blank | Absent => "unassigned",
+        Pending(cell) if matches!(*cell.borrow(), Shape::Scalar) => "unassigned",
         _ if v.is_unset() => "untyped",
         _ => "array",
     }
@@ -74,7 +78,7 @@ fn local(name: Option<String>) -> Zone {
 // Normalize overflowing months, days and times before applying the local
 // zone. Relative days are calendar days even across a daylight saving change.
 // A seventh number says whether the clock was in daylight saving time.
-fn mktime(s: &str, zone: &Zone, near: &mut i64) -> Option<i64> {
+fn mktime(s: &str, zone: &Zone, utc: bool, near: &mut i64) -> Option<i64> {
     let mut parts = s.split_whitespace();
     let mut next = || parts.next()?.parse::<i32>().ok().map(i64::from);
     let y = next()?;
@@ -93,7 +97,13 @@ fn mktime(s: &str, zone: &Zone, near: &mut i64) -> Option<i64> {
         sec % 60
     );
     let wall = Zone::utc().parse(&stamp, Timestamp::new(0, 0).ok()?).ok()?;
-    zone.told(wall.seconds(), dst, near).ok()
+    let mut other = *near;
+    let time = zone.told(wall.seconds(), dst, near).ok()?;
+    // A zone that never had daylight saving time gets an hour of it, except UTC by its own name.
+    let none = dst == Some(true)
+        && !utc
+        && zone.told(wall.seconds(), Some(false), &mut other).ok() == Some(time);
+    Some(if none { time - 3600 } else { time })
 }
 
 impl Vm {
@@ -109,10 +119,21 @@ impl Vm {
         let separators_in = keep.then(|| self.pop_array());
         let by = match by {
             Separator::Fixed(i) => Some(Splitter::Regex(self.regex(Regex::Fixed(i))?)),
-            Separator::Every => Some(Splitter::Every),
+            Separator::Every => {
+                self.every()?;
+                Some(Splitter::Every)
+            }
             Separator::Dynamic => {
                 let spec = self.pop();
                 let spec = self.text(&spec)?;
+                match (spec.is_empty(), content) {
+                    (true, true) => {
+                        return Err("patsplit: third argument must be non-null".into());
+                    }
+                    (true, false) => self.every()?,
+                    _ => {}
+                }
+                // A typed pattern in a variable divides as its text does.
                 Some(if content {
                     Splitter::Regex(self.dynamic(&spec)?)
                 } else {
@@ -131,6 +152,8 @@ impl Vm {
                     && !matches!(self.separator, crate::streams::Separator::Paragraph);
                 Some(if whole {
                     Splitter::Char(spec, false)
+                } else if self.globals[super::code::FS as usize].is_pattern() {
+                    Splitter::Regex(self.dynamic(&spec)?)
                 } else {
                     self.splitter_for(&spec, false)?
                 })
@@ -140,9 +163,14 @@ impl Vm {
             Some(Splitter::Regex(re)) if content => Some(Splitter::Content(re)),
             by => by,
         };
+        if keep && !content {
+            self.extension(Once::Separators, "split: fourth argument")?;
+        }
         let dest = self.pop_array();
         if separators_in.as_ref().is_some_and(|a| Rc::ptr_eq(a, &dest)) {
-            return Err("cannot use the same array for fields and separators".into());
+            let name = if content { "patsplit" } else { "split" };
+            let text = "cannot use the same array for second and fourth args";
+            return Err(format!("{name}: {text}").into());
         }
         let v = self.pop();
         let text = self.text(&v)?;
@@ -189,6 +217,9 @@ impl Vm {
         let dest = groups.then(|| self.pop_array());
         let re = self.regex(regex)?;
         let v = self.pop();
+        if self.lint {
+            self.string_first("match", &v)?;
+        }
         let s = self.text(&v)?;
         let mut matches = Matches::new(&re, &s, self.cfg.bytes, 0);
         let caps = match matches.next()? {
@@ -232,10 +263,7 @@ impl Vm {
 
     pub(super) fn substitute(&mut self, regex: Regex, all: bool, edit: Edit) -> Res<usize> {
         let (place, original) = match edit {
-            Edit::Record => {
-                self.build_record()?;
-                (None, self.record.value())
-            }
+            Edit::Record => (None, self.field(0)?),
             Edit::Target(target) => {
                 let place = self.place(target)?;
                 let v = self.read(&place)?;
@@ -288,12 +316,7 @@ impl Vm {
     }
 
     pub(super) fn gensub(&mut self, regex: Regex, given: bool) -> Res<Value> {
-        let original = if given {
-            self.pop()
-        } else {
-            self.build_record()?;
-            self.record.value()
-        };
+        let original = if given { self.pop() } else { self.field(0)? };
         let how = self.pop();
         let nth = match how.plain().first() {
             Some(b'g' | b'G') => 0,
@@ -359,10 +382,12 @@ impl Vm {
             .strip_suffix("_asc")
             .or_else(|| order.strip_suffix("_desc"))
             .unwrap_or(order);
-        if !matches!(
+        let named = matches!(
             key,
-            "@unsorted" | "@ind_str" | "@ind_num" | "@val_str" | "@val_num" | "@val_type"
-        ) {
+            "@ind_str" | "@ind_num" | "@val_str" | "@val_num" | "@val_type"
+        );
+        // Each of these says which way, and @unsorted has none.
+        if (key == order) == named || !named && key != "@unsorted" {
             entries.sort_by(|(i, _), (j, _)| i.text().cmp(&j.text()));
             return self.merge(entries, order);
         }
@@ -376,7 +401,7 @@ impl Vm {
             }
         };
         let rank = |v: &Value| match v {
-            Num(_) | Big(_) => 1,
+            Num(_) | Big(_) | Bool(_) => 1,
             _ if v.is_input() && v.numeric().is_some() => 1,
             _ if v.bytes().is_some() => 2,
             _ if v.is_unset() => 0,
@@ -531,8 +556,14 @@ impl Vm {
     /// Run a function on the last N values, and take them off the stack.
     pub(super) fn builtin(&mut self, name: Builtin, n: usize) -> Res<Value> {
         let base = self.stack.len() - n;
+        if self.lint {
+            self.arguments(name, &self.stack[base..])?;
+        }
         let v = match name {
             Builtin::Length if n == 0 => {
+                if self.lint {
+                    self.field(0)?;
+                }
                 self.build_record()?;
                 self.check_characters(self.record.text());
                 Num(self.count(self.record.text()) as f64)
@@ -581,16 +612,28 @@ impl Vm {
                     *word = self.text(v)?.to_vec();
                 }
                 let [path, direction] = words;
+                if name == Builtin::Close && n > 1 && !matches!(&*direction, b"to" | b"from") {
+                    return Err("close: second argument must be `to' or `from'".into());
+                }
                 let status = match name {
-                    Builtin::System => self.streams.system(&path),
-                    Builtin::Close => self.streams.close(&path, &direction),
-                    _ => self.streams.flush(&path),
+                    Builtin::System => {
+                        self.flush_all()?;
+                        self.streams.system(&path)
+                    }
+                    Builtin::Close => self.close(&path, &direction, n > 1),
+                    _ => self.flush(&path).map(|done| if done { 0 } else { -1 }),
                 };
                 Num(match status {
+                    // POSIX says less of what a command came to, and more of its signal.
+                    Ok(1..) if self.cfg.posix && name == Builtin::Close => 0.,
+                    Ok(n @ 0..=255) if self.cfg.posix => f64::from(n << 8),
+                    Ok(n @ 256..) if self.cfg.posix => f64::from(n % 256),
+                    Ok(n @ 256..) if self.cfg.traditional && name == Builtin::System => {
+                        f64::from(n % 256) / 256.
+                    }
                     Ok(n) => f64::from(n),
                     Err(Flow::Fail(e)) if matches!(*e, Failure::Error(_)) => {
-                        self.globals[super::code::ERRNO as usize] =
-                            Value::text(e.text().as_bytes());
+                        self.failed(e.text());
                         -1.
                     }
                     Err(f) => return Err(f),
@@ -600,6 +643,49 @@ impl Vm {
         };
         self.stack.truncate(base);
         Ok(v)
+    }
+
+    /// Close the file or command PATH. The status is -1 if it was not open, or not all that was
+    /// printed could be written.
+    fn close(&mut self, path: &[u8], direction: &[u8], given: bool) -> Res<i32> {
+        let kind = self.streams.kind(path);
+        let (status, lost) = self.streams.close(path, direction)?;
+        if let Some(lost) = lost {
+            self.unwritten(lost)?;
+        }
+        if self.lint {
+            self.closed(path, kind, given, status)?;
+        }
+        if kind.is_none() {
+            self.failed("close of redirection that was never opened");
+        }
+        Ok(status)
+    }
+
+    /// Write out what was printed to PATH, or all if that is empty. Whether nothing was lost.
+    fn flush(&mut self, path: &[u8]) -> Res<bool> {
+        if path.is_empty() {
+            return Ok(!self.flush_all()?);
+        }
+        if let Some(lost) = self.streams.flush(path) {
+            let done = lost.is_none();
+            lost.map_or(Ok(()), |lost| self.unwritten(lost))?;
+            return Ok(done);
+        }
+        match path {
+            b"/dev/stdout" => return Ok(!self.flush_standard()?),
+            // Nothing of it is held.
+            b"/dev/stderr" => return Ok(true),
+            _ => {}
+        }
+        let shown = path.diagnostic();
+        self.warn(&match self.streams.reading(path) {
+            Some(what) => {
+                format!("fflush: cannot flush: {what} `{shown}' opened for reading, not writing")
+            }
+            None => format!("fflush: `{shown}' is not an open file, pipe or co-process"),
+        });
+        Ok(false)
     }
 
     /// Functions that change nothing.
@@ -613,6 +699,9 @@ impl Vm {
         let second = || args.get(1).map_or(0., Value::num);
         let bytes = self.cfg.bytes;
         Ok(match name {
+            Builtin::Length if self.cfg.posix && x.array().is_some() => {
+                return Err("length: received array argument".into())
+            }
             Builtin::Length => Num(match x.array() {
                 Some(a) => a.borrow().len(),
                 None => {
@@ -651,7 +740,7 @@ impl Vm {
                 Num(self.index(&s, &needle) as f64)
             }
             Builtin::Int => Num(x.num().trunc()),
-            Builtin::Mkbool => x.truth(self.exact).into(),
+            Builtin::Mkbool => Bool(x.truth(self.exact)),
             // There are no translations, so a message stands for itself.
             Builtin::Dcgettext => self.text(x)?.into_value(),
             Builtin::Dcngettext => {
@@ -685,34 +774,28 @@ impl Vm {
             }
             Builtin::Atan2 => Num(x.num().atan2(second())),
             Builtin::Strtonum => {
-                let text = syntax(&x.plain());
-                let s = text.trim_ascii_start();
-                let sign = if s.starts_with('-') { -1.0 } else { 1.0 };
-                let digits = s.trim_start_matches(['-', '+']);
-                let radix = if digits.starts_with("0x") || digits.starts_with("0X") {
-                    16
-                } else {
-                    8
-                };
-                if x.bytes().is_some()
-                    && digits.starts_with('0')
-                    && !digits.contains(['.', 'e', 'E'])
-                    && radix == 8
-                    && !digits.contains(['8', '9'])
-                {
-                    Num(sign * radix_number(digits, 8))
-                } else if radix == 16 && digits == s {
-                    Num(sign * radix_number(&digits[2..], 16))
-                } else {
-                    Num(x.num())
-                }
+                // Only a text that begins with it has another base. Input that looks like a
+                // number is that number.
+                let text = x.bytes().filter(|_| !x.is_input() || x.numeric().is_none());
+                Num(match text {
+                    Some([b'0', b'x' | b'X', digits @ ..]) => radix_number(digits, 16),
+                    Some(s @ [b'0', ..]) if !s.iter().any(|b| b".eE89".contains(b)) => {
+                        radix_number(s, 8)
+                    }
+                    Some(s) => prefix(s),
+                    None => x.num(),
+                })
             }
             Builtin::Systime => Num(now() as f64),
             Builtin::Mktime => {
                 let utc = second() != 0.;
                 let zone = self.zone(utc);
                 let mut near = if utc { 0 } else { self.offset.get() };
-                let time = mktime(&syntax(&x.plain()), &zone, &mut near);
+                let text = syntax(&x.plain());
+                if self.lint {
+                    self.date(&text)?;
+                }
+                let time = mktime(&text, &zone, utc, &mut near);
                 if !utc {
                     self.offset.set(near);
                 }
@@ -720,9 +803,9 @@ impl Vm {
             }
             Builtin::Strftime => {
                 let default = b"%a %b %e %H:%M:%S %Z %Y";
-                let fmt = match (args.is_empty(), &self.globals[PROCINFO as usize]) {
+                let fmt = match (args.is_empty(), self.settings()) {
                     (false, _) => x.plain().to_vec(),
-                    (_, Arr(a)) => a
+                    (_, Some(a)) => a
                         .borrow()
                         .get(Look::Bytes(b"strftime"))
                         .map_or_else(|| default.to_vec(), |v| v.plain().to_vec()),
@@ -749,6 +832,15 @@ impl Vm {
     #[cold]
     fn exactly(&self, name: Builtin, args: &[Value], context: Context) -> Res<Option<Value>> {
         let of = |i: usize| args.get(i).unwrap_or(&Unset).exact(context);
+        match (name, args.first()) {
+            (Builtin::Int, Some(Num(n))) => return Ok(Some(Num(n.trunc() + 0.))),
+            (Builtin::Sqrt, Some(x)) => {
+                if let Some(root) = exact::root(x, context) {
+                    return Ok(Some(root));
+                }
+            }
+            _ => {}
+        }
         // A result is as precise as the argument, or as PREC.
         let alone = |f: fn(Context, &Float) -> Float| {
             let x = of(0);
@@ -835,9 +927,9 @@ impl Vm {
     }
 }
 
-fn radix_number(s: &str, base: u32) -> f64 {
-    s.chars()
-        .map_while(|c| c.to_digit(base))
+fn radix_number(s: &[u8], base: u32) -> f64 {
+    s.iter()
+        .map_while(|b| char::from(*b).to_digit(base))
         .fold(0.0, |n, d| n * f64::from(base) + f64::from(d))
 }
 

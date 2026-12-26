@@ -9,14 +9,17 @@ use super::{
     format::Format,
     inplace::Edits,
     input::InputFiles,
-    modules, parser,
-    pattern::Pattern,
+    lint::Once,
+    modules, parser, pattern,
     record::{Record, Span, Splitter},
-    streams::{nameless, Environment, Separator, Streams, DEFAULTS},
+    streams::{nameless, standard, Environment, Kind, Lost, Separator, Streams, DEFAULTS},
     syntax,
     table::{Key, Look, Table},
     units,
-    value::{integer, number, read_numbers_as, whole, Array, Numbers, Text, Value},
+    value::{
+        integer, number, prefix, read_numbers_as, whole, Array, Numbers, Pieces, Shape, Text,
+        Value, SHORT,
+    },
     ByteSlice, Flow, OsStringExt, Res,
 };
 use bu_num::{Context, Round};
@@ -47,6 +50,8 @@ const BUDGET: usize = 512 << 20;
 pub(super) enum Place {
     Global(usize),
     Special(u32),
+    /// NR, FNR, or NF as an element of SYMTAB, which can be read and not be changed.
+    Counted(u32),
     Local(usize),
     Field(usize),
     Item(Array, Value),
@@ -61,11 +66,15 @@ pub(super) struct Vm {
     pub(super) counts: Vec<u64>,
     /// Has a warning named text that is not UTF-8?
     malformed: Cell<bool>,
+    /// Were IGNORECASE and BINMODE assigned where they mean nothing?
+    refused: [bool; 2],
     pub(super) stack: Vec<Value>,
     frames: Vec<Frame>,
     base: usize,
     held: usize,
     iters: Vec<std::vec::IntoIter<Key>>,
+    /// The arrays that lint watches, with their sizes and the numbers of loops around.
+    watched: Vec<(Array, usize, usize)>,
     active: Vec<bool>,
     depth: usize,
     at: usize,
@@ -77,18 +86,23 @@ pub(super) struct Vm {
     pub(super) convfmt: Rc<Format>,
     pub(super) ofmt: Rc<Format>,
     pub(super) icase: bool,
-    lint: bool,
+    pub(super) lint: bool,
+    /// What lint has said that it says only once.
+    pub(super) noted: Cell<u32>,
+    /// The rules for the end run.
+    pub(super) ending: bool,
     /// The words for dates, once a program asks for one.
     pub(super) times: OnceCell<bu_time::Times>,
     /// How the locale writes numbers, once a program asks for it.
     pub(super) numbers: OnceCell<bu_nls::Numbers>,
     /// What PREC and ROUNDMODE ask for under -M, where arithmetic looks at more than a double.
     pub(super) exact: Option<Context>,
+    plain: Plain,
     /// The value that ++ or -- replaced.
     before: f64,
-    fixed: Vec<Option<Rc<Pattern>>>,
-    dynamic: HashMap<Vec<u8>, Rc<Pattern>>,
-    last: Option<(Vec<u8>, Rc<Pattern>)>,
+    fixed: Vec<Option<Rc<pattern::Pattern>>>,
+    dynamic: HashMap<Vec<u8>, Rc<pattern::Pattern>>,
+    last: Option<(Vec<u8>, Rc<pattern::Pattern>)>,
     pub(super) formats: HashMap<Vec<u8>, Rc<Format>>,
     pub(super) last_format: Option<(Vec<u8>, Rc<Format>)>,
     pub(super) seed: Value,
@@ -114,7 +128,15 @@ pub(super) fn subscripted(v: &mut Value) -> Option<&Array> {
         Arr(_) => {}
         Unset => *v = Arr(Array::default()),
         Pending(cell) => {
-            let a = cell.borrow_mut().get_or_insert_default().clone();
+            let mut shape = cell.borrow_mut();
+            if matches!(*shape, Shape::Open) {
+                *shape = Shape::Table(Array::default());
+            }
+            let Shape::Table(a) = &*shape else {
+                return None;
+            };
+            let a = a.clone();
+            drop(shape);
             *v = Arr(a);
         }
         _ => return None,
@@ -146,18 +168,36 @@ fn update(m: Math, x: f64, y: f64) -> Option<f64> {
     })
 }
 
-/// X M Y where both are plain numbers, and so is the result. EXACT is for -M.
+/// What computes with plain numbers.
+#[derive(Clone, Copy)]
+pub(super) enum Plain {
+    /// Doubles.
+    Any,
+    /// Under -M, whole numbers, and with true also fractions.
+    Exact(bool),
+}
+
+/// What an operand is, where it stands.
+enum Direct<'a> {
+    Text(&'a [u8]),
+    Num(f64),
+}
+
+/// X M Y where both are plain numbers, and so is the result.
 #[inline(always)]
-fn quick(exact: bool, m: Math, x: f64, y: f64) -> Option<f64> {
-    if exact {
-        return exact::small(m, x, y);
+fn quick(plain: Plain, m: Math, x: f64, y: f64) -> Option<f64> {
+    match plain {
+        Plain::Any => update(m, x, y),
+        Plain::Exact(doubles) => exact::small(m, x, y, doubles),
     }
-    update(m, x, y)
 }
 
 /// A M B under -M.
 #[cold]
 fn exact_math(m: Math, a: &Value, b: &Value, context: Context) -> Res<Value> {
+    if let Some(v) = exact::with_doubles(m, a, b, context) {
+        return Ok(v);
+    }
     let (x, y) = (a.exact(context), b.exact(context));
     x.math(m, &y, context).map(Value::from).ok_or_else(|| {
         // Only fractions say more.
@@ -250,6 +290,7 @@ impl Vm {
             names: std::mem::take(&mut code.names),
             counts: vec![0; code.counts.len()],
             malformed: Cell::new(false),
+            refused: [false; 2],
             active: vec![false; code.ranges],
             fixed: vec![None; code.regexes.len()],
             code: Rc::new(code),
@@ -258,6 +299,7 @@ impl Vm {
             base: 0,
             held: 0,
             iters: Vec::new(),
+            watched: Vec::new(),
             depth: 0,
             at: usize::MAX,
             record: Record::new(cfg.bytes),
@@ -276,9 +318,12 @@ impl Vm {
             ofmt: Rc::default(),
             icase: false,
             lint: false,
+            noted: Cell::new(0),
+            ending: false,
             times: OnceCell::new(),
             numbers: OnceCell::new(),
             exact: None,
+            plain: Plain::Any,
             before: 0.,
             dynamic: HashMap::new(),
             last: None,
@@ -323,7 +368,10 @@ impl Vm {
         vm.convfmt = vm.format_of(b"%.6g").map_err(|_| (2, String::new()))?;
         vm.ofmt = vm.convfmt.clone();
         vm.globals[PREC as usize] = Num(53.);
-        vm.exact = vm.cfg.big.then(|| Context::new(53, Round::Nearest));
+        if vm.cfg.big {
+            vm.exact = Some(Context::new(53, Round::Nearest));
+            vm.plain = Plain::Exact(true);
+        }
         vm.globals[ARGC as usize] = Num(vm.cfg.args.len() as f64);
         let mut argv = Table::default();
         for (i, s) in vm.cfg.args.iter().enumerate() {
@@ -432,7 +480,7 @@ impl Vm {
     fn record_spot(&self) -> String {
         format!("{}{}", self.spot(), self.record_place())
     }
-    fn record_place(&self) -> String {
+    pub(super) fn record_place(&self) -> String {
         let fnr = self.globals[FNR as usize].num();
         // Between two files there is no record.
         let between = self.at == usize::MAX;
@@ -468,8 +516,8 @@ impl Vm {
             }
             Big(n) if n.has_fraction() => self.number_text(v, output),
             Big(n) => Ok(n.digits()),
-            Arr(_) => Err("attempt to use array in a scalar context".into()),
-            Pending(cell) if cell.borrow().is_some() => {
+            Bool(_) => Ok(v.plain()),
+            Arr(_) | Pending(_) if v.array().is_some() => {
                 Err("attempt to use array in a scalar context".into())
             }
             _ => Ok(Text::Ref(b"")),
@@ -496,14 +544,19 @@ impl Vm {
             return Num(if minus { -n } else { n });
         };
         match v {
-            Num(n) if minus && *n != 0. => Num(-n),
+            Num(n) if minus && *n != 0. && n.trunc() == *n => Num(-n),
             _ if minus => v.exact(context).minus().plus(context).into(),
             _ => v.exact(context).plus(context).into(),
         }
     }
     fn compare(&self, cmp: Cmp, a: &Value, b: &Value) -> Res<bool> {
-        let text = |v: &Value| v.bytes().is_some() && !v.is_input();
-        if !text(a) && !text(b) {
+        // A typed pattern is 0 beside a number and another one, and its text beside all else.
+        let typed = matches!(a, Pattern(_)) || matches!(b, Pattern(_));
+        let number = |v: &Value| match v {
+            Num(_) | Big(_) | Bool(_) | Pattern(_) => true,
+            _ => !typed && (v.bytes().is_none() || v.is_input()),
+        };
+        if number(a) && number(b) {
             if let (Some(x), Some(y)) = (a.numeric(), b.numeric()) {
                 if let Some(context) = self.exact {
                     return Ok(exact_compare(cmp, a, b, context));
@@ -528,7 +581,8 @@ impl Vm {
         if let (Cmp::Eq | Cmp::Ne, false, Some(x), Some(y)) =
             (cmp, self.icase, a.bytes(), b.bytes())
         {
-            if !a.is_input() || !b.is_input() {
+            let typed = matches!((a, b), (Pattern(_), Pattern(_)));
+            if !typed && (!a.is_input() || !b.is_input()) {
                 return Ok((x == y) == (cmp == Cmp::Eq));
             }
         }
@@ -538,17 +592,17 @@ impl Vm {
     // Regular expressions.
 
     /// The parser has already warned about a FIXED pattern.
-    fn build(&self, s: &[u8], fixed: bool) -> Res<Rc<Pattern>> {
+    fn build(&self, s: &[u8], fixed: bool) -> Res<Rc<pattern::Pattern>> {
         let warn = |text: &str| {
             if !fixed {
                 self.warn(text);
             }
         };
-        Pattern::build(s, &self.cfg, self.icase, warn)
+        pattern::Pattern::build(s, &self.cfg, self.icase, warn)
             .map(Rc::new)
             .map_err(|e| format!("invalid regexp: {e}").into())
     }
-    pub(super) fn dynamic(&mut self, s: &[u8]) -> Res<Rc<Pattern>> {
+    pub(super) fn dynamic(&mut self, s: &[u8]) -> Res<Rc<pattern::Pattern>> {
         if let Some((text, re)) = &self.last {
             if text == s {
                 return Ok(re.clone());
@@ -569,7 +623,7 @@ impl Vm {
         Ok(re)
     }
     /// A pattern between slashes, or the text on the stack.
-    pub(super) fn regex(&mut self, regex: Regex) -> Res<Rc<Pattern>> {
+    pub(super) fn regex(&mut self, regex: Regex) -> Res<Rc<pattern::Pattern>> {
         match regex {
             Regex::Fixed(i) => {
                 if let Some(Some(re)) = self.fixed.get(i as usize) {
@@ -585,17 +639,23 @@ impl Vm {
             }
         }
     }
-    pub(super) fn dynamic_of(&mut self, v: &Value) -> Res<Rc<Pattern>> {
+    pub(super) fn dynamic_of(&mut self, v: &Value) -> Res<Rc<pattern::Pattern>> {
         let text = self.text(v)?;
         self.dynamic(&text)
     }
     #[inline]
-    fn matches(&self, re: &Pattern, s: &[u8]) -> Res<bool> {
+    fn matches(&self, re: &pattern::Pattern, s: &[u8]) -> Res<bool> {
         re.is_match(s)
     }
 
     // Settings.
 
+    /// Warn once that --traditional does not have the variable NAME.
+    fn without_effect(&mut self, which: usize, name: &str) {
+        if self.cfg.traditional && !std::mem::replace(&mut self.refused[which], true) {
+            self.warn(&format!("`{name}' is a gawk extension"));
+        }
+    }
     fn set_special(&mut self, slot: u32, v: Value) -> Res<()> {
         self.check_scalar(slot as usize)?;
         match slot {
@@ -606,6 +666,9 @@ impl Vm {
             _ => {}
         }
         self.globals[slot as usize] = v.kept();
+        if self.lint {
+            self.setting(slot)?;
+        }
         match slot {
             FS | FPAT | FIELDWIDTHS if slot == FS || !self.cfg.traditional => {
                 self.mode = slot;
@@ -619,7 +682,9 @@ impl Vm {
                 self.set_separator()?;
                 self.set_splitter()?;
             }
+            BINMODE => self.without_effect(1, "BINMODE"),
             IGNORECASE => {
+                self.without_effect(0, "IGNORECASE");
                 let on = self.globals[slot as usize].truth(self.exact) && !self.cfg.traditional;
                 if on != self.icase {
                     self.icase = on;
@@ -639,7 +704,13 @@ impl Vm {
                     self.convfmt = format;
                 }
             }
-            LINT => self.lint = self.globals[slot as usize].truth(self.exact),
+            LINT => {
+                let on = self.globals[slot as usize].truth(self.exact);
+                if self.lint && !on {
+                    self.warn("turning off `--lint' due to assignment to `LINT'");
+                }
+                self.lint = on;
+            }
             PREC | ROUNDMODE => {
                 let Some(context) = self.exact else {
                     return Ok(());
@@ -648,7 +719,11 @@ impl Vm {
                 let text = self.text(v)?;
                 let name = if slot == PREC { "PREC" } else { "ROUNDMODE" };
                 match exact::setting(name, &text, v.num(), context) {
-                    Some(context) => self.exact = Some(context?),
+                    Some(context) => {
+                        let context = context?;
+                        self.exact = Some(context);
+                        self.plain = Plain::Exact(exact::is_double(context));
+                    }
                     None => self.warn(&format!("{name} value `{}' is invalid", text.diagnostic())),
                 }
             }
@@ -664,9 +739,11 @@ impl Vm {
             return Ok(());
         }
         let spec = self.plain_global(self.mode);
+        let typed = self.globals[self.mode as usize].is_pattern();
         self.splitter = match self.mode {
             FIELDWIDTHS => Splitter::widths(&syntax(&spec))?,
             FPAT => Splitter::Content(self.dynamic(&spec)?),
+            _ if typed => Splitter::Regex(self.dynamic(&spec)?),
             _ => {
                 let paragraph = matches!(self.separator, Separator::Paragraph);
                 if spec.is_empty() && self.cfg.traditional {
@@ -698,9 +775,10 @@ impl Vm {
         }
         let rs = self.plain_global(RS);
         let first = units(&rs, self.cfg.bytes).next().map_or(0, |c| c.width());
+        let long = first < rs.len() || matches!(self.globals[RS as usize], Pattern(_));
         self.separator = match rs.as_slice() {
             [] => Separator::Paragraph,
-            _ if first < rs.len() && !self.cfg.traditional => Separator::Regex(self.dynamic(&rs)?),
+            _ if long && !self.cfg.traditional => Separator::Regex(self.dynamic(&rs)?),
             [b, ..] if b.is_ascii() || self.cfg.bytes => Separator::Byte(*b),
             _ => Separator::Char(rs[..first].to_vec()),
         };
@@ -740,12 +818,26 @@ impl Vm {
             return Err("invalid value assigned to NF".into());
         }
         let ofs = self.globals[OFS as usize].clone();
+        if self.lint {
+            self.fields_used()?;
+            if (n as usize) < self.record.count(&self.splitter)? && self.first(Once::Fewer, 0) {
+                self.remark("decrementing NF is not portable to many awk versions")?;
+            }
+        }
         let fields = self.record.fields(&self.splitter, ofs)?;
         fields.resize(n as usize, Absent);
         Ok(())
     }
     #[inline]
-    fn field(&mut self, i: usize) -> Res<Value> {
+    pub(super) fn field(&mut self, i: usize) -> Res<Value> {
+        let v = self.field_value(i)?;
+        if self.lint {
+            self.field_read(i, &v)?;
+        }
+        Ok(v)
+    }
+    #[inline]
+    fn field_value(&mut self, i: usize) -> Res<Value> {
         if i > 0 {
             return self.record.field(i, &self.splitter);
         }
@@ -754,6 +846,9 @@ impl Vm {
     }
     fn field_index(&self, v: &Value) -> Res<usize> {
         let n = v.num();
+        if self.lint {
+            self.field_named(v)?;
+        }
         if (0. ..=10_000_000.).contains(&n) {
             return Ok(n as usize);
         }
@@ -785,30 +880,80 @@ impl Vm {
         )
         .into()
     }
-    fn describe(&self, place: &Place) -> String {
+    pub(super) fn describe(&self, place: &Place) -> String {
         match place {
             Place::Global(slot) => self.names[*slot].clone(),
-            Place::Special(slot) => SPECIAL[*slot as usize].to_owned(),
-            Place::Local(at) => self.local_name(at - self.base).to_owned(),
+            Place::Special(slot) | Place::Counted(slot) => SPECIAL[*slot as usize].to_owned(),
+            Place::Local(at) => {
+                let name = self.local_name(at - self.base);
+                let origins = self.stack[*at].array().map(|array| self.origins(&array));
+                match origins.filter(|names| !names.is_empty()) {
+                    Some(names) => format!("{name} (from {})", names.join(", from ")),
+                    None => name.to_owned(),
+                }
+            }
             Place::Field(i) => format!("${i}"),
             Place::Item(array, key) => {
-                let name = self.globals.iter().position(|v| match v {
-                    Arr(a) => Rc::ptr_eq(a, array),
-                    _ => false,
-                });
-                let name = name.map_or("", |slot| self.names[slot].as_str());
-                format!("{name}[\"{}\"]", syntax(&key.plain()))
+                let name = self.array_name(array);
+                let key = self.text(key).unwrap_or_else(|_| key.plain());
+                format!("{name}[\"{}\"]", key.diagnostic())
             }
         }
     }
-    #[inline]
-    fn check_scalar(&self, slot: usize) -> Res<()> {
-        match &self.globals[slot] {
-            v @ (Arr(_) | Pending(_)) if v.array().is_some() => {
-                Err(self.array_misused(&Place::Global(slot)))
+    /// What ARRAY is called here.
+    pub(super) fn array_name(&self, array: &Array) -> String {
+        let name = self.parameter(self.frames.len(), array);
+        name.or_else(|| self.owner(array)).unwrap_or_default()
+    }
+    /// What the callers of this function call ARRAY, the nearest first.
+    fn origins(&self, array: &Array) -> Vec<String> {
+        let above = (1..self.frames.len()).rev();
+        let mut names: Vec<_> = above
+            .map_while(|level| self.parameter(level, array))
+            .collect();
+        names.extend(self.owner(array));
+        names
+    }
+    /// The parameter that ARRAY is in the function of the frame LEVEL, counted from 1.
+    fn parameter(&self, level: usize, array: &Array) -> Option<String> {
+        let function = &self.code.functions[self.frames.get(level.checked_sub(1)?)?.function];
+        let base = self.frames.get(level).map_or(self.base, |f| f.base);
+        let i = self.stack[base..]
+            .iter()
+            .take(function.params.len())
+            .position(|v| v.array().is_some_and(|a| Rc::ptr_eq(&a, array)))?;
+        Some(function.params[i].clone())
+    }
+    /// The global variable that ARRAY is, or the element of one.
+    pub(super) fn owner(&self, array: &Array) -> Option<String> {
+        fn within(name: &str, v: &Value, array: &Array) -> Option<String> {
+            let table = v.array()?;
+            if Rc::ptr_eq(&table, array) {
+                return Some(name.to_owned());
             }
-            _ => Ok(()),
+            // The array itself can be in use.
+            let table = table.try_borrow().ok()?;
+            let mut inner = table
+                .iter()
+                .filter(|(_, v)| matches!(v, Arr(_) | Pending(_)));
+            let found = inner.find_map(|(key, v)| {
+                within(&format!("{name}[\"{}\"]", syntax(&key.text())), v, array)
+            });
+            found
         }
+        let mut all = self.names.iter().zip(&self.globals);
+        all.find_map(|(name, v)| within(name, v, array))
+    }
+    #[inline]
+    fn check_scalar(&mut self, slot: usize) -> Res<()> {
+        let v = &mut self.globals[slot];
+        if matches!(v, Arr(_) | Pending(_)) {
+            if v.array().is_some() {
+                return Err(self.array_misused(&Place::Global(slot)));
+            }
+            v.settle();
+        }
+        Ok(())
     }
     /// The value of a variable that is neither a number nor a string.
     #[cold]
@@ -828,9 +973,13 @@ impl Vm {
         }
         Ok(Blank)
     }
+    /// Whether what --lint finds is an error.
+    pub(super) fn lint_fatal(&self) -> bool {
+        &*self.globals[LINT as usize].plain() == b"fatal"
+    }
     /// Say what lint found.
-    fn remark(&self, text: &str) -> Res<()> {
-        if &*self.globals[LINT as usize].plain() == b"fatal" {
+    pub(super) fn remark(&self, text: &str) -> Res<()> {
+        if self.lint_fatal() {
             return Err(text.into());
         }
         self.warn(text);
@@ -850,7 +999,7 @@ impl Vm {
     fn global(&mut self, slot: usize) -> Res<Value> {
         let v = self.scalar(&self.globals[slot], || Place::Global(slot))?;
         if matches!(v, Blank) {
-            self.globals[slot] = Blank;
+            self.globals[slot].settle();
         }
         Ok(v)
     }
@@ -858,28 +1007,70 @@ impl Vm {
     fn local(&mut self, at: usize) -> Res<Value> {
         let v = self.scalar(&self.stack[at], || Place::Local(at))?;
         if matches!(v, Blank) {
-            self.stack[at] = Blank;
+            self.stack[at].settle();
         }
         Ok(v)
+    }
+    /// A variable is asked for its type or its length, which leaves it without a type.
+    fn untyped(&self, place: &Place) -> Res<()> {
+        let v = match place {
+            Place::Global(slot) => &self.globals[*slot],
+            Place::Local(at) => &self.stack[*at],
+            _ => return Ok(()),
+        };
+        if self.lint && v.is_unset() {
+            self.unusual(v, place)?;
+        }
+        Ok(())
     }
     fn global_array(&mut self, slot: usize) -> Res<Array> {
         if let Some(a) = subscripted(&mut self.globals[slot]) {
             return Ok(a.clone());
         }
-        Err(format!("attempt to use scalar `{}' as an array", self.names[slot]).into())
+        Err(self.scalar_misused("", &self.names[slot]))
     }
     fn local_array(&mut self, i: u32) -> Res<Array> {
         if let Some(a) = subscripted(&mut self.stack[self.base + i as usize]) {
             return Ok(a.clone());
         }
-        Err(format!(
-            "attempt to use scalar parameter `{}' as an array",
-            self.local_name(i as usize)
-        )
-        .into())
+        Err(self.scalar_misused("parameter ", self.local_name(i as usize)))
+    }
+    /// The error of an operation that wants the scalar NAME to be an array.
+    #[cold]
+    fn scalar_misused(&self, kind: &str, name: &str) -> Flow {
+        match self.code.wanted.get(&self.at) {
+            Some(text) => text.as_str().into(),
+            None => format!("attempt to use scalar {kind}`{name}' as an array").into(),
+        }
     }
     pub(super) fn pop_array(&mut self) -> Array {
         self.pop().array().unwrap_or_default()
+    }
+
+    /// The array in the element KEY of ARRAY, which is to lose an element, or nothing.
+    fn found(&self, array: &Array, key: &Value) -> Res<Value> {
+        let hold;
+        let look = look!(self, key, hold);
+        let inner = array.borrow().get(look).cloned();
+        match inner {
+            Some(inner @ Arr(_)) => Ok(inner),
+            Some(_) => {
+                let name = self.describe(&Place::Item(array.clone(), key.clone()));
+                Err(self.scalar_misused("", &name))
+            }
+            None => {
+                if self.lint {
+                    self.not_there(array, key)?;
+                }
+                Ok(Unset)
+            }
+        }
+    }
+    #[cold]
+    fn not_there(&self, array: &Array, key: &Value) -> Res<()> {
+        let (name, key) = (self.array_name(array), key.plain());
+        let key = key.diagnostic();
+        self.remark(&format!("delete: index `{key}' not in array `{name}'"))
     }
 
     /// The slot of the variable that the text on the stack names.
@@ -915,16 +1106,22 @@ impl Vm {
                 let key = self.pop();
                 Place::Item(self.pop_array(), key)
             }
-            Target::Symbol => Place::of(self.symbol(true)?),
+            Target::Symbol => match Place::of(self.symbol(true)?) {
+                Place::Special(slot @ (NR | FNR | NF)) => Place::Counted(slot),
+                place => place,
+            },
         })
     }
     pub(super) fn read(&mut self, place: &Place) -> Res<Value> {
         match place {
             Place::Global(slot) => self.global(*slot),
-            Place::Special(slot) => self.special(*slot),
+            Place::Special(slot) | Place::Counted(slot) => self.special(*slot),
             Place::Local(at) => self.local(*at),
             Place::Field(i) => self.field(*i),
             Place::Item(array, key) => {
+                if self.lint {
+                    self.new_item(array, key, true)?;
+                }
                 let hold;
                 let look = look!(self, key, hold);
                 let mut table = array.borrow_mut();
@@ -942,9 +1139,13 @@ impl Vm {
                 self.globals[slot] = v.kept();
             }
             Place::Special(slot) => self.set_special(slot, v)?,
+            Place::Counted(_) => {}
             Place::Local(at) => {
-                if self.stack[at].array().is_some() {
-                    return Err(self.array_misused(&Place::Local(at)));
+                if matches!(self.stack[at], Arr(_) | Pending(_)) {
+                    if self.stack[at].array().is_some() {
+                        return Err(self.array_misused(&Place::Local(at)));
+                    }
+                    self.stack[at].settle();
                 }
                 self.stack[at] = v.kept();
             }
@@ -953,6 +1154,9 @@ impl Vm {
                 self.set_record(&mut text);
             }
             Place::Field(i) => {
+                if self.lint {
+                    self.fields_used()?;
+                }
                 let ofs = self.globals[OFS as usize].clone();
                 let fields = self.record.fields(&self.splitter, ofs)?;
                 if fields.len() < i {
@@ -961,13 +1165,19 @@ impl Vm {
                 fields[i - 1] = v.kept();
             }
             Place::Item(array, key) => {
+                if self.lint {
+                    self.new_item(&array, &key, false)?;
+                }
                 let hold;
                 let look = look!(self, key, hold);
                 let mut table = array.borrow_mut();
                 let slot = table.entry(look);
-                if matches!(slot, Arr(_) | Pending(_)) && slot.array().is_some() {
-                    drop(table);
-                    return Err(self.array_misused(&Place::Item(array, key)));
+                if matches!(slot, Arr(_) | Pending(_)) {
+                    if slot.array().is_some() {
+                        drop(table);
+                        return Err(self.array_misused(&Place::Item(array, key)));
+                    }
+                    slot.settle();
                 }
                 *slot = v.kept();
             }
@@ -977,41 +1187,296 @@ impl Vm {
     #[inline]
     fn special(&mut self, slot: u32) -> Res<Value> {
         if slot == NF {
+            if self.lint {
+                self.fields_used()?;
+            }
             return Ok(Num(self.record.count(&self.splitter)? as f64));
         }
         self.scalar(&self.globals[slot as usize], || Place::Special(slot))
     }
     /// The last N values joined, with a separator between them.
     fn join(&mut self, n: usize, separator: Option<u32>) -> Res<()> {
-        let mut out = std::mem::take(&mut self.scratch);
-        out.clear();
         let base = self.stack.len() - n;
-        for (i, v) in self.stack[base..].iter().enumerate() {
-            if let (Some(slot), true) = (separator, i > 0) {
-                out.extend_from_slice(&self.globals[slot as usize].plain());
+        let size = |v: &Value| v.bytes().map_or(0, <[u8]>::len);
+        let size = self.stack[base..].iter().map(size).sum();
+        let v = self.made(size, |vm, out| {
+            for (i, v) in vm.stack[base..].iter().enumerate() {
+                if let (Some(slot), true) = (separator, i > 0) {
+                    out.extend_from_slice(&vm.globals[slot as usize].plain());
+                }
+                match v.bytes() {
+                    Some(s) => out.extend_from_slice(s),
+                    None => out.extend_from_slice(&vm.text(v)?),
+                }
             }
-            match v.bytes() {
-                Some(s) => out.extend_from_slice(s),
-                None => out.extend_from_slice(&self.text(v)?),
-            }
-        }
+            Ok(())
+        })?;
         self.stack.truncate(base);
-        self.stack.push(Value::text(&out));
-        self.scratch = out;
+        self.stack.push(v);
         Ok(())
     }
+    // Operations that take their operands from where they are. Each gives nothing if a value
+    // is not a plain one, and then the operands are pushed and the work is done as usual.
+
+    /// Push the value of an operand.
+    #[cold]
+    #[inline(never)]
+    fn push(&mut self, code: &Code, op: Op) -> Res<()> {
+        let v = match op {
+            Op::Num(n) => Num(n),
+            Op::Const(i) => code.values[i as usize].clone(),
+            Op::Global(i) => self.global(i as usize)?,
+            Op::Local(i) => self.local(self.base + i as usize)?,
+            Op::Field(i) => self.field(i as usize)?,
+            Op::FieldGlobal(i) => {
+                let i = self.global(i as usize)?;
+                self.field(self.field_index(&i)?)?
+            }
+            Op::FieldLocal(i) => {
+                let i = self.local(self.base + i as usize)?;
+                self.field(self.field_index(&i)?)?
+            }
+            Op::Measured(target) => self.measured(target)?,
+            _ => unreachable!("{op:?} is no operand"),
+        };
+        self.stack.push(v);
+        Ok(())
+    }
+    fn push_all(&mut self, code: &Code, at: u32, n: u32) -> Res<()> {
+        for op in &code.operands[at as usize..][..n as usize] {
+            self.push(code, *op)?;
+        }
+        Ok(())
+    }
+    /// The variable whose length is asked for.
+    fn measured(&mut self, target: Target) -> Res<Value> {
+        let place = self.place(target)?;
+        self.untyped(&place)?;
+        let v = self.variable(&place)?;
+        v.settle();
+        Ok(v.clone())
+    }
+    /// The number of the field that OP is, if it is one.
+    #[inline(always)]
+    fn field_of(&self, op: Op) -> Option<usize> {
+        let v = match op {
+            Op::Field(i) => return Some(i as usize),
+            Op::FieldGlobal(i) => &self.globals[i as usize],
+            Op::FieldLocal(i) => &self.stack[self.base + i as usize],
+            _ => return None,
+        };
+        match v {
+            Num(n) if (0. ..=10_000_000.).contains(n) => Some(*n as usize),
+            _ => None,
+        }
+    }
+    /// Find the field that OP is, if it is one.
+    #[inline(always)]
+    fn reach(&mut self, op: Op) -> Option<()> {
+        match self.field_of(op) {
+            Some(i) => self.record.reach(i, &self.splitter).ok(),
+            None => Some(()),
+        }
+    }
+    /// The value of an operand that is not a field.
+    #[inline(always)]
+    fn standing<'a>(&'a self, code: &'a Code, op: Op) -> Option<&'a Value> {
+        match op {
+            Op::Const(i) => Some(&code.values[i as usize]),
+            Op::Global(i) | Op::Measured(Target::Global(i)) => Some(&self.globals[i as usize]),
+            Op::Local(i) | Op::Measured(Target::Local(i)) => {
+                Some(&self.stack[self.base + i as usize])
+            }
+            _ => None,
+        }
+    }
+    /// The text or the number that an operand is. Its field has been reached.
+    #[inline(always)]
+    fn plain_of<'a>(&'a self, code: &'a Code, op: Op) -> Option<Direct<'a>> {
+        if let Op::Num(n) = op {
+            return Some(Direct::Num(n));
+        }
+        if let Some(v) = self.standing(code, op) {
+            return match v {
+                Num(n) => Some(Direct::Num(*n)),
+                Pattern(_) => None,
+                v => v.bytes().map(Direct::Text),
+            };
+        }
+        self.record.known(self.field_of(op)?).map(Direct::Text)
+    }
+    /// The number of an operand.
+    #[inline(always)]
+    fn number_of(&self, code: &Code, op: Op) -> Option<f64> {
+        match self.plain_of(code, op)? {
+            Direct::Num(n) => Some(n),
+            Direct::Text(s) if self.exact.is_none() => Some(prefix(s)),
+            Direct::Text(_) => None,
+        }
+    }
+    fn concat_of(&mut self, code: &Code, at: u32, n: u32) -> Option<Value> {
+        let ops = &code.operands[at as usize..][..n as usize];
+        for op in ops {
+            self.reach(*op)?;
+        }
+        let mut pieces = Pieces::default();
+        let mut parts = ops.iter();
+        for op in parts.by_ref() {
+            let hold;
+            let s = match self.plain_of(code, *op)? {
+                Direct::Text(s) => s,
+                Direct::Num(n) => {
+                    hold = integer(whole(n)?);
+                    &hold
+                }
+            };
+            if !pieces.add(s) {
+                return self.long_concat(code, ops);
+            }
+        }
+        Some(pieces.value())
+    }
+    fn long_concat(&mut self, code: &Code, ops: &[Op]) -> Option<Value> {
+        let mut size = 0;
+        for op in ops {
+            size += match self.plain_of(code, *op)? {
+                Direct::Text(s) => s.len(),
+                Direct::Num(n) => whole(n).map(|_| 0)?,
+            };
+        }
+        let made = self.made(size, |vm, out| {
+            for op in ops {
+                match vm.plain_of(code, *op) {
+                    Some(Direct::Text(s)) => out.extend_from_slice(s),
+                    Some(Direct::Num(n)) => out.extend_from_slice(&number(n)),
+                    None => {}
+                }
+            }
+            Ok(())
+        });
+        made.ok()
+    }
+    fn substr_of(&mut self, code: &Code, at: u32, n: u32) -> Option<Value> {
+        let ops = &code.operands[at as usize..][..n as usize];
+        self.reach(ops[0])?;
+        // The first field that is asked for is the text.
+        let from = self.number_of(code, ops[1])?;
+        let take = match ops.get(2) {
+            Some(op) => self.number_of(code, *op)? as usize,
+            None => usize::MAX,
+        };
+        let Direct::Text(s) = self.plain_of(code, ops[0])? else {
+            return None;
+        };
+        if !self.cfg.bytes && !s.is_ascii() {
+            return None;
+        }
+        let start = (from as usize).saturating_sub(1).min(s.len());
+        let end = start.saturating_add(take).min(s.len());
+        let mut piece = Pieces::default();
+        // A longer one can share the bytes.
+        piece.add(&s[start..end]).then(|| piece.value())
+    }
+    fn length_of(&mut self, code: &Code, at: u32) -> Option<f64> {
+        let op = code.operands[at as usize];
+        self.reach(op)?;
+        match self.plain_of(code, op)? {
+            Direct::Text(s) if self.cfg.bytes || s.is_ascii() => Some(s.len() as f64),
+            _ => None,
+        }
+    }
+    fn update_of(&mut self, code: &Code, slot: u32, m: Math, at: u32) -> Option<()> {
+        let op = code.operands[at as usize];
+        self.reach(op)?;
+        let y = self.number_of(code, op)?;
+        let Num(x) = &mut self.globals[slot as usize] else {
+            return None;
+        };
+        *x = quick(self.plain, m, *x, y)?;
+        Some(())
+    }
+    fn extend_of(&mut self, code: &Code, target: Target, at: u32) -> Option<()> {
+        let op = code.operands[at as usize];
+        self.reach(op)?;
+        let slot = |vm: &mut Self| match target {
+            Target::Global(i) => Some(std::mem::take(&mut vm.globals[i as usize])),
+            Target::Local(i) => Some(std::mem::take(&mut vm.stack[vm.base + i as usize])),
+            _ => None,
+        };
+        // The variable is unset meanwhile, which is no plain value if it is the operand too.
+        let mut v = slot(self)?;
+        let done = self.append(code, &mut v, op);
+        match target {
+            Target::Global(i) => self.globals[i as usize] = v,
+            Target::Local(i) => self.stack[self.base + i as usize] = v,
+            _ => {}
+        }
+        done
+    }
+    #[inline(always)]
+    fn append(&self, code: &Code, v: &mut Value, op: Op) -> Option<()> {
+        let hold;
+        let s = match self.plain_of(code, op)? {
+            Direct::Text(s) => s,
+            Direct::Num(n) => {
+                hold = integer(whole(n)?);
+                &hold
+            }
+        };
+        let Long {
+            input: false,
+            start: 0,
+            len,
+            buf,
+        } = v
+        else {
+            return None;
+        };
+        if *len as usize != buf.len() {
+            return None;
+        }
+        let size = u32::try_from(buf.len() + s.len()).ok()?;
+        Rc::get_mut(buf)?.extend_from_slice(s);
+        *len = size;
+        Some(())
+    }
+
     /// Append the last N values to the variable at TARGET, in place if
     /// nothing else holds its bytes.
     fn extend(&mut self, target: Target, n: usize) -> Res<()> {
-        let base = self.stack.len() - n;
+        let mut base = self.stack.len() - n;
         let place = match target {
             Target::Global(i) => Place::Global(i as usize),
             Target::Local(i) => Place::Local(self.base + i as usize),
+            Target::GlobalItem(_) | Target::LocalItem(_) => {
+                // The subscript is below what is appended.
+                base -= 1;
+                let key = std::mem::take(&mut self.stack[base]);
+                Place::Item(
+                    match target {
+                        Target::LocalItem(i) => self.local_array(i)?,
+                        Target::GlobalItem(i) => self.global_array(i as usize)?,
+                        _ => unreachable!(),
+                    },
+                    key,
+                )
+            }
             _ => return Err("invalid assignment target".into()),
         };
         // Check that this is no array before its value is taken out.
-        self.read(&place)?;
-        let mut v = std::mem::take(self.variable(&place)?);
+        match place {
+            Place::Item(..) => self.read(&place).map(|_| ())?,
+            _ => self.look_at(&place)?,
+        }
+        let mut v = match &place {
+            Place::Item(array, key) => {
+                let hold;
+                let look = look!(self, key, hold);
+                std::mem::take(array.borrow_mut().entry(look))
+            }
+            place => std::mem::take(self.variable(place)?),
+        };
+        let from = self.stack.len() - n;
         let own = match &mut v {
             Long {
                 input: false,
@@ -1022,7 +1487,7 @@ impl Vm {
             _ => None,
         };
         if let Some((text, len)) = own {
-            for v in &self.stack[base..] {
+            for v in &self.stack[from..] {
                 text.extend_from_slice(&self.text(v)?);
             }
             if let Ok(size) = u32::try_from(text.len()) {
@@ -1034,8 +1499,13 @@ impl Vm {
             let mut buf = self.pool.pop().unwrap_or_default();
             if let Some(text) = Rc::get_mut(&mut buf) {
                 text.clear();
-                for v in std::iter::once(&v).chain(&self.stack[base..]) {
+                for v in std::iter::once(&v).chain(&self.stack[from..]) {
                     text.extend_from_slice(&self.text(v)?);
+                }
+                // A small element of an array must not keep a large buffer.
+                if text.len() > SHORT && text.capacity() / 4 > text.len() {
+                    let small = Rc::new(text.clone());
+                    self.pool.push(std::mem::replace(&mut buf, small));
                 }
             }
             v = Value::shared(&buf, false);
@@ -1044,8 +1514,33 @@ impl Vm {
             }
         }
         self.stack.truncate(base);
-        *self.variable(&place)? = v;
+        match &place {
+            Place::Item(array, key) => {
+                let hold;
+                let look = look!(self, key, hold);
+                *array.borrow_mut().entry(look) = v;
+            }
+            place => *self.variable(place)? = v,
+        }
         Ok(())
+    }
+    /// A string of N bytes that WRITE makes, in a buffer that was used before if it is long.
+    fn made(&mut self, n: usize, write: impl FnOnce(&Self, &mut Vec<u8>) -> Res<()>) -> Res<Value> {
+        if n <= 4096 {
+            let mut out = std::mem::take(&mut self.scratch);
+            out.clear();
+            let done = write(self, &mut out);
+            let v = done.map(|()| Value::text(&out));
+            self.scratch = out;
+            return v;
+        }
+        let mut buf = self.pool.pop().unwrap_or_default();
+        if let Some(text) = Rc::get_mut(&mut buf) {
+            text.clear();
+            text.reserve(n);
+            write(self, text)?;
+        }
+        Ok(Value::shared(&buf, false))
     }
     fn variable(&mut self, place: &Place) -> Res<&mut Value> {
         match place {
@@ -1078,6 +1573,7 @@ impl Vm {
             Err(Flow::Exit) => {}
             r => r?,
         }
+        self.ending = true;
         match self.hook(self.code.end, "END") {
             Err(Flow::Exit) => Ok(()),
             r => r,
@@ -1202,8 +1698,15 @@ impl Vm {
                     let v = self.special(NF)?;
                     self.stack.push(v);
                 }
-                Op::GlobalAny(i) => self.stack.push(self.globals[i as usize].clone()),
-                Op::LocalAny(i) => self.stack.push(self.stack[self.base + i as usize].clone()),
+                Op::GlobalAny(i) => {
+                    self.untyped(&Place::Global(i as usize))?;
+                    self.stack.push(self.globals[i as usize].clone());
+                }
+                Op::LocalAny(i) => {
+                    let at = self.base + i as usize;
+                    self.untyped(&Place::Local(at))?;
+                    self.stack.push(self.stack[at].clone());
+                }
                 Op::GlobalArg(i) => {
                     let v = argument(&mut self.globals[i as usize]);
                     self.stack.push(v);
@@ -1212,9 +1715,90 @@ impl Vm {
                     let v = argument(&mut self.stack[self.base + i as usize]);
                     self.stack.push(v);
                 }
+                Op::Measured(target) => {
+                    let v = self.measured(target)?;
+                    self.stack.push(v);
+                }
+                Op::FieldGlobal(_) | Op::FieldLocal(_) => match self.field_of(op) {
+                    Some(i) => {
+                        let v = self.field(i)?;
+                        self.stack.push(v);
+                    }
+                    None => self.push(code, op)?,
+                },
+                // What lint has to say is said where each value is pushed.
+                Op::ConcatOf(at, n) if self.lint => {
+                    self.push_all(code, at, n)?;
+                    self.join(n as usize, None)?;
+                }
+                Op::ConcatOf(at, n) => match self.concat_of(code, at, n) {
+                    Some(v) => self.stack.push(v),
+                    None => {
+                        self.push_all(code, at, n)?;
+                        self.join(n as usize, None)?;
+                    }
+                },
+                Op::SubstrOf(at, n) => {
+                    let v = match self.substr_of(code, at, n) {
+                        Some(v) if !self.lint => v,
+                        _ => {
+                            self.push_all(code, at, n)?;
+                            self.builtin(Builtin::Substr, n as usize)?
+                        }
+                    };
+                    self.stack.push(v);
+                }
+                Op::LengthOf(at) => {
+                    let v = match self.length_of(code, at) {
+                        Some(n) if !self.lint => Num(n),
+                        _ => {
+                            self.push_all(code, at, 1)?;
+                            self.builtin(Builtin::Length, 1)?
+                        }
+                    };
+                    self.stack.push(v);
+                }
+                Op::UpdateOf(slot, m, at) => {
+                    if self.lint || self.update_of(code, slot, m, at).is_none() {
+                        self.push_all(code, at, 1)?;
+                        if !self.top_updates(slot, m) {
+                            self.update(Target::Global(slot), m, false)?;
+                        }
+                    }
+                }
+                Op::ExtendOf(target, at) => {
+                    if self.lint || self.extend_of(code, target, at).is_none() {
+                        self.push_all(code, at, 1)?;
+                        self.extend(target, 1)?;
+                    }
+                }
+                Op::JumpCompareOf(cmp, when, to, at) => {
+                    let b = code.operands[at as usize];
+                    let hit = match (self.stack.last(), self.standing(code, b)) {
+                        (Some(a), Some(b))
+                            if (a.bytes().is_some() || matches!(a, Num(_)))
+                                && (b.bytes().is_some() || matches!(b, Num(_))) =>
+                        {
+                            self.satisfies(cmp, a, b)?
+                        }
+                        _ => {
+                            self.push(code, b)?;
+                            let b = self.pop();
+                            let a = self.stack.last().unwrap_or(&Unset);
+                            self.satisfies(cmp, a, &b)?
+                        }
+                    };
+                    self.pop().discard();
+                    if hit == when {
+                        pc = to as usize;
+                    }
+                }
                 Op::ItemArg(target) => {
                     let v = match self.place(target)? {
                         Place::Item(array, key) => {
+                            if self.lint {
+                                self.new_item(&array, &key, true)?;
+                            }
                             let hold;
                             let look = look!(self, key, hold);
                             let mut table = array.borrow_mut();
@@ -1246,6 +1830,13 @@ impl Vm {
                     self.stack.push(v);
                 }
                 Op::GlobalArray(i) => {
+                    let unset = self.lint && matches!(self.globals[i as usize], Unset);
+                    let walked = matches!(ops[pc], Op::IterStart(true));
+                    if unset && walked && self.first(Once::Untyped, 0) {
+                        self.remark(
+                            "behavior of `for' loop on untyped variable is not defined by POSIX",
+                        )?;
+                    }
                     let a = self.global_array(i as usize)?;
                     self.stack.push(Arr(a));
                 }
@@ -1256,14 +1847,25 @@ impl Vm {
                 Op::SubArray => {
                     let key = self.pop();
                     let array = self.pop_array();
+                    if self.lint {
+                        self.new_item(&array, &key, true)?;
+                    }
                     let hold;
                     let look = look!(self, key, hold);
                     let inner = subscripted(array.borrow_mut().entry(look)).cloned();
                     let Some(inner) = inner else {
                         let name = self.describe(&Place::Item(array, key));
-                        return Err(format!("attempt to use scalar `{name}' as an array").into());
+                        return Err(self.scalar_misused("", &name));
                     };
                     self.stack.push(Arr(inner));
+                }
+                Op::SubArrayFound => {
+                    let key = self.pop();
+                    let inner = match self.pop().array() {
+                        Some(array) => self.found(&array, &key)?,
+                        None => Unset,
+                    };
+                    self.stack.push(inner);
                 }
                 Op::SymbolArray => {
                     let slot = self.symbol(false)?;
@@ -1311,22 +1913,9 @@ impl Vm {
                 }
                 Op::Update(Target::Global(i), m, false) if self.top_updates(i, m) => {}
                 Op::Step(Target::Global(i), up, _, false) if self.steps_global(i, up) => {}
-                Op::Update(target, m, keep) => {
-                    let place = self.place(target)?;
-                    let by = self.pop();
-                    if let Some(v) = self.update_number(&place, m, &by)? {
-                        if keep {
-                            self.stack.push(v);
-                        }
-                        continue;
-                    }
-                    let old = self.read(&place)?;
-                    let new = self.math(m, &old, &by, true)?;
-                    if keep {
-                        self.stack.push(new.clone());
-                    }
-                    self.write(place, new)?;
-                }
+                Op::Update(target, m, keep) => self.update(target, m, keep)?,
+                Op::Step(Target::GlobalItem(i), up, post, keep)
+                    if self.step_item(i, up, post, keep) => {}
                 Op::Step(target, up, post, keep) => {
                     let place = self.place(target)?;
                     let m = if up { Math::Add } else { Math::Sub };
@@ -1355,7 +1944,7 @@ impl Vm {
                 Op::Extend(target, n) => self.extend(target, n as usize)?,
                 Op::Math(m) => {
                     if let [.., Num(x), Num(y)] = self.stack.as_mut_slice() {
-                        if let Some(n) = quick(self.exact.is_some(), m, *x, *y) {
+                        if let Some(n) = quick(self.plain, m, *x, *y) {
                             *x = n;
                             self.stack.pop();
                             continue;
@@ -1368,7 +1957,7 @@ impl Vm {
                 }
                 Op::MathNum(m, y) => {
                     if let Some(Num(x)) = self.stack.last_mut() {
-                        if let Some(n) = quick(self.exact.is_some(), m, *x, y) {
+                        if let Some(n) = quick(self.plain, m, *x, y) {
                             *x = n;
                             continue;
                         }
@@ -1406,6 +1995,9 @@ impl Vm {
                     self.stack.push((hit == sense).into());
                 }
                 Op::MatchRecord(i) => {
+                    if self.lint {
+                        self.fields_used()?;
+                    }
                     let re = self.regex(Regex::Fixed(i))?;
                     self.build_record()?;
                     let hit = self.matches(&re, self.record.text())?;
@@ -1464,7 +2056,9 @@ impl Vm {
                     let w = self.pop();
                     let v = self.stack.last().unwrap_or(&Unset);
                     let hit = match (v.numeric(), w.numeric()) {
-                        (Some(_), Some(_)) => v.cmp_value(&w, self.exact).is_eq(),
+                        (Some(_), Some(_)) if !matches!(v, Pattern(_)) => {
+                            v.cmp_value(&w, self.exact).is_eq()
+                        }
                         _ => *self.text(v)? == *self.text(&w)?,
                     };
                     if hit {
@@ -1486,20 +2080,33 @@ impl Vm {
                     }
                 }
                 Op::SetActive(i, on) => self.active[i as usize] = on,
-                Op::IterStart => {
+                Op::IterStart(watched) => {
                     let array = self.pop_array();
-                    let order = match &self.globals[PROCINFO as usize] {
-                        Arr(info) => info
-                            .borrow()
-                            .get(Look::Bytes(b"sorted_in"))
-                            .map_or_else(String::new, |v| syntax(&v.plain())),
-                        _ => String::new(),
-                    };
+                    let order = self.settings().map_or_else(String::new, |info| {
+                        let info = info.borrow();
+                        let order = info.get(Look::Bytes(b"sorted_in"));
+                        order.map_or_else(String::new, |v| syntax(&v.plain()))
+                    });
                     let keys = self.keys(&array, &order)?;
+                    let level = self.iters.len();
+                    // A loop that was left early is not looked at.
+                    self.watched.retain(|loops| loops.2 < level);
+                    if self.lint && watched {
+                        self.watched.push((array, keys.len(), level));
+                    }
                     self.iters.push(keys.into_iter());
                 }
                 Op::IterNext(target, to) => match self.iters.last_mut().and_then(Iterator::next) {
-                    None => pc = to as usize,
+                    None => {
+                        pc = to as usize;
+                        let level = self.iters.len();
+                        self.watched.retain(|loops| loops.2 < level);
+                        if self.watched.last().is_some_and(|w| w.2 + 1 == level) {
+                            if let Some((array, size, _)) = self.watched.pop() {
+                                self.loop_ended(&array, size)?;
+                            }
+                        }
+                    }
                     Some(key) => {
                         let place = self.place(target)?;
                         let v = match &key {
@@ -1603,11 +2210,21 @@ impl Vm {
                     self.stack.push(Num(n as f64));
                 }
                 Op::Delete(target) => {
+                    let base = self.stack.len().checked_sub(2);
+                    if let (Target::Item, Some(base)) = (target, base) {
+                        if self.stack[base].array().is_none() {
+                            self.stack.truncate(base);
+                            continue;
+                        }
+                    }
                     let Place::Item(array, key) = self.place(target)? else {
                         unreachable!()
                     };
                     let hold;
                     let look = look!(self, key, hold);
+                    if self.lint && array.borrow().get(look).is_none() {
+                        self.not_there(&array, &key)?;
+                    }
                     array.borrow_mut().remove(look);
                 }
                 Op::DeleteAll => self.pop_array().borrow_mut().clear(),
@@ -1631,7 +2248,7 @@ impl Vm {
     #[inline(always)]
     fn top_updates(&mut self, i: u32, m: Math) -> bool {
         if let (Some(Num(y)), Num(x)) = (self.stack.last(), &mut self.globals[i as usize]) {
-            if let Some(n) = quick(self.exact.is_some(), m, *x, *y) {
+            if let Some(n) = quick(self.plain, m, *x, *y) {
                 *x = n;
                 self.stack.pop();
                 return true;
@@ -1652,18 +2269,73 @@ impl Vm {
         true
     }
 
+    /// Step an element that is a number or not there yet. Its subscript is on the stack.
+    #[inline(always)]
+    fn step_item(&mut self, i: u32, up: bool, post: bool, keep: bool) -> bool {
+        if self.lint {
+            return false;
+        }
+        let (Some(key), Arr(table)) = (self.stack.last_mut(), &self.globals[i as usize]) else {
+            return false;
+        };
+        let look = match &*key {
+            Num(n) => Look::number(*n),
+            v => v.bytes().map(Look::text),
+        };
+        let Some(look) = look else {
+            return false;
+        };
+        let mut table = table.borrow_mut();
+        let slot = table.entry(look);
+        let old = match slot {
+            Num(n) => *n,
+            Unset => 0.,
+            _ => return false,
+        };
+        let m = if up { Math::Add } else { Math::Sub };
+        let Some(n) = quick(self.plain, m, old, 1.) else {
+            return false;
+        };
+        *slot = Num(n);
+        drop(table);
+        if keep {
+            *key = Num(if post { old } else { n });
+        } else {
+            self.pop().discard();
+        }
+        true
+    }
+
+    /// Update what TARGET is by the value on the stack, and with KEEP push the result.
+    fn update(&mut self, target: Target, m: Math, keep: bool) -> Res<()> {
+        let place = self.place(target)?;
+        let by = self.pop();
+        if let Some(v) = self.update_number(&place, m, &by)? {
+            if keep {
+                self.stack.push(v);
+            }
+            return Ok(());
+        }
+        let old = self.read(&place)?;
+        let new = self.math(m, &old, &by, true)?;
+        if keep {
+            self.stack.push(new.clone());
+        }
+        self.write(place, new)
+    }
+
     /// Update a number where it stands. None if it takes more than that.
     #[inline]
     fn update_number(&mut self, place: &Place, m: Math, by: &Value) -> Res<Option<Value>> {
         let Num(by) = by else {
             return Ok(None);
         };
-        let exact = self.exact.is_some();
+        let plain = self.plain;
         let mut table;
         let slot = match place {
             Place::Global(slot) => &mut self.globals[*slot],
             Place::Local(at) => &mut self.stack[*at],
-            Place::Item(array, key) => {
+            Place::Item(array, key) if !self.lint => {
                 let hold;
                 let look = look!(self, key, hold);
                 table = array.borrow_mut();
@@ -1676,7 +2348,7 @@ impl Vm {
             Unset if !self.lint => 0.,
             _ => return Ok(None),
         };
-        let Some(n) = quick(exact, m, old, *by) else {
+        let Some(n) = quick(plain, m, old, *by) else {
             return Ok(None);
         };
         self.before = old;
@@ -1690,6 +2362,10 @@ impl Vm {
         let mut line = std::mem::take(&mut self.scratch);
         line.clear();
         if n == 0 {
+            if self.lint {
+                self.fields_used()?;
+                self.field(0)?;
+            }
             self.build_record()?;
             line.extend_from_slice(self.record.text());
         }
@@ -1725,6 +2401,9 @@ impl Vm {
     pub(super) fn formatted(&mut self, n: usize, out: &mut Vec<u8>) -> Res<()> {
         let base = self.stack.len() - n;
         let first = std::mem::take(&mut self.stack[base]);
+        if self.lint {
+            self.format_given(&first)?;
+        }
         let format = match first.bytes() {
             Some(s) => self.format_of(s)?,
             None => {
@@ -1732,6 +2411,9 @@ impl Vm {
                 self.format_of(&text)?
             }
         };
+        if self.lint {
+            self.format_noted(&format)?;
+        }
         self.format(out, &format, &self.stack[base + 1..], false)?;
         self.stack.truncate(base);
         Ok(())
@@ -1739,12 +2421,14 @@ impl Vm {
     #[inline]
     fn output(&mut self, dest: Dest, path: Option<Value>, data: &[u8]) -> Res<()> {
         let Some(path) = path else {
-            return self.streams.print(data);
+            let printed = self.streams.print(data, b"");
+            return printed.or_else(|lost| self.unwritten(lost));
         };
         if self.cfg.sandbox {
             return Err("redirection not allowed in sandbox mode".into());
         }
-        let path = self.text(&path)?;
+        let name = path;
+        let path = self.text(&name)?;
         if path.is_empty() {
             return Err(nameless(match dest {
                 Dest::Append => ">>",
@@ -1753,7 +2437,75 @@ impl Vm {
                 _ => ">",
             }));
         }
-        self.streams.output(dest, &path, data)
+        if self.lint {
+            self.redirected(&name, &path, Ok(dest))?;
+        }
+        if dest == Dest::Pipe && !self.streams.is_open(Kind::PipeOutput, &path) {
+            // What was printed comes before what the command prints.
+            let path = path.to_vec();
+            self.flush_all()?;
+            let printed = self.streams.output(dest, &path, data);
+            return printed.or_else(|lost| self.unwritten(lost));
+        }
+        let printed = self.streams.output(dest, &path, data);
+        printed.or_else(|lost| self.unwritten(lost))
+    }
+    /// PROCINFO, where the program can say how gawk is to work.
+    pub(super) fn settings(&self) -> Option<&Array> {
+        match &self.globals[PROCINFO as usize] {
+            Arr(info) if !self.cfg.traditional => Some(info),
+            _ => None,
+        }
+    }
+    /// Whether PROCINFO says that the program goes on when output to PATH fails.
+    fn nonfatal(&self, path: &[u8]) -> bool {
+        // A file that is edited in place must not get its name back with a part missing.
+        if standard(path) && self.edits.editing() {
+            return false;
+        }
+        let Some(info) = self.settings() else {
+            return false;
+        };
+        let has = |key: &[u8]| info.borrow().get(Look::text(key)).is_some();
+        let between = self.globals[SUBSEP as usize].plain();
+        let own = |path: &[u8]| has(&[path, b"NONFATAL"].join(&*between));
+        has(b"NONFATAL")
+            || match path {
+                b"" => own(b"-") || own(b"/dev/stdout"),
+                path => own(path),
+            }
+    }
+    /// Write out all that was printed. Whether some was lost, which a warning has told then.
+    pub(super) fn flush_all(&mut self) -> Res<bool> {
+        let mut any = self.flush_standard()?;
+        for (path, mut lost) in self.streams.flush_files() {
+            let text = format!("file flush of `{}' failed: {}", path.diagnostic(), lost.why);
+            lost.text.clone_from(&text);
+            self.unwritten(lost)?;
+            self.warn(&text);
+            any = true;
+        }
+        Ok(any)
+    }
+    /// The same for standard output.
+    pub(super) fn flush_standard(&mut self) -> Res<bool> {
+        let Some(lost) = self.streams.flush_standard() else {
+            return Ok(false);
+        };
+        let text = format!("error writing standard output: {}", lost.why);
+        self.unwritten(lost)?;
+        self.warn(&text);
+        Ok(true)
+    }
+    /// Go on after LOST output if PROCINFO says so for each name that it was printed under, and
+    /// keep the reason.
+    #[cold]
+    pub(super) fn unwritten(&mut self, lost: Lost) -> Res<()> {
+        if lost.names.iter().all(|path| self.nonfatal(path)) {
+            self.failed(&lost.why);
+            return Ok(());
+        }
+        Err(Flow::Fail(Box::new(crate::Failure::Write(lost.text))))
     }
 
     /// The subscripts of ARRAY in ORDER.
