@@ -212,7 +212,7 @@ fn run(parsed: &Parsed) -> Result<(), Failure> {
     };
     let pids = values("cpu-clock").map(pid).collect::<Result<Vec<_>, _>>()?;
     let mut out = bu_sys::stdout();
-    if let Some(wanted) = values("time").last() {
+    if let Some(wanted) = values("time").next_back() {
         let is = |(id, name): &&(i32, &str)| {
             [id.to_string(), (*name).to_owned(), label(name)].iter().any(|known| wanted == known.as_str())
         };
