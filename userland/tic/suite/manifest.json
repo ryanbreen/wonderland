@@ -65,6 +65,7 @@
     {"id": "compiled", "argv": ["-I", "-Q3", "canceled"], "source": "gnu", "fixture": "canceled"},
     {"id": "silent", "argv": ["-I", "-1", "silent"], "source": "gnu", "fixture": "silent"},
     {"id": "none-named", "argv": ["-I", "-e", "./names", "silent"], "source": "gnu", "fixture": "silent"},
-    {"id": "one-line", "argv": ["-x", "-I", "-1", "one-line"], "source": "gnu", "fixture": "one-line"}
+    {"id": "one-line", "argv": ["-x", "-I", "-1", "one-line"], "source": "gnu", "fixture": "one-line"},
+    {"id": "canceled-use", "argv": ["-x", "-I", "-r", "-1", "-e", "both", "canceled-use"], "source": "gnu", "fixture": "canceled-use"}
   ]
 }

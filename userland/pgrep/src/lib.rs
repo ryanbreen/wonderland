@@ -15,8 +15,8 @@ use bu_opt::{
 use bu_proc::{Proc, Stat};
 use bu_regex::{Options, Regex};
 use bu_sys::{
-    process::kill,
     procctl::{wait_exits, Watch},
+    process::kill,
     signal::*,
 };
 use std::{
@@ -106,9 +106,14 @@ fn start(row: &Stat) -> i128 {
     row.field(22).unwrap_or_default()
 }
 
-// Selection, and especially an interactive prompt, can outlive a PID.
-fn still_selected(proc: &Proc, row: &Stat) -> bool {
-    proc.stat(row.pid).is_ok_and(|s| {
+/// Whether a process, or a thread of it, is still the one that was selected. Selection, and
+/// especially an interactive prompt, can outlive an ID.
+fn still_selected(proc: &Proc, process: u32, row: &Stat) -> bool {
+    let now = match process == row.pid {
+        true => proc.stat(process),
+        false => proc.task_stat(process, row.pid),
+    };
+    now.is_ok_and(|s| {
         s.pid == row.pid
             && s.comm == row.comm
             && start(&s) == start(row)
@@ -171,7 +176,9 @@ fn lasting(proc: &Proc, pid: u32, pidwait: bool) -> io::Result<Option<i128>> {
 fn wait_for(proc: &Proc, targets: Vec<(i32, i128)>, pidwait: bool) -> io::Result<()> {
     // pidwait learns of an end at once, where the system tells of it. Each watch takes a
     // descriptor, so there are not many, and some are left for the files that are read meanwhile.
-    let spare: Vec<_> = (0..8).map_while(|_| fs::File::open("/dev/null").ok()).collect();
+    let spare: Vec<_> = (0..8)
+        .map_while(|_| fs::File::open("/dev/null").ok())
+        .collect();
     let watch = |&(pid, _): &(i32, i128)| pidwait.then(|| Watch::open(pid).ok()).flatten();
     let mut watches: Vec<Watch> = targets.iter().take(200).filter_map(watch).collect();
     drop(spare);
@@ -281,7 +288,10 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
                         bu_sys::eprintln!("{word}: unknown signal; killall -l lists signals.");
                         return ExitCode::FAILURE;
                     }
-                    bu_sys::eprintln!("{name}: invalid signal");
+                    bu_sys::eprintln!(
+                        "Unknown signal \"{}\".\nTry `{name} --help' for more information.",
+                        word.to_string_lossy()
+                    );
                     return ExitCode::from(2);
                 };
                 sig = n;
@@ -339,13 +349,13 @@ fn fixture(case: &str, comm: &str) -> (Proc, Stat) {
 fn reparented_worker_retains_identity() {
     let (proc, mut row) = fixture("worker", "daemon");
     row.ppid = 6;
-    assert!(still_selected(&proc, &row));
+    assert!(still_selected(&proc, 42, &row));
     fs::write(
         proc.process(42).join("stat"),
         format!("42 (daemon) S 6 {}124", "0 ".repeat(17)),
     )
     .unwrap();
-    assert!(!still_selected(&proc, &row));
+    assert!(!still_selected(&proc, 42, &row));
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }
 

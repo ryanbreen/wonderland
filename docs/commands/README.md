@@ -10,6 +10,7 @@ Each command has a page with its options, and with examples and what it lacks wh
 - [Processes, users, and the running system](#processes-users-and-the-running-system)
 - [Networking](#networking)
 - [Binaries, file systems, and hardware](#binaries-file-systems-and-hardware)
+- [Made for Breenix](#made-for-breenix)
 - [Wonderland's own tools](#wonderlands-own-tools)
 - [Files that the commands read](#files-that-the-commands-read)
 
@@ -394,7 +395,7 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`choom`](choom.md): Show or change a process's out-of-memory adjustment
 - [`chrt`](chrt.md): Run a command with a scheduling policy, or show or change that of a process
 - [`col`](col.md): Reorder lines after reverse cursor motion
-- [`colcrt`](colcrt.md): Display text with half-line motion
+- [`colcrt`](colcrt.md): Show underlines and half-line motion on a terminal
 - [`colrm`](colrm.md): Remove a range of text columns
 - [`column`](column.md): Arrange lines in columns, or line up their fields as a table
 - [`coresched`](coresched.md): Show or change the core scheduling cookie of tasks
@@ -890,12 +891,12 @@ Terminal descriptions.
 
 - [`captoinfo`](captoinfo.md): Translate termcap into terminfo
 - [`clear`](clear.md): Erase the terminal display
-- [`infocmp`](infocmp.md): Inspect compiled terminal descriptions
+- [`infocmp`](infocmp.md): Print or compare terminal descriptions
 - [`infotocap`](infotocap.md): Translate terminfo into termcap
 - [`reset`](reset.md): Restore a terminal that a program left unusable
 - [`tabs`](tabs.md): Set hardware tab stops
 - [`tic`](tic.md): Compile terminal descriptions
-- [`toe`](toe.md): List terminal names and descriptions
+- [`toe`](toe.md): List the terminals that have a description
 - [`tput`](tput.md): Query terminal features or emit control sequences
 - [`tset`](tset.md): Select a terminal type and initialize the terminal
 
@@ -946,6 +947,16 @@ Console locking.
 ### xterm
 
 - [`resize`](resize.md): Query the terminal and print its dimensions for a shell
+
+## Made for Breenix
+
+[Wonderland](#wonderland)
+
+### Wonderland
+
+Commands of our own, with no counterpart package.
+
+- [`tones`](tones.md): Play notes on the sound device of Breenix
 
 ## Wonderland's own tools
 

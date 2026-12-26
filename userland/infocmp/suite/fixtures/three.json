@@ -1,0 +1,40 @@
+{
+  "entries": [
+    {
+      "path": "a",
+      "kind": "directory"
+    },
+    {
+      "path": "a/a",
+      "kind": "file",
+      "hex": "1a010400020003000f000a00617c410000015000feff1800ffff00000200ffffffffffff04000600ffffffffffffffff0800fffffeff07000d0045004400480001000100010004000e00010003000000000004000800780042617a0042617200466f6f00"
+    },
+    {
+      "path": "b",
+      "kind": "directory"
+    },
+    {
+      "path": "b/b",
+      "kind": "file",
+      "hex": "1a01040009000e0024000b00627c4200000100000000000001005000feff1900ffffffffffffffffffffffffffffffffffffffff0800ffff00000200ffffffffffff04000600ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff090007000a00450044320053000000000100010003000a000400000000000400780042617200466f6f00"
+    },
+    {
+      "path": "c",
+      "kind": "directory"
+    },
+    {
+      "path": "c/c",
+      "kind": "file",
+      "hex": "1a01040000000e0024000e00637c4300500008001800ffffffffffffffffffffffffffffffffffffffff0800ffff00000200ffffffffffff0400ffffffffffffffffffff0700ffff0900ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0b0007000d004532004800430053320002000000010004000f0001010000000004000900790042617a005175757800466f6f00"
+    },
+    {
+      "path": "v",
+      "kind": "directory"
+    },
+    {
+      "path": "v/v1",
+      "kind": "file",
+      "hex": "1a0109000000000025003c0076317c56206f6e650000ffff00000400ffffffffffff0b00ffffffffffffffffffff1900ffff2000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff320061206200782061611b790061616161616161616161206262001b61616120620061612062622063632064642065652066660061616161201b5b336d00"
+    }
+  ]
+}

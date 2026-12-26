@@ -5,8 +5,9 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **592 commands.** 591 stand in for programs from 89 existing packages, and the other
-  is a new POSIX shell. [Every one is listed below](#every-command).
+- **593 commands.** 591 stand in for programs from 89 existing packages. The other two are
+  a new POSIX shell, and a player of tones that we made just for Breenix.
+  [Every one is listed below](#every-command).
 - **801,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
 - **More than 15,000 test cases.** For more than 13,900 of them, the expected output was
@@ -149,6 +150,12 @@ the project's test tools and shared libraries.
 | **beep** | 1 | [`beep`](docs/commands/beep.md) |
 | **xterm** | 1 | [`resize`](docs/commands/resize.md) |
 
+### Made for Breenix
+
+| Package | Count | Commands |
+|---|---:|---|
+| **Wonderland**<br>commands of our own, with no counterpart package | 1 | [`tones`](docs/commands/tones.md) |
+
 ## A closer look
 
 I wanted to see how far the rabbit hole goes. Some of these commands are big programs in
@@ -285,12 +292,12 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 609 names, 583 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 610 names, 583 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
-  6 with no original yet. The last one is `psh`, which has no original.
+  6 with no original yet. The last two are `psh` and `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
-- **Options.** We've [listed 8,897 options and modes](tools/breplay/options.tsv), and
-  5,439 of them (61.1%) are used in at least one test. For the ones people use every day,
+- **Options.** We've [listed 8,909 options and modes](tools/breplay/options.tsv), and
+  5,440 of them (61.1%) are used in at least one test. For the ones people use every day,
   it's 91%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
@@ -343,7 +350,7 @@ either, it isn't here.
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
 | [`ldd`](docs/commands/ldd.md) | The loader's cache, so a library that only the cache names is not found. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
-| [`infocmp`](docs/commands/infocmp.md) | Descriptions as C source (`-e`, `-E`), comparing files (`-F`), and 17 other options. |
+| [`infocmp`](docs/commands/infocmp.md) | Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`sadf`](docs/commands/sadf.md) | SVG pictures (`-g`), raw counters (`-r`), and converting the files of older versions (`-c`). |
 | [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
@@ -370,6 +377,7 @@ either, it isn't here.
 | [`fbset`](docs/commands/fbset.md) | yes | no | no | only whole modes |
 | [`resizecons`](docs/commands/resizecons.md) | yes, except in a PC's text mode | no | no | yes |
 | [`beep`](docs/commands/beep.md) | yes | only the terminal's bell | only the terminal's bell | yes, with a sound device |
+| [`tones`](docs/commands/tones.md) | no | no | no | yes, with a sound device |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
 accounts and passwords in `master.passwd`, which none of these commands reads or changes.
@@ -440,7 +448,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 697 workspace members.
+one, and `--workspace` builds the 698 workspace members.
 
 ### A static Linux binary
 
@@ -583,13 +591,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,124 cases. bcapture records the 14,040 marked
-`"source":"gnu"`, and the 1,084 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,579 rows, for 581 commands: 14,439 name a pinned reference
+The suites' manifests hold 15,157 cases. bcapture records the 14,066 marked
+`"source":"gnu"`, and the 1,091 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,607 rows, for 581 commands: 14,465 name a pinned reference
 program (452 of them with a `manual:` note, for a case bcapture did not record), 116
-record our own build's output checked by decoding it with the reference, and 24 name
-no reference (`none`): Breenix-only cases with no reference golden. 583 of 15,124
-cases have no ORACLE row (583 of the 1,084 marked `manual`).
+record our own build's output checked by decoding it with the reference, and 26 name
+no reference (`none`): Breenix-only cases with no reference golden. 588 of 15,157
+cases have no ORACLE row (588 of the 1,091 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

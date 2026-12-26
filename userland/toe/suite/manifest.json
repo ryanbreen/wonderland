@@ -42,6 +42,9 @@
     {"id": "missing-source", "argv": ["-u", "absent"], "source": "gnu"},
     {"id": "missing-source-bytes", "argv": ["-u", {"hex": "61ff62"}], "source": "gnu"},
     {"id": "missing-argument", "argv": ["-u"], "source": "manual"},
-    {"id": "absent-dir", "argv": ["absent-dir"], "source": "gnu"}
+    {"id": "absent-dir", "argv": ["absent-dir"], "source": "gnu"},
+    {"id": "first-place", "argv": ["-h"], "source": "gnu", "env": {"TERMINFO": "none", "TERMINFO_DIRS": "a"}, "fixture": "places"},
+    {"id": "dash-is-a-file", "argv": ["-u", "-"], "source": "gnu"},
+    {"id": "own-names", "argv": ["-u", "own"], "source": "gnu", "fixture": "own"}
   ]
 }

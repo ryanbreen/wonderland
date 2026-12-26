@@ -1,0 +1,40 @@
+{
+  "entries": [
+    {
+      "path": "o",
+      "kind": "directory"
+    },
+    {
+      "path": "o/one",
+      "kind": "file",
+      "hex": "1a01120000000000060002006f6e657c4669727374206f66207468656d00ffff0000fffffffffffffeff070000000000010001000400feff0000466f6f00"
+    },
+    {
+      "path": "t",
+      "kind": "directory"
+    },
+    {
+      "path": "t/two",
+      "kind": "file",
+      "hex": "1a011300020003000600090074776f7c5365636f6e64206f66207468656d00000100ffffffff1800ffffffff0000ffffffff02000d001b5b481b5b4a000000000000010002000600000000007800466f6f00"
+    },
+    {
+      "path": "k",
+      "kind": "directory"
+    },
+    {
+      "path": "k/kid",
+      "kind": "file",
+      "hex": "1a01120002000000060009006b69647c4275696c74206f6e20626f7468000001ffff0000ffffffffffff020007001b5b481b5b4a000000000000010002000600000000007800466f6f00"
+    },
+    {
+      "path": "n",
+      "kind": "directory"
+    },
+    {
+      "path": "n/non",
+      "kind": "file",
+      "hex": "1a011f0000000000020002006e6f6e7c4275696c74206f6e20626f746820776974686f7574207468656d0000ffff00000700"
+    }
+  ]
+}

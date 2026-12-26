@@ -74,7 +74,8 @@ pub enum Stop {
     Version,
     /// Two devices.
     Twice,
-    /// What is wrong with the command line.
+    Operand,
+    /// What is wrong with an option.
     Usage(String),
 }
 
@@ -141,9 +142,8 @@ pub fn parse(args: &[OsString]) -> Result<Line, Stop> {
         }
     }
     result.map_err(|e| Stop::Usage(e.as_bytes().diagnostic().to_string()))?;
-    if let Some(operand) = parsed.operands.first() {
-        let shown = operand.as_bytes().diagnostic();
-        return Err(Stop::Usage(format!("extra operand '{shown}'")));
+    if !parsed.operands.is_empty() {
+        return Err(Stop::Operand);
     }
     Ok(Line {
         notes,

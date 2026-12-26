@@ -4,7 +4,7 @@
 
 Wait for processes selected by name or ID.
 
-Compared with **procps 4.0.4**, the version in Debian 13, in all of its [13 test cases](../../userland/pidwait/suite).
+Compared with **procps 4.0.4**, the version in Debian 13, in 13 of its [14 test cases](../../userland/pidwait/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -53,8 +53,8 @@ A LIST has commas between its words. The last of an option that is given twice c
 - **`--list-full`**\
   With `-e`, name each process by its whole command line. Without `-e` this has no effect.
 
-- **`--list-name`**, **`--delimiter TEXT`**\
-  Taken without effect, as by the original. They are for the list of pgrep.
+- **`--list-name`**, **`--delimiter TEXT`**, **`--queue VALUE`**\
+  Taken without effect, as by the original. They are for pgrep and pkill.
 
 - **`-n`**, **`-o`**, **`--inverse`**\
   Choose the newest match, the oldest match or the complement. These choices are mutually exclusive.
@@ -67,7 +67,9 @@ A LIST has commas between its words. The last of an option that is given twice c
 
 ## Limits
 
-Debian's pidwait, of procps 4.0.4, refuses `-p`, `-v`, `-w`, and `--env`. It has `-v` and `-w` under their long names only, `--inverse` and `--lightweight`, and takes `--pid` for `--pidfile`. It also takes `--queue`, without effect, which is refused here.
+Debian's pidwait, of procps 4.0.4, refuses `-p`, `-v`, `-w`, and `--env`. It has `-v` and `-w` under their long names only, `--inverse` and `--lightweight`. In both, `--pid` is short for `--pidfile`.
+
+This waits until every process that was selected has ended. When a parent collects several at once, the original can end before the last of them.
 
 A process name is at most 15 bytes long, and the rest of a longer one is cut off. Use `-f` to match a longer name in the command line. The original reads the first 128 KiB of it, so that a word that is cut there can match. This reads all of it, and all of the environment for `--env`, up to 6 MiB, which is the most that a program can be given. A process that shows more is not selected, and a message names it.
 

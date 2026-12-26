@@ -16,11 +16,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Where Debian's beep looks, in its order. Breenix has a sound device of its own,
-/// which takes a console's requests.
-const DEVICES: &[&str] = if cfg!(target_os = "breenix") {
-    &["/dev/sound", "/dev/tty0"]
-} else if cfg!(target_os = "linux") {
+/// Where Debian's beep looks, in its order. On Breenix it is the console that plays.
+const DEVICES: &[&str] = if PLAYS {
     &[
         "/dev/input/by-path/platform-pcspkr-event-spkr",
         "/dev/tty0",
@@ -29,11 +26,9 @@ const DEVICES: &[&str] = if cfg!(target_os = "breenix") {
 } else {
     &[]
 };
-/// Linux without a device has nothing to play on, as in the original. The others
-/// ring the bell.
-const HAS_BELL: bool = !cfg!(target_os = "linux");
 
-/// Whether some program may open a device here for whoever runs it.
+/// Whether this system may have such a device. Without one, beep has nothing to play
+/// on there, as in the original. The others ring the bell.
 pub const PLAYS: bool = cfg!(any(target_os = "breenix", target_os = "linux"));
 /// The signals after which beep ends with status 1.
 const ENDS: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
@@ -73,7 +68,7 @@ pub struct Player {
 impl Player {
     /// Find the device, or the bell.
     pub fn open(device: Option<&OsStr>, verbose: bool, apart: bool) -> Result<Self, Failure> {
-        Self::first(device, DEVICES, HAS_BELL, verbose, apart)
+        Self::first(device, DEVICES, !PLAYS, verbose, apart)
     }
 
     pub(crate) fn first(

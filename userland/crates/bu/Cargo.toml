@@ -406,6 +406,7 @@ pmap = { path = "../../pmap" }
 ps = { path = "../../ps" }
 pstree = { path = "../../pstree" }
 pwdx = { path = "../../pwdx" }
+tones = { path = "../../tones" }
 top = { path = "../../top" }
 useradd = { path = "../../useradd" }
 userdel = { path = "../../userdel" }
