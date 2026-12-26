@@ -1505,22 +1505,23 @@ fn pwunconv_loses_no_password() {
     fs::remove_dir_all(root).unwrap();
 }
 
-/// pwconv makes shadow first, and pwunconv removes it last. A login works when one
-/// of them stops between its two files, and the command can be repeated.
-/// Without it the account would open to everybody.
+/// Without the password or the lock the account would open to everybody.
 #[test]
-fn pwconv_keeps_a_password_behind_an_empty_field() {
+fn pwconv_keeps_what_shadow_has_behind_an_empty_field() {
     let root = tree("kept", false);
-    fs::write(root.join("etc/passwd"), "ann::1:10::/:/bin/sh\nbob::2:10::/:/bin/sh\n").unwrap();
-    fs::write(root.join("etc/shadow"), "ann:$6$a$b:5::::::\nbob:!:5::::::\n").unwrap();
+    let passwd = "ann::1:10::/:/bin/sh\nbob::2:10::/:/bin/sh\ncat::3:10::/:/bin/sh\n";
+    let shadow = "ann:$6$a$b:5::::::\nbob:!:5::::::\ncat:*:5::::::\n";
+    fs::write(root.join("etc/passwd"), passwd).unwrap();
+    fs::write(root.join("etc/shadow"), shadow).unwrap();
     convert::run(&root, "pwconv", true).unwrap();
-    let shadow = fs::read_to_string(root.join("etc/shadow")).unwrap();
-    assert!(shadow.starts_with("ann:$6$a$b:5::::::\nbob::"), "{shadow}");
-    let passwd = fs::read_to_string(root.join("etc/passwd")).unwrap();
-    assert_eq!(passwd, "ann:x:1:10::/:/bin/sh\nbob:x:2:10::/:/bin/sh\n");
+    assert_eq!(fs::read_to_string(root.join("etc/shadow")).unwrap(), shadow);
+    let now = fs::read_to_string(root.join("etc/passwd")).unwrap();
+    assert_eq!(now, passwd.replace("::1:", ":x:1:").replace("::2:", ":x:2:").replace("::3:", ":x:3:"));
     fs::remove_dir_all(root).unwrap();
 }
 
+/// pwconv makes shadow first, and pwunconv removes it last. A login works when one
+/// of them stops between its two files, and the command can be repeated.
 #[test]
 fn a_login_finds_a_password_in_the_middle_of_a_conversion() {
     let root = tree("half-conv", true);

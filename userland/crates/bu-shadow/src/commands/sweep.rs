@@ -6,7 +6,9 @@
 use super::policy::{clean, found, Policy};
 use super::*;
 use bu_pcre::Regex;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
+use std::os::unix::fs::MetadataExt;
 use std::process::{Command, Stdio};
 
 const FAILED: u8 = 82;
@@ -19,6 +21,8 @@ pub(super) struct Sweep {
     owner: Option<u32>,
     /// Whether an archive has the files, so that only what it has may go.
     saved: bool,
+    /// How many stay because nobody can tell whether they may go.
+    unknown: usize,
 }
 struct Item {
     /// Below the root directory.
@@ -48,95 +52,267 @@ struct Level {
     whole: bool,
     seen: Seen,
 }
-/// What stays, whoever owns it.
+/// Why a file stays, or nothing if it may go. The error is why nobody can tell, and then
+/// the file stays too.
+type Verdict = std::result::Result<Option<String>, String>;
+/// The other names of a directory or a file.
+type Names = HashMap<PathBuf, BTreeSet<PathBuf>>;
+
+/// NO_DEL_PATHS and EXCLUDE_FSTYPES. `rule` is asked about every file and directory, when
+/// it is found and again just before it would go, whatever leads there.
 pub(super) struct Kept {
     patterns: Vec<(String, Regex)>,
-    /// The places of the file systems that are not searched.
-    mounts: Vec<PathBuf>,
     /// Whether the administrator chose the patterns. The usual ones protect the
     /// directories at the top, but not a home or a mailbox below one of them.
     chosen: bool,
-    /// The places of the account that stay, below the root directory, and why.
-    places: Vec<(PathBuf, String)>,
+    /// The places that links lead to, below the root directory, with other names of each:
+    /// one that the account has, or one that a pattern can mean.
+    links: Names,
+    kinds: Regex,
+    mounted: Mounted,
+    /// The answers for the devices that were met.
+    devices: HashMap<u64, Verdict>,
+    /// The last directory whose files were asked about, and the answer for all in it.
+    above: Option<(PathBuf, Verdict)>,
 }
+/// A name in a directory, or that of the directory itself.
+fn under(dir: &Path, rest: &Path) -> PathBuf {
+    match rest.as_os_str().is_empty() {
+        true => dir.to_owned(),
+        false => dir.join(rest),
+    }
+}
+/// The file systems that are mounted.
+struct Mounted {
+    /// The other names that a directory has because a part of a file system, or all of it,
+    /// is mounted in several places. They are below the root directory.
+    names: Names,
+    /// The kind of each by its device.
+    kinds: HashMap<(u64, u64), OsString>,
+    /// Whether the list of the first process is in it too. In another root directory, as
+    /// after chroot(1), that of this process lacks what is outside.
+    whole: bool,
+}
+impl Mounted {
+    fn load(root: &Path) -> Result<Self> {
+        let mut found = Self { names: Names::new(), kinds: HashMap::new(), whole: false };
+        if cfg!(any(target_os = "linux", target_os = "breenix")) {
+            let read = |place: &str| bu_mount::read(place.as_ref(), true);
+            let own = read("/proc/self/mountinfo");
+            let own = own.map_err(|e| format!("cannot tell what is mounted: /proc/self/mountinfo: {}", ioerr(e)))?;
+            let root = fs::canonicalize(root).map_err(ioerr)?;
+            let inner = |path: &Path| path.strip_prefix(&root).map(Path::to_owned).ok();
+            let mut same = |one: Option<PathBuf>, other: Option<PathBuf>| {
+                if let (Some(one), Some(other)) = (one, other) {
+                    found.names.entry(one.clone()).or_default().insert(other.clone());
+                    found.names.entry(other).or_default().insert(one);
+                }
+            };
+            for (one, whole) in own.iter().flat_map(|one| own.iter().map(move |whole| (one, whole))) {
+                if one.device == whole.device && one.id != whole.id {
+                    if let Ok(rest) = Path::new(&one.root).strip_prefix(&whole.root) {
+                        same(inner(Path::new(&one.target)), inner(&under(Path::new(&whole.target), rest)));
+                    }
+                }
+            }
+            // After chroot(1), the list can lack the mount that has the root directory. What
+            // is a part of it is then at an end of the path that this has in its file system.
+            let id = |path: &Path| fs::metadata(path).map(|m| (m.dev(), m.ino())).ok();
+            for one in own.iter().filter(|_| !own.iter().any(|m| m.target == "/")) {
+                let mut rest = Path::new(&one.root).components();
+                while rest.next().is_some() {
+                    let other = Path::new("/").join(rest.as_path());
+                    if other != Path::new("/") && id(&other).is_some_and(|found| id(Path::new(&one.target)) == Some(found)) {
+                        same(inner(Path::new(&one.target)), inner(&other));
+                    }
+                }
+            }
+            let first = read("/proc/1/mountinfo").unwrap_or_default();
+            found.whole = !first.is_empty();
+            found.kinds = own.into_iter().chain(first).filter_map(|m| Some((m.device?, m.kind))).collect();
+        }
+        Ok(found)
+    }
+    /// The kind of the file system of a file with this device, which `at` is on too.
+    /// Nothing means that the lists are whole and do not have the device.
+    fn kind(&self, device: u64, at: &Path) -> std::result::Result<Option<OsString>, String> {
+        if let Some(kind) = self.kinds.get(&bu_mount::device(device)) {
+            return Ok(Some(kind.clone()));
+        }
+        // Without lists, as on macOS and FreeBSD, the system says it.
+        #[cfg(not(target_os = "breenix"))]
+        if let Some(kind) = bu_sys::statfs(at).map_err(ioerr)?.type_name() {
+            return Ok(Some(kind.to_owned()));
+        }
+        match self.whole {
+            true => Ok(None),
+            false => Err(format!("no list of mounts has the file system of {}", printed(at))),
+        }
+    }
+}
+/// Their files have devices that no list of mounts shows: stat(1) beside
+/// /proc/self/mountinfo.
+const OWN_DEVICES: [&[u8]; 3] = [b"bcachefs", b"btrfs", b"overlay"];
+
 impl Kept {
-    /// NO_DEL_PATHS, and for a search of the whole system EXCLUDE_FSTYPES.
-    pub(super) fn load(policy: &Policy, everywhere: bool) -> Result<Self> {
-        let mut mounts = vec![];
-        if everywhere {
-            let kinds = policy.pattern("EXCLUDE_FSTYPES")?;
-            for (place, kind) in ac::mounted()? {
-                if kinds.is_match_bytes(&kind).map_err(|why| policy.wrong("EXCLUDE_FSTYPES", why))? {
-                    mounts.push(place);
+    /// `names` are the paths of the account's files as the account has them.
+    pub(super) fn load(policy: &Policy, root: &Path, names: &[&Path]) -> Result<Self> {
+        let mut kept = Self {
+            patterns: policy.protected()?,
+            chosen: policy.sets("NO_DEL_PATHS"),
+            links: Names::new(),
+            kinds: policy.kinds()?,
+            mounted: Mounted::load(root)?,
+            devices: HashMap::new(),
+            above: None,
+        };
+        for name in names {
+            kept.learn(root, name)?;
+        }
+        // A pattern can name a file by a link that is on nobody's way to it.
+        let starts = policy.starts();
+        let dir = |start: &'_ PathBuf| match start.as_os_str().as_bytes().ends_with(b"/") {
+            true => Some(start.clone()),
+            false => start.parent().map(Path::to_owned),
+        };
+        let mut dirs: BTreeSet<_> = starts.iter().filter_map(dir).collect();
+        dirs.insert("/".into());
+        for dir in dirs {
+            let Some((place, _)) = ac::names(root, &dir)? else {
+                continue;
+            };
+            let entries = match fs::read_dir(root.join(place)) {
+                Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => continue,
+                entries => entries.map_err(ioerr)?,
+            };
+            for entry in entries {
+                let entry = entry.map_err(ioerr)?;
+                if entry.file_type().map_err(ioerr)?.is_symlink() {
+                    kept.learn(root, &dir.join(entry.file_name()))?;
                 }
             }
         }
-        Ok(Self { patterns: policy.protected()?, mounts, chosen: policy.sets("NO_DEL_PATHS"), places: vec![] })
+        for start in &starts {
+            kept.learn(root, start)?;
+        }
+        Ok(kept)
     }
-    /// Which places of an account go. Each comes with the name that the account has for
-    /// it, which can lead there by a link. One stays with a directory that has it, and
-    /// under either name.
-    pub(super) fn allow(&mut self, root: &Path, places: Vec<(PathBuf, PathBuf)>, policy: &Policy) -> Vec<PathBuf> {
-        let mut go = vec![];
-        for (place, name) in places {
-            let inner = place.strip_prefix(root).unwrap_or(&place).to_owned();
-            let name = name.strip_prefix("/").unwrap_or(&name);
-            let stays = [inner.as_path(), name].into_iter().find_map(|name| {
-                let above = name.ancestors().skip(1).filter(|dir| !dir.as_os_str().is_empty());
-                let above = above.into_iter().find_map(|dir| {
-                    let why = if self.chosen { self.why(root, dir) } else { self.mounted(root, dir) };
-                    why.map(|why| format!("because of `/{}': {why}", printed(dir)))
-                });
-                above.or_else(|| self.why(root, name))
-            });
-            match stays {
-                Some(why) => {
-                    policy.warn(&format!("Not backing up/removing `/{}', {why}.", printed(&inner)));
-                    self.places.push((inner, why));
-                }
-                None => go.push(place),
+    /// Follow a path, and note each directory on it that has another name.
+    fn learn(&mut self, root: &Path, path: &Path) -> Result<()> {
+        for path in path.ancestors() {
+            if let Some((place, names)) = ac::names(root, path)? {
+                self.links.entry(place).or_default().extend(names);
             }
         }
-        go
+        Ok(())
     }
-    fn mounted(&self, root: &Path, name: &Path) -> Option<String> {
-        self.mounts.iter().any(|place| *place == root.join(name)).then(|| "it is a mount point".into())
+
+    /// Whether a file stays. `name` is its path below the root directory without a link.
+    /// It stays if any path that leads to it, or to a directory that has it, matches a
+    /// pattern, or if its file system is of an excluded kind.
+    fn rule(&mut self, root: &Path, name: &Path, m: &bu_sys::Status) -> Verdict {
+        let device = self.device(root, name, m);
+        let above = self.above(name.parent().unwrap_or(Path::new("")));
+        first([device, above].into_iter().chain(self.names(name).iter().map(|name| self.matches(name))))
     }
-    /// Why this path stays, with all that is in it.
-    fn why(&self, root: &Path, name: &Path) -> Option<String> {
-        let place = self.places.iter().find(|(place, _)| place == name).map(|(_, why)| why.clone());
-        if let Some(why) = place.or_else(|| self.mounted(root, name)) {
-            return Some(why);
+    /// Whether all in a directory stays, because of that or of one above it.
+    fn above(&mut self, dir: &Path) -> Verdict {
+        if !self.chosen {
+            return Ok(None);
         }
+        if let Some((_, answer)) = self.above.as_ref().filter(|(known, _)| known == dir) {
+            return answer.clone();
+        }
+        let names = self.names(dir);
+        let all = names.iter().flat_map(|name| name.ancestors()).filter(|name| !name.as_os_str().is_empty());
+        let answer = first(all.collect::<BTreeSet<_>>().into_iter().map(|dir| {
+            let because = |why| format!("because of `/{}': {why}", printed(dir));
+            self.matches(dir).map(|why| why.map(because))
+        }));
+        self.above = Some((dir.to_owned(), answer.clone()));
+        answer
+    }
+    /// Every path below the root directory that leads to a file.
+    fn names(&self, name: &Path) -> Vec<PathBuf> {
+        let others = |known: &Names, name: &Path| {
+            let of = |dir: &Path| {
+                let rest = name.strip_prefix(dir).unwrap_or(Path::new(""));
+                known.get(dir).into_iter().flatten().map(|other| under(other, rest)).collect::<Vec<_>>()
+            };
+            name.ancestors().flat_map(of).collect::<Vec<_>>()
+        };
+        let mut names = others(&self.mounted.names, name);
+        names.push(name.to_owned());
+        names.extend(names.iter().flat_map(|name| others(&self.links, name)).collect::<Vec<_>>());
+        names
+    }
+    fn matches(&self, name: &Path) -> Verdict {
         let name = [b"/", name.as_os_str().as_bytes()].concat();
-        // A pattern that takes too long protects the path as well.
-        let mut known = self.patterns.iter().filter(|(_, regex)| regex.is_match_bytes(&name).unwrap_or(true));
-        known.next().map(|(text, _)| format!("it matches {text}"))
+        first(self.patterns.iter().map(|(text, regex)| match regex.is_match_bytes(&name) {
+            Ok(found) => Ok(found.then(|| format!("it matches {text}"))),
+            Err(why) => Err(format!("nobody can tell whether it matches {text}: {why}")),
+        }))
     }
+    /// Whether the file system of a file is of an excluded kind.
+    fn device(&mut self, root: &Path, name: &Path, m: &bu_sys::Status) -> Verdict {
+        if let Some(known) = self.devices.get(&m.st_dev) {
+            return known.clone();
+        }
+        let excluded = |kind: &[u8]| {
+            let found = self.kinds.is_match_bytes(kind);
+            found.map_err(|why| format!("nobody can tell whether EXCLUDE_FSTYPES has {}: {why}", shown(kind)))
+        };
+        // What a link leads to can be elsewhere, but a link is no mount point.
+        let at = if m.is_symlink() { name.parent().unwrap_or(name) } else { name };
+        let answer = self.mounted.kind(m.st_dev, &root.join(at)).and_then(|kind| match kind {
+            Some(kind) => {
+                let why = || format!("its file system is of the type {}", shown(kind.as_bytes()));
+                Ok(excluded(kind.as_bytes())?.then(why))
+            }
+            None => first(OWN_DEVICES.map(|kind| match excluded(kind)? {
+                true => Err("nobody can tell the type of its file system".into()),
+                false => Ok(None),
+            })),
+        });
+        self.devices.insert(m.st_dev, answer.clone());
+        answer
+    }
+}
+/// What stays for one reason stays, also when nobody can tell of another.
+fn first(answers: impl IntoIterator<Item = Verdict>) -> Verdict {
+    let mut unknown = Ok(None);
+    for answer in answers {
+        match answer {
+            Ok(None) => {}
+            Ok(why) => return Ok(why),
+            why => unknown = why,
+        }
+    }
+    unknown
 }
 
+/// What there is at a name.
+enum Met {
+    File(bu_sys::Status),
+    Dir(bu_sys::Status, File, Vec<OsString>),
+    Stays(Verdict),
+}
 impl Sweep {
-    /// Everything in the places that go with an account.
-    pub(super) fn of(root: &Path, places: &[PathBuf], kept: Option<&Kept>, policy: &Policy) -> Result<Self> {
-        let mut sweep = Self::default();
-        for place in places {
-            let name = place.strip_prefix(root).unwrap_or(place);
-            sweep.search(root, name, kept, policy, &mut |_| {})?;
-        }
-        Ok(sweep)
-    }
-    /// What a user owns, anywhere on the system and in the places of the account.
-    pub(super) fn owned(root: &Path, uid: u32, places: &[PathBuf], kept: &Kept, policy: &Policy) -> Result<Self> {
-        let mut sweep = Self { owner: Some(uid), ..Self::default() };
+    /// Everything in the places that go with an account, or with an owner, what this user
+    /// has there and anywhere else on the system.
+    pub(super) fn new(root: &Path, owner: Option<u32>, places: &[PathBuf], kept: &mut Kept, policy: &Policy) -> Result<Self> {
+        let mut sweep = Self { owner, ..Self::default() };
         let mut left: Vec<_> = places.iter().map(|place| place.strip_prefix(root).unwrap_or(place)).collect();
-        let mut names: Vec<_> = fs::read_dir(root).map_err(ioerr)?.collect::<io::Result<Vec<_>>>().map_err(ioerr)?;
-        names.sort_by_key(fs::DirEntry::file_name);
-        for entry in names {
-            let name = entry.file_name();
-            sweep.search(root, Path::new(&name), Some(kept), policy, &mut |met| left.retain(|place| *place != met))?;
+        if owner.is_some() {
+            let mut names: Vec<_> = fs::read_dir(root).map_err(ioerr)?.collect::<io::Result<Vec<_>>>().map_err(ioerr)?;
+            names.sort_by_key(fs::DirEntry::file_name);
+            for entry in names {
+                let name = entry.file_name();
+                sweep.search(root, Path::new(&name), kept, policy, &mut |met| left.retain(|place| *place != met))?;
+            }
         }
         for place in left {
-            sweep.search(root, place, Some(kept), policy, &mut |_| {})?;
+            sweep.search(root, place, kept, policy, &mut |_| {})?;
         }
         Ok(sweep)
     }
@@ -145,7 +321,7 @@ impl Sweep {
         &mut self,
         root: &Path,
         top: &Path,
-        kept: Option<&Kept>,
+        kept: &mut Kept,
         policy: &Policy,
         met: &mut dyn FnMut(&Path),
     ) -> Result<()> {
@@ -172,12 +348,19 @@ impl Sweep {
                 },
             };
             met(&name);
-            if let Some(why) = kept.and_then(|kept| kept.why(root, &name)) {
-                policy.warn(&format!("Not backing up/removing `/{}', {why}.", printed(&name)));
-                // Neither does the directory that has it.
-                open.iter_mut().for_each(|level| level.goes = false);
-                continue;
-            }
+            let mut look = |entry: &bu_sys::Entry| {
+                let m = entry.status()?;
+                match kept.rule(root, &name, &m) {
+                    Ok(None) if m.is_dir() => {
+                        let dir = entry.open_directory()?;
+                        let mut names = bu_sys::directory_names(&dir)?;
+                        names.sort_by(|one, other| other.cmp(one));
+                        Ok(Met::Dir(m, dir, names))
+                    }
+                    Ok(None) => Ok(Met::File(m)),
+                    stays => Ok(Met::Stays(stays)),
+                }
+            };
             let looked = match open.last() {
                 Some(outer) => {
                     let last = name.file_name().map(Path::new).unwrap_or(&name);
@@ -196,19 +379,41 @@ impl Sweep {
                         return Err(Failure::whole(FAILED, format!("fatal: {text}")));
                     }
                     policy.warn(&text);
+                    self.unknown += 1;
                     open.iter_mut().for_each(|level| level.whole = false);
                 }
-                Ok((m, inner)) => {
-                    let goes = self.owner.is_none_or(|owner| owner == m.st_uid);
-                    let seen = Seen::new(&m);
-                    match inner {
-                        Some((dir, names)) => open.push(Level { dir, name, names, goes, whole: true, seen }),
-                        None if goes => self.files.push(Item { name, is_dir: false, whole: true, seen }),
-                        None => open.iter_mut().for_each(|level| level.whole = false),
-                    }
+                Ok(Met::Stays(why)) => {
+                    self.stays(policy, &name, why);
+                    // Neither does the directory that has it.
+                    open.iter_mut().for_each(|level| level.goes = false);
                 }
+                Ok(Met::Dir(m, dir, names)) => {
+                    let goes = self.goes(&m);
+                    open.push(Level { dir, name, names, goes, whole: true, seen: Seen::new(&m) });
+                }
+                Ok(Met::File(m)) if self.goes(&m) => {
+                    self.files.push(Item { name, is_dir: false, whole: true, seen: Seen::new(&m) });
+                }
+                Ok(Met::File(_)) => open.iter_mut().for_each(|level| level.whole = false),
             }
         }
+    }
+    fn goes(&self, m: &bu_sys::Status) -> bool {
+        self.owner.is_none_or(|owner| owner == m.st_uid)
+    }
+    /// Say why a file stays.
+    fn stays(&mut self, policy: &Policy, name: &Path, why: Verdict) {
+        let why = why.map(Option::unwrap_or_default).unwrap_or_else(|why| {
+            self.unknown += 1;
+            why
+        });
+        policy.warn(&format!("Not backing up/removing `/{}', {why}.", printed(name)));
+    }
+    /// Whether a directory goes, or is in one that does.
+    pub(super) fn has(&self, root: &Path, dir: &Path) -> bool {
+        let inner = |root: PathBuf| fs::canonicalize(dir).ok()?.strip_prefix(root).map(Path::to_owned).ok();
+        let inner = fs::canonicalize(root).ok().and_then(inner);
+        inner.is_some_and(|dir| self.files.iter().any(|item| item.is_dir && dir.starts_with(&item.name)))
     }
 
     /// Write an archive of the files, which no directory that goes may have.
@@ -271,58 +476,71 @@ impl Sweep {
     }
 
     /// Remove the files, and the directories that are empty by then. A file that is new,
-    /// or that changed after the backup, stays.
-    pub(super) fn remove(&self, tool: &str, root: &Path) -> Result<()> {
+    /// or that changed after the backup, stays, and so does one that is protected by now.
+    pub(super) fn remove(mut self, tool: &str, root: &Path, kept: &mut Kept, policy: &Policy) -> Result<()> {
         let mut failed = 0;
         let mut open: Option<(PathBuf, File)> = None;
         // The last one that stays. If a directory has one, it has this one.
-        let mut last_left: Option<&Path> = None;
-        for Item { name, is_dir, whole, seen } in &self.files {
+        let mut last_left: Option<PathBuf> = None;
+        for Item { name, is_dir, whole, seen } in std::mem::take(&mut self.files) {
             let mut go = || {
                 let above = name.parent().unwrap_or(Path::new(""));
                 let last = match &open {
                     Some((known, _)) if known == above => name.file_name().unwrap_or_default().to_owned(),
                     _ => {
-                        let (dir, last) = way(root, name)?;
+                        let (dir, last) = way(root, &name)?;
                         open = Some((above.to_owned(), dir));
                         last
                     }
                 };
                 let entry = bu_sys::Entry { parent: open.as_ref().map(|(_, dir)| dir), name: Path::new(&last) };
                 let m = entry.status()?;
-                if m.is_dir() != *is_dir || self.owner.is_some_and(|owner| owner != m.st_uid) {
+                if m.is_dir() != is_dir || !self.goes(&m) {
                     return Err(io::Error::other("it is another file by now"));
                 }
                 let now = Seen::new(&m);
                 if self.saved && (now.file != seen.file || !is_dir && now.text != seen.text) {
                     return Err(io::Error::other("it changed after the backup"));
                 }
-                entry.remove(*is_dir)
+                match kept.rule(root, &name, &m) {
+                    Ok(None) => entry.remove(is_dir).map(|()| Ok(None)),
+                    stays => Ok(stays),
+                }
             };
-            let known = !whole || last_left.is_some_and(|left| left.starts_with(name));
+            let known = !whole || last_left.as_ref().is_some_and(|left| left.starts_with(&name));
             match go() {
-                Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty && known => {}
-                Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                    failed += 1;
+                Ok(Ok(None)) => {}
+                Ok(stays) => {
+                    self.stays(policy, &name, stays);
                     last_left = Some(name);
+                }
+                Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty && known => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    failed += 1;
                     if failed <= 10 {
                         let why = bu_sys::errno::reason(&e);
-                        bu_sys::eprintln!("{tool}: cannot remove '/{}': {why}", printed(name));
+                        bu_sys::eprintln!("{tool}: cannot remove '/{}': {why}", printed(&name));
                     }
+                    last_left = Some(name);
                 }
-                _ => {}
             }
         }
-        match failed {
+        match failed + self.unknown {
             0 => Ok(()),
-            _ => Err(Kind::Files.with(format!("the user is gone, and {failed} of the files are not"))),
+            left => Err(Kind::Files.with(format!("the user is gone, and {left} of the files are not"))),
         }
     }
 }
-/// Remove a file at a place that `find_home` gave.
-pub(super) fn unlink(root: &Path, place: &Path) -> io::Result<()> {
-    let (dir, last) = way(root, place.strip_prefix(root).unwrap_or(place))?;
-    bu_sys::Entry { parent: Some(&dir), name: Path::new(&last) }.remove(false)
+/// Remove a file at a place that `find_home` gave, unless it is one that stays.
+pub(super) fn unlink(root: &Path, place: &Path, kept: &mut Kept) -> io::Result<Verdict> {
+    let name = place.strip_prefix(root).unwrap_or(place);
+    let (dir, last) = way(root, name)?;
+    let entry = bu_sys::Entry { parent: Some(&dir), name: Path::new(&last) };
+    match kept.rule(root, name, &entry.status()?) {
+        Ok(None) => entry.remove(false).map(|()| Ok(None)),
+        stays => Ok(stays),
+    }
 }
 /// The directory that has a file, reached without a link on the way, and the last part
 /// of its name.
@@ -334,17 +552,6 @@ fn way(root: &Path, name: &Path) -> io::Result<(File, OsString)> {
         dir = bu_sys::Entry { parent: Some(&dir), name: Path::new(part) }.pin_directory_nofollow()?;
     }
     Ok((dir, last))
-}
-/// What an entry is, and if it is a directory, that and its names.
-fn look(entry: &bu_sys::Entry) -> io::Result<(bu_sys::Status, Option<(File, Vec<OsString>)>)> {
-    let m = entry.status()?;
-    if !m.is_dir() {
-        return Ok((m, None));
-    }
-    let dir = entry.open_directory()?;
-    let mut names = bu_sys::directory_names(&dir)?;
-    names.sort_by(|one, other| other.cmp(one));
-    Ok((m, Some((dir, names))))
 }
 fn printed(name: &Path) -> impl std::fmt::Display + '_ {
     shown(name.as_os_str().as_bytes())

@@ -51,6 +51,6 @@ An empty password, which would let anyone into the group, is refused. The origin
 
 ## Where it works
 
-On macOS the accounts are not in `/etc/passwd`, so gpasswd refuses there with status 1, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
+On macOS the accounts are not in `/etc/passwd`, so gpasswd refuses there with status 1, unless `-Q` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
 [Manual page](../../userland/man/pages/man1/gpasswd.1) · [All commands](README.md)

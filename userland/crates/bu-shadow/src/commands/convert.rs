@@ -98,13 +98,15 @@ fn protect(root: &Path, tool: &str, pair: &Pair, mut public: Lines, hidden: Opti
             None if users => aging(&defaults, &row[0], &row[1]),
             None => vec![row[0].clone(), row[1].clone(), vec![], vec![]],
         };
-        // Nobody's password is behind an empty field, and the one in the protected file
-        // is what our programs ask for. Without it the account would open to everybody.
-        let keeps = row[1].is_empty() && entry[1].iter().any(|b| !matches!(b, b'!' | b'*'));
+        // Nobody's password is behind an empty field, and what the protected file has, a
+        // password or a lock, is what our programs heed. Without it the account would open
+        // to everybody.
+        let keeps = row[1].is_empty() && !entry[1].is_empty();
         if keeps && old.is_some() {
             let name = shown(&row[0]);
+            let what = if entry[1].iter().all(|b| b"!*".contains(b)) { "lock" } else { "password" };
             bu_sys::eprintln!(
-                "{tool}: '{name}' has an empty field in /etc/{} and keeps its password in /etc/{}",
+                "{tool}: '{name}' has an empty field in /etc/{} and keeps its {what} in /etc/{}",
                 pair.normal,
                 pair.private
             );

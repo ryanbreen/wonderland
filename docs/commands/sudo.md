@@ -12,6 +12,8 @@ Compared with **sudo 1.9.16p2**, the version in Debian 13, in 18 of its [33 test
 > **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
 >
 > **Limits:** The limits of `/etc/security/limits.conf` do not take effect. A command has the limits of the caller, or those that the policy sets with the `rlimit_` options.
+>
+> A caller whose account has no password is asked for one, and refused. Debian's sudo runs the command.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.

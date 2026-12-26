@@ -1674,6 +1674,7 @@ dependencies = [
  "bu-accounts",
  "bu-crypt",
  "bu-diag",
+ "bu-mount",
  "bu-nls",
  "bu-opt",
  "bu-pcre",

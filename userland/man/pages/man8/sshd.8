@@ -214,6 +214,8 @@ detaching server's listeners are ready; 1 for an option or host key error;
 /etc/ssh/sshd_config, /etc/ssh/ssh_host_ed25519_key, /etc/ssh/ssh_host_ecdsa_key,
 /etc/ssh/ssh_host_rsa_key, ~/.ssh/authorized_keys, /etc/nologin, /etc/shells, /etc/environment, /etc/default/locale,
 /var/log/auth.log
+.SH LIMITS
+The limits of /etc/security/limits.conf do not take effect. A session has those of the server, where Debian's sets the ones of the file.
 .SH SECURITY
 This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
 .SH SEE ALSO

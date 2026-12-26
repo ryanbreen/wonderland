@@ -114,7 +114,17 @@ fn table(root: &Path, file: &str, fields: usize) -> Result<Table> {
         .collect())
 }
 
-fn logfile(root: &Path, option: Option<&[u8]>, default: &str) -> Result<Option<fs::File>> {
+/// An open log, and the name to use for it in a message.
+struct Log {
+    file: fs::File,
+    name: String,
+}
+impl Log {
+    fn wrong(name: &str, why: io::Error) -> Failure {
+        format!("{name}: {}", ioerr(why)).into()
+    }
+}
+fn logfile(root: &Path, option: Option<&[u8]>, default: &str) -> Result<Option<Log>> {
     let value = option.map(path).unwrap_or_else(|| Path::new(default));
     if value
         .components()
@@ -127,29 +137,27 @@ fn logfile(root: &Path, option: Option<&[u8]>, default: &str) -> Result<Option<f
     } else {
         value.to_path_buf()
     };
+    let name = shown(value.as_os_str().as_bytes()).to_string();
     match fs::File::open(file) {
-        Ok(f) => Ok(Some(f)),
-        Err(e)
-            if option.is_none()
-                && matches!(
-                    e.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
-                ) =>
-        {
-            Ok(None)
+        Ok(file) if file.metadata().is_ok_and(|m| m.is_dir()) => {
+            Err(Log::wrong(&name, io::ErrorKind::IsADirectory.into()))
         }
-        Err(e) => Err(ioerr(e).into()),
+        Ok(file) => Ok(Some(Log { file, name })),
+        // As in the original, also for a file that an option names.
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied) => Ok(None),
+        Err(e) => Err(Log::wrong(&name, e)),
     }
 }
 
-fn history(file: Option<fs::File>, failed: bool) -> Result<BTreeMap<Vec<u8>, ut::Record>> {
+fn history(log: Option<Log>, failed: bool) -> Result<BTreeMap<Vec<u8>, ut::Record>> {
     use std::io::Read;
     let mut records = BTreeMap::new();
-    if let Some(mut file) = file {
-        let layout = ut::Layout::for_file(&mut file).map_err(ioerr)?;
+    if let Some(Log { mut file, name }) = log {
+        let wrong = |e| Log::wrong(&name, e);
+        let layout = ut::Layout::for_file(&mut file).map_err(wrong)?;
         let mut buf = vec![0; layout.size()];
-        for _ in 0..file.metadata().map_err(ioerr)?.len() / layout.size() as u64 {
-            file.read_exact(&mut buf).map_err(ioerr)?;
+        for _ in 0..file.metadata().map_err(wrong)?.len() / layout.size() as u64 {
+            file.read_exact(&mut buf).map_err(wrong)?;
             let r = ut::Record::decode(&buf, layout);
             if r.active() || failed && !r.user.is_empty() {
                 records.insert(r.user.clone(), r);
@@ -327,7 +335,8 @@ fn own_escapes(text: &[u8]) -> Vec<u8> {
 
 /// Anybody can choose the comment of an account. So no cell moves the cursor, ends
 /// early, or makes a shell that reads an assignment run a command.
-fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()> {
+/// `failed` says that the one account of a report has a failed login.
+fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool, failed: bool) -> Result<()> {
     let mut out = bu_sys::stdout();
     let assignments = a.has("export") || a.has("newline");
     let raw = a.has("raw") || a.has("print0");
@@ -369,9 +378,8 @@ fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()>
         for (i, v) in row.iter().enumerate() {
             if detail {
                 // A failed login can have no terminal.
-                let failed = cols[i] == "FAILED-TTY" && i > 0 && cols[i - 1] == "FAILED-LOGIN" && !row[i - 1].is_empty();
                 if v.is_empty()
-                    && !failed
+                    && !(failed && cols[i] == "FAILED-TTY")
                     && !matches!(
                         cols[i],
                         "GECOS" | "HOMEDIR" | "SHELL" | "LAST-TTY" | "LAST-HOSTNAME"
@@ -540,6 +548,7 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
     let mut users: Vec<_> = users.into_iter().enumerate().collect();
     users.sort_by_key(|(_, r)| parse::id(&r[2]));
     let mut rows = Vec::new();
+    let mut refused = false;
     let flag = |yes| if yes { b"1".to_vec() } else { b"0".to_vec() };
     // Both together are every account, as neither is.
     let one_kind = a.has("system-accs") != a.has("user-accs");
@@ -588,8 +597,9 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
         let password = Password::new(age(1));
         let hist = success.get(login);
         let fail = failed.get(login);
-        let entry = if let Some(file) = &mut indexed {
-            ut::LastLogin::load(file, uid).map_err(ioerr)?
+        refused |= fail.is_some();
+        let entry = if let Some(Log { file, name }) = &mut indexed {
+            ut::LastLogin::load(file, uid).map_err(|e| Log::wrong(name, e))?
         } else {
             Default::default()
         };
@@ -659,5 +669,5 @@ pub(super) fn run(root: &Path, a: &Args) -> Result<()> {
         // The original's words.
         return Err(format!("cannot found '{}'", shown(user)).into());
     }
-    print_rows(&cols, &rows, a, detail.is_some())
+    print_rows(&cols, &rows, a, detail.is_some(), refused)
 }

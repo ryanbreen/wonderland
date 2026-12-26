@@ -23,7 +23,7 @@ UID_POOL = /etc/adduser-pool.conf
 
 ## Description
 
-Each line of `/etc/adduser.conf` has a name, an equals sign, and a value. The case of the name does not matter, and blanks around the equals sign do not count. The value can be in single or double quotation marks, with a comment behind them. Without them, a number sign after a blank starts a comment, and blanks at the end do not count. A line that starts with a number sign is a comment. Of two lines with the same name, the last one counts. Without the file, every setting has its default.
+Each line of `/etc/adduser.conf` has a name, an equals sign, and a value. The case of the name does not matter, and blanks around the equals sign do not count. The value can be in single or double quotation marks, with a comment behind them. Without them, a number sign starts a comment, also without a blank before it, and blanks at the end do not count. So a value that has only a comment is empty. A line that starts with a number sign is a comment. Of two lines with the same name, the last one counts. Without the file, every setting has its default.
 
 A line that is not understood, a name that is not known, or a number or a pattern that is not valid stops the command with status 72 before it changes anything.
 
@@ -31,7 +31,7 @@ A line that is not understood, a name that is not known, or a number or a patter
 
 ## Differences
 
-The patterns are those of [grep(1)](grep.md) with `-P`. The original drops the rest of a value from a character such as ! or a comma on, so it cannot have some patterns. A number sign after a blank ends its value too, but the blank stays in it.
+The patterns are those of [grep(1)](grep.md) with `-P`. The original drops the rest of a value from a character such as ! or a comma on, so it cannot have some patterns, also in quotation marks. A blank before a comment or at the end of the line stays in its value, which then keeps its quotation marks too. A value in single quotation marks is empty.
 
 The original does nothing without the file, or with a `--conf` that names no file.
 
@@ -51,7 +51,7 @@ The message levels of the file have no effect in the original, though its manual
   The same for system users and system groups. The defaults are 100 and 999. A user or a group with an ID in this range counts as one of the system for `--system`.
 
 - **`UID_POOL`**, **`GID_POOL`**\
-  A file, or a directory with files whose names end in `.conf`, that has IDs for names. See [Pools](#pools). The default is none. With `--root` DIR, the path starts below DIR.
+  A file, or a directory with files whose names end in `.conf`, that has IDs for names. See [Pools](#pools). The default is none. With `--root` DIR, the path starts below DIR, also one without a slash in front, and links lead below DIR. Otherwise one without a slash starts at the current directory, as in the original.
 
 - **`RESERVE_UID_POOL`**, **`RESERVE_GID_POOL`**\
   With no, an ID that a pool has for a name can also go to another name. The default is yes: it cannot.
@@ -65,7 +65,7 @@ The message levels of the file have no effect in the original, though its manual
   The group of all users, by its name or by its ID. The default is users. With an ID of `-1` there is none. If the file has both, adduser stops with status 52.
 
 - **`ADD_EXTRA_GROUPS`**\
-  Anything but 0 puts each new ordinary user into the groups of `EXTRA_GROUPS` too, as `--add-extra-groups` does. The default is 0.
+  Anything but 0, no, false, off, or an empty value puts each new ordinary user into the groups of `EXTRA_GROUPS` too, as `--add-extra-groups` does. The default is 0.
 
 - **`EXTRA_GROUPS`**\
   The names of these groups, with blanks between them. The default is users.

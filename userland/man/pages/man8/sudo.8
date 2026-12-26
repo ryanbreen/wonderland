@@ -181,6 +181,8 @@ Work in root's login shell.
 Let root's shell, not the caller's, open the output file.
 .SH LIMITS
 The limits of /etc/security/limits.conf do not take effect. A command has the limits of the caller, or those that the policy sets with the rlimit_ options.
+.PP
+A caller whose account has no password is asked for one, and refused. Debian's sudo runs the command.
 .SH HOSTS
 On macOS sudo refuses at the start with status 1. Passwords and sessions belong to
 Apple's own login system there. Use Apple's sudo(8).

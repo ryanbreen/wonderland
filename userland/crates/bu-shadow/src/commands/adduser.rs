@@ -474,7 +474,7 @@ fn skeleton(policy: &Policy, root: &Path, system: bool) -> Result<Option<PathBuf
     if !parse::absolute(dir) {
         return Err(missing("is not an absolute path"));
     }
-    if policy.sets("SKEL") && !root.join(path(edit::relative(dir))).is_dir() {
+    if policy.sets("SKEL") && ac::reach_home(root, path(dir)).is_err() {
         return Err(missing("does not exist"));
     }
     Ok(Some(path(dir).to_owned()))

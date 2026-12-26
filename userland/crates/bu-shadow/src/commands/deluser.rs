@@ -403,6 +403,8 @@ impl Work<'_> {
                  having performed any action",
             );
         }
+        // A pattern that is not valid stops this before anything changes.
+        (policy.protected()?, policy.kinds()?);
         let row = db.users[i].clone();
         let none = Args(bu_opt::Parsed::default());
         edit::user(db, "userdel", &none, root, user, live).map_err(|why| match why.kind {
@@ -417,11 +419,10 @@ impl Work<'_> {
             }
             _ => why,
         })?;
-        let everything = policy.either(a, "remove-all-files", "REMOVE_ALL_FILES");
-        let files = if everything || policy.either(a, "remove-home", "REMOVE_HOME") {
-            self.files(db, &row, uid, everything)?
-        } else {
-            Doomed::None
+        let everything = a.has("remove-all-files") || policy.removes("REMOVE_ALL_FILES");
+        let files = match everything || a.has("remove-home") || policy.removes("REMOVE_HOME") {
+            true => Some(self.files(db, &row, uid, everything)?),
+            false => None,
         };
         policy.info(&format!("Removing user {} ...", quoted(user)));
         Ok(Some(Removed { row, files }))
@@ -441,80 +442,77 @@ impl Work<'_> {
         if let Some(why) = removal.shares_home(db, root, !everything)? {
             return refuse(FAILED, format!("shared home: {why}"));
         }
-        let backup = a.has("backup-to") || policy.either(a, "backup", "BACKUP");
-        let mut kept = match everything || policy.sets("NO_DEL_PATHS") {
-            true => Some(Kept::load(policy, everything)?),
-            false => None,
-        };
-        if kept.is_none() && !backup {
-            return Ok(Doomed::Home(removal));
-        }
-        let places = match &mut kept {
-            Some(kept) => kept.allow(root, removal.places(), policy),
-            None => removal.places().into_iter().map(|(place, _)| place).collect(),
-        };
-        let mut sweep = match &kept {
-            Some(kept) if everything => Sweep::owned(root, uid, &places, kept, policy)?,
-            _ => Sweep::of(root, &places, kept.as_ref(), policy)?,
-        };
-        if backup {
+        let (places, names): (Vec<_>, Vec<_>) = removal.places().into_iter().unzip();
+        let names: Vec<_> = names.iter().map(PathBuf::as_path).collect();
+        let mut kept = Kept::load(policy, root, &names)?;
+        let mut sweep = Sweep::new(root, everything.then_some(uid), &places, &mut kept, policy)?;
+        if a.has("backup-to") || policy.either(a, "backup", "BACKUP") {
             let to = path(a.get("backup-to").unwrap_or_else(|| policy.value("BACKUP_TO")));
             let suffix = a.get("backup-suffix").unwrap_or_else(|| policy.value("BACKUP_SUFFIX"));
-            let inside = fs::canonicalize(to).is_ok_and(|to| {
-                places.iter().any(|place| fs::canonicalize(place).is_ok_and(|place| to.starts_with(place)))
-            });
-            if inside {
+            if sweep.has(root, to) {
                 let to = quoted(to.as_os_str().as_bytes());
                 return fatal(FAILED, format!("fatal: The backup cannot go to {to}, which is removed as well."));
             }
             sweep.back_up(policy, root, user, to, suffix)?;
         }
-        Ok(Doomed::Files(sweep, removal))
+        Ok(Doomed { sweep, removal })
     }
 }
 
 /// An account that is gone from the databases, and what goes with it.
 struct Removed {
     row: Row,
-    files: Doomed,
+    files: Option<Doomed>,
 }
-enum Doomed {
-    None,
-    Home(edit::Removal),
-    /// The files one by one, and what the account has for a home and a mailbox.
-    Files(Sweep, edit::Removal),
+/// The files one by one, and what the account has for a home and a mailbox.
+struct Doomed {
+    sweep: Sweep,
+    removal: edit::Removal,
 }
 impl Removed {
     fn finish(self, work: &Work) -> Done {
         let Work { tool, policy, root, .. } = *work;
-        if !matches!(self.files, Doomed::None) {
-            policy.info("Removing files ...");
-        }
-        let removed = match &self.files {
-            Doomed::None => Ok(()),
-            Doomed::Home(removal) => removal.run(tool),
-            Doomed::Files(sweep, removal) => match (sweep.remove(tool, root), removal.refused(tool)) {
-                (Err(why), Err(refused)) => {
-                    refused.report(tool);
-                    Err(why)
-                }
-                (removed, refused) => removed.and(refused),
-            },
+        let row = &self.row;
+        let table = Path::new("/var/spool/cron/crontabs").join(path(&row[0]));
+        // What protects a file is looked at again, because the account is gone only now.
+        let load = |removal: Option<&edit::Removal>| {
+            let mut names: Vec<_> = removal.into_iter().flat_map(edit::Removal::places).map(|(_, name)| name).collect();
+            names.push(table.clone());
+            Kept::load(policy, root, &names.iter().map(PathBuf::as_path).collect::<Vec<_>>())
         };
+        let mut done = vec![];
+        if let Some(Doomed { sweep, removal }) = self.files {
+            policy.info("Removing files ...");
+            done.push(match load(Some(&removal)) {
+                Ok(mut kept) => sweep.remove(tool, root, &mut kept, policy),
+                Err(why) => Err(Kind::Files.with(format!("the user is gone, and the files are not: {why}"))),
+            });
+            done.push(removal.refused(tool));
+        }
         // A later user of this name must not get it.
         policy.info("Removing crontab ...");
-        let table = Path::new("/var/spool/cron/crontabs").join(path(&self.row[0]));
+        let name = quoted(table.as_os_str().as_bytes());
         // A link on the way leads below the root, not to a crontab of this system.
-        let gone = ac::find_home(root, &table).and_then(|found| match found {
-            Some(found) => sweep::unlink(root, &found.place).map_err(|e| bu_diag::file_error(&e).to_string()),
-            None => Ok(()),
+        let gone = ac::find_home(root, &table).map_err(Failure::from).and_then(|found| match found {
+            Some(found) => sweep::unlink(root, &found.place, &mut load(None)?)
+                .map_err(|e| Failure::from(bu_diag::file_error(&e).to_string())),
+            None => Ok(Ok(None)),
         });
-        if let Err(why) = gone {
-            policy.warn(&format!("Cannot remove {}: {why}.", quoted(table.as_os_str().as_bytes())));
+        match gone {
+            Ok(Ok(None)) => {}
+            Ok(Ok(Some(why))) => policy.warn(&format!("Not removing {name}, {why}.")),
+            Ok(Err(why)) => done.push(Err(Kind::Files.with(format!("cannot remove {name}: {why}")))),
+            Err(why) => policy.warn(&format!("Cannot remove {name}: {why}.")),
         }
-        let row = &self.row;
-        let hook = policy.hook("deluser.local", &[&row[0], &row[2], &row[3], &row[5]]);
-        removed.and(hook)
+        done.push(policy.hook("deluser.local", &[&row[0], &row[2], &row[3], &row[5]]));
+        // The first one gives the status, and the others are told as well.
+        let mut wrong: Vec<_> = done.into_iter().filter_map(Result::err).collect();
+        let last = match wrong.is_empty() {
+            true => return Ok(()),
+            false => wrong.remove(0),
+        };
+        wrong.iter().for_each(|why| why.report(tool));
+        Err(last)
     }
 }
 

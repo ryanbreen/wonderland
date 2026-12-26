@@ -383,22 +383,6 @@ fn table() -> Result<Vec<u8>> {
     });
     table.map_err(|why| format!("{TABLE}: {}", bu_sys::errno::reason(&why)))
 }
-/// The place of each mount, and the kind of its file system.
-pub fn mounted() -> Result<Vec<(PathBuf, Vec<u8>)>> {
-    if !cfg!(any(target_os = "linux", target_os = "breenix")) {
-        return Ok(vec![]);
-    }
-    let table = table().map_err(|why| format!("cannot tell what is mounted: {why}"))?;
-    let mount = |line: &[u8]| {
-        let mut fields = line.split(|&b| b == b' ');
-        let place = PathBuf::from(OsString::from_vec(unescaped(fields.nth(4)?)));
-        // The fields after the sixth end with a dash.
-        fields.find(|field| *field == b"-")?;
-        Some((place, fields.next()?.to_vec()))
-    };
-    Ok(table.split(|&b| b == b'\n').filter_map(mount).collect())
-}
-
 /// A mount point below a directory, or the directory itself if what is mounted there
 /// is not a file system of its own: a part of one, or one that is mounted in another
 /// place too. That has another name then, and is not part of the home. A bind mount

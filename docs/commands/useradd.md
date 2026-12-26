@@ -119,6 +119,8 @@ An ordinary account gets a range of subordinate user IDs and one of group IDs if
 
 Skeleton directories are limited to 64 levels, and special files in them are refused. Every directory above a home must belong to root, and only root may be able to write to it. A link there is followed if it belongs to root, and below the DIR of `-R` and `-P` it leads below DIR. A slash at the end of a home is dropped. An account cannot take the name of a group that exists unless `-g` or `-N` is given.
 
+While a group still has LOGIN in its list, or gshadow has it as a member or an administrator, useradd refuses with status 9, because the account would get those rights. [groupmems(8)](groupmems.md) takes the name out, and so does [grpconv(8)](grpconv.md) if only gshadow has the group. The original makes the account.
+
 `--btrfs-subvolume-home` and `--selinux-range` of the original are missing, and are refused as unknown options.
 
 ## Files

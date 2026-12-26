@@ -10,6 +10,8 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 40 of its [41 tes
 
 > [!NOTE]
 > **What's missing:** Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it.
+>
+> **Limits:** The limits of `/etc/security/limits.conf` do not take effect. A session has those of the server, where Debian's sets the ones of the file.
 
 > [!WARNING]
 > This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.

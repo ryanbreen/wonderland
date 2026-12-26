@@ -6,7 +6,7 @@ lslogins \- list accounts and login activity
 .SH DESCRIPTION
 List the accounts, one on a line, or report on the account that the operand names.
 Lists of accounts and groups use commas.
-Missing protected or historical data leaves empty cells.
+Data that is missing, or that the caller may not read, leaves empty cells. That goes for a file that an option names too.
 .PP
 A number is an ID, and never a name of digits. It can have a sign, start with 0 for octal, or start with 0x for hexadecimal.
 Where accounts share the ID, the first in the file is the one that is meant.

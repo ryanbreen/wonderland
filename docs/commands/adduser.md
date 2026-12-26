@@ -30,7 +30,7 @@ adduser --group [OPTIONS] GROUP
 adduser [OPTIONS] USER GROUP
 ```
 
-Service accounts default to /nonexistent and `/usr/sbin/nologin`. With two names, enroll the user in the group. Ordinary accounts ask for a password unless disabled, and get a group of their own, a home below `/home`, and the login shell `/bin/bash` (`/bin/bsh` on Breenix). What is chosen here is set in [adduser.conf(5)](adduser.conf.5.md).`Without`a`terminal`on`standard`input,`the`password`is`read`from`there,`twice,`one`line`each.`After`two`that`differ,`or`none,`adduser`asks`whether`to`try`again.
+Service accounts default to /nonexistent and `/usr/sbin/nologin`. With two names, enroll the user in the group. Ordinary accounts ask for a password unless disabled, and get a group of their own, a home below `/home`, and the login shell `/bin/bash` (`/bin/bsh` on Breenix). What is chosen here is set in [adduser.conf(5)](adduser.conf.5.md). Without a terminal on standard input, the password is read from there, twice, one line each. After two that differ, or none, adduser asks whether to try again.
 
 Without `--comment` and `--gecos`, adduser then asks an ordinary account's full name, room number, work phone, home phone, and other information, as [chfn(1)](chfn.md) does, and whether the answers are right. It asks again after an n, or when an answer cannot stand in the account files.
 
@@ -116,6 +116,8 @@ Only a process without elevated IDs may select an offline tree.
 ## Limits
 
 The lines that the original's `--debug` has about its own functions, and those of the programs that it runs, such as "usermod: no changes", are not there. A long option needs two hyphens and small letters, where the original also takes `-home` and `--HOME`.
+
+A new password is stored as a SHA-512 hash, where Debian's has yescrypt. `ENCRYPT_METHOD` in login.defs(5) has no effect.
 
 If the primary group is the group users, the original lists the user in it as a member too. Here the primary group is enough.
 

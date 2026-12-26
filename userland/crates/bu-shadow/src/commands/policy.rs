@@ -117,7 +117,7 @@ impl Policy {
             let own = ["deluser", "delgroup"].contains(&tool).then_some("deluser.conf");
             for name in ["adduser.conf"].into_iter().chain(own) {
                 let file = Path::new("/etc").join(name);
-                match fs::read(root.join("etc").join(name)) {
+                match ac::below(root, &file).and_then(fs::read) {
                     Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                     text => policy.parse(&file, &text.map_err(|e| unreadable(&file, &e))?)?,
                 }
@@ -148,7 +148,7 @@ impl Policy {
             let Some(key) = known.next() else {
                 return wrong(format!("Unknown variable `{}' at", shown(key)));
             };
-            self.set.insert(key, unquoted(value));
+            self.set.insert(key, apart(value).0.to_vec());
         }
         Ok(())
     }
@@ -192,12 +192,17 @@ impl Policy {
     pub(super) fn yes(&self, key: &str) -> bool {
         self.value(key).eq_ignore_ascii_case(b"yes")
     }
-    /// Of a setting that is a number, where also other words count as yes. What it turns
-    /// on can remove files, so a stray quotation mark does not turn 0 into a yes.
+    /// Of a setting that is a number, where also other words count as yes.
     pub(super) fn on(&self, key: &str) -> bool {
-        let value = String::from_utf8_lossy(self.value(key));
-        let value = value.trim_matches(['"', '\'', ' ', '\t']);
-        !matches!(value, "" | "0") && !value.eq_ignore_ascii_case("no")
+        switch(self.value(key)) != Some(false)
+    }
+    /// Of a setting that removes files. What is neither a clear yes nor a clear no is off.
+    pub(super) fn removes(&self, key: &str) -> bool {
+        let value = self.value(key);
+        switch(value).unwrap_or_else(|| {
+            self.warn(&format!("The value `{}' of {key} is neither yes nor no, so it is off.", shown(value)));
+            false
+        })
     }
     /// The value of an option that turns on what a setting turns on too.
     pub(super) fn either(&self, a: &Args, option: &str, key: &str) -> bool {
@@ -218,13 +223,34 @@ impl Policy {
     pub(super) fn pattern(&self, key: &str) -> Result<Regex> {
         Regex::new_bytes(self.value(key)).map_err(|why| self.wrong(key, why))
     }
+    /// A setting of patterns. With a quotation mark that has no end, they would protect
+    /// nothing.
+    fn patterns(&self, key: &str) -> Result<&[u8]> {
+        let value = self.value(key);
+        match matches!(value.first(), Some(b'"' | b'\'')) {
+            true => Err(self.wrong(key, "a quotation mark in front needs one at the end")),
+            false => Ok(value),
+        }
+    }
+    /// The kinds of file systems of EXCLUDE_FSTYPES.
+    pub(super) fn kinds(&self) -> Result<Regex> {
+        self.patterns("EXCLUDE_FSTYPES")?;
+        self.pattern("EXCLUDE_FSTYPES")
+    }
+    /// The paths that the patterns of NO_DEL_PATHS begin with, as far as they are plain
+    /// text. A pattern such as ^/srv/(a|b) names the directory /srv/, and its start is any
+    /// file there.
+    pub(super) fn starts(&self) -> Vec<PathBuf> {
+        let words = self.value("NO_DEL_PATHS").split(u8::is_ascii_whitespace);
+        words.flat_map(|word| word.split(|b| *b == b'|')).filter_map(start).collect()
+    }
     /// The patterns of NO_DEL_PATHS, between blanks. The file that Debian installs has
     /// ^/etc\$ and the like, in which the end is a dollar sign, so that it would protect
     /// nothing. Such a pattern also stands for the one that is meant.
     pub(super) fn protected(&self) -> Result<Vec<(String, Regex)>> {
         const KEY: &str = "NO_DEL_PATHS";
         let mut patterns = vec![];
-        for word in self.value(KEY).split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()) {
+        for word in self.patterns(KEY)?.split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()) {
             let meant = word.strip_suffix(br"\$").map(|start| [start, b"$"].concat());
             for word in [word].into_iter().chain(meant.as_deref()) {
                 let regex = Regex::new_bytes(word).map_err(|why| self.wrong(KEY, why))?;
@@ -347,20 +373,51 @@ fn unreadable(file: &Path, why: &io::Error) -> Failure {
     let (file, why) = (shown(file.as_os_str().as_bytes()), bu_diag::file_error(why));
     Failure::whole(UNREADABLE, format!("fatal: Cannot read `{file}': {why}."))
 }
-/// A value without its quotation marks and without the comment after them. Outside of
-/// them, a blank and a # start a comment.
-fn unquoted(value: &[u8]) -> Vec<u8> {
-    let value = value.trim_ascii();
-    if let Some((mark @ (b'"' | b'\''), rest)) = value.split_first() {
-        let mut parts = rest.splitn(2, |b| b == mark);
-        if let (Some(inner), Some(after)) = (parts.next(), parts.next()) {
-            if matches!(after.trim_ascii_start().first(), None | Some(b'#')) {
-                return inner.to_vec();
+/// A value and the comment behind it, or nothing. In quotation marks, everything belongs to
+/// the value, and behind them only a comment can come. Anywhere else a # starts one, also
+/// without a blank before it. Blanks around either do not count.
+fn apart(text: &[u8]) -> (&[u8], &[u8]) {
+    let text = text.trim_ascii();
+    if let Some((mark @ (b'"' | b'\''), rest)) = text.split_first() {
+        if let Some(end) = rest.iter().position(|b| b == mark) {
+            let after = rest[end + 1..].trim_ascii_start();
+            if matches!(after.first(), None | Some(b'#')) {
+                return (&rest[..end], after);
             }
         }
     }
-    let comment = value.windows(2).position(|two| two[0].is_ascii_whitespace() && two[1] == b'#');
-    value[..comment.unwrap_or(value.len())].trim_ascii_end().to_vec()
+    let at = text.iter().position(|b| *b == b'#').unwrap_or(text.len());
+    (text[..at].trim_ascii_end(), &text[at..])
+}
+/// A clear yes or a clear no. A stray quotation mark does not turn 0 into a yes.
+fn switch(value: &[u8]) -> Option<bool> {
+    let word = String::from_utf8_lossy(value).to_ascii_lowercase();
+    match word.as_str() {
+        "1" | "yes" | "true" | "on" => return Some(true),
+        _ => {}
+    }
+    let bare = word.trim_matches(['"', '\'', ' ', '\t']);
+    matches!(bare, "" | "0" | "no" | "false" | "off").then_some(false)
+}
+/// The plain text that a pattern begins with, if that is a path.
+fn start(pattern: &[u8]) -> Option<PathBuf> {
+    let from = pattern.iter().position(|b| !b"^(?:".contains(b))?;
+    let mut rest = pattern[from..].iter().copied().peekable();
+    let mut text = vec![];
+    while let Some(b) = rest.next() {
+        let plain = match b {
+            b'\\' => rest.next().filter(|b| b.is_ascii_punctuation()),
+            b'.' | b'[' | b'(' | b')' | b'$' | b'^' => None,
+            b => Some(b),
+        };
+        // What can come any number of times is not text that has to be there.
+        let some = matches!(rest.peek(), Some(b'*' | b'+' | b'?' | b'{'));
+        match plain.filter(|_| !some) {
+            Some(b) => text.push(b),
+            None => break,
+        }
+    }
+    text.starts_with(b"/").then(|| path(&text).to_owned())
 }
 
 /// What UID_POOL or GID_POOL has for a name.
@@ -385,24 +442,26 @@ impl Pool {
         if place.is_empty() {
             return Ok(pool);
         }
-        let place = &match !policy.live && place.starts_with(b"/") {
-            true => root.join(path(edit::relative(place))),
-            false => path(place).to_owned(),
+        let place = path(place);
+        // In another tree, every path and every link leads below its root.
+        let at = |place: &Path| match policy.live {
+            true => Ok(place.to_owned()),
+            false => ac::below(root, place),
         };
         let read = |e: io::Error, file: &Path| {
             let (file, why) = (shown(file.as_os_str().as_bytes()), bu_diag::file_error(&e));
             Failure::whole(POOL_UNREADABLE, format!("fatal: Cannot read `{file}': {why}."))
         };
         let mut files = vec![place.to_owned()];
-        match fs::metadata(place) {
+        match at(place).and_then(fs::metadata) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 policy.warn(&format!("`{}' does not exist.", shown(place.as_os_str().as_bytes())));
                 return Ok(pool);
             }
             Ok(m) if m.is_dir() => {
                 files.clear();
-                for entry in fs::read_dir(place).map_err(|e| read(e, place))? {
-                    let file = entry.map_err(|e| read(e, place))?.path();
+                for entry in at(place).and_then(fs::read_dir).map_err(|e| read(e, place))? {
+                    let file = place.join(entry.map_err(|e| read(e, place))?.file_name());
                     if file.extension().is_some_and(|end| end == "conf") {
                         files.push(file);
                     }
@@ -412,7 +471,7 @@ impl Pool {
             _ => {}
         }
         for file in files {
-            let text = fs::read(&file).map_err(|e| read(e, &file))?;
+            let text = at(&file).and_then(fs::read).map_err(|e| read(e, &file))?;
             pool.parse(policy, &file, &text)?;
         }
         if !policy.value(&format!("RESERVE_{kind}_POOL")).eq_ignore_ascii_case(b"no") {
@@ -461,22 +520,102 @@ impl Pool {
 mod tests {
     use super::*;
 
+    /// The third column has what Debian's adduser 3.152 makes of DHOME, where that is
+    /// something else. It keeps blanks, takes no single quotation mark, and wants nothing
+    /// behind a double one.
     #[test]
-    fn a_value_can_have_marks_and_a_comment() {
-        for (line, value) in [
-            ("/srv", "/srv"),
-            (" \"/srv x\" ", "/srv x"),
-            ("'a b'", "a b"),
-            ("/srv # the disk", "/srv"),
-            ("a#b", "a#b"),
-            ("\"/srv", "\"/srv"),
-            ("\"0\" # keep homes", "0"),
-            ("'0'#keep \"homes\"", "0"),
-            ("\"a # b\" # \"c\"", "a # b"),
-            ("\"a\" b", "\"a\" b"),
-            ("", ""),
+    fn a_value_and_its_comment_come_apart() {
+        for (line, value, original) in [
+            ("/srv", "/srv", None),
+            (" /srv ", "/srv", Some("/srv ")),
+            ("\t/srv\t", "/srv", Some("/srv\t")),
+            ("\"/srv\"", "/srv", None),
+            ("'/srv'", "/srv", Some("")),
+            (" \"/srv x\" ", "/srv x", Some("\"/srv x\" ")),
+            ("\"/srv", "\"/srv", None),
+            ("/srv\"", "/srv\"", None),
+            ("'/srv\"", "'/srv\"", Some("")),
+            ("/srv # disk", "/srv", Some("/srv ")),
+            ("/srv #disk", "/srv", Some("/srv ")),
+            ("/srv#x", "/srv", None),
+            ("\"/srv\" # disk", "/srv", Some("\"/srv\" ")),
+            ("\"/srv\"#disk", "/srv", None),
+            ("'/srv' # it's \"here\"", "/srv", Some("")),
+            ("\"/srv # x\" # y", "/srv # x", Some("\"/srv ")),
+            ("\"/srv\" x", "\"/srv\" x", None),
+            ("\"/a\" \"/b\"", "\"/a\" \"/b\"", Some("/a\" \"/b")),
+            ("/srv x", "/srv x", None),
+            ("# only", "", None),
+            (" # only", "", None),
+            ("#only", "", None),
+            ("\"\" # x", "", Some("\"\" ")),
+            ("\"\"", "", None),
+            ("\" /srv \"", " /srv ", None),
+            ("", "", None),
+            ("\"/a'b\"", "/a'b", Some("\"/a")),
+            ("/srv;x", "/srv;x", Some("/srv")),
         ] {
-            assert_eq!(unquoted(line.as_bytes()), value.as_bytes(), "{line}");
+            let (found, comment) = apart(line.as_bytes());
+            assert_eq!(found, value.as_bytes(), "{line}");
+            assert!(comment.is_empty() || comment.starts_with(b"#"), "{line}");
+            assert_ne!(original, Some(value), "{line}");
+        }
+    }
+    /// The last column tells whether Debian's deluser 3.152 removes the home.
+    #[test]
+    fn only_a_clear_yes_removes_files() {
+        for (line, off, original) in [
+            ("0", true, false),
+            ("1", false, true),
+            ("yes", false, true),
+            ("YES", false, true),
+            ("true", false, true),
+            ("on", false, true),
+            ("no", true, true),
+            ("No", true, true),
+            ("\"0\"", true, false),
+            ("'0'", true, false),
+            ("\"0\" # keep", true, true),
+            ("'0' # keep", true, false),
+            ("\"0\"#keep", true, false),
+            ("0 # keep", true, true),
+            ("0#keep", true, false),
+            ("\"1\" # go", false, true),
+            ("\"yes\" # go", false, true),
+            ("yes # go", false, true),
+            ("1#go", false, true),
+            ("# keep homes", true, false),
+            (" # keep homes", true, false),
+            ("\"\" # keep", true, true),
+            ("\"\"", true, false),
+            ("", true, false),
+            ("\"0", true, true),
+            ("0\"", true, true),
+            ("\"1", true, true),
+            ("\"1\" x", true, true),
+            ("false", true, true),
+            ("off", true, true),
+            ("00", true, true),
+            ("2", true, true),
+        ] {
+            assert_eq!(switch(apart(line.as_bytes()).0) != Some(true), off, "{line}");
+            assert!(off || original, "{line}: the original keeps the home");
+        }
+    }
+    #[test]
+    fn a_pattern_begins_with_a_path() {
+        for (pattern, path) in [
+            ("^/home/ann/keep$", Some("/home/ann/keep")),
+            ("^/srv/", Some("/srv/")),
+            ("^/a\\.b/c.d", Some("/a.b/c")),
+            ("^/homes?/x", Some("/home")),
+            ("^/home/.*/keep$", Some("/home/")),
+            ("^(/home", Some("/home")),
+            ("^/\\w+", Some("/")),
+            ("keep$", None),
+            ("^", None),
+        ] {
+            assert_eq!(start(pattern.as_bytes()), path.map(PathBuf::from), "{pattern}");
         }
     }
 }

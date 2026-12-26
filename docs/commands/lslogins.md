@@ -25,7 +25,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [38
 lslogins [OPTIONS] [LOGIN]
 ```
 
-List the accounts, one on a line, or report on the account that the operand names. Lists of accounts and groups use commas. Missing protected or historical data leaves empty cells.
+List the accounts, one on a line, or report on the account that the operand names. Lists of accounts and groups use commas. Data that is missing, or that the caller may not read, leaves empty cells. That goes for a file that an option names too.
 
 A number is an ID, and never a name of digits. It can have a sign, start with 0 for octal, or start with 0x for hexadecimal. Where accounts share the ID, the first in the file is the one that is meant. An ID that no account has gives an empty report and status 0, as from the original, and a name that no account has gives an error and status 1.
 
