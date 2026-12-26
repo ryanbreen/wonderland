@@ -4,7 +4,7 @@
 
 Edit a stream with addressed commands.
 
-Compared with **GNU sed 4.9**, the version in Debian 13, in 129 of its [135 test cases](../../userland/sed/suite).
+Compared with **GNU sed 4.9**, the version in Debian 13, in all of its [135 test cases](../../userland/sed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -80,6 +80,8 @@ An equivalence class such as \[\[=a=]] has its one character alone. In the local
 A back-reference to a group that a repetition with a bound took from an empty text, as in (\$)+\\1 or (b\*){2}\\1, matches an empty text, as POSIX says. The original finds nothing for these, and does match (b\*)+\\1.
 
 In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above U+10FFFF. In the original each such sequence is one character.
+
+With the flag I, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are letters without case. In the original one of them in an expression also stands for the letter of today, and that letter does not stand for it.
 
 \\b, \\B, \\\<, and \\> take no operator such as \*. The original accepts one in a basic expression, and then finds nothing.
 

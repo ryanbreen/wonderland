@@ -26,8 +26,8 @@ impl Union {
     pub fn candidate(&self, block: &[u8], from: usize) -> Result<Option<Range<usize>>, Error> {
         match self.needles.as_ref().filter(|_| block.ends_with(b"\n")) {
             Some(needles) if from < block.len() => {
-                let place = needles.find(block, from);
-                Ok(place.map(|place| around(block, from, place)))
+                let place = needles.find(&self.regex.0, block, from);
+                Ok(place.map(|(place, _)| around(block, from, place)))
             }
             _ => self.line(block, from),
         }
@@ -42,11 +42,11 @@ impl Union {
             // looks at every byte, if there are many.
             let mut wrong = 0;
             while wrong < 16 || start - from > 256 * wrong {
-                let Some(place) = needles.find(block, start) else {
+                let Some((place, sure)) = needles.find(&self.regex.0, block, start) else {
                     return Ok(None);
                 };
                 let line = around(block, start, place);
-                if needles.whole || self.is_match_bytes(&block[line.clone()])? {
+                if sure || self.is_match_bytes(&block[line.clone()])? {
                     return Ok(Some(line));
                 }
                 wrong += 1;
@@ -99,6 +99,15 @@ impl Union {
         self.regex.is_match_bytes(text)
     }
 
+    /// Whether a match starts at AT.
+    pub fn starts_at(&self, text: &[u8], at: usize) -> Result<bool, Error> {
+        if let Some(answer) = self.regex.ask(|scanner, p| scanner.starts(p, text, at)) {
+            return Ok(answer);
+        }
+        let found = self.find_at_bytes(text, at)?;
+        Ok(found.is_some_and(|found| found.start == at))
+    }
+
     pub fn find_in_chunk(
         &self,
         text: &str,
@@ -115,6 +124,13 @@ impl Union {
 impl Regex {
     pub fn has_backrefs(&self) -> bool {
         self.0.backrefs
+    }
+
+    /// Whether every match starts where a line does.
+    pub fn is_anchored(&self) -> bool {
+        let mut insts = self.0.insts.iter();
+        let first = insts.find(|inst| !matches!(inst, Inst::Save(_)));
+        matches!(first, Some(Inst::Assert(Assert::LineStart)))
     }
 
     /// Mandatory initial run of literals, and whether it is the entire language.

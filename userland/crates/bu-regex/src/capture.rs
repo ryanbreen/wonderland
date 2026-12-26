@@ -1,6 +1,6 @@
 //! Capture slots and back-reference execution derived from Breenix libc
 //! regex/exec.rs. Only a back-reference needs to explore losing histories.
-use super::{dfa, Captures, Context, Error, Inst, Prog};
+use super::{dfa, Assert, Captures, Context, Error, Inst, Prog};
 use std::collections::HashSet;
 
 const NONE: usize = usize::MAX;
@@ -35,7 +35,7 @@ fn repeated_unit_skips_unequal_ascii_but_keeps_scalar_starts() {
         },
     )
     .unwrap();
-    assert_eq!(folded.find("kK"), Ok(Some(0..4)));
+    assert_eq!(folded.find("sſ"), Ok(Some(0..3)));
 }
 
 fn blank(p: &Prog) -> Slots {
@@ -280,9 +280,12 @@ pub(super) fn search(
     }
 }
 
+/// The most steps that one search takes.
+const STEPS: usize = 50_000_000;
+
 pub(super) fn charge(steps: &mut usize) -> Result<(), Error> {
     *steps += 1;
-    if *steps > 50_000_000 {
+    if *steps > STEPS {
         return Err(Error::Limit);
     }
     Ok(())
@@ -359,14 +362,32 @@ fn backtrack(
     filter: bool,
     edges: (bool, bool),
 ) -> Result<Option<Captures>, Error> {
-    paths(p, text, from, filter, None, edges, false)
+    filtered(p, text, from, filter, edges, false)
+}
+
+/// As `paths` says. Most texts take fewer steps than the filter alone.
+fn filtered(
+    p: &Prog,
+    text: &[u8],
+    from: usize,
+    filter: bool,
+    edges: (bool, bool),
+    any: bool,
+) -> Result<Option<Captures>, Error> {
+    if filter {
+        let few = STEPS - 1000 - 16 * (text.len() - from).min(1 << 20);
+        match paths(p, text, from, false, None, edges, any, few) {
+            Err(Error::Limit) => {}
+            found => return found,
+        }
+    }
+    paths(p, text, from, filter, None, edges, any, 0)
 }
 
 /// Whether P, which has back-references, matches in TEXT. This ends at the
 /// first match, where finding its span and groups compares all others to it.
 pub(super) fn is_match(p: &Prog, text: &[u8]) -> Result<bool, Error> {
-    let found = paths(p, text, 0, !p.fragments, None, (true, true), true)?;
-    Ok(found.is_some())
+    Ok(filtered(p, text, 0, !p.fragments, (true, true), true)?.is_some())
 }
 
 pub(super) fn separator(
@@ -377,7 +398,16 @@ pub(super) fn separator(
     let mut live = text.len();
     // Candidate filtering discards incomplete paths, exactly the ones
     // needed here. Keep the normal backtracking work limit.
-    let caps = paths(p, text, from, false, Some(&mut live), (true, true), false)?;
+    let caps = paths(
+        p,
+        text,
+        from,
+        false,
+        Some(&mut live),
+        (true, true),
+        false,
+        0,
+    )?;
     Ok((caps.and_then(|mut v| v[0].take()), live))
 }
 
@@ -412,10 +442,10 @@ fn paths(
     mut live: Option<&mut usize>,
     edges: (bool, bool),
     any: bool,
+    mut steps: usize,
 ) -> Result<Option<Captures>, Error> {
     let mut work = blank(p);
     let mut stack = Vec::new();
-    let mut steps = 0;
     // Without a loop, each path has a pattern-bounded reach. Try starts
     // lazily so an early match never pays for the rest of the record.
     // Only unbounded repeats emit backward jumps.
@@ -432,6 +462,12 @@ fn paths(
         }
     };
     let mut starts = candidates.starts.into_iter().rev();
+    // Nothing can start past the first place.
+    let first = p.insts.iter().find(|inst| !matches!(inst, Inst::Save(_)));
+    let start = Assert::LineStart;
+    let anchored = live.is_none()
+        && !p.newline
+        && matches!(first, Some(Inst::Assert(a)) if *a == start || *a == Assert::TextStart);
     // Partial separators must retain incomplete starts.
     let repeats = if live.is_none() { repeated_unit(p) } else { 0 };
     let mut byte_starts =
@@ -563,6 +599,12 @@ fn paths(
                         }
                         pos += 1;
                     }
+                    _ if text.get(pos).is_some_and(u8::is_ascii) => {
+                        if p.takes_ascii(pc) >> text[pos] & 1 == 0 {
+                            break;
+                        }
+                        pos += 1;
+                    }
                     _ => {
                         let next = p.charset.units(&text[pos..]).next();
                         let Some(c) = next.filter(|&c| p.takes(inst, c)) else {
@@ -576,6 +618,9 @@ fn paths(
         }
         if let Some(slots) = best {
             return Ok(Some(public(p, slots)));
+        }
+        if anchored {
+            break;
         }
     }
     Ok(None)

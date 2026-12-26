@@ -396,28 +396,25 @@ fn required_prefix_keeps_context_and_folding() {
         assert_eq!(re.find_bytes(&bytes), Ok(Some(n + 6..n + 10)));
     }
     let folded = crate::Regex::new(
-        "k@",
+        "s@",
         crate::Options {
             icase: true,
             ..Default::default()
         },
     )
     .unwrap();
-    assert_eq!(folded.find("k`xxxxxxK@"), Ok(Some(8..10)));
+    assert_eq!(folded.find("s`xxxxxxS@"), Ok(Some(8..10)));
     let warm = BUILDS.get();
-    assert_eq!(folded.find("K@"), Ok(Some(0..4)));
+    assert_eq!(folded.find("ſ@"), Ok(Some(0..3)));
     let inside = crate::Regex::new(
-        "aka",
+        "asa",
         crate::Options {
             icase: true,
             ..Default::default()
         },
     )
     .unwrap();
-    assert_eq!(inside.find("......aKa....."), Ok(Some(6..11)));
-    assert_eq!(
-        folded.find_bytes(b"\xff......\xe2\x84\xaa@"),
-        Ok(Some(7..11))
-    );
+    assert_eq!(inside.find("......aſa....."), Ok(Some(6..10)));
+    assert_eq!(folded.find_bytes(b"\xff......\xc5\xbf@"), Ok(Some(7..10)));
     assert_eq!(BUILDS.get(), warm);
 }

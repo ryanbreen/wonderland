@@ -955,6 +955,10 @@
     {"id": "directory-count", "argv": ["-cH", "x", "."], "source": "gnu"},
     {"id": "perl-utf-in-c", "argv": ["-anP", "(*UTF)^é$"], "env": {"LC_ALL": "C"}, "source": "gnu"},
     {"id": "only-context-groups", "argv": ["-o", "-n", "-C1", "a"], "source": "gnu"},
-    {"id": "reference-to-an-earlier-round", "argv": ["-En", "^((foo)|bar)*-\\2$"], "source": "gnu"}
+    {"id": "reference-to-an-earlier-round", "argv": ["-En", "^((foo)|bar)*-\\2$"], "source": "gnu"},
+    {"id": "fold-odd-letters", "argv": ["-noi", "-e", "ß", "-e", "å", "-e", "k", "-e", "σ", "-e", "ω", "-e", "θ"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "fold-class", "argv": ["-ni", "^[[:upper:]]$"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
+    {"id": "invert-empty-among-others", "argv": ["-vc", "-e", "b", "-e", ""], "source": "gnu"},
+    {"id": "many-patterns", "argv": ["-noi", "-f", "list"], "source": "gnu", "fixture": "many-patterns", "env": {"LC_ALL": "C.UTF-8"}}
   ]
 }

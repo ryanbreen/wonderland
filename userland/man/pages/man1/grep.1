@@ -129,6 +129,13 @@ for these, and does match (b*)+\e1.
 In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above
 U+10FFFF. In the original an expression such as a[^x]b matches the second kind.
 .PP
+With -i, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are letters without
+case. In the original one of them in a pattern also stands for the letter of today, and that
+letter does not stand for it.
+.PP
+With -o and -w, the original can print a text of a list that starts where the last one ended,
+without a look at the letter before it. Here a word starts after no letter.
+.PP
 With -w, the original does not take an empty match where a longer one starts that ends
 next to a word, so that -* does not select -1 there. It does here.
 .SH EXAMPLES

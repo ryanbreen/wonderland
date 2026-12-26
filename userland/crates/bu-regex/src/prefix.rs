@@ -219,6 +219,12 @@ pub(super) fn scan(
 /// The last place of B in S.
 pub(super) fn find_last_byte(s: &[u8], b: u8) -> Option<usize> {
     let mut end = s.len();
+    for block in s.rchunks_exact(32) {
+        if block.iter().fold(false, |hit, &x| hit | (x == b)) {
+            break;
+        }
+        end -= block.len();
+    }
     while let Some(word) = s[..end].last_chunk::<8>() {
         let hits = zeros(u64::from_le_bytes(*word) ^ splat(b));
         if hits != 0 {

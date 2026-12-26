@@ -70,6 +70,8 @@ pub(crate) struct Prog {
     pub(crate) newline: bool,
     /// Whether a negated bracket excludes a line break.
     pub(crate) sets_stop: bool,
+    /// The ASCII characters that each instruction takes, once a search has asked.
+    pub(crate) masks: std::sync::OnceLock<Vec<u128>>,
 }
 
 pub(crate) struct Bracket {
@@ -778,7 +780,12 @@ impl Parser<'_> {
                     + body;
                 self.i = close + 2;
                 if kind == b':' {
-                    return class(&self.p[body..close]).map(Item::Class);
+                    // Without case, small and capital letters are all letters, those
+                    // of scripts that have no case too.
+                    return class(&self.p[body..close]).map(|class| match class {
+                        Class::Lower | Class::Upper if self.prog.icase => Item::Class(Class::Alpha),
+                        class => Item::Class(class),
+                    });
                 }
                 let unit = self.unit(body).ok_or(Error::Bracket)?;
                 if unit.scalar().is_none() && self.prog.charset == Charset::Utf8 {
@@ -901,6 +908,7 @@ pub(super) fn parse(pattern: &[u8], options: Options, separator: bool) -> Result
             latin1_icase: options.latin1_icase,
             newline: options.newline,
             sets_stop: options.newline && !options.newline_in_sets,
+            masks: std::sync::OnceLock::new(),
         },
         groups: 0,
         closed: Vec::new(),

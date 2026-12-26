@@ -717,7 +717,7 @@ Try 'grep --help' for more information."
     if o.list != Some(false)
         && (o.max == Some(0)
             || !o.invert && o.patterns.is_empty()
-            || o.invert && !o.exact && !o.word && o.patterns.iter().any(Vec::is_empty))
+            || o.invert && !o.exact && !o.word && o.patterns.iter().all(Vec::is_empty))
     {
         return ExitCode::FAILURE;
     }

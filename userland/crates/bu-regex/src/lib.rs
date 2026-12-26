@@ -368,7 +368,10 @@ impl Regex {
 }
 
 fn word(c: char) -> bool {
-    c == '_' || Class::Alnum.matches(c)
+    if c.is_ascii() {
+        return c == '_' || c.is_ascii_alphanumeric();
+    }
+    Class::Alnum.matches(c)
 }
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
@@ -393,14 +396,17 @@ impl WordEdges {
 impl Context {
     fn at(text: &[u8], pos: usize, p: &Prog) -> Self {
         let policy = p.word_edges;
-        let prev = p.charset.units(&text[..pos]).next_back();
+        let ascii = |b: &u8| b.is_ascii().then_some(Unit::Scalar(char::from(*b)));
+        let prev = text[..pos].last().and_then(ascii);
+        let prev = prev.or_else(|| p.charset.units(&text[..pos]).next_back());
+        let next = text.get(pos).and_then(ascii);
         Self {
             start: pos == 0,
             after_lf: prev == Some(Unit::Scalar('\n')),
             policy,
             after_invalid: matches!(prev, Some(Unit::Invalid(_))),
             after_word: prev.is_some_and(|u| policy.boundary_word(u)),
-            next: p.charset.units(&text[pos..]).next(),
+            next: next.or_else(|| p.charset.units(&text[pos..]).next()),
         }
     }
 
@@ -444,6 +450,14 @@ pub fn fold(c: char) -> char {
     if c.is_ascii() {
         return c.to_ascii_lowercase();
     }
+    // These have a small letter whose capital is another, or none. The rest are
+    // old shapes of Cyrillic letters. To the original they have no case.
+    if matches!(
+        c,
+        'ẞ' | 'ϴ' | '\u{2126}' | '\u{212a}' | '\u{212b}' | '\u{1c80}'..='\u{1c88}'
+    ) {
+        return c;
+    }
     let lower = single(c.to_lowercase(), c);
     let upper = single(lower.to_uppercase(), lower);
     single(upper.to_lowercase(), lower)
@@ -451,6 +465,56 @@ pub fn fold(c: char) -> char {
 
 pub(crate) fn upper(c: char) -> char {
     single(c.to_uppercase(), c)
+}
+
+/// The letters with a case beside that of `fold` and its capital, after the letter
+/// that they fold to.
+const CASES: [(char, &str); 20] = [
+    ('i', "ı"),
+    ('s', "ſ"),
+    ('ǆ', "ǅ"),
+    ('ǉ', "ǈ"),
+    ('ǌ', "ǋ"),
+    ('ǳ', "ǲ"),
+    ('β', "ϐ"),
+    ('ε', "ϵ"),
+    ('θ', "ϑ"),
+    ('ι', "\u{345}\u{1fbe}"),
+    ('κ', "ϰ"),
+    ('μ', "\u{b5}"),
+    ('π', "ϖ"),
+    ('ρ', "ϱ"),
+    ('σ', "ς"),
+    ('φ', "ϕ"),
+    ('ṡ', "ẛ"),
+    ('ᾳ', "ᾼ"),
+    ('ῃ', "ῌ"),
+    ('ῳ', "ῼ"),
+];
+
+/// Every character that folds to what C folds to, C included.
+pub fn cases(c: char) -> impl Iterator<Item = char> {
+    let low = fold(c);
+    let high = Some(upper(low)).filter(|&high| high != low && fold(high) == low);
+    let rest = CASES.iter().find(|entry| entry.0 == low);
+    // The Greek letters with an iota below have their capitals eight places on.
+    let iota = matches!(low, '\u{1f80}'..='\u{1faf}').then(|| u32::from(low) + 8);
+    let rest = rest.map_or("", |entry| entry.1).chars();
+    let rest = rest.chain(iota.and_then(char::from_u32));
+    [low].into_iter().chain(high).chain(rest)
+}
+
+#[test]
+fn every_case_of_a_letter_is_known() {
+    let mut all = std::collections::BTreeMap::<char, Vec<char>>::new();
+    for c in '\0'..=char::MAX {
+        all.entry(fold(c)).or_default().push(c);
+    }
+    for (low, expected) in all {
+        let mut found: Vec<char> = cases(low).collect();
+        found.sort();
+        assert_eq!(found, expected, "{low:?}");
+    }
 }
 
 impl Prog {
@@ -466,6 +530,42 @@ impl Prog {
     /// nowhere as a part of a character.
     fn exact(&self, b: u8) -> bool {
         self.charset == Charset::Bytes && (b.is_ascii() || !(self.icase && self.latin1_icase))
+    }
+
+    /// Whether INST takes all characters outside ASCII, or none. A no can be wrong.
+    fn alike(&self, inst: Inst) -> bool {
+        let plain = |c: char| c.is_ascii() && (!self.icase || cases(c).all(|c| c.is_ascii()));
+        match inst {
+            Inst::Rune(unit) => unit.scalar().is_none_or(plain),
+            Inst::Word(_) | Inst::Space(_) => false,
+            Inst::Assert(a) => !matches!(
+                a,
+                Assert::WordBoundary
+                    | Assert::NotWordBoundary
+                    | Assert::WordStart
+                    | Assert::WordEnd
+                    | Assert::AfterNonWord
+                    | Assert::BeforeNonWord
+            ),
+            Inst::Bracket(i) => {
+                let mut items = self.brackets[i as usize].items.iter();
+                items.all(|item| match *item {
+                    Item::Scalar(c) => plain(c),
+                    Item::Range(_, end) => end.is_ascii() && !self.icase,
+                    _ => false,
+                })
+            }
+            _ => true,
+        }
+    }
+
+    /// The ASCII characters that the instruction at PC takes.
+    fn takes_ascii(&self, pc: u32) -> u128 {
+        let masks = self.masks.get_or_init(|| {
+            let one = |inst: &Inst| scanner::ascii(self, *inst);
+            self.insts.iter().map(one).collect()
+        });
+        masks[pc as usize]
     }
 
     fn takes(&self, inst: Inst, unit: Unit) -> bool {
