@@ -181,7 +181,7 @@ impl Charset {
     /// letter and its mark as one character, and those of CP1255 and CP1258 have not.
     pub fn max_bytes(self) -> usize {
         match self {
-            Self::Byte(_) if self.marks() > 0 => 2,
+            Self::Byte(set) if self.marks() > 0 || single_byte::has_accents(set) => 2,
             Self::Ascii | Self::Single(..) | Self::Byte(_) => 1,
             Self::Ucs2(_) | Self::Johab => 2,
             Self::EastAsian(set) => set.max_bytes(),

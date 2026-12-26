@@ -21,8 +21,15 @@ fn a_tick_stands_at_each_unit_rounded_up() {
 }
 
 #[test]
+fn a_column_fits_a_screen_of_another_height() {
+    assert_eq!(Sample::new(0.5, None, 40).scale, 40.);
+    assert_eq!(Sample::new(0.5, None, 10), Sample { load: 0.5, scale: 10. });
+    assert_eq!(Sample::new(0.5, Some(40.), 10).scale, 10.);
+}
+
+#[test]
 fn a_column_keeps_its_scale_and_the_averages_wrap() {
-    let samples = VecDeque::from([Sample { load: 0.5, scale: 4. }, Sample { load: 1.5, scale: 2. }]);
+    let samples = [Sample { load: 0.5, scale: 4. }, Sample { load: 1.5, scale: 2. }];
     let lines = draw(&samples, [1.5, 0.25, 0.1], 5, 9);
     let text: Vec<_> = lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect();
     assert_eq!(text, [" 1.50, 0.", "25, 0.10 ", " *       ", "*=       ", "**       "]);

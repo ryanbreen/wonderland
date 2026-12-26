@@ -29,15 +29,21 @@ fn load_averages() -> io::Result<[f64; 3]> {
 /// The size that the graph has where the output is not a terminal.
 const NO_TERMINAL: (usize, usize) = (25, 80);
 
-/// One reading, and the rows per unit of load that its column is drawn with.
-/// Each reading has its own scale: a high load doesn't make the columns before
-/// and after it smaller.
+/// A column: a reading, and the rows per unit of load that it is drawn with.
+/// Each has its own scale: a high load doesn't make the columns before and
+/// after it smaller.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Sample {
     load: f64,
     scale: f64,
 }
 impl Sample {
+    /// A reading on a screen of `rows`, by the scale of -s or that height.
+    fn new(load: f64, scale: Option<f64>, rows: usize) -> Self {
+        let scale = fit(scale.unwrap_or(rows as f64), load, rows);
+        Self { load, scale }
+    }
+
     /// The character of this column in `row` of `rows`, counted from 1 at the
     /// bottom. A tick between two rows stands in the upper one, and one that
     /// is less than a row above the screen stands in the top row.
@@ -69,7 +75,7 @@ fn fit(mut scale: f64, load: f64, rows: usize) -> f64 {
 
 /// The screen: the columns from the left, the averages over the top row, and
 /// the last column free.
-fn draw(samples: &VecDeque<Sample>, averages: [f64; 3], rows: usize, cols: usize) -> Vec<Vec<u8>> {
+fn draw(samples: &[Sample], averages: [f64; 3], rows: usize, cols: usize) -> Vec<Vec<u8>> {
     let mut lines = vec![vec![b' '; cols]; rows];
     for (i, line) in lines.iter_mut().rev().enumerate() {
         for (cell, sample) in line.iter_mut().zip(samples) {
@@ -86,7 +92,7 @@ fn draw(samples: &VecDeque<Sample>, averages: [f64; 3], rows: usize, cols: usize
 }
 
 fn graph(output: impl Write + AsFd, delay: u32, scale: Option<f64>) -> io::Result<()> {
-    let mut samples = VecDeque::new();
+    let mut loads = VecDeque::new();
     let fd = output.as_fd().try_clone_to_owned()?;
     let mut display = bu_screen::Screen::primary(output, false);
     loop {
@@ -99,10 +105,10 @@ fn graph(output: impl Write + AsFd, delay: u32, scale: Option<f64>) -> io::Resul
         }
         let averages = load_averages()?;
         // The average as it is shown, in hundredths.
-        let load = (averages[0] * 100.).round() / 100.;
-        let scale = fit(scale.unwrap_or(rows as f64), load, rows);
-        samples.push_back(Sample { load, scale });
-        samples.drain(..samples.len().saturating_sub(cols.max(2) - 1));
+        loads.push_back((averages[0] * 100.).round() / 100.);
+        loads.drain(..loads.len().saturating_sub(cols.max(2) - 1));
+        // The size of the terminal can have changed since the earlier readings.
+        let samples: Vec<_> = loads.iter().map(|&load| Sample::new(load, scale, rows)).collect();
         display.draw(rows, cols, &draw(&samples, averages, rows, cols), false)?;
         bu_sys::wait_interval(u64::from(delay) * 1_000_000_000)?;
     }

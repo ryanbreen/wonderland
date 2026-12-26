@@ -7,7 +7,7 @@ Plot load averages.
 Compared with **procps 4.0.4**, the version in Debian 13, in all of its [3 test cases](../../userland/tload/suite).
 
 > [!NOTE]
-> **Differences:** The tload of procps writes over the start of an ordinary file that is given as TTY, and ours refuses anything that isn't a terminal. When the size of the terminal changes, ours draws the columns that it has again. On a screen of one row, ours shows the averages, and that of procps stays empty.
+> See [Differences](#differences) for what is missing or different.
 
 ## Examples
 
@@ -27,7 +27,7 @@ Draw the load average of the last minute as a graph on TTY, or on the standard o
 
 A column is as high as the load. A `*` is a row of it, and at each whole unit of load there is a tick: a `=` inside the column, and a `-` above it. So a column with two `=` marks a load of 2 or more.
 
-One unit of load has as many rows as the screen. Where the load doesn't fit, the rows of a unit are halved until it does, for that column only: the ticks of a high load stand closer than those of the columns beside it.
+One unit of load has as many rows as the screen. Where the load doesn't fit, the rows of a unit are halved until it does, for that column only: the ticks of a high load stand closer than those of the columns beside it. Operands after TTY are ignored.
 
 ## Options
 
@@ -42,6 +42,10 @@ One unit of load has as many rows as the screen. Where the load doesn't fit, the
 
 - **`-V`**, **`--version`**\
   Show the release.
+
+## Differences
+
+The tload of procps writes over the start of an ordinary file that is given as TTY, and ours refuses anything that isn't a terminal. When the size of the terminal changes, that of procps begins a new graph, and ours draws the columns that it has again, at the scale of the new height. On a screen of one row, ours shows the averages, and that of procps stays empty.
 
 ## Related
 

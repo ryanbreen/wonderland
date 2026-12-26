@@ -141,6 +141,10 @@ localedef. So neither the C library nor
 accepts it for LC_ALL under a name with a character set, such as xx_YY.UTF\-8. A
 section with only the line codepoint_collation is enough.
 .PP
+In the ISO_6937 that is built in, a letter with an accent has two bytes. The map file of
+that name in Debian doesn't give that length, so with it both programs report those
+letters as too long, and make a locale without them.
+.PP
 As in the GNU localedef, the weights of UNDEFINED and the value of coll_weight_max
 are read and change nothing.
 .SH LIMITS

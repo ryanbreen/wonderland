@@ -106,9 +106,14 @@ fn accented(letters: &str) -> impl Iterator<Item = [char; 2]> + '_ {
     std::iter::from_fn(move || Some([chars.next()?, chars.next()?]))
 }
 
+/// Whether an accent and its letter are two bytes of a set.
+pub fn has_accents(set: u8) -> bool {
+    ACCENTED.contains(&name(set))
+}
+
 /// Whether a byte is an accent, though two of them go with no letter.
 pub fn is_accent(set: u8, byte: u8) -> bool {
-    (0xc1..0xd0).contains(&byte) && ACCENTED.contains(&name(set))
+    (0xc1..0xd0).contains(&byte) && has_accents(set)
 }
 
 /// The character of an accent and the letter after it.
@@ -124,7 +129,7 @@ pub fn read_accented(set: u8, accent: u8, letter: u8) -> Option<char> {
 }
 
 pub fn write_accented(set: u8, c: char) -> Option<[u8; 2]> {
-    if !ACCENTED.contains(&name(set)) {
+    if !has_accents(set) {
         return None;
     }
     ACCENTS.iter().find_map(|&(accent, letters)| {

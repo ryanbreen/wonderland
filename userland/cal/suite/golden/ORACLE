@@ -20,6 +20,7 @@ range-without-month	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1
 no-month	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
 year-zero	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
 iso-date	none cal manual: Breenix only; no reference golden: Debian's cal refuses a date for its operand	none
+date-name	none cal manual: Breenix only; no reference golden: Debian's cal refuses a name for its operand, and prints this for -m March 2024	none
 year-start	none cal manual: Breenix only; no reference golden: Debian's cal refuses -Y, which util-linux's has	none
 weeks	none cal manual: Breenix only; no reference golden: Debian's cal refuses -w and -M	none
 weeks-sunday	none cal manual: Breenix only; no reference golden: Debian's cal refuses -w	none

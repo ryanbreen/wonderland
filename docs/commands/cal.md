@@ -4,7 +4,7 @@
 
 Print the calendar of a month or a year.
 
-Compared with **ncal 12.1.8+b1**, the version in Debian 13, in 21 of its [28 test cases](../../userland/cal/suite).
+Compared with **ncal 12.1.8+b1**, the version in Debian 13, in 21 of its [29 test cases](../../userland/cal/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -61,7 +61,7 @@ When several of `-1`, `-3`, `-y`, `-n`, and `-Y` are given, the last one counts.
   Print as many months more before the others.
 
 - **`-d YYYY-MM`**\
-  Take this month for the current one.
+  Take this month for the current one, and its year for the current year.
 
 - **`-j`**, **`--julian`**\
   Number the days from January 1.
@@ -73,7 +73,7 @@ When several of `-1`, `-3`, `-y`, `-n`, and `-Y` are given, the last one counts.
 
 The layout and the options of ncal are not here: a week in a column, the date of Easter (`-e` and `-o`), the reform of other countries (`-s` COUNTRY and `-p`), and `-b`, `-H`, `-J`, `-N`, and `-W`. Debian's cal refuses most of these too. `-v`, and a number after `-w`, both of util-linux's cal, are refused. There is no calendar before the year 0.
 
-Wide characters, as in Japanese, take two columns each here, so the months stay below their names. In Debian's cal they move to the right.
+Characters that take two columns or none, as in Japanese or Thai, count as what they take here, so names stand over the middle of their months. In Debian's cal they move to a side. In Azerbaijani, the capital of i has no dot here, as in Iyun, and has one there.
 
 ## More options
 
@@ -106,7 +106,7 @@ Debian's cal refuses these.
 - **`-h`**, **`--help`**; **`-V`**, **`--version`**\
   Print a summary of the options, or the version.
 
-A single operand can also be the name of a month of this year, a date such as 2024-03-05, or the word tomorrow, and a DAY can stand before MONTH and YEAR.
+A single operand can also be the name of a month of this year, or of that of `-d`, a date such as 2024-03-05, or the word tomorrow, and a DAY can stand before MONTH and YEAR.
 
 ## Exit status
 

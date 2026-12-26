@@ -124,7 +124,8 @@ fn month(word: &OsStr, times: &Times) -> Result<(i64, Shift), Message> {
         .ok_or_else(|| message("", word, " is neither a month number (1..12) nor a name"))
 }
 
-/// The month whose name in the language of the user, or in English, starts a word.
+/// The month whose name in the language of the user, or in English, starts a word. It is
+/// the longest such name: Czech has June in July, and Vietnamese has month 1 in month 12.
 fn named_month(word: &[u8], times: &Times) -> Option<i64> {
     let word = String::from_utf8_lossy(word).to_lowercase();
     [times, &bu_nls::times::C].into_iter().find_map(|times| {
@@ -134,14 +135,18 @@ fn named_month(word: &[u8], times: &Times) -> Option<i64> {
             &times.short_months,
             &times.short_months_alone,
         ];
-        let starts = |name: &Cow<[u8]>| {
+        let matched = |name: &Cow<[u8]>| {
             let name = String::from_utf8_lossy(name).to_lowercase();
-            !name.is_empty() && word.starts_with(name.trim_start())
+            let name = name.trim_start();
+            if word.starts_with(name) {
+                name.len()
+            } else {
+                0
+            }
         };
-        let index = names
-            .into_iter()
-            .find_map(|names| names.iter().position(starts))?;
-        Some(index as i64 + 1)
+        let months = names.into_iter().flat_map(|names| (1..).zip(names.iter()));
+        let (length, month) = months.map(|(month, name)| (matched(name), month)).max()?;
+        (length > 0).then_some(month)
     })
 }
 
@@ -218,7 +223,11 @@ fn single(word: &OsStr, times: &Times, now: (i64, i64, i64)) -> Option<Operands>
         };
     }
     if let Some(month) = named_month(word.as_bytes(), times) {
-        return of(now.0, month);
+        // Its year is the current one, which -d can change.
+        return Some(Operands {
+            year: None,
+            month: Some(month),
+        });
     }
     let fields: Vec<&str> = word.to_str()?.split('-').collect();
     let [year, month, day] = fields[..] else {
@@ -480,4 +489,30 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 #[test]
 fn help_lists_every_option() {
     assert_eq!(bu_opt::unlisted(OPTIONS, HELP), Vec::<String>::new());
+}
+
+#[test]
+fn the_longest_name_of_a_month_counts() {
+    let vietnamese: [Cow<[u8]>; 12] =
+        std::array::from_fn(|i| Cow::Owned(format!("Th\u{e1}ng {}", i + 1).into_bytes()));
+    let mut czech = vietnamese.clone();
+    czech[5] = Cow::Borrowed("\u{10d}erven".as_bytes());
+    czech[6] = Cow::Borrowed("\u{10d}ervenec".as_bytes());
+    let times = |months_alone| Times {
+        months_alone,
+        ..bu_nls::times::C.clone()
+    };
+    let (vietnamese, czech) = (times(vietnamese), times(czech));
+    for (word, times, month) in [
+        ("th\u{e1}ng 1", &vietnamese, Some(1)),
+        ("Th\u{e1}ng 12", &vietnamese, Some(12)),
+        ("\u{10d}erven", &czech, Some(6)),
+        ("\u{10d}ervenec", &czech, Some(7)),
+        ("\u{10d}ervenc", &czech, Some(6)),
+        ("sept", &czech, Some(9)),
+        ("ju", &czech, None),
+        ("", &czech, None),
+    ] {
+        assert_eq!(named_month(word.as_bytes(), times), month, "{word}");
+    }
 }

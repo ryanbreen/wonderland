@@ -25,6 +25,7 @@
     {"id": "no-month", "argv": ["13", "2020"], "source": "gnu"},
     {"id": "year-zero", "argv": ["0"], "source": "gnu"},
     {"id": "iso-date", "argv": ["2024-03-05"], "source": "manual"},
+    {"id": "date-name", "argv": ["-d", "2024-06", "March"], "source": "manual"},
     {"id": "year-start", "argv": ["-Y", "2024"], "source": "manual"},
     {"id": "weeks", "argv": ["-w", "-M", "-3", "1", "2021"], "source": "manual"},
     {"id": "weeks-sunday", "argv": ["-w", "12", "2024"], "source": "manual"},
