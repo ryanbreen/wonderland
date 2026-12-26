@@ -163,6 +163,10 @@ impl Drop for Model {
     }
 }
 impl Model {
+    /// Give back the table that the last model of this thread left.
+    pub fn forget() {
+        KEPT.take();
+    }
     pub fn new(prop: u8, lzma2: bool) -> Result<Self> {
         let lc = prop as usize % 9;
         let lp = prop as usize / 9 % 5;

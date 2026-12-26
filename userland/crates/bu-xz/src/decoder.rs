@@ -469,22 +469,9 @@ fn legacy(i: &mut Input<impl Read>, out: &mut impl Write, opt: Options, prop: u8
 }
 
 thread_local! {
-    // The memory of a window, for the next block that needs no thread.
+    // The memory of a window, for the next block that needs no thread, also one of another
+    // file. `Blocks::spare` counts it.
     static KEPT: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
-}
-
-// Decode a block in this thread.
-fn alone(
-    i: &mut Input<impl Read>,
-    out: &mut impl Write,
-    opt: Options,
-    id: u8,
-    desc: Block,
-) -> Result<(u64, usize)> {
-    let mut kept = KEPT.take();
-    let result = payload(i, out, opt, id, desc, &mut kept, None);
-    KEPT.set(kept);
-    result
 }
 
 // `kept` is the memory of an earlier window. No distance reaches what it still
@@ -632,16 +619,60 @@ struct Blocks<'scope, 'env> {
     // What each block needs, and the sum.
     costs: std::collections::VecDeque<usize>,
     used: usize,
-    // Memory to use again. With what the blocks need, it stays in the budget.
+    // What the blocks need and all that is kept come to no more than this.
+    budget: usize,
+    // Memory to use again.
     kept: Vec<Memory>,
 }
-impl Blocks<'_, '_> {
-    // Give back what is kept beyond `room` bytes.
-    fn trim(&mut self, room: usize) {
-        let mut size: usize = self.kept.iter().map(Memory::size).sum();
-        while size > room {
+impl<'scope, 'env> Blocks<'scope, 'env> {
+    fn new(
+        scope: &'scope std::thread::Scope<'scope, 'env>,
+        workers: usize,
+        run: &'env (dyn Fn(Job) -> Done + Sync),
+        opt: Options,
+    ) -> Self {
+        Self {
+            pool: Pool::new(scope, workers, run),
+            run,
+            first: None,
+            costs: Default::default(),
+            used: 0,
+            budget: opt.memory.min(if opt.mt_memory == 0 {
+                256 * MIB
+            } else {
+                opt.mt_memory
+            }),
+            kept: vec![],
+        }
+    }
+    // Make room for `need` bytes beside what the blocks need, before anything takes them. All
+    // that is kept counts, whichever block or file left it.
+    fn spare(&mut self, need: usize) {
+        let room = self.budget.saturating_sub(self.used.saturating_add(need));
+        let window = KEPT.take();
+        let mut size = self.kept.iter().map(Memory::size).sum::<usize>() + window.capacity();
+        while size > room && !self.kept.is_empty() {
             size -= self.kept.remove(0).size();
         }
+        if size <= room {
+            KEPT.set(window);
+        }
+    }
+    // Decode a block in this thread, after all that wait. `held` is what the caller still has.
+    fn alone(
+        &mut self,
+        i: &mut Input<impl Read>,
+        out: &mut impl Write,
+        (opt, id): (Options, u8),
+        desc: Block,
+        held: usize,
+    ) -> Result<(u64, usize)> {
+        // The block takes this window itself, so it is a part of what it needs.
+        let mut window = KEPT.take();
+        self.spare(desc.dict.saturating_add(MIB + held));
+        let result = payload(i, out, opt, id, desc, &mut window, None);
+        KEPT.set(window);
+        result
     }
     fn add(&mut self, job: Job, cost: usize) -> Result<()> {
         self.costs.push_back(cost);
@@ -651,8 +682,6 @@ impl Blocks<'_, '_> {
             return Ok(());
         }
         if let Some(first) = self.first.take() {
-            // The budget does not know of this memory.
-            KEPT.take();
             self.pool.submit(first)?;
         }
         self.pool.submit(job)
@@ -711,11 +740,7 @@ fn blocks(
 ) -> Result<(u64, Records)> {
     let mut records = Records::default();
     let mut count = 0;
-    let budget = opt.memory.min(if opt.mt_memory == 0 {
-        256 * MIB
-    } else {
-        opt.mt_memory
-    });
+    let budget = pending.budget;
     // One block waits, so that no thread does.
     let most = workers + 1;
     let head = |i: &mut Input<_>| -> Result<Option<(usize, Block)>> {
@@ -759,7 +784,7 @@ fn blocks(
             }
             let mut memory = pending.kept.pop().unwrap_or_default();
             memory.fit(n, expanded, desc.dict);
-            pending.trim(budget - pending.used - cost);
+            pending.spare(cost);
             let data = &mut memory.bytes;
             data.try_reserve_exact(n - data.len())
                 .map_err(|_| error("Memory allocation failed"))?;
@@ -768,6 +793,7 @@ fn blocks(
             if let Err(end) = i.fill(data) {
                 // Give out the part of the block that came before the end of the input.
                 data.truncate(i.pos - from);
+                (memory.data, memory.window) = Default::default();
                 pending.drain(out, i.meter)?;
                 let mut rest = Input {
                     r: BufReader::new(data.as_slice()),
@@ -775,7 +801,9 @@ fn blocks(
                     end: usize::MAX,
                     meter: &mut *i.meter,
                 };
-                return alone(&mut rest, out, opt, id, desc).and(Err(end));
+                return pending
+                    .alone(&mut rest, out, (opt, id), desc, n)
+                    .and(Err(end));
             }
             padding = (desc.packed.unwrap() as usize).wrapping_neg() & 3;
             unpacked = expanded as u64;
@@ -787,8 +815,7 @@ fn blocks(
             pending.add(job, cost)?;
         } else {
             pending.drain(out, i.meter)?;
-            pending.trim(budget.saturating_sub(desc.dict + MIB));
-            (unpacked, padding) = alone(i, out, opt, id, desc)?;
+            (unpacked, padding) = pending.alone(i, out, (opt, id), desc, 0)?;
         }
         records.add((i.pos - start - padding) as u64, unpacked);
         count += 1;
@@ -806,16 +833,14 @@ fn stream(i: &mut Input<impl Read>, out: &mut impl Write, opt: Options) -> Resul
     } else {
         cpu.min(opt.threads)
     };
-    let run = |job: Job| job.run(opt, id);
+    let run = |job: Job| {
+        let done = job.run(opt, id);
+        // A thread that waits holds nothing that the budget does not know of.
+        Model::forget();
+        done
+    };
     let (count, records) = std::thread::scope(|scope| {
-        let mut pending = Blocks {
-            pool: Pool::new(scope, workers, &run),
-            run: &run,
-            first: None,
-            costs: Default::default(),
-            used: 0,
-            kept: vec![],
-        };
+        let mut pending = Blocks::new(scope, workers, &run, opt);
         blocks(i, out, (opt, id), workers, &mut pending)
     })?;
     let start = i.pos - 1;
@@ -996,6 +1021,10 @@ pub(super) fn read(
     let (prefix, format) = probe(&mut r, opt)?;
     // Replay the sniffed bytes even when -dcf copies an unrecognized stream.
     let mut source = prefix.as_slice().chain(r);
+    if format != Some(Format::Xz) {
+        // Only the blocks of an .xz file use and count what a block of another file left.
+        KEPT.take();
+    }
     let Some(format) = format else {
         if opt.passthrough {
             let mut data = [0; 16384];
@@ -1041,10 +1070,6 @@ fn formats(
     opt: Options,
     format: Format,
 ) -> Result<()> {
-    if format != Format::Xz {
-        // Their windows are new, so what a block of another file left would come on top.
-        KEPT.take();
-    }
     if format == Format::Raw {
         return raw(i, out, opt);
     }
@@ -1119,14 +1144,7 @@ fn what_blocks_leave_behind_stays_in_the_budget() {
     };
     let run = |job: Job| job.run(opt, opt.check);
     std::thread::scope(|scope| {
-        let mut pending = Blocks {
-            pool: Pool::new(scope, 8, &run),
-            run: &run,
-            first: None,
-            costs: Default::default(),
-            used: 0,
-            kept: vec![],
-        };
+        let mut pending = Blocks::new(scope, 8, &run, opt);
         let (count, _) = blocks(&mut input, &mut out, (opt, opt.check), 8, &mut pending).unwrap();
         assert_eq!(count, list.len() as u64);
         let kept: usize = pending.kept.iter().map(Memory::size).sum();
@@ -1196,6 +1214,97 @@ fn a_limit_holds_what_is_taken() {
     // The tables of an old file can be large. They are not kept for the next one.
     drop(Model::new(4 * 9 + 8, false).unwrap());
     assert_eq!(Model::new(0, true).unwrap().lit.capacity(), 1);
+
+    // What one file leaves counts for the next, of any kind and with any number of threads.
+    struct Watch {
+        out: Vec<u8>,
+        need: usize,
+        limit: usize,
+        most: usize,
+    }
+    impl Write for Watch {
+        fn write(&mut self, data: &[u8]) -> Result<usize> {
+            let kept = KEPT.take();
+            self.most = self.most.max(kept.capacity());
+            let held = kept.capacity() + self.need;
+            assert!(held <= self.limit, "{held} of {}", self.limit);
+            KEPT.set(kept);
+            self.out.extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+    let small = &data[..100_000];
+    let large = vec![0; 3 * MIB + 200_000];
+    let pack = |data: &[u8], format, threads, dict| {
+        let mut opt = Options {
+            format,
+            threads,
+            level: 0,
+            lzma1: format != Format::Xz,
+            block_size: if threads == 1 { 0 } else { 60_000 },
+            ..Options::default()
+        };
+        opt.search.dict = dict;
+        let mut frame = vec![];
+        encode(data, &mut frame, opt).unwrap();
+        frame
+    };
+    let mut lzip = b"LZIP\x01\x10".to_vec();
+    lzip.extend(pack(small, Format::Raw, 1, 1 << 16));
+    lzip.extend(bu_crc::crc32(0, small).to_le_bytes());
+    lzip.extend((small.len() as u64).to_le_bytes());
+    lzip.extend((lzip.len() as u64 + 8).to_le_bytes());
+    let limit = 3 * MIB + (256 << 10);
+    // Each with what it takes beside a window that is kept. Only blocks that state their sizes,
+    // as those of the second, go to threads, and are charged a MiB beside the dictionary and
+    // their result. Other blocks of an .xz file take that window themselves.
+    let files = [
+        (pack(&large, Format::Xz, 1, 3 * MIB), &large[..], 0),
+        (
+            pack(small, Format::Xz, 2, 1 << 16),
+            small,
+            MIB + (1 << 16) + 60_000,
+        ),
+        (
+            pack(small, Format::Lzma, 1, 1 << 16),
+            small,
+            decoder_memory(1 << 16, &[]),
+        ),
+        (lzip, small, decoder_memory(1 << 16, &[])),
+    ];
+    for threads in [1, 2, 4] {
+        // Every three that can follow each other are somewhere in this order.
+        let order = "000100200301101201302102202303103203311121131221231321332223233300";
+        let mut most = 0;
+        for file in order.bytes().map(|b| usize::from(b - b'0')) {
+            let (frame, data, need) = &files[file];
+            let need = if file == 1 && (threads == 1 || processors() == 1) {
+                0
+            } else {
+                *need
+            };
+            let opt = Options {
+                threads,
+                memory: limit,
+                mt_memory: limit,
+                ..Options::default()
+            };
+            let mut to = Watch {
+                out: vec![],
+                need,
+                limit,
+                most: 0,
+            };
+            decode(frame.as_slice(), &mut to, opt, &mut Meter::default()).unwrap();
+            assert!(to.out == *data);
+            most = most.max(to.most);
+        }
+        // Where it fits, a window is kept beside the blocks of threads.
+        assert!(threads == 1 || processors() == 1 || most > 0);
+    }
 }
 #[test]
 fn odd_range_partition() {

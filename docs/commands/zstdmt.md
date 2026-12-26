@@ -12,7 +12,7 @@ Compared with **Zstandard 1.5.7**, the version in Debian 13, in all of its [11 t
 zstdmt [ -dtlcfkqrv ] [ -LEVEL ] [ -o output ] [ file ... ]
 ```
 
-Compress each file to a file with `.zst` behind its name, as zstd does, in one thread for each core. Options are those of [zstd(1)](zstd.md). Use `-T` to choose another number of threads, and `-B` for the size of the piece that each one takes. Restoring with `-d` takes one thread.
+Compress each file to a file with `.zst` behind its name, as zstd does, in one thread for each core. Options are those of [zstd(1)](zstd.md). Use `-T` to choose another number of threads, and `-B` for the size of the piece that each one takes. Restoring with `-d` takes one thread, and a second one to write, once the result is more than 1 MiB and writing takes time.
 
 ## Environment
 

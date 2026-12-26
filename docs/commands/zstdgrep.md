@@ -12,7 +12,7 @@ Compared with **Zstandard 1.5.7**, the version in Debian 13, in all of its [33 t
 zstdgrep [ grep-option ... ] pattern [ file ... ]
 ```
 
-Feed each decoded stream to grep. With no files, read standard input. Files made by gzip, xz, and lzma are decoded too, and other data is searched as it is. Use `-F` for fixed strings, `-i` for case folding, `-n` for line numbers, `-c` for counts, or `-q` to test for a match. Supply patterns with `-e` or `-f` when they would be ambiguous as operands. The other options work as [grep(1)](grep.md) describes. NUL modes are available with `-z` and `-Z`. The options that choose files and directories, such as `-r` and `--include`, are accepted, but only the named files are searched.
+Feed each decoded stream to grep. With no files, read standard input. Files made by gzip, xz, lzma, and lz4 are decoded too, and one file can join parts in several of the formats. Other data is searched as it is. Use `-F` for fixed strings, `-i` for case folding, `-n` for line numbers, `-c` for counts, or `-q` to test for a match. Supply patterns with `-e` or `-f` when they would be ambiguous as operands. The other options work as [grep(1)](grep.md) describes. NUL modes are available with `-z` and `-Z`. The options that choose files and directories, such as `-r` and `--include`, are accepted, but only the named files are searched.
 
 ## Exit status
 

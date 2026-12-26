@@ -518,7 +518,8 @@ impl Run {
             }
             self.convert(input, &mut bu_sys::Stdout, path, meta)?
         };
-        if self.opts.list {
+        // As in gzip 1.13, bytes after the end leave a file out of the list.
+        if self.opts.list && !(result.stats.trailing || result.stats.padded) {
             self.totals.add(&self.opts, &result, path, meta)?;
         }
         result.report(&self.opts, path, None)

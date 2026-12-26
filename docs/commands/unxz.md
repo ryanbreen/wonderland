@@ -72,7 +72,7 @@ A dash or no operands selects standard input. File output normally requires a ne
   Flush pending LZMA2 data when input stalls after this many milliseconds. Zero disables the timer.
 
 - **`-M SIZE`**, **`--memlimit=SIZE`**\
-  Set memory budgets in bytes, KiB, MiB, GiB, or a percentage of RAM. Zero restores defaults. Decoding grows history on demand up to the dictionary size. The default worker budget is 256 MiB.
+  Set memory budgets in bytes, KiB, MiB, GiB, or a percentage of RAM. Zero restores defaults. Decoding grows history on demand up to the dictionary size. By default, the workers have a quarter of the memory.
 
 - **`--memlimit-compress=SIZE`**, **`--memlimit-decompress=SIZE`**\
   Set a budget for one direction only.

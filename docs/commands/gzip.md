@@ -4,7 +4,7 @@
 
 Compress files or expand compressed data.
 
-Compared with **GNU Gzip 1.13**, the version in Debian 13, in 63 of its [73 test cases](../../userland/gzip/suite).
+Compared with **GNU Gzip 1.13**, the version in Debian 13, in 64 of its [74 test cases](../../userland/gzip/suite).
 
 ## Examples
 
@@ -41,7 +41,7 @@ For file output, refuse an existing destination unless forced. When standard inp
   Process directory contents, including subdirectories. A file that has the suffix already, or none when decoding, testing, or listing, is passed over without a message, unless `-v` is given. A symbolic link is an error. With `-f`, follow symbolic links to files. Never descend through directory links.
 
 - **`-l`**, **`--list`**\
-  Show sizes, savings, and output names. For a sequence of gzip members, the expanded size describes the last member. With several operands, a line with the totals follows. A file with other bytes after its last member has a line too, next to the warning, where gzip 1.13 prints none.
+  Show sizes, savings, and output names. For a sequence of gzip members, the expanded size describes the last member. With several operands, a line with the totals follows. As in gzip 1.13, a file with other bytes after its last member, zeros too, has no line, and does not count in the totals.
 
 - **`-t`**, **`--test`**\
   Decode without writing the contents. Check stored checksums where present.

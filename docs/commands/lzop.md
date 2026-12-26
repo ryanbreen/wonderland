@@ -175,7 +175,7 @@ Exit 0 on success, 1 after an error, and 2 after a warning. An input that ends t
 
 Set-user-ID and set-group-ID bits are never restored.
 
-If one member of a compressed file is damaged, or cannot have its name, no member is restored and existing files stay as they were. Use `-c` to see the members before the damage.
+If one member of a compressed file is damaged, or the output file of one exists already, no member is restored and existing files stay as they were. Use `-c` to see the members before the damage.
 
 ## Related
 
