@@ -23,6 +23,10 @@ the others without the write permission that MODE does not name: +t gives 1755.
 .B \-v, \-\-verbose
 Print each directory created.
 .SH LIMITS
+On FreeBSD and macOS a new directory always takes the group of its parent, and so does
+everything made in it. A set\-group\-ID bit of the parent has no meaning there, and the new
+directory does not get it.
+.PP
 Wonderland sets no security labels. -Z has no effect and
 --context=LABEL gives a warning.
 .SH EXAMPLE

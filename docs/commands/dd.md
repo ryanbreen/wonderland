@@ -4,7 +4,7 @@
 
 Copy and convert a file in blocks.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [62 test cases](../../userland/dd/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [63 test cases](../../userland/dd/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -180,7 +180,7 @@ On macOS `conv=fsync`, `conv=fdatasync`, `oflag=sync`, and `oflag=dsync` also fl
 
 ## Limits
 
-`direct` is only on Linux, and `noatime` only on Linux and Breenix. Elsewhere dd refuses these flags. The reference's flags for other systems, such as cio, binary, and text, are refused everywhere.
+`direct` is only on Linux and FreeBSD, and `noatime` only on Linux and Breenix. Elsewhere dd refuses these flags. The reference's flags for other systems, such as cio, binary, and text, are refused everywhere.
 
 These differ from the reference on purpose:
 

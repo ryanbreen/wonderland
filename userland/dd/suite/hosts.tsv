@@ -1,2 +1,4 @@
 direct-nocache	macos-unsupported	host lacks the facility
+flags-direct	macos-unsupported	host lacks the facility
 flags-linux	macos-unsupported	host lacks the facility
+flags-linux	freebsd-unsupported	host lacks the facility

@@ -36,6 +36,10 @@ struct Interface {
     flags: u32,
     address: *const c_void,
     mask: *const c_void,
+    #[cfg(target_os = "freebsd")]
+    peer: *const c_void,
+    #[cfg(target_os = "freebsd")]
+    data: *const c_void,
 }
 
 type Fields = [[u8; abi::UTS_WIDTH]; abi::UTS_COUNT];
@@ -311,6 +315,74 @@ pub fn network_interfaces() -> io::Result<Vec<NetworkInterface>> {
             loopback: entry.flags & abi::IFF_LOOPBACK != 0,
             address,
             mask,
+        });
+    }
+    Ok(found)
+}
+
+/// What an interface has moved since it came up.
+#[cfg(target_os = "freebsd")]
+pub struct Traffic {
+    pub name: Vec<u8>,
+    /// Bytes, packets, errors, and packets dropped: those received, then those sent.
+    pub moved: [[u64; 4]; 2],
+    /// Packets received that were for a group.
+    pub multicast: u64,
+    pub collisions: u64,
+}
+
+/// The counters of each interface, in the host's order. getifaddrs(3) has them in
+/// the struct if_data of an entry whose address is a link's.
+#[cfg(target_os = "freebsd")]
+pub fn interface_traffic() -> io::Result<Vec<Traffic>> {
+    const AF_LINK: u32 = 18;
+    // struct if_data has its length in the two bytes at 6. Its counters are the
+    // 64-bit words from ifi_ipackets, at 24.
+    const LENGTH: usize = 6;
+    const COUNTERS: usize = 24;
+    let mut head = ptr::null_mut();
+    // SAFETY: getifaddrs(3) writes one pointer to head. Std does not list
+    // interfaces.
+    checked(unsafe { getifaddrs(&mut head) })?;
+    let list = Interfaces(head);
+    let mut found = Vec::new();
+    for entry in list.iter() {
+        // SAFETY: a non-null address is a socket address, live while list is.
+        // The family is the second of its first two bytes. Std cannot decode a
+        // native socket address.
+        let link = !entry.address.is_null() && unsafe { family(entry.address) } >> 8 == AF_LINK;
+        if !link || entry.data.is_null() {
+            continue;
+        }
+        let data = entry.data.cast::<u8>();
+        // SAFETY: the data of a link is a struct if_data, live while list is,
+        // which starts with eight single bytes, the length among them. Std has
+        // no counters of interfaces.
+        let length = u16::from_ne_bytes(unsafe { data.add(LENGTH).cast::<[u8; 2]>().read() });
+        if usize::from(length) < COUNTERS + size_of::<[u64; 11]>() {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        // SAFETY: the structure is as long as that, so it has the eleven words,
+        // and any bytes are integers. Std has no counters of interfaces.
+        let counters = unsafe { data.add(COUNTERS).cast::<[u64; 11]>().read_unaligned() };
+        // Packets and errors received, those sent, collisions, bytes received and
+        // sent, packets for a group received and sent, and those dropped.
+        let [
+            packets, errors, sent, failed, collisions,
+            bytes, bytes_sent, multicast, _, dropped, dropped_sent,
+        ] = counters;
+        // SAFETY: getifaddrs(3) names each entry with a terminated string,
+        // live while list is. Core reads a C string behind a pointer only
+        // through this call.
+        let name = unsafe { CStr::from_ptr(entry.name) };
+        found.push(Traffic {
+            name: name.to_bytes().to_vec(),
+            moved: [
+                [bytes, packets, errors, dropped],
+                [bytes_sent, sent, failed, dropped_sent],
+            ],
+            multicast,
+            collisions,
         });
     }
     Ok(found)

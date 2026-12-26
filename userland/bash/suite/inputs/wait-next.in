@@ -19,5 +19,5 @@ sleep 0.05 & x=$!; wait -np 'arr[2]' $x; echo "27 $? $([ "${arr[2]}" = $x ] && e
 readonly ro=1; (exit 3) & wait -n -p ro; echo "28 $? $ro"
 (sleep 0.1; exit 1) & p1=$!; (sleep 0.05; exit 2) & p2=$!; (exit 3) & p3=$!; wait -n $p1 $p2; echo "29 $?"; wait -n $p1 $p2; echo "30 $?";  wait -n; echo "31 $?"; wait -n; echo "32 $?"
 wait -n $p1 xx; echo "33 $?"; wait -n abc; echo "34 $?"; wait -p q 1; echo "35 $? ${q-u}"
-for i in 1 2 3 4 5 6; do (sleep 0.0$i; exit $i) & done; while wait -n; s=$?; [ $s != 127 ]; do echo "s$s"; done
+for i in 1 2 3 4 5 6; do (sleep 0.$i; exit $i) & done; while wait -n; s=$?; [ $s != 127 ]; do echo "s$s"; done
 } 2>&1 | n

@@ -4,6 +4,9 @@
 
 Run any Wonderland command from one program.
 
+> [!NOTE]
+> See [Limits](#limits) for what is missing or different.
+
 > [!WARNING]
 > Never make bu, or a link to it, set-user-ID or set-group-ID. The bit belongs to the file, so it would cover every command in it, and any user could read and replace root's files. bu refuses to run when its real and effective user or group IDs differ. It does not detect file capabilities, so do not give it any.
 >
@@ -33,7 +36,7 @@ bu --version
 bu --install DIR [--symlink|--hardlink] [--privileged] [--object-tools]
 ```
 
-bu holds the Wonderland commands in one file. It runs the command named by its first operand. Run through a link, it runs the command that the link is named after. sh and ash are other names for psh. They are not in the list, so `--install` does not put another sh ahead of the system's.
+bu holds the Wonderland commands in one file. It runs the command named by its first operand. Run through a link, it runs the command that the link is named after, whatever name the program that starts it gives, as with exec `-a` in a shell. sh and ash are other names for psh. They are not in the list, so `--install` does not put another sh ahead of the system's.
 
 ## Options
 
@@ -62,6 +65,10 @@ bu holds the Wonderland commands in one file. It runs the command named by its f
 
 - **`--object-tools`**\
   With `--install` on macOS, link the object tools too: ar, nm, objcopy, objdump, ranlib, readelf, size, and strip. They handle ELF files. Apple's linker rejects the archives that ar and ranlib write, and none of them reads macOS object files, so with DIR first in PATH they break builds of C code, those that cargo runs included. On other systems these names are always linked, and the option changes nothing.
+
+## Limits
+
+On Breenix, on Linux without `/proc`, and on FreeBSD through a symbolic link with a relative path, bu does not know the name of the link. The name that the program that starts it gives counts there. A shell gives the name of the link unless exec `-a` says otherwise. On FreeBSD, a given name that is a command counts through a hard link too.
 
 ## Exit status
 

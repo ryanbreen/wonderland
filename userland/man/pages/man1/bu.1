@@ -12,7 +12,7 @@ bu \- Run any Wonderland command from one program
 .br
 .B bu \-\-install DIR [\-\-symlink|\-\-hardlink] [\-\-privileged] [\-\-object\-tools]
 .SH DESCRIPTION
-bu holds the Wonderland commands in one file. It runs the command named by its first operand. Run through a link, it runs the command that the link is named after. sh and ash are other names for psh. They are not in the list, so \-\-install does not put another sh ahead of the system's.
+bu holds the Wonderland commands in one file. It runs the command named by its first operand. Run through a link, it runs the command that the link is named after, whatever name the program that starts it gives, as with exec \-a in a shell. sh and ash are other names for psh. They are not in the list, so \-\-install does not put another sh ahead of the system's.
 .SH OPTIONS
 .TP
 .B \-\-list
@@ -44,6 +44,8 @@ With \-\-install on macOS, link the object tools too: ar, nm, objcopy, objdump, 
 Never make bu, or a link to it, set\-user\-ID or set\-group\-ID. The bit belongs to the file, so it would cover every command in it, and any user could read and replace root's files. bu refuses to run when its real and effective user or group IDs differ. It does not detect file capabilities, so do not give it any.
 .PP
 Wonderland has had no outside audit. Do not put it in place of the system's own tools, and do not rely on its TLS or SSH code to protect secrets.
+.SH LIMITS
+On Breenix, on Linux without /proc, and on FreeBSD through a symbolic link with a relative path, bu does not know the name of the link. The name that the program that starts it gives counts there. A shell gives the name of the link unless exec \-a says otherwise. On FreeBSD, a given name that is a command counts through a hard link too.
 .SH EXIT STATUS
 The status of the command, 127 if there is no command of that name, 126 if bu was started set\-user\-ID or set\-group\-ID, 2 for a usage error, or 1 if \-\-install failed.
 .SH EXAMPLES
