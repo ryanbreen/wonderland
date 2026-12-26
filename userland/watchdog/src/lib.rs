@@ -21,8 +21,8 @@ use std::{
 mod checks;
 mod config;
 mod device;
-// Nothing on macOS and FreeBSD ends the machine, but the tests of it run there.
-#[cfg_attr(not(any(target_os = "linux", target_os = "breenix")), allow(dead_code))]
+// Only on Linux does the daemon end the machine by itself, but the tests of that run anywhere.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod end;
 mod log;
 mod programs;
