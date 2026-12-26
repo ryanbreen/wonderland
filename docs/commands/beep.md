@@ -54,7 +54,7 @@ On Linux, beep uses the first of these that it can open and that plays tones:
 
 If there is none, beep says "Could not open any device", and exits 1. That is what happens on a machine without a speaker, and without pcspkr, unless you are root.
 
-Breenix, macOS, and FreeBSD have no such device. There beep rings the terminal's bell, and the terminal decides how it sounds, if it sounds at all.
+Breenix, macOS, and FreeBSD have no such device. There beep rings the terminal's bell, and the terminal decides how it sounds, if it sounds at all. With `-e` it rings nothing, and fails.
 
 ## Options
 
@@ -89,7 +89,7 @@ Lengths, pauses, and counts go up to 300000.
   Start another tone. What came before `-n` does not count for it.
 
 - **`-e`**, **`--device=DEVICE`**\
-  Use this event device or console, and look for no other.
+  Use this event device or console, and look for no other. Only Linux has one that plays, so on Breenix, macOS, and FreeBSD this is an error, with status 1.
 
 - **`--verbose`**, **`--debug`**\
   Say which device plays, and what, on standard output.

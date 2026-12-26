@@ -28,7 +28,9 @@ If there is none, beep says "Could not open any device", and exits 1. That is wh
 happens on a machine without a speaker, and without pcspkr, unless you are root.
 .PP
 Breenix, macOS, and FreeBSD have no such device. There beep rings the terminal's bell, and
-the terminal decides how it sounds, if it sounds at all.
+the terminal decides how it sounds, if it sounds at all. With
+.B \-e
+it rings nothing, and fails.
 .SH OPTIONS
 .SS For one tone
 .TP
@@ -63,7 +65,8 @@ Start another tone. What came before
 does not count for it.
 .TP
 .BR \-e ", " \-\-device= \fIDEVICE\fR
-Use this event device or console, and look for no other.
+Use this event device or console, and look for no other. Only Linux has one that plays,
+so on Breenix, macOS, and FreeBSD this is an error, with status 1.
 .TP
 .BR \-\-verbose ", " \-\-debug
 Say which device plays, and what, on standard output.

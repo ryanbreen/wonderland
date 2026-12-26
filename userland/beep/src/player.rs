@@ -5,7 +5,7 @@ use bu_sys::{
     launch::wait_signal,
     signal::{
         kill, sigaction, sigmask, Sigaction, SIGALRM, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP,
-        SIGUSR1, SIGUSR2, SIG_IGN,
+        SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SIG_IGN,
     },
     Signal, SignalSet,
 };
@@ -25,8 +25,11 @@ const DEVICES: [&str; 3] = [
 /// The signals after which beep ends with status 1.
 const ENDS: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
 /// The others that would leave a tone playing. They do what they do elsewhere,
-/// once the speaker is silent.
-const OTHERS: [i32; 5] = [SIGQUIT, SIGTSTP, SIGALRM, SIGUSR1, SIGUSR2];
+/// once the speaker is silent. SIGTTIN and SIGTTOU stop a whole job in the
+/// background when any program of it uses the terminal.
+const OTHERS: [i32; 7] = [
+    SIGQUIT, SIGTSTP, SIGTTIN, SIGTTOU, SIGALRM, SIGUSR1, SIGUSR2,
+];
 
 pub enum Failure {
     /// The speaker is silent, and beep ends.

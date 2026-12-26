@@ -53,7 +53,7 @@ fbset [OPTION...] [MODE]
 
 Show how many pixels a frame buffer device has, how deep they are, and the timings of its video signal, or change them. The device is the screen of a console without a desktop.
 
-*MODE* is the name of a mode in `/etc/fb.modes`. The options change its settings, or those in use if there is no *MODE*. Changing them takes a device that you may write to, which is root's or that of the group video.
+*MODE* is the name of a mode in `/etc/fb.modes`. The options change its settings, or those in use if there is no *MODE*. Showing them and changing them both take a device that you may read, which is for root and the group video.
 
 A mode is shown as `/etc/fb.modes` writes it, so that you can add it to that file. The line that starts with # gives the clock and the two frequencies that follow from the timings. The file may have each name only once, so change it if it is taken.
 
@@ -162,7 +162,7 @@ Each option is a word of its own: `-si` is not `-s -i`. A number is decimal, oct
 ## Limits
 
 - macOS and FreeBSD have no frame buffer device of Linux's kind, so fbset does nothing there.
-- Breenix's display is its GPU's, which offers whole modes with 32 bits for each pixel. `fbset -i` lists their sizes, such as 1280x800, and *MODE* is one of those or a mode in the file with such a size. A program with the screen for itself keeps its mode, so change it from the text console. There, `-v` and `-a` are refused, and so is every option that changes a size, a pixel, or a timing, and `--test`. `-x` needs a mode's timings from the file, and without them it names only the size.
+- Breenix's display is its GPU's, which offers whole modes with 32 bits for each pixel. `fbset -i` lists their sizes, such as 1280x800, and *MODE* is one of those or a mode in the file with such a size. There is no device for `-fb`. A program with the screen for itself keeps its mode, so change it from the text console. There, `-v` and `-a` are refused, and so is every option that changes a size, a pixel, or a timing, and `--test`. `-x` needs a mode's timings from the file, and without them it names only the size.
 
 ## Files
 
@@ -170,7 +170,7 @@ Each option is a word of its own: `-si` is not `-s -i`. A number is decimal, oct
   The first frame buffer device.
 
 - **`/etc/fb.modes`**\
-  The modes.
+  The modes. Wonderland does not install this file. Debian's fbset package brings one with 39 modes. Without it, on Linux, *MODE* needs `-db` and a file of your own.
 
 ## The file of modes
 

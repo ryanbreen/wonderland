@@ -14,8 +14,8 @@ a desktop.
 is the name of a mode in /etc/fb.modes. The options change its settings, or those in
 use if there is no
 .IR MODE .
-Changing them takes a device that you may write to, which is root's or that of the
-group video.
+Showing them and changing them both take a device that you may read, which is for root
+and the group video.
 .PP
 A mode is shown as /etc/fb.modes writes it, so that you can add it to that file. The
 line that starts with # gives the clock and the two frequencies that follow from
@@ -140,7 +140,12 @@ goes. Without it, 8 pixels or 2 lines.
 The first frame buffer device.
 .TP
 .I /etc/fb.modes
-The modes.
+The modes. Wonderland does not install this file. Debian's fbset package brings one with
+39 modes. Without it, on Linux,
+.I MODE
+needs
+.B \-db
+and a file of your own.
 .SH THE FILE OF MODES
 .EX
 mode "640x480-60"
@@ -194,7 +199,9 @@ Breenix's display is its GPU's, which offers whole modes with 32 bits for each p
 .B fbset \-i
 lists their sizes, such as 1280x800, and
 .I MODE
-is one of those or a mode in the file with such a size. A program with the screen for
+is one of those or a mode in the file with such a size. There is no device for
+.BR \-fb .
+A program with the screen for
 itself keeps its mode, so change it from the text console. There,
 .B \-v
 and
