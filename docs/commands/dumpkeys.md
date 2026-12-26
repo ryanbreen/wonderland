@@ -2,46 +2,99 @@
 
 # dumpkeys
 
-Inspect the text console keyboard map.
+Write the keyboard map of the text console.
 
 Compared with **kbd 2.7.1**, the version in Debian 13, in 1 of its [3 test cases](../../userland/dumpkeys/suite).
 
-**Where it works:** Linux: no · macOS: no · FreeBSD: no · Breenix: yes
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
+
+> [!NOTE]
+> **Limits:**
+>
+> - macOS has no text console, so there dumpkeys has nothing to read.
+> - Breenix's consoles have actions with numbers of their own. Use the names when you share a map. There dumpkeys has `-C`, `-i`, `-l`, `-n`, `-f`, `-k`, `-t`, and `-d`, and refuses the others.
+
+## Examples
+
+Keep the keymap in a file, try another, and go back.
+
+```sh
+dumpkeys > before.map
+loadkeys de
+loadkeys before.map
+```
+
+See what the A key does in each map.
+
+```sh
+dumpkeys -f | grep 'keycode  30 ='
+```
 
 ## Usage
 
 ```
-dumpkeys [-C DEVICE] [-ilnf] [-k | -t | -d]
+dumpkeys [-1fnv] [-S N] [-c NAME] [-k|-t|-d] [-C DEVICE]
+dumpkeys {-i|-l} [-C DEVICE]
 ```
 
-Write the current key assignments to standard output. A key can have different meanings with Shift, Control or other modifiers held.
+Write what each key of the text console does, the function key strings, and the compose table, in the form of keymaps(5). [loadkeys(1)](loadkeys.md) reads it back to the same tables. The characters are the ones of the mode that the keyboard is in, UTF-8 or 8-bit; see [kbd\_mode(1)](kbd_mode.md). A desktop has a keyboard layout of its own, which is not in here.
 
 ## Options
 
-- **`-l`**\
-  List the symbols and actions available for writing a map.
+- **`-1`**, **`--separate-lines`**\
+  Write one line for each key in each map.
 
-- **`-i`**\
-  Summarize the keyboard tables.
+- **`-c`**, **`--charset=NAME`**\
+  Name the characters from 128 to 255 by this 8-bit character set, such as iso-8859-15 or koi8-r, and start with a `charset` line. The default is iso-8859-1.
 
-- **`-n`**\
-  Show numeric action codes. Breenix assigns these numbers locally. Use the symbolic names when sharing a map.
+- **`-C`**, **`--console=DEVICE`**\
+  Read this console.
 
-- **`-f`**\
-  Expand the table to include the modifier combinations.
+- **`-d`**, **`--compose-only`**\
+  Write only the compose table.
 
-- **`-k`**\
-  Write only the key assignments.
+- **`-f`**, **`--full-table`**\
+  Write one line for each key, with a column for each map.
 
-- **`-t`**\
-  Write only the function strings.
+- **`-i`**, **`--short-info`**\
+  Write what the keyboard driver holds: how many maps, strings, and compose lines, and which numbers of actions it takes.
 
-- **`-d`**\
-  Write only the compose entries.
+- **`-k`**, **`--keys-only`**\
+  Write only the keys.
+
+- **`-l`**, **`-s`**, **`--long-info`**\
+  Write the same, and the name and number of each action, the other names that loadkeys reads, and the weights of the modifiers.
+
+- **`-n`**, **`--numeric`**\
+  Write the actions of the keys as numbers.
+
+- **`-S`**, **`--shape=N`**\
+  Write the lines in this form: 2 for the default, 4 for the one of `-f`, or 8 for the one of `-1`. Any other number is the default.
+
+- **`-t`**, **`--funcs-only`**\
+  Write only the function key strings.
+
+- **`-v`**, **`--verbose`**\
+  Accepted, and changes nothing.
+
+- **`-h`**, **`--help`**\
+  Show the options.
+
+- **`-V`**, **`--version`**\
+  Show the version.
+
+The last one of `-1`, `-f`, and `-S` wins.
 
 ## Notes
 
-The keymap tables hold Breenix's own action codes, so dumpkeys reads and writes them on Breenix only; on Linux it reports the request as unsupported, and macOS has no console. When no console can be found it prints "Couldn't get a file descriptor referring to the console." and exits 1; a `-C` device that is not a console is named instead, as "Couldn't open" followed by the device.
+Some things differ from kbd's dumpkeys on purpose:
+
+- Where its short lines would read back to another table, as with a key that does something different under Alt than its Meta form, this one writes more lines.
+- With `-1`, it lists the maps that a console does not have as VoidSymbol, and its own loadkeys refuses them. This one leaves them out.
+- Its `-t` writes nothing, and its `-k` writes the strings too. This one does what each option says.
+- In UTF-8 mode, an accent over 127 in a compose line is written as U+00b0, not as one byte.
+
+When no console can be found, dumpkeys prints "Couldn't get a file descriptor referring to the console." and exits 1. A `-C` device that is not a console is named, as "Couldn't open" and the device.
 
 ## Exit status
 
@@ -49,6 +102,6 @@ The keymap tables hold Breenix's own action codes, so dumpkeys reads and writes 
 
 ## Related
 
-[loadkeys(1)](loadkeys.md), [kbd\_mode(1)](kbd_mode.md)
+[kbd\_mode(1)](kbd_mode.md), [loadkeys(1)](loadkeys.md), [showkey(1)](showkey.md)
 
 [Manual page](../../userland/man/pages/man1/dumpkeys.1) · [All commands](README.md)

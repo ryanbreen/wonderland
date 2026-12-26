@@ -1,48 +1,166 @@
 .TH LOADKEYS 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-loadkeys \- select a keyboard map for the text console
+loadkeys \- load a keyboard map for the text console
 .SH SYNOPSIS
-.B loadkeys [\-C DEVICE] [\-cspqt] [\-d | MAP ...]
+.B loadkeys
+.RB [ \-acdpqsuv ]
+.RB [ \-C
+.IR DEVICE ]
+.RI [ MAP ...]
+.br
+.B loadkeys
+.RB { \-b | \-m }
+.RB [ \-u ]
+.RI [ MAP ...]
 .SH DESCRIPTION
-Change the translation from key codes and modifiers to characters or
-console actions. This affects the text console. The desktop uses a
-separate keyboard layout. Select us, uk, de, fr or dvorak by name,
-or supply paths to text maps. A dash or no map reads standard input.
-The entire input is parsed before any changes are made. Assignments
-use the Breenix action numbers listed by dumpkeys.
+Change what each key of the text console does, alone and with Shift, AltGr,
+Control, and Alt, and what the function keys and the compose table give. A
+desktop has a keyboard layout of its own, which this leaves as it is.
+.PP
+Each
+.I MAP
+is a file in the form of keymaps(5), or the name of one below
+/usr/share/keymaps, such as us, de, or dvorak. The endings .kmap and .map, and
+those of gzip, bzip2, xz, and zstd files, may be left out. With no
+.IR MAP ,
+or with \-, loadkeys reads standard input. Several maps add up, and a later one
+wins.
+.PP
+All of the text is read before anything changes, so a wrong line loads nothing.
+The keys that the text leaves out keep what they do. A
+.B keymaps
+line in it also takes away the maps that it does not list.
+.PP
+The keymap is loaded for the mode that the keyboard is in, UTF-8 or 8-bit; see
+kbd_mode(1). Loading takes root.
 .SH OPTIONS
 .TP
-.B \-C DEVICE
-Use the specified console for keyboard requests.
+.BR \-a ", " \-\-ascii
+Load the keymap for 8-bit mode, whatever mode the keyboard is in.
 .TP
-.B \-c
-Clear the compose table even when no compose entries were supplied.
+.BR \-b ", " \-\-bkeymap
+Write a binary keymap, as BusyBox's loadkmap reads it, and load nothing. It has
+the keys alone, without strings and the compose table.
 .TP
-.B \-s
-Clear function strings that are absent from the map.
+.BR \-c ", " \-\-clearcompose
+Clear the compose table, if the text has no compose lines.
 .TP
-.B \-t
-Write the parsed map to standard output without installing it.
+.BR \-C ", " \-\-console= \fIDEVICE\fR
+Load the keymap into this console.
 .TP
-.B \-d
-Load the built-in US layout.
+.BR \-d ", " \-\-default
+Load the keymap called defkeymap, before any
+.IR MAP .
 .TP
-.B \-p
-Parse the map without installing it.
+.BR \-m ", " \-\-mktable
+Write the keymap as the C source of a kernel's built-in map, and load nothing.
 .TP
-.B \-q
-Suppress routine progress messages.
+.BR \-p ", " \-\-parse
+Check the text, and load nothing.
+.TP
+.BR \-q ", " \-\-quiet
+Undo an earlier
+.BR \-v .
+.TP
+.BR \-s ", " \-\-clearstrings
+Clear the function key strings that the text does not give.
+.TP
+.BR \-u ", " \-\-unicode
+Load the keymap for UTF-8 mode, whatever mode the keyboard is in. With
+.B \-b
+and
+.BR \-m ,
+characters over 127 get Unicode actions.
+.TP
+.BR \-v ", " \-\-verbose
+Print each file that is read, each key that is set, and how much changed.
+.TP
+.BR \-h ", " \-\-help
+Show the options.
+.TP
+.BR \-V ", " \-\-version
+Show the version.
+.SH FILES
+.TP
+.I /usr/share/keymaps
+Where the name of a
+.I MAP
+is looked up. An
+.B include
+line looks beside the file that has it, in a folder called include one or two
+levels up from there, in the same places from the current folder, and in the
+include folders below this one.
+.SH ENVIRONMENT
+.TP
+.B LOADKEYS_INCLUDE_PATH
+Folders for
+.B include
+lines, with a colon between them, in place of the ones below
+/usr/share/keymaps.
 .SH LIMITS
-XKB conversion needs libxkbcommon. Binary BusyBox keymaps are unsupported.
+.IP \(bu 2
+macOS has no text console, so there loadkeys only checks and converts keymaps:
+.BR \-p ,
+.BR \-b ,
+and
+.BR \-m .
+.IP \(bu 2
+Breenix's consoles have actions with numbers of their own, which dumpkeys
+lists. There the keymaps are us, uk, de, fr, dvorak, and files in full names,
+.B \-d
+loads us,
+.B \-a
+and
+.B \-v
+are refused, and
+.B \-t
+.RB ( \-\-tkeymap )
+writes the keymap as text and loads nothing.
 .SH NOTES
-The keymap tables hold Breenix's own action codes, so loadkeys reads and writes them on Breenix only; on Linux it reports the request as unsupported, and macOS has no console. When no console can be found it prints "Couldn't get a file descriptor referring to the console." and exits 1; a \-C device that is not a console is named instead, as "Couldn't open" followed by the device.
+Some things differ from kbd's loadkeys on purpose:
+.IP \(bu 2
+A file that is not there is an error, and nothing is loaded. The other one goes
+on with the rest and exits 0.
+.IP \(bu 2
+A number that no action has is an error, and so is a compose line whose result
+is not a character.
+.IP \(bu 2
+After a
+.B charset
+line, a name such as euro stands for that character. The other one loads the
+character that has its byte in Latin-1.
+.IP \(bu 2
+.B \-p
+needs no console.
+.PP
+When no console can be found, loadkeys prints "Couldn't get a file descriptor
+referring to the console." and exits 1. A
+.B \-C
+device that is not a console is named, as "Couldn't open" and the device.
 .SH EXAMPLE
-Check a map before loading it.
+Check a keymap, load it, and go back to the US one.
+.PP
 .EX
-loadkeys -p uk
-loadkeys uk
+loadkeys -p de
+loadkeys de
+loadkeys us
+.EE
+.PP
+Make Caps Lock another Control key.
+.PP
+.EX
+echo 'keycode 58 = Control' | loadkeys
+.EE
+.PP
+Write a binary keymap for an initial RAM disk.
+.PP
+.EX
+loadkeys -b -u uk > uk.bmap
 .EE
 .SH EXIT STATUS
-0 on success, 1 when a request failed, and 64 when an option or an argument is wrong.
+0 on success, 1 when a request failed, and 64 when an option or an argument is
+wrong.
 .SH SEE ALSO
-.BR dumpkeys (1), " " showkey (1)
+.BR dumpkeys (1),
+.BR kbd_mode (1),
+.BR showkey (1)
