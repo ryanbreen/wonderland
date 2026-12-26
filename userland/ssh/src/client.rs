@@ -342,8 +342,12 @@ impl<'a> Client<'a> {
     }
     /// Hand on what came before the connection was gone.
     fn drain(&mut self) {
+        for channel in self.channels.values_mut() {
+            channel.at = Instant::now();
+        }
         while count()[..4] == self.seen[..4] {
-            let sinks = self.channels.values().flat_map(|channel| &channel.sinks);
+            let channels = self.channels.values().filter(|channel| !channel.done());
+            let sinks = channels.flat_map(|channel| &channel.sinks);
             let files = sinks.filter(|sink| !sink.waiting.is_empty());
             let files = files.filter_map(|sink| sink.file.as_ref());
             let ready = files.map(|file| Ready::new(file.as_fd(), false, true));
@@ -353,7 +357,9 @@ impl<'a> Client<'a> {
             }
             for channel in self.channels.values_mut() {
                 for sink in &mut channel.sinks {
-                    sink.give(b"");
+                    if sink.give(b"") > 0 {
+                        channel.at = Instant::now();
+                    }
                 }
             }
         }
@@ -1213,9 +1219,10 @@ impl<'a> Client<'a> {
             if !channel.closed && (channel.left_alone || over) {
                 self.line.say(&channel.message(CLOSE))?;
                 channel.closed = true;
+                channel.at = Instant::now();
                 channel.stop();
             }
-            if channel.closed && channel.left_alone && !channel.hears() {
+            if channel.closed && channel.left_alone && channel.done() {
                 gone.push(*own);
             }
         }
@@ -1427,6 +1434,9 @@ impl<'a> Client<'a> {
                 Token::Sink(own, at) => {
                     if let Some(channel) = self.channels.get_mut(&own) {
                         channel.used += channel.sinks[at].give(b"");
+                        if channel.closed {
+                            channel.at = Instant::now();
+                        }
                     }
                 }
                 Token::Source(own) => self.carry(own)?,

@@ -45,6 +45,8 @@ const FULL: usize = 4 << 20;
 /// signal that came just before the wait began.
 const SOON: Duration = Duration::from_millis(20);
 const LATER: Duration = Duration::from_secs(1);
+/// How long a program or a socket can take none of what is left for it in a closed channel.
+const SLOW: Duration = Duration::from_secs(600);
 const SILENT: &str = "timeout, client not responding";
 /// The reasons of section 5.1 for a channel that is of no known kind, and for one too many.
 const UNKNOWN: u32 = 3;
@@ -189,6 +191,22 @@ impl Channel {
             Some(session) => session.told && silent,
             None => self.quiet && self.ended && self.waiting.is_empty(),
         }
+    }
+    /// Let go of all but what the client sent before it closed the channel, which goes on to
+    /// whoever reads it here. A terminal is gone at once, as after a hangup.
+    fn close(&mut self) {
+        self.closed = true;
+        let typed = self.session.as_ref().is_some_and(|s| s.terminal.is_some());
+        if self.waiting.is_empty() || typed {
+            self.drop_all();
+        }
+        (self.outputs, self.session) = ([None, None], None);
+        self.state = State::Open;
+        self.at = Instant::now();
+    }
+    /// Whether a closed channel has something left for someone here, who still takes it.
+    fn lingers(&self) -> bool {
+        self.closed && !self.waiting.is_empty() && self.at.elapsed() < SLOW
     }
     /// Let go of everything on this side.
     fn drop_all(&mut self) {
@@ -663,13 +681,12 @@ impl<'a> Connection<'a> {
             }
             if !channel.closed && (channel.left_alone || channel.over()) {
                 self.line.say(&channel.message(CLOSE))?;
-                channel.closed = true;
                 if let Some(user) = channel.session.as_ref().map(|_| &self.visit.account.name) {
                     crate::note!("sshd: session ended for user '{user}'");
                 }
-                channel.drop_all();
+                channel.close();
             }
-            if channel.closed && channel.left_alone {
+            if channel.closed && channel.left_alone && !channel.lingers() {
                 gone.push(*own);
             }
         }
@@ -747,6 +764,8 @@ impl<'a> Connection<'a> {
         let mut all = vec![after(self.keyed, self.renew), self.pulse.left(now)];
         all.push(self.idle.and_then(|since| after(since, self.unused)));
         all.push(self.last().and_then(|last| after(last, self.limit)));
+        let slow = self.channels.values().filter(|channel| channel.lingers());
+        all.extend(slow.map(|channel| after(channel.at, Some(SLOW))));
         for channel in self.channels.values().filter(|channel| channel.runs()) {
             all.push(after(channel.at, channel.limit));
             if channel
@@ -918,6 +937,36 @@ impl<'a> Connection<'a> {
         }
         Ok(())
     }
+}
+
+#[test]
+fn a_closed_channel_hands_on_what_is_left() {
+    let (own, mut other) = std::os::unix::net::UnixStream::pair().unwrap();
+    own.set_nonblocking(true).unwrap();
+    let mut channel = Channel::new(0, 0, 0, None);
+    channel.connect(own.into()).unwrap();
+    let all: Vec<u8> = (0..1_000_000).map(|n| (n / 7) as u8).collect();
+    channel.give(&all);
+    assert!(!channel.waiting.is_empty());
+    channel.close();
+    assert!(channel.lingers());
+    let mut got = Vec::new();
+    while channel.lingers() {
+        let mut part = [0; 4096];
+        let size = other.read(&mut part).unwrap();
+        got.extend(&part[..size]);
+        channel.give(b"");
+    }
+    drop(channel);
+    other.read_to_end(&mut got).unwrap();
+    assert!(got == all);
+
+    // Nobody waits for one who reads nothing, or for a program that is hung up on.
+    let mut channel = Channel::new(0, 0, 0, None);
+    channel.waiting.extend(b"left");
+    channel.close();
+    channel.at -= SLOW;
+    assert!(!channel.lingers());
 }
 
 fn channel_message(number: u8, theirs: u32) -> Vec<u8> {

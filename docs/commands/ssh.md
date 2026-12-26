@@ -302,6 +302,7 @@ It differs from the original here:
 - A name of a user with a \$ is an error. In a ProxyCommand, a LocalCommand, or a Match exec with %r, your shell would expand it, and someone who gives you an address could add options with it.
 - A ProxyJump for all hosts leaves out the host that ssh connects to. When hosts lead back to each other by ProxyJump or ProxyCommand, ssh ends with an error after 32 of them. The original starts more programs without an end in both cases.
 - `-G` shows a list of algorithms without those that ssh lacks.
+- A program that reads nothing for 10 minutes from a forwarded connection that the server has closed loses the rest. The original waits without an end.
 
 ### Two programs and one known\_hosts
 

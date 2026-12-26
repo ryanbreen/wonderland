@@ -335,6 +335,9 @@ A ProxyJump for all hosts leaves out the host that ssh connects to. When hosts l
 ProxyCommand, ssh ends with an error after 32 of them. The original starts more programs without an end in both cases.
 .IP \(bu 2
 \-G shows a list of algorithms without those that ssh lacks.
+.IP \(bu 2
+A program that reads nothing for 10 minutes from a forwarded connection that the server has closed loses the rest. The original
+waits without an end.
 .SS Two programs and one known_hosts
 Each ssh of Wonderland waits for the others before it changes the file. Other programs, such as the ssh of OpenSSH, do not wait. When
 one of them changes the file at the same moment, this can happen:

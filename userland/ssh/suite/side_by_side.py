@@ -474,7 +474,8 @@ def get(port, host="127.0.0.1", say=b"", family=socket.AF_INET, first=None):
 
 class Echo:
     """A place to reach: it says its name, and then what it got."""
-    def __init__(self, port):
+    def __init__(self, port, name=b"echo:"):
+        self.name = name
         self.ear = socket.create_server(("127.0.0.1", port))
         threading.Thread(target=self.go, daemon=True).start()
 
@@ -487,13 +488,14 @@ class Echo:
             got = b""
             while more := peer.recv(65536):
                 got += more
-            peer.sendall(b"echo:" + got)
+            peer.sendall(self.name + got)
             peer.close()
 
 
 @scene
 def forwards(lab):
     Echo(2400)
+    Echo(2401, bytes(3_900_000))
 
     def with_client(words, use):
         words = [*words, *TO]
@@ -518,6 +520,15 @@ def forwards(lab):
     with_client(["-N", "-L", f"{HOME}/s1:127.0.0.1:2400"], lambda: 0)
     with_client(["-N", "-R", "2411:127.0.0.1:2400"], lambda: get(2411, say=b"remote"))
     with_client(["-N", "-R", "2411:127.0.0.1:2400"], lambda: get(2411, say=big) == b"echo:" + big)
+    def late(port):
+        """Read once the other side has sent all, and has gone."""
+        with socket.create_connection(("127.0.0.1", port)) as peer:
+            peer.shutdown(socket.SHUT_WR)
+            time.sleep(1)
+            return sum(iter(lambda: len(peer.recv(65536)), 0))
+
+    with_client(["-N", "-R", "2411:127.0.0.1:2401"], lambda: late(2411))
+    with_client(["-N", "-L", "2410:127.0.0.1:2401"], lambda: late(2410))
     with_client(["-N", "-R", "2222:127.0.0.1:2400"], lambda: 0)
     with_client(["-N", "-o", "ExitOnForwardFailure=yes", "-R", "2222:127.0.0.1:2400"], lambda: 0)
     with_client(["-N", "-L", "2400:127.0.0.1:2400"], lambda: 0)

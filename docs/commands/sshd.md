@@ -9,12 +9,12 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 40 of its [41 tes
 **Where it works:** Linux: yes · macOS: only checks its settings · FreeBSD: only checks its settings · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it.
->
-> **Limits:** The limits of `/etc/security/limits.conf` do not take effect. A session has those of the server, where Debian's sets the ones of the file.
+> **What's missing:** Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
+
+**On this page:** [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Configuration](#configuration) · [Exit status](#exit-status) · [Files](#files) · [Related](#related)
 
 ## Usage
 
@@ -140,6 +140,12 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 
 - **`--lease-done FILE`**\
   With `--allow-peer`, end as soon as FILE exists. It is an absolute path.
+
+## Limits
+
+The limits of `/etc/security/limits.conf` do not take effect. A session has those of the server, where Debian's sets the ones of the file.
+
+What the client sent through a forwarded connection goes on to the program here after the client has closed it. A program that then takes none of it for 10 minutes loses the rest. The original waits without an end.
 
 ## Configuration
 
