@@ -57,13 +57,7 @@ pub use self::SIGSYS as LAST_NAMED;
 #[cfg(target_os = "linux")]
 pub fn real_time() -> std::ops::RangeInclusive<i32> {
     // The Linux Standard Base defines both for SIGRTMIN and SIGRTMAX.
-    extern "C" {
-        fn __libc_current_sigrtmin() -> i32;
-        fn __libc_current_sigrtmax() -> i32;
-    }
-    // SAFETY: both calls only return an integer and cannot fail. Std has no
-    // real-time signals.
-    unsafe { __libc_current_sigrtmin()..=__libc_current_sigrtmax() }
+    crate::numbers::__libc_current_sigrtmin()..=crate::numbers::__libc_current_sigrtmax()
 }
 /// The C library of Breenix has signal 32 for itself.
 #[cfg(target_os = "breenix")]

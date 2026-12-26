@@ -1,6 +1,8 @@
 //! BSD terminal boundary. On macOS, the native speed and flag words are wider
 //! than the public fields. Reject unrepresentable state before editing it.
 use super::{abi, checked};
+#[cfg(target_os = "macos")]
+use crate::numbers;
 use std::{
     io,
     os::fd::{AsRawFd, BorrowedFd},
@@ -20,12 +22,6 @@ use std::{
 
 extern "C" {
     #[cfg(target_os = "macos")]
-    fn posix_openpt(flags: i32) -> i32;
-    #[cfg(target_os = "macos")]
-    fn grantpt(fd: i32) -> i32;
-    #[cfg(target_os = "macos")]
-    fn unlockpt(fd: i32) -> i32;
-    #[cfg(target_os = "macos")]
     fn ptsname_r(fd: i32, buf: *mut c_char, len: usize) -> i32;
     fn ioctl(fd: i32, request: u64, ...) -> i32;
     #[link_name = "tcgetattr"]
@@ -39,18 +35,13 @@ extern "C" {
 #[cfg(target_os = "macos")]
 pub fn terminal_pair() -> io::Result<(File, File)> {
     let mut name = [0u8; 1024];
-    // SAFETY: posix_openpt(3) takes one integer. Std has no terminals.
-    let fd = unsafe { posix_openpt(abi::O_RDWR | abi::O_NOCTTY) };
+    let fd = numbers::posix_openpt(abi::O_RDWR | abi::O_NOCTTY);
     checked(fd)?;
     // SAFETY: the call succeeded, so fd is a new descriptor with no other
     // owner. Std takes ownership of a number only through this call.
     let master = unsafe { File::from_raw_fd(fd) };
-    // SAFETY: grantpt(3) takes the number of a live master. Std has no
-    // terminals.
-    checked(unsafe { grantpt(fd) })?;
-    // SAFETY: unlockpt(3) takes the number of a live master. Std has no
-    // terminals.
-    checked(unsafe { unlockpt(fd) })?;
+    checked(numbers::grantpt(fd))?;
+    checked(numbers::unlockpt(fd))?;
     // SAFETY: ptsname_r(3) writes at most name.len() bytes to the private
     // buffer. Std has no terminals.
     checked(unsafe { ptsname_r(fd, name.as_mut_ptr().cast(), name.len()) })?;

@@ -1,5 +1,6 @@
 //! The command changes credentials in a single-threaded child.
 use super::checked;
+use crate::numbers;
 use std::{
     ffi::{CStr, OsStr},
     io,
@@ -76,39 +77,19 @@ pub fn run_as(command: &mut std::process::Command, uid: u32, gid: u32) {
 }
 
 pub fn setuid(id: u32) -> io::Result<()> {
-    extern "C" {
-        fn setuid(id: u32) -> i32;
-    }
-    // SAFETY: setuid(2) takes one integer. Std cannot change the IDs of the
-    // running process.
-    checked(unsafe { setuid(id) })
+    checked(numbers::setuid(id))
 }
 pub fn setgid(id: u32) -> io::Result<()> {
-    extern "C" {
-        fn setgid(id: u32) -> i32;
-    }
-    // SAFETY: setgid(2) takes one integer. Std cannot change the IDs of the
-    // running process.
-    checked(unsafe { setgid(id) })
+    checked(numbers::setgid(id))
 }
 
 #[cfg(not(target_os = "macos"))]
 pub fn setresuid(real: u32, effective: u32, saved: u32) -> io::Result<()> {
-    extern "C" {
-        fn setresuid(r: u32, e: u32, s: u32) -> i32;
-    }
-    // SAFETY: setresuid(2) takes three integers. Std cannot change the IDs
-    // of the running process.
-    checked(unsafe { setresuid(real, effective, saved) })
+    checked(numbers::setresuid(real, effective, saved))
 }
 #[cfg(not(target_os = "macos"))]
 pub fn setresgid(real: u32, effective: u32, saved: u32) -> io::Result<()> {
-    extern "C" {
-        fn setresgid(r: u32, e: u32, s: u32) -> i32;
-    }
-    // SAFETY: setresgid(2) takes three integers. Std cannot change the IDs
-    // of the running process.
-    checked(unsafe { setresgid(real, effective, saved) })
+    checked(numbers::setresgid(real, effective, saved))
 }
 #[cfg(target_os = "macos")]
 pub use apple::{setresgid, setresuid};
@@ -119,15 +100,10 @@ pub use apple::{setresgid, setresuid};
 #[cfg(target_os = "macos")]
 mod apple {
     use super::checked;
+    use crate::numbers::*;
     use std::{ffi::CString, io};
 
     extern "C" {
-        fn setuid(id: u32) -> i32;
-        fn setgid(id: u32) -> i32;
-        fn seteuid(id: u32) -> i32;
-        fn setegid(id: u32) -> i32;
-        fn setreuid(real: u32, effective: u32) -> i32;
-        fn setregid(real: u32, effective: u32) -> i32;
         #[link_name = "initgroups"]
         fn init_groups(name: *const i8, group: i32) -> i32;
     }
@@ -142,17 +118,13 @@ mod apple {
             crate::privilege::ids(self.group)
         }
         fn all(&self, id: u32) -> io::Result<()> {
-            // SAFETY: setgid(2) and setuid(2) take one integer. Std cannot
-            // change the IDs of the running process.
-            checked(unsafe { if self.group { setgid(id) } else { setuid(id) } })
+            checked(if self.group { setgid(id) } else { setuid(id) })
         }
         fn effective(&self, id: u32) -> io::Result<()> {
-            // SAFETY: setegid(2) and seteuid(2) take one integer, as above.
-            checked(unsafe { if self.group { setegid(id) } else { seteuid(id) } })
+            checked(if self.group { setegid(id) } else { seteuid(id) })
         }
         fn both(&self, real: u32, effective: u32) -> io::Result<()> {
-            // SAFETY: setregid(2) and setreuid(2) take two integers, as above.
-            checked(unsafe { if self.group { setregid(real, effective) } else { setreuid(real, effective) } })
+            checked(if self.group { setregid(real, effective) } else { setreuid(real, effective) })
         }
         fn set(&self, wanted: [u32; 3]) -> io::Result<()> {
             let now = self.read()?;

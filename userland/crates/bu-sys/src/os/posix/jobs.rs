@@ -9,6 +9,7 @@ pub use super::{
 };
 use crate::signal::{sigaction, sigmask, Sigaction, Signal, SignalSet};
 use crate::{
+    numbers,
     flag_word,
     shell::{foreground_group, own_group, set_foreground_group},
     FlagWord,
@@ -31,13 +32,9 @@ pub enum Scope {
 }
 
 pub fn getpriority(scope: Scope, id: u32) -> io::Result<i32> {
-    extern "C" {
-        fn getpriority(which: i32, who: u32) -> i32;
-    }
     // Only errno tells a failure from a nice value of -1.
     crate::errno::clear();
-    // SAFETY: getpriority(2) takes two integers. Std has no priorities.
-    let nice = unsafe { getpriority(scope as i32, id) };
+    let nice = numbers::getpriority(scope as i32, id);
     if nice == -1 {
         let error = io::Error::last_os_error();
         if error.raw_os_error() != Some(0) {
@@ -48,11 +45,7 @@ pub fn getpriority(scope: Scope, id: u32) -> io::Result<i32> {
 }
 
 pub fn setpriority(scope: Scope, id: u32, nice: i32) -> io::Result<()> {
-    extern "C" {
-        fn setpriority(which: i32, who: u32, nice: i32) -> i32;
-    }
-    // SAFETY: setpriority(2) takes three integers. Std has no priorities.
-    checked(unsafe { setpriority(scope as i32, id, nice) })
+    checked(numbers::setpriority(scope as i32, id, nice))
 }
 
 pub fn flock(fd: BorrowedFd<'_>, operation: i32) -> io::Result<()> {

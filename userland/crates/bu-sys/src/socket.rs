@@ -2,26 +2,25 @@
 //! they connect or listen, for socat and nc. The standard library sets these
 //! only on a socket that is already in use. It takes over from here: its
 //! streams and listeners are made from the descriptor.
+use crate::numbers;
 use crate::tcp::{Address, IPV6};
 use std::{
     ffi::c_void,
     io,
     net::{SocketAddr, TcpStream},
     os::{
-        fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+        fd::{AsRawFd, BorrowedFd, OwnedFd},
         unix::{ffi::OsStrExt, net::UnixStream},
     },
     path::Path,
     time::Duration,
 };
 
-// SAFETY: the signatures follow socket(2), bind(2), connect(2), listen(2),
-// and setsockopt(2), with an address passed as bytes.
+// SAFETY: the signatures follow bind(2), connect(2), and setsockopt(2), with an
+// address passed as bytes.
 unsafe extern "C" {
-    fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
     fn bind(fd: i32, addr: *const u8, len: u32) -> i32;
     fn connect(fd: i32, addr: *const u8, len: u32) -> i32;
-    fn listen(fd: i32, backlog: i32) -> i32;
     fn setsockopt(fd: i32, level: i32, option: i32, value: *const c_void, len: u32) -> i32;
 }
 
@@ -123,13 +122,7 @@ fn create_for(address: SocketAddr, kind: i32, protocol: i32) -> io::Result<Owned
     } else {
         i32::from(IPV6)
     };
-    // SAFETY: socket takes scalar arguments and returns a new descriptor.
-    let fd = unsafe { socket(family, kind, protocol) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: the descriptor is new, so nothing else owns it.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let fd = numbers::open_socket(family, kind, protocol)?;
     crate::launch::inherit(fd.as_raw_fd(), true)?;
     Ok(fd)
 }
@@ -137,13 +130,7 @@ fn create_for(address: SocketAddr, kind: i32, protocol: i32) -> io::Result<Owned
 /// A new stream socket for a path, which does not wait. Std makes and connects one in one step,
 /// and waits then while the other end has no room for it.
 pub fn create_local() -> io::Result<OwnedFd> {
-    // SAFETY: socket takes scalar arguments and returns a new descriptor.
-    let fd = unsafe { socket(LOCAL, Kind::Stream as i32, 0) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: the descriptor is new, so nothing else owns it.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let fd = numbers::open_socket(LOCAL, Kind::Stream as i32, 0)?;
     crate::launch::inherit(fd.as_raw_fd(), true)?;
     let socket = UnixStream::from(fd);
     socket.set_nonblocking(true)?;
@@ -237,8 +224,7 @@ pub fn set_local(fd: BorrowedFd<'_>, address: SocketAddr) -> io::Result<()> {
 
 /// Wait for connections, with at most BACKLOG of them not yet accepted.
 pub fn set_listening(fd: BorrowedFd<'_>, backlog: i32) -> io::Result<()> {
-    // SAFETY: listen takes a live descriptor and an integer.
-    checked(unsafe { listen(fd.as_raw_fd(), backlog) })
+    checked(numbers::listen(fd.as_raw_fd(), backlog))
 }
 
 /// Connect, waiting no longer than TIMEOUT for a stream.

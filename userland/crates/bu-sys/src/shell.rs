@@ -5,7 +5,7 @@
 //! compiler cannot check. The documentation of each one states it.
 #[cfg(not(target_os = "breenix"))]
 use super::os;
-use super::{flag_word, FlagWord, Signal, SignalSet};
+use super::{flag_word, numbers, FlagWord, Signal, SignalSet};
 use std::{
     ffi::{c_char, CStr, CString},
     io,
@@ -355,23 +355,13 @@ pub fn wait(pid: i32, hang: bool, changes: bool) -> io::Result<Option<(i32, Exit
 
 /// The process group of the caller.
 pub fn own_group() -> i32 {
-    extern "C" {
-        fn getpgrp() -> i32;
-    }
-    // SAFETY: getpgrp(2) only returns an integer and cannot fail. Std does
-    // not report process groups.
-    unsafe { getpgrp() }
+    numbers::getpgrp()
 }
 
 /// Move a process, or the caller if `pid` is 0, into a group. The group 0
 /// stands for a new one that the process leads.
 pub fn set_group(pid: i32, group: i32) -> io::Result<()> {
-    extern "C" {
-        fn setpgid(pid: i32, group: i32) -> i32;
-    }
-    // SAFETY: setpgid(2) takes two integers and checks both. Std sets a group
-    // only for a program that it spawns.
-    check(unsafe { setpgid(pid, group) }).map(|_| ())
+    check(numbers::setpgid(pid, group)).map(|_| ())
 }
 
 /// The session of a process, or of the caller if `pid` is 0.
@@ -381,48 +371,27 @@ pub fn session_of(pid: i32) -> io::Result<i32> {
         .map(|sid| sid.raw() as i32)
         .map_err(|libbreenix::error::Error::Os(errno)| io::Error::from_raw_os_error(errno as i32));
     #[cfg(not(target_os = "breenix"))]
-    {
-        extern "C" {
-            fn getsid(pid: i32) -> i32;
-        }
-        // SAFETY: getsid(2) takes one integer and checks it. Std does not
-        // report sessions.
-        check(unsafe { getsid(pid) })
-    }
+    check(numbers::getsid(pid))
 }
 
 /// The foreground group of a terminal, or -1 if `fd` is not our terminal.
 pub fn foreground_group(fd: i32) -> i32 {
-    extern "C" {
-        fn tcgetpgrp(fd: i32) -> i32;
-    }
     // On FreeBSD a pipe answers too, with 0, so ask first whether the
     // descriptor is a terminal.
     #[cfg(target_os = "freebsd")]
     {
-        extern "C" {
-            fn isatty(fd: i32) -> i32;
-        }
-        // SAFETY: isatty(3) takes one integer and checks it. Std asks only
-        // about an open descriptor, and this one may be closed.
-        if unsafe { isatty(fd) } == 0 {
+        // Std asks only about an open descriptor, and this one may be closed.
+        if numbers::isatty(fd) == 0 {
             return -1;
         }
     }
-    // SAFETY: tcgetpgrp(3) takes one integer and checks it. Std has no job
-    // control.
-    unsafe { tcgetpgrp(fd) }
+    numbers::tcgetpgrp(fd)
 }
 
 /// Put a group in the foreground. A caller in the background stops, unless it
 /// blocks or ignores SIGTTOU.
 pub(crate) fn set_foreground_group(fd: i32, group: i32) -> io::Result<()> {
-    extern "C" {
-        fn tcsetpgrp(fd: i32, group: i32) -> i32;
-    }
-    // SAFETY: tcsetpgrp(3) takes two integers and checks both. Std has no
-    // job control.
-    check(unsafe { tcsetpgrp(fd, group) }).map(|_| ())
+    check(numbers::tcsetpgrp(fd, group)).map(|_| ())
 }
 
 /// Put a group in the foreground, also from the background.
@@ -526,13 +495,9 @@ pub fn access(fd: i32) -> io::Result<(bool, bool)> {
 
 /// Return unread bytes to a seekable file. A pipe or terminal fails.
 pub fn seek_back(fd: i32, count: usize) -> io::Result<()> {
-    extern "C" {
-        fn lseek(fd: i32, offset: i64, from: i32) -> i64;
-    }
     const SEEK_CUR: i32 = 1;
-    // SAFETY: lseek(2) takes three integers and checks them. Std seeks only in
-    // a File it owns.
-    if unsafe { lseek(fd, -(count as i64), SEEK_CUR) } < 0 {
+    // Std seeks only in a File it owns.
+    if numbers::lseek(fd, -(count as i64), SEEK_CUR) < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())

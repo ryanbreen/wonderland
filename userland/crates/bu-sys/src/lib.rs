@@ -89,6 +89,7 @@ pub mod power;
 #[cfg(target_os = "linux")]
 pub use memfile::memory_file;
 mod mode;
+mod numbers;
 mod os;
 mod tcp;
 mod types;
@@ -272,12 +273,8 @@ fn lock_descriptor(fd: i32, operation: i32) -> io::Result<()> {
     }
     #[cfg(not(target_os = "breenix"))]
     {
-        extern "C" {
-            fn flock(fd: i32, operation: i32) -> i32;
-        }
-        // SAFETY: flock(2) takes two integers and checks both. Std locks only
-        // a File it owns.
-        if unsafe { flock(fd, operation) } < 0 {
+        // Std locks only a File it owns.
+        if numbers::flock(fd, operation) < 0 {
             return Err(io::Error::last_os_error());
         }
     }
@@ -301,30 +298,17 @@ pub fn reboot_probe() -> i64 {
     unsafe { raw::syscall4(nr::REBOOT, 0, 0, 0, 0) as i64 }
 }
 
-extern "C" {
-    fn getuid() -> u32;
-    fn geteuid() -> u32;
-    fn getgid() -> u32;
-    fn getegid() -> u32;
-}
-
-/// The real and the effective user ID.
+/// The real and the effective user ID, which std does not report.
 pub fn user_ids() -> (u32, u32) {
-    // SAFETY: getuid(2) and geteuid(2) only return an integer and cannot
-    // fail. Std does not report the caller's IDs.
-    unsafe { (getuid(), geteuid()) }
+    (numbers::getuid(), numbers::geteuid())
 }
 
 pub fn real_gid() -> u32 {
-    // SAFETY: the call only returns an integer and cannot fail. Std does
-    // not report the caller's IDs.
-    unsafe { getgid() }
+    numbers::getgid()
 }
 
 pub fn effective_gid() -> u32 {
-    // SAFETY: the call only returns an integer and cannot fail. Std does
-    // not report the caller's IDs.
-    unsafe { getegid() }
+    numbers::getegid()
 }
 
 /// The fcntl(2) commands that exchange one flag word.

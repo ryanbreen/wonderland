@@ -77,11 +77,7 @@ fn query_lock<L>(fd: BorrowedFd<'_>, command: i32, lock: &mut L) -> io::Result<(
 /// pointer, and both LP64 ABIs pass the union in one integer register.
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn queue(pid: i32, signal: i32, value: i32) -> io::Result<()> {
-    extern "C" {
-        fn sigqueue(pid: i32, signal: i32, value: usize) -> i32;
-    }
-    // SAFETY: sigqueue(3) takes integers only. Std has no queued signals.
-    if unsafe { sigqueue(pid, signal, value as u32 as usize) } < 0 {
+    if crate::numbers::sigqueue(pid, signal, value as u32 as usize) < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())

@@ -167,36 +167,45 @@ pub fn close_from(lowest: u32) -> io::Result<()> {
 /// The virtual console requests of ioctl_vt(2) that vlock makes. Only Breenix
 /// and Linux have virtual consoles; elsewhere each reports `Unsupported`.
 pub mod console {
-    use super::imp;
-    use std::{fs::File, io, os::fd::AsRawFd};
+    use crate::console;
+    use std::{fs::File, io};
 
     /// The highest console number vlock works with.
     pub const LAST: u8 = 8;
 
+    /// Elsewhere no descriptor is asked.
+    fn supported() -> io::Result<()> {
+        if cfg!(any(target_os = "breenix", target_os = "linux")) {
+            return Ok(());
+        }
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// The active console, and the bit mask of consoles in use (VT_GETSTATE).
     pub fn state(fd: &File) -> io::Result<(u8, u16)> {
-        let mut state = [0u16; 3];
-        imp::vt_request(fd.as_raw_fd(), 0x5603, state.as_mut_ptr() as usize)?;
-        Ok((state[0] as u8, state[2]))
+        supported()?;
+        console::state(fd).map(|state| (state.active as u8, state.mask))
     }
     /// The first console nobody has open (VT_OPENQRY).
     pub fn free(fd: &File) -> io::Result<Option<u8>> {
-        let mut n = -1i32;
-        imp::vt_request(fd.as_raw_fd(), 0x5600, (&raw mut n) as usize)?;
+        supported()?;
+        let n = console::free(fd)?;
         Ok(u8::try_from(n).ok().filter(|n| (1..=LAST).contains(n)))
     }
     /// Show console `n` and wait until it is shown (VT_ACTIVATE, VT_WAITACTIVE).
     pub fn switch(fd: &File, n: u8) -> io::Result<()> {
-        imp::vt_request(fd.as_raw_fd(), 0x5606, n.into())?;
-        imp::vt_request(fd.as_raw_fd(), 0x5607, n.into())
+        supported()?;
+        console::activate(fd, n.into())?;
+        console::wait_active(fd, n.into())
     }
     /// Turn console switching off, or on again (VT_LOCKSWITCH, VT_UNLOCKSWITCH).
     pub fn lock_switch(fd: &File, lock: bool) -> io::Result<()> {
-        imp::vt_request(fd.as_raw_fd(), if lock { 0x560b } else { 0x560c }, 0)
+        supported()?;
+        console::lock_switch(fd, lock)
     }
     /// Free console `n` (VT_DISALLOCATE).
     pub fn release(fd: &File, n: u8) -> io::Result<()> {
-        imp::vt_request(fd.as_raw_fd(), 0x5608, n.into())
+        supported()?;
+        console::release(fd, n.into())
     }
 }
 
@@ -275,19 +284,12 @@ mod imp {
     pub fn close_from(lowest: u32) -> io::Result<()> {
         libbreenix::io::close_range(lowest, u32::MAX).map_err(os)
     }
-    pub fn vt_request(raw: i32, op: u64, arg: usize) -> io::Result<()> {
-        use libbreenix::syscall::{nr, raw::syscall3};
-        // SAFETY: the console module passes only ioctl_vt(2) requests whose
-        // argument is a value or a buffer of the request's exact size, live
-        // until the call returns.
-        let rc = unsafe { syscall3(nr::IOCTL, raw as u64, op, arg as u64) };
-        Error::from_syscall(rc as i64).map(drop).map_err(os)
-    }
 }
 
 #[cfg(not(target_os = "breenix"))]
 mod imp {
     use super::Ready;
+    use crate::numbers;
     use std::{io, os::fd::AsRawFd, time::Duration};
 
     // The request and count types match the other declarations in this crate.
@@ -300,27 +302,14 @@ mod imp {
     #[cfg(not(target_os = "linux"))]
     type Count = u32;
     extern "C" {
-        fn getuid() -> u32;
         fn getgroups(size: i32, list: *mut u32) -> i32;
-        fn setuid(uid: u32) -> i32;
         fn ioctl(fd: i32, request: Request, ...) -> i32;
-        fn tcgetpgrp(fd: i32) -> i32;
-        fn tcsetpgrp(fd: i32, group: i32) -> i32;
         fn poll(fds: *mut PollFd, count: Count, timeout: i32) -> i32;
     }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     extern "C" {
-        fn setresuid(r: u32, e: u32, s: u32) -> i32;
-        fn setresgid(r: u32, e: u32, s: u32) -> i32;
         fn getresuid(r: *mut u32, e: *mut u32, s: *mut u32) -> i32;
         fn getresgid(r: *mut u32, e: *mut u32, s: *mut u32) -> i32;
-    }
-    #[cfg(target_os = "macos")]
-    extern "C" {
-        fn geteuid() -> u32;
-        fn getgid() -> u32;
-        fn getegid() -> u32;
-        fn setgid(gid: u32) -> i32;
     }
 
     /// struct pollfd from poll(2), one layout on the hosts this file builds for.
@@ -348,8 +337,7 @@ mod imp {
     }
 
     pub fn real_uid() -> u32 {
-        // SAFETY: getuid(2) takes no arguments and cannot fail.
-        unsafe { getuid() }
+        numbers::getuid()
     }
     pub fn groups() -> Vec<u32> {
         let mut list = vec![0u32; 1024];
@@ -380,10 +368,8 @@ mod imp {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     pub fn set_ids(uid: u32, gid: u32, list: &[u32]) -> io::Result<()> {
         set_groups(list)?;
-        // SAFETY: setresgid(2) takes three IDs by value.
-        checked(unsafe { setresgid(gid, gid, gid) })?;
-        // SAFETY: setresuid(2) takes three IDs by value.
-        checked(unsafe { setresuid(uid, uid, uid) }).map(drop)
+        checked(numbers::setresgid(gid, gid, gid))?;
+        checked(numbers::setresuid(uid, uid, uid)).map(drop)
     }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     pub fn ids_are(uid: u32, gid: u32) -> bool {
@@ -410,21 +396,19 @@ mod imp {
         } else {
             set_groups(list)?;
         }
-        // SAFETY: setgid(2) takes one ID by value.
-        checked(unsafe { setgid(gid) })?;
-        // SAFETY: setuid(2) takes one ID by value.
-        checked(unsafe { setuid(uid) }).map(drop)
+        checked(numbers::setgid(gid))?;
+        checked(numbers::setuid(uid)).map(drop)
     }
     #[cfg(target_os = "macos")]
     pub fn ids_are(uid: u32, gid: u32) -> bool {
-        // SAFETY: these four calls take no arguments and cannot fail.
-        unsafe { [getuid(), geteuid()] == [uid; 2] && [getgid(), getegid()] == [gid; 2] }
+        [numbers::getuid(), numbers::geteuid()] == [uid; 2]
+            && [numbers::getgid(), numbers::getegid()] == [gid; 2]
     }
 
     pub fn regain_root() -> bool {
-        // SAFETY: setuid(2) takes one ID by value. It succeeds only when the
-        // process may still become root, which is the failure being checked.
-        unsafe { setuid(0) == 0 }
+        // It succeeds only when the process may still become root, which is the
+        // failure being checked.
+        numbers::setuid(0) == 0
     }
 
     pub fn set_controlling_terminal(fd: i32) -> io::Result<()> {
@@ -433,21 +417,15 @@ mod imp {
         checked(unsafe { ioctl(fd, TIOCSCTTY, 0i32) }).map(drop)
     }
     pub fn foreground_group(fd: i32) -> io::Result<i32> {
-        // SAFETY: tcgetpgrp(3) takes a descriptor by value.
-        checked(unsafe { tcgetpgrp(fd) })
+        checked(numbers::tcgetpgrp(fd))
     }
     pub fn set_foreground_group(fd: i32, group: i32) -> io::Result<()> {
-        // SAFETY: tcsetpgrp(3) takes a descriptor and a group by value.
-        checked(unsafe { tcsetpgrp(fd, group) }).map(drop)
+        checked(numbers::tcsetpgrp(fd, group)).map(drop)
     }
 
     #[cfg(target_os = "linux")]
     pub fn hang_up() -> io::Result<()> {
-        extern "C" {
-            fn vhangup() -> i32;
-        }
-        // SAFETY: vhangup(2) takes no arguments.
-        checked(unsafe { vhangup() }).map(drop)
+        checked(numbers::vhangup()).map(drop)
     }
     #[cfg(not(target_os = "linux"))]
     pub fn hang_up() -> io::Result<()> {
@@ -532,17 +510,5 @@ mod imp {
             unsafe { close(fd) };
         }
         Ok(())
-    }
-
-    #[cfg(target_os = "linux")]
-    pub fn vt_request(fd: i32, op: Request, arg: usize) -> io::Result<()> {
-        // SAFETY: the console module passes only ioctl_vt(2) requests whose
-        // argument is a value or a buffer of the request's exact size, live
-        // until the call returns.
-        checked(unsafe { ioctl(fd, op, arg) }).map(drop)
-    }
-    #[cfg(not(target_os = "linux"))]
-    pub fn vt_request(_: i32, _: Request, _: usize) -> io::Result<()> {
-        Err(io::ErrorKind::Unsupported.into())
     }
 }

@@ -4,13 +4,13 @@
 //!
 //! The constants are the rust-lang libc crate's `PR_*`, `SECCOMP_*`, and
 //! `SYS_*` bindings. A host without a call answers ENOSYS.
-use crate::calls::{call, number, shared};
+use crate::calls::{call, descriptor, number, shared};
 use std::{
     ffi::{CStr, CString, OsStr, OsString},
     fs::File,
     io,
     os::{
-        fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+        fd::{AsRawFd, BorrowedFd, OwnedFd},
         unix::{ffi::OsStrExt, process::CommandExt},
     },
     process::Command,
@@ -425,11 +425,9 @@ impl Ruleset {
         // struct landlock_ruleset_attr, whose first field is
         // handled_access_fs. The size says where the caller's fields end.
         let args = [&handled as *const u64 as usize, 8, 0, 0, 0, 0];
-        // SAFETY: the call reads the live 8-byte record.
-        let fd = unsafe { call(shared::LANDLOCK_CREATE_RULESET, args) }?;
-        // SAFETY: the call returned this new descriptor, so nothing else owns
-        // it.
-        Ok(Self(unsafe { OwnedFd::from_raw_fd(fd as i32) }))
+        // SAFETY: the call reads the live 8-byte record, and returns a new
+        // descriptor.
+        unsafe { descriptor(call(shared::LANDLOCK_CREATE_RULESET, args)) }.map(Self)
     }
 
     /// Allow these accesses beneath an open directory, or on an open file:

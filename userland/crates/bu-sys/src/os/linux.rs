@@ -411,12 +411,8 @@ pub fn prepare_case_child(command: &mut Command, caps: &[(Resource, u64)]) {
 /// Apply fallocate(2) flags to an open file range.
 pub fn fallocate(file: &std::fs::File, mode: u32, start: u64, len: u64) -> io::Result<()> {
     use std::os::fd::AsRawFd;
-    extern "C" {
-        fn fallocate(fd: i32, mode: i32, offset: i64, len: i64) -> i32;
-    }
-    // SAFETY: std lacks range allocation flags. The call takes only
-    // scalar arguments and a live file descriptor.
-    if unsafe { fallocate(file.as_raw_fd(), mode as i32, start as i64, len as i64) } == 0 {
+    let fd = file.as_raw_fd();
+    if crate::numbers::fallocate(fd, mode as i32, start as i64, len as i64) == 0 {
         Ok(())
     } else {
         Err(io::Error::last_os_error())

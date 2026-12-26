@@ -21,7 +21,6 @@ extern "C" {
     fn link(old: *const c_char, new: *const c_char) -> i32;
     fn rename(old: *const c_char, new: *const c_char) -> i32;
     fn unlink(path: *const c_char) -> i32;
-    fn raise(sig: i32) -> i32;
 }
 
 const IDLE: i32 = 0;
@@ -126,9 +125,8 @@ extern "C" fn terminate(sig: i32) {
         }
     }
     let _ = set_disposition(sig, SIG_DFL);
-    // SAFETY: raise(3) takes one integer and is async-signal-safe. Std
-    // cannot send a signal.
-    unsafe { raise(sig) };
+    // raise(3) is async-signal-safe.
+    crate::numbers::raise(sig);
     // The signal is normally masked until this handler returns.
 }
 

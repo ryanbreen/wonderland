@@ -24,12 +24,7 @@ const ENOSYS: i32 = 78;
 /// 0xffffffff only reads the current persona.
 #[cfg(target_os = "linux")]
 pub fn personality(persona: u32) -> io::Result<u32> {
-    extern "C" {
-        fn personality(persona: std::ffi::c_ulong) -> i32;
-    }
-    // SAFETY: the call takes an integer by value and touches no memory of
-    // ours. Std has no wrapper for it.
-    let previous = unsafe { personality(persona.into()) };
+    let previous = crate::numbers::personality(persona.into());
     if previous < 0 {
         return Err(io::Error::last_os_error());
     }

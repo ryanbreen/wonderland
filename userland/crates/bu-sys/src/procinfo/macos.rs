@@ -244,7 +244,6 @@ extern "C" {
         new: *const u8,
         size: usize,
     ) -> i32;
-    fn getsid(pid: i32) -> i32;
     fn mach_timebase_info(info: *mut [u32; 2]) -> i32;
     fn mach_host_self() -> u32;
     static mach_task_self_: u32;
@@ -452,8 +451,7 @@ pub fn task(pid: u32) -> io::Result<Task> {
         _ if task.as_ref().is_some_and(|t| t.numrunning > 0) => b'R',
         _ => b'S',
     };
-    // SAFETY: getsid(2) takes a PID and returns an integer.
-    let sid = unsafe { getsid(pid as i32) };
+    let sid = crate::numbers::getsid(pid as i32);
     Ok(Task {
         pid: bsd.pid,
         ppid: bsd.ppid,

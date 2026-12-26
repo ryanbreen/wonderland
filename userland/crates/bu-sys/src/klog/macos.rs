@@ -13,7 +13,7 @@ fn unsupported<T>() -> Result<T> {
     Err(ErrorKind::Unsupported.into())
 }
 
-pub fn syslog(_: u64, _: &mut [u8], _: usize) -> Result<usize> {
+pub fn syslog(_: i32, _: &mut [u8], _: usize) -> Result<usize> {
     unsupported()
 }
 

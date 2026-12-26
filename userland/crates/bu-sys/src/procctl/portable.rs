@@ -148,10 +148,6 @@ mod probe {
         time::Duration,
     };
 
-    extern "C" {
-        fn kill(pid: i32, signal: i32) -> i32;
-    }
-
     use crate::errno::ESRCH;
     // errno(2) on macOS and FreeBSD (the libc crate): ENOSYS is 78.
     const ENOSYS: i32 = 78;
@@ -179,9 +175,7 @@ mod probe {
     /// kill(2) with signal 0: ESRCH means no such process, and EPERM means
     /// one the caller may not signal, which still exists.
     fn exists(pid: i32) -> Result<bool> {
-        // SAFETY: signal 0 checks the PID without sending anything. Std
-        // has no kill(2).
-        match checked(unsafe { kill(pid, 0) }.into()) {
+        match checked(crate::numbers::kill(pid, 0).into()) {
             Ok(_) => Ok(true),
             Err(e) if e.raw_os_error() == Some(ESRCH) => Ok(false),
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Ok(true),

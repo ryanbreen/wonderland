@@ -5,11 +5,11 @@
 //! The flags and requests are the rust-lang libc crate's `CLONE_NEW*` and
 //! `NS_GET_*` constants. A host without these calls answers ENOSYS, or
 //! ENOTTY for a request.
-use crate::calls::{call, ioctl, number, shared};
+use crate::calls::{call, descriptor, ioctl, number, shared};
 use std::{
     fs::File,
     io::{self, Read, Write},
-    os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
+    os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
 };
 
 pub const NEWTIME: u32 = 0x0000_0080;
@@ -35,15 +35,6 @@ pub fn setns(file: BorrowedFd<'_>, flags: u32) -> io::Result<()> {
     // SAFETY: the call takes a live descriptor and a flag word, no pointer.
     // Std has no namespace calls.
     unsafe { call(number::SETNS, [file.as_raw_fd() as usize, flags as usize, 0, 0, 0, 0]) }.map(drop)
-}
-
-/// Own the descriptor a call returned.
-///
-/// # Safety
-/// `result` must come from a call that has just made a new descriptor.
-unsafe fn descriptor(result: io::Result<usize>) -> io::Result<OwnedFd> {
-    // SAFETY: the descriptor is new, so nothing else owns it.
-    result.map(|fd| unsafe { OwnedFd::from_raw_fd(fd as i32) })
 }
 
 /// A descriptor for a process, closed on exec: pidfd_open(2).

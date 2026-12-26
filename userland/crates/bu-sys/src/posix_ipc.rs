@@ -36,8 +36,7 @@ pub fn remove(kind: Named, name: &[u8]) -> io::Result<()> {
 
 /// mq_open(2) with a mode, and mq_unlink(2) without one.
 fn queue(name: &[u8], mode: Option<u32>) -> io::Result<()> {
-    use crate::calls::{call, number};
-    use std::os::fd::{FromRawFd, OwnedFd};
+    use crate::calls::{call, descriptor, number};
     // mq_open(3): a name starts with a slash, which the system calls leave out.
     let name = name.strip_prefix(b"/").ok_or(io::ErrorKind::InvalidInput)?;
     let name = CString::new(name)?;
@@ -48,12 +47,9 @@ fn queue(name: &[u8], mode: Option<u32>) -> io::Result<()> {
     };
     // O_RDWR, O_CREAT, and O_CLOEXEC (open(2)).
     let flags = 0o2 | 0o100 | 0o2000000;
-    // SAFETY: the call reads the terminated name, which lives through it. The
-    // null attributes stand for the defaults.
-    let queue = unsafe { call(number::MQ_OPEN, [address, flags, mode as usize, 0, 0, 0]) }?;
-    // SAFETY: the new descriptor is owned here alone, and closed at once.
-    drop(unsafe { OwnedFd::from_raw_fd(queue as i32) });
-    Ok(())
+    // SAFETY: the call reads the terminated name, which lives through it, and
+    // returns a new descriptor. The null attributes stand for the defaults.
+    unsafe { descriptor(call(number::MQ_OPEN, [address, flags, mode as usize, 0, 0, 0])) }.map(drop)
 }
 
 #[cfg(any(target_os = "linux", target_os = "breenix"))]

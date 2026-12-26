@@ -69,7 +69,6 @@ extern "C" {
         attrs: *const Attributes,
         size: *const Size,
     ) -> i32;
-    fn setsid() -> i32;
 }
 
 pub fn terminal_attributes(fd: BorrowedFd<'_>) -> io::Result<Termios> {
@@ -141,9 +140,7 @@ pub fn terminal_pair() -> io::Result<(File, File)> {
 }
 
 pub fn start_session() -> io::Result<u64> {
-    // SAFETY: setsid(2) only returns an integer. Std cannot start a session
-    // in the running process.
-    let id = unsafe { setsid() };
+    let id = crate::numbers::setsid();
     checked(id)?;
     Ok(id as u64)
 }

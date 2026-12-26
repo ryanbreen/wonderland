@@ -127,12 +127,7 @@ mod backend {
     }
 
     pub fn discard_input(fd: BorrowedFd<'_>) -> io::Result<()> {
-        extern "C" {
-            fn tcflush(fd: i32, selector: i32) -> i32;
-        }
-        // SAFETY: tcflush(3) takes the number of a live descriptor and a
-        // selector. Std cannot discard terminal input.
-        checked(unsafe { tcflush(fd.as_raw_fd(), abi::TCIFLUSH) })
+        checked(crate::numbers::tcflush(fd.as_raw_fd(), abi::TCIFLUSH))
     }
 
     /// A buffered stdin read could hide the next keystroke from poll.

@@ -21,7 +21,6 @@ extern "C" {
     fn action(n: i32, new: *const Action, old: *mut Action) -> i32;
     fn sigpending(set: *mut u32) -> i32;
     fn sigwait(set: *const u32, signal: *mut i32) -> i32;
-    fn kqueue() -> i32;
     fn kevent(
         fd: i32,
         changes: *const Event,
@@ -135,8 +134,7 @@ pub fn sigaction(n: i32, new: Option<&Sigaction>, old: Option<&mut Sigaction>) -
 struct Queue(OwnedFd);
 impl Queue {
     fn watch(set: u32) -> io::Result<Self> {
-        // SAFETY: kqueue(2) takes no arguments. Std has no event queues.
-        let fd = unsafe { kqueue() };
+        let fd = crate::numbers::kqueue();
         checked(fd)?;
         // SAFETY: the call succeeded, so fd is a new descriptor with no other
         // owner. Std takes ownership of a number only through this call.
