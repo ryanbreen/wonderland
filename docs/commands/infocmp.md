@@ -4,7 +4,7 @@
 
 Inspect compiled terminal descriptions.
 
-Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in 9 of its [10 test cases](../../userland/infocmp/suite).
+Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [10 test cases](../../userland/infocmp/suite).
 
 ## Usage
 
