@@ -1,38 +1,81 @@
-//! Scan in runs of adjacent unknown blocks. Only images that nobody uses may be modified.
+//! badblocks(8): find the blocks of a disk or an image that do not keep their data.
 #![forbid(unsafe_code)]
-use bu_opt::{Arg, Spec};
-use bu_sys::{Signal, SignalSet};
+mod disk;
+mod scan;
+
+use bu_opt::Spec;
+use disk::Disk;
+use scan::{Pattern, Scan, Step};
 use std::{
     collections::BTreeSet,
     ffi::{OsStr, OsString},
-    fs::{self, File},
+    fmt::Display,
+    fs::{self, File, OpenOptions},
     io::{self, Error, Read, Result, Seek, SeekFrom, Write},
     os::unix::{
         ffi::OsStrExt,
-        fs::{FileExt, FileTypeExt, MetadataExt},
+        fs::{FileTypeExt, MetadataExt},
     },
     path::Path,
     process::ExitCode,
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
-const HELP: &str = "Usage: badblocks [OPTIONS] FILE [LAST [FIRST]]
-Read blocks numbered from zero. The two endpoints are included.
-  -b BYTES  block size (1024)       -c COUNT   batch size (64)
-  -s        progress                 -v         error totals
-  -i LIST   skip listed blocks       -o LIST    save new bad block numbers
-  -e LIMIT  stop after LIMIT errors  -p PASSES  consecutive clean scans
-  -t VALUE  verify a pattern         -S SEED    seed random patterns
-  -n        write, verify, and restore the blocks
-  -w        DESTROY selected image data with test patterns
-Use -t random only with -n or -w. Back up images before write tests.";
+const HELP: &str = "Usage: badblocks [OPTIONS] DEVICE [LAST [FIRST]]
+Test the blocks of a device or an image, and print the numbers of those that fail.
+Blocks count from zero, and the test includes both FIRST and LAST.
+  -n          write to each block, compare, and put back what was there
+  -w          ERASE the blocks: write patterns to all of them, then compare
+  -t VALUE    the pattern to look for or to write, or random
+  -b BYTES    size of a block (1024)
+  -c COUNT    how many blocks to test at once (64)
+  -i LIST     leave out the blocks that this file lists
+  -o LIST     write the numbers to this file
+  -e COUNT    end a pass after this many bad blocks
+  -p COUNT    test until this many passes in a row find nothing new
+  -d PERCENT  after each read, wait for this share of the time that it took
+  -S SEED     where random data begins
+  -s          show the progress
+  -v          say what is tested, and count the errors
+  -B          read and write through the page cache
+  -f          write to a device although it is mounted or in use
+  -X          for a program that holds the device as standard input";
+
+const USAGE: &str = "\
+Usage: badblocks [-b block_size] [-i input_file] [-o output_file] [-svwnfBX]
+       [-c blocks_at_once] [-d delay_factor_between_reads] [-e max_bad_blocks]
+       [-p num_passes] [-t test_pattern [-t test_pattern [...]]]
+       device [last_block [first_block]]";
+
+const OPTIONS: &[Spec] = &[
+    Spec::short_only("s", 's'),
+    Spec::short_only("v", 'v'),
+    Spec::short_only("n", 'n'),
+    Spec::short_only("w", 'w'),
+    Spec::short_only("f", 'f'),
+    Spec::short_only("B", 'B'),
+    Spec::short_only("X", 'X'),
+    Spec::short_value("b", 'b'),
+    Spec::short_value("c", 'c'),
+    Spec::short_value("d", 'd'),
+    Spec::short_value("e", 'e'),
+    Spec::short_value("i", 'i'),
+    Spec::short_value("o", 'o'),
+    Spec::short_value("p", 'p'),
+    Spec::short_value("S", 'S'),
+    Spec::short_value("t", 't'),
+];
+
+/// The largest block that Debian's takes as well.
+const LARGEST: u32 = 16 << 20;
+const MOST_BAD: u32 = (1 << 30) - 1;
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     match run(&argv.skip(1).collect::<Vec<_>>(), &mut bu_sys::stdout()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            if !e.get_ref().is_some_and(|r| r.is::<InUse>()) {
+            if !e.get_ref().is_some_and(|r| r.is::<Reported>()) {
                 let _ = writeln!(io::stderr(), "badblocks: {}", bu_diag::file_error(&e));
             }
             ExitCode::FAILURE
@@ -40,230 +83,100 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
-/// The disk is in use, which has been reported.
+/// The disk is in use, or the arguments are wrong, and the user has been told.
 #[derive(Debug)]
-struct InUse;
-impl std::fmt::Display for InUse {
+struct Reported;
+impl Display for Reported {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the disk is in use")
+        f.write_str("the reason has been given")
     }
 }
-impl std::error::Error for InUse {}
+impl std::error::Error for Reported {}
 
-fn number(b: &[u8]) -> Result<u64> {
-    let s = std::str::from_utf8(b).map_err(|_| Error::other("invalid number"))?;
-    let parsed = match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
-        Some(hex) => u64::from_str_radix(hex, 16),
-        None => s.parse(),
+/// A number of 32 bits in the notation of C: decimal, octal after 0, and hexadecimal
+/// after 0x.
+fn number(what: &str, arg: &OsStr) -> Result<u32> {
+    let text = arg.to_string_lossy();
+    let invalid = || Error::other(format!("invalid {what} - {text}"));
+    let digits = text.trim_start();
+    let digits = digits.strip_prefix('+').unwrap_or(digits);
+    let hex = digits
+        .strip_prefix("0x")
+        .or_else(|| digits.strip_prefix("0X"));
+    let (digits, radix) = match hex {
+        Some(hex) => (hex, 16),
+        None if digits.len() > 1 && digits.starts_with('0') => (&digits[1..], 8),
+        None => (digits, 10),
     };
-    parsed.map_err(|_| Error::other("invalid number"))
+    // A sign has no place here, although from_str_radix would take one.
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return Err(invalid());
+    }
+    u32::from_str_radix(digits, radix)
+        .map_err(|_| Error::other(format!("{what} too large - {text}")))
 }
 
-#[derive(Clone, Copy)]
-enum Pattern {
-    Read,
-    Number(u64),
-    Random,
-}
-
-impl Pattern {
-    fn fill(self, buf: &mut [u8], seed: &mut u64) {
-        match self {
-            Self::Read => (),
-            Self::Number(n) => {
-                let bytes = n.to_be_bytes();
-                let value = &bytes[(n.leading_zeros() as usize / 8).min(7)..];
-                for chunk in buf.chunks_mut(value.len()) {
-                    chunk.copy_from_slice(&value[..chunk.len()]);
-                }
-            }
-            Self::Random => {
-                // Reproducible test data. Each step yields eight more bytes.
-                for chunk in buf.chunks_mut(8) {
-                    *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
-                    chunk.copy_from_slice(&seed.to_le_bytes()[..chunk.len()]);
-                }
-            }
-        }
+/// Name the file that a failure is about.
+fn opening(path: &OsStr) -> impl Fn(Error) -> Error + '_ {
+    let doing = "while trying to open";
+    move |e| {
+        let text = bu_diag::file_error(&e);
+        Error::other(format!("{text} {doing} {}", path.to_string_lossy()))
     }
 }
 
-#[derive(PartialEq)]
-enum Mode {
-    Read,
-    Restore,
-    Erase,
-}
-
-struct Scan {
-    disk: File,
-    mode: Mode,
-    size: usize,
-    first: u64,
-    last: u64,
-    seed: u64,
-    known: BTreeSet<u64>,
-    limit: usize,
-    counts: [usize; 3],
-}
-
-impl Scan {
-    fn pass(
-        &mut self,
-        pattern: Pattern,
-        batch: usize,
-        out: &mut dyn Write,
-        progress: bool,
-    ) -> Result<bool> {
-        let started = Instant::now();
-        let mut update = 0;
-        let mut data = vec![0; batch * self.size];
-        let mut expected = vec![0; data.len()];
-        let mut original = vec![
-            0;
-            if self.mode == Mode::Restore {
-                data.len()
-            } else {
-                0
-            }
-        ];
-        let mut start = self.first;
-        while start <= self.last {
-            let elapsed = started.elapsed().as_secs();
-            if progress && elapsed >= update {
-                let pct = (start - self.first) as f64 * 100.0 / (self.last - self.first + 1) as f64;
-                let [r, w, c] = self.counts;
-                let line = format!(
-                    "{pct:6.2}% done, {}:{:02} elapsed. ({r}/{w}/{c} errors)",
-                    elapsed / 60,
-                    elapsed % 60
-                );
-                write!(bu_sys::messages(), "{line}{}", "\x08".repeat(line.len()))?;
-                update = elapsed + 1;
-            }
-            if self.known.contains(&start) {
-                start += 1;
-                continue;
-            }
-            let end = (start + batch as u64).min(self.last + 1);
-            let end = self.known.range(start..end).next().copied().unwrap_or(end);
-            let offset = start * self.size as u64;
-            let len = (end - start) as usize * self.size;
-            let buf = &mut data[..len];
-            let want = &mut expected[..len];
-            for block in want.chunks_exact_mut(self.size) {
-                pattern.fill(block, &mut self.seed);
-            }
-            let mut errors = vec![None; (end - start) as usize];
-            if self.mode == Mode::Read {
-                self.verify(offset, buf, want, pattern, &mut errors);
-            } else {
-                let mut signals = SignalSet::default();
-                for sig in [Signal::HUP, Signal::INT, Signal::TERM, Signal::QUIT] {
-                    signals.insert(sig);
-                }
-                let mut restore = None;
-                if self.mode == Mode::Restore {
-                    // Save every byte before the first write. A failed original
-                    // read is never followed by a write to the affected block.
-                    for (i, saved) in original[..len].chunks_exact_mut(self.size).enumerate() {
-                        if self
-                            .disk
-                            .read_exact_at(saved, offset + (i * self.size) as u64)
-                            .is_err()
-                        {
-                            errors[i] = Some(0);
-                        }
-                    }
-                    let saved_blocks = errors.iter().map(Option::is_none).collect::<Vec<_>>();
-                    restore = Some((signals.block()?, saved_blocks));
-                }
-                for (i, block) in want.chunks_exact(self.size).enumerate() {
-                    if errors[i].is_none()
-                        && self
-                            .disk
-                            .write_all_at(block, offset + (i * self.size) as u64)
-                            .is_err()
-                    {
-                        errors[i] = Some(1);
-                    }
-                }
-                // No early returns until restoration, even if a test write
-                // completed only partially, or flushing the test pattern failed.
-                let flushed = self.disk.sync_data();
-                self.verify(offset, buf, want, pattern, &mut errors);
-                if let Some((previous, saved_blocks)) = restore {
-                    let mut restored = Ok(());
-                    for (i, saved) in original[..len].chunks_exact(self.size).enumerate() {
-                        if saved_blocks[i] {
-                            restored = restored.and(
-                                self.disk
-                                    .write_all_at(saved, offset + (i * self.size) as u64),
-                            );
-                        }
-                    }
-                    let restored = restored.and(self.disk.sync_data());
-                    previous.restore()?;
-                    restored.map_err(|e| {
-                        Error::other(format!(
-                            "image restoration failed: {}",
-                            bu_diag::file_error(&e)
-                        ))
-                    })?;
-                }
-                flushed?;
-            }
-            for (i, error) in errors.into_iter().enumerate() {
-                if let Some(kind) = error {
-                    self.counts[kind] += 1;
-                    let bad = start + i as u64;
-                    self.known.insert(bad);
-                    writeln!(out, "{bad}")?;
-                    if self.limit != 0 && self.counts.iter().sum::<usize>() >= self.limit {
-                        return Ok(false);
-                    }
-                }
-            }
-            start = end;
-        }
-        Ok(true)
-    }
-
-    fn verify(
-        &self,
-        offset: u64,
-        data: &mut [u8],
-        want: &[u8],
-        pattern: Pattern,
-        errors: &mut [Option<usize>],
-    ) {
-        for (i, chunk) in data.chunks_exact_mut(self.size).enumerate() {
-            if errors[i].is_some() {
-                continue;
-            }
-            let pos = i * self.size;
-            if self.disk.read_exact_at(chunk, offset + pos as u64).is_err() {
-                errors[i] = Some(0);
-            } else if !matches!(pattern, Pattern::Read) && chunk != &want[pos..pos + self.size] {
-                errors[i] = Some(2);
-            }
-        }
-    }
-}
-
+/// Open the file for the list of bad blocks. It may be a terminal or another character
+/// device, but not a disk, and never what is tested.
 fn output(path: &OsStr, disk: &File) -> Result<File> {
-    let f = match fs::symlink_metadata(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => File::create_new(path)?,
-        Err(e) => return Err(e),
-        Ok(_) => bu_probe::image_file(Path::new(path), true)?,
+    let refuse = |meta: &fs::Metadata| match meta.file_type().is_block_device() {
+        true => Err(Error::other("the list of bad blocks cannot go to a disk")),
+        false => Ok(()),
     };
-    let a = f.metadata()?;
-    let b = disk.metadata()?;
-    if a.dev() == b.dev() && a.ino() == b.ino() {
-        return Err(Error::other("output aliases the image"));
+    if let Ok(meta) = fs::metadata(path) {
+        refuse(&meta)?;
     }
-    f.set_len(0)?;
-    Ok(f)
+    // It keeps what it holds until it is known not to be the image.
+    let mut options = OpenOptions::new();
+    let file = options
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(opening(path))?;
+    let (list, tested) = (file.metadata()?, disk.metadata()?);
+    refuse(&list)?;
+    if (list.dev(), list.ino()) == (tested.dev(), tested.ino()) {
+        return Err(Error::other(
+            "the list of bad blocks cannot go to the image that is tested",
+        ));
+    }
+    if list.is_file() {
+        file.set_len(0)?;
+    }
+    Ok(file)
+}
+
+/// The blocks that a list names, as an earlier run or dumpe2fs wrote them.
+fn listed(path: &OsStr) -> Result<BTreeSet<u64>> {
+    let mut text = Vec::new();
+    if path == "-" {
+        io::stdin().lock().read_to_end(&mut text)?;
+    } else {
+        File::open(path)
+            .and_then(|mut f| f.read_to_end(&mut text))
+            .map_err(opening(path))?;
+    }
+    let words = text
+        .split(u8::is_ascii_whitespace)
+        .filter(|word| !word.is_empty());
+    let number = |word: &[u8]| {
+        let digits = word.iter().all(u8::is_ascii_digit);
+        let word = std::str::from_utf8(word).ok().filter(|_| digits)?;
+        word.parse::<u32>().ok().map(u64::from)
+    };
+    words
+        .map(|word| number(word).ok_or_else(|| Error::other("input file - bad format")))
+        .collect()
 }
 
 /// The device that the program which runs this one keeps for itself, as e2fsck does.
@@ -275,206 +188,339 @@ fn held(path: &OsStr) -> Result<Option<File>> {
     Ok((device && named.file_type().is_block_device()).then_some(file))
 }
 
+/// Open the disk to write to it, together with the claim of another program on it.
+fn writable(path: &OsStr, internal: bool, force: bool) -> Result<(File, Option<File>)> {
+    let name = Path::new(path);
+    if internal {
+        if let Some(claim) = held(path)? {
+            // The other program shares its own open file, whose flags must not change.
+            let disk = bu_probe::image_shared(name)?;
+            if disk.metadata()?.rdev() != claim.metadata()?.rdev() {
+                return Err(Error::other("the device changed"));
+            }
+            return Ok((disk, Some(claim)));
+        }
+    }
+    if force {
+        if let Ok(Some(how)) = bu_probe::in_use(name) {
+            let mut line = path.as_bytes().to_vec();
+            line.extend(format!(" {}; badblocks forced anyway.\n", how.text()).into_bytes());
+            bu_sys::messages().write_all(&line)?;
+            return Ok((bu_probe::image_shared(name)?, None));
+        }
+    }
+    if bu_probe::refuse_in_use(None, name, "it's not safe to run badblocks!")? {
+        return Err(Error::other(Reported));
+    }
+    Ok((bu_probe::image(name, true)?, None))
+}
+
+/// How many bytes there are to test: none of what is neither a disk nor a file.
+fn length(path: &OsStr) -> Result<u64> {
+    let meta = fs::metadata(path)?;
+    if meta.file_type().is_block_device() {
+        return File::open(path)?.seek(SeekFrom::End(0));
+    }
+    Ok(if meta.is_file() { meta.len() } else { 0 })
+}
+
+/// The options and operands.
+struct Asked<'a> {
+    step: Step,
+    size: u32,
+    batch: u32,
+    limit: u32,
+    passes: u32,
+    delay: u32,
+    seed: Option<u32>,
+    patterns: Vec<Pattern>,
+    skip: Option<&'a OsStr>,
+    list: Option<&'a OsStr>,
+    verbose: bool,
+    progress: bool,
+    buffered: bool,
+    internal: bool,
+    force: bool,
+    operands: Vec<&'a OsStr>,
+}
+
+fn parse(args: &[OsString]) -> Result<Asked<'_>> {
+    let (parsed, end) = bu_opt::getopt_partial(OPTIONS, args);
+    let mut asked = Asked {
+        step: Step::Read,
+        size: 1024,
+        batch: 64,
+        limit: 0,
+        passes: 0,
+        delay: 0,
+        seed: None,
+        patterns: Vec::new(),
+        skip: None,
+        list: None,
+        verbose: false,
+        progress: false,
+        buffered: false,
+        internal: false,
+        force: false,
+        operands: parsed.operands,
+    };
+    for option in &parsed.options {
+        let arg = option.value.unwrap_or_default();
+        match option.name {
+            "n" | "w" => {
+                let step = if option.name == "n" {
+                    Step::Restore
+                } else {
+                    Step::Write
+                };
+                if asked.step != Step::Read && asked.step != step {
+                    return Err(Error::other(
+                        "The -n and -w options are mutually exclusive.\n",
+                    ));
+                }
+                asked.step = step;
+            }
+            "s" => asked.progress = true,
+            "v" => {
+                asked.progress |= asked.verbose;
+                asked.verbose = true;
+            }
+            "f" => asked.force = true,
+            "B" => asked.buffered = true,
+            "X" => asked.internal = true,
+            "b" => {
+                asked.size = number("block size", arg)?;
+                if !asked.size.is_power_of_two() || !(512..=LARGEST).contains(&asked.size) {
+                    return Err(Error::other(format!(
+                        "Invalid block size: {}\n",
+                        asked.size
+                    )));
+                }
+            }
+            "c" => {
+                asked.batch = number("blocks at once", arg)?;
+                if asked.batch == 0 {
+                    return Err(Error::other("Invalid number of blocks: 0\n"));
+                }
+            }
+            "d" => asked.delay = number("read delay factor", arg)?,
+            "e" => {
+                asked.limit = number("max bad block count", arg)?;
+                if asked.limit > MOST_BAD {
+                    let text = "Too big max bad blocks count";
+                    let text = format!("{text} {} - maximum is {MOST_BAD}", asked.limit);
+                    return Err(Error::other(text));
+                }
+            }
+            "p" => asked.passes = number("number of clean passes", arg)?,
+            "S" => asked.seed = Some(number("seed", arg)?),
+            "i" => asked.skip = option.value,
+            "o" => asked.list = option.value,
+            _ => asked.patterns.push(match arg.as_bytes() {
+                b"random" => Pattern::Random,
+                _ => Pattern::Number(number("test pattern", arg)?),
+            }),
+        }
+    }
+    let usage = || {
+        let _ = writeln!(io::stderr(), "{USAGE}");
+        Error::other(Reported)
+    };
+    if let Err(reason) = end {
+        writeln!(io::stderr(), "badblocks: {}", reason.to_string_lossy())?;
+        return Err(usage());
+    }
+    if asked.step == Step::Read {
+        if asked.patterns.len() > 1 {
+            let text = "Maximum of one test_pattern may be specified in read-only mode";
+            return Err(Error::other(text));
+        }
+        if let Some(Pattern::Random) = asked.patterns.first() {
+            return Err(Error::other(
+                "Random test_pattern is not allowed in read-only mode",
+            ));
+        }
+    }
+    if !(1..=3).contains(&asked.operands.len()) {
+        return Err(usage());
+    }
+    Ok(asked)
+}
+
 fn run(args: &[OsString], stdout: &mut impl Write) -> Result<()> {
     if args.first().is_some_and(|arg| arg == "--help") {
         return writeln!(stdout, "{HELP}");
     }
     if args.first().is_some_and(|arg| arg == "--version") {
-        return writeln!(
-            stdout,
-            "{}",
-            bu_diag::version_line("badblocks", env!("CARGO_PKG_VERSION"))
-        );
+        let line = bu_diag::version_line("badblocks", env!("CARGO_PKG_VERSION"));
+        return writeln!(stdout, "{line}");
     }
-    // Do not let long-option abbreviation turn a typo into a write test.
-    let flags = "svnwfBX";
-    let values = "bcdeiopSt";
-    let table: Vec<_> = flags
-        .char_indices()
-        .map(|(i, ch)| Spec::short_only(&flags[i..i + 1], ch))
-        .chain(
-            values
-                .char_indices()
-                .map(|(i, ch)| Spec::new(&values[i..i + 1], Some(ch), Arg::Required)),
-        )
-        .collect();
-    let p = bu_opt::getopt_native(&table, args).map_err(|_| Error::other("invalid option"))?;
-    let has = |key| p.options.iter().any(|o| o.name == key);
-    let value = |key| {
-        p.options
-            .iter()
-            .rev()
-            .find(|o| o.name == key)
-            .and_then(|o| o.value)
+    let asked = parse(args)?;
+    let path = asked.operands[0];
+    let size = u64::from(asked.size);
+    let bytes = length(path).map_err(|e| {
+        let text = bu_diag::file_error(&e);
+        Error::other(format!("{text} while trying to determine device size"))
+    })?;
+    let end = match asked.operands.get(1) {
+        Some(last) => u64::from(number("last block", last)?) + 1,
+        None => bytes / size,
     };
-    let num = |key, default| {
-        value(key)
-            .map(|s| number(s.as_bytes()))
-            .unwrap_or(Ok(default))
+    let first = match asked.operands.get(2) {
+        Some(first) => u64::from(number("first block", first)?),
+        None => 0,
     };
-    let mode = match (has("n"), has("w")) {
-        (true, true) => return Err(Error::other("-n and -w are mutually exclusive")),
-        (true, false) => Mode::Restore,
-        (false, true) => Mode::Erase,
-        _ => Mode::Read,
+    if first >= end {
+        let text = format!("invalid starting block ({first}): must be less than {end}");
+        return Err(Error::other(text));
+    }
+    // The claim lasts as long as the test.
+    let (disk, _claim) = match asked.step {
+        Step::Read => (File::open(path).map_err(opening(path))?, None),
+        _ => writable(path, asked.internal, asked.force).map_err(|e| match e.raw_os_error() {
+            Some(_) => opening(path)(e),
+            None => e,
+        })?,
     };
-    if num("d", 0)? != 0 {
-        return Err(Error::other("read delay is unavailable"));
-    }
-    let size = num("b", 1024)? as usize;
-    let batch = num("c", 64)? as usize;
-    if !matches!(size.checked_mul(batch), Some(1..=16_777_216)) || !size.is_multiple_of(512) {
-        return Err(Error::other("invalid block size or block count"));
-    }
-    let mut patterns = Vec::new();
-    for o in p.options.iter().filter(|o| o.name == "t") {
-        let arg = o.value.ok_or_else(|| Error::other("missing pattern"))?;
-        patterns.push(if arg == "random" {
-            Pattern::Random
-        } else {
-            Pattern::Number(number(arg.as_bytes())?)
-        });
-    }
-    if mode == Mode::Read
-        && (patterns.len() > 1 || matches!(patterns.first(), Some(Pattern::Random)))
-    {
-        return Err(Error::other("read mode accepts one numeric pattern"));
-    }
-    if patterns.is_empty() {
-        match mode {
-            Mode::Read => patterns.push(Pattern::Read),
-            Mode::Restore => patterns.push(Pattern::Random),
-            Mode::Erase => patterns.extend([0xaa, 0x55, 0xff, 0].map(Pattern::Number)),
-        }
-    }
-    if !(1..=3).contains(&p.operands.len()) {
-        return Err(Error::other(
-            "expected a file and optional last and first blocks",
-        ));
-    }
-    let path = p.operands[0];
-    let mut disk = if mode == Mode::Read {
-        File::open(path)?
-    } else {
-        let held = match has("X") {
-            true => held(path)?,
-            false => None,
-        };
-        if let Some(disk) = held {
-            disk
-        } else if bu_probe::refuse_in_use(None, Path::new(path), "it's not safe to run badblocks!")?
-        {
-            return Err(Error::other(InUse));
-        } else {
-            bu_probe::image(Path::new(path), true)?
-        }
-    };
-    let available = disk.seek(SeekFrom::End(0))? / size as u64;
-    let first = p
-        .operands
-        .get(2)
-        .map(|s| number(s.as_bytes()))
-        .transpose()?
-        .unwrap_or(0);
-    let last = p
-        .operands
-        .get(1)
-        .map(|s| number(s.as_bytes()))
-        .transpose()?
-        .unwrap_or(available.saturating_sub(1));
-    if first > last || last >= available {
-        return Err(Error::other("invalid block range"));
-    }
-    let mut known = BTreeSet::new();
-    if let Some(path) = value("i") {
-        let input: Box<dyn Read> = if path == "-" {
-            Box::new(io::stdin().lock())
-        } else {
-            Box::new(File::open(path)?)
-        };
-        let mut word = Vec::new();
-        // Treat EOF as a delimiter even if the last number has no newline.
-        for byte in io::BufReader::new(input).bytes().chain([Ok(b' ')]) {
-            let byte = byte?;
-            if !byte.is_ascii_whitespace() {
-                word.push(byte);
-            } else if !word.is_empty() {
-                known.insert(number(&word)?);
-                word.clear();
-            }
-        }
-    }
-    let passes = num("p", 0)?;
-    let seed = num(
-        "S",
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs(),
-    )?;
+    let known = asked.skip.map(listed).transpose()?.unwrap_or_default();
+    let mut list = asked.list.map(|name| output(name, &disk)).transpose()?;
+    let clock = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     let mut scan = Scan {
-        disk,
-        mode,
-        size,
+        disk: Disk::new(disk, bytes, asked.buffered, asked.delay),
+        size: asked.size as usize,
         first,
-        last,
-        seed,
+        last: end - 1,
+        batch: asked.batch as usize,
+        seed: asked.seed.map_or(clock.as_nanos() as u64, u64::from),
         known,
-        limit: num("e", 0)? as usize,
-        counts: [0; 3],
+        limit: asked.limit as usize,
+        found: 0,
+        faults: [0; 3],
+        progress: asked.progress,
     };
-    let mut list = value("o")
-        .map(|name| output(name, &scan.disk))
-        .transpose()?;
     let out: &mut dyn Write = match &mut list {
-        Some(f) => f,
+        Some(file) => file,
         None => stdout,
     };
     let mut clean = 0;
-    let mut err = bu_sys::messages();
-    if has("v") || has("s") {
-        writeln!(err, "Checking blocks {first} to {last}")?;
-    } else if scan.mode == Mode::Read && has("t") {
-        writeln!(err, "Checking for bad blocks in read-only mode")?;
-    }
-    'scans: loop {
-        let before = scan.known.len();
-        for &pattern in &patterns {
-            if has("v") || has("s") {
-                let kind = match scan.mode {
-                    Mode::Read => "read-only",
-                    Mode::Restore => "non-destructive read-write",
-                    Mode::Erase => "read-write",
-                };
-                write!(err, "Checking for bad blocks ({kind} test): ")?;
-            }
-            if !scan.pass(pattern, batch, out, has("s"))? {
-                break 'scans;
-            }
-            if has("s") {
-                writeln!(err, "{:<53}", "done")?;
-            } else if has("v") {
-                writeln!(err, "done")?;
-            }
-        }
-        clean = if scan.known.len() == before {
-            clean + 1
-        } else {
-            0
-        };
-        if clean >= passes {
+    loop {
+        pass(&mut scan, &asked, out)?;
+        clean = if scan.found == 0 { clean + 1 } else { 0 };
+        if clean >= asked.passes {
             break;
         }
     }
-    if has("v") {
-        let [r, w, c] = scan.counts;
+    out.flush()
+}
+
+/// Test every block once with each pattern.
+fn pass(scan: &mut Scan, asked: &Asked<'_>, out: &mut dyn Write) -> Result<()> {
+    let mut err = bu_sys::messages();
+    let shown = asked.verbose || asked.progress;
+    let range = format!("{} to {}", scan.first, scan.last);
+    let done = format!("{:<53}", "done");
+    scan.found = 0;
+    match asked.step {
+        Step::Read => {
+            if asked.verbose {
+                writeln!(err, "Checking blocks {range}")?;
+            }
+            let pattern = asked.patterns.first().copied();
+            if pattern.is_some() {
+                writeln!(err, "Checking for bad blocks in read-only mode")?;
+            }
+            match pattern {
+                _ if !shown => {}
+                Some(pattern) => write!(err, "Testing with {}: ", pattern.text())?,
+                None => write!(err, "Checking for bad blocks (read-only test): ")?,
+            }
+            scan.walk(Step::Read, pattern, out)?;
+            if shown {
+                writeln!(err, "{done}")?;
+            }
+        }
+        Step::Write => {
+            if asked.verbose {
+                writeln!(err, "Checking for bad blocks in read-write mode")?;
+                writeln!(err, "From block {range}")?;
+            }
+            let usual = [0xaa, 0x55, 0xff, 0].map(Pattern::Number);
+            let patterns = if asked.patterns.is_empty() {
+                &usual[..]
+            } else {
+                &asked.patterns
+            };
+            // Everything is written before anything is read: a disk that is smaller than it
+            // says keeps the last data that it got, and a cache does not hold a whole disk.
+            'patterns: for &pattern in patterns {
+                for step in [Step::Write, Step::Read] {
+                    if shown && step == Step::Write {
+                        write!(err, "Testing with {}: ", pattern.text())?;
+                    } else if shown {
+                        write!(err, "Reading and comparing: ")?;
+                    }
+                    let whole = scan.walk(step, Some(pattern), out)?;
+                    if step == Step::Write {
+                        // What the disk did not keep shows in the comparison.
+                        let _ = scan.disk.settle();
+                    }
+                    if shown {
+                        writeln!(err, "{done}")?;
+                    }
+                    if !whole {
+                        break 'patterns;
+                    }
+                }
+            }
+        }
+        Step::Restore => {
+            if asked.verbose {
+                writeln!(
+                    err,
+                    "Checking for bad blocks in non-destructive read-write mode"
+                )?;
+                writeln!(err, "From block {range}")?;
+            }
+            if asked.progress {
+                writeln!(
+                    err,
+                    "Checking for bad blocks (non-destructive read-write test)"
+                )?;
+            }
+            let usual = [Pattern::Random];
+            let patterns = if asked.patterns.is_empty() {
+                &usual[..]
+            } else {
+                &asked.patterns
+            };
+            for &pattern in patterns {
+                if shown {
+                    write!(err, "Testing with {}: ", pattern.text())?;
+                }
+                let whole = scan.walk(Step::Restore, Some(pattern), out)?;
+                scan.disk.settle().map_err(|e| {
+                    let text = bu_diag::file_error(&e);
+                    Error::other(format!("putting back the data failed: {text}"))
+                })?;
+                if asked.progress {
+                    writeln!(err, "{done}")?;
+                }
+                if !whole {
+                    break;
+                }
+            }
+        }
+    }
+    if asked.verbose {
+        let ([r, w, c], found) = (scan.faults, scan.found);
         writeln!(
             err,
-            "Pass completed, {} bad blocks found. ({r}/{w}/{c} errors)",
-            r + w + c
+            "Pass completed, {found} bad blocks found. ({r}/{w}/{c} errors)"
         )?;
     }
-    out.flush()
+    Ok(())
 }
 
 #[cfg(test)]
@@ -506,6 +552,8 @@ mod tests {
             assert_eq!(fs::read(&name)?, expected);
             assert_eq!(scan(&["-t", "0xaa", &name])?, b"0\n3\n");
             assert!(scan(&["-o", &name, &name]).is_err());
+            // Blocks past the end are bad, and the image does not grow to hold them.
+            assert_eq!(scan(&["-w", "-t", "1", &name, "5", "4"])?, b"4\n5\n");
             assert_eq!(fs::read(&name)?, expected);
             Ok(())
         })();

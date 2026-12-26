@@ -1,0 +1,6 @@
+Checking for bad blocks in non-destructive read-write mode
+From block 0 to 3
+Checking for bad blocks (non-destructive read-write test)
+Testing with random pattern:   0.00% done, 0:00 elapsed. (0/0/0 errors)done                                                 
+Testing with pattern 0x0123:   0.00% done, 0:00 elapsed. (0/0/0 errors)done                                                 
+Pass completed, 0 bad blocks found. (0/0/0 errors)

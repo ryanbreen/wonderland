@@ -5,7 +5,7 @@ debugfs	-R -w -f	-R: -w -f: -b: -s: -D -V -c -i -d: -n -z:
 resize2fs	-P -M -f -p	-P -M -f -p -F -S: -z: -d: -b -s
 e2image	-r -a -n	-r -a -n -b: -B: -c -f -I -o: -O: -p -Q -s
 e2undo	-n -v -o	-n -v -o: -f -h -z:
-badblocks	-b -c -s -v -n -w -t -o	-b: -c: -s -v -n -w -t: -o: -e: -i: -p: -B -d: -S: -f -X
+badblocks	-b -c -s -v -n -w -t -o -e -i -p -d	-b: -c: -s -v -n -w -t: -o: -e: -i: -p: -B -d: -S: -f -X
 logsave	-a -s	-a -s -v
 cfdisk	-r -z	-r,--read-only -z,--zero -L?,--color? --lock? -b:,--sector-size: -h,--help -V,--version
 # The question-mark aliases for help collide with the optional argument suffix.

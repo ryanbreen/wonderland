@@ -815,7 +815,7 @@ Object files and archives.
 
 Making, tuning, checking, and repairing ext2, ext3, and ext4.
 
-- [`badblocks`](badblocks.md): Find unreadable blocks and check patterns in disk images
+- [`badblocks`](badblocks.md): Find the blocks of a disk that do not keep their data
 - [`chattr`](chattr.md): Change files' inode flags
 - [`debugfs`](debugfs.md): Inspect and edit ext2, ext3, and ext4 images
 - [`dumpe2fs`](dumpe2fs.md): Show the metadata and free ranges of ext2, ext3, and ext4

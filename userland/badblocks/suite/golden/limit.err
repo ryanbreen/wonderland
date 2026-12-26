@@ -1,0 +1,13 @@
+Checking blocks 0 to 3
+Checking for bad blocks in read-only mode
+Testing with pattern 0x08: Too many bad blocks, aborting test
+done                                                 
+Pass completed, 2 bad blocks found. (0/0/2 errors)
+Checking blocks 0 to 3
+Checking for bad blocks in read-only mode
+Testing with pattern 0x08: done                                                 
+Pass completed, 2 bad blocks found. (0/0/4 errors)
+Checking blocks 0 to 3
+Checking for bad blocks in read-only mode
+Testing with pattern 0x08: done                                                 
+Pass completed, 0 bad blocks found. (0/0/4 errors)
