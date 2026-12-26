@@ -808,7 +808,7 @@ Object files and archives.
 - [`ranlib`](ranlib.md): Refresh the symbol index of an archive
 - [`readelf`](readelf.md): Inspect ELF64 objects
 - [`size`](size.md): Measure ELF section sizes
-- [`strings`](strings.md): Locate printable runs in binary input
+- [`strings`](strings.md): Print the printable runs of characters in files
 - [`strip`](strip.md): Remove symbolic or debugging information from ELF files
 
 ### e2fsprogs

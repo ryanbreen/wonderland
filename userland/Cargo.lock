@@ -6632,8 +6632,11 @@ name = "strings"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-elf",
+ "bu-intarg",
  "bu-locale",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
 ]
 

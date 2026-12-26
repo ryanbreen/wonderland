@@ -1,0 +1,5 @@
+{"entries": [
+  {"path": "words", "kind": "file", "text": "-n 5 -s ' ; '\n@more"},
+  {"path": "more", "kind": "file", "text": "te\\xt"},
+  {"path": "text", "kind": "file", "text": "abc\u0000defgh\u0000hello\tworld\nnext line\r\n\u0000"}
+]}

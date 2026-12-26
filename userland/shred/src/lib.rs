@@ -273,48 +273,32 @@ const TOO_LARGE: &str = ": Value too large for defined data type";
 /// A size as the original reads it: decimal, octal after 0, or hexadecimal after 0x, and a
 /// unit. A unit alone is one of it. The error is what follows the value in the message.
 fn size(text: &OsStr) -> Result<u64, &'static str> {
-    let text = text.to_str().ok_or("")?;
-    let text = text.trim_start_matches(|c: char| c.is_ascii_whitespace());
-    let text = text.strip_prefix('+').unwrap_or(text);
-    let lower = text.get(..2).unwrap_or("").to_ascii_lowercase();
-    let (radix, digits) = match text.strip_prefix('0') {
-        Some(_) if lower == "0x" => (16, &text[2..]),
-        Some(_) => (8, text),
-        None => (10, text),
+    let text = text.as_bytes().trim_ascii_start();
+    let text = text.strip_prefix(b"+").unwrap_or(text);
+    let (count, unit) = match bu_intarg::unsigned(text) {
+        Some(found) => found,
+        None if text.is_empty() => return Err(""),
+        None => (1, text),
     };
-    let unit = digits.trim_start_matches(|c: char| c.is_digit(radix));
-    let digits = &digits[..digits.len() - unit.len()];
-    let count = match digits {
-        "" if radix != 10 || unit.is_empty() => return Err(""),
-        "" => Ok(1),
-        _ => u64::from_str_radix(digits, radix),
-    };
-    let power = |letter| "KMGTPEZYRQ".find(letter).map(|at| at as u32 + 1);
-    let scale = match unit.as_bytes() {
-        b"" | b"c" => Some(1),
-        b"b" => Some(512),
-        b"B" => Some(1024),
+    let scale: u128 = match unit {
+        b"" | b"c" => 1,
+        b"b" => 512,
+        b"B" => 1024,
         [letter, rest @ ..] => {
-            let letter = if *letter == b'k' {
-                'K'
-            } else {
-                char::from(*letter)
-            };
-            let base: u64 = match rest {
+            let letter = if *letter == b'k' { b'K' } else { *letter };
+            let base: u128 = match rest {
                 b"" | b"iB" => 1024,
                 b"B" | b"D" => 1000,
                 _ => return Err(""),
             };
-            base.checked_pow(power(letter).ok_or("")?)
+            let power = b"KMGTPEZYRQ".iter().position(|&l| l == letter);
+            base.pow(power.ok_or("")? as u32 + 1)
         }
     };
-    let count = count.map_err(|_| TOO_LARGE)?;
-    let bytes = if count == 0 {
-        Some(0)
-    } else {
-        scale.and_then(|scale| scale.checked_mul(count))
-    };
-    bytes.filter(|&n| i64::try_from(n).is_ok()).ok_or(TOO_LARGE)
+    let bytes = count.saturating_mul(scale);
+    i64::try_from(bytes)
+        .map(|n| n as u64)
+        .map_err(|_| TOO_LARGE)
 }
 
 fn iterations(text: &OsStr) -> Result<u64, &'static str> {
