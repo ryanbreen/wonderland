@@ -4,7 +4,7 @@
 
 Copy and convert a file in blocks.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 62 of its [63 test cases](../../userland/dd/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [63 test cases](../../userland/dd/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
