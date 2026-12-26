@@ -2,7 +2,7 @@
 //! error (including EPIPE) reaches the command before it chooses its status.
 #![forbid(unsafe_code)]
 mod streams;
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufRead, BufWriter, Read, Write};
 use std::os::fd::AsFd;
 pub use streams::{standard_output, stderr, stdin, stdout, Output};
 
@@ -13,6 +13,28 @@ pub fn input(path: impl AsRef<std::path::Path>) -> io::Result<Box<dyn io::BufRea
         stdin()
     } else {
         Ok(Box::new(io::BufReader::new(std::fs::File::open(path)?)))
+    }
+}
+
+/// Add the text up to an end, and the end, to a line, as `BufRead::read_until` does. This is
+/// quicker for short lines.
+#[inline]
+pub fn read_until(input: &mut impl BufRead, end: u8, line: &mut Vec<u8>) -> io::Result<usize> {
+    let mut count = 0;
+    loop {
+        let ready = match input.fill_buf() {
+            Ok(ready) => ready,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        let found = bu_bytes::find_byte(ready, end);
+        let used = found.map_or(ready.len(), |at| at + 1);
+        line.extend_from_slice(&ready[..used]);
+        input.consume(used);
+        count += used;
+        if found.is_some() || used == 0 {
+            return Ok(count);
+        }
     }
 }
 
@@ -48,6 +70,9 @@ pub const PIECE: usize = 1 << 16;
 
 /// Write padding without the format machinery's 16-bit width limit.
 pub fn pad(out: &mut impl Write, byte: u8, mut count: usize) -> io::Result<()> {
+    if count <= 8 {
+        return out.write_all(&[byte; 8][..count]);
+    }
     let block = [byte; 256];
     while count != 0 {
         let n = count.min(block.len());

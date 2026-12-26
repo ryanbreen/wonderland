@@ -220,6 +220,8 @@ const BYTES: usize = 5000;
 const INDENT: usize = 8 * 1024 * 1024;
 
 struct Word {
+    /// Where it is in the text.
+    start: usize,
     len: usize,
     gap: usize,
     /// Starts with a bracket or a quote.
@@ -232,10 +234,39 @@ struct Word {
     punctuation: bool,
 }
 
+impl Word {
+    /// Say what a word is by its first and last characters. `gap` columns are after it.
+    #[inline]
+    fn new(start: usize, text: &[u8], gap: usize, last: bool, opts: &Options) -> Self {
+        let closes = |b: &u8| matches!(b, b')' | b']' | b'\'' | b'"');
+        let end = match text.last() {
+            Some(b) if closes(b) => text.iter().rev().find(|b| !closes(b)),
+            end => end,
+        };
+        let sentence = matches!(end, Some(b'.' | b'?' | b'!'));
+        let final_word = sentence && (gap > 1 || last);
+        Self {
+            start,
+            len: text.len(),
+            gap: if opts.uniform || last {
+                1 + usize::from(final_word)
+            } else {
+                gap
+            },
+            opens: matches!(text.first(), Some(b'(' | b'[' | b'\'' | b'"' | b'`')),
+            final_word,
+            abbreviation: sentence && !final_word,
+            punctuation: !sentence && text.last().is_some_and(u8::is_ascii_punctuation),
+        }
+    }
+}
+
 /// The best line that starts at a word.
 #[derive(Clone, Copy, Default)]
 struct Line {
-    /// The cost of it and all lines after it.
+    /// The column of the paragraph, as one line, where the word before it ends.
+    end: usize,
+    /// The cost of it, of the break before it, and of all lines after it.
     cost: i64,
     /// The cost of the line itself, without the break after it.
     own: i64,
@@ -244,15 +275,22 @@ struct Line {
     length: usize,
     /// The cost of a break before the word.
     before: i64,
+    /// What the line before pays for the square of the difference in length. Nothing if
+    /// this one is last.
+    weight: i64,
 }
 
 #[derive(Default)]
 struct Paragraph {
-    /// The text of the words, and after it that of a word that is being read.
+    /// The text of the words, with spaces between them, and after it that of a word that
+    /// is being read.
     text: Vec<u8>,
     words: Vec<Word>,
-    /// Bytes of text in words.
+    /// Bytes of words, and with the spaces.
     size: usize,
+    held: usize,
+    /// Whether the spaces after some word are not as many as the columns there.
+    uneven: bool,
     /// The best line from each word on, and one that stands for the end.
     best: Vec<Line>,
     /// The length of the last line already printed.
@@ -274,14 +312,8 @@ struct Paragraph {
 }
 
 impl Paragraph {
-    /// Add the rest of an input line, which starts at a word.
-    fn add(
-        &mut self,
-        input: &mut impl BufRead,
-        margin: usize,
-        opts: &Options,
-        out: &mut impl Write,
-    ) -> io::Result<()> {
+    /// Take the margin of the next line.
+    fn indent(&mut self, margin: usize, opts: &Options) {
         self.lines += 1;
         self.rest = margin;
         if self.lines == 1 {
@@ -301,6 +333,64 @@ impl Paragraph {
                 };
             }
         }
+    }
+
+    /// Add the rest of an input line, which starts at a word, if all of it is here, has no
+    /// white space but spaces, and surely fits in this part. This does what `add` does, and
+    /// is most of the work of reading.
+    fn add_line(&mut self, line: &[u8], opts: &Options) -> bool {
+        const ONES: u64 = u64::MAX / 255;
+        if self.size + line.len() > BYTES || self.words.len() + line.len() / 2 + 1 > WORDS {
+            return false;
+        }
+        let (mut start, words, size) = (self.text.len(), self.words.len(), self.size);
+        // Behind the line are more spaces than are looked at together.
+        let stop = start + line.len();
+        self.text.resize(stop + 8, b' ');
+        bu_bytes::copy(&mut self.text[start..stop], line);
+        while start < stop {
+            let mut end = start;
+            while let Some(bytes) = self.text[end..].first_chunk() {
+                // The high bit of the lowest byte that is a space or less.
+                let bytes = u64::from_le_bytes(*bytes);
+                let found = bytes.wrapping_sub(ONES * 33) & !bytes & (ONES << 7);
+                if found != 0 {
+                    end += found.trailing_zeros() as usize / 8;
+                    break;
+                }
+                end += 8;
+            }
+            if self.text[end] != b' ' {
+                self.words.truncate(words);
+                self.text.truncate(self.held);
+                self.size = size;
+                return false;
+            }
+            let space = |b: &&u8| **b == b' ';
+            let gap = self.text[end..stop].iter().take_while(space).count();
+            let next = end + gap;
+            let word = Word::new(start, &self.text[start..end], gap, next == stop, opts);
+            self.uneven |= word.gap != gap && next < stop;
+            self.size += word.len;
+            self.words.push(word);
+            start = next;
+        }
+        // What is after the last word is as after any other.
+        if let Some(word) = self.words.last() {
+            self.held = word.start + word.len + word.gap;
+        }
+        self.text.truncate(self.held);
+        true
+    }
+
+    /// Add the rest of an input line, which starts at a word.
+    fn add(
+        &mut self,
+        input: &mut impl BufRead,
+        margin: usize,
+        opts: &Options,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
         let mut col = margin;
         let mut last = false;
         while !last {
@@ -308,18 +398,18 @@ impl Paragraph {
             loop {
                 let bytes = input.fill_buf()?;
                 // Other white space starts a word of its own, with no gap before it.
-                let skip = usize::from(self.text.len() == self.size).min(bytes.len());
+                let skip = usize::from(self.text.len() == self.held).min(bytes.len());
                 let n = bytes[skip..].iter().position(ends_word).map(|n| n + skip);
                 let ended = n.is_some() || bytes.is_empty();
                 let n = n.unwrap_or(bytes.len());
                 self.text.extend_from_slice(&bytes[..n]);
                 input.consume(n);
                 col += n;
-                while self.text.len() > BYTES && !self.words.is_empty() {
+                while self.size + self.text.len() - self.held > BYTES && !self.words.is_empty() {
                     self.print_part(opts, out, start)?;
                 }
                 // Only the rest of a longer word takes part in the choice of lines.
-                while self.text.len() - self.size > BYTES {
+                while self.text.len() - self.held > BYTES {
                     if !self.started {
                         self.start(opts, out, self.margin(0))?;
                         self.started = true;
@@ -334,11 +424,6 @@ impl Paragraph {
             if self.words.len() == WORDS {
                 self.print_part(opts, out, col)?;
             }
-            let text = &self.text[self.size..];
-            let punctuation = text
-                .iter()
-                .rev()
-                .find(|b| !matches!(b, b')' | b']' | b'\'' | b'"'));
             let mut next = col;
             let mut tabs = false;
             take_while(input, blank, |blanks| {
@@ -347,26 +432,14 @@ impl Paragraph {
             })?;
             self.tabs |= tabs;
             last = line_end(input)?;
-            let final_word =
-                matches!(punctuation, Some(b'.' | b'?' | b'!')) && (next - col > 1 || last);
-            let gap = if opts.uniform || last {
-                1 + usize::from(final_word)
-            } else {
-                next - col
-            };
+            let word = Word::new(self.held, &self.text[self.held..], next - col, last, opts);
             col = next;
-            let abbreviation = !final_word && matches!(punctuation, Some(b'.' | b'?' | b'!'));
-            let punctuation =
-                !final_word && !abbreviation && text.last().is_some_and(u8::is_ascii_punctuation);
-            self.words.push(Word {
-                len: text.len(),
-                gap,
-                opens: matches!(text.first(), Some(b'(' | b'[' | b'\'' | b'"' | b'`')),
-                final_word,
-                abbreviation,
-                punctuation,
-            });
-            self.size = self.text.len();
+            self.size += word.len;
+            let spaces = word.gap.min(2);
+            self.uneven |= spaces != word.gap;
+            self.text.extend_from_slice(&b"  "[..spaces]);
+            self.held = self.text.len();
+            self.words.push(word);
         }
         next_line(input)
     }
@@ -454,46 +527,70 @@ impl Paragraph {
     fn breaks(&mut self, opts: &Options, part: bool) -> usize {
         const LATER: i64 = 9;
         let n = self.words.len();
-        let square = |a: usize, b: usize| (a.abs_diff(b) as i64).pow(2);
+        // This is most of the work of the program. No sum in it can be too large: a paragraph
+        // has at most BYTES in its words, and WORDS of them.
+        let square = |a: usize, b: usize| (a as i64).wrapping_sub(b as i64).wrapping_pow(2);
+        let (goal, width) = (opts.goal, opts.width);
         let mut lines = std::mem::take(&mut self.best);
         lines.clear();
-        lines.resize(n + 1, Line::default());
-        lines[n].next = n;
-        for i in (0..n).rev() {
-            let mut col = self.margin(i);
-            let mut best = Line {
-                cost: i64::MAX,
+        lines.push(Line::default());
+        let mut col = 0;
+        for word in &self.words {
+            col += word.len;
+            lines.push(Line {
+                end: col,
+                next: n,
                 ..Line::default()
+            });
+            col += word.gap;
+        }
+        for i in (0..n).rev() {
+            // From the columns of the paragraph to those of a line that starts here.
+            let shift = (self.margin(i) + self.words[i].len).wrapping_sub(lines[i + 1].end);
+            if let Some(previous) = self.previous.filter(|_| i == 0) {
+                // No other line needs these costs any more.
+                for after in &mut lines[1..] {
+                    let col = after.end.wrapping_add(shift);
+                    after.cost += 50 * square(col, previous);
+                }
+            }
+            let cost = |after: &Line| {
+                let col = after.end.wrapping_add(shift);
+                let to_next = square(col, after.length).wrapping_mul(after.weight);
+                let to_goal = square(col, goal).wrapping_mul(100);
+                after.cost.wrapping_add(to_goal).wrapping_add(to_next)
             };
-            let previous = self.previous.filter(|_| i == 0);
-            for (w, (j, after)) in self.words[i..].iter().zip((i + 1..).zip(&lines[i + 1..])) {
-                col += w.len;
-                if j > i + 1 && col >= opts.width {
+            // The first word is in the line at any width.
+            let (mut best, mut next) = (i64::MAX, i + 1);
+            if next < n {
+                best = cost(&lines[next]);
+            }
+            let mut fits = true;
+            for (j, after) in (i + 2..).zip(&lines[(i + 2).min(n)..n]) {
+                fits = after.end.wrapping_add(shift) < width;
+                if !fits {
                     break;
                 }
-                let mut own = 0;
-                if j < n {
-                    own = 100 * square(col, opts.goal);
-                    if after.next < n {
-                        own += 50 * square(col, after.length);
-                    }
-                }
-                if let Some(previous) = previous {
-                    own += 50 * square(col, previous);
-                }
-                let cost = after.cost + own + after.before;
-                if cost < best.cost {
-                    best.cost = cost;
-                    best.own = own;
-                    best.next = j;
-                    best.length = col;
-                }
-                col += w.gap;
+                let cost = cost(after);
+                next = if cost < best { j } else { next };
+                best = best.min(cost);
             }
-            if i > 0 {
-                best.before = self.after(i - 1, part);
+            let last = &lines[n];
+            fits &= i + 1 == n || last.end.wrapping_add(shift) < width;
+            if fits && last.cost < best {
+                (best, next) = (last.cost, n);
             }
-            lines[i] = best;
+            let before = if i > 0 { self.after(i - 1, part) } else { 0 };
+            let after = &lines[next];
+            lines[i] = Line {
+                end: lines[i].end,
+                cost: best + before,
+                own: best - after.cost,
+                next,
+                length: after.end.wrapping_add(shift),
+                before,
+                weight: if next < n { 50 } else { 0 },
+            };
         }
         let mut end = n;
         if part {
@@ -546,7 +643,7 @@ impl Paragraph {
     /// wait for more text.
     fn print(&mut self, opts: &Options, out: &mut impl Write, part: bool) -> io::Result<()> {
         let stop = self.breaks(opts, part);
-        let (mut i, mut at) = (0, 0);
+        let mut i = 0;
         while i < stop {
             let margin = self.margin(i);
             // The text can start farther right than its margin, after a prefix.
@@ -556,27 +653,36 @@ impl Paragraph {
                 self.start(opts, out, margin)?;
             }
             let end = self.best[i].next;
-            for w in &self.words[i..end] {
-                out.write_all(&self.text[at..at + w.len])?;
-                at += w.len;
-                col += w.len;
-                i += 1;
-                if i < end {
-                    if w.gap == 1 {
-                        out.write_all(b" ")?;
-                    } else {
-                        self.spaces(out, col, col + w.gap)?;
+            if self.uneven || self.tabs {
+                for w in &self.words[i..end] {
+                    out.write_all(&self.text[w.start..w.start + w.len])?;
+                    col += w.len;
+                    i += 1;
+                    if i < end {
+                        if w.gap == 1 {
+                            out.write_all(b" ")?;
+                        } else {
+                            self.spaces(out, col, col + w.gap)?;
+                        }
+                        col += w.gap;
                     }
-                    col += w.gap;
                 }
+            } else {
+                let last = &self.words[end - 1];
+                out.write_all(&self.text[self.words[i].start..last.start + last.len])?;
+                col = self.best[i].length + shift;
+                i = end;
             }
             out.write_all(b"\n")?;
             self.previous = Some(col - shift);
         }
         self.printed = self.before(i);
-        self.words.drain(..i);
+        // The rest moves to the start.
+        let at = self.words.get(i).map_or(self.held, |word| word.start);
+        self.size -= self.words.drain(..i).map(|word| word.len).sum::<usize>();
+        self.words.iter_mut().for_each(|word| word.start -= at);
         self.text.drain(..at);
-        self.size -= at;
+        self.held -= at;
         Ok(())
     }
     fn flush(&mut self, opts: &Options, out: &mut impl Write) -> io::Result<()> {
@@ -607,11 +713,25 @@ impl Options<'_> {
             if bytes.is_empty() {
                 return p.flush(self, out);
             }
-            // A line that is there as a whole is read from memory.
-            if let Some(n) = bytes.iter().position(|&b| b == b'\n') {
-                self.next(&mut p, &mut &bytes[..=n], out)?;
-                input.consume(n + 1);
-            } else {
+            // Lines that are there as a whole are read from memory.
+            let mut rest = bytes;
+            while let Some(n) = bu_bytes::find_byte(rest, b'\n') {
+                let (mut line, after) = rest.split_at(n + 1);
+                rest = after;
+                let margin = line.iter().take_while(|b| **b == b' ').count();
+                let prefix = self.prefix.len() + self.room + self.lead > 0;
+                if prefix || matches!(line[margin], b'\t' | b'\n') {
+                    self.next(&mut p, &mut line, out)?;
+                    continue;
+                }
+                self.begin(&mut p, 0, margin, out)?;
+                if !p.add_line(&line[margin..n], self) {
+                    p.add(&mut &line[margin..], margin, self, out)?;
+                }
+            }
+            let used = bytes.len() - rest.len();
+            input.consume(used);
+            if used == 0 {
                 self.next(&mut p, &mut input, out)?;
             }
         }
@@ -653,7 +773,8 @@ impl Options<'_> {
                     return next_line(input);
                 }
             } else if indent >= self.lead && margin >= leading + self.room {
-                return self.line(p, input, leading, margin, out);
+                self.begin(p, leading, margin, out)?;
+                return p.add(input, margin, self, out);
             }
         }
         p.flush(self, out)?;
@@ -668,7 +789,7 @@ impl Options<'_> {
         }
         while !line_end(input)? {
             let bytes = input.fill_buf()?;
-            let n = bytes.iter().position(|&b| b == b'\n');
+            let n = bu_bytes::find_byte(bytes, b'\n');
             let n = n.unwrap_or(bytes.len());
             out.write_all(&bytes[..n])?;
             input.consume(n);
@@ -697,11 +818,11 @@ impl Options<'_> {
         }
         Ok(true)
     }
-    /// Read what follows the prefix, and the blanks after it.
-    fn line(
+    /// Begin a line of a paragraph, whose first word is at a margin. That can end the paragraph
+    /// before it.
+    fn begin(
         &self,
         p: &mut Paragraph,
-        input: &mut impl BufRead,
         leading: usize,
         margin: usize,
         out: &mut impl Write,
@@ -715,7 +836,8 @@ impl Options<'_> {
             p.flush(self, out)?;
         }
         p.leading = leading;
-        p.add(input, margin, self, out)
+        p.indent(margin, self);
+        Ok(())
     }
 }
 

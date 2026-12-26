@@ -192,20 +192,22 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     continue;
                 }
             };
-            let mut buf = [0; 32768];
-            let mut held = VecDeque::new();
-            let mut records = 0usize;
+            let mut last = Last::new(count, (!bytes).then_some(delimiter));
+            let mut left = count;
             let mut unused = 0;
-            while special || records < count {
+            // Often the first lines of a file are all that is asked for.
+            let mut size = 1 << 15;
+            let mut buf = Vec::new();
+            while special || left > 0 {
                 // A pipe cannot take bytes back, so a byte count stops at its end.
-                let want = if bytes && !special {
-                    buf.len().min(count - records)
-                } else {
-                    buf.len()
+                let want = match bytes && !special {
+                    true => left.min(size),
+                    false => size,
                 };
-                let block = match input.read(&mut buf[..want]) {
+                buf.resize(want, 0);
+                let block = match input.read(&mut buf) {
                     Ok(0) => break,
-                    Ok(n) => &buf[..n],
+                    Ok(n) => n,
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(e) => {
                         out.flush()?;
@@ -214,43 +216,33 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         break;
                     }
                 };
-                let mut used = 0;
-                for &b in block {
-                    used += 1;
-                    if bytes || b == delimiter {
-                        records += 1
-                    }
-                    if special {
-                        held.push_back(b);
-                        if bytes || b == delimiter {
-                            while records > count {
-                                let byte = held.pop_front().unwrap();
-                                out.write_all(&[byte])?;
-                                if bytes || byte == delimiter {
-                                    records -= 1
-                                }
-                            }
+                size = PIECE;
+                if special {
+                    buf.truncate(block);
+                    buf = last.add(std::mem::take(&mut buf), out)?;
+                    continue;
+                }
+                let text = &buf[..block];
+                let used = if bytes {
+                    left -= block;
+                    block
+                } else {
+                    match bu_bytes::nth_byte(text, delimiter, left) {
+                        Ok(at) => {
+                            left = 0;
+                            at + 1
                         }
-                    } else if records == count {
-                        break;
+                        Err(passed) => {
+                            left -= passed;
+                            block
+                        }
                     }
-                }
-                if !special {
-                    out.write_all(&block[..used])?
-                }
-                unused = block.len() - used
-            }
-            if special && !bytes && held.back().is_some_and(|&b| b != delimiter) && records >= count
-            {
-                while let Some(b) = held.pop_front() {
-                    out.write_all(&[b])?;
-                    if b == delimiter {
-                        break;
-                    }
-                }
+                };
+                out.write_all(&text[..used])?;
+                unused = block - used
             }
             // Leave a seekable input just after the output. Pipes refuse this.
-            unused += held.len();
+            unused += last.end(out)?;
             if unused > 0 {
                 let _ = input.seek_relative(-(unused as i64));
             }
@@ -265,6 +257,76 @@ use std::{
     fs::File,
     io::{self, Read, Seek, Write},
 };
+/// How much is read at a time.
+const PIECE: usize = 1 << 16;
+
+/// The last units of an input so far, which are not to be shown: lines with this end, or
+/// bytes.
+struct Last {
+    count: usize,
+    delimiter: Option<u8>,
+    /// Blocks, with the number of units that end in each, and in all of them.
+    blocks: VecDeque<(Vec<u8>, usize)>,
+    total: usize,
+}
+impl Last {
+    fn new(count: usize, delimiter: Option<u8>) -> Self {
+        Self {
+            count,
+            delimiter,
+            blocks: VecDeque::new(),
+            total: 0,
+        }
+    }
+    /// Hold a block, and write those that enough follows. Give a block to use again.
+    fn add(&mut self, block: Vec<u8>, out: &mut impl Write) -> io::Result<Vec<u8>> {
+        let units = match self.delimiter {
+            Some(b) => bu_bytes::count_byte(&block, b),
+            None => block.len(),
+        };
+        self.total += units;
+        let mut spare = Vec::new();
+        match self.blocks.back_mut() {
+            // A pipe can give little at a time.
+            Some((last, n)) if last.capacity() - last.len() >= block.len() => {
+                last.extend_from_slice(&block);
+                *n += units;
+                spare = block;
+            }
+            _ => self.blocks.push_back((block, units)),
+        }
+        while let Some((_, first)) = self.blocks.front() {
+            if self.total - first <= self.count {
+                break;
+            }
+            self.total -= first;
+            if let Some((block, _)) = self.blocks.pop_front() {
+                out.write_all(&block)?;
+                spare = block;
+            }
+        }
+        Ok(spare)
+    }
+    /// Write what is before the last units, and return how much is left.
+    fn end(self, out: &mut impl Write) -> io::Result<usize> {
+        let last = self.blocks.back().and_then(|(block, _)| block.last());
+        let open = last.is_some_and(|&last| self.delimiter.is_some_and(|b| b != last));
+        let mut show = (self.total + usize::from(open)).saturating_sub(self.count);
+        let mut left = 0;
+        for (block, units) in &self.blocks {
+            let end = match self.delimiter {
+                _ if show == 0 => 0,
+                None => show.min(block.len()),
+                Some(b) => bu_bytes::nth_byte(block, b, show).map_or(block.len(), |at| at + 1),
+            };
+            show = show.saturating_sub(*units);
+            // Of the rest of a line that ends in a later block, all goes with it.
+            out.write_all(&block[..end])?;
+            left += block.len() - end;
+        }
+        Ok(left)
+    }
+}
 fn label(file: &OsStr) -> String {
     if file == "-" {
         "'standard input'".into()

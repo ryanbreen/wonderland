@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+use bu_bytes::find_byte;
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use std::{io::Write, process::ExitCode};
@@ -26,7 +27,6 @@ const OPTIONS: &[Spec] = &[
     Spec::short_optional("8", '8'),
     Spec::short_optional("9", '9'),
 ];
-use std::io::BufRead;
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("expand");
     if let Err(e) = bu_sys::default_sigpipe() {
@@ -87,11 +87,34 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             };
 
             let mut line = Vec::new();
-            while let Some(1..) =
-                diag.input_result(file, input.read_until(b'\n', &mut line), &mut failed)
-            {
+            loop {
+                let read = bu_io::read_until(&mut input, b'\n', &mut line);
+                if !matches!(diag.input_result(file, read, &mut failed), Some(1..)) {
+                    break;
+                }
                 let printable = |b: &u8| matches!(b, b' '..=b'~');
                 let mut rest = line.as_slice();
+                // In most lines nothing but the tabs is out of the ordinary.
+                let plain = |ok, b: &u8| ok & (printable(b) | (*b == b'\t'));
+                let text = rest.strip_suffix(b"\n").unwrap_or(rest);
+                if !initial && text.iter().fold(true, plain) {
+                    while let Some(at) = find_byte(rest, b'\t') {
+                        out.write_all(&rest[..at])?;
+                        col += at;
+                        let next = stops.next(col).unwrap_or(col + 1);
+                        bu_io::pad(out, b' ', next - col)?;
+                        col = next;
+                        rest = &rest[at + 1..];
+                    }
+                    out.write_all(rest)?;
+                    col = if rest.ends_with(b"\n") {
+                        0
+                    } else {
+                        col + rest.len()
+                    };
+                    line.clear();
+                    continue;
+                }
                 while !rest.is_empty() {
                     // Printable ASCII takes one column each.
                     let end = rest.iter().position(|b| !printable(b));

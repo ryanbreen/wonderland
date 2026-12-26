@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+use bu_bytes::find_byte;
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use std::{
@@ -138,16 +139,66 @@ fn decode<const FROM: usize, const TO: usize>(
     read
 }
 
+/// A one in each byte.
+const ONES: u64 = u64::MAX / 255;
+
 /// Convert the whole groups at the front of `input`. This is not generic, so
 /// that it is compiled here, for speed, and not again in each caller's crate.
-fn groups(alphabet: &[u8], lookup: Option<&[u8; 256]>, input: &[u8], out: &mut Vec<u8>) -> usize {
+fn groups(
+    alphabet: &[u8],
+    lookup: Option<&[u8; 256]>,
+    lsb: bool,
+    input: &[u8],
+    out: &mut Vec<u8>,
+) -> usize {
     match (alphabet.len(), lookup) {
+        (85, Some(lookup)) => {
+            out.clear();
+            for from in input.as_chunks::<5>().0 {
+                let values = from.map(|c| lookup[usize::from(c)]);
+                let group = values.iter().fold(0, |n, &v| n * 85 + u64::from(v));
+                let Ok(group) = u32::try_from(group) else {
+                    break;
+                };
+                if values.iter().fold(0, |seen, v| seen | v) >= 128 {
+                    break;
+                }
+                out.extend_from_slice(&group.to_be_bytes());
+            }
+            out.len() / 4 * 5
+        }
+        (2, None) => {
+            out.clear();
+            // One bit in each of eight copies of the byte. Then what is not zero becomes one.
+            const BITS: u64 = 0x8040_2010_0804_0201;
+            let bits = if lsb { BITS } else { BITS.swap_bytes() };
+            for &b in input {
+                let one_each = ONES * u64::from(b) & bits;
+                let digits = ((one_each + ONES * 127) >> 7 & ONES) + ONES * 48;
+                out.extend_from_slice(&digits.to_le_bytes());
+            }
+            input.len()
+        }
+        (2, Some(_)) => {
+            out.clear();
+            let digits = input.as_chunks::<8>().0.iter();
+            // The digits of a byte differ from zeros in the last bit alone.
+            let digits = digits.take_while(|d| u64::from_ne_bytes(**d) & !ONES == ONES * 48);
+            for digits in digits {
+                let byte = digits.iter().fold(0, |b, d| b << 1 | d & 1);
+                out.push(if lsb { byte.reverse_bits() } else { byte });
+            }
+            out.len() * 8
+        }
         (64, None) => encode64([alphabet[62], alphabet[63]], input, out),
         (32, None) => encode::<5, 8>(alphabet, input, out),
         (16, None) => encode::<1, 2>(alphabet, input, out),
         (64, Some(lookup)) => decode::<4, 3>(lookup, input, out),
         (32, Some(lookup)) => decode::<8, 5>(lookup, input, out),
-        (16, Some(lookup)) => decode::<2, 1>(lookup, input, out),
+        (16, Some(lookup)) => match decode::<8, 4>(lookup, input, out) {
+            0 => decode::<2, 1>(lookup, input, out),
+            read => read,
+        },
         _ => 0,
     }
 }
@@ -182,6 +233,19 @@ fn encode_z85(mut input: impl Read, lines: &mut Lines<impl Write>) -> io::Result
         }
         lines.put(&text)?;
     }
+}
+
+/// Take the ends of lines out of a text. Return its length without them.
+fn join_lines(text: &mut [u8]) -> usize {
+    let mut end = find_byte(text, b'\n').unwrap_or(text.len());
+    let mut start = end + 1;
+    while start < text.len() {
+        let len = find_byte(&text[start..], b'\n').unwrap_or(text.len() - start);
+        text.copy_within(start..start + len, end);
+        end += len;
+        start += len + 1;
+    }
+    end
 }
 
 struct Codec<'a> {
@@ -250,12 +314,20 @@ impl Codec<'_> {
         let (mut place, mut ends_padded) = (0, false);
         loop {
             if chunk.is_empty() {
-                chunk = match input.read(&mut buf) {
+                let size = match input.read(&mut buf) {
                     Ok(0) => break,
-                    Ok(n) => 0..n,
+                    Ok(n) => n,
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(e) => return Err(e),
                 };
+                chunk = 0..size;
+                if self.decode {
+                    newline = buf[size - 1] == b'\n' && !self.ignore;
+                    chunk.end = join_lines(&mut buf[..size]);
+                    if chunk.is_empty() {
+                        continue;
+                    }
+                }
                 // The original looks for these two before it decodes anything.
                 let other = |b: &u8| matches!(b, b'+' | b'/');
                 if self.decode
@@ -266,9 +338,11 @@ impl Codec<'_> {
                     return Err(invalid());
                 }
             }
-            if bits == 0 && padding == 0 && !damaged {
+            let is_aligned = bits == 0 && (count == 0 || self.name != "z85");
+            if is_aligned && padding == 0 && !damaged {
                 let rest = &buf[chunk.clone()];
-                let read = groups(alphabet, self.decode.then_some(&lookup), rest, &mut block);
+                let lookup = self.decode.then_some(&lookup);
+                let read = groups(alphabet, lookup, lsb, rest, &mut block);
                 if read != 0 {
                     lines.put(&block)?;
                     chunk.start += read;
@@ -278,10 +352,6 @@ impl Codec<'_> {
             let mut b = buf[chunk.start];
             chunk.start += 1;
             if self.decode {
-                newline = b == b'\n' && !self.ignore;
-                if b == b'\n' {
-                    continue;
-                }
                 if damaged {
                     if b == b'=' || !self.ignore || lookup[b as usize] != 255 {
                         place += 1;
@@ -289,6 +359,7 @@ impl Codec<'_> {
                     }
                     if place == group {
                         ends_padded = false;
+                        newline = false;
                         break;
                     }
                     continue;
@@ -301,6 +372,7 @@ impl Codec<'_> {
                     let ends = (count + padding) % group == 0;
                     if misplaced && (ends || step != 5) {
                         ends_padded = false;
+                        newline = false;
                         damaged = true;
                         break;
                     }
@@ -323,6 +395,7 @@ impl Codec<'_> {
                     damaged = true;
                     place = count % group + padding + 1;
                     if step != 5 || place == group {
+                        newline = false;
                         break;
                     }
                     continue;
@@ -371,7 +444,11 @@ impl Codec<'_> {
                             continue;
                         }
                         lines.put(&[if self.decode {
-                            if lsb { x.reverse_bits() } else { x }
+                            if lsb {
+                                x.reverse_bits()
+                            } else {
+                                x
+                            }
                         } else {
                             alphabet[x as usize]
                         }])?;

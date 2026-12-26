@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod show;
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
 use std::process::ExitCode;
@@ -55,10 +56,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let visible = all || has("") || has("tabs") || has("show-nonprinting");
     let ends = all || has("") || has("show-ends");
     let tabs = all || has("tabs") || has("show-tabs");
-    let mut line = 1u64;
-    let mut start = true;
-    let mut blank = false;
-    let mut cr = false;
+    let changes = number || squeeze || visible || ends || tabs;
+    let mut shown = changes.then(|| {
+        Shown::new(Show {
+            number,
+            nonblank,
+            squeeze,
+            visible,
+            ends,
+            tabs,
+        })
+    });
     let mut failed = false;
     let mut files = files;
     if files.is_empty() {
@@ -74,7 +82,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     // Refuse to feed an append redirection from another name for the same file.
     let output = identity(io::stdout());
     let result = bu_diag::stdout(|out| {
-        let mut buf = [0; 32768];
+        let mut buf = vec![0; BUFFER];
         for path in files {
             let mut input: Box<dyn Read> = if path == "-" {
                 if output.is_some() && identity(io::stdin()) == output {
@@ -104,7 +112,16 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         failed = true;
                         continue;
                     }
-                    Ok(f) => Box::new(f),
+                    Ok(f) => {
+                        out.flush()?;
+                        // Linux copies from file to file by itself. What it cannot do, and
+                        // each error, comes up again below.
+                        if cfg!(target_os = "linux") && !changes && output.is_some() {
+                            let to = io::stdout().as_fd().try_clone_to_owned()?;
+                            let _ = io::copy(&mut &f, &mut File::from(to));
+                        }
+                        Box::new(f)
+                    }
                     Err(e) => {
                         diag.error(
                             format!("{}: {}", bu_diag::input_name(path), bu_diag::file_error(&e)),
@@ -129,49 +146,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         break;
                     }
                 };
-                if !(number || squeeze || visible || ends || tabs) {
-                    out.write_all(&buf[..n])?;
-                    continue;
-                }
-                for &b in &buf[..n] {
-                    if cr {
-                        out.write_all(if b == 10 { b"^M" } else { b"\r" })?;
-                        cr = false
-                    }
-                    if start {
-                        if b == 10 && squeeze && blank {
-                            continue;
-                        }
-                        blank = b == 10;
-                        if number && (!nonblank || !blank) {
-                            write!(out, "{line:6}\t")?;
-                            line += 1
-                        }
-                    }
-                    start = b == 10;
-                    match b {
-                        10 => out.write_all(if ends { b"$\n" } else { b"\n" })?,
-                        9 => out.write_all(if tabs { b"^I" } else { b"\t" })?,
-                        13 if ends && !visible => cr = true,
-                        _ if visible => {
-                            if b >= 128 {
-                                out.write_all(b"M-")?
-                            }
-                            match b & 127 {
-                                0..=31 => out.write_all(&[b'^', (b & 127) + 64])?,
-                                127 => out.write_all(b"^?")?,
-                                v => out.write_all(&[v])?,
-                            }
-                        }
-                        _ => out.write_all(&[b])?,
-                    }
+                match &mut shown {
+                    Some(shown) => shown.show(&buf[..n], out)?,
+                    None => out.write_all(&buf[..n])?,
                 }
             }
         }
-        if cr {
-            out.write_all(b"\r")?
-        }
-        Ok(())
+        shown.map_or(Ok(()), |mut shown| shown.end(out))
     });
     if closed_input {
         diag.error("closing standard input: Bad file descriptor", 1);
@@ -179,11 +160,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     diag.finish(result, failed.into())
 }
+use show::{Show, Shown};
 use std::{
     ffi::OsStr,
     fs::File,
     io::{self, Read, Write},
+    os::fd::AsFd,
 };
+/// How much is read at a time.
+const BUFFER: usize = 1 << 18;
 fn identity(fd: impl std::os::fd::AsFd) -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     let m = File::from(fd.as_fd().try_clone_to_owned().ok()?)

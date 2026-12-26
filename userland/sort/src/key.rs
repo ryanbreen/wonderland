@@ -701,10 +701,18 @@ impl Order {
     /// lines, and are found when they do.
     pub fn load(&self, line: &[u8], keys: &mut Vec<u8>) -> Lead {
         let lead = self.lead();
+        let weights = self.collation.weights();
+        if weights.is_none() && self.is_line() {
+            let (rank, whole) = front(line);
+            return Lead {
+                rank: if lead.reverse { !rank } else { rank },
+                span: 0..line.len(),
+                whole,
+            };
+        }
         let mut span = self.lead_range(line);
         let text = &line[span.clone()];
         let at = keys.len();
-        let weights = self.collation.weights();
         let (rank, whole) = match lead.mode {
             None if weights.is_some() => {
                 match weights {

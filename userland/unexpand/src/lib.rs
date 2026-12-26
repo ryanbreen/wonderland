@@ -30,7 +30,7 @@ const OPTIONS: &[Spec] = &[
     Spec::short_only("9", '9'),
     Spec::short_only(",", ','),
 ];
-use std::io::BufRead;
+
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("unexpand");
     if let Err(e) = bu_sys::default_sigpipe() {
@@ -103,14 +103,20 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let mut line = Vec::new();
             loop {
                 line.clear();
-                let Some(1..) =
-                    diag.input_result(file, input.read_until(b'\n', &mut line), &mut failed)
-                else {
+                let read = bu_io::read_until(&mut input, b'\n', &mut line);
+                let Some(1..) = diag.input_result(file, read, &mut failed) else {
                     break;
                 };
                 let graphic = |b: &u8| matches!(b, b'!'..=b'~');
                 let mut rest = line.as_slice();
-                while !rest.is_empty() {
+                while let Some(first) = rest.first() {
+                    // After the blanks at its start, such a line stays as it is.
+                    if initial && (!leading || graphic(first)) {
+                        out.write_all(rest)?;
+                        leading = rest.last() == Some(&b'\n');
+                        col = 0;
+                        break;
+                    }
                     // Graphic ASCII takes one column each and stays as it
                     // is, and so does a single space between two words.
                     let mut end = 0;
@@ -127,12 +133,16 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     col += run.len();
                     leading &= run.is_empty();
                     let end = after.iter().position(graphic);
-                    let (others, after) = after.split_at(end.unwrap_or(after.len()));
+                    let (mut others, after) = after.split_at(end.unwrap_or(after.len()));
                     rest = after;
-                    let mut chars = bu_locale::units(others).peekable();
-                    while let Some((c, bytes)) = chars.next() {
+                    while let Some((c, bytes)) = match others {
+                        [b, ..] if b.is_ascii() => Some((char::from(*b), &others[..1])),
+                        // A character has at most four bytes.
+                        _ => bu_locale::units(&others[..others.len().min(4)]).next(),
+                    } {
+                        others = &others[bytes.len()..];
                         if c == '\n' {
-                            writeln!(out)?;
+                            out.write_all(b"\n")?;
                             col = 0;
                             leading = true;
                             continue;
@@ -142,30 +152,38 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             continue;
                         }
                         if matches!(c, ' ' | '\t') {
-                            if stops.next(col).is_none() {
+                            let Some(mut stop) = stops.next(col) else {
                                 out.write_all(bytes)?;
                                 col += 1;
                                 continue;
-                            }
+                            };
                             let start = col;
-                            let mut blank = c;
-                            let mut count = 0;
+                            col = if c == '\t' { stop } else { col + 1 };
+                            // Take the blanks that follow, up to the last stop.
+                            let mut more = 0;
                             loop {
-                                count += 1;
-                                col = if blank == '\t' {
-                                    stops.next(col).unwrap_or(col + 1)
-                                } else {
-                                    col + 1
-                                };
-                                if stops.next(col).is_none()
-                                    || !matches!(chars.peek(), Some((' ' | '\t', _)))
-                                {
-                                    break;
+                                if col == stop {
+                                    match stops.next(col) {
+                                        Some(next) => stop = next,
+                                        None => break,
+                                    }
                                 }
-                                blank = chars.next().unwrap().0
+                                let near = others.len().min(more + stop - col);
+                                let spaces = others[more..near].iter();
+                                let spaces = spaces.take_while(|&&b| b == b' ').count();
+                                more += spaces;
+                                col += spaces;
+                                if spaces == 0 {
+                                    if others.get(more) != Some(&b'\t') {
+                                        break;
+                                    }
+                                    more += 1;
+                                    col = stop;
+                                }
                             }
+                            others = &others[more..];
                             let mut pos = start;
-                            if leading || count > 1 || c == '\t' {
+                            if leading || more > 0 || c == '\t' {
                                 while let Some(next) = stops.next(pos).filter(|&n| n <= col) {
                                     out.write_all(b"\t")?;
                                     pos = next
