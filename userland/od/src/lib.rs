@@ -7,6 +7,7 @@ Show input in blocks. -A d|o|x|n selects offsets. -t acdfoux accepts numeric siz
 ";
 
 use bu_diag::Diagnostics;
+use bu_nls::Numbers;
 use bu_num::Quad;
 use bu_opt::{Arg, Spec};
 use std::{
@@ -260,9 +261,10 @@ where
 
 /// The same for the 128 bits of a long double.
 fn long_double(bits: u128) -> Vec<u8> {
+    let numbers = &bu_nls::numbers::C;
     let value = Quad::from_bits(bits);
     let precision = value.shortest(if value.is_subnormal() { 1 } else { 33 });
-    let text = bu_fmt::real_in(&format!("%.{precision}g"), &value, &bu_nls::numbers::C);
+    let text = bu_fmt::real_in(&format!("%.{precision}g"), &value, numbers);
     text.expect("a plain format")
 }
 
@@ -302,7 +304,7 @@ impl Field {
         }
     }
     /// Add one value to `out`, without its padding.
-    fn render(&self, bytes: &[u8], big: bool, out: &mut Vec<u8>) {
+    fn render(&self, bytes: &[u8], big: bool, numbers: &Numbers, out: &mut Vec<u8>) {
         let mut a = [0; 16];
         a[..bytes.len()].copy_from_slice(bytes);
         if big {
@@ -312,6 +314,7 @@ impl Field {
         let n = wide as u64;
         let b = a[0];
         let w = self.width();
+        let mut real = |text: Vec<u8>| out.extend_from_slice(&numbers.localize(&text, false));
         match self.kind {
             'a' => match b & 127 {
                 0..=32 => out.extend_from_slice(
@@ -337,11 +340,11 @@ impl Field {
                 let n = ((n << shift) as i64) >> shift;
                 out.extend_from_slice(n.to_string().as_bytes())
             }
-            'f' if self.size == 2 => out.extend(float(half(n as u16), 6)),
-            'B' => out.extend(float(f32::from_bits((n as u32) << 16), 6)),
-            'f' if self.size == 4 => out.extend(float(f32::from_bits(n as u32), 6)),
-            'f' if self.size == 8 => out.extend(float(f64::from_bits(n), 15)),
-            'f' => out.extend(long_double(wide)),
+            'f' if self.size == 2 => real(float(half(n as u16), 6)),
+            'B' => real(float(f32::from_bits((n as u32) << 16), 6)),
+            'f' if self.size == 4 => real(float(f32::from_bits(n as u32), 6)),
+            'f' if self.size == 8 => real(float(f64::from_bits(n), 15)),
+            'f' => real(long_double(wide)),
             _ => out.extend_from_slice(n.to_string().as_bytes()),
         }
     }
@@ -358,17 +361,36 @@ fn address(radix: &str, n: u64) -> String {
 
 fn offset(word: &std::ffi::OsStr) -> Option<u64> {
     let text = word.to_str()?;
-    let body = text.strip_prefix('+').unwrap_or(text);
-    if let Some(hex) = body.strip_prefix("0x").or_else(|| body.strip_prefix("0X")) {
-        return u64::from_str_radix(hex, 16).ok();
-    }
-    let digits = body.strip_suffix('b').unwrap_or(body);
-    let value = if let Some(decimal) = digits.strip_suffix('.') {
-        decimal.parse::<u64>().ok()?
-    } else {
-        u64::from_str_radix(digits, 8).ok()?
+    let body = match text.strip_prefix('+') {
+        Some(body) => {
+            let body = body.trim_ascii_start();
+            body.strip_prefix('+').unwrap_or(body)
+        }
+        None if text.starts_with(|c: char| c.is_ascii_digit()) => text,
+        None => return None,
     };
-    value.checked_mul(if digits == body { 1 } else { 512 })
+    let read = |digits: &str, radix| {
+        let digit = |c: char| c.is_digit(radix);
+        digits
+            .chars()
+            .all(digit)
+            .then(|| u64::from_str_radix(digits, radix).ok())?
+    };
+    if let Some(hex) = body.strip_prefix("0x").or_else(|| body.strip_prefix("0X")) {
+        return read(hex, 16);
+    }
+    let (digits, unit) = match body.as_bytes() {
+        [.., b'b'] => (&body[..body.len() - 1], 512),
+        [.., b'B'] => (&body[..body.len() - 1], 1024),
+        _ => (body, 1),
+    };
+    let value = match digits.strip_suffix('.') {
+        Some(decimal) => read(decimal, 10)?,
+        // A unit alone stands for one of it.
+        None if digits.is_empty() && unit != 1 => 1,
+        None => read(digits, 8)?,
+    };
+    value.checked_mul(unit)
 }
 
 /// The operands, read one after the other. Each one opens when it is reached,
@@ -506,10 +528,21 @@ fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::R
     let mut strings = None;
     let mut formats = Vec::new();
     let mut traditional = false;
-    let short_form = p.options.iter().all(|o| {
+    // With any of these, a last operand that looks like an offset is a file.
+    let is_modern = p.options.iter().any(|o| {
         matches!(
             o.name,
-            "a" | "o1" | "c" | "u2" | "f4" | "d4" | "d8" | "o2" | "d2" | "x2"
+            "address-radix"
+                | "format"
+                | "skip-bytes"
+                | "j"
+                | "read-bytes"
+                | "N"
+                | "width"
+                | "w"
+                | "output-duplicates"
+                | "strings"
+                | "S"
         )
     });
     let mut operands = p.operands;
@@ -624,7 +657,7 @@ fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::R
                 "extra operand {extra}\nod: compatibility mode supports at most one file"
             )));
         }
-    } else if short_form && operands.len() <= 2 {
+    } else if !is_modern && operands.len() <= 2 {
         if let Some(n) = operands
             .last()
             .filter(|s| operands.len() == 2 || s.as_encoded_bytes().starts_with(b"+"))
@@ -640,6 +673,8 @@ fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::R
             if !addr.is_empty() {
                 addr.push(' ');
             }
+            // Without addresses the label starts where the input does.
+            let base = if radix == "n" { skip } else { base };
             let n = base.wrapping_add(pos - skip);
             addr.push_str(&format!(
                 "({})",
@@ -675,7 +710,8 @@ fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::R
                 pos += 1
             }
             if n == 0 {
-                if input.get_ref().limit() == 0 && run.len() >= min && !run.is_empty() {
+                // The limit can cut a string, which must then be longer.
+                if input.get_ref().limit() == 0 && run.len() > min {
                     if radix != "n" {
                         write!(out, "{} ", display(pos - run.len() as u64))?
                     }
@@ -691,6 +727,7 @@ fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::R
     let mut prev = Vec::new();
     let (mut row, mut value) = (Vec::new(), Vec::new());
     let mut repeat = false;
+    let numbers = Numbers::current();
     loop {
         let mut n = 0;
         while n < width {
@@ -725,7 +762,7 @@ fn dump(status: &Cell<u8>, p: bu_opt::Parsed<'_>, out: &mut impl Write) -> io::R
                     let left = fields - j;
                     let col = f.width() + 1 + spare * left / fields - spare * (left - 1) / fields;
                     value.clear();
-                    f.render(chunk, big, &mut value);
+                    f.render(chunk, big, &numbers, &mut value);
                     let pad = col.saturating_sub(value.len());
                     row.resize(row.len() + pad, b' ');
                     row.extend_from_slice(&value);

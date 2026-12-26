@@ -262,6 +262,9 @@
     {"id": "debug-no-width", "argv": ["--debug", "-k2,1", "-k1.3,1.2"], "source": "gnu"},
     {"id": "random-source-order", "argv": ["-R", "--random-source=seed", "keys"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "random-source-order"},
     {"id": "random-source-utf8", "argv": ["-R", "--random-source=seed", "-k2", "keys"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}, "fixture": "random-source-utf8"},
-    {"id": "random-source-c-order", "argv": ["-R", "--random-source=seed", "-k2", "keys"], "source": "gnu", "env": {"LC_ALL": "", "LC_COLLATE": "C", "LC_CTYPE": "C.UTF-8"}, "fixture": "random-source-utf8"}
+    {"id": "random-source-c-order", "argv": ["-R", "--random-source=seed", "-k2", "keys"], "source": "gnu", "env": {"LC_ALL": "", "LC_COLLATE": "C", "LC_CTYPE": "C.UTF-8"}, "fixture": "random-source-utf8"},
+    {"id": "old-memory", "argv": ["-y", "5", "-n"], "source": "gnu"},
+    {"id": "two-compressors", "argv": ["--compress-program=gzip", "--compress-program=cat"], "source": "gnu"},
+    {"id": "random-source-empty", "argv": ["-R", "--random-source=seed"], "source": "gnu", "fixture": "seed", "env": {"LC_ALL": "C.UTF-8"}}
   ]
 }

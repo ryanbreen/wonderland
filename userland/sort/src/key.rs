@@ -1,5 +1,5 @@
 use bu_bytes::{Charset, Unit};
-use bu_collate::{bytes, word, Collation, Decimal, Marks, Weights, PRIMARY_ROOM};
+use bu_collate::{Collation, Decimal, Marks, PRIMARY_ROOM, Weights, bytes, word};
 use bu_hash::{Digest, Md5};
 use bu_nls::{Letters, Numbers, Times};
 use std::{cmp::Ordering, io, ops::Range};
@@ -302,11 +302,7 @@ fn numeric(a: &[u8], b: &[u8], marks: Marks) -> Ordering {
     let (a, b) = (decimal(a, marks), decimal(b, marks));
     a.sign.cmp(&b.sign).then_with(|| {
         let order = a.magnitude(&b);
-        if a.sign < 0 {
-            order.reverse()
-        } else {
-            order
-        }
+        if a.sign < 0 { order.reverse() } else { order }
     })
 }
 /// The word at the front, and whether it holds all of the text.
@@ -600,11 +596,15 @@ impl Order {
     }
     /// The start of the MD5 digest of the seed and the key, by which the
     /// original orders keys, so that a file of random bytes gives its order.
-    /// It takes a key as strxfrm(3) leaves it, with a NUL.
+    /// It takes a key as strxfrm(3) leaves it, with a NUL, and an empty one as it is.
     fn hash(&self, key: impl Iterator<Item = u8>) -> u64 {
         let mut hash = Seeded::new(&self.seed);
-        key.for_each(|b| hash.push(b));
-        if self.transformed {
+        let mut is_empty = true;
+        key.for_each(|b| {
+            hash.push(b);
+            is_empty = false;
+        });
+        if self.transformed && !is_empty {
             hash.push(0);
         }
         hash.finish()
@@ -625,11 +625,7 @@ impl Order {
                 }),
             _ => self.compare_bytes(a, b, f),
         };
-        if f.reverse {
-            order.reverse()
-        } else {
-            order
-        }
+        if f.reverse { order.reverse() } else { order }
     }
     /// The same for the first key, when what `load` stored is equal, and has
     /// this length.
@@ -643,11 +639,7 @@ impl Order {
             }
             _ => return self.compare(a, b, f),
         };
-        if f.reverse {
-            order.reverse()
-        } else {
-            order
-        }
+        if f.reverse { order.reverse() } else { order }
     }
     /// The same where the bytes of a text decide.
     #[inline]
@@ -675,7 +667,9 @@ impl Order {
     /// A hash that is equal for texts that compare equal.
     fn weigh(&self, weights: &Weights, text: impl Iterator<Item = u8> + Clone) -> u64 {
         let mut hash = Seeded::new(&self.seed);
-        weights.each(text, |b| hash.push(b));
+        if text.clone().next().is_some() {
+            weights.each(text, |b| hash.push(b));
+        }
         hash.finish()
     }
     /// How the first key is compared.
@@ -707,10 +701,18 @@ impl Order {
     /// lines, and are found when they do.
     pub fn load(&self, line: &[u8], keys: &mut Vec<u8>) -> Lead {
         let lead = self.lead();
+        let weights = self.collation.weights();
+        if weights.is_none() && self.is_line() {
+            let (rank, whole) = front(line);
+            return Lead {
+                rank: if lead.reverse { !rank } else { rank },
+                span: 0..line.len(),
+                whole,
+            };
+        }
         let mut span = self.lead_range(line);
         let text = &line[span.clone()];
         let at = keys.len();
-        let weights = self.collation.weights();
         let (rank, whole) = match lead.mode {
             None if weights.is_some() => {
                 match weights {

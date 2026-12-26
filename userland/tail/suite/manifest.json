@@ -94,6 +94,9 @@
     {"id": "ignored-pid", "argv": ["--pid=1", "-n1", "file"], "source": "gnu", "fixture": "sample"},
     {"id": "follow-directory", "argv": ["-f", "."], "source": "gnu"},
     {"id": "follow-folder", "argv": ["-f", "."], "source": "gnu"},
-    {"id": "follow-folder-name", "argv": ["-F", "--pid=2147483647", "."], "source": "gnu"}
+    {"id": "follow-folder-name", "argv": ["-F", "--pid=2147483647", "."], "source": "gnu"},
+    {"id": "zero-lines", "argv": ["-n0", "missing", "file"], "source": "gnu", "fixture": "sample"},
+    {"id": "several-counts", "argv": ["-n", "+2", "-n", "1", "file"], "source": "gnu", "fixture": "sample"},
+    {"id": "folder-bytes", "argv": ["-c", "+3", "d", "file"], "source": "gnu", "fixture": "sample"}
   ]
 }

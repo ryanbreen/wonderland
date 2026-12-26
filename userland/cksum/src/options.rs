@@ -9,9 +9,11 @@ const ALGORITHMS: &[&str] = &[
 ];
 
 fn help(name: &str) -> String {
-    let mut text=format!("Usage: {name} [OPTION]... [FILE]...\nCompute checksums of files. A dash or no files reads standard input.\n");
+    let mut text = format!(
+        "Usage: {name} [OPTION]... [FILE]...\nCompute checksums of files. A dash or no files reads standard input.\n"
+    );
     if name == "cksum" {
-        text.push_str("  -a, --algorithm=NAME  Choose crc (default), crc32b, bsd, sysv, md5, sha1,\n                        sha224, sha256, sha384, sha512, or blake2b\n      --base64          Encode digest bytes in base64\n      --raw             Write one digest as bytes without a filename\n      --untagged        Put the digest before the filename\n      --debug           Describe the computation on standard error\n");
+        text.push_str("  -a, --algorithm=NAME  Choose crc (default), crc32b, bsd, sysv, md5, sha1,\n                        sha224, sha256, sha384, sha512, sm3, or blake2b\n      --base64          Encode digest bytes in base64\n      --raw             Write one digest as bytes without a filename\n      --untagged        Put the digest before the filename\n      --debug           Describe the computation on standard error\n");
     }
     text.push_str("  -b, --binary          Mark files with an asterisk\n  -t, --text            Mark files with a space (default)\n");
     if matches!(name, "cksum" | "b2sum") {
@@ -73,7 +75,6 @@ pub(super) fn parse<'a>(
     let mut length = String::new();
     let mut tag = None;
     let mut mode = None;
-    let mut verify_only = None;
     for opt in parsed.options {
         let raw = opt.value.unwrap_or_default();
         let quoted = || {
@@ -125,29 +126,24 @@ pub(super) fn parse<'a>(
             "debug" => opts.debug = true,
             "zero" => opts.zero = true,
             "check" => opts.check = true,
-            option => {
-                verify_only = Some(option);
-                match option {
-                    "status" => {
-                        opts.status = true;
-                        opts.quiet = false;
-                        opts.warn = false;
-                    }
-                    "quiet" => {
-                        opts.quiet = true;
-                        opts.status = false;
-                    }
-                    "warn" => {
-                        opts.warn = true;
-                        opts.status = false;
-                    }
-                    "strict" => opts.strict = true,
-                    "ignore-missing" => opts.ignore_missing = true,
-                    _ => unreachable!(),
-                }
+            // The last of these three decides.
+            "status" | "quiet" | "warn" => {
+                opts.status = opt.name == "status";
+                opts.quiet = opt.name == "quiet";
+                opts.warn = opt.name == "warn";
             }
+            "strict" => opts.strict = true,
+            "ignore-missing" => opts.ignore_missing = true,
+            _ => unreachable!(),
         }
     }
+    let verifying = [
+        (opts.ignore_missing, "ignore-missing"),
+        (opts.status, "status"),
+        (opts.warn, "warn"),
+        (opts.quiet, "quiet"),
+        (opts.strict, "strict"),
+    ];
     opts.tag = tag.unwrap_or(name == "cksum");
     opts.binary = mode.unwrap_or(false);
     if opts.raw && opts.base64 {
@@ -175,7 +171,7 @@ pub(super) fn parse<'a>(
                 1,
             ));
         }
-    } else if let Some(option) = verify_only {
+    } else if let Some((_, option)) = verifying.iter().find(|(given, _)| *given) {
         return Err(diag.usage(
             format!("the --{option} option is meaningful only when verifying checksums"),
             1,
@@ -202,7 +198,7 @@ pub(super) fn parse<'a>(
         Some("crc32b") => Some(Algorithm::Crc32b),
         Some("md5") => Some(Algorithm::Md5),
         Some("sha1") => Some(Algorithm::Sha1),
-        Some("sm3") => return Err(diag.error("unsupported algorithm: ‘sm3’", 1)),
+        Some("sm3") => Some(Algorithm::Sm3),
         Some("blake2b") => {
             let n = bits.filter(|&n| n <= 512).unwrap_or(0);
             if !n.is_multiple_of(8) {

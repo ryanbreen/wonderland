@@ -1,0 +1,5 @@
+{"entries": [
+  {"path": "locales", "kind": "directory"},
+  {"path": "locales/xx_YY", "kind": "directory"},
+  {"path": "locales/xx_YY/LC_NUMERIC", "kind": "file", "hex": "1411032006000000200000002200000024000000280000002c000000300000002c002e00030200002c0000002e000000534d414c4c00"}
+]}

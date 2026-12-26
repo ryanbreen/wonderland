@@ -92,7 +92,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
 }
 
-use bu_bytes::Charset;
+use bu_bytes::{find_byte, Charset};
 use bu_locale::Class;
 use bu_nls::Letters;
 use std::fs::File;
@@ -160,32 +160,71 @@ impl Compare {
                 let same = |(&a, &b)| a == b || upper(a) == upper(b);
                 a.len() == b.len() && a.iter().zip(b).all(same)
             }
-            None => a == b,
+            None => {
+                // Neighbors in a sorted text start alike. The last bytes take no call to compare.
+                let last = |a: &[u8]| a.last_chunk::<4>().map(|a| u32::from_ne_bytes(*a));
+                last(a) == last(b) && a == b
+            }
         }
     }
 }
 
-/// A line with its end, and the part of it that decides.
-#[derive(Default)]
+/// Where a line with its end is in the text, and in it the part that decides.
+#[derive(Clone, Copy, Default)]
 struct Line {
-    text: Vec<u8>,
+    start: usize,
+    len: usize,
     key: (usize, usize),
 }
-impl Line {
-    /// Take the next line of INPUT, if there is one.
-    fn read(&mut self, input: &mut impl BufRead, end: u8, compare: &Compare) -> io::Result<bool> {
-        self.text.clear();
-        if input.read_until(end, &mut self.text)? == 0 {
-            return Ok(false);
-        }
-        if self.text.last() != Some(&end) {
-            self.text.push(end);
-        }
-        self.key = compare.key(&self.text[..self.text.len() - 1]);
-        Ok(true)
+
+/// The text of the last lines, and what is read after them.
+struct Text<R> {
+    input: R,
+    held: Vec<u8>,
+    /// Where the next line starts.
+    next: usize,
+}
+impl<R: BufRead> Text<R> {
+    /// Take the next line, if there is one. This moves the text of `kept`.
+    fn line(&mut self, kept: &mut Line, end: u8, compare: &Compare) -> io::Result<Option<Line>> {
+        let mut seen = self.next;
+        let after = loop {
+            if let Some(at) = find_byte(&self.held[seen..], end) {
+                break seen + at + 1;
+            }
+            // What is around the kept line goes when it is more than what has to move.
+            if self.next - kept.len > self.held.len() / 2 {
+                self.held.drain(kept.start + kept.len..self.next);
+                self.held.drain(..std::mem::take(&mut kept.start));
+                self.next = kept.len;
+            }
+            seen = self.held.len();
+            let ready = match self.input.fill_buf() {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                ready => ready?,
+            };
+            let count = ready.len();
+            self.held.extend_from_slice(ready);
+            self.input.consume(count);
+            if count == 0 {
+                if seen == self.next {
+                    return Ok(None);
+                }
+                self.held.push(end);
+            }
+        };
+        let start = std::mem::replace(&mut self.next, after);
+        Ok(Some(Line {
+            start,
+            len: after - start,
+            key: compare.key(&self.held[start..after - 1]),
+        }))
     }
-    fn key(&self) -> &[u8] {
-        &self.text[self.key.0..self.key.1]
+    fn of(&self, line: &Line) -> &[u8] {
+        &self.held[line.start..line.start + line.len]
+    }
+    fn key(&self, line: &Line) -> &[u8] {
+        &self.held[line.start + line.key.0..line.start + line.key.1]
     }
 }
 
@@ -329,7 +368,7 @@ struct Job {
     method: &'static str,
 }
 impl Job {
-    fn run(&self, mut input: impl BufRead, out: &mut impl Write) -> io::Result<()> {
+    fn run(&self, input: impl BufRead, out: &mut impl Write) -> io::Result<()> {
         let Self {
             count,
             repeated,
@@ -344,27 +383,33 @@ impl Job {
         let immediate = !(count || repeated || single || all || group);
         // The first line of the run, or the last one with -D and -u together.
         let mut prev = Line::default();
-        let mut next = Line::default();
+        let mut text = Text {
+            input: bu_io::ToEnd::new(input),
+            held: Vec::new(),
+            next: 0,
+        };
         // How many lines the run has so far.
         let mut n = 0u64;
         let mut printed = false;
         loop {
-            let more = next.read(&mut input, self.end, &self.cmp)?;
+            let next = text.line(&mut prev, self.end, &self.cmp)?;
             if n != 0 {
-                if more && self.cmp.same(prev.key(), next.key()) {
+                let same = |next: &Line| self.cmp.same(text.key(&prev), text.key(next));
+                if let Some(next) = next.filter(same) {
                     n += 1;
-                    if all && single {
-                        out.write_all(&prev.text)?;
-                        std::mem::swap(&mut prev, &mut next);
-                    } else if group || all {
-                        if all && n == 2 {
-                            if method == "prepend" || method == "separate" && printed {
-                                out.write_all(&empty)?
-                            }
-                            out.write_all(&prev.text)?;
-                            printed = true;
+                    if all && n == 2 {
+                        if method == "prepend" || method == "separate" && printed {
+                            out.write_all(&empty)?
                         }
-                        out.write_all(&next.text)?
+                        printed = true;
+                    }
+                    if all && (single || n == 2) {
+                        out.write_all(text.of(&prev))?;
+                    }
+                    if all && single {
+                        prev = next;
+                    } else if group || all {
+                        out.write_all(text.of(&next))?
                     }
                     continue;
                 }
@@ -372,17 +417,17 @@ impl Job {
                     if count {
                         write_count(out, n)?
                     }
-                    out.write_all(&prev.text)?
+                    out.write_all(text.of(&prev))?
                 }
                 if matches!(method, "append" | "both") {
                     out.write_all(&empty)?
                 }
             }
-            if !more {
+            let Some(next) = next else {
                 return Ok(());
-            }
+            };
             if immediate {
-                out.write_all(&next.text)?;
+                out.write_all(text.of(&next))?;
             } else if group {
                 if method == "prepend"
                     || method == "both" && !printed
@@ -390,10 +435,10 @@ impl Job {
                 {
                     out.write_all(&empty)?
                 }
-                out.write_all(&next.text)?;
+                out.write_all(text.of(&next))?;
                 printed = true;
             }
-            std::mem::swap(&mut prev, &mut next);
+            prev = next;
             n = 1;
         }
     }
