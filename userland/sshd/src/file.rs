@@ -1,10 +1,10 @@
 //! The lines of sshd_config(5) files, among them Include and Match, and which
 //! of them count for a connection.
 use crate::{
-    config::{shown, words},
     keywords::{self, Fault, Found, Keyword, Values, Verdict, Words},
     patterns,
 };
+use bu_ssh::config::{keyword, port_number, shown, words};
 use bu_sys::accounts;
 use std::{
     ffi::OsStr,
@@ -432,7 +432,7 @@ impl Config {
                         Test::LocalAddress(value)
                     }
                 }
-                b"localport" => match keywords::port_number(&value) {
+                b"localport" => match port_number(&value) {
                     Some(port) => {
                         self.port_asked = true;
                         Test::LocalPort(port)
@@ -641,22 +641,4 @@ impl Config {
     pub fn given(&self, name: &str, to: Option<&Connection>) -> Option<&[u8]> {
         Some(self.word(name, to)).filter(|word| *word != b"none")
     }
-}
-
-/// The keyword of a line, which quotes can surround, and the rest after the
-/// spaces, with one `=` among them.
-fn keyword(text: &[u8]) -> (Vec<u8>, &[u8]) {
-    let (keyword, rest) = match text.strip_prefix(b"\"") {
-        Some(quoted) if quoted.contains(&b'"') => {
-            let end = quoted.iter().position(|b| *b == b'"').unwrap_or(0);
-            (&quoted[..end], &quoted[end + 1..])
-        }
-        _ => {
-            let ends = |b: &u8| *b == b'=' || b.is_ascii_whitespace();
-            text.split_at(text.iter().position(ends).unwrap_or(text.len()))
-        }
-    };
-    let rest = rest.trim_ascii_start();
-    let rest = rest.strip_prefix(b"=").unwrap_or(rest);
-    (keyword.to_vec(), rest.trim_ascii_start())
 }

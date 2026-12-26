@@ -1,6 +1,7 @@
 //! PerSourcePenalties: how long the clients of a network are refused after connections of theirs
 //! that ended badly.
-use crate::{config::seconds, file::Config, patterns};
+use crate::{file::Config, patterns};
+use bu_ssh::config::seconds;
 use std::{
     collections::HashMap,
     net::IpAddr,

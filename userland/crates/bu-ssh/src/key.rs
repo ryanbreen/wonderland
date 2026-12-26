@@ -1,6 +1,7 @@
 //! The keys of users, from PEM (RFC 7468) or from the format of OpenSSH, which has
 //! the fields that the agent protocol gives a key (RFC 9987 section 3.2).
 use super::{
+    certificate::{self, MARK},
     host::{kind, Kind},
     wire::{Fields, Put},
     Result,
@@ -37,7 +38,10 @@ impl Key {
         let own = pem::blocks(text).into_iter();
         let own = own.filter(|(label, _)| *label == b"OPENSSH PRIVATE KEY");
         if let Some((_, body)) = own.take(1).next() {
-            return Self::own(&body.ok_or(Shut::Form)?);
+            let mut body = body.ok_or(Shut::Form)?;
+            let key = Self::own(&body);
+            bu_sys::wipe(&mut body);
+            return key;
         }
         let password = password.filter(|password| !password.is_empty());
         let mut ask = || password.map(<[u8]>::to_vec);
@@ -118,12 +122,12 @@ impl Key {
     pub fn public(&self) -> &[u8] {
         &self.public
     }
-    pub(crate) fn kind(&self) -> Kind {
+    pub fn kind(&self) -> Kind {
         self.kind
     }
     /// The signature of a message with one of the algorithms of the kind, in the
     /// form of SSH.
-    pub(crate) fn sign(&self, algorithm: &str, message: &[u8]) -> Result<Vec<u8>> {
+    pub fn sign(&self, algorithm: &str, message: &[u8]) -> Result<Vec<u8>> {
         let own = match self.kind.curve() {
             Some((_, bits)) => self.private.pair(bits, message).map(|(r, s)| {
                 let mut own = Vec::new();
@@ -180,6 +184,55 @@ fn secret(fields: &mut Fields) -> Result<Option<Private>> {
     })
 }
 
+/// Base64 with its padding.
+pub fn encode(bytes: &[u8]) -> Vec<u8> {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::new();
+    for chunk in bytes.chunks(3) {
+        let byte = |at: usize| u32::from(chunk.get(at).copied().unwrap_or(0));
+        let word = byte(0) << 16 | byte(1) << 8 | byte(2);
+        out.extend((0..4).map(|i| match i <= chunk.len() {
+            true => LETTERS[(word >> (18 - 6 * i) & 63) as usize],
+            false => b'=',
+        }));
+    }
+    out
+}
+/// A public key as the logs name it.
+pub fn fingerprint(key: &[u8]) -> String {
+    let text = encode(&bu_cipher::hash(256, key));
+    let text = String::from_utf8_lossy(&text);
+    format!("SHA256:{}", text.trim_end_matches('='))
+}
+/// The same with the hash that older programs have.
+pub fn old_fingerprint(key: &[u8]) -> String {
+    let mut hash = bu_hash::new("md5", None).expect("it exists");
+    hash.update(key);
+    let bytes = hash.finish().into_iter();
+    let bytes: Vec<_> = bytes.map(|byte| format!("{byte:02x}")).collect();
+    format!("MD5:{}", bytes.join(":"))
+}
+/// What the messages of ssh(1) and sshd(8) call a kind of key.
+pub fn title(key: &[u8]) -> &'static str {
+    let name = Fields(key).string().unwrap_or_default();
+    match (
+        Kind::named(certificate::plain(name)),
+        name.ends_with(MARK.as_bytes()),
+    ) {
+        (Some(Kind::Ed25519), false) => "ED25519",
+        (Some(Kind::Ed25519), true) => "ED25519-CERT",
+        (Some(Kind::Rsa), false) => "RSA",
+        (Some(Kind::Rsa), true) => "RSA-CERT",
+        (_, false) => "ECDSA",
+        (_, true) => "ECDSA-CERT",
+    }
+}
+
+/// The lines of a file of keys, without the empty ones and the comments.
+pub fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let lines = text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
+    lines.filter(|line| !line.is_empty() && !line.starts_with(b"#"))
+}
 /// The public key of a line, as it is in a `.pub` file: the kind, the key in base64,
 /// and a comment.
 pub fn line(text: &[u8]) -> Option<Vec<u8>> {

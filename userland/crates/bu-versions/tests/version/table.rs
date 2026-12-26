@@ -468,6 +468,7 @@ const COMMANDS: &[Row] = &[
     ("sort", "sort", portable!(::sort::main)),
     ("split", "split", portable!(::split::main)),
     ("ss", "ss", portable!(::ss::main)),
+    ("ssh", "ssh", portable!(::ssh::main)),
     ("sshd", "sshd", portable!(::sshd::main)),
     ("start-stop-daemon", "start-stop-daemon", portable!(::start_stop_daemon::main)),
     ("stat", "stat", portable!(::stat::main)),

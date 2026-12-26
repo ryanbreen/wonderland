@@ -1,0 +1,252 @@
+{
+  "format": 1,
+  "program": "ssh",
+  "binary": "ssh",
+  "cases": [
+    {
+      "id": "settings",
+      "argv": [
+        "-G",
+        "-F",
+        "config",
+        "web"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "settings-tagged",
+      "argv": [
+        "-G",
+        "-F",
+        "config",
+        "-P",
+        "work",
+        "-l",
+        "una",
+        "web"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "settings-run",
+      "argv": [
+        "-G",
+        "-F",
+        "config",
+        "db"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "settings-options",
+      "argv": [
+        "-G",
+        "-F",
+        "plain",
+        "-46AgTNq",
+        "-p",
+        "2200",
+        "-b",
+        "10.0.0.1",
+        "-B",
+        "eth0",
+        "-c",
+        "aes128-ctr",
+        "-m",
+        "hmac-sha2-256",
+        "-D",
+        "*:1080",
+        "-e",
+        "none",
+        "-J",
+        "ssh://a@b:3,c",
+        "-L",
+        "1:h:2",
+        "-R",
+        "/r:/s",
+        "-o",
+        "user=eve",
+        "-o",
+        "IdentityFile=/k",
+        "-l",
+        "una",
+        "web",
+        "id",
+        "-un"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "settings-url",
+      "argv": [
+        "-G",
+        "-F",
+        "plain",
+        "ssh://u%40x@web:2022"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "settings-forced",
+      "argv": [
+        "-G",
+        "-F",
+        "plain",
+        "-W",
+        "[::1]:22",
+        "-tt",
+        "-n",
+        "una@web"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "two-jumps",
+      "argv": [
+        "-J",
+        "a",
+        "-J",
+        "b",
+        "una@web"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "no-host",
+      "argv": [],
+      "source": "manual"
+    },
+    {
+      "id": "unknown-option",
+      "argv": [
+        "-Z",
+        "web"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "no-value",
+      "argv": [
+        "web",
+        "-p"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "bad-port",
+      "argv": [
+        "-p",
+        "0",
+        "web"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "bad-forward",
+      "argv": [
+        "-L",
+        "80",
+        "web"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "bad-host",
+      "argv": [
+        "-F",
+        "none",
+        "--",
+        "-oProxyCommand=id"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "bad-lines",
+      "argv": [
+        "-F",
+        "bogus",
+        "web"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "open-quote",
+      "argv": [
+        "-F",
+        "open",
+        "web"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "no-config",
+      "argv": [
+        "-F",
+        "absent",
+        "web"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "no-subsystem",
+      "argv": [
+        "-F",
+        "none",
+        "-s",
+        "web"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "two-commands",
+      "argv": [
+        "-F",
+        "none",
+        "-o",
+        "RemoteCommand=id",
+        "web",
+        "true"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "proxy-ended",
+      "argv": [
+        "-F",
+        "none",
+        "-o",
+        "ProxyCommand /bin/sh -c :",
+        "web",
+        "true"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "no-sharing",
+      "argv": [
+        "-F",
+        "none",
+        "-M",
+        "web"
+      ],
+      "source": "manual"
+    },
+    {
+      "id": "names",
+      "argv": [
+        "-Q",
+        "kex"
+      ],
+      "source": "manual"
+    }
+  ]
+}

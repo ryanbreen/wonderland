@@ -2,7 +2,6 @@
 //! account, with signals as a new program has them.
 use crate::{
     access::{self, Owner},
-    config,
     file::{Config, Connection},
     grant::Grant,
     login::Ends,
@@ -181,7 +180,8 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
         Asked::Command(command) => Program::Command(command),
         Asked::Subsystem(name) => {
             let command = visit.subsystem(&name);
-            sftp = command.ok_or_else(|| format!("no subsystem {}", config::shown(&name)))?;
+            sftp =
+                command.ok_or_else(|| format!("no subsystem {}", bu_ssh::config::shown(&name)))?;
             match crate::keywords::own_sftp(&sftp) {
                 true => Program::Sftp(sftp),
                 false => Program::Command(sftp),

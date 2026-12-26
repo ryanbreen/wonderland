@@ -1,4 +1,4 @@
-//! The patterns of sshd_config(5): lists of names with `*` and `?`, and
+//! The patterns of ssh_config(5) and sshd_config(5): lists of names with `*` and `?`, and
 //! networks as ADDRESS/BITS. `!` in front of one turns it around: a list that
 //! holds a match so marked does not match, whatever else is in it.
 use std::{
@@ -97,6 +97,15 @@ pub fn networks(list: &[u8], address: IpAddr) -> bool {
         all.into_iter()
             .any(|(base, bits)| within(address, base, bits))
     })
+}
+
+/// Whether each entry is a network or an address.
+pub fn are_networks(list: &[u8]) -> bool {
+    list.split(|b| *b == b',')
+        .all(|entry| match network(entry) {
+            Some(found) => found.is_ok(),
+            None => single(entry).is_some(),
+        })
 }
 
 /// ADDRESS/BITS, or an error when the bits do not fit the address or leave a
@@ -268,7 +277,7 @@ mod tests {
 
     #[test]
     fn globs_name_files_in_order() {
-        let dir = std::env::temp_dir().join(format!("sshd-globs-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bu-ssh-globs-{}", std::process::id()));
         fs::create_dir_all(dir.join("a")).unwrap();
         for name in ["20.conf", "10.conf", ".x.conf", "a/30.conf"] {
             fs::write(dir.join(name), "").unwrap();

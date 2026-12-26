@@ -20,17 +20,46 @@ pub enum Verdict {
     Revoked,
 }
 
-struct Line {
-    hosts: Vec<u8>,
-    key: Vec<u8>,
-    revoked: bool,
+/// What a mark in front of a line says about its key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    None,
+    Revoked,
+    /// It signs the certificates of hosts.
+    Authority,
+}
+/// A line that has a key.
+pub struct Line {
+    /// The names, or the hash of one.
+    pub hosts: Vec<u8>,
+    pub key: Vec<u8>,
+    pub mark: Mark,
+}
+impl Line {
+    pub fn read(text: &[u8]) -> Option<Self> {
+        line(text)
+    }
+    /// Whether the line is about the host with this name.
+    pub fn names(&self, name: &str) -> bool {
+        fits(&self.hosts, name.to_ascii_lowercase().as_bytes()) == Some(true)
+    }
+}
+/// A name as a file has it that does not show the names in it: a salt, and the hash of the name
+/// with that.
+pub fn hashed(name: &str, salt: &[u8; 20]) -> String {
+    let sum = hmac(160, salt, name.to_ascii_lowercase().as_bytes());
+    let [salt, sum] = [&salt[..], &sum].map(key::encode);
+    let text = [b"|1|", &salt[..], b"|", &sum].concat();
+    String::from_utf8_lossy(&text).into_owned()
 }
 #[derive(Default)]
 pub struct Known(Vec<Line>);
 
 impl Known {
     pub fn read(text: &[u8]) -> Self {
-        Self(text.split(|b| *b == b'\n').filter_map(line).collect())
+        let lines = text.split(|b| *b == b'\n').filter_map(line);
+        // A key that signs certificates is not the key of a host.
+        Self(lines.filter(|line| line.mark != Mark::Authority).collect())
     }
     /// The lines about a host. One without a port is about each port, but only as
     /// long as no line names this one and has a key for it. A pattern that is like any
@@ -57,18 +86,19 @@ impl Known {
                 })
         };
         let mut found = lines.iter();
-        let own =
-            port != 22 && found.any(|(line, whole)| *whole && !line.revoked && names(&line.hosts));
+        let own = port != 22
+            && found
+                .any(|(line, whole)| *whole && line.mark != Mark::Revoked && names(&line.hosts));
         let lines = lines.into_iter();
         lines
-            .filter(|(line, exact)| !own || *exact || line.revoked)
+            .filter(|(line, exact)| !own || *exact || line.mark == Mark::Revoked)
             .map(|(line, _)| line)
             .collect()
     }
     /// The kinds of the keys that a host has.
     pub fn kinds(&self, host: &str, port: u16) -> Vec<Kind> {
         let lines = self.about(host, port).into_iter();
-        let lines = lines.filter(|line| !line.revoked);
+        let lines = lines.filter(|line| line.mark != Mark::Revoked);
         let mut kinds: Vec<Kind> = Vec::new();
         for found in lines.filter_map(|line| kind(&line.key)) {
             if !kinds.contains(&found) {
@@ -80,7 +110,7 @@ impl Known {
     pub fn check(&self, host: &str, port: u16, key: &[u8]) -> Verdict {
         let mut verdict = Verdict::Unknown;
         for line in self.about(host, port) {
-            match (line.key == key, line.revoked) {
+            match (line.key == key, line.mark == Mark::Revoked) {
                 (true, true) => return Verdict::Revoked,
                 (true, false) => verdict = Verdict::Known,
                 (false, false) if verdict == Verdict::Unknown => verdict = Verdict::Changed,
@@ -97,15 +127,15 @@ fn line(text: &[u8]) -> Option<Line> {
         Some((text[..at].to_vec(), text[at..].trim_ascii_start().to_vec()))
     };
     let (mut hosts, mut rest) = split(text)?;
-    let mut revoked = false;
+    let mut mark = Mark::None;
     match hosts.first()? {
         b'#' => return None,
         b'@' => {
-            // A key that signs certificates is not the key of a host.
-            if hosts != b"@revoked" {
-                return None;
-            }
-            revoked = true;
+            mark = match &hosts[..] {
+                b"@revoked" => Mark::Revoked,
+                b"@cert-authority" => Mark::Authority,
+                _ => return None,
+            };
             (hosts, rest) = split(&rest)?;
         }
         _ => {}
@@ -113,7 +143,7 @@ fn line(text: &[u8]) -> Option<Line> {
     Some(Line {
         hosts,
         key: key::line(&rest)?,
-        revoked,
+        mark,
     })
 }
 /// Whether a list of names has this one, if it is about it at all. A name that a `!`

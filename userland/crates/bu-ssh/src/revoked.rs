@@ -1,7 +1,11 @@
-//! The keys of RevokedKeys: a list of public keys, or a revocation list as `ssh-keygen -k` makes
+//! The keys of RevokedKeys and of RevokedHostKeys: a list of public keys, or a revocation list as `ssh-keygen -k` makes
 //! it. The form of the second is known from what that program writes for each kind of entry.
-use crate::access::lines;
-use bu_ssh::{certificate::Certificate, key, wire::Fields, Error, Result};
+use super::{
+    certificate::Certificate,
+    key::{self, lines},
+    wire::Fields,
+    Error, Result,
+};
 
 const MARK: &[u8] = b"SSHKRL\n\0";
 /// The parts of a revocation list, and those of its part about certificates.
@@ -126,7 +130,14 @@ fn certificates(mut part: Fields, certificate: Option<&Certificate>) -> Result<b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::access::tests::made;
+
+    /// One of the keys, certificates, and revocation lists that ssh-keygen made.
+    fn made(name: &str) -> Vec<u8> {
+        let text = include_str!("../tests/data/certificates.txt");
+        let mut lines = text.lines().filter_map(|line| line.split_once(' '));
+        let (_, text) = lines.find(|(own, _)| *own == name).expect(name);
+        bu_cipher::pem::decode(text.as_bytes()).unwrap()
+    }
 
     #[test]
     fn each_kind_of_entry_revokes_its_own() {

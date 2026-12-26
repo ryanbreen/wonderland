@@ -298,6 +298,11 @@ type Mac<'a> = &'a dyn Fn(&[u8], &[u8]) -> Vec<u8>;
 
 /// A private scalar and its curve.
 struct Secret<const N: usize>(Num<N>, &'static Curve<N>);
+impl<const N: usize> Drop for Secret<N> {
+    fn drop(&mut self) {
+        bu_sys::wipe(&mut self.0 .0);
+    }
+}
 
 impl<const N: usize> Secret<N> {
     /// Extra random bits (FIPS 186-5 A.2.1). Map the seed to [1,n-1] without a
