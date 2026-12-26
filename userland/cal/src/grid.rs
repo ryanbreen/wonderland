@@ -1,6 +1,8 @@
 //! Months side by side.
 use crate::days::{weekday, Reform};
+use bu_locale::charset::{encode, Charset, Decoder};
 use bu_nls::Times;
+use std::borrow::Cow;
 use std::io::{self, Write};
 
 /// A name with the columns that it takes.
@@ -9,43 +11,57 @@ struct Name {
     width: usize,
 }
 
-fn width(text: &[u8]) -> usize {
-    bu_locale::units(text)
-        .map(|(c, _)| bu_locale::wcwidth(c).max(0) as usize)
-        .sum()
+/// The characters of a text with their bytes. A byte that is none in the character set
+/// stands as a replacement character.
+pub fn characters(text: &[u8], charset: Charset) -> impl Iterator<Item = (char, &[u8])> {
+    let mut decoder = Decoder::new(charset);
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        while !rest.is_empty() {
+            let (c, length) = decoder
+                .next(rest)
+                .unwrap_or((Some(char::REPLACEMENT_CHARACTER), 1));
+            let (bytes, after) = rest.split_at(length);
+            rest = after;
+            if let Some(c) = c {
+                return Some((c, bytes));
+            }
+        }
+        None
+    })
 }
 
 impl Name {
     /// A month, with a capital.
-    fn month(name: &[u8]) -> Self {
+    fn month(name: &[u8], charset: Charset) -> Self {
         // Japanese names have a space before a number of one digit.
         let name = name.trim_ascii_start();
-        let mut text = Vec::with_capacity(name.len());
-        let mut units = bu_locale::units(name);
-        if let Some((c, bytes)) = units.next() {
+        let mut month = Self {
+            text: Vec::with_capacity(name.len()),
+            width: 0,
+        };
+        for (i, (c, bytes)) in characters(name, charset).enumerate() {
             let mut upper = c.to_uppercase();
-            match (upper.next(), upper.next()) {
-                (Some(upper), None) if bytes.len() == c.len_utf8() => {
-                    text.extend(upper.encode_utf8(&mut [0; 4]).as_bytes());
+            let capital = match (upper.next(), upper.next()) {
+                (Some(upper), None) if i == 0 && upper != c => {
+                    encode(charset, upper.encode_utf8(&mut [0; 4]))
                 }
-                _ => text.extend(bytes),
-            }
+                _ => None,
+            };
+            month.text.extend(capital.as_deref().unwrap_or(bytes));
+            month.width += bu_locale::wcwidth(c).max(0) as usize;
         }
-        units.for_each(|(_, bytes)| text.extend(bytes));
-        Self {
-            width: width(&text),
-            text,
-        }
+        month
     }
 
     /// The part of the name of a day that fits in two columns.
-    fn day(name: &[u8]) -> Self {
+    fn day(name: &[u8], charset: Charset) -> Self {
         let mut day = Self {
             text: Vec::new(),
             width: 0,
         };
         // The Persian name of Tuesday has a mark in its middle that joins no letters.
-        for (c, bytes) in bu_locale::units(name).filter(|unit| unit.0 != '\u{200c}') {
+        for (c, bytes) in characters(name, charset).filter(|unit| unit.0 != '\u{200c}') {
             let width = bu_locale::wcwidth(c).max(0) as usize;
             if day.width + width > 2 {
                 break;
@@ -63,10 +79,12 @@ pub struct Names {
 }
 
 impl Names {
-    pub fn new(times: &Times) -> Self {
+    pub fn new(times: &Times, charset: Charset) -> Self {
+        let month = |name: &Cow<[u8]>| Name::month(name, charset);
+        let day = |name: &Cow<[u8]>| Name::day(name, charset);
         Self {
-            months: times.months_alone.iter().map(|s| Name::month(s)).collect(),
-            days: times.short_days.iter().map(|s| Name::day(s)).collect(),
+            months: times.months_alone.iter().map(month).collect(),
+            days: times.short_days.iter().map(day).collect(),
         }
     }
 }
@@ -250,7 +268,7 @@ impl Grid {
 
 #[test]
 fn today_is_marked_and_keeps_the_columns() {
-    let names = Names::new(&bu_nls::times::C);
+    let names = Names::new(&bu_nls::times::C, Charset::Ascii);
     let print = |today| {
         let grid = Grid {
             today,
@@ -266,4 +284,21 @@ fn today_is_marked_and_keeps_the_columns() {
         marked.replace("\x1b[7m", "").replace("\x1b[27m", ""),
         print(None)
     );
+}
+
+#[test]
+fn a_month_has_its_capital_in_the_character_set_of_the_locale() {
+    // January in KOI8-R, and in GB2312, whose first two bytes are a letter in UTF-8 too.
+    let koi8 = Charset::parse("KOI8-R").unwrap();
+    let month = Name::month(b"\xd1\xce\xd7\xc1\xd2\xd8", koi8);
+    assert_eq!(month.text, b"\xf1\xce\xd7\xc1\xd2\xd8");
+    assert_eq!(month.width, 6);
+    let gb2312 = Charset::parse("GB2312").unwrap();
+    let month = Name::month(b"\xd2\xbb\xd4\xc2", gb2312);
+    assert_eq!(month.text, b"\xd2\xbb\xd4\xc2");
+    assert_eq!(month.width, 4);
+    // A byte that is no character stays, and takes a column.
+    let month = Name::month(b"\xff\xc3\xa9", Charset::Utf8);
+    assert_eq!(month.text, b"\xff\xc3\xa9");
+    assert_eq!(month.width, 2);
 }

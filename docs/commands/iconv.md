@@ -117,7 +117,9 @@ UTF-7, ISO-2022-JP, ISO-2022-KR, and Big5-HKSCS depend on what came before. The 
 In these places this differs from the iconv of the GNU C library:
 
 - With `-c`, bytes that are no character in CP932 or UCS-2BE count as lost data, as they do in the other encodings. There the exit status is zero.
-- A number above U+10FFFF in UCS-4 is no character. There it passes to UCS-4 and to some other sets.
+- A number above U+10FFFF in UCS-4 or UTF-8, such as the bytes F5 93 A2 9A, is no character, and the exit status is 1. There it passes from UCS-4 to UCS-4 and to some other sets, and from UTF-8 to UTF-8, UCS-4, and `WCHAR_T`, with status zero.
+- With `-c`, a letter and a mark in CP1255 or CP1258 stay two characters when a byte between them is dropped. There they become one.
+- When the character after an escape sequence of ISO-2022-JP cannot be written, the position in the message is that of the character. There it is that of the escape sequence.
 - In EUC-JP-MS, byte 8E before one of E0 to FF is no character. There the two are U+FFFD.
 - Half of a character above U+FFFF in UTF-7 is refused at the byte that shows it. There the position differs.
 - Input in UTF-7 that ends inside a character is reported, and the exit status is 1. There the character is dropped with status zero.

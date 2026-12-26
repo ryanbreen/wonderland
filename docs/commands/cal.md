@@ -9,7 +9,7 @@ Compared with **ncal 12.1.8+b1**, the version in Debian 13, in 21 of its [29 tes
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [More options](#more-options) · [Exit status](#exit-status) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [More options](#more-options) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
 
 ## Examples
 
@@ -69,12 +69,6 @@ When several of `-1`, `-3`, `-y`, `-n`, and `-Y` are given, the last one counts.
 - **`-C`**\
   Change nothing, as in Debian's cal, where it chooses this layout for ncal.
 
-## Limits
-
-The layout and the options of ncal are not here: a week in a column, the date of Easter (`-e` and `-o`), the reform of other countries (`-s` COUNTRY and `-p`), and `-b`, `-H`, `-J`, `-N`, and `-W`. Debian's cal refuses most of these too. `-v`, and a number after `-w`, both of util-linux's cal, are refused. There is no calendar before the year 0.
-
-Characters that take two columns or none, as in Japanese or Thai, count as what they take here, so names stand over the middle of their months. In Debian's cal they move to a side. In Azerbaijani, the capital of i has no dot here, as in Iyun, and has one there.
-
 ## More options
 
 Debian's cal refuses these.
@@ -107,6 +101,14 @@ Debian's cal refuses these.
   Print a summary of the options, or the version.
 
 A single operand can also be the name of a month of this year, or of that of `-d`, a date such as 2024-03-05, or the word tomorrow, and a DAY can stand before MONTH and YEAR.
+
+## Limits
+
+The layout and the options of ncal are not here: a week in a column, the date of Easter (`-e` and `-o`), the reform of other countries (`-s` COUNTRY and `-p`), and `-b`, `-H`, `-J`, `-N`, and `-W`. Debian's cal refuses every one of these too. `-v`, and a number after `-w`, both of util-linux's cal, are refused. There is no calendar before the year 0: `cal -B 30 1 1` is refused with status 64, where Debian's cal prints those months too, with a question mark for each name, and exits with 0.
+
+Characters that take two columns or none, as in Japanese or Thai, count as what they take here, so names stand over the middle of their months. In Debian's cal they move to a side. In Azerbaijani, the capital of i has no dot here, as in Iyun, and has one there.
+
+A month whose name is too long for its column, as in Somali, is printed here, and left out there.
 
 ## Exit status
 

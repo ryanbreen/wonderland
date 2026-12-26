@@ -101,12 +101,17 @@ cal \-w \-M \-\-color
 .SH LIMITS
 The layout and the options of ncal are not here: a week in a column, the date of Easter (\-e and \-o),
 the reform of other countries (\-s COUNTRY and \-p), and \-b, \-H, \-J, \-N, and \-W. Debian's cal
-refuses most of these too. \-v, and a number after \-w, both of util\-linux's cal, are refused.
-There is no calendar before the year 0.
+refuses every one of these too. \-v, and a number after \-w, both of util\-linux's cal, are refused.
+There is no calendar before the year 0:
+.B cal \-B 30 1 1
+is refused with status 64, where Debian's cal prints those months too, with a question mark for
+each name, and exits with 0.
 .PP
 Characters that take two columns or none, as in Japanese or Thai, count as what they take
 here, so names stand over the middle of their months. In Debian's cal they move to a side.
 In Azerbaijani, the capital of i has no dot here, as in Iyun, and has one there.
+.PP
+A month whose name is too long for its column, as in Somali, is printed here, and left out there.
 .SH EXIT STATUS
 0 on success, 64 for a wrong option or operand, and 1 for any other failure.
 .SH SEE ALSO

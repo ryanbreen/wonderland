@@ -128,8 +128,15 @@ In these places this differs from the iconv of the GNU C library:
 With \-c, bytes that are no character in CP932 or UCS\-2BE count as lost data, as they do in
 the other encodings. There the exit status is zero.
 .IP \(bu
-A number above U+10FFFF in UCS\-4 is no character. There it passes to UCS\-4 and to some
-other sets.
+A number above U+10FFFF in UCS\-4 or UTF\-8, such as the bytes F5 93 A2 9A, is no character,
+and the exit status is 1. There it passes from UCS\-4 to UCS\-4 and to some other sets, and from
+UTF\-8 to UTF\-8, UCS\-4, and WCHAR_T, with status zero.
+.IP \(bu
+With \-c, a letter and a mark in CP1255 or CP1258 stay two characters when a byte between them
+is dropped. There they become one.
+.IP \(bu
+When the character after an escape sequence of ISO\-2022\-JP cannot be written, the position in
+the message is that of the character. There it is that of the escape sequence.
 .IP \(bu
 In EUC\-JP\-MS, byte 8E before one of E0 to FF is no character. There the two are U+FFFD.
 .IP \(bu

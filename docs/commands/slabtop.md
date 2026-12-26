@@ -9,9 +9,11 @@ Compared with **procps 4.0.4**, the version in Debian 13, in all of its [2 test 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **Differences:** The slabtop of procps has no `--human`. On a terminal of fewer than 24 rows or 80 columns, it writes lines that don't fit, and ours cuts them at the edge.
+> See [Differences](#differences) for what is missing or different.
 >
 > **Limits:** A snapshot can contain up to 8192 caches in 1 MiB.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Differences](#differences) · [Keys](#keys) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -81,9 +83,13 @@ Sizes are in KiB. The summary counts the bytes of the objects. The size of a cac
 - **`-V`**, **`--version`**\
   Show the release.
 
+## Differences
+
+The slabtop of procps has no `--human`. A line that is as wide as the terminal or wider goes on in the next row there, and ours cuts it at the edge. On a terminal of 10 rows or fewer, that slabtop draws a screen of 24 rows, so it writes several caches over the last row. Ours shows those that fit.
+
 ## Keys
 
-The letters of `-s` order the screen by that key. Space makes it again at once, and q ends slabtop.
+The letters of `-s`, in either case, order the screen by that key, and q ends slabtop. Any other key, such as Space, Return, or `Ctrl-L`, makes the screen again at once, ordered by objects. The last row stays empty.
 
 ## Where it works
 

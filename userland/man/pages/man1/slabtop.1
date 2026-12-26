@@ -66,8 +66,9 @@ Show the options.
 .B \-V, \-\-version
 Show the release.
 .SH KEYS
-The letters of \-s order the screen by that key. Space makes it again at once,
-and q ends slabtop.
+The letters of \-s, in either case, order the screen by that key, and q ends
+slabtop. Any other key, such as Space, Return, or Ctrl\-L, makes the screen
+again at once, ordered by objects. The last row stays empty.
 .SH EXAMPLES
 The ten caches that take the most memory:
 .PP
@@ -75,8 +76,10 @@ The ten caches that take the most memory:
     slabtop \-o \-s c | head \-n 17
 .fi
 .SH DIFFERENCES
-The slabtop of procps has no \-\-human. On a terminal of fewer than 24 rows or
-80 columns, it writes lines that don't fit, and ours cuts them at the edge.
+The slabtop of procps has no \-\-human. A line that is as wide as the terminal
+or wider goes on in the next row there, and ours cuts it at the edge. On a
+terminal of 10 rows or fewer, that slabtop draws a screen of 24 rows, so it
+writes several caches over the last row. Ours shows those that fit.
 .SH LIMITS
 A snapshot can contain up to 8192 caches in 1 MiB.
 .SH HOSTS

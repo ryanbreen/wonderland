@@ -34,6 +34,14 @@ fn the_first_letter_of_a_sort_word_counts() {
     assert_eq!([&b"Cache"[..], b"x", b""].map(sort_key), *b"coo");
 }
 #[test]
+fn the_last_row_of_the_screen_stays_empty() {
+    let data = b"1\n2\n3\n4\n5\n\nheading\nfirst\nsecond\nthird\n";
+    let lines = frame(data, 10, 5);
+    assert_eq!(lines.len(), 9);
+    assert_eq!(lines[6], b"\x1b[7mheadi\x1b[m");
+    assert_eq!(lines[8], b"secon");
+}
+#[test]
 fn a_delay_is_a_positive_whole_number() {
     assert_eq!(interval(OsStr::new(" 2")), Ok(2));
     assert_eq!(interval(OsStr::new("0")).unwrap_err(), "delay must be positive integer");

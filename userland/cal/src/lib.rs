@@ -5,12 +5,16 @@ mod grid;
 
 use bu_color::When;
 use bu_diag::Diagnostics;
+use bu_locale::charset::Charset;
+use bu_nls::find::{self, Locales};
+use bu_nls::format::CATEGORIES;
 use bu_nls::Times;
 use bu_opt::{Arg, OptionValue, Spec};
 use bu_time::{Timestamp, Zone};
 use days::Reform;
 use grid::{Grid, Names};
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, IsTerminal, Write};
 use std::os::unix::ffi::OsStrExt;
@@ -120,14 +124,42 @@ fn month(word: &OsStr, times: &Times) -> Result<(i64, Shift), Message> {
         (1..=12).contains(&number).then_some((number, shift))
     });
     numbered
-        .or_else(|| named_month(bytes, times).map(|month| (month, Shift::None)))
+        .or_else(|| named_month(bytes, times, charset()).map(|month| (month, Shift::None)))
         .ok_or_else(|| message("", word, " is neither a month number (1..12) nor a name"))
+}
+
+/// The character set of the names of months.
+fn charset() -> Charset {
+    let (name, _) = bu_nls::current("LC_TIME");
+    let category = CATEGORIES.into_iter().find(|c| c.name == "LC_TIME");
+    let file = category.and_then(|c| Some((Locales::new().load(&name, c).ok()?, c)));
+    let codeset = match &file {
+        Some((file, category)) => Some(find::codeset(file, *category)),
+        None => find::codeset_of_name(&name),
+    };
+    codeset
+        .and_then(|codeset| Charset::parse(std::str::from_utf8(codeset).ok()?))
+        .unwrap_or(Charset::Utf8)
+}
+
+/// The characters of a word in small letters. A byte that is none in the character set
+/// becomes one for private use, so that no two words look the same.
+fn small_letters(word: &[u8], charset: Charset) -> Vec<char> {
+    let own = |byte: u8| char::from_u32(0xf0000 + u32::from(byte));
+    grid::characters(word, charset)
+        .map(|(c, bytes)| match *bytes {
+            [byte] if c == char::REPLACEMENT_CHARACTER => own(byte).unwrap_or(c),
+            _ => c,
+        })
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// The month whose name in the language of the user, or in English, starts a word. It is
 /// the longest such name: Czech has June in July, and Vietnamese has month 1 in month 12.
-fn named_month(word: &[u8], times: &Times) -> Option<i64> {
-    let word = String::from_utf8_lossy(word).to_lowercase();
+/// Of two months with one name, as in the Sotho of Debian, it is the first.
+fn named_month(word: &[u8], times: &Times, charset: Charset) -> Option<i64> {
+    let word = small_letters(word.trim_ascii_start(), charset);
     [times, &bu_nls::times::C].into_iter().find_map(|times| {
         let names = [
             &times.months,
@@ -136,16 +168,17 @@ fn named_month(word: &[u8], times: &Times) -> Option<i64> {
             &times.short_months_alone,
         ];
         let matched = |name: &Cow<[u8]>| {
-            let name = String::from_utf8_lossy(name).to_lowercase();
-            let name = name.trim_start();
-            if word.starts_with(name) {
+            let name = small_letters(name.trim_ascii_start(), charset);
+            if word.starts_with(&name) {
                 name.len()
             } else {
                 0
             }
         };
         let months = names.into_iter().flat_map(|names| (1..).zip(names.iter()));
-        let (length, month) = months.map(|(month, name)| (matched(name), month)).max()?;
+        let (length, Reverse(month)) = months
+            .map(|(month, name)| (matched(name), Reverse(month)))
+            .max()?;
         (length > 0).then_some(month)
     })
 }
@@ -222,7 +255,7 @@ fn single(word: &OsStr, times: &Times, now: (i64, i64, i64)) -> Option<Operands>
             (false, _) => of(now.0, now.1 + 1),
         };
     }
-    if let Some(month) = named_month(word.as_bytes(), times) {
+    if let Some(month) = named_month(word.as_bytes(), times, charset()) {
         // Its year is the current one, which -d can change.
         return Some(Operands {
             year: None,
@@ -258,8 +291,9 @@ fn operands(words: &[&OsStr], times: &Times, now: (i64, i64, i64)) -> Result<Ope
                     _ => return Err(message("not a valid day ", day, "")),
                 }
             }
-            let (month, shift) = month(name, times)?;
+            // As in Debian's, a wrong year counts before a wrong month.
             let year = year(last).unwrap_or_else(|| Err(not_a_year(last)))?;
+            let (month, shift) = month(name, times)?;
             let year = match shift {
                 Shift::None => year,
                 Shift::Following => year + 1,
@@ -427,8 +461,10 @@ fn plan(
     times: &Times,
     now: (i64, i64, i64),
 ) -> Result<(Settings, Choice), Message> {
+    // As in Debian's, a wrong operand counts before the month of -m.
+    let operands = operands(&parsed.operands, times, now)?;
     let settings = Settings::read(&parsed.options, times)?;
-    let choice = settings.choose(operands(&parsed.operands, times, now)?, now)?;
+    let choice = settings.choose(operands, now)?;
     if choice.first < 0 {
         return Err("there is no calendar before the year 0".into());
     }
@@ -477,7 +513,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let columns = settings
         .columns
         .unwrap_or(if settings.grid.is_ordinal { 2 } else { 3 });
-    let names = Names::new(&times);
+    let names = Names::new(&times, charset());
     let printed = bu_diag::stdout(|out| {
         settings
             .grid
@@ -513,6 +549,35 @@ fn the_longest_name_of_a_month_counts() {
         ("ju", &czech, None),
         ("", &czech, None),
     ] {
-        assert_eq!(named_month(word.as_bytes(), times), month, "{word}");
+        let found = named_month(word.as_bytes(), times, Charset::Utf8);
+        assert_eq!(found, month, "{word}");
     }
+}
+
+#[test]
+fn a_month_is_read_in_the_character_set_of_the_locale() {
+    // January, November, and January in capitals, in KOI8-R.
+    let january = b"\xd1\xce\xd7\xc1\xd2\xd8";
+    let november = b"\xce\xcf\xd1\xc2\xd2\xd8";
+    let capitals = b"\xf1\xee\xf7\xe1\xf2\xf8";
+    let mut months_alone = bu_nls::times::C.months_alone.clone();
+    months_alone[0] = Cow::Borrowed(january);
+    months_alone[10] = Cow::Borrowed(november);
+    let times = Times {
+        months_alone,
+        ..bu_nls::times::C.clone()
+    };
+    let koi8 = Charset::parse("KOI8-R").unwrap();
+    for (word, month) in [(january, 1), (november, 11), (capitals, 1)] {
+        assert_eq!(named_month(word, &times, koi8), Some(month));
+    }
+    // Bytes that are no characters are still not the same.
+    assert_eq!(named_month(january, &times, Charset::Utf8), Some(1));
+}
+
+#[test]
+fn a_wrong_year_counts_before_a_wrong_month() {
+    let words = ["2024", "x"].map(OsStr::new);
+    let wrong = operands(&words, &bu_nls::times::C, (2024, 1, 1)).err();
+    assert_eq!(wrong, Some("not a valid year x".into()));
 }

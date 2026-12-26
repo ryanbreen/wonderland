@@ -220,6 +220,19 @@ fn snapshot(key: u8, page: u64, human: bool, out: &mut impl Write) -> io::Result
     sort(&mut rows, key);
     report(&rows, page, human, out)
 }
+
+/// The rows of the screen, cut at its edge. As in the original, the last one stays empty.
+fn frame(data: &[u8], rows: usize, cols: usize) -> Vec<Vec<u8>> {
+    let mut lines: Vec<_> = data
+        .split(|&c| c == b'\n')
+        .take(rows.saturating_sub(1))
+        .map(|s| s[..s.len().min(cols)].to_vec())
+        .collect();
+    if let Some(line) = lines.get_mut(HEADING) {
+        *line = [b"\x1b[7m", line.as_slice(), b"\x1b[m"].concat();
+    }
+    lines
+}
 fn run(parsed: Parsed) -> io::Result<()> {
     let (mut once, mut human, mut delay, mut key) = (false, false, None, b'o');
     if !parsed.operands.is_empty() {
@@ -250,18 +263,11 @@ fn run(parsed: Parsed) -> io::Result<()> {
         let (rows, cols) = terminal.window();
         let mut data = Vec::new();
         snapshot(key, page, human, &mut data)?;
-        let mut lines: Vec<_> = data
-            .split(|&c| c == b'\n')
-            .take(rows)
-            .map(|s| s[..s.len().min(cols)].to_vec())
-            .collect();
-        if let Some(line) = lines.get_mut(HEADING) {
-            *line = [b"\x1b[7m", line.as_slice(), b"\x1b[m"].concat();
-        }
-        screen.draw(rows, cols, &lines, false)?;
+        screen.draw(rows, cols, &frame(&data, rows, cols), false)?;
         match terminal.wait(Duration::from_secs(delay.unwrap_or(3)))? {
             Event::Key(b'q' | b'Q') | Event::Eof | Event::Signal(_) => return Ok(()),
-            Event::Key(k) if KEYS.contains(&k.to_ascii_lowercase()) => key = k.to_ascii_lowercase(),
+            // Any other key ranks by objects again.
+            Event::Key(k) => key = sort_key(&[k]),
             Event::Suspend => screen.suspend(&terminal, false)?,
             _ => {}
         }
@@ -277,7 +283,7 @@ const HELP: &str = "Usage: slabtop [-o | -d SECONDS] [-s KEY] [--human]
       --human      Scale sizes to fit
   -h, --help       Show usage
   -V, --version    Show the release
-Press a sort key to reorder, Space to refresh, or q to quit.
+Press a sort key to reorder, q to quit, or any other key to rank by objects again.
 ";
 const OPTIONS: &[Spec] = &[
     Spec::new("once", Some('o'), Arg::Flag),
