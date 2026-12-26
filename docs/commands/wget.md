@@ -7,7 +7,7 @@ Retrieve files over HTTP, HTTPS, FTP, and FTPS.
 Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 233 of its [242 test cases](../../userland/wget/suite).
 
 > [!NOTE]
-> **What's missing:** Its own public suffix list. Without Debian's `publicsuffix` package, `a.github.io` can set a cookie that `b.github.io` gets. [Limits](#limits) has more.
+> **What's missing:** Servers with TLS 1.1 or older. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Logins](#logins) · [Exit status](#exit-status) · [Limits](#limits) · [References](#references) · [Related](#related)
 
@@ -178,7 +178,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
   Send the login with Basic at once. Use it for a server that hides its challenge.
 
 - **`--header=NAME: VALUE`**\
-  Send this field with each HTTP request, in place of an earlier or a usual one of that name. An empty argument forgets the earlier ones. Another server does not get a Host, Authorization, Proxy-Authorization, or Cookie field, but the same host over HTTPS does when a redirect from HTTP leads there.
+  Send this field with each HTTP request, in place of an earlier or a usual one of that name. An empty argument forgets the earlier ones. A Content-Length never replaces the size of a body, where GNU wget would send only as many bytes as it says. Another server does not get a Host, Authorization, Proxy-Authorization, or Cookie field, but the same host over HTTPS does when a redirect from HTTP leads there.
 
 - **`-U`**, **`--user-agent=NAME`**, **`--referer=URL`**\
   Set these fields. An empty NAME sends no User-Agent, and the usual one is Wget with the version of this program. A file that a page links to gets the URL of that page as its Referer in any case.
@@ -205,7 +205,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
   Send VERB instead of GET. The body, if any, comes from `--body-data=DATA` or `--body-file=FILE` in the same way.
 
 - **`--load-cookies=FILE`**, **`--save-cookies=FILE`**\
-  Start with the cookies in FILE, or write them to FILE at the end. Session cookies are left out unless `--keep-session-cookies` is given. `--no-cookies` turns cookies off. No site can set a cookie for a domain that others share, such as co.uk or github.io. Those come from `/usr/share/publicsuffix/public_suffix_list.dat`, which the package publicsuffix of Debian brings. Without that file, only a last label alone and the likes of co.uk and com.au count as shared, so a page of me.github.io can then set a cookie that you.github.io gets. GNU wget has a list of its own.
+  Start with the cookies in FILE, or write them to FILE at the end. Session cookies are left out unless `--keep-session-cookies` is given. `--no-cookies` turns cookies off. No site can set a cookie for a domain that others share, such as co.uk or github.io. The command has the public suffix list of publicsuffix.org, as it was on March 28, 2025, which is the one in Debian 13. When `/usr/share/publicsuffix/public_suffix_list.dat` is newer, that file counts instead. Its line VERSION says when it was made, or else the time of the file.
 
 - **`--max-redirect=N`**\
   Follow at most N redirects. The default is 20.
@@ -388,7 +388,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
   Accept only a server with this public key. KEY is a file with the key, in PEM or DER, or sha256// and the hash of the key in base64. Several hashes have semicolons between them. With another key the run sends no request and ends with status 5. The certificate still has to pass its checks, unless `--no-check-certificate` is given.
 
 - **`--ciphers=STRING`**\
-  Limit the ciphers, the versions of TLS, and the groups with a priority string of GnuTLS, such as `SECURE128:-VERS-TLS1.3`. It wins over `--secure-protocol`. Names of what this program does not have take nothing in, and a string that leaves nothing ends the download with status 4. NORMAL has the ciphers and key exchanges under [Limits](#limits) and all fields of RFC 7919, but no key exchange with ML-KEM, which GnuTLS has no name for here. PFS takes the RSA key exchange away. +SHA256 and +SHA384 add the CBC suites with those hashes. With TLS 1.2, %FORCE\_SESSION\_HASH ends the download with status 4 if the server has no extended master secret (RFC 7627), and %FORCE\_ETM does if it picks a CBC suite without encrypt-then-MAC (RFC 7366). The marks that are only there for old servers, or that make a check weaker, change nothing.
+  Limit the ciphers, the versions of TLS, and the groups with a priority string of GnuTLS, such as `SECURE128:-VERS-TLS1.3`. It wins over `--secure-protocol`. Names of what this program does not have take nothing in, and a string that leaves nothing ends the download with status 4. NORMAL has the ciphers and key exchanges under [Limits](#limits) and all fields of RFC 7919, but no key exchange with ML-KEM, which GnuTLS has no name for here. PFS takes the RSA key exchange away. +SHA256 and +SHA384 add the CBC suites with those hashes. With TLS 1.2, %FORCE\_SESSION\_HASH ends the download with status 4 if the server has no extended master secret (RFC 7627), and %FORCE\_ETM does if it picks a CBC suite without encrypt-then-MAC (RFC 7366). With %NO\_ETM beside it no CBC suite is left. The marks that are only there for old servers, or that make a check weaker, change nothing.
 
 - **`--secure-protocol=NAME`**\
   With `TLSv1_3`, use nothing older. The names auto, PFS, TLSv1, `TLSv1_1`, and `TLSv1_2` all allow TLS 1.2 and 1.3, and SSLv2 and SSLv3 are refused. PFS does without the RSA key exchange, where whoever learns the key of the server later can read what was recorded.
@@ -447,7 +447,7 @@ Basic and FTP send the password in clear text unless the URL uses HTTPS or FTPS.
   A local file cannot be read or written.
 
 - **`4`**\
-  The network or the start of TLS failed, or the last try ended with a status of `--retry-on-http-error`. A malformed first line of a reply counts as such a failure too.
+  The network or the start of TLS failed, or the last try ended with a status of `--retry-on-http-error`. A malformed first line of a reply counts as such a failure too. When the connection ends in that line, after the status, GNU wget takes the reply, writes an empty file, and ends with 0.
 
 - **`5`**\
   The certificate of the server was refused, or the one to show is unusable.
@@ -469,17 +469,17 @@ File data streams to the destination. Each URL and request target can hold 8192 
 
 Recursion has no limit on URLs, links, or the size of a page or FTP listing. It keeps every URL it has found in memory. Use `--quota` and `--level` to bound a download from a site that generates endless pages. A listing line can hold 16 KiB, and a robots.txt file 512 KiB.
 
-HTTPS uses TLS 1.3 or 1.2 with AES-128-GCM, AES-256-GCM, or ChaCha20-Poly1305, and in TLS 1.2 also AES in CBC mode. Its key exchange is X25519MLKEM768, X25519, P-256, X448, P-384, P-521, ffdhe2048, or ffdhe3072, without the first and the last two in TLS 1.2. There a server can also choose a finite field of 2048 bits or more, or take a secret that its RSA key opens. It renegotiates nothing. In TLS 1.3 a server can request one retry with a cookie.
+HTTPS uses TLS 1.3 or 1.2 with AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305, or AES-128-CCM, and in TLS 1.2 also AES-256-CCM and AES in CBC mode. GNU wget speaks TLS 1.1 and 1.0 too, whose signatures rest on MD5 and SHA-1. A server that has nothing newer ends the download with status 4 here. Its key exchange is X25519MLKEM768, X25519, P-256, X448, P-384, P-521, ffdhe2048, or ffdhe3072, without the first and the last two in TLS 1.2. There a server can also choose a finite field of 2048 bits or more, or take a secret that its RSA key opens. It renegotiates nothing. In TLS 1.3 a server can request one retry with a cookie.
 
-The handshake accepts up to 1 MiB and twelve certificates. The trust store reader considers up to 4096 entries, 8 MiB, and 2048 roots. Names must match a DNS or IP subject alternative name. RSA keys need 2048 bits and an odd exponent of at least 3, and signatures in the chain SHA-256 or better. A certificate that limits the use of its key has to allow signatures. For the RSA key exchange, key encipherment or key agreement is enough too. Unsupported critical extensions and unsupported constraints prevent trust. There is no online revocation check.
+The handshake accepts up to 1 MiB and twelve certificates. The trust store reader considers up to 4096 entries, 8 MiB, and 2048 roots. Names must match a DNS or IP subject alternative name. RSA keys need 2048 bits and an odd exponent from 3 up to 64 bits, and signatures in the chain SHA-256 or better. A certificate that limits the use of its key has to allow signatures. For the RSA key exchange, key encipherment or key agreement is enough too. Unsupported critical extensions and unsupported constraints prevent trust. There is no online revocation check.
 
-A string of `--ciphers` that wants stricter checks of certificates, as SECURE192, SECURE256, and SUITEB128 do, ends one with TLS too. It has no words here for ciphers in CCM mode, Camellia, SHA-1 and SHA-224 signatures, or versions before TLS 1.2. `--dns-servers` and `--bind-dns-address` are unknown, as in builds of GNU wget without them.
+A string of `--ciphers` that wants stricter checks of certificates, as SECURE192, SECURE256, and SUITEB128 do, ends one with TLS too. Its words for ciphers in CCM mode with a short tag, Camellia, SHA-1 and SHA-224 signatures, and versions before TLS 1.2 take nothing in. `--dns-servers` and `--bind-dns-address` are unknown, as in builds of GNU wget without them.
 
 The options for FTP over TLS are only about ftps:// URLs. An ftp:// URL goes over plain FTP with them too, the login included, as in GNU wget.
 
 A name of a host with a character that no name can have is an error here, where GNU wget looks up the name as it is. So is one where a character that joins letters, such as U+200D, has none to join. GNU wget leaves that character out, and then asks for ‘ss’ in the place of ‘ß’. The names for `--domains` do not become those of DNS, as in GNU wget.
 
-A file over FTP that ends before the size that the server gave is asked for again, and the run ends with status 4 if the rest never comes. GNU wget keeps the short file, and calls it a success. A file that is here already stays as it is until the first bytes of the new one arrive. One that `-nc` keeps does not get the time that the server has for it, and `--spider` finds a file in the first directory of a server too.
+A file over FTP that ends before the size that the server gave is asked for again, and the run ends with status 4 if the rest never comes. GNU wget keeps the short file, and calls it a success. A file that is here already stays as it is until the first bytes of the new one arrive. One that `-nc` keeps does not get the time that the server has for it, and `--spider` finds a file in the first directory of a server too. A listing in a form that is not known, such as that of OS/400 or of EPLF, gives a page without links, and status 0, as in GNU wget. With `-r` or a pattern such as `*.txt` the status is 8, because the files that you want can be there. GNU wget gives status 0 for the pattern, and no file. It gives status 8 for an empty directory with `-r` too, where it is 0 here.
 
 A file that a listing has and that the server does not send gives a run with `-r` or a pattern status 8, unless it is a link that leads nowhere. GNU wget calls that a success. The login of an FTP URL goes to the proxy that fetches it.
 

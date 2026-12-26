@@ -60,6 +60,15 @@ pub fn load(name: &OsStr, report: &mut Report<'_>) -> std::result::Result<Font, 
     })
 }
 
+/// Give `font` the map that -u asks for: `pairs`, or no map for `none`. Without
+/// -u, or with a map that is empty and so is not loaded, it keeps its own.
+pub fn choose_map(font: &mut Font, work: &Work, pairs: Option<Vec<[u16; 2]>>) {
+    let none = work.unicode_map.is_some() && wanted(&work.unicode_map).is_none();
+    if let Some(pairs) = pairs.or_else(|| none.then(Vec::new)) {
+        font.map = pairs;
+    }
+}
+
 fn validate(mut map: Vec<[u16; 2]>, slots: usize) -> Result<Vec<[u16; 2]>> {
     map.sort_unstable();
     if map.len() > u16::MAX as usize

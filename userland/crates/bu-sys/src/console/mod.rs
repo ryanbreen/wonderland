@@ -1,5 +1,6 @@
 //! Virtual consoles and keyboards: the requests of ioctl_vt(2) and
-//! ioctl_console(2), fb(4)'s screen query, and Breenix's display modes.
+//! ioctl_console(2), the requests of frame buffer devices and of the PC
+//! speaker, and Breenix's display modes.
 //!
 //! Each public function names one request and builds its record here, at
 //! the exact size the request reads or writes, so the kernel stays inside
@@ -20,10 +21,12 @@
 
 #[cfg(target_os = "breenix")]
 mod breenix;
+pub mod frame;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 mod macos;
+pub mod speaker;
 
 #[cfg(target_os = "breenix")]
 use breenix as backend;
@@ -117,9 +120,6 @@ const KDKBDREP: u64 = 0x4b52;
 pub const SCREEN_MAP: usize = 256;
 /// The colour map: red, green, and blue for each of 16 colours.
 pub const PALETTE: usize = 48;
-/// fb(4): struct fb_var_screeninfo, 160 bytes.
-const FBIOGET_VSCREENINFO: u64 = 0x4600;
-const SCREENINFO: usize = 160;
 
 /// Requests whose records hold Breenix's own encodings.
 const BREENIX_TABLES: [u64; 3] = [GIO_FONTX, PIO_FONTX, VT_FONTRESET];
@@ -739,14 +739,9 @@ pub fn set_unicode_screen_map(fd: &File, map: &[u16; SCREEN_MAP]) -> Result<()> 
     request(fd, PIO_UNISCRNMAP, Arg::Record(&mut record)).map(drop)
 }
 
-/// Whether VT_RESIZE alone resizes what the consoles show. Breenix draws its
-/// text consoles on a frame buffer itself, so its VT_RESIZE lays them out
-/// again; elsewhere VT_RESIZE changes only the kernel's idea of the size, and
-/// the video card has to be programmed to match first (resizecons(8)).
-pub const RESIZE_REDRAWS: bool = cfg!(target_os = "breenix");
-
 /// VT_RESIZE: set the consoles' rows and columns (struct vt_sizes, whose
-/// third field is no longer used).
+/// third field is no longer used). Consoles on a frame buffer are laid out
+/// again. The text mode of a PC's video card stays as it is.
 pub fn resize(fd: &File, rows: u16, columns: u16) -> Result<()> {
     let mut record = [0u8; 6];
     record[..2].copy_from_slice(&rows.to_ne_bytes());
@@ -774,30 +769,6 @@ pub fn blank(fd: &File, action: Blank) -> Result<i32> {
     };
     let mut record = [subcode, 0];
     request(fd, TIOCLINUX, Arg::Record(&mut record))
-}
-
-/// The visible and virtual sizes and the depth that fb(4) reports.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct Screen {
-    pub width: u32,
-    pub height: u32,
-    pub virtual_width: u32,
-    pub virtual_height: u32,
-    pub depth: u32,
-}
-
-/// FBIOGET_VSCREENINFO on a frame buffer device.
-pub fn screen(fd: &File) -> Result<Screen> {
-    let mut record = [0u8; SCREENINFO];
-    request(fd, FBIOGET_VSCREENINFO, Arg::Record(&mut record))?;
-    let field = |i: usize| u32::from_ne_bytes(record[4 * i..4 * i + 4].try_into().unwrap());
-    Ok(Screen {
-        width: field(0),
-        height: field(1),
-        virtual_width: field(2),
-        virtual_height: field(3),
-        depth: field(6),
-    })
 }
 
 /// One display mode, with its scale in percent.
@@ -914,8 +885,6 @@ mod tests {
     fn a_non_console_is_refused() {
         let null = open(Path::new("/dev/null"), Access::ReadWrite, false).unwrap();
         let e = state(&null).unwrap_err();
-        assert_eq!(e.raw_os_error(), Some(crate::errno::ENOTTY));
-        let e = screen(&null).unwrap_err();
         assert_eq!(e.raw_os_error(), Some(crate::errno::ENOTTY));
     }
 

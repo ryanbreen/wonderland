@@ -7,6 +7,7 @@ use std::io;
 // Safe, portable portions of Breenix's FIPS 197 and RFC 8439
 // implementations, kept self-contained for the portable core.
 pub mod aes;
+pub mod ccm;
 pub mod chacha;
 pub mod der;
 pub mod des;
