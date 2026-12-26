@@ -108,9 +108,11 @@ pub struct Source {
 }
 impl Source {
     pub fn shared(stream: impl AsFd) -> io::Result<Self> {
+        let file = File::from(stream.as_fd().try_clone_to_owned()?);
+        let plain = file.metadata().is_ok_and(|status| status.is_file());
         Ok(Self {
-            file: File::from(stream.as_fd().try_clone_to_owned()?),
-            shared: true,
+            file,
+            shared: !plain,
         })
     }
     pub fn read(&self, bytes: &mut [u8]) -> io::Result<usize> {

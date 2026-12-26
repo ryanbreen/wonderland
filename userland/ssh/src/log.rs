@@ -74,9 +74,17 @@ pub fn to_file(file: File) {
     *FILE.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
 }
 /// Write a line. It ends with a carriage return too, because the terminal can be one that the
-/// far side has.
+/// far side has. Nothing that a server says can act on it.
 pub fn write(text: &str) {
-    raw(format!("{text}\r\n").as_bytes());
+    let mut line = String::with_capacity(text.len() + 2);
+    for letter in text.chars() {
+        match letter {
+            '\n' | '\t' => line.push(letter),
+            _ if letter.is_control() => line += &format!("\\{:03o}", u32::from(letter)),
+            _ => line.push(letter),
+        }
+    }
+    raw((line + "\r\n").as_bytes());
 }
 pub fn raw(bytes: &[u8]) {
     let mut file = FILE.lock().unwrap_or_else(|e| e.into_inner());

@@ -1401,10 +1401,11 @@ impl<'a> Client<'a> {
                 return Ok(());
             };
             let shared = source.shared;
+            let typed = self.typed && self.main == Main::Open(own);
             let most = match asks {
                 true => SAID,
                 // An escape that turns out to be none adds a byte.
-                false => (channel.room as usize).min(channel.most) - usize::from(shared),
+                false => (channel.room as usize).min(channel.most) - usize::from(typed),
             };
             let size = match source.read(&mut self.piece[9..9 + most]) {
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
@@ -1421,7 +1422,7 @@ impl<'a> Client<'a> {
                 self.said(own)?;
                 continue;
             }
-            if self.main == Main::Open(own) && self.typed {
+            if typed {
                 for step in self.escape.read(&self.piece[9..9 + size]) {
                     match step {
                         Step::Send(keys) => self.send(own, &keys)?,
