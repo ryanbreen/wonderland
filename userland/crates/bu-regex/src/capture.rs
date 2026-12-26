@@ -64,14 +64,13 @@ fn mark(p: &Prog, inst: Inst, slots: &mut Slots, pos: usize, mut change: impl Fn
         return set(slots, k, pos);
     }
     let closes = k % 2 == 1;
-    if closes && slots[k - 1] == pos {
-        if matches!(inst, Inst::Reset(_)) && slots[kept + k] != NONE {
-            for i in 0..groups {
-                let old = slots[kept + i];
-                set(slots, i, old);
-            }
-            return;
+    let empty = closes && slots[k - 1] == pos;
+    if empty && matches!(inst, Inst::Reset(_)) && slots[kept + k] != NONE {
+        for i in 0..groups {
+            let old = slots[kept + i];
+            set(slots, i, old);
         }
+        return;
     }
     set(slots, k, pos);
     if closes && slots[k - 1] != pos {
