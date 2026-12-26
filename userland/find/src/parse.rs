@@ -485,7 +485,7 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                return output::Output::new(op, file, fmt).map(Output);
+                return output::Output::new(op, file, fmt, &mut self.plan.outputs).map(Output);
             }
             "-help" | "--help" | "-version" | "--version" => return Err(op.into()),
             _ if !op.starts_with('-') => {
@@ -629,6 +629,7 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
         files: None,
         debug: HashSet::new(),
         implicit: true,
+        outputs: Vec::new(),
     };
     while let Some(a) = args.first() {
         match a.to_str().unwrap_or("") {

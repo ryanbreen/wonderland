@@ -68,6 +68,7 @@ struct Plan {
     daystart: bool,
     roots: Vec<PathBuf>,
     implicit: bool,
+    outputs: Vec<Rc<output::Named>>,
 }
 impl Plan {
     fn trace(&self, category: &str) -> bool {
@@ -345,6 +346,8 @@ impl Expr {
                     "name" => e.name(),
                     "lname" if e.kind != SYMLINK => return Ok(false),
                     "lname" => {
+                        // Reading a link changes its access time, which a test can look at.
+                        e.meta()?;
                         link = e.link()?;
                         &link
                     }
@@ -509,7 +512,6 @@ impl Expr {
             }
             Self::Not(x) => x.finish(s, is_end)?,
             Self::Exec(cmd) if is_end || cmd.local => cmd.flush(s)?,
-            Self::Output(o) if is_end => o.flush()?,
             _ => (),
         }
         Ok(())
@@ -947,6 +949,9 @@ fn search(plan: &Plan, expr: &mut Expr, out: &mut dyn Write) -> io::Result<bool>
         bu_sys::eprintln!("rates: expression matched {} of {}", s.matched, s.tested);
     }
     expr.finish(&mut s, true)?;
+    for output in &plan.outputs {
+        output.flush(&mut s);
+    }
     Ok(!s.failed)
 }
 

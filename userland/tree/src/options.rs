@@ -76,7 +76,7 @@ pub struct Options {
     pub usage: bool,
     pub date: bool,
     pub changed: bool,
-    pub time_format: Option<String>,
+    pub time_format: Option<Vec<u8>>,
     pub classify: bool,
     pub inode: bool,
     pub device: bool,
@@ -213,6 +213,8 @@ pub fn parse(words: Vec<OsString>) -> Result<Request, String> {
     if o.again && o.level.is_some() {
         return Err("-R with -L is not supported: it would write into each directory".into());
     }
+    // With only directories to show, there is no kind to tell.
+    o.classify &= !o.directories;
     Ok(Request::List(Box::new(o), operands))
 }
 
@@ -307,7 +309,7 @@ impl Options {
             "filelimit" => self.file_limit = number(value.as_bytes()),
             "timefmt" => {
                 self.date = true;
-                self.time_format = Some(value.to_string_lossy().into_owned());
+                self.time_format = Some(value.into_vec());
             }
             "sort" => {
                 self.sort = match value.to_str() {

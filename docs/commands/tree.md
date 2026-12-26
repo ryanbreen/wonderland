@@ -88,10 +88,10 @@ HTML has a style sheet of its own, with the usual class names. Its links encode 
   Add to the size of a directory the sizes of all that is listed in it, and report the total.
 
 - **`-D`**, **`--timefmt FORMAT`**\
-  Show when each entry was modified, or with `-c` when its status changed. FORMAT is as for [date(1)](date.md). Without it, times older than six months show the year.
+  Show when each entry was modified, or with `-c` when its status changed. FORMAT is as for strftime(3), in the words of the locale. Without it, months have their English names, and times older than six months show the year.
 
 - **`-F`**\
-  Add / for a directory, \* for a program, = for a socket, | for a FIFO, and @ for a link that is a root.
+  Add / for a directory, \* for a program, = for a socket, | for a FIFO, and @ for a link that is a root. With `-d` it adds nothing.
 
 - **`--metafirst`**\
   Put these facts ahead of the lines.

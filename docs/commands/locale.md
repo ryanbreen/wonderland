@@ -45,7 +45,7 @@ The values come from the compiled files of the locale, which [localedef(1)](loca
   List the character maps in `/usr/share/i18n/charmaps`, or the character sets that are built in if none are there.
 
 - **`-v`**, **`--verbose`**\
-  With `-a`, write where each locale is and what its `LC_IDENTIFICATION` says.
+  With `-a`, write where each locale is and what its `LC_IDENTIFICATION` says. Those in the archive come first, and a name has at most 15 characters.
 
 - **`-c`**, **`--category-name`**\
   Print the category on a line before the values of each operand.

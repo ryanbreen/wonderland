@@ -236,18 +236,12 @@ impl<'a> Tree<'a> {
         if html && !self.options.no_indent {
             out.write_all(b"\t")?;
         }
-        let mut facts = self.text.facts(&node.meta).into_bytes();
+        let mut facts = self.text.facts(&node.meta);
         if !facts.is_empty() {
             if html {
                 facts.extend_from_slice(b"  ");
-                let blank = facts.iter().map(|&b| {
-                    if b == b' ' {
-                        "&nbsp;".into()
-                    } else {
-                        char::from(b).to_string()
-                    }
-                });
-                facts = blank.collect::<String>().into_bytes();
+                let words: Vec<_> = facts.split(|&b| b == b' ').collect();
+                facts = words.join(&b"&nbsp;"[..]);
             }
             facts.extend_from_slice(if html { b"&nbsp;&nbsp;" } else { b"  " });
         }
@@ -433,7 +427,7 @@ impl<'a> Tree<'a> {
             add("size", self.text.size(meta.size), o.scale.is_none());
         }
         if o.date {
-            add("time", self.text.time(meta), false);
+            pairs.push(("time", self.text.time(meta), false));
         }
         pairs
     }
