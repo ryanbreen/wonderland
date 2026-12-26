@@ -7,7 +7,7 @@ Edit text on a terminal screen.
 Compared with **Vim 9.1.1230**, the version in Debian 13, in 76 of its [81 test cases](../../userland/vi/suite).
 
 > [!NOTE]
-> **What's missing:** Syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. [Limits](#limits) has more.
+> **What's missing:** Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Windows and buffers](#windows-and-buffers) · [Command line](#command-line) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Limits](#limits) · [Related](#related)
 
