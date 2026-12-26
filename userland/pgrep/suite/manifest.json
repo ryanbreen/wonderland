@@ -115,6 +115,18 @@
     {"id": "unknown-user", "argv": ["-u", "nosuch"], "source": "gnu"},
     {"id": "two-patterns", "argv": ["a", "b"], "source": "gnu"},
     {"id": "long-pattern", "argv": ["-c", "averyveryverylongprogram"], "source": "gnu"},
-    {"id": "nothing-to-repeat", "argv": ["*sleep"], "source": "gnu"}
+    {"id": "nothing-to-repeat", "argv": ["*sleep"], "source": "gnu"},
+    {"id": "repeated-user", "argv": ["-c", "-u", "0", "-u", "2147483646"], "source": "gnu"},
+    {"id": "repeated-real-user", "argv": ["-c", "-U", "0", "-U", "2147483646"], "source": "gnu"},
+    {"id": "repeated-parent", "argv": ["-c", "-P", "0", "-P", "2147483647"], "source": "gnu"},
+    {"id": "repeated-state", "argv": ["-c", "-r", "S", "-r", "X"], "source": "gnu"},
+    {"id": "repeated-pidfile", "argv": ["-c", "-F", "first.pid", "-F", "none.pid"], "source": "gnu", "fixture": "pidfiles"},
+    {"id": "empty-word", "argv": ["-c", "-u", "2147483646,", "-P", "2147483647"], "source": "gnu"},
+    {"id": "states", "argv": ["-c", "-r", "SR", "-P", "{parent}", "^bt"], "source": "gnu", "env": {"BTEST_PROCESS": "alive"}},
+    {"id": "age-zero", "argv": ["-c", "-O", "0", "-P", "{parent}", "^bt"], "source": "gnu", "env": {"BTEST_PROCESS": "alive"}},
+    {"id": "age-fraction", "argv": ["-c", "-O", "0.5", "-P", "2147483647"], "source": "gnu"},
+    {"id": "age-unit", "argv": ["-O", "5m"], "source": "manual"},
+    {"id": "no-user", "argv": ["-u", ""], "source": "manual"},
+    {"id": "large-user", "argv": ["-u", "99999999999"], "source": "manual"}
   ]
 }
