@@ -236,6 +236,72 @@ fn a_test_that_passes_too_late_fails() {
     );
 }
 
+/// The same while nobody looks, as when a sync takes long: the test ends well after its limit.
+#[test]
+fn a_test_that_passes_too_late_unseen_fails() {
+    let mut system = System::new("unseen", "test-timeout=1\nretry-timeout=0\nrepair-maximum=0\nverbose=1\n");
+    let programs = [system.program("slow", "sleep 1.6"), system.program("quick", "sleep 0.2")];
+    system.daemon.tests.extend(programs.iter().map(|program| Test::new(program, false)));
+    system.round();
+    std::thread::sleep(Duration::from_millis(2200));
+    let [slow, quick] = programs.map(|name| String::from_utf8(name).unwrap());
+    assert_eq!(
+        system.round(),
+        [
+            format!("test-binary {slow} exceeded time limit 1"),
+            format!("test binary {quick} returned 0 = 'no error'"),
+            format!("Shutdown blocked by --no-action (error 247 = '{}')", meaning(LATE)),
+        ]
+    );
+    system.daemon.end_tests();
+}
+
+/// Debian's watchdog gives the check its time again only after a repair that counts. Later, each
+/// round says that the check fails.
+#[test]
+fn a_check_past_its_repairs_fails_in_each_round() {
+    let mut system = System::new("count", "file=/missing/file\nretry-timeout=1\nverbose=1\n");
+    let lines = |time: &str, end: &str| {
+        let time = format!("Retry {time} seconds for /missing/file");
+        [time, end.into(), format!("Shutdown blocked by --no-action (error 2 = '{}')", meaning(2))]
+    };
+    assert_eq!(system.round().len(), 1);
+    std::thread::sleep(Duration::from_millis(1600));
+    assert_eq!(system.round()[1..], lines("timed-out at 2", "Repair attempt 1 for /missing/file"));
+    assert_eq!(system.round().len(), 1);
+    std::thread::sleep(Duration::from_millis(1600));
+    for count in [2, 3] {
+        let end = format!("Repair count exceeded ({count} for /missing/file)");
+        assert_eq!(system.round()[1..], lines("timed-out at 2", &end));
+    }
+}
+
+/// A test that ends in good order can leave a process in its group.
+#[test]
+fn nothing_of_a_test_that_has_ended_is_left_behind() {
+    let mut system = System::new("left", "");
+    system.daemon.proc = std::sync::Arc::new(Proc::new("/"));
+    let program = system.program("test", "(trap '' TERM; echo; while :; do sleep 0.1; done) >$0.ready 2>&1 &\necho $! > $0.pid");
+    system.daemon.tests.push(Test::new(&program, false));
+    system.round();
+    let start = Instant::now();
+    while system.daemon.left.is_empty() && start.elapsed() < Duration::from_secs(10) {
+        system.daemon.nap(Duration::from_millis(100)).unwrap();
+        system.daemon.poll_tests();
+    }
+    let pid = count(&std::fs::read(path(&[&program[..], b".pid"].concat())).unwrap()) as u32;
+    let runs = |system: &System| system.daemon.proc.stat(pid).is_ok_and(|stat| stat.state != b'Z');
+    assert!(runs(&system));
+    // A group of which nothing is known any more may be another's.
+    let own = std::mem::take(&mut system.daemon.left);
+    system.daemon.finish(&mut [], vec![Group { id: own[0].id, members: vec![(pid, Some(1))] }]);
+    assert!(runs(&system));
+    system.daemon.left = own;
+    system.daemon.end_tests();
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!runs(&system));
+}
+
 #[test]
 fn no_program_is_left_behind() {
     let mut system = System::new("stop", "");

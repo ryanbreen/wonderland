@@ -15,8 +15,8 @@ A new configuration file checks nothing and opens no device. watchdog.conf(5) ha
 settings, and \-F \-q \-v shows what they do without a risk.
 .PP
 watchdog puts itself in the background, and logs to syslog as a daemon. Its PID is in
-/var/run/watchdog.pid. SIGTERM, SIGINT, or SIGHUP stops it, the tests that still run, and the
-timer of the device, unless the kernel was built to let nobody stop that. A watchdog that is
+/var/run/watchdog.pid. SIGTERM, SIGINT, or SIGHUP stops it, its tests, and the timer of the
+device, unless the kernel was built to let nobody stop that. A watchdog that is
 killed in another way leaves the timer running, and the machine is reset when it ends.
 .SH OPTIONS
 .TP
@@ -115,6 +115,9 @@ A test\-binary runs without an argument, and exits 0 if all is well. watchdog do
 for it: the result counts in the round after the one in which it ends, and only then does it
 run again. A test that runs longer than test\-timeout is killed and has failed.
 .PP
+Each test has a process group of its own. What a test leaves there in the background goes on
+when the test has ended, and stops with watchdog.
+.PP
 A test or a repair that has to stop because watchdog does, and a repair that takes too long,
 gets SIGTERM, and SIGKILL a second later.
 .PP
@@ -196,6 +199,11 @@ The restart and the device work on Linux and Breenix. On macOS and FreeBSD, watc
 only with \-q, and the checks of the load, the memory, and an interface need Linux or Breenix.
 .PP
 No random seed is saved before the restart.
+.PP
+Some of what a test started can go on after watchdog has stopped, as all of it does with Debian's:
+a program that left the process group of the test, such as one that was started with setsid, and
+a group in which every process was replaced between two rounds, because watchdog then no longer
+knows that the group is its own.
 .SH DIFFERENCES
 These differ from Debian's watchdog, so that a mistake costs less:
 .IP \(bu 2
@@ -209,9 +217,16 @@ SIGINT and SIGHUP stop it as SIGTERM does. They end Debian's with the timer of t
 running.
 .IP \(bu 2
 A test that runs longer than test\-timeout has failed, also when it ends well before the next
-round. Debian's looks only once in a round, and lets that pass.
+round, or while a round takes long. Debian's looks only once in a round, and lets that pass.
 .IP \(bu 2
-No test goes on after watchdog has stopped. Debian's leaves them running.
+No test goes on after watchdog has stopped, and neither does what a test left in its process
+group. Debian's leaves them running.
+.IP \(bu 2
+A signal that stops watchdog also counts while a repair that took too long is ended. Debian's
+goes on to restart the machine.
+.IP \(bu 2
+A ping of a broadcast address is sent, and passes if any machine answers. Debian's fails with
+"Permission denied".
 .IP \(bu 2
 A pidfile that is not a regular file fails its check. Debian's waits for a pipe without an end.
 .IP \(bu 2

@@ -4,7 +4,7 @@
 
 Log off those who may not be here at this time.
 
-Not compared with an original yet. It has [1 test case](../../userland/logoutd/suite).
+Compared with **shadow-utils 4.13**, as NixOS 23.05 built it, but not in its suite, which has [1 test case](../../userland/logoutd/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: only other trees (`-R`) · FreeBSD: only other trees (`-R`) · Breenix: yes
 
@@ -85,7 +85,7 @@ The times are ranges such as 0900-1700, with commas between them. Days may come 
 
 A range such as 1700-0900 goes over midnight. Its days are those of the clock, not of the evening before: Fr1700-0900 is Friday until 9:00 and from 17:00 on.
 
-A wrong time makes its line do nothing. After a line without a third field, or with an unknown day, the rest of the file does nothing either. logoutd logs the number of each wrong line.
+A line with a wrong time, or without any colon, does nothing. After a line with only two fields, or with an unknown day, the rest of the file does nothing either. logoutd logs the number of each wrong line.
 
 ## Files
 
@@ -106,9 +106,9 @@ macOS and FreeBSD keep their logins elsewhere, so logoutd refuses there with sta
 
 Debian has no package with logoutd. This one was compared with that of shadow 4.13. In shadow 4.17.4, which is Debian 13's version, logoutd passes over the last name of each list, and so most rules do nothing. These differ:
 
-- Every argument is an error for the original, which then starts all the same. Here an unknown one ends it with status 1.
+- Every argument is an error for the original, which then starts all the same. Here an unknown option or an operand ends it with status 2.
 - Files that others than root can write are not used, and that is logged. The group of `/run/utmp` may write it.
-- A record whose process or terminal is gone, or whose number now belongs to another user's process, ends nothing.
+- A record whose process or terminal is gone, or whose process is now another user's, ends nothing, even if the terminal is that user's too. The process has to be the user's own, or one of root's, such as login, that runs a program of the user on that terminal.
 - Wrong lines are logged. An empty name in a list of users is passed over, and does not end the list.
 
 ## Related

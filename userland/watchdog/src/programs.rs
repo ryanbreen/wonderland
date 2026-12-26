@@ -3,6 +3,7 @@ use crate::{
     log::{cause, say, DEBUG, ERR},
     path, Daemon, Down, FORK, KILLED, LATE,
 };
+use bu_proc::{Proc, Stat};
 use bu_sys::{
     process::kill,
     signal::{SIGKILL, SIGTERM},
@@ -40,17 +41,88 @@ pub fn no_process(error: &io::Error) -> bool {
     matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::OutOfMemory)
 }
 
-/// The field of proc_pid_stat(5) with the time at which a process started.
+// Fields of proc_pid_stat(5): the process group, the session, and the time of the start.
+const GROUP: usize = 5;
+const SESSION: usize = 6;
 const START: usize = 22;
+
+/// A process, which its number alone does not tell from a later one.
+type Known = (u32, Option<i128>);
+fn known(stat: &Stat) -> Known {
+    (stat.pid, stat.field(START))
+}
+fn in_group(stat: &Stat, id: u32) -> bool {
+    stat.field(GROUP) == Some(id.into())
+}
+
+/// The process group of a test. POSIX lets nobody else have its number while a process is in
+/// it, so it is still the same group as long as one of those from the last look is there.
+pub struct Group {
+    pub id: u32,
+    pub members: Vec<Known>,
+}
+impl Group {
+    /// What is left in the group of a test that was waited for just now.
+    fn left(proc: &Proc, id: u32) -> Option<Self> {
+        // Most tests leave nothing, and to ask for that costs less than to look at every process.
+        kill(-(id as i32), 0).ok()?;
+        let session = bu_sys::shell::session_of(0).ok()?;
+        let is_ours = |stat: &Stat| in_group(stat, id) && stat.field(SESSION) == Some(session.into());
+        let members: Vec<_> = proc.select(is_ours).ok()?.iter().map(known).collect();
+        // With a new process of that number, it is no longer the group of the test.
+        let is_old = !members.is_empty() && members.iter().all(|&(pid, _)| pid != id);
+        is_old.then_some(Self { id, members })
+    }
+    /// Whether something of the test still runs in it, among all these processes.
+    pub fn runs(&mut self, all: &[Stat]) -> bool {
+        let found: Vec<_> = all.iter().filter(|stat| in_group(stat, self.id)).collect();
+        if !found.iter().any(|stat| self.members.contains(&known(stat))) {
+            return false;
+        }
+        self.members = found.iter().map(|stat| known(stat)).collect();
+        found.iter().any(|stat| stat.state != b'Z')
+    }
+    fn signal(&self, signal: i32) {
+        let _ = kill(-(self.id as i32), signal);
+    }
+}
+
+/// A test that was started, for the rounds and for its clock.
+pub struct Trial {
+    pub child: Child,
+    pub ended: Option<ExitStatus>,
+    pub late: bool,
+    pub left: Option<Group>,
+}
+impl Trial {
+    pub fn new(child: Child) -> Self {
+        Self { child, ended: None, late: false, left: None }
+    }
+    /// Whether it has ended. What it left is looked for at once, while the number of its group
+    /// cannot be another's yet.
+    pub fn ended(&mut self, proc: &Proc) -> bool {
+        if self.ended.is_none() {
+            self.ended = self.child.try_wait().ok().flatten();
+            if self.ended.is_some() {
+                self.left = Group::left(proc, self.child.id());
+            }
+        }
+        self.ended.is_some()
+    }
+    /// Wait for it after SIGKILL.
+    pub fn reap(&mut self, proc: &Proc) {
+        soon(|| self.ended(proc));
+    }
+}
 
 /// The only reason for a failure is that nobody is there to wait for any more.
 fn ended(child: &mut Child) -> bool {
     !matches!(child.try_wait(), Ok(None))
 }
 /// Wait for a program that got SIGKILL, but not for one that a dead disk or server holds.
-pub fn reap(child: &mut Child) {
+fn soon(mut ended: impl FnMut() -> bool) {
     let start = Instant::now();
-    while !ended(child) && start.elapsed() < Duration::from_millis(200) {
+    while !ended() && start.elapsed() < Duration::from_millis(200) {
         std::thread::sleep(Duration::from_millis(2));
     }
 }
@@ -86,6 +158,10 @@ impl Daemon {
         // A name without a slash is a file here, not a command to look for.
         let mut command = Command::new(Path::new(".").join(path(program)));
         command.arg0(path(program)).args(words.iter().map(|word| path(word)));
+        // What a test leaves is found by its group. What a repair leaves is often a service.
+        if kind == "test" {
+            command.process_group(0);
+        }
         if let Some(outputs) = &self.outputs {
             command
                 .stdin(Stdio::null())
@@ -100,19 +176,29 @@ impl Daemon {
         command.spawn()
     }
 
-    /// Send a signal to a process and to all that descend from it, the farthest first. This
-    /// gives those below it, each with the time of its start.
-    pub fn end_tree(&self, child: &Child, signal: i32) -> Vec<(u32, Option<i128>)> {
+    pub fn processes(&self) -> Vec<Stat> {
+        self.proc.select(|_| true).unwrap_or_default()
+    }
+    /// Send a signal to a process that was not waited for yet, to all that descend from it, the
+    /// farthest first, and to the group that it leads. This gives all of them.
+    pub fn end_tree(&self, child: &Child, signal: i32) -> Vec<Known> {
         let mut tree = vec![(child.id(), 4u32)];
-        let mut found = Vec::new();
-        let all = self.proc.select(|_| true).unwrap_or_default();
+        let all = self.processes();
+        let mut found: Vec<_> = all.iter().filter(|stat| stat.pid == child.id()).map(known).collect();
         let mut next = 0;
         while let Some(&(parent, depth)) = tree.get(next) {
             for stat in all.iter().filter(|stat| stat.ppid == parent) {
                 tree.push((stat.pid, depth.saturating_sub(1)));
-                found.push((stat.pid, stat.field(START)));
+                found.push(known(stat));
             }
             next += 1;
+        }
+        // One whose own parent has ended is only in the group.
+        for stat in all.iter().filter(|stat| in_group(stat, child.id())) {
+            if !found.contains(&known(stat)) {
+                tree.push((stat.pid, 3));
+                found.push(known(stat));
+            }
         }
         for (pid, depth) in tree.into_iter().rev() {
             if self.verbose() {
@@ -124,29 +210,44 @@ impl Daemon {
         found
     }
 
-    /// Ask programs to end, and kill what is left of them after a second.
-    pub fn finish(&mut self, children: &mut [&mut Child]) {
-        let trees: Vec<_> = children.iter().map(|child| self.end_tree(child, SIGTERM)).collect();
-        let below = trees.concat();
-        // The number of one that has ended may already be another's.
-        let runs = |daemon: &Self, &(pid, start): &(u32, Option<i128>)| {
-            let stat = daemon.proc.stat(pid);
-            stat.is_ok_and(|stat| stat.state != b'Z' && stat.field(START) == start)
-        };
-        let end = Instant::now() + Duration::from_secs(1);
-        while Instant::now() < end
-            && (children.iter_mut().any(|child| !ended(child)) || below.iter().any(|one| runs(self, one)))
-        {
-            std::thread::sleep(Duration::from_millis(20));
-            let _ = self.feed();
+    /// Ask programs and groups to end, and kill what is left of them after a second.
+    pub fn finish(&mut self, children: &mut [&mut Child], mut groups: Vec<Group>) {
+        let all = self.processes();
+        groups.retain_mut(|group| group.runs(&all));
+        groups.iter().for_each(|group| group.signal(SIGTERM));
+        let mut trees = Vec::new();
+        for child in children.iter() {
+            let members = self.end_tree(child, SIGTERM);
+            trees.extend_from_slice(&members);
+            groups.push(Group { id: child.id(), members });
         }
-        for one in below.iter().filter(|one| runs(self, one)) {
-            let _ = kill(one.0 as i32, SIGKILL);
+        // The number of one that has ended may already be another's.
+        let runs = |stat: &Stat| stat.state != b'Z' && trees.contains(&known(stat));
+        let end = Instant::now() + Duration::from_secs(1);
+        loop {
+            let mut waits = false;
+            for child in children.iter_mut() {
+                waits |= !ended(child);
+            }
+            let all = self.processes();
+            groups.retain_mut(|group| group.runs(&all));
+            if !waits && groups.is_empty() && !all.iter().any(runs) {
+                return;
+            }
+            if Instant::now() >= end {
+                groups.iter().for_each(|group| group.signal(SIGKILL));
+                for stat in all.iter().filter(|stat| runs(stat)) {
+                    let _ = kill(stat.pid as i32, SIGKILL);
+                }
+                break;
+            }
+            // A signal to stop the daemon counts here too.
+            let _ = self.nap(Duration::from_millis(20));
         }
         for child in children {
             if !ended(child) {
                 self.end_tree(child, SIGKILL);
-                reap(child);
+                soon(|| ended(child));
             }
         }
     }
@@ -180,7 +281,7 @@ impl Daemon {
         let status = match self.wait(&mut child, limit) {
             Ok(Some(status)) => status,
             result => {
-                self.finish(&mut [&mut child]);
+                self.finish(&mut [&mut child], Vec::new());
                 result?;
                 if !self.stopped {
                     say!(self.log, ERR, "child timed out (PID=", child.id().to_string(), ")");

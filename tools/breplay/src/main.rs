@@ -312,7 +312,7 @@ fn shell(program: &str, case: &Case) -> bool {
                 "report" | "last-status" | "report-failures" | "signal-last" | "standard-names"
             ),
             "cron" | "crond" => case.id == "startup",
-            "watchdog" => matches!(case.id.as_str(), "retry" | "repair" | "late"),
+            "watchdog" => matches!(case.id.as_str(), "retry" | "repair" | "late" | "stop"),
             "crontab" => case.id == "edit",
             "nano" => matches!(case.id.as_str(), "backupdir" | "locking"),
             "anacron" => matches!(case.id.as_str(), "run" | "serial"),

@@ -2,17 +2,20 @@
 use crate::{
     log::{cause, meaning, say, DEBUG, ERR, WARNING},
     path,
-    programs::{self, no_process, number_and_text},
+    programs::{no_process, number_and_text, Trial},
     Daemon, Down, FORK, HOT, KILLED, LATE, LOAD, NO_LOAD, UNCHANGED, UNREACHABLE,
 };
 use bu_sys::signal::SIGKILL;
+use bu_proc::Proc;
 use std::{
     fs::{self, File},
     io::{self, Read},
     net::{Ipv4Addr, UdpSocket},
     os::unix::{fs::OpenOptionsExt, process::ExitStatusExt},
-    process::{Child, ExitStatus},
-    sync::mpsc::{channel, Receiver, RecvTimeoutError},
+    sync::{
+        mpsc::{channel, Receiver, RecvTimeoutError, Sender},
+        Arc, Mutex, MutexGuard, PoisonError,
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -84,11 +87,38 @@ pub struct Test {
     result: Option<i32>,
 }
 struct Running {
-    child: Child,
+    trial: Arc<Mutex<Trial>>,
     start: Instant,
-    ended: Option<ExitStatus>,
-    /// It took too long, and was killed.
-    late: bool,
+    /// It took too long, and got SIGKILL.
+    killed: bool,
+    /// The clock stops when this goes.
+    _clock: Sender<()>,
+}
+impl Running {
+    /// Start the clock of a test. It has a thread of its own, because a round can take longer
+    /// than the test may, such as in a sync, and nobody could then say when the test ended.
+    fn new(trial: Trial, limit: Option<Duration>, proc: &Arc<Proc>) -> Self {
+        let start = Instant::now();
+        let trial = Arc::new(Mutex::new(trial));
+        let (clock, stopped) = channel();
+        if let Some(limit) = limit {
+            let (trial, proc) = (trial.clone(), proc.clone());
+            let watch = move || {
+                if stopped.recv_timeout(limit) == Err(RecvTimeoutError::Timeout) {
+                    let mut trial = held(&trial);
+                    if !trial.ended(&proc) {
+                        trial.late = true;
+                    }
+                }
+            };
+            // Without a thread, the rounds alone find what is late.
+            let _ = std::thread::Builder::new().stack_size(64 << 10).spawn(watch);
+        }
+        Self { trial, start, killed: false, _clock: clock }
+    }
+}
+fn held(trial: &Mutex<Trial>) -> MutexGuard<'_, Trial> {
+    trial.lock().unwrap_or_else(PoisonError::into_inner)
 }
 impl Test {
     pub fn new(name: &[u8], repairs: bool) -> Self {
@@ -170,16 +200,19 @@ impl Daemon {
                 return Ok(());
             }
             say!(self.log, WARNING, format!("Retry timed-out at {spent} seconds for "), name);
-            retry.since = None;
         }
         retry.repairs = retry.repairs.saturating_add(1);
         let most = self.config.repair_maximum;
-        if most > 0 && retry.repairs > most {
-            say!(self.log, WARNING, format!("Repair count exceeded ({} for ", retry.repairs), name, ")");
-            return self.down(code);
-        }
-        if most > 0 && self.verbose() {
-            say!(self.log, DEBUG, format!("Repair attempt {} for ", retry.repairs), name);
+        if most > 0 {
+            if retry.repairs > most {
+                say!(self.log, WARNING, format!("Repair count exceeded ({} for ", retry.repairs), name, ")");
+                return self.down(code);
+            }
+            // Only a repair that counts gives the check its time again.
+            retry.since = None;
+            if self.verbose() {
+                say!(self.log, DEBUG, format!("Repair attempt {} for ", retry.repairs), name);
+            }
         }
         let number = code.to_string();
         if own {
@@ -192,6 +225,8 @@ impl Daemon {
     }
     fn mend(&mut self, program: &[u8], words: &[&[u8]]) -> Result<(), Down> {
         let result = self.repair(program, words)?;
+        // Whoever stops the daemon wants no restart, also when the signal came just now.
+        self.nap(Duration::ZERO)?;
         if result == 0 || self.stopped {
             return Ok(());
         }
@@ -579,23 +614,21 @@ impl Daemon {
     /// Note which tests have ended, and kill those that take too long. The answer is the time
     /// that is left to the next one.
     pub fn watch_tests(&mut self) -> Option<Duration> {
-        let limit = u64::try_from(self.config.test_timeout).ok().filter(|&n| n > 0);
-        let limit = limit.map(Duration::from_secs);
+        let limit = self.test_limit();
         let mut next: Option<Duration> = None;
         let mut tests = std::mem::take(&mut self.tests);
         for test in tests.iter_mut().filter_map(|test| test.running.as_mut()) {
-            if test.ended.is_none() {
-                test.ended = test.child.try_wait().ok().flatten();
-            }
-            let Some(limit) = limit.filter(|_| test.ended.is_none() && !test.late) else {
+            let mut trial = held(&test.trial);
+            let ended = trial.ended(&self.proc);
+            let Some(limit) = limit.filter(|_| !ended && !test.killed) else {
                 continue;
             };
             let left = limit.saturating_sub(test.start.elapsed());
-            if left.is_zero() {
-                test.late = true;
-                self.end_tree(&test.child, SIGKILL);
-                programs::reap(&mut test.child);
-                test.ended = test.child.try_wait().ok().flatten();
+            if trial.late || left.is_zero() {
+                trial.late = true;
+                test.killed = true;
+                self.end_tree(&trial.child, SIGKILL);
+                trial.reap(&self.proc);
             } else {
                 next = Some(next.map_or(left, |next| next.min(left)));
             }
@@ -613,10 +646,13 @@ impl Daemon {
                 self.tested(name, code);
                 test.result = Some(code);
             }
-            let Some(Running { ended, late, .. }) = &test.running else {
+            let Some(running) = &test.running else {
                 continue;
             };
-            let (ended, late) = (*ended, *late);
+            let mut trial = held(&running.trial);
+            let (ended, late) = (trial.ended, trial.late);
+            self.left.extend(trial.left.take());
+            drop(trial);
             if ended.is_some() {
                 test.running = None;
             }
@@ -645,14 +681,26 @@ impl Daemon {
             });
         }
         self.tests = tests;
+        if !self.left.is_empty() {
+            let all = self.processes();
+            self.left.retain_mut(|group| group.runs(&all));
+        }
     }
-    /// Leave no test behind.
+    fn test_limit(&self) -> Option<Duration> {
+        let limit = u64::try_from(self.config.test_timeout).ok().filter(|&n| n > 0);
+        limit.map(Duration::from_secs)
+    }
+    /// Leave no test behind, and nothing that one left in its group.
     pub fn end_tests(&mut self) {
         self.watch_tests();
-        let mut tests = std::mem::take(&mut self.tests);
-        let running = tests.iter_mut().filter_map(|test| test.running.as_mut());
-        let mut children: Vec<_> = running.filter(|test| test.ended.is_none()).map(|test| &mut test.child).collect();
-        self.finish(&mut children);
+        let tests = std::mem::take(&mut self.tests);
+        let running = tests.iter().filter_map(|test| test.running.as_ref());
+        let mut trials: Vec<_> = running.map(|test| held(&test.trial)).collect();
+        let mut left = std::mem::take(&mut self.left);
+        left.extend(trials.iter_mut().filter_map(|trial| trial.left.take()));
+        let running = trials.iter_mut().filter(|trial| trial.ended.is_none());
+        let mut children: Vec<_> = running.map(|trial| &mut trial.child).collect();
+        self.finish(&mut children, left);
     }
     fn tested(&self, name: &[u8], code: i32) {
         if code != 0 || self.verbose() {
@@ -678,8 +726,8 @@ impl Daemon {
             let words: &[&[u8]] = if repairs { &[b"test"] } else { &[] };
             match self.start(&self.tests[index].target.name, words, "test") {
                 Ok(child) => {
-                    let start = Instant::now();
-                    self.tests[index].running = Some(Running { child, start, ended: None, late: false });
+                    let running = Running::new(Trial::new(child), self.test_limit(), &self.proc);
+                    self.tests[index].running = Some(running);
                 }
                 Err(e) if no_process(&e) => {
                     say!(self.log, ERR, "process fork failed with error = ", number_and_text(&e));

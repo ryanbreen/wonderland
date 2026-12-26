@@ -107,7 +107,7 @@ Each of these can be given many times, except change and ping-count.
   The process whose PID is in FILE has to be there. A FILE that is empty or holds no number passes, as it does for Debian's watchdog.
 
 - **`ping = ADDRESS`**\
-  This IPv4 address has to answer. A broadcast address passes if any machine answers. A name is refused.
+  This IPv4 address has to answer. A broadcast address passes if any machine answers, where Debian's watchdog fails, because the kernel refuses to send its request. A name is refused.
 
 - **`ping-count = NUMBER`**\
   How many requests to send in an interval before an address counts as silent. The default is 3.
@@ -136,7 +136,7 @@ Each of these can be given many times, except change and ping-count.
   How long a check may fail before that counts. The default is 60, and 0 acts at once.
 
 - **`repair-maximum = NUMBER`**\
-  How many repairs in a row may report success while the check still fails. The default is 1, and 0 is no limit.
+  How many repairs in a row may report success while the check still fails. The default is 1. After each, the check gets retry-timeout again. 0 is no limit, and the repair then runs in every round until the check passes.
 
 - **`softboot-option = yes`**\
   The same as retry-timeout = 0.

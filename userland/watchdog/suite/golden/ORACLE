@@ -11,3 +11,4 @@ retry	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 wa
 repair	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 watchdog	watchdog 5.16-1.1
 late	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 watchdog	watchdog 5.16-1.1
 heat	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 watchdog	watchdog 5.16-1.1
+stop	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 watchdog	watchdog 5.16-1.1; manual: the expected output is not the reference's: it logs that the repair timed out, with a PID that changes, and that the repair returned 247, and with -v that --no-action blocked the shutdown, and only then stops, so without -q it would restart the machine; ours stops

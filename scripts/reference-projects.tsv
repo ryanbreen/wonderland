@@ -13,6 +13,8 @@
 # system, a program, a system of its suite's hosts.tsv, the version of the system or package that
 #   gave the output for that system ("unknown": no record says), and where the output came from
 # note, a program, and what its records leave out
+# apart, a program with no captured case, and the original that it was compared with outside its
+#   suite, as its page in docs/commands says it
 # reader, a program, and another project, whose program only read our output back
 # absent, programs that no package of Debian stable has, and the source used instead, and why. A
 #   package that brings one overrides its line: scripts/debian-stable.tsv lists them
@@ -129,6 +131,7 @@ note	which	Debian 13 has GNU's as `gnu-which`. Its default `which` is the one in
 note	beep	Debian 13's needs a sound device to do anything but show its usage text, and a container has none.
 note	vigr	Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts.
 note	vipw	Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts.
+apart	logoutd	**shadow-utils 4.13**, as NixOS 23.05 built it
 reader	zip	UnZip
 own	chvt	switch bad-byte extra chvt-switches chvt-waits chvt-bad-number
 own	deallocvt	release unused busy bad-number
@@ -167,6 +170,7 @@ own	sysctl	roundtrip quiet config help
 own	syslogd	inet
 own	top	help geometry once keys
 own	uptime	operand
+own	watchdog	stop
 absent	addpart delpart	Fedora 43. Debian 13's util-linux packages do not have it.
 absent	cal	Fedora 43. Debian 13's `cal`, in `ncal`, is a BSD one, not util-linux's.
 absent	irqtop	Fedora 43. Debian 13's util-linux packages do not have it, and its `irqtop` package is another program.

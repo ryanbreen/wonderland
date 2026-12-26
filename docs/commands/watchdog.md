@@ -4,18 +4,14 @@
 
 Restart the machine when it is no longer healthy.
 
-Compared with **watchdog 5.16**, the version in Debian 13, in all of its [13 test cases](../../userland/watchdog/suite).
+Compared with **watchdog 5.16**, the version in Debian 13, in 13 of its [14 test cases](../../userland/watchdog/suite).
 
 **Where it works:** Linux: yes · macOS: only without a restart (`-q`) · FreeBSD: only without a restart (`-q`) · Breenix: yes
 
 > [!NOTE]
-> See [Differences](#differences) for what is missing or different.
->
-> **Limits:** The restart and the device work on Linux and Breenix. On macOS and FreeBSD, watchdog runs only with `-q`, and the checks of the load, the memory, and an interface need Linux or Breenix.
->
-> No random seed is saved before the restart.
+> See [Limits](#limits) and [Differences](#differences) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Checks](#checks) · [Failures](#failures) · [Tests](#tests) · [The restart](#the-restart) · [Exit status](#exit-status) · [Files](#files) · [Differences](#differences) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Checks](#checks) · [Failures](#failures) · [Tests](#tests) · [The restart](#the-restart) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Differences](#differences) · [Related](#related)
 
 ## Examples
 
@@ -55,7 +51,7 @@ Between the checks, feed the watchdog device, a timer that resets the machine wh
 
 A new configuration file checks nothing and opens no device. [watchdog.conf(5)](watchdog.conf.5.md) has the settings, and `-F` `-q` `-v` shows what they do without a risk.
 
-watchdog puts itself in the background, and logs to syslog as a daemon. Its PID is in `/var/run/watchdog.pid`. SIGTERM, SIGINT, or SIGHUP stops it, the tests that still run, and the timer of the device, unless the kernel was built to let nobody stop that. A watchdog that is killed in another way leaves the timer running, and the machine is reset when it ends.
+watchdog puts itself in the background, and logs to syslog as a daemon. Its PID is in `/var/run/watchdog.pid`. SIGTERM, SIGINT, or SIGHUP stops it, its tests, and the timer of the device, unless the kernel was built to let nobody stop that. A watchdog that is killed in another way leaves the timer running, and the machine is reset when it ends.
 
 ## Options
 
@@ -142,6 +138,8 @@ The error is a number of errno(3), or one of these. A test may exit with them to
 
 A test-binary runs without an argument, and exits 0 if all is well. watchdog does not wait for it: the result counts in the round after the one in which it ends, and only then does it run again. A test that runs longer than test-timeout is killed and has failed.
 
+Each test has a process group of its own. What a test leaves there in the background goes on when the test has ended, and stops with watchdog.
+
 A test or a repair that has to stop because watchdog does, and a repair that takes too long, gets SIGTERM, and SIGKILL a second later.
 
 Each program in `/etc/watchdog.d` is a test with its own repair. watchdog runs it with the argument test. If that fails, it runs the same program with three: repair, the status, and the name of the program. It looks for them once, when it starts, and leaves out hidden files.
@@ -188,6 +186,14 @@ On Breenix, init does all but the mail, as it does for [reboot(8)](reboot.md).
 - **`/var/run/watchdog.lock`**\
   Held by that watchdog, so that two cannot start at once. It stays there, and is empty.
 
+## Limits
+
+The restart and the device work on Linux and Breenix. On macOS and FreeBSD, watchdog runs only with `-q`, and the checks of the load, the memory, and an interface need Linux or Breenix.
+
+No random seed is saved before the restart.
+
+Some of what a test started can go on after watchdog has stopped, as all of it does with Debian's: a program that left the process group of the test, such as one that was started with setsid, and a group in which every process was replaced between two rounds, because watchdog then no longer knows that the group is its own.
+
 ## Differences
 
 These differ from Debian's watchdog, so that a mistake costs less:
@@ -195,8 +201,10 @@ These differ from Debian's watchdog, so that a mistake costs less:
 - Only a character device is taken as the watchdog device, and only a regular file as heartbeat-file. Debian's takes a regular file as the device, and writes over its start.
 - If the kernel would refuse the restart, as it does in most containers, nothing is ended or unmounted. watchdog says so, and exits 1.
 - SIGINT and SIGHUP stop it as SIGTERM does. They end Debian's with the timer of the device still running.
-- A test that runs longer than test-timeout has failed, also when it ends well before the next round. Debian's looks only once in a round, and lets that pass.
-- No test goes on after watchdog has stopped. Debian's leaves them running.
+- A test that runs longer than test-timeout has failed, also when it ends well before the next round, or while a round takes long. Debian's looks only once in a round, and lets that pass.
+- No test goes on after watchdog has stopped, and neither does what a test left in its process group. Debian's leaves them running.
+- A signal that stops watchdog also counts while a repair that took too long is ended. Debian's goes on to restart the machine.
+- A ping of a broadcast address is sent, and passes if any machine answers. Debian's fails with "Permission denied".
 - A pidfile that is not a regular file fails its check. Debian's waits for a pipe without an end.
 - An old `/var/run/watchdog.pid` whose number now belongs to another program does not keep watchdog from starting.
 - allocatable-memory first asks the kernel whether it has that much. Debian's fills the memory, and the kernel may end some other program to make room.

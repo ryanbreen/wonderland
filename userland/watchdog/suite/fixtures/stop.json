@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "path": "fix",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nexec 2>/dev/null\ntrap 'kill -TERM $PPID; sleep 0.3; exit' TERM\nwhile :; do sleep 0.1; done\n"
+    },
+    {
+      "path": "local.conf",
+      "kind": "file",
+      "mode": "0600",
+      "text": "file = missing\nrepair-binary = ./fix\nretry-timeout = 0\nrepair-timeout = 1\nlog-dir = .\n"
+    }
+  ]
+}

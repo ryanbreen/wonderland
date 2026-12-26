@@ -15,6 +15,7 @@ use std::{
     os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::Path,
     process::ExitCode,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -33,7 +34,7 @@ use checks::{Ping, Sensor, Target, Test, Watched, PAGE};
 use config::Config;
 use device::{Device, Heartbeat};
 use log::{cause, meaning, say, Log, DEBUG, ERR, INFO, NOTICE, WARNING};
-use programs::Outputs;
+use programs::{Group, Outputs};
 
 /// The version of Debian's watchdog whose log lines these are. The first and the last of them
 /// name it, and what reads such a log may look for it.
@@ -106,7 +107,7 @@ struct Daemon {
     options: Options,
     config: Config,
     log: Log,
-    proc: Proc,
+    proc: Arc<Proc>,
     /// The signals that stop the daemon. They stay blocked, and it asks for them.
     mask: u64,
     /// The signals that were blocked before, and the score adjustment for the end of a process
@@ -133,6 +134,8 @@ struct Daemon {
     socket: Option<UdpSocket>,
     pings: Vec<Ping>,
     tests: Vec<Test>,
+    /// What the tests that have ended left running.
+    left: Vec<Group>,
 }
 
 impl Daemon {
@@ -162,10 +165,11 @@ impl Daemon {
             socket: None,
             pings: Vec::new(),
             tests: config.tests.iter().map(|name| Test::new(name, false)).collect(),
+            left: Vec::new(),
             options,
             config,
             log,
-            proc,
+            proc: Arc::new(proc),
         }
     }
     fn verbose(&self) -> bool {
