@@ -15,10 +15,10 @@ pub enum Algorithm {
 #[derive(Clone, Copy)]
 pub enum Key<'a> {
     Ec(ec::Name, &'a [u8]),
-    Rsa(&'a [u8], u32),
+    Rsa(&'a [u8], u64),
     /// An RSA key for PSS alone, and the one hash that it is for, if it says so
     /// (RFC 4055 section 3.1).
-    Pss(&'a [u8], u32, Option<usize>),
+    Pss(&'a [u8], u64, Option<usize>),
     Edwards(edwards::Name, &'a [u8]),
 }
 
@@ -71,7 +71,7 @@ fn bits(n: &[u8]) -> usize {
 }
 
 // RFC 8017 §§5.2.2 and 8. Bound both the public exponent and modulus.
-fn rsa(n: &[u8], e: u32, message: &[u8], sig: &[u8], bits: usize, pss: bool) -> bool {
+fn rsa(n: &[u8], e: u64, message: &[u8], sig: &[u8], bits: usize, pss: bool) -> bool {
     if !(128..=1024).contains(&n.len())
         || sig.len() != n.len()
         || sig >= n

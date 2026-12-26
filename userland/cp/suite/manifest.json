@@ -240,6 +240,12 @@
     {"id": "keep-directory-symlink", "argv": ["-rvT", "--copy-contents", "--keep-directory-symlink", "tree/sub", "treelink"], "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["tree", "treelink"], "source": "gnu"},
     {"id": "attributes-of-hard-links", "argv": ["-vL", "--preserve=links", "--attributes-only", "filelink", "tree/data", "out"], "fixture": "links", "env": {"LC_ALL": "C"}, "tree": ["out"], "source": "gnu"},
     {"id": "update-onto-directory", "argv": ["-uT", "src/f", "out"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"},
-    {"id": "symbolic-times", "argv": ["-ps", "tree/data", "new"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": [{"path": "new", "mtime": true}]}
+    {"id": "symbolic-times", "argv": ["-ps", "tree/data", "new"], "source": "gnu", "fixture": "links", "env": {"LC_ALL": "C"}, "tree": [{"path": "new", "mtime": true}]},
+    {"id": "update-after-none", "argv": ["-v", "--update=none", "--update=all", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["old"], "source": "gnu"},
+    {"id": "none-fail-in-a-tree", "argv": ["-rT", "--update=none-fail", "src", "other"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "backup-kind-kept", "argv": ["--backup=numbered", "-b", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["old", "old.~1~"], "source": "gnu"},
+    {"id": "debug-skip", "argv": ["--debug", "-n", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "verbose-before-failure", "argv": ["-v", "tree/data", "no/such"], "fixture": "links", "env": {"LC_ALL": "C"}, "source": "gnu"},
+    {"id": "attributes-only-link", "argv": ["-v", "--attributes-only", "-l", "a", "new"], "fixture": "edges", "env": {"LC_ALL": "C"}, "tree": ["new"], "source": "gnu"}
   ]
 }

@@ -61,8 +61,8 @@ pub fn power(modulus: &[u8], base: &[u8], exponent: &[u8]) -> Vec<u8> {
     fitted!(sized(modulus, base, exponent))
 }
 /// The same where all of it is public, and the exponent is small, but above zero.
-pub fn small_power(modulus: &[u8], base: &[u8], exponent: u32) -> Vec<u8> {
-    fn sized<const N: usize>(modulus: &[u8], base: &[u8], exponent: u32) -> Vec<u8> {
+pub fn small_power(modulus: &[u8], base: &[u8], exponent: u64) -> Vec<u8> {
+    fn sized<const N: usize>(modulus: &[u8], base: &[u8], exponent: u64) -> Vec<u8> {
         let f = Field::<N>::new(Num::read(modulus));
         let x = f.small_power(f.encode(Num::read(base)), exponent);
         let mut out = vec![0; 8 * N];
@@ -197,7 +197,8 @@ fn primes_of_rfc_7919() {
     }
     assert!(Secret::new(&[255; 127], &[2]).unwrap().is_none());
     for (bits, e) in [
-        (2048, 65537u32),
+        (2048, 65537u64),
+        (2048, 0x1_0000_0003),
         (3072, 3),
         (4096, 65537),
         (6144, 17),

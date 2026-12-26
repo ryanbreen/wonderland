@@ -69,7 +69,7 @@ def hand_kept():
                 kept["package"][package] = name
         elif kind == "own":
             kept[kind][name] = rest[0].split()
-        elif kind in ("capture", "system"):
+        elif kind in ("capture", "data", "system"):
             kept[kind][name] = [*kept[kind].get(name, []), rest]
         else:
             kept[kind][name] = rest[0]
@@ -452,6 +452,14 @@ def document(names, tallies, own, systems, options, goals, standings, release, s
         for path in shared
         for merged in [sorted(merge(records(path, kept)[0]).items(), key=lambda item: order[item[0][0]])]
         if merged])
+    out += ["", "## Data that programs carry", ""]
+    out += para("""These programs contain a list that others publish, unchanged. `NOTICE` has its
+        terms.""")
+    out += table(("Data", "Version", debian, "Programs", "File"), [
+        (f"[{project}]({projects[project]})", version, "same" if version == goal else goal,
+         ticked(programs.split()), f"`{path}`")
+        for project, rows in kept["data"].items() for package, programs, path in rows
+        for name, version in [upstream(package)] for goal in [stable[name][1]]])
     out += ["", "## For machines", ""]
     out += para("""[`compatibility.tsv`](compatibility.tsv) holds the same facts, tab-separated, with
         a row for each installed name:""")

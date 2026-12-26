@@ -97,6 +97,44 @@ fn a_redirect_takes_no_secret_to_another_server() {
     assert!(other.requests().is_empty());
 }
 
+/// What the list of processes shows for a program, with a blank after each argument but
+/// perhaps the last. FreeBSD has the list as one text once a program has changed it.
+#[cfg(not(target_os = "breenix"))]
+fn listed(pid: u32) -> String {
+    #[cfg(target_os = "linux")]
+    let list = fs::read(format!("/proc/{pid}/cmdline")).unwrap();
+    #[cfg(not(target_os = "linux"))]
+    let list = bu_sys::procinfo::arguments(pid).unwrap().join(&0);
+    String::from_utf8(list).unwrap().replace('\0', " ")
+}
+#[cfg(not(target_os = "breenix"))]
+#[test]
+fn the_list_of_processes_shows_no_password() {
+    for (option, value) in [
+        ("--user", "ann:secret"),
+        ("--expand-user", "{{u}}:secret"),
+        ("--expand-proxy-user", "ann:secret"),
+    ] {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let mut curl = Command::new(env!("CARGO_BIN_EXE_curl"))
+            .env_clear()
+            .args(["-qsm5", "--variable", "u=ann", option, value, &url])
+            .spawn()
+            .unwrap();
+        // It has read its options by the time it connects.
+        let mut stream = listener.accept().unwrap().0;
+        let shown = listed(curl.id());
+        stream
+            .write_all(reply("200 OK", "", "").as_bytes())
+            .unwrap();
+        drop(stream);
+        curl.wait().unwrap();
+        let want = format!(" {option} {} {url}", "*".repeat(value.len()));
+        assert!(shown.contains(&want), "{shown}");
+    }
+}
+
 #[test]
 fn an_upload_survives_a_redirect_but_a_post_does_not() {
     let site = Site::new(|head| match head.split(' ').nth(1) {

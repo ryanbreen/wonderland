@@ -64,10 +64,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut nofollow = false;
     let mut target = None;
     let mut verbose = false;
-    let mut overwrite = "";
-    let mut backup = false;
-    let mut method = None;
-    let mut suffix = None;
+    let mut replace = false;
+    let mut replacing = Replacing::default();
     let mut directory = false;
     for o in parsed.options {
         match o.name {
@@ -81,18 +79,19 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 }
                 target = o.value.map(Path::new)
             }
-            "force" | "interactive" => overwrite = o.name,
+            "force" => {
+                replace = true;
+                replacing.force()
+            }
+            "interactive" => {
+                replace = true;
+                replacing.interactive()
+            }
             "verbose" => verbose = true,
             "physical" => logical = false,
             "logical" => logical = true,
-            "backup" | "short-backup" => {
-                backup = true;
-                method = o.value
-            }
-            "suffix" => {
-                backup = true;
-                suffix = o.value
-            }
+            "backup" | "short-backup" => replacing.backup(o.value),
+            "suffix" => replacing.suffix(o.value),
             "directory" | "" => directory = true,
             _ => {}
         }
@@ -101,7 +100,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.usage("missing file operand", 1);
     }
     if relative && !symbolic {
-        return diag.usage("cannot do --relative without --symbolic", 1);
+        return diag.error("cannot do --relative without --symbolic", 1);
     }
     if literal && target.is_some() {
         return diag.usage(
@@ -136,7 +135,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         if !(literal || nofollow && last.is_symlink()) && last.is_dir() {
             target = Some(last)
         } else if files.len() > 1 && literal {
-            return diag.usage(format!("extra operand {}", q(files.get(2).map_or(last, Path::new))), 1);
+            return diag.usage(
+                format!("extra operand {}", q(files.get(2).map_or(last, Path::new))),
+                1,
+            );
         } else if files.len() > 1 {
             let reason = match fs::metadata(last) {
                 Ok(_) => "Not a directory".into(),
@@ -147,15 +149,18 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             dest = Some(last)
         }
     }
-    let backups = if backup {
-        match Backup::from_env(method, suffix) {
-            Ok(v) => v,
-            Err(e) => return diag.usage(e, 1),
-        }
-    } else {
-        Backup::None
+    let backups = match replacing.backups() {
+        Ok(v) => v,
+        Err(e) => return diag.usage(e, 1),
     };
     let mut reports = bu_diag::Reports::default();
+    // With -f, a hard link of this command does not give way to the next one, which would lose
+    // it without a word. Symbolic links, a question, and numbered backups are not held to that.
+    let keeps = replace
+        && !symbolic
+        && replacing.overwrite() == Overwrite::Replace
+        && !matches!(backups, Backup::Numbered);
+    let mut made = HashSet::new();
     let mut status = ExitCode::SUCCESS;
     for arg in files {
         let src = Path::new(arg);
@@ -168,6 +173,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let mut source = src.to_owned();
         let mut saved = None;
         let mut same = false;
+        let mut in_the_way = false;
+        let mut just_made = false;
         let result = (|| -> io::Result<bool> {
             if relative {
                 source = realpath::relative(&realpath::missing(parent)?, &realpath::missing(src)?)
@@ -187,12 +194,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             match create(&dst) {
                 Err(e)
                     if e.kind() == io::ErrorKind::AlreadyExists
-                        && (!overwrite.is_empty() || !matches!(backups, Backup::None)) => {}
+                        && (replace || !matches!(backups, Backup::None)) => {}
                 other => return other.map(|_| true),
+            }
+            if keeps && place(&dst).is_some_and(|place| made.contains(&place)) {
+                just_made = true;
+                return Ok(false);
             }
             let old = dst.symlink_metadata()?;
             if old.is_dir() {
-                return Err(io::Error::from_raw_os_error(21));
+                in_the_way = true;
+                return Ok(false);
             }
             // Replacing the only name of the file a symbolic link leads to loses it.
             let last_name = symbolic
@@ -206,7 +218,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 same = true;
                 return Ok(false);
             }
-            if overwrite == "interactive" {
+            if replacing.overwrite() == Overwrite::Interactive {
                 bu_sys::eprint!("ln: replace {}? ", q(&dst));
                 let mut line = Vec::new();
                 io::stdin().lock().read_until(b'\n', &mut line)?;
@@ -245,6 +257,18 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         })();
         if same {
             status = diag.error(format!("{} and {} are the same file", q(src), q(&dst)), 1)
+        }
+        if just_made {
+            let (to, from) = (q(&dst), q(src));
+            let text = format!("will not overwrite just-created {to} with {from}");
+            status = diag.error(text, 1)
+        }
+        if in_the_way {
+            let name = bu_diag::input_name(dst.as_os_str());
+            status = diag.error(format!("{name}: cannot overwrite directory"), 1)
+        }
+        if keeps && matches!(result, Ok(true)) {
+            made.extend(place(&dst))
         }
         match result {
             Ok(true) if verbose => {
@@ -292,8 +316,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     reports.finish(&diag, status)
 }
-use bu_copy::Backup;
-use std::{fs, io, os::unix::fs::MetadataExt, path::Path};
+use bu_copy::{Backup, Overwrite, Replacing};
+use std::{collections::HashSet, ffi::OsString, fs, io, os::unix::fs::MetadataExt, path::Path};
 fn q(p: &Path) -> String {
     bu_quote::diagnostic(p)
 }
@@ -302,11 +326,13 @@ fn parent_dir(path: &Path) -> &Path {
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
 }
+/// The directory of an entry and its name there, however its path is spelled.
+fn place(path: &Path) -> Option<(u64, u64, OsString)> {
+    let parent = parent_dir(path).metadata().ok()?;
+    Some((parent.dev(), parent.ino(), path.file_name()?.to_owned()))
+}
 /// Whether two spellings name one directory entry. Other links to the same
 /// inode are separate entries, which can be replaced without losing the file.
 fn same_entry(a: &Path, b: &Path) -> bool {
-    let parent = |p| parent_dir(p).metadata().map(|m| (m.dev(), m.ino()));
-    a.file_name().is_some()
-        && a.file_name() == b.file_name()
-        && matches!((parent(a), parent(b)), (Ok(a), Ok(b)) if a == b)
+    a.file_name() == b.file_name() && place(a).is_some_and(|a| place(b) == Some(a))
 }

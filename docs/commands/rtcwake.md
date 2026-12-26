@@ -6,6 +6,11 @@ Sleep until a real-time clock's alarm wakes the system.
 
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [16 test cases](../../userland/rtcwake/suite).
 
+> [!NOTE]
+> **Limits:** The original also stops show and disable when the clock may not wake the system.
+>
+> Where daylight time is the negative one, as in Europe/Dublin and Africa/Casablanca, `-v` shows another name and offset of the zone than the original: IST and 0 in Dublin, where that has GMT and `-3600`.
+
 ## Examples
 
 Set the alarm for an hour from now, without going to sleep.
@@ -25,6 +30,8 @@ Set the wake alarm of a real-time clock, `/dev/rtc0` unless `-d` names another, 
 Before it opens the device, in every mode and in a dry run, rtcwake checks that the device's number, through any link, is one that a clock under `/sys/class/rtc` lists in its dev file, and otherwise stops with "not a real-time clock": opening some other devices has effects of its own, and opening a watchdog starts its timer. rtcwake holds the device without opening it (open(2)'s `O_PATH`) while it checks, then opens only the device it held, so a link changed in between is not followed. Where `O_PATH` is missing, no device is taken for a clock.
 
 Before it sets an alarm for a sleep state or off, rtcwake checks `/sys/class/rtc/NAME/device/power/wakeup`, and stops when the clock may not wake the system or the file is missing. The modes no, on, show, and disable do not need it. When the system is awake again, the spent alarm is turned off.
+
+Times are shown in UTC for a clock that keeps UTC, and in local time for one that keeps that. The time of `--date` is local time either way.
 
 Whether the clock keeps UTC or local time comes from the third line of the adjust file, `/etc/adjtime`, unless `-u` or `-l` says. Without the file, rtcwake assumes UTC and says so.
 

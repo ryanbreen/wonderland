@@ -115,7 +115,7 @@ pub(crate) fn fitting(scheme: u16, key: &Key, modern: bool) -> Option<Algorithm>
 /// The modulus and the exponent of a server's RSA key that can encrypt. An
 /// exponent of 1 would leave the text as it is, and no key has an even one (RFC
 /// 8017 section 3.1).
-pub(crate) fn rsa_key(chain: &[Vec<u8>]) -> Option<(&[u8], u32)> {
+pub(crate) fn rsa_key(chain: &[Vec<u8>]) -> Option<(&[u8], u64)> {
     match leaf_key(chain.first()?)? {
         Key::Rsa(n, e) => {
             let zeros = n.iter().take_while(|b| **b == 0).count();
@@ -452,9 +452,9 @@ fn public_key(mut spki: Der<'_>) -> Option<Key<'_>> {
     }
 }
 /// RSAPublicKey (RFC 8017 appendix A.1.1).
-fn modulus(raw: &[u8]) -> Option<(&[u8], u32)> {
+fn modulus(raw: &[u8]) -> Option<(&[u8], u64)> {
     let mut rsa = Der::sequence(raw)?;
-    let own = (rsa.integer()?, rsa.number()?);
+    let own = (rsa.integer()?, rsa.long()?);
     rsa.end()?;
     Some(own)
 }

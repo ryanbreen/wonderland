@@ -890,13 +890,18 @@ fn offered_by(headers: &[u8]) -> usize {
 /// Whether a server says that a file has no more than its first part, which is
 /// already here.
 fn complete(reply: &Response, offset: u64) -> bool {
-    match (reply.status, reply.header(b"Content-Range")) {
-        // Another length means another file (RFC 9110 section 15.5.17).
-        (416, Some(_)) => check_range(reply, offset).is_ok(),
-        (416, None) => true,
-        // All of it comes again, or an error of the same length.
-        _ => reply.status != 206 && reply.length() == Some(offset),
+    if reply.status == 416 {
+        // A longer file has bytes that the server should have sent (RFC 9110 section 15.5.17).
+        return !reply.headers(b"Content-Range").any(|field| {
+            let total = split(field, b'/').1.trim_ascii();
+            let digits = !total.is_empty() && total.iter().all(u8::is_ascii_digit);
+            let total = std::str::from_utf8(total).ok().and_then(|n| n.parse().ok());
+            // One that has no room in 64 bits is above it too.
+            digits && total.is_none_or(|total: u64| total > offset)
+        });
     }
+    // All of it comes again, or an error of the same length.
+    reply.status != 206 && reply.length() == Some(offset)
 }
 pub(crate) fn check_range(reply: &Response, offset: u64) -> Result<()> {
     let mut fields = reply.headers(b"Content-Range");

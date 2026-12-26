@@ -13,6 +13,8 @@
 # system, a program, a system of its suite's hosts.tsv, the version of the system or package that
 #   gave the output for that system ("unknown": no record says), and where the output came from
 # note, a program, and what its records leave out
+# data, published data that programs carry, the Debian package it is unchanged from and its version,
+#   the programs, and where it is here
 # apart, a program with no captured case, and the original that it was compared with outside its
 #   suite, as its page in docs/commands says it
 # reader, a program, and another project, whose program only read our output back
@@ -107,6 +109,7 @@ project	vlock	https://tracker.debian.org/pkg/vlock	vlock
 project	fbset	https://tracker.debian.org/pkg/fbset	fbset
 project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
+project	Public Suffix List	https://publicsuffix.org/list/	publicsuffix
 image	breenix-p2c-util	cal	util-linux 2.41.6-1.fc43
 image	sha256:74d3f23045ce	umockdev-run	usbutils 1:018-2
 image	sha256:e4bb3f8a239a	umockdev-run	usbutils 1:018-2
@@ -220,3 +223,4 @@ system	tset	linux	ncurses-bin 6.5+20250216-2	The original, in a Linux container.
 system	tset	macos	ncurses-bin 6.5+20250216-2	The original, in a Linux container.
 system	utmpdump	x86_64	util-linux 2.38.1-5+deb12u3	The original on x86-64, where a record is shorter.
 system	xzcmp	freebsd	unknown	The original's output with the system's own name for a pipe.
+data	Public Suffix List	publicsuffix 20250328.1952-0.1	curl wget	userland/crates/bu-http/data/public_suffix_list.dat

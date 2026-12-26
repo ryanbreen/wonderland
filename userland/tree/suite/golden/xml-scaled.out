@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tree>
+  <file name="p/big" size="123456"><error>error opening dir</error>
+  </file>
+</tree>

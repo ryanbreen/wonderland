@@ -36,7 +36,8 @@ List the character maps in /usr/share/i18n/charmaps, or the character sets that
 are built in if none are there.
 .TP
 .B \-v, \-\-verbose
-With \-a, write where each locale is and what its LC_IDENTIFICATION says.
+With \-a, write where each locale is and what its LC_IDENTIFICATION says. Those in the
+archive come first, and a name has at most 15 characters.
 .TP
 .B \-c, \-\-category\-name
 Print the category on a line before the values of each operand.
@@ -78,6 +79,10 @@ The compiled files of one locale.
 .TP
 .B /usr/share/locale/locale.alias
 Other names of locales.
+.SH LIMITS
+A write that fails is an error with status 1, and the original says nothing and ends with 0.
+Without character maps in /usr/share/i18n/charmaps, \-m in the original is an error. Without
+/usr/lib/locale, C.UTF\-8 in the original gives a warning and stands for C.
 .SH EXAMPLES
 Show the character set and how numbers are written.
 .EX

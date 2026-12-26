@@ -1,10 +1,12 @@
 #![forbid(unsafe_code)]
 use bu_choice::{choose, Choices};
 use bu_copy::{
-    Backup, Engine, Follow, Operation, Options, Overwrite, OwnershipError, Preserve, Sparse, Xattr,
+    Engine, Follow, Operation, Options, Overwrite, OwnershipError, Preserve, Replacing, Sparse,
+    Xattr,
 };
 use bu_diag::{file_error, Diagnostics};
 use bu_opt::{Arg, Spec};
+use bu_sys::signal;
 use std::io::BufRead;
 use std::{
     fs,
@@ -16,7 +18,6 @@ use std::{
 
 const SPARSE: Choices = &[&["never"], &["auto"], &["always"]];
 const REFLINK: Choices = &[&["auto"], &["always"], &["never"]];
-const UPDATE: Choices = &[&["all"], &["none"], &["none-fail"], &["older"]];
 const PRESERVE: Choices = &[
     &["mode"],
     &["timestamps"],
@@ -116,6 +117,9 @@ fn report(src: &Path, dst: &Path, backup: Option<&Path>, action: bu_copy::Action
             }
             bu_copy::Action::RemovedDirectory => {
                 return reports.line(format_args!("removed directory {}", quote(dst)));
+            }
+            bu_copy::Action::Skipped => {
+                return reports.line(format_args!("skipped {}", quote(dst)));
             }
             bu_copy::Action::Method { zeros } => {
                 let detection = if zeros { "zeros" } else { "no" };
@@ -341,7 +345,20 @@ pub fn run_with_args(
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
     let status = execute(name, version, argv);
+    end_without_reader();
     REPORTS.take().finish(&Diagnostics(name), status)
+}
+fn has_lost_reader() -> bool {
+    REPORTS.with_borrow(bu_diag::Reports::has_lost_reader)
+}
+/// End as a program does that writes to a pipe that nobody reads. With -v that waits until
+/// no file is half done, and no directory.
+fn end_without_reader() {
+    if has_lost_reader() {
+        // A caller that ignores the signal gets all of the copy, and an error at the end.
+        let _ = bu_sys::default_sigpipe();
+        let _ = bu_sys::process::kill(std::process::id() as i32, signal::SIGPIPE);
+    }
 }
 fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let d = Diagnostics(name);
@@ -373,10 +390,10 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         Err(e) => return d.usage_os(&e, 1),
     };
     let mut install = Install::default();
-    let (mut verbose, mut parents, mut literal, mut backup, mut strip, mut fail_skip) =
-        (false, false, false, false, false, false);
+    let (mut verbose, mut parents, mut literal, mut strip) = (false, false, false, false);
+    let mut replacing = Replacing::default();
     let mut context = false;
-    let (mut control, mut suffix, mut target, mut follow) = (None, None, None, None);
+    let (mut target, mut follow) = (None, None);
     for o in parsed.options {
         let val = match o.name {
             "owner" | "group" | "backup" | "suffix" | "target-directory" | "context"
@@ -447,10 +464,14 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     "symbolic-link" => Operation::SymbolicLink,
                     _ => Operation::AttributesOnly,
                 };
-                if opts.operation != Operation::Copy && opts.operation != op {
+                let link = |op| matches!(op, Operation::HardLink | Operation::SymbolicLink);
+                if link(op) && link(opts.operation) && opts.operation != op {
                     return d.usage("cannot make both hard and symbolic links", 1);
                 }
-                opts.operation = op;
+                // A link has no contents that --attributes-only could leave out.
+                if !link(opts.operation) {
+                    opts.operation = op;
+                }
             }
             "strip-trailing-slashes" => strip = true,
             "sparse" => {
@@ -468,20 +489,16 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             "force" => {
                 opts.force = true;
                 if moving {
-                    opts.overwrite = Overwrite::Replace
+                    replacing.force()
                 }
             }
-            "interactive" => opts.overwrite = Overwrite::Interactive,
-            "no-clobber" => opts.overwrite = Overwrite::NoClobber,
-            "u" | "update" => match choose("--update", val.unwrap_or("older"), UPDATE) {
-                Ok("older") => opts.update = true,
-                Ok("all") => opts.update = false,
-                Ok(when) => {
-                    opts.overwrite = Overwrite::NoClobber;
-                    fail_skip = when == "none-fail"
+            "interactive" => replacing.interactive(),
+            "no-clobber" => replacing.no_clobber(),
+            "u" | "update" => {
+                if let Err(e) = replacing.update(val) {
+                    return d.usage(e, 1);
                 }
-                Err(e) => return d.usage(e, 1),
-            },
+            }
             "verbose" => verbose = true,
             "debug" => (verbose, opts.debug) = (true, true),
             "no-target-directory" => literal = true,
@@ -490,14 +507,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     return d.error("multiple target directories specified", 1);
                 }
             }
-            "backup" | "b" => {
-                backup = true;
-                control = o.value
-            }
-            "suffix" => {
-                backup = true;
-                suffix = o.value
-            }
+            "backup" | "b" => replacing.backup(o.value),
+            "suffix" => replacing.suffix(o.value),
             "remove-destination" => opts.remove_destination = true,
             "one-file-system" => opts.one_file_system = true,
             "no-copy" => opts.rename_only = true,
@@ -545,6 +556,17 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             _ => unreachable!(),
         }
     }
+    if verbose {
+        let mut now = signal::Sigaction::default();
+        let known = signal::sigaction(signal::SIGPIPE, None, Some(&mut now));
+        if let Err(e) = known.and_then(|()| bu_sys::ignore_sigpipe()) {
+            return d.error(e, 1);
+        }
+        if now.handler != signal::SIG_IGN {
+            opts.stop = Some(has_lost_reader);
+        }
+        opts.report = Some(report);
+    }
     if opts.clone && opts.sparse != Sparse::Auto {
         return d.usage("--reflink can be used only with --sparse=auto", 1);
     }
@@ -567,23 +589,10 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                 1,
             );
         }
-        let mut status = ExitCode::SUCCESS;
-        for f in files {
-            if let Err((f, e)) = install.mkdir(Path::new(f), verbose) {
-                let refused = ownership(&e);
-                let what = if NAMES_OWNERSHIP && refused.is_some() {
-                    "change owner and permissions of"
-                } else {
-                    "create directory"
-                };
-                let reason = file_error(refused.unwrap_or(&e));
-                status = d.error(
-                    format!("cannot {what} {}: {reason}", quote(f)),
-                    1,
-                )
-            }
+        // -T allows two names here, as it does for a copy.
+        if let Some(extra) = files.get(2).filter(|_| literal) {
+            return d.usage(format!("extra operand {}", quote(Path::new(extra))), 1);
         }
-        return status;
     }
     if installing {
         if opts.compare && opts.preserve.timestamps {
@@ -608,22 +617,49 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             group: install.group,
         };
     }
-    if backup {
-        if opts.exchange || moving && opts.overwrite == Overwrite::NoClobber {
+    opts.overwrite = replacing.overwrite();
+    opts.update = replacing.older();
+    if replacing.backs_up() {
+        let keeps = matches!(opts.overwrite, Overwrite::NoClobber | Overwrite::Refuse);
+        if moving && (opts.exchange || keeps) {
             let text = "cannot combine --backup with --exchange, -n, or --update=none-fail";
             return d.usage(text, 1);
         }
-        if opts.overwrite == Overwrite::NoClobber {
+        if keeps {
             let text = "--backup is mutually exclusive with -n or --update=none-fail";
             return d.usage(text, 1);
         }
-        opts.backup = match Backup::from_env(control, suffix) {
+        opts.backup = match replacing.backups() {
             Ok(b) => b,
             Err(e) => return d.usage(e, 1),
         };
     }
-    if verbose {
-        opts.report = Some(report)
+    let ignored = opts.compare && install.bits() & 0o7000 != 0;
+    opts.compare &= !ignored;
+    let ignore = || {
+        let text =
+            "the --compare (-C) option is ignored when you specify a mode with non-permission bits";
+        if ignored {
+            d.error(text, 0);
+        }
+    };
+    if install.directory {
+        ignore();
+        let mut status = ExitCode::SUCCESS;
+        for f in files {
+            end_without_reader();
+            if let Err((f, e)) = install.mkdir(Path::new(f), verbose) {
+                let refused = ownership(&e);
+                let what = if NAMES_OWNERSHIP && refused.is_some() {
+                    "change owner and permissions of"
+                } else {
+                    "create directory"
+                };
+                let reason = file_error(refused.unwrap_or(&e));
+                status = d.error(format!("cannot {what} {}: {reason}", quote(f)), 1)
+            }
+        }
+        return status;
     }
     opts.follow = follow.unwrap_or(if opts.recursive {
         Follow::Physical
@@ -636,7 +672,8 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             1,
         );
     }
-    let dest = target.unwrap_or_else(|| Path::new(files.pop().unwrap()));
+    let way: PathBuf;
+    let mut dest = target.unwrap_or_else(|| Path::new(files.pop().unwrap()));
     if files.is_empty() {
         return d.usage(
             format!("missing destination file operand after {}", quote(dest)),
@@ -646,7 +683,10 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     if target.is_some() && install.leading {
         if let Err((at, e)) = install.mkdir(dest, verbose) {
             let reason = file_error(&e);
-            return d.error(format!("cannot create directory {}: {reason}", quote(at)), 1);
+            return d.error(
+                format!("cannot create directory {}: {reason}", quote(at)),
+                1,
+            );
         }
     }
     let directory = !literal && dest.is_dir();
@@ -668,6 +708,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         let reason = file_error(&reason);
         return d.error(format!("{what} {}: {reason}", quote(dest)), 1);
     }
+    ignore();
     if !directory && parents {
         return d.usage("with --parents, the destination must be a directory", 1);
     }
@@ -683,7 +724,16 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
     let default_move = moving && opts.overwrite == Overwrite::Replace;
     let mut engine = Engine::new(opts);
     let mut status = ExitCode::SUCCESS;
+    // Moving a link can take away the name that leads to the directory.
+    if moving && directory && bu_copy::leads_through_any(dest, &files) {
+        if let Ok(real) = dest.canonicalize() {
+            engine.show_as(real.clone(), dest.to_owned());
+            way = real;
+            dest = &way
+        }
+    }
     for f in files {
+        end_without_reader();
         let stripped: PathBuf;
         let src = if strip {
             stripped = Path::new(f).iter().collect();
@@ -719,17 +769,17 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             }
         }
         let mut declined = false;
-        let result = engine.run(src, &dst, |path| {
+        let result = engine.run(src, &dst, |there| {
             if default_move {
-                let mode = fs::symlink_metadata(path)?.permissions().mode() & 0o7777;
+                let mode = there.status.permissions().mode() & 0o7777;
                 let bits = bu_sys::mode_string(mode);
                 bu_sys::eprint!(
                     "mv: replace {}, overriding mode {mode:04o} ({})? ",
-                    quote(path),
+                    quote(there.name),
                     &bits[1..]
                 );
             } else {
-                bu_sys::eprint!("{name}: overwrite {}? ", quote(path));
+                bu_sys::eprint!("{name}: overwrite {}? ", quote(there.name));
             }
             io::stderr().flush()?;
             let mut answer = Vec::new();
@@ -748,15 +798,15 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                     0,
                 );
             }
-            Ok(bu_copy::Outcome::Skipped) if fail_skip => {
-                status = d.error(format!("not replacing {}", quote(&dst)), 1)
-            }
             Ok(_) => (),
             Err(e) => {
                 let reason = file_error(ownership(&e).unwrap_or(&e));
                 let msg = match reason.as_str() {
                     _ if NAMES_OWNERSHIP && ownership(&e).is_some() => {
-                        format!("cannot change ownership of {}: {reason}", quote(&dst))
+                        format!(
+                            "cannot change ownership of {}: {reason}",
+                            engine.shown(&dst)
+                        )
                     }
                     _ if bu_copy::message(&e).is_some() => reason,
                     _ if e.kind() == io::ErrorKind::IsADirectory
@@ -770,7 +820,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                         "cannot {} {} to {}: {reason}",
                         if moving { "move" } else { "copy" },
                         quote(src),
-                        quote(&dst)
+                        engine.shown(&dst)
                     ),
                     _ => reason,
                 };

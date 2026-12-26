@@ -9,7 +9,7 @@ mod tests;
 use std::io::{self, Read, Write};
 use std::sync::Arc;
 
-use bu_cipher::{aes, chacha, ct_eq, dh, ec, edwards, gcm, hash, hmac, locked, mlkem, pads};
+use bu_cipher::{aes, ccm, chacha, ct_eq, dh, ec, edwards, gcm, hash, hmac, locked, mlkem, pads};
 use bu_cipher::{random, x25519, x448};
 
 mod cbc;

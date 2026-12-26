@@ -4,7 +4,7 @@ use crate::{
     options::{Lines, Names, Options},
 };
 use bu_walk::matches_bytes;
-use std::{ffi::OsString, fmt::Write, os::unix::ffi::OsStrExt};
+use std::{ffi::OsString, io::Write, os::unix::ffi::OsStrExt};
 
 pub struct Indent {
     pub pass: &'static [u8],
@@ -88,6 +88,7 @@ pub struct Text<'a> {
     utf8: bool,
     pub colors: Option<Colors>,
     zone: Option<bu_time::Zone>,
+    times: Option<bu_nls::Times>,
     now: i64,
 }
 
@@ -118,6 +119,7 @@ impl<'a> Text<'a> {
                 let zone = std::env::var("TZ").ok();
                 bu_time::Zone::load(zone.as_deref()).unwrap_or_else(|_| bu_time::Zone::utc())
             }),
+            times: options.time_format.as_ref().map(|_| bu_nls::Times::current()),
             now: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |t| t.as_secs() as i64),
@@ -170,14 +172,14 @@ impl<'a> Text<'a> {
     }
 
     /// The parts of what stands in brackets before a name.
-    pub fn facts(&self, meta: &Meta) -> String {
+    pub fn facts(&self, meta: &Meta) -> Vec<u8> {
         let o = self.options;
-        let mut out = String::new();
+        let mut out = Vec::new();
         let mut add = |text: std::fmt::Arguments| {
             if !out.is_empty() {
-                out.push(' ');
+                out.push(b' ');
             }
-            // Writing to a string cannot fail.
+            // Writing to a vector cannot fail.
             let _ = out.write_fmt(text);
         };
         if o.inode {
@@ -201,16 +203,17 @@ impl<'a> Text<'a> {
             _ => {}
         }
         if o.date {
-            add(format_args!("{}", self.time(meta)));
+            add(format_args!(""));
+            out.extend(self.time(meta));
         }
         if o.inode || o.device || o.mode || o.user || o.group || o.size || o.date {
-            format!("[{out}]")
+            [b"[", &out[..], b"]"].concat()
         } else {
             out
         }
     }
 
-    pub fn time(&self, meta: &Meta) -> String {
+    pub fn time(&self, meta: &Meta) -> Vec<u8> {
         const SIX_MONTHS: i64 = 6 * 31 * 24 * 60 * 60;
         let (seconds, nanos) = if self.options.changed {
             meta.changed
@@ -218,18 +221,18 @@ impl<'a> Text<'a> {
             meta.modified
         };
         let recent = seconds <= self.now && seconds + SIX_MONTHS >= self.now;
-        let format = match &self.options.time_format {
-            Some(format) => format,
-            None if recent => "%b %e %H:%M",
-            None => "%b %e  %Y",
-        };
+        // Without a format, the names of the months are the English ones.
+        let short = if recent { "%b %e %H:%M" } else { "%b %e  %Y" };
         self.zone
             .as_ref()
             .and_then(|zone| {
                 let time = bu_time::Timestamp::new(seconds, nanos as u32).ok()?;
-                zone.format(time, format).ok()
+                match (&self.options.time_format, &self.times) {
+                    (Some(format), Some(times)) => zone.strftime(time, format, times).ok(),
+                    _ => zone.format(time, short).ok().map(String::into_bytes),
+                }
             })
-            .unwrap_or_else(|| seconds.to_string())
+            .unwrap_or_else(|| seconds.to_string().into_bytes())
     }
 }
 

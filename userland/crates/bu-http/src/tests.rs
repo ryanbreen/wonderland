@@ -202,6 +202,9 @@ fn first_lines_and_large_headers() {
         ("HTTP/1.1\t200\tOK", "1.1", 200, "OK"),
         ("HTTP/1.0 2000 OK", "1", 200, "0 OK"),
         ("HTTP/2.0 404 No", "1", 404, "No"),
+        ("HTTP/2.0", "1", 200, ""),
+        ("HTTP/2.0 fine", "1", 200, "fine"),
+        ("HTTP/2 404", "1", 404, ""),
         ("http/1.1 503", "1", 503, ""),
     ] {
         let reply = read(first).unwrap();

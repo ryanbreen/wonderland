@@ -9,6 +9,7 @@
 mod attributes;
 mod backup;
 mod failure;
+mod replacing;
 mod source;
 mod target;
 mod tree;
@@ -17,6 +18,8 @@ use bu_sys::{acl::Held, Entry as Place};
 pub use bu_walk::Follow;
 pub use failure::message;
 use failure::{cannot, failed, just_created, said};
+pub use replacing::Replacing;
+
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
@@ -76,6 +79,8 @@ pub enum Overwrite {
     #[default]
     Replace,
     NoClobber,
+    /// Leave it there, and fail.
+    Refuse,
     Interactive,
 }
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -104,6 +109,8 @@ pub enum Action {
     /// The old destination went away first, or the source of a move last.
     Removed,
     RemovedDirectory,
+    /// The destination stays as it was, for --debug.
+    Skipped,
     /// How the data were copied, for --debug.
     Method {
         zeros: bool,
@@ -124,6 +131,10 @@ pub struct Options {
     /// The program that takes the symbols out of an installed file.
     pub strip: Option<OsString>,
     pub report: Option<Report>,
+    /// Asked before each file of a tree. After a yes no more of the tree is copied, and
+    /// each directory that was begun still gets its mode and its other attributes. A program
+    /// that has lost its reader ends only between two calls of `run`, when none is half done.
+    pub stop: Option<fn() -> bool>,
     /// Told of a problem that is no failure.
     pub warn: Option<fn(&str)>,
     /// Also report how data were copied.
@@ -161,6 +172,7 @@ impl Default for Options {
             copy_contents: false,
             strip: None,
             report: None,
+            stop: None,
             warn: None,
             debug: false,
             clone: false,
@@ -232,6 +244,17 @@ fn entry(path: &Path) -> io::Result<Entry> {
 /// Whether the way to a file leads through NAME. LAST is whether a link at its
 /// end is followed too.
 fn leads_through(path: &Path, name: &Entry, last: bool) -> bool {
+    passes(path, last, |entry| entry == *name)
+}
+/// Whether the way to the directory at `path` leads through one of the names.
+pub fn leads_through_any(path: &Path, names: &[&OsStr]) -> bool {
+    let names: HashSet<_> = names
+        .iter()
+        .filter_map(|name| entry(Path::new(name)).ok())
+        .collect();
+    passes(path, true, |entry| names.contains(&entry))
+}
+fn passes(path: &Path, last: bool, found: impl Fn(Entry) -> bool) -> bool {
     let parts = |path: &Path| -> Vec<OsString> {
         let parts = path.components().rev();
         parts.map(|part| part.as_os_str().to_owned()).collect()
@@ -242,7 +265,7 @@ fn leads_through(path: &Path, name: &Entry, last: bool) -> bool {
     while let Some(part) = rest.pop() {
         let above = at.clone();
         at.push(part);
-        if entry(&at).is_ok_and(|entry| entry == *name) {
+        if entry(&at).is_ok_and(&found) {
             return true;
         }
         if links > 0 && (last || !rest.is_empty()) {
@@ -337,6 +360,8 @@ pub struct Engine {
     trees: HashMap<Id, (PathBuf, Entry)>,
     /// Where a tree is prepared, and the name that messages show for it.
     stage: Option<(PathBuf, PathBuf)>,
+    /// Another way to the directory that sources go to, and the name that messages show for it.
+    detour: Option<(PathBuf, PathBuf)>,
     /// A new directory in one with a default ACL does not have it applied.
     umask: u32,
     /// The open directory that the names of a tree's copy are in at the moment.
@@ -345,7 +370,13 @@ pub struct Engine {
     buffer: RefCell<Vec<u8>>,
 }
 type Report = fn(&Path, &Path, Option<&Path>, Action);
-type Prompt<'a> = dyn FnMut(&Path) -> io::Result<bool> + 'a;
+/// A file that a question is about. Its name is the one for messages, which a move that came
+/// before can have made lead elsewhere.
+pub struct Existing<'a> {
+    pub name: &'a Path,
+    pub status: &'a Metadata,
+}
+type Prompt<'a> = dyn FnMut(&Existing<'_>) -> io::Result<bool> + 'a;
 
 fn identical(src: &Path, dst: &Path, len: u64) -> io::Result<bool> {
     let (mut a, mut b) = (File::open(src)?, File::open(dst)?);
@@ -376,6 +407,7 @@ impl Engine {
             sources: HashSet::new(),
             trees: HashMap::new(),
             stage: None,
+            detour: None,
             umask,
             dir: None,
             buffer: RefCell::default(),
@@ -431,19 +463,26 @@ impl Engine {
         Ok(Rc::new(dir.into()))
     }
 
-    /// The name that messages show for a path that can be in the stage.
+    /// Say `shown` for what goes to the directory at `path`.
+    pub fn show_as(&mut self, path: PathBuf, shown: PathBuf) {
+        self.detour = Some((path, shown))
+    }
+
+    /// The name that messages show for a path that can be in the stage or on the detour.
     fn name(&self, path: &Path) -> PathBuf {
-        let name = self.stage.as_ref().and_then(|(stage, name)| {
+        let stands_for = |(stage, name): &(PathBuf, PathBuf)| {
             let rest = path.strip_prefix(stage).ok()?;
             Some(if rest.as_os_str().is_empty() {
                 name.clone()
             } else {
                 name.join(rest)
             })
-        });
+        };
+        let name = self.stage.as_ref().and_then(stands_for);
+        let name = name.or_else(|| self.detour.as_ref().and_then(stands_for));
         name.unwrap_or_else(|| path.to_owned())
     }
-    fn shown(&self, path: &Path) -> String {
+    pub fn shown(&self, path: &Path) -> String {
         bu_quote::diagnostic(self.name(path))
     }
 
@@ -481,7 +520,7 @@ impl Engine {
         &mut self,
         src: &Path,
         dst: &Path,
-        mut confirm: impl FnMut(&Path) -> io::Result<bool>,
+        mut confirm: impl FnMut(&Existing<'_>) -> io::Result<bool>,
     ) -> io::Result<Outcome> {
         if !self.options.parents {
             return self.operand(src, dst, &mut confirm, false);
@@ -556,7 +595,7 @@ impl Engine {
         &mut self,
         src: &Path,
         dst: &Path,
-        mut confirm: impl FnMut(&Path) -> io::Result<bool>,
+        mut confirm: impl FnMut(&Existing<'_>) -> io::Result<bool>,
     ) -> io::Result<Outcome> {
         if self.options.operation != Operation::Move {
             return Err(invalid("expected move options"));
@@ -582,7 +621,7 @@ impl Engine {
             if !self.options.recursive {
                 return Err(io::ErrorKind::IsADirectory.into());
             }
-            tree::check_destination(src, &meta, dst, moving)?;
+            self.check_destination(src, &meta, dst, moving)?;
         }
         let copying = !moving && !matches!(self.options.operation, Operation::Install { .. });
         if copying && self.repeated(src, dst, &meta)? {
@@ -611,7 +650,12 @@ impl Engine {
             Err(e) => {
                 let e = match dst.as_os_str().is_empty() {
                     true => io::ErrorKind::NotFound.into(),
-                    false => e,
+                    false => {
+                        if !moving {
+                            self.begin(src, dst, None)
+                        }
+                        e
+                    }
                 };
                 return Err(self.cannot_create(src, dst, &meta, e));
             }
@@ -714,14 +758,14 @@ impl Engine {
         if lost || through(target, dst)? {
             let moving = self.options.operation == Operation::Move;
             let kept = if moving { "moved" } else { "copied" };
-            let (to, from) = (bu_quote::diagnostic(dst), bu_quote::diagnostic(src));
+            let (to, from) = (self.shown(dst), bu_quote::diagnostic(src));
             let text = format!("backing up {to} might destroy source;  {from} not {kept}");
             return Err(said(io::ErrorKind::InvalidInput, text));
         }
         if let Some(old) = old {
             // The only copy of what was at DST before this command.
             if self.backups.contains(&entry(saved)?) {
-                return Err(just_created(src, dst));
+                return Err(just_created(src, &self.name(dst)));
             }
             if self.destinations.contains(&entry(saved)?)
                 || id(&old) == id(target)
@@ -731,6 +775,14 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    /// An option keeps what is at `dst`, and --debug says so.
+    fn skipped(&self, src: &Path, dst: &Path) -> Outcome {
+        if let Some(report) = self.options.report.filter(|_| self.options.debug) {
+            report(src, &self.name(dst), None, Action::Skipped)
+        }
+        Outcome::Skipped
     }
 
     fn replace(
@@ -744,7 +796,7 @@ impl Engine {
     ) -> io::Result<Outcome> {
         let opts = &self.options;
         let moving = opts.operation == Operation::Move;
-        let old = lookup(dst).map_err(cannot("stat", dst))?;
+        let old = lookup(dst).map_err(cannot("stat", &self.name(dst)))?;
         let validate_link = || -> io::Result<()> {
             if opts.operation == Operation::SymbolicLink
                 && src.is_relative()
@@ -784,8 +836,13 @@ impl Engine {
         }
         let mut backup = None;
         if let Some(target) = &old {
-            if opts.overwrite == Overwrite::NoClobber {
-                return Ok(Outcome::Skipped);
+            match opts.overwrite {
+                Overwrite::NoClobber => return Ok(self.skipped(src, dst)),
+                Overwrite::Refuse => {
+                    let text = format!("not replacing {}", self.shown(dst));
+                    return Err(said(io::ErrorKind::AlreadyExists, text));
+                }
+                _ => (),
             }
             // Check the entry before following a possibly dangling link, and
             // before prompting, backing up or staging a hard-linked payload.
@@ -796,9 +853,9 @@ impl Engine {
             {
                 // A file under its own name is no second source for it.
                 if operand.as_ref() == entry(src).ok().as_ref() {
-                    return Err(same_file(src, dst));
+                    return Err(same_file(src, &self.name(dst)));
                 }
-                return Err(just_created(src, dst));
+                return Err(just_created(src, &self.name(dst)));
             }
             let through = target.is_symlink()
                 && !opts.remove_destination
@@ -810,7 +867,7 @@ impl Engine {
                 let name = || format!("not writing through dangling symlink {}", self.shown(dst));
                 Some(fs::metadata(dst).map_err(|e| match e.kind() {
                     io::ErrorKind::NotFound => said(e.kind(), name()),
-                    _ => cannot("stat", dst)(e),
+                    _ => cannot("stat", &self.name(dst))(e),
                 })?)
             } else {
                 None
@@ -837,7 +894,7 @@ impl Engine {
                 && (m.mtime(), m.mtime_nsec()) <= (dest.mtime(), dest.mtime_nsec());
             if dest.is_dir() != m.is_dir() && !aside && !opts.exchange {
                 if old_enough {
-                    return Ok(Outcome::Skipped);
+                    return Ok(self.skipped(src, dst));
                 }
                 if dest.is_dir() && !moving && !matches!(opts.backup, Backup::None) {
                     let linking = matches!(
@@ -850,7 +907,7 @@ impl Engine {
                     };
                     return Err(self.cannot_create(src, dst, m, kind.into()));
                 }
-                return Err(directory_conflict(src, dst, m.is_dir()));
+                return Err(directory_conflict(src, &self.name(dst), m.is_dir()));
             }
             // Replacing the referent with its own link loses the payload.
             // A backup moves that payload aside before publication.
@@ -863,7 +920,7 @@ impl Engine {
                 if opts.operation == Operation::HardLink {
                     return Ok(Outcome::Skipped);
                 }
-                return Err(same_file(src, dst));
+                return Err(same_file(src, &self.name(dst)));
             }
             let source = fs::symlink_metadata(src)?;
             if opts.operation == Operation::HardLink && id(target) == id(m) {
@@ -879,7 +936,7 @@ impl Engine {
                 && id(&source) == id(target)
                 && entry(src)? != entry(dst)?;
             if !split_link && (id(dest) == id(m) || id(target) == id(&source)) {
-                return Err(same_file(src, dst));
+                return Err(same_file(src, &self.name(dst)));
             }
             if opts.operation == Operation::Copy
                 && !opts.remove_destination
@@ -891,7 +948,7 @@ impl Engine {
                 return Err(io::ErrorKind::Unsupported.into());
             }
             if old_enough {
-                return Ok(Outcome::Skipped);
+                return Ok(self.skipped(src, dst));
             }
             validate_link()?;
             let protected = moving
@@ -901,8 +958,14 @@ impl Engine {
                 && bu_sys::isatty_fd(0)
                 && bu_sys::check_access(dst.as_os_str().as_encoded_bytes(), bu_sys::Access::WRITE)
                     .is_err();
-            if (opts.overwrite == Overwrite::Interactive || protected) && !confirm(dst)? {
-                return Ok(Outcome::Skipped);
+            if opts.overwrite == Overwrite::Interactive || protected {
+                let question = Existing {
+                    name: &self.name(dst),
+                    status: target,
+                };
+                if !confirm(&question)? {
+                    return Ok(self.skipped(src, dst));
+                }
             }
             if !moving
                 && self
@@ -916,8 +979,10 @@ impl Engine {
             if first.is_none() {
                 self.refuse_clone(src, dst, m, Some(dest))?;
             }
-            backup = opts.backup.name(dst)?;
-            if let Some(path) = &backup {
+            backup = loop {
+                let Some(path) = opts.backup.name(dst)? else {
+                    break None;
+                };
                 // The backup of last time does not come back after a failure, so
                 // find an unreadable source now.
                 let linking = matches!(
@@ -927,18 +992,30 @@ impl Engine {
                 if !moving && !linking && m.is_file() && first.is_none() {
                     open(src)?;
                 }
-                self.check_backup(src, dst, m, target, path, operand.is_none())?;
+                self.check_backup(src, dst, m, target, &path, operand.is_none())?;
+                let free = moving && lookup(&path)?.is_none();
+                let saved = match free {
+                    true => tree::rename_new(dst, &path),
+                    false => self.at(dst).rename(&self.at(&path)),
+                };
+                match saved {
+                    // Another program has taken the name. A numbered backup gets the next one.
+                    Err(e) if free && e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    saved => saved.map_err(cannot("backup", &self.name(dst)))?,
+                }
                 // A staged hard link must follow its first output through
-                // the backup rename. The destination name will be vacant.
+                // the backup rename. The destination name is vacant now.
                 if let Some(previous) = &first {
                     if entry(previous)? == entry(dst)? {
                         first = Some(path.clone());
                     }
                 }
-                let saved = self.at(dst).rename(&self.at(path));
-                saved.map_err(cannot("backup", dst))?;
-            }
+                break Some(path);
+            };
         }
+        // From here on a file at the destination of a move is another program's, which the
+        // move must not replace: there was none before, or it has its backup.
+        let vacant = moving && (old.is_none() || backup.is_some());
         let result = if opts.exchange {
             let done = bu_sys::storage::exchange(src, dst).map(|()| false);
             done.map_err(|e| {
@@ -946,15 +1023,27 @@ impl Engine {
                 failed(e, || format!("cannot exchange {from} and {to}"))
             })
         } else if moving {
-            self.move_file(src, dst, m, cross, first.as_deref())
+            let moved = self.move_file(src, dst, m, cross, first.as_deref(), vacant);
+            let came = |e: &io::Error| {
+                e.kind() == io::ErrorKind::AlreadyExists && matches!(lookup(dst), Ok(Some(_)))
+            };
+            if vacant && moved.as_ref().is_err_and(came) {
+                // That file is the destination now, found anew, and the backup of the first
+                // one stays.
+                if let Some(path) = &backup {
+                    self.backups.insert(entry(path)?);
+                }
+                return self.replace(src, dst, m, confirm, cross, operand);
+            }
+            moved
         } else {
             let existing = old.as_ref().filter(|_| backup.is_none());
-            self.leaf(src, dst, m, existing, first.as_deref())
+            self.leaf(src, dst, m, existing, first.as_deref(), backup.as_deref())
                 .map(|()| false)
         };
         let remove_source = result.or_else(|e| {
             if let Some(path) = &backup {
-                self.at(path).rename(&self.at(dst))?
+                self.put_back(path, dst, &e)?
             }
             Err(e)
         })?;
@@ -1010,20 +1099,18 @@ impl Engine {
         let crossing = remove_source || self.stage.is_some();
         let is_named = crossing && first.is_some();
         if let Some(report) = self.options.report.filter(|_| !is_named) {
-            report(
-                src,
-                &self.name(dst),
-                backup.as_deref(),
-                if crossing {
-                    Action::CrossDevice
-                } else if self.options.exchange {
-                    Action::Exchange
-                } else if moving {
-                    Action::Rename
-                } else {
-                    Action::Copy
-                },
-            );
+            let action = if crossing {
+                Some(Action::CrossDevice)
+            } else if self.options.exchange {
+                Some(Action::Exchange)
+            } else {
+                moving.then_some(Action::Rename)
+            };
+            // A copy was told of when it began.
+            if let Some(action) = action {
+                let saved = backup.as_deref().map(|path| self.name(path));
+                report(src, &self.name(dst), saved.as_deref(), action);
+            }
             let copied = remove_source
                 || matches!(
                     self.options.operation,
@@ -1038,6 +1125,22 @@ impl Engine {
             report(src, src, None, Action::Removed);
         }
         Ok(Outcome::Done { backup })
+    }
+
+    /// Give the old file its name back after `error`, but not in the place of a file that
+    /// another program has put there. A copy can have left a part of itself there.
+    fn put_back(&self, saved: &Path, dst: &Path, error: &io::Error) -> io::Result<()> {
+        let taken = |e: &io::Error| e.kind() == io::ErrorKind::AlreadyExists;
+        if self.options.operation == Operation::Move {
+            return tree::rename_new(saved, dst).or_else(|e| match taken(&e) {
+                true => Ok(()),
+                false => Err(e),
+            });
+        }
+        match taken(error) {
+            true => Ok(()),
+            false => self.at(saved).rename(&self.at(dst)),
+        }
     }
 
     /// Whether to look for zeros to skip.
@@ -1059,6 +1162,14 @@ impl Engine {
         Ok(())
     }
 
+    /// Say with -v that a copy begins, which can take long or fail.
+    fn begin(&self, src: &Path, dst: &Path, backup: Option<&Path>) {
+        if let Some(report) = self.options.report.filter(|_| self.stage.is_none()) {
+            let saved = backup.map(|path| self.name(path));
+            report(src, &self.name(dst), saved.as_deref(), Action::Copy);
+        }
+    }
+
     fn leaf(
         &self,
         src: &Path,
@@ -1066,7 +1177,9 @@ impl Engine {
         m: &Metadata,
         existing: Option<&Metadata>,
         first: Option<&Path>,
+        backup: Option<&Path>,
     ) -> io::Result<()> {
+        let begin = || self.begin(src, dst, backup);
         let exists = existing.is_some();
         let operation = self.options.operation;
         let refused = |e| self.cannot_create(src, dst, m, e);
@@ -1080,9 +1193,11 @@ impl Engine {
                 }
                 if self.options.remove_destination {
                     self.clear(dst)?
-                } else {
-                    self.unlink(dst)?
                 }
+            }
+            begin();
+            if exists && !self.options.remove_destination {
+                self.at(dst).remove(false).map_err(refused)?
             }
             return if let Some(path) = first {
                 self.link(path, dst)
@@ -1110,6 +1225,7 @@ impl Engine {
             if exists && self.options.remove_destination {
                 self.clear(dst)?
             }
+            begin();
             if !exists || self.options.remove_destination {
                 let (to, made) = self.new_file(src, dst, m).map_err(refused)?;
                 return self.finish(src, &to, m, made);
@@ -1139,6 +1255,7 @@ impl Engine {
             if exists {
                 self.clear(dst)?
             }
+            begin();
             return self.link(path, dst).map_err(|e| {
                 let (to, from) = (self.shown(dst), self.shown(path));
                 failed(e, || format!("cannot create hard link {to} to {from}"))
@@ -1149,12 +1266,14 @@ impl Engine {
             if exists {
                 self.clear(dst)?
             }
+            begin();
             self.at(dst).symlink(link.as_os_str()).map_err(refused)?;
             (Target::link(self.at(dst), dst), None)
         } else if self.options.recursive && !self.options.copy_contents && !m.is_file() {
             if exists {
                 self.clear(dst)?;
             }
+            begin();
             let (permissions, made) = self.new_mode(src, dst, m);
             let kind = m.mode() & bu_sys::S_IFMT;
             let node = self.at(dst).make_node(kind | permissions, m.rdev());
@@ -1169,6 +1288,10 @@ impl Engine {
             if !m.is_file() && !stream(m) {
                 return Err(io::ErrorKind::Unsupported.into());
             }
+            let replace = exists && replace;
+            if !replace {
+                begin()
+            }
             let mut input = open(src)?;
             // Where links are not followed, one can still have come in between.
             if m.is_file() && self.options.follow == Follow::Physical {
@@ -1179,8 +1302,9 @@ impl Engine {
                     return Err(said(io::ErrorKind::Other, text));
                 }
             }
-            if exists && replace {
-                self.clear(dst)?
+            if replace {
+                self.clear(dst)?;
+                begin()
             }
             let create = || self.new_file(src, dst, m).map_err(refused);
             let transfer = |input: &mut File, output: &File, holes| {

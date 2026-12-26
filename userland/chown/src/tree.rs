@@ -17,7 +17,8 @@ use std::{
 
 pub enum Event {
     Enter,
-    /// After Enter, and what is in the directory.
+    /// After Enter, and what is in the directory. As in the original, one that cannot be read
+    /// has none, so chown leaves it as it is.
     Leave,
     /// Not a directory, or nothing that can be looked at.
     Leaf,
@@ -124,7 +125,6 @@ pub fn walk(start: &Path, options: Options, links: bool, mut visit: impl FnMut(&
                     Ok((children, dir)) => entered = Some((children.into_iter(), dir, id, link)),
                     Err(e) => {
                         visit(&path, at, Event::Unread(e));
-                        visit(&path, at, Event::Leave);
                         ancestors.remove(&id);
                     }
                 }
