@@ -2,23 +2,35 @@
 
 # chrt
 
-Query scheduling policy or run under a chosen policy.
+Run a command with a scheduling policy, or show or change that of a process.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 3 of its [6 test cases](../../userland/chrt/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 3 of its [15 test cases](../../userland/chrt/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** The deadline policy (`-d`), with its options `-T`, `-P`, and `-D`.
->
-> **Limits:** Deadline (`-d`), extended scheduling (`-e`), runtime (`-T`), deadline (`-D`), period (`-P`), utilization clamps (`-U` and `-X`), reclaim (`-G`) and overrun (`-O`) are refused because they require `sched_setattr`.
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
-List the scheduling policies and their priorities.
+See the policy of a process.
 
 ```sh
-chrt -m
+chrt -p 1234
+```
+
+Make a backup when nothing else wants the processor.
+
+```sh
+chrt -i 0 tar -czf /backup/home.tar.gz /home
+```
+
+Give a process 5 of every 20 milliseconds, within the first 10.
+
+```sh
+chrt -d -T 5000000 -D 10000000 -P 20000000 -p 0 1234
 ```
 
 ## Usage
@@ -27,25 +39,85 @@ chrt -m
 chrt [OPTION]... PRIORITY COMMAND [ARG]...
 ```
 
-Start a program with the chosen policy and priority. Round robin is the default. Use `-m` to see the permitted priority interval for each policy.
+The kernel gives each process its time on a processor by a policy. chrt runs COMMAND with the policy of the options, or gives it to the process PID, or shows what policy PID has.
+
+With the real-time policies, `-f` and `-r`, PRIORITY is 1 to 99, and a process that has more of it goes first. Everything ordinary waits until all of them are idle, so a process that never waits can stop the whole system. For the other policies PRIORITY is 0, and a COMMAND can follow without it.
 
 ## Options
 
-- **`-f`**, **`-r`**, **`-o`**, **`-b`**, **`-i`**\
-  Choose FIFO, round robin, normal, batch or idle. Selecting more than one policy fails.
+- **`-o`**, **`--other`**\
+  The ordinary policy.
 
-- **`-p`**, **`-a`**\
-  Use `-p` PID to query or `-p` PRIORITY PID to set a running process. Include all its threads with `-a`.
+- **`-b`**, **`--batch`**\
+  For long work that nobody waits for.
 
-- **`-R`**, **`-v`**\
-  Request a reset on fork or report the scheduling settings.
+- **`-i`**, **`--idle`**\
+  Only when almost nothing else wants to run.
+
+- **`-r`**, **`--rr`**\
+  Real time, in turns with others of the same priority. This is the policy without an option.
+
+- **`-f`**, **`--fifo`**\
+  Real time, without turns.
+
+- **`-d`**, **`--deadline`**\
+  Real time by a promise: in each period of `-P` nanoseconds, the process gets `-T` nanoseconds, and gets them within `-D` nanoseconds of the start. It goes before `-f` and `-r`.
+
+- **`-e`**, **`--ext`**\
+  As a scheduler that was loaded into the kernel decides (`sched_ext`).
+
+- **`-T`**, **`--sched-runtime NS`**\
+  For `-d`, the time to run in each period. For `-o` and `-b`, how long the process runs at a stretch, which Linux keeps between 100,000 and 100,000,000 nanoseconds.
+
+- **`-D`**, **`--sched-deadline NS`**\
+  For `-d`, when that time has to be over. It is the period if it is not given.
+
+- **`-P`**, **`--sched-period NS`**\
+  For `-d`, how long a period is. It is the deadline if it is not given.
+
+- **`-R`**, **`--reset-on-fork`**\
+  Give the children of the process the ordinary policy.
+
+- **`-p`**, **`--pid`**\
+  Act on a process that runs. PID is the last word of the command line, and 0 is chrt itself.
+
+- **`-a`**, **`--all-tasks`**\
+  Act on every thread of the process.
+
+- **`-v`**, **`--verbose`**\
+  Show the policy that a process had, and the new one.
+
+- **`-m`**, **`--max`**\
+  Show the lowest and highest priority of each policy, and end.
+
+- **`-h`**, **`--help`**\
+  Show a summary.
+
+- **`-V`**, **`--version`**\
+  Show the release.
+
+Of several policies the last one counts.
+
+## Limits
+
+`-U` (`--clamp-min`), `-X` (`--clamp-max`), `-G` (`--reclaim-grub`), and `-O` (`--deadline-overrun`) are refused. [uclampset(1)](uclampset.md) sets the clamps.
+
+`-e` and a COMMAND without PRIORITY are of util-linux 2.42.4. Debian 13 has 2.41.5, which refuses both. In 2.42.4 a policy with `-p` and only a PID sets that policy. Here, as in 2.41.5, it shows the one that the process has. `-m` leaves out the policy of `-e`, whose only priority is 0.
+
+With `-a` and a PID that does not exist, the original says nothing and ends with status 0. This says so, and ends with status 1.
+
+## Exit status
+
+1 when something failed, 126 when COMMAND could not be run, 127 when it was not found, and otherwise the status of COMMAND.
 
 ## Where it works
+
+Linux tells the runtime of an ordinary process since 6.12. An older one has no such line.
 
 FreeBSD has the FIFO, round robin, and normal policies only, and no reset on fork. Asking for another policy fails, and `-m` says that it is not supported. Only root may change a policy there. macOS has none of these calls, so chrt fails.
 
 ## Related
 
-[taskset(1)](taskset.md), [nice(1)](nice.md)
+[taskset(1)](taskset.md), [nice(1)](nice.md), [uclampset(1)](uclampset.md)
 
 [Manual page](../../userland/man/pages/man1/chrt.1) · [All commands](README.md)

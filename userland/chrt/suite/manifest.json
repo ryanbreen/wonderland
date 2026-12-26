@@ -25,24 +25,6 @@
       }
     },
     {
-      "id": "refuse-d",
-      "argv": [
-        "-d",
-        "0",
-        "true"
-      ],
-      "source": "manual"
-    },
-    {
-      "id": "refuse-e",
-      "argv": [
-        "-e",
-        "0",
-        "true"
-      ],
-      "source": "manual"
-    },
-    {
       "id": "fifo",
       "argv": [
         "-f",
@@ -59,6 +41,115 @@
         "true"
       ],
       "source": "manual"
+    },
+    {
+      "id": "max",
+      "argv": [
+        "-m",
+        "ignored"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "batch",
+      "argv": [
+        "-R",
+        "-b",
+        "0",
+        "echo",
+        "ok"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "idle",
+      "argv": [
+        "--idle",
+        "0",
+        "echo",
+        "ok"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "priority-range",
+      "argv": [
+        "-f",
+        "100",
+        "true"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "priority-word",
+      "argv": [
+        "-r",
+        "1x",
+        "true"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "no-command",
+      "argv": [
+        "-r",
+        "1"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "wrong-pid",
+      "argv": [
+        "-a",
+        "-v",
+        "-p",
+        "5x"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "runtime-policy",
+      "argv": [
+        "-T",
+        "1000",
+        "-r",
+        "1",
+        "true"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "period-policy",
+      "argv": [
+        "-P",
+        "1000",
+        "-D",
+        "1000",
+        "-o",
+        "0",
+        "true"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "deadline-word",
+      "argv": [
+        "-d",
+        "-T",
+        "5M",
+        "0",
+        "true"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "deadline-bare",
+      "argv": [
+        "-d",
+        "0",
+        "true"
+      ],
+      "source": "gnu"
     }
   ]
 }

@@ -341,7 +341,6 @@ either, it isn't here.
 | [`infocmp`](docs/commands/infocmp.md) | Descriptions as C source (`-e`, `-E`), comparing files (`-F`), and 17 other options. |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`sadf`](docs/commands/sadf.md) | SVG pictures (`-g`), raw counters (`-r`), and converting the files of older versions (`-c`). |
-| [`chrt`](docs/commands/chrt.md) | The deadline policy (`-d`), with its options `-T`, `-P`, and `-D`. |
 | [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
 
 ### Where a command works

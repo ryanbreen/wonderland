@@ -391,7 +391,7 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`chcpu`](chcpu.md): Change the state of CPUs
 - [`chmem`](chmem.md): Set memory online or offline
 - [`choom`](choom.md): Show or change a process's out-of-memory adjustment
-- [`chrt`](chrt.md): Query scheduling policy or run under a chosen policy
+- [`chrt`](chrt.md): Run a command with a scheduling policy, or show or change that of a process
 - [`col`](col.md): Reorder lines after reverse cursor motion
 - [`colcrt`](colcrt.md): Display text with half-line motion
 - [`colrm`](colrm.md): Remove a range of text columns
