@@ -4,7 +4,7 @@
 
 Copy files or directory trees.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 85 of its [91 test cases](../../userland/cp/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 90 of its [91 test cases](../../userland/cp/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -79,7 +79,7 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   Save replaced entries. CONTROL is none or off, simple or never, existing or nil, or numbered or t, and may be shortened. The last CONTROL counts, and a `-b` or `--backup` without one keeps it. Without any, the variable `VERSION_CONTROL` has it, or else it is existing. Set the simple suffix with `-S`. With `-f` too, cp of a file to its own name makes its backup. If the backup's name is a symbolic link then, cp writes to the file it leads to. This needs exactly that file and that name: a file found under its own name in the DIR that it is copied to is an error, and the backup made before it stays. With `-r` the backup of a file also makes room for a directory. With `-i` too, cp asks before that, and the original does not.
 
 - **`-v`**, **`--verbose`**\
-  Name each file when its copy begins, and each one that is removed.
+  Name each file when its copy begins, and each one that is removed. When nobody reads these lines any more, as after a pipe to [head(1)](head.md), cp completes the file that it is at and then ends.
 
 - **`--debug`**\
   Report each operation as `-v` does, say which files were skipped, and add how the contents were copied. This cp copies with plain reads and writes, so that line always says no.

@@ -4,7 +4,7 @@
 
 Draw a directory hierarchy with entry counts.
 
-Compared with **tree 2.2.1**, the version in Debian 13, in all of its [59 test cases](../../userland/tree/suite).
+Compared with **tree 2.2.1**, the version in Debian 13, in all of its [61 test cases](../../userland/tree/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -43,7 +43,7 @@ Draw what is below each DIRECTORY, or below the current one, and count the direc
 
 `--info`, `--infofile`, and `-R` with `-L`, which would write a file into each directory at the last level, are not supported.
 
-HTML has a style sheet of its own, with the usual class names. Its links encode every special character, so that no name can end the attribute it stands in. JSON and XML stay well formed when a root cannot be read. In `.gitignore` files the last line that matches decides, as in git, also where an outer file has an exception. Names in JSON and XML that are not UTF-8 are printed as they are, as other versions do, so a strict reader refuses such a listing.
+HTML has a style sheet of its own, with the usual class names. Its links encode every special character, so that no name can end the attribute it stands in. JSON and XML stay well formed when a root cannot be read. In `.gitignore` files the last line that matches decides, as in git, also where an outer file has an exception. Names in JSON and XML that are not UTF-8 are printed as they are, as other versions do, so a strict reader refuses such a listing. So are the words that `--timefmt` takes from a locale other than UTF-8, such as the name of a month in ISO-8859-1. For a listing that a program reads, set `LC_ALL=C` or use a UTF-8 locale.
 
 `--matchdirs` works at every depth.
 

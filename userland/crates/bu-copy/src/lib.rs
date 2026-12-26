@@ -131,6 +131,9 @@ pub struct Options {
     /// The program that takes the symbols out of an installed file.
     pub strip: Option<OsString>,
     pub report: Option<Report>,
+    /// Called before each file, while none is half done. A program that has lost its reader
+    /// can end here, and never between the end of an old file and the start of a new one.
+    pub pause: Option<fn()>,
     /// Told of a problem that is no failure.
     pub warn: Option<fn(&str)>,
     /// Also report how data were copied.
@@ -168,6 +171,7 @@ impl Default for Options {
             copy_contents: false,
             strip: None,
             report: None,
+            pause: None,
             warn: None,
             debug: false,
             clone: false,
@@ -365,7 +369,13 @@ pub struct Engine {
     buffer: RefCell<Vec<u8>>,
 }
 type Report = fn(&Path, &Path, Option<&Path>, Action);
-type Prompt<'a> = dyn FnMut(&Path) -> io::Result<bool> + 'a;
+/// A file that a question is about. Its name is the one for messages, which a move that came
+/// before can have made lead elsewhere.
+pub struct Existing<'a> {
+    pub name: &'a Path,
+    pub status: &'a Metadata,
+}
+type Prompt<'a> = dyn FnMut(&Existing<'_>) -> io::Result<bool> + 'a;
 
 fn identical(src: &Path, dst: &Path, len: u64) -> io::Result<bool> {
     let (mut a, mut b) = (File::open(src)?, File::open(dst)?);
@@ -509,7 +519,7 @@ impl Engine {
         &mut self,
         src: &Path,
         dst: &Path,
-        mut confirm: impl FnMut(&Path) -> io::Result<bool>,
+        mut confirm: impl FnMut(&Existing<'_>) -> io::Result<bool>,
     ) -> io::Result<Outcome> {
         if !self.options.parents {
             return self.operand(src, dst, &mut confirm, false);
@@ -584,7 +594,7 @@ impl Engine {
         &mut self,
         src: &Path,
         dst: &Path,
-        mut confirm: impl FnMut(&Path) -> io::Result<bool>,
+        mut confirm: impl FnMut(&Existing<'_>) -> io::Result<bool>,
     ) -> io::Result<Outcome> {
         if self.options.operation != Operation::Move {
             return Err(invalid("expected move options"));
@@ -783,9 +793,18 @@ impl Engine {
         cross: bool,
         operand: Option<Entry>,
     ) -> io::Result<Outcome> {
+        if let Some(pause) = self.options.pause {
+            pause()
+        }
         let opts = &self.options;
         let moving = opts.operation == Operation::Move;
         let old = lookup(dst).map_err(cannot("stat", &self.name(dst)))?;
+        // Another program can make the destination before the move does.
+        let vacant = moving
+            && old.is_none()
+            && (opts.overwrite != Overwrite::Replace
+                || opts.update
+                || !matches!(opts.backup, Backup::None));
         let validate_link = || -> io::Result<()> {
             if opts.operation == Operation::SymbolicLink
                 && src.is_relative()
@@ -947,9 +966,14 @@ impl Engine {
                 && bu_sys::isatty_fd(0)
                 && bu_sys::check_access(dst.as_os_str().as_encoded_bytes(), bu_sys::Access::WRITE)
                     .is_err();
-            if (opts.overwrite == Overwrite::Interactive || protected) && !confirm(&self.name(dst))?
-            {
-                return Ok(self.skipped(src, dst));
+            if opts.overwrite == Overwrite::Interactive || protected {
+                let question = Existing {
+                    name: &self.name(dst),
+                    status: target,
+                };
+                if !confirm(&question)? {
+                    return Ok(self.skipped(src, dst));
+                }
             }
             if !moving
                 && self
@@ -993,7 +1017,15 @@ impl Engine {
                 failed(e, || format!("cannot exchange {from} and {to}"))
             })
         } else if moving {
-            self.move_file(src, dst, m, cross, first.as_deref())
+            let moved = self.move_file(src, dst, m, cross, first.as_deref(), vacant);
+            let came = |e: &io::Error| {
+                e.kind() == io::ErrorKind::AlreadyExists && matches!(lookup(dst), Ok(Some(_)))
+            };
+            if vacant && moved.as_ref().is_err_and(came) {
+                // The options decide about the file that is there now.
+                return self.replace(src, dst, m, confirm, cross, operand);
+            }
+            moved
         } else {
             let existing = old.as_ref().filter(|_| backup.is_none());
             self.leaf(src, dst, m, existing, first.as_deref(), backup.as_deref())
@@ -1135,11 +1167,12 @@ impl Engine {
                 }
                 if self.options.remove_destination {
                     self.clear(dst)?
-                } else {
-                    self.unlink(dst)?
                 }
             }
             begin();
+            if exists && !self.options.remove_destination {
+                self.at(dst).remove(false).map_err(refused)?
+            }
             return if let Some(path) = first {
                 self.link(path, dst)
             } else if operation == Operation::SymbolicLink {

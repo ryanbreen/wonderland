@@ -12,7 +12,8 @@ error unless \-f is given. rm \-d LINK/ removes nothing.
 .TP
 .B \-r, \-R, \-\-recursive
 Remove children before their directories. Use -d for empty directories
-only.
+only. An empty directory can be removed without permission to read it. With -d, and where rm
+would ask, it asks whether to attempt that.
 .TP
 .B \-i, \-I, \-\-interactive[=WHEN]
 Ask for each removal or ask once for recursion or more than three files.

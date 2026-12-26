@@ -44,7 +44,8 @@ and for a file where a directory was. A backup that would replace or move a link
 through which SOURCE was named is refused; the original then loses the link.
 .TP
 .B \-v, \-\-verbose
-Report each completed operation.
+Report each completed operation. When nobody reads these lines any more, as after a pipe to
+head(1), mv completes the move that it is at and then ends.
 .TP
 .B \-\-debug
 Report each operation as -v does, say which files were skipped, and add how the contents
@@ -54,6 +55,11 @@ A directory that moves is one operation, without that line.
 UFS, the usual file system of FreeBSD, cannot give two files each other's names in one step. There
 .B \-\-exchange
 fails, says that the operation is not supported, and changes nothing.
+.PP
+A file that another program puts at DEST during the move counts as one that was there, so -n,
+-i, -u, -b, and --update decide about it. FreeBSD and some file systems, such as NFS, cannot
+rename a file only where the new name is free. There mv looks at DEST once more just before it
+renames, and replaces a file that comes after that look.
 .PP
 A move to another file system copies extended attributes and access control lists. On
 FreeBSD it does not copy the lists, and only the extended attributes of the user

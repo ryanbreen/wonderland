@@ -4,7 +4,7 @@
 
 Rename files or move them between directories.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 36 of its [38 test cases](../../userland/mv/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [38 test cases](../../userland/mv/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -55,7 +55,7 @@ With several sources DEST must be a directory. Across filesystems the move copie
   Save replaced entries. Choose simple or numbered backups. A `-b` or `--backup` without CONTROL keeps the kind that an earlier one chose. Set the simple suffix with `-S`. The backup also makes room for a directory where a file was, and for a file where a directory was. A backup that would replace or move a link through which SOURCE was named is refused; the original then loses the link.
 
 - **`-v`**, **`--verbose`**\
-  Report each completed operation.
+  Report each completed operation. When nobody reads these lines any more, as after a pipe to [head(1)](head.md), mv completes the move that it is at and then ends.
 
 - **`--debug`**\
   Report each operation as `-v` does, say which files were skipped, and add how the contents were copied. A move across filesystems copies with plain reads and writes, so that line always says no. A directory that moves is one operation, without that line.
@@ -63,6 +63,8 @@ With several sources DEST must be a directory. Across filesystems the move copie
 ## Limits
 
 UFS, the usual file system of FreeBSD, cannot give two files each other's names in one step. There `--exchange` fails, says that the operation is not supported, and changes nothing.
+
+A file that another program puts at DEST during the move counts as one that was there, so `-n`, `-i`, `-u`, `-b`, and `--update` decide about it. FreeBSD and some file systems, such as NFS, cannot rename a file only where the new name is free. There mv looks at DEST once more just before it renames, and replaces a file that comes after that look.
 
 A move to another file system copies extended attributes and access control lists. On FreeBSD it does not copy the lists, and only the extended attributes of the user namespace go along. File flags, chflags(1), are not copied on any system. Where the other one keeps no extended attributes, mv says that they are lost and goes on; the original says nothing. When one cannot be copied for another reason, such as a full file system or a directory that refuses attributes, mv fails and the source stays; the original gives a message and removes it. Only an attribute that the system keeps for itself, such as a capability when you are not root, is left out with a message. Where it keeps no access control lists, mv says so, and gives the file's group only what the list allowed it. The original gives it all that the list's mask allows. Where the group cannot go along, the new group and others get only the permissions that both had, and the original gives the new group all that the first one had. A backup that would replace a file that the same command just moved is refused; the original replaces it. Combining `--backup` with `--exchange`, `--no-clobber`, or an `--update` of none or none-fail fails, and moves nothing. The original moves a file first where DEST does not exist, and then fails. Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
 

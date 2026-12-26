@@ -120,35 +120,16 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     if let (Some(state), Some(file)) = (state, value("file")) {
         return sequenced(Path::new(file), Path::new(state), value("input"));
     }
-    let mut out: Option<Box<dyn Write>> = match value("file") {
-        Some(f) if f == "-" => Some(Box::new(io::stdout())),
-        Some(f) => Some(Box::new(
+    let mut output = match value("file") {
+        Some(f) if f == "-" => Output::File(Box::new(io::stdout())),
+        Some(f) => Output::File(Box::new(
             OpenOptions::new().create(true).append(true).open(f)?,
         )),
-        None => None,
-    };
-    let mut send = |priority: usize, text: &[u8]| -> io::Result<()> {
-        let mut bytes = format!("<{priority}>kernel: ").into_bytes();
-        bytes.extend(text);
-        if let Some(file) = &mut out {
-            bytes.push(b'\n');
-            file.write_all(&bytes)
-        } else {
-            bu_syslog::send(Path::new(bu_syslog::SOCKET), &bytes)
-        }
+        None => Output::Log(Path::new(bu_syslog::SOCKET)),
     };
     #[cfg(target_os = "linux")]
     if let Some(running) = running {
-        return running.follow(|priority, text| {
-            let sent = send(priority, text);
-            if value("file").is_some() {
-                return sent;
-            }
-            if let Err(e) = sent {
-                bu_sys::eprintln!("klogd: {}", bu_diag::file_error(&e))
-            }
-            Ok(())
-        });
+        return running.follow(&mut output);
     }
     let mut forward = |row: &[u8]| -> io::Result<()> {
         let record = dmesg::record::device(row).ok_or_else(|| bad("invalid kernel record"))?;
@@ -159,7 +140,7 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
             let (seconds, rest) = (record.us / 1_000_000, record.us % 1_000_000);
             let mut text = format!("[{seconds:5}.{rest:06}] ").into_bytes();
             text.extend(line);
-            send(record.pri, &text)?
+            output.send(&mut output.message(record.pri, &text))?
         }
         Ok(())
     };
@@ -187,6 +168,42 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         }
     }
     Ok(0)
+}
+/// Where the lines go.
+enum Output<'a> {
+    /// The socket of the system's log.
+    Log(&'a Path),
+    File(Box<dyn Write>),
+}
+impl Output<'_> {
+    fn message(&self, priority: usize, text: &[u8]) -> Vec<u8> {
+        let end: &[u8] = match self {
+            Self::Log(_) => b"",
+            Self::File(_) => b"\n",
+        };
+        let start = format!("<{priority}>kernel: ");
+        [start.as_bytes(), text, end].concat()
+    }
+    /// After an error, `message` has what is still to go.
+    fn send(&mut self, message: &mut Vec<u8>) -> io::Result<()> {
+        match self {
+            Self::Log(socket) => {
+                bu_syslog::send(socket, message)?;
+                message.clear();
+            }
+            Self::File(file) => {
+                while !message.is_empty() {
+                    match file.write(message) {
+                        Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                        Ok(n) => drop(message.drain(..n)),
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => (),
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
 }
 /// Follow the kernel's sequenced snapshots into the bounded family at `file`,
 /// or apply the one snapshot `input` names (`-` for standard input) and stop.

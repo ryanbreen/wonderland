@@ -6,7 +6,10 @@ klogd \- forward kernel messages
 .SH DESCRIPTION
 Send the kernel's messages to the local log socket, each line with its priority, after the word kernel, and with the kernel's time stamp. \-n leaves the reader attached. \-c LEVEL sets the console threshold from 1 to 8.
 .PP
-On Linux, klogd reads /proc/kmsg, which gives each line to one reader and once only. So a new start goes on where the last one ended, and dmesg(1) still shows all. Do not run syslogd(8) at the same time without its \-\-no\-klog, because each would get a part of the lines. /run/klogd.pid has the process ID while klogd runs, and keeps a second one from starting. On other systems klogd reads /dev/kmsg.
+On Linux, klogd reads /proc/kmsg, which gives each line to one reader and once only. So a new start goes on where the last one ended, and dmesg(1) still shows all. Do not run syslogd(8) at the same time without its \-\-no\-klog, because each would get a part of the lines. A second klogd does not start while one runs. /run/klogd.pid has the process ID, where that file can be written. On other systems klogd reads /dev/kmsg.
+.PP
+While the socket is not there, or FILE has no room, klogd on Linux says so once, keeps the lines
+that it has, takes no more from the kernel, and tries again each second.
 .PP
 \-f FILE appends records to a file. A dash selects standard output. \-\-input \- reads saved device records one per line.
 .PP
@@ -32,7 +35,11 @@ snapshot and exits.
 .SH FILES
 /proc/kmsg, /dev/kmsg, /run/klogd.pid
 .SH LIMITS
-Where klogd reads /dev/kmsg, each start sends again all that the kernel still holds.
+Where klogd reads /dev/kmsg, each start sends again all that the kernel still holds, and a
+line that finds no socket is not sent later.
+.PP
+Lines that klogd has taken from /proc/kmsg and not yet passed on, at most 8 KiB, are lost if it
+ends while it waits. dmesg(1) still shows them.
 .PP
 A line that a program wrote to /dev/kmsg keeps its facility, such as user or daemon. The
 original sends it as kern.info, with the number in front of the text. With \-f, a line in FILE

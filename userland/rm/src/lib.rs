@@ -454,13 +454,20 @@ impl Remover<'_> {
             if self.recursive || stays || asks {
                 let dir = match at.open_directory() {
                     Ok(dir) => dir,
-                    Err(e)
-                        if e.kind() == io::ErrorKind::PermissionDenied && self.ask == "force" =>
-                    {
+                    Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
                         // rmdir itself checks emptiness without reading children.
+                        if self.ask == "always" || self.guard && !at.is_writable() {
+                            let q = quote(path);
+                            if self.recursive {
+                                return Err(error(e));
+                            }
+                            if !confirm(format!("attempt removal of inaccessible directory {q}")) {
+                                return Ok(Visit::Kept);
+                            }
+                        }
                         return self
-                            .remove(at, path, &status, stays)
-                            .map(|_| Visit::Removed)
+                            .take_away(at, path, &status, stays)
+                            .map(|()| Visit::Removed)
                             .map_err(|_| error(e));
                     }
                     Err(e) => return Err(error(e)),
@@ -509,8 +516,7 @@ impl Remover<'_> {
         Ok(Visit::Descend(dir, Box::new(level)))
     }
 
-    /// Returns false if the user declined. The system does not remove a directory by a
-    /// link to it, which is what `stays` tells.
+    /// Returns false if the user declined.
     fn remove(
         &mut self,
         at: Entry,
@@ -539,16 +545,26 @@ impl Remover<'_> {
                 }
             }
         }
+        self.take_away(at, path, status, stays).map(|()| true)
+    }
+
+    /// The system does not remove a directory by a link to it, which is what `stays` tells.
+    fn take_away(
+        &mut self,
+        at: Entry,
+        path: &Path,
+        status: &Status,
+        stays: bool,
+    ) -> Result<(), String> {
+        let directory = status.is_dir();
         if stays && self.ask == "force" {
-            return Ok(true);
+            return Ok(());
         }
         if stays {
             return Err(failure(path, &io::Error::from_raw_os_error(20)));
         }
         match at.remove(directory) {
-            Err(e) if self.ask == "force" && e.kind() == io::ErrorKind::NotFound => {
-                return Ok(true)
-            }
+            Err(e) if self.ask == "force" && e.kind() == io::ErrorKind::NotFound => return Ok(()),
             result => result.map_err(|e| failure(path, &e))?,
         }
         if self.verbose {
@@ -556,6 +572,6 @@ impl Remover<'_> {
             let kind = if directory { "directory " } else { "" };
             self.reports.line(format_args!("removed {kind}{q}"))
         }
-        Ok(true)
+        Ok(())
     }
 }

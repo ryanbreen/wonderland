@@ -4,7 +4,8 @@ use bu_copy::{Backup, Engine, Options, Outcome, Overwrite};
 use std::{
     fs,
     os::unix::fs::{symlink, PermissionsExt},
-    path::Path,
+    path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 #[test]
@@ -214,6 +215,55 @@ fn a_file_with_other_names_gets_no_mode_after_strip() {
         let mode = fs::metadata(&other).unwrap().permissions().mode();
         assert_eq!(mode & 0o7777, 0o600);
         fs::remove_file(&dest).unwrap();
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The reference replaces a destination that another program makes during the copy to another
+/// file system, whatever the options say.
+#[test]
+fn a_destination_that_comes_during_a_move_is_no_exception() {
+    static DEST: OnceLock<PathBuf> = OnceLock::new();
+    let dir = std::env::temp_dir().join(format!("bu-copy-late-{}", std::process::id()));
+    fs::create_dir_all(dir.join("source/inner")).unwrap();
+    let [source, dest, saved] = ["source", "dest", "dest~"].map(|name| dir.join(name));
+    DEST.set(dest.clone()).unwrap();
+    for (overwrite, backup) in [
+        (Overwrite::NoClobber, Backup::None),
+        (Overwrite::Refuse, Backup::None),
+        (Overwrite::Interactive, Backup::None),
+        (Overwrite::Replace, Backup::Simple("~".into())),
+    ] {
+        let options = Options {
+            overwrite,
+            backup,
+            // This is the other program.
+            report: Some(|_, _, _, _| _ = fs::create_dir(DEST.get().unwrap())),
+            ..Options::moving()
+        };
+        let mut asked = 0;
+        let outcome = Engine::new(options).cross_device(&source, &dest, |_| {
+            asked += 1;
+            Ok(false)
+        });
+        let names = fs::read_dir(&dir).unwrap().count();
+        assert_eq!(asked, usize::from(overwrite == Overwrite::Interactive));
+        if overwrite == Overwrite::Replace {
+            assert!(matches!(outcome, Ok(Outcome::Done { .. })), "{outcome:?}");
+            assert!(dest.join("inner").is_dir() && !saved.join("inner").exists());
+            assert_eq!(names, 2);
+            break;
+        }
+        match overwrite {
+            Overwrite::Refuse => {
+                let error = outcome.unwrap_err().to_string();
+                assert!(error.starts_with("not replacing"), "{error}");
+            }
+            _ => assert_eq!(outcome.unwrap(), Outcome::Skipped),
+        }
+        assert!(source.join("inner").is_dir() && !dest.join("inner").exists());
+        assert_eq!(names, 2);
+        fs::remove_dir(&dest).unwrap();
     }
     fs::remove_dir_all(dir).unwrap();
 }

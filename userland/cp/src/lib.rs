@@ -344,7 +344,17 @@ pub fn run_with_args(
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
     let status = execute(name, version, argv);
+    end_without_reader();
     REPORTS.take().finish(&Diagnostics(name), status)
+}
+/// End as a program does that writes to a pipe that nobody reads. With -v that waits until
+/// no file is half done.
+fn end_without_reader() {
+    if REPORTS.with_borrow(bu_diag::Reports::has_lost_reader) {
+        // A caller that ignores the signal gets an error at the end instead.
+        let _ = bu_sys::default_sigpipe();
+        let _ = bu_sys::process::kill(std::process::id() as i32, bu_sys::signal::SIGPIPE);
+    }
 }
 fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let d = Diagnostics(name);
@@ -538,6 +548,13 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             _ => unreachable!(),
         }
     }
+    if verbose {
+        if let Err(e) = bu_sys::ignore_sigpipe() {
+            return d.error(e, 1);
+        }
+        opts.report = Some(report);
+        opts.pause = Some(end_without_reader);
+    }
     if opts.clone && opts.sparse != Sparse::Auto {
         return d.usage("--reflink can be used only with --sparse=auto", 1);
     }
@@ -618,6 +635,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         ignore();
         let mut status = ExitCode::SUCCESS;
         for f in files {
+            end_without_reader();
             if let Err((f, e)) = install.mkdir(Path::new(f), verbose) {
                 let refused = ownership(&e);
                 let what = if NAMES_OWNERSHIP && refused.is_some() {
@@ -630,9 +648,6 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             }
         }
         return status;
-    }
-    if verbose {
-        opts.report = Some(report)
     }
     opts.follow = follow.unwrap_or(if opts.recursive {
         Follow::Physical
@@ -741,17 +756,17 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             }
         }
         let mut declined = false;
-        let result = engine.run(src, &dst, |path| {
+        let result = engine.run(src, &dst, |there| {
             if default_move {
-                let mode = fs::symlink_metadata(path)?.permissions().mode() & 0o7777;
+                let mode = there.status.permissions().mode() & 0o7777;
                 let bits = bu_sys::mode_string(mode);
                 bu_sys::eprint!(
                     "mv: replace {}, overriding mode {mode:04o} ({})? ",
-                    quote(path),
+                    quote(there.name),
                     &bits[1..]
                 );
             } else {
-                bu_sys::eprint!("{name}: overwrite {}? ", quote(path));
+                bu_sys::eprint!("{name}: overwrite {}? ", quote(there.name));
             }
             io::stderr().flush()?;
             let mut answer = Vec::new();

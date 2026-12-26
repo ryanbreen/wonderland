@@ -70,6 +70,22 @@ struct Frame {
     /// Something else has its name, so nothing more goes into it.
     lost: bool,
 }
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)
+}
+/// Rename unless there is something at `to`.
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    match bu_sys::server::rename_exclusive(from, to) {
+        // Not every file system can do this in one step, so look once more there.
+        Err(e) if attributes::unsupported(&e) || e.kind() == io::ErrorKind::InvalidInput => {
+            match lookup(to)? {
+                Some(_) => Err(io::ErrorKind::AlreadyExists.into()),
+                None => fs::rename(from, to),
+            }
+        }
+        renamed => renamed,
+    }
+}
 /// How many directories of the copy stay open, the innermost ones of a tree. The
 /// others are opened again for what comes after the directories in them. A low
 /// limit of descriptors (ulimit -n) has to be enough for the files too.
@@ -152,7 +168,7 @@ impl Engine {
     ) -> io::Result<()> {
         // A private move payload never prompts and must abort on first error.
         let staging = confirm.is_none();
-        let mut no_prompt = |_: &Path| unreachable!();
+        let mut no_prompt = |_: &Existing<'_>| unreachable!();
         let confirm = confirm.unwrap_or(&mut no_prompt);
         let mut stack: Vec<Frame> = Vec::new();
         let open = most_open();
@@ -233,7 +249,13 @@ impl Engine {
                             // The backup of last time does not come back, so
                             // find an unreadable source now.
                             fs::read_dir(path).map_err(cannot("access", path))?;
-                            if self.options.overwrite == Overwrite::Interactive && !confirm(&out)? {
+                            let question = Existing {
+                                name: &out,
+                                status: old,
+                            };
+                            if self.options.overwrite == Overwrite::Interactive
+                                && !confirm(&question)?
+                            {
                                 // Leave the directory out, as a rejected one.
                                 traversal.failed.set(true);
                                 return Ok(());
@@ -344,6 +366,7 @@ impl Engine {
         }
     }
 
+    // `vacant` is whether a file that has come to `dst` meanwhile stays, which is an error.
     // A true result commits the destination and leaves source removal to the
     // caller. Never roll back a committed copy if source removal partly fails.
     pub(super) fn move_file(
@@ -353,9 +376,11 @@ impl Engine {
         m: &Metadata,
         cross: bool,
         first: Option<&Path>,
+        vacant: bool,
     ) -> io::Result<bool> {
+        let rename = if vacant { rename_new } else { rename };
         if !cross {
-            match fs::rename(src, dst) {
+            match rename(src, dst) {
                 Ok(()) => return Ok(false),
                 Err(e)
                     if e.kind() == io::ErrorKind::CrossesDevices && !self.options.rename_only => {}
@@ -392,7 +417,7 @@ impl Engine {
         } else {
             copier.leaf(src, &payload, m, None, first, None)
         };
-        let published = copied.and_then(|()| fs::rename(&payload, dst).map_err(moved));
+        let published = copied.and_then(|()| rename(&payload, dst).map_err(moved));
         self.links = copier.links;
         // Rebase the names recorded during traversal only after publication.
         // A later operand may be another name for a file in this tree.

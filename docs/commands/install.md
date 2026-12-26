@@ -4,7 +4,7 @@
 
 Copy files with selected permissions and ownership.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 32 of its [36 test cases](../../userland/install/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 34 of its [36 test cases](../../userland/install/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -46,7 +46,7 @@ Install a file with mode 755 unless another mode is given. In directory mode eve
   Save replaced entries. Choose simple or numbered backups. A `-b` or `--backup` without CONTROL keeps the kind that an earlier one chose. Set the simple suffix with `-S`.
 
 - **`-v`**, **`--verbose`**\
-  Name each file when its copy begins, and each directory that is made.
+  Name each file when its copy begins, and each directory that is made. When nobody reads these lines any more, as after a pipe to [head(1)](head.md), install completes the file that it is at and then ends.
 
 - **`--debug`**\
   Report each operation as `-v` does, and add how the contents were copied. This install copies with plain reads and writes, so that line always says no.
