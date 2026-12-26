@@ -1,18 +1,118 @@
 .TH SKILL 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-skill \- signal selected processes
+skill \- send a signal to chosen processes
 .SH SYNOPSIS
-.B skill [\-SIGNAL] [\-n] [\-i] [\-v] EXPRESSION ...
+.B skill
+.RB [ \-\fISIGNAL\fR ]
+.RI [ OPTION "]... " EXPRESSION ...
 .SH DESCRIPTION
-Send TERM by default. Give a signal name or number with a leading dash.
-For example, \-9 means KILL.
+Send a signal to all processes that match, but not to skill itself. pkill(1) and killall(1)
+do more of this, and kill(1) is for a process whose number you know.
+.SH OPTIONS
+.TP
+.BI \- SIGNAL
+The signal, by name or number, such as \-9, \-KILL, and \-SIGKILL. It is TERM without this. Only
+the first such word counts, wherever it is.
+.SS What to choose
+Each EXPRESSION is one of these. An option may come more than once, and then any of its
+values will do. A process must match one of every kind that is there.
+.TP
+.I PID
+The process with this number.
+.TP
+.I NAME
+Processes with this command name, which is 15 characters at most. Any word that is no number
+is one, also the name of a user.
+.TP
+.BR \-c ", " \-\-command=\fINAME\fR
+The same, also for a name that is a number.
+.TP
+.BR \-p ", " \-\-pid=\fIPID\fR
+The process with this number, and an error if it is none.
+.TP
+.BR \-t ", " \-\-tty=\fITTY\fR
+Processes on this terminal, such as pts/1.
+.TP
+.BR \-u ", " \-\-user=\fIUSER\fR
+Processes of this user, by name or number. The effective user counts.
+.TP
+.BI \-\-ns= PID
+Processes in the same namespaces as this one. Linux alone has namespaces.
+.TP
+.BI \-\-nslist= NAME\fR,...
+With
+.BR \-\-ns ,
+compare only these: ipc, mnt, net, pid, user, and uts. Without
+.BR \-\-ns ,
+nothing matches.
+.SS Other options
+.TP
+.BR \-n ", " \-\-no\-action
+Print the numbers of the processes, and change nothing.
+.TP
+.BR \-i ", " \-\-interactive
+Ask before each process, and go on only after an answer that starts with y.
+.TP
+.BR \-v ", " \-\-verbose
+Print a line for each process on standard error: its terminal, user, number, and command, and
+Success or what went wrong.
+.TP
+.BR \-l ", " \-\-list
+List the names of the signals.
+.TP
+.BR \-L ", " \-\-table
+List them with their numbers.
+.TP
+.BR \-f ", " \-\-fast ", " \-w ", " \-\-warnings
+These change nothing, as in the original, but
+.B \-f
+does not go with
+.B \-i
+and
+.BR \-v .
+.TP
+.BR \-h ", " \-\-help
+Show the options.
+.TP
+.BR \-V ", " \-\-version
+Show the version.
+.SH "EXIT STATUS"
+0, also if nothing matched, or if a process could not be signaled, which
+.B \-v
+tells. 1 for wrong use.
+.SH EXAMPLES
+See which processes named firefox there are, and then end them.
+.EX
+skill -n firefox
+skill firefox
+.EE
 .PP
-Select by effective user with \-u USER, terminal with \-t TTY, process
-number with \-p PID, or command name with \-c NAME.
-Repeated selectors of the same kind allow alternatives.
-A process must match every kind supplied.
+Stop all programs on a terminal, and let them go on.
+.EX
+skill -STOP -t pts/3
+skill -CONT -t pts/3
+.EE
 .PP
-Use \-n to list matches without making changes, \-v for details,
-and \-i to confirm each change.
+Kill each sleep of one user, and see what happened.
+.EX
+skill -KILL -v -u alice -c sleep
+.EE
+.SH NOTES
+Three things are stricter than in the original, which would signal processes that were not
+meant:
+.IP \(bu 2
+A user or a terminal that does not exist matches nothing. The original drops that expression,
+and goes by the others.
+.IP \(bu 2
+.B \-\-ns
+without
+.B \-\-nslist
+compares all six namespaces. The original compares none, and takes every process.
+.IP \(bu 2
+A name in
+.B \-\-nslist
+that is no namespace is an error. The original passes over it.
+.PP
+The original knows a user only by name, and a terminal only without /dev/.
 .SH SEE ALSO
-kill(1), ps(1), renice(1)
+kill(1), killall(1), pkill(1), ps(1), signal(7), snice(1)

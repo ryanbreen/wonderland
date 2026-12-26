@@ -456,10 +456,10 @@ shred	GNU Coreutils	9.7	coreutils 9.7-3	4	https://ftp.gnu.org/gnu/coreutils/	unk
 shuf	GNU Coreutils	9.7	coreutils 9.7-3	10	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 shutdown	sysvinit	3.14	sysvinit-core 3.14-4	11	https://github.com/slicer69/sysvinit/releases	unknown	0	none	3.14	sysvinit-core 3.14-4	same
 size	GNU Binutils	2.44	binutils 2.44-3	10	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
-skill	procps	4.0.4	procps 2:4.0.4-9	4	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
+skill	procps	4.0.4	procps 2:4.0.4-9	10	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	freebsd 2 (unknown); macos 2 (unknown)	4.0.4	procps 2:4.0.4-9	same
 slabtop	procps	4.0.4	procps 2:4.0.4-9	2	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 sleep	GNU Coreutils	9.7	coreutils 9.7-3	9	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-snice	procps	4.0.4	procps 2:4.0.4-9	4	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
+snice	procps	4.0.4	procps 2:4.0.4-9	9	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	freebsd 2 (unknown); macos 2 (unknown)	4.0.4	procps 2:4.0.4-9	same
 socat	socat	1.8.0.3	socat 1.8.0.3-1+deb13u1	36	http://www.dest-unreach.org/socat/	unknown	0	none	1.8.0.3	socat 1.8.0.3-1+deb13u1	same
 sort	GNU Coreutils	9.7	coreutils 9.7-3	119	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 split	GNU Coreutils	9.7	coreutils 9.7-3	36	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

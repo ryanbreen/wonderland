@@ -1,0 +1,1 @@
+{prog}: -v makes no sense with -i and -f

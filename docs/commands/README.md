@@ -513,9 +513,9 @@ Processes and memory.
 - [`pmap`](pmap.md): Inspect the memory mappings of processes
 - [`ps`](ps.md): Show a snapshot of processes and threads
 - [`pwdx`](pwdx.md): Show the working directories of running processes
-- [`skill`](skill.md): Signal selected processes
+- [`skill`](skill.md): Send a signal to chosen processes
 - [`slabtop`](slabtop.md): Monitor kernel object caches
-- [`snice`](snice.md): Set the nice value of selected processes
+- [`snice`](snice.md): Change the priority of chosen processes
 - [`sysctl`](sysctl.md): Read or change kernel parameters
 - [`tload`](tload.md): Plot load averages
 - [`top`](top.md): Watch what processes use, and act on them

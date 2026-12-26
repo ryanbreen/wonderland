@@ -53,11 +53,16 @@ pub fn allowed(program: &str, case: &Case) -> bool {
         ),
         "skill" => matches!(
             args.as_slice(),
-            [b"-9", b"-n", b"-c", b"{name}", b"-p", b"{pid}"] | [b"-9", b"-p", b"{pid}"]
+            [b"-9", b"-n", b"-c", b"{name}", b"-p", b"{pid}"]
+                | [b"-9", b"-p", b"{pid}"]
+                | [b"-9", b"{name}", b"{pid}"]
+                | [b"-9", b"-u", b"nosuchuser", b"-p", b"{pid}"]
         ),
         "snice" => matches!(
             args.as_slice(),
-            [b"-9", b"-n", b"-p", b"{pid}"] | [b"+18", b"-p", b"{pid}"]
+            [b"-9", b"-n", b"-p", b"{pid}"]
+                | [b"+18", b"-p", b"{pid}"]
+                | [b"-n", b"-t", b"nosuchtty", b"-p", b"{pid}"]
         ),
         _ => false,
     }

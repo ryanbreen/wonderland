@@ -11,7 +11,8 @@ fn name(n: i32) -> &'static str {
     }
     signame(n).strip_prefix("SIG").unwrap_or("UNKNOWN")
 }
-fn parse(raw: &[u8]) -> Option<i32> {
+/// The number of a signal, by its name or its number.
+pub fn parse(raw: &[u8]) -> Option<i32> {
     if let Ok(n) = std::str::from_utf8(raw).ok()?.parse::<i32>() {
         return (n == 0 || Signal::from_number(n).is_some()).then_some(n);
     }
@@ -21,11 +22,15 @@ fn parse(raw: &[u8]) -> Option<i32> {
         b"IOT" => Some(SIGABRT),
         b"IO" | b"POLL" => Some(SIGIO),
         b"CLD" => Some(SIGCHLD),
-        _ => (SIGHUP..=LAST_NAMED).find(|&n| name(n).as_bytes() == s).or_else(|| {
-            let name = std::str::from_utf8(s).ok()?;
-            // The original knows them by RTMIN alone.
-            name.starts_with("RTMIN").then(|| real_time::number(name)).flatten()
-        }),
+        _ => (SIGHUP..=LAST_NAMED)
+            .find(|&n| name(n).as_bytes() == s)
+            .or_else(|| {
+                let name = std::str::from_utf8(s).ok()?;
+                // The original knows them by RTMIN alone.
+                name.starts_with("RTMIN")
+                    .then(|| real_time::number(name))
+                    .flatten()
+            }),
     }
 }
 fn diagnostic(msg: &str, value: &[u8]) {
@@ -33,34 +38,36 @@ fn diagnostic(msg: &str, value: &[u8]) {
         .lock()
         .write_all(&[b"kill: ", msg.as_bytes(), value, b"\n"].concat());
 }
-fn list(arg: Option<&[u8]>, table: bool) -> io::Result<()> {
+/// Print what a name or a number stands for.
+fn translate(word: &[u8]) -> io::Result<()> {
     let mut out = bu_sys::stdout();
-    if let Some(a) = arg {
-        match parse(a) {
-            Some(n @ SIGHUP..=LAST_NAMED) if a.first().is_some_and(u8::is_ascii_digit) => {
-                writeln!(out, "{}", name(n))?
-            }
-            Some(n @ SIGHUP..=LAST_NAMED) => writeln!(out, "{n}")?,
-            _ => diagnostic("unknown signal name ", a),
+    match parse(word) {
+        Some(n @ SIGHUP..=LAST_NAMED) if word.first().is_some_and(u8::is_ascii_digit) => {
+            writeln!(out, "{}", name(n))?
         }
-    } else {
-        for n in SIGHUP..=LAST_NAMED {
-            if table {
-                if n % 7 == 0 {
-                    writeln!(out, "{n:2} {}", name(n))?
-                } else {
-                    write!(out, "{n:2} {:8}", name(n))?
-                }
-            } else {
-                write!(out, "{}", name(n))?;
-                if n != LAST_NAMED {
-                    write!(out, "{}", if n % 16 == 0 { "\n" } else { " " })?
-                }
-            }
-        }
-        writeln!(out)?;
+        Some(n @ SIGHUP..=LAST_NAMED) => writeln!(out, "{n}")?,
+        _ => diagnostic("unknown signal name ", word),
     }
     Ok(())
+}
+/// Print the names of the signals, or a table of them with their numbers.
+pub fn list(table: bool) -> io::Result<()> {
+    let mut out = bu_sys::stdout();
+    for n in SIGHUP..=LAST_NAMED {
+        if table {
+            if n % 7 == 0 {
+                writeln!(out, "{n:2} {}", name(n))?
+            } else {
+                write!(out, "{n:2} {:8}", name(n))?
+            }
+        } else {
+            write!(out, "{}", name(n))?;
+            if n != LAST_NAMED {
+                write!(out, "{}", if n % 16 == 0 { "\n" } else { " " })?
+            }
+        }
+    }
+    writeln!(out)
 }
 /// The long name of an option, whole or cut short, and a value joined to it.
 /// A signal such as -SEGV or -quit is no option.
@@ -95,8 +102,7 @@ fn split(word: &[u8]) -> (&[u8], Option<&[u8]>) {
     };
     (option, word.get(2..).filter(|v| !v.is_empty()))
 }
-pub fn main(argv
-: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
     let mut words = args.iter().map(|a| a.as_encoded_bytes());
@@ -119,7 +125,7 @@ pub fn main(argv
             b"--list" | b"--table" => {
                 let table = option == b"--table";
                 let name = joined.or_else(|| words.next()).filter(|_| !table);
-                return match list(name, table) {
+                return match name.map_or_else(|| list(table), translate) {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(_) => ExitCode::FAILURE,
                 };
