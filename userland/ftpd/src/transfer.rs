@@ -433,14 +433,9 @@ impl Session {
             Ok(socket) => socket,
             Err(reply) => return Ok(reply),
         };
-        // Not before there is a connection: without one, the file stays as it is.
-        if verb == "STOR" && restart.is_none() {
-            if let Err(e) = output.set_len(0) {
-                return Ok(refuse("452", b"Error writing file", &e));
-            }
-        }
+        let fresh = verb == "STOR" && restart.is_none();
         let mut data = self.data(socket, None);
-        let result = receive(&mut data, ascii, &mut output);
+        let result = receive(&mut data, ascii, &mut output, fresh);
         let (count, stopped) = (data.count, data.aborted);
         drop(data);
         let what = if verb == "APPE" { "append" } else { "put" };
@@ -607,7 +602,15 @@ fn send(input: &mut File, ascii: bool, data: &mut Data<'_>) -> Result<(), Fault>
 }
 
 /// The result is the number of line feeds that came without a carriage return.
-fn receive(data: &mut Data<'_>, ascii: bool, output: &mut File) -> Result<u64, Fault> {
+/// A `fresh` file loses what it had only when the client has sent something, or
+/// has said that there is nothing. Until then ABOR, or a connection that breaks,
+/// leaves it as it was.
+fn receive(
+    data: &mut Data<'_>,
+    ascii: bool,
+    output: &mut File,
+    mut fresh: bool,
+) -> Result<u64, Fault> {
     let mut buffer = vec![0; BLOCK];
     let mut text = FromNetwork::default();
     let mut lines = Vec::new();
@@ -618,6 +621,9 @@ fn receive(data: &mut Data<'_>, ascii: bool, output: &mut File) -> Result<u64, F
             Err(_) if data.aborted => return Err(Fault::Stopped),
             Err(e) => return Err(Fault::Net(e)),
         };
+        if std::mem::take(&mut fresh) {
+            output.set_len(0).map_err(Fault::File)?;
+        }
         let bytes = if ascii {
             lines.clear();
             text.take(&buffer[..count], &mut lines);

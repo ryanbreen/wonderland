@@ -48,6 +48,7 @@ impl Place {
 }
 
 /// The first line that `pick` takes of an account file below the session's root.
+/// As in the original, a line can start with spaces, and one with a `#` is a comment.
 /// Nothing in such a session asks the C library for a name. The files of that
 /// root can be the client's, and some C libraries load the libraries that
 /// /etc/nsswitch.conf names there, and so run the client's code.
@@ -60,7 +61,10 @@ fn confined<T>(file: &str, pick: impl FnMut(&[u8]) -> Option<T>) -> Option<T> {
         .take(MOST)
         .read_to_end(&mut text)
         .ok()?;
-    text.split(|&b| b == b'\n').find_map(pick)
+    text.split(|&b| b == b'\n')
+        .map(<[u8]>::trim_ascii_start)
+        .filter(|line| !line.starts_with(b"#"))
+        .find_map(pick)
 }
 
 /// What the patterns of one command can still cost. One directory is read for
@@ -69,7 +73,7 @@ pub(crate) struct Budget {
     /// Alternatives in braces, and directories on the way.
     ways: usize,
     files: usize,
-    /// Names that a pattern is compared with.
+    /// Names that a pattern is compared with, and files whose kind is looked up.
     looks: usize,
     begun: bool,
 }
@@ -90,7 +94,7 @@ impl Budget {
     pub fn file(&mut self) -> io::Result<()> {
         charge(&mut self.files, "Too many files")
     }
-    fn look(&mut self) -> io::Result<()> {
+    pub fn look(&mut self) -> io::Result<()> {
         charge(&mut self.looks, "Too many files")
     }
     /// Whether the directory that is read now is the first one.

@@ -469,3 +469,76 @@ fn an_ipv6_network_is_one_client() {
     assert_eq!(of("::ffff:192.0.2.1"), of("192.0.2.1"));
     assert_ne!(of("::ffff:192.0.2.1"), of("::ffff:192.0.2.2"));
 }
+
+/// With PORT, the connection is there before the server has read the ABOR that came in one
+/// piece with STOR. The file keeps what it has, and an empty upload still empties it.
+#[test]
+fn an_upload_that_is_aborted_at_once_changes_nothing() {
+    let path = std::env::temp_dir().join(format!("ftpd-abor-{}", std::process::id()));
+    fs::write(&path, b"0123").unwrap();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let mut c = raw_control();
+    let mut talk = |after: &str, codes: &[&[u8]]| {
+        let store = format!("EPRT |1|127.0.0.1|{port}|\r\nSTOR {}\r\n", path.display());
+        c.get_mut().write_all((store + after).as_bytes()).unwrap();
+        let data = listener.accept().unwrap().0;
+        if after.is_empty() {
+            drop(data);
+        }
+        for code in codes {
+            let line = bu_ftp::reply(&mut c, std::io::sink()).unwrap();
+            assert_eq!(&line[..3], *code);
+        }
+        fs::read(&path).unwrap()
+    };
+    let kept = talk(
+        "ABOR\r\nNOOP\r\n",
+        &[b"200", b"150", b"426", b"226", b"200"],
+    );
+    let emptied = talk("", &[b"200", b"150", b"226"]);
+    fs::remove_file(&path).unwrap();
+    assert_eq!(kept, b"0123");
+    assert_eq!(emptied, b"");
+}
+
+/// A pattern costs the files that it lists, and not what stands beside them.
+/// The figures are the original's lines for the same files.
+#[test]
+fn lists_of_a_pattern_and_in_columns() {
+    let root = std::env::temp_dir().join(format!("ftpd-lots-{}", std::process::id()));
+    let directory = root.join("dir");
+    fs::create_dir_all(&directory).unwrap();
+    for n in 0..20_001 {
+        fs::create_dir(directory.join(n.to_string())).unwrap();
+    }
+    fs::write(directory.join("file"), []).unwrap();
+    let place = place(&root);
+    let pattern = [root.as_os_str().as_bytes(), b"/d*"].concat();
+    let named = super::listing::names(&pattern, &place);
+
+    let small = root.join("small");
+    fs::create_dir(&small).unwrap();
+    for name in ["12345678", "a", "file-with-a-long-name", "z"] {
+        fs::write(small.join(name), []).unwrap();
+    }
+    let zone = bu_time::Zone::utc();
+    let shown = ["-x", "-xF", "-C", "-ms"].map(|options| {
+        let mut out = Vec::new();
+        let text = [options.as_bytes(), b" ", small.as_os_str().as_bytes()].concat();
+        super::listing::Ls::new(true, &zone, &place)
+            .run(&text, &mut out)
+            .unwrap();
+        String::from_utf8(out).unwrap()
+    });
+    fs::remove_dir_all(&root).unwrap();
+    let named = String::from_utf8(named.unwrap()).unwrap();
+    assert!(named.ends_with("/dir/file\n") && named.lines().count() == 1);
+    let across = format!(
+        "{:27}{:27}file-with-a-long-name\n{:27}\n",
+        "12345678", "a", "z"
+    );
+    let down = format!("{:27}file-with-a-long-name\n{:27}z\n", "12345678", "a");
+    assert_eq!(shown[..3], [&across[..], &across, &down]);
+    assert_eq!(shown[3], "0 12345678, 0 a, 0 file-with-a-long-name, 0 z\n");
+}

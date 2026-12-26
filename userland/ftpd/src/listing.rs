@@ -211,7 +211,7 @@ impl<'a> Ls<'a> {
         }
         self.sort(&mut files);
         self.sort(&mut directories);
-        self.show(&files, out)?;
+        self.show(&files, false, out)?;
         let mut above = !files.is_empty();
         for item in directories {
             let own = (item.meta.dev(), item.meta.ino());
@@ -254,12 +254,7 @@ impl<'a> Ls<'a> {
             items.extend(self.item(&entry.path(), entry.file_name().as_bytes(), false));
         }
         self.sort(&mut items);
-        let shown = !items.is_empty();
-        if shown && (self.shape == Shape::Long || self.blocks && self.shape != Shape::Lines) {
-            let total: u64 = items.iter().map(|item| item.meta.blocks()).sum();
-            writeln!(out, "total {}", total.div_ceil(2))?;
-        }
-        self.show(&items, out)?;
+        self.show(&items, true, out)?;
         if self.recurse {
             let below = items
                 .iter()
@@ -292,7 +287,7 @@ impl<'a> Ls<'a> {
     /// A name as it is shown.
     fn plain(&self, name: &[u8]) -> Vec<u8> {
         let hide = |b: &u8| {
-            if self.question && b.is_ascii_control() {
+            if self.question && !matches!(b, b' '..=b'~') {
                 b'?'
             } else {
                 *b
@@ -336,7 +331,13 @@ impl<'a> Ls<'a> {
         known.entry(id).or_insert_with(named).clone()
     }
 
-    fn show(&mut self, items: &[Item], out: &mut dyn Write) -> io::Result<()> {
+    /// `inside` stands for the files of a directory, whose blocks are added up.
+    fn show(&mut self, items: &[Item], inside: bool, out: &mut dyn Write) -> io::Result<()> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let blocks = items.iter().map(|item| item.meta.blocks()).sum::<u64>();
+        let total = format!("total {}\n", blocks.div_ceil(2));
         let widest = |of: &dyn Fn(&Item) -> u64| {
             items
                 .iter()
@@ -361,14 +362,31 @@ impl<'a> Ls<'a> {
                 .iter()
                 .map(|item| [before(item), self.marked(item)].concat())
                 .collect::<Vec<_>>();
+            // A mark has its place, whether a name has one or not.
+            let mark = usize::from(self.classify || self.slash);
+            let room = items
+                .iter()
+                .map(|item| before(item).len() + item.name.len() + mark + 1)
+                .max()
+                .unwrap_or(1);
+            // As many columns as fit. They share the whole line, and the space after
+            // the last one may stand outside it.
+            let across = ((WIDTH + 1) / room).max(1);
+            let down = self.shape == Shape::Down;
+            if inside && self.blocks && across > 1 && (down || self.shape == Shape::Across) {
+                out.write_all(total.as_bytes())?;
+            }
             return out.write_all(&match self.shape {
                 Shape::Commas => commas(&cells),
                 Shape::Lines => cells
                     .iter()
                     .flat_map(|cell| [cell, b"\n".as_slice()].concat())
                     .collect(),
-                shape => columns(&cells, shape == Shape::Down),
+                _ => columns(&cells, across, down),
             });
+        }
+        if inside {
+            out.write_all(total.as_bytes())?;
         }
         let before = items.iter().map(before).collect::<Vec<_>>();
         let links = widest(&|item| item.meta.nlink());
@@ -456,9 +474,8 @@ fn complain(name: &[u8], error: &io::Error, out: &mut dyn Write) -> io::Result<(
     out.write_all(&[name, b": ", bu_diag::file_error(error).as_bytes(), b"\n"].concat())
 }
 
-fn columns(cells: &[Vec<u8>], down: bool) -> Vec<u8> {
-    let width = cells.iter().map(Vec::len).max().unwrap_or(0) + 1;
-    let across = (WIDTH / width).max(1);
+fn columns(cells: &[Vec<u8>], across: usize, down: bool) -> Vec<u8> {
+    let width = (WIDTH + 1) / across;
     let rows = cells.len().div_ceil(across);
     let mut out = Vec::new();
     for row in 0..rows {
@@ -469,7 +486,8 @@ fn columns(cells: &[Vec<u8>], down: bool) -> Vec<u8> {
         };
         for (at, cell) in picked.iter().enumerate() {
             out.extend(*cell);
-            if at + 1 < picked.len() {
+            // With -x, only a cell that ends a full line has no space after it.
+            if at + 1 < if down { picked.len() } else { across } {
                 out.resize(out.len() + width - cell.len(), b' ');
             }
         }
@@ -529,10 +547,14 @@ pub(crate) fn names(pattern: &[u8], place: &Place) -> io::Result<Vec<u8>> {
         for entry in entries {
             let entry = entry?;
             if !free {
-                budget.file()?;
+                budget.look()?;
             }
             if several && !fs::metadata(entry.path()).is_ok_and(|meta| meta.is_file()) {
                 continue;
+            }
+            // Only what is listed counts as a file.
+            if !free {
+                budget.file()?;
             }
             let entry = entry.file_name();
             if !alone {

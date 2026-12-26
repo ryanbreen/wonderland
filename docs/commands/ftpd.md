@@ -131,7 +131,7 @@ SITE CHMOD, HELP, IDLE, UMASK
 
 XCWD, XCUP, XPWD, XMKD, and XRMD are other names of CWD, CDUP, PWD, MKD, and RMD.
 
-LIST, NLST, and STAT take a name, a pattern with `*`, `?`, `[`]`,` or `{`}`,` and `~` for a home. LIST and NLST take these options of [ls(1)](ls.md) as well: 1ACFLRSTWacdfgiklmnopqrstux.
+LIST, NLST, and STAT take a name, a pattern with `*`, `?`, `[abc]`, or `{a,b}`, and `~` for a home. All three take these options of [ls(1)](ls.md) as well: 1ACFLRSTWacdfgiklmnopqrstux.
 
 Both ends of a data connection have to be the two hosts that talk already.
 
@@ -147,7 +147,7 @@ Both ends of a data connection have to be the two hosts that talk already.
   What a client reads before it logs in.
 
 - **`/etc/motd`**\
-  What a client reads after it. An anonymous session reads the file below its own root.
+  What a client reads after it. An anonymous session, and one of an account in `/etc/ftpchroot`, reads the file below its own root.
 
 - **`/etc/nologin`**\
   If this file exists, ftpd shows it to each client and closes the connection.
@@ -158,10 +158,10 @@ Both ends of a data connection have to be the two hosts that talk already.
 ## Exit status
 
 - **`0`**\
-  The client ended the session, or `-D` started the server.
+  The client ended the session, or ftpd did, after the fifth wrong password or for `/etc/nologin`. With `-D`, the server started. When it then cannot listen, because the port is taken, only the log says so.
 
 - **`1`**\
-  The connection was lost, or timed out, or there is none.
+  The connection was lost, or timed out, or there is none, or the command line has an argument that is no option.
 
 - **`64`**\
   An option or its value is wrong.
@@ -174,18 +174,20 @@ A static binary checks no yescrypt password, as [passwd(5)](passwd.5.md) tells. 
 
 Where ftpd differs from GNU Inetutils:
 
-- `-a pam` is refused, because ftpd has no PAM.
+- `-a pam` is refused, because ftpd has no PAM. So is any other value but `default`, which the original takes.
 - `-6` is IPv6 only. The original takes IPv4 connections with it too.
-- `-t`, `-T`, and `-u` refuse a value that is not a number. The original takes 0 for it.
+- `-t` and `-T` refuse a value that is not a number. The original takes 0 for it.
+- `-u` refuses a mode above 777. The original takes its last three digits.
 - An account whose password has expired is refused.
 - REST to an offset after the end of the file is refused, by STOR because the original leaves a hole there, and by RETR because the original sends nothing and reports success. APPE always adds at the end.
-- An upload that gets no data connection leaves the file as it was. The original empties it.
-- Every command gets a reply. The original leaves unknown ones, and wrong values of some others, without one.
+- An upload that gets no data connection, or that is stopped before any data has come, leaves the file as it was. The original empties it.
+- Every command gets a reply. The original leaves some without one, such as an unknown command after a TYPE without a value.
+- CWD without a name goes to the home of the account. The original goes to /.
 - ABOR and STAT work in a transfer whether a client marks them as urgent or not.
 
 The security commands of RFC 2228, such as AUTH and PROT, are answered with 502, as the original answers them. So there is no FTP over TLS. ACCT, SMNT, REIN, and the mail commands are answered so too.
 
-A command can have 4096 bytes. All its patterns together can have 4096 alternatives in braces and directories on their way. They can name all files of the first directory that they look into, and 20000 more.
+A command can have 4096 bytes. All its patterns together can have 4096 alternatives in braces and directories on their way. They can name all files of the first directory that they look into, and 20000 more, and can look at a million names in the other directories.
 
 ## Related
 

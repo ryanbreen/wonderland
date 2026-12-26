@@ -187,13 +187,13 @@ XCWD, XCUP, XPWD, XMKD, and XRMD are other names of CWD, CDUP, PWD, MKD, and RMD
 LIST, NLST, and STAT take a name, a pattern with
 .BR * ,
 .BR ? ,
-.BR [ ] ,
+.BR [abc] ,
 or
-.BR { } ,
+.BR {a,b} ,
 and
 .B ~
 for a home.
-LIST and NLST take these options of
+All three take these options of
 .BR ls (1)
 as well: 1ACFLRSTWacdfgiklmnopqrstux.
 .PP
@@ -210,8 +210,9 @@ The accounts that see only their home, one on a line.
 What a client reads before it logs in.
 .TP
 .I /etc/motd
-What a client reads after it. An anonymous session reads the file below its own
-root.
+What a client reads after it. An anonymous session, and one of an account in
+.IR /etc/ftpchroot ,
+reads the file below its own root.
 .TP
 .I /etc/nologin
 If this file exists, ftpd shows it to each client and closes the connection.
@@ -224,12 +225,16 @@ started. On macOS and FreeBSD it is
 .SH EXIT STATUS
 .TP
 .B 0
-The client ended the session, or
-.B \-D
-started the server.
+The client ended the session, or ftpd did, after the fifth wrong password or for
+.IR /etc/nologin .
+With
+.BR \-D ,
+the server started. When it then cannot listen, because the port is taken, only the
+log says so.
 .TP
 .B 1
-The connection was lost, or timed out, or there is none.
+The connection was lost, or timed out, or there is none, or the command line has an
+argument that is no option.
 .TP
 .B 64
 An option or its value is wrong.
@@ -264,16 +269,20 @@ tells. Such a login is refused.
 Where ftpd differs from GNU Inetutils:
 .IP \(bu 2
 .B \-a pam
-is refused, because ftpd has no PAM.
+is refused, because ftpd has no PAM. So is any other value but
+.BR default ,
+which the original takes.
 .IP \(bu 2
 .B \-6
 is IPv6 only. The original takes IPv4 connections with it too.
 .IP \(bu 2
-.BR \-t ,
-.BR \-T ,
+.B \-t
 and
-.B \-u
+.B \-T
 refuse a value that is not a number. The original takes 0 for it.
+.IP \(bu 2
+.B \-u
+refuses a mode above 777. The original takes its last three digits.
 .IP \(bu 2
 An account whose password has expired is refused.
 .IP \(bu 2
@@ -281,11 +290,13 @@ REST to an offset after the end of the file is refused, by STOR because the
 original leaves a hole there, and by RETR because the original sends nothing and
 reports success. APPE always adds at the end.
 .IP \(bu 2
-An upload that gets no data connection leaves the file as it was. The original
-empties it.
+An upload that gets no data connection, or that is stopped before any data has
+come, leaves the file as it was. The original empties it.
 .IP \(bu 2
-Every command gets a reply. The original leaves unknown ones, and wrong values of
-some others, without one.
+Every command gets a reply. The original leaves some without one, such as an unknown
+command after a TYPE without a value.
+.IP \(bu 2
+CWD without a name goes to the home of the account. The original goes to /.
 .IP \(bu 2
 ABOR and STAT work in a transfer whether a client marks them as urgent or not.
 .PP
@@ -295,7 +306,8 @@ ACCT, SMNT, REIN, and the mail commands are answered so too.
 .PP
 A command can have 4096 bytes. All its patterns together can have 4096 alternatives
 in braces and directories on their way. They can name all files of the first
-directory that they look into, and 20000 more.
+directory that they look into, and 20000 more, and can look at a million names in the
+other directories.
 .SH SEE ALSO
 .BR ftp (1),
 .BR inetd (8),
