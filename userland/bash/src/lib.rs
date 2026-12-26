@@ -23,6 +23,7 @@ Long options, which come before the others:
   --noprofile    Do not read the startup files of a login shell
   --norc         Do not read ~/.bashrc
   --posix        Follow POSIX where bash differs from it
+  --pretty-print  Print the commands in a regular layout, and run nothing
   --rcfile F     Read F in place of ~/.bashrc
   --restricted   Refuse to leave the directory and its commands, like -r
   --verbose      Show the input as it is read, like -v

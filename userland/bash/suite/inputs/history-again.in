@@ -6,3 +6,7 @@ fc -s new=old 999
 fc -s 2
 fc -s -1
 fc -l 999
+fc -s 'fc -l'
+set +o history
+set -H
+echo !! a!b

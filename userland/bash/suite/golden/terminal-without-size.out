@@ -1,0 +1,18 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 0x0 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 0x0 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 0x0 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 5 16 visible true
+1|$ echo $LINES $COLUMNS
+2|24 80
+3|$ echo /dev/std
+4|stderr  stdin   stdout
+5|$ echo /dev/std
+after 0x0 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 7 1 visible true
+1|$ echo $LINES $COLUMNS
+2|24 80
+3|$ echo /dev/std
+4|stderr  stdin   stdout
+5|$ exit
+6|exit

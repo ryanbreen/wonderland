@@ -2,3 +2,6 @@
 {prog}: line 1: wait: `abc': not a pid or valid job spec
 {prog}: line 1: fg: no job control
 {prog}: line 1: bg: no job control
+{prog}: line 2: kill: %1: no such job
+{prog}: line 2: kill: %1: no such job
+{prog}: line 3: jobs: %(sl: no such job

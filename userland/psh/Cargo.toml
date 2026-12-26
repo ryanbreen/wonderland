@@ -7,8 +7,6 @@ publish.workspace = true
 
 [dependencies]
 bu-shell = { path = "../crates/bu-shell" }
-
-[dev-dependencies]
 bu-sys = { path = "../crates/bu-sys" }
 
 [lints]

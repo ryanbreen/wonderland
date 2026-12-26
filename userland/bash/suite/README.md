@@ -32,8 +32,19 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `RANDOM` gives other numbers after a seed. The sequence is not documented.
 - An associative array lists its subscripts in the order in which they came. In the
   reference the order has no meaning.
-- `declare -f` shows a command substitution as it was written. The reference writes it
-  again in its own layout.
+- `declare -f` and `--pretty-print` show a command substitution as it was written. The
+  reference writes it again in its own layout.
+- What they write means the same as the original commands. The reference writes `1<> file` as
+  `<> file`, which opens it as the standard input. After the here-document of a command
+  with `&` it puts a semicolon or the `&` on a line of its own, which is an error when
+  the text is read again. With `--pretty-print` it leaves out the first semicolon after a
+  here-document that other commands follow, as in
+  `while read -r x <<E && [ "$x" ]; do echo "$x"; break; done`, where `echo "$x" break`
+  then loops forever. The test `printed` prints every script of this suite, prints that
+  again, and runs both.
+- The trap for EXIT also runs when the shell cannot read its commands, with and without
+  `--pretty-print`. The reference leaves it out.
+- `--pretty-print` that cannot write its output says so and gives 1. The reference gives 0.
 - `set +B` counts from the next line, since a line is read before it runs.
 - Several coprocesses can run at once without a warning. The variables and the unread
   output of one stay until `wait` or the next coprocess.
@@ -74,6 +85,10 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - `compgen -A binding` lists the commands that this editor has, and `compgen -A signal` the
   names that the C library gives to the real-time signals.
 - `compgen -A hostname` also completes `user@name`.
+- Mail that comes in the same second as the last look at the file is announced. The
+  reference compares whole seconds, and says nothing.
+- `shell-expand-line`, which is Alt with Ctrl-E, keeps the quotes that a word needs, so that the
+  line still means the same. The reference takes them out, and makes `rm a b` of `rm "a b"`.
 - A process that `disown` took off the list keeps its status for `wait`. The case
   `disown-status` shows it.
 - `jobs -x` finds the jobs of the shell inside `$( )`, and without job control it gives the
@@ -107,6 +122,26 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   makes an array that can be read. In the reference it stays a reference too, and using it
   is an error. `-u`, `-i`, `-r`, and `-x` with a list there are for the array, and in the
   reference for the reference.
+- At the compatibility levels up to 51, a subscript in an arithmetic expression expands once, as
+  at 52. The reference expands it twice, so that a command in the text of a variable runs. The
+  numbers of `RANDOM` stay as they are at 50 and below, and extended patterns inside `$( )`
+  need `extglob` at every level.
+- At 44 and below, a subshell that `break` ends in a loop runs its action for EXIT. The
+  reference skips it.
+- The message for a `$(` that starts between two single quotes in `"${u:-word}"` and has no end
+  there has another line number. A `$"text"` between two such quotes is the text, which the
+  reference drops.
+- An operation on nothing leaves its pattern, text, or numbers alone where the reference does,
+  as the case `expansions-skipped` shows. For `#` and `%` on one element without text, that
+  depends on the place, and in a few the two differ: in `"${w#${a[@]#pattern}}"`, in the
+  unquoted `${a[*]#pattern}` with an empty `IFS`, and in an expression for a variable with
+  text that is written `v[@]` the reference expands the pattern and this one does not, and
+  in `$((b[${a[@]#pattern}]))` it is the other way round.
+- `<(` inside a string is text, also in a string inside an expansion, as in `"${u:-"<("}"`,
+  where the reference looks for its end. It also fails at a quote or bracket that `$'...'`
+  makes inside such an expansion, as in `"${m[$'x]y']}"` and `"$(echo ${u:-$'a\'b'})"`. In
+  POSIX mode, `"${u:-${v/b/'}'}}"` and `"$(echo ${u:-${m['{id}']#"b"}})"` work, which are
+  errors there.
 - `umask` accepts `u=g` and `u+s`, and `kill -SIGTERM` works with `--posix`.
 - In `{a..C}`, the backslash between the letters of the two cases stands for itself, and in
   `{$,x}i` the `$` does. The reference drops the one, and expands `$i` for the other.
@@ -133,8 +168,10 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   `x=out f` with `local -a x` it gets the text `x=out`.
 - In a function, `local -a x` of a read-only variable with a text keeps the text as the first
   element. The reference empties it without a word.
-- `! prog &` ends with the opposite of the status of `prog`, as POSIX says. The reference drops
-  the `!`.
+- `! prog &` ends with the opposite of the status of `prog`, as POSIX says, so that a `$( )`
+  around it lasts until then. The reference drops the `!`.
+- In `x=1 y=$(set) prog`, the `set` lists `x=1`. The reference leaves it out, though `$x` has
+  the value there.
 - The action for EXIT that a loop in the background sets runs at its end.
 - `declare -g x=2` in `x=1 f` is for the global `x` also when that is an array. The reference
   then changes the one of the call.
@@ -175,6 +212,9 @@ At a terminal:
   changed text into another entry. After `history -d` of old entries, it can also leave new
   commands out of the file.
 - In vi mode, a change whose motion fails does nothing. The reference erases a part.
+- In vi mode, Ctrl-W always erases the word before the cursor. The reference erases only the
+  blanks before a word when the cursor is at its start, and nothing after `cw` with a new word.
+- The keys `=`, `*`, and `\` of vi mode also complete after a variable, as in `$HOME/a`.
 - The mark of `C-x C-x` moves with the text that is typed before it.
 - A trap that prints during `read -e` prints below the line, which is then drawn again. A
   notice of `set -b` also draws the prompt again.
@@ -186,7 +226,9 @@ At a terminal:
 - The first word after `$(`, a backtick, or `(`, and after a word such as `if` or `!`, is a
   command, whose own specification counts.
 - A completion function that prints does so on a line of its own, below what was typed.
-- With `-o filenames`, a `$` in a name is always quoted.
+- With `-o filenames`, a `$` in a name is always quoted. So it is after a variable, as in
+  `$dir/`, as long as `complete_fullquote` is on. The reference then leaves the `$` alone at
+  either setting, and the line names another file.
 - When `menu-complete` comes back to what was typed, the quote after the cursor that a match
   took is there again. The reference leaves it out.
 - A pattern inside a quote lists nothing. A quote that ended before the cursor stays when TAB

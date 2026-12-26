@@ -1,0 +1,103 @@
+
+f () 
+{ 
+    echo x;
+    if a; then
+        b;
+    else
+        if c; then
+            d;
+        fi;
+    fi
+}
+
+echo a; echo "b  c" > file 2>&1; g () 
+{ 
+    ( ls )
+}
+for i in 1 2;
+do
+    echo $i | cat;
+done
+while read x; do
+    case $x in 
+        a | b)
+            echo $x
+        ;;
+        *)
+
+        ;;
+    esac;
+done < file &
+
+cat <<A
+one $x
+A
+ cat <<-'B' |
+two
+B
+  sort
+[[ $a == b* && -e f ]] || ((x+1>2)); x=1 y=(a b) cmd <<< "$z" 0<> f
+exit 3
+echo after
+
+0
+0
+echo a
+
+1
+echo a
+
+b
+c
+127
+exec {fd}<> file {a}> x
+cat <<A &
+a
+A
+  cat <<B
+b
+B
+
+( cat <<A &
+a
+A
+  )
+f () 
+{ 
+    cat <<A &
+a
+A
+ 
+}
+case x in 
+    x)
+        cat <<A &
+a
+A
+ 
+    ;;
+esac
+if a & then
+    b;
+fi
+cat <<A &
+a
+A
+ 
+
+0
+2
+echo a
+
+trap 0
+0
+echo a
+
+wrong: line 4: syntax error near unexpected token `fi'
+wrong: line 4: `fi'
+trap 2
+2
+echo a
+
+0

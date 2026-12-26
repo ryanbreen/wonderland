@@ -276,6 +276,11 @@ impl Shell {
             if let Some(own) = self.take_layer(at) {
                 self.merge(name, own)?;
             }
+            if self.acts_as(44) && self.lenient() && !self.frames.is_empty() {
+                // Up to bash 4.4, those of all callers get it too.
+                let variable = self.variable(name);
+                (variable.given, variable.lasts) = (true, true);
+            }
         }
         Ok(true)
     }
@@ -475,7 +480,10 @@ impl Shell {
                 options::turn_posix(self, on);
             }
         }
-        let watched = matches!(&name[..], b"HISTSIZE" | b"HISTFILESIZE" | b"GLOBIGNORE");
+        let watched = matches!(
+            &name[..],
+            b"HISTSIZE" | b"HISTFILESIZE" | b"GLOBIGNORE" | b"BASH_COMPAT"
+        );
         let own = watched.then(|| name.clone());
         match variable {
             Some(variable) => drop(self.variables.insert(name, variable)),

@@ -10,7 +10,7 @@ command "$BASH" -c "$int" | cat & wait $!; echo $?
 true && "$BASH" -c "$int" & wait $!; echo $?
 # So it is where the list has a trap for it.
 trap 'echo own' INT; { trap; } & wait; trap & wait; ( (trap) ); (x=$(trap); echo "$x")
-TIMEFORMAT=timed; time : & jobs; wait; time : | : & wait $!; echo $?
+TIMEFORMAT=timed; time sleep .2 & jobs; wait; time : | : & wait $!; echo $?
 exec {first}< /dev/null; echo $first
 # A job that `jobs` told of is still there for one `wait`, and `( )` has no jobs.
 (exit 6) & sleep .3; jobs; wait %1; echo $?; wait %1; echo $?

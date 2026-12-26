@@ -18,3 +18,13 @@ true; { true; false; } | true
 set -o pipefail
 true; { true; false; } | true
 true; true | (exit 3) | true
+# The lines in the action go on from that of the command, and each call has that line.
+log() { echo "$1 ${BASH_LINENO[*]}"; }
+failed() {
+    log "a $LINENO"
+    { (log b); }
+}
+trap 'failed
+log c; echo "$LINENO"
+nosuch' ERR
+false

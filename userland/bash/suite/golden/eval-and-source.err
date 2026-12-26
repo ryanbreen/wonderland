@@ -10,3 +10,5 @@ eval: usage: eval [arg ...]
 source: usage: source filename [arguments]
 ./bad: line 2: syntax error: unexpected end of file
 {prog}: line 13: .: /: is a directory
+name: /usr/share/bashdb/bashdb-main.inc: No such file or directory
+name: warning: cannot start debugger; debugging mode disabled

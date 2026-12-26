@@ -151,6 +151,7 @@ fn long_options(
                 startup.rc = Some(words.remove(1));
             }
             b"posix" => options::set_posix(shell, true),
+            b"pretty-print" => startup.pretty = true,
             b"restricted" => shell.toggles.set(Toggle::Restricted, true),
             b"verbose" => shell.set_option(Opt::Verbose as usize, true),
             _ if double && !name.is_empty() => {
@@ -275,6 +276,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     };
     let mut input = input;
     input.lone_ends = shell.bash && label.is_empty();
+    input.own = true;
     shell.parameters = words;
     // `-O extdebug` came before they were there.
     shell.first_arguments.take();
@@ -317,6 +319,14 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     }
     if shell.bash && shell.option(Opt::History) {
         shell.load_history();
+    }
+    let pretty = startup.pretty && !has(b'c');
+    if pretty && shell.interactive {
+        let name = shell.short_name().to_vec();
+        let text = b": warning: pretty-printing mode ignored in interactive shells\n";
+        shell.error_text(&[&name[..], text].concat());
+    } else if pretty && ready.is_continue() {
+        return shell.pretty_print(&mut input);
     }
     if ready.is_continue() {
         read_commands(shell, input, label);
@@ -378,6 +388,7 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
             let word = if login { "logout" } else { "exit" };
             shell.error_text(format!("Use \"{word}\" to leave the shell.\n").as_bytes());
             input = Input::stdin(input.line + 1);
+            input.own = true;
             continue;
         }
         if shell.bash {
@@ -385,6 +396,7 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
         }
         if !shell.may_leave() {
             input = Input::stdin(input.line + 1);
+            input.own = true;
             continue;
         }
         if !shell.bash {

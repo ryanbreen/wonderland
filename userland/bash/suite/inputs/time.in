@@ -1,4 +1,5 @@
 TIMEFORMAT=%0R; time :; TIMEFORMAT='x%%y'; time sleep 0.01 | cat; echo $?; TIMEFORMAT=; time :; ! time false; echo $?; TIMEFORMAT='%0lU'; time :
+TIMEFORMAT=x; time -- true; echo $?; time -p -- true 2> /dev/null; echo $?
 # Nothing after it is the shell itself in POSIX mode.
 set -o posix; TIMEFORMAT='%0lU'; time; echo $?; { ! time; } 2>&1 | cat; unset TIMEFORMAT; { time
 } 2>&1 | { read -r a b; echo $a ${b//[0-9]/N}; read -r a b; echo $a ${b//[0-9]/N}; read -r; echo $?; }

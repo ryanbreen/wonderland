@@ -1,4 +1,4 @@
-{prog}: zecho: command not found
+{prog}: zecho: not found
 {prog}: fc: no command found
 {prog}: fc: no command found
 exit

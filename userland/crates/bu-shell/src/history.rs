@@ -51,6 +51,9 @@ pub struct Past {
     reading: Lines,
     /// Whether that command is the last one in the list.
     recorded: bool,
+    /// Whether `fc -s` runs the line again. A list that this one writes has
+    /// its own entry as well.
+    again: bool,
 }
 
 fn path(name: &[u8]) -> PathBuf {
@@ -507,7 +510,8 @@ impl Shell {
     /// Expand the events in a line of input. Without a result there is
     /// nothing to run: the message is written, or the line is only to see.
     pub fn expand_events(&mut self, starts: bool, line: Bytes) -> Result<Bytes, Bytes> {
-        if !self.option(Opt::HistExpand) {
+        // Without a history there are no events.
+        if !self.option(Opt::HistExpand) || !self.option(Opt::History) {
             return Ok(line);
         }
         let mut rules = self.event_rules();
@@ -827,7 +831,8 @@ pub fn fc(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         Ok(FAILURE.into())
     };
     let all = shell.past.list.len();
-    let mut count = all - usize::from(shell.past.recorded).min(all);
+    let own = shell.past.recorded && !shell.past.again;
+    let mut count = all - usize::from(own).min(all);
     if request.again && !request.list {
         return again(shell, operands, count);
     }
@@ -930,7 +935,10 @@ fn again(shell: &mut Shell, operands: &[Bytes], count: usize) -> Flow<i32> {
     }
     shell.forget_line();
     text.push(b'\n');
-    run_again(shell, text)
+    let outer = std::mem::replace(&mut shell.past.again, true);
+    let result = run_again(shell, text);
+    shell.past.again = outer;
+    result
 }
 
 /// Run commands that go in the history in place of this one.

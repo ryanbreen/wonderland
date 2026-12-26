@@ -11,3 +11,4 @@ echo 'echo cwd' > only; . only; PATH=/nope; shopt -u sourcepath; . ./only
 source -x; echo $?
 echo 'if' > bad; . ./bad; echo $?
 . /; echo $?
+echo 'echo "${BASH_ARGV[*]}|${BASH_ARGC[*]}"' > lib; "$BASH" -O extdebug -c '. ./lib; f() { . ./lib x y; }; f z' name a b
