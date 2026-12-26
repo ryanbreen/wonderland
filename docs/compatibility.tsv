@@ -172,7 +172,7 @@ funzip	UnZip	6.0	unzip 6.0-29+deb13u1	26	https://infozip.sourceforge.net/UnZip.h
 fuser	psmisc	23.7	psmisc 23.7-2	9	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
 gawk	GNU Awk; GNU Awk	5.2.1; 5.4.2	gawk 1:5.2.1-2+b2; unknown (Homebrew)	221; 1	https://ftp.gnu.org/gnu/gawk/; https://ftp.gnu.org/gnu/gawk/	unknown	0	none	5.2.1	gawk 1:5.2.1-2+b2	other
 getconf	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	8	https://ftp.gnu.org/gnu/glibc/	unknown	0	freebsd 1 (FreeBSD 15.2); macos 2 (unknown)	2.41	libc-bin 2.41-12+deb13u6	same
-getent	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	8	https://ftp.gnu.org/gnu/glibc/	unknown	0	freebsd 1 (unknown)	2.41	libc-bin 2.41-12+deb13u6	same
+getent	GNU C Library	2.41	libc-bin 2.41-12+deb13u6	12	https://ftp.gnu.org/gnu/glibc/	unknown	0	freebsd 1 (unknown)	2.41	libc-bin 2.41-12+deb13u6	same
 getfacl	acl	2.3.2	acl 2.3.2-2+b1	28	https://download.savannah.nongnu.org/releases/acl/	unknown	0	freebsd 1 (unknown); macos 1 (unknown)	2.3.2	acl 2.3.2-2+b1	same
 getfattr	attr	2.5.2	attr 1:2.5.2-3	4	https://download.savannah.nongnu.org/releases/attr/	unknown	0	none	2.5.2	attr 1:2.5.2-3	same
 getino	util-linux	2.42.4	util-linux-extra 2.42.4-1	16	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package

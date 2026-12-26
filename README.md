@@ -325,7 +325,7 @@ either, it isn't here.
 | [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md), [`passwd`](docs/commands/passwd.md) | PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](#a-static-linux-binary). |
 | [`adduser`](docs/commands/adduser.md), [`deluser`](docs/commands/deluser.md) | The settings in `/etc/adduser.conf` and `/etc/deluser.conf`, and the backups of `deluser`. |
 | [`last`](docs/commands/last.md), [`lslogins`](docs/commands/lslogins.md) | The newer login databases of Debian 13, `wtmpdb` and `lastlog2`. |
-| [`getent`](docs/commands/getent.md) | The rules of `/etc/nsswitch.conf`, so accounts on a directory server are not found. The databases `aliases` and `netgroup`. |
+| [`getent`](docs/commands/getent.md) | Accounts on a directory server. Of the sources in `/etc/nsswitch.conf` it asks `files`, `dns`, and `compat`, and passes over the others. |
 | **Disks and file systems** | |
 | [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, quotas, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
 | [`tune2fs`](docs/commands/tune2fs.md) | Adding or removing features and journals, and changing a mounted disk. |
@@ -575,12 +575,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,606 cases. bcapture records the 13,540 marked
+The suites' manifests hold 14,610 cases. bcapture records the 13,544 marked
 `"source":"gnu"`, and the 1,066 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,071 rows, for 581 commands: 13,939 name a pinned reference
+ORACLE files hold 14,075 rows, for 581 commands: 13,943 name a pinned reference
 program (452 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 572 of 14,606
+no reference (`none`): Breenix-only cases with no reference golden. 572 of 14,610
 cases have no ORACLE row (572 of the 1,066 marked `manual`).
 <!-- goldens: end -->
 
