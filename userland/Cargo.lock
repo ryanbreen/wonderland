@@ -5348,6 +5348,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nginx"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-crypt",
+ "bu-diag",
+ "bu-flate",
+ "bu-hash",
+ "bu-http",
+ "bu-pcre",
+ "bu-sys",
+ "bu-time",
+ "libbreenix",
+]
+
+[[package]]
 name = "nice"
 version = "0.1.5"
 dependencies = [

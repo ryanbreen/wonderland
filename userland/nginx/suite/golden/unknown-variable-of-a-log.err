@@ -1,0 +1,2 @@
+{prog}: [emerg] unknown log format "main" in ./unknown-variable-of-a-log:7
+{prog}: configuration file ./unknown-variable-of-a-log test failed

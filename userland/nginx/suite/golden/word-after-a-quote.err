@@ -1,0 +1,2 @@
+{prog}: [emerg] unexpected "b" in ./word-after-a-quote:4
+{prog}: configuration file ./word-after-a-quote test failed

@@ -1,0 +1,2 @@
+{prog}: [emerg] "expires" directive invalid value in ./bad-time:7
+{prog}: configuration file ./bad-time test failed

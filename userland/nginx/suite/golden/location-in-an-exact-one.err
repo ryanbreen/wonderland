@@ -1,0 +1,2 @@
+{prog}: [emerg] location "/a/b" cannot be inside the exact location "/a" in ./location-in-an-exact-one:7
+{prog}: configuration file ./location-in-an-exact-one test failed

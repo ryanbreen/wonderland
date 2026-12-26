@@ -1,0 +1,2 @@
+{prog}: [emerg] unknown directive "foo" in ./bad.part:3
+{prog}: configuration file ./error-in-an-included-file test failed

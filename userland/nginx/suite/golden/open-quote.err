@@ -1,0 +1,2 @@
+{prog}: [emerg] unexpected end of file, expecting ";" or "}" in ./open-quote:6
+{prog}: configuration file ./open-quote test failed

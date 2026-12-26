@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid value "yes" in "gzip" directive, it must be "on" or "off" in ./not-a-flag:7
+{prog}: configuration file ./not-a-flag test failed

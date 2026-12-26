@@ -1,0 +1,2 @@
+{prog}: [emerg] unexpected "<" in condition in ./bad-condition:7
+{prog}: configuration file ./bad-condition test failed

@@ -1,0 +1,511 @@
+//! The addresses of listen, and the sockets that wait there.
+use crate::{
+    log::cause,
+    names::ServerNames,
+    units,
+};
+use bu_sys::socket::{self, Kind, Setting};
+use std::{
+    cell::RefCell,
+    ffi::OsStr,
+    fmt, fs, io,
+    net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs},
+    os::{
+        fd::{AsFd, BorrowedFd, OwnedFd},
+        unix::{
+            ffi::OsStrExt,
+            fs::{FileTypeExt, PermissionsExt},
+            net::{UnixListener, UnixStream},
+        },
+    },
+    path::PathBuf,
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Address {
+    Net(SocketAddr),
+    Local(PathBuf),
+}
+impl fmt::Display for Address {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Net(address) => address.fmt(f),
+            Self::Local(path) => write!(f, "unix:{}", path.display()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Options {
+    pub backlog: Option<i32>,
+    pub receive: Option<i32>,
+    pub send: Option<i32>,
+    pub reuse_port: bool,
+    pub only_six: Option<bool>,
+    /// Off, or on with the idle time, the interval, and the count, zero for the system's own.
+    pub keep_alive: Option<Option<[i32; 3]>>,
+    pub deferred: bool,
+    pub fast_open: Option<i32>,
+    /// Whether the address gets a socket of its own beside the one for all addresses.
+    pub own: bool,
+}
+
+/// One listen directive.
+pub struct Listen {
+    pub addresses: Vec<Address>,
+    pub options: Options,
+    pub is_default: bool,
+}
+
+/// The servers at one address, the first of which is the one for names that nobody has.
+pub struct Site {
+    pub address: Address,
+    pub options: Options,
+    pub servers: Vec<usize>,
+    pub default: Option<usize>,
+    pub names: ServerNames<usize>,
+}
+impl Site {
+    pub fn default_server(&self) -> usize {
+        self.default.unwrap_or(self.servers[0])
+    }
+}
+
+pub enum Socket {
+    Net(TcpListener),
+    Local(UnixListener),
+}
+impl Socket {
+    pub fn fd(&self) -> BorrowedFd<'_> {
+        match self {
+            Self::Net(socket) => socket.as_fd(),
+            Self::Local(socket) => socket.as_fd(),
+        }
+    }
+    fn copy(&self) -> io::Result<Self> {
+        Ok(match self {
+            Self::Net(socket) => Self::Net(socket.try_clone()?),
+            Self::Local(socket) => Self::Local(socket.try_clone()?),
+        })
+    }
+}
+
+/// A connection, of either kind.
+pub enum Stream {
+    Net(TcpStream),
+    Local(UnixStream),
+}
+impl Stream {
+    pub fn fd(&self) -> BorrowedFd<'_> {
+        match self {
+            Self::Net(stream) => stream.as_fd(),
+            Self::Local(stream) => stream.as_fd(),
+        }
+    }
+    pub fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Net(stream) => io::Read::read(stream, bytes),
+            Self::Local(stream) => io::Read::read(stream, bytes),
+        }
+    }
+    pub fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Net(stream) => io::Write::write(stream, bytes),
+            Self::Local(stream) => io::Write::write(stream, bytes),
+        }
+    }
+    /// Say that nothing more comes, while the other end may still send.
+    pub fn end(&self) {
+        let _ = match self {
+            Self::Net(stream) => stream.shutdown(std::net::Shutdown::Write),
+            Self::Local(stream) => stream.shutdown(std::net::Shutdown::Write),
+        };
+    }
+}
+
+/// A socket, or one for each worker, and the sites that share it.
+pub struct Listener {
+    pub sockets: RefCell<Vec<Socket>>,
+    /// The one that is bound comes first.
+    pub sites: Vec<Site>,
+}
+impl Listener {
+    pub fn address(&self) -> &Address {
+        &self.sites[0].address
+    }
+    /// Do something with the socket of a worker.
+    pub fn with<T>(&self, worker: usize, act: impl FnOnce(&Socket) -> io::Result<T>) -> io::Result<T> {
+        let sockets = self.sockets.borrow();
+        match sockets.get(worker % sockets.len().max(1)) {
+            Some(socket) => act(socket),
+            None => Err(io::ErrorKind::NotConnected.into()),
+        }
+    }
+    /// Whether the workers wait at one socket.
+    pub fn is_shared(&self) -> bool {
+        self.sockets.borrow().len() == 1
+    }
+    /// Stop waiting there, as far as this process is concerned.
+    pub fn close(&self) {
+        self.sockets.borrow_mut().clear();
+    }
+    /// Take a connection. It does not wait for anything.
+    pub fn accept(&self, worker: usize) -> io::Result<(Stream, Option<SocketAddr>)> {
+        self.with(worker, |socket| match socket {
+            Socket::Net(socket) => {
+                let (stream, peer) = socket.accept()?;
+                stream.set_nonblocking(true)?;
+                Ok((Stream::Net(stream), Some(peer)))
+            }
+            Socket::Local(socket) => {
+                let (stream, _) = socket.accept()?;
+                stream.set_nonblocking(true)?;
+                Ok((Stream::Local(stream), None))
+            }
+        })
+    }
+    /// The site of a connection to LOCAL.
+    pub fn site(&self, local: impl FnOnce() -> Option<IpAddr>) -> usize {
+        if self.sites.len() == 1 {
+            return 0;
+        }
+        let local = local();
+        let is_there = |site: &Site| match site.address {
+            Address::Net(address) => Some(address.ip()) == local,
+            Address::Local(_) => false,
+        };
+        self.sites.iter().position(is_there).unwrap_or(0)
+    }
+}
+
+/// Read ADDRESS, ADDRESS:PORT, PORT, or unix:PATH.
+fn addresses(word: &[u8]) -> Result<Vec<Address>, String> {
+    let shown = String::from_utf8_lossy(word);
+    let fail = |what: &str| Err(format!("{what} in \"{shown}\" of the \"listen\" directive"));
+    if let Some(path) = word.strip_prefix(b"unix:") {
+        if path.is_empty() {
+            return fail("no path in the unix domain socket");
+        }
+        if path.len() > 107 {
+            return fail("too long path in the unix domain socket");
+        }
+        return Ok(vec![Address::Local(PathBuf::from(OsStr::from_bytes(path)))]);
+    }
+    let Ok(text) = std::str::from_utf8(word) else {
+        return fail("invalid host");
+    };
+    let port = |text: &str| units::number(text.as_bytes()).filter(|port| (1..=65535).contains(port));
+    let (host, port) = if let Some(rest) = text.strip_prefix('[') {
+        let Some((host, rest)) = rest.split_once(']') else {
+            return fail("invalid host");
+        };
+        let Ok(host) = host.parse() else {
+            return fail("invalid IPv6 address");
+        };
+        let number = match rest.strip_prefix(':') {
+            None if rest.is_empty() => Some(80),
+            None => None,
+            Some(text) => port(text),
+        };
+        let Some(number) = number else {
+            return fail("invalid port");
+        };
+        return Ok(vec![Address::Net((IpAddr::V6(host), number as u16).into())]);
+    } else if let Some((host, number)) = text.split_once(':') {
+        let Some(number) = port(number) else {
+            return fail("invalid port");
+        };
+        (host, number)
+    } else if text.bytes().all(|byte| byte.is_ascii_digit()) {
+        let Some(number) = port(text) else {
+            return fail("invalid port");
+        };
+        ("*", number)
+    } else {
+        (text, 80)
+    };
+    let port = port as u16;
+    match host {
+        "" => fail("no host"),
+        "*" => Ok(vec![Address::Net((Ipv4Addr::UNSPECIFIED, port).into())]),
+        host => match (host, port).to_socket_addrs() {
+            Ok(found) => {
+                let mut list: Vec<Address> = Vec::new();
+                for address in found.map(Address::Net) {
+                    if !list.contains(&address) {
+                        list.push(address);
+                    }
+                }
+                Ok(list)
+            }
+            Err(_) => fail("host not found"),
+        },
+    }
+}
+
+/// The words of listen, without its name.
+pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
+    let mut listen = Listen {
+        addresses: addresses(&words[0])?,
+        options: Options::default(),
+        is_default: false,
+    };
+    let options = &mut listen.options;
+    for word in &words[1..] {
+        let text = String::from_utf8_lossy(word);
+        let (name, value) = match text.split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (&*text, None),
+        };
+        let number = || {
+            let number = value.and_then(|value| units::size(value.as_bytes()));
+            number.and_then(|number| i32::try_from(number).ok())
+        };
+        match (name, value) {
+            ("default_server" | "default", None) => {
+                listen.is_default = true;
+                continue;
+            }
+            ("bind", None) => (),
+            // Only Linux has a call for either.
+            ("deferred", None) | ("fastopen", Some(_)) if !cfg!(target_os = "linux") => {
+                return Err(format!(
+                    "the \"{name}\" parameter of the \"listen\" directive is not supported on this platform"
+                ));
+            }
+            ("deferred", None) => options.deferred = true,
+            ("reuseport", None) => options.reuse_port = true,
+            ("backlog", Some(_)) => {
+                let number = value.and_then(|value| value.parse().ok());
+                let is_whole = |number: &i32| *number > 0 || *number == -1;
+                let number = number.filter(is_whole);
+                options.backlog = Some(number.ok_or(format!("invalid backlog \"{text}\""))?);
+            }
+            ("rcvbuf", Some(_)) => {
+                options.receive = Some(number().ok_or(format!("invalid rcvbuf \"{text}\""))?);
+            }
+            ("sndbuf", Some(_)) => {
+                options.send = Some(number().ok_or(format!("invalid sndbuf \"{text}\""))?);
+            }
+            ("fastopen", Some(_)) => {
+                options.fast_open = Some(number().ok_or(format!("invalid fastopen \"{text}\""))?);
+            }
+            ("ipv6only", Some(value)) => {
+                options.only_six = Some(match value {
+                    "on" => true,
+                    "off" => false,
+                    _ => return Err(format!("invalid parameter \"{text}\"")),
+                });
+            }
+            ("so_keepalive", Some(value)) => {
+                options.keep_alive = Some(match value {
+                    "on" => Some([0; 3]),
+                    "off" => None,
+                    _ => Some(keep_alive(value).ok_or(format!(
+                        "invalid so_keepalive value: \"{value}\""
+                    ))?),
+                });
+            }
+            ("ssl" | "http2" | "quic" | "proxy_protocol" | "setfib" | "accept_filter"
+            | "multipath", _) => {
+                return Err(format!(
+                    "the \"{name}\" parameter of the \"listen\" directive is not supported"
+                ));
+            }
+            _ => return Err(format!("invalid parameter \"{text}\"")),
+        }
+        options.own = true;
+    }
+    Ok(listen)
+}
+/// IDLE:INTERVAL:COUNT, any of which can be missing.
+fn keep_alive(value: &str) -> Option<[i32; 3]> {
+    let mut parts = value.split(':');
+    let mut result = [0; 3];
+    for (place, slot) in result.iter_mut().enumerate() {
+        match parts.next()? {
+            "" => (),
+            part if place == 2 => *slot = part.parse().ok().filter(|count| *count > 0)?,
+            part => *slot = i32::try_from(units::seconds(part.as_bytes())?).ok()?,
+        }
+    }
+    (parts.next().is_none() && result != [0; 3]).then_some(result)
+}
+
+/// Put the sites that one socket serves together, and check that the options agree.
+pub fn gather(sites: Vec<Site>) -> Vec<Listener> {
+    let mut listeners: Vec<Listener> = Vec::new();
+    let (wide, narrow): (Vec<Site>, Vec<Site>) = sites.into_iter().partition(|site| {
+        matches!(site.address, Address::Net(address) if address.ip().is_unspecified())
+    });
+    for site in wide {
+        listeners.push(Listener {
+            sockets: RefCell::default(),
+            sites: vec![site],
+        });
+    }
+    for site in narrow {
+        let shared = listeners.iter_mut().find(|listener| {
+            match (listener.address(), &site.address) {
+                (Address::Net(wide), Address::Net(address)) => {
+                    !site.options.own
+                        && wide.ip().is_unspecified()
+                        && wide.port() == address.port()
+                        && wide.is_ipv4() == address.is_ipv4()
+                }
+                _ => false,
+            }
+        });
+        match shared {
+            Some(listener) => listener.sites.push(site),
+            None => listeners.push(Listener {
+                sockets: RefCell::default(),
+                sites: vec![site],
+            }),
+        }
+    }
+    listeners
+}
+
+/// Make the sockets that no listener of before has. A test only shows that it could.
+pub fn open(
+    listeners: &[Listener],
+    before: &[Listener],
+    workers: usize,
+    is_test: bool,
+    tell: &dyn Fn(crate::conf::Level, &str),
+) -> Result<(), String> {
+    use crate::conf::Level;
+    let old = |listener: &Listener| before.iter().find(|old| old.address() == listener.address());
+    // Each worker has a socket, unless there is one already that shares its address with none.
+    let wanted = |listener: &Listener| {
+        let is_split = |listener: &Listener| listener.sites[0].options.reuse_port;
+        let is_net = matches!(listener.address(), Address::Net(_));
+        match is_split(listener) && is_net && old(listener).is_none_or(is_split) {
+            true => workers.max(1),
+            false => 1,
+        }
+    };
+    for listener in listeners {
+        let sockets = old(listener).map(|old| old.sockets.borrow());
+        for socket in sockets.iter().flat_map(|sockets| sockets.iter()).take(wanted(listener)) {
+            let copy = socket.copy().map_err(|error| error.to_string())?;
+            listener.sockets.borrow_mut().push(copy);
+        }
+    }
+    for _ in 0..5 {
+        let mut again = false;
+        for listener in listeners {
+            let mut sockets = listener.sockets.borrow_mut();
+            while sockets.len() < wanted(listener) {
+                let address = listener.address();
+                match bind(address, &listener.sites[0].options) {
+                    Ok(socket) => sockets.push(socket),
+                    Err((call, error)) => {
+                        let is_taken = error.kind() == io::ErrorKind::AddrInUse;
+                        if is_taken && is_test {
+                            break;
+                        }
+                        let text = format!("{call} {address} failed ({})", cause(&error));
+                        if !is_taken {
+                            return Err(text);
+                        }
+                        tell(Level::Emerg, &text);
+                        again = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if !again {
+            return Ok(());
+        }
+        tell(Level::Notice, "try again to bind() after 500ms");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    Err("still could not bind()".into())
+}
+
+fn bind(address: &Address, options: &Options) -> Result<Socket, (&'static str, io::Error)> {
+    let backlog = options.backlog.unwrap_or(match cfg!(target_os = "linux") {
+        true => 511,
+        false => -1,
+    });
+    match address {
+        Address::Local(path) => {
+            let socket = UnixListener::bind(path).map_err(|error| ("bind() to", error))?;
+            // Whoever can reach the folder may connect.
+            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o666));
+            let ready = || {
+                socket::set_listening(socket.as_fd(), backlog)?;
+                socket.set_nonblocking(true)
+            };
+            ready().map_err(|error| ("listen() to", error))?;
+            Ok(Socket::Local(socket))
+        }
+        Address::Net(address) => {
+            let fd = socket::create(*address, Kind::Stream).map_err(|error| ("socket()", error))?;
+            prepare(&fd, *address, options).map_err(|error| ("setsockopt()", error))?;
+            socket::set_local(fd.as_fd(), *address).map_err(|error| ("bind() to", error))?;
+            socket::set_listening(fd.as_fd(), backlog).map_err(|error| ("listen() to", error))?;
+            let socket = TcpListener::from(fd);
+            socket
+                .set_nonblocking(true)
+                .map_err(|error| ("ioctl()", error))?;
+            Ok(Socket::Net(socket))
+        }
+    }
+}
+/// TCP_DEFER_ACCEPT of tcp(7).
+const DEFER: (i32, i32) = (6, 9);
+fn prepare(fd: &OwnedFd, address: SocketAddr, options: &Options) -> io::Result<()> {
+    let set = |setting, value| socket::set(fd.as_fd(), setting, value);
+    set(Setting::ReuseAddress, 1)?;
+    if options.reuse_port {
+        set(Setting::ReusePort, 1)?;
+    }
+    if address.is_ipv6() {
+        set(Setting::OnlySix, i32::from(options.only_six != Some(false)))?;
+    }
+    if let Some(size) = options.receive {
+        set(Setting::ReceiveBuffer, size)?;
+    }
+    if let Some(size) = options.send {
+        set(Setting::SendBuffer, size)?;
+    }
+    if let Some(way) = options.keep_alive {
+        set(Setting::KeepAlive, i32::from(way.is_some()))?;
+        let [idle, interval, count] = way.unwrap_or_default();
+        for (setting, value) in [
+            (Setting::KeepIdle, idle),
+            (Setting::KeepInterval, interval),
+            (Setting::KeepCount, count),
+        ] {
+            if value != 0 {
+                set(setting, value)?;
+            }
+        }
+    }
+    if options.deferred && cfg!(target_os = "linux") {
+        socket::set_bytes(fd.as_fd(), DEFER.0, DEFER.1, &1i32.to_ne_bytes())?;
+    }
+    if let Some(length) = options.fast_open {
+        // TCP_FASTOPEN of a socket that waits is another option than that of a client.
+        socket::set_bytes(fd.as_fd(), 6, 23, &length.to_ne_bytes())?;
+    }
+    Ok(())
+}
+
+/// Take the names of sockets away that no later configuration has.
+pub fn unlink(listeners: &[Listener], kept: &[Listener]) {
+    for listener in listeners {
+        let Address::Local(path) = listener.address() else {
+            continue;
+        };
+        let is_kept = kept.iter().any(|other| other.address() == listener.address());
+        let is_socket = fs::symlink_metadata(path).is_ok_and(|found| found.file_type().is_socket());
+        if !is_kept && !listener.sockets.borrow().is_empty() && is_socket {
+            let _ = fs::remove_file(path);
+        }
+    }
+}

@@ -1,0 +1,2 @@
+{prog}: [emerg] conflicting parameter "a" in ./map-value-twice:5
+{prog}: configuration file ./map-value-twice test failed

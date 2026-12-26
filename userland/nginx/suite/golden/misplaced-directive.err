@@ -1,0 +1,2 @@
+{prog}: [emerg] "location" directive is not allowed here in ./misplaced-directive:5
+{prog}: configuration file ./misplaced-directive test failed

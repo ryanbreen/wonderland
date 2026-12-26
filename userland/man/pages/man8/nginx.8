@@ -1,0 +1,167 @@
+.TH NGINX 8 "December 2026" "Wonderland"
+.SH NAME
+nginx \- serve files over HTTP
+.SH SYNOPSIS
+.B nginx
+.RB [ \-?hqTtVv ]
+.RB [ \-c " FILE" ]
+.RB [ \-e " FILE" ]
+.RB [ \-g " DIRECTIVES" ]
+.RB [ \-p " DIRECTORY" ]
+.RB [ \-s " SIGNAL" ]
+.SH DESCRIPTION
+nginx is a web server. It reads its settings from /etc/nginx/nginx.conf, which
+nginx.conf(5) describes, opens the addresses and log files that they name, and
+goes into the background. There it runs as a master, which reads the
+configuration and minds the workers, and as many workers as
+worker_processes asks for, which serve the connections. The workers give up the
+rights of root for those of the account that user names, or nobody.
+.PP
+The addresses are open when the command returns, so a client can connect at once. An
+address that is in use is tried five times in two seconds and a half, and then nothing starts.
+.PP
+Once the server is in the background, its messages go to the error log only.
+.SH OPTIONS
+.TP
+.BR \-? ", " \-h ", " \-\-help
+Display usage information.
+.TP
+.B \-c FILE
+Read FILE instead of /etc/nginx/nginx.conf. A relative path starts at the
+directory of \-p.
+.TP
+.B \-e FILE
+Write errors to FILE where the configuration names no error_log, and the errors that come
+before it is read. stderr means standard error, which is the default.
+.TP
+.B \-g DIRECTIVES
+Read DIRECTIVES, which each end with a semicolon, ahead of the configuration. They are for
+the top level, such as "daemon off;", and may not begin a block.
+.TP
+.B \-p DIRECTORY
+Look for relative paths in DIRECTORY (default /usr/share/nginx). Those of include
+start at the directory of the main configuration file.
+.TP
+.B \-q
+With \-t or \-T, say nothing when the configuration is good.
+.TP
+.B \-s SIGNAL
+Send a signal to the server whose pid file the configuration names, and exit:
+.B stop
+ends it at once,
+.B quit
+ends it when its requests are done,
+.B reload
+has it read its configuration again, and
+.B reopen
+has it open its log files again.
+.TP
+.B \-T
+Check the configuration as \-t does, and print it with every file that it includes.
+.TP
+.B \-t
+Check the configuration, open the files and addresses that it names, and exit. An error names
+its file and line. Nothing listens, and a server that runs is left alone.
+.TP
+.B \-V
+Display the version, and what the program was built with.
+.TP
+.BR \-v ", " \-\-version
+Display the version.
+.SH SIGNALS
+The master takes these signals:
+.TP
+.BR TERM ", " INT
+End at once. Connections break off.
+.TP
+.B QUIT
+Accept no more connections, and end when those that are there have their answers, or after
+worker_shutdown_timeout.
+.TP
+.B HUP
+Read the configuration again. If it is good, new workers take new connections with it, and the
+old ones finish what they have. An address that both have stays open meanwhile, so no
+connection is refused. If the configuration is wrong, the error log says why, and everything
+goes on as before. A connection that waits for another request is closed, as at any other time;
+clients then open a new one.
+.TP
+.B USR1
+Open the log files again, for example after they were renamed. The new files belong to the
+user of the workers.
+.TP
+.B WINCH
+Have the workers finish, but stay. HUP starts new ones. In the foreground it has no effect,
+because a terminal sends it when its window changes.
+.PP
+A worker that ends for any other reason is started again.
+.SH EXIT STATUS
+0 when the server started, the configuration is good, or the signal was sent; 1 for any error.
+.SH FILES
+/etc/nginx/nginx.conf, /var/log/nginx/access.log, /run/nginx.pid, /usr/share/nginx/html
+.SH EXAMPLES
+Serve the directory /srv/site on port 8080 in the foreground, as any user, with this
+configuration in site.conf:
+.PP
+.nf
+.RS
+daemon off;
+error_log stderr;
+pid site.pid;
+events {}
+http {
+    types {
+        text/html html;
+        text/css css;
+        image/svg+xml svg;
+    }
+    access_log off;
+    server {
+        listen 8080;
+        root /srv/site;
+    }
+}
+.RE
+.fi
+.PP
+.nf
+.RS
+nginx \-t \-p . \-c site.conf
+nginx \-p . \-c site.conf
+.RE
+.fi
+.PP
+Take on a changed configuration, but only if it is good:
+.PP
+.nf
+.RS
+nginx \-t && nginx \-s reload
+.RE
+.fi
+.SH LIMITS
+nginx serves files and fixed answers over HTTP/1.1 and older versions. HTTPS, HTTP/2, HTTP/3,
+proxying, FastCGI, caches, limits on the rate of requests and the number of connections,
+mail, and other streams are missing. nginx.conf(5) lists every directive that is
+there. The others stop the start with a message that names the file and the line,
+and so do parameters and values that are missing.
+.PP
+The configuration that Debian's package brings has ssl_protocols and ssl_prefer_server_ciphers, so it
+needs those two lines taken out.
+.PP
+The server cannot be replaced by a new program while it runs: it only logs USR2. A log
+that WINCH, HUP, and the others leave names the sender only where the system tells it.
+.PP
+Workers have names of their own in the list of processes on Linux only. They never write a
+core file on Linux, because they gave up the rights of root, so worker_rlimit_core matters only
+to a server that another user started.
+.PP
+Breenix lacks sendfile(2), TCP_CORK, and the calls for TCP Fast Open and deferred accepts. There,
+files go through the memory of the worker, tcp_nopush has no effect, and the parameters
+deferred and fastopen of listen are refused, as on every system but Linux.
+.PP
+A file for the process number that cannot be opened stops the start. The original
+starts all the same, and exits with status 1.
+.SH SECURITY
+This server has had no outside audit. The workers have few rights, no path leads out of a root with .., and
+what clients send cannot begin a line in a log or a header.
+.SH SEE ALSO
+nginx.conf(5), curl(1), logrotate(8), start\-stop\-daemon(8)

@@ -1,0 +1,408 @@
+//! What a location has to give: a file, its packed twin, an index, or a list of a folder.
+use crate::{
+    conf::*,
+    log::failure,
+    request::{encode, Escaped},
+    serve::{as_path, is_unsafe, Body, Exchange, Location, Outcome, Piece, Reply},
+};
+use bu_time::{Timestamp, Zone};
+use std::{
+    fs::{self, File, OpenOptions},
+    io,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+};
+
+/// The type of the answer: by the end of the URI, or the one for all others.
+pub fn kind(x: &Exchange) -> Option<Vec<u8>> {
+    let settings = x.settings();
+    let name = x.path.rsplit(|byte| *byte == b'/').next().unwrap_or_default();
+    let end = name.iter().rposition(|byte| *byte == b'.').map(|dot| &name[dot + 1..]);
+    let known = end.and_then(|end| match settings.types.get(end) {
+        Some(kind) => Some(kind),
+        None => settings.types.get(&end.to_ascii_lowercase()),
+    });
+    let kind = known.unwrap_or(&settings.default_type);
+    (!kind.is_empty()).then(|| kind.clone())
+}
+
+/// The code for a file that cannot be had, and how grave that is.
+fn trouble(error: &io::Error) -> (u16, Level) {
+    // ENOTDIR and ENAMETOOLONG have no names of their own in all versions of the library.
+    let is_no_name = error.raw_os_error() == Some(20)
+        || matches!(error.raw_os_error(), Some(36 | 63) if error.kind() == io::ErrorKind::InvalidFilename);
+    match error.kind() {
+        io::ErrorKind::NotFound => (404, Level::Error),
+        io::ErrorKind::PermissionDenied => (403, Level::Error),
+        _ if is_no_name => (404, Level::Error),
+        _ => (500, Level::Crit),
+    }
+}
+fn give_up(x: &Exchange, call: &str, path: &[u8], error: &io::Error) -> Outcome {
+    let (code, level) = trouble(error);
+    if code != 404 || x.settings().log_not_found {
+        x.log(level, &failure(call, path, error));
+    }
+    Outcome::Status(code)
+}
+/// Open a file for reading. One that is a pipe does not hold the server up.
+fn open(path: &[u8]) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(bu_sys::OpenFlags::NONBLOCK as i32)
+        .open(as_path(path))
+}
+
+/// The content of the present URI.
+pub fn find(x: &mut Exchange) -> Outcome {
+    let is_folder = x.path.ends_with(b"/");
+    let (reads, posts) = (x.method == b"GET" || x.is_head(), x.method == b"POST");
+    if !reads && !posts {
+        return Outcome::Status(405);
+    }
+    let path = x.path.clone();
+    let file = x.file_path(&path);
+    // A name like /images../secret would lead out of the folder of an alias.
+    let root = x.root();
+    if is_unsafe(file.strip_prefix(&root[..]).unwrap_or(&file)) {
+        let shown = String::from_utf8_lossy(&file);
+        x.log(Level::Error, &format!("\"{shown}\" leads out of its folder"));
+        return Outcome::Status(404);
+    }
+    if is_folder {
+        if let Some(outcome) = index(x, &file) {
+            return outcome;
+        }
+        if x.settings().autoindex && reads {
+            return listing(x, &file);
+        }
+        let shown = String::from_utf8_lossy(&file);
+        x.log(Level::Error, &format!("directory index of \"{shown}\" is forbidden"));
+        return Outcome::Status(403);
+    }
+    if reads && x.settings().gzip_static != Extent::Off {
+        if let Some(outcome) = twin(x, &file) {
+            return outcome;
+        }
+    }
+    let opened = open(&file).and_then(|opened| Ok((opened.metadata()?, opened)));
+    let (found, opened) = match opened {
+        Ok(opened) => opened,
+        Err(error) => return give_up(x, "open()", &file, &error),
+    };
+    if found.is_dir() {
+        let mut to = encode(&x.path, Escaped::Path);
+        to.push(b'/');
+        if let Some(args) = x.args.as_deref().filter(|args| !args.is_empty()) {
+            to.push(b'?');
+            to.extend(args);
+        }
+        x.location = Some(Location::new(to));
+        return Outcome::Status(301);
+    }
+    if !found.is_file() {
+        let shown = String::from_utf8_lossy(&file);
+        x.log(Level::Crit, &format!("\"{shown}\" is not a regular file"));
+        return Outcome::Status(404);
+    }
+    if posts {
+        return Outcome::Status(405);
+    }
+    give(x, opened, &found, false)
+}
+
+/// Answer with a file, or with less of an answer, as the conditions of the client have it.
+fn give(x: &mut Exchange, file: File, found: &fs::Metadata, is_packed: bool) -> Outcome {
+    let settings = x.settings();
+    let (size, modified) = (found.len(), found.mtime());
+    let etag = settings.etag.then(|| format!("\"{modified:x}-{size:x}\""));
+    let mut reply = Reply {
+        status: 200,
+        kind: kind(x),
+        length: Some(size),
+        modified: Some(modified),
+        etag,
+        is_packed,
+        has_ranges: true,
+        is_silent: false,
+        body: Body {
+            file: Some(file),
+            pieces: [Piece::File(0, size)].into(),
+        },
+    };
+    if x.final_status(200) == 200 {
+        match condition(x, &settings, modified, reply.etag.as_deref()) {
+            Some(304) => {
+                reply = Reply {
+                    status: 304,
+                    modified: reply.modified,
+                    etag: reply.etag,
+                    ..Reply::default()
+                }
+            }
+            Some(code) => return Outcome::Status(code),
+            None => (),
+        }
+    }
+    Outcome::Reply(reply)
+}
+/// 412 or 304, if the conditions of the client say so: RFC 9110 section 13.2.2.
+fn condition(x: &Exchange, settings: &Settings, modified: i64, etag: Option<&str>) -> Option<u16> {
+    let field = |name| x.request.field(name);
+    // A length can follow the date.
+    let date = |text: &[u8]| {
+        bu_http::date::parse(text.split(|byte| *byte == b';').next().unwrap_or_default())
+    };
+    if let Some(list) = field("if-match") {
+        if !has_tag(list, etag, false) {
+            return Some(412);
+        }
+    } else if let Some(text) = field("if-unmodified-since") {
+        if date(text).is_none_or(|date| date < modified) {
+            return Some(412);
+        }
+    }
+    if let Some(list) = field("if-none-match") {
+        return has_tag(list, etag, true).then_some(304);
+    }
+    let since = date(field("if-modified-since")?)?;
+    let is_same = match settings.if_modified_since {
+        Since::Off => false,
+        Since::Exact => since == modified,
+        Since::Before => since >= modified,
+    };
+    is_same.then_some(304)
+}
+/// Whether a list of tags has this one. A weak comparison passes over the mark of weak ones.
+pub fn has_tag(list: &[u8], etag: Option<&str>, is_weak: bool) -> bool {
+    if list.trim_ascii() == b"*" {
+        return true;
+    }
+    let Some(etag) = etag else {
+        return false;
+    };
+    list.split(|byte| *byte == b',').map(<[u8]>::trim_ascii).any(|tag| {
+        let bare = tag.strip_prefix(b"W/").filter(|_| is_weak).unwrap_or(tag);
+        bare == etag.as_bytes()
+    })
+}
+
+/// The packed file beside a file, if there is one and the client takes it.
+fn twin(x: &mut Exchange, file: &[u8]) -> Option<Outcome> {
+    let settings = x.settings();
+    let is_taken = settings.gzip_static == Extent::Always || crate::reply::takes_gzip(x, &settings);
+    if !is_taken && !settings.gzip_vary {
+        return None;
+    }
+    let path = [file, b".gz"].concat();
+    let opened = open(&path).ok()?;
+    let found = opened.metadata().ok().filter(fs::Metadata::is_file)?;
+    x.varies = settings.gzip_static == Extent::On;
+    is_taken.then(|| give(x, opened, &found, true))
+}
+
+/// Go to the first index that is there.
+fn index(x: &mut Exchange, folder: &[u8]) -> Option<Outcome> {
+    let settings = x.settings();
+    for (place, name) in settings.index.iter().enumerate() {
+        let name = x.expand(name);
+        if name.starts_with(b"/") {
+            return Some(Outcome::Uri(name, x.args.clone()));
+        }
+        let file = [folder, &name].concat();
+        if name.is_empty() || is_unsafe(&name) {
+            continue;
+        }
+        let error = match open(&file).and_then(|file| file.metadata()) {
+            Ok(found) if found.is_dir() => continue,
+            Ok(_) => return Some(Outcome::Uri([&x.path[..], &name].concat(), x.args.clone())),
+            Err(error) => error,
+        };
+        let (code, level) = trouble(&error);
+        // Without its folder no other index can be there either.
+        let is_all = error.kind() != io::ErrorKind::NotFound
+            || place == 0 && fs::metadata(as_path(folder)).is_err();
+        if is_all {
+            let what = if code == 403 { "is forbidden" } else { "is not found" };
+            let shown = String::from_utf8_lossy(&file);
+            if code != 404 || settings.log_not_found {
+                x.log(level, &format!("\"{shown}\" {what} ({})", crate::log::cause(&error)));
+            }
+            return Some(Outcome::Status(code));
+        }
+    }
+    None
+}
+
+struct Entry {
+    name: Vec<u8>,
+    is_folder: bool,
+    modified: i64,
+    size: u64,
+}
+/// The entries of a folder, folders first, without those whose names begin with a dot.
+fn entries(folder: &[u8]) -> io::Result<Vec<Entry>> {
+    let mut list = Vec::new();
+    for entry in fs::read_dir(as_path(folder))? {
+        let entry = entry?;
+        let name = std::os::unix::ffi::OsStringExt::into_vec(entry.file_name());
+        if name.starts_with(b".") {
+            continue;
+        }
+        // A link that leads nowhere is listed as the link that it is.
+        let found = fs::metadata(entry.path()).or_else(|_| entry.metadata());
+        let found = match found {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            found => found?,
+        };
+        list.push(Entry {
+            name,
+            is_folder: found.is_dir(),
+            modified: found.mtime(),
+            size: found.len(),
+        });
+    }
+    list.sort_by(|a, b| (b.is_folder, &a.name).cmp(&(a.is_folder, &b.name)));
+    Ok(list)
+}
+
+fn listing(x: &mut Exchange, folder: &[u8]) -> Outcome {
+    let settings = x.settings();
+    let list = match entries(folder) {
+        Ok(list) => list,
+        Err(error) => return give_up(x, "opendir()", folder, &error),
+    };
+    let mut format = settings.autoindex_format;
+    let mut callback = Vec::new();
+    if format == Listing::Jsonp {
+        callback = x.value(&crate::value::Var::Argument(b"callback".into())).unwrap_or_default();
+        // Nothing but a name may come in front of the list.
+        let is_name = |byte: &u8| byte.is_ascii_alphanumeric() || b"_$.".contains(byte);
+        if callback.is_empty() || !callback.iter().all(is_name) {
+            format = Listing::Json;
+        }
+    }
+    let (kind, text) = match format {
+        Listing::Html => ("text/html", html(x, &settings, &list)),
+        Listing::Xml => ("text/xml; charset=utf-8", xml(&list)),
+        Listing::Json => ("application/json", json(&list)),
+        Listing::Jsonp => {
+            let start = [b"/* callback */\r\n", &callback[..], b"("].concat();
+            ("application/javascript", [&start[..], &json(&list), b");"].concat())
+        }
+    };
+    let mut reply = Reply::text(200, Some(kind.into()), text);
+    reply.length = None;
+    Outcome::Reply(reply)
+}
+/// Text within HTML or XML.
+pub fn escape_html(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for &byte in text {
+        match byte {
+            b'<' => out.extend(b"&lt;"),
+            b'>' => out.extend(b"&gt;"),
+            b'&' => out.extend(b"&amp;"),
+            b'"' => out.extend(b"&quot;"),
+            byte => out.push(byte),
+        }
+    }
+    out
+}
+fn html(x: &mut Exchange, settings: &Settings, list: &[Entry]) -> Vec<u8> {
+    const WIDTH: usize = 50;
+    let is_wide = match &settings.charset {
+        Some(charset) => x.expand(charset).eq_ignore_ascii_case(b"utf-8"),
+        None => false,
+    };
+    let title = escape_html(&x.path);
+    let mut out = [
+        b"<html>\r\n<head><title>Index of ",
+        &title[..],
+        b"</title></head>\r\n<body>\r\n<h1>Index of ",
+        &title,
+        b"</h1><hr><pre><a href=\"../\">../</a>\r\n",
+    ]
+    .concat();
+    for entry in list {
+        let end: &[u8] = if entry.is_folder { b"/" } else { b"" };
+        let mut shown = [&entry.name, end].concat();
+        // The ends of the characters, or of the bytes where no character set is known.
+        let is_start = |byte: &u8| !is_wide || *byte & 0xc0 != 0x80;
+        let count = |text: &[u8]| text.iter().filter(|byte| is_start(byte)).count();
+        let mut width = count(&shown);
+        let mut tail: &[u8] = b"";
+        if width > WIDTH {
+            let starts = shown.iter().enumerate().filter(|(_, byte)| is_start(byte));
+            let cut = starts.map(|(at, _)| at).nth(WIDTH - 3).unwrap_or(shown.len());
+            shown.truncate(cut);
+            (tail, width) = (b"..&gt;", WIDTH);
+        }
+        out.extend(b"<a href=\"");
+        out.extend(encode(&entry.name, Escaped::Name));
+        out.extend(end);
+        out.extend(b"\">");
+        out.extend(escape_html(&shown));
+        out.extend(tail);
+        out.extend(b"</a>");
+        out.resize(out.len() + WIDTH + 1 - width, b' ');
+        const DATE: &str = "%d-%b-%Y %H:%M";
+        let date = match settings.autoindex_localtime {
+            true => x.clock.local(entry.modified, DATE),
+            false => utc(entry.modified, DATE),
+        };
+        let size = match (entry.is_folder, settings.autoindex_exact_size) {
+            (true, true) => format!("{:>19}", "-"),
+            (false, true) => format!("{:>19}", entry.size),
+            (true, false) => format!("{:>7}", "-"),
+            (false, false) => format!("{:>7}", rounded(entry.size)),
+        };
+        out.extend(format!("{date} {size}\r\n").as_bytes());
+    }
+    out.extend(b"</pre><hr></body>\r\n</html>\r\n");
+    out
+}
+/// A size of four digits at most, in the greatest unit that it fills.
+fn rounded(size: u64) -> String {
+    let half = |unit: u64| (size + unit / 2) / unit;
+    match size {
+        0x4000_0000.. => format!("{}G", half(1 << 30)),
+        0x10_0000.. => format!("{}M", half(1 << 20)),
+        10_000.. => format!("{}K", half(1 << 10)),
+        _ => size.to_string(),
+    }
+}
+fn utc(second: i64, format: &str) -> String {
+    Timestamp::new(second, 0)
+        .and_then(|time| Zone::utc().format(time, format))
+        .unwrap_or_default()
+}
+fn xml(list: &[Entry]) -> Vec<u8> {
+    let mut out = b"<?xml version=\"1.0\"?>\r\n<list>\r\n".to_vec();
+    for entry in list {
+        let time = utc(entry.modified, "%Y-%m-%dT%H:%M:%SZ");
+        let (kind, size) = match entry.is_folder {
+            true => ("directory", String::new()),
+            false => ("file", format!(" size=\"{}\"", entry.size)),
+        };
+        out.extend(format!("<{kind} mtime=\"{time}\"{size}>").as_bytes());
+        out.extend(escape_html(&entry.name));
+        out.extend(format!("</{kind}>\r\n").as_bytes());
+    }
+    out.extend(b"</list>\r\n");
+    out
+}
+fn json(list: &[Entry]) -> Vec<u8> {
+    let mut out = b"[".to_vec();
+    for (place, entry) in list.iter().enumerate() {
+        out.extend(if place == 0 { &b"\r\n{ \"name\":\""[..] } else { b",\r\n{ \"name\":\"" });
+        crate::log::escape(crate::log::Escape::Json, Some(&entry.name), &mut out);
+        let date = bu_http::date::format(entry.modified);
+        let (kind, size) = match entry.is_folder {
+            true => ("directory", String::new()),
+            false => ("file", format!(", \"size\":{}", entry.size)),
+        };
+        out.extend(format!("\", \"type\":\"{kind}\", \"mtime\":\"{date}\"{size} }}").as_bytes());
+    }
+    out.extend(b"\r\n]");
+    out
+}
