@@ -5,7 +5,7 @@
 use bu_keyboard::front::{last, Front, CONSOLE, HELP, VERSION};
 use bu_keymap::{
     convert, files,
-    parse::{Fault, Reader},
+    parse::{Builtin, Fault, Reader},
     Keymap,
 };
 use bu_opt::{Arg, Spec};
@@ -15,6 +15,9 @@ use std::{
     path::Path,
     process::ExitCode,
 };
+
+#[cfg(any(target_os = "breenix", test))]
+mod builtin;
 
 #[cfg(target_os = "breenix")]
 mod breenix;
@@ -53,6 +56,8 @@ struct Request<'a> {
     device: Option<&'a OsStr>,
     maps: Vec<&'a OsStr>,
     flags: Vec<&'static str>,
+    /// The keymaps that need no file.
+    builtin: Builtin,
 }
 
 impl Request<'_> {
@@ -81,6 +86,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         device: last(&parsed, "console"),
         flags: parsed.options.iter().map(|o| o.name).collect(),
         maps: parsed.operands,
+        builtin: console::BUILTIN,
     };
     let result = if request.has("unicode") && request.has("ascii") {
         Err(b"-u (--unicode) and -a (--ascii) exclude each other".to_vec())
@@ -104,13 +110,17 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 
 /// -b and -m: write the keymap for something other than a console.
 fn convert(request: &Request<'_>) -> Result<(), Failure> {
+    let out = converted(request)?;
+    bu_diag::stdout(|stdout| stdout.write_all(&out)).map_err(|e| bu_diag::file_error(&e).into())
+}
+
+fn converted(request: &Request<'_>) -> Result<Vec<u8>, Failure> {
     let unicode = request.has("unicode");
     let keymap = read(request, unicode)?;
-    let out = match request.has("bkeymap") {
+    Ok(match request.has("bkeymap") {
         true => convert::binary(&keymap),
         false => convert::c_source(&keymap, unicode).into_bytes(),
-    };
-    bu_diag::stdout(|stdout| stdout.write_all(&out)).map_err(|e| bu_diag::file_error(&e).into())
+    })
 }
 
 fn named(path: &Path, message: impl std::fmt::Display) -> Failure {
@@ -154,6 +164,7 @@ fn read(request: &Request<'_>, unicode: bool) -> Result<Keymap, Failure> {
         )
     };
     let mut reader = Reader::new(unicode, &opened);
+    reader.builtin = request.builtin;
     let mut read = |text: &[u8], file: Option<&Path>| {
         reader.read(text, file).map_err(|fault: Fault| {
             let file = fault.file.as_deref().unwrap_or(Path::new("<stdin>"));
@@ -162,7 +173,14 @@ fn read(request: &Request<'_>, unicode: bool) -> Result<Keymap, Failure> {
         })
     };
     let mut names = request.maps.clone();
-    if request.has("default") {
+    if !request.has("default") {
+        if names.is_empty() {
+            names.push(OsStr::new("-"));
+        }
+    } else if let Some(text) = (request.builtin)(b"us", unicode) {
+        // Where keymaps are built in, this is the default one.
+        read(&text, None)?;
+    } else {
         // The maps named come after it. Nobody named this file, so one in the
         // current folder is not it. Debian ships it as defkeymap.kmap.gz.
         let mut found = ["defkeymap.map", "defkeymap"].iter().map(Path::new);
@@ -178,8 +196,6 @@ fn read(request: &Request<'_>, unicode: bool) -> Result<Keymap, Failure> {
             &text.map_err(|e| named(&path, bu_diag::file_error(&e)))?,
             Some(&path),
         )?;
-    } else if names.is_empty() {
-        names.push(OsStr::new("-"));
     }
     for name in names {
         if name == "-" {
@@ -189,6 +205,11 @@ fn read(request: &Request<'_>, unicode: bool) -> Result<Keymap, Failure> {
                 &text.map_err(|e| named(Path::new("<stdin>"), bu_diag::file_error(&e)))?,
                 None,
             )?;
+            continue;
+        }
+        if let Some(text) = (request.builtin)(name.as_encoded_bytes(), unicode) {
+            note(verbose, "Loading ", name.as_encoded_bytes());
+            read(&text, None)?;
             continue;
         }
         let path = files::keymap(name).ok_or_else(|| {

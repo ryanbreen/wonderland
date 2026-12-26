@@ -41,12 +41,15 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
 
 /// The same for a file that a text includes or a search finds. Opening a device
 /// can already do something, such as start a watchdog, and a pipe may never
-/// end, so it has to be a regular file.
+/// end, so it has to be a regular file, before it is opened and after.
 pub fn read_found(path: &Path) -> io::Result<Vec<u8>> {
+    let regular = |found: std::fs::Metadata| match found.is_file() {
+        true => Ok(()),
+        false => Err(io::Error::other("not a regular file")),
+    };
+    regular(std::fs::metadata(path)?)?;
     let file = console::open(path, Access::Read, true)?;
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::other("not a regular file"));
-    }
+    regular(file.metadata()?)?;
     expand(BufReader::new(file))
 }
 

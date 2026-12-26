@@ -166,7 +166,7 @@ fn info(out: &mut impl Write, console: &Console) -> io::Result<()> {
     )?;
     writeln!(out, "of which {} dynamically allocated", allocated.count())?;
     writeln!(out, "ranges of action codes supported by kernel:")?;
-    for (first, last) in actions(console)? {
+    for (first, last) in actions(console) {
         writeln!(out, "\t0x{first:04x} - 0x{last:04x}")?;
     }
     writeln!(out, "number of function keys supported by kernel: 256")?;
@@ -188,21 +188,15 @@ const ALLOCATED: u16 = 0x027e;
 
 /// The first and last number of each type of action that the driver takes. It
 /// checks what is written to the plain map's entry 0, which is no key, and
-/// keeps none of it.
-fn actions(console: &Console) -> io::Result<Vec<(u16, u16)>> {
-    let mut ranges = Vec::new();
-    for first in (0..0x0f00u16).step_by(0x100) {
-        let taken = (first..first + 0x100).take_while(|code| console.bind(0, 0, *code).is_ok());
-        match taken.last() {
-            Some(last) => ranges.push((first, last)),
-            // Without the right to load a keymap, none of them is taken.
-            None if first == 0 => {
-                console.bind(0, 0, first)?;
-            }
-            None => (),
-        }
-    }
-    Ok(ranges)
+/// keeps none of it. Without the right to load a keymap nothing is taken, and
+/// kbd 2.7.1 then lists no ranges either.
+fn actions(console: &Console) -> Vec<(u16, u16)> {
+    let last = |first: u16| {
+        let codes = first..first + 0x100;
+        let last = codes.take_while(|code| console.bind(0, 0, *code).is_ok());
+        last.last().map(|last| (first, last))
+    };
+    (0..0x0f00).step_by(0x100).filter_map(last).collect()
 }
 
 /// What -l adds: every symbol and modifier that loadkeys and dumpkeys know.

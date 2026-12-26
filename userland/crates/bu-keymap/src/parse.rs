@@ -21,6 +21,10 @@ pub struct Fault {
     pub message: Vec<u8>,
 }
 
+/// The text of a keymap that is built in, by its name, for a keyboard in
+/// Unicode mode or not.
+pub type Builtin = fn(&[u8], bool) -> Option<Vec<u8>>;
+
 type Result<T> = std::result::Result<T, Fault>;
 
 /// Reads texts into one keymap.
@@ -31,6 +35,8 @@ pub struct Reader<'a> {
     includes: usize,
     /// Told of each file that a text includes.
     pub opened: &'a dyn Fn(&Path),
+    /// Asked before an include file is looked for.
+    pub builtin: Builtin,
 }
 
 fn quoted(before: &str, word: &[u8], after: &str) -> Vec<u8> {
@@ -259,6 +265,7 @@ impl<'a> Reader<'a> {
             alt_is_meta: false,
             includes: 0,
             opened,
+            builtin: |_, _| None,
         }
     }
 
@@ -302,9 +309,6 @@ impl<'a> Reader<'a> {
             }
             b"include" => {
                 let name = c.need_string()?;
-                let Some(path) = files::include(&name, c.file) else {
-                    return c.fault(quoted("cannot find the include file '", &name, "'"));
-                };
                 if depth == DEPTH {
                     return c.fault("the include files are nested too deep");
                 }
@@ -312,6 +316,13 @@ impl<'a> Reader<'a> {
                 if self.includes > INCLUDES {
                     return c.fault(format!("the keymap includes over {INCLUDES} files"));
                 }
+                if let Some(text) = (self.builtin)(&name, self.encoding.unicode) {
+                    self.text(&text, None, depth + 1)?;
+                    return c.end();
+                }
+                let Some(path) = files::include(&name, c.file) else {
+                    return c.fault(quoted("cannot find the include file '", &name, "'"));
+                };
                 (self.opened)(&path);
                 let text = files::read_found(&path).or_else(|e| {
                     c.fault(quoted(

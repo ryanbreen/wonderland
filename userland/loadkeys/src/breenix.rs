@@ -1,11 +1,14 @@
 //! Load a keymap of Breenix's own, whose actions are not Linux's.
 use crate::{Failure, Request, FRONT};
 use bu_keyboard::map::{builtin, Map};
+use bu_keymap::parse::Builtin;
 use std::{
     io::{self, Read},
     path::Path,
     process::ExitCode,
 };
+
+pub const BUILTIN: Builtin = crate::builtin::text;
 
 pub const HELP: &str = "Usage: loadkeys [OPTION]... [MAP]...
 Load the keymap of each MAP: us, uk, de, fr, dvorak, or a file in the form of

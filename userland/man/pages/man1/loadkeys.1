@@ -37,7 +37,8 @@ kbd_mode(1). Loading takes root.
 .SH OPTIONS
 .TP
 .BR \-a ", " \-\-ascii
-Load the keymap for 8-bit mode, whatever mode the keyboard is in.
+Load the keymap for 8-bit mode, whatever mode the keyboard is in. It excludes
+.BR \-u .
 .TP
 .BR \-b ", " \-\-bkeymap
 Write a binary keymap, as BusyBox's loadkmap reads it, and load nothing. It has
@@ -75,7 +76,8 @@ because what is typed in that moment reaches the console too. With
 .B \-b
 and
 .BR \-m ,
-characters over 127 get Unicode actions.
+characters over 127 get Unicode actions. It excludes
+.BR \-a .
 .TP
 .BR \-v ", " \-\-verbose
 Print each file that is read, each key that is set, and how much changed.
@@ -105,28 +107,46 @@ lines, with a colon between them, in place of the ones below
 /usr/share/keymaps.
 .SH LIMITS
 .IP \(bu 2
-macOS has no text console, so there loadkeys only checks and converts keymaps:
+On macOS and FreeBSD, loadkeys only checks and converts keymaps:
 .BR \-p ,
 .BR \-b ,
 and
 .BR \-m .
 .IP \(bu 2
 Breenix's consoles have actions with numbers of their own, which dumpkeys
-lists. There the keymaps are us, uk, de, fr, dvorak, and files in full names,
+lists. There the keymaps are us, uk, de, fr, dvorak, and files in full names.
 .B \-d
-loads us,
+loads us and takes no
+.IR MAP ,
+.B \-u
+changes nothing,
 .B \-a
 and
 .B \-v
 are refused, and
 .B \-t
 .RB ( \-\-tkeymap )
-writes the keymap as text and loads nothing.
+writes the keymap as text and loads nothing. A file may not be compressed, and
+its text may not have
+.BR alt_is_meta ,
+.BR "strings as usual" ,
+.BR "compose as usual" ,
+or a
+.B charset
+other than iso-8859-1.
+.IP \(bu 2
+With
+.B \-b
+and
+.BR \-m ,
+Breenix takes all that Linux does, and writes Linux's actions. Linux has none
+for a function key after Escape, so in us, uk, de, fr, and dvorak, Control and
+Alt with F1 to F12 do nothing then.
 .SH NOTES
 Some things differ from kbd's loadkeys on purpose:
 .IP \(bu 2
-A file that is not there is an error, and nothing is loaded. The other one goes
-on with the rest and exits 0.
+A file that is not there is an error, wherever it stands in the line. When it is
+not the first one, the other one also loads and writes nothing, but exits 0.
 .IP \(bu 2
 A number that no action has is an error, and so is a compose line whose result
 is not a character, and a range of maps that runs backward, such as 4\-1. The
@@ -147,11 +167,23 @@ For
 .B \-u
 on the console of a desktop, the other one turns the keyboard on without
 .BR \-C .
+It also sets the mode from before it read the text again, even when another
+program has changed it since. This one keeps that program's mode.
 .IP \(bu 2
 After a
 .B charset
 line, a name such as euro stands for that character. The other one loads the
 character that has its byte in Latin-1.
+.IP \(bu 2
+A compressed keymap may also come on standard input, where the other one finds a
+syntax error.
+.IP \(bu 2
+What
+.B \-m
+writes has other comments and line breaks. With
+.BR \-u ,
+its compose table has the record kbdiacruc, and characters over 255 are valid C,
+which they are not in the other one's.
 .IP \(bu 2
 .B \-p
 needs no console.
@@ -193,9 +225,13 @@ Write a binary keymap for an initial RAM disk.
 loadkeys -b -u uk > uk.bmap
 .EE
 .SH EXIT STATUS
-0 on success, also when the kernel did not take some of the actions, 1 when a
-request failed, and 64 when an option or an argument is
-wrong.
+0 on success, also when the kernel did not take some of the actions, 64 when an
+option is unknown or lacks its argument, and 1 for any other error, such as a
+file that is not there, a wrong line in a keymap,
+.B \-a
+with
+.BR \-u ,
+or a console that cannot be reached.
 .SH SEE ALSO
 .BR dumpkeys (1),
 .BR kbd_mode (1),

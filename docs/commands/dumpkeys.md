@@ -9,10 +9,9 @@ Compared with **kbd 2.7.1**, the version in Debian 13, in 1 of its [3 test cases
 **Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
-> **Limits:**
->
-> - macOS has no text console, so there dumpkeys has nothing to read.
-> - Breenix's consoles have actions with numbers of their own. Use the names when you share a map. There dumpkeys has `-C`, `-i`, `-l`, `-n`, `-f`, `-k`, `-t`, and `-d`, and refuses the others.
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Notes](#notes) · [Exit status](#exit-status) · [Related](#related)
 
 ## Examples
 
@@ -57,7 +56,7 @@ Write what each key of the text console does, the function key strings, and the 
   Write one line for each key, with a column for each map.
 
 - **`-i`**, **`--short-info`**\
-  Write what the keyboard driver holds: how many maps, strings, and compose lines, and which numbers of actions it takes.
+  Write what the keyboard driver holds: how many maps, strings, and compose lines, and which numbers of actions it takes. Linux answers the last of these only for root, so another user gets no numbers there.
 
 - **`-k`**, **`--keys-only`**\
   Write only the keys.
@@ -84,6 +83,12 @@ Write what each key of the text console does, the function key strings, and the 
   Show the version.
 
 The last one of `-1`, `-f`, and `-S` wins.
+
+## Limits
+
+- dumpkeys does not work on macOS and FreeBSD.
+- In UTF-8 mode, an 8-bit action from 0x80 to 0xff, as `loadkeys -a` loads it, comes back as the Unicode action of the same character.
+- Breenix's consoles have actions with numbers of their own. Use the names when you share a map. There dumpkeys has `-C`, `-i`, `-l`, `-n`, `-f`, `-k`, `-t`, and `-d`, and refuses the others.
 
 ## Notes
 

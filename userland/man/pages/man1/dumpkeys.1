@@ -51,7 +51,8 @@ Write one line for each key, with a column for each map.
 .TP
 .BR \-i ", " \-\-short\-info
 Write what the keyboard driver holds: how many maps, strings, and compose
-lines, and which numbers of actions it takes.
+lines, and which numbers of actions it takes. Linux answers the last of these
+only for root, so another user gets no numbers there.
 .TP
 .BR \-k ", " \-\-keys\-only
 Write only the keys.
@@ -90,7 +91,11 @@ and
 wins.
 .SH LIMITS
 .IP \(bu 2
-macOS has no text console, so there dumpkeys has nothing to read.
+dumpkeys does not work on macOS and FreeBSD.
+.IP \(bu 2
+In UTF-8 mode, an 8-bit action from 0x80 to 0xff, as
+.B "loadkeys \-a"
+loads it, comes back as the Unicode action of the same character.
 .IP \(bu 2
 Breenix's consoles have actions with numbers of their own. Use the names when
 you share a map. There dumpkeys has

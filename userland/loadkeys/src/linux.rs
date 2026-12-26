@@ -1,9 +1,11 @@
 //! Load a keymap with the requests of ioctl_console(2).
 use crate::{read, Failure, Request, FRONT};
 use bu_keyboard::{keyboard, Console, K_UNICODE, K_XLATE};
-use bu_keymap::{Keymap, NO_MAP};
+use bu_keymap::{parse::Builtin, Keymap, NO_MAP};
 use bu_sys::{console, Signal, SignalSet};
 use std::{fmt::Write, io, process::ExitCode};
+
+pub const BUILTIN: Builtin = |_, _| None;
 
 pub const HELP: &str = "Usage: loadkeys [OPTION]... [MAP]...
 Load the keymap of each MAP, a file in the form of keymaps(5) or the name of
@@ -48,32 +50,21 @@ fn failed(what: impl std::fmt::Display, error: &io::Error) -> Failure {
 }
 
 fn load(request: &Request<'_>, console: &Console) -> Result<(), Failure> {
-    let mode = console
-        .mode()
-        .map_err(|e| failed("cannot read the keyboard's mode", &e))?;
-    let unicode = unicode(request, mode);
-    // The kernel takes characters only in Unicode mode, and 8-bit actions in
-    // every mode.
-    let change = unicode && mode != K_UNICODE;
-    if change && mode != K_XLATE && request.device.is_none() {
-        // A desktop turns its console's keyboard off. In another mode, what is
-        // typed in its windows would reach that console's terminal too.
-        return Err(b"this console's keyboard belongs to a desktop or another program, and a Unicode keymap would turn it on for a moment (-C names a console)".to_vec());
-    }
-    if change {
-        bu_sys::eprintln!("loadkeys: the keyboard is not in Unicode mode, which this keymap needs (kbd_mode -u sets it)");
-    } else if !unicode && mode == K_UNICODE {
-        bu_sys::eprintln!("loadkeys: the keyboard is in Unicode mode, and this keymap is not for it (kbd_mode -a ends it)");
-    }
+    let unicode = unicode(request, mode(console)?);
     let keymap = read(request, unicode)?;
     if request.has("parse") {
         return Ok(());
     }
     let mut said = String::new();
-    let mut set = || keys(&keymap, console, request.verbose(), &mut said);
-    let keys = match change {
-        true => in_unicode_mode(console, mode, set),
-        false => set(),
+    let set = |said: &mut String| keys(&keymap, console, request.verbose(), said);
+    let keys = match unicode {
+        true => in_unicode_mode(console, request.device.is_some(), &mut said, set),
+        false => {
+            if mode(console)? == K_UNICODE {
+                said.push_str("loadkeys: the keyboard is in Unicode mode, and this keymap is not for it (kbd_mode -a ends it)\n");
+            }
+            set(&mut said)
+        }
     };
     bu_sys::eprint!("{said}");
     let keys = keys?;
@@ -94,12 +85,20 @@ fn load(request: &Request<'_>, console: &Console) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Do `work` with the keyboard in Unicode mode, and set `mode` again. No signal
-/// may end the command in between.
+fn mode(console: &Console) -> Result<u8, Failure> {
+    let mode = console.mode();
+    mode.map_err(|e| failed("cannot read the keyboard's mode", &e))
+}
+
+/// Do `work` with the keyboard in Unicode mode, as the kernel takes characters
+/// only then, and set its own mode again. No signal may end the command in
+/// between. The mode is read here, since another program can have changed it
+/// while the text came in. `chosen` is whether the line names the console.
 fn in_unicode_mode<T>(
     console: &Console,
-    mode: u8,
-    work: impl FnOnce() -> Result<T, Failure>,
+    chosen: bool,
+    said: &mut String,
+    work: impl FnOnce(&mut String) -> Result<T, Failure>,
 ) -> Result<T, Failure> {
     let cannot = |e: io::Error| failed("cannot set the keyboard's mode", &e);
     let mut all = SignalSet::default();
@@ -107,8 +106,18 @@ fn in_unicode_mode<T>(
         .filter_map(Signal::from_number)
         .for_each(|signal| all.insert(signal));
     let held = all.block().map_err(cannot)?;
-    let done = console.set_mode(K_UNICODE).map_err(cannot).and_then(|()| {
-        let done = work();
+    let done = mode(console).and_then(|mode| {
+        if mode == K_UNICODE {
+            return work(said);
+        }
+        if mode != K_XLATE && !chosen {
+            // A desktop turns its console's keyboard off. In another mode, what
+            // is typed in its windows would reach that console's terminal too.
+            return Err(b"this console's keyboard belongs to a desktop or another program, and a Unicode keymap would turn it on for a moment (-C names a console)".to_vec());
+        }
+        said.push_str("loadkeys: the keyboard is not in Unicode mode, which this keymap needs (kbd_mode -u sets it)\n");
+        console.set_mode(K_UNICODE).map_err(cannot)?;
+        let done = work(said);
         console.set_mode(mode).map_err(cannot).and(done)
     });
     held.restore().map_err(cannot)?;
