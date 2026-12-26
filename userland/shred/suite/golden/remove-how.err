@@ -1,0 +1,6 @@
+{prog}: ambiguous argument ‘wip’ for ‘--remove’
+Valid arguments are:
+  - ‘unlink’
+  - ‘wipe’
+  - ‘wipesync’
+Try '{prog} --help' for more information.

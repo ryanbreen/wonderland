@@ -1,0 +1,6 @@
+{"entries": [
+  {"path": "source", "kind": "file", "text": "ABCDEFGHI"},
+  {"path": "item", "kind": "file", "text": "abc"},
+  {"path": "empty", "kind": "file", "text": ""},
+  {"path": "other", "kind": "file", "text": "defg"}
+]}

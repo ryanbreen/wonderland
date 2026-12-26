@@ -6439,8 +6439,10 @@ dependencies = [
 name = "shred"
 version = "0.1.1"
 dependencies = [
+ "bu-choice",
+ "bu-cipher",
  "bu-diag",
- "bu-human",
+ "bu-intarg",
  "bu-opt",
  "bu-quote",
  "bu-sys",
