@@ -2,17 +2,20 @@
 use bu_diag::{Diagnostics, FAILURE};
 use bu_opt::{Arg, Spec};
 use std::{
-    convert::Infallible,
     ffi::{OsStr, OsString},
     io::{self, Write},
     process::ExitCode,
 };
 
-const HELP: &str = "Usage: yes [STRING]...
-Repeat the STRINGs as one line. With no STRING, repeat y.
-  --help     Show this help and exit
-  --version  Show the version and exit
-  --         End option processing
+const HELP: &str = "\
+Usage: yes [OPTION] [STRING]...
+Print a line again and again, until its reader has had enough. The line is
+the STRINGs, with a space between two of them, or y if there is none.
+
+      --help     print this text, and end
+      --version  print the version, and end
+
+Write -- before a STRING that begins with a dash.
 ";
 
 const OPTIONS: &[Spec] = &[
@@ -20,9 +23,10 @@ const OPTIONS: &[Spec] = &[
     Spec::new("version", None, Arg::Flag),
 ];
 
-/// How much to write at a time. Into a pipe on Linux 8 KiB gave 6 GB/s, 4 KiB and 16 KiB
-/// gave 4, and 64 KiB, which fills the pipe, gave 2, because then the two ends take turns.
-const BLOCK: usize = 8 * 1024;
+/// A page. Each write has more than one and at most two, unless the line itself is longer. Into
+/// a pipe on Linux that gave 3.8 to 5.7 GB/s, where writes of 9 and 12 KiB gave 3.4 and 3.8, and
+/// those of 64 KiB gave 2.1.
+const PAGE: usize = 4 * 1024;
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let diag = Diagnostics("yes");
@@ -30,20 +34,18 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         return diag.error(error, FAILURE);
     }
     let args: Vec<_> = argv.skip(1).collect();
-    let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
-        Ok(parsed) => parsed,
-        Err(reason) => return diag.usage_os(&reason, FAILURE),
-    };
+    let (parsed, read) = bu_opt::getopt_partial(OPTIONS, &args);
+    // The first option decides, whatever is wrong after it, as with GNU's yes.
+    if let (Err(reason), []) = (read, parsed.options.as_slice()) {
+        return diag.usage_os(&reason, FAILURE);
+    }
     let written = match parsed.options.first() {
         Some(option) if option.name == "help" => bu_sys::Stdout.write_all(HELP.as_bytes()),
         Some(_) => {
             let version = bu_diag::version_line("yes", env!("CARGO_PKG_VERSION"));
             bu_sys::Stdout.write_all(format!("{version}\n").as_bytes())
         }
-        None => {
-            let Err(error) = repeat(&line(&parsed.operands));
-            Err(error)
-        }
+        None => Err(repeat(line(&parsed.operands))),
     };
     match written {
         Ok(()) => ExitCode::SUCCESS,
@@ -64,10 +66,15 @@ fn line(operands: &[&OsStr]) -> Vec<u8> {
     line
 }
 
-/// Write the line until that fails, as many whole ones at a time as a block has room for.
-fn repeat(line: &[u8]) -> io::Result<Infallible> {
-    let lines = line.repeat((BLOCK / line.len()).max(1));
+/// Write the line until that fails, and tell why it did.
+fn repeat(mut lines: Vec<u8>) -> io::Error {
+    // Doubling keeps the lines whole.
+    while lines.len() <= PAGE {
+        lines.extend_from_within(..);
+    }
     loop {
-        bu_sys::Stdout.write_all(&lines)?;
+        if let Err(error) = bu_sys::Stdout.write_all(&lines) {
+            return error;
+        }
     }
 }

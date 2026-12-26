@@ -1,0 +1,8 @@
+Usage: yes [OPTION] [STRING]...
+Print a line again and again, until its reader has had enough. The line is
+the STRINGs, with a space between two of them, or y if there is none.
+
+      --help     print this text, and end
+      --version  print the version, and end
+
+Write -- before a STRING that begins with a dash.
