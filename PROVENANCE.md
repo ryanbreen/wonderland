@@ -651,7 +651,12 @@ The agents that wrote them had not seen the old text. They worked from the calle
 tests, a description of what each piece has to do, and public documents, which the messages
 of these commits name: `328770f485a0`, `26db568a5348`, `4cd797477196`, `d3459abcef4e`,
 `4190132d09ae`, `a86abd8b265d`, and `427a56945b82`. A run of Debian's sftp and sftp-server
-showed OpenSSH's order for SYMLINK's operands. Of the old lines in those places, only blank
+showed OpenSSH's order for SYMLINK's operands. Another agent then compared the new text with
+the old. It found places in getty, the service-log cursor, the suite format, `yes`, and
+`bu-sys` that read the same or still were the old ones, and those were written once more:
+`8d27e35d10e3`, `bc7a6d082cbd`, `f187d8a6762d`, `2963176be10a`, and `fdd5405bcd23`. Their
+writer had not seen the old text either, but knew from the comparison which of the new lines
+were like it. Of the old lines in those places, only blank
 lines, braces, imports, and declarations that callers or manual pages dictate are left. The
 old text is still in the history of this repository and of Breenix.
 
