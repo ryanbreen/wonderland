@@ -230,7 +230,7 @@ fn log(x: u32) -> u32 {
     let mut rest = u64::from(x) << (31 - whole);
     let mut log = whole;
     for _ in 0..4 {
-        rest = rest * rest >> 31;
+        rest = (rest * rest) >> 31;
         let more = (rest >> 32) as u32;
         rest >>= more;
         log = log << 1 | more;
@@ -247,15 +247,18 @@ const ROUNDS: usize = 5;
 const FINE: usize = 3;
 const FEW: usize = 40;
 
-/// Blocks with fewer symbols than this try every number of tables that might pay for itself.
+/// Blocks with fewer symbols than this try every number of tables that might pay for itself, and
+/// those with fewer than twice as many try the two largest.
 const BRIEF: usize = 30_000;
 
 fn tables(symbols: &[u16], alphabet: usize) -> (Vec<Lengths>, Vec<u8>) {
     let most = (symbols.len() / 800 + 2).min(TABLES);
-    if symbols.len() >= BRIEF {
-        return cluster(symbols, alphabet, most);
-    }
-    let tries = (2..=most).map(|count| cluster(symbols, alphabet, count));
+    let least = match symbols.len() / BRIEF {
+        0 => 2,
+        1 => most - 1,
+        _ => return cluster(symbols, alphabet, most),
+    };
+    let tries = (least..=most).map(|count| cluster(symbols, alphabet, count));
     tries
         .min_by_key(|(lengths, selectors)| bits(symbols, alphabet, lengths, selectors))
         .unwrap()

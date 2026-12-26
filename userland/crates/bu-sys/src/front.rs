@@ -295,7 +295,7 @@ mod tests {
             let random = std::iter::repeat_with(|| {
                 seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 // Low ranks more often, as in real data.
-                (seed >> 8) as usize % len >> (seed >> 28)
+                ((seed >> 8) as usize % len) >> (seed >> 28)
             });
             for ranks in [
                 (0..len).collect(),
