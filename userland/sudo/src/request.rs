@@ -268,6 +268,9 @@ pub fn parse(args: &[OsString], edit: bool) -> Result<Request, Refusal> {
         }
         Ok(first)
     };
+    if has("no-update") && (has("reset-timestamp") || has("remove-timestamp")) {
+        return usage("only one of the -K, -k, and -N options may be specified");
+    }
     let shell = match (has("login"), has("shell")) {
         (true, true) => return usage("you may not specify both the -i and -s options"),
         (true, _) => Some(Shell::Login),
@@ -586,11 +589,14 @@ mod tests {
             }
             assert_eq!(mode(&["-k", option, "ls"]), Ok(Mode::Run));
         }
-        let listing = [
-            "-lkNnSB", "-g", "a", "-h", "b", "-p", "c", "-U", "d", "-u", "e",
-        ];
+        let listing = ["-lknSB", "-h", "b", "-p", "c", "-U", "d"];
         assert_eq!(mode(&listing), Ok(Mode::List));
-        assert_eq!(mode(&["-vkNnSB", "-p", "c"]), Ok(Mode::Validate));
+        assert_eq!(mode(&["-lN", "-g", "a", "-u", "e", "ls"]), Ok(Mode::List));
+        assert_eq!(mode(&["-vknSB", "-p", "c"]), Ok(Mode::Validate));
+        for refused in [&["-l", "-u", "e"][..], &["-l", "-g", "a"], &["-kN", "ls"], &["-KN"]] {
+            let got = mode(refused);
+            assert!(matches!(got, Err(Refusal::Usage(_))), "{refused:?}");
+        }
     }
 
     #[test]

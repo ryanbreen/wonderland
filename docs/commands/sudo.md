@@ -10,6 +10,8 @@ Compared with **sudo 1.9.16p2**, the version in Debian 13, in 18 of its [33 test
 
 > [!NOTE]
 > **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
+>
+> **Limits:** The limits of `/etc/security/limits.conf` do not take effect. A command has the limits of the caller, or those that the policy sets with the `rlimit_` options.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
@@ -123,7 +125,7 @@ A caller whose account has expired, or whose password is past its grace period, 
   Forget all of the caller's authentications. No other option or command goes with it.
 
 - **`-N`**, **`--no-update`**\
-  Do not remember this authentication.
+  Do not remember this authentication. This does not go with `-k` or `-K`.
 
 - **`-n`**, **`--non-interactive`**\
   Fail with an error where sudo would ask for a password.

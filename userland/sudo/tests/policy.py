@@ -1364,7 +1364,7 @@ def test_syslog_and_mail():
         assert (uid, where, words) == ("2001", "/", "-t"), (uid, where, words)
         host = os.uname().nodename.split(".")[0]
         assert rest.startswith(f"To: ops\nFrom: ua\nAuto-Submitted: auto-generated\nSubject: {host}: ua\n\n{host} : "), rest
-        assert " : ua : user NOT in sudoers ; TTY=" in rest and rest.endswith(" ; COMMAND=/usr/bin/id\n\n"), rest
+        assert " : ua : user NOT in sudoers ; TTY=" in rest and rest.endswith(" ; COMMAND=/bin/id\n\n"), rest
         # Tags decide for the calls of their rule. !syslog is silence.
         policy("Defaults !syslog, mailerpath=/srv/mailer\nua ALL=(root) NOPASSWD: ALL, MAIL: /bin/id, !/bin/ls\n")
         assert plain("true")[0] == 0 and plain("id")[0] == 0

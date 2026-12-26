@@ -88,7 +88,7 @@ Forget the authentication of this session, and one that timestamp_type=global in
 Forget all of the caller's authentications. No other option or command goes with it.
 .TP
 .B \-N, \-\-no\-update
-Do not remember this authentication.
+Do not remember this authentication. This does not go with \-k or \-K.
 .TP
 .B \-n, \-\-non\-interactive
 Fail with an error where sudo would ask for a password.
@@ -179,6 +179,8 @@ Work in root's login shell.
 .TP
 .B sudo sh \-c 'du \-s /home/* | sort \-n > /root/usage'
 Let root's shell, not the caller's, open the output file.
+.SH LIMITS
+The limits of /etc/security/limits.conf do not take effect. A command has the limits of the caller, or those that the policy sets with the rlimit_ options.
 .SH HOSTS
 On macOS sudo refuses at the start with status 1. Passwords and sessions belong to
 Apple's own login system there. Use Apple's sudo(8).
