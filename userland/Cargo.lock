@@ -924,6 +924,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bu-answer"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-nls",
+ "bu-regex",
+]
+
+[[package]]
 name = "bu-ar"
 version = "0.1.0"
 dependencies = [
@@ -2836,6 +2845,7 @@ dependencies = [
 name = "cp"
 version = "0.1.5"
 dependencies = [
+ "bu-answer",
  "bu-choice",
  "bu-copy",
  "bu-diag",
@@ -3509,6 +3519,7 @@ dependencies = [
 name = "find"
 version = "0.1.5"
 dependencies = [
+ "bu-answer",
  "bu-bytes",
  "bu-diag",
  "bu-fmt",
@@ -4459,6 +4470,7 @@ dependencies = [
 name = "ln"
 version = "0.1.5"
 dependencies = [
+ "bu-answer",
  "bu-copy",
  "bu-diag",
  "bu-opt",
@@ -4490,6 +4502,7 @@ dependencies = [
 name = "locale"
 version = "0.1.1"
 dependencies = [
+ "bu-collate",
  "bu-diag",
  "bu-flate",
  "bu-locale",
@@ -5949,6 +5962,7 @@ dependencies = [
 name = "rm"
 version = "0.1.5"
 dependencies = [
+ "bu-answer",
  "bu-choice",
  "bu-diag",
  "bu-opt",
@@ -6947,6 +6961,7 @@ dependencies = [
 name = "tree"
 version = "0.1.5"
 dependencies = [
+ "bu-collate",
  "bu-diag",
  "bu-io",
  "bu-opt",

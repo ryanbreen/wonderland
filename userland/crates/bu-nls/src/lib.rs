@@ -78,7 +78,8 @@ pub enum Order {
 /// Whether this system has no compiled weights of its own. Linux has them for
 /// each locale that is installed, and the order of any other one is that of C.
 const NO_WEIGHTS: bool = !cfg!(target_os = "linux");
-/// Whether this system has no files for its locales at all.
+/// Whether a locale can lack files here: Breenix takes the classes and the order of
+/// characters in each language from its programs.
 const NO_FILES: bool = cfg!(target_os = "breenix");
 
 struct System<'a> {
@@ -213,6 +214,31 @@ pub fn places(get: &Variables, reader: Reader) -> Option<Arc<Places>> {
         Values::Compiled(file) => Places::new(file.words(PLACES.start).collect()).map(Arc::new),
         _ => None,
     }
+}
+
+/// What LC_MESSAGES says a yes is.
+pub struct YesExpression {
+    /// An extended regular expression, such as `^[+1yY]`.
+    pub text: Vec<u8>,
+    pub is_utf8: bool,
+}
+
+/// The expression for a yes in the locale of the environment, or nothing if it is that of
+/// C. Only compiled locales have one here.
+pub fn yes_expression() -> Option<YesExpression> {
+    let get = |key: &str| env::var_os(key);
+    let Values::Compiled(file) = values(&get, "LC_MESSAGES", Reader::Program)? else {
+        return None;
+    };
+    let text = file.string(0).to_vec();
+    let is_utf8 = file.string(4) == b"UTF-8";
+    (!text.is_empty()).then_some(YesExpression { text, is_utf8 })
+}
+
+/// Whether this system has the classes or the order of characters of a locale in its
+/// programs, and not in a compiled file of the locale.
+pub fn is_built_in(name: &OsStr, category: Category) -> bool {
+    NO_FILES && matches!(category.name, "LC_CTYPE" | "LC_COLLATE") && find::is_language(name)
 }
 
 /// `places` for the environment of this program, which reads them only once.

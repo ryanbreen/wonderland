@@ -428,7 +428,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 694 workspace members.
+one, and `--workspace` builds the 695 workspace members.
 
 ### A static Linux binary
 
@@ -571,12 +571,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,568 cases. bcapture records the 13,503 marked
+The suites' manifests hold 14,570 cases. bcapture records the 13,505 marked
 `"source":"gnu"`, and the 1,065 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,031 rows, for 580 commands: 13,899 name a pinned reference
+ORACLE files hold 14,033 rows, for 580 commands: 13,901 name a pinned reference
 program (453 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,568
+no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,570
 cases have no ORACLE row (574 of the 1,065 marked `manual`).
 <!-- goldens: end -->
 

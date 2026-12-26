@@ -14,6 +14,7 @@ use bu_accounts::{parse, today, Account, Database, Result};
 use bu_sys::accounts::session as sys;
 pub use bu_sys::accounts::session::{groups, real_uid, Secret};
 use std::{
+    collections::BTreeMap,
     ffi::OsStr,
     fs,
     os::{
@@ -377,6 +378,37 @@ pub fn login_environment(account: &Account, term: Option<&str>) -> Vec<String> {
     environment
 }
 
+/// The variables that a file such as /etc/default/locale sets, a line for each. A value
+/// can be in quotes, and `export` before the name counts for nothing. The last line of a
+/// name counts, as on Debian.
+fn variables(text: &str) -> BTreeMap<String, String> {
+    let found = text.lines().filter_map(|line| {
+        let line = line.split('#').next()?.trim();
+        let (name, value) = line.strip_prefix("export ").unwrap_or(line).split_once('=')?;
+        let is_name = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        let bare = |quote| value.strip_prefix(quote)?.strip_suffix(quote);
+        let value = bare('"').or_else(|| bare('\'')).unwrap_or(value);
+        is_name.then(|| (name.into(), value.into()))
+    });
+    found.collect()
+}
+
+/// The variables that the system gives each session, whatever the caller or the client has:
+/// those of /etc/default/locale, as Debian's login, su, and sshd set them. On Breenix also
+/// the time zone of its desktop, where neither that file nor /etc/localtime says one. Each
+/// name is there once.
+pub fn system_variables() -> Vec<(String, String)> {
+    let text = fs::read_to_string("/etc/default/locale").unwrap_or_default();
+    let mut found = variables(&text);
+    if cfg!(target_os = "breenix") && !Path::new("/etc/localtime").exists() {
+        let zone = fs::read_to_string("/etc/desktop-zone").unwrap_or_default();
+        if !matches!(zone.trim(), "" | "UTC") {
+            found.entry("TZ".into()).or_insert_with(|| zone.trim().into());
+        }
+    }
+    found.into_iter().collect()
+}
+
 /// Enter the home. When it is unavailable, login and sulogin go to `/`, and the
 /// other programs stay where they are, each with the message of its original.
 pub fn enter_home(program: &str, account: &Account, home: &OsStr) -> Result<()> {
@@ -407,6 +439,15 @@ mod tests {
         assert_eq!((defs.umask, defs.root_login, defs.fail_delay), (Some(0o027), Some(true), 3));
         let defs = LoginDefs::parse("UMASK 99\nUMASK 1022\nROOT_LOGIN Yes\nFAIL_DELAY -1\nROOT_LOGIN yes extra\n");
         assert_eq!(defs, LoginDefs { root_login: Some(false), ..LoginDefs::default() });
+    }
+
+    #[test]
+    fn the_locale_file_sets_variables() {
+        let text = "# system\nLANG=en_US.UTF-8\nLC_TIME=\"C.UTF-8\" # 24 hours\nexport LC_PAPER='C'\n\
+                    LC_NAME = no\nLC_ADDRESS=\nno\n=no\nLANG=C.UTF-8\n";
+        let expected =
+            [("LANG", "C.UTF-8"), ("LC_TIME", "C.UTF-8"), ("LC_PAPER", "C"), ("LC_ADDRESS", "")];
+        assert_eq!(variables(text), expected.map(|(name, value)| (name.into(), value.into())).into());
     }
 
     #[test]
