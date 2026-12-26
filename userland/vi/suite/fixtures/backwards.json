@@ -1,0 +1,1 @@
+{"entries": [{"kind": "file", "path": "doc", "text": "one\ntwo\nthree\nfour\n"}, {"kind": "file", "path": "cmds", "text": "2,1s/$/?/\n3d\n3s/$/!/\n"}]}

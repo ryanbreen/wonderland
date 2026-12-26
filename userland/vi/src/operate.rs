@@ -472,6 +472,8 @@ impl Visual {
             self.insert(&character.repeat(n))?;
             self.span(from, self.pos);
             self.pos.col = prev(self.line(self.pos.row), self.pos.col);
+            // Each character is a change of its own.
+            self.entry = Some(self.pos);
         }
         Ok(())
     }
@@ -487,6 +489,7 @@ impl Visual {
             .edit(a.row - 1, b.row - a.row + 1, vec![line.into()])?;
         self.pos = a;
         self.changed = Some(a);
+        self.enter_change(a);
         Ok(())
     }
 
@@ -723,6 +726,13 @@ impl Visual {
         })
     }
 
+    /// Measured: the name of the mode takes the place of what an earlier key of a mapping said.
+    pub(crate) fn show_selecting(&mut self) {
+        if self.editor.flag("showmode") && !self.normal {
+            self.unsay();
+        }
+    }
+
     pub(crate) fn select_again(&mut self) -> Result<()> {
         let mut last = self.selected.ok_or("No selection to make again")?;
         let buffer = &self.editor.buffer;
@@ -738,6 +748,7 @@ impl Visual {
             self.unselect();
         }
         self.anchor = Some((self.clamp(last.anchor, true), last.shape));
+        self.show_selecting();
         self.pos = last.pos;
         self.goal = last.goal;
         Ok(())
@@ -927,6 +938,9 @@ impl Visual {
             self.pos = from;
             self.report_copied(block.bottom - block.top + 1, "block of ");
             return Ok(());
+        }
+        if matches!(op, b'd' | b'c') {
+            self.enter_change(from);
         }
         let mut changed = Vec::new();
         let mut reached = Vec::new();

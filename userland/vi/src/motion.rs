@@ -3,8 +3,9 @@
 //! Rows use ex addresses. Columns are byte offsets at scalar or malformed-byte boundaries.
 use crate::display::PLAIN;
 use crate::edit::{Result, Visual, NOT_HERE};
+use crate::pairs::partner;
 use bu_bytes::{ByteSlice, Unit};
-use bu_lines::{classes::class, settings::pairs, Pattern};
+use bu_lines::{classes::class, Pattern};
 use bu_screen::Key;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -148,20 +149,6 @@ fn terminator(mut text: &[u8]) -> bool {
         text = prefix;
     }
     matches!(text.last(), Some(b'.' | b'!' | b'?'))
-}
-
-/// The other delimiter of a pair.
-fn partner(b: u8) -> &'static [u8] {
-    match b {
-        b'(' => b")",
-        b')' => b"(",
-        b'[' => b"]",
-        b']' => b"[",
-        b'{' => b"}",
-        b'}' => b"{",
-        b'<' => b">",
-        _ => b"<",
-    }
 }
 
 impl Visual {
@@ -361,59 +348,6 @@ impl Visual {
         };
         let shape = if forward { Inclusive } else { Exclusive };
         Ok((Pos::new(self.pos.row, col), shape))
-    }
-
-    /// The delimiter that pairs with the first one at or after the cursor on its line.
-    fn matching(&self) -> Result<Pos> {
-        let mut p = self.pos;
-        let line = self.line(p.row);
-        let pairs = pairs(self.editor.value("matchpairs")).unwrap_or_default();
-        let found = line[p.col..].unit_indices().find_map(|(at, unit)| {
-            let mark = &line[p.col + at..][..unit.width()];
-            let opens = pairs.iter().find(|pair| pair.0 == mark);
-            let closes = || pairs.iter().find(|pair| pair.1 == mark);
-            let pair = opens.map(|pair| (at, *pair, false));
-            pair.or_else(|| closes().map(|pair| (at, (pair.1, pair.0), true)))
-        });
-        let (at, pair, back) = found.ok_or("No delimiter")?;
-        p.col += at;
-        let found = self.outermost(p, pair.1, pair.0, back, 1);
-        found.map(|found| found.0).ok_or("No matching delimiter")
-    }
-
-    /// The nth delimiter in a direction that has no partner between it and here.
-    pub fn unmatched(&self, p: Pos, wanted: u8, back: bool, n: usize) -> Option<Pos> {
-        self.outermost(p, &[wanted], partner(wanted), back, n)
-            .and_then(|(p, left)| (left == 0).then_some(p))
-    }
-
-    /// The last of up to n delimiters that have no partner between them and here, and how
-    /// many are missing.
-    fn outermost(
-        &self,
-        mut p: Pos,
-        wanted: &[u8],
-        other: &[u8],
-        back: bool,
-        n: usize,
-    ) -> Option<(Pos, usize)> {
-        let mut depth = 0;
-        let mut found = None;
-        let mut left = n;
-        while left > 0 {
-            let Some(q) = self.step(p, back) else { break };
-            p = q;
-            let here = &self.line(p.row)[p.col..];
-            if here.starts_with(other) {
-                depth += 1;
-            } else if here.starts_with(wanted) && depth > 0 {
-                depth -= 1;
-            } else if here.starts_with(wanted) {
-                left -= 1;
-                found = Some(p);
-            }
-        }
-        found.map(|p| (p, left))
     }
 
     /// Whether a section starts here, as the brace in the first column marks it.
@@ -628,13 +562,18 @@ impl Visual {
                 shape = Lines;
             }
             (0, b'%') => {
-                p = self.matching()?;
-                shape = Inclusive;
+                let lines;
+                (p, lines) = self.matching()?;
+                shape = if lines { Lines } else { Inclusive };
             }
             (b'[', b'(' | b'{') | (b']', b')' | b'}') => {
                 // With fewer than n around the cursor, the outermost.
-                let found = self.outermost(p, &[keys.1], partner(keys.1), keys.0 == b'[', n);
+                let found = self.outermost(p, &[keys.1], partner(keys.1), keys.0 == b'[', n, true);
                 p = found.ok_or("No matching delimiter")?.0;
+            }
+            (b'[' | b']', b'#' | b'*' | b'/') => {
+                p = self.enclosing(keys.1, keys.0 == b'[', n)?;
+                shape = if keys.1 == b'#' { Lines } else { Exclusive };
             }
             (b'[' | b']', b'[' | b']') => (p, shape) = self.sections(keys, n, op)?,
             (0, b'{' | b'}') => (p, shape) = self.paragraphs(keys.1 == b'{', n, op)?,
@@ -825,6 +764,7 @@ impl Visual {
                     self.pos = from;
                 }
                 p = self.search_from(from, &pattern, self.backward, n)?.0;
+                self.keep_patterns();
             }
             (b'g', b';' | b',') => {
                 let back = keys.1 == b';';
@@ -832,6 +772,7 @@ impl Visual {
             }
             (b'g', b'd' | b'D') => {
                 (p, shape) = self.declaration(keys.1 == b'd')?;
+                self.editor.sought = None;
             }
             (b'g', b'n' | b'N') => return self.next_match(keys.1 == b'N', op.is_some()),
             _ => return Err(NOT_HERE),
@@ -927,6 +868,14 @@ impl Visual {
         Ok(pattern)
     }
 
+    /// Put the pattern of a command in the search history. Measured: a command line leaves
+    /// only its last one there.
+    pub(crate) fn keep_patterns(&mut self) {
+        if let Some(pattern) = self.editor.sought.take() {
+            self.prompt.remember(b'/', &pattern);
+        }
+    }
+
     /// The line typed after / or ?: a pattern, and where from its match to go. Vim's
     /// reference manual, search-offset.
     pub(crate) fn search_line(
@@ -949,8 +898,12 @@ impl Visual {
                 [b';', next @ (b'/' | b'?'), tail @ ..] => {
                     (kind, line, from, n) = (*next, tail, found.0, 1);
                 }
-                [] => return Ok(found),
-                _ => return Err("Text after the search"),
+                [b';', ..] => return Err("Only a search goes after ;"),
+                // Measured: Vim takes no notice of other text.
+                _ => {
+                    self.editor.sought = None;
+                    return Ok(found);
+                }
             }
         }
     }

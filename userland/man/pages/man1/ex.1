@@ -28,8 +28,11 @@ Read and write files as they are, write no file, or neither write a file nor cha
 modifiable do so too.
 .TP
 .B \-r
-Recover the edits of FILE that were saved when the editor or the system stopped. Without
-FILE, list the edits that can be recovered.
+Recover the edits of FILE that were not saved when the editor or the system stopped, from the copy that
+.BR vi (1)
+describes under FILES. Without FILE, list the edits that can be recovered. On a terminal, ex adds each line that you type
+to the copy, also one for append before its end. The line goes to the disk at once if the last one did so more than a
+second before, or updatecount characters were typed since. With \-s, ex keeps no copy.
 .TP
 .B \-R
 Start read-only. Only w! writes the file.
@@ -157,8 +160,9 @@ List the pairs of characters that stand for one after Ctrl-K, or with a pair and
 .B reg[isters], marks, delm[arks], mes[sages], pw[d]
 List the registers, the marks, and the messages, delete marks, and show the directory.
 .TP
-.B wa[ll], qa[ll], wqa[ll], xa[ll], up[date], sav[eas], ene[w]
-Save, leave, do both, save if something changed, save under a new name, and start an empty text.
+.B wa[ll], qa[ll], cq[uit], wqa[ll], xa[ll], up[date], sav[eas], ene[w]
+Save, leave, leave without saving with status 1 or with the number that comes before or after cq, save and leave, save if
+something changed, save under a new name, and start an empty text.
 .TP
 .B sil[ent] COMMAND
 Run a command without what it prints, and with ! without its errors too, after which the rest goes on.
@@ -216,10 +220,13 @@ All punctuation is special after \ev, and only the backslash after \eV. \ec igno
 .PP
 \eZ and \ez( are refused, and a pattern with \e1 that takes too long stops with an error. Ctrl-C ends a search.
 .SH EXIT STATUS
-0 if all went well, and 1 if a command failed or left a text without lines. 2 if a file for \-s, \-w, or \-W cannot be opened.
+0 if all went well, and 1 if a command failed or left a text without lines, or if the input ended with a change that was
+not saved. 2 if a file for \-s, \-w, or \-W cannot be opened. cq gives 1, and 3cq or cq 3 gives 3.
 .SH LIMITS
 Vim's commands beyond these are missing, among them command, execute, and all that need scripts. The commands for
-windows and tab pages, history, and the options \-o, \-O, and \-p, are refused until visual starts vi. A range that goes backwards is refused. sort takes no l. In a file name {a,b} is plain
+windows and tab pages, history, and the options \-o, \-O, and \-p, are refused until visual starts vi. A range that goes
+backwards is refused, as Vim does where it cannot ask, and silent swaps its lines. sort takes no l. Input
+that ends with a change that was not saved gives status 1, and Vim gives 0. In a file name {a,b} is plain
 text. There is one argument list for all windows, without arglocal and argglobal. There is no line editing on a terminal. The
 option confirm and the command of this name ask nothing here: what would need an answer fails as without them. The LIMITS of
 .BR vi (1)

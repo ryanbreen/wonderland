@@ -171,7 +171,8 @@ impl CommandLine {
 
     fn reset(&mut self) {
         self.buffer.load(b"", false);
-        self.buffer.lines = self.buffer.fresh(vec![self.line.as_slice().into()]);
+        let line = self.buffer.fresh(vec![self.line.as_slice().into()]);
+        self.buffer.lines = line.into_iter().collect();
     }
 
     /// The line and the cursor's offset, or the search that is being typed.

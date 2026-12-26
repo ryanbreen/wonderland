@@ -1103,6 +1103,10 @@ struct Script {
 }
 
 impl Asks for Script {
+    fn agree(&self, question: &str) -> (bool, String) {
+        self.asked.borrow_mut().extend(question.bytes());
+        (self.answers.borrow_mut().remove(0) == b'y', String::new())
+    }
     fn ask(&self, _: &[u8], _: &Opener) -> Answer {
         Answer::Edit
     }
@@ -1241,6 +1245,13 @@ fn a_command_gives_back_what_it_leaves_alone_in_every_encoding() {
         // What is no UTF-8 is still converted.
         run(e, "r !printf 'x\\351\\n'").unwrap();
         assert_eq!(e.buffer.line(2), Some("x\u{e9}".as_bytes()));
+        // A line can start with the character that is a mark at the start of a file.
+        let file = "a\n\u{feff}b\n\u{feff}c\n".as_bytes();
+        fs::write(&path, file).unwrap();
+        for command in ["set fencs=utf-8", "e!", "2!cat", "2,$!cat", "w"] {
+            run(e, command).unwrap();
+        }
+        assert_eq!(fs::read(&path).unwrap(), file);
     });
 }
 
@@ -1387,6 +1398,28 @@ fn text_from_a_pipe_has_no_name_and_is_not_saved() {
     });
 }
 
+/// Measured, but for the refusals: Vim replaces the file then.
+#[test]
+fn an_undo_that_brings_back_a_text_without_some_of_its_file_does_not_save_it() {
+    with_file("lossy", b"a\xffb\n", |e, dir| {
+        for command in ["set fencs=utf-8", "e ++bad=drop", "e! ++bad=keep"] {
+            run(e, command).unwrap();
+        }
+        assert!(!e.readonly());
+        run(e, "undo").unwrap();
+        assert!(run(e, "w").is_err());
+        assert_eq!(fs::read(dir.join("doc")).unwrap(), b"a\xffb\n");
+        // Here this takes the undo back.
+        run(e, "undo").unwrap();
+        run(e, "w").unwrap();
+        assert_eq!(fs::read(dir.join("doc")).unwrap(), b"a\xffb\n");
+        run(e, "undo").unwrap();
+        run(e, "w!").unwrap();
+        assert_eq!(fs::read(dir.join("doc")).unwrap(), b"ab\n");
+        assert!(!e.readonly());
+    });
+}
+
 /// The lines between the first and the last one go at once, and it must not show.
 #[test]
 fn deleting_with_global_leaves_what_single_deletions_do() {
@@ -1415,4 +1448,147 @@ fn deleting_with_global_leaves_what_single_deletions_do() {
         });
         assert_eq!(results[0], results[1], "{pattern}{command}");
     }
+}
+
+fn copies(e: &Editor, name: &[u8]) -> Vec<recovery::Record> {
+    let target = recovery::key(name).unwrap();
+    let copies = e.records(name).filter(|copy| copy.name == target);
+    copies.collect()
+}
+/// What -r would get now.
+fn copy_of(e: &Editor, name: &[u8]) -> (journal::Kept, u64) {
+    let mut copies = copies(e, name);
+    let copy = copies.pop().unwrap();
+    assert!(copies.is_empty());
+    let meta = fs::metadata(&copy.path).unwrap();
+    assert_eq!(meta.mode() & 0o777, 0o600);
+    (copy.text().unwrap().0, meta.len())
+}
+
+#[test]
+fn a_copy_of_a_long_file_has_only_what_is_another_and_gives_all_of_it_back() {
+    let lines = |end: &str| {
+        let line = "one text ".repeat(12) + end;
+        line.repeat((1 << 20) / line.len() + 9)
+    };
+    let wide = |text: &str| text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let forms: [(Vec<u8>, &str); 7] = [
+        (lines("\n").into(), "e!"),
+        (lines("\n").trim_end_matches('\n').into(), "e!"),
+        (lines("\r\n").into(), "e!"),
+        (lines("\r").into(), "e! ++ff=mac"),
+        ([b"caf\xe9\n", lines("\n").as_bytes()].concat(), "e!"),
+        (wide(&format!("\u{feff}{}", lines("\n"))), "e!"),
+        (format!("\u{feff}{}", lines("\n")).into(), "e!"),
+    ];
+    for (file, open) in forms {
+        with_file("copy", &file, |e, dir| {
+            let path = dir.join("doc");
+            let name = path.as_os_str().as_bytes();
+            run(e, format!("set directory={}", dir.display())).unwrap();
+            run(e, open).unwrap();
+            let mut every = false;
+            for command in [
+                "s/o/0/",
+                "2,5d",
+                "7t1",
+                "20,22m3",
+                "$s/$/ end/",
+                "1,900g/e/s/t/T/",
+                "10,1200s/e/E/",
+                "undo",
+                "undo",
+                "g/^/s/$/ 1/|600",
+                "set ff=dos",
+                "1,1000d",
+                "w",
+                "1s/$/ after/",
+            ] {
+                let _ = run(e, command);
+                assert_eq!(e.keep_copy(1), None);
+                if !e.buffer.modified() {
+                    continue;
+                }
+                if e.buffer.lines.since_copy.get() != Some(&[]) {
+                    // A long change right after another one waits for a rest.
+                    assert_eq!(e.settle_copy(), None);
+                }
+                let (kept, size) = copy_of(e, name);
+                assert!(!kept.changed);
+                assert!(kept.text == e.buffer.bytes(), "{open} {command}");
+                assert_eq!(kept.form, e.buffer.form);
+                every |= command.starts_with("g/^/");
+                assert!(size < 1 << 19 || every, "{size} {command}");
+            }
+        });
+    }
+}
+
+#[test]
+fn a_copy_that_a_crash_cut_or_whose_file_changed_keeps_what_it_can() {
+    let file = b"a line of a long file\n".repeat(60_000);
+    with_file("torn", &file, |e, dir| {
+        let path = dir.join("doc");
+        let name = path.as_os_str().as_bytes();
+        run(e, format!("set directory={}", dir.display())).unwrap();
+        run(e, "1s/^/first /").unwrap();
+        e.keep_copy(1);
+        let before = e.buffer.bytes();
+        let (_, whole) = copy_of(e, name);
+        run(e, "3s/^/third /").unwrap();
+        e.keep_copy(1);
+        let copy = copies(e, name).remove(0).path.clone();
+        let data = fs::read(&copy).unwrap();
+        for cut in whole as usize..data.len() {
+            fs::write(&copy, &data[..cut]).unwrap();
+            assert!(copy_of(e, name).0.text == before, "{cut}");
+        }
+        let mut wrong = data.clone();
+        *wrong.last_mut().unwrap() ^= 1;
+        fs::write(&copy, wrong).unwrap();
+        assert!(copy_of(e, name).0.text == before);
+        fs::write(&copy, &data).unwrap();
+        assert!(copy_of(e, name).0.text == e.buffer.bytes());
+        // Another program writes the file. The next key makes a copy that does not need it.
+        fs::write(&path, b"other\n").unwrap();
+        let (kept, _) = copy_of(e, name);
+        assert!(kept.changed);
+        assert_eq!(
+            kept.text,
+            b"first a line of a long file\nthird a line of a long file\n"
+        );
+        e.keep_copy(1);
+        let (kept, _) = copy_of(e, name);
+        assert!(!kept.changed && kept.text == e.buffer.bytes());
+    });
+}
+
+#[test]
+fn a_copy_goes_to_the_disk_after_so_many_keys_or_a_rest() {
+    with_file("rest", b"one\n", |e, dir| {
+        let path = dir.join("doc");
+        let name = path.as_os_str().as_bytes();
+        run(e, format!("set directory={} ut=70 uc=3", dir.display())).unwrap();
+        assert_eq!(e.copy_waits(), None);
+        run(e, "s/$/!/").unwrap();
+        e.keep_copy(1);
+        let rest = Some(std::time::Duration::from_millis(70));
+        assert_eq!(e.copy_waits(), rest);
+        e.settle_copy();
+        assert_eq!(e.copy_waits(), None);
+        for waits in [rest, rest, None, rest] {
+            run(e, "s/$/!/").unwrap();
+            e.keep_copy(1);
+            assert_eq!(e.copy_waits(), waits);
+        }
+        // Without swapsync the system chooses when, and with uc=0 there is no copy.
+        run(e, "set swapsync=").unwrap();
+        run(e, "s/$/!/").unwrap();
+        e.keep_copy(1);
+        assert_eq!(e.copy_waits(), None);
+        assert_eq!(copies(e, name).len(), 1);
+        run(e, "set uc=0").unwrap();
+        e.keep_copy(1);
+        assert_eq!(copies(e, name).len(), 0);
+    });
 }

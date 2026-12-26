@@ -6,7 +6,7 @@ use bu_lines::{Answer, Asks, Opener};
 use bu_screen::{Decoder, Event, Input, InputMode, Key, Screen, Terminal};
 use bu_sys::signal::{SIGINT, SIGQUIT};
 use std::{
-    cell::{RefCell, RefMut},
+    cell::{Cell, RefCell, RefMut},
     fs::File,
     io::{self, Write},
     process::ExitCode,
@@ -18,6 +18,8 @@ pub(crate) type Display = Screen<io::BufWriter<io::StdoutLock<'static>>>;
 pub(crate) struct Parts {
     /// None while the output of a shell command is on the terminal.
     pub screen: Option<Display>,
+    /// The screen meanwhile, if the output comes below the text and not where the shell is.
+    held: Option<Display>,
     pub tty: Terminal,
     pub decoder: Decoder,
     /// What the screen shows.
@@ -81,6 +83,8 @@ pub(crate) struct Console {
     keys: RefCell<Vec<u8>>,
     /// Where typed keys go, for the options -w and -W.
     record: Option<File>,
+    /// The next command leaves the text on the screen.
+    pub stays: Cell<bool>,
 }
 
 fn enter() -> io::Result<Display> {
@@ -95,6 +99,7 @@ impl Console {
             parts: RefCell::default(),
             keys: keys.into(),
             record,
+            stays: Cell::new(false),
         }
     }
 
@@ -109,6 +114,7 @@ impl Console {
                 let tty = Terminal::open_in(InputMode::Editor)?;
                 Parts {
                     screen: Some(enter()?),
+                    held: None,
                     tty,
                     drawn: Vec::new(),
                     title: Title::default(),
@@ -199,6 +205,54 @@ impl Console {
         }
     }
 
+    /// Ask something with yes or no at the bottom of the screen, again until one is typed.
+    /// `asked` gets the questions that another key was typed at, with that key.
+    fn demand(&self, question: &str, asked: &mut Vec<Vec<u8>>) -> io::Result<bool> {
+        let mut parts = self.parts()?;
+        parts.tty.raw()?;
+        loop {
+            parts.resume()?;
+            let (rows, cols) = parts.tty.size();
+            let mut lines = parts.drawn.clone();
+            lines.truncate(rows.saturating_sub(1));
+            lines.resize(rows.saturating_sub(1), Vec::new());
+            asked.push(question.as_bytes().to_vec());
+            lines.extend(asked.iter().map(|line| one_row(line, 0, cols)));
+            lines.drain(..lines.len() - rows);
+            let col = (question.len() + 1).min(cols);
+            if let Some(screen) = &mut parts.screen {
+                screen.draw_at(rows, cols, &lines, rows, col)?;
+            }
+            let key = self.input(&mut parts, Duration::MAX, ESCAPE)?;
+            asked.pop();
+            match key {
+                Input::Key(Key::Byte(b'y')) => return Ok(true),
+                Input::Key(Key::Byte(b'n' | 3) | Key::Escape) => return Ok(false),
+                Input::Key(key) => {
+                    let typed = match key {
+                        Key::Byte(b @ b' '..=b'~') => vec![b],
+                        _ => Vec::new(),
+                    };
+                    asked.push([question.as_bytes(), &typed].concat());
+                    // Only those that the screen still shows.
+                    let extra = asked.len().saturating_sub(rows);
+                    asked.drain(..extra);
+                }
+                Input::Signal(SIGINT | SIGQUIT) => {
+                    parts.tty.raw()?;
+                    return Ok(false);
+                }
+                Input::Signal(signal) => {
+                    parts.signal = Some(signal);
+                    return Ok(false);
+                }
+                Input::Suspend => parts.suspend()?,
+                Input::Eof => return Ok(false),
+                Input::Resize | Input::Timeout => {}
+            }
+        }
+    }
+
     fn question(&self, long: bool, name: &[u8], opener: &Opener) -> io::Result<Answer> {
         let mut parts = self.parts()?;
         if long {
@@ -243,12 +297,25 @@ impl Asks for Console {
     fn choose(&self, question: &[u8], keys: &str, letters: &[u8]) -> Option<u8> {
         bu_lines::rest(|_| self.pick(question, keys, letters)).unwrap_or(None)
     }
+    fn agree(&self, question: &str) -> (bool, String) {
+        let mut asked = Vec::new();
+        let agreed = bu_lines::rest(|_| self.demand(question, &mut asked)).unwrap_or(false);
+        let lines = asked.iter().map(|line| String::from_utf8_lossy(line));
+        (agreed, lines.map(|line| line + "\n").collect())
+    }
+    fn stay(&self) {
+        self.stays.set(true);
+    }
 }
 
 impl Parts {
     /// Show the screen again after the output of a shell command.
     pub fn resume(&mut self) -> io::Result<()> {
-        if self.screen.is_none() {
+        if let Some(mut held) = self.held.take() {
+            held.bracketed_paste(true)?;
+            held.invalidate();
+            self.screen = Some(held);
+        } else if self.screen.is_none() {
             // The primary screen remembers its cursor across alternate-screen visits.
             io::stdout().write_all(b"\r\n")?;
             self.screen = Some(enter()?);
@@ -257,7 +324,7 @@ impl Parts {
     }
 
     pub fn suspend(&mut self) -> io::Result<()> {
-        match &mut self.screen {
+        match self.screen.as_mut().or(self.held.as_mut()) {
             Some(active) => active.suspend(&self.tty, true),
             None => self.tty.suspend(),
         }
@@ -285,7 +352,13 @@ impl Write for ExOutput<'_> {
     }
     fn flush(&mut self) -> io::Result<()> {
         let mut parts = self.console.parts()?;
-        if parts.screen.take().is_some() {
+        if let Some(mut screen) = parts.screen.take() {
+            if self.console.stays.take() {
+                screen.bracketed_paste(false)?;
+                parts.held = Some(screen);
+            } else {
+                drop(screen);
+            }
             parts.tty.restore()?;
             let mut stdout = io::stdout().lock();
             stdout.write_all(b"\r\n")?;
