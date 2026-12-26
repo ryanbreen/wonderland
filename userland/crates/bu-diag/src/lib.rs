@@ -342,6 +342,11 @@ impl Reports {
                 stdout(|out| pieces.iter().try_for_each(|bytes| out.write_all(bytes))).err();
         }
     }
+    /// Whether the pipe that the reports go to has no reader any more.
+    pub fn has_lost_reader(&self) -> bool {
+        let e = self.0.as_ref();
+        e.is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
+    }
     pub fn finish(self, diag: &Diagnostics<'_>, status: ExitCode) -> ExitCode {
         match self.0 {
             Some(e) => diag.error(write_error(&e), FAILURE),

@@ -1,0 +1,8 @@
+p
+├── empty
+├── sub
+│   ├── deep
+│   └── up -> ..
+└── there -> sub
+
+6 directories

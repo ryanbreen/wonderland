@@ -263,16 +263,11 @@ impl Kernel for System {
         bu_privilege::set_label(label.as_bytes())
     }
     fn open(&mut self, path: &OsStr) -> io::Result<File> {
-        let mut options = File::options();
-        options.read(true);
         // A rule needs only the place, which may not be readable.
-        #[cfg(target_os = "linux")]
-        {
-            // The rust-lang libc crate's O_PATH.
-            const O_PATH: i32 = 0o10000000;
-            std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, O_PATH);
-        }
-        options.open(path)
+        #[cfg(any(target_os = "linux", target_os = "breenix"))]
+        return bu_sys::pin(Path::new(path));
+        #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+        File::open(path)
     }
     fn landlock(&mut self, denied: u64, allowed: &[(u64, File)]) -> Result<(), (&'static str, io::Error)> {
         let rules = bu_sys::privilege::Ruleset::new(denied).map_err(|e| ("landlock_create_ruleset failed", e))?;

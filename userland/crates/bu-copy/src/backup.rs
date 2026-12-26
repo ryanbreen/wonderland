@@ -25,6 +25,7 @@ const CONTROLS: bu_choice::Choices = &[
 impl Backup {
     /// Call only when backups were requested. Explicit arguments win over the environment.
     pub fn from_env(method: Option<&OsStr>, suffix: Option<&OsStr>) -> io::Result<Self> {
+        let method = method.filter(|method| !method.is_empty());
         let explicit = method.is_some();
         let control = env::var_os("VERSION_CONTROL");
         let suffix = suffix

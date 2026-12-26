@@ -1,0 +1,2 @@
+{prog}: cannot remove 'd': Directory not empty
+{prog}: remove regular file 'file'? 

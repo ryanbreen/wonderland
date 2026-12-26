@@ -4,7 +4,11 @@ use bu_copy::{Backup, Engine, Options, Outcome, Overwrite};
 use std::{
     fs,
     os::unix::fs::{symlink, PermissionsExt},
-    path::Path,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        OnceLock,
+    },
 };
 
 #[test]
@@ -215,5 +219,117 @@ fn a_file_with_other_names_gets_no_mode_after_strip() {
         assert_eq!(mode & 0o7777, 0o600);
         fs::remove_file(&dest).unwrap();
     }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The reference replaces a destination that another program makes during the copy to another
+/// file system, whatever the options say.
+#[test]
+fn a_destination_that_comes_during_a_move_is_no_exception() {
+    static DEST: OnceLock<PathBuf> = OnceLock::new();
+    static CAME: AtomicBool = AtomicBool::new(false);
+    let dir = std::env::temp_dir().join(format!("bu-copy-late-{}", std::process::id()));
+    fs::create_dir_all(dir.join("source/inner")).unwrap();
+    let [source, dest, saved] = ["source", "dest", "dest~"].map(|name| dir.join(name));
+    DEST.set(dest.clone()).unwrap();
+    for (overwrite, backup) in [
+        (Overwrite::NoClobber, Backup::None),
+        (Overwrite::Refuse, Backup::None),
+        (Overwrite::Interactive, Backup::None),
+        (Overwrite::Replace, Backup::Simple("~".into())),
+    ] {
+        CAME.store(false, Ordering::Relaxed);
+        let options = Options {
+            overwrite,
+            backup,
+            // This is the other program, and it comes once.
+            report: Some(|_, _, _, _| {
+                if !CAME.swap(true, Ordering::Relaxed) {
+                    fs::create_dir(DEST.get().unwrap()).unwrap()
+                }
+            }),
+            ..Options::moving()
+        };
+        let mut asked = 0;
+        let outcome = Engine::new(options).cross_device(&source, &dest, |_| {
+            asked += 1;
+            Ok(false)
+        });
+        let names = fs::read_dir(&dir).unwrap().count();
+        assert_eq!(asked, usize::from(overwrite == Overwrite::Interactive));
+        if overwrite == Overwrite::Replace {
+            assert!(matches!(outcome, Ok(Outcome::Done { .. })), "{outcome:?}");
+            assert!(dest.join("inner").is_dir() && !saved.join("inner").exists());
+            assert_eq!(names, 2);
+            break;
+        }
+        match overwrite {
+            Overwrite::Refuse => {
+                let error = outcome.unwrap_err().to_string();
+                assert!(error.starts_with("not replacing"), "{error}");
+            }
+            _ => assert_eq!(outcome.unwrap(), Outcome::Skipped),
+        }
+        assert!(source.join("inner").is_dir() && !dest.join("inner").exists());
+        assert_eq!(names, 2);
+        fs::remove_dir(&dest).unwrap();
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The reference replaces a file that another program puts at the destination after the old one
+/// has its backup, and then nothing has that file.
+#[test]
+fn a_destination_that_comes_after_the_backup_stays() {
+    static DEST: OnceLock<PathBuf> = OnceLock::new();
+    static CAME: AtomicBool = AtomicBool::new(false);
+    let dir = std::env::temp_dir().join(format!("bu-copy-after-{}", std::process::id()));
+    fs::create_dir_all(dir.join("source/inner")).unwrap();
+    fs::write(dir.join("source/file"), "new").unwrap();
+    let [source, dest, saved, first, second] =
+        ["source", "dest", "dest~", "dest.~1~", "dest.~2~"].map(|name| dir.join(name));
+    DEST.set(dest.clone()).unwrap();
+    let is = |path: &Path, text| assert_eq!(fs::read_to_string(path).unwrap(), text);
+    let attempt = |backup| {
+        fs::write(&dest, "old").unwrap();
+        CAME.store(false, Ordering::Relaxed);
+        let options = Options {
+            backup,
+            // This is the other program, and it comes once.
+            report: Some(|_, _, _, _| {
+                if !CAME.swap(true, Ordering::Relaxed) {
+                    fs::write(DEST.get().unwrap(), "other").unwrap()
+                }
+            }),
+            ..Options::moving()
+        };
+        Engine::new(options).cross_device(&source, &dest, |_| Ok(true))
+    };
+    // The one name is taken by the only copy of the old file, so the move is refused.
+    let error = attempt(Backup::Simple("~".into())).unwrap_err();
+    assert!(error.to_string().contains("just-created"), "{error}");
+    is(&dest, "other");
+    is(&saved, "old");
+    is(&source.join("file"), "new");
+    fs::remove_file(&saved).unwrap();
+    // A move that fails for another reason does not put the old file back over that one either.
+    symlink("nowhere", dir.join("source/inner/link")).unwrap();
+    let closed = source.join("inner");
+    let mode = |mode| fs::set_permissions(&closed, fs::Permissions::from_mode(mode)).unwrap();
+    if bu_sys::user_ids().1 != 0 {
+        mode(0o000);
+        attempt(Backup::Numbered).unwrap_err();
+        mode(0o700);
+        is(&dest, "other");
+        is(&first, "old");
+        fs::remove_file(&first).unwrap();
+    }
+    let outcome = attempt(Backup::Numbered).unwrap();
+    assert!(matches!(outcome, Outcome::Done { backup: Some(path) } if path == second));
+    is(&first, "old");
+    is(&second, "other");
+    is(&dest.join("file"), "new");
+    assert!(!source.exists());
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
     fs::remove_dir_all(dir).unwrap();
 }

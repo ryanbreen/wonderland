@@ -578,6 +578,11 @@
     {"id": "control-names", "argv": ["d"], "fixture": "control-names", "source": "gnu"},
     {"id": "escaped-target", "argv": ["d"], "fixture": "escaped-target", "source": "gnu"},
     {"id": "output-missing-list", "argv": ["--fromfile", "-o", "list", "list"], "source": "gnu", "tree": ["list"]},
-    {"id": "order-names", "argv": ["names"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}}
+    {"id": "order-names", "argv": ["names"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY"}},
+    {"id": "classify-directories", "argv": ["-d", "-F", "p"], "source": "gnu", "fixture": "project"},
+    {"id": "date-of-the-library", "argv": ["-s", "--timefmt", "%Y %N", "p/big"], "source": "gnu", "fixture": "project"},
+    {"id": "missing-columns", "argv": ["-s", "-p", "-D", "no", "p/B9"], "source": "gnu", "fixture": "project"},
+    {"id": "si-before-h", "argv": ["--si", "-h", "p/big"], "source": "gnu", "fixture": "project"},
+    {"id": "xml-scaled", "argv": ["-X", "-h", "--noreport", "p/big"], "source": "gnu", "fixture": "project"}
   ]
 }

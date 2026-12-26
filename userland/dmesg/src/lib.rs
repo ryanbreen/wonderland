@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 mod options;
 mod output;
-mod record;
+pub mod record;
 
 use bu_sys::klog;
 use options::{Follow, Options};

@@ -10,45 +10,12 @@ pub(super) fn parent(path: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 
-// Resolve aliases before creating anything, including a move's staging area.
-// A copy into itself is possible, because it leaves out what it creates.
-pub(super) fn check_destination(
-    src: &Path,
-    m: &Metadata,
-    dst: &Path,
-    moving: bool,
-) -> io::Result<()> {
-    let old = lookup(dst).map_err(cannot("stat", dst))?;
-    if old.as_ref().map(id) == Some(id(m)) {
-        return Err(same_file(src, dst));
-    }
-    if !moving || old.is_some_and(|old| !old.is_dir()) {
-        return Ok(());
-    }
-    let (from, to) = (bu_quote::diagnostic(src), bu_quote::diagnostic(dst));
-    let last = src.as_os_str().as_encoded_bytes().rsplit(|&b| b == b'/');
-    if matches!(last.clone().next(), Some(b"." | b"..")) {
-        let text = format!("cannot move {from} to {to}: Device or resource busy");
-        return Err(said(io::ErrorKind::ResourceBusy, text));
-    }
-    // A missing parent is an error of the move itself.
-    let Ok(above) = fs::canonicalize(parent(dst)) else {
-        return Ok(());
-    };
-    for path in above.ancestors() {
-        if id(&fs::metadata(path)?) == id(m) {
-            let text = format!("cannot move {from} to a subdirectory of itself, {to}");
-            return Err(said(io::ErrorKind::InvalidInput, text));
-        }
-    }
-    Ok(())
-}
-
 // bu-walk reports events through a callback. After failure, prevent it from
 // descending further (especially into an output reached through -L).
 #[derive(Default)]
 struct Traversal {
     failed: Cell<bool>,
+    stop: Option<fn() -> bool>,
     /// What the event that comes next is about.
     seen: RefCell<Option<Metadata>>,
 }
@@ -56,10 +23,16 @@ impl Traversal {
     fn seen(&self) -> Metadata {
         self.seen.take().expect("an event follows a stat")
     }
+    fn stopped(&self) -> bool {
+        self.stop.is_some_and(|stop| stop())
+    }
+    fn over(&self) -> bool {
+        self.failed.get() || self.stopped()
+    }
 }
 impl FileSystem for Traversal {
     fn stat(&self, path: &Path, follow: bool) -> io::Result<Node> {
-        if self.failed.get() {
+        if self.over() {
             return Err(io::ErrorKind::Interrupted.into());
         }
         let m = match follow {
@@ -76,7 +49,7 @@ impl FileSystem for Traversal {
         Ok(node)
     }
     fn children(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
-        if self.failed.get() {
+        if self.over() {
             return Ok(Vec::new());
         }
         let place = Place {
@@ -104,6 +77,22 @@ struct Frame {
     /// Something else has its name, so nothing more goes into it.
     lost: bool,
 }
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)
+}
+/// Rename unless there is something at `to`.
+pub(super) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    match bu_sys::server::rename_exclusive(from, to) {
+        // Not every file system can do this in one step, so look once more there.
+        Err(e) if attributes::unsupported(&e) || e.kind() == io::ErrorKind::InvalidInput => {
+            match lookup(to)? {
+                Some(_) => Err(io::ErrorKind::AlreadyExists.into()),
+                None => fs::rename(from, to),
+            }
+        }
+        renamed => renamed,
+    }
+}
 /// How many directories of the copy stay open, the innermost ones of a tree. The
 /// others are opened again for what comes after the directories in them. A low
 /// limit of descriptors (ulimit -n) has to be enough for the files too.
@@ -114,6 +103,41 @@ pub(super) fn most_open() -> usize {
 }
 
 impl Engine {
+    // Resolve aliases before creating anything, including a move's staging area.
+    // A copy into itself is possible, because it leaves out what it creates.
+    pub(super) fn check_destination(
+        &self,
+        src: &Path,
+        m: &Metadata,
+        dst: &Path,
+        moving: bool,
+    ) -> io::Result<()> {
+        let old = lookup(dst).map_err(cannot("stat", &self.name(dst)))?;
+        if old.as_ref().map(id) == Some(id(m)) {
+            return Err(same_file(src, &self.name(dst)));
+        }
+        if !moving || old.is_some_and(|old| !old.is_dir()) {
+            return Ok(());
+        }
+        let (from, to) = (bu_quote::diagnostic(src), self.shown(dst));
+        let last = src.as_os_str().as_encoded_bytes().rsplit(|&b| b == b'/');
+        if matches!(last.clone().next(), Some(b"." | b"..")) {
+            let text = format!("cannot move {from} to {to}: Device or resource busy");
+            return Err(said(io::ErrorKind::ResourceBusy, text));
+        }
+        // A missing parent is an error of the move itself.
+        let Ok(above) = fs::canonicalize(parent(dst)) else {
+            return Ok(());
+        };
+        for path in above.ancestors() {
+            if id(&fs::metadata(path)?) == id(m) {
+                let text = format!("cannot move {from} to a subdirectory of itself, {to}");
+                return Err(said(io::ErrorKind::InvalidInput, text));
+            }
+        }
+        Ok(())
+    }
+
     /// Turn to the directory of `frame`, where `out` goes next.
     fn resume(&mut self, frame: &mut Frame, out: &Path) -> io::Result<()> {
         if frame.lost {
@@ -151,7 +175,7 @@ impl Engine {
     ) -> io::Result<()> {
         // A private move payload never prompts and must abort on first error.
         let staging = confirm.is_none();
-        let mut no_prompt = |_: &Path| unreachable!();
+        let mut no_prompt = |_: &Existing<'_>| unreachable!();
         let confirm = confirm.unwrap_or(&mut no_prompt);
         let mut stack: Vec<Frame> = Vec::new();
         let open = most_open();
@@ -159,7 +183,10 @@ impl Engine {
         // What this copy has created. It can lie inside the source.
         let mut created = HashSet::new();
         let mut inside = false;
-        let traversal = Traversal::default();
+        let traversal = Traversal {
+            stop: self.options.stop,
+            ..Traversal::default()
+        };
         let mut failure = None;
         let mut diagnostics = String::new();
         let options = bu_walk::Options {
@@ -232,7 +259,13 @@ impl Engine {
                             // The backup of last time does not come back, so
                             // find an unreadable source now.
                             fs::read_dir(path).map_err(cannot("access", path))?;
-                            if self.options.overwrite == Overwrite::Interactive && !confirm(&out)? {
+                            let question = Existing {
+                                name: &out,
+                                status: old,
+                            };
+                            if self.options.overwrite == Overwrite::Interactive
+                                && !confirm(&question)?
+                            {
                                 // Leave the directory out, as a rejected one.
                                 traversal.failed.set(true);
                                 return Ok(());
@@ -262,7 +295,7 @@ impl Engine {
                         None => {
                             let made = self.create_directory(path, &out, &m).or_else(|e| {
                                 if let Some(saved) = &backup {
-                                    self.at(saved).rename(&self.at(&out))?
+                                    self.put_back(saved, &out, &e)?
                                 }
                                 Err(self.cannot_create(path, &out, &m, e))
                             })?;
@@ -325,6 +358,11 @@ impl Engine {
                 return;
             }
             let entering = matches!(event, Ok(Event::Enter));
+            if !matches!(event, Ok(Event::Leave)) && traversal.stopped() {
+                // Only the directories that are open get what they still need.
+                traversal.failed.set(entering);
+                return;
+            }
             if let Err(e) = visit(path, event) {
                 traversal.failed.set(staging || entering);
                 let e = failed(e, || bu_quote::diagnostic(path));
@@ -343,6 +381,7 @@ impl Engine {
         }
     }
 
+    // `vacant` is whether a file that has come to `dst` meanwhile stays, which is an error.
     // A true result commits the destination and leaves source removal to the
     // caller. Never roll back a committed copy if source removal partly fails.
     pub(super) fn move_file(
@@ -352,17 +391,27 @@ impl Engine {
         m: &Metadata,
         cross: bool,
         first: Option<&Path>,
+        vacant: bool,
     ) -> io::Result<bool> {
+        let rename = if vacant { rename_new } else { rename };
         if !cross {
-            match fs::rename(src, dst) {
+            match rename(src, dst) {
                 Ok(()) => return Ok(false),
                 Err(e)
                     if e.kind() == io::ErrorKind::CrossesDevices && !self.options.rename_only => {}
                 Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {
-                    return Err(cannot("overwrite", dst)(e))
+                    return Err(cannot("overwrite", &self.name(dst))(e))
                 }
                 Err(e) => return Err(self.cannot_create(src, dst, m, e)),
             }
+        }
+        // Find it before a copy that can take long, and not at the rename.
+        if m.is_dir() && fs::read_dir(dst).is_ok_and(|mut names| names.next().is_some()) {
+            let (from, to) = (bu_quote::diagnostic(src), self.shown(dst));
+            let e = io::Error::from(io::ErrorKind::DirectoryNotEmpty);
+            return Err(failed(e, || {
+                format!("inter-device move failed: {from} to {to}; unable to remove target")
+            }));
         }
         let stage = parent(dst).join(format!(".bu-copy-{}", std::process::id()));
         self.private(&stage)
@@ -376,14 +425,26 @@ impl Engine {
             report: self.options.report.filter(|_| m.is_dir()),
             ..Options::recursive()
         });
-        copier.stage = Some((payload.clone(), dst.to_owned()));
+        copier.stage = Some((payload.clone(), self.name(dst)));
         copier.links = links;
         let copied = if m.is_dir() {
             copier.tree(src, &payload, None)
         } else {
-            copier.leaf(src, &payload, m, None, first)
+            copier.leaf(src, &payload, m, None, first, None)
         };
-        let published = copied.and_then(|()| fs::rename(&payload, dst).map_err(moved));
+        let published = copied.and_then(|()| {
+            rename(&payload, dst).map_err(|e| {
+                // What was said of each file in a directory is no longer so.
+                let told = copier.options.report.and(self.options.warn);
+                if let Some(warn) = told.filter(|_| e.kind() == io::ErrorKind::AlreadyExists) {
+                    let to = self.shown(dst);
+                    warn(&format!(
+                        "another program made {to} during the move, so the copy reported here is removed"
+                    ))
+                }
+                moved(e)
+            })
+        });
         self.links = copier.links;
         // Rebase the names recorded during traversal only after publication.
         // A later operand may be another name for a file in this tree.
