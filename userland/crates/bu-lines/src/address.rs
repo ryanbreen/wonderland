@@ -1,10 +1,12 @@
 //! Address expressions from POSIX.1-2024 ed and ex, Extended Description.
 use super::{
     pattern::{self, Context, Pattern, Place},
-    quoted_end, Buffer, Editor, Result, ADDRESS, NO_MATCH,
+    quoted_end, Buffer, Editor, Result, ADDRESS, NO_MATCH, REFUSED, WRITE,
 };
 use bu_regex::{Options, Regex};
-use std::rc::Rc;
+use std::{io::Write, rc::Rc};
+
+pub(crate) const BACKWARDS: &str = "Backwards range given";
 
 pub(crate) fn take(s: &mut &[u8]) -> Result<u8> {
     let (&b, tail) = s.split_first().ok_or("Unexpected end of command")?;
@@ -126,6 +128,9 @@ impl Editor {
     pub fn pattern(&mut self, text: &[u8], icase: Option<bool>) -> Result<Rc<Pattern>> {
         if !text.is_empty() {
             self.last_pattern = text.to_vec();
+            if self.ask {
+                self.sought = Some(text.to_vec());
+            }
         }
         self.last_search(icase)
     }
@@ -218,7 +223,7 @@ impl Editor {
 
     pub(crate) fn address(&mut self, s: &mut &[u8]) -> Result<Option<usize>> {
         *s = s.trim_ascii_start();
-        let len = self.buffer.len();
+        let len = self.buffer.rows();
         let mut n = match s.first() {
             Some(b'0'..=b'9') => number(s)?.ok_or(ADDRESS)?,
             Some(b'.') => {
@@ -294,10 +299,68 @@ impl Editor {
         Ok(Some(n))
     }
 
+    /// The lines of a range of ex. One that is backwards is turned around if the user says so.
+    /// Vim's reference manual, E493.
+    pub(crate) fn turned(
+        &mut self,
+        (low, high): (usize, usize),
+        command: &[u8],
+        out: &mut dyn Write,
+    ) -> Result<(usize, usize)> {
+        if low <= high || !self.options.ex {
+            return Ok((low, high));
+        }
+        if self.hushing {
+            return Ok((high, low));
+        }
+        if self.in_global {
+            return Err(ADDRESS);
+        }
+        // Measured: a file of commands never asks, wherever :source was typed.
+        let sourced = !self.sources.is_empty();
+        if self.ask && sourced && command.is_empty() {
+            return Ok((high, high));
+        }
+        if self.ask && sourced && command.starts_with(b"|") {
+            return Err(ADDRESS);
+        }
+        let alone = self.ask && self.caller.is_none() && !sourced;
+        let asker = self.asker.clone().filter(|_| alone);
+        let asker = asker.ok_or(BACKWARDS)?;
+        if command.is_empty() || command.starts_with(b"|") {
+            // Without a command the cursor goes to the second line.
+            return Ok((high, high));
+        }
+        const QUESTION: &str = "Backwards range given, OK to swap (y/n)?";
+        self.asked += 1;
+        let (agreed, others) = asker.agree(QUESTION);
+        // Each other key that was typed is on a line of its own.
+        out.write_all(others.as_bytes()).map_err(|_| WRITE)?;
+        if !agreed {
+            if others.is_empty() {
+                self.note = format!("{QUESTION}n");
+            } else {
+                writeln!(out, "{QUESTION}n").map_err(|_| WRITE)?;
+            }
+            return Err(REFUSED);
+        }
+        // Measured: what these say, or draw, takes the place of the question.
+        if !others.is_empty() {
+            writeln!(out, "{QUESTION}y").map_err(|_| WRITE)?;
+        } else if !matches!(command.first(), Some(b'w' | b'g' | b'v'))
+            && !command.starts_with(b"norm")
+        {
+            writeln!(out, "{QUESTION}y").map_err(|_| WRITE)?;
+        }
+        Ok((high, low))
+    }
+
     /// Whether the lines that a command line names are there.
     pub fn check_lines(&mut self, line: &[u8]) -> Result<()> {
         let dot = self.buffer.dot;
+        self.buffer.lend();
         let lines = self.addresses(&mut &line[..]);
+        self.buffer.end_loan();
         self.buffer.dot = dot;
         lines.map(|_| ())
     }
@@ -305,7 +368,7 @@ impl Editor {
     /// The next line after a line, or the one before it, that a pattern matches.
     fn search_lines(&mut self, pattern: &[u8], from: usize, forward: bool) -> Result<usize> {
         let re = self.matcher(pattern)?;
-        let len = self.buffer.len();
+        let len = self.buffer.rows();
         let mut row = from;
         let visits = if !self.options.ex || self.flag("wrapscan") {
             len
@@ -324,14 +387,25 @@ impl Editor {
                 row - 1
             };
             if re.matches(&self.buffer, row)? {
+                if self.ask && !self.value("shortmess").contains(&b's') {
+                    self.around = match forward {
+                        true if row <= from => Some("search hit BOTTOM, continuing at TOP"),
+                        false if row >= from => Some("search hit TOP, continuing at BOTTOM"),
+                        _ => self.around,
+                    };
+                }
                 return Ok(row);
             }
         }
-        Err(NO_MATCH)
+        Err(match forward {
+            _ if !self.options.ex || self.flag("wrapscan") => NO_MATCH,
+            true => "Hit the bottom",
+            false => "Hit the top",
+        })
     }
 
     pub(crate) fn addresses(&mut self, s: &mut &[u8]) -> Result<Option<(usize, usize)>> {
-        let len = self.buffer.len();
+        let len = self.buffer.rows();
         let ex = self.options.ex;
         if let Some(rest) = s.strip_prefix(b"%").filter(|_| ex) {
             *s = rest;
@@ -348,7 +422,7 @@ impl Editor {
                 1
             });
             if semi {
-                self.buffer.dot = start
+                self.buffer.dot = start.min(len)
             }
             first = Some(start);
             // In ed only a bare separator extends to the end. In ex
@@ -360,7 +434,7 @@ impl Editor {
             };
             last = Some(self.address(s)?.unwrap_or(default_end));
         }
-        if first > last {
+        if first > last && !ex {
             return Err(ADDRESS);
         }
         Ok(first.zip(last))

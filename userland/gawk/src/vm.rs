@@ -146,6 +146,37 @@ fn update(m: Math, x: f64, y: f64) -> Option<f64> {
     })
 }
 
+/// X M Y where both are plain numbers, and so is the result. EXACT is for -M.
+#[inline(always)]
+fn quick(exact: bool, m: Math, x: f64, y: f64) -> Option<f64> {
+    if exact {
+        return exact::small(m, x, y);
+    }
+    update(m, x, y)
+}
+
+/// A M B under -M.
+#[cold]
+fn exact_math(m: Math, a: &Value, b: &Value, context: Context) -> Res<Value> {
+    let (x, y) = (a.exact(context), b.exact(context));
+    x.math(m, &y, context).map(Value::from).ok_or_else(|| {
+        // Only fractions say more.
+        let whole = |n: &Exact| matches!(n, Exact::Whole { .. });
+        if m == Math::Rem && !(whole(&x) && whole(&y)) {
+            "division by zero attempted in `%'".into()
+        } else {
+            "division by zero attempted".into()
+        }
+    })
+}
+
+#[cold]
+fn exact_compare(cmp: Cmp, a: &Value, b: &Value, context: Context) -> bool {
+    let order = a.exact(context).compare(&b.exact(context));
+    // NaN is not even the same as itself.
+    order.map_or(cmp == Cmp::Ne, |order| holds(cmp, order))
+}
+
 /// The remainder has the sign of X. Whole numbers need no long division.
 #[inline]
 fn remainder(x: f64, y: f64) -> f64 {
@@ -444,16 +475,7 @@ impl Vm {
     }
     fn math(&self, m: Math, a: &Value, b: &Value, assigned: bool) -> Res<Value> {
         if let Some(context) = self.exact {
-            let (x, y) = (a.exact(context), b.exact(context));
-            return x.math(m, &y, context).map(Value::from).ok_or_else(|| {
-                // Only fractions say more.
-                let whole = |n: &Exact| matches!(n, Exact::Whole { .. });
-                if m == Math::Rem && !(whole(&x) && whole(&y)) {
-                    "division by zero attempted in `%'".into()
-                } else {
-                    "division by zero attempted".into()
-                }
-            });
+            return exact_math(m, a, b, context);
         }
         update(m, a.num(), b.num()).map(Num).ok_or_else(|| {
             match (m, assigned) {
@@ -476,22 +498,12 @@ impl Vm {
             _ => v.exact(context).plus(context).into(),
         }
     }
-    /// X M Y where both are plain numbers, and so is the result.
-    #[inline]
-    fn quick(&self, m: Math, x: f64, y: f64) -> Option<f64> {
-        if self.exact.is_some() {
-            return exact::small(m, x, y);
-        }
-        update(m, x, y)
-    }
     fn compare(&self, cmp: Cmp, a: &Value, b: &Value) -> Res<bool> {
         let text = |v: &Value| v.bytes().is_some() && !v.is_input();
         if !text(a) && !text(b) {
             if let (Some(x), Some(y)) = (a.numeric(), b.numeric()) {
                 if let Some(context) = self.exact {
-                    let order = a.exact(context).compare(&b.exact(context));
-                    // NaN is not even the same as itself.
-                    return Ok(order.map_or(cmp == Cmp::Ne, |order| holds(cmp, order)));
+                    return Ok(exact_compare(cmp, a, b, context));
                 }
                 return Ok(compares(cmp, x, y));
             }
@@ -1347,12 +1359,10 @@ impl Vm {
                 }
                 Op::Extend(target, n) => self.extend(target, n as usize)?,
                 Op::Math(m) => {
-                    if let &[.., Num(x), Num(y)] = self.stack.as_slice() {
-                        if let Some(n) = self.quick(m, x, y) {
+                    if let [.., Num(x), Num(y)] = self.stack.as_mut_slice() {
+                        if let Some(n) = quick(self.exact.is_some(), m, *x, *y) {
+                            *x = n;
                             self.stack.pop();
-                            if let Some(top) = self.stack.last_mut() {
-                                *top = Num(n);
-                            }
                             continue;
                         }
                     }
@@ -1362,11 +1372,9 @@ impl Vm {
                     self.stack.push(v);
                 }
                 Op::MathNum(m, y) => {
-                    if let Some(&Num(x)) = self.stack.last() {
-                        if let Some(n) = self.quick(m, x, y) {
-                            if let Some(top) = self.stack.last_mut() {
-                                *top = Num(n);
-                            }
+                    if let Some(Num(x)) = self.stack.last_mut() {
+                        if let Some(n) = quick(self.exact.is_some(), m, *x, y) {
+                            *x = n;
                             continue;
                         }
                     }
@@ -1633,9 +1641,9 @@ impl Vm {
     /// numbers.
     #[inline(always)]
     fn top_updates(&mut self, i: u32, m: Math) -> bool {
-        if let (Some(&Num(y)), &Num(x)) = (self.stack.last(), &self.globals[i as usize]) {
-            if let Some(n) = self.quick(m, x, y) {
-                self.globals[i as usize] = Num(n);
+        if let (Some(Num(y)), Num(x)) = (self.stack.last(), &mut self.globals[i as usize]) {
+            if let Some(n) = quick(self.exact.is_some(), m, *x, *y) {
+                *x = n;
                 self.stack.pop();
                 return true;
             }
@@ -1679,12 +1687,7 @@ impl Vm {
             Unset if !self.lint => 0.,
             _ => return Ok(None),
         };
-        let found = if exact {
-            exact::small(m, old, *by)
-        } else {
-            update(m, old, *by)
-        };
-        let Some(n) = found else {
+        let Some(n) = quick(exact, m, old, *by) else {
             return Ok(None);
         };
         self.before = old;

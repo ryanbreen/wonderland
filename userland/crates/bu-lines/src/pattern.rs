@@ -6,7 +6,7 @@
 use crate::{classes::class, Columns};
 use bu_bytes::{ByteSlice, Unit};
 use bu_regex::{fold, Regex};
-use std::{cell::Cell, cmp::Ordering, collections::HashSet, ops::Range};
+use std::{array::from_fn, cell::Cell, cmp::Ordering, collections::HashSet, ops::Range};
 
 /// The text that a pattern looks at. Lines count from 1.
 pub trait Source {
@@ -32,7 +32,7 @@ pub struct Place {
 /// A match, and its groups. The first group is all of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
-    pub groups: Vec<Option<(Place, Place)>>,
+    pub groups: [Option<(Place, Place)>; 10],
     /// Where the pattern itself started, which `\zs` does not move.
     pub began: Place,
 }
@@ -1213,7 +1213,7 @@ enum Saved {
 struct Machine<'a> {
     pattern: &'a Pattern,
     text: &'a dyn Source,
-    slots: Vec<Option<Place>>,
+    slots: [Option<Place>; SLOTS],
     loops: Vec<Option<Place>>,
     steps: usize,
     /// The text is one line, and nothing goes beyond its end.
@@ -1396,7 +1396,7 @@ impl<'a> Machine<'a> {
                     true
                 }
                 Inst::Ahead(wanted, next) => {
-                    let slots = self.slots.clone();
+                    let slots = self.slots;
                     let found = self
                         .run(pc + 1, place, None, &mut Failed::default())?
                         .is_some();
@@ -1408,7 +1408,7 @@ impl<'a> Machine<'a> {
                     false
                 }
                 Inst::Behind(wanted, most, next) => {
-                    let slots = self.slots.clone();
+                    let slots = self.slots;
                     let found = self.behind(pc + 1, place, *most)?;
                     self.keep(slots, found && *wanted, &mut saved);
                     if found == *wanted {
@@ -1418,7 +1418,7 @@ impl<'a> Machine<'a> {
                     false
                 }
                 Inst::Atomic(next) => {
-                    let slots = self.slots.clone();
+                    let slots = self.slots;
                     let found = self.run(pc + 1, place, None, &mut Failed::default())?;
                     self.keep(slots, found.is_some(), &mut saved);
                     if let Some(end) = found {
@@ -1456,7 +1456,7 @@ impl<'a> Machine<'a> {
 
     /// After a piece that ran by itself, keep its groups, or those from before it. If what
     /// follows fails, those from before it come back.
-    fn keep(&mut self, before: Vec<Option<Place>>, keep: bool, saved: &mut Vec<Saved>) {
+    fn keep(&mut self, before: [Option<Place>; SLOTS], keep: bool, saved: &mut Vec<Saved>) {
         if !keep {
             self.slots = before;
             return;
@@ -1630,33 +1630,33 @@ impl Pattern {
             return Ok(None);
         };
         self.pay(8 + (line.len() - col.min(line.len())) / 64);
+        // Most lines have nothing, which this says at less cost than what follows.
+        let quick = |col| match &self.quick {
+            Some(_) if col > line.len() => Ok(None),
+            Some(quick) => quick.find_at_bytes(line, col).map_err(|_| TOO_LONG),
+            None => Ok(Some(col..col)),
+        };
+        let Some(mut hit) = quick(col)? else {
+            return Ok(None);
+        };
         let mut machine = Machine {
             pattern: self,
             text,
-            slots: vec![None; SLOTS],
+            slots: [None; SLOTS],
             loops: vec![None; self.loops],
             steps: 0,
             alone,
         };
         let mut failed = Failed::default();
-        let mut col = col;
-        while col <= line.len() {
-            if let Some(quick) = &self.quick {
-                match quick.find_at_bytes(line, col).map_err(|_| TOO_LONG)? {
-                    Some(hit) => col = hit.start,
-                    None => return Ok(None),
-                }
-            }
+        while hit.start <= line.len() {
+            let col = hit.start;
             let began = Place { row, col };
             if let Some(end) = machine.run(0, began, None, &mut failed)? {
-                let mut groups = Vec::with_capacity(10);
                 let from = machine.slots[START].unwrap_or(began);
                 let to = machine.slots[END].unwrap_or(end).max(from);
-                groups.push(Some((from, to)));
-                for number in 1..10 {
-                    let (a, b) = (machine.slots[number * 2], machine.slots[number * 2 + 1]);
-                    groups.push(a.zip(b));
-                }
+                let slots = &machine.slots;
+                let mut groups = from_fn(|n| slots[n * 2].zip(slots[n * 2 + 1]));
+                groups[0] = Some((from, to));
                 return Ok(Some(Found { groups, began }));
             }
             if self.anchored {
@@ -1667,7 +1667,10 @@ impl Pattern {
             let Some(unit) = line[col..].units().next() else {
                 break;
             };
-            col += unit.width();
+            match quick(col + unit.width())? {
+                Some(next) => hit = next,
+                None => break,
+            }
         }
         Ok(None)
     }

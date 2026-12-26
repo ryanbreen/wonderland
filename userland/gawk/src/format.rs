@@ -339,7 +339,10 @@ impl Vm {
                 b's' | b'c' => {
                     self.format_text(out, spec, v, width, precision, left, plain)?;
                 }
-                _ => self.format_number(out, spec, v, width, precision, left)?,
+                _ if self.exact.is_some() => {
+                    self.format_number::<true>(out, spec, v, width, precision, left)?;
+                }
+                _ => self.format_number::<false>(out, spec, v, width, precision, left)?,
             }
         }
         Ok(())
@@ -400,7 +403,8 @@ impl Vm {
         Ok(())
     }
 
-    fn format_number(
+    /// EXACT is for -M, and costs nothing without it.
+    fn format_number<const EXACT: bool>(
         &self,
         out: &mut Vec<u8>,
         spec: &Spec,
@@ -425,14 +429,15 @@ impl Vm {
         // This flag takes the marks of the locale without any option.
         let numbers = spec.flags.contains('\'').then(|| self.numbers());
         let kind = spec.kind;
-        let round = self.exact.map_or(Round::Nearest, |context| context.round);
+        let context = self.exact.filter(|_| EXACT);
+        let round = context.map_or(Round::Nearest, |context| context.round);
         let integral = matches!(kind, b'd' | b'i' | b'u' | b'x' | b'X' | b'o');
         // A format of -M counts for a fraction, and for the bits of a negative number.
         let formatted = |context: &Context| {
             let signless = !matches!(kind, b'd' | b'i') && v.num() < 0.;
             context.is_format() && (!integral || signless)
         };
-        let exact = match (self.exact, v) {
+        let exact = match (context, v) {
             (Some(context), _) if formatted(&context) => {
                 Some(Cow::Owned(v.exact(context).in_format(context)))
             }
@@ -445,7 +450,7 @@ impl Vm {
             let mut text = number(n).to_vec();
             // A whole number that a format of -M has no room for is among them.
             let was_whole = |context| matches!(*v.exact(context), Exact::Whole { .. });
-            let printed = self.cfg.posix || self.exact.is_some_and(was_whole);
+            let printed = self.cfg.posix || context.is_some_and(was_whole);
             if kind.is_ascii_uppercase() && !(printed && kind == b'X') {
                 text.make_ascii_uppercase();
             }
@@ -491,7 +496,7 @@ impl Vm {
                     }
                     _ => digits,
                 };
-                if zero && precision == Some(0) && self.exact.is_none() {
+                if zero && precision == Some(0) && !EXACT {
                     // The sign goes too.
                     text.clear();
                 }

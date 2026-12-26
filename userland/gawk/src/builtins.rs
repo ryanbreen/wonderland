@@ -746,6 +746,7 @@ impl Vm {
     }
 
     /// The functions that find another number under -M than with doubles.
+    #[cold]
     fn exactly(&self, name: Builtin, args: &[Value], context: Context) -> Res<Option<Value>> {
         let of = |i: usize| args.get(i).unwrap_or(&Unset).exact(context);
         // A result is as precise as the argument, or as PREC.

@@ -49,8 +49,8 @@ Keep no copy of the edits for \-r, as with \fB:set noswapfile\fR.
 A line of the file of \-u that starts with \fB\e\fR continues the one before from the start, as in the other startup files.
 .TP
 .B \-r
-Recover the edits of FILE that were saved when the editor or the system stopped. Without
-FILE, list the edits that can be recovered.
+Recover the edits of FILE that were not saved when the editor or the system stopped, from the copy that FILES
+describes. Without FILE, list the edits that can be recovered.
 .TP
 .B \-R
 Start read-only. Only :w! writes the file.
@@ -111,8 +111,13 @@ the top, middle, and bottom of the screen.
 Sentences, paragraphs, and sections.
 .TP
 .B %, [(, [{, ]), ]}
-The matching bracket, and the bracket around the cursor. With a count, \fB%\fR goes to that
-percentage of the file.
+The matching bracket, and the bracket around the cursor. Brackets inside "..." match each other, and those outside skip
+them, as they skip \(aq(\(aq. \fB%\fR also goes between the ends of a /* comment */ and through the lines #if, #else, and #endif.
+With a count, \fB%\fR goes to that percentage of the file.
+.TP
+.B [#, ]#, [*, ]*, [/, ]/
+The #if, #else, or #endif around the cursor, before it or after it, and the start of the comment before it and the end of
+the one after it.
 .TP
 .B /, ?, n, N, *, #, g*, g#
 Search forward or backward for a pattern, repeat the search, and search for the word at
@@ -348,6 +353,9 @@ Move the window to a page of its own.
 .SH COMMAND LINE
 A command takes the lines that a range names: \fB5\fR, \fB2,8\fR, \fB%\fR for all lines, \fB.\fR for this one, \fB$\fR for the last,
 \fB\(aqa\fR for a mark, and \fB/PATTERN/\fR for a match, each with \fB+\fR and \fB\-\fR to go further.
+If its first line is after its last one, vi asks whether to swap them: y does, and n runs nothing. In a :g, in a file
+that :so reads, and in a command given with \-c or + it is an error, and :sil swaps them without a question. In an empty
+text, a range can name line 1, which is empty.
 .PP
 Tab completes a command, the name of a file, a folder, a buffer, or an option, and what comes after :! and :set
 OPTION=. Where several fit, Tab and Ctrl-N go to the next one, Shift-Tab and Ctrl-P to the one before, Ctrl-E brings back
@@ -372,6 +380,9 @@ part of the text went there.
 .TP
 .B :q, :q!, :qa, ZQ
 Leave, and leave without saving.
+.TP
+.B :cq, :N cq
+Leave without saving with status 1, or N, so that the program that started vi, such as git, knows that you gave up.
 .TP
 .B :e FILE, :e!, :e #, :r FILE, :r !COMMAND
 Edit another file, read this one again, go back to the last file, and read a file or the output of a
@@ -675,14 +686,14 @@ undone and no text is kept for it.
 \fBfixendofline\fR (fixeol), \fBmodifiable\fR (ma), without which no text changes, \fBwrite\fR, without which no file is written, \fBhistory\fR
 (hi), which is how many command lines and searches are kept, \fBkeywordprg\fR (kp), \fBmesg\fR, \fBpath\fR (pa), whose folders can have \fB*\fR for
 any folder in one and \fB**\fR for all folders below it, 30 deep or as deep as a number after the \fB**\fR says, \fBprompt\fR, \fBreadonly\fR (ro),
-\fBredraw\fR, \fBremap\fR, \fBshell\fR (sh), \fBslowopen\fR (slow), \fBswapfile\fR (swf), \fBtaglength\fR (tl), \fBtags\fR (tag), \fBterm\fR, \fBterse\fR, \fBwarn\fR, and
-\fBwriteany\fR (wa)
+\fBredraw\fR, \fBremap\fR, \fBshell\fR (sh), \fBslowopen\fR (slow), \fBswapfile\fR (swf), \fBswapsync\fR (sws), \fBtaglength\fR (tl), \fBtags\fR (tag), \fBterm\fR,
+\fBterse\fR, \fBupdatecount\fR (uc), \fBupdatetime\fR (ut), \fBwarn\fR, and \fBwriteany\fR (wa)
 .SS Settings that change nothing
 A setting that vi always has can be named and changes nothing: \fBnoautoread\fR, \fBbackspace=2\fR or \fBindent,eol,start\fR,
 \fBnobreakindent\fR, \fBcmdheight=1\fR, \fBnocompatible\fR, \fBnocopyindent\fR, \fBencoding=utf-8\fR, \fBnomodeline\fR, \fBmouse=\fR, \fBselection=inclusive\fR,
 \fBnospell\fR, \fBnoundofile\fR, \fBviminfo=\fR, \fBvirtualedit=\fR, \fBwinminheight=1\fR, and \fBwinminwidth=1\fR, and others of this kind, which
-\fB:set OPTION?\fR shows. Any other value for these is refused. \fBlazyredraw\fR, \fBttyfast\fR, \fBupdatetime\fR, and \fBwritebackup\fR can have any
-value, and it changes nothing that you see: the edits are kept for \-r within about a second, and a save never leaves half of a file.
+\fB:set OPTION?\fR shows. Any other value for these is refused. \fBlazyredraw\fR, \fBttyfast\fR, and \fBwritebackup\fR can have any
+value, and it changes nothing that you see: a save never leaves half of a file.
 The options of Vim's windows on a desktop, such as \fBguifont\fR, \fBclipboard\fR, and \fBmousehide\fR, do nothing, as in a Vim for the
 terminal. \fBbelloff\fR can be empty or \fBall\fR, and \fBnrformats\fR takes only the kinds above.
 .SH STATUS LINE
@@ -731,10 +742,18 @@ script language count as one. :messages lists the warnings. A comment starts wit
 with \e continues the one before, also in the text of :append. With \-u it does not, until :set nocompatible.
 .TP
 .B /var/tmp
-Edits are kept here for \-r while a file has changes that are not saved. The option directory names
+A copy of the edits is kept here for \-r while a file has changes that are not saved. The option directory names
 other folders with commas between them, as in .,~/.vim/swap//,$HOME/tmp, where the dot is the folder of the
 file. The first one that exists and that no other user can change is used, and else /var/tmp or /tmp. When none
-takes a copy, vi says so and goes on. noswapfile keeps none.
+takes a copy, vi says so and goes on. noswapfile keeps none, nor does updatecount=0.
+.IP
+Each key adds its change to the copy, also in the middle of an insertion, so \-r has everything after vi was killed. In
+case the whole system stops, the copy goes to the disk after as many keys as updatecount says, 200 at first, and when no
+key was typed for updatetime, 4000 milliseconds at first. With an empty swapsync the system chooses when that is. A
+change of more than 8 KB right after another such one is added at these times too, and not at once.
+.IP
+The copy of a file over 1 MB has only the edits, and needs the file as it was. If another program changed it and vi
+stopped before the next key, \-r puts the edits where their lines were, and says so. :pre makes a copy of all of the text.
 .SH FILES THAT ARE OPEN ELSEWHERE
 When another vi or ex has a file open, or ended without saving its edits, vi shows who has it and asks before you go on:
 \fBo\fR or \fBEnter\fR opens it only to read it, \fBe\fR or \fBEscape\fR edits it, \fBr\fR takes the edits of the other one, and \fBq\fR or \fBa\fR goes back to where you
@@ -751,6 +770,15 @@ The script language is refused: autocmd, call, command, echo, execute, function,
 let mapleader, and with it <expr> in a mapping, \e= in a replacement, :put =, the register =, and Ctrl-R =
 in text. So are plug-ins and file types,
 syntax colors, highlight, and colorscheme, and the reference manual, :help.
+.IP \(bu 2
+These commands of Vim are missing too, and a line fails at one: those that go in front of another command, which are
+:keepalt, :keepjumps, :keepmarks, :keeppatterns, :lockmarks, :noautocmd, :noswapfile, :sandbox, :unsilent, and :verbose, so
+that \fB:noa w\fR saves nothing; :smagic, :snomagic, :folddoopen, and :folddoclosed; :make, :grep, :vimgrep, and all for lists of
+errors; :diffthis and all others that compare texts; :redir; :mksession, :mkview, and :mkvimrc; :arglocal and
+:argglobal; :lcd and :tcd; :ball and :sball; :startinsert, :goto, :sleep, and :terminal; the l of :sort; and others that are
+named less often.
+.IP \(bu 2
+Where another program has changed the file, :w and :x give an error, and Vim asks whether to write it. :w! does.
 .IP \(bu 2
 There are no folds and no mouse: the commands with z that fold are refused. So are the keys after Ctrl-W that are not named
 above. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
@@ -785,19 +813,22 @@ Only vi asks about a file that is open elsewhere, and only about one that it ope
 not ask, and :w to such a file does not either. An editor of another kind is not known, but the one that saves last is told
 that the file has changed.
 .IP \(bu 2
-:g cannot run :so. :sil! norm stops where one of its commands fails, and Vim goes on with the next. The text of :append, :insert, and :change gets no indentation of its own on the command line, and one that
+:g cannot run :so. In an empty text, :>, :<, and :center are no change that has to be saved. :sil! norm stops where one of its commands fails, and Vim goes on with the next. The text of :append, :insert, and :change gets no indentation of its own on the command line, and one that
 comes after another command and a |, as in :2ka|a, takes its text only from after a second one. A " in text after a | is
 kept, where Vim drops it and the rest.
 .IP \(bu 2
 A number in front of :clo, :hid, :on, and :q can only be the one of the window with the cursor. After Q, :sp and the other
-commands that open a window are refused. A range that goes backwards is refused, where Vim asks to turn it around.
+commands that open a window are refused, and the lines that it writes stay on the terminal and not on the screen of vi.
+.IP \(bu 2
+[m, ]m, [M, and ]M, which go to a method, are missing. A string that goes on after a \e at the end of a line is one string
+for %, however many lines it has.
 .IP \(bu 2
 A mapping takes no <script>, and one that maps to itself stops after 32 steps.
 .IP \(bu 2
 These options of Vim are not here, and each says so: autoread, breakindent, cmdheight other than 1, comments, commentstring, copyindent, define,
 errorformat, fillchars, formatoptions, grepprg, helpheight, include, iskeyword, makeprg, modeline, mouse, preserveindent, previewheight,
 secure, selection other than inclusive, sessionoptions, spell and what belongs to it, suffixesadd, switchbuf, undodir, undofile,
-updatecount, viewoptions, viminfo, virtualedit, and others that are named less often. So are those for folds, for colors, among them background,
+viewoptions, viminfo, virtualedit, and others that are named less often. So are those for folds, for colors, among them background,
 colorcolumn, and t_Co, for plug-ins, and for the script language, each with its reason.
 .IP \(bu 2
 backupcopy is refused, because a save always puts a new file in the place of the old one. t_vb can only be empty or what it is.
@@ -845,6 +876,8 @@ A repeated J joins as many lines as its count asks for, also after one that reac
 text.
 .IP \(bu 2
 In the format mac, a filter that changes nothing leaves the bytes of the text as they were.
+.IP \(bu 2
+A line that starts with U+FEFF keeps it when it passes through a command. Vim drops it.
 .IP \(bu 2
 With smartindent, text from a register is not indented again.
 .SH EXAMPLES

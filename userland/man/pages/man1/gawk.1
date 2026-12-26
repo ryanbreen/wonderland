@@ -237,9 +237,9 @@ Under \-M, text is read as a number at each use, with the PREC and ROUNDMODE of 
 original keeps what the first use of a field or a string made of it.
 .PP
 Every comparison with NaN except != is false. In the original, under \-M, a field or a variable
-that was never set is less than NaN, and an empty string is equal to it. No
-number is less than int("+inf") there. The sign of a NaN from an operation can differ. With
-ROUNDMODE U or A, %.0a of the original raises a digit that is exact already, or prints none.
+that was never set is less than NaN, and an empty string is equal to it. No number
+is less than int("+inf") there. The sign of a NaN from an operation can differ. With ROUNDMODE U
+or A, %.0a of the original raises a digit that is exact already, or prints none.
 .PP
 With \-\-posix and \-\-traditional, \ew, \e<, and their kind are still operators, match() takes a
 third argument, and split() a fourth. The original takes the letter for itself, with a warning,
@@ -304,6 +304,11 @@ gawk -F: '{print $1}' /etc/passwd
 Replace a word in a file, and keep the old one as colors.old.
 .EX
 gawk -i inplace -v inplace::suffix=.old '{sub(/red/, "blue")} 1' colors
+.EE
+.PP
+Print the square root of two with 50 digits.
+.EX
+gawk -M -v PREC=200 'BEGIN {printf "%.50f\en", sqrt(2)}'
 .EE
 .SH SEE ALSO
 awk(1), sed(1)

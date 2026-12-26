@@ -163,8 +163,8 @@ their own right:
   mode, and the traps for `ERR`, `DEBUG`, and `RETURN`. At a prompt it reads `~/.bashrc` and
   `~/.inputrc`, edits lines with the keys of Emacs or vi, keeps `~/.bash_history` and
   expands `!`, and completes words by the rules of `complete`.
-- **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input, large integers,
-  profiles, editing in place, and a sandbox mode.
+- **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input,
+  arithmetic of any precision, profiles, editing in place, and a sandbox mode.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended
   attributes, access control lists, and SELinux contexts.
 - **`curl`** and **`wget`** share a TLS 1.2 and 1.3 client written here, ciphers and
@@ -579,12 +579,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,745 cases. bcapture records the 13,679 marked
+The suites' manifests hold 14,751 cases. bcapture records the 13,685 marked
 `"source":"gnu"`, and the 1,066 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,208 rows, for 581 commands: 14,076 name a pinned reference
+ORACLE files hold 14,214 rows, for 581 commands: 14,082 name a pinned reference
 program (450 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,745
+no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,751
 cases have no ORACLE row (574 of the 1,066 marked `manual`).
 <!-- goldens: end -->
 

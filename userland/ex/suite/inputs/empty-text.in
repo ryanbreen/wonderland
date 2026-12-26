@@ -1,0 +1,23 @@
+%s/$/x/
+w sub
+e!
+g/^/s/^/ab/
+w all
+e!
+%norm Ay
+w keys
+e!
+y|1pu
+w twice
+e!
+d
+%d
+1y
+%j
+1s/x/y/
+2d
+1w part
+s/^/x/|undo
+w none
+%s/^/end/
+x

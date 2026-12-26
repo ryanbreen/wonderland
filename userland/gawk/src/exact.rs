@@ -153,7 +153,7 @@ impl From<Exact> for Value {
 }
 
 /// X op Y for whole numbers whose result is a small one too.
-#[inline]
+#[inline(never)]
 pub(super) fn small(m: Math, x: f64, y: f64) -> Option<f64> {
     let (a, b) = (whole(x)?, whole(y)?);
     let n = match m {
