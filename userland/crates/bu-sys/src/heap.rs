@@ -194,11 +194,13 @@ fn blocks_stay_apart() {
     };
     let sizes = [1, 8, 15, 16, 17, 32, 1000, 1023, 1024, 1025, 5000];
     let of = |size: usize| Layout::from_size_align(size, 8).unwrap();
+    // Miri runs this too, some thousand times slower.
+    let (count, rounds) = if cfg!(miri) { (44, 2) } else { (200, 50) };
     let work = || {
         let _keeper = keep();
-        for round in 0..50 {
+        for round in 0..rounds {
             let mut all = Vec::new();
-            for (at, size) in sizes.into_iter().cycle().take(200).enumerate() {
+            for (at, size) in sizes.into_iter().cycle().take(count).enumerate() {
                 let byte = at as u8;
                 // SAFETY: no size is 0.
                 let block = unsafe { Heap.alloc(of(size)) };

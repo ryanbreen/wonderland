@@ -32,8 +32,7 @@ pub const READ_WRITE: [u64; 2] = [63, 64];
 
 /// Start tracing a thread, which then stops: PTRACE_ATTACH.
 pub fn attach(thread: i32) -> io::Result<()> {
-    // SAFETY: the request takes a process ID and no pointer of ours. Std has
-    // no ptrace.
+    // SAFETY: the request takes a process ID and no pointer of ours.
     unsafe { call(number::PTRACE, [PTRACE_ATTACH, thread as usize, 0, 0, 0, 0]) }.map(drop)
 }
 
@@ -168,8 +167,7 @@ pub fn wait(thread: Option<i32>) -> io::Result<(i32, Stop)> {
     const WALL: usize = 0x4000_0000;
     let mut status = 0i32;
     let args = [thread.unwrap_or(-1) as isize as usize, &mut status as *mut i32 as usize, WALL, 0, 0, 0];
-    // SAFETY: wait4(2) writes one int to the live local, and takes a null
-    // usage record. Std waits only for a child it spawned.
+    // SAFETY: wait4(2) writes one int to the live local, and takes a null usage record.
     let id = unsafe { call(number::WAIT4, args) }?;
     Ok((id as i32, stop(status)))
 }

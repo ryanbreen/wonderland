@@ -12,6 +12,9 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::ptr;
 
+#[cfg(kani)]
+mod proofs;
+
 /// The sizes of the pieces: each is an eighth of what there was before, within these limits.
 const FIRST: usize = 32 << 10;
 const LAST: usize = 1 << 20;
@@ -188,9 +191,11 @@ fn blocks_stay_apart() {
         assert!(bytes.iter().all(|b| *b == byte), "{size}");
     };
     let sizes = [1, 8, 15, 16, 17, 32, 1000, 1023, 1024, 1025, 5000];
+    // Miri runs this too, some thousand times slower.
+    let (count, rounds) = if cfg!(miri) { (60, 3) } else { (3000, 20) };
     let work = || {
         let mut all = Vec::new();
-        for (at, size) in sizes.into_iter().cycle().take(3000).enumerate() {
+        for (at, size) in sizes.into_iter().cycle().take(count).enumerate() {
             // SAFETY: no size is 0.
             let block = unsafe { Hoard.alloc_zeroed(of(size)) };
             whole(block, size, 0);
@@ -198,7 +203,7 @@ fn blocks_stay_apart() {
             unsafe { block.write_bytes(at as u8, size) };
             all.push((block as usize, size, at as u8));
         }
-        for round in 1..20 {
+        for round in 1..rounds {
             for (at, (block, size, byte)) in all.iter_mut().enumerate() {
                 let new = sizes[(at + round) % sizes.len()];
                 // SAFETY: the block has this layout, and the new size is not 0.

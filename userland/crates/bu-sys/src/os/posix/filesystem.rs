@@ -66,8 +66,8 @@ impl Location<'_> {
             .find(|row| row.0 == "NAME_MAX")
             .and_then(|row| row.2)
             .expect("macOS NAME_MAX selector");
-        // SAFETY: pathconf(2) only reads the terminated path, which self keeps
-        // alive, and fpathconf(2) takes two integers. Std has no path limits.
+        // SAFETY: pathconf(2) only reads the terminated path, which self keeps alive, and
+        // fpathconf(2) takes two integers.
         let limit = unsafe {
             match self {
                 Self::Path(p) => pathconf(p.as_ptr().cast(), selector),
@@ -83,18 +83,16 @@ impl Location<'_> {
 
     fn native(&self) -> io::Result<abi::StatFs> {
         let mut buf = MaybeUninit::zeroed();
-        // SAFETY: the call reads the terminated path or a borrowed descriptor
-        // and writes one record of the host's layout to the private buffer.
-        // Std does not report filesystem status.
+        // SAFETY: the call reads the terminated path or a borrowed descriptor and writes
+        // one record of the host's layout to the private buffer.
         checked(unsafe {
             match self {
                 Self::Path(p) => path_status(p.as_ptr(), buf.as_mut_ptr()),
                 Self::Fd(fd) => fd_status(fd.as_raw_fd(), buf.as_mut_ptr()),
             }
         })?;
-        // SAFETY: StatFs holds only integers and byte arrays, so the zeroed
-        // record was valid before the call filled it. Core has no safe
-        // zeroed value.
+        // SAFETY: StatFs holds only integers and byte arrays, so the zeroed record was
+        // valid before the call filled it.
         Ok(unsafe { buf.assume_init() })
     }
 
@@ -103,17 +101,16 @@ impl Location<'_> {
         #[cfg(not(target_os = "freebsd"))]
         let sizes = {
             let mut buf = MaybeUninit::zeroed();
-            // SAFETY: the call reads the terminated path or a borrowed
-            // descriptor and writes one record of the host's layout to the
-            // private buffer. Std does not report filesystem status.
+            // SAFETY: the call reads the terminated path or a borrowed descriptor and
+            // writes one record of the host's layout to the private buffer.
             checked(unsafe {
                 match self {
                     Self::Path(p) => statvfs(p.as_ptr(), buf.as_mut_ptr()),
                     Self::Fd(fd) => fstatvfs(fd.as_raw_fd(), buf.as_mut_ptr()),
                 }
             })?;
-            // SAFETY: Vfs holds only integers, so the zeroed record was valid
-            // before the call filled it. Core has no safe zeroed value.
+            // SAFETY: Vfs holds only integers, so the zeroed record was valid before the
+            // call filled it.
             let sizes: abi::Vfs = unsafe { buf.assume_init() };
             sizes
         };

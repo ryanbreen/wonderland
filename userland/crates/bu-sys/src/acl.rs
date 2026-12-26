@@ -9,7 +9,7 @@
 //!
 //! A file with no ACL answers ENODATA, which `get` reports as `None` and
 //! `remove` as success. Hosts without the attributes (macOS and FreeBSD keep
-//! other ACL models) answer EOPNOTSUPP for every call, as Linux does on a
+//! other ACL models) answer ENOTSUP for every call, as Linux does on a
 //! filesystem without ACLs.
 use crate::accounts::Table;
 use std::{fs::File, io, path::Path};
@@ -19,10 +19,10 @@ pub const DEFAULT: &[u8] = b"system.posix_acl_default";
 
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 const ENODATA: i32 = 61;
-// intro(2) on macOS and FreeBSD: 45 is ENOTSUP and EOPNOTSUPP respectively,
-// "Operation not supported" on both.
+// intro(2): 45 is ENOTSUP on macOS, whose EOPNOTSUPP is 102, and both on
+// FreeBSD. Its text is "Operation not supported".
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
-const EOPNOTSUPP: i32 = 45;
+const ENOTSUP: i32 = 45;
 
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 fn name(default: bool) -> &'static [u8] {
@@ -113,17 +113,17 @@ fn absent_is_removed(result: io::Result<()>) -> io::Result<()> {
 
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 pub fn get_open(_: &File, _: bool) -> io::Result<Option<Vec<u8>>> {
-    Err(io::Error::from_raw_os_error(EOPNOTSUPP))
+    Err(io::Error::from_raw_os_error(ENOTSUP))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 pub fn set_open(_: &File, _: bool, _: &[u8]) -> io::Result<()> {
-    Err(io::Error::from_raw_os_error(EOPNOTSUPP))
+    Err(io::Error::from_raw_os_error(ENOTSUP))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 pub fn remove_open(_: &File, _: bool) -> io::Result<()> {
-    Err(io::Error::from_raw_os_error(EOPNOTSUPP))
+    Err(io::Error::from_raw_os_error(ENOTSUP))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
@@ -149,14 +149,14 @@ fn unsupported(path: &Path, follow: bool) -> io::Result<()> {
     } else {
         std::fs::symlink_metadata(path)?;
     }
-    Err(io::Error::from_raw_os_error(EOPNOTSUPP))
+    Err(io::Error::from_raw_os_error(ENOTSUP))
 }
 
 /// macOS keeps one list for each file, of its own kind (acl(3)). Std has no
 /// access lists.
 #[cfg(target_os = "macos")]
 mod extended {
-    use super::{File, Path, EOPNOTSUPP};
+    use super::{File, Path, ENOTSUP};
     use std::{
         ffi::{c_char, c_void, CString},
         io,
@@ -193,7 +193,7 @@ mod extended {
             return Ok(Some(List(acl)));
         }
         let e = io::Error::last_os_error();
-        match e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(EOPNOTSUPP) {
+        match e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(ENOTSUP) {
             true => Ok(None),
             false => Err(e),
         }

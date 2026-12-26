@@ -11,12 +11,11 @@ mod c {
     extern "C" {
         pub fn klogctl(action: i32, buf: *mut u8, len: i32) -> i32;
         pub fn adjtimex(tx: *mut i64) -> i32;
-        pub fn lseek(fd: i32, offset: i64, whence: i32) -> i64;
         pub fn ioctl(fd: i32, request: usize, ...) -> i32;
         pub fn syscall(number: i64, ...) -> i64;
     }
 }
-use c::{ioctl, klogctl, lseek, syscall};
+use c::{ioctl, klogctl, syscall};
 
 // Linux system call numbers from its published per-architecture tables.
 #[cfg(target_arch = "aarch64")]
@@ -72,8 +71,7 @@ pub fn syslog(action: i32, buf: &mut [u8], len: usize) -> Result<usize> {
 }
 
 pub fn seek(fd: BorrowedFd<'_>, whence: i32) -> Result<()> {
-    // SAFETY: lseek takes scalar arguments.
-    result(unsafe { lseek(fd.as_raw_fd(), 0, whence) }).map(|_| ())
+    result(crate::numbers::lseek(fd.as_raw_fd(), 0, whence)).map(|_| ())
 }
 
 pub fn adjtimex(tx: &mut [i64; 26]) -> Result<i32> {

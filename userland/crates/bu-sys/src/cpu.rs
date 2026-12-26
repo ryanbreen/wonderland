@@ -6,7 +6,7 @@
 /// Intel SDM volume 2A, CPUID. The caller selects a supported leaf and subleaf.
 #[cfg(target_arch = "x86_64")]
 pub fn cpuid(leaf: u32, index: u32) -> std::arch::x86_64::CpuidResult {
-    // SAFETY: CPUID is available at user privilege on Breenix x86-64.
+    // SAFETY: every x86-64 processor has CPUID, and it changes no memory.
     unsafe { std::arch::x86_64::__cpuid_count(leaf, index) }
 }
 
@@ -193,9 +193,8 @@ fn run<const POLY: u64, const HIGH: bool>(seed: u64, bytes: &[u8]) -> Option<([u
     if bytes.len() < LEAST || folds_with().is_none() {
         return None;
     }
-    // SAFETY: multiply is safe code whose one requirement is the features that
-    // folds_with found. Core has no safe carry-less multiply, and the tables
-    // are several times slower.
+    // SAFETY: multiply is safe code whose one requirement is the features that folds_with
+    // found.
     #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
     return Some(unsafe { multiply::<POLY, HIGH>(seed, bytes) });
     #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]

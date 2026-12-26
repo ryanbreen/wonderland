@@ -210,8 +210,7 @@ fn named_mode(file: &File, at: Entry, follow: bool, mode: u32) -> io::Result<()>
         Way::Name(dir, name) => (dir, name),
     };
     let args = [dir, name.as_ptr() as usize, mode as usize, 0, 0, 0];
-    // SAFETY: fchmodat(2) only reads the terminated name, which outlives the call. Std has
-    // no chmod relative to a directory.
+    // SAFETY: fchmodat(2) only reads the terminated name, which outlives the call.
     unsafe { call(number::FCHMODAT, args) }.map(drop)
 }
 
@@ -234,8 +233,7 @@ fn named_owner(
         false => AT_SYMLINK_NOFOLLOW,
     };
     let (uid, gid) = (id(uid) as usize, id(gid) as usize);
-    // SAFETY: fchownat(2) only reads the terminated name, which outlives the call. Std has
-    // no chown relative to a directory.
+    // SAFETY: fchownat(2) only reads the terminated name, which outlives the call.
     unsafe { call(number::FCHOWNAT, [dir, name.as_ptr() as usize, uid, gid, flags, 0]) }.map(drop)
 }
 

@@ -15,8 +15,8 @@ libbreenix = { path = "../libs/libbreenix", features = ["std"] }
 [workspace.lints.rust]
 unsafe_code = "forbid"
 unsafe_op_in_unsafe_fn = "deny"
-# The stock compiler knows no Breenix. Any other name that it does not know is a slip.
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("breenix"))'] }
+# The stock compiler knows no Breenix, and no prover (docs/UNSAFE.md). Any other name that it does not know is a slip.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("breenix"))', 'cfg(kani)'] }
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"

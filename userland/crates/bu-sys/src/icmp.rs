@@ -1,38 +1,20 @@
 //! AF_INET datagram descriptors and Linux recvmsg(2) ancillary data.
 //! The caller owns the packet storage. No pointers escape a syscall.
-use std::{io, net::UdpSocket, os::fd::FromRawFd};
-
-// SAFETY: setsockopt(2) takes a descriptor, a level, an option name, and a
-// pointer to the option's len bytes, which it only reads.
-unsafe extern "C" {
-    fn setsockopt(fd: i32, level: i32, opt: i32, ptr: *const std::ffi::c_void, len: u32) -> i32;
-}
+use crate::{numbers::open_socket, socket::set_bytes};
+use std::{io, net::UdpSocket, os::fd::AsFd};
 
 /// Timestamp messages require a raw IPv4 ICMP socket.
 pub fn timestamp_socket(options: &[u8]) -> io::Result<UdpSocket> {
-    use std::os::fd::AsRawFd;
-    // SAFETY: socket(2) takes three integers.
-    unsafe extern "C" {
-        fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
-    }
-    // SAFETY: AF_INET, SOCK_RAW, and IPPROTO_ICMP are integer arguments.
-    let fd = unsafe { socket(2, 3, 1) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: the fresh descriptor has one owner and supports datagrams.
-    let sock = unsafe { UdpSocket::from_raw_fd(fd) };
+    // AF_INET, SOCK_RAW, and IPPROTO_ICMP.
+    let sock = UdpSocket::from(open_socket(2, 3, 1)?);
     if !options.is_empty() {
         let opt = if cfg!(any(target_os = "linux", target_os = "breenix")) {
             4
         } else {
             1
         };
-        let len = u32::try_from(options.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
-        // SAFETY: IP_OPTIONS reads at most len live bytes during this call.
-        if unsafe { setsockopt(sock.as_raw_fd(), 0, opt, options.as_ptr().cast(), len) } < 0 {
-            return Err(io::Error::last_os_error());
-        }
+        // IP_OPTIONS.
+        set_bytes(sock.as_fd(), 0, opt, options)?;
     }
     Ok(sock)
 }
@@ -40,19 +22,8 @@ pub fn timestamp_socket(options: &[u8]) -> io::Result<UdpSocket> {
 /// Prefer an echo-only socket. A privileged caller can still use ICMP
 /// when the system has disabled echo sockets via ping_group_range.
 pub fn open() -> io::Result<(UdpSocket, bool)> {
-    // SAFETY: socket(2) takes three integers.
-    unsafe extern "C" {
-        fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
-    }
-    let create = |kind| {
-        // SAFETY: AF_INET and IPPROTO_ICMP, with no pointer arguments.
-        let fd = unsafe { socket(2, kind, 1) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: the descriptor is fresh and supports datagram operations.
-        Ok(unsafe { UdpSocket::from_raw_fd(fd) })
-    };
+    // AF_INET and IPPROTO_ICMP.
+    let create = |kind| open_socket(2, kind, 1).map(UdpSocket::from);
     match create(2) {
         Ok(s) => Ok((s, false)),
         Err(e)
@@ -70,7 +41,7 @@ pub mod queue {
     use std::{
         io,
         net::{Ipv4Addr, SocketAddrV4, UdpSocket},
-        os::fd::AsRawFd,
+        os::fd::{AsFd, AsRawFd},
     };
 
     use crate::icmp6::{recvmsg, Header, Vector};
@@ -78,19 +49,7 @@ pub mod queue {
     pub fn enable(socket: &UdpSocket) -> io::Result<()> {
         // IP_RECVERR, IP_RECVTTL, and SO_TIMESTAMP.
         for (level, option) in [(0, 11), (0, 12), (1, 29)] {
-            // SAFETY: the option reads one initialized integer for this call.
-            if unsafe {
-                super::setsockopt(
-                    socket.as_raw_fd(),
-                    level,
-                    option,
-                    std::ptr::from_ref(&1i32).cast(),
-                    4,
-                )
-            } < 0
-            {
-                return Err(io::Error::last_os_error());
-            }
+            super::set_bytes(socket.as_fd(), level, option, &1i32.to_ne_bytes())?;
         }
         Ok(())
     }

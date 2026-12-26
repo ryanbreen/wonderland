@@ -1,11 +1,12 @@
 //! Process, descriptor, and limit calls for the shell. A shell names
 //! descriptors by number, as its scripts do, and some of them are closed.
 //!
-//! A command that uses `fork`, `replace`, or `close` keeps a rule that the
-//! compiler cannot check. The documentation of each one states it.
+//! A command that uses `fork`, `replace`, or `close` keeps a rule that neither
+//! the compiler nor these functions check: a program that breaks it compiles.
+//! The documentation of each one states the rule.
 #[cfg(not(target_os = "breenix"))]
 use super::os;
-use super::{flag_word, FlagWord, Signal, SignalSet};
+use super::{flag_word, numbers, FlagWord, Signal, SignalSet};
 use std::{
     ffi::{c_char, CStr, CString},
     io,
@@ -92,8 +93,8 @@ pub fn read(fd: i32, bytes: &mut [u8]) -> io::Result<usize> {
         fn read(fd: i32, bytes: *mut u8, count: usize) -> isize;
     }
     let count = bytes.len().min(LONGEST);
-    // SAFETY: read(2) writes at most `count` bytes to the exclusive slice, and
-    // checks the number. Std reads only from a descriptor it can borrow.
+    // SAFETY: read(2) writes at most `count` bytes to the exclusive slice, and checks the
+    // number.
     let done = unsafe { read(fd, bytes.as_mut_ptr(), count) };
     usize::try_from(done).map_err(|_| io::Error::last_os_error())
 }
@@ -105,8 +106,7 @@ pub fn write(fd: i32, bytes: &[u8]) -> io::Result<usize> {
         fn write(fd: i32, bytes: *const u8, count: usize) -> isize;
     }
     let count = bytes.len().min(LONGEST);
-    // SAFETY: write(2) only reads `count` bytes of the live slice, and checks
-    // the number. Std writes only to a descriptor it can borrow.
+    // SAFETY: write(2) only reads `count` bytes of the live slice, and checks the number.
     let done = unsafe { write(fd, bytes.as_ptr(), count) };
     usize::try_from(done).map_err(|_| io::Error::last_os_error())
 }
@@ -124,15 +124,16 @@ pub enum Fork {
 
 /// Copy the calling process.
 ///
-/// Call this only while the process has one thread. The child gets a copy of the
-/// calling thread alone, and a lock that another one held stays locked in it.
+/// Call this only while the process has one thread, or have the child make only
+/// calls that are async-signal-safe. The child gets a copy of the calling thread
+/// alone, and a lock that another one held stays locked in it.
 pub fn fork() -> io::Result<Fork> {
     extern "C" {
         fn fork() -> i32;
     }
-    // SAFETY: fork(2) takes no arguments. By the rule above, the process has one
-    // thread, so the child can go on with all of its memory and locks. Std only
-    // spawns programs.
+    // SAFETY: fork(2) takes no arguments. Every caller keeps the rule above: with one
+    // thread, the child can go on with all of its memory and locks, and with more, it only makes
+    // calls that are async-signal-safe.
     Ok(match check(unsafe { fork() })? {
         0 => Fork::Child,
         pid => Fork::Parent(pid),
@@ -243,9 +244,8 @@ fn replace_program(path: &CStr, args: &Strings, env: &Strings) -> io::Error {
             env: *const *const c_char,
         ) -> i32;
     }
-    // SAFETY: execve(2) only reads the terminated path and two
-    // null-terminated arrays of terminated strings, which outlive the call.
-    // Std cannot pass an entry that is not NAME=VALUE.
+    // SAFETY: execve(2) only reads the terminated path and two null-terminated arrays of
+    // terminated strings, which outlive the call.
     unsafe { execve(path.as_ptr(), args.pointers.as_ptr(), env.pointers.as_ptr()) };
     io::Error::last_os_error()
 }
@@ -347,31 +347,20 @@ pub fn wait(pid: i32, hang: bool, changes: bool) -> io::Result<Option<(i32, Exit
     let hang = if hang { 0 } else { WNOHANG };
     let changes = if changes { WUNTRACED | WCONTINUED } else { 0 };
     let mut status = 0;
-    // SAFETY: waitpid(2) writes one i32 to the exclusive local. Std waits only
-    // for a child it spawned.
+    // SAFETY: waitpid(2) writes one i32 to the exclusive local.
     let pid = check(unsafe { waitpid(pid, &mut status, hang | changes) })?;
     Ok((pid != 0).then(|| (pid, ExitStatus::from_raw(status))))
 }
 
 /// The process group of the caller.
 pub fn own_group() -> i32 {
-    extern "C" {
-        fn getpgrp() -> i32;
-    }
-    // SAFETY: getpgrp(2) only returns an integer and cannot fail. Std does
-    // not report process groups.
-    unsafe { getpgrp() }
+    numbers::getpgrp()
 }
 
 /// Move a process, or the caller if `pid` is 0, into a group. The group 0
 /// stands for a new one that the process leads.
 pub fn set_group(pid: i32, group: i32) -> io::Result<()> {
-    extern "C" {
-        fn setpgid(pid: i32, group: i32) -> i32;
-    }
-    // SAFETY: setpgid(2) takes two integers and checks both. Std sets a group
-    // only for a program that it spawns.
-    check(unsafe { setpgid(pid, group) }).map(|_| ())
+    check(numbers::setpgid(pid, group)).map(|_| ())
 }
 
 /// The session of a process, or of the caller if `pid` is 0.
@@ -381,48 +370,27 @@ pub fn session_of(pid: i32) -> io::Result<i32> {
         .map(|sid| sid.raw() as i32)
         .map_err(|libbreenix::error::Error::Os(errno)| io::Error::from_raw_os_error(errno as i32));
     #[cfg(not(target_os = "breenix"))]
-    {
-        extern "C" {
-            fn getsid(pid: i32) -> i32;
-        }
-        // SAFETY: getsid(2) takes one integer and checks it. Std does not
-        // report sessions.
-        check(unsafe { getsid(pid) })
-    }
+    check(numbers::getsid(pid))
 }
 
 /// The foreground group of a terminal, or -1 if `fd` is not our terminal.
 pub fn foreground_group(fd: i32) -> i32 {
-    extern "C" {
-        fn tcgetpgrp(fd: i32) -> i32;
-    }
     // On FreeBSD a pipe answers too, with 0, so ask first whether the
     // descriptor is a terminal.
     #[cfg(target_os = "freebsd")]
     {
-        extern "C" {
-            fn isatty(fd: i32) -> i32;
-        }
-        // SAFETY: isatty(3) takes one integer and checks it. Std asks only
-        // about an open descriptor, and this one may be closed.
-        if unsafe { isatty(fd) } == 0 {
+        // Std asks only about an open descriptor, and this one may be closed.
+        if numbers::isatty(fd) == 0 {
             return -1;
         }
     }
-    // SAFETY: tcgetpgrp(3) takes one integer and checks it. Std has no job
-    // control.
-    unsafe { tcgetpgrp(fd) }
+    numbers::tcgetpgrp(fd)
 }
 
 /// Put a group in the foreground. A caller in the background stops, unless it
 /// blocks or ignores SIGTTOU.
 pub(crate) fn set_foreground_group(fd: i32, group: i32) -> io::Result<()> {
-    extern "C" {
-        fn tcsetpgrp(fd: i32, group: i32) -> i32;
-    }
-    // SAFETY: tcsetpgrp(3) takes two integers and checks both. Std has no
-    // job control.
-    check(unsafe { tcsetpgrp(fd, group) }).map(|_| ())
+    check(numbers::tcsetpgrp(fd, group)).map(|_| ())
 }
 
 /// Put a group in the foreground, also from the background.
@@ -446,16 +414,16 @@ pub fn open(path: &CStr, flags: u32) -> io::Result<OwnedFd> {
     // SAFETY: open(2) only reads the terminated path, and takes the mode as an
     // integer. Std retries an interrupted call.
     let fd = check(unsafe { open(path.as_ptr(), flags, MODE) })?;
-    // SAFETY: the call above returned this new descriptor, so this is its
-    // only owner. Std has no safe way to own a number.
+    // SAFETY: the call above returned this new descriptor, so this is its only owner.
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
 /// Make `to` another name for `from` that stays open across exec.
 ///
 /// `to` must be a number that no `OwnedFd`, `File`, or other std handle of this
-/// process has, because it would then use a file that is not its own. The
-/// standard streams, which std never closes, are free to change.
+/// process has, because it would then use a file that is not its own, unless the
+/// owner of that handle asks for it. The standard streams, which std never closes,
+/// are free to change.
 pub fn replace(from: i32, to: i32) -> io::Result<()> {
     extern "C" {
         fn dup2(from: i32, to: i32) -> i32;
@@ -464,8 +432,8 @@ pub fn replace(from: i32, to: i32) -> io::Result<()> {
         // dup2(2) would leave the flag as it is.
         return crate::launch::inherit(from, false);
     }
-    // SAFETY: dup2(2) takes two integers and checks both. By the rule above, no
-    // handle has the replaced number. Std duplicates only to a new number.
+    // SAFETY: dup2(2) takes two integers and checks both. Every caller keeps the rule
+    // above, so no handle gets a file that its owner did not ask for.
     check(unsafe { dup2(from, to) }).map(|_| ())
 }
 
@@ -478,8 +446,7 @@ pub fn duplicate(fd: i32, least: i32) -> io::Result<i32> {
     // Our own C library reads the argument as a 64-bit word.
     #[cfg(target_os = "breenix")]
     let least = least as u64;
-    // SAFETY: the command takes an integer, not a pointer, and fcntl(2) checks
-    // both numbers. Std cannot choose the new number.
+    // SAFETY: the command takes an integer, not a pointer, and fcntl(2) checks both numbers.
     check(unsafe { fcntl(fd, F_DUPFD_CLOEXEC, least) })
 }
 
@@ -490,8 +457,7 @@ pub const FIRST_COPY: i32 = 10;
 /// Duplicate a descriptor for the shell itself, out of the way of scripts.
 pub fn duplicate_owned(fd: BorrowedFd<'_>) -> io::Result<OwnedFd> {
     let copy = duplicate(fd.as_raw_fd(), FIRST_COPY)?;
-    // SAFETY: the call above returned this new descriptor, so this is its
-    // only owner. Std cannot choose the new number.
+    // SAFETY: the call above returned this new descriptor, so this is its only owner.
     Ok(unsafe { OwnedFd::from_raw_fd(copy) })
 }
 
@@ -499,21 +465,21 @@ pub fn duplicate_owned(fd: BorrowedFd<'_>) -> io::Result<OwnedFd> {
 /// be open.
 pub fn duplicate_number(fd: i32) -> io::Result<OwnedFd> {
     let copy = duplicate(fd, 3)?;
-    // SAFETY: the call above returned this new descriptor, so this is its
-    // only owner. Std has no safe type for a number that may not be open.
+    // SAFETY: the call above returned this new descriptor, so this is its only owner.
     Ok(unsafe { OwnedFd::from_raw_fd(copy) })
 }
 
 /// Close a number that this process got as a number, as a shell does for `>&-`.
 ///
-/// No `OwnedFd`, `File`, or other std handle of this process may have it, because
-/// that would later close the number again, whatever file has it by then.
+/// No `OwnedFd`, `File`, or other std handle that this process still uses or drops
+/// may have it, because that would close the number again, whatever file has it by
+/// then.
 pub fn close(fd: i32) {
     extern "C" {
         fn close(fd: i32) -> i32;
     }
-    // SAFETY: close(2) takes one integer and checks it. By the rule above, no
-    // handle has the number. Std closes only a descriptor it owns.
+    // SAFETY: close(2) takes one integer and checks it. Every caller keeps the rule above,
+    // so no handle has the number.
     unsafe { close(fd) };
 }
 
@@ -526,13 +492,9 @@ pub fn access(fd: i32) -> io::Result<(bool, bool)> {
 
 /// Return unread bytes to a seekable file. A pipe or terminal fails.
 pub fn seek_back(fd: i32, count: usize) -> io::Result<()> {
-    extern "C" {
-        fn lseek(fd: i32, offset: i64, from: i32) -> i64;
-    }
     const SEEK_CUR: i32 = 1;
-    // SAFETY: lseek(2) takes three integers and checks them. Std seeks only in
-    // a File it owns.
-    if unsafe { lseek(fd, -(count as i64), SEEK_CUR) } < 0 {
+    // Std seeks only in a File it owns.
+    if numbers::lseek(fd, -(count as i64), SEEK_CUR) < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())
@@ -630,8 +592,7 @@ pub fn limit(which: Limit) -> io::Result<[Option<u64>; 2]> {
         fn getrlimit(which: i32, limits: *mut [u64; 2]) -> i32;
     }
     let mut values = [0; 2];
-    // SAFETY: getrlimit(2) writes two 64-bit words to the exclusive array. Std
-    // has no resource limits.
+    // SAFETY: getrlimit(2) writes two 64-bit words to the exclusive array.
     check(unsafe { getrlimit(which as i32, &mut values) })?;
     Ok(values.map(|v| (v < limits::RLIM_INFINITY).then_some(v)))
 }
@@ -641,8 +602,7 @@ pub fn set_limit(which: Limit, values: [Option<u64>; 2]) -> io::Result<()> {
         fn setrlimit(which: i32, limits: *const [u64; 2]) -> i32;
     }
     let values = values.map(|v| v.unwrap_or(limits::RLIM_INFINITY));
-    // SAFETY: setrlimit(2) only reads two 64-bit words of the live array. Std
-    // has no resource limits.
+    // SAFETY: setrlimit(2) only reads two 64-bit words of the live array.
     check(unsafe { setrlimit(which as i32, &values) }).map(|_| ())
 }
 

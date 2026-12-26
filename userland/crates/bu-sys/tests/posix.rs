@@ -215,8 +215,7 @@ fn process_and_descriptors() -> io::Result<()> {
         extern "C" {
             fn close(fd: i32) -> i32;
         }
-        // SAFETY: -1 is not a valid descriptor, so no owner loses a descriptor.
-        // Std cannot close a number.
+        // SAFETY: no value owns descriptor -1, so none loses it.
         assert_eq!(unsafe { close(-1) }, -1);
         assert_eq!(
             error.raw_os_error(),
@@ -229,9 +228,8 @@ fn process_and_descriptors() -> io::Result<()> {
     closed
         .env("BU_CLOSED", "1")
         .args(["--exact", "process_and_descriptors"]);
-    // SAFETY: the callback makes one close system call in the child, where no
-    // Rust object uses the descriptor before exec. Std cannot start a child
-    // with a closed stdout.
+    // SAFETY: the callback makes one close system call in the child, where no Rust
+    // object uses the descriptor before exec.
     unsafe {
         closed.pre_exec(|| {
             extern "C" {

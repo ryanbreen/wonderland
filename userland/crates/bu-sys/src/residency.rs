@@ -51,8 +51,8 @@ pub fn resident_pages(file: &File, len: u64) -> io::Result<u64> {
         let size = size as usize;
         #[cfg(not(target_os = "breenix"))]
         {
-            // SAFETY: std has no mincore. Map a nonempty aligned window privately
-            // with PROT_READ. Never dereference it, even if the file shrinks.
+            // SAFETY: Map a nonempty aligned window privately with PROT_READ. Never
+            // dereference it, even if the file shrinks.
             let addr = unsafe {
                 mmap(
                     std::ptr::null_mut(),
@@ -93,8 +93,8 @@ pub fn resident_pages(file: &File, len: u64) -> io::Result<u64> {
                 offset as i64,
             )
             .map_err(crate::os_error)?;
-            // SAFETY: std has no mincore. The mapping stays live and the vector
-            // holds one writable byte for each page, including the partial tail.
+            // SAFETY: The mapping stays live and the vector holds one writable byte for
+            // each page, including the partial tail.
             let result = unsafe {
                 raw::syscall3(MINCORE, addr as u64, size as u64, vec.as_mut_ptr() as u64)
             };

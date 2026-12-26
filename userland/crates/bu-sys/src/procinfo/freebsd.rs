@@ -747,8 +747,8 @@ pub fn device_name(device: u64) -> Option<Vec<u8>> {
     }
     const S_IFCHR: u16 = 0o020000;
     let mut buffer = [0u8; 256];
-    // SAFETY: devname_r(3) writes at most the size passed, with a terminator,
-    // to the private buffer. Std has no device names.
+    // SAFETY: devname_r(3) writes at most the size passed, with a terminator, to the private
+    // buffer.
     unsafe { devname_r(device, S_IFCHR, buffer.as_mut_ptr().cast(), buffer.len() as i32) };
     // An unknown device is a number after a #.
     Some(text(&buffer)).filter(|name| !name.is_empty() && !name.starts_with(b"#"))

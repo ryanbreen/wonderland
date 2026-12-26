@@ -97,7 +97,7 @@ fn show(args: &[std::ffi::OsString], index: usize, size: usize) -> std::io::Resu
     list[index][length - size..].fill(b'*');
     let title = CString::new(list.join(&b' '))?;
     // SAFETY: both are strings with a NUL at their end, the format takes one string, and the
-    // call copies them. Its dash keeps the name of the program from the title. Std has no title.
+    // call copies them. Its dash keeps the name of the program from the title.
     unsafe { setproctitle(c"-%s".as_ptr(), title.as_ptr()) };
     Ok(())
 }

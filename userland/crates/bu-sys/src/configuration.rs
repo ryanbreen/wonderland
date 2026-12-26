@@ -4,7 +4,6 @@ use crate::os::config::{self, CS, PC, SC};
 use std::{ffi::CString, io, os::unix::ffi::OsStrExt, path::Path};
 
 extern "C" {
-    fn sysconf(name: i32) -> i64;
     fn pathconf(path: *const u8, name: i32) -> i64;
     fn confstr(name: i32, buf: *mut u8, len: usize) -> usize;
 }
@@ -47,8 +46,7 @@ pub fn system(key: i32) -> io::Result<Option<i64>> {
     else {
         return Ok(None);
     };
-    // SAFETY: sysconf(3) takes one integer. Std has no system limits.
-    query(-1, || unsafe { sysconf(key) })
+    query(-1, || crate::numbers::sysconf(key))
 }
 
 /// Utility syntax follows the host's _SC_2_VERSION unless explicitly overridden.
@@ -85,8 +83,7 @@ pub fn path(key: i32, file: &Path) -> io::Result<Option<i64>> {
     };
     #[cfg(target_os = "breenix")]
     let native = key;
-    // SAFETY: pathconf(2) only reads the terminated path, which outlives the
-    // call. Std has no path limits.
+    // SAFETY: pathconf(2) only reads the terminated path, which outlives the call.
     let result = query(-1, || unsafe { pathconf(path.as_ptr().cast(), native) });
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     // MAX_CANON, MAX_INPUT, and VDISABLE apply only to terminals.
@@ -108,8 +105,8 @@ fn copy_string(key: i32, buf: &mut [u8]) -> io::Result<Option<usize>> {
     } else {
         buf.as_mut_ptr()
     };
-    // SAFETY: confstr(3) writes at most buf.len() bytes to the exclusive slice,
-    // and skips a null pointer. Std has no configuration strings.
+    // SAFETY: confstr(3) writes at most buf.len() bytes to the exclusive slice, and skips a
+    // null pointer.
     query(0, || unsafe { confstr(key, out, buf.len()) })
 }
 
