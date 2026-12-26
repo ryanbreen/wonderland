@@ -4,7 +4,7 @@
 
 Run shell commands from a script, a string, or a terminal.
 
-Compared with **GNU Bash 5.2.37** in 171 and with **util-linux 2.41.5** in 1 of its [236 test cases](../../userland/psh/suite).
+Compared with **GNU Bash 5.2.37** in 172 and with **util-linux 2.41.5** in 1 of its [237 test cases](../../userland/psh/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Settings](#settings) · [Built-in commands](#built-in-commands) · [Conditions](#conditions) · [Editing the line](#editing-the-line) · [History](#history) · [Jobs and traps](#jobs-and-traps) · [Environment](#environment) · [Exit status](#exit-status) · [Related](#related)
 

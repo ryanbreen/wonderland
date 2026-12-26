@@ -756,7 +756,7 @@ impl Shell {
             && !self.option(Opt::Keyword)
             && !self.toggles.is(Toggle::FailGlob)
             && !self.traps.pseudo;
-        if !settled || !quiet || self.restricted || !self.starts_directly(0, redirects) {
+        if !settled || !quiet || self.restricted || !self.starts_directly(0, redirects)? {
             return Ok(None);
         }
         if !Self::opens_beside_pipe(redirects) {
@@ -2155,7 +2155,8 @@ impl Shell {
         let outside = std::mem::take(&mut self.outside);
         let hidden = if assignments.is_some() { own } else { &[] };
         // Those of `command prog` are the program's.
-        let programs = usize::from(outside && builtins::command_starts(words, self));
+        let calls = matches!(run, Run::Function(_));
+        let programs = usize::from(outside && !calls && builtins::command_starts(words, self));
         self.subshells -= programs;
         let opened = if hidden.is_empty() {
             self.redirect(own)
@@ -2426,7 +2427,7 @@ impl Shell {
         let scope = self.saved.len();
         let mut redirects = redirects;
         if let (true, Found::Path(path)) = (stays, &found) {
-            let direct = self.starts_directly(command, redirects);
+            let direct = self.starts_directly(command, redirects)?;
             if let Some(defaults) = direct.then(|| self.traps.defaults()).flatten() {
                 let opened = self.redirect(redirects);
                 if !matches!(opened, Ok(true)) {
@@ -2501,33 +2502,27 @@ impl Shell {
 
     /// Whether a program needs nothing of its process before it starts but the
     /// redirections, which cannot change the shell or reach its own descriptors.
-    fn starts_directly(&self, command: u64, redirects: &[Redirect]) -> bool {
-        let settled = |redirect: &Redirect| {
-            let word = match &redirect.target {
-                Target::Read(word)
-                | Target::Write { word, .. }
-                | Target::Append(word)
-                | Target::Both { word, .. }
-                    if !self.names_descriptor(&word.0) =>
-                {
-                    word
-                }
-                Target::Duplicate { word, .. } => word,
-                _ => return false,
-            };
-            redirect.variable.is_none() && self.is_settled(&word.0)
-        };
-        let plain = redirects.is_empty()
-            || command == 0
-                && !self.traps.handles_any()
-                && !self.toggles.is(Toggle::FailGlob)
-                && redirects.iter().all(settled);
-        !self.interactive
-            && !self.control
-            && !self.traps.passes
-            && !self.is_stack_wide()
-            && self.ends.is_empty()
-            && plain
+    fn starts_directly(&mut self, command: u64, redirects: &[Redirect]) -> Flow<bool> {
+        if self.interactive
+            || self.control
+            || self.traps.passes
+            || self.is_stack_wide()
+            || !self.ends.is_empty()
+        {
+            return Ok(false);
+        }
+        if redirects.is_empty() {
+            return Ok(true);
+        }
+        if command != 0 || self.traps.handles_any() || self.toggles.is(Toggle::FailGlob) {
+            return Ok(false);
+        }
+        for redirect in redirects {
+            if redirect.variable.is_some() || !self.opens_apart(&redirect.target)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Start a program in a process of its own, with the signals that `defaults` of

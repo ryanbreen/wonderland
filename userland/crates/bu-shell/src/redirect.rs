@@ -22,6 +22,7 @@ use std::{
         fd::{AsFd, AsRawFd, IntoRawFd, OwnedFd},
         unix::{ffi::OsStrExt, fs::FileTypeExt},
     },
+    path::Path,
 };
 
 /// A pipe holds this much without a reader.
@@ -57,6 +58,26 @@ impl Shell {
         }
         self.error_about(&expand::written_all(&word.0), "ambiguous redirect");
         Ok(None)
+    }
+
+    /// Whether a redirection is sure to open none of the shell's own descriptors, and
+    /// its word is settled.
+    pub fn opens_apart(&mut self, target: &Target) -> Flow<bool> {
+        let (Target::Read(word)
+        | Target::Write { word, .. }
+        | Target::Append(word)
+        | Target::Both { word, .. }
+        | Target::Duplicate { word, .. }) = target
+        else {
+            return Ok(false);
+        };
+        let name = self.settled_name(word)?;
+        Ok(name.is_some_and(|name| {
+            let number = name.strip_suffix(b"-").unwrap_or(&name);
+            // `duplicate` itself refuses the shell's own.
+            let copies = matches!(target, Target::Duplicate { .. }) && descriptor(number).is_some();
+            copies || !can_name_descriptor(&name)
+        }))
     }
 
     /// The first free number for `{name}`, and the variable that gets it.
@@ -574,6 +595,18 @@ fn remote(name: &[u8]) -> Option<(Kind, &[u8], &[u8])> {
     };
     let slash = rest.iter().position(|&b| b == b'/')?;
     Some((kind, &rest[..slash], &rest[slash + 1..]))
+}
+
+/// Whether opening a name can give a descriptor of this process. Wherever a system has
+/// them as files, as in `/dev/fd`, their names are numbers there. So a name without a
+/// number leads to one only through a symbolic link.
+fn can_name_descriptor(name: &[u8]) -> bool {
+    let number = |part: &[u8]| !part.is_empty() && part.iter().all(u8::is_ascii_digit);
+    let ends = (1..=name.len()).filter(|&end| end == name.len() || name[end] == b'/');
+    name.split(|&b| b == b'/').any(number)
+        || ends
+            .map(|end| Path::new(OsStr::from_bytes(&name[..end])))
+            .any(Path::is_symlink)
 }
 
 /// The number of a descriptor, which has only digits.

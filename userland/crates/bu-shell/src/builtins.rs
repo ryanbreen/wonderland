@@ -871,7 +871,8 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         Found::Path(path) | Found::Denied(path) => path.clone(),
         Found::Nothing => command.clone(),
     };
-    if let Found::Nothing = found {
+    let tries = !matches!(found, Found::Nothing);
+    if !tries {
         shell.error_about(&[b"exec: ", &command[..]].concat(), "not found");
         shell.status = NOT_FOUND.into();
     } else {
@@ -912,6 +913,9 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     // A subshell ends all the same.
     if shell.interactive || shell.toggles.is(Toggle::ExecFail) && shell.subshells == 0 {
         return Ok(shell.status);
+    }
+    if tries {
+        shell.traps.drop_exit();
     }
     Err(Unwind::Exit)
 }

@@ -10,3 +10,17 @@ export SHELLOPTS; set -e; x=$("$BASH" -c '[[ $- == *e* ]] || echo off'); echo "$
 shopt -s inherit_errexit; x=$("$BASH" -c '[[ $- == *e* ]] && echo on'); echo "$x"; set +e
 command printf 'a\n' > "stage-$BASH_SUBSHELL-a" | cat; command cat a > "stage-$BASH_SUBSHELL-b" | cat
 command -p printf 'c\n' > "stage-$BASH_SUBSHELL-c" | cat; echo stage*
+cat() { echo function; }; echo zero > stage-0; echo one > stage-1
+command cat <"stage-$BASH_SUBSHELL" | command cat; command() { env cat; }
+command cat <"stage-$BASH_SUBSHELL" | env cat; unset -f cat command
+for name in /nosuch nosuch ./a /; do "$BASH" -c 'trap "echo bye" EXIT; exec "$1"; echo on' - $name; echo $?
+"$BASH" -c '(trap "echo bye" EXIT; exec "$1"); echo $?; shopt -s execfail; trap "echo end" EXIT; exec "$1"; echo on' - $name
+done 2> /dev/null
+# No name leads to a descriptor that the shell has for itself.
+exec 2> /dev/null; ln -s /dev/fd files; for n in 10 11 12; do
+ln -s /dev/fd/$n one$n; ln -s /proc/self/fd/$n two$n; device=fd/$n; whole=/dev/fd/$n; d=/dev/f; link=one$n
+x=$(wc -c < "/dev/$device"); echo "$? [$x]"; x=$(wc -c < "/dev/fd/$n"); echo "$? [$x]"
+x=$(wc -c < $whole); echo "$? [$x]"; x=$(wc -c < ${d}d/$n); echo "$? [$x]"; x=$(wc -c < $link); echo "$? [$x]"
+x=$(wc -c < two$n); echo "$? [$x]"; x=$(wc -c < "files/$n"); echo "$? [$x]"; x=$(wc -c < ./files/../fd/$n); echo "$? [$x]"
+x=$(cd /dev/fd; wc -c < $n); echo "$? [$x]"; done; x=$(wc -c < /dev/fd/10); echo "$? [$x]"
+x=$(wc -c < /dev/f?/1[0-2]); echo "$?"; x=$(cat < "./$link" 2> /dev/null); echo "$? [$x]"; x=$(cat < a); echo "$? [$x]"

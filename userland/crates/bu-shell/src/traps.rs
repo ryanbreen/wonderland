@@ -560,6 +560,11 @@ impl Traps {
         }
     }
 
+    /// Leave out the action for EXIT, as bash does after an `exec` that failed.
+    pub fn drop_exit(&mut self) {
+        self.exiting = true;
+    }
+
     /// Whether the action for EXIT has started.
     pub fn exits(&self) -> bool {
         self.exiting
