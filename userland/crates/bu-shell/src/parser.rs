@@ -241,6 +241,7 @@ fn push_all(parts: &mut Vec<Part>, bytes: &[u8]) {
     if let Some(Part::Lit(text)) = parts.last_mut() {
         text.extend_from_slice(bytes);
     } else {
+        make_room(parts);
         parts.push(Part::Lit(bytes.to_vec()));
     }
 }
@@ -609,6 +610,7 @@ impl<'a> Parser<'a> {
             };
             self.skip(2);
             self.linebreak()?;
+            make_room(&mut rest);
             rest.push((and, self.pipeline()?));
         }
     }
@@ -684,6 +686,7 @@ impl<'a> Parser<'a> {
                     } else {
                         vec![Part::Lit(b"1".to_vec())]
                     });
+                    make_room(&mut command.redirects);
                     command.redirects.push(Redirect {
                         fd: Some(2),
                         variable: None,
@@ -811,6 +814,7 @@ impl<'a> Parser<'a> {
         let end = self.input.line;
         let mut redirects = Vec::new();
         while let Some(redirect) = self.redirect()? {
+            make_room(&mut redirects);
             redirects.push(redirect);
         }
         Ok(Command {
@@ -889,6 +893,7 @@ impl<'a> Parser<'a> {
         loop {
             let condition = self.some_commands()?;
             self.expect("then")?;
+            make_room(&mut arms);
             arms.push((condition, self.some_commands()?));
             if self.keyword() != Some("elif") {
                 break;
@@ -924,6 +929,7 @@ impl<'a> Parser<'a> {
                 header = self.input.pos;
                 let mut list = Vec::new();
                 while let Some(word) = self.operand()? {
+                    make_room(&mut list);
                     list.push(word);
                     header = self.input.pos;
                 }
@@ -1021,6 +1027,7 @@ impl<'a> Parser<'a> {
                 let Some(pattern) = self.operand()? else {
                     return self.unexpected();
                 };
+                make_room(&mut patterns);
                 patterns.push(pattern);
                 if !self.take("|") {
                     break;
@@ -1038,6 +1045,7 @@ impl<'a> Parser<'a> {
                 self.take(";;").then_some(ArmEnd::Leave)
             };
             let ended = end.is_some();
+            make_room(&mut arms);
             arms.push(Arm {
                 patterns,
                 body,
@@ -1073,6 +1081,7 @@ impl<'a> Parser<'a> {
         let first = self.all_of()?;
         let mut list = vec![first];
         while self.take("||") {
+            make_room(&mut list);
             list.push(self.all_of()?);
         }
         Ok(single(list).unwrap_or_else(Condition::Any))
@@ -1082,6 +1091,7 @@ impl<'a> Parser<'a> {
         let first = self.term()?;
         let mut list = vec![first];
         while self.take("&&") {
+            make_room(&mut list);
             list.push(self.term()?);
         }
         Ok(single(list).unwrap_or_else(Condition::All))
@@ -1267,6 +1277,7 @@ impl<'a> Parser<'a> {
                 line = self.input.line;
             }
             if let Some(redirect) = self.redirect()? {
+                make_room(&mut redirects);
                 redirects.push(redirect);
                 end = self.input.pos;
                 if tokens == 0 {
@@ -1286,6 +1297,7 @@ impl<'a> Parser<'a> {
             if simple.words.is_empty() || declares {
                 if let Some(assignment) = self.assignment(declares)? {
                     if simple.words.is_empty() {
+                        make_room(&mut simple.assignments);
                         simple.assignments.push(assignment);
                     } else {
                         simple.words.push(Argument::Assignment(assignment.into()));
@@ -1885,7 +1897,7 @@ impl<'a> Parser<'a> {
     fn word(&mut self, mode: Mode) -> Parsed<Vec<Part>> {
         let opened = self.input.line;
         let quoted = mode.is_quoted();
-        let mut parts = Vec::with_capacity(1);
+        let mut parts = Vec::new();
         let mut depth = 0;
         let mut hidden = false;
         // The `?` of `a ? b : c` whose colon is still to come.
@@ -1972,6 +1984,7 @@ impl<'a> Parser<'a> {
                     self.nest()?;
                     let list = Rc::new(self.substitution()?);
                     let read = b == b'<';
+                    make_room(&mut parts);
                     parts.push(Part::Process { list, read });
                 }
                 (b'(', Mode::Word) if self.dialect.groups && (depth > 0 || opens_group(&parts)) => {
@@ -2091,6 +2104,7 @@ impl<'a> Parser<'a> {
                 (b'"', _) if !quoted || matches!(mode, Mode::QuotedBrace | Mode::HereBrace) => {
                     self.skip(1);
                     let inner = self.word(Mode::Double)?;
+                    make_room(&mut parts);
                     parts.push(Part::Double(inner));
                 }
                 (b'\'', _) if !quoted => {
@@ -2103,6 +2117,7 @@ impl<'a> Parser<'a> {
                         }
                         self.skip(1);
                     }
+                    make_room(&mut parts);
                     parts.push(Part::Quoted(self.input.slice(start).to_vec()));
                     self.skip(1);
                 }
@@ -2121,6 +2136,7 @@ impl<'a> Parser<'a> {
                     match next {
                         Some(c) if escapes => {
                             self.skip(1);
+                            make_room(&mut parts);
                             parts.push(Part::Quoted(vec![c]));
                         }
                         _ => push(&mut parts, b),
@@ -2129,6 +2145,7 @@ impl<'a> Parser<'a> {
                 (b'$', _) => self.dollar(mode, &mut parts)?,
                 (b'`', _) => {
                     let part = self.backquote(quoted && mode != Mode::Here)?;
+                    make_room(&mut parts);
                     parts.push(part);
                 }
                 _ => {
@@ -2239,6 +2256,7 @@ impl<'a> Parser<'a> {
                 return Ok(());
             }
         };
+        make_room(parts);
         parts.push(part);
         Ok(())
     }
