@@ -9,3 +9,8 @@ f() { local -n r=alias; local -n q=r; local r+=es; local q; declare -p r q; }; f
 # A list for such a name makes a local array and leaves the one of the caller, and -u counts for the target.
 colors=(gray); declare -n shade=colors; f() { local -n out=shade; local out=(red blue); out+=(x); echo "${out[@]}" "${#colors[@]}"; }; f; f() { local -n out=shade; local -a out=(red blue); echo $?; }; f; declare -p shade colors
 f() { local -n r=alias; local -u r=target; r=changed; declare -p r TARGET; }; f; declare -nl small=LOW; small=1; declare -p low; for small in ONE; do small=2; done; echo $one; declare -n small+=X; declare -p small
+# A list for a read-only variable behind two references is refused, one for a name that is not there stays in the function, and += can name no reference to itself.
+f() { local -n out=ref; local out=(red blue); echo reached; }; g() { local -ra arr=(1 2); local -n ref=arr; f; echo reached; }; g
+readonly -a fixed=(1 2); declare -n ref=fixed; f; echo reached
+f() { local -n out=late; local out=(red blue); echo $?; declare -p new; }; declare -n late=new; f; declare -p new late
+color=5; declare -n color+=color; echo $?; declare -n hue=co; declare -n hue+=hue; echo $?; declare -p color hue

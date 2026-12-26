@@ -475,15 +475,26 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     let mut reference = wanted.has(b'n') || wanted.drops(b'n');
     // Where the function has a reference of that name, its target becomes local,
     // and the variable of the caller stays as it is. One that leads to a
-    // reference from outside is itself what changes, unless the value is a list.
-    // With `-a` or `-A` it turns into a local array.
+    // reference from outside is itself what changes, unless the value is a list
+    // for a variable that is there. With `-a`, `-A`, or a list it turns into a
+    // local array.
     let mut leads = wanted.local
         && !reference
         && shell.has_own(&operand.name)
         && shell.is_reference(&operand.name);
     let array = wanted.has(b'a') || wanted.has(b'A');
     let list = matches!(operand.value, Given::List(_)) || operand.subscript.is_some();
-    let mut itself = leads && (array || !list) && shell.leads_outside(&operand.name);
+    let mut itself = leads && shell.leads_outside(&operand.name);
+    if itself && list && !array {
+        let (target, subscript) = shell.follow(&operand.name);
+        let last = shell.variables.get(&target);
+        let last = last.filter(|v| subscript.is_none() && !v.reference);
+        if last.is_some_and(|v| v.readonly) && matches!(operand.value, Given::List(_)) {
+            shell.error_about(&operand.name, "readonly variable");
+            return Err(shell.abort());
+        }
+        itself = last.is_none();
+    }
     if itself {
         (reference, leads) = (true, false);
     }
@@ -514,14 +525,15 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     let stays = (wanted.has(b'x') || wanted.has(b'r')) && !wanted.has(b'g');
     // In `x=1 export x` the value is that of the variable below at once.
     let settled = stays && !wanted.local && shell.settle_given(name)?;
-    if itself && array && !shell.variables.get(name).is_some_and(|v| v.readonly) {
+    let changes = !matches!(operand.value, Given::Nothing) || wanted.drops(b'r');
+    let readonly = shell.variables.get(name).is_some_and(|v| v.readonly);
+    if itself && (array || list) && !(readonly && changes) {
         let variable = shell.variable(name);
         (variable.reference, variable.value) = (false, Value::Unset);
         itself = false;
     }
     let old = shell.variables.get(name);
     let own = old.is_some_and(|v| v.own.is_some());
-    let changes = !matches!(operand.value, Given::Nothing) || wanted.drops(b'r');
     if old.is_some_and(|v| v.readonly) && changes {
         if matches!(operand.value, Given::List(_)) {
             // It is the assignment that fails here, and not the built-in.
@@ -563,19 +575,21 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     let old = shell.variables.get(name);
     // `-n` takes over neither `-i` nor the letters from before.
     let letters = wanted.letters(old.and_then(|v| v.letters).filter(|_| !wanted.has(b'n')));
+    let mut added = None;
     if let (Given::Text(text), true) = (&mut operand.value, targets) {
         if operand.append {
+            added = Some(text.clone());
             let before = old.and_then(Variable::text);
             text.splice(0..0, before.cloned().unwrap_or_default());
         }
     }
-    if targets && !refers(shell, wanted, &operand) {
+    if targets && !refers(shell, wanted, &operand, added.as_deref()) {
         return Ok(false);
     }
     if let (Given::Text(text), true, Some(letters)) = (&mut operand.value, targets, letters) {
         let own = with_letters(text, letters, shell.charset());
         let changed = std::mem::replace(text, own) != *text;
-        if changed && !refers(shell, wanted, &operand) {
+        if changed && !refers(shell, wanted, &operand, None) {
             return Ok(false);
         }
     }
@@ -651,8 +665,9 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     Ok(true)
 }
 
-/// Whether a value can be the target of a name reference.
-fn refers(shell: &mut Shell, wanted: &Wanted, operand: &Operand) -> bool {
+/// Whether a value can be the target of a name reference. `added` is what
+/// `+=` put at its end.
+fn refers(shell: &mut Shell, wanted: &Wanted, operand: &Operand, added: Option<&[u8]>) -> bool {
     let own;
     let target = match &operand.value {
         Given::Text(text) => text,
@@ -672,9 +687,19 @@ fn refers(shell: &mut Shell, wanted: &Wanted, operand: &Operand) -> bool {
             &own
         }
     };
+    let target = match added {
+        // The name itself is refused also where the whole text is another one.
+        Some(added) if added == operand.name && !wanted.local => added,
+        _ => target,
+    };
     let Some((name, _)) = split_reference(target) else {
-        let reason = b"': invalid variable name for name reference";
-        let start = [wanted.command.as_bytes(), b": `", target].concat();
+        let reason: &[u8] = if added.is_some() || target.is_empty() {
+            b"': not a valid identifier"
+        } else {
+            b"': invalid variable name for name reference"
+        };
+        let written = added.unwrap_or(target);
+        let start = [wanted.command.as_bytes(), b": `", written].concat();
         shell.error(&[&start[..], reason].concat());
         return false;
     };
