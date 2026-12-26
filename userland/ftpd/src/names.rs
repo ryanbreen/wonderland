@@ -55,8 +55,8 @@ pub(crate) fn expand(pattern: &[u8], home: &Path, most: usize) -> io::Result<Vec
             found.push(name);
             continue;
         }
-        if let Some((start, end)) = braces(&name) {
-            for alternative in name[start + 1..end].split(|&b| b == b',').rev() {
+        if let Some((start, alternatives, end)) = braces(&name) {
+            for alternative in alternatives.into_iter().rev() {
                 charge(&mut budget)?;
                 pending.push([&name[..start], alternative, &name[end + 1..]].concat());
             }
@@ -134,21 +134,40 @@ fn charge(budget: &mut usize) -> io::Result<()> {
     Ok(())
 }
 
-/// The first innermost braces with a comma between them.
-fn braces(arg: &[u8]) -> Option<(usize, usize)> {
-    let mut start = None;
-    for (i, b) in arg.iter().enumerate() {
-        match b {
-            b'{' => start = Some(i),
-            b'}' => {
-                if let Some(j) = start.take() {
-                    if arg[j + 1..i].contains(&b',') {
-                        return Some((j, i));
-                    }
-                }
+/// The first braces that are not inside others, with what is between their commas.
+/// An empty pair stands for itself, as in csh(1).
+fn braces(name: &[u8]) -> Option<(usize, Vec<&[u8]>, usize)> {
+    let mut open = Vec::new();
+    let mut found: Option<(usize, usize)> = None;
+    for (i, b) in name.iter().enumerate() {
+        if *b == b'{' {
+            open.push(i);
+        } else if let (b'}', Some(start)) = (b, open.pop_if(|_| *b == b'}')) {
+            if i > start + 1 && found.is_none_or(|(first, _)| start < first) {
+                found = Some((start, i));
             }
-            _ => (),
         }
     }
-    None
+    let (start, end) = found?;
+    let mut depth = 0;
+    let parts = name[start + 1..end].split(|b| {
+        match b {
+            b'{' => depth += 1,
+            b'}' => depth -= 1,
+            _ => (),
+        }
+        *b == b',' && depth == 0
+    });
+    Some((start, parts.collect(), end))
+}
+
+#[test]
+fn braces_split_from_the_outside() {
+    let parts = |name: &'static str| {
+        braces(name.as_bytes()).map(|(start, parts, end)| (start, parts.join(&b'|'), end))
+    };
+    assert_eq!(parts("x{a,{b,c}}y"), Some((1, b"a|{b,c}".to_vec(), 9)));
+    assert_eq!(parts("{x{a}{},b"), Some((2, b"a".to_vec(), 4)));
+    assert_eq!(parts("{}"), None);
+    assert_eq!(parts("}a{"), None);
 }
