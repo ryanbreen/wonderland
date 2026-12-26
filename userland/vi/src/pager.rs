@@ -6,7 +6,7 @@ use bu_bytes::ByteSlice;
 use bu_screen::Key;
 
 /// What a command printed, and the last line of it that shows.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Pager {
     lines: Vec<Vec<u8>>,
     shown: usize,
@@ -221,6 +221,7 @@ impl Visual {
         if !self.editor.flag("more") {
             pager.shown = pager.lines.len();
         }
+        self.printed = Some(pager.clone());
         self.pager = Some(pager);
     }
 }

@@ -1,5 +1,5 @@
 //! POSIX.1-2024 ex, command descriptions and argument list processing.
-use super::{buffers::Leaving, seen, Editor, RegisterShape, Result, ADDRESS, WRITE};
+use super::{buffers::Leaving, seen, Editor, RegisterShape, Result, ADDRESS, NO_COPY, WRITE};
 use std::io::Write;
 
 impl Editor {
@@ -117,7 +117,11 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         if self.recovering {
-            return self.recover(file, force);
+            // Only some of the files need to have a copy.
+            match self.recover(file, force) {
+                Err(NO_COPY) => {}
+                result => return result,
+            }
         }
         let how = Leaving {
             force,

@@ -4,7 +4,7 @@
 
 Edit text with line commands.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [48 test cases](../../userland/ex/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 52 of its [59 test cases](../../userland/ex/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -22,8 +22,8 @@ printf '%s\n' '%s/one/ONE/g' 'g/two/d' wq | ex notes
 ## Usage
 
 ```
-ex [-nNR] [-s | - | -v] [-u VIMRC] [-c COMMAND | +COMMAND] [-t TAG] [-w ROWS]
-   [-w FILE | -W FILE] [FILE ...]
+ex [-nNRZ] [-s | - | -v] [--clean | -u VIMRC] [--cmd COMMAND] [-c COMMAND | +COMMAND]
+   [-S FILE] [-t TAG] [-w ROWS] [-w FILE | -W FILE] [FILE ...]
 ex -r [FILE]
 ```
 
@@ -36,11 +36,14 @@ A file starts at its last line. A range without a command prints its lines, and 
 - **`-c COMMAND`**, **`+COMMAND`**\
   Run COMMAND once the first file is open. +LINE goes to that line, and + alone to the last one. Several of them run in the order in which they are given. One can have several lines, and the text for append comes from those, never from the input.
 
+- **`--cmd COMMAND`**\
+  Run COMMAND before the startup files are read, also with `-s`.
+
 - **`-b`**, **`-m`**, **`-M`**\
   Read and write files as they are, write no file, or neither write a file nor change text. The options binary, write, and modifiable do so too.
 
-- **`-r`**\
-  Recover the edits of FILE that were not saved when the editor or the system stopped, from the copy that [vi(1)](vi.md) describes under FILES. Without FILE, list the edits that can be recovered. On a terminal, ex adds each line that you type to the copy, also one for append before its end. The line goes to the disk at once if the last one did so more than a second before, or updatecount characters were typed since. With `-s`, ex keeps no copy.
+- **`-r`**, **`-L`**\
+  Recover the edits of FILE that were not saved when the editor or the system stopped, from the copy that [vi(1)](vi.md) describes under FILES. Without FILE, list the edits that can be recovered. A FILE without a copy gives status 2. On a terminal, ex adds each line that you type to the copy, also one for append before its end. The line goes to the disk at once if the last one did so more than a second before, or updatecount characters were typed since. With `-s`, ex keeps a copy only when the input ends with a change that was not saved. Vim leaves none then.
 
 - **`-R`**\
   Start read-only. Only w! writes the file.
@@ -48,14 +51,17 @@ A file starts at its last line. A range without a command prints its lines, and 
 - **`-s`**, **`-`**\
   Leave out prompts and notices, for a script. A lone `-` does so too. Input that is not a terminal does the same. Then only p, l, #, nu, z, set, and !COMMAND write something. What =, args, ls, reg, marks, f, messages, pwd, map, ver, and w !COMMAND would show is left out.
 
-- **`-n`**, **`-N`**, **`-e`**, **`-X`**, **`-i NONE`**\
+- **`-n`**, **`-N`**, **`-e`**, **`-E`**, **`-f`**, **`-h`**, **`-U`**, **`-X`**, **`-Z`**, **`-i NONE`**, **`--clean`**, **`--literal`**, **`--nofork`**, **`--noplugin`**, **`--not-a-term`**, **`--ttyfail`**\
   What they do in [vi(1)](vi.md).
+
+- **`-S FILE`**\
+  Run the commands in FILE once the first file is open, in the order in which it and those of `-c` are given.
 
 - **`-t TAG`**\
   Open the file that defines TAG, and go to the definition.
 
 - **`-u VIMRC`**\
-  Read the settings in the file VIMRC instead of the files that [vi(1)](vi.md) names. NONE reads none.
+  Read the settings in the file VIMRC instead of the files that [vi(1)](vi.md) names. NONE and NORC read none. With `-s` this is the only one that is read.
 
 - **`-v`**\
   Start in vi.
@@ -96,7 +102,7 @@ Names can be shortened to the letters before the brackets.
   Print COUNT lines from a line on, or twice as many as the option scroll says. z+ starts after the line, z- ends at it, z^ prints those before that, z. puts it in the middle, and z= does so and draws a rule above and below it on a terminal. More + or `-` go further. # numbers the lines, and ! prints as many as the terminal has.
 
 - **`e[dit]`**, **`r[ead]`**, **`w[rite]`**, **`wq`**, **`x[it]`**, **`q[uit]`**, **`f[ile]`**\
-  Open, read, and write files, and leave. ++ff=dos, ++ff=unix, or ++ff=mac in front of a name says how the lines of the file end, ++enc=NAME what its encoding is, and ++bin that nothing is to be converted, which LINE ENDS and ENCODINGS in [vi(1)](vi.md) explain. With `-s` or `-u` ex looks for no format until set nocompatible or set `ffs=unix,dos`. r !COMMAND reads from a command, and w !COMMAND writes to one, which saves nothing. w >>FILE adds to a file that exists, and w! >>FILE makes one too. wq and x do not leave while the file being edited lacks changes, such as after wq OTHER. With ! they all go on where changes would be lost, those that another program made to the file too. A text without a name takes the one of a file that it is written to, except with >>. With `-s` or `-u` it does so with >> too. Without ! a text replaces a file only if all of it was read from that file or written there, and the file has not changed since, not even by >>.
+  Open, read, and write files, and leave. ++ff=dos, ++ff=unix, or ++ff=mac in front of a name says how the lines of the file end, ++enc=NAME what its encoding is, and ++bin that nothing is to be converted, which LINE ENDS and ENCODINGS in [vi(1)](vi.md) explain. With `-s` or `-u` ex looks for no format until set nocompatible or set `ffs=unix,dos`. r !COMMAND reads from a command, and w !COMMAND writes to one, which saves nothing. w >>FILE adds to a file that exists, and w! >>FILE makes one too. wq and x do not leave while the file being edited lacks changes, such as after wq OTHER. With ! they all go on where changes would be lost, those that another program made to the file too. A text without a name takes the one of a file that it is written to, except with >>. With `-s` or `-u` it does so with >> too. Without ! a text replaces a file only if all of it was read from that file or written there, and the file has not changed since, not even by >>. On a terminal, ex asks when another program has changed the file: the key y writes over it, and n does not. A script fails there. checktime only says that a file changed, and Vim asks what to do.
 
 - **`n[ext]`**, **`rew[ind]`**, **`ar[gs]`**\
   Go to the next file or the first one, and list them. N\[ext] and prev\[ious] go to the one before, la\[st] to the last one, and wn\[ext] saves first. n and ar with names make a new list of files.
@@ -139,6 +145,21 @@ Names can be shortened to the letters before the brackets.
 
 - **`sil[ent] COMMAND`**\
   Run a command without what it prints, and with ! without its errors too, after which the rest goes on.
+
+- **`keepp[atterns]`**, **`keepj[umps]`**, **`lockm[arks]`**, **`keepalt`**, **`nos[wapfile]`**, **`filt[er] /PATTERN/`**, **`verb[ose]`**\
+  Run the command that follows and keep the last pattern, note no jump, keep the marks in their rows, keep the file that # names, make no copy for `-r`, print only the lines that match, or with ! the others, and say where an option got its value. uns\[ilent] has a command speak after silent. keepma\[rks], noa\[utocmd], and leg\[acy] run it as it is.
+
+- **`redi[r] >FILE`**, **`redir @a`**, **`redir END`**\
+  Keep what the next commands print in a file or a register too, and stop that. >> and `@A` add to what is there, and redir! >FILE writes over a file. It has what ls and set print with `-s` too. When the file cannot be written, as on a full disk, ex says so, stops that, and with `-s` leaves with status 1. Vim says nothing. In a script on the input, the command lines are kept too, as in Vim. Vim also keeps some notes twice, such as that of w.
+
+- **`sm[agic]`**, **`sno[magic]`**, **`sl[eep]`**\
+  Replace with the option magic on or off, and wait some seconds, or thousandths as in sleep 500m.
+
+- **`lc[d]`**, **`tc[d]`**, **`dr[op] FILE`**, **`checkt[ime]`**\
+  Change the directory for this window or this tab page, edit a file, which becomes the argument list, and look whether another program changed a file.
+
+- **`as[cii]`**, **`sw[apname]`**, **`cle[arjumps]`**, **`mod[e]`**\
+  Show the number of the character at the cursor, name the copy that is kept for `-r`, forget the jumps, and draw the screen again, which matters only in vi.
 
 - **`!`**, **`sh[ell]`**, **`su[spend]`**\
   Run a command, or pass a range of lines through it, start a shell, and stop the editor.
@@ -184,11 +205,11 @@ A pattern is a basic regular expression, as in [grep(1)](grep.md), with Vim's ad
 
 ## Exit status
 
-0 if all went well, and 1 if a command failed or left a text without lines, or if the input ended with a change that was not saved. 2 if a file for `-s`, `-w`, or `-W` cannot be opened. cq gives 1, and 3cq or cq 3 gives 3.
+0 if all went well, and 1 if a command failed or left a text without lines, also where >, center, or a filter that prints nothing finds the text empty, or if the input ended with a change that was not saved. 2 if a file for `-s`, `-w`, or `-W` cannot be opened, or one for `-r` has no copy. cq gives 1, and 3cq or cq 3 gives 3.
 
 ## Limits
 
-Vim's commands beyond these are missing, among them command, execute, and all that need scripts. The commands for windows and tab pages, history, and the options `-o`, `-O`, and `-p`, are refused until visual starts vi. A range that goes backwards is refused, as Vim does where it cannot ask, and silent swaps its lines. sort takes no l. Input that ends with a change that was not saved gives status 1, and Vim gives 0. In a file name {a,b} is plain text. There is one argument list for all windows, without arglocal and argglobal. There is no line editing on a terminal. The option confirm and the command of this name ask nothing here: what would need an answer fails as without them. The [Limits](#limits) of [vi(1)](vi.md) apply too. On a terminal, ex shows U+0080 to U+009F and bytes that are not UTF-8 as codes such as \<9b>, where Vim sends them as they are. To a file or a pipe it writes them unchanged.
+Many of Vim's commands beyond these are missing, among them command, execute, all that need scripts, and those that the [Limits](#limits) of [vi(1)](vi.md) name. The commands for windows and tab pages, history, and the options `-o`, `-O`, and `-p`, are refused until visual starts vi. A range that goes backwards is refused, as Vim does where it cannot ask, and silent swaps its lines. sort takes no l. Input that ends with a change that was not saved gives status 1, and Vim gives 0. In a file name {a,b} is plain text. There is one argument list for all windows, without arglocal and argglobal. There is no line editing on a terminal, and the note of a write does not show when another command follows it on the line, as in w|1p. After redir, the note of u is worded in another way than Vim's. The option confirm and the command of this name ask nothing here: what would need an answer fails as without them. The [Limits](#limits) of [vi(1)](vi.md) apply too. On a terminal, ex shows U+0080 to U+009F and bytes that are not UTF-8 as codes such as \<9b>, where Vim sends them as they are. To a file or a pipe it writes them unchanged.
 
 ## Related
 

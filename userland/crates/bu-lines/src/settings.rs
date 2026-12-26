@@ -6,7 +6,7 @@ use super::{
     format::{formats, Form, Format, NO_ENCODING},
     maps,
     more::{COLORS, PLUGINS, SCRIPT},
-    Editor, Result, WRITE,
+    seen, Editor, Result, WRITE,
 };
 use bu_bytes::ByteSlice;
 use std::{collections::BTreeMap, io::Write, os::unix::ffi::OsStringExt};
@@ -26,6 +26,7 @@ const OPTIONS: &[Entry] = &[
     ("autochdir", "acd", Flag(false)),
     ("autoindent", "ai", Flag(false)),
     ("autoprint", "ap", Flag(true)),
+    ("autoread", "ar", Flag(false)),
     ("autowrite", "aw", Flag(false)),
     ("autowriteall", "awa", Flag(false)),
     ("backup", "bk", Flag(false)),
@@ -85,6 +86,7 @@ const OPTIONS: &[Entry] = &[
     ("matchtime", "mat", Number(5)),
     ("mesg", "", Flag(true)),
     ("modifiable", "ma", Flag(true)),
+    ("modified", "mod", Flag(false)),
     ("more", "", Flag(true)),
     ("nrformats", "nf", Text(b"bin,octal,hex")),
     ("number", "nu", Flag(false)),
@@ -185,7 +187,6 @@ const OPTIONS: &[Entry] = &[
 /// is refused. A setting is an option's name, with "no" or with its value.
 const FIXED: &[(&str, &str, &[&str])] = &[
     ("ambiwidth", "ambw", &["=single"]),
-    ("autoread", "ar", &["no"]),
     ("backspace", "bs", &["=indent,eol,start", "=2", "=3"]),
     ("breakindent", "bri", &["no"]),
     ("bufhidden", "bh", &["="]),
@@ -292,7 +293,7 @@ const LACKING: &str = "\
     jop keymap kmp keyprotocol kpc langmenu lm lines lispwords lw lispoptions lop makeef mef \
     makeencoding menc makeprg mp maxcombine mco maxfuncdepth mfd maxmapdepth mmd maxmem mm \
     maxmempattern mmp maxmemtot mmt menuitems mis messagesopt mopt mkspellmem msm modelineexpr \
-    mle modified mod mousemodel mousem mousetime mouset previewheight pvh previewpopup pvp \
+    mle mousemodel mousem mousetime mouset previewheight pvh previewpopup pvp \
     printdevice pdev printencoding penc printfont pfn printheader pheader printmbcharset pmbcs \
     printmbfont pmbfn printoptions popt quoteescape qe redrawtime rdt rightleftcmd rlc \
     scrollopt sbo sessionoptions ssop shellcmdflag shcf shellpipe sp shellquote shq shellredir \
@@ -460,7 +461,7 @@ const OF_WINDOW: &[&str] = &[
 pub struct Local {
     /// The statusline that only one window has.
     status: Vec<u8>,
-    flags: BTreeMap<&'static str, bool>,
+    pub(crate) flags: BTreeMap<&'static str, bool>,
     numbers: BTreeMap<&'static str, usize>,
     strings: BTreeMap<&'static str, Vec<u8>>,
 }
@@ -492,6 +493,8 @@ pub(crate) struct Settings {
     status: Vec<u8>,
     /// What the last command set.
     touched: Vec<&'static str>,
+    /// Where an option has its value from, such as the line of a file.
+    origins: BTreeMap<&'static str, Vec<u8>>,
     flags: BTreeMap<&'static str, bool>,
     numbers: BTreeMap<&'static str, usize>,
     strings: BTreeMap<&'static str, Vec<u8>>,
@@ -508,6 +511,7 @@ impl Default for Settings {
             only_read: false,
             status: Vec::new(),
             touched: Vec::new(),
+            origins: BTreeMap::new(),
             flags: BTreeMap::new(),
             numbers: BTreeMap::new(),
             strings: BTreeMap::new(),
@@ -642,11 +646,13 @@ impl Editor {
     ) -> Result<()> {
         let before = (self.local(), self.buffer.form);
         let own = (self.unlisted, self.buffer.before_binary);
+        let saved = self.buffer.what_is_saved();
         if scope == Scope::Global {
             // The values of a new file take the place of this one's for a moment.
             let fresh = self.settings.fresh.clone();
             self.set_local(fresh);
             self.buffer.form = self.settings.fresh_form();
+            self.buffer.waive();
         }
         self.settings.touched.clear();
         let status = self.settings.strings.get("statusline").cloned();
@@ -687,6 +693,7 @@ impl Editor {
             self.set_local(before.0);
             self.buffer.form = before.1;
             (self.unlisted, self.buffer.before_binary) = own;
+            self.buffer.save_as(saved);
         }
         result
     }
@@ -702,6 +709,7 @@ impl Editor {
             "endofline" => !self.buffer.form.open,
             "bomb" => self.buffer.form.mark,
             "buflisted" => !self.unlisted,
+            "modified" => self.buffer.modified(),
             _ => self.settings.flags.get(key).copied().unwrap_or(default),
         }
     }
@@ -842,6 +850,9 @@ impl Editor {
         changed_only: bool,
         out: &mut dyn Write,
     ) -> Result<()> {
+        if !self.sifts(key.as_bytes()) {
+            return Ok(());
+        }
         match kind {
             Flag(default) => {
                 let on = self.stored_flag(key);
@@ -875,7 +886,14 @@ impl Editor {
                 writeln!(out)
             }
         }
-        .map_err(|_| WRITE)
+        .map_err(|_| WRITE)?;
+        match self.settings.origins.get(key).filter(|_| self.tells_more) {
+            Some(origin) => {
+                let line = [b"\tLast set from ", &seen(origin)[..], b"\n"].concat();
+                out.write_all(&line).map_err(|_| WRITE)
+            }
+            None => Ok(()),
+        }
     }
 
     pub(crate) fn set_flag(&mut self, key: &'static str, on: bool) {
@@ -886,6 +904,9 @@ impl Editor {
             "endofline" => return self.buffer.form.open = !on,
             "bomb" => return self.buffer.form.mark = on,
             "buflisted" => return self.unlisted = !on,
+            "modified" if !on => return self.buffer.waive(),
+            "modified" if self.buffer.modified() => return,
+            "modified" => return self.buffer.unsaved(),
             "prompt" => {
                 self.prompt = on && !self.options.script;
                 if self.prompt {
@@ -939,6 +960,20 @@ impl Editor {
     }
 
     pub(crate) fn set(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
+        if !self.silent() || blanks(args).is_empty() {
+            return self.set_each(args, out);
+        }
+        // Measured: with -s the values that one command shows are on one line.
+        let mut shown = Vec::new();
+        let result = self.set_each(args, &mut shown);
+        if !shown.is_empty() {
+            shown.push(b'\n');
+            out.write_all(&shown).map_err(|_| WRITE)?;
+        }
+        result
+    }
+
+    fn set_each(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
         let mut s = blanks(args);
         if s.is_empty() {
             self.table = true;
@@ -949,7 +984,15 @@ impl Editor {
         while !s.is_empty() && s[0] != b'"' {
             let end = s.iter().take_while(|b| !blank(b)).count();
             let start = s;
-            let result = self.set_one(&mut s, out);
+            let result = if self.silent() {
+                let mut shown = Vec::new();
+                let result = self.set_one(&mut s, &mut shown);
+                shown.pop_if(|b| *b == b'\n');
+                out.write_all(&shown).map_err(|_| WRITE)?;
+                result
+            } else {
+                self.set_one(&mut s, out)
+            };
             if result.is_err() && result != Err(NO_ENCODING) {
                 self.detail = start[..end].to_vec();
             }
@@ -972,7 +1015,9 @@ impl Editor {
         *s = rest;
         if let Some(tail) = blanks(rest).strip_prefix(b"?") {
             *s = tail;
-            return match lookup(name) {
+            // Measured: it shows the option with "no" in front of it too.
+            let flag = || name.strip_prefix(b"no").and_then(lookup);
+            return match lookup(name).or_else(|| flag().filter(|e| matches!(e.2, Flag(_)))) {
                 Some(entry) => self.show_option(entry, false, out),
                 None => show_fixed(name, out),
             };
@@ -1004,7 +1049,37 @@ impl Editor {
             }
             return Ok(());
         };
+        if matches!((kind, turn), (Number(_) | Text(_), Turn::On)) && rest.first().is_none_or(blank)
+        {
+            return self.show_option(entry, false, out);
+        }
+        self.change_one(entry, turn, rest, s)?;
         self.settings.touched.push(key);
+        let origin = match self.sources.last() {
+            Some((name, _)) if matches!(&name[..], b"VIMINIT" | b"EXINIT") => {
+                b"environment variable".to_vec()
+            }
+            Some((name, line)) => [name, format!(" line {line}").as_bytes()].concat(),
+            None if self.caller.is_some() => b"-c argument".to_vec(),
+            None => Vec::new(),
+        };
+        // The settings of a user who has none come from no file.
+        match origin.first().filter(|b| **b != b' ') {
+            Some(_) => drop(self.settings.origins.insert(key, origin)),
+            None => drop(self.settings.origins.remove(key)),
+        }
+        Ok(())
+    }
+
+    /// Give an option the value that comes after its name.
+    fn change_one<'a>(
+        &mut self,
+        entry: Entry,
+        turn: Turn,
+        rest: &'a [u8],
+        s: &mut &'a [u8],
+    ) -> Result<()> {
+        let (key, _, kind) = entry;
         if let Some(tail) = rest.strip_prefix(b"&") {
             *s = tail.strip_prefix(b"vim").unwrap_or(tail);
             return self.set_default(entry);
@@ -1032,7 +1107,6 @@ impl Editor {
             return Err(INVALID);
         }
         let (change, tail) = match rest {
-            [] | [b' ' | b'\t', ..] => return self.show_option(entry, false, out),
             [b'=' | b':', tail @ ..] => (b'=', tail),
             [change @ (b'+' | b'-' | b'^'), b'=', tail @ ..] => (*change, tail),
             _ => return Err(INVALID),
@@ -1380,6 +1454,7 @@ fn blank(b: &u8) -> bool {
 }
 
 /// What a flag's name asks for: itself, or with "no" or "inv" before it.
+#[derive(Clone, Copy)]
 enum Turn {
     On,
     Off,

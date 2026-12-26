@@ -25,7 +25,7 @@ it draws the screen. The copy goes to the disk after `updatecount` keys, and whe
 typed for `updatetime`. It has all of the text, or for a file over 1 MiB the name, the size, and
 the time of the file and what is another in the text, so that a change takes no longer in a long
 file. When the changes take much more room than a new copy, vi writes one under a name that ends in
-`.new`, which `-r` does not read, and gives it the name of the old one once it is whole and on the
+`.new`, which `-r` reads only if all of it is there, and gives it the name of the old one once it is whole and on the
 disk. vi writes a copy of all of the text on `:preserve`, on a signal that ends it, and before it
 writes over the file that a copy needs, and removes the copy when it leaves normally.
 [`journal.rs`](../../crates/bu-lines/src/journal.rs) describes the format.
@@ -43,7 +43,7 @@ again. recovery.sh runs it, and it runs in a Linux container too. Killed with 1,
 typed up to 200 characters before, or all of it after 4 seconds without a key. vi brings back
 all of it each time.
 
-`full-disk.sh`, `interrupt.sh`, and `shell.sh` run in a Linux container. Build vi and the PTY
+`full-disk.sh`, `interrupt.sh`, `question.sh`, and `shell.sh` run in a Linux container. Build vi and the PTY
 driver for it, and give each script a fresh `/work`, for example:
 
 ```sh
@@ -54,5 +54,7 @@ nice -n 15 docker run --rm --network none --read-only \
   -v "$PWD/userland/vi/tests/full-disk.sh:/case:ro" debian:trixie-slim /bin/sh /case
 ```
 
-Leave out `/copies` and `size=4096` for the other two. `full-disk.sh` needs a disk of one page, and
+`question.sh` holds the question that ex asks on a terminal before it
+writes over a file that another program changed.
+Leave out `/copies` and `size=4096` for the others. `full-disk.sh` needs a disk of one page, and
 one of two pages for the copies.

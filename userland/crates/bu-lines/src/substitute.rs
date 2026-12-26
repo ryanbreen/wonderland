@@ -518,9 +518,10 @@ impl Editor {
             let lines = changes.len();
             let matches = if count == 1 { "match" } else { "matches" };
             let plural = if lines == 1 { "" } else { "s" };
-            if !self.silent() {
-                writeln!(prompt.out, "{count} {matches} on {lines} line{plural}")
-                    .map_err(|_| WRITE)?;
+            let text = format!("{count} {matches} on {lines} line{plural}");
+            match self.silent() {
+                true => self.keep_message(text.as_bytes()),
+                false => writeln!(prompt.out, "{text}").map_err(|_| WRITE)?,
             }
             return Ok(None);
         }

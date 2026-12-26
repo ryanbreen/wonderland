@@ -139,7 +139,13 @@ def rewrite(vi, share=None):
             kill()
         during = len(copies(folder)) > 1
         text = recovered(vi, folder)
-        assert len(copies(folder)) == 1, "-r leaves a copy that is not complete"
+        # A new copy that had all of its text stays, beside the old one. It is enough by itself.
+        left = copies(folder)
+        whole = [name for name in left if name.endswith(".new")]
+        assert len(left) == 1 + len(whole), f"copies that stay: {left}"
+        for old in set(left) - set(whole) if whole else ():
+            os.remove(f"{folder}/copies/{old}")
+        assert recovered(vi, folder) == text, "-r leaves a copy that is not complete"
         return during, text
 
 

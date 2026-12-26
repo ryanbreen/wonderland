@@ -85,6 +85,8 @@ fn code(line: &[u8]) -> Vec<(usize, usize)> {
     parts
 }
 
+pub(crate) const ONE_LINE: &str = "Only one line can be selected for this";
+
 impl Visual {
     /// The word at the cursor, or the next one on the line.
     fn identifier(&self) -> Result<Vec<u8>> {
@@ -109,7 +111,7 @@ impl Visual {
         };
         let (from, to) = (anchor.min(self.pos), anchor.max(self.pos));
         if from.row != to.row {
-            return Err("Only one line can be selected for this");
+            return Err(ONE_LINE);
         }
         if shape == Shape::Lines {
             self.unselect();
