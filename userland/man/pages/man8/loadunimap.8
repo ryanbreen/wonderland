@@ -43,6 +43,12 @@ end with a newline. A glyph's number is at most 511.
 The rest of a line that loadunimap does not understand is reported and
 ignored. When two lines name a character, the last one counts. A map that
 names no character is not loaded.
+.SH LIMITS
+.IP \(bu 2
+macOS has no text console, and FreeBSD's takes other requests, so loadunimap does
+nothing there.
+.IP \(bu 2
+The lines of a map may name 1,048,576 characters together, repeated ones included.
 .SH EXIT STATUS
 0 on success, and also when the map was empty and so not loaded; 1 when there
 is no console or it refuses a request; 64 for a usage error, including a

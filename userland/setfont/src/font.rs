@@ -2,6 +2,7 @@
 //! doubles fonts, and writes the one in use. bu-psf knows the PSF container.
 //! The other forms, the limits, and the words are those that kbd's setfont was
 //! seen to use.
+use crate::common;
 use bu_psf::{Fault, Form, Table};
 use bu_sys::console::{Bitmap, FontSize, FONT_MAX};
 
@@ -164,19 +165,9 @@ impl Font {
         glyph.is_none_or(|glyph| glyph.iter().all(|row| *row == 0))
     }
 
-    /// The characters that the console can map, each with its position. It has
-    /// no sequences and nothing past U+ffff, and the last glyph for a
-    /// character is the one it shows.
+    /// The characters that the console can map, each with its position.
     pub fn pairs(&self) -> Vec<[u16; 2]> {
-        let mut pairs = std::collections::BTreeMap::new();
-        for (position, entries) in self.table.iter().flatten().enumerate() {
-            for entry in entries.iter().filter(|entry| entry.len() == 1) {
-                if let Ok(character) = u16::try_from(entry[0]) {
-                    pairs.insert(character, position as u16);
-                }
-            }
-        }
-        pairs.into_iter().map(|(c, p)| [c, p]).collect()
+        self.table.as_ref().map(common::pairs).unwrap_or_default()
     }
 }
 

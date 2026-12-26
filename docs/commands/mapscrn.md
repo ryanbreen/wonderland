@@ -6,6 +6,13 @@ Load the console's screen map.
 
 Compared with **kbd 2.7.1**, the version in Debian 13, in all of its [6 test cases](../../userland/mapscrn/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: keeps the map, but does not use it
+
+> [!NOTE]
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
+
 ## Examples
 
 Load the map for ISO 8859-15, keeping the one in use, and go back.
@@ -45,6 +52,11 @@ mapscrn looks up the console before it reads the file.
 
 kbd's mapscrn lists `-v` in its usage but refuses it; mapscrn here refuses it too.
 
+## Limits
+
+- macOS has no text console, and FreeBSD's takes other requests, so mapscrn does nothing there.
+- Breenix serves the direct map (`GIO_SCRNMAP` and `PIO_SCRNMAP`) but not yet the Unicode map. It stores the direct map and returns it to `GIO_SCRNMAP`, but its console is UTF-8 only and does not use the map, so loading one there does not change what the screen shows. There, a Unicode map file reports `"Breenix does not provide PIO_UNISCRNMAP yet"` and exits 1, and `-o` reports that `GIO_UNISCRNMAP` is not provided and saves the direct map.
+
 ## Exit status
 
 0 on success, 1 when the console refuses the map or a line of a text map cannot be read, 65 when *map-file* cannot be found or *file* cannot be written, and 64 for an option mapscrn does not know.
@@ -54,8 +66,6 @@ kbd's mapscrn lists `-v` in its usage but refuses it; mapscrn here refuses it to
 mapscrn uses the `GIO_SCRNMAP`, `PIO_SCRNMAP`, `GIO_UNISCRNMAP`, and `PIO_UNISCRNMAP` requests of ioctl\_kd(2); loading a map needs root. A console shows a loaded map once ESC ( K selects it, which `setfont -m` does too.
 
 kbd's mapscrn refuses a line whose second column is '#' or a comment alone, and so two of the maps that come with it, ISIRI-3342 and cp857. mapscrn here loads them.
-
-Breenix serves the direct map (`GIO_SCRNMAP` and `PIO_SCRNMAP`) but not yet the Unicode map. It stores the direct map and returns it to `GIO_SCRNMAP`, but its console is UTF-8 only and does not use the map, so loading one there does not change what the screen shows. There, a Unicode map file reports `"Breenix does not provide PIO_UNISCRNMAP yet"` and exits 1, and `-o` reports that `GIO_UNISCRNMAP` is not provided and saves the direct map.
 
 ## Related
 

@@ -32,7 +32,9 @@ ASCII as question marks. Give such a font a map with
 or keep the one in use with
 .BR "\-u none" .
 A file without a header has 256 glyphs,
-8 pixels wide, with one byte for each row; it leaves the map in use as it is. A
+8 pixels wide, with one byte for each row, but one of 32768 bytes is taken for
+what an old restorefont saves, 512 glyphs of 8 by 16 pixels. Such a font leaves the
+map in use as it is. A
 code page file, 9780 bytes long, has the same 256 glyphs with 8, 14, and 16 rows,
 and
 .BR \-8 ,
@@ -152,30 +154,33 @@ by their path.
 macOS has no text console, and FreeBSD's takes other requests, so setfont does
 nothing there.
 .IP \(bu 2
+A font's file may hold 2 MiB, once it is expanded.
+.IP \(bu 2
 Breenix's console takes one
-.IR FONT ,
-8 pixels wide, with 256 or 512 glyphs up to 32 rows high, and has no screen map. So
+.I FONT
+8 pixels wide, with 256 or 512 glyphs of up to 32 rows, and uses no screen map. It
+refuses
 .BR \-d ,
-.BR \-f ,
 .BR \-m ,
-.BR \-om ,
-.BR \-ou ,
 .BR \-v ,
-and the
-.BI \- N
-form are refused there. The fonts breen-8x12 and breen-8x16 are built into
-setfont, and
+.BI \- N\fR,
+and a second
+.IR FONT ,
+with status 1. The fonts breen-8x12 and breen-8x16 are built into setfont;
 .B \-\-license
-shows the terms for them. With no arguments, or with
+shows their terms. No arguments, or
 .BR \-R ,
-it goes back to the console's own typeface, which has no bitmap:
+bring back the console's own typeface, which has no bitmap: it refuses
+.BI \-h N\fR,
+and
 .B \-O
-saves a short record for it that setfont reads. Files may not be compressed. In
-the map of
-.BR \-u ,
-each line has a position and the characters for it, and
-.B none
-leaves the font without a map. An option that is wrong exits 1.
+saves a short record for it. Other fonts are saved as PSF version 2. A font always
+replaces the map in use: one without a header, and
+.BR "\-u none" ,
+leave no map. Without
+.BR \-C ,
+setfont takes the console that is shown, or else the terminal it runs on. It does
+not check for graphics, or for a blank position 32.
 .SH NOTES
 The kernel does not give back a font that is 17 to 24 pixels wide, such as the
 ones whose names end in x20 and x24, so

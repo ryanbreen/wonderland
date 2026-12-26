@@ -6,6 +6,14 @@ Load the console's Unicode map.
 
 Compared with **kbd 2.7.1**, the version in Debian 13, in all of its [6 test cases](../../userland/loadunimap/suite).
 
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
+
+> [!NOTE]
+> **Limits:**
+>
+> - macOS has no text console, and FreeBSD's takes other requests, so loadunimap does nothing there.
+> - The lines of a map may name 1,048,576 characters together, repeated ones included.
+
 **On this page:** [Usage](#usage) · [Options](#options) · [Map file format](#map-file-format) · [Exit status](#exit-status) · [Files](#files) · [Notes](#notes) · [Related](#related)
 
 ## Usage

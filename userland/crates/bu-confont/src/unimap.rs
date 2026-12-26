@@ -55,14 +55,15 @@ pub fn save(screen: &impl Screen, path: &OsStr, report: &mut Report<'_>) -> Resu
     Ok(())
 }
 
-/// Load the map `name`, a file or one of those that come with the system. A
-/// map that names no character is loaded only when `empty` says so.
-pub fn load(
-    screen: &impl Screen,
+/// Read the map `name`, a file or one of those that come with the system, for
+/// a font of `positions` glyphs. A map that names no character is not to be
+/// loaded, and None, unless `empty` says otherwise.
+pub fn read(
     name: &OsStr,
+    positions: u32,
     empty: bool,
     report: &mut Report<'_>,
-) -> Result<(), u8> {
+) -> Result<Option<Vec<[u16; 2]>>, u8> {
     let path = UNICODE.find(name);
     let found = path.ok_or_else(|| io::ErrorKind::NotFound.into());
     let (path, bytes) = found
@@ -74,7 +75,7 @@ pub fn load(
         })?;
     let shown = path.to_string_lossy();
     report.note(format_args!("Loading unicode map from file {shown}"));
-    let entries = parse(&bytes, POSITIONS, Dialect::Map, |rest| {
+    let entries = parse(&bytes, positions, Dialect::Map, |rest| {
         let rest = String::from_utf8_lossy(rest);
         report.say(format_args!("{shown}: trailing junk ({rest}) ignored"));
     });
@@ -89,11 +90,26 @@ pub fn load(
         .collect();
     if pairs.is_empty() && !empty {
         report.say(format_args!("not loading empty unimap"));
-        return Ok(());
+        return Ok(None);
     }
-    let pairs: Vec<[u16; 2]> = pairs.into_iter().map(|(c, p)| [c, p]).collect();
-    screen.load(&pairs).map_err(|e| {
+    Ok(Some(pairs.into_iter().map(|(c, p)| [c, p]).collect()))
+}
+
+/// Give the console a map.
+pub fn set(screen: &impl Screen, pairs: &[[u16; 2]], report: &mut Report<'_>) -> Result<(), u8> {
+    screen.load(pairs).map_err(|e| {
         report.refused("PIO_UNIMAP", &e);
         1
     })
+}
+
+/// Read the map `name` and give it to the console.
+pub fn load(
+    screen: &impl Screen,
+    name: &OsStr,
+    empty: bool,
+    report: &mut Report<'_>,
+) -> Result<(), u8> {
+    let pairs = read(name, POSITIONS, empty, report)?;
+    pairs.map_or(Ok(()), |pairs| set(screen, &pairs, report))
 }

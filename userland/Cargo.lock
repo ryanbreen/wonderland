@@ -6239,9 +6239,7 @@ dependencies = [
  "bu-confont",
  "bu-diag",
  "bu-keyboard",
- "bu-opt",
  "bu-psf",
- "bu-run",
  "bu-sys",
  "bu-vt",
 ]

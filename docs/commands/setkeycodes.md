@@ -9,10 +9,9 @@ Compared with **kbd 2.7.1**, the version in Debian 13, in 1 of its [4 test cases
 **Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
 > [!NOTE]
-> **Limits:**
->
-> - macOS has no text console, and FreeBSD's takes other requests, so setkeycodes does nothing there.
-> - On Breenix, scan codes 1 to 58 (hexadecimal) are fixed, and the others go up to 7f and from e000 to e07f. Key codes are decimal, from 0 to 255, and 0 takes the key code away. There a wrong number exits 1.
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Notes](#notes) · [Exit status](#exit-status) · [Related](#related)
 
 ## Examples
 
@@ -53,6 +52,11 @@ The change is for all consoles, and lasts until the system restarts. It takes ro
 
 - **`-V`**, **`--version`**\
   Show the version.
+
+## Limits
+
+- macOS has no text console, and FreeBSD's takes other requests, so setkeycodes does nothing there.
+- On Breenix, scan codes 1 to 58 (hexadecimal) are fixed, and the others go up to 7f and from e000 to e07f. Key codes go from 0 to 255, and 0 takes the key code away. If a pair is outside of these, no key changes, and setkeycodes exits 1.
 
 ## Notes
 

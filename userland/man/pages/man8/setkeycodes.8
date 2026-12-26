@@ -43,8 +43,8 @@ macOS has no text console, and FreeBSD's takes other requests, so setkeycodes do
 nothing there.
 .IP \(bu 2
 On Breenix, scan codes 1 to 58 (hexadecimal) are fixed, and the others go up to 7f
-and from e000 to e07f. Key codes are decimal, from 0 to 255, and 0 takes the key
-code away. There a wrong number exits 1.
+and from e000 to e07f. Key codes go from 0 to 255, and 0 takes the key code away.
+If a pair is outside of these, no key changes, and setkeycodes exits 1.
 .SH NOTES
 On Linux, the keyboard's driver decides which scan codes there are and which key
 codes they take. For a USB keyboard they are not the ones that showkey \-s

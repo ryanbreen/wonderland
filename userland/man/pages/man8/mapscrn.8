@@ -64,7 +64,11 @@ does too.
 kbd's mapscrn refuses a line whose second column is '#' or a comment alone,
 and so two of the maps that come with it, ISIRI-3342 and cp857. mapscrn here
 loads them.
-.PP
+.SH LIMITS
+.IP \(bu 2
+macOS has no text console, and FreeBSD's takes other requests, so mapscrn does
+nothing there.
+.IP \(bu 2
 Breenix serves the direct map (GIO_SCRNMAP and PIO_SCRNMAP) but not yet the
 Unicode map. It stores the direct map and returns it to GIO_SCRNMAP, but its
 console is UTF-8 only and does not use the map, so loading one there does not

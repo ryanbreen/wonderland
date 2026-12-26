@@ -1,178 +1,151 @@
-//! setfont(8), with the reset request of Breenix's console.
-use crate::format::{decode, encode, text_map};
-use bu_opt::{Arg::*, Spec};
+//! setfont(8) for Breenix's console, which has requests, limits, and a typeface
+//! of its own, and a request that goes back to that.
+use crate::{
+    common::{self, wanted, Work, NOT_SAVED, REFUSED},
+    format::{encode, load, refusal},
+};
+use bu_confont::{screen, unimap, Report};
+use bu_keyboard::front::Front;
 use bu_vt::{checked, font::Font};
 use std::{
-    ffi::OsStr,
-    fs,
-    io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    ffi::{OsStr, OsString},
+    fs::File,
+    io::Write,
+    process::ExitCode,
 };
 
-const HELP: &str = "Usage: setfont [OPTIONS] [FONT]
-Load a raw or PSF bitmap. Run without options or FONT to reset.
-Saving or mapping alone keeps the current typeface.
-  FONT       File, breen-8x12, or breen-8x16
-  -C DEVICE  Choose the terminal (default /dev/tty0)
-  -hN        Display N rows per glyph (1 through 32)
-  -u MAP     Override the Unicode table, or use none to omit it
-  -o FILE    Save the previous font without its table
-  -O FILE    Save the previous font with its table
-  -R         Restore the built-in typeface
-  --license  Display the embedded fonts' license
-  --help     Display this summary
-";
+const FRONT: Front = Front {
+    name: "setfont",
+    version: env!("CARGO_PKG_VERSION"),
+    help: "Usage: setfont [OPTION]... [FONT]
+Load the console's font from FONT: a file, the name of one in
+/usr/share/consolefonts, with or without its ending, breen-8x12, or
+breen-8x16. With no FONT and nothing to save or map, go back to the console's
+own typeface.
 
-fn fail(message: &str) -> ! {
-    bu_run::fail("setfont", message, 1)
-}
-fn valid<T>(r: Result<T, &str>) -> T {
-    r.unwrap_or_else(|e| fail(e))
-}
-fn read(path: &OsStr) -> Vec<u8> {
-    checked("setfont", path, fs::read(path))
-}
+  -o, --output-font=FILE        save the font in use to FILE first
+  -O, --output-fullfont=FILE    save it with its Unicode map
+  -om, --output-consolemap=FILE
+                                save the screen map in use to FILE first
+  -ou, --output-unicodemap=FILE
+                                save the Unicode map in use to FILE first
+  -u, --unicodemap=MAP          load a Unicode map, or none for no map
+  -hN, --font-height=N          give each character N rows, 1 to 32
+  -f, --force                   load a Unicode map even if it is empty
+  -R, --reset                   go back to the console's own typeface
+  -C, --console=DEVICE          use this console
+      --license                 show the license of the built-in fonts
+  -h, --help                    show this help
+  -V, --version                 show the version",
+};
 
-fn load(path: &OsStr) -> Font {
-    match fs::read(path) {
-        Ok(bytes) => valid(decode(&bytes)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => match path.as_bytes() {
-            b"breen-8x12" | b"breen-8x12.psf" => {
-                valid(decode(include_bytes!("../fonts/breen-8x12.psf")))
-            }
-            b"breen-8x16" | b"breen-8x16.psf" => {
-                valid(decode(include_bytes!("../fonts/breen-8x16.psf")))
-            }
-            _ => checked("setfont", path, Err(e)),
-        },
-        Err(e) => checked("setfont", path, Err(e)),
+/// The positions that a Unicode map for `font` may name.
+fn slots(font: &Font) -> u32 {
+    match font.rows.len() {
+        0 => 512,
+        count => count as u32,
     }
 }
 
-pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::ExitCode {
-    bu_sys::quiet_sigpipe();
-    run(argv);
-    std::process::ExitCode::SUCCESS
+/// The console to act on. /dev/tty0 is whichever console is shown at the time,
+/// so take that one by its number: if another is shown meanwhile, the font and
+/// the map still go to the same one.
+fn console(device: Option<&OsStr>) -> File {
+    let fd = bu_vt::control(device);
+    if device.is_some_and(|path| path != "/dev/tty0") {
+        return fd;
+    }
+    let n = checked(FRONT.name, "foreground", bu_vt::state(&fd)).0;
+    let path = format!("/dev/tty{n}");
+    checked(FRONT.name, &path, bu_vt::open(&path, false))
 }
 
-fn run(argv: impl Iterator<Item = std::ffi::OsString>) {
-    let specs = [
-        Spec::new("font-height", None, Required),
-        Spec::new("", Some('h'), Optional),
-        Spec::new("unicodemap", Some('u'), Required),
-        Spec::new("consolemap", Some('m'), Required),
-        Spec::new("double", Some('d'), Flag),
-        Spec::new("output-font", Some('o'), Required),
-        Spec::new("output-fullfont", Some('O'), Required),
-        Spec::new("reset", Some('R'), Flag),
-        bu_vt::DEVICE,
-        Spec::new("help", None, Flag),
-        Spec::new("license", None, Flag),
-        Spec::new("version", Some('V'), Flag),
-    ];
-    let args: Vec<_> = argv.skip(1).collect();
-    let mut device = None;
-    let mut height = None;
-    let mut map = None;
-    let mut reset = false;
-    let mut saves = Vec::new();
-    let parsed = bu_opt::parse_native(&specs, &args, false, |_| false)
-        .unwrap_or_else(|e| bu_run::fail("setfont", e, 1));
-    for opt in parsed.options {
-        match opt.name {
-            "help" => return help(),
-            "version" => {
-                return bu_diag::print_version("setfont", env!("CARGO_PKG_VERSION"))
-                    .unwrap_or_else(|e| bu_run::fail("setfont", bu_diag::file_error(&e), 1))
-            }
-            "license" => return output(include_str!("../fonts/LICENSE-DejaVu")),
-            "console" => device = opt.value,
-            "reset" => reset = true,
-            "" if opt.value.is_none() => return help(),
-            "font-height" | "" => {
-                height = Some(
-                    opt.value
-                        .and_then(OsStr::to_str)
-                        .and_then(|s| s.parse::<u16>().ok())
-                        .filter(|n| (1..=32).contains(n))
-                        .unwrap_or_else(|| fail("height must be between 1 and 32")),
-                )
-            }
-            "unicodemap" => map = opt.value,
-            "output-font" | "output-fullfont" => {
-                saves.push((opt.value.unwrap(), opt.name == "output-fullfont"))
-            }
-            "consolemap" => fail("the console has no byte map"),
-            "double" => fail("the font ioctl only accepts 8-pixel-wide glyphs"),
-            _ => unreachable!(),
+fn run(work: &Work, report: &mut Report<'_>) -> Result<(), u8> {
+    if let Some(reason) = refusal(work) {
+        report.say(format_args!("{reason}"));
+        return Err(1);
+    }
+    let fd = console(work.console.as_deref());
+    let old = Font::read(&fd).map_err(|e| {
+        report.refused("GIO_FONTX", &e);
+        REFUSED
+    })?;
+    for (file, full) in [(&work.full_file, true), (&work.font_file, false)] {
+        if let Some(file) = file {
+            let bytes = encode(&old, full).map_err(|(_, reason)| {
+                report.say(format_args!("{reason}"));
+                NOT_SAVED
+            })?;
+            report.save(file, &bytes, NOT_SAVED)?;
         }
     }
-    let mut next = match parsed.operands.as_slice() {
-        [] if !reset && (map.is_some() || !saves.is_empty()) => None,
-        [] => Some(Font::default()),
-        [file] if !reset => Some(load(file)),
-        _ => fail("expected one font or a reset"),
+    if let Some(file) = &work.screen_file {
+        screen::save(&fd, file, report)?;
+    }
+    if let Some(file) = &work.unicode_file {
+        unimap::save(&fd, file, report)?;
+    }
+    let mut next = match work.fonts.first() {
+        Some(name) => Some(load(name, report)?),
+        None => (work.reset || work.default_font()).then(Font::default),
     };
-    if let Some(n) = height {
-        let font = next
-            .as_mut()
-            .filter(|f| !f.rows.is_empty())
-            .unwrap_or_else(|| fail("a height requires a bitmap font"));
-        font.height = n;
-    }
-    // tty0 follows VT switches (§1.1). Pin the foreground
-    // number so a VT switch cannot put the map on a different terminal.
-    let mut fd = bu_vt::control(device);
-    if device.is_none_or(|path| path == "/dev/tty0") {
-        let n = checked("setfont", "foreground", bu_vt::state(&fd)).0;
-        let path = format!("/dev/tty{n}");
-        fd = checked("setfont", &path, bu_vt::open(&path, false));
-    }
-    let old = checked("setfont", "console", Font::read(&fd));
-    let pairs = map.filter(|path| *path != "none").map(|path| {
-        let font = next.as_ref().unwrap_or(&old);
-        let slots = if font.rows.is_empty() {
-            512
-        } else {
-            font.rows.len()
+    if let Some(height) = work.height {
+        let font = next.as_mut().filter(|font| !font.rows.is_empty());
+        let Some(font) = font else {
+            report.say(format_args!("a height requires a bitmap font"));
+            return Err(1);
         };
-        valid(text_map(&read(path), slots))
-    });
-    for (path, full) in saves {
-        let bytes = valid(encode(&old, full));
-        checked("setfont", path, fs::write(path, bytes));
+        font.height = height as u16;
     }
-    let Some(mut next) = next else {
-        if let Some(pairs) = pairs {
-            checked("setfont", "console", Font::set_map(&fd, &pairs));
+    // A map that is wrong is found before the font changes.
+    let pairs = match wanted(&work.unicode_map) {
+        Some(map) => {
+            let positions = slots(next.as_ref().unwrap_or(&old));
+            unimap::read(map, positions, work.force, report)?
         }
-        return;
+        None => None,
     };
-    if map.is_some() {
+    let Some(mut next) = next else {
+        return pairs.map_or(Ok(()), |pairs| unimap::set(&fd, &pairs, report));
+    };
+    if work.unicode_map.is_some() {
         next.map = pairs.unwrap_or_default();
     }
-    if let Err(e) = next.install(&fd) {
+    next.install(&fd).map_err(|e| {
+        report.say(format_args!("console: {}", bu_diag::file_error(&e)));
         // PIO_FONTX can succeed before PIO_UNIMAP fails.
-        if !next.map.is_empty()
-            && Font::read(&fd).is_ok_and(|f| {
-                f.rows == next.rows && f.height == next.height && f.map.is_empty() && f != old
-            })
-        {
-            checked("setfont", "restore previous font", old.install(&fd));
+        let half = !next.map.is_empty()
+            && Font::read(&fd).is_ok_and(|font| {
+                font.rows == next.rows && font.height == next.height && font.map.is_empty()
+            });
+        if !half {
+            return REFUSED;
         }
-        checked::<()>("setfont", "console", Err(e));
+        if let Err(e) = old.install(&fd) {
+            let reason = bu_diag::file_error(&e);
+            report.say(format_args!(
+                "cannot go back to the previous font: {reason}"
+            ));
+        }
+        1
+    })
+}
+
+pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
+    let args: Vec<OsString> = argv.skip(1).collect();
+    if args == ["--license"] {
+        let license = include_bytes!("../fonts/LICENSE-DejaVu");
+        return FRONT.printed(bu_diag::stdout(|out| out.write_all(license)));
     }
-}
-
-fn help() {
-    bu_diag::stdout(|out| out.write_all(HELP.as_bytes()))
-        .unwrap_or_else(|e| fail(&bu_diag::file_error(&e)))
-}
-
-fn output(text: &str) {
-    checked(
-        "setfont",
-        "stdout",
-        bu_sys::stdout().write_all(text.as_bytes()),
-    )
+    let work = match common::start(&FRONT, &args) {
+        Ok(work) => work,
+        Err(status) => return status,
+    };
+    let mut report = Report {
+        name: FRONT.name,
+        verbose: false,
+        out: &mut bu_sys::messages().lock(),
+    };
+    ExitCode::from(run(&work, &mut report).err().unwrap_or(0))
 }

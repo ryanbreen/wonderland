@@ -4,6 +4,7 @@
 
 #[cfg(target_os = "breenix")]
 mod breenix;
+mod common;
 #[cfg(not(target_os = "breenix"))]
 mod font;
 #[cfg(any(target_os = "breenix", test))]

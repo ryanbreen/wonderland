@@ -11,7 +11,7 @@ Compared with **kbd 2.7.1**, the version in Debian 13, in 1 of its [10 test case
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Files](#files) · [Notes](#notes) · [Exit status](#exit-status) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Files](#files) · [Limits](#limits) · [Notes](#notes) · [Exit status](#exit-status) · [Related](#related)
 
 ## Examples
 
@@ -53,7 +53,7 @@ Each *FONT* is a file, or the name of one in `/usr/share/consolefonts`, such as 
 
 With no *FONT* and nothing to save, map, or reset, setfont loads the font called default in that folder, or else default8x16.
 
-A PSF file, of either version, says which characters its glyphs are for, and setfont loads that Unicode map with it. If it has no such table, setfont empties the map in use, as the original does, and Linux's console shows characters outside ASCII as question marks. Give such a font a map with `-u`, or keep the one in use with `-u none`. A file without a header has 256 glyphs, 8 pixels wide, with one byte for each row; it leaves the map in use as it is. A code page file, 9780 bytes long, has the same 256 glyphs with 8, 14, and 16 rows, and `-8`, `-14`, or `-16` says which to load. A font is up to 64 pixels wide and 128 high.
+A PSF file, of either version, says which characters its glyphs are for, and setfont loads that Unicode map with it. If it has no such table, setfont empties the map in use, as the original does, and Linux's console shows characters outside ASCII as question marks. Give such a font a map with `-u`, or keep the one in use with `-u none`. A file without a header has 256 glyphs, 8 pixels wide, with one byte for each row, but one of 32768 bytes is taken for what an old restorefont saves, 512 glyphs of 8 by 16 pixels. Such a font leaves the map in use as it is. A code page file, 9780 bytes long, has the same 256 glyphs with 8, 14, and 16 rows, and `-8`, `-14`, or `-16` says which to load. A font is up to 64 pixels wide and 128 high.
 
 Saving comes first, then the screen map, the font, and the Unicode map. Loading takes root.
 
@@ -106,11 +106,6 @@ Each option is a word of its own. `-fv` is not `-f -v`, and `-om` is not `-o m`.
 - **`-V`**, **`--version`**\
   Show the version.
 
-## Limits
-
-- macOS has no text console, and FreeBSD's takes other requests, so setfont does nothing there.
-- Breenix's console takes one *FONT*, 8 pixels wide, with 256 or 512 glyphs up to 32 rows high, and has no screen map. So `-d`, `-f`, `-m`, `-om`, `-ou`, `-v`, and the `-N` form are refused there. The fonts breen-8x12 and breen-8x16 are built into setfont, and `--license` shows the terms for them. With no arguments, or with `-R`, it goes back to the console's own typeface, which has no bitmap: `-O` saves a short record for it that setfont reads. Files may not be compressed. In the map of `-u`, each line has a position and the characters for it, and `none` leaves the font without a map. An option that is wrong exits 1.
-
 ## Files
 
 - **`/usr/share/consolefonts`**\
@@ -121,6 +116,12 @@ Each option is a word of its own. `-fv` is not `-f -v`, and `-om` is not `-o m`.
 
 - **`/usr/share/unimaps`**\
   Unicode maps. Debian has its own in `/usr/share/consoletrans`, from where they load by their path.
+
+## Limits
+
+- macOS has no text console, and FreeBSD's takes other requests, so setfont does nothing there.
+- A font's file may hold 2 MiB, once it is expanded.
+- Breenix's console takes one *FONT* 8 pixels wide, with 256 or 512 glyphs of up to 32 rows, and uses no screen map. It refuses `-d`, `-m`, `-v`, `-N`, and a second *FONT*, with status 1. The fonts breen-8x12 and breen-8x16 are built into setfont; `--license` shows their terms. No arguments, or `-R`, bring back the console's own typeface, which has no bitmap: it refuses `-hN`, and `-O` saves a short record for it. Other fonts are saved as PSF version 2. A font always replaces the map in use: one without a header, and `-u none`, leave no map. Without `-C`, setfont takes the console that is shown, or else the terminal it runs on. It does not check for graphics, or for a blank position 32.
 
 ## Notes
 
