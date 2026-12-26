@@ -7,6 +7,8 @@ Edit bytes in a file or a device.
 Compared with **hexedit 1.6**, the version in Debian 13, in 9 of its [11 test cases](../../userland/hexedit/suite).
 
 > [!NOTE]
+> **What's missing:** Marking, copying, and pasting bytes, colors, and the help screen.
+>
 > **Limits:** The options `-s` (`--sector`) and `--color` are refused. There is no F1 for help and no F3 to open another file. Bytes cannot be marked, copied, pasted, or filled.
 
 ## Usage
