@@ -387,6 +387,7 @@ fn installed(out: &mut impl Write, verbose: bool) -> io::Result<()> {
     let system = Path::new(find::SYSTEM);
     let path = system.join(archive::NAME);
     let archive = archive::Archive::open(&path).ok();
+    let order = Collation::current();
     let mut found = Vec::new();
     if let Some(archive) = &archive {
         for (name, entry) in &archive.locales {
@@ -396,13 +397,13 @@ fn installed(out: &mut impl Write, verbose: bool) -> io::Result<()> {
             found.push((OsStr::from_bytes(name).to_owned(), place, file));
         }
     }
-    let mut dirs: Vec<_> = fs::read_dir(system)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .collect();
-    dirs.sort_by_key(|dir| dir.file_name());
-    for dir in dirs {
+    let archived = found.len();
+    let known: BTreeSet<_> = found.iter().map(|(name, ..)| name.clone()).collect();
+    for dir in fs::read_dir(system).into_iter().flatten().flatten() {
+        // A program finds the one in the archive first.
+        if known.contains(&dir.file_name()) {
+            continue;
+        }
         let path = dir.path();
         if let Some(file) = find::read(&path.join(identification.file()), identification) {
             let place = [b"directory: ", path.as_os_str().as_bytes()].concat();
@@ -410,12 +411,17 @@ fn installed(out: &mut impl Write, verbose: bool) -> io::Result<()> {
         }
     }
     if verbose {
+        let (archive, directories) = found.split_at_mut(archived);
+        for part in [archive, directories] {
+            part.sort_by(|(a, ..), (b, ..)| order.compare(a.as_bytes(), b.as_bytes()));
+        }
         for (n, (name, place, file)) in found.iter().enumerate() {
             if n != 0 {
                 out.write_all(b"\n")?;
             }
             out.write_all(b"locale: ")?;
-            out.write_all(name.as_bytes())?;
+            let name = name.as_bytes();
+            out.write_all(&name[..name.len().min(15)])?;
             write!(out, "{:1$}", "", 15usize.saturating_sub(name.len()))?;
             out.write_all(b" ")?;
             out.write_all(place)?;
@@ -429,7 +435,6 @@ fn installed(out: &mut impl Write, verbose: bool) -> io::Result<()> {
     let mut names = BTreeSet::from([OsString::from("C"), "C.utf8".into(), "POSIX".into()]);
     names.extend(found.into_iter().map(|(name, ..)| name));
     let mut names: Vec<_> = names.into_iter().collect();
-    let order = Collation::current();
     names.sort_by(|a, b| order.compare(a.as_bytes(), b.as_bytes()));
     for name in names {
         out.write_all(name.as_bytes())?;

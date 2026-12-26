@@ -4,7 +4,7 @@
 
 Print entries from account and network databases.
 
-Compared with **GNU C Library 2.41**, the version in Debian 13, in 8 of its [12 test cases](../../userland/getent/suite).
+Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [12 test cases](../../userland/getent/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

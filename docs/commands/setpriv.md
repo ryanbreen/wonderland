@@ -8,7 +8,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [25
 
 [Where it works](#where-it-works) says how the systems differ.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Notes](#notes) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
+> [!NOTE]
+> **Limits:** A user or group ID that is out of range is refused, and the original takes another ID in its place, such as 0 for 4294967296. An unknown word for `--landlock-access` is refused, and the original runs the program without that restriction.
 
 ## Examples
 
@@ -84,10 +85,6 @@ Everything is checked before the first change, and a change that fails ends setp
 
 - **`-V`**, **`--version`**\
   Show the version and exit.
-
-## Notes
-
-A user or group ID that is out of range is refused.
 
 ## Exit status
 

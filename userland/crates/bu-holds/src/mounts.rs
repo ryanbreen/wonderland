@@ -237,21 +237,7 @@ pub fn number(path: PathBuf) -> io::Result<Option<u64>> {
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 fn opened(path: &Path) -> io::Result<(Option<u64>, fs::File)> {
     use std::os::fd::AsRawFd;
-    // With musl, std takes O_PATH for a part of the access mode, and leaves it out.
-    #[cfg(target_os = "linux")]
-    let file = bu_sys::Entry {
-        parent: None,
-        name: path,
-    }
-    .pin(true, false)?;
-    #[cfg(target_os = "breenix")]
-    let file = {
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut open = fs::OpenOptions::new();
-        let open = open.read(true);
-        open.custom_flags(bu_sys::OpenFlags::PATH as i32)
-            .open(path)?
-    };
+    let file = bu_sys::pin(path)?;
     let info = fs::read(format!("/proc/self/fdinfo/{}", file.as_raw_fd()))?;
     Ok((super::mount(&info), file))
 }

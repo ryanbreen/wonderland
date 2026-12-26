@@ -253,7 +253,9 @@ mod tests {
         fs::remove_file(&source).unwrap();
         std::os::unix::fs::symlink(&other, &source).unwrap();
         let engine = Engine::new(Options::recursive());
-        let error = engine.leaf(&source, &dest, &seen, None, None).unwrap_err();
+        let error = engine
+            .leaf(&source, &dest, &seen, None, None, None)
+            .unwrap_err();
         assert!(error.to_string().contains("was replaced"), "{error}");
         assert!(!dest.exists());
         fs::remove_dir_all(&dir).unwrap();

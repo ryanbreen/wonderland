@@ -1,7 +1,9 @@
 use super::*;
 use bu_bytes::{Charset, Unit};
 use bu_fmt::escape;
+use std::cell::{Cell, RefCell};
 use std::fs::File;
+use std::io::BufWriter;
 use std::os::unix::ffi::OsStringExt;
 pub(super) fn print(out: &mut dyn Write, path: &Path, end: u8, terminal: bool) -> io::Result<()> {
     let name = path.as_os_str().as_bytes();
@@ -67,9 +69,31 @@ fn fit(width: &mut usize, number: u64) -> String {
     *width = text.len();
     text
 }
-pub(super) struct Output {
-    file: Option<File>,
+/// The file of an action such as -fprint. All actions with one file share it.
+pub(super) struct Named {
+    id: (u64, u64),
+    /// Not a file with contents, so each record goes out at once.
+    is_direct: bool,
     name: OsString,
+    file: RefCell<BufWriter<File>>,
+    has_failed: Cell<bool>,
+}
+impl Named {
+    pub fn flush(&self, s: &mut State) {
+        let result = self.file.borrow_mut().flush();
+        self.report(result, s);
+    }
+    /// Say once that the file cannot be written.
+    fn report(&self, result: io::Result<()>, s: &mut State) {
+        if let Err(e) = result {
+            if !self.has_failed.replace(true) {
+                s.error(Path::new(&self.name), e);
+            }
+        }
+    }
+}
+pub(super) struct Output {
+    file: Option<Rc<Named>>,
     stderr: bool,
     style: Style,
 }
@@ -90,23 +114,39 @@ enum Field {
     Flush,
 }
 impl Output {
-    pub fn new(op: &str, file: Option<&OsStr>, fmt: Option<&OsStr>) -> Result<Self> {
+    pub fn new(
+        op: &str,
+        file: Option<&OsStr>,
+        fmt: Option<&OsStr>,
+        outputs: &mut Vec<Rc<Named>>,
+    ) -> Result<Self> {
         let stderr = file == Some(OsStr::new("/dev/stderr"));
-        let name = file;
         let file = file
             .filter(|&name| !stderr && name != "/dev/stdout")
-            .map(|name| -> io::Result<File> {
-                // All actions open before traversal. Truncate then append so
-                // independent descriptors for the same inode cannot overwrite.
+            .map(|name| -> io::Result<Rc<Named>> {
+                // All actions open before traversal. Append, so that nothing of
+                // another program that has this file open is lost.
                 let f = File::options().create(true).append(true).open(name)?;
-                if f.metadata()?.is_file() {
+                let m = f.metadata()?;
+                let id = (m.dev(), m.ino());
+                if let Some(known) = outputs.iter().find(|output| output.id == id) {
+                    return Ok(known.clone());
+                }
+                if m.is_file() {
                     f.set_len(0)?;
                 }
-                Ok(f)
+                let output = Rc::new(Named {
+                    id,
+                    is_direct: !m.is_file(),
+                    name: name.to_owned(),
+                    file: RefCell::new(BufWriter::new(f)),
+                    has_failed: Cell::new(false),
+                });
+                outputs.push(output.clone());
+                Ok(output)
             })
             .transpose()
             .map_err(|e| format!("{}: {}", locale(file.unwrap()), bu_diag::file_error(&e)))?;
-        let name = name.unwrap_or(OsStr::new(""));
         let style = if let Some(f) = fmt {
             Style::Format(compile(f)?)
         } else if op.ends_with("ls") {
@@ -116,16 +156,9 @@ impl Output {
         };
         Ok(Self {
             file,
-            name: name.to_owned(),
             style,
             stderr,
         })
-    }
-    pub fn flush(&mut self) -> io::Result<()> {
-        if let Some(file) = &mut self.file {
-            file.flush()?
-        }
-        Ok(())
     }
     /// A file that cannot be written is named in place of the entry.
     pub fn write(&mut self, e: &Entry, s: &mut State) -> io::Result<()> {
@@ -135,13 +168,14 @@ impl Output {
             e.meta()?;
         }
         let result = self.put(e, s);
-        match (&self.file, result) {
-            (Some(_), Err(err)) => {
-                s.error(Path::new(&self.name), err);
-                Ok(())
-            }
-            (_, result) => result,
+        let Some(file) = &self.file else {
+            return result;
+        };
+        file.report(result, s);
+        if file.is_direct {
+            file.flush(s);
         }
+        Ok(())
     }
     /// Whether it shows something that neither the path nor the directory says.
     fn needs_look(&self) -> bool {
@@ -158,8 +192,9 @@ impl Output {
     fn put(&mut self, e: &Entry, s: &mut State) -> io::Result<()> {
         let mut stderr = io::stderr();
         let terminal = self.file.is_none() && bu_sys::isatty_fd(if self.stderr { 2 } else { 1 });
-        let out: &mut dyn Write = match &mut self.file {
-            Some(f) => f,
+        let mut file = self.file.as_ref().map(|output| output.file.borrow_mut());
+        let out: &mut dyn Write = match &mut file {
+            Some(f) => &mut **f,
             None if self.stderr => &mut stderr,
             None => s.out,
         };
@@ -187,7 +222,8 @@ impl Output {
                             let mut value = match value(e, s.plan, *code, *time) {
                                 // A link that is gone leaves its field empty.
                                 Err(err) if *code == 'l' => {
-                                    let (name, reason) = (locale(e.path), bu_diag::file_error(&err));
+                                    let (name, reason) =
+                                        (locale(e.path), bu_diag::file_error(&err));
                                     diag().error(format!("{name}: {reason}"), 1);
                                     s.failed = true;
                                     OsString::new()
@@ -474,7 +510,12 @@ fn list(out: &mut dyn Write, e: &Entry, p: &Plan, widths: &mut Widths) -> io::Re
         })
         .unwrap_or_default();
     // Each byte outside ASCII is an escape here, in every locale.
-    let quote = |name: &OsStr| bu_quote::Style::Escape.quote_in(name.as_bytes(), Charset::Bytes);
+    let quote = |name: &OsStr| {
+        let name = bu_quote::Style::Escape.quote_in(name.as_bytes(), Charset::Bytes);
+        name.split(|&b| b == b'"')
+            .collect::<Vec<_>>()
+            .join(&b"\\\""[..])
+    };
     write!(
         out,
         "{} {} {} {} ",

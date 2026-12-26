@@ -71,8 +71,10 @@ Show a summary of the options and exit.
 .TP
 \fB\-V\fR, \fB\-\-version\fR
 Show the version and exit.
-.SH NOTES
-A user or group ID that is out of range is refused.
+.SH LIMITS
+A user or group ID that is out of range is refused, and the original takes another ID in its
+place, such as 0 for 4294967296. An unknown word for \-\-landlock\-access is refused, and the
+original runs the program without that restriction.
 .SH EXIT STATUS
 The program's own status. 1 for a mistake in the arguments, 126 when the
 program cannot be run, and 127 when it is not found or a privilege cannot be
