@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "own",
+      "kind": "file",
+      "text": "demo|Termcap with names of its own:\\\n\t:am:bs:pt:foo:zz@:\\\n\t:co#80:zo#3:\\\n\t:ml=\\El:mu=\\Em:zk=\\Ex:.mh=\\Eh:\n"
+    }
+  ]
+}

@@ -130,12 +130,16 @@ impl Entry {
         for ext in [false, true] {
             let mut counts = [0; 3];
             let mut items = Vec::new();
-            for (key, v) in &self.caps {
+            // A canceled number or string keeps its place, as -2. A name that
+            // no table has counts as a string's.
+            let mut all: BTreeMap<_, _> = self.cancel.iter().map(|key| (key, None)).collect();
+            all.extend(self.caps.iter().map(|(key, v)| (key, Some(v))));
+            for (key, v) in all {
                 let spec = find(key);
-                if ext != spec.is_none() {
+                let kind = v.map_or_else(|| spec.map_or(2, |k| k.kind), Value::kind);
+                if ext != spec.is_none() || v.is_none() && kind == 0 {
                     continue;
                 }
-                let kind = v.kind();
                 let idx = spec.map_or(counts[kind], |k| k.index);
                 counts[kind] = counts[kind].max(idx + 1);
                 items.push((kind, idx, key, v));
@@ -149,14 +153,19 @@ impl Entry {
             let mut nums = vec![255; counts[1] * width];
             let mut offsets = vec![255; counts[2] * 2];
             let mut table = Vec::new();
+            // How many strings the table holds, the names of its own included.
+            let mut held = 0;
             let mut names = Vec::new();
-            for (_, i, k, v) in items {
+            for (kind, i, k, v) in items {
                 match v {
-                    Value::Flag => flags[i] = 1,
-                    Value::Number(n) => {
+                    None if kind == 1 => nums[i * width] = 254,
+                    None => offsets[i * 2] = 254,
+                    Some(Value::Flag) => flags[i] = 1,
+                    Some(Value::Number(n)) => {
                         nums[i * width..(i + 1) * width].copy_from_slice(&n.to_le_bytes()[..width])
                     }
-                    Value::Text(t) => {
+                    Some(Value::Text(t)) => {
+                        held += 1;
                         let at = i16::try_from(table.len()).map_err(|_| bad())?;
                         offsets[2 * i..2 * i + 2].copy_from_slice(&at.to_le_bytes());
                         table.extend(t);
@@ -164,6 +173,7 @@ impl Entry {
                     }
                 }
                 if ext {
+                    held += 1;
                     put(&mut offsets, names.len())?;
                     names.extend(k);
                     names.push(0);
@@ -179,7 +189,7 @@ impl Entry {
                 put(&mut out, count)?;
             }
             if ext {
-                put(&mut out, offsets.len() / 2)?;
+                put(&mut out, held)?;
             }
             put(&mut out, table.len())?;
             if !ext {
@@ -215,6 +225,8 @@ mod tests {
     fn wide_extended_offsets_and_truncation() {
         let mut entry = Entry {
             names: b"demo|Sample".to_vec(),
+            // One that the table has, and one that it does not.
+            cancel: vec![b"cr".to_vec(), b"Goo".to_vec()],
             ..Entry::default()
         };
         for (key, value) in [

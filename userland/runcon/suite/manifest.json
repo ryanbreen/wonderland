@@ -8,6 +8,7 @@
     {"id":"context","argv":["system_u:system_r:unconfined_t:s0","true"],"source":"gnu"},
     {"id":"context-args","argv":["a:b:c:d","sh","-c","exit 3"],"source":"gnu"},
     {"id":"type","argv":["-t","unconfined_t","true"],"source":"gnu"},
+    {"id":"type-twice","argv":["-t","a_t","-t","b_t","true"],"source":"gnu"},
     {"id":"type-long","argv":["--type=unconfined_t","true"],"source":"gnu"},
     {"id":"user","argv":["-u","system_u","true"],"source":"gnu"},
     {"id":"role","argv":["-r","system_r","true"],"source":"gnu"},

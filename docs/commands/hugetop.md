@@ -26,7 +26,7 @@ hugetop shows the huge page pools and the processes that hold huge pages. The fi
 
 node(s): 2.0Mi `-` 5/8, 1.0Gi `-` 1/2
 
-Then come the processes that hold huge pages, each with its process ID, its shared and private huge pages, and its command name.
+Then come the processes that hold huge pages, each with its process ID, its shared and private huge pages in KiB, and its command name. A process can change its name, so a question mark stands for each control character in it.
 
 Without `-o`, hugetop redraws the display on the terminal every few seconds until q is typed or it is interrupted. With `-o`, it writes the display once to the standard output; lines are cut to the terminal's width, or to 80 columns when the output is not a terminal.
 
@@ -42,7 +42,7 @@ Without `-o`, hugetop redraws the display on the terminal every few seconds unti
   Write the display once and exit.
 
 - **`-H`**, **`--human`**\
-  Show the processes' huge pages as sizes (Ki, Mi, Gi, and so on) rather than as counts of pages.
+  Show the processes' huge pages in units (Ki, Mi, Gi, and so on) that keep the number to three characters, rounded down.
 
 - **`-h`**, **`--help`**\
   Show the help and exit.
@@ -62,12 +62,13 @@ Without `-o`, hugetop redraws the display on the terminal every few seconds unti
 - **`/proc/*/smaps_rollup`**\
   Each process's `Shared_Hugetlb` and `Private_Hugetlb` totals.
 
-- **`/proc/meminfo`**\
-  *Hugepagesize*, the page size the counts are in.
-
 ## Notes
 
 A system that lists no NUMA nodes, or a node without the *hugepages* directory, has no per-node huge page attributes, and hugetop writes “Per NUMA node huge page attributes not supported” and exits 1. Breenix lists no nodes, so it answers so.
+
+Another user's processes are shown only to root, as the kernel keeps their totals to their owner.
+
+The reference adds the nodes' pools by their place in each node's directory. That gives wrong sums when the nodes do not have the same page sizes; here the sizes are matched. It also draws for 80 columns until the terminal's size changes, and here the first display already has the terminal's width.
 
 ## Related
 

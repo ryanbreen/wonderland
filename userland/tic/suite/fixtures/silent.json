@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "path": "silent",
+      "kind": "file",
+      "text": "mute|Termcap with canceled defaults:bs:bl@:kb@:le@:ic=\\E[@:im@:as=\\E(0:ae@:\nother|Termcap with a carriage return that does not work:nc:co#80:\n"
+    },
+    {"path": "names", "kind": "file", "text": ""}
+  ]
+}

@@ -1,0 +1,5 @@
+#	Reconstructed via infocmp from file: $TERMINFO
+part|Canceled and obsolete,
+	am,
+	cols#80, ncv@,
+	bel=^G, clear=\E[H\E[J, cr@,

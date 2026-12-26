@@ -609,6 +609,8 @@ pub fn command(
         ("choom", _) => Some((c"/proc/self/oom_score_adj", READ_FILE | WRITE_FILE)),
         // setarch's cases read the persona back, proc_pid_personality(5).
         ("setarch", _) => Some((c"/proc/self/personality", READ_FILE)),
+        // runcon reads its own security context, proc_pid_attr(5).
+        ("runcon", _) => Some((c"/proc/self/attr/current", READ_FILE)),
         ("ls", "proc-self-fd" | "fd-color" | "fd-classify" | "fd-recursive") => {
             Some((c"/proc/self/fd", READ_DIR))
         }

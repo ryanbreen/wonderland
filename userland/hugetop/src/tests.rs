@@ -78,6 +78,28 @@ fn sizes_and_the_width() {
 }
 
 #[test]
+fn a_size_takes_the_first_unit_with_three_characters() {
+    // From the reference, for processes and for pools.
+    for (kib, text) in [
+        (0, "0B"),
+        (9, "9.0Ki"),
+        (10, "10Ki"),
+        (999, "999Ki"),
+        (1000, "1.0Mi"),
+        (1996, "1.9Mi"),
+        (2007, "2.0Mi"),
+        (10188, "9.9Mi"),
+        (10190, "9Mi"),
+        (102399, "99Mi"),
+        (1023999, "999Mi"),
+        (1024000, "1.0Gi"),
+        (9999999999999999, "9094Pi"),
+    ] {
+        assert_eq!(size(kib), text, "{kib}");
+    }
+}
+
+#[test]
 fn nodes_need_their_pools() {
     let t = tree("missing");
     assert_eq!(nodes(&t.0.join("sys")), None);
@@ -95,8 +117,8 @@ fn nodes_need_their_pools() {
 
 #[test]
 fn processes_that_hold_huge_pages() {
-    // No process in the capture holds a huge page, so the rows follow the
-    // header's columns: counts of default-size pages, or sizes with -H.
+    // As the reference printed processes whose smaps_rollup had these lines:
+    // KiB, or sizes with -H.
     let t = tree("proc");
     pool(&t.0, 0, "2048kB", 4, 3);
     let proc = t.0.join("proc");
@@ -106,9 +128,20 @@ fn processes_that_hold_huge_pages() {
         fs::write(dir.join("comm"), format!("{comm}\n")).unwrap();
         fs::write(dir.join("smaps_rollup"), format!("Rss: 4 kB\nShared_Hugetlb: {shared} kB\nPrivate_Hugetlb: {private} kB\n")).unwrap();
     }
-    fs::write(proc.join("meminfo"), "MemTotal: 1000 kB\nHugepagesize:       2048 kB\n").unwrap();
-    assert_eq!(lines(&t.0, false, false)[3..], ["       1          2          4 init", "      42          0       1024 database"]);
-    assert_eq!(lines(&t.0, false, true)[3..], ["       1      4.0Mi      8.0Mi init", "      42      0.0Ki      2.0Gi database"]);
+    assert_eq!(lines(&t.0, false, false)[3..], ["       1       4096       8192 init", "      42          0    2097152 database"]);
+    assert_eq!(lines(&t.0, false, true)[3..], ["       1      4.0Mi      8.0Mi init", "      42         0B      2.0Gi database"]);
+}
+
+#[test]
+fn a_process_cannot_write_control_characters() {
+    for (comm, name) in [
+        (&b"\x1b[1A\x1b[2K\n"[..], "?[1A?[2K"),
+        (b"a\n     1 b\n", "a?     1 b"),
+        (b"\x1bc\x07\x7f\xc2\x9b\xff\n", "?c????"),
+        ("d\u{e9}mon\n".as_bytes(), "d\u{e9}mon"),
+    ] {
+        assert_eq!(shown(comm), name);
+    }
 }
 
 fn call(args: &[&str]) -> (Option<u8>, String, String) {

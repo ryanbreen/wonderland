@@ -1,0 +1,27 @@
+# Terminals of our own.
+wide|tall|A terminal with more than termcap holds:\
+	:NP:am:km:mi:ms:ut:xn:\
+	:Co#256:co#132:it#8:li#43:pa#32767:sg#0:ug#0:\
+	:@7=\E[4~:AB=\E[48;5;%dm:AF=\E[38;5;%dm:AL=\E[%dL:\
+	:DC=\E[%dP:DL=\E[%dM:DO=\E[%dB:F1=\E[31;5~:F2=\E[32;5~:\
+	:FB=\E[21;6~:FC=\E[22;6~:FD=\E[23;6~:FE=\E[24;6~:\
+	:FF=\E[25;6~:FG=\E[26;6~:FH=\E[27;6~:FI=\E[28;6~:\
+	:FJ=\E[29;6~:FK=\E[30;6~:FL=\E[31;6~:FM=\E[32;6~:\
+	:IC=\E[%d@:LE=\E[%dD:RI=\E[%dC:UP=\E[%dA:\
+	:ac=``aaffggjjkkllmmnnooqqssttuuvvwwxx~~:ae=\E(B:\
+	:al=\E[L:as=\E(0:bl=^G:cd=20\E[J:ce=3\E[K:cl=50\E[H\E[2J:\
+	:cm=5\E[%i%d;%dH:cr=\r:cs=\E[%i%d;%dr:cv=\E[%i%dd:\
+	:dc=\E[P:dl=\E[M:do=\n:ec=\E[%dX:ei=\E[4l:ho=\E[H:im=\E[4h:\
+	:is=\E[?7h:k1=\E[21;5~:k2=\E[22;5~:k3=\E[23;5~:\
+	:k4=\E[24;5~:k5=\E[25;5~:k6=\E[26;5~:k7=\E[27;5~:\
+	:k8=\E[28;5~:k9=\E[29;5~:k;=\E[30;5~:kD=\E[3~:kI=\E[2~:\
+	:kN=\E[6~:kP=\E[5~:kb=^H:kd=\EOB:kh=\E[1~:kl=\EOD:kr=\EOC:\
+	:ku=\EOA:le=^H:mb=\E[5m:md=\E[1m:me=\E[0m:mr=\E[7m:nd=\E[C:\
+	:op=\E[39;49m:rs=\Ec\E[?1;3l:\
+	:..sa=\E[0%?%p1%p6%|%t;1%;%?%p2%t;4%;%?%p1%p3%|%t;7%;%?%p4%t;5%;m%?%p9%t\E(0%e\E(B%;:\
+	:se=\E[27m:sf=\n:so=\E[7m:ta=^I:te=\E[2J\E[?47l\E8:\
+	:ti=\E7\E[?47h:ue=\E[24m:up=\E[A:us=\E[4m:
+# One that takes the rest from the first.
+narrow|A narrower screen:\
+	:co#80:\
+	:ho@:..pk=\E[%p1%'x'%+%c;%p2%s~:tc=wide:

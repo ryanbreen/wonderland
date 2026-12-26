@@ -338,9 +338,7 @@ either, it isn't here.
 | [`top`](docs/commands/top.md) | The display by memory node. |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
-| [`tic`](docs/commands/tic.md), [`captoinfo`](docs/commands/captoinfo.md), [`infotocap`](docs/commands/infotocap.md) | The options `-a`, `-f`, `-g`, `-G`, `-R`, `-t`, `-v`, and `-W`. |
 | [`watchdog`](docs/commands/watchdog.md) | Every health check, such as load, memory, and `ping`. It only feeds the device. |
-| [`runcon`](docs/commands/runcon.md) | Running a command in another SELinux context, which is its purpose. |
 | [`fbset`](docs/commands/fbset.md) | Changing the screen's mode or timings, except on Breenix, where it selects whole modes. |
 | [`beep`](docs/commands/beep.md) | The speaker. It rings the terminal's bell, whatever pitch you ask for. |
 
@@ -355,9 +353,10 @@ either, it isn't here.
 | [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
 | [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | only checks its settings | yes |
 | [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
+| [`lsusb`](docs/commands/lsusb.md) | yes | no | no | yes |
 | [`ftpd`](docs/commands/ftpd.md) | no | no | no | yes |
 | [`stdbuf`](docs/commands/stdbuf.md) | yes | only for Wonderland's commands | only for Wonderland's commands | yes |
-| [`loadkeys`](docs/commands/loadkeys.md), [`dumpkeys`](docs/commands/dumpkeys.md), [`setfont`](docs/commands/setfont.md), [`setkeycodes`](docs/commands/setkeycodes.md), [`lsusb`](docs/commands/lsusb.md) | no | no | no | yes |
+| [`loadkeys`](docs/commands/loadkeys.md), [`dumpkeys`](docs/commands/dumpkeys.md), [`setfont`](docs/commands/setfont.md), [`setkeycodes`](docs/commands/setkeycodes.md) | no | no | no | yes |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
 accounts and passwords in `master.passwd`, which none of these commands reads or changes.
@@ -571,13 +570,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,570 cases. bcapture records the 13,505 marked
-`"source":"gnu"`, and the 1,065 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,033 rows, for 580 commands: 13,901 name a pinned reference
+The suites' manifests hold 14,592 cases. bcapture records the 13,523 marked
+`"source":"gnu"`, and the 1,069 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,055 rows, for 580 commands: 13,923 name a pinned reference
 program (453 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,570
-cases have no ORACLE row (574 of the 1,065 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,592
+cases have no ORACLE row (574 of the 1,069 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

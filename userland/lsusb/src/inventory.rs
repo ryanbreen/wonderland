@@ -1,47 +1,31 @@
-//! The text records of /proc/bus/usb/devices, as Breenix writes them.
-//! One controller with directly attached devices, no emulated hub record.
-use std::io::{self, Write};
-
-#[derive(Default)]
-pub(super) struct Device<'a> {
-    pub bus: u16,
-    pub number: u16,
-    port: u16,
-    speed: &'a [u8],
-    pub ids: [u8; 4],
-    pub strings: [&'a [u8]; 3],
-    interfaces: Vec<(u16, &'a [u8])>,
-}
-impl Device<'_> {
-    // Spd values in Mb/s. Display names and rounding from the
-    // usbutils 018 captures described in suite/README.md.
-    pub fn speed_label(&self) -> Option<&'static str> {
-        Some(match self.speed {
-            b"1.5" => "Low Speed (1Mbps)",
-            b"12" => "Full Speed (12Mbps)",
-            b"480" => "High Speed (480Mbps)",
-            b"5000" => "SuperSpeed (5Gbps)",
-            b"10000" => "SuperSpeed+ (10Gbps)",
-            b"20000" => "SuperSpeed++ (20Gbps)",
-            _ => return None,
-        })
-    }
-
-    pub fn superspeed(&self) -> bool {
-        // USB 3.2 table 9-21, SuperSpeed and faster use 8 mA units.
-        decimal(self.speed).is_ok_and(|n| n >= 5000)
-    }
-}
+//! The buses as Breenix describes them: descriptors under /dev/bus/usb, and
+//! the text records of /proc/bus/usb/devices for speed, strings, and drivers.
+//! One controller has its devices attached directly, and no hub record.
+use crate::{
+    bus::{Device, Interface},
+    names::Names,
+    page::{say, Page},
+};
+use std::{fs, io, path::Path};
 
 fn malformed() -> io::Error {
     io::Error::other("invalid /proc/bus/usb/devices record")
 }
-fn decimal(bytes: &[u8]) -> io::Result<u16> {
+
+fn decimal<T: std::str::FromStr>(bytes: &[u8]) -> io::Result<T> {
     std::str::from_utf8(bytes)
         .ok()
         .and_then(|s| s.parse().ok())
         .ok_or_else(malformed)
 }
+
+fn hex(bytes: &[u8]) -> io::Result<u16> {
+    std::str::from_utf8(bytes)
+        .ok()
+        .and_then(|s| u16::from_str_radix(s, 16).ok())
+        .ok_or_else(malformed)
+}
+
 fn field<'a>(line: &'a [u8], key: &[u8]) -> io::Result<&'a [u8]> {
     let start = line
         .windows(key.len())
@@ -54,88 +38,154 @@ fn field<'a>(line: &'a [u8], key: &[u8]) -> io::Result<&'a [u8]> {
         .ok_or_else(malformed)
 }
 
-pub(super) fn parse(text: &[u8]) -> io::Result<Vec<Device<'_>>> {
-    let mut devices = Vec::new();
+/// One device of the text, with its vendor and product.
+type Record = (Device, (u16, u16));
+
+fn parse(text: &[u8]) -> io::Result<Vec<Record>> {
+    let mut devices: Vec<Record> = Vec::new();
     let mut active = false;
     for line in text.split(|&b| b == b'\n') {
         if line.starts_with(b"T:") {
-            devices.push(Device {
+            let device = Device {
                 bus: decimal(field(line, b"Bus=")?)?,
                 number: decimal(field(line, b"Dev#=")?)?,
-                port: decimal(field(line, b"Port=")?)?
+                port: decimal::<u32>(field(line, b"Port=")?)?
                     .checked_add(1)
                     .ok_or_else(malformed)?,
-                speed: field(line, b"Spd=")?,
+                speed: field(line, b"Spd=")?.to_vec(),
+                lanes: (1, 1),
                 ..Device::default()
-            });
+            };
+            devices.push((device, (0, 0)));
             active = false;
             continue;
         }
-        let Some(d) = devices.last_mut() else {
+        let Some((d, ids)) = devices.last_mut() else {
             continue;
         };
         if line.starts_with(b"P:") {
-            for (offset, key) in [(0, b"Vendor="), (2, b"ProdID=")] {
-                let hex = std::str::from_utf8(field(line, key)?).map_err(|_| malformed())?;
-                let id = u16::from_str_radix(hex, 16).map_err(|_| malformed())?;
-                d.ids[offset..offset + 2].copy_from_slice(&id.to_le_bytes());
-            }
+            *ids = (
+                hex(field(line, b"Vendor=")?)?,
+                hex(field(line, b"ProdID=")?)?,
+            );
         } else if let Some(s) = line.strip_prefix(b"S:  ") {
-            for (i, key) in [b"Manufacturer=" as &[u8], b"Product=", b"SerialNumber="]
-                .iter()
-                .enumerate()
-            {
-                if let Some(value) = s.strip_prefix(*key) {
-                    d.strings[i] = value
+            let keys = [b"Manufacturer=" as &[u8], b"Product=", b"SerialNumber="];
+            for (string, key) in d.strings.iter_mut().zip(keys) {
+                if let Some(value) = s.strip_prefix(key) {
+                    *string = value.to_vec();
                 }
             }
         } else if line.starts_with(b"C:") {
             active = line.starts_with(b"C:*");
-        } else if active && line.starts_with(b"I:") && decimal(field(line, b"Alt=")?)? == 0 {
-            d.interfaces
-                .push((decimal(field(line, b"If#=")?)?, field(line, b"Driver=")?));
+        } else if active && line.starts_with(b"I:") && decimal::<u16>(field(line, b"Alt=")?)? == 0 {
+            let driver = field(line, b"Driver=")?;
+            d.interfaces.push(Interface {
+                number: decimal(field(line, b"If#=")?)?,
+                class: field(line, b"Cls=").and_then(hex).unwrap_or(0) as u8,
+                driver: if driver == b"(none)" {
+                    Vec::new()
+                } else {
+                    driver.to_vec()
+                },
+            });
         }
     }
     Ok(devices)
 }
 
-// Empty database spelling, indentation and ID spacing from bcapture --linux -tv.
-pub(super) fn tree(
-    out: &mut dyn Write,
-    mut devices: Vec<Device<'_>>,
-    verbose: bool,
-) -> io::Result<()> {
+/// The directories and files of three digits below `dir`, in order.
+fn numbered(dir: &Path) -> io::Result<Vec<u32>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        if let Some(name) = entry?.file_name().to_str() {
+            if name.len() == 3 && name.bytes().all(|b| b.is_ascii_digit()) {
+                found.extend(name.parse::<u32>().ok());
+            }
+        }
+    }
+    found.sort_unstable();
+    Ok(found)
+}
+
+pub fn devices(root: &Path) -> io::Result<Vec<Device>> {
+    let mut records = parse(&fs::read(root.join("proc/bus/usb/devices"))?)?;
+    let top = root.join("dev/bus/usb");
+    let mut devices = Vec::new();
+    for bus in numbered(&top)? {
+        let dir = top.join(format!("{bus:03}"));
+        for number in numbered(&dir)? {
+            let node = dir.join(format!("{number:03}"));
+            let mut device = Device {
+                bus,
+                number,
+                descriptors: fs::read(&node)?,
+                node,
+                ..Device::default()
+            };
+            if crate::descriptors::split(&device.descriptors).is_none() {
+                return Err(io::Error::other(format!(
+                    "invalid USB descriptors for bus {bus:03} device {number:03}"
+                )));
+            }
+            let ids = device.ids();
+            if let Some((record, _)) = records
+                .iter_mut()
+                .find(|(r, id)| (r.bus, r.number, *id) == (bus, number, ids))
+            {
+                device.port = record.port;
+                device.speed = std::mem::take(&mut record.speed);
+                device.strings = std::mem::take(&mut record.strings);
+                device.interfaces = std::mem::take(&mut record.interfaces);
+            }
+            devices.push(device);
+        }
+    }
+    Ok(devices)
+}
+
+/// `lsusb -t` without a root hub: a heading for each bus, then its ports.
+pub fn tree(page: &mut Page, devices: &[Device], names: &Names, verbose: bool) {
+    let mut devices: Vec<&Device> = devices.iter().collect();
     devices.sort_by_key(|d| (d.bus, d.port, d.number));
     let mut bus = None;
     for d in devices {
         if bus != Some(d.bus) {
-            writeln!(out, "/:  Bus {:03}", d.bus)?;
+            say!(page, "/:  Bus {:03}", d.bus);
             bus = Some(d.bus);
         }
-        let row = |out: &mut dyn Write, interface: Option<u16>, driver: &[u8]| -> io::Result<()> {
-            write!(out, "    |__ Port {:03}: Dev {:03}, ", d.port, d.number)?;
-            if let Some(i) = interface {
-                write!(out, "If {i}, ")?
-            }
-            write!(out, "Class=[unknown], Driver=")?;
-            if driver != b"(none)" {
-                out.write_all(driver)?
-            }
-            write!(out, ", ")?;
-            out.write_all(d.speed)?;
-            writeln!(out, "M")?;
-            if verbose {
-                let [vl, vh, pl, ph] = d.ids;
-                writeln!(out, "        ID {vh:02x}{vl:02x}:{ph:02x}{pl:02x}  ")?;
-            }
-            Ok(())
-        };
-        if d.interfaces.is_empty() {
-            row(out, None, b"")?
+        let start = format!("    |__ Port {:03}: Dev {:03}, ", d.port, d.number);
+        let speed = String::from_utf8_lossy(&d.speed);
+        let mut rows: Vec<String> = d
+            .interfaces
+            .iter()
+            .map(|i| {
+                let driver = String::from_utf8_lossy(&i.driver);
+                let driver = if driver.is_empty() {
+                    "[none]".into()
+                } else {
+                    driver
+                };
+                let class = names.class(i.class);
+                format!(
+                    "{start}If {}, Class={class}, Driver={driver}, {speed}M",
+                    i.number
+                )
+            })
+            .collect();
+        if rows.is_empty() {
+            rows.push(format!("{start}{speed}M"));
         }
-        for &(number, driver) in &d.interfaces {
-            row(out, Some(number), driver)?
+        let (vendor, product) = d.ids();
+        for row in rows {
+            say!(page, "{row}");
+            if verbose {
+                let maker = names.vendor(vendor).unwrap_or("");
+                let model = names.product(vendor, product).unwrap_or("");
+                say!(
+                    page,
+                    "        ID {vendor:04x}:{product:04x} {maker} {model}"
+                );
+            }
         }
     }
-    Ok(())
 }

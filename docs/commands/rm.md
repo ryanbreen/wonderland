@@ -4,7 +4,7 @@
 
 Remove file names and directory trees.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 27 of its [28 test cases](../../userland/rm/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [28 test cases](../../userland/rm/suite).
 
 ## Examples
 

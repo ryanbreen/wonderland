@@ -4,7 +4,7 @@
 
 Draw a directory hierarchy with entry counts.
 
-Compared with **tree 2.2.1**, the version in Debian 13, in 58 of its [59 test cases](../../userland/tree/suite).
+Compared with **tree 2.2.1**, the version in Debian 13, in all of its [59 test cases](../../userland/tree/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
