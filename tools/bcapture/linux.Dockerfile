@@ -126,3 +126,11 @@ RUN apt-get update && cd /tmp && apt-get download sysvinit-core cronie \
 RUN apt-get update && apt-get install -y --no-install-recommends ncal \
     && dpkg-query -W -f='${Package}\t${Version}\n' ncal >> /usr/share/bcapture-versions \
     && rm -rf /var/lib/apt/lists/*
+
+# nginx, without its optional modules. No container starts the server that the package brings;
+# the suites name their own configurations. Its first check makes the directories below
+# /var/lib/nginx, which are for the user that a configuration without one means.
+RUN apt-get update && apt-get install -y --no-install-recommends nginx \
+    && echo 'events {} http { server { listen 80; } }' > /tmp/none && nginx -t -c /tmp/none && rm /tmp/none /run/nginx.pid \
+    && dpkg-query -W -f='${Package}\t${Version}\n' nginx >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

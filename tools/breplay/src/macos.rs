@@ -161,6 +161,10 @@ pub fn command(
             (allow network-bind (local ip "*:*"))"#,
         );
     }
+    if program == "nginx" {
+        // -t opens the port of the configuration, and closes it again.
+        profile.push_str(r#"(allow network-bind network-inbound (local tcp "*:18099"))"#);
+    }
     if program == "syslogd" && case.id == "inet" {
         // -r binds a loopback UDP port, and --input sends each line to it.
         profile.push_str(

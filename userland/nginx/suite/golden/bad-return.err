@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid return code "1000" in ./bad-return:7
+{prog}: configuration file ./bad-return test failed

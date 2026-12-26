@@ -1,0 +1,2 @@
+{prog}: [emerg] location "/b" is outside location "/a" in ./location-outside-its-parent:7
+{prog}: configuration file ./location-outside-its-parent test failed

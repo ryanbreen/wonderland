@@ -1,0 +1,2 @@
+{prog}: [emerg] "alias" directive is duplicate, "root" directive was specified earlier in ./root-twice:7
+{prog}: configuration file ./root-twice test failed

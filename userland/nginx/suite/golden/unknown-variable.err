@@ -1,0 +1,2 @@
+{prog}: [emerg] unknown "nowhere" variable
+{prog}: configuration file ./unknown-variable test failed

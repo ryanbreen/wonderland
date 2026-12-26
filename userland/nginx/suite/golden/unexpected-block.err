@@ -1,0 +1,2 @@
+{prog}: [emerg] directive "root" is not terminated by ";" in ./unexpected-block:3
+{prog}: configuration file ./unexpected-block test failed

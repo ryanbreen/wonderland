@@ -1,0 +1,2 @@
+{prog}: [emerg] unknown directive "rooot" in ./unknown-directive:7
+{prog}: configuration file ./unknown-directive test failed

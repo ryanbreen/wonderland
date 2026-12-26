@@ -1,0 +1,2 @@
+{prog}: [emerg] unexpected end of file, expecting "}" in ./no-end:6
+{prog}: configuration file ./no-end test failed

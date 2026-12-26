@@ -1,0 +1,493 @@
+//! A process that serves connections, many at once in one thread.
+use crate::{
+    conf::*,
+    conn::{Connection, Shared},
+    listen::{self, Address, Listener, Stream},
+    log::{cause, report, Clock},
+    serve::Link,
+    signals::{self, Signals},
+};
+use bu_sys::events::{Event, Interest, Poller};
+use std::{
+    cell::Cell,
+    cmp::Reverse,
+    collections::BinaryHeap,
+    io,
+    net::SocketAddr,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+/// Why a worker stops serving.
+#[derive(Clone, Copy, PartialEq)]
+pub enum End {
+    /// All connections are over, or time is up.
+    Done,
+    /// It was told to end at once.
+    Stopped,
+    /// A process without a master is to read its configuration again.
+    Reload,
+}
+
+/// A place for a connection. The number of its turn is in the token, so that nothing meant for
+/// one connection reaches the next one in its place.
+#[derive(Default)]
+struct Slot {
+    turn: u32,
+    connection: Option<Box<Connection>>,
+}
+
+pub struct Worker {
+    config: Rc<Config>,
+    /// The configurations of before that connections still have, with lines for their logs.
+    before: Vec<Rc<Config>>,
+    /// Which of the workers it is.
+    number: usize,
+    /// Its name in the list of processes, if it works for a master.
+    title: Option<bu_sys::Title>,
+    shared: Shared,
+    poller: Poller,
+    slots: Vec<Slot>,
+    free: Vec<u32>,
+    open: usize,
+    alarms: BinaryHeap<Reverse<(Instant, u64)>>,
+    /// The number of connections so far.
+    count: u64,
+    is_accepting: bool,
+    /// Whether it ends once its connections do.
+    is_ending: bool,
+    /// When to accept again after a failure.
+    resume: Option<Instant>,
+    /// When the last connections are broken off.
+    last: Option<Instant>,
+}
+
+/// The bit of a token that is for a listener.
+const LISTENER: u64 = 1 << 63;
+/// How long nothing is accepted after a failure that only time can mend.
+const PAUSE: Duration = Duration::from_millis(500);
+
+impl Worker {
+    pub fn new(
+        config: Rc<Config>,
+        number: usize,
+        title: Option<bu_sys::Title>,
+    ) -> io::Result<Self> {
+        let poller = match config.main.uses_poll {
+            Some(true) => Poller::with_poll()?,
+            _ => Poller::new()?,
+        };
+        let mut worker = Self {
+            number,
+            title,
+            shared: Shared {
+                clock: Rc::new(Clock::new(config.zone.clone())),
+                room: vec![0; 1 << 16],
+                spare: Vec::new(),
+            },
+            before: Vec::new(),
+            poller,
+            slots: Vec::new(),
+            free: Vec::new(),
+            open: 0,
+            alarms: BinaryHeap::new(),
+            count: 0,
+            is_accepting: false,
+            is_ending: false,
+            resume: None,
+            last: None,
+            config,
+        };
+        worker.accept_again()?;
+        Ok(worker)
+    }
+    fn log(&self, level: Level, text: &str) {
+        let logs = self.config.main.error_log.as_deref();
+        let logs = logs.map_or(&[][..], |logs| logs);
+        report(
+            &self.config.logs,
+            &self.shared.clock,
+            logs,
+            level,
+            None,
+            text,
+        );
+    }
+
+    /// The present configuration, and those of before that are still in use.
+    fn configs(&self) -> impl Iterator<Item = &Rc<Config>> {
+        std::iter::once(&self.config).chain(&self.before)
+    }
+    /// Write what waits for the logs.
+    fn flush(&self) {
+        self.configs().for_each(|config| config.logs.flush(None));
+    }
+
+    /// Serve until something ends it.
+    pub fn run(&mut self, signals: &mut Signals) -> io::Result<End> {
+        let mut events = Vec::new();
+        loop {
+            self.poller
+                .wait(&mut events, self.limit(), signals.welcome)?;
+            if let Some(end) = self.obey(signals) {
+                self.flush();
+                return Ok(end);
+            }
+            for event in &events {
+                self.serve(event);
+            }
+            self.ring();
+            if self.is_ending
+                && (self.open == 0 || self.last.is_some_and(|last| last <= Instant::now()))
+            {
+                self.break_off();
+                return Ok(End::Done);
+            }
+        }
+    }
+    /// How long there is nothing to do without an event.
+    fn limit(&self) -> Option<Duration> {
+        let alarm = self.alarms.peek().map(|Reverse((when, _))| *when);
+        let logs = self.configs().filter_map(|config| config.logs.due()).min();
+        let times = [alarm, self.resume, self.last, logs];
+        let next = times.into_iter().flatten().min()?;
+        Some(next.saturating_duration_since(Instant::now()))
+    }
+    /// Do what the signals say.
+    fn obey(&mut self, signals: &mut Signals) -> Option<End> {
+        // The log of the master has said it already where the signal came from there.
+        let mut take = |this: &Self, number, what: &str| {
+            let text = signals.take(number);
+            if let Some(text) = text
+                .as_ref()
+                .filter(|_| this.title.is_none() || !Signals::is_from_parent(number))
+            {
+                this.log(Level::Notice, &format!("{text}, {what}"));
+            }
+            text.is_some()
+        };
+        if take(self, signals::STOP, "exiting") | take(self, signals::INTERRUPT, "exiting") {
+            return Some(End::Stopped);
+        }
+        let ends = take(self, signals::QUIT, "shutting down");
+        if ends || self.title.is_some() && take(self, signals::PAUSE, "shutting down") {
+            self.quit();
+        }
+        if take(self, signals::REOPEN, "reopening logs") {
+            self.reopen();
+        }
+        if take(
+            self,
+            signals::RELOAD,
+            if self.title.is_some() {
+                "ignoring"
+            } else {
+                "reconfiguring"
+            },
+        ) && self.title.is_none()
+            && !self.is_ending
+        {
+            return Some(End::Reload);
+        }
+        None
+    }
+    fn reopen(&mut self) {
+        self.log(Level::Notice, "reopening logs");
+        for config in self.configs() {
+            if let Err(text) = config.logs.open(None) {
+                self.log(Level::Emerg, &text);
+            }
+        }
+    }
+    /// Take no more connections, and end once those that are here do.
+    fn quit(&mut self) {
+        if std::mem::replace(&mut self.is_ending, true) {
+            return;
+        }
+        if let Some(title) = &self.title {
+            self.log(Level::Notice, "gracefully shutting down");
+            title.set("nginx: worker process is shutting down");
+        }
+        self.stop_accepting();
+        match self.title {
+            // The names of the sockets are the master's.
+            Some(_) => self.config.listeners.iter().for_each(Listener::close),
+            None => listen::close(&self.config.listeners),
+        }
+        self.last = self.config.main.shutdown.map(|time| Instant::now() + time);
+        self.let_go();
+    }
+    /// End the connections that wait for another request, and each other one behind its answer.
+    fn let_go(&mut self) {
+        for index in 0..self.slots.len() {
+            let Some(connection) = &mut self.slots[index].connection else {
+                continue;
+            };
+            connection.is_last = true;
+            if connection.is_kept() {
+                self.close(index);
+            }
+        }
+    }
+    /// End what is left when time is up.
+    fn break_off(&mut self) {
+        for index in 0..self.slots.len() {
+            if let Some(connection) = &mut self.slots[index].connection {
+                connection.close_exchange();
+                self.close(index);
+            }
+        }
+        self.flush();
+    }
+    /// Serve new connections by another configuration. A request that is here keeps the one of
+    /// before, and its connection ends with it.
+    pub fn change(&mut self, config: Rc<Config>) -> io::Result<()> {
+        self.stop_accepting();
+        self.let_go();
+        let old = std::mem::replace(&mut self.config, config);
+        old.listeners.iter().for_each(Listener::close);
+        self.before.push(old);
+        self.accept_again()
+    }
+
+    fn accept_again(&mut self) -> io::Result<()> {
+        self.resume = None;
+        if std::mem::replace(&mut self.is_accepting, true) {
+            return Ok(());
+        }
+        for (index, listener) in self.config.listeners.iter().enumerate() {
+            let interest = match listener.is_shared() {
+                true => Interest::Accept,
+                false => Interest::Read,
+            };
+            listener.with(self.number, |socket| {
+                self.poller
+                    .add(socket.fd(), LISTENER | index as u64, interest)
+            })?;
+        }
+        Ok(())
+    }
+    fn stop_accepting(&mut self) {
+        if std::mem::replace(&mut self.is_accepting, false) {
+            for listener in &self.config.listeners {
+                let _ = listener.with(self.number, |socket| self.poller.remove(socket.fd()));
+            }
+        }
+    }
+
+    fn serve(&mut self, event: &Event) {
+        if event.token & LISTENER != 0 {
+            if self.is_accepting {
+                self.accept((event.token & !LISTENER) as usize);
+            }
+            return;
+        }
+        let Some(index) = self.index(event.token) else {
+            return;
+        };
+        let Some(connection) = &mut self.slots[index].connection else {
+            return;
+        };
+        let next = match connection.interest {
+            // All that can come then is the end of the connection.
+            Interest::Nothing => {
+                connection.close_exchange();
+                None
+            }
+            _ => connection.go(event.readable, &mut self.shared),
+        };
+        self.settle(index, next);
+    }
+    fn accept(&mut self, number: usize) {
+        let config = Rc::clone(&self.config);
+        let listener = &config.listeners[number];
+        loop {
+            let most = config.main.connections.unwrap_or(512);
+            if self.open + config.listeners.len() >= most && !self.make_room() {
+                self.log(
+                    Level::Alert,
+                    &format!("{most} worker_connections are not enough"),
+                );
+                return self.pause();
+            }
+            match listener.accept(self.number) {
+                Ok((stream, peer)) => self.begin(number, stream, peer),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
+                // The client was gone already.
+                Err(error) if error.kind() == io::ErrorKind::ConnectionAborted => (),
+                Err(error) => {
+                    self.log(Level::Crit, &format!("accept() failed ({})", cause(&error)));
+                    return self.pause();
+                }
+            }
+            if config.main.multi_accept != Some(true) {
+                return;
+            }
+        }
+    }
+    fn pause(&mut self) {
+        self.stop_accepting();
+        self.resume = Some(Instant::now() + PAUSE);
+    }
+    /// Close the connection that has waited longest for another request.
+    fn make_room(&mut self) -> bool {
+        let connections = self.slots.iter().enumerate().filter_map(|(index, slot)| {
+            let connection = slot
+                .connection
+                .as_ref()
+                .filter(|connection| connection.is_kept())?;
+            Some((connection.deadline, index))
+        });
+        let oldest = connections.min();
+        if let Some((_, index)) = oldest {
+            self.close(index);
+        }
+        oldest.is_some()
+    }
+    fn begin(&mut self, number: usize, stream: Stream, peer: Option<SocketAddr>) {
+        let listener = &self.config.listeners[number];
+        // Where the listener is for all addresses, only the connection knows its own.
+        let local = match (listener.address(), &stream) {
+            (Address::Net(address), Stream::Net(stream)) if address.ip().is_unspecified() => {
+                stream.local_addr().ok()
+            }
+            _ => None,
+        };
+        let site = listener.site(|| local.map(|local| local.ip()));
+        self.count += 1;
+        let link = Link {
+            number: self.count,
+            peer,
+            local,
+            address: listener.sites[site].address.clone(),
+            started: Instant::now(),
+            requests: Cell::new(0),
+            pipelined: Cell::new(false),
+        };
+        let connection = Connection::new(stream, link, Rc::clone(&self.config), (number, site));
+        let index = self
+            .free
+            .pop()
+            .map_or(self.slots.len(), |index| index as usize);
+        if index == self.slots.len() {
+            self.slots.push(Slot::default());
+        }
+        let token = self.token(index);
+        if let Err(error) = self
+            .poller
+            .add(connection.stream.fd(), token, connection.interest)
+        {
+            self.log(
+                Level::Alert,
+                &format!("epoll_ctl() failed ({})", cause(&error)),
+            );
+            self.free.push(index as u32);
+            return;
+        }
+        self.open += 1;
+        self.slots[index].connection = Some(Box::new(connection));
+        self.settle(index, Some(Interest::Read));
+    }
+
+    fn token(&self, index: usize) -> u64 {
+        u64::from(self.slots[index].turn) << 32 | index as u64
+    }
+    /// The place that a token is for, unless its connection is over.
+    fn index(&self, token: u64) -> Option<usize> {
+        let index = token as u32 as usize;
+        let slot = self.slots.get(index)?;
+        (self.token(index) == token && slot.connection.is_some()).then_some(index)
+    }
+    /// Watch a connection for what it needs next, or end it.
+    fn settle(&mut self, index: usize, next: Option<Interest>) {
+        let token = self.token(index);
+        let Some(connection) = &mut self.slots[index].connection else {
+            return;
+        };
+        let Some(interest) = next else {
+            return self.close(index);
+        };
+        if interest != connection.interest {
+            connection.interest = interest;
+            if self
+                .poller
+                .change(connection.stream.fd(), token, interest)
+                .is_err()
+            {
+                return self.close(index);
+            }
+        }
+        // Most deadlines move on before they pass, so that one alarm at a time is enough.
+        if connection
+            .alarm
+            .is_none_or(|alarm| connection.deadline < alarm)
+        {
+            connection.alarm = Some(connection.deadline);
+            self.alarms.push(Reverse((connection.deadline, token)));
+        }
+    }
+    fn close(&mut self, index: usize) {
+        let slot = &mut self.slots[index];
+        if let Some(connection) = slot.connection.take() {
+            let _ = self.poller.remove(connection.stream.fd());
+            slot.turn = (slot.turn + 1) & 0x7fff_ffff;
+            self.free.push(index as u32);
+            self.open -= 1;
+        }
+        // Alarms for connections that are over are only in the way.
+        if self.alarms.len() > 1024 + 4 * self.open {
+            let slots = &self.slots;
+            self.alarms.retain(|Reverse((_, token))| {
+                slots
+                    .get(*token as u32 as usize)
+                    .is_some_and(|slot| u64::from(slot.turn) == token >> 32)
+            });
+        }
+    }
+    /// Look after everything whose time has come.
+    fn ring(&mut self) {
+        let now = Instant::now();
+        while let Some(&Reverse((when, token))) = self.alarms.peek() {
+            if when > now {
+                break;
+            }
+            self.alarms.pop();
+            let Some(index) = self.index(token) else {
+                continue;
+            };
+            let Some(connection) = &mut self.slots[index].connection else {
+                continue;
+            };
+            if connection.alarm != Some(when) {
+                continue;
+            }
+            connection.alarm = None;
+            let next = match connection.deadline <= now {
+                true => connection.expire(&mut self.shared),
+                false => Some(connection.interest),
+            };
+            self.settle(index, next);
+        }
+        for config in self.configs() {
+            if config.logs.due().is_some_and(|due| due <= now) {
+                config.logs.flush(Some(now));
+            }
+        }
+        self.before.retain(|config| {
+            let is_used = Rc::strong_count(config) > 1;
+            if !is_used {
+                config.logs.flush(None);
+            }
+            is_used
+        });
+        if self.resume.is_some_and(|resume| resume <= now) {
+            if let Err(error) = self.accept_again() {
+                self.log(
+                    Level::Alert,
+                    &format!("epoll_ctl() failed ({})", cause(&error)),
+                );
+                self.pause();
+            }
+        }
+    }
+}

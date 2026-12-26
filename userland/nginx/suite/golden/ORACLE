@@ -1,0 +1,56 @@
+check	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+check-quietly	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+dump	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+dump-of-a-bad-one	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+absent-config	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+directives-of-the-line	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+bad-directive-of-the-line	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+directive-twice	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+bad-option	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+operand	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+option-without-its-word	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+unknown-signal	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+signal-without-a-pid-file	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+signal-to-no-number	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+no-semicolon	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+no-end	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+one-brace-more	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+open-quote	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+word-after-a-quote	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+no-block	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+unexpected-block	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+error-in-an-included-file	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+absent-include	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+absent-pattern	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+unknown-directive	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+misplaced-directive	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+number-of-words	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+not-a-flag	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+duplicate-directive	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+duplicate-location	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+location-outside-its-parent	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+location-in-an-exact-one	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+bad-pattern	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+root-twice	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+unknown-variable	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+unknown-variable-of-a-log	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+rewrite-without-group	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+bad-condition	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+try-files-without-an-end	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+bad-status	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+bad-return	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+bad-time	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+bad-address-rule	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+bits-below-the-mask	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+bad-listen	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+listen-twice	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+two-defaults	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+name-twice	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+type-twice	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+map	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+map-value-twice	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+format-twice	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12
+unsupported-directive	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12; manual: the original does this directive, which this server refuses
+unsupported-word	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12; manual: the original does this word of listen, which this server refuses
+unsupported-value	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12; manual: the original does this value, which this server refuses
+version	sha256:1d435a7b6343a8c565fdc841190b170f75e123b1d5441a4d9ee55d9535afbf44 nginx	nginx 1.26.3-3+deb13u12; manual: the version of this program, and its own name beside it

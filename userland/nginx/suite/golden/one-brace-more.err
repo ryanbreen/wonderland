@@ -1,0 +1,2 @@
+{prog}: [emerg] unexpected "}" in ./one-brace-more:3
+{prog}: configuration file ./one-brace-more test failed

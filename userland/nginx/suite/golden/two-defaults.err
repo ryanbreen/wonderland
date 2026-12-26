@@ -1,0 +1,2 @@
+{prog}: [emerg] a duplicate default server for 0.0.0.0:18099 in ./two-defaults:6
+{prog}: configuration file ./two-defaults test failed

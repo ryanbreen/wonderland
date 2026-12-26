@@ -342,6 +342,7 @@ const COMMANDS: &[Command] = &[
     ("newuidmap", "newuidmap", newuidmap::main),
     ("newusers", "newusers", newusers::main),
     ("ngettext", "ngettext", ngettext::main),
+    ("nginx", "nginx", nginx::main),
     ("nice", "nice", nice::main),
     ("nisdomainname", "hostname", nisdomainname::main),
     ("nl", "nl", nl::main),

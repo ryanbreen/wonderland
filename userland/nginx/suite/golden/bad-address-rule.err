@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid parameter "10.0.0.0/40" in ./bad-address-rule:7
+{prog}: configuration file ./bad-address-rule test failed

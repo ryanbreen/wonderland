@@ -1,0 +1,3 @@
+{prog}: [warn] conflicting server name "a.test" on 0.0.0.0:18099, ignored
+{prog}: the configuration file ./name-twice syntax is ok
+{prog}: configuration file ./name-twice test is successful

@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid port in "127.0.0.1:99999" of the "listen" directive in ./bad-listen:5
+{prog}: configuration file ./bad-listen test failed

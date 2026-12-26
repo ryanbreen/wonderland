@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid value "perhaps" in "daemon" directive, it must be "on" or "off" in command line
+{prog}: configuration file ./plain test failed
