@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 /// How long to wait for a packet before sending the last one again, and how many
-/// times to send it, unless the two sides agree on a shorter wait.
+/// times to send it, unless the two sides agree on another wait.
 const WAIT: Duration = Duration::from_secs(5);
 const TIMES: u32 = 5;
 /// The answer to a packet that belongs to no transfer of ours.
@@ -79,7 +79,7 @@ pub struct Terms<'a> {
     /// The bytes of a block (RFC 2348), from 8 to 65464.
     pub block: u16,
     /// How many seconds each side waits for a packet before it sends its last one
-    /// again (RFC 2349). This side never waits longer than without options.
+    /// again (RFC 2349).
     pub wait: u64,
     /// The size of the file that goes to the server (RFC 2349), which goes unsaid
     /// if no one knows it. It is 0 to ask for that of a file that comes.
@@ -122,7 +122,7 @@ impl Terms<'_> {
             } else if name.eq_ignore_ascii_case(b"tsize") {
                 (self.known)(value.ok_or_else(invalid)?);
             } else if name.eq_ignore_ascii_case(b"timeout") {
-                wait = Duration::from_secs(self.wait.max(1)).min(WAIT);
+                wait = Duration::from_secs(self.wait.max(1));
             }
         }
         Ok((block, wait))
@@ -265,7 +265,7 @@ impl Transfer {
     /// means more attempts, so that a server has as long as ever.
     fn next(&mut self, packet: &[u8], opcode: u8, block: u16) -> io::Result<Vec<u8>> {
         let attempts = (TIMES * WAIT).as_secs().div_ceil(self.wait.as_secs());
-        self.attempt(packet, opcode, block, attempts as u32)
+        self.attempt(packet, opcode, block, TIMES.max(attempts as u32))
     }
     fn attempt(
         &mut self,

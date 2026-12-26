@@ -4,7 +4,7 @@
 
 Order, merge or check records by key.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 116 of its [126 test cases](../../userland/sort/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 119 of its [126 test cases](../../userland/sort/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

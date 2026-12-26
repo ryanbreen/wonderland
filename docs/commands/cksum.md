@@ -4,7 +4,7 @@
 
 Compute checksums or verify saved digests.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 57 of its [59 test cases](../../userland/cksum/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [59 test cases](../../userland/cksum/suite).
 
 > [!NOTE]
 > **Limits:** Verification excludes bsd, sysv, crc, crc32b and NUL records. Do not use `--tag`, `-b` or `-t` with `-c`. `--raw` and `--base64` conflict. Use `--untagged` for text mode.

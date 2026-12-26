@@ -203,7 +203,19 @@ fn request(
             request.set(b"Proxy-Authorization", &login)?;
         }
     }
-    let mut given = Vec::new();
+    let size = ask.body.map(|body| body.len().to_string());
+    if let Some(size) = &size {
+        if ask.given {
+            request.set(b"Content-Type", b"application/x-www-form-urlencoded")?;
+        }
+        request.set(b"Content-Length", size.as_bytes())?;
+    }
+    if !opt.no_cookies {
+        if let Some(cookies) = opt.cookies.jar().field(url, now()) {
+            request.set(b"Cookie", &cookies)?;
+        }
+    }
+    // One of these takes the place of what is there already.
     for (name, value) in &opt.headers {
         // Another server gets no secret that is meant for the first one.
         let secret = ["authorization", "cookie", "host", "proxy-authorization"];
@@ -212,23 +224,14 @@ fn request(
             .any(|s| name.eq_ignore_ascii_case(s.as_bytes()));
         if !secret || own {
             request.set(name, value)?;
-            given.push(name.to_ascii_lowercase());
         }
     }
-    let given = |name: &[u8]| given.iter().any(|own| own == name);
-    if let Some(body) = ask.body {
-        if !given(b"content-type") && ask.given {
-            request.set(b"Content-Type", b"application/x-www-form-urlencoded")?;
-        }
-        request.set(b"Content-Length", body.len().to_string().as_bytes())?;
+    if let Some(size) = &size {
+        // No other one can be right.
+        request.set(b"Content-Length", size.as_bytes())?;
     }
     if let Some(login) = &late {
         request.set(b"Authorization", login)?;
-    }
-    if !opt.no_cookies && !given(b"cookie") {
-        if let Some(cookies) = opt.cookies.jar().field(url, now()) {
-            request.set(b"Cookie", &cookies)?;
-        }
     }
     Ok(request)
 }

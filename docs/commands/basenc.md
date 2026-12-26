@@ -4,7 +4,7 @@
 
 Encode binary data using a selected alphabet.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 16 of its [18 test cases](../../userland/basenc/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [18 test cases](../../userland/basenc/suite).
 
 ## Examples
 

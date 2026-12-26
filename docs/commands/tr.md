@@ -4,7 +4,7 @@
 
 Translate, delete or squeeze input bytes.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 20 of its [26 test cases](../../userland/tr/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [26 test cases](../../userland/tr/suite).
 
 ## Examples
 

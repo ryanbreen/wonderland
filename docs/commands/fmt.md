@@ -4,7 +4,7 @@
 
 Fill lines of prose.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 29 of its [34 test cases](../../userland/fmt/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [34 test cases](../../userland/fmt/suite).
 
 ## Examples
 

@@ -127,6 +127,8 @@ pub struct Settings<'a> {
     /// The suites, the groups, and the signature schemes to offer and to
     /// accept, as in `names`. An empty list is all of them.
     pub suites: &'a [u16],
+    /// Without a list of suites, offer those with AES-CCM too.
+    pub ccm: bool,
     pub groups: &'a [u16],
     pub schemes: &'a [u16],
     /// With TLS 1.2, go on only if the server binds the secret to the whole
@@ -168,13 +170,16 @@ impl Settings<'_> {
         let older = OLDER.iter().filter(|_| self.oldest == Version::Tls12);
         older.filter(|suite| {
             let login = matches!(suite.by, By::Password | By::PasswordRsa);
-            allows(self.suites, suite.id) && (self.login.is_some() || !login)
+            self.takes(suite.id) && (self.login.is_some() || !login)
         })
     }
-}
-/// Whether one of the lists in the settings has this code.
-pub(super) fn allows(list: &[u16], code: u16) -> bool {
-    list.is_empty() || list.contains(&code)
+    /// Whether a server can choose a suite with this number.
+    pub(super) fn takes(&self, id: u16) -> bool {
+        match self.suites.is_empty() {
+            true => self.ccm || names::common(id),
+            false => self.suites.contains(&id),
+        }
+    }
 }
 impl Default for Settings<'_> {
     fn default() -> Self {
@@ -185,6 +190,7 @@ impl Default for Settings<'_> {
             oldest: Version::Tls12,
             newest: Version::Tls13,
             suites: &[],
+            ccm: false,
             groups: &[],
             schemes: &[],
             extended: false,
@@ -361,10 +367,10 @@ impl<S: Read + Write> Client<S> {
         let older = settings.oldest == Version::Tls12;
         let kept = settings.session.filter(|kept| {
             let same = |suite: &Suite| suite.bits == kept.suite.bits;
-            let mut own = MODERN.iter().filter(|s| allows(settings.suites, s.id));
+            let mut own = MODERN.iter().filter(|suite| settings.takes(suite.id));
             kept.fresh()
                 && match kept.version {
-                    Version::Tls12 => older && allows(settings.suites, kept.suite.id),
+                    Version::Tls12 => older && settings.takes(kept.suite.id),
                     Version::Tls13 => modern && own.any(same),
                 }
         });
@@ -377,7 +383,7 @@ impl<S: Read + Write> Client<S> {
                 let mut offered = settings.protocols.iter();
                 offered.any(|other| other == own)
             });
-            let fits = fits && allows(settings.suites, ticket.suite.id);
+            let fits = fits && settings.takes(ticket.suite.id);
             if fits {
                 ticket.early.min(data.len())
             } else {
@@ -438,7 +444,7 @@ impl<S: Read + Write> Client<S> {
         let jury = Jury::call(settings, hs.ahead)?;
         let mut hello = hs.next(stream, None, 2)?;
         let reply = Reply::parse(&hello[4..])?;
-        if !allows(settings.suites, reply.suite) {
+        if !settings.takes(reply.suite) {
             return Err(invalid("the server chose a suite that was not offered"));
         }
         if !reply.modern() {
@@ -491,7 +497,7 @@ impl<S: Read + Write> Client<S> {
         // Only a group with a share can be the one.
         ensure(match promised {
             Some(kept) => kept == suite,
-            None => allows(settings.suites, suite.id),
+            None => settings.takes(suite.id),
         })?;
         let shared = secrets.shared(group, key)?;
         hs.log.extend(&hello);

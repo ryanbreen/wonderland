@@ -239,7 +239,10 @@ dependencies = [
 name = "beep"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
+ "bu-fmt",
+ "bu-opt",
  "bu-sys",
 ]
 
@@ -3480,7 +3483,6 @@ name = "fbset"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-run",
  "bu-sys",
 ]
 

@@ -277,9 +277,9 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 607 names, 580 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 607 names, 581 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
-  7 with no original yet. The last one is `psh`, which has no original.
+  6 with no original yet. The last one is `psh`, which has no original.
   [The details](docs/compatibility.md) are per command.
 - **Options.** We've [listed 8,837 options and modes](tools/breplay/options.tsv), and
   5,337 of them (60.4%) are used in at least one test. For the ones people use every day,
@@ -312,8 +312,8 @@ either, it isn't here.
 | [`column`](docs/commands/column.md) | Trees, the properties of columns, wrapping and cutting, and `-m`. |
 | [`dos2unix`](docs/commands/dos2unix.md), [`unix2dos`](docs/commands/unix2dos.md) | UTF-16, except on standard input. Code pages, and the report of `-i`. |
 | **Network** | |
-| [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Its own public suffix list. Without Debian's `publicsuffix` package, `a.github.io` can set a cookie that `b.github.io` gets. |
-| [`wget`](docs/commands/wget.md) | Its own public suffix list. Without Debian's `publicsuffix` package, `a.github.io` can set a cookie that `b.github.io` gets. |
+| [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Servers with TLS 1.1 or older. |
+| [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |
@@ -339,8 +339,6 @@ either, it isn't here.
 | [`infocmp`](docs/commands/infocmp.md) | Descriptions as C source (`-e`, `-E`), comparing files (`-F`), and 17 other options. |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
-| [`fbset`](docs/commands/fbset.md) | Changing the screen's mode or timings, except on Breenix, where it selects whole modes. |
-| [`beep`](docs/commands/beep.md) | The speaker. It rings the terminal's bell, whatever pitch you ask for. |
 
 ### Where a command works
 
@@ -361,6 +359,9 @@ either, it isn't here.
 | [`dumpkeys`](docs/commands/dumpkeys.md) | yes | no | no | yes |
 | [`setfont`](docs/commands/setfont.md), [`loadunimap`](docs/commands/loadunimap.md), [`setkeycodes`](docs/commands/setkeycodes.md) | yes | no | no | yes |
 | [`mapscrn`](docs/commands/mapscrn.md) | yes | no | no | keeps the map, but does not use it |
+| [`fbset`](docs/commands/fbset.md) | yes | no | no | only whole modes |
+| [`resizecons`](docs/commands/resizecons.md) | yes, except in a PC's text mode | no | no | yes |
+| [`beep`](docs/commands/beep.md) | yes | only the terminal's bell | only the terminal's bell | only the terminal's bell |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
 accounts and passwords in `master.passwd`, which none of these commands reads or changes.
@@ -574,13 +575,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,636 cases. bcapture records the 13,569 marked
-`"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,099 rows, for 580 commands: 13,967 name a pinned reference
-program (451 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 14,641 cases. bcapture records the 13,575 marked
+`"source":"gnu"`, and the 1,066 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,106 rows, for 581 commands: 13,974 name a pinned reference
+program (452 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,636
-cases have no ORACLE row (574 of the 1,067 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 572 of 14,641
+cases have no ORACLE row (572 of the 1,066 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

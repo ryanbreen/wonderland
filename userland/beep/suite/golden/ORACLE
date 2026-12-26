@@ -1,0 +1,4 @@
+frequency	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 beep	beep 1.4.9-1.1+b1
+devices	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 beep	beep 1.4.9-1.1+b1
+none	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 beep	beep 1.4.9-1.1+b1
+repeat	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 beep -f 523.25 -l 1 -r 3 -d 0	beep 1.4.9-1.1+b1; manual: the terminal's bell, for the systems without a speaker device; in the image the reference printed `beep: Error: Could not open any device` and exited 1

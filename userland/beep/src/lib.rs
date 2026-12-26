@@ -1,80 +1,162 @@
-//! beep(1). A terminal bell has its own pitch and duration.
+//! beep(1): play tones on the PC speaker. The options, the devices, and the
+//! statuses are those of Debian's beep 1.4.9, seen from outside. Where there is
+//! no such speaker, the terminal's bell rings, which has a pitch of its own.
 #![forbid(unsafe_code)]
+mod notes;
+mod player;
+#[cfg(test)]
+mod tests;
+
+use notes::{Copies, Line, Stop};
+use player::{Failure, Player};
 use std::{
     ffi::OsString,
-    io::{self, Write},
+    io::{self, BufRead, Write},
     process::ExitCode,
 };
-const HELP: &str = "Usage: beep [-f HZ] [-l MS] [-r COUNT] [-d MS | -D MS]\nRing the terminal bell once per tone. The terminal controls pitch.\n-D includes the final gap. -d adds gaps only between tones.";
 
-fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
-    let (mut length, mut repeat, mut delay) = (200u32, 1u32, 100u32);
-    let mut final_delay = false;
-    let mut args = argv.skip(1);
-    let mut out = bu_sys::stdout();
-    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "invalid tone argument");
-    while let Some(arg) = args.next() {
-        let s = arg.as_encoded_bytes();
-        match s {
-            b"--help" | b"-h" => return writeln!(out, "{HELP}"),
-            b"-V" | b"-v" | b"--version" => {
-                return writeln!(
-                    out,
-                    "{}",
-                    bu_diag::version_line("beep", env!("CARGO_PKG_VERSION"))
-                )
+const HELP: &str = "Usage: beep [-e DEVICE] [--verbose] [TONE] [-n TONE]...
+Play tones on the PC speaker. TONE is any of -f, -l, -r, -d, -D, -s, and -c.
+
+  -f HZ                the pitch of the tone, up to 20000 Hertz (440)
+  -l MS                its length in milliseconds (200)
+  -r COUNT             how many times to play it (1)
+  -d MS                the pause between two of them (100)
+  -D MS                the same, with a pause after the last one too
+  -s                   copy standard input to standard output, and play the tone
+                       after each line
+  -c                   the same, after each character
+  -n, --new            start another tone, with none of the options of the last
+
+  -e, --device=DEVICE  the speaker's event device, or a console
+      --verbose        say what is done
+      --debug          the same
+  -h, --help           show this help
+  -V, -v, --version    show the version
+";
+
+/// The variables that sudo sets.
+const SUDO: [&str; 4] = ["SUDO_COMMAND", "SUDO_USER", "SUDO_UID", "SUDO_GID"];
+
+/// Why beep does not start. A setuid beep would open any device for anyone, and
+/// the original refuses root's rights through sudo too.
+fn refusal() -> Option<&'static str> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let (user, effective) = bu_sys::user_ids();
+    if user != effective || bu_sys::real_gid() != bu_sys::effective_gid() {
+        return Some(
+            "Running setuid or setgid, which is not supported for security reasons.
+beep: Error: Set up permissions for the pcspkr evdev device file instead.",
+        );
+    }
+    let sudo = user == 0 && SUDO.iter().any(|name| std::env::var_os(name).is_some());
+    sudo.then_some(
+        "Running as root under sudo, which is not supported for security reasons.
+beep: Error: Set up permissions for the pcspkr evdev device file and run as non-root user instead.",
+    )
+}
+
+/// Whether BEEP_LOG_LEVEL asks for what --verbose does.
+fn logs() -> bool {
+    let level = std::env::var("BEEP_LOG_LEVEL").unwrap_or_default();
+    level.parse().is_ok_and(|level| (1..1000).contains(&level))
+}
+
+/// Copy `input` as it comes, and call `play` after each line or character. A last
+/// line without its end counts too.
+fn copy(
+    mut input: impl BufRead,
+    out: &mut impl Write,
+    copies: Copies,
+    mut play: impl FnMut() -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    let mut open = false;
+    loop {
+        let read = match input.fill_buf() {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            read => read.map_err(|e| Failure::Input(bu_diag::file_error(&e).to_string()))?,
+        };
+        if read.is_empty() {
+            return if open { play() } else { Ok(()) };
+        }
+        let ends = |b: &u8| copies == Copies::Characters || *b == b'\n';
+        for part in read.split_inclusive(ends) {
+            out.write_all(part)
+                .and_then(|()| out.flush())
+                .map_err(player::written)?;
+            open = !part.last().is_some_and(ends);
+            if !open {
+                play()?;
             }
-            [b'-', k @ (b'f' | b'l' | b'r' | b'd' | b'D'), rest @ ..] => {
-                let next;
-                let v = if rest.is_empty() {
-                    next = args.next().ok_or_else(invalid)?;
-                    next.to_str()
-                } else {
-                    std::str::from_utf8(rest).ok()
-                }
-                .ok_or_else(invalid)?;
-                if *k == b'f' {
-                    let hz = v.parse::<f64>().map_err(|_| invalid())?;
-                    if !(hz > 0. && hz < 20000.) {
-                        return Err(invalid());
-                    }
-                } else {
-                    let n = v.parse::<u32>().map_err(|_| invalid())?;
-                    match k {
-                        b'l' => length = n,
-                        b'r' => repeat = n,
-                        _ => {
-                            delay = n;
-                            final_delay = *k == b'D'
-                        }
-                    }
-                }
-            }
-            _ => return Err(invalid()),
+        }
+        let size = read.len();
+        input.consume(size);
+    }
+}
+
+fn play(line: &Line) -> Result<(), Failure> {
+    if let Some(reason) = refusal() {
+        return Err(Failure::Refused(reason));
+    }
+    let bell_apart = line.notes.iter().any(|note| note.copies != Copies::Nothing);
+    let mut player = Player::open(line.device.as_deref(), line.verbose || logs(), bell_apart)?;
+    for note in &line.notes {
+        match note.copies {
+            Copies::Nothing => player.play(note)?,
+            copies => copy(io::stdin().lock(), &mut bu_sys::stdout(), copies, || {
+                player.play(note)
+            })?,
         }
     }
-    for i in 0..repeat {
-        out.write_all(b"\x07")?;
-        out.flush()?;
-        let gap = if final_delay || i + 1 < repeat {
-            delay
-        } else {
-            0
-        };
-        bu_sys::wait_interval((u64::from(length) + u64::from(gap)) * 1_000_000)?;
-    }
-    Ok(())
+    player.finish()
 }
-pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
-    bu_sys::quiet_sigpipe();
-    match run(argv) {
-        Ok(()) => ExitCode::SUCCESS,
+
+/// Write to standard output, where the original has its errors too.
+fn say(text: &str, status: ExitCode) -> ExitCode {
+    match bu_sys::stdout().write_all(text.as_bytes()) {
+        Ok(()) => status,
         Err(e) => {
-            bu_sys::eprintln!("beep: {}", bu_diag::file_error(&e));
-            if e.kind() == io::ErrorKind::InvalidInput {
-                bu_sys::eprintln!("{HELP}");
-            }
+            bu_sys::eprintln!("beep: write error: {}", bu_diag::file_error(&e));
             ExitCode::FAILURE
         }
+    }
+}
+
+pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    bu_sys::quiet_sigpipe();
+    let args: Vec<OsString> = argv.skip(1).collect();
+    let line = match notes::parse(&args) {
+        Ok(line) => line,
+        Err(Stop::Help) => return say(HELP, ExitCode::SUCCESS),
+        Err(Stop::Version) => {
+            let version = bu_diag::version_line("beep", env!("CARGO_PKG_VERSION"));
+            return say(&format!("{version}\n"), ExitCode::SUCCESS);
+        }
+        Err(Stop::Twice) => {
+            let reason = "You cannot give the --device parameter more than once.";
+            return say(&format!("beep: Error: {reason}\n"), ExitCode::FAILURE);
+        }
+        Err(Stop::Usage(reason)) => {
+            bu_sys::eprintln!("beep: {reason}");
+            return say(HELP, ExitCode::FAILURE);
+        }
+    };
+    match play(&line) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(Failure::Signal) => ExitCode::FAILURE,
+        Err(Failure::Output(reason)) => {
+            bu_sys::eprintln!("beep: write error: {reason}");
+            ExitCode::FAILURE
+        }
+        Err(Failure::Input(reason)) => {
+            bu_sys::eprintln!("beep: read error: {reason}");
+            ExitCode::FAILURE
+        }
+        Err(Failure::Refused(reason)) => {
+            say(&format!("beep: Error: {reason}\n"), ExitCode::FAILURE)
+        }
+        Err(Failure::Device(reason)) => say(&format!("beep: Error: {reason}\n"), ExitCode::FAILURE),
     }
 }

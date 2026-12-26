@@ -1,52 +1,76 @@
-.TH RESIZECONS 8 "December 2026" "Wonderland" "System Administration"
+.TH RESIZECONS 8 "December 2026" "Wonderland" "Administration"
 .SH NAME
-resizecons \- change the size of the virtual consoles
+resizecons \- change the size of the text consoles
 .SH SYNOPSIS
 .B resizecons
-.IR cols x rows
+.IR COLS x ROWS
 .br
 .B resizecons
-.I cols rows
+.I COLS ROWS
 .br
 .B resizecons \-lines
-.I rows
+.I ROWS
 .SH DESCRIPTION
-resizecons gives the virtual consoles \fIcols\fR columns and \fIrows\fR
-rows, or with \-lines, \fIrows\fR rows and the columns they have now,
-which it asks the console that is standard input for.
-Without a console to ask, the columns are 0, and resizecons reports
-"invalid columns number 0" as kbd's resizecons does.
-After \-lines, \fIrows\fR is one of 25, 28, 30, 34, 36, 40, 44, 50, and 60.
-Each number is read as atoi(3) reads it, and the size is split at the
-first x.
+Give all text consoles
+.I COLS
+columns and
+.I ROWS
+rows, and tell the programs on them. It takes root, or a login on one of them.
 .PP
-On Breenix the kernel draws the consoles itself, so the VT_RESIZE request
-of ioctl_vt(2), sent on the console that is standard input, resizes them
-and tells their programs. Root is needed.
+The kernel draws the consoles in the upper left part of the screen, with the font that
+they have. They cannot be larger than the screen has room for, so a larger size is
+refused with "Invalid argument". setfont(8) with a smaller font makes room for more
+rows and columns.
 .PP
-Elsewhere VT_RESIZE changes only the kernel's idea of the size, and the
-video card has to be programmed to match from a videomode file named
-\fIcols\fRx\fIrows\fR, written earlier by restoretextmode(8).
-Given a size, resizecons looks for that file in the current directory, as
-kbd's resizecons does, and reports "cannot find videomode file" when it is
-missing; with \-lines the size is the columns the console has and
-\fIrows\fR. It does not program video cards, so when the file is there it
-reports that it cannot and leaves the consoles unchanged.
+The size lasts until something else changes it, such as another font. With a
+desktop, the consoles are those that Ctrl+Alt+F3 and the like show, and the windows
+of terminal programs stay as they are.
 .SH OPTIONS
 .TP
+.BI \-lines " ROWS"
+Keep the columns, and change only the rows.
+.I ROWS
+is 25, 28, 30, 34, 36, 40, 44, 50, or 60.
+.TP
 .BR \-h ", " \-\-help
-Show usage.
+Show the options.
 .TP
 .BR \-V ", " \-\-version
-Show the release.
-.SH EXIT STATUS
-0 when the consoles were resized, and 1 otherwise, including for a command
-line resizecons cannot read, which it reports with its usage.
+Show the version.
+.SH "EXIT STATUS"
+0 if the consoles have the new size. Otherwise, 1.
+.SH EXAMPLES
+Give the consoles the size that most programs expect.
+.EX
+resizecons 80x25
+.EE
+.PP
+See what size the first one has.
+.EX
+stty -F /dev/tty1 size
+.EE
+.PP
+Have 50 rows, with the columns as they are.
+.EX
+resizecons -lines 50
+.EE
+.SH LIMITS
+.IP \(bu 2
+In the text mode of a PC's video card, which Linux uses on an old PC, or on one that
+was started with the nomodeset setting, the card has to change too, and resizecons does
+not program video cards. It looks in the current folder for a file named
+.IR COLS x ROWS ,
+which restoretextmode(8) wrote there, as the original does. With or without it, resizecons
+leaves the consoles as they are, and exits 1.
+.IP \(bu 2
+macOS and FreeBSD have no consoles of this kind, so resizecons does nothing there.
 .SH NOTES
-kbd's resizecons names itself twice in its messages, as in
-"resizecons: resizecons: invalid columns number 0"; resizecons here keeps
-those words. kbd 2.7.1's \-lines reported an invalid column count of 0
-whenever it was observed, which resizecons matches only when it finds no
-console.
-.SH SEE ALSO
-.BR setfont (8), " " stty (1)
+The original, from kbd, is only for the text mode of a PC. On other screens it asks for
+the same file, and does not change the size.
+.PP
+Each number ends at the first character that is no digit, and is 0 if there is none, so 80x
+is an error about the rows. The messages name resizecons twice, as the original's do.
+.SH "SEE ALSO"
+.BR setfont (8),
+.BR fbset (1),
+.BR stty (1)

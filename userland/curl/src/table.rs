@@ -80,6 +80,21 @@ pub(crate) const LACKING: [&str; 6] = [
     "ssl-sessions",
 ];
 
+/// Options whose value the original hides in the list of processes.
+pub(crate) const SECRET: [&str; 11] = [
+    "cert",
+    "oauth2-bearer",
+    "pass",
+    "proxy-cert",
+    "proxy-pass",
+    "proxy-tlspassword",
+    "proxy-tlsuser",
+    "proxy-user",
+    "tlspassword",
+    "tlsuser",
+    "user",
+];
+
 /// The rule for a long name.
 pub(crate) fn long(name: &str) -> Option<&'static Rule> {
     let alias = ALIASES.iter().find(|(other, _)| *other == name);
@@ -393,7 +408,7 @@ fn names_and_letters_are_unique() {
             assert!(one.short != two.short || one.short == 0, "{}", one.name);
         }
     }
-    for name in GONE.iter().chain(&LACKING) {
+    for name in GONE.iter().chain(&LACKING).chain(&SECRET) {
         assert!(long(name).is_some(), "{name}");
     }
 }

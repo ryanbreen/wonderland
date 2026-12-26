@@ -4,7 +4,7 @@
 
 Display bytes as numbers or characters.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 31 of its [36 test cases](../../userland/od/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 35 of its [36 test cases](../../userland/od/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

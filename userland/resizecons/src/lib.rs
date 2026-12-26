@@ -1,8 +1,8 @@
-//! resizecons(8): change the size of the consoles. The kernel learns the new
-//! rows and columns through VT_RESIZE, which on Breenix also lays the consoles
-//! out again and tells their programs (SIGWINCH), so nothing else is needed
-//! there. Elsewhere VT_RESIZE changes only the kernel's idea of the size: the
-//! reference first programs the video card from a videomode file COLSxROWS that
+//! resizecons(8): change the size of the consoles. Where the kernel draws the
+//! consoles on a frame buffer, VT_RESIZE lays them out again and tells their
+//! programs (SIGWINCH), so nothing else is needed. That is Breenix, and Linux on
+//! nearly every machine of today. In the text mode of an old PC, the reference
+//! first programs the video card from a videomode file COLSxROWS that
 //! restoretextmode(8) wrote. Wonderland does not program video cards, so there
 //! it looks for the file as the reference does and then leaves the console as
 //! it is.
@@ -14,7 +14,7 @@
 use bu_sys::console;
 use std::{
     ffi::{OsStr, OsString},
-    fs::File,
+    fs::{self, File},
     io::{self, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
     path::Path,
@@ -164,8 +164,7 @@ pub fn resize<C: Consoles>(
     }
     if !redraws {
         return failed(
-            "resizecons: cannot program the video card on this system; the consoles are unchanged"
-                .into(),
+            "resizecons: cannot program the video card; the consoles are unchanged".into(),
         );
     }
     let consoles = match (opened, open) {
@@ -185,6 +184,20 @@ pub fn resize<C: Consoles>(
             bu_diag::file_error(&e)
         )),
     }
+}
+
+/// Whether the kernel draws the consoles on a frame buffer. Linux says so in
+/// sysfs, which its page about console drivers describes: the driver whose
+/// `bind` is 1 is in use, and `name` says what it is.
+fn on_a_frame_buffer() -> bool {
+    if cfg!(target_os = "breenix") {
+        return true;
+    }
+    let drivers = fs::read_dir("/sys/class/vtconsole").into_iter().flatten();
+    drivers.flatten().any(|driver| {
+        let read = |file| fs::read_to_string(driver.path().join(file)).unwrap_or_default();
+        read("bind").trim() == "1" && read("name").contains("frame buffer")
+    })
 }
 
 fn printed(result: io::Result<()>) -> ExitCode {
@@ -220,9 +233,9 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let (status, message) = resize(
         columns,
         rows,
-        console::RESIZE_REDRAWS,
+        on_a_frame_buffer(),
         |mode| Path::new(OsStr::new(mode)).exists(),
-        || bu_keyboard::keyboard_stdin().map(|console| console.0),
+        || bu_keyboard::keyboard(None).map(|console| console.0),
     );
     let _ = io::stderr().write_all(message.as_bytes());
     ExitCode::from(status)

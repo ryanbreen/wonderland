@@ -4,7 +4,7 @@
 
 Read the end of a file and follow new data.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 37 of its [40 test cases](../../userland/tail/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [40 test cases](../../userland/tail/suite).
 
 ## Examples
 

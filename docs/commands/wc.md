@@ -4,7 +4,7 @@
 
 Count lines, words, characters and bytes.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 22 of its [23 test cases](../../userland/wc/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [23 test cases](../../userland/wc/suite).
 
 ## Examples
 
