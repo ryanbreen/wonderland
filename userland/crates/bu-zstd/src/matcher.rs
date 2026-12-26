@@ -604,16 +604,7 @@ impl<const ROW: usize> RowsOf<'_, ROW> {
     /// A bit for each place in a row whose tag has these bits, the newest lowest.
     #[inline(always)]
     fn same(&self, row: usize, tag: u8, bits: u8) -> u64 {
-        const LOW: u64 = 0x0101_0101_0101_0101;
-        let some = LOW * u64::from(bits);
-        let mut mask = 0u64;
-        for (i, eight) in self.tags[row].chunks_exact(8).enumerate() {
-            let x = (u64::from_le_bytes(eight.try_into().unwrap()) ^ (LOW * u64::from(tag))) & some;
-            // The top bit of each byte is clear only if the byte is zero.
-            let y = (x & (0x7f * LOW)).wrapping_add(0x7f * LOW) | x | (0x7f * LOW);
-            let bits = (!y >> 7).wrapping_mul(0x0102_0408_1020_4080) >> 56;
-            mask |= bits << (8 * i);
-        }
+        let mask = bu_sys::alike(&self.tags[row], tag, bits);
         let head = u32::from(self.heads[row]);
         match ROW {
             16 => u64::from((mask as u16).rotate_right(head)),
@@ -1290,26 +1281,29 @@ impl Matcher {
                 }
             }
             Search::Rows(rows) => {
+                type Args<'a> = (
+                    usize,
+                    &'a mut Rows,
+                    &'a mut [u32; 3],
+                    Part<'a>,
+                    usize,
+                    &'a mut Sequences,
+                );
                 #[inline(always)]
-                fn run<const ROW: usize>(
-                    depth: usize,
-                    rows: &mut Rows,
-                    recent: &mut [u32; 3],
-                    part: Part,
-                    anchor: usize,
-                    out: &mut Sequences,
-                ) -> usize {
+                fn run<const ROW: usize>((depth, rows, recent, part, anchor, out): Args) -> usize {
                     let mut open = rows.open::<ROW>();
                     let anchor = lazy(&mut open, depth, recent, part, anchor, out);
                     std::hint::black_box(open.seen);
                     rows.next = open.next;
                     anchor
                 }
-                bu_sys::newer(|| match rows.row {
-                    4 => run::<16>(depth, rows, recent, part, anchor, out),
-                    5 => run::<32>(depth, rows, recent, part, anchor, out),
-                    _ => run::<64>(depth, rows, recent, part, anchor, out),
-                })
+                let row = rows.row;
+                let args = (depth, rows, recent, part, anchor, out);
+                match row {
+                    4 => bu_sys::newer_of(args, run::<16>),
+                    5 => bu_sys::newer_of(args, run::<32>),
+                    _ => bu_sys::newer_of(args, run::<64>),
+                }
             }
             Search::Chains(chains) => lazy(chains, depth, recent, part, anchor, out),
             Search::Optimal(o) => o.block(recent, part, anchor, distant, out),
