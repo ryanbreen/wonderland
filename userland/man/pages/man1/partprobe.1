@@ -6,7 +6,7 @@ partprobe \- refresh partition information
 .SH DESCRIPTION
 Tell the kernel to refresh partition tables. Image files are read only.
 The summary reads classic MBR or GPT tables with 512-byte sectors.
-The reader accepts an MBR with logical partitions, or 128 GPT entries. The
+The reader accepts an MBR with logical partitions, or a GPT with up to 131072 entries. The
 summary puts the numbers of the logical partitions in angle brackets after the
 extended one that holds them. A table whose partitions overlap is refused.
 Without operands, enumerate devices from /proc/partitions, limited to
@@ -15,11 +15,16 @@ disk is in use, the others are refreshed one by one, and the one in use can only
 get another size. If the kernel keeps one that has changed otherwise, partprobe
 names it and ends with status 1. A disk with sectors of another size than 512 bytes has no
 summary, and while it is in use it is refused and stays as it was. When it is not, the kernel
-reads its table.
+reads its table. So is one with another kind of table, such as a BSD disk label, while it is
+in use. A disk that ends before its GPT does is refused, and the kernel keeps what it
+has.
 .SH OPTIONS
 .TP
 .B \-s, \-\-summary
-Print the table type and partition numbers
+Print the table type and partition numbers. A disk without a table shows as msdos without
+partitions, and one with a file system in its place as loop with the partition 1. For a table
+of the kind bsd, mac, amiga, sun, dvh, atari, or pc98 there is an error that names the kind and
+status 1, where the reference lists the partitions
 .TP
 .B \-d, \-\-dry\-run
 Leave the kernel table unchanged

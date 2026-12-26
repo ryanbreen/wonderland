@@ -78,6 +78,8 @@ pub struct Status {
     /// stat(2).
     pub device: u64,
     pub inode: u64,
+    /// The number of the backing file, if that is a device.
+    pub rdevice: u64,
     pub offset: u64,
     pub size_limit: u64,
     pub flags: u32,
@@ -95,6 +97,7 @@ pub fn status(device: &File) -> io::Result<Status> {
     Ok(Status {
         device: record.device,
         inode: record.inode,
+        rdevice: record.rdevice,
         offset: record.offset,
         size_limit: record.size_limit,
         flags: record.flags,

@@ -4,7 +4,7 @@
 
 Identify file systems on block devices and in image files.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [34 test cases](../../userland/blkid/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [40 test cases](../../userland/blkid/suite).
 
 > [!NOTE]
 > **What's missing:** Some file systems, such as ZFS, UDF, HFS+, and APFS, which it does not recognize. [Limits](#limits) has more.
@@ -56,7 +56,7 @@ Print the type, label, UUID, and other tags of the file system, swap area, or pa
   Accepted, and without effect: there is no cache
 
 - **`-p`**, **`--probe`**\
-  Show every detail of each DEVICE. The first one without a result ends the command. `-t`, `-l`, and `-o` list are for the other mode.
+  Show every detail of each DEVICE. The first one without a result ends the command. `-t`, `-l`, and `-o` list are for the other mode. A disk that is there but cannot be read ends this with status 2, as it does with `-i`
 
 - **`-D`**, **`--no-part-details`**\
   With `-p`, leave out the partition's table entry
@@ -79,10 +79,6 @@ Print the type, label, UUID, and other tags of the file system, swap area, or pa
 - **`-V`**, **`--version`**\
   Show the version
 
-## Limits
-
-These are identified: vfat, exfat, ntfs, ext2, ext3, ext4, their journal devices (jbd), xfs, btrfs, f2fs, erofs, squashfs, squashfs3, iso9660, minix, breenfs, swap areas, `crypto_LUKS`, `DM_verity_hash`, `linux_raid_member`, `LVM2_member`, and GPT and DOS partition tables. Other types are not, among them udf, jfs, reiserfs, nilfs2, bcache, `zfs_member`, hfsplus, apfs, BitLocker, the arrays of RAID controllers in firmware, and squashfs, minix, or swap areas in big-endian byte order. A disc with both ISO 9660 and UDF is shown as iso9660. Of the checksums of btrfs only CRC-32C is verified. `-H` (`--hint`) is missing. Every run reads the devices, because results are never cached. On macOS and FreeBSD only image files are read. A disk device, and a list of all devices, are refused.
-
 ## What counts as a result
 
 A header whose checksum is wrong does not count, and neither do two that contradict each other, such as those of two file systems on one device. The data in an encrypted volume, or in a member of an array or of a volume group, can look like anything, so only the container is shown. [wipefs(1)](wipefs.md) lists every signature, those of damaged headers included.
@@ -90,6 +86,14 @@ A header whose checksum is wrong does not count, and neither do two that contrad
 ## Exit status
 
 0 when something was found, 2 when nothing was or when `-p` ended early, 4 for a usage error of low-level probing, and 1 for other errors.
+
+## Limits
+
+These are identified: vfat, exfat, ntfs, ext2, ext3, ext4, their journal devices (jbd), xfs, btrfs, f2fs, erofs, squashfs, squashfs3, iso9660, minix, breenfs, swap areas, `crypto_LUKS`, `DM_verity_hash`, `linux_raid_member`, `LVM2_member`, and GPT and DOS partition tables. Other types are not, among them udf, jfs, reiserfs, nilfs2, bcache, `zfs_member`, hfsplus, apfs, BitLocker, the arrays of RAID controllers in firmware, and squashfs, minix, or swap areas in big-endian byte order. A disc with both ISO 9660 and UDF is shown as iso9660. Of the checksums of btrfs only CRC-32C is verified.
+
+A label is whatever somebody wrote on the disk, so three formats of `-o` are stricter than those of the reference. export also puts a backslash before each of ; & | ( and ), which the reference leaves as they are, so a line is one word to a shell. In udev, characters that a shell acts on, controls, and malformed bytes are an underscore in `ID_FS_LABEL` and the like, the `_ENC` form has the exact text, and in every other value they are \\x and two digits. The reference prints the SUBSYSTEM of a `crypto_LUKS` header as it is, so a newline in one adds a property of its own. list shows controls and malformed bytes as \\x and two digits.
+
+`-H` (`--hint`) is missing. Every run reads the devices, because results are never cached. On macOS and FreeBSD only image files are read. A disk device, and a list of all devices, are refused.
 
 ## Related
 

@@ -71,6 +71,8 @@
       "tree": [
         "disk"
       ]
-    }
+    },
+    {"id": "color-equals", "argv": ["-L=never", "missing"], "source": "gnu"},
+    {"id": "color-unknown", "argv": ["-L=pink", "missing"], "source": "gnu"}
   ]
 }

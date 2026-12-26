@@ -10,7 +10,7 @@ use bu_sys::{
     terminal::{cc, iflag, lflag, TCSANOW},
 };
 use sfdisk::{
-    change,
+    change, paint,
     wipe::{Found, Manner},
     View,
 };
@@ -18,7 +18,10 @@ use std::{
     ffi::OsStr,
     fs::File,
     io::{self, Error, IsTerminal, Read, Result, Write},
-    os::{fd::AsFd, unix::ffi::OsStrExt},
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, fs::FileTypeExt},
+    },
 };
 
 struct Console(Option<bu_sys::Termios>);
@@ -128,6 +131,8 @@ pub struct Editor<'a, W: Write> {
     label: Option<bool>,
     /// What else the disk and its new partitions hold.
     found: Found,
+    /// The disk was in use when it was opened. The kernel does not read its table again.
+    busy: bool,
 }
 
 const MAIN: &str = "
@@ -349,6 +354,7 @@ impl<'a, W: Write> Editor<'a, W> {
             view,
             label,
             found,
+            busy: false,
         })
     }
 
@@ -372,7 +378,7 @@ impl<'a, W: Write> Editor<'a, W> {
     fn warn(&mut self, text: &str) -> Result<()> {
         self.out.flush()?;
         self.asked += 1;
-        writeln!(bu_sys::messages(), "{text}")
+        paint::warn(text)
     }
     fn refuse<T>(&mut self, text: &str) -> Step<T> {
         self.warn(text)?;
@@ -977,8 +983,14 @@ impl<'a, W: Write> Editor<'a, W> {
         self.found.remove(&self.table)?;
         self.table.save(self.file)?;
         self.say("The partition table has been altered.")?;
-        let result = bu_probe::reread(self.file)?;
-        if matches!(&result, Some(Err(e)) if e.kind() == io::ErrorKind::ResourceBusy) {
+        let result = match self.busy {
+            true => None,
+            false => bu_probe::reread(self.file)?,
+        };
+        let refused = |e: &Error| e.kind() == io::ErrorKind::ResourceBusy;
+        // The kernel has no partitions of an image file, but of a loop device over it.
+        let device = self.file.metadata()?.file_type().is_block_device();
+        if self.busy && device || matches!(&result, Some(Err(e)) if refused(e)) {
             // With a partition in use, only the others can change, but for its size.
             let refused = self.table.inform(self.file)?;
             for (how, n, e) in &refused {
@@ -988,7 +1000,7 @@ impl<'a, W: Write> Editor<'a, W> {
                     Change::Resize => format!("resize partition {n} in"),
                 };
                 self.out.flush()?;
-                writeln!(bu_sys::messages(), "Failed to {how} system: {}", bu_diag::file_error(e))?;
+                paint::warn(&format!("Failed to {how} system: {}", bu_diag::file_error(e)))?;
             }
             if !refused.is_empty() {
                 writeln!(self.out, "\nThe kernel still uses the old partitions. The new table will be used at the next reboot. ")?;
@@ -1024,8 +1036,11 @@ impl<'a, W: Write> Editor<'a, W> {
     }
 
     pub fn run(mut self) -> Result<u8> {
-        self.asked = self.found.warn(self.out, None, false)?;
+        self.asked = self.table.notes.len() + self.found.warn(self.out, None, false)?;
         if self.label.is_none() {
+            if self.asked > 0 {
+                writeln!(self.out)?
+            }
             writeln!(
                 self.out,
                 "Device does not contain a recognized partition table."
@@ -1059,7 +1074,13 @@ impl<'a, W: Write> Editor<'a, W> {
                     writeln!(self.out)?;
                     return Ok(0);
                 }
-                "w" if !expert => return self.write(),
+                "w" if !expert => match self.write() {
+                    // At a terminal, the changes can be made good.
+                    Err(e) if e.kind() == io::ErrorKind::Other && self.tty.0.is_some() => {
+                        Err(Stop::Failed(e))
+                    }
+                    done => return done,
+                },
                 "x" if !expert => {
                     expert = true;
                     self.asked = 0;
@@ -1098,9 +1119,12 @@ pub fn edit(
     table: Option<Table>,
     view: View<'_>,
     manner: Manner,
+    busy: bool,
     out: &mut impl Write,
 ) -> Result<u8> {
-    Editor::new(out, path.as_bytes(), file, table, view, manner)?.run()
+    let mut editor = Editor::new(out, path.as_bytes(), file, table, view, manner)?;
+    editor.busy = busy;
+    editor.run()
 }
 
 #[test]

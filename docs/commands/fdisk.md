@@ -4,10 +4,10 @@
 
 Show or edit the partition table of a disk.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [26 test cases](../../userland/fdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [29 test cases](../../userland/fdisk/suite).
 
 > [!NOTE]
-> **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. `sfdisk` does not move a partition's data with it. [Limits](#limits) has more.
+> **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. [Limits](#limits) has more.
 
 ## Examples
 
@@ -47,11 +47,14 @@ A disk may hold a file system or something else of its own beside its table, and
 - **`-c`**, **`--compatibility[=nondos]`**\
   Accepted; the DOS mode is refused
 
-- **`-L`**, **`--color[=auto|never]`**\
-  Accepted; nothing is shown in color, and always is refused
+- **`-L`**, **`--color[=always|auto|never]`**\
+  Show headings in bold and warnings in red: always, never, or with auto, the default, when standard output is a terminal, `NO_COLOR` is not set, and TERM is not dumb
 
 - **`-l`**, **`--list`**\
   Show the partitions of each DISK, or of every disk
+
+- **`--lock[=yes|no|nonblock]`**\
+  Take an exclusive flock(2) on DISK while it is edited, so that udev and others that take it wait. yes, the default, also written as 1, waits for whoever has it; nonblock ends then with status 1; and no is also written as 0. Without `--lock`, the variable `LOCK_BLOCK_DEVICE` can hold the mode. `--list` and `--getsz` take no lock
 
 - **`-o`**, **`--output LIST`**\
   Show these columns, separated by commas; +LIST adds to the usual ones
@@ -130,7 +133,7 @@ The expert menu has i for the disk identifier, f to number the partitions in dis
 
 ## Limits
 
-Disks must have sectors of 512 bytes. A DOS table has four primary partitions, of which one may be extended, with at most 60 logical ones in it. Each of these needs a free sector before it for its boot record. An extended partition can't move, lose its type, or end before its last logical partition, and there is no second one: the reference allows all of this, and loses the logical partitions. When a boot record is damaged, the commands a, d, e, n, t, and w, and f and i of the expert menu, are refused, and the disk stays as it was. The commands g, o, and I replace the whole table, and w then writes the new one. A GPT has 128 entries. When one of its copies is damaged, the other one is used, and w writes both. When its protective DOS table is damaged so that it looks like another one, the same commands are refused as for a damaged boot record, where the reference makes the changes. SGI, Sun, and BSD labels, hybrid tables, the editing of positions in cylinders, and the discarding of sectors are not supported, and neither are `--noauto-pt`, `--lock`, `--cylinders`, `--heads`, and `--sectors`.
+Disks must have sectors of 512 bytes. A DOS table has four primary partitions, of which one may be extended, with at most 60 logical ones in it. Each of these needs a free sector before it for its boot record. An extended partition can't move, lose its type, or end before its last logical partition, and there is no second one: the reference allows all of this, and loses the logical partitions. When a boot record is damaged, the commands a, d, e, n, t, and w, and f and i of the expert menu, are refused, and the disk stays as it was. The commands g, o, and I replace the whole table, and w then writes the new one. A new GPT has 128 entries; one that is there can have up to 131072, and their number stays. When one of its copies is damaged, the other one is used, and w writes both. When its protective DOS table is damaged so that it looks like another one, the same commands are refused as for a damaged boot record, where the reference makes the changes. The same is so for a disk that ends before its GPT does, such as a copy that was cut short. When a partition reaches past the end of the disk, w is refused until it is deleted or made smaller; the reference writes such a table. SGI, Sun, and BSD labels, hybrid tables, the editing of positions in cylinders, and the discarding of sectors are not supported, and neither are `--noauto-pt`, `--cylinders`, `--heads`, and `--sectors`.
 
 A type that is not known leaves the partition as it was, where the reference may set type 0, which stands for no partition. A UUID that another partition has is refused. A control character in the name of a partition shows as \\x and two hexadecimal digits for each byte, also in i, where the reference prints it as it is. An old partition table inside a new partition is not named and stays, as in the reference. `--list` without a DISK leaves out RAM disks. The free areas that F shows inside an extended partition end before the boot record of the next logical partition, where the reference counts it, and one more sector, as free. The check of v also reports a primary partition that overlaps an extended one without logical partitions, which the reference passes. A line of input may have 4096 bytes.
 

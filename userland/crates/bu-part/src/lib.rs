@@ -1,11 +1,12 @@
 //! UEFI 2.10 chapter 5. Classic four-slot MBR and mirrored GPT with
-//! 128 entries. Sectors are 512 bytes.
+//! as many entries as its header says. Sectors are 512 bytes.
 //! The logical partitions of an MBR follow the four primary ones, each with a
 //! boot record of its own.
 #![forbid(unsafe_code)]
 mod dos;
 pub use dos::ANOTHER;
 mod gpt;
+pub use gpt::CROWDED;
 pub mod list;
 pub mod types;
 pub mod units;
@@ -89,6 +90,8 @@ impl Partition {
     }
 }
 pub struct Table {
+    /// What `grain` tells.
+    grain: usize,
     pub sectors: usize,
     pub gpt: bool,
     pub id: String,
@@ -113,8 +116,8 @@ pub struct Table {
     odd: bool,
     /// The second copy of a GPT is not at the end of the disk, which has grown.
     pub displaced: bool,
-    /// The disk has a GPT that its MBR hides.
-    hidden: bool,
+    /// Why this DOS table, which stands in front of a GPT, cannot be changed.
+    hidden: Option<&'static str>,
 }
 impl Table {
     pub fn new(sectors: usize, gpt: bool) -> Result<Self> {
@@ -133,6 +136,7 @@ impl Table {
         }
         Ok(Self {
             sectors,
+            grain: if sectors > 8192 { 2048 } else { 1 },
             gpt,
             id: String::new(),
             first: if gpt {
@@ -153,17 +157,13 @@ impl Table {
             loaded: false,
             odd: false,
             displaced: false,
-            hidden: false,
+            hidden: None,
         })
     }
     /// What partitions are aligned to, in sectors: 1 MiB, but one sector on a
     /// disk of at most 4 MiB.
     pub fn grain(&self) -> usize {
-        if self.sectors > 8192 {
-            2048
-        } else {
-            1
-        }
+        self.grain
     }
     /// Take a disk identifier: a GUID, or 32 bits in hexadecimal after 0x and
     /// in decimal otherwise.
@@ -193,13 +193,19 @@ impl Table {
             .enumerate()
             .filter_map(|(i, p)| p.as_ref().map(|p| (i + 1, p)))
     }
+    /// Refuse a protective table whose GPT cannot be read: its own entry is no partition.
+    pub fn readable(&self) -> Result<()> {
+        let protective = self.parts().any(|(_, p)| p.kind == "ee");
+        match self.hidden.filter(|_| protective) {
+            Some(why) => Err(Error::other(why)),
+            None => Ok(()),
+        }
+    }
     /// Refuse to change a table whose logical partitions could not all be read,
     /// or one that stands in the way of a GPT.
     pub fn changeable(&self) -> Result<()> {
-        if self.hidden {
-            return Err(Error::other(
-                "the disk has a GPT that its MBR does not show; the MBR can only be replaced by a new table, not changed",
-            ));
+        if let Some(why) = self.hidden {
+            return Err(Error::other(why));
         }
         if !self.odd {
             return Ok(());
@@ -210,26 +216,43 @@ impl Table {
     }
     /// Delete every partition.
     pub fn clear(&mut self) {
-        self.slots = vec![None; if self.gpt { 128 } else { 4 }];
+        self.slots = vec![None; if self.gpt { self.slots.len() } else { 4 }];
         self.records.clear();
         self.odd = false;
+    }
+    /// The first sector that the table leaves free.
+    pub fn low(&self) -> usize {
+        if self.gpt {
+            2 + gpt::width(self.slots.len())
+        } else {
+            1
+        }
+    }
+    /// The last one.
+    pub fn high(&self) -> usize {
+        if self.gpt {
+            self.sectors.saturating_sub(self.low())
+        } else {
+            self.sectors - 1
+        }
     }
     /// What `save` requires of a table.
     pub fn validate(&self) -> Result<()> {
         self.changeable()?;
-        if self.first < if self.gpt { 34 } else { 1 }
-            || self.last > self.sectors - if self.gpt { 34 } else { 1 }
-            || self.last < self.first
-        {
+        if self.first < self.low() || self.last > self.high() || self.last < self.first {
             return Err(invalid());
         }
+        let wrong = |i: usize, what: &str| Err(Error::other(format!("partition {i} {what}")));
+        let clash = || Err(Error::other("overlapping partitions or duplicate UUID"));
         for (i, p) in self.parts() {
-            if p.size == 0
-                || p.start < self.first
-                || p.start > self.last
-                || p.size > self.last - p.start + 1
-            {
-                return Err(invalid());
+            if p.size == 0 {
+                return wrong(i, "has no sectors");
+            }
+            if p.start < self.first {
+                return wrong(i, "starts before the first sector that the table can use");
+            }
+            if p.start > self.last || p.size > self.last - p.start + 1 {
+                return wrong(i, "ends after the last sector that the table can use");
             }
             if self.gpt {
                 if p.name.encode_utf16().count() > 36
@@ -244,16 +267,26 @@ impl Table {
             {
                 return Err(invalid());
             }
+            if self.gpt {
+                continue;
+            }
             for (j, q) in self.parts().take_while(|(j, _)| *j < i) {
                 // A logical partition lies in the extended one.
-                let inside = !self.gpt && i > 4 && j <= 4 && q.extended();
-                if (!self.gpt && p.extended() && q.extended())
-                    || (self.gpt && p.uuid == q.uuid)
+                let inside = i > 4 && j <= 4 && q.extended();
+                if p.extended() && q.extended()
                     || (!inside && q.start < p.start + p.size && p.start < q.start + q.size)
                 {
-                    return Err(Error::other("overlapping partitions or duplicate UUID"));
+                    return clash();
                 }
             }
+        }
+        // A GPT can have so many that comparing each with each takes half a minute.
+        let (mut places, mut ids): (Vec<_>, Vec<_>) =
+            self.parts().filter(|_| self.gpt).map(|(_, p)| ((p.start, p.size), p.uuid.0)).unzip();
+        places.sort_unstable();
+        ids.sort_unstable();
+        if places.windows(2).any(|w| w[0].0 + w[0].1 > w[1].0) || ids.windows(2).any(|w| w[0] == w[1]) {
+            return clash();
         }
         dos::validate(self)
     }
@@ -271,7 +304,8 @@ impl Table {
         if m[510..] != [85, 170] {
             return Ok(None);
         }
-        if protective && gpt::is_there(f, &h, sectors)? {
+        let cut = protective && gpt::is_cut(f, sectors)?;
+        if protective && !cut && gpt::is_there(f, &h, sectors)? {
             return gpt::load(f, &m, sectors).map(Some);
         }
         let mut t = Self::empty(sectors, false)?;
@@ -279,11 +313,12 @@ impl Table {
         dos::load(f, &m, &mut t)?;
         // The protective entry with a damaged type, or without its entry. A DOS
         // table that took the place of a GPT has partitions elsewhere.
-        t.hidden = t.parts().all(|(_, p)| p.start == 1)
-            && (intact(f, 1)? || intact(f, sectors - 1)?);
-        if t.hidden {
-            let note = "The disk has a GPT that its MBR does not show.";
-            t.notes.push(note.into());
+        if cut {
+            t.hidden = Some("the disk ends before its GPT does; make it as long as it was, or replace the table");
+            t.notes.push("The disk ends before its GPT does.".into());
+        } else if t.parts().all(|(_, p)| p.start == 1) && (intact(f, 1)? || intact(f, sectors - 1)?) {
+            t.hidden = Some("the disk has a GPT that its MBR does not show; the MBR can only be replaced by a new table, not changed");
+            t.notes.push("The disk has a GPT that its MBR does not show.".into());
         }
         Ok(Some(t))
     }
@@ -294,7 +329,9 @@ impl Table {
     /// Whether `save` can write this table here, before anything is changed.
     pub fn check(&self, f: &mut File) -> Result<()> {
         self.validate()?;
-        if bu_probe::size(f)? / 512 != self.sectors as u64 {
+        // Only a GPT can end before the disk does, with its second copy.
+        let sectors = bu_probe::size(f)? as usize / 512;
+        if self.sectors != sectors && !(self.displaced && self.sectors < sectors) {
             return Err(invalid());
         }
         if bu_probe::sector(f)? != 512 {
@@ -326,8 +363,10 @@ impl Table {
             let id = Uuid::parse(self.id.as_bytes()).ok_or_else(invalid)?;
             m[447..454].copy_from_slice(&[0, 2, 0, 238, 255, 255, 255]);
             put32(&mut m, 454, 1);
-            put32(&mut m, 458, (n - 1).min(u32::MAX as usize));
-            let mut a = vec![0; 16384];
+            let disk = bu_probe::size(f)? as usize / 512;
+            put32(&mut m, 458, (disk - 1).min(u32::MAX as usize));
+            let (count, width) = (self.slots.len(), gpt::width(self.slots.len()));
+            let mut a = vec![0; width * 512];
             for (i, p) in self.parts() {
                 let e = &mut a[(i - 1) * 128..i * 128];
                 e[..16].copy_from_slice(
@@ -341,7 +380,7 @@ impl Table {
                     b.copy_from_slice(&v.to_le_bytes())
                 }
             }
-            for (here, other, pos) in [(n - 1, 1, n - 33), (1, n - 1, 2)] {
+            for (here, other, pos) in [(n - 1, 1, n - 1 - width), (1, n - 1, 2)] {
                 let mut h = [0; 512];
                 h[..8].copy_from_slice(b"EFI PART");
                 put32(&mut h, 8, 65536);
@@ -352,9 +391,9 @@ impl Table {
                 set(&mut h, 48, self.last);
                 h[56..72].copy_from_slice(&guid(&id.0).0);
                 set(&mut h, 72, pos);
-                put32(&mut h, 80, 128);
+                put32(&mut h, 80, count);
                 put32(&mut h, 84, 128);
-                put32(&mut h, 88, crc32(0, &a) as usize);
+                put32(&mut h, 88, crc32(0, &a[..count * 128]) as usize);
                 let check = crc32(0, &h[..92]);
                 put32(&mut h, 16, check as usize);
                 write(f, pos * 512, &a)?;

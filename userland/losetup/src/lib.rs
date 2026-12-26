@@ -327,10 +327,13 @@ impl Work<'_> {
         if !find || device.part() != part {
             return fail(format!("{file}: overlapping loop device exists"));
         }
-        if o.has("read-only") && !device.flag("ro", loopdev::READ_ONLY) {
-            return fail(format!("{file}: {} shows this data, but is not read-only", device.path.display()));
+        match (o.has("read-only"), device.flag("ro", loopdev::READ_ONLY)) {
+            (true, false) => {
+                fail(format!("{file}: {} shows this data, but is not read-only", device.path.display()))
+            }
+            (false, true) => fail(format!("{file}: overlapping read-only loop device exists")),
+            _ => Ok(Some(device.path)),
         }
-        Ok(Some(device.path))
     }
 
     fn set_up(&mut self, o: &Options<'_>, device: Option<PathBuf>, file: &OsStr) -> Result<(), Failure> {

@@ -228,7 +228,8 @@ fn encode(out: &mut impl Write, bytes: &[u8], export: bool) -> io::Result<()> {
         } else {
             b
         };
-        if matches!(b, b'"' | b'\\') || export && b" \\\"'$\x60<>".contains(&b) {
+        // The reference leaves ; & | ( and ) to the shell that reads an export.
+        if matches!(b, b'"' | b'\\') || export && b" '$\x60<>;&|()".contains(&b) {
             out.write_all(b"\\")?
         }
         if b < 32 || b == 127 {
@@ -241,7 +242,8 @@ fn encode(out: &mut impl Write, bytes: &[u8], export: bool) -> io::Result<()> {
 }
 
 /// A tag as udev(7) properties name it. Labels, UUIDs, and names come twice:
-/// with white space replaced, and with every unsafe byte as `\xNN`.
+/// with white space and what a shell acts on replaced, and with every unsafe byte
+/// as `\xNN`. The others have only that form, since a disk can say anything in some.
 fn udev(out: &mut impl Write, name: &str, value: &[u8]) -> io::Result<()> {
     let key = if let Some(rest) = name.strip_prefix("PT") {
         format!("ID_PART_TABLE_{rest}")
@@ -256,39 +258,43 @@ fn udev(out: &mut impl Write, name: &str, value: &[u8]) -> io::Result<()> {
         format!("ID_FS_{name}")
     };
     let twice = matches!(name, "LABEL" | "LABEL_FATBOOT" | "UUID" | "UUID_SUB");
-    if !twice && name != "PART_ENTRY_NAME" {
-        write!(out, "{key}=")?;
-        out.write_all(value)?;
-        return writeln!(out);
-    }
-    let text = std::str::from_utf8(value);
-    let safe =
-        |b: u8| b.is_ascii_alphanumeric() || b"#+-.:=@_".contains(&b) || b >= 128 && text.is_ok();
     if twice {
         write!(out, "{key}=")?;
         let mut space = false;
-        for &b in value.trim_ascii() {
-            if b.is_ascii_whitespace() {
-                if !std::mem::replace(&mut space, true) {
-                    out.write_all(b"_")?
-                }
+        for (c, bytes) in units(value.trim_ascii()) {
+            let blank = c.is_some_and(|c| c.is_ascii_whitespace());
+            if blank && space {
                 continue;
             }
-            space = false;
-            out.write_all(&[if b < 32 || b == 127 { b'_' } else { b }])?
+            space = blank;
+            // The reference keeps those that a shell acts on.
+            let kept = c.is_some_and(|c| !blank && !c.is_control() && !"\"$&'();<>\\`|".contains(c));
+            out.write_all(if kept { bytes } else { b"_" })?
         }
         write!(out, "\n{key}_ENC=")?;
     } else {
         write!(out, "{key}=")?;
     }
-    for &b in value {
-        if safe(b) {
-            out.write_all(&[b])?
+    for (c, bytes) in units(value) {
+        if c.is_some_and(|c| match c.is_ascii() {
+            true => c.is_ascii_alphanumeric() || "#+-.:=@_".contains(c),
+            false => !c.is_control(),
+        }) {
+            out.write_all(bytes)?
         } else {
-            write!(out, "\\x{b:02x}")?
+            bytes.iter().try_for_each(|b| write!(out, "\\x{b:02x}"))?
         }
     }
     writeln!(out)
+}
+
+/// The characters of a text with their bytes, and each byte that is none.
+fn units(text: &[u8]) -> impl Iterator<Item = (Option<char>, &[u8])> {
+    text.utf8_chunks().flat_map(|chunk| {
+        let valid = chunk.valid();
+        let good = valid.char_indices().map(move |(i, c)| (Some(c), &valid.as_bytes()[i..i + c.len_utf8()]));
+        good.chain(chunk.invalid().chunks(1).map(|b| (None, b)))
+    })
 }
 
 fn json(out: &mut impl Write, fields: &Tags) -> io::Result<()> {
@@ -303,7 +309,7 @@ fn json(out: &mut impl Write, fields: &Tags) -> io::Result<()> {
         for c in String::from_utf8_lossy(value).chars() {
             match c {
                 '"' | '\\' => write!(out, "\\{c}")?,
-                c if c < ' ' => write!(out, "\\u{:04x}", c as u32)?,
+                c if c.is_control() => write!(out, "\\u{:04x}", c as u32)?,
                 c => write!(out, "{c}")?,
             }
         }
@@ -471,11 +477,21 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     };
     let (mut found, mut printed) = (false, false);
     for path in paths {
-        let Ok(file) = bu_probe::image(Path::new(path), false) else {
-            if fs::metadata(path).is_ok_and(|meta| meta.file_type().is_block_device()) {
-                bu_probe::need_devices()?;
+        let file = match bu_probe::image(Path::new(path), false) {
+            Ok(file) => file,
+            Err(e) => {
+                if fs::metadata(path).is_ok_and(|meta| meta.file_type().is_block_device()) {
+                    bu_probe::need_devices()?;
+                }
+                // What is not there, or is no disk, is passed over.
+                if low && !matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidInput) {
+                    out.flush()?;
+                    let e = bu_diag::file_error(&e);
+                    return complain(&[b"error: ", path.as_bytes(), b": ", e.to_string().as_bytes()])
+                        .map(|_| 2);
+                }
+                continue;
             }
-            continue;
         };
         if mode == b"list" && !printed {
             if low {
@@ -668,8 +684,8 @@ fn row(
         [
             path.as_bytes(),
             tag("TYPE"),
-            tag("LABEL"),
-            &place,
+            &bu_table::escape(tag("LABEL"), b""),
+            &bu_table::escape(&place, b""),
             tag("UUID"),
         ],
     )

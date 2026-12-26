@@ -20,7 +20,9 @@ counts, so a disk mounted over the target after the tables were read is
 passed over, and without mountinfo only the device node can match. An
 entry that names another device, such as a
 stale line left after a disk was replaced, is passed over in silence;
-util-linux's fstrim trims whatever is mounted at the target. A UUID=,
+util-linux's fstrim trims whatever is mounted at the target. A target that
+is there but cannot be opened, for want of rights for example, is reported and
+counts as a failure, where util-linux's fstrim says nothing and ends with 0. A UUID=,
 LABEL=, PARTUUID=, or PARTLABEL= entry counts only where its
 /dev/disk/by-* link resolves it.
 .SH OPTIONS
@@ -34,14 +36,18 @@ command line names when /etc/fstab leaves it out.
 .TP
 .B \-I, \-\-listed\-in FILES
 The first of these colon-separated tables that has entries, and only
-the filesystems it lists.
+the filesystems it lists. A filesystem that several entries name is trimmed
+once, by the first of them that can be: an entry that is read-only, not
+mounted, or of another type takes nothing from the others. The last
+filesystem goes first.
 .TP
 .B \-t, \-\-types LIST
 With \-a, \-A, or \-I, only these filesystem types; a leading no
 excludes them instead.
 .TP
 .B \-o, \-\-offset BYTES
-Start this far into the filesystem.
+Start this far into the filesystem. A number may be hexadecimal after 0x and
+end in K, M, G, KiB, KB, and so on.
 .TP
 .B \-l, \-\-length BYTES
 Search this many bytes for free blocks.

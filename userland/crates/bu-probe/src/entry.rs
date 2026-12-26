@@ -31,7 +31,7 @@ pub fn sysfs(root: &Path, major: u64, minor: u64) -> PathBuf {
     root.join(format!("sys/dev/block/{major}:{minor}"))
 }
 
-fn number(dir: &Path, name: &str) -> Option<u64> {
+pub(crate) fn number(dir: &Path, name: &str) -> Option<u64> {
     devices::number(&devices::read(&dir.join(name), 64).ok()?).ok()
 }
 

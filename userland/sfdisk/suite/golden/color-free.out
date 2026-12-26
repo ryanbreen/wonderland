@@ -1,0 +1,6 @@
+[1mUnpartitioned space disk: 18.5 KiB, 18944 bytes, 37 sectors
+[0mUnits: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+
+[1mStart[0m [1mEnd[0m [1mSectors[0m [1m Size[0m
+   58  94      37 18.5K

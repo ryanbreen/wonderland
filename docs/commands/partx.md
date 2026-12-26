@@ -4,12 +4,12 @@
 
 List a partition table, or tell the kernel about its partitions.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [45 test cases](../../userland/partx/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 45 of its [48 test cases](../../userland/partx/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **Bugs:** GPT is read only with 512-byte sectors. On a disk with 4096-byte logical sectors, or with `-S` 4096, listing, `-a`, and `-u` refuse a GPT table as "failed to read partition table" and change nothing. `-d` does not read the table, so it works on such a disk. DOS tables are read at any sector size.
+> See [Bugs](#bugs) for what is missing or different.
 
 ## Usage
 
@@ -20,13 +20,15 @@ partx [-a|-d|-l|-P|-r|-s|-u] [OPTION] ... PARTITION
 
 Read the MBR or GPT partition table on DISK and list it, or change the kernel's list of DISK's partitions to agree with it. partx never writes the disk. A PARTITION operand alone names its disk; given with DISK, it selects that partition, as `--nr` does. PARTITION must be a partition of DISK, judged by the names with links resolved and, where the kernel lists both devices in `/proc/partitions`, by the kernel's names for their device numbers. A node that is another disk's partition under a misleading name (a bind mount, say) is refused with "partition and disk name do not match", where util-linux's partx accepts it. With PARTITION, `-a`, `-d`, and `-u` act only once `/proc/partitions` lists both devices, and refuse when it cannot be read.
 
+A control character or a malformed byte in the name of a partition is shown as \\x and two digits, so that a name cannot steer the terminal.
+
 ## Options
 
 - **`-a`**, **`--add`**\
-  Add the table's partitions to the kernel's list.
+  Add the table's partitions to the kernel's list. For an image file, partx attaches a loop device first and adds them there; losetup `-j` names it, and losetup `-d` detaches it. If the range is wrong or the partitions cannot be added, partx detaches it again, where util-linux's partx leaves it. A range without any partition, or a table that has none, attaches nothing and is not an error; util-linux's partx leaves a loop device then too.
 
 - **`-d`**, **`--delete`**\
-  Remove partitions from the kernel's list. Removing one that is not there is not an error, and neither is `-d` on a disk the kernel lists with no partitions left. A reversed `--nr` range is still refused.
+  Remove partitions from the kernel's list. With `--nr`, one that is not there is not an error. Without it, a disk that has no partitions in the kernel's list is one, as with util-linux's partx, so a second `-d` ends with status 1. A reversed `--nr` range is refused.
 
 - **`-u`**, **`--update`**\
   Bring the kernel's list in line with the table.
@@ -44,7 +46,7 @@ Read the MBR or GPT partition table on DISK and list it, or change the kernel's 
   Print one line per partition in the older form.
 
 - **`-o`**, **`--output LIST`**\
-  The columns to print, separated by commas: NR, START, END, SECTORS, SIZE, NAME, UUID, TYPE, FLAGS, and SCHEME.
+  The columns to print, separated by commas: NR, START, END, SECTORS, SIZE, NAME, UUID, TYPE, FLAGS, and SCHEME. +LIST adds to the usual ones.
 
 - **`--output-all`**\
   Print every column.
@@ -70,13 +72,17 @@ Read the MBR or GPT partition table on DISK and list it, or change the kernel's 
 - **`-v`**, **`--verbose`**\
   Describe each step.
 
+## Bugs
+
+GPT is read only with 512-byte sectors. On a disk with 4096-byte logical sectors, or with `-S` 4096, listing, `-a`, and `-u` refuse a GPT table as "failed to read partition table" and change nothing. `-d` does not read the table, so it works on such a disk. DOS tables are read at any sector size. A disk that ends before its GPT does is refused in the same way, where util-linux's partx finds no partitions on it and says nothing.
+
 ## Exit status
 
 0 on success, 1 on failure.
 
 ## Where it works
 
-Listing works on every host. Adding, removing, and updating use BLKPG, which Linux and Breenix serve on a whole disk with root. Adding the partitions of an image file needs a loop device. partx does not attach one, so `-a` on an image is refused: attach the image with losetup `-P`. macOS and FreeBSD have no BLKPG.
+Listing works on every host. Adding, removing, and updating use BLKPG, which Linux and Breenix serve on a whole disk with root. macOS and FreeBSD have no BLKPG, and a kernel without loop devices adds nothing for an image file.
 
 ## Related
 

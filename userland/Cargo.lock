@@ -261,8 +261,8 @@ name = "blkdiscard"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-intarg",
  "bu-opt",
- "bu-part",
  "bu-probe",
  "bu-sys",
 ]
@@ -276,6 +276,7 @@ dependencies = [
  "bu-opt",
  "bu-probe",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -3728,6 +3729,7 @@ name = "fstrim"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-intarg",
  "bu-mount",
  "bu-opt",
  "bu-part",
@@ -5524,10 +5526,12 @@ name = "partx"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
+ "bu-loop",
  "bu-mount",
  "bu-opt",
  "bu-part",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -6344,6 +6348,7 @@ name = "sfdisk"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-mount",
  "bu-opt",
  "bu-part",
  "bu-probe",
@@ -7622,10 +7627,12 @@ name = "wipefs"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-intarg",
  "bu-mount",
  "bu-opt",
  "bu-probe",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
