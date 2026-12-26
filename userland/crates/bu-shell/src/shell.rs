@@ -157,7 +157,7 @@ pub struct Frame {
 pub type Options = [bool; OPTIONS.len()];
 
 /// Option letters, with the names `set -o` uses.
-/// The ones after `vi` are only bash's.
+/// The ones after `emacs` are only bash's.
 pub const OPTIONS: [(u8, &str); 27] = [
     (b'a', "allexport"),
     (b'e', "errexit"),
@@ -174,6 +174,7 @@ pub const OPTIONS: [(u8, &str); 27] = [
     (b'v', "verbose"),
     (b'x', "xtrace"),
     (0, "vi"),
+    (0, "emacs"),
     (b'B', "braceexpand"),
     (b'E', "errtrace"),
     (b'T', "functrace"),
@@ -185,10 +186,9 @@ pub const OPTIONS: [(u8, &str); 27] = [
     (b'P', "physical"),
     (0, "posix"),
     (b'p', "privileged"),
-    (0, "emacs"),
 ];
 /// How many of them psh has.
-const POSIX_OPTIONS: usize = 15;
+const POSIX_OPTIONS: usize = 16;
 /// The variable that says how many ends of the file in a row to ignore.
 pub const IGNORED_ENDS: &[u8] = b"IGNOREEOF";
 
@@ -210,18 +210,18 @@ pub enum Opt {
     Verbose = 12,
     XTrace = 13,
     Vi = 14,
-    BraceExpand = 15,
-    ErrTrace = 16,
-    FuncTrace = 17,
-    HistExpand = 18,
-    History = 19,
-    Comments = 20,
-    Keyword = 21,
-    OneCommand = 22,
-    Physical = 23,
-    Posix = 24,
-    Privileged = 25,
-    Emacs = 26,
+    Emacs = 15,
+    BraceExpand = 16,
+    ErrTrace = 17,
+    FuncTrace = 18,
+    HistExpand = 19,
+    History = 20,
+    Comments = 21,
+    Keyword = 22,
+    OneCommand = 23,
+    Physical = 24,
+    Posix = 25,
+    Privileged = 26,
 }
 
 /// How `-D` and its long forms list each `$"..."`.
@@ -1477,8 +1477,8 @@ impl Host for Shell {
                 self.typed_lines += lines.iter().filter(|&&b| b == b'\n').count();
             }
             read
-        } else if self.interactive && self.edits() {
-            self.edit_line(first)
+        } else if self.interactive && self.can_edit() {
+            self.read_edited(first)
         } else {
             self.read_plain(first)
         }

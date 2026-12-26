@@ -8,7 +8,7 @@ use crate::{
     exec::{candidates, is_executable, Found},
     expand::Text,
     input::Input,
-    parser::{keywords, Parser},
+    parser::{is_keyword, keywords, Parser},
     programmed::Around,
     shell::{Opt, Shell},
     toggles::Toggle,
@@ -238,9 +238,11 @@ impl Shell {
 
     /// Every name that can start a command, once, and in order.
     pub fn command_names(&self, typed: &[u8], settings: &Settings) -> Vec<Bytes> {
-        let mut all: Vec<Bytes> = keywords().map(|name| name.as_bytes().to_vec()).collect();
-        let builtins = builtins::names().map(|name| name.as_bytes().to_vec());
-        all.extend(builtins.filter(|name| !self.disabled.contains(name)));
+        let bash = self.bash;
+        let own = keywords().filter(|name| is_keyword(name.as_bytes(), bash));
+        let own = own.chain(builtins::names(bash));
+        let own = own.map(|name| name.as_bytes().to_vec());
+        let mut all: Vec<Bytes> = own.filter(|name| !self.disabled.contains(name)).collect();
         all.extend(self.aliases.keys().cloned());
         all.extend(self.functions.keys().cloned());
         all.retain(|name| starts(name, typed, settings));

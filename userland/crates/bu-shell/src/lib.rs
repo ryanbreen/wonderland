@@ -297,8 +297,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         }
         shell.set_option(Opt::Monitor as usize, on);
     }
-    let keeps = shell.bash && shell.interactive;
-    if keeps {
+    if shell.interactive {
         shell.start_history(!startup.no_editing, &off);
     }
     shell.starting = true;

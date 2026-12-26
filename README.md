@@ -153,8 +153,9 @@ the project's test tools and shared libraries.
 I wanted to see how far the rabbit hole goes. Some of these commands are big programs in
 their own right:
 
-- **`psh`** is a POSIX shell with functions, arithmetic, here-documents, job control, and
-  vi-style line editing. In the last recorded run on Linux it passed 164 of the 186 cases
+- **`psh`** is a POSIX shell with functions, arithmetic, here-documents, job control,
+  line editing with the keys of Emacs or vi, and completion of names with Tab. In the last
+  recorded run on Linux it passed 164 of the 186 cases
   in [Smoosh](https://github.com/mgree/smoosh)'s POSIX shell test suite. `bash --posix`
   passed 158, and `dash` passed 145.
 - **`bash`** runs scripts in the language of GNU Bash 5.2, on the engine of `psh`: arrays,

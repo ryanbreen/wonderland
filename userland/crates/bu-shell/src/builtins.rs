@@ -160,9 +160,10 @@ static BASH: [Builtin; 33] = [
     special("eval", bash_eval),
 ];
 
-/// The names of the built-ins of bash.
-pub fn names() -> impl Iterator<Item = &'static str> {
-    BUILTINS.iter().chain(&BASH).map(|own| own.name)
+/// The names of the built-ins, with those that only bash has or without.
+pub fn names(bash: bool) -> impl Iterator<Item = &'static str> {
+    let own = BASH.iter().filter(move |_| bash);
+    BUILTINS.iter().chain(own).map(|own| own.name)
 }
 
 /// The same in order, each once, with whether POSIX calls it special.

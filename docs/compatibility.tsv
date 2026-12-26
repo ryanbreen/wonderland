@@ -383,7 +383,7 @@ psfaddtable	kbd	2.7.1	kbd 2.7.1-2	13	https://www.kernel.org/pub/linux/utils/kbd/
 psfgettable	kbd	2.7.1	kbd 2.7.1-2	15	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 psfstriptable	kbd	2.7.1	kbd 2.7.1-2	11	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 psfxtable	kbd	2.7.1	kbd 2.7.1-2	19	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
-psh	GNU Bash; util-linux	5.2.37; 2.41.5	bash 5.2.37-2+b10; util-linux 2.41.5-0+deb13u1	169; 1	https://ftp.gnu.org/gnu/bash/; https://www.kernel.org/pub/linux/utils/util-linux/	none	0	none	5.2.37	bash 5.2.37-2+b10	own
+psh	GNU Bash; util-linux	5.2.37; 2.41.5	bash 5.2.37-2+b10; util-linux 2.41.5-0+deb13u1	171; 1	https://ftp.gnu.org/gnu/bash/; https://www.kernel.org/pub/linux/utils/util-linux/	none	0	none	5.2.37	bash 5.2.37-2+b10	own
 pslog	psmisc	23.7	psmisc 23.7-2	1	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
 pstree	psmisc	23.7	psmisc 23.7-2	8	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
 ptx	GNU Coreutils	9.7	coreutils 9.7-3	18	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
