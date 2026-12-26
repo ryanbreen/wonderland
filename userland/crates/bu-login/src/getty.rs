@@ -218,24 +218,28 @@ struct Seen {
 /// The supervisor's copies of the standard output and error streams. Getty
 /// owns the terminal while it asks for a name, so its own output goes here.
 /// The copies close when login starts.
+#[derive(Default)]
 struct Logs {
     output: Option<File>,
     errors: Option<File>,
 }
 impl Logs {
-    /// Copy the streams if a supervisor says with BREENIX_SERVICE_LOG that they
-    /// are its log. A stream that cannot be copied is left out: the login matters
-    /// more. The copies close at an exec.
+    /// A supervisor that keeps a log of its services says so with BREENIX_SERVICE_LOG. The
+    /// streams are the log only then. One that is closed gives no copy, and getty goes on
+    /// without it, since the login matters more.
     fn open() -> Self {
-        let supervised = std::env::var_os("BREENIX_SERVICE_LOG").is_some();
-        let copy = |stream: BorrowedFd<'_>| {
-            let copy = supervised.then(|| stream.try_clone_to_owned().ok());
-            copy.flatten().map(File::from)
-        };
-        Self {
-            output: copy(std::io::stdout().as_fd()),
-            errors: copy(std::io::stderr().as_fd()),
+        let mut logs = Self::default();
+        if std::env::var_os("BREENIX_SERVICE_LOG").is_none() {
+            return logs;
         }
+        // These numbers are above 2, which the terminal takes, and close at an exec.
+        if let Ok(log) = std::io::stdout().as_fd().try_clone_to_owned() {
+            logs.output = Some(log.into());
+        }
+        if let Ok(log) = std::io::stderr().as_fd().try_clone_to_owned() {
+            logs.errors = Some(log.into());
+        }
+        logs
     }
     fn output(&mut self, text: &[u8]) -> Result<(), String> {
         self.output
@@ -548,14 +552,15 @@ fn return_terminal(fd: BorrowedFd<'_>, logs: &mut Logs) -> Result<(), String> {
         return Ok(());
     };
     session::return_terminal(fd)?;
-    let tty = session::terminal_name(fd).unwrap_or_else(|| "-".into());
     let name = session::account_by_uid(root(), owner).map(|a| a.name);
     let name = name.unwrap_or_else(|| owner.to_string());
+    let terminal = session::terminal_name(fd);
     let record = bu_accounts::session::Record {
         program: "getty",
         user: &name,
         target: &name,
-        tty: &tty,
+        // A terminal without a name in /dev is a dash in the record.
+        tty: terminal.as_deref().unwrap_or("-"),
         refused: None,
         cmd: "logout",
     };
