@@ -4,7 +4,7 @@
 
 Edit text with line commands.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 52 of its [59 test cases](../../userland/ex/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [58 test cases](../../userland/ex/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

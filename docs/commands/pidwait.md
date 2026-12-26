@@ -4,7 +4,7 @@
 
 Wait for processes selected by name or ID.
 
-Compared with **procps 4.0.4**, the version in Debian 13, in 13 of its [14 test cases](../../userland/pidwait/suite).
+Compared with **procps 4.0.4**, the version in Debian 13, in all of its [14 test cases](../../userland/pidwait/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
