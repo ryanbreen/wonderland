@@ -1,0 +1,9 @@
+NAME                                           TOTAL   IRQ
+                                                  12  1000
+                                                  12   ERR
+CPU stop interrupts                                9  IPI2
+IO-APIC 16-fasteoi ehci_hcd:usb1, nvidia "x"    2007    16
+IO-APIC 2-edge timer                              44     0
+Local timer interrupts                       1777776   LOC
+Non-maskable interrupts                            9   NMI
+Rescheduling interrupts                           40 IPI10

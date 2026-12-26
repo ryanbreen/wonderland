@@ -1,0 +1,11 @@
+{
+   "fincore": [
+      {
+         "size": 3,
+         "file": "small"
+      },{
+         "size": 0,
+         "file": "empty"
+      }
+   ]
+}

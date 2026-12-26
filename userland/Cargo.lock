@@ -2742,6 +2742,7 @@ name = "chrt"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-intarg",
  "bu-opt",
  "bu-sched",
  "bu-sys",
@@ -3552,6 +3553,7 @@ dependencies = [
  "bu-diag",
  "bu-opt",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -4270,10 +4272,8 @@ name = "ipcmk"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
- "bu-human",
- "bu-machine",
+ "bu-intarg",
  "bu-opt",
- "bu-run",
  "bu-sys",
 ]
 
@@ -4282,8 +4282,10 @@ name = "ipcrm"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-intarg",
  "bu-opt",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -4291,9 +4293,11 @@ name = "ipcs"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-intarg",
  "bu-opt",
  "bu-proc",
  "bu-sys",
+ "bu-table",
  "bu-time",
 ]
 
@@ -4711,10 +4715,10 @@ name = "lsclocks"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
- "bu-machine",
+ "bu-intarg",
  "bu-opt",
- "bu-run",
  "bu-sys",
+ "bu-table",
  "bu-time",
 ]
 
@@ -4760,8 +4764,13 @@ name = "lsirq"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-intarg",
+ "bu-mount",
+ "bu-opt",
  "bu-screen",
  "bu-sys",
+ "bu-table",
+ "bu-time",
 ]
 
 [[package]]
@@ -4769,9 +4778,12 @@ name = "lslocks"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-intarg",
+ "bu-mount",
  "bu-opt",
  "bu-proc",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]

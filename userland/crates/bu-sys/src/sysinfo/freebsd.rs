@@ -13,7 +13,7 @@ use super::Ipc;
 use crate::sysctl::{named, number, u16_at, u32_at, u64_at};
 use std::io::{Error, ErrorKind, Result};
 
-pub use super::macos::{create, missing};
+pub use super::macos::{get, missing};
 
 /// intro(2).
 const EINVAL: i32 = 22;
@@ -210,7 +210,7 @@ mod tests {
         let me = u64::from(std::process::id());
         let uid = u64::from(crate::user_ids().1);
 
-        let id = ipc_create(Ipc::Queue, 0, 0o640).unwrap();
+        let id = ipc_create(Ipc::Queue, 0, 0, 0o640).unwrap();
         // struct msgbuf: a type, and then the data.
         // SAFETY: the message is live, and holds 8 bytes after its type.
         assert_eq!(unsafe { msgsnd(id, [1u64, 7].as_ptr(), 5, 0) }, 0);
@@ -224,7 +224,7 @@ mod tests {
         ipc_ctl(Ipc::Queue, id, Query::Remove).unwrap();
         assert!(row(Ipc::Queue, id).is_none());
 
-        let id = ipc_create(Ipc::Memory, 8192, 0o600).unwrap();
+        let id = ipc_create(Ipc::Memory, 0, 8192, 0o600).unwrap();
         // SAFETY: a null address lets the kernel choose; nothing reads it.
         let at = unsafe { shmat(id, std::ptr::null(), 0) };
         assert_ne!(at as isize, -1);
@@ -238,7 +238,7 @@ mod tests {
         assert_eq!(unsafe { shmdt(at) }, 0);
         assert!(row(Ipc::Memory, id).is_none());
 
-        let id = ipc_create(Ipc::Semaphore, 3, 0o600).unwrap();
+        let id = ipc_create(Ipc::Semaphore, 0, 3, 0o600).unwrap();
         // SAFETY: one struct sembuf: semaphore 1, plus 4, no flags.
         assert_eq!(unsafe { semop(id, &mut [1, 4, 0], 1) }, 0);
         let r = row(Ipc::Semaphore, id).unwrap();

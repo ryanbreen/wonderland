@@ -129,14 +129,20 @@ fn plain(text: &[u8]) -> bool {
     text.iter().all(|b| matches!(b, b' '..=b'~'))
 }
 
-/// Replace what could move the cursor with `\xHH`. The raw forms name their
-/// separators in `special`, and keep only ASCII.
+/// Replace what could move the cursor with `\xHH`, and the backslash of a text that looks
+/// like that. The raw forms name their separators in `special`, and keep only ASCII.
 pub fn escape(text: &[u8], special: &[u8]) -> Vec<u8> {
-    if plain(text) && !text.iter().any(|b| special.contains(b)) {
+    if plain(text) && !text.iter().any(|b| *b == b'\\' || special.contains(b)) {
         return text.to_vec();
     }
     let mut out = Vec::with_capacity(text.len());
+    let mut at = 0;
     for (c, bytes) in units(text) {
+        at += bytes.len();
+        if c == '\\' && text.get(at) == Some(&b'x') {
+            out.extend(b"\\x5c");
+            continue;
+        }
         let malformed = c == char::REPLACEMENT_CHARACTER && bytes.len() == 1;
         let raw = !special.is_empty() && (!c.is_ascii() || special.contains(&bytes[0]));
         if malformed || c.is_control() || raw {
@@ -173,6 +179,16 @@ pub fn width(text: &[u8]) -> usize {
         return text.len();
     }
     units(text).map(|(c, _)| wcwidth(c).max(0) as usize).sum()
+}
+
+/// A size in the largest unit that leaves a whole part, to the nearest tenth.
+pub fn size(bytes: u64) -> String {
+    let (mut value, mut unit) = (bytes as f64, 0);
+    while value >= 1024. {
+        value /= 1024.;
+        unit += 1;
+    }
+    format!("{}{}", (value * 10.).round() / 10., b"BKMGTPE"[unit] as char)
 }
 
 impl Table {
@@ -618,6 +634,18 @@ mod tests {
         assert_eq!(at(36), "a            b           3\nlongest name kind of row a long cell\n");
         assert_eq!(at(30), "a         b        3\nlongest name\n          kind of  a long cell\n");
         assert_eq!(at(1), "a    b    3\nlongest name\n     kind a long cell\n");
+    }
+
+    /// As fincore of util-linux 2.41.5 shows files of these sizes.
+    #[test]
+    fn a_size_is_rounded_to_a_tenth() {
+        let sizes = [0, 1023, 1024, 1280, 1048524, 1048575, 5000000, u64::MAX];
+        assert_eq!(sizes.map(size), ["0B", "1023B", "1K", "1.3K", "1023.9K", "1024K", "4.8M", "16E"]);
+    }
+
+    #[test]
+    fn a_text_cannot_look_like_an_escaped_one() {
+        assert_eq!(escape(b"a\\x41 \\y", b""), b"a\\x5cx41 \\y");
     }
 
     #[test]

@@ -9,7 +9,7 @@
         "-o",
         "BOGUS"
       ],
-      "source": "manual"
+      "source": "gnu"
     },
     {
       "id": "sort-column",
@@ -17,7 +17,54 @@
         "-s",
         "BOGUS"
       ],
-      "source": "manual"
+      "source": "gnu"
+    },
+    {
+      "id": "delay",
+      "argv": [
+        "-d",
+        "1x"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "iter",
+      "argv": [
+        "-n",
+        "99999999999"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "cpu-stat",
+      "argv": [
+        "-c",
+        "bogus"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "cpu-list",
+      "argv": [
+        "-C",
+        "x"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "threshold",
+      "argv": [
+        "-t",
+        "x"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "option",
+      "argv": [
+        "-P"
+      ],
+      "source": "gnu"
     }
   ]
 }

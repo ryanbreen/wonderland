@@ -4,7 +4,7 @@
 
 Wait for processes selected by name or ID.
 
-Compared with **procps 4.0.4**, the version in Debian 13, in all of its [9 test cases](../../userland/pidwait/suite).
+Compared with **procps 4.0.4**, the version in Debian 13, in all of its [10 test cases](../../userland/pidwait/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -48,6 +48,12 @@ Select processes once and wait for the original matches to exit. The expression 
 - **`--ns PID`**, **`--nslist LIST`**\
   Match processes that are in the same namespaces as PID: ipc, mnt, net, pid, user, and uts, or those of a LIST with commas, which can also have cgroup and time. Only Linux has namespaces. A process whose namespaces cannot be read is not selected, also with `--inverse`, and it is an error if PID is one.
 
+- **`--list-full`**\
+  With `-e`, name each process by its whole command line. Without `-e` this has no effect.
+
+- **`--list-name`**, **`--delimiter TEXT`**\
+  Taken without effect, as by the original. They are for the list of pgrep.
+
 - **`-n`**, **`-o`**, **`--inverse`**\
   Choose the newest match, the oldest match or the complement. These choices are mutually exclusive.
 
@@ -59,7 +65,9 @@ Select processes once and wait for the original matches to exit. The expression 
 
 ## Limits
 
-`-m` (`--mrelease`) is refused. The listing options `-l`, `-a`, `-d`, `-Q` and `--quiet` require pgrep. The delivery option `-q` requires pkill. A process name is at most 15 bytes long, and the rest of a longer one is cut off. Use `-f` to match a longer name in the command line. The original reads the first 128 KiB of it, so that a word that is cut there can match. This reads all of it, and all of the environment for `--env`, up to 6 MiB, which is the most that a program can be given. A process that shows more is not selected, and a message names it.
+Debian's pidwait, of procps 4.0.4, refuses `-p`, `-v`, `-w`, and `--env`. It has `-v` and `-w` under their long names only, `--inverse` and `--lightweight`, and takes `--pid` for `--pidfile`. It also takes `--queue`, without effect, which is refused here.
+
+A process name is at most 15 bytes long, and the rest of a longer one is cut off. Use `-f` to match a longer name in the command line. The original reads the first 128 KiB of it, so that a word that is cut there can match. This reads all of it, and all of the environment for `--env`, up to 6 MiB, which is the most that a program can be given. A process that shows more is not selected, and a message names it.
 
 The original leaves uts out when there is no `--nslist`. It has no message when PID does not exist, and ends with status 1, as when nothing matches. It has none for an unknown name in the list either, and ends with status 2.
 

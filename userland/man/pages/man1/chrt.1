@@ -1,36 +1,118 @@
 .TH CHRT 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-chrt \- query scheduling policy or run under a chosen policy
+chrt \- run a command with a scheduling policy, or show or change that of a process
 .SH SYNOPSIS
-.B chrt [OPTION]... PRIORITY COMMAND [ARG]...
+.B chrt
+[OPTION]... PRIORITY COMMAND [ARG]...
+.br
+.B chrt
+[OPTION]... \-p PRIORITY PID
+.br
+.B chrt
+[\-a] \-p PID
+.br
+.B chrt \-m
 .SH DESCRIPTION
-Start a program with the chosen policy and priority. Round robin is the
-default. Use -m to see the permitted priority interval for each policy.
+The kernel gives each process its time on a processor by a policy. chrt runs COMMAND with the
+policy of the options, or gives it to the process PID, or shows what policy PID has.
+.PP
+With the real-time policies, \-f and \-r, PRIORITY is 1 to 99, and a process that has more of it
+goes first. Everything ordinary waits until all of them are idle, so a process that never waits
+can stop the whole system. For the other policies PRIORITY is 0, and a COMMAND can follow
+without it.
 .SH OPTIONS
 .TP
-.B \-f, \-r, \-o, \-b, \-i
-Choose FIFO, round robin, normal, batch or idle. Selecting more than one
-policy fails.
+.B \-o, \-\-other
+The ordinary policy.
 .TP
-.B \-p, \-a
-Use -p PID to query or -p PRIORITY PID to set a running process. Include
-all its threads with -a.
+.B \-b, \-\-batch
+For long work that nobody waits for.
 .TP
-.B \-R, \-v
-Request a reset on fork or report the scheduling settings.
+.B \-i, \-\-idle
+Only when almost nothing else wants to run.
+.TP
+.B \-r, \-\-rr
+Real time, in turns with others of the same priority. This is the policy without an option.
+.TP
+.B \-f, \-\-fifo
+Real time, without turns.
+.TP
+.B \-d, \-\-deadline
+Real time by a promise: in each period of \-P nanoseconds, the process gets \-T nanoseconds, and
+gets them within \-D nanoseconds of the start. It goes before \-f and \-r.
+.TP
+.B \-e, \-\-ext
+As a scheduler that was loaded into the kernel decides (sched_ext).
+.TP
+.B \-T, \-\-sched\-runtime NS
+For \-d, the time to run in each period. For \-o and \-b, how long the process runs at a stretch,
+which Linux keeps between 100,000 and 100,000,000 nanoseconds.
+.TP
+.B \-D, \-\-sched\-deadline NS
+For \-d, when that time has to be over. It is the period if it is not given.
+.TP
+.B \-P, \-\-sched\-period NS
+For \-d, how long a period is. It is the deadline if it is not given.
+.TP
+.B \-R, \-\-reset\-on\-fork
+Give the children of the process the ordinary policy.
+.TP
+.B \-p, \-\-pid
+Act on a process that runs. PID is the last word of the command line, and 0 is chrt itself.
+.TP
+.B \-a, \-\-all\-tasks
+Act on every thread of the process.
+.TP
+.B \-v, \-\-verbose
+Show the policy that a process had, and the new one.
+.TP
+.B \-m, \-\-max
+Show the lowest and highest priority of each policy, and end.
+.TP
+.B \-h, \-\-help
+Show a summary.
+.TP
+.B \-V, \-\-version
+Show the release.
+.PP
+Of several policies the last one counts. How much of a processor a process may ask for is set with
+uclampset(1).
+.SH EXIT STATUS
+1 when something failed, 126 when COMMAND could not be run, 127 when it was not found, and
+otherwise the status of COMMAND.
+.SH EXAMPLES
+See the policy of a process.
+.EX
+chrt \-p 1234
+.EE
+.PP
+Make a backup when nothing else wants the processor.
+.EX
+chrt \-i 0 tar \-czf /backup/home.tar.gz /home
+.EE
+.PP
+Give a process 5 of every 20 milliseconds, within the first 10.
+.EX
+chrt \-d \-T 5000000 \-D 10000000 \-P 20000000 \-p 0 1234
+.EE
 .SH LIMITS
-Deadline (-d), extended scheduling (-e), runtime (-T), deadline (-D),
-period (-P), utilization clamps (-U and -X), reclaim (-G) and overrun (-O)
-are refused because they require sched_setattr.
+\-e and a COMMAND without PRIORITY are of util\-linux 2.42.4. Debian 13 has 2.41.5, which
+refuses both. In 2.42.4 a policy with \-p and only a PID sets that policy. Here, as in 2.41.5, it
+shows the one that the process has. \-m leaves out the policy of \-e, whose only priority is 0.
+.PP
+With \-a and a PID that does not exist, the original says nothing and ends with status 0. This
+says so, and ends with status 1.
+.PP
+More than one PID is an error. The original changes the last one, and says nothing of the others.
+.PP
+With \-v and a COMMAND, the original reports the new policy on a terminal, and loses the report
+when its output goes to a file or a pipe. Here it is there in each case.
 .SH HOSTS
+Linux tells the runtime of an ordinary process since 6.12. An older one has no such line.
+.PP
 FreeBSD has the FIFO, round robin, and normal policies only, and no reset on
 fork. Asking for another policy fails, and \-m says that it is not supported.
 Only root may change a policy there. macOS has none of these calls, so chrt
 fails.
-.SH EXAMPLE
-List the scheduling policies and their priorities.
-.EX
-chrt -m
-.EE
 .SH SEE ALSO
-taskset(1), nice(1)
+taskset(1), nice(1), uclampset(1)

@@ -1,0 +1,1 @@
+{prog}: --sched-runtime option is supported for SCHED_OTHER, SCHED_BATCH and SCHED_DEADLINE

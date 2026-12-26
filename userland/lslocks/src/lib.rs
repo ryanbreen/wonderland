@@ -1,400 +1,386 @@
-//! lslocks(8). Resolve paths by device and inode, never by inode alone.
+//! lslocks(8) of util-linux 2.41.5, from its manual page and its output. The locks are those of
+//! proc_locks(5), and proc_pid_fdinfo(5) tells who has a locked file open.
 #![forbid(unsafe_code)]
+use bu_diag::Diagnostics;
 use bu_opt::{Arg, Parsed, Spec};
 use bu_proc::Proc;
+use bu_table::{Column, Format, Kind, Table};
 use std::{
-    ffi::{OsStr, OsString},
+    collections::BTreeMap,
+    ffi::OsString,
     fs,
-    io::{self, Read, Write},
-    os::unix::{
-        ffi::{OsStrExt, OsStringExt},
-        fs::MetadataExt,
+    io::{self, Write},
+    os::{
+        fd::AsFd,
+        unix::{
+            ffi::{OsStrExt, OsStringExt},
+            fs::MetadataExt,
+        },
     },
-    path::Path,
     process::ExitCode,
 };
 
-const DEFAULT: &str = "COMMAND,PID,TYPE,SIZE,MODE,M,START,END,PATH";
-const ALL: &str = "COMMAND,PID,TYPE,SIZE,INODE,MAJ:MIN,MODE,M,START,END,PATH,BLOCKER";
-
-#[derive(Default)]
-struct Options {
-    pid: Option<i64>,
-    raw: bool,
-    noheadings: bool,
-    bytes: bool,
-    accessible: bool,
+const fn right(name: &'static str, least: usize) -> Column {
+    Column { right: true, least, ..Column::text(name) }
 }
-fn read(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
-    let mut data = Vec::new();
-    fs::File::open(path)?
-        .take(limit + 1)
-        .read_to_end(&mut data)?;
-    if data.len() as u64 > limit {
-        return Err(io::Error::other("procfs input exceeds limit"));
-    }
-    Ok(data)
+const fn wide(name: &'static str, least: usize) -> Column {
+    Column { least, ..Column::text(name) }
 }
+/// Each column, and its type and meaning for --list-columns.
+const COLUMNS: [(Column, &str, &str); 13] = [
+    (wide("COMMAND", 15), "<string>", "command of the process holding the lock"),
+    (Column::number("PID", 5), "<integer>", "PID of the process holding the lock"),
+    (right("TYPE", 5), "<string>", "kind of lock"),
+    (right("SIZE", 4), "<string|number>", "size of the lock, use <number> if --bytes is given"),
+    (Column::number("INODE", 5), "<integer>", "inode number"),
+    (wide("MAJ:MIN", 6), "<string>", "major:minor device number"),
+    (wide("MODE", 5), "<string>", "lock access mode"),
+    (Column::flag("M"), "<boolean>", "mandatory state of the lock: 0 (none), 1 (set)"),
+    (Column::number("START", 10), "<integer>", "relative byte offset of the lock"),
+    (Column::number("END", 10), "<integer>", "ending offset of the lock"),
+    (Column { cut: true, ..Column::text("PATH") }, "<string>", "path of the locked file"),
+    (Column::number("BLOCKER", 1), "<integer>", "PID of the process blocking the lock"),
+    (Column { kind: Kind::Lines, ..Column::text("HOLDERS") }, "<string>", "holders of the lock"),
+];
+const USUAL: &[u8] = b"COMMAND,PID,TYPE,SIZE,MODE,M,START,END,PATH";
 
-struct Lock<'a> {
-    id: &'a str,
+#[derive(Clone)]
+struct Lock {
+    id: String,
     waiting: bool,
-    kind: &'a str,
+    kind: String,
     mandatory: bool,
-    mode: &'a str,
+    mode: String,
     pid: i64,
-    major: u64,
-    minor: u64,
+    device: (u64, u64),
     inode: u64,
     start: u64,
     end: u64,
 }
-fn device(dev: u64) -> (u64, u64) {
-    (
-        (dev >> 8) & 0xfff | (dev >> 32) & 0xfffff000,
-        dev & 255 | (dev >> 12) & 0xffffff00,
-    )
-}
-impl<'a> Lock<'a> {
-    fn parse(line: &'a [u8]) -> io::Result<Self> {
-        let bad = || io::Error::other("malformed /proc/locks record");
-        let mut fields = std::str::from_utf8(line)
-            .map_err(|_| bad())?
-            .split_ascii_whitespace();
-        let id = fields
-            .next()
-            .and_then(|n| n.strip_suffix(':'))
-            .ok_or_else(bad)?;
-        let mut kind = fields.next().ok_or_else(bad)?;
-        let waiting = kind == "->";
-        if waiting {
-            kind = fields.next().ok_or_else(bad)?;
-        }
-        let mandatory = fields.next().ok_or_else(bad)? == "MANDATORY";
-        let mode = fields.next().ok_or_else(bad)?;
-        let pid = fields.next().ok_or_else(bad)?.parse().map_err(|_| bad())?;
-        let mut key = fields.next().ok_or_else(bad)?.split(':');
-        let mut hex = || u64::from_str_radix(key.next().ok_or_else(bad)?, 16).map_err(|_| bad());
-        let major = hex()?;
-        let minor = hex()?;
-        let number = |s: Option<&str>| s.and_then(|n| n.parse::<u64>().ok()).ok_or_else(bad);
-        let inode = number(key.next())?;
-        let start = number(fields.next())?;
-        let end = match fields.next() {
-            Some("EOF") => 0,
-            s => number(s)?,
+impl Lock {
+    /// A line of proc_locks(5). A lock without a file has none of its numbers, and is left out.
+    fn parse(line: &[u8]) -> Option<Self> {
+        let mut fields = std::str::from_utf8(line).ok()?.split_ascii_whitespace().peekable();
+        let id = fields.next()?.strip_suffix(':')?.into();
+        let waiting = fields.next_if_eq(&"->").is_some();
+        let kind = fields.next()?.into();
+        let mandatory = fields.next()? == "MANDATORY";
+        let mode = fields.next()?.into();
+        let pid = fields.next()?.parse().ok()?;
+        let mut key = fields.next()?.split(':');
+        let mut hex = || u64::from_str_radix(key.next()?, 16).ok();
+        let device = (hex()?, hex()?);
+        let inode = key.next()?.parse().ok()?;
+        let start = fields.next()?.parse().ok()?;
+        let end = match fields.next()? {
+            "EOF" => 0,
+            n => n.parse().ok()?,
         };
-        Ok(Self {
-            id,
-            waiting,
-            kind,
-            mandatory,
-            mode,
-            pid,
-            major,
-            minor,
-            inode,
-            start,
-            end,
-        })
+        Some(Self { id, waiting, kind, mandatory, mode, pid, device, inode, start, end })
     }
-    fn matches(&self, dev: u64) -> bool {
-        device(dev) == (self.major, self.minor)
-    }
-    fn resolve(&self, proc: &Proc) -> Option<(Vec<u8>, u64)> {
-        let dir = proc.process(u32::try_from(self.pid).ok()?).join("fd");
-        for entry in fs::read_dir(dir).ok()?.flatten() {
-            let fd = entry.path();
-            let Ok(path) = fs::read_link(&fd) else {
-                continue;
-            };
-            let Ok(meta) = fs::metadata(&fd).or_else(|_| fs::metadata(&path)) else {
-                continue;
-            };
-            if meta.ino() == self.inode && self.matches(meta.dev()) {
-                return Some((path.into_os_string().into_vec(), meta.len()));
-            }
-        }
-        None
+
+    /// Whether this is the same lock, which proc_pid_fdinfo(5) numbers in another way.
+    fn is(&self, other: &Self) -> bool {
+        let of = |lock: &Self| (lock.pid, lock.device, lock.inode, lock.start, lock.end);
+        of(self) == of(other) && self.kind == other.kind && self.mode == other.mode
     }
 }
 
-// mounts(5) escapes whitespace and backslash as octal.
-fn mount_path(lock: &Lock, data: &[u8], dev: impl Fn(&OsStr) -> Option<u64>) -> Option<Vec<u8>> {
-    for row in data.split(|&b| b == b'\n') {
-        let Some(mut src) = row
-            .split(u8::is_ascii_whitespace)
-            .filter(|s| !s.is_empty())
-            .nth(1)
-        else {
-            continue;
-        };
-        let mut path = Vec::new();
-        while let Some((&b, rest)) = src.split_first() {
-            if let [b'\\', a @ b'0'..=b'3', b @ b'0'..=b'7', c @ b'0'..=b'7', tail @ ..] = src {
-                path.push((a - b'0') * 64 + (b - b'0') * 8 + (c - b'0'));
-                src = tail;
-            } else {
-                path.push(b);
-                src = rest;
-            }
-        }
-        if dev(OsStr::from_bytes(&path)).is_some_and(|d| lock.matches(d)) {
-            path.extend(b"...");
-            return Some(path);
-        }
-    }
-    None
-}
-fn size(n: u64, bytes: bool) -> String {
-    if bytes {
-        return n.to_string();
-    }
-    let mut value = n as f64;
-    let mut suffix = 'B';
-    for unit in "KMGTPE".chars() {
-        if value < 1024. {
-            break;
-        }
-        value /= 1024.;
-        suffix = unit;
-    }
-    format!("{}{suffix}", format!("{value:.1}").trim_end_matches(".0"))
+/// A process that has a locked file open.
+struct Holder {
+    pid: u32,
+    fd: String,
+    lock: Lock,
 }
 
-fn escape(value: &[u8], raw: bool) -> io::Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(value.len());
-    for chunk in value.utf8_chunks() {
-        for ch in chunk.valid().chars() {
-            let mut buf = [0; 4];
-            let bytes = ch.encode_utf8(&mut buf).as_bytes();
-            if ch.is_control() || (raw && matches!(ch, ' ' | '\\')) {
-                for byte in bytes {
-                    write!(out, "\\x{byte:02x}")?;
+/// An open file of a process.
+struct Open {
+    device: (u64, u64),
+    inode: u64,
+    path: Vec<u8>,
+    size: u64,
+}
+
+struct System<'a> {
+    proc: &'a Proc,
+    holders: Option<Vec<Holder>>,
+    files: BTreeMap<u32, Vec<Open>>,
+    mounts: Option<Vec<bu_mount::Mount>>,
+}
+impl System<'_> {
+    /// Every process that may be read, with the locks of the files that it has open.
+    fn holders(&mut self, lock: &Lock) -> impl Iterator<Item = &Holder> {
+        let proc = self.proc;
+        let holders = self.holders.get_or_insert_with(|| {
+            let mut found = Vec::new();
+            for pid in proc.pids().unwrap_or_default() {
+                let mut numbers = names(proc, pid, "fdinfo");
+                numbers.sort_by_key(|name| name.parse::<u32>().unwrap_or(u32::MAX));
+                for fd in numbers {
+                    let text = fs::read(proc.process(pid).join("fdinfo").join(&fd)).unwrap_or_default();
+                    let locks = text.split(|&b| b == b'\n').filter_map(|line| Lock::parse(line.strip_prefix(b"lock:")?));
+                    found.extend(locks.map(|lock| Holder { pid, fd: fd.clone(), lock }));
                 }
-            } else {
-                out.extend_from_slice(bytes);
+            }
+            found
+        });
+        let lock = lock.clone();
+        holders.iter().filter(move |holder| !lock.waiting && holder.lock.is(&lock))
+    }
+
+    /// A process for each open file that has this lock. Two of them can have the same lock for
+    /// reading, and processes that fork share one.
+    fn owners(&mut self, lock: &Lock) -> Vec<u32> {
+        let mut files: Vec<(u32, u32)> = Vec::new();
+        for holder in self.holders(lock) {
+            let file = (holder.pid, holder.fd.parse().unwrap_or(u32::MAX));
+            // Who may read the locks of a process may compare its files too.
+            if !files.iter().any(|&known| bu_sys::namespace::same_open_file(known, file).unwrap_or(false)) {
+                files.push(file);
             }
         }
-        for byte in chunk.invalid() {
-            write!(out, "\\x{byte:02x}")?;
+        files.into_iter().map(|(pid, _)| pid).collect()
+    }
+
+    /// The file that is locked, as the process has it open.
+    fn file(&mut self, lock: &Lock) -> Option<&Open> {
+        let pid = u32::try_from(lock.pid).ok()?;
+        let proc = self.proc;
+        let files = self.files.entry(pid).or_insert_with(|| {
+            let folder = proc.process(pid).join("fd");
+            let open = |name: String| {
+                let fd = folder.join(name);
+                let path = fs::read_link(&fd).ok()?;
+                let known = fs::metadata(&fd).or_else(|_| fs::metadata(&path)).ok()?;
+                let device = bu_mount::device(known.dev());
+                Some(Open { device, inode: known.ino(), path: path.into_os_string().into_vec(), size: known.len() })
+            };
+            names(proc, pid, "fd").into_iter().filter_map(open).collect()
+        });
+        files.iter().find(|open| (open.device, open.inode) == (lock.device, lock.inode))
+    }
+
+    /// Where the file system of a file that nobody may see is mounted, which three dots follow.
+    fn mount(&mut self, lock: &Lock) -> Vec<u8> {
+        let folder = self.proc.procfs();
+        let mounts = self.mounts.get_or_insert_with(|| {
+            let read = |name: &str, info| bu_mount::read(folder.join(name).as_os_str(), info);
+            read("self/mountinfo", true).or_else(|_| read("mounts", false)).unwrap_or_default()
+        });
+        let on = |mount: &&bu_mount::Mount| {
+            let device = mount.device.or_else(|| Some(bu_mount::device(fs::metadata(&mount.target).ok()?.dev())));
+            device == Some(lock.device)
+        };
+        let target = mounts.iter().rev().find(on).map(|mount| mount.target.as_bytes());
+        [target.unwrap_or_default(), b"..."].concat()
+    }
+
+    fn command(&self, pid: i64) -> Vec<u8> {
+        let read = |pid| fs::read(self.proc.process(pid).join("comm")).ok();
+        match u32::try_from(pid).map(read) {
+            Ok(Some(name)) => name.strip_suffix(b"\n").unwrap_or(&name).to_vec(),
+            Ok(None) => b"(unknown)".to_vec(),
+            // The kernel names nobody for a lock of an open file description.
+            Err(_) => b"(undefined)".to_vec(),
         }
     }
-    Ok(out)
 }
 
-fn report(
-    data: &[u8],
-    proc: &Proc,
-    opts: &Options,
-    cols: &[&str],
-    out: &mut impl Write,
-) -> io::Result<()> {
+fn names(proc: &Proc, pid: u32, folder: &str) -> Vec<String> {
+    let entries = fs::read_dir(proc.process(pid).join(folder)).into_iter().flatten().flatten();
+    entries.filter_map(|entry| entry.file_name().into_string().ok()).collect()
+}
+
+#[derive(Default)]
+struct Options {
+    pid: i32,
+    format: Format,
+    bytes: bool,
+    accessible: bool,
+}
+
+fn rows(data: &[u8], proc: &Proc, options: &Options, columns: &[Column]) -> Vec<bu_table::Row> {
+    let mut system = System { proc, holders: None, files: BTreeMap::new(), mounts: None };
+    let mut locks: Vec<Lock> = data.split(|&b| b == b'\n').filter_map(Lock::parse).collect();
+    let recorded = locks.clone();
+    let mut settled = vec![false; locks.len()];
+    for at in 0..locks.len() {
+        let lock = &recorded[at];
+        // Whoever took the lock has ended, or is not named. Another process has the file now.
+        let there = u32::try_from(lock.pid).is_ok_and(|pid| proc.process(pid).exists());
+        if there || settled[at] || lock.waiting {
+            continue;
+        }
+        // Locks that look alike belong to one open file each.
+        let mut owners = system.owners(lock).into_iter();
+        for other in at..locks.len() {
+            if !recorded[other].waiting && recorded[other].is(lock) {
+                settled[other] = true;
+                locks[other].pid = owners.next().map_or(lock.pid, i64::from);
+            }
+        }
+    }
+    let has = |name| columns.iter().any(|column| column.name == name);
     let mut rows = Vec::new();
-    let mut owner = None;
-    let mut mounts = None;
-    let mut budget = 8usize << 20;
-    for line in data.split(|&c| c == b'\n').filter(|l| !l.is_empty()) {
-        let lock = Lock::parse(line)?;
-        if !lock.waiting {
-            owner = Some((lock.id, lock.pid));
-        }
-        if opts.pid.is_some_and(|pid| pid != lock.pid) {
+    // The original shows the newest first.
+    for (lock, recorded) in locks.iter().zip(&recorded).rev() {
+        if options.pid != 0 && i64::from(options.pid) != lock.pid {
             continue;
         }
-        let file = if opts.accessible || cols.contains(&"PATH") || cols.contains(&"SIZE") {
-            lock.resolve(proc)
-        } else {
-            None
+        let file = if options.accessible || has("PATH") || has("SIZE") { system.file(lock) } else { None };
+        let file = file.map(|open| (open.path.clone(), open.size));
+        if options.accessible && file.is_none() {
+            continue;
+        }
+        let blocker = locks.iter().find(|other| lock.waiting && !other.waiting && other.id == lock.id);
+        let mut cell = |column: &Column| match column.name {
+            "COMMAND" => system.command(lock.pid),
+            "PID" => lock.pid.to_string().into(),
+            "TYPE" => lock.kind.clone().into(),
+            "SIZE" => match &file {
+                None | Some((_, 0)) => Vec::new(),
+                Some((_, size)) if options.bytes => size.to_string().into(),
+                Some((_, size)) => bu_table::size(*size).into(),
+            },
+            "INODE" => lock.inode.to_string().into(),
+            "MAJ:MIN" if options.format == Format::Table => format!("{:>3}:{:<3}", lock.device.0, lock.device.1).into(),
+            "MAJ:MIN" => format!("{}:{}", lock.device.0, lock.device.1).into(),
+            "MODE" => format!("{}{}", lock.mode, if lock.waiting { "*" } else { "" }).into(),
+            "M" => u8::from(lock.mandatory).to_string().into(),
+            "START" => lock.start.to_string().into(),
+            "END" => lock.end.to_string().into(),
+            "BLOCKER" => blocker.map(|lock| lock.pid.to_string().into()).unwrap_or_default(),
+            "HOLDERS" => {
+                let known: Vec<_> = system.holders(recorded).map(|holder| (holder.pid, holder.fd.clone())).collect();
+                let line = |(pid, fd): (u32, String)| {
+                    let mut name = system.command(i64::from(pid));
+                    // A newline would start another holder.
+                    name.iter_mut().filter(|byte| **byte == b'\n').for_each(|byte| *byte = b'?');
+                    [pid.to_string().as_bytes(), b",", &name, b",", fd.as_bytes()].concat()
+                };
+                known.into_iter().map(line).collect::<Vec<_>>().join(&b'\n')
+            }
+            _ => match &file {
+                Some((path, _)) => path.clone(),
+                None => system.mount(lock),
+            },
         };
-        if opts.accessible && file.is_none() {
-            continue;
-        }
-        let mut row = Vec::new();
-        for col in cols {
-            let value = match *col {
-                "COMMAND" => {
-                    let path = proc.procfs().join(lock.pid.to_string()).join("comm");
-                    let mut comm = read(&path, 4096).unwrap_or_else(|_| b"(unknown)".to_vec());
-                    if comm.last() == Some(&b'\n') {
-                        comm.pop();
-                    }
-                    comm
-                }
-                "PID" => lock.pid.to_string().into_bytes(),
-                "TYPE" => lock.kind.as_bytes().to_vec(),
-                "SIZE" => file
-                    .as_ref()
-                    .map(|(_, n)| size(*n, opts.bytes).into_bytes())
-                    .unwrap_or_default(),
-                "INODE" => lock.inode.to_string().into_bytes(),
-                "MAJ:MIN" => format!("{}:{}", lock.major, lock.minor).into_bytes(),
-                "MODE" => {
-                    format!("{}{}", lock.mode, if lock.waiting { "*" } else { "" }).into_bytes()
-                }
-                "M" => vec![b'0' + u8::from(lock.mandatory)],
-                "START" => lock.start.to_string().into_bytes(),
-                "END" => lock.end.to_string().into_bytes(),
-                "BLOCKER" => owner
-                    .filter(|(id, _)| lock.waiting && *id == lock.id)
-                    .map(|(_, pid)| pid.to_string().into_bytes())
-                    .unwrap_or_default(),
-                "PATH" => {
-                    if let Some((path, _)) = &file {
-                        path.clone()
-                    } else {
-                        let data = mounts.get_or_insert_with(|| {
-                            read(&proc.procfs().join("mounts"), 1 << 20).unwrap_or_default()
-                        });
-                        mount_path(&lock, data, |p| fs::metadata(p).ok().map(|m| m.dev()))
-                            .unwrap_or_else(|| b"...".to_vec())
-                    }
-                }
-                _ => unreachable!(),
-            };
-            let value = escape(&value, opts.raw)?;
-            budget = budget
-                .checked_sub(value.len() + 64)
-                .ok_or_else(|| io::Error::other("lock table exceeds 8 MiB"))?;
-            row.push(value);
-        }
-        rows.push(row)
+        rows.push(columns.iter().map(&mut cell).collect());
     }
-    if !opts.raw {
-        return bu_proc::write_table(
-            out,
-            cols,
-            &rows,
-            !opts.noheadings,
-            &["COMMAND", "TYPE", "MODE", "PATH"],
-        );
-    }
-    if !rows.is_empty() && !opts.noheadings {
-        writeln!(out, "{}", cols.join(" "))?
-    }
-    for row in rows {
-        for (i, value) in row.iter().enumerate() {
-            if i > 0 {
-                out.write_all(b" ")?
-            }
-            out.write_all(value)?;
-        }
-        writeln!(out)?;
-    }
-    Ok(())
+    rows
 }
 
-fn run(parsed: Parsed) -> Result<(), OsString> {
-    if !parsed.operands.is_empty() {
-        return Err("unexpected operand".into());
+type Failure = Option<String>;
+
+fn list(parsed: &Parsed) -> Result<Vec<Column>, Failure> {
+    let find = |word: &[u8]| {
+        let known = |known: &&(Column, &str, &str)| known.0.name.as_bytes().eq_ignore_ascii_case(word);
+        COLUMNS.iter().find(known).map(|known| known.0)
+    };
+    let all = parsed.options.iter().any(|option| option.name == "output-all");
+    let mut usual = if all { COLUMNS.map(|known| known.0).to_vec() } else { bu_table::list(USUAL, find)? };
+    let list = parsed.options.iter().rev().find(|option| option.name == "output").and_then(|option| option.value);
+    let Some(list) = list.map(OsStrExt::as_bytes) else { return Ok(usual) };
+    let Some(more) = list.strip_prefix(b"+") else { return bu_table::list(list, find) };
+    usual.extend(bu_table::list(more, find)?);
+    Ok(usual)
+}
+
+fn describe(format: Format) -> io::Result<()> {
+    let columns = vec![right("HOLDER", 0), Column::text("TYPE"), Column::text("DESCRIPTION")];
+    let row = |(column, kind, meaning): &(Column, &str, &str)| [column.name, kind, meaning].map(Vec::from).to_vec();
+    let rows = COLUMNS.iter().map(row).collect();
+    let table = Table { name: "lslocks-columns", columns, rows, ..Table::default() };
+    table.print(&mut bu_sys::stdout(), format, false)
+}
+
+fn run(parsed: &Parsed) -> Result<(), Failure> {
+    let failed = |e: io::Error| Some(bu_diag::file_error(&e).to_string());
+    let has = |name| parsed.options.iter().any(|option| option.name == name);
+    let format = match () {
+        _ if has("json") => Format::Json,
+        _ if has("raw") => Format::Raw,
+        _ => Format::Table,
+    };
+    let mut options = Options { format, bytes: has("bytes"), accessible: has("noinaccessible"), ..Options::default() };
+    if let Some(value) = parsed.options.iter().rev().find(|option| option.name == "pid").and_then(|option| option.value) {
+        options.pid = bu_intarg::int32(value).map_err(|bad| bu_intarg::message("invalid PID argument", value, bad))?;
     }
-    let mut options = Options::default();
-    let mut list = std::env::var_os("LSLOCKS_COLUMNS").unwrap_or_else(|| DEFAULT.into());
-    for opt in parsed.options {
-        let v = opt.value.unwrap_or_default();
-        match opt.name {
-            "pid" => {
-                options.pid = Some(
-                    v.to_str()
-                        .and_then(|s| s.parse().ok())
-                        .filter(|&n| n > 0)
-                        .ok_or("invalid PID")?,
-                )
-            }
-            "output" => list = v.to_owned(),
-            "output-all" => list = ALL.into(),
-            "bytes" => options.bytes = true,
-            "raw" => options.raw = true,
-            "noheadings" => options.noheadings = true,
-            "noinaccessible" => options.accessible = true,
-            // This renderer always writes full paths.
-            "notruncate" => {}
-            _ => unreachable!(),
-        }
+    if has("list-columns") {
+        return describe(format).map_err(failed);
     }
-    let mut cols = Vec::new();
-    let mut names = list.as_bytes();
-    if let Some(extra) = names.strip_prefix(b"+") {
-        cols.extend(DEFAULT.split(','));
-        names = extra
-    }
-    for name in names.split(|&b| b == b',') {
-        if cols.len() >= 64 {
-            return Err("at most 64 output columns".into());
-        }
-        if name.eq_ignore_ascii_case(b"HOLDERS") {
-            return Err(
-                "HOLDERS requires per-descriptor lock ownership unavailable in /proc/locks".into(),
-            );
-        }
-        cols.push(
-            ALL.split(',')
-                .find(|c| c.as_bytes().eq_ignore_ascii_case(name))
-                .ok_or_else(|| {
-                    let mut err = OsString::from("unknown column: ");
-                    err.push(OsStr::from_bytes(name));
-                    err
-                })?,
-        );
-    }
+    let mut columns = list(parsed)?;
     let proc = Proc::new("/");
-    let data =
-        read(&proc.procfs().join("locks"), 1 << 20).map_err(|e| format!("/proc/locks: {}", bu_diag::file_error(&e)))?;
-    report(&data, &proc, &options, &cols, &mut bu_sys::stdout())
-        .map_err(|e| bu_diag::file_error(&e).into())
+    let data = fs::read(proc.procfs().join("locks"));
+    let data = data.map_err(|e| format!("cannot open /proc/locks: {}", bu_diag::file_error(&e)))?;
+    // As the original, which writes no JSON either when there are no locks at all.
+    if data.is_empty() {
+        return Ok(());
+    }
+    let rows = rows(&data, &proc, &options, &columns);
+    for column in &mut columns {
+        match column.name {
+            // JSON shows a size in bytes as a number.
+            "SIZE" if options.bytes => column.kind = Kind::Number,
+            "PATH" if has("notruncate") => column.cut = false,
+            _ => {}
+        }
+    }
+    let size = bu_sys::terminal::window_size(io::stdout().as_fd());
+    let width = size.ok().map(|size| if size.ws_col == 0 { 80 } else { size.ws_col.into() });
+    let table = Table { name: "locks", columns, rows, width, flat: true, ..Table::default() };
+    let mut out = bu_sys::stdout();
+    table.print(&mut out, format, !has("noheadings")).and_then(|()| out.flush()).map_err(failed)
 }
 
-const HELP: &str = "Usage: lslocks [OPTIONS]
-  -p, --pid PID         Restrict the report to this process
-  -o, --output LIST     Choose columns in order, or prefix with + to append
-      --output-all      Select all available columns
-  -n, --noheadings      Omit the column titles
-  -r, --raw             Separate fields with a single space
-  -b, --bytes           Print file sizes as byte counts
-  -i, --noinaccessible  Skip files that cannot be resolved
-  -u, --notruncate      Keep complete paths (the default here)
-  -h, --help            Show usage
+const HELP: &str = "Usage: lslocks [OPTION]...
+List the locks that processes have on files.
+  -b, --bytes           Show sizes in bytes
+  -i, --noinaccessible  Leave out locks on files that you may not see
+  -J, --json            Write JSON
+  -n, --noheadings      Leave out the column names
+  -o, --output LIST     Show these columns, or with a leading + add them to the usual ones
+      --output-all      Show every column
+  -p, --pid PID         Show only the locks of this process
+  -r, --raw             Separate the values with one space
+  -u, --notruncate      Do not cut a path that is too long for the terminal
+  -H, --list-columns    List the columns, with their types
+  -h, --help            Show this summary
   -V, --version         Show the release
-Columns: COMMAND, PID, TYPE, SIZE, INODE, MAJ:MIN, MODE, M, START, END, PATH, and BLOCKER
+Columns: COMMAND, PID, TYPE, SIZE, INODE, MAJ:MIN, MODE, M, START, END, PATH, BLOCKER, and HOLDERS
 ";
 const OPTIONS: &[Spec] = &[
+    Spec::new("bytes", Some('b'), Arg::Flag),
+    Spec::new("json", Some('J'), Arg::Flag),
     Spec::new("pid", Some('p'), Arg::Required),
     Spec::new("output", Some('o'), Arg::Required),
+    Spec::new("output-all", None, Arg::Flag),
+    Spec::new("notruncate", Some('u'), Arg::Flag),
     Spec::new("noheadings", Some('n'), Arg::Flag),
     Spec::new("raw", Some('r'), Arg::Flag),
-    Spec::new("bytes", Some('b'), Arg::Flag),
     Spec::new("noinaccessible", Some('i'), Arg::Flag),
-    Spec::new("notruncate", Some('u'), Arg::Flag),
-    Spec::new("output-all", None, Arg::Flag),
+    Spec::new("list-columns", Some('H'), Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
-    let diag = bu_diag::Diagnostics("lslocks");
+    let diag = Diagnostics("lslocks");
     let args: Vec<_> = argv.skip(1).collect();
-    let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
-        Ok(p) => p,
-        Err(e) => return diag.usage_os(&e, 1),
-    };
-    for opt in &parsed.options {
-        match opt.name {
-            "help" => return diag.help(HELP, 0),
-            "version" => return diag.version(env!("CARGO_PKG_VERSION"), 0),
-            _ => {}
-        }
+    let (parsed, end) = bu_opt::getopt_partial(OPTIONS, &args);
+    match parsed.options.iter().find(|o| matches!(o.name, "help" | "version")).map(|o| o.name) {
+        Some("help") => return diag.help(HELP, 0),
+        Some(_) => return diag.version(env!("CARGO_PKG_VERSION"), 0),
+        None => {}
     }
-    match run(parsed) {
+    if let Err(e) = end {
+        return diag.usage_os(&e, 1);
+    }
+    match run(&parsed) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            let mut err = io::stderr().lock();
-            let _ = err
-                .write_all(b"lslocks: ")
-                .and_then(|_| err.write_all(e.as_bytes()))
-                .and_then(|_| writeln!(err));
-            ExitCode::FAILURE
-        }
+        Err(Some(message)) => diag.error(message, 1),
+        Err(None) => ExitCode::FAILURE,
     }
 }
 #[cfg(test)]

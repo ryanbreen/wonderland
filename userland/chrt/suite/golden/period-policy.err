@@ -1,0 +1,1 @@
+{prog}: --sched-{deadline,period} options are supported for SCHED_DEADLINE only

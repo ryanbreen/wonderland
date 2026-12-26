@@ -3,7 +3,17 @@
     {
       "path": "interrupts",
       "kind": "file",
-      "text": "            CPU0       CPU1\n  4:          12         30   GIC   4  serial\n  7:          40          5   GIC   7  disk\n"
+      "text": "           CPU0       CPU1       \n  4:         12         30   GIC   4  serial\n  7:         40          5   GIC   7  disk\n"
+    },
+    {
+      "path": "softirqs",
+      "kind": "file",
+      "text": "                    CPU0       CPU1       \n          HI:          3          0\n       TIMER:         50         60\n      NET_TX:          4          0\n      NET_RX:          9         10\n       BLOCK:         20          0\n    IRQ_POLL:          0          0\n     TASKLET:          7          1\n       SCHED:         40         34\n     HRTIMER:          0          2\n         RCU:       1500        700\n"
+    },
+    {
+      "path": "laptop",
+      "kind": "file",
+      "text": "            CPU0       CPU1       CPU2       \n   0:         44          0          0   IO-APIC    2-edge      timer\n  16:       2000       1000          7   IO-APIC   16-fasteoi   ehci_hcd:usb1,  nvidia \"x\"\n 120:          0          1          0   PCI-MSI 65536-edge      nvme0q0\n1000:          5          6          7\n NMI:          3          4          6   Non-maskable interrupts\n LOC:     999999     888888     777777   Local timer interrupts\nIPI10:         10         20         30       Rescheduling interrupts\nIPI2:          9          0          0       CPU stop interrupts\n ERR:         12\n"
     }
   ]
 }

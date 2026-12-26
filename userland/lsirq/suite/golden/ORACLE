@@ -1,4 +1,13 @@
+order	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsirq	util-linux-extra 2.42.4-1
+pairs	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsirq	util-linux-extra 2.42.4-1
 column	sha256:85a56bff0014fa857853bf92c2243aacc26e64d6d8d854a3dd74aad63bc63518 lsirq	util-linux-extra 2.41.5-0+deb13u1
 sort-column	sha256:85a56bff0014fa857853bf92c2243aacc26e64d6d8d854a3dd74aad63bc63518 lsirq	util-linux-extra 2.41.5-0+deb13u1
-order	sha256:85a56bff0014fa857853bf92c2243aacc26e64d6d8d854a3dd74aad63bc63518 /usr/bin/lsirq -i interrupts -n -s TOTAL -o IRQ,TOTAL	manual: the pinned util-linux 2.41.5 has no -i option ("invalid option -- 'i'"); the case reads a recorded interrupts file	util-linux-extra 2.41.5-0+deb13u1
-pairs	sha256:85a56bff0014fa857853bf92c2243aacc26e64d6d8d854a3dd74aad63bc63518 /usr/bin/lsirq -i interrupts -P -t 43 -o IRQ,TOTAL	manual: the pinned util-linux 2.41.5 has no -i option ("invalid option -- 'i'"); the case reads a recorded interrupts file	util-linux-extra 2.41.5-0+deb13u1
+soft-json	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsirq	util-linux-extra 2.42.4-1
+natural	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsirq	util-linux-extra 2.42.4-1
+processors	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsirq	util-linux-extra 2.42.4-1
+threshold-suffix	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsirq	util-linux-extra 2.42.4-1
+no-file	sha256:bcbdbf55324fded66de0d88f8c6b90e6e6db4f09479d3d0a6d6183bc7a0a94c2 lsirq	util-linux-extra 2.42.4-1
+json-pairs	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lsirq	util-linux-extra 2.41.5-0+deb13u1
+threshold	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lsirq	util-linux-extra 2.41.5-0+deb13u1
+cpu-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lsirq	util-linux-extra 2.41.5-0+deb13u1
+option	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 lsirq	util-linux-extra 2.41.5-0+deb13u1

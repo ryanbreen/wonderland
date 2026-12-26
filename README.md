@@ -341,7 +341,6 @@ either, it isn't here.
 | [`infocmp`](docs/commands/infocmp.md) | Descriptions as C source (`-e`, `-E`), comparing files (`-F`), and 17 other options. |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`sadf`](docs/commands/sadf.md) | SVG pictures (`-g`), raw counters (`-r`), and converting the files of older versions (`-c`). |
-| [`chrt`](docs/commands/chrt.md) | The deadline policy (`-d`), with its options `-T`, `-P`, and `-D`. |
 | [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
 
 ### Where a command works
@@ -579,13 +578,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,749 cases. bcapture records the 13,682 marked
-`"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,211 rows, for 581 commands: 14,079 name a pinned reference
-program (450 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 14,798 cases. bcapture records the 13,737 marked
+`"source":"gnu"`, and the 1,061 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,263 rows, for 581 commands: 14,131 name a pinned reference
+program (446 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 575 of 14,749
-cases have no ORACLE row (575 of the 1,067 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 573 of 14,798
+cases have no ORACLE row (573 of the 1,061 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

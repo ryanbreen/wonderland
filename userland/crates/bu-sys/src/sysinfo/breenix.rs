@@ -29,15 +29,14 @@ pub fn control(kind: Ipc, id: i32, op: i32, record: &mut [u64; 16]) -> Result<u6
     })
 }
 
-pub fn create(kind: Ipc, size: u64, mode: u32) -> Result<i32> {
-    const IPC_PRIVATE: u64 = 0;
-    let mode = u64::from(mode);
+pub fn get(kind: Ipc, key: i64, size: u64, flags: u32) -> Result<i32> {
+    let (key, flags) = (key as u64, u64::from(flags));
     // SAFETY: these calls take scalar arguments only.
     let id = result(unsafe {
         match kind {
-            Ipc::Queue => syscall3(nr::MSGGET, IPC_PRIVATE, mode, 0),
-            Ipc::Semaphore => syscall3(nr::SEMGET, IPC_PRIVATE, size, mode),
-            Ipc::Memory => syscall3(nr::SHMGET, IPC_PRIVATE, size, mode),
+            Ipc::Queue => syscall3(nr::MSGGET, key, flags, 0),
+            Ipc::Semaphore => syscall3(nr::SEMGET, key, size, flags),
+            Ipc::Memory => syscall3(nr::SHMGET, key, size, flags),
         }
     })?;
     Ok(id as i32)
