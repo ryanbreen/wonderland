@@ -73,6 +73,8 @@ impl Daemon {
             self.stop_processes(machine);
         }
         self.remove_pid_file();
+        // An open file would keep its file system from being unmounted.
+        self.heartbeat = None;
         if code != RESET {
             let _ = machine.take(Step::Record);
             if let Err(e) = machine.take(Step::AccountingOff) {
@@ -107,14 +109,14 @@ impl Daemon {
             return;
         };
         let start = Instant::now();
-        let child = Command::new(SENDMAIL)
+        let mut command = Command::new(SENDMAIL);
+        command
             .arg("-i")
             .arg(path(&admin))
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        let mut child = match child {
+            .stderr(Stdio::null());
+        let mut child = match self.spawn(command) {
             Ok(child) => child,
             Err(e) => {
                 let number = e.raw_os_error().unwrap_or_default();
@@ -266,7 +268,11 @@ impl Machine for Real {
                 bu_sys::sync_storage();
                 Ok(())
             }
-            Step::Unmount(target) => bu_sys::unmount(target, FORCE),
+            Step::Unmount(target) => {
+                // In the foreground, the daemon is still where it was started.
+                let _ = std::env::set_current_dir("/");
+                bu_sys::unmount(target, FORCE)
+            }
             Step::ReadOnlyRoot => {
                 bu_sys::disk::attach(OsStr::new("/"), OsStr::new("/"), none, READ_ONLY_REMOUNT, none)
             }
@@ -289,28 +295,36 @@ impl Daemon {
         );
         self.stopped = false;
         self.ending = true;
-        if code != RESET {
+        let request = match (code, self.config.power_off) {
+            (RESET, _) => "shutdown reboot force",
+            (HOT, true) => "shutdown poweroff",
+            (HOT, false) => "shutdown halt",
+            _ => "shutdown reboot",
+        };
+        // Nothing resets the machine faster than its hardware. Without that, only init can.
+        if code == RESET {
+            self.reset(FOR_INIT);
+        } else {
             self.mail(code);
-            let request = match (code, self.config.power_off) {
-                (HOT, true) => "shutdown poweroff",
-                (HOT, false) => "shutdown halt",
-                _ => "shutdown reboot",
-            };
-            match bu_initctl::send(request) {
-                // Init ends this daemon with the other services.
-                Ok(()) => {
-                    let start = Instant::now();
-                    while start.elapsed() < FOR_INIT {
-                        let _ = self.nap(Duration::from_secs(1));
-                    }
-                }
-                Err(e) => say!(self.log, ERR, "cannot stop the system (", e.to_string(), ")"),
-            }
         }
+        match bu_initctl::send(request) {
+            // Init ends this daemon with the other services.
+            Ok(()) => {
+                let start = Instant::now();
+                while start.elapsed() < FOR_INIT {
+                    let _ = self.nap(Duration::from_secs(1));
+                }
+            }
+            Err(e) => say!(self.log, ERR, "cannot stop the system (", e.to_string(), ")"),
+        }
+        self.reset(FOR_INIT);
+    }
+    /// Have the device reset the machine, if there is one that can.
+    fn reset(&mut self, patience: Duration) {
         bu_sys::sync_storage();
-        if let Some(device) = self.device.take() {
+        if let Some(device) = self.device.take().filter(|device| device.resets) {
             device.set_timeout(1, &self.log);
-            std::thread::sleep(FOR_INIT);
+            std::thread::sleep(patience);
         }
     }
 }

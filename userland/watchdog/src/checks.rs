@@ -2,16 +2,16 @@
 use crate::{
     log::{cause, meaning, say, DEBUG, ERR, WARNING},
     path,
-    programs::{no_process, number_and_text},
+    programs::{self, no_process, number_and_text},
     Daemon, Down, FORK, HOT, KILLED, LATE, LOAD, NO_LOAD, UNCHANGED, UNREACHABLE,
 };
 use bu_sys::signal::SIGKILL;
 use std::{
     fs::{self, File},
-    io,
+    io::{self, Read},
     net::{Ipv4Addr, UdpSocket},
-    os::unix::process::ExitStatusExt,
-    process::Child,
+    os::unix::{fs::OpenOptionsExt, process::ExitStatusExt},
+    process::{Child, ExitStatus},
     sync::mpsc::{channel, Receiver, RecvTimeoutError},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -78,10 +78,17 @@ pub struct Test {
     pub target: Target,
     /// It came from the test directory, so it is its own repair.
     pub repairs: bool,
-    running: Option<(Child, Instant)>,
+    running: Option<Running>,
     /// Why it could not be started, until that counts as its result.
     refused: Option<i32>,
     result: Option<i32>,
+}
+struct Running {
+    child: Child,
+    start: Instant,
+    ended: Option<ExitStatus>,
+    /// It took too long, and was killed.
+    late: bool,
 }
 impl Test {
     pub fn new(name: &[u8], repairs: bool) -> Self {
@@ -389,7 +396,7 @@ impl Daemon {
                 Err(RecvTimeoutError::Disconnected) => return Ok(None),
                 Err(RecvTimeoutError::Timeout) => (),
             }
-            self.feed()?;
+            self.nap(Duration::ZERO)?;
             if start.elapsed() >= PATIENCE {
                 file.pending = Some(answers);
                 return Ok(None);
@@ -449,14 +456,12 @@ impl Daemon {
         let mut targets = std::mem::take(&mut self.pidfiles);
         for target in &mut targets {
             let name = &target.name;
-            let code = match fs::read(path(name)) {
+            let code = match pid_in(path(name)) {
                 Err(e) => {
                     say!(self.log, ERR, "cannot open ", name, " (", cause(&e), ")");
                     e.raw_os_error().unwrap_or(FORK)
                 }
-                Ok(text) => {
-                    let text = String::from_utf8_lossy(&text);
-                    let pid: i32 = text.split_whitespace().next().and_then(|w| w.parse().ok()).unwrap_or(0);
+                Ok(pid) => {
                     match bu_sys::process::kill(pid, 0) {
                         // Another account's process is there all the same.
                         Err(e) if e.raw_os_error() != Some(bu_sys::errno::EPERM) => {
@@ -571,33 +576,61 @@ impl Daemon {
         Ok(UNREACHABLE)
     }
 
-    /// Take the results of the tests that have ended, and end those that take too long.
-    pub fn poll_tests(&mut self) {
+    /// Note which tests have ended, and kill those that take too long. The answer is the time
+    /// that is left to the next one.
+    pub fn watch_tests(&mut self) -> Option<Duration> {
+        let limit = u64::try_from(self.config.test_timeout).ok().filter(|&n| n > 0);
+        let limit = limit.map(Duration::from_secs);
+        let mut next: Option<Duration> = None;
         let mut tests = std::mem::take(&mut self.tests);
-        for test in &mut tests {
-            if let Some(code) = test.refused.take() {
-                self.tested(&test.target.name, code);
-                test.result = Some(code);
+        for test in tests.iter_mut().filter_map(|test| test.running.as_mut()) {
+            if test.ended.is_none() {
+                test.ended = test.child.try_wait().ok().flatten();
             }
-            let Some((child, start)) = &mut test.running else {
+            let Some(limit) = limit.filter(|_| test.ended.is_none() && !test.late) else {
                 continue;
             };
+            let left = limit.saturating_sub(test.start.elapsed());
+            if left.is_zero() {
+                test.late = true;
+                self.end_tree(&test.child, SIGKILL);
+                programs::reap(&mut test.child);
+                test.ended = test.child.try_wait().ok().flatten();
+            } else {
+                next = Some(next.map_or(left, |next| next.min(left)));
+            }
+        }
+        self.tests = tests;
+        next
+    }
+    /// Take the results of the tests that have ended, or that took too long.
+    pub fn poll_tests(&mut self) {
+        self.watch_tests();
+        let mut tests = std::mem::take(&mut self.tests);
+        for test in &mut tests {
             let name = &test.target.name;
-            let limit = u64::try_from(self.config.test_timeout).ok().filter(|&n| n > 0);
-            let status = match child.try_wait() {
-                Ok(Some(status)) => status,
-                Ok(None) if limit.is_some_and(|limit| start.elapsed().as_secs() >= limit) => {
-                    self.end_tree(child, SIGKILL);
-                    let _ = child.wait();
+            if let Some(code) = test.refused.take() {
+                self.tested(name, code);
+                test.result = Some(code);
+            }
+            let Some(Running { ended, late, .. }) = &test.running else {
+                continue;
+            };
+            let (ended, late) = (*ended, *late);
+            if ended.is_some() {
+                test.running = None;
+            }
+            if late {
+                // One that even SIGKILL does not end is late again in each round.
+                if test.result.replace(LATE).is_none() {
                     let text = format!(" exceeded time limit {}", self.config.test_timeout);
                     say!(self.log, ERR, "test-binary ", name, text);
-                    test.result = Some(LATE);
-                    test.running = None;
-                    continue;
                 }
-                _ => continue,
+                continue;
+            }
+            let Some(status) = ended else {
+                continue;
             };
-            test.running = None;
             test.result = Some(match status.code() {
                 Some(code) => {
                     self.tested(name, code);
@@ -613,6 +646,14 @@ impl Daemon {
         }
         self.tests = tests;
     }
+    /// Leave no test behind.
+    pub fn end_tests(&mut self) {
+        self.watch_tests();
+        let mut tests = std::mem::take(&mut self.tests);
+        let running = tests.iter_mut().filter_map(|test| test.running.as_mut());
+        let mut children: Vec<_> = running.filter(|test| test.ended.is_none()).map(|test| &mut test.child).collect();
+        self.finish(&mut children);
+    }
     fn tested(&self, name: &[u8], code: i32) {
         if code != 0 || self.verbose() {
             let text = format!(" returned {code} = '{}'", meaning(code));
@@ -622,27 +663,33 @@ impl Daemon {
     /// Settle the results of the tests, and start each again.
     fn check_tests(&mut self) -> Result<(), Down> {
         self.poll_tests();
-        let mut tests = std::mem::take(&mut self.tests);
-        for test in &mut tests {
-            if let Some(code) = test.result.take() {
-                self.judge(&mut test.target, code, test.repairs)?;
+        // A repair takes time, in which the other tests are still watched.
+        for index in 0..self.tests.len() {
+            let repairs = self.tests[index].repairs;
+            if let Some(code) = self.tests[index].result.take() {
+                let mut target = std::mem::take(&mut self.tests[index].target);
+                let result = self.judge(&mut target, code, repairs);
+                self.tests[index].target = target;
+                result?;
             }
-            if test.running.is_some() || self.stopped {
+            if self.tests[index].running.is_some() || self.stopped {
                 continue;
             }
-            let words: &[&[u8]] = if test.repairs { &[b"test"] } else { &[] };
-            match self.start(&test.target.name, words, "test") {
-                Ok(child) => test.running = Some((child, Instant::now())),
+            let words: &[&[u8]] = if repairs { &[b"test"] } else { &[] };
+            match self.start(&self.tests[index].target.name, words, "test") {
+                Ok(child) => {
+                    let start = Instant::now();
+                    self.tests[index].running = Some(Running { child, start, ended: None, late: false });
+                }
                 Err(e) if no_process(&e) => {
                     say!(self.log, ERR, "process fork failed with error = ", number_and_text(&e));
                     self.down(FORK)?;
                 }
                 Err(e) => {
-                    test.refused = e.raw_os_error().or(Some(KILLED));
+                    self.tests[index].refused = e.raw_os_error().or(Some(KILLED));
                 }
             }
         }
-        self.tests = tests;
         self.feed()
     }
 
@@ -651,6 +698,24 @@ impl Daemon {
             say!(self.log, DEBUG, format!("still alive after {} interval(s)", self.round));
         }
     }
+}
+
+/// EINVAL.
+const INVALID: i32 = 22;
+
+/// The number in a PID file, or zero, which passes as it does for Debian's watchdog: that is the
+/// group of this daemon. A service may own the file, so it must not be able to keep the daemon
+/// waiting, or to feed it without an end.
+fn pid_in(name: &std::path::Path) -> io::Result<i32> {
+    let flags = bu_sys::OpenFlags::NONBLOCK as i32;
+    let file = File::options().read(true).custom_flags(flags).open(name)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::from_raw_os_error(INVALID));
+    }
+    let mut text = Vec::new();
+    file.take(64).read_to_end(&mut text)?;
+    let text = String::from_utf8_lossy(&text);
+    Ok(text.split_whitespace().next().and_then(|word| word.parse().ok()).unwrap_or(0))
 }
 
 /// The bytes that an interface has received, from /proc/net/dev.

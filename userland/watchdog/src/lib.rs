@@ -9,10 +9,10 @@ use bu_proc::Proc;
 use bu_sys::{launch, shell::Fork, signal::*};
 use std::{
     ffi::{OsStr, OsString},
-    fs::File,
+    fs::{File, TryLockError},
     io::{self, Read, Write},
     net::{IpAddr, Ipv4Addr, ToSocketAddrs, UdpSocket},
-    os::unix::ffi::OsStrExt,
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::Path,
     process::ExitCode,
     time::{Duration, Instant},
@@ -56,6 +56,8 @@ Check the health of the system, and feed the watchdog device while all is well.
       --version           show the version";
 const DEFAULT_CONFIG: &str = "/etc/watchdog.conf";
 const PID_FILE: &str = "/var/run/watchdog.pid";
+/// Only root can open this one, so nobody else can take the lock on it.
+const LOCK_FILE: &str = "/var/run/watchdog.lock";
 const OPTIONS: &[Spec] = &[
     Spec::new("config-file", Some('c'), Required),
     Spec::new("force", Some('f'), Flag),
@@ -107,6 +109,10 @@ struct Daemon {
     proc: Proc,
     /// The signals that stop the daemon. They stay blocked, and it asks for them.
     mask: u64,
+    /// The signals that were blocked before, and the score adjustment for the end of a process
+    /// that memory is needed from. The programs get these.
+    blocked: u64,
+    score: Option<i32>,
     stopped: bool,
     /// The machine is stopping, and nothing changes that.
     ending: bool,
@@ -115,7 +121,8 @@ struct Daemon {
     heartbeat: Option<Heartbeat>,
     fed: Instant,
     outputs: Option<Outputs>,
-    owns_pid_file: bool,
+    /// The locked file, while the PID file is this daemon's.
+    lock: Option<File>,
     load: Target,
     no_load: bool,
     no_memory: bool,
@@ -132,6 +139,8 @@ impl Daemon {
     fn new(options: Options, config: Config, log: Log, proc: Proc) -> Self {
         Self {
             mask: sigmask(SIGTERM) | sigmask(SIGINT) | sigmask(SIGHUP),
+            blocked: 0,
+            score: None,
             stopped: false,
             ending: false,
             round: 0,
@@ -139,7 +148,7 @@ impl Daemon {
             heartbeat: None,
             fed: Instant::now(),
             outputs: None,
-            owns_pid_file: false,
+            lock: None,
             load: Target {
                 name: b"<load-average>".to_vec(),
                 ..Target::default()
@@ -204,7 +213,9 @@ impl Daemon {
         loop {
             let left = end.saturating_duration_since(Instant::now());
             let due = Duration::from_secs(1).saturating_sub(self.fed.elapsed());
-            match launch::wait_signal(self.mask, Some(left.min(due.max(Duration::from_millis(1))))) {
+            // A test that takes too long is killed on time.
+            let due = due.min(self.watch_tests().unwrap_or(due)).max(Duration::from_millis(1));
+            match launch::wait_signal(self.mask, Some(left.min(due))) {
                 Ok(Some(_)) if !self.ending => self.stopped = true,
                 // A stopped and continued wait is over early, and the loop goes on.
                 _ => (),
@@ -305,26 +316,50 @@ impl Daemon {
 
     /// Take the pid file, unless another watchdog has it.
     fn take_pid_file(&mut self) -> bool {
+        // Of two that start at once, only one gets the lock. It ends with the process.
+        let lock = File::options().append(true).create(true).mode(0o600).open(LOCK_FILE).and_then(|file| {
+            match file.try_lock() {
+                Ok(()) => Ok(Some(file)),
+                Err(TryLockError::WouldBlock) => Ok(None),
+                Err(TryLockError::Error(e)) => Err(e),
+            }
+        });
         let text = std::fs::read_to_string(PID_FILE).unwrap_or_default();
         let other = text.trim().parse::<i32>().ok().filter(|&pid| pid > 0 && pid != std::process::id() as i32);
-        if let Some(pid) = other.filter(|&pid| !bu_sys::process_gone(pid)) {
-            say!(self.log, ERR, "PID file ", PID_FILE, format!(" already used by PID={pid}"));
-        } else {
-            match std::fs::write(PID_FILE, format!("{}\n", std::process::id())) {
-                Ok(()) => {
-                    self.owns_pid_file = true;
-                    return true;
-                }
-                Err(e) => {
-                    say!(self.log, ERR, "cannot open PID file ", PID_FILE, " (", bu_sys::errno::reason(&e), ")");
-                }
+        // Debian's watchdog takes no such lock, and shows by its name. A process with another
+        // name only got the number of a watchdog that is gone.
+        let runs = |pid: &i32| {
+            let stat = self.proc.stat(*pid as u32);
+            !bu_sys::process_gone(*pid) && stat.map_or(true, |stat| stat.comm == b"watchdog")
+        };
+        let result = match lock {
+            Ok(None) => {
+                let user = other.map_or("another watchdog".into(), |pid| format!("PID={pid}"));
+                say!(self.log, ERR, "PID file ", PID_FILE, " already used by ", user);
+                Ok(())
             }
+            Ok(Some(lock)) => match other.filter(runs) {
+                Some(pid) => {
+                    say!(self.log, ERR, "PID file ", PID_FILE, format!(" already used by PID={pid}"));
+                    Ok(())
+                }
+                None => std::fs::write(PID_FILE, format!("{}\n", std::process::id()))
+                    .map(|()| self.lock = Some(lock))
+                    .map_err(|e| (PID_FILE, e)),
+            },
+            Err(e) => Err((LOCK_FILE, e)),
+        };
+        if let Err((name, e)) = result {
+            say!(self.log, ERR, "cannot open PID file ", name, " (", bu_sys::errno::reason(&e), ")");
         }
-        say!(self.log, ERR, "unable to gain lock via PID file");
-        false
+        if self.lock.is_none() {
+            say!(self.log, ERR, "unable to gain lock via PID file");
+        }
+        self.lock.is_some()
     }
+    /// Give up the PID file, and then the lock on it.
     fn remove_pid_file(&mut self) {
-        if std::mem::take(&mut self.owns_pid_file) {
+        if let Some(_lock) = self.lock.take() {
             let _ = std::fs::remove_file(PID_FILE);
         }
     }
@@ -428,15 +463,21 @@ impl Daemon {
         if self.config.realtime {
             /// SCHED_RR of sched(7).
             const ROUND_ROBIN: u32 = 2;
+            /// The programs that it starts are ordinary ones.
+            const RESET_ON_FORK: u32 = if cfg!(target_os = "freebsd") { 0 } else { 0x4000_0000 };
             if let Err(e) = bu_sys::lock_memory() {
                 say!(self.log, ERR, "cannot lock realtime memory (", cause(&e), ")");
             }
-            if let Err(e) = bu_sys::klog::sched_setscheduler(0, ROUND_ROBIN, self.config.priority) {
+            if let Err(e) = bu_sys::klog::sched_setscheduler(0, ROUND_ROBIN | RESET_ON_FORK, self.config.priority) {
                 say!(self.log, ERR, "cannot set scheduler (", cause(&e), ")");
             }
         }
         // Where there is no such killer, or no leave to be spared by it, nothing is lost.
-        let _ = bu_sys::procctl::set_oom_score_adj(std::process::id() as i32, -1000);
+        let own = std::process::id() as i32;
+        let score = bu_sys::procctl::oom_score_adj(own).ok().and_then(|score| score.try_into().ok());
+        if bu_sys::procctl::set_oom_score_adj(own, -1000).is_ok() {
+            self.score = score;
+        }
     }
 
     /// Run the rounds until a signal, or until their number is reached.
@@ -500,10 +541,12 @@ impl Daemon {
             return status;
         }
         // A service outlives whoever reads its messages, and it takes its signals one by one.
-        let ready = bu_sys::ignore_sigpipe().and_then(|()| sigprocmask(SIG_BLOCK, Some(&self.mask), None));
+        let ready =
+            bu_sys::ignore_sigpipe().and_then(|()| sigprocmask(SIG_BLOCK, Some(&self.mask), Some(&mut self.blocked)));
         if let Err(e) = ready {
             return bu_sys::finish("watchdog", Err(e));
         }
+        self.blocked &= !self.mask;
         if !self.options.foreground {
             match self.detach() {
                 Ok(false) => (),
@@ -526,10 +569,12 @@ impl Daemon {
             #[cfg(target_os = "breenix")]
             self.ask_init(code);
             let _ = code;
+            self.end_tests();
             self.remove_pid_file();
             return ExitCode::FAILURE;
         }
         say!(self.log, NOTICE, format!("stopping daemon ({LIKE})"));
+        self.end_tests();
         if let Some(Err(e)) = self.device.take().map(Device::close) {
             say!(self.log, ERR, "cannot stop the watchdog device (", cause(&e), ")");
         }

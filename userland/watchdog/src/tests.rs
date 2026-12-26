@@ -24,6 +24,14 @@ impl System {
     fn file(&self, name: &str, text: &str) {
         std::fs::write(self.root.join("proc").join(name), text).unwrap();
     }
+    /// A script, and its name.
+    fn program(&self, name: &str, text: &str) -> Vec<u8> {
+        use std::os::unix::fs::PermissionsExt;
+        let name = self.root.join(name);
+        std::fs::write(&name, format!("#!/bin/sh\n{text}\n")).unwrap();
+        std::fs::set_permissions(&name, std::fs::Permissions::from_mode(0o755)).unwrap();
+        name.into_os_string().into_encoded_bytes()
+    }
     /// The lines of one round.
     fn round(&mut self) -> Vec<String> {
         self.daemon.round += 1;
@@ -210,4 +218,77 @@ fn the_end_comes_in_order() {
 fn nothing_is_ended_where_the_machine_cannot_be() {
     let machine = Paper { refuses: true, stubborn: vec![7], ..Paper::default() };
     assert_eq!(end("", LOAD, machine), ["Allowed"]);
+}
+
+/// The test takes longer than it may, and would pass before the next round.
+#[test]
+fn a_test_that_passes_too_late_fails() {
+    let mut system = System::new("late", "verbose=1\ntest-timeout=1\nretry-timeout=0\nrepair-maximum=0\n");
+    let program = system.program("slow", "sleep 2");
+    system.daemon.tests.push(Test::new(&program, false));
+    system.round();
+    system.daemon.nap(Duration::from_millis(2500)).unwrap();
+    let name = String::from_utf8(program).unwrap();
+    // The first line is the signal to it.
+    assert_eq!(
+        system.round()[1..],
+        [format!("test-binary {name} exceeded time limit 1"), format!("Shutdown blocked by --no-action (error 247 = '{}')", meaning(LATE))]
+    );
+}
+
+#[test]
+fn no_program_is_left_behind() {
+    let mut system = System::new("stop", "");
+    // The one ends in good order, and the other has to be killed.
+    let polite = system.program("polite", "trap 'echo ended > $0.end; exit' TERM; while :; do sleep 0.1; done");
+    let deaf = system.program("deaf", "echo $$ > $0.pid; trap '' TERM; while :; do sleep 0.1; done");
+    for name in [&polite, &deaf] {
+        system.daemon.tests.push(Test::new(name, false));
+    }
+    system.round();
+    system.daemon.nap(Duration::from_millis(500)).unwrap();
+    let start = Instant::now();
+    system.daemon.end_tests();
+    assert!(start.elapsed() < Duration::from_secs(5));
+    let end = [&polite[..], b".end"].concat();
+    assert_eq!(std::fs::read_to_string(path(&end)).unwrap(), "ended\n");
+    let pid = std::fs::read(path(&[&deaf[..], b".pid"].concat())).unwrap();
+    assert!(bu_sys::process_gone(count(&pid) as i32));
+}
+
+/// A signal that is blocked in the daemon has to reach what it starts.
+#[test]
+fn a_late_repair_can_clean_up() {
+    let mut system = System::new("clean", "repair-timeout=1\n");
+    system.daemon.mask = sigmask(SIGTERM);
+    let repair = system.program("fix", "trap 'echo cleaned > $0.end; exit' TERM; while :; do sleep 0.1; done");
+    sigprocmask(SIG_BLOCK, Some(&sigmask(SIGTERM)), None).unwrap();
+    assert_eq!(system.daemon.repair(&repair, &[]).unwrap(), LATE);
+    let end = [&repair[..], b".end"].concat();
+    assert_eq!(std::fs::read_to_string(path(&end)).unwrap(), "cleaned\n");
+}
+
+/// A service that owns its PID file must not be able to hold the daemon up.
+#[test]
+fn a_pid_file_has_to_be_a_file() {
+    let mut system = System::new("pid", "retry-timeout=0\n");
+    let name = system.root.join("service.pid");
+    system.daemon.pidfiles = Target::list(&[name.as_os_str().as_bytes().to_vec()]);
+    std::os::unix::fs::symlink("/dev/zero", &name).unwrap();
+    assert_eq!(system.round().len(), 1);
+    std::fs::remove_file(&name).unwrap();
+    std::fs::write(&name, format!("{}\n", std::process::id())).unwrap();
+    assert!(system.round().is_empty());
+}
+
+/// Only a watchdog is written to: a disk would lose what it starts with.
+#[test]
+fn a_file_is_no_device() {
+    let system = System::new("device", "");
+    let name = system.root.join("disk");
+    std::fs::write(&name, "table").unwrap();
+    let name = name.as_os_str().as_bytes();
+    assert!(Device::open(name, &system.daemon.config, &system.daemon.log).is_none());
+    assert_eq!(system.daemon.log.kept.take().len(), 1);
+    assert!(Heartbeat::open(b"/dev/null", 3).is_err());
 }

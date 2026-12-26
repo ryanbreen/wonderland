@@ -214,19 +214,27 @@ fn tell(record: &ut::Record) -> io::Result<()> {
     terminal.write_all(&text.split(|b| *b == b'\n').collect::<Vec<_>>().join(end))
 }
 
-/// Whether the process of a record is still the one that logged in: a record can outlive it, and
-/// its number then goes to another process.
-fn is_current(record: &ut::Record) -> bool {
-    let files = Proc::new("/");
-    let Some(stat) = u32::try_from(record.pid)
-        .ok()
-        .filter(|pid| *pid > 1)
-        .and_then(|pid| files.stat(pid).ok())
-    else {
-        return false;
-    };
-    let path = Path::new("/dev").join(OsStr::from_bytes(&record.line));
+/// When a process started, in the clock ticks of proc_pid_stat(5).
+fn start(files: &Proc, pid: i32) -> Option<i128> {
+    files.stat(u32::try_from(pid).ok()?).ok()?.field(22)
+}
+
+/// When the process of a record started, if it is still the one that logged in: a record can
+/// outlive it, and its number then goes to another process.
+fn login_start(root: &Path, record: &ut::Record) -> Option<i128> {
+    let files = Proc::new(root);
+    let pid = u32::try_from(record.pid).ok().filter(|pid| *pid > 1)?;
+    let stat = files.stat(pid).ok()?;
+    let path = root.join("dev").join(OsStr::from_bytes(&record.line));
     let is_device = fs::metadata(path).is_ok_and(|m| m.file_type().is_char_device());
+    // A terminal goes with its login. Only what never was one, such as the display :0 of a
+    // desktop or the session of an FTP server, has no device all the same.
+    let is_terminal = [&b"pts/"[..], b"tty", b"console"]
+        .iter()
+        .any(|name| record.line.starts_with(name));
+    if is_terminal && !is_device {
+        return None;
+    }
     let owner = || {
         let status = files.status(stat.pid).ok()?;
         let id = status
@@ -236,16 +244,18 @@ fn is_current(record: &ut::Record) -> bool {
         files.user(std::str::from_utf8(id).ok()?.parse().ok()?).ok()
     };
     // A terminal window has a record that names the program of the window, not the shell in it.
-    !is_device
-        || bu_proc::terminal(stat.tty).as_bytes() == record.line
-        || owner().is_some_and(|name| name == record.user)
+    let same = is_device && bu_proc::terminal(stat.tty).as_bytes() == record.line
+        || owner().is_some_and(|name| name == record.user);
+    stat.field(22).filter(|_| same)
 }
 
-/// End one login: a message, SIGHUP, and SIGKILL.
-fn log_off(record: &ut::Record) {
+/// End one login, whose process started at this time: a message, SIGHUP, and SIGKILL.
+fn log_off(record: &ut::Record, started: i128) {
+    // SIGHUP may take the terminal away, but not the start of the process.
+    let runs = || start(&Proc::new("/"), record.pid) == Some(started);
     if tell(record).is_ok() {
         thread::sleep(GRACE);
-        if !is_current(record) {
+        if !runs() {
             // It ended by itself.
             return;
         }
@@ -253,7 +263,7 @@ fn log_off(record: &ut::Record) {
     let _ = process::kill(-record.pid, bu_sys::Signal::HUP.number());
     thread::sleep(GRACE);
     let gone = bu_sys::process_gone(record.pid);
-    if gone || is_current(record) {
+    if gone || runs() {
         // Where the shell is gone, what it left in its group may still be there.
         let _ = process::kill(-record.pid, bu_sys::Signal::KILL.number());
     }
@@ -307,11 +317,11 @@ fn serve() -> Result<()> {
             (current, known) = (rules, text);
         }
         for record in denied_now(root, &current, &records).unwrap_or_default() {
-            if is_current(&record) {
+            if let Some(started) = login_start(root, &record) {
                 // Without a thread, the next round tries again.
                 let _ = thread::Builder::new()
                     .stack_size(128 << 10)
-                    .spawn(move || log_off(&record));
+                    .spawn(move || log_off(&record, started));
             }
         }
         thread::sleep(ROUND);
@@ -397,6 +407,54 @@ mod tests {
         // A range over midnight belongs to the day that it is now, not to the evening before.
         assert_eq!(stay("*:*:We1700-0900", 4, 800), "");
         assert_eq!(stay("*:*:Th1700-0900", 4, 800), "ann bob");
+    }
+
+    /// A record can outlive its login, and the number of the process then goes to another.
+    #[test]
+    fn a_record_ends_only_its_own_login() {
+        let root = std::env::temp_dir().join(format!("logoutd-{}", std::process::id()));
+        for directory in ["proc/70", "etc", "dev/pts"] {
+            fs::create_dir_all(root.join(directory)).unwrap();
+        }
+        // The files of /dev only have to be of the right kind.
+        std::os::unix::fs::symlink("/dev/null", root.join("dev/pts/3")).unwrap();
+        let file = |name: &str, text: &str| fs::write(root.join(name), text).unwrap();
+        file(
+            "etc/passwd",
+            "ann:x:1000:1000::/:/bin/sh\nbob:x:1001:1001::/:/bin/sh\n",
+        );
+        // Field 7 is the terminal, and 136 is the major number of pts/0.
+        let process = |uid: u32, terminal: u32| {
+            let zeros = "0 ".repeat(14);
+            file(
+                "proc/70/stat",
+                &format!("70 (sh) S 1 70 70 {terminal} {zeros}900 0 0\n"),
+            );
+            file(
+                "proc/70/status",
+                &format!("Name:\tsh\nPid:\t70\nUid:\t{uid}\t{uid}\n"),
+            );
+        };
+        let ends = |line: &str| {
+            let record = ut::Record {
+                pid: 70,
+                line: line.into(),
+                user: "ann".into(),
+                ..Default::default()
+            };
+            login_start(&root, &record)
+        };
+        // Her window, whose program has no terminal itself, her desktop, and login, as root.
+        process(1000, 0);
+        assert_eq!((ends("pts/3"), ends(":0")), (Some(900), Some(900)));
+        process(0, 136 << 8 | 3);
+        assert_eq!(ends("pts/3"), Some(900));
+        // The terminal is gone, or the number is that of a process of bob.
+        process(1000, 0);
+        assert_eq!((ends("pts/4"), ends("tty9")), (None, None));
+        process(1001, 0);
+        assert_eq!((ends("pts/3"), ends("pts/4"), ends(":0")), (None, None, None));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

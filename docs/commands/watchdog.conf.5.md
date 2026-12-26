@@ -47,7 +47,7 @@ Without a setting, watchdog checks only that one more file can be opened, and fe
 ## Device
 
 - **`watchdog-device = FILE`**\
-  The device to feed, which is `/dev/watchdog` on most machines. The default is none.
+  The device to feed, which is `/dev/watchdog` on most machines. It has to be a character device. The default is none.
 
 - **`watchdog-timeout = SECONDS`**\
   How long the device waits for food before it resets the machine. The default is 60.
@@ -59,7 +59,7 @@ Without a setting, watchdog checks only that one more file can be opened, and fe
   Go on when the device cannot be fed. The default is no.
 
 - **`heartbeat-file = FILE`**\
-  Write the time of each feeding to FILE.
+  Write the time of each feeding to FILE, which has to be a regular file or a new one.
 
 - **`heartbeat-stamps = NUMBER`**\
   How many of those times FILE keeps. The default is 300.
@@ -104,7 +104,7 @@ Each of these can be given many times, except change and ping-count.
   The file on the last file line has to change at least this often.
 
 - **`pidfile = FILE`**\
-  The process whose PID is in FILE has to be there.
+  The process whose PID is in FILE has to be there. A FILE that is empty or holds no number passes, as it does for Debian's watchdog.
 
 - **`ping = ADDRESS`**\
   This IPv4 address has to answer. A broadcast address passes if any machine answers. A name is refused.
@@ -121,7 +121,7 @@ Each of these can be given many times, except change and ping-count.
   Run PROGRAM as a test. This can be given many times.
 
 - **`test-timeout = SECONDS`**\
-  How long a test may take. The default is 60, and 0 is no limit.
+  How long a test may take before it is killed and has failed. The default is 60, and 0 is no limit.
 
 - **`test-directory = DIRECTORY`**\
   Where the tests are that bring their own repair. The default is `/etc/watchdog.d`.

@@ -49,10 +49,10 @@ macro_rules! say {
 }
 pub(crate) use say;
 
-/// An error as the lines give it: its number, and its text.
+/// An error as the lines give it: its number, and its text. One of ours has no number.
 pub fn cause(error: &std::io::Error) -> String {
-    let number = error.raw_os_error().unwrap_or_default();
-    format!("errno = {number} = '{}'", bu_sys::errno::reason(error))
+    let reason = bu_sys::errno::reason(error);
+    error.raw_os_error().map_or_else(|| reason.to_string(), |number| format!("errno = {number} = '{reason}'"))
 }
 
 /// What the result of a check, a test, or a repair stands for: watchdog(8) gives the

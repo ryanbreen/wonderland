@@ -108,7 +108,7 @@ Debian has no package with logoutd. This one was compared with that of shadow 4.
 
 - Every argument is an error for the original, which then starts all the same. Here an unknown one ends it with status 1.
 - Files that others than root can write are not used, and that is logged. The group of `/run/utmp` may write it.
-- A record whose process is gone, or whose number now belongs to another user's process, ends nothing.
+- A record whose process or terminal is gone, or whose number now belongs to another user's process, ends nothing.
 - Wrong lines are logged. An empty name in a list of users is passed over, and does not end the list.
 
 ## Related

@@ -9,7 +9,7 @@ use std::{
     collections::VecDeque,
     fs::{File, OpenOptions},
     io::{self, BufRead, BufReader, Seek, Write},
-    os::fd::AsFd,
+    os::{fd::AsFd, unix::fs::FileTypeExt},
 };
 
 /// The driver whose timer only a new timeout winds up again, by the name it gives.
@@ -26,10 +26,10 @@ pub struct Device {
 impl Device {
     /// Open the device, which starts its timer. Without one, the daemon still checks.
     pub fn open(name: &[u8], config: &Config, log: &Log) -> Option<Self> {
-        // A mistaken name must not cost a file its first bytes.
+        // A mistaken name must not cost a file or a disk its first bytes.
         match path(name).metadata() {
-            Ok(found) if found.is_file() || found.is_dir() => {
-                say!(log, ERR, "cannot open ", name, " (it is not a device)");
+            Ok(found) if !found.file_type().is_char_device() => {
+                say!(log, ERR, "cannot open ", name, " (it is not a character device)");
                 return None;
             }
             _ => (),
@@ -110,6 +110,10 @@ pub struct Heartbeat {
 }
 impl Heartbeat {
     pub fn open(name: &[u8], stamps: i32) -> io::Result<Self> {
+        // The times are written from the start, which would cost a disk its first bytes.
+        if path(name).metadata().is_ok_and(|found| !found.is_file()) {
+            return Err(io::Error::other("it is not a regular file"));
+        }
         let file = OpenOptions::new()
             .read(true)
             .write(true)

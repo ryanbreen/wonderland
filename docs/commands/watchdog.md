@@ -55,7 +55,7 @@ Between the checks, feed the watchdog device, a timer that resets the machine wh
 
 A new configuration file checks nothing and opens no device. [watchdog.conf(5)](watchdog.conf.5.md) has the settings, and `-F` `-q` `-v` shows what they do without a risk.
 
-watchdog puts itself in the background, and logs to syslog as a daemon. Its PID is in `/var/run/watchdog.pid`. SIGTERM, SIGINT, or SIGHUP stops it, and the timer of the device with it, unless the kernel was built to let nobody stop that. A watchdog that is killed in another way leaves the timer running, and the machine is reset when it ends.
+watchdog puts itself in the background, and logs to syslog as a daemon. Its PID is in `/var/run/watchdog.pid`. SIGTERM, SIGINT, or SIGHUP stops it, the tests that still run, and the timer of the device, unless the kernel was built to let nobody stop that. A watchdog that is killed in another way leaves the timer running, and the machine is reset when it ends.
 
 ## Options
 
@@ -115,7 +115,7 @@ The error is a number of errno(3), or one of these. A test may exit with them to
   Restart the machine.
 
 - **`254`**\
-  Reset the machine at once. End no process, and unmount nothing.
+  Reset the machine at once. End no process, and unmount nothing. On Breenix, a machine without a watchdog device needs init for this, which first kills every process.
 
 - **`253`**\
   The load average is too high.
@@ -140,7 +140,9 @@ The error is a number of errno(3), or one of these. A test may exit with them to
 
 ## Tests
 
-A test-binary runs without an argument, and exits 0 if all is well. watchdog does not wait for it: the result counts in the round after the one in which it ends, and only then does it run again.
+A test-binary runs without an argument, and exits 0 if all is well. watchdog does not wait for it: the result counts in the round after the one in which it ends, and only then does it run again. A test that runs longer than test-timeout is killed and has failed.
+
+A test or a repair that has to stop because watchdog does, and a repair that takes too long, gets SIGTERM, and SIGKILL a second later.
 
 Each program in `/etc/watchdog.d` is a test with its own repair. watchdog runs it with the argument test. If that fails, it runs the same program with three: repair, the status, and the name of the program. It looks for them once, when it starts, and leaves out hidden files.
 
@@ -183,13 +185,20 @@ On Breenix, init does all but the mail, as it does for [reboot(8)](reboot.md).
 - **`/var/run/watchdog.pid`**\
   The PID of the watchdog that runs.
 
+- **`/var/run/watchdog.lock`**\
+  Held by that watchdog, so that two cannot start at once. It stays there, and is empty.
+
 ## Differences
 
 These differ from Debian's watchdog, so that a mistake costs less:
 
-- A regular file or a directory as the device is refused. Debian's writes over the start of the file.
+- Only a character device is taken as the watchdog device, and only a regular file as heartbeat-file. Debian's takes a regular file as the device, and writes over its start.
 - If the kernel would refuse the restart, as it does in most containers, nothing is ended or unmounted. watchdog says so, and exits 1.
 - SIGINT and SIGHUP stop it as SIGTERM does. They end Debian's with the timer of the device still running.
+- A test that runs longer than test-timeout has failed, also when it ends well before the next round. Debian's looks only once in a round, and lets that pass.
+- No test goes on after watchdog has stopped. Debian's leaves them running.
+- A pidfile that is not a regular file fails its check. Debian's waits for a pipe without an end.
+- An old `/var/run/watchdog.pid` whose number now belongs to another program does not keep watchdog from starting.
 - allocatable-memory first asks the kernel whether it has that much. Debian's fills the memory, and the kernel may end some other program to make room.
 - The programs in `/etc/watchdog.d` run in the order of their names, and a test does not run again while its repair does.
 - `-v` twice adds nothing to `-v`.

@@ -40,6 +40,21 @@ pub fn no_process(error: &io::Error) -> bool {
     matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::OutOfMemory)
 }
 
+/// The field of proc_pid_stat(5) with the time at which a process started.
+const START: usize = 22;
+
+/// The only reason for a failure is that nobody is there to wait for any more.
+fn ended(child: &mut Child) -> bool {
+    !matches!(child.try_wait(), Ok(None))
+}
+/// Wait for a program that got SIGKILL, but not for one that a dead disk or server holds.
+pub fn reap(child: &mut Child) {
+    let start = Instant::now();
+    while !ended(child) && start.elapsed() < Duration::from_millis(200) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 fn executable(program: &Path) -> bool {
     program.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
@@ -77,17 +92,26 @@ impl Daemon {
                 .stdout(outputs.file(kind, "stdout"))
                 .stderr(outputs.file(kind, "stderr"));
         }
+        self.spawn(command)
+    }
+    /// Start what must not have the blocked signals and the privileges of this daemon.
+    pub fn spawn(&self, mut command: Command) -> io::Result<Child> {
+        bu_sys::launch::ordinary(&mut command, self.blocked, self.score);
         command.spawn()
     }
 
-    /// Send a signal to a process and to all that descend from it, the farthest first.
-    pub fn end_tree(&self, child: &Child, signal: i32) {
+    /// Send a signal to a process and to all that descend from it, the farthest first. This
+    /// gives those below it, each with the time of its start.
+    pub fn end_tree(&self, child: &Child, signal: i32) -> Vec<(u32, Option<i128>)> {
         let mut tree = vec![(child.id(), 4u32)];
+        let mut found = Vec::new();
         let all = self.proc.select(|_| true).unwrap_or_default();
         let mut next = 0;
         while let Some(&(parent, depth)) = tree.get(next) {
-            let below = all.iter().filter(|s| s.ppid == parent).map(|s| (s.pid, depth.saturating_sub(1)));
-            tree.extend(below);
+            for stat in all.iter().filter(|stat| stat.ppid == parent) {
+                tree.push((stat.pid, depth.saturating_sub(1)));
+                found.push((stat.pid, stat.field(START)));
+            }
             next += 1;
         }
         for (pid, depth) in tree.into_iter().rev() {
@@ -96,6 +120,34 @@ impl Daemon {
                 say!(self.log, DEBUG, text);
             }
             let _ = kill(pid as i32, signal);
+        }
+        found
+    }
+
+    /// Ask programs to end, and kill what is left of them after a second.
+    pub fn finish(&mut self, children: &mut [&mut Child]) {
+        let trees: Vec<_> = children.iter().map(|child| self.end_tree(child, SIGTERM)).collect();
+        let below = trees.concat();
+        // The number of one that has ended may already be another's.
+        let runs = |daemon: &Self, &(pid, start): &(u32, Option<i128>)| {
+            let stat = daemon.proc.stat(pid);
+            stat.is_ok_and(|stat| stat.state != b'Z' && stat.field(START) == start)
+        };
+        let end = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < end
+            && (children.iter_mut().any(|child| !ended(child)) || below.iter().any(|one| runs(self, one)))
+        {
+            std::thread::sleep(Duration::from_millis(20));
+            let _ = self.feed();
+        }
+        for one in below.iter().filter(|one| runs(self, one)) {
+            let _ = kill(one.0 as i32, SIGKILL);
+        }
+        for child in children {
+            if !ended(child) {
+                self.end_tree(child, SIGKILL);
+                reap(child);
+            }
         }
     }
 
@@ -125,14 +177,16 @@ impl Daemon {
         };
         let limit = u64::try_from(self.config.repair_timeout).ok().filter(|&n| n > 0);
         let limit = limit.map(Duration::from_secs);
-        let Some(status) = self.wait(&mut child, limit)? else {
-            self.end_tree(&child, SIGTERM);
-            if self.wait(&mut child, Some(Duration::from_secs(1)))?.is_none() {
-                self.end_tree(&child, SIGKILL);
-                let _ = child.wait();
+        let status = match self.wait(&mut child, limit) {
+            Ok(Some(status)) => status,
+            result => {
+                self.finish(&mut [&mut child]);
+                result?;
+                if !self.stopped {
+                    say!(self.log, ERR, "child timed out (PID=", child.id().to_string(), ")");
+                }
+                return Ok(LATE);
             }
-            say!(self.log, ERR, "child timed out (PID=", child.id().to_string(), ")");
-            return Ok(LATE);
         };
         Ok(match status.code() {
             Some(code) => code,
