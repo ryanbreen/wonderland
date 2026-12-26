@@ -4,6 +4,7 @@
 mod builtins;
 mod cli;
 mod code;
+mod exact;
 mod format;
 mod inplace;
 mod input;

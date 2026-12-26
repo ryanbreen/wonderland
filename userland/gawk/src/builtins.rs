@@ -3,6 +3,7 @@
 use super::{
     case,
     code::{Builtin, Edit, Regex, Separator, PROCINFO, RLENGTH, RSTART, SUBSEP},
+    exact::{self, Exact},
     folded,
     pattern::Matches,
     record::{csv_fields, separators, Splitter},
@@ -13,6 +14,7 @@ use super::{
     vm::{subscripted, Place, Vm},
     ByteSlice, Failure, Flow, Res, Unit,
 };
+use bu_num::{Context, Float};
 use bu_time::{Times, Timestamp, Zone};
 use std::{
     cmp::Ordering,
@@ -365,7 +367,7 @@ impl Vm {
             return self.merge(entries, order);
         }
         let icase = self.icase;
-        let cfg = &self.cfg;
+        let (cfg, exact) = (&self.cfg, self.exact);
         let compare = |x: &[u8], y: &[u8]| {
             if icase {
                 folded(x, cfg).cmp(folded(y, cfg)).then_with(|| x.cmp(y))
@@ -380,11 +382,16 @@ impl Vm {
             _ if v.is_unset() => 0,
             _ => 3,
         };
+        let numbers = |v: &Value, w: &Value| {
+            let context = exact?;
+            v.exact(context).compare(&w.exact(context))
+        };
         // What most comparisons need is found once for each entry.
         let weigh = |(at, (i, v)): (usize, &(Key, Value))| {
             let (rank, n) = match key {
                 "@ind_num" => (0, prefix(&i.text())),
-                "@val_num" => (0, v.num()),
+                // Those of -M do not fit in a double.
+                "@val_num" if exact.is_none() => (0, v.num()),
                 "@val_type" => match rank(v) {
                     1 => (1, v.num()),
                     rank => (rank, 0.),
@@ -399,14 +406,14 @@ impl Vm {
             let order = r.cmp(&s).then_with(|| match key {
                 "@ind_str" => compare(&i.text(), &j.text()),
                 "@ind_num" => x.total_cmp(&y),
-                "@val_num" => x
-                    .total_cmp(&y)
+                "@val_num" => numbers(v, w)
+                    .unwrap_or_else(|| x.total_cmp(&y))
                     .then_with(|| compare(&v.plain(), &w.plain())),
                 "@val_str" => compare(&v.plain(), &w.plain()),
                 "@val_type" if r == 2 => compare(&v.plain(), &w.plain()),
                 "@val_type" => match x.partial_cmp(&y) {
                     Some(order) if order.is_ne() => order,
-                    _ => v.cmp_value(w),
+                    _ => v.cmp_value(w, exact),
                 },
                 _ => Ordering::Equal,
             });
@@ -550,13 +557,14 @@ impl Vm {
                 return Ok(v);
             }
             Builtin::Srand => {
-                let old = self.seed;
-                self.seed = match self.stack[base..].first() {
-                    None => now() as u64,
-                    Some(v) => v.num() as u64,
+                let seed = match (self.stack[base..].first(), self.exact) {
+                    (None, _) => Num(now() as f64),
+                    (Some(v), Some(context)) => v.exact(context).int().into(),
+                    (Some(v), None) => Num(v.num().trunc()),
                 };
-                self.rng = self.seed.wrapping_add(1).wrapping_mul(6364136223846793005);
-                Num(old as f64)
+                let low = seed.num() as i64 as u64;
+                self.rng = low.wrapping_add(1).wrapping_mul(6364136223846793005);
+                std::mem::replace(&mut self.seed, seed)
             }
             Builtin::Rand => {
                 // A full-period affine recurrence with multiplier 1 mod 4
@@ -597,6 +605,11 @@ impl Vm {
     /// Functions that change nothing.
     fn pure(&self, name: Builtin, args: &[Value]) -> Res<Value> {
         let x = args.first().unwrap_or(&Unset);
+        if let Some(context) = self.exact {
+            if let Some(v) = self.exactly(name, args, context)? {
+                return Ok(v);
+            }
+        }
         let second = || args.get(1).map_or(0., Value::num);
         let bytes = self.cfg.bytes;
         Ok(match name {
@@ -637,10 +650,7 @@ impl Vm {
                 self.check_characters(&needle);
                 Num(self.index(&s, &needle) as f64)
             }
-            Builtin::Int => match x {
-                Big(s) => Big(s.split('.').next().unwrap_or("0").into()),
-                _ => Num(x.num().trunc()),
-            },
+            Builtin::Int => Num(x.num().trunc()),
             Builtin::Mkbool => x.truth().into(),
             // There are no translations, so a message stands for itself.
             Builtin::Dcgettext => self.text(x)?.into_value(),
@@ -725,14 +735,76 @@ impl Vm {
                 let text = self.zone(utc).strftime(t, &fmt, times);
                 Value::text(&text.map_err(|_| "invalid time format")?)
             }
-            Builtin::Compl => bits("compl", args, self.cfg.big)?,
-            Builtin::And => bits("and", args, self.cfg.big)?,
-            Builtin::Or => bits("or", args, self.cfg.big)?,
-            Builtin::Xor => bits("xor", args, self.cfg.big)?,
-            Builtin::Lshift => bits("lshift", args, self.cfg.big)?,
-            Builtin::Rshift => bits("rshift", args, self.cfg.big)?,
+            Builtin::Compl => bits("compl", args)?,
+            Builtin::And => bits("and", args)?,
+            Builtin::Or => bits("or", args)?,
+            Builtin::Xor => bits("xor", args)?,
+            Builtin::Lshift => bits("lshift", args)?,
+            Builtin::Rshift => bits("rshift", args)?,
             _ => unreachable!("{name:?} has effects"),
         })
+    }
+
+    /// The functions that find another number under -M than with doubles.
+    fn exactly(&self, name: Builtin, args: &[Value], context: Context) -> Res<Option<Value>> {
+        let of = |i: usize| args.get(i).unwrap_or(&Unset).exact(context);
+        // A result is as precise as the argument, or as PREC.
+        let alone = |f: fn(Context, &Float) -> Float| {
+            let x = of(0);
+            let x = x.float();
+            let precision = context.precision.max(x.precision());
+            let context = context.with_precision(precision);
+            Exact::found(f(context, &x), precision)
+        };
+        let wave = |f: fn(Context, &Float) -> Option<Float>, name: &str| {
+            let x = of(0);
+            let x = x.float();
+            let precision = context.precision.max(x.precision());
+            match f(context.with_precision(precision), &x) {
+                Some(n) => Ok(Exact::found(n, precision)),
+                None => Err(Flow::from(format!("{name}: argument is too large"))),
+            }
+        };
+        let named = |name| {
+            let args: Vec<_> = args.iter().map(|v| v.exact(context).into_owned()).collect();
+            exact::bits(name, &args)
+        };
+        Ok(Some(
+            match name {
+                Builtin::Int => of(0).int(),
+                Builtin::Sqrt | Builtin::Log => {
+                    let (word, f): (_, fn(Context, &Float) -> Float) = match name {
+                        Builtin::Sqrt => ("sqrt", Context::sqrt),
+                        _ => ("log", Context::log),
+                    };
+                    if of(0).is_negative() {
+                        let shown = self.text(&args[0])?;
+                        let shown = shown.diagnostic();
+                        self.warn(&format!("{word}: received negative argument {shown}"));
+                    }
+                    alone(f)
+                }
+                Builtin::Exp => alone(Context::exp),
+                Builtin::Sin => wave(Context::sin, "sin")?,
+                Builtin::Cos => wave(Context::cos, "cos")?,
+                Builtin::Atan2 => {
+                    let n = context.atan2(&of(0).float(), &of(1).float());
+                    Exact::found(n, context.precision)
+                }
+                Builtin::Strtonum => match args[0].bytes() {
+                    Some(s) => exact::from_any_base(s, context),
+                    None => of(0).into_owned(),
+                },
+                Builtin::Compl => named("compl")?,
+                Builtin::And => named("and")?,
+                Builtin::Or => named("or")?,
+                Builtin::Xor => named("xor")?,
+                Builtin::Lshift => named("lshift")?,
+                Builtin::Rshift => named("rshift")?,
+                _ => return Ok(None),
+            }
+            .into(),
+        ))
     }
 
     /// The place of NEEDLE in S in characters, from 1, or 0.
@@ -805,7 +877,7 @@ fn replace(
     }
 }
 
-fn bits(name: &str, values: &[Value], big: bool) -> Res<Value> {
+fn bits(name: &str, values: &[Value]) -> Res<Value> {
     let n = |i: usize| values.get(i).map_or(0., Value::num);
     match name {
         "compl" if n(0) < 0. => {
@@ -830,65 +902,6 @@ fn bits(name: &str, values: &[Value], big: bool) -> Res<Value> {
         .into());
     }
     let shift = values.get(1).map_or(0, |v| v.num() as usize);
-    if big {
-        use bu_num::Number;
-        let binary = |v: &Value| -> Res<Vec<u8>> {
-            let raw = match v {
-                Big(s) => s.to_string(),
-                _ => format!("{:.0}", v.num().trunc()),
-            };
-            let n = raw.parse::<Number>().map_err(|_| "invalid integer")?;
-            Ok(n.rescale(0)
-                .bc(2, 0)
-                .map_err(|_| "invalid integer")?
-                .bytes()
-                .rev()
-                .collect())
-        };
-        let mut digits = binary(&values[0])?;
-        match name {
-            "compl" => {
-                let one = "1".parse::<Number>().map_err(|_| "invalid integer")?;
-                let n = Number::from_bc(
-                    &digits.into_iter().rev().map(char::from).collect::<String>(),
-                    2,
-                )
-                .map_err(|_| "invalid integer")?;
-                return Ok(Big(format!("-{}", n.add(&one)).into()));
-            }
-            "lshift" => {
-                if shift > 1_000_000 {
-                    return Err("shift count too large".into());
-                }
-                digits.splice(0..0, std::iter::repeat_n(b'0', shift));
-            }
-            "rshift" => {
-                digits.drain(..shift.min(digits.len()));
-            }
-            _ => {
-                for v in &values[1..] {
-                    let rhs = binary(v)?;
-                    digits.resize(digits.len().max(rhs.len()), b'0');
-                    for (i, x) in digits.iter_mut().enumerate() {
-                        let y = rhs.get(i).copied().unwrap_or(b'0');
-                        *x = match name {
-                            "and" => *x & y,
-                            "or" => *x | y,
-                            _ => b'0' + (*x ^ y),
-                        };
-                    }
-                }
-            }
-        }
-        if digits.is_empty() {
-            return Ok(Big("0".into()));
-        }
-        let s = digits.into_iter().rev().map(char::from).collect::<String>();
-        return Ok(Big(Number::from_bc(&s, 2)
-            .map_err(|_| "invalid integer")?
-            .to_string()
-            .into()));
-    }
     let first = values[0].num() as u64;
     let mut n = match name {
         "compl" => !first,

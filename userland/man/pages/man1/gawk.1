@@ -31,8 +31,8 @@ IN PLACE.
 Use quoted CSV fields with -k. Select byte positions in strings with -b.
 .TP
 .B \-M, \-n
-Use large integers or allow octal and hexadecimal input. Fractions under -M are not
-those of the original: see LIMITS.
+Compute with whole numbers of any length and binary fractions of any precision, as
+under EXACT ARITHMETIC, or allow octal and hexadecimal input.
 With \-n, octal and hexadecimal input keeps its spelling when it is printed.
 .TP
 .B \-P, \-\-posix, \-c, \-S
@@ -113,6 +113,22 @@ empty keeps the old file, with SUFFIX behind its name, and only inplace::end
 looks at it. inplace::begin returns \-1 for what is not a file to edit. Without
 inplace::end the new file is dropped. \-i inplace calls both, so a program that
 uses it needs neither.
+.SH EXACT ARITHMETIC
+Under \-M, a number written without a point and an exponent is a whole number, and so are the
+sum, the difference, the product, the remainder, and the power of whole numbers, and their
+quotient if nothing is left. They keep all their digits. Every other number is a binary
+fraction, rounded once from the exact result of each operation and function.
+.TP
+.B PREC
+The bits of a fraction, 53 at first, from 1 to 10,000,000. The names half, single, double, quad,
+and oct stand for the formats of IEEE 754 with 11, 24, 53, 113, and 237 bits, and have their
+largest and least numbers too. The numbers in the program itself have the precision that
+\-v PREC=... gives.
+.TP
+.B ROUNDMODE
+Where a result goes that is between two numbers, and what printf and CONVFMT do with the last
+digit: N to the nearest one, and from the middle to the even one, Z toward zero, U up, D down,
+and A away from zero. N is the first value.
 .SH EDITING IN PLACE
 With \-i inplace, output goes to a new file in the folder of the old one, from
 the start of a file until the next one starts or the END rules run. This holds
@@ -213,21 +229,17 @@ empty value.
 Under \-N or \-P, the value of \-v can have the decimal mark of the locale, as an
 input field can. The original reads such a value only up to the mark.
 .PP
-Under \-M, whole numbers are exact, and a fraction is a decimal one. It has about as many digits
-as PREC asks for after the point, or after the zeros there if it is less than one. The original
-has binary fractions, so that 0.1 + 0.2 == 0.3 is true here and not there, 2^\-300 * 2^300 == 1
-is true there and not here, and digits past the precision differ. A number keeps the digits
-it is written with, also past PREC: (\-1)^100000000000000000001.0 is \-1 here, and 1 there.
+Under \-M, a whole number has at most 2^30 bits, about 323 million digits. A longer result is
+infinite, and lshift() refuses to make one. A PREC of more than 10,000,000 is refused, and so are
+sin() and cos() of 2^16777216 and more.
 .PP
-PREC takes a number of bits, of which 100,000 count at most, or one of the names half, single,
-double, quad, and oct. Anything else, such as 0, gets a warning and leaves the precision as it
-was. ROUNDMODE changes nothing. sqrt(), exp(), log(), sin(), cos(), atan2(), a power to a
-fraction, and a number written with an exponent, such as 1e\-400, are as precise as without \-M,
-and what is too small or too large for a double is zero or infinity there. A power with more
-than 10 million digits is infinity, and what has more than 10 million zeros after its point
-is zero.
+Under \-M, text is read as a number at each use, with the PREC and ROUNDMODE of that moment. The
+original keeps what the first use of a field or a string made of it.
 .PP
-A zero has no sign: \-0.0 prints as 0 with %g and %f, where the original prints \-0.
+Every comparison with NaN except != is false. In the original, under \-M, a field or a variable
+that was never set is less than NaN, and an empty string is equal to it. No
+number is less than int("+inf") there. The sign of a NaN from an operation can differ. With
+ROUNDMODE U or A, %.0a of the original raises a digit that is exact already, or prints none.
 .PP
 With \-\-posix and \-\-traditional, \ew, \e<, and their kind are still operators, match() takes a
 third argument, and split() a fourth. The original takes the letter for itself, with a warning,

@@ -1,11 +1,11 @@
 //! The functions that -l and @load add. GNU Awk User's Guide, section 17.7.
 use super::{
     code::ERRNO,
-    syntax,
+    exact::Exact,
     table::Table,
     value::{Array, Value},
     vm::{subscripted, Vm},
-    Flow, OsStr, OsStrExt, OsStringExt, Res,
+    OsStr, OsStrExt, OsStringExt, Res,
 };
 use std::{
     fs, io,
@@ -301,29 +301,22 @@ impl Vm {
         }))
     }
     fn divide(&mut self, a: &Value, b: &Value, array: &Array) -> Res<Value> {
-        let whole = |v: &Value| {
-            let text = if let Big(s) = v {
-                s.to_string()
-            } else {
-                syntax(&Num(v.num().trunc()).plain())
-            };
-            let text = text.split('.').next().unwrap_or_default().to_owned();
-            text.parse::<bu_num::Number>()
-                .map_err(|_| Flow::from("intdiv: argument is not a number"))
+        let context = self.exact;
+        let of = |v: &Value| match context {
+            Some(context) => v.exact(context).int(),
+            None => Exact::Float(v.num().into()).int(),
         };
-        let (a, b) = (whole(a)?, whole(b)?);
+        let (a, b) = (of(a), of(b));
         array.borrow_mut().clear();
         if b.is_zero() {
             self.warn("intdiv: division by zero attempted");
             return Ok(Num(-1.));
         }
         let mut items = Table::default();
-        for (name, n) in [("quotient", a.div(&b, 0)), ("remainder", a.rem(&b, 0))] {
-            let text = n.map_err(|_| "intdiv: division failed")?.to_string();
-            let value = if self.cfg.big {
-                Big(text.into())
-            } else {
-                Num(text.parse().unwrap_or(0.))
+        for (name, n) in [("quotient", a.quotient(&b)), ("remainder", a.remainder(&b))] {
+            let value = match context {
+                Some(_) => n.into(),
+                None => Num(n.to_f64()),
             };
             items.set(name.as_bytes(), value);
         }

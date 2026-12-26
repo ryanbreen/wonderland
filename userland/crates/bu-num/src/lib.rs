@@ -2,17 +2,22 @@
 //! trailing zeroes. Operations follow POSIX bc (Expressions) and the GNU
 //! bc manual (Expressions, Basic Elements). Truncation discards low digits before applying the sign.
 #![forbid(unsafe_code)]
+mod decimal;
+mod elementary;
 mod factor;
+mod float;
 mod modulus;
 mod nat;
-mod power;
+mod natural;
 mod quad;
 mod radix;
 #[cfg(test)]
 mod tests;
+mod transform;
 
+pub use float::{Context, Float, Round};
 use nat::Nat;
-pub use power::Power;
+pub use natural::Natural;
 pub use quad::Quad;
 use std::borrow::Cow;
 use std::cmp::Ordering;
