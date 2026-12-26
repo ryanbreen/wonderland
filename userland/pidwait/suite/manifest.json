@@ -111,6 +111,20 @@
       "env": {
         "BTEST_PROCESS": "alive"
       }
+    },
+    {
+      "id": "listing-options",
+      "argv": [
+        "--list-full",
+        "--list-name",
+        "--delimiter",
+        ",",
+        "-cx",
+        "-P",
+        "2147483647",
+        "bt1c_missing"
+      ],
+      "source": "gnu"
     }
   ]
 }

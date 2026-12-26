@@ -1,34 +1,81 @@
 .TH IPCS 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-ipcs \- inspect System V interprocess communication objects
+ipcs \- list the System V objects that processes use to communicate
 .SH SYNOPSIS
-.B ipcs [OPTION]...
+.B ipcs
+[\fB\-mqsa\fR] [\fB\-c\fR|\fB\-l\fR|\fB\-p\fR|\fB\-t\fR|\fB\-u\fR] [\fB\-b\fR|\fB\-\-human\fR]
+.br
+.B ipcs
+{\fB\-m\fR|\fB\-q\fR|\fB\-s\fR} \fB\-i\fR \fIID\fR
 .SH DESCRIPTION
-List visible shared memory segments, message queues and semaphore sets.
-Use the identifier column when asking for details about one object.
+List shared memory segments, message queues, and semaphore sets, with the key, the
+identifier, the owner, the permissions, and the size of each. lsipc(1) lists the POSIX
+objects too.
 .SH OPTIONS
 .TP
-.B \-m, \-q, \-s, \-a
-Select memory, queues, semaphores or all types.
+.B \-m, \-\-shmems
+.TQ
+.B \-q, \-\-queues
+.TQ
+.B \-s, \-\-semaphores
+List only this kind. More than one can be given.
 .TP
-.B \-i ID
-Inspect a specific identifier of the selected type.
+.B \-a, \-\-all
+List all three kinds, which is the default.
 .TP
-.B \-c, \-l, \-p, \-t, \-u
-Show creator information, limits, process IDs, times or a usage summary.
+.B \-i, \-\-id ID
+Show everything about one object of the kind that is given. The kernel shows the
+values of a semaphore set only to those who may read it.
+.PP
+The last of the next five counts.
 .TP
-.B \-b, \-\-human
-Display byte counts directly or use scaled units.
+.B \-c, \-\-creator
+Show who made and who owns each object.
+.TP
+.B \-l, \-\-limits
+Show the limits of the system. Sizes of shared memory are in KiB.
+.TP
+.B \-p, \-\-pid
+Show the process that made a segment and the last to use it, and the last to
+write to a queue and to read from it.
+.TP
+.B \-t, \-\-time
+Show when an object was used and changed.
+.TP
+.B \-u, \-\-summary
+Show how much is in use.
+.TP
+.B \-b, \-\-bytes
+Show all sizes in bytes.
+.TP
+.B \-\-human
+Show sizes with a unit.
+.TP
+.B \-h, \-\-help
+Show the options.
+.TP
+.B \-V, \-\-version
+Show the version.
 .SH HOSTS
 On FreeBSD the objects come from kern.ipc in sysctl(3). A segment's key has
 64 bits there, and one that needs more than 32 is shown in full. FreeBSD does
 not say how much of a shared memory segment is resident or swapped, so \-u shows
 those as unknown once a segment exists. macOS publishes no list of the objects,
 so ipcs fails.
-.SH EXAMPLE
+.SH EXAMPLES
 List the shared memory.
 .EX
-ipcs -m
+ipcs \-m
+.EE
+.PP
+Show the owner and the maker of each object.
+.EX
+ipcs \-c
+.EE
+.PP
+Show the limits with units.
+.EX
+ipcs \-l \-\-human
 .EE
 .SH SEE ALSO
-ipcrm(1)
+ipcmk(1), ipcrm(1), lsipc(1)

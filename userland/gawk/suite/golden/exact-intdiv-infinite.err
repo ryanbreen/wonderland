@@ -1,0 +1,8 @@
+{prog}: cmd. line:1: (FILENAME=- FNR=2) warning: intdiv: denominator is not finite
+{prog}: cmd. line:1: (FILENAME=- FNR=3) warning: intdiv: denominator is not finite
+{prog}: cmd. line:1: (FILENAME=- FNR=4) warning: intdiv: numerator is not finite
+{prog}: cmd. line:1: (FILENAME=- FNR=5) warning: intdiv: numerator is not finite
+{prog}: cmd. line:1: (FILENAME=- FNR=6) warning: intdiv: numerator is not finite
+{prog}: cmd. line:1: (FILENAME=- FNR=7) warning: intdiv: numerator is not finite
+{prog}: cmd. line:1: (FILENAME=- FNR=8) warning: intdiv: denominator is not finite
+{prog}: cmd. line:1: (FILENAME=- FNR=9) warning: intdiv: numerator is not finite

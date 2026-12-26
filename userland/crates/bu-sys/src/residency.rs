@@ -7,12 +7,39 @@ extern "C" {
     fn munmap(addr: *mut u8, len: usize) -> i32;
 }
 
-/// Return the resident page count and native page size, without touching
-/// file contents. Use bounded, page-aligned windows even on sparse files.
-pub fn resident_pages(file: &File, len: u64) -> io::Result<(u64, u64)> {
-    let page = crate::configuration::system(30)?
-        .filter(|&n| n > 0)
-        .ok_or(io::ErrorKind::Unsupported)? as u64;
+/// What the kernel knows of a file's pages: `struct cachestat`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CachedPages {
+    pub resident: u64,
+    pub dirty: u64,
+    pub writeback: u64,
+    pub evicted: u64,
+    pub recently_evicted: u64,
+}
+
+/// Count the pages of a file with cachestat(2). It is Unsupported on Linux
+/// before 6.5 and on the other systems. A newer Linux tells only a user who owns
+/// the file or may write to it.
+pub fn cached_pages(file: &File) -> io::Result<CachedPages> {
+    // struct cachestat_range: an offset, and a length that is zero for the rest.
+    let range = [0u64; 2];
+    let mut found = CachedPages::default();
+    let args = [file.as_raw_fd() as usize, range.as_ptr() as usize, (&raw mut found) as usize, 0, 0, 0];
+    // SAFETY: the kernel reads the 16 bytes of the range, and writes the five
+    // counts. Both outlive the call.
+    unsafe { crate::calls::call(crate::calls::shared::CACHESTAT, args) }.map(|_| found)
+}
+
+/// The size of a page: sysconf(3) `_SC_PAGESIZE`.
+pub fn page_size() -> io::Result<u64> {
+    let known = crate::configuration::system(30)?.filter(|&n| n > 0);
+    Ok(known.ok_or(io::ErrorKind::Unsupported)? as u64)
+}
+
+/// Count the resident pages of a file with mincore(2), without touching its
+/// contents. Use bounded, page-aligned windows even on sparse files.
+pub fn resident_pages(file: &File, len: u64, page: u64) -> io::Result<u64> {
     let mut count = 0;
     let mut offset = 0;
     while offset < len {
@@ -74,5 +101,5 @@ pub fn resident_pages(file: &File, len: u64) -> io::Result<(u64, u64)> {
         count += vec.into_iter().filter(|v| v & 1 != 0).count() as u64;
         offset += size as u64;
     }
-    Ok((count, page))
+    Ok(count)
 }

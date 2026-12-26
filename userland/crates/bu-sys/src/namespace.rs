@@ -78,6 +78,15 @@ pub fn shares(one: u32, other: u32, resource: Resource) -> io::Result<bool> {
     Ok(order == 0)
 }
 
+/// Whether descriptors of two processes, each as PID and number, are one open file: kcmp(2).
+pub fn same_open_file(one: (u32, u32), other: (u32, u32)) -> io::Result<bool> {
+    const KCMP_FILE: usize = 0;
+    let args = [one.0, other.0].map(|pid| pid as usize);
+    let args = [args[0], args[1], KCMP_FILE, one.1 as usize, other.1 as usize, 0];
+    // SAFETY: the call takes integers alone, and changes nothing.
+    Ok(unsafe { call(number::KCMP, args) }? == 0)
+}
+
 /// The type of the filesystem that holds an open file: fstatfs(2) `f_type`.
 pub fn filesystem_type(file: BorrowedFd<'_>) -> io::Result<u64> {
     // struct statfs is 120 bytes on both LP64 architectures, and its first

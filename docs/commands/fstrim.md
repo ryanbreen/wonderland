@@ -4,7 +4,7 @@
 
 Discard a mounted filesystem's unused blocks.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 18 of its [19 test cases](../../userland/fstrim/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [19 test cases](../../userland/fstrim/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

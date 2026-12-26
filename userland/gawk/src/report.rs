@@ -208,7 +208,7 @@ impl Vm {
                     }
                     syntax(&text)
                 }
-                (_, _, Big(n)) => n.to_string(),
+                (_, _, Big(n)) => syntax(&n.plain()),
                 (_, _, Blank | Absent) => "uninitialized scalar".into(),
                 _ => "untyped variable".into(),
             };

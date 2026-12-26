@@ -1,0 +1,53 @@
+[0] false 1 1 0 strnum
+[1] true 0 0 1 strnum
+[-0] false 1 1 0 strnum
+[0.0] false 1 1 0 strnum
+[.0] false 1 1 0 strnum
+[0e5] false 1 1 0 strnum
+[1e-400] false 1 1 0 strnum
+[1e-20] true 0 0 1e-20 strnum
+[1e400] true 0 0 +inf strnum
+[0x] true 0 0 0 string
+[0x0] false 1 1 0 strnum
+[0x10] true 0 0 16 strnum
+[0X1F] true 0 0 31 strnum
+[-0x10] true 0 0 -16 strnum
+[+0x1] true 0 0 1 strnum
+[-0x0] false 1 1 0 strnum
+[0x.8] true 0 0 0 string
+[0x1p4] true 0 0 1 string
+[-0x1p4] true 0 0 -16 strnum
+[-0x0.0] false 1 1 0 strnum
+[0x1p-2000] true 0 0 1 string
+[0x1g] true 0 0 1 string
+[010] true 0 0 8 strnum
+[-010] true 0 0 -10 strnum
+[+017] true 0 0 17 strnum
+[08] true 0 0 8 strnum
+[011.5] true 0 0 11.5 strnum
+[inf] true 0 0 0 string
+[nan] true 0 0 0 string
+[+inf] true 0 0 +inf strnum
+[-inf] true 0 0 -inf strnum
+[INF] true 0 0 0 string
+[infinity] true 0 0 0 string
+[nan(12)] true 0 0 0 string
+[+infx] true 0 0 0 string
+[abc] true 0 0 0 string
+[0abc] true 0 0 0 string
+[1e] true 0 0 1 string
+[0e] true 0 0 0 string
+[.] true 0 0 0 string
+[-] true 0 0 0 string
+[] false 1 0 0 string
+[ ] true 0 0 0 string
+[ 0 ] false 1 1 0 strnum
+[ 0x10 ] true 0 0 16 strnum
+[ 0x0 ] false 1 1 0 strnum
+[ x ] true 0 0 0 string
+[	0] false 1 1 0 strnum
+[0 0] true 0 0 0 string
+[+nan] true 0 0 +nan strnum
+[-nan] true 0 0 -nan strnum
+[+NaN] true 0 0 +nan strnum
+[ +nan ] true 0 0 +nan strnum

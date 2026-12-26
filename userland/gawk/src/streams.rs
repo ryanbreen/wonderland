@@ -9,7 +9,7 @@ use super::{
 };
 use bu_regex::find_byte;
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ffi::OsString,
     fs::{File, OpenOptions},
     io::{self, BufRead, BufReader, IsTerminal, Read, Write},
@@ -421,7 +421,8 @@ impl Environment {
 #[derive(Default)]
 pub(super) struct Streams {
     open: Vec<Channel>,
-    stdout: Option<Box<dyn Write>>,
+    /// In a cell for a warning, which can come where nothing else may change.
+    stdout: Cell<Option<Box<dyn Write>>>,
     pub(super) environ: Environment,
 }
 #[derive(Clone, Copy, PartialEq)]
@@ -607,6 +608,7 @@ impl Streams {
     #[inline]
     pub(super) fn print(&mut self, data: &[u8]) -> Res<()> {
         self.stdout
+            .get_mut()
             .get_or_insert_with(|| {
                 if terminal() && std::env::var_os("_STDBUF_O").is_none() {
                     Box::new(io::stdout())
@@ -623,14 +625,15 @@ impl Streams {
         let before = io::stdout().as_fd().try_clone_to_owned()?;
         bu_sys::launch::redirect(file, 1)?;
         // Write to the file itself, because standard output may have been closed.
-        self.stdout = Some(Box::new(io::BufWriter::new(file.try_clone()?)));
+        self.stdout
+            .set(Some(Box::new(io::BufWriter::new(file.try_clone()?))));
         Ok(before)
     }
     /// Send standard output to where it went BEFORE.
     pub(super) fn restore(&mut self, before: &OwnedFd) -> Res<()> {
         let flushed = self.flush(b"/dev/stdout");
         // Bytes that could not be written must not go there instead.
-        self.stdout = None;
+        self.stdout.set(None);
         bu_sys::launch::redirect(before, 1)?;
         flushed.map(|_| ())
     }
@@ -663,8 +666,19 @@ impl Streams {
         }
         Ok(status)
     }
+    /// Write out what was printed. What fails is held on, and the next flush tells of it.
+    pub(super) fn settle(&self) {
+        let mut stdout = self.stdout.take();
+        if let Some(out) = &mut stdout {
+            let _ = out.flush();
+        }
+        self.stdout.set(stdout);
+    }
     fn flush_stdout(&mut self) -> io::Result<()> {
-        self.stdout.as_mut().map_or(Ok(()), |out| out.flush())
+        self.stdout
+            .get_mut()
+            .as_mut()
+            .map_or(Ok(()), |out| out.flush())
     }
     pub(super) fn flush(&mut self, path: &[u8]) -> Res<i32> {
         let mut found =

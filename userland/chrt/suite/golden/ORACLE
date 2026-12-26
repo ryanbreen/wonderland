@@ -1,3 +1,14 @@
 other	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 chrt	util-linux 2.41.5-0+deb13u1
 fifo	sha256:4ea7e099db52ffd67bb2b28aab6ca5099b8dacc321673368aba4d68845a7e8d4 chrt -f 1 true	util-linux 2.41.5-0+deb13u1; manual: bcapture refuses to record an Operation not permitted diagnostic as a possible sandbox restriction, so the reference ran under bcapture's container flags (root, every capability dropped, no network) and its stderr and status are recorded here
 rr	sha256:4ea7e099db52ffd67bb2b28aab6ca5099b8dacc321673368aba4d68845a7e8d4 chrt -r 1 true	util-linux 2.41.5-0+deb13u1; manual: bcapture refuses to record an Operation not permitted diagnostic as a possible sandbox restriction, so the reference ran under bcapture's container flags (root, every capability dropped, no network) and its stderr and status are recorded here
+max	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 chrt	util-linux 2.41.5-0+deb13u1
+batch	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 chrt	util-linux 2.41.5-0+deb13u1
+idle	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 chrt	util-linux 2.41.5-0+deb13u1
+priority-range	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 chrt	util-linux 2.41.5-0+deb13u1
+priority-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 chrt	util-linux 2.41.5-0+deb13u1
+no-command	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 chrt	util-linux 2.41.5-0+deb13u1
+wrong-pid	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 chrt	util-linux 2.41.5-0+deb13u1
+runtime-policy	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 chrt	util-linux 2.41.5-0+deb13u1
+period-policy	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 chrt	util-linux 2.41.5-0+deb13u1
+deadline-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 chrt	util-linux 2.41.5-0+deb13u1
+deadline-bare	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 chrt	util-linux 2.41.5-0+deb13u1

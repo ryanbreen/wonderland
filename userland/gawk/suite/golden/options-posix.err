@@ -1,0 +1,3 @@
+{prog}: warning: `--posix' overrides `--traditional'
+{prog}: warning: `--posix'/`--traditional' overrides `--non-decimal-data'
+{prog}: warning: `--posix' overrides `--characters-as-bytes'

@@ -2,9 +2,9 @@
 
 # ipcs
 
-Inspect System V interprocess communication objects.
+List the System V objects that processes use to communicate.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [9 test cases](../../userland/ipcs/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [10 test cases](../../userland/ipcs/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -16,27 +16,66 @@ List the shared memory.
 ipcs -m
 ```
 
+Show the owner and the maker of each object.
+
+```sh
+ipcs -c
+```
+
+Show the limits with units.
+
+```sh
+ipcs -l --human
+```
+
 ## Usage
 
 ```
-ipcs [OPTION]...
+ipcs [-mqsa] [-c|-l|-p|-t|-u] [-b|--human]
+ipcs {-m|-q|-s} -i ID
 ```
 
-List visible shared memory segments, message queues and semaphore sets. Use the identifier column when asking for details about one object.
+List shared memory segments, message queues, and semaphore sets, with the key, the identifier, the owner, the permissions, and the size of each. [lsipc(1)](lsipc.md) lists the POSIX objects too.
 
 ## Options
 
-- **`-m`**, **`-q`**, **`-s`**, **`-a`**\
-  Select memory, queues, semaphores or all types.
+- **`-m`**, **`--shmems`**, **`-q`**, **`--queues`**, **`-s`**, **`--semaphores`**\
+  List only this kind. More than one can be given.
 
-- **`-i ID`**\
-  Inspect a specific identifier of the selected type.
+- **`-a`**, **`--all`**\
+  List all three kinds, which is the default.
 
-- **`-c`**, **`-l`**, **`-p`**, **`-t`**, **`-u`**\
-  Show creator information, limits, process IDs, times or a usage summary.
+- **`-i`**, **`--id ID`**\
+  Show everything about one object of the kind that is given. The kernel shows the values of a semaphore set only to those who may read it.
 
-- **`-b`**, **`--human`**\
-  Display byte counts directly or use scaled units.
+The last of the next five counts.
+
+- **`-c`**, **`--creator`**\
+  Show who made and who owns each object.
+
+- **`-l`**, **`--limits`**\
+  Show the limits of the system. Sizes of shared memory are in KiB.
+
+- **`-p`**, **`--pid`**\
+  Show the process that made a segment and the last to use it, and the last to write to a queue and to read from it.
+
+- **`-t`**, **`--time`**\
+  Show when an object was used and changed.
+
+- **`-u`**, **`--summary`**\
+  Show how much is in use.
+
+- **`-b`**, **`--bytes`**\
+  Show all sizes in bytes.
+
+- **`--human`**\
+  Show sizes with a unit.
+
+- **`-h`**, **`--help`**\
+  Show the options.
+
+- **`-V`**, **`--version`**\
+  Show the version.
 
 ## Where it works
 
@@ -44,6 +83,6 @@ On FreeBSD the objects come from kern.ipc in sysctl(3). A segment's key has 64 b
 
 ## Related
 
-[ipcrm(1)](ipcrm.md)
+[ipcmk(1)](ipcmk.md), [ipcrm(1)](ipcrm.md), [lsipc(1)](lsipc.md)
 
 [Manual page](../../userland/man/pages/man1/ipcs.1) · [All commands](README.md)

@@ -1,27 +1,101 @@
 .TH LSLOCKS 8 "December 2026" "Wonderland" "System Administration"
 .SH NAME
-lslocks \- list local file locks
+lslocks \- list the locks that processes have on files
 .SH SYNOPSIS
-.B lslocks [\-binru] [\-p PID] [\-o LIST] [\-\-output\-all]
+.B lslocks
+[OPTION]...
 .SH DESCRIPTION
-Read /proc/locks. Use \-p or \-\-pid to select a process.
-Use \-o or \-\-output with a comma-separated list of columns.
-A leading + appends to the default columns.
-LSLOCKS_COLUMNS sets the initial selection.
+A process locks a file so that others wait for it, or give up. lslocks lists the locks that the
+kernel knows of, the newest first, with the process, the file, and the part of the file.
+.SH OPTIONS
+.TP
+.B \-b, \-\-bytes
+Show sizes in bytes, and not with a unit such as 4.9K.
+.TP
+.B \-i, \-\-noinaccessible
+Leave out the locks on files that you may not see.
+.TP
+.B \-J, \-\-json
+Write JSON.
+.TP
+.B \-n, \-\-noheadings
+Leave out the column names.
+.TP
+.B \-o, \-\-output LIST
+Show the columns that LIST names, with a comma between them. With a + before them, show them
+after the usual ones, which are COMMAND, PID, TYPE, SIZE, MODE, M, START, END, and PATH.
+.TP
+.B \-\-output\-all
+Show every column.
+.TP
+.B \-p, \-\-pid PID
+Show only the locks of this process.
+.TP
+.B \-r, \-\-raw
+Separate the values with one space, and write a space in a name as \ex20.
+.TP
+.B \-u, \-\-notruncate
+Show the whole path. Otherwise a path that is too long for the terminal is cut.
+.TP
+.B \-H, \-\-list\-columns
+List the columns, with the type that each has in JSON. This works with \-J and \-r too.
+.TP
+.B \-h, \-\-help
+Show a summary.
+.TP
+.B \-V, \-\-version
+Show the release.
+.SH COLUMNS
+.TP
+.B COMMAND, PID
+The process that has the lock. The one that took it can have ended, as after
+.B flock 9
+in a shell. Then it is the first process that still has the file open. The kernel names nobody
+for an OFDLCK, so this goes for one too. Of several that look alike, each belongs to another open
+file, where the original gives all of them to the first process.
+.TP
+.B TYPE
+FLOCK for flock(2), POSIX for fcntl(2), OFDLCK for a lock of an open file, and LEASE.
+.TP
+.B SIZE, INODE, MAJ:MIN, PATH
+The size of the file, which is empty for an empty file, its inode number, its device, and its
+name.
+.TP
+.B MODE
+READ or WRITE. A star after it means that the process still waits for the lock.
+.TP
+.B M
+1 for a mandatory lock, which Linux has no longer.
+.TP
+.B START, END
+The first and the last byte that are locked. An END of 0 is the end of the file.
+.TP
+.B BLOCKER
+The process that a waiting one waits for.
+.TP
+.B HOLDERS
+Every process that keeps the lock, because it has the locked file open, as PID,COMMAND,FD. The
+kernel does not tell apart several OFDLCK that look alike, so each of them names the processes of all.
+.SH EXAMPLES
+See who holds up a package manager.
+.EX
+lslocks \-o COMMAND,PID,PATH | grep dpkg
+.EE
 .PP
-The default columns are COMMAND, PID, TYPE, SIZE, MODE, M, START, END,
-and PATH. M is 1 for a mandatory lock. A star marks a waiting request.
-An END of 0 can indicate a lock to the end of the file.
-Use \-\-output\-all to include INODE, MAJ:MIN, and BLOCKER.
-The Breenix report contains held locks only. It cannot identify
-individual descriptors sharing ownership, so HOLDERS is unavailable.
-.PP
-Use \-b for bytes, \-n to omit headings, and \-r for space-separated
-fields. Paths are untruncated even without \-u. If the owner descriptor
-cannot be resolved, the size is blank and the path is the mount point
-when known, followed by three dots. Use \-i to omit such entries.
+See every process that keeps a lock.
+.EX
+lslocks \-o PID,PATH,HOLDERS
+.EE
 .SH LIMITS
-Lock and mount snapshots are limited to 1 MiB each, command names to
-4096 bytes, and reports to 64 columns and an 8 MiB cell budget.
+Only root sees the files of other users. For anyone else SIZE and HOLDERS are empty, and PATH is
+where the file system is mounted, followed by three dots.
+.PP
+In a container the kernel hides a lock whose process has ended, though another process still
+keeps it. Where the container also forbids kcmp(2), as Docker's do, processes that share an open
+file cannot be told from those that have one each.
+.SH HOSTS
+The locks come from /proc/locks, which Linux and Breenix have. Breenix does not list a lock that
+still waits, nor tell who has a locked file open, so BLOCKER and HOLDERS are empty there. macOS and FreeBSD do not have it, so
+lslocks fails there, but for \-H.
 .SH SEE ALSO
-flock(1), proc_locks(5)
+flock(1), fuser(1), lsof(8), proc_locks(5)

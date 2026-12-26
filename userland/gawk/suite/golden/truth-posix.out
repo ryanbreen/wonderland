@@ -1,0 +1,53 @@
+[0] false 1 1 0 1
+[1] true 0 0 1 1
+[-0] false 1 1 0 1
+[0.0] false 1 1 0 1
+[.0] false 1 1 0 1
+[0e5] false 1 1 0 1
+[1e-400] false 1 1 0 1
+[1e-20] true 0 0 1e-20 1
+[1e400] true 0 0 +inf 0
+[0x] true 0 0 0 1
+[0x0] false 1 1 0 1
+[0x10] true 0 0 16 0
+[0X1F] true 0 0 31 0
+[-0x10] true 0 0 -16 1
+[+0x1] true 0 0 1 1
+[-0x0] false 1 1 0 1
+[0x.8] true 0 0 0.5 1
+[0x1p4] true 0 0 16 0
+[-0x1p4] true 0 0 -16 1
+[-0x0.0] false 1 1 0 1
+[0x1p-2000] false 1 1 0 1
+[0x1g] true 0 0 1 1
+[010] true 0 0 10 0
+[-010] true 0 0 -10 1
+[+017] true 0 0 17 0
+[08] true 0 0 8 0
+[011.5] true 0 0 11.5 0
+[inf] true 0 0 +inf 0
+[nan] true 0 0 +nan 0
+[+inf] true 0 0 +inf 0
+[-inf] true 0 0 -inf 1
+[INF] true 0 0 +inf 0
+[infinity] true 0 0 +inf 0
+[nan(12)] true 0 0 +nan 0
+[+infx] true 0 0 +inf 1
+[abc] true 0 0 0 0
+[0abc] true 0 0 0 1
+[1e] true 0 0 1 1
+[0e] true 0 0 0 1
+[.] true 0 0 0 1
+[-] true 0 0 0 1
+[] false 1 0 0 1
+[ ] true 0 0 0 1
+[ 0 ] false 1 1 0 1
+[ 0x10 ] true 0 0 16 0
+[ 0x0 ] false 1 1 0 1
+[ x ] true 0 0 0 1
+[	0] false 1 1 0 1
+[0 0] true 0 0 0 1
+[+nan] true 0 0 +nan 0
+[-nan] true 0 0 -nan 0
+[+NaN] true 0 0 +nan 0
+[ +nan ] true 0 0 +nan 0

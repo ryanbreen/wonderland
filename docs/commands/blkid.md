@@ -4,7 +4,7 @@
 
 Identify file systems on block devices and in image files.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 34 of its [40 test cases](../../userland/blkid/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [40 test cases](../../userland/blkid/suite).
 
 > [!NOTE]
 > **What's missing:** Some file systems, such as ZFS, UDF, HFS+, and APFS, which it does not recognize. [Limits](#limits) has more.

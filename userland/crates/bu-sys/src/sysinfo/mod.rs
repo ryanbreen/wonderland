@@ -27,7 +27,7 @@ pub use macos::{boot_time, memory};
 
 use std::io::Result;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ipc {
     Queue,
     Semaphore,
@@ -71,10 +71,21 @@ pub fn ipc_ctl(kind: Ipc, id: i32, query: Query) -> Result<(u64, [u64; 16])> {
     Ok((value, record))
 }
 
-/// shmget(2), msgget(2), or semget(2) with IPC_PRIVATE. The size is in bytes
-/// for a segment, the number of semaphores for a set, and unused for a queue.
-pub fn ipc_create(kind: Ipc, size: u64, mode: u32) -> Result<i32> {
-    backend::create(kind, size, mode & 0o777)
+/// Make an object with shmget(2), msgget(2), or semget(2), and a key that no
+/// other of its kind has. A key of 0 is IPC_PRIVATE, which finds nothing. The
+/// size is in bytes for a segment, the number of semaphores for a set, and
+/// unused for a queue.
+pub fn ipc_create(kind: Ipc, key: i64, size: u64, mode: u32) -> Result<i32> {
+    // IPC_CREAT and IPC_EXCL, which are the same on every host.
+    backend::get(kind, key, size, mode & 0o777 | 0o3000)
+}
+
+/// The object that has a key. The key is not 0, which would make an object.
+pub fn ipc_find(kind: Ipc, key: i64) -> Result<i32> {
+    if key == 0 {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    backend::get(kind, key, 0, 0)
 }
 
 /// semctl(2) GETVAL, GETNCNT, GETZCNT, and GETPID for one semaphore.
