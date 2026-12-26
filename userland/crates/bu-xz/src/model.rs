@@ -3,6 +3,7 @@
 //! LZMA specification (2015-06-14), "Range Decoder" through "Rep Match".
 use super::*;
 use io::Result;
+use std::cell::Cell;
 
 pub const TOP: u32 = 1 << 24;
 pub const TOTAL: u32 = 1 << 11;
@@ -149,6 +150,16 @@ pub struct Model {
     pub(super) near: [[u16; 32]; 10],
     pub(super) align: [u16; 16],
 }
+thread_local! {
+    // The largest table, for the next model. Many small streams would spend much of their
+    // time on new memory.
+    static KEPT: Cell<Vec<[u16; 768]>> = const { Cell::new(Vec::new()) };
+}
+impl Drop for Model {
+    fn drop(&mut self) {
+        KEPT.set(std::mem::take(&mut self.lit));
+    }
+}
 impl Model {
     pub fn new(prop: u8, lzma2: bool) -> Result<Self> {
         let lc = prop as usize % 9;
@@ -161,7 +172,12 @@ impl Model {
             lc,
             lp_mask: (1 << lp) - 1,
             pb_mask: (1 << pb) - 1,
-            lit: vec![[HALF; 768]; 1 << (lc + lp)],
+            lit: {
+                let mut lit = KEPT.take();
+                lit.clear();
+                lit.resize(1 << (lc + lp), [HALF; 768]);
+                lit
+            },
             is_match: [[HALF; 16]; 12],
             rep: [[HALF; 4]; 12],
             long: [[HALF; 16]; 12],

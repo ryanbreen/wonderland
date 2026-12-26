@@ -17,14 +17,30 @@ pub struct Pool<'scope, 'env, J, R> {
     run: &'env (dyn Fn(J) -> R + Sync),
     threads: usize,
     most: usize,
-    send: Sender<(u64, J)>,
-    jobs: Arc<Mutex<Receiver<(u64, J)>>>,
-    done: Sender<(u64, Option<R>)>,
-    results: Receiver<(u64, Option<R>)>,
+    /// There from the first job on, as most inputs have none for a thread.
+    ways: Option<Ways<J, R>>,
     /// Results whose turn has not come.
     early: BTreeMap<u64, Option<R>>,
     sent: u64,
     taken: u64,
+}
+struct Ways<J, R> {
+    send: Sender<(u64, J)>,
+    jobs: Arc<Mutex<Receiver<(u64, J)>>>,
+    done: Sender<(u64, Option<R>)>,
+    results: Receiver<(u64, Option<R>)>,
+}
+impl<J, R> Ways<J, R> {
+    fn new() -> Self {
+        let (send, jobs) = channel();
+        let (done, results) = channel();
+        Self {
+            send,
+            jobs: Arc::new(Mutex::new(jobs)),
+            done,
+            results,
+        }
+    }
 }
 impl<'scope, 'env, J: Send + 'scope, R: Send + 'scope> Pool<'scope, 'env, J, R> {
     /// Start up to `most` threads in `scope`, each when there is work for it.
@@ -33,17 +49,12 @@ impl<'scope, 'env, J: Send + 'scope, R: Send + 'scope> Pool<'scope, 'env, J, R> 
         most: usize,
         run: &'env (dyn Fn(J) -> R + Sync),
     ) -> Self {
-        let (send, jobs) = channel();
-        let (done, results) = channel();
         Self {
             scope,
             run,
             threads: 0,
             most,
-            send,
-            jobs: Arc::new(Mutex::new(jobs)),
-            done,
-            results,
+            ways: None,
             early: BTreeMap::new(),
             sent: 0,
             taken: 0,
@@ -54,8 +65,10 @@ impl<'scope, 'env, J: Send + 'scope, R: Send + 'scope> Pool<'scope, 'env, J, R> 
         (self.sent - self.taken) as usize
     }
     pub fn submit(&mut self, job: J) -> io::Result<()> {
-        if self.threads < self.most && self.threads <= self.waiting() {
-            let (run, jobs, done) = (self.run, self.jobs.clone(), self.done.clone());
+        let waiting = self.waiting();
+        let ways = self.ways.get_or_insert_with(Ways::new);
+        if self.threads < self.most && self.threads <= waiting {
+            let (run, jobs, done) = (self.run, ways.jobs.clone(), ways.done.clone());
             Builder::new().spawn_scoped(self.scope, move || loop {
                 let next = jobs.lock().unwrap_or_else(PoisonError::into_inner).recv();
                 let Ok((number, job)) = next else { return };
@@ -67,7 +80,7 @@ impl<'scope, 'env, J: Send + 'scope, R: Send + 'scope> Pool<'scope, 'env, J, R> 
             self.threads += 1;
         }
         // This end keeps the receiver, so nothing can be lost.
-        let _ = self.send.send((self.sent, job));
+        let _ = ways.send.send((self.sent, job));
         self.sent += 1;
         Ok(())
     }
@@ -82,7 +95,8 @@ impl<'scope, 'env, J: Send + 'scope, R: Send + 'scope> Pool<'scope, 'env, J, R> 
                 self.taken += 1;
                 return result.ok_or_else(failed).map(Some);
             }
-            let (number, result) = self.results.recv().map_err(|_| failed())?;
+            let ways = self.ways.as_ref().ok_or_else(failed)?;
+            let (number, result) = ways.results.recv().map_err(|_| failed())?;
             self.early.insert(number, result);
         }
     }

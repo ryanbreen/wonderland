@@ -13,18 +13,26 @@ struct Source<'a> {
     /// How much to read at a time. It is little at first, and after each change of the
     /// format, so that what comes back is never much more than the frame before it.
     size: usize,
+    /// Whether the input is over. It is not asked again.
+    ended: bool,
 }
 const LEAST: usize = 4 << 10;
 const MOST: usize = 128 << 10;
 
 impl Source<'_> {
     fn some(&mut self, to: &mut [u8]) -> io::Result<usize> {
+        if self.ended {
+            return Ok(0);
+        }
         let most = to.len().min(self.size);
         self.size = (2 * self.size).min(MOST);
         loop {
             match self.input.read(&mut to[..most]) {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                done => return done,
+                done => {
+                    self.ended = done.as_ref().is_ok_and(|&n| n == 0) && most != 0;
+                    return done;
+                }
             }
         }
     }
@@ -98,12 +106,12 @@ pub fn expand(
     limits: &Limits,
     copies: bool,
 ) -> io::Result<Done> {
-    let (data, at, size) = (Vec::new(), 0, LEAST);
     let mut source = Source {
         input,
-        data,
-        at,
-        size,
+        data: Vec::new(),
+        at: 0,
+        size: LEAST,
+        ended: false,
     };
     let mut done = None;
     loop {

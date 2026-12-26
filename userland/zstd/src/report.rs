@@ -315,38 +315,25 @@ fn describe(out: &mut impl Write, name: &[u8], l: &Listing) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
 
     #[test]
-    fn a_trace_removes_only_the_file_that_it_made() {
+    fn a_trace_tells_before_it_makes_a_file_and_removes_none() {
         let dir = std::env::temp_dir().join(format!("zstd-trace-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let path = dir.join("input");
-        // Another process made the file after it was found missing.
-        fs::write(&path, "theirs").unwrap();
-        let (_, made) = append(&path, true).unwrap();
-        assert_eq!(made, None);
+        let trace = |busy, free| Trace::new(path.as_os_str(), "1.5.7", |_| busy, |_| free);
+        assert!(trace(false, false).unwrap().is_none());
+        assert!(!path.exists());
+        // Another process put the file there, and wrote to it, after it was found missing.
+        let made = Trace::new(
+            path.as_os_str(),
+            "1.5.7",
+            |_| true,
+            |path| fs::write(path, "theirs").is_ok(),
+        );
+        assert!(made.unwrap().is_none());
+        assert!(trace(true, true).unwrap().is_none());
         assert_eq!(fs::read(&path).unwrap(), b"theirs");
-        fs::remove_file(&path).unwrap();
-        // The file is ours, and goes again. Then others write to it, or replace it.
-        let write = || fs::write(&path, "theirs").unwrap();
-        let replace = || {
-            fs::write(dir.join("new"), "").unwrap();
-            fs::rename(dir.join("new"), &path).unwrap();
-        };
-        let acts: [(&dyn Fn(), bool); 3] = [(&|| {}, false), (&write, true), (&replace, true)];
-        for (act, stays) in acts {
-            let calls = Cell::new(0);
-            let trace = Trace::new(path.as_os_str(), "1.5.7", |_| {
-                calls.set(calls.get() + 1);
-                act();
-                true
-            });
-            assert!(trace.unwrap().is_none());
-            assert_eq!(calls.get(), 1);
-            assert_eq!(path.exists(), stays);
-            let _ = fs::remove_file(&path);
-        }
         fs::remove_dir_all(dir).unwrap();
     }
 }

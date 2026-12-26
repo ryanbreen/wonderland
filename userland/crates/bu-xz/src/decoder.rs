@@ -1,6 +1,6 @@
 use super::{container::*, filter::Stage, model::*, pool::Pool, *};
 use io::{BufReader, Result};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 mod burst;
 
 // Bytes between writes. The ring extends the dictionary by as much, so
@@ -160,6 +160,8 @@ struct Window<'a, W> {
     out: &'a mut W,
     // A ring that doubles up to size + FLUSH before it first wraps.
     history: Vec<u8>,
+    // What a block may come to, if the history is no ring but all of it.
+    whole: Option<usize>,
     size: usize,
     // Bytes since the dictionary reset, and the ring index of the next.
     pos: usize,
@@ -191,6 +193,7 @@ impl<'a, W: Write> Window<'a, W> {
         Ok(Self {
             out,
             history: vec![],
+            whole: None,
             size,
             pos: 0,
             at: 0,
@@ -378,14 +381,20 @@ impl<'a, W: Write> Window<'a, W> {
             if control == 1 || control >= 224 {
                 // No distance reaches back past a reset, so reuse the ring.
                 self.flush()?;
-                (self.pos, self.at, self.done) = (0, 0, 0);
+                self.pos = 0;
+                if self.whole.is_none() {
+                    (self.at, self.done) = (0, 0);
+                }
                 prop = None
             } else {
                 require(self.pos != 0)?
             }
+            // A block that comes to more than it says is damaged, but what fits goes out.
+            let room = self.whole.map_or(usize::MAX, |n| n - self.at);
             if control <= 2 {
                 let n = i.size()?;
-                self.stored(i, n)?;
+                self.stored(i, n.min(room))?;
+                require(n <= room)?;
                 model = None;
                 continue;
             }
@@ -404,10 +413,10 @@ impl<'a, W: Write> Window<'a, W> {
                 i,
                 model.as_mut().ok_or_else(|| error(BAD))?,
                 &mut state,
-                n,
+                n.min(room as u64),
                 true,
             )?;
-            require(i.pos == i.end)?;
+            require(i.pos == i.end && n <= room as u64)?;
             i.end = usize::MAX;
         }
     }
@@ -463,13 +472,13 @@ fn alone(
     desc: Block,
 ) -> Result<(u64, usize)> {
     let mut kept = KEPT.take();
-    let result = payload(i, out, opt, id, desc, &mut kept);
+    let result = payload(i, out, opt, id, desc, &mut kept, None);
     KEPT.set(kept);
     result
 }
 
 // `kept` is the memory of an earlier window. No distance reaches what it still
-// holds.
+// holds. If the block may come to `whole` bytes, it is room for all of them, and gets them.
 fn payload(
     i: &mut Input<impl Read>,
     out: &mut impl Write,
@@ -477,16 +486,24 @@ fn payload(
     id: u8,
     desc: Block,
     kept: &mut Vec<u8>,
+    whole: Option<usize>,
 ) -> Result<(u64, usize)> {
     let mut window = Window::new(out, desc.dict, opt.memory, id, desc.filters)?;
     window.history = std::mem::take(kept);
-    shorten(&mut window.history, desc.dict + FLUSH);
+    window.whole = whole;
+    if whole.is_none() {
+        shorten(&mut window.history, desc.dict + FLUSH);
+    }
     let data = i.pos;
     let result = window.chunks(i);
     window.flush()?;
+    let result = result.and_then(|()| window.finish());
+    if whole.is_some() {
+        *kept = std::mem::take(&mut window.history);
+        kept.truncate(window.at);
+    }
     result?;
-    window.finish()?;
-    if window.history.len() <= 16 * MIB {
+    if whole.is_none() && window.history.len() <= 16 * MIB {
         *kept = std::mem::take(&mut window.history);
     }
     let packed = i.pos - data;
@@ -523,7 +540,11 @@ impl Memory {
     // Hold no more than the next block is charged for. A small block with the
     // memory of a large one would keep that out of the budget.
     fn fit(&mut self, packed: usize, expanded: usize, dict: usize) {
-        for (memory, n) in [(&mut self.bytes, packed), (&mut self.data, expanded)] {
+        let all = [
+            (&mut self.bytes, packed),
+            (&mut self.data, expanded + burst::ROOM),
+        ];
+        for (memory, n) in all {
             if memory.capacity() < n {
                 // Growing can take the old memory and the new at once.
                 *memory = vec![];
@@ -550,13 +571,19 @@ impl Job {
     fn run(self, opt: Options, id: u8) -> Done {
         let mut memory = self.memory;
         let data = &mut memory.data;
-        if data.try_reserve_exact(self.expanded - data.len()).is_err() {
-            let result = Err(error("Memory allocation failed"));
-            data.clear();
-            return Done { memory, result };
+        // Without a filter, the block is all the history that it needs.
+        let whole = self.desc.filters.is_empty().then_some(self.expanded);
+        let size = self.expanded + if whole.is_some() { burst::ROOM } else { 0 };
+        if data.capacity() < size {
+            // New memory is zero without being written, but only this says if there is any.
+            if Vec::<u8>::new().try_reserve_exact(size).is_err() {
+                let result = Err(error("Memory allocation failed"));
+                data.clear();
+                return Done { memory, result };
+            }
+            *data = vec![0; size];
         }
-        data.resize(self.expanded, 0);
-        let mut dst = data.as_mut_slice();
+        data.resize(size, 0);
         let mut meter = Meter::default();
         let mut src = Input {
             r: BufReader::new(memory.bytes.as_slice()),
@@ -564,8 +591,14 @@ impl Job {
             end: usize::MAX,
             meter: &mut meter,
         };
+        if whole.is_some() {
+            let result = payload(&mut src, &mut io::sink(), opt, id, self.desc, data, whole);
+            let result = result.map(|_| ());
+            return Done { memory, result };
+        }
         let kept = &mut memory.window;
-        let result = payload(&mut src, &mut dst, opt, id, self.desc, kept)
+        let mut dst = data.as_mut_slice();
+        let result = payload(&mut src, &mut dst, opt, id, self.desc, kept, None)
             .map(|_| ())
             .map_err(|e| {
                 if e.kind() == io::ErrorKind::WriteZero {
@@ -634,6 +667,29 @@ impl Blocks<'_, '_> {
     }
 }
 
+/// The sizes of the blocks of a stream, in their order, to compare with others. Beyond the
+/// first ones it holds a digest, as a damaged index can go on without an end.
+#[derive(Default)]
+struct Records {
+    held: Vec<u8>,
+    digest: Option<Box<dyn bu_hash::Digest>>,
+}
+impl Records {
+    fn add(&mut self, packed: u64, unpacked: u64) {
+        put(&mut self.held, packed);
+        put(&mut self.held, unpacked);
+        if self.held.len() >= 4096 {
+            let new = || bu_hash::new("sha256", None).unwrap();
+            self.digest.get_or_insert_with(new).update(&self.held);
+            self.held.clear();
+        }
+    }
+    fn same(self, other: Self) -> bool {
+        let sum = |digest: Option<Box<dyn bu_hash::Digest>>| digest.map(|d| d.finish());
+        self.held == other.held && sum(self.digest) == sum(other.digest)
+    }
+}
+
 // Expand the blocks of a stream. Returns how many there are, and a digest of
 // what the index must say about them.
 fn blocks(
@@ -642,12 +698,9 @@ fn blocks(
     (opt, id): (Options, u8),
     workers: usize,
     pending: &mut Blocks,
-) -> Result<(u64, Vec<u8>)> {
-    // Compare the canonical VLI records incrementally, keeping a fixed
-    // digest instead of allocating an attacker-controlled record vector.
-    let mut digest = bu_hash::new("sha256", None).unwrap();
+) -> Result<(u64, Records)> {
+    let mut records = Records::default();
     let mut count = 0;
-    let mut record = Vec::with_capacity(18);
     let budget = opt.memory.min(if opt.mt_memory == 0 {
         256 * MIB
     } else {
@@ -673,7 +726,7 @@ fn blocks(
             pending.drain(out, i.meter)?;
         }
         let Some((start, desc)) = next? else {
-            return Ok((count, digest.finish()));
+            return Ok((count, records));
         };
         let sizes = desc.packed.zip(desc.unpacked).and_then(|(p, u)| {
             // Keep small blocks on the caller. Step-limited decoders charge
@@ -727,10 +780,7 @@ fn blocks(
             pending.trim(budget.saturating_sub(desc.dict + MIB));
             (unpacked, padding) = alone(i, out, opt, id, desc)?;
         }
-        record.clear();
-        put(&mut record, (i.pos - start - padding) as u64);
-        put(&mut record, unpacked);
-        digest.update(&record);
+        records.add((i.pos - start - padding) as u64, unpacked);
         count += 1;
     }
 }
@@ -740,14 +790,14 @@ fn stream(i: &mut Input<impl Read>, out: &mut impl Write, opt: Options) -> Resul
     h[0] = MAGIC[0];
     i.fill(&mut h[1..])?;
     let id = header(&h)?;
-    let cpu = std::thread::available_parallelism().map_or(1, usize::from);
+    let cpu = processors();
     let workers = if opt.threads == 0 {
         cpu
     } else {
         cpu.min(opt.threads)
     };
     let run = |job: Job| job.run(opt, id);
-    let (count, digest) = std::thread::scope(|scope| {
+    let (count, records) = std::thread::scope(|scope| {
         let mut pending = Blocks {
             pool: Pool::new(scope, workers, &run),
             run: &run,
@@ -760,8 +810,7 @@ fn stream(i: &mut Input<impl Read>, out: &mut impl Write, opt: Options) -> Resul
     })?;
     let start = i.pos - 1;
     let mut sum = bu_crc::crc32(0, &[0]);
-    let mut indexed = bu_hash::new("sha256", None).unwrap();
-    let mut record = Vec::with_capacity(18);
+    let mut indexed = Records::default();
     let mut take = || {
         let b = i.byte()?;
         sum = bu_crc::crc32(sum, &[b]);
@@ -769,12 +818,9 @@ fn stream(i: &mut Input<impl Read>, out: &mut impl Write, opt: Options) -> Resul
     };
     require(vli(&mut take)? == count)?;
     for _ in 0..count {
-        record.clear();
-        put(&mut record, vli(&mut take)?);
-        put(&mut record, vli(&mut take)?);
-        indexed.update(&record)
+        indexed.add(vli(&mut take)?, vli(&mut take)?);
     }
-    require(indexed.finish() == digest)?;
+    require(indexed.same(records))?;
     while !(i.pos - start).is_multiple_of(4) {
         require(i.byte()? == 0)?;
         sum = bu_crc::crc32(sum, &[0])
@@ -889,9 +935,52 @@ pub fn check_format(r: impl Read, opt: Options) -> Result<()> {
     probe(r, opt)?.1.map(|_| ()).ok_or_else(|| error(FORMAT))
 }
 
+/// The output of streams that can be tiny, in larger pieces. All of it goes out before the
+/// input is asked for more, as that can take long.
+struct Gathered<'a> {
+    out: &'a mut dyn Write,
+    held: Vec<u8>,
+}
+impl Gathered<'_> {
+    const MOST: usize = 32 << 10;
+
+    fn send(&mut self) -> Result<()> {
+        if self.held.is_empty() {
+            return Ok(());
+        }
+        let sent = self.out.write_all(&self.held);
+        self.held.clear();
+        sent
+    }
+}
+struct Shared<'a, 'b>(&'a RefCell<Gathered<'b>>);
+struct Ahead<'a, 'b, R>(R, Shared<'a, 'b>);
+impl<R: Read> Read for Ahead<'_, '_, R> {
+    fn read(&mut self, to: &mut [u8]) -> Result<usize> {
+        self.1.flush()?;
+        self.0.read(to)
+    }
+}
+impl Write for Shared<'_, '_> {
+    fn write(&mut self, data: &[u8]) -> Result<usize> {
+        let mut to = self.0.borrow_mut();
+        if to.held.len() + data.len() > Gathered::MOST {
+            to.send()?;
+        }
+        if data.len() > Gathered::MOST {
+            return to.out.write(data);
+        }
+        to.held.extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> Result<()> {
+        self.0.borrow_mut().send()
+    }
+}
+
 pub(super) fn read(
     mut r: &mut dyn Read,
-    mut out: &mut dyn Write,
+    out: &mut dyn Write,
     opt: Options,
     meter: &mut Meter,
 ) -> Result<Vec<u8>> {
@@ -915,13 +1004,18 @@ pub(super) fn read(
         meter.charge(prefix.len().max(1))?;
         return Err(error(FORMAT));
     };
+    let held = Vec::new();
+    let out = &RefCell::new(Gathered { out, held });
     let mut i = Input {
-        r: BufReader::new(source),
+        r: BufReader::new(Ahead(source, Shared(out))),
         meter,
         pos: 0,
         end: usize::MAX,
     };
-    formats(&mut i, &mut out, opt, format)?;
+    // What comes before damage goes out.
+    let result = formats(&mut i, &mut Shared(out), opt, format);
+    let sent = Shared(out).flush();
+    result.and(sent)?;
     Ok(i.r.buffer().to_vec())
 }
 

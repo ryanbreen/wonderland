@@ -5,6 +5,7 @@ use std::io::{self, BufRead, Read, Write};
 mod deflate;
 mod framing;
 mod inflate;
+mod search;
 mod zip;
 pub use deflate::Packer;
 pub use framing::{decode, decode_live, decode_member, encode, encode_rsyncable, Stats};
@@ -85,7 +86,7 @@ const FIXED: [u8; 288] = {
 // RFC 1951 §§3.1.1 and 3.2.2. Reverse canonical codes once for
 // little-endian bit buffers. Reject oversubscribed and incomplete trees,
 // except a single one-bit symbol or an unused distance alphabet (§3.2.7).
-fn canonical(lengths: &[u8], complete: bool) -> io::Result<Vec<u16>> {
+fn canonical(lengths: &[u8], complete: bool) -> io::Result<[u16; 288]> {
     let mut counts = [0u32; 16];
     for &len in lengths {
         if len > 0 {
@@ -100,16 +101,13 @@ fn canonical(lengths: &[u8], complete: bool) -> io::Result<Vec<u16>> {
     if end != 32768 && (complete || !(end == 0 || (end == 16384 && counts[1] == 1))) {
         return Err(corrupt());
     }
-    Ok(lengths
-        .iter()
-        .map(|&len| {
-            if len == 0 {
-                return 0;
-            }
+    let mut codes = [0; 288];
+    for (code, &len) in codes.iter_mut().zip(lengths) {
+        if len != 0 {
             let n = &mut next[len as usize];
-            let value = (*n as u16).reverse_bits() >> (16 - len);
+            *code = (*n as u16).reverse_bits() >> (16 - len);
             *n += 1;
-            value
-        })
-        .collect())
+        }
+    }
+    Ok(codes)
 }

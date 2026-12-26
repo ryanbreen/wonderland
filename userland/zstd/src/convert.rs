@@ -8,7 +8,7 @@ use crate::{
 use bu_sys::ScratchFile;
 use bu_zstd::{fault_of, Dictionary, Fault, Limits};
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::BTreeSet,
     ffi::{OsStr, OsString},
     fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions},
@@ -70,7 +70,7 @@ pub enum Done {
 /// The place where outputs go: standard output, one file, or a file for each.
 enum Sink<'a> {
     None,
-    Out(File),
+    Out(&'a File),
     One(&'a mut Target),
 }
 
@@ -214,6 +214,8 @@ pub struct Run<'a> {
     /// the outputs placed so far.
     taken: RefCell<BTreeSet<Id>>,
     trace: Option<Trace>,
+    /// Standard output, once something went there.
+    stdout: OnceCell<File>,
 }
 
 /// A yes or no from standard input.
@@ -226,7 +228,14 @@ fn agreed(question: &[u8]) -> bool {
 impl<'a> Run<'a> {
     /// `dictionary` comes with the metadata of the file that was read for it.
     pub fn new(o: &'a Options, dictionary: Option<(Dictionary, Metadata)>) -> Self {
-        let inputs = o.files.iter().chain(&o.dictionary).chain(&o.patch_from);
+        // Without a file to write there is nothing to replace.
+        let places = o.mode != Mode::Test && !matches!(o.output, Output::Stdout);
+        let files = if places || o.trace.is_some() {
+            &o.files[..]
+        } else {
+            &[]
+        };
+        let inputs = files.iter().chain(&o.dictionary).chain(&o.patch_from);
         // An input can be a link: both it and its file count.
         let found = inputs.flat_map(|f| [fs::symlink_metadata(f), fs::metadata(f)]);
         let source = dictionary.as_ref().map(|(_, m)| id(m));
@@ -238,6 +247,7 @@ impl<'a> Run<'a> {
             source,
             taken,
             trace: None,
+            stdout: OnceCell::new(),
         }
     }
     /// Open the file of --trace, which must not be one that the run needs: a
@@ -636,17 +646,19 @@ impl<'a> Run<'a> {
             if self.excluded(path) {
                 return Ok((0, 0));
             }
-            let ignored =
-                |e: io::Error| Failure::Line(bu_zstd::cannot_stat(path, &bu_diag::file_error(&e)));
-            let m = fs::metadata(path).map_err(ignored)?;
-            if m.is_dir() {
-                return Err(line(&[b"zstd: ", name, b" is a directory -- ignored \n"]));
-            }
-            let file = File::open(path).map_err(|e| {
-                let reason = bu_diag::file_error(&e);
-                line(&[b"zstd: ", name, b": ", reason.as_bytes(), b" \n"])
+            let folder = || line(&[b"zstd: ", name, b" is a directory -- ignored \n"]);
+            let file = File::open(path).map_err(|e| match fs::metadata(path) {
+                Err(e) => Failure::Line(bu_zstd::cannot_stat(path, &bu_diag::file_error(&e))),
+                Ok(m) if m.is_dir() => folder(),
+                Ok(_) => {
+                    let reason = bu_diag::file_error(&e);
+                    line(&[b"zstd: ", name, b": ", reason.as_bytes(), b" \n"])
+                }
             })?;
             let read = file.metadata().map_err(|e| failed(name, &e))?;
+            if read.is_dir() {
+                return Err(folder());
+            }
             // The name can have changed hands since.
             if dictionary(&read) {
                 return both();
@@ -683,7 +695,13 @@ impl<'a> Run<'a> {
                 if !self.restores() && !asked && io::stdout().is_terminal() {
                     return Err(line(&[b"zstd: refusing terminal output\n"]));
                 }
-                let out = stdout().map_err(|e| unwritten(&e))?;
+                let out = match self.stdout.get() {
+                    Some(out) => out,
+                    None => {
+                        let out = stdout().map_err(|e| unwritten(&e))?;
+                        self.stdout.get_or_init(|| out)
+                    }
+                };
                 return self.finish(input, Sink::Out(out), (name, STDOUT), size, place);
             }
         };
@@ -738,11 +756,9 @@ impl<'a> Run<'a> {
         size: Option<u64>,
         place: (usize, usize),
     ) -> Attempt<(u64, u64)> {
-        let shown = self
-            .o
-            .progress
-            .unwrap_or_else(|| io::stderr().is_terminal());
-        let shown = shown && !(self.quiet() || self.o.display < 2 && self.o.progress.is_none());
+        let hidden = self.quiet() || self.o.display < 2 && self.o.progress.is_none();
+        let asked = self.o.progress;
+        let shown = !hidden && asked.unwrap_or_else(|| io::stderr().is_terminal());
         let restores = self.restores();
         let progress = Cell::new(Some(Progress::new(shown, place, name)));
         let with = |f: &dyn Fn(&mut Progress)| {

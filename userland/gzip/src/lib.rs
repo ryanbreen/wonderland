@@ -321,7 +321,7 @@ impl Run {
 
     fn convert(
         &mut self,
-        input: impl Read,
+        mut input: impl Read,
         output: &mut impl Write,
         path: Option<&Path>,
         meta: Option<&Metadata>,
@@ -355,25 +355,29 @@ impl Run {
                 );
             }
             let time = time.unwrap_or(0);
-            let mut reader = BufReader::new(input);
-            return pack(&self.opts, &mut reader, out, name, time);
+            return pack(&self.opts, &mut input, out, name, time);
         }
         self.work.charge(1)?;
-        let mut counted = Count {
+        // A small file needs little room: one read for its bytes, and one for its end.
+        let size = meta.filter(|m| m.is_file() && m.len() > 0);
+        let size = size.map_or(65535, |m| m.len().min(65535)) as usize;
+        let counted = Count {
             inner: input,
             size: 0,
         };
+        let mut counted = BufReader::with_capacity((size + 1).next_multiple_of(4096), counted);
         let mut magic = [0; 2];
         let force_copy = self.opts.force && (self.opts.stdout || path.is_none()) && !self.opts.list;
         if let Err(e) = counted.read_exact(&mut magic) {
             if !force_copy || e.kind() != io::ErrorKind::UnexpectedEof {
                 return Err(self.damaged(e));
             }
-            out.write_all(&magic[..counted.size as usize])?;
+            let size = counted.get_ref().size;
+            out.write_all(&magic[..size as usize])?;
             return Ok(Conversion {
                 stats: Stats::default(),
                 plain: out.size,
-                compressed: counted.size,
+                compressed: size,
                 lzw: false,
             });
         }
@@ -389,7 +393,7 @@ impl Run {
         } {
             name();
         }
-        let mut reader = BufReader::with_capacity(65536, head.as_slice().chain(&mut counted));
+        let mut reader = head.as_slice().chain(&mut counted);
         let stats = match magic {
             [31, 139] => {
                 let mut info =
@@ -470,7 +474,7 @@ impl Run {
         Ok(Conversion {
             stats,
             plain: out.size,
-            compressed: counted.size,
+            compressed: counted.get_ref().size,
             lzw: magic == [31, 157],
         })
     }

@@ -184,7 +184,7 @@ impl Options {
     /// The threads that -T asks for, with one for each processor by default.
     pub fn requested(self) -> usize {
         if self.threads == 0 {
-            std::thread::available_parallelism().map_or(1, usize::from)
+            processors()
         } else {
             self.threads
         }
@@ -195,12 +195,17 @@ impl Options {
         } else {
             self.memory
         };
-        let most = Self { threads: 0, ..self }.requested();
         self.requested()
-            .min(most)
+            .min(processors())
             .min(budget / self.worker_memory())
             .max(1)
     }
+}
+
+/// How many processors there are. To ask takes some files of the system, so that is done once.
+pub fn processors() -> usize {
+    static ALL: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *ALL.get_or_init(|| std::thread::available_parallelism().map_or(1, usize::from))
 }
 
 /// Counts input bytes and expanded bytes, including copies within a match.

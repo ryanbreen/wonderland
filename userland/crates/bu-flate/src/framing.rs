@@ -1,5 +1,6 @@
 use super::*;
 use bu_crc::{adler32, crc32};
+use std::cell::Cell;
 
 #[derive(Default, Debug)]
 pub struct Stats {
@@ -30,6 +31,17 @@ impl<W: Write> Write for Checked<'_, W> {
     }
 }
 impl Stats {
+    /// What follows the data of a stream that is over.
+    pub(super) fn trailer(&self, format: Format, out: &mut Vec<u8>) {
+        match format {
+            Format::Gzip => {
+                out.extend(self.checksum.to_le_bytes());
+                out.extend((self.size as u32).to_le_bytes());
+            }
+            Format::Zlib => out.extend(self.checksum.to_be_bytes()),
+            Format::Raw => (),
+        }
+    }
     pub(super) fn update(&mut self, format: Format, buf: &[u8]) {
         self.size += buf.len() as u64;
         self.checksum = match format {
@@ -165,9 +177,14 @@ pub fn decode_member(
     decode_inner::<inflate::Inflater>(input, out, Format::Gzip, work, true)
 }
 
+// Many small streams would spend their time on asking for this storage.
+thread_local!(static KEPT: Cell<Option<inflate::Inflater>> = const { Cell::new(None) });
+
 /// A way to decode the DEFLATE data of one member.
 trait Inflate {
-    fn new() -> Self;
+    /// One that is new, or that an earlier stream left.
+    fn take() -> Self;
+    fn give(self);
     fn inflate(
         &mut self,
         input: &mut impl BufRead,
@@ -177,9 +194,11 @@ trait Inflate {
     ) -> io::Result<()>;
 }
 impl Inflate for inflate::Inflater {
-    #[inline(always)]
-    fn new() -> Self {
-        Self::new()
+    fn take() -> Self {
+        KEPT.take().unwrap_or_else(Self::new)
+    }
+    fn give(self) {
+        KEPT.set(Some(self));
     }
     #[inline(always)]
     fn inflate(
@@ -193,9 +212,10 @@ impl Inflate for inflate::Inflater {
     }
 }
 impl Inflate for Unpacker {
-    fn new() -> Self {
+    fn take() -> Self {
         Self::new()
     }
+    fn give(self) {}
     fn inflate(
         &mut self,
         input: &mut impl BufRead,
@@ -224,8 +244,21 @@ fn decode_inner<I: Inflate>(
     work: &mut Work,
     single: bool,
 ) -> io::Result<Stats> {
+    let mut inflater = I::take();
+    let result = members(&mut inflater, input, out, format, work, single);
+    inflater.give();
+    result
+}
+
+fn members<I: Inflate>(
+    inflater: &mut I,
+    input: &mut impl BufRead,
+    out: &mut impl Write,
+    format: Format,
+    work: &mut Work,
+    single: bool,
+) -> io::Result<Stats> {
     let mut first = Stats::default();
-    let mut inflater = I::new();
     loop {
         work.charge(1)?;
         let mut stats = Stats {
@@ -346,28 +379,25 @@ fn encode_inner(
         members: 1,
         ..Stats::default()
     };
+    let mut header = Vec::new();
     match format {
         Format::Raw => (),
         Format::Gzip => {
             if name.is_some_and(|n| n.contains(&0) || n.contains(&b'/')) {
                 return Err(invalid("invalid gzip basename"));
             }
-            out.write_all(&[31, 139, 8, if name.is_some() { 8 } else { 0 }])?;
-            out.write_all(&mtime.to_le_bytes())?;
+            header.extend([31, 139, 8, if name.is_some() { 8 } else { 0 }]);
+            header.extend(mtime.to_le_bytes());
             // XFL and Unix OS, RFC 1952 §2.3.1.
-            out.write_all(&[
-                match level {
-                    1 => 4,
-                    9 => 2,
-                    _ => 0,
-                },
-                3,
-            ])?;
-            stats.header = 10;
+            let xfl = match level {
+                1 => 4,
+                9 => 2,
+                _ => 0,
+            };
+            header.extend([xfl, 3]);
             if let Some(n) = name {
-                out.write_all(n)?;
-                out.write_all(&[0])?;
-                stats.header += n.len() as u64 + 1;
+                header.extend(n);
+                header.push(0);
             }
         }
         Format::Zlib => {
@@ -378,19 +408,11 @@ fn encode_inner(
                 _ => 192,
             };
             let h = 0x7800u16 | flg;
-            out.write_all(&(h + (31 - h % 31) % 31).to_be_bytes())?;
-            stats.header = 2;
+            header.extend((h + (31 - h % 31) % 31).to_be_bytes());
             stats.checksum = 1;
         }
     }
-    deflate::deflate(input, out, level, format, &mut stats, rsyncable)?;
-    match format {
-        Format::Gzip => {
-            out.write_all(&stats.checksum.to_le_bytes())?;
-            out.write_all(&(stats.size as u32).to_le_bytes())?;
-        }
-        Format::Zlib => out.write_all(&stats.checksum.to_be_bytes())?,
-        Format::Raw => (),
-    }
+    stats.header = header.len() as u64;
+    deflate::deflate(input, out, &header, level, format, &mut stats, rsyncable)?;
     Ok(stats)
 }

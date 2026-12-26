@@ -298,7 +298,7 @@ pub(super) fn info(name: &str, version: &str, c: &Command) -> ExitCode {
                 n => n,
             };
             let mt = if c.decode == 0 { mt } else { mt.min(c.decode) };
-            let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+            let cpus = bu_xz::processors();
             if c.robot {
                 out.line(format_args!(
                     "{ram}\t{}\t{}\t{mt}\t{soft}\t{cpus}",
