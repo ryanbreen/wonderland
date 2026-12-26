@@ -81,7 +81,8 @@ pub const HELP: &str =
 -H require a handler for --signal (default TERM)  -c print a count
 pgrep: -l show names, -a show arguments, -Q quote them, -d set a separator, --quiet omit output
 --env NAME[=VALUE],... selects by environment, --cgroup PATH,... by cgroup v2 path.
---ns PID selects by namespaces, all or those of --nslist ipc,mnt,net,pid,user,uts.
+--ns PID selects by namespaces: cgroup,ipc,mnt,net,pid,time, or those of --nslist, also user,uts.
+The last of a selector that is given twice counts.
 -L requires a locked -F file.
 pgrep and pidwait: -w selects individual threads.
 pkill: -q INTEGER queues a value. -SIGNAL or --signal selects the signal, -e reports deliveries
@@ -108,6 +109,9 @@ struct Filter<'a> {
 
 /// A name in the list of --nslist, from namespaces(7).
 fn space(word: &[u8]) -> io::Result<&'static str> {
+    if word.is_empty() {
+        return Err(syntax("--nslist has an empty name"));
+    }
     ["cgroup", "ipc", "mnt", "net", "pid", "time", "user", "uts"]
         .into_iter()
         .find(|name| name.as_bytes() == word)
@@ -123,6 +127,35 @@ pub(super) fn namespace(proc: &Proc, word: &[u8], name: &str) -> io::Result<u64>
     proc.namespace(pid, name).ok_or_else(|| {
         io::Error::other(format!("cannot read the {name} namespace of process {pid}"))
     })
+}
+
+/// What to say of a list without a word. No selector may stand for every process then.
+fn without_words(option: &str) -> Option<&'static str> {
+    Some(match option {
+        "euid" => "-u names no user",
+        "uid" => "-U names no user",
+        "group" => "-G names no group",
+        "parent" => "-P names no process",
+        "pid" => "-p names no process",
+        "pgroup" => "-g names no process group",
+        "session" => "-s names no session",
+        "terminal" => "-t names no terminal",
+        "runstates" => "-r names no process state",
+        "cgroup" => "--cgroup names no cgroup",
+        _ => return None,
+    })
+}
+
+/// The whole seconds of -O. The original drops a fraction too. It also takes 5m for 5 seconds
+/// and a word without a number for 0, which is every process.
+fn age(raw: &[u8]) -> Option<u32> {
+    let raw = raw.trim_ascii_start();
+    let raw = raw.strip_prefix(b"+").unwrap_or(raw);
+    let mut parts = raw.splitn(2, |&b| b == b'.');
+    let whole = parts.next().filter(|digits| !digits.is_empty())?;
+    let digits = |part: &[u8]| part.iter().all(u8::is_ascii_digit);
+    // No process is as old as a number that is too large.
+    (digits(whole) && parts.next().is_none_or(digits)).then(|| number(whole).unwrap_or(u32::MAX))
 }
 
 fn includes(ids: &[u32], value: Option<u32>) -> bool {
@@ -147,7 +180,7 @@ impl Filter<'_> {
             && includes(&self.session, field(6))
             && (self.states.is_empty() || self.states.contains(&row.state))
             && (self.tty.is_empty() || self.tty.contains(&bu_proc::terminal(row.tty).as_bytes()))
-            && self.before.is_none_or(|limit| start(row) < limit)
+            && self.before.is_none_or(|limit| start(row) <= limit)
             && self.handler.is_none_or(|sig| {
                 sig > 0
                     && row
@@ -238,7 +271,7 @@ pub(super) fn cutoff(proc: &Proc, age: u32) -> io::Result<i128> {
         .and_then(|s| s.parse::<f64>().ok())
         .ok_or_else(|| io::Error::other("invalid uptime"))?;
     // In the ticks of proc_pid_stat(5) field 22, which it is compared with.
-    Ok(((seconds - f64::from(age)) * bu_proc::USER_HZ as f64) as i128)
+    Ok(((seconds - f64::from(age)) * bu_proc::USER_HZ as f64).round() as i128)
 }
 
 #[test]
@@ -246,6 +279,9 @@ fn age_is_measured_in_the_ticks_of_the_start_time() {
     let (proc, _) = fixture("age", "worker");
     fs::write(proc.procfs().join("uptime"), "3600.00 0.00\n").unwrap();
     assert_eq!(cutoff(&proc, 60).unwrap(), 354_000);
+    // 1.15 * 100 is less than 115 in binary.
+    fs::write(proc.procfs().join("uptime"), "1.15 0.00\n").unwrap();
+    assert_eq!(cutoff(&proc, 0).unwrap(), 115);
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }
 
@@ -267,13 +303,22 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
     let mut criteria = false;
     let mut exclude = BTreeSet::from([me]);
     let mut namespaces_of = None;
-    let mut spaces = vec!["ipc", "mnt", "net", "pid", "user", "uts"];
+    let mut spaces = None;
+    let mut file = None;
+    // The last of a selector that is given twice counts, as in procps 4.0.4.
     for opt in &args.options {
         let raw = opt.value.unwrap_or_default().as_bytes();
-        let words = raw.split(|&b| b == b',');
+        let all_words = raw.split(|&b| b == b',');
+        let words = all_words.clone().filter(|word| !word.is_empty());
+        if let Some(message) = without_words(opt.name) {
+            if words.clone().next().is_none() {
+                return Err(syntax(message));
+            }
+        }
         match opt.name {
             "env" => {
-                for word in words {
+                filter.env.clear();
+                for word in all_words {
                     if word.is_empty() || word.starts_with(b"=") {
                         return Err(syntax("missing environment name"));
                     }
@@ -292,7 +337,7 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                 );
                 continue;
             }
-            "cgroup" => filter.cgroup.extend(words),
+            "cgroup" => filter.cgroup = words.collect(),
             "mrelease" => return Err(syntax("process_mrelease is unavailable")),
             "shell-quote" | "quiet" if !list => {
                 return Err(syntax("output option requires pgrep"))
@@ -311,10 +356,7 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                 if has("pid") {
                     return Err(syntax("cannot combine -F and -p"));
                 }
-                let ids = pidfile(opt.value.unwrap(), has("logpidfile"));
-                filter
-                    .pid
-                    .extend(ids.map_err(|_| io::Error::other(Invalid))?)
+                file = opt.value;
             }
             "parent" | "pid" | "pgroup" | "session" => {
                 let what = match opt.name {
@@ -323,8 +365,12 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                     "pgroup" => "invalid process group",
                     _ => "invalid session id",
                 };
+                let mut ids = Vec::new();
                 for word in words {
-                    let mut id = number(word).ok_or_else(|| invalid(what, word))?;
+                    let mut id = number(word).ok_or_else(|| match too_large(word) {
+                        true => invalid("number too large", word),
+                        false => invalid(what, word),
+                    })?;
                     if id == 0 && matches!(opt.name, "pgroup" | "session") {
                         let field = if opt.name == "pgroup" { 5 } else { 6 };
                         id = proc
@@ -333,41 +379,36 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                             .ok_or_else(|| io::Error::other("missing process ID"))?
                             as u32
                     }
-                    match opt.name {
-                        "parent" => filter.parent.push(id),
-                        "pid" => filter.pid.push(id),
-                        "session" => filter.session.push(id),
-                        _ => filter.group.push(id),
-                    }
+                    ids.push(id);
+                }
+                match opt.name {
+                    "parent" => filter.parent = ids,
+                    "pid" => filter.pid = ids,
+                    "session" => filter.session = ids,
+                    _ => filter.group = ids,
                 }
             }
             "euid" | "uid" | "group" => {
-                for word in words {
-                    let id = account(proc, word, opt.name == "group")?;
-                    match opt.name {
-                        "uid" => filter.uid.push(id),
-                        "euid" => filter.euid.push(id),
-                        _ => filter.gid.push(id),
-                    }
+                let id = |word| account(proc, word, opt.name == "group");
+                let ids = words.map(id).collect::<io::Result<_>>()?;
+                match opt.name {
+                    "uid" => filter.uid = ids,
+                    "euid" => filter.euid = ids,
+                    _ => filter.gid = ids,
                 }
             }
-            "terminal" => filter.tty.extend(words),
-            "runstates" => {
-                for word in words {
-                    if word.len() != 1 {
-                        return Err(syntax("invalid process state"));
-                    }
-                    filter.states.push(word[0])
-                }
-            }
+            "terminal" => filter.tty = words.collect(),
+            // The original needs no commas between the letters either.
+            "runstates" => filter.states = words.collect::<Vec<_>>().concat(),
             "require-handler" => filter.handler = Some(sig),
             "older" => {
-                let age = number(raw).ok_or_else(|| syntax("invalid age"))?;
-                filter.before = Some(cutoff(proc, age)?)
+                let age = age(raw).ok_or_else(|| invalid("invalid age", raw))?;
+                // Every process is 0 seconds old, also one that starts now.
+                filter.before = (age > 0).then(|| cutoff(proc, age)).transpose()?
             }
             "ns" => namespaces_of = Some(raw),
             "nslist" => {
-                spaces = words.map(space).collect::<io::Result<_>>()?;
+                spaces = Some(all_words.map(space).collect::<io::Result<Vec<_>>>()?);
                 continue;
             }
             "oldest" | "newest" => (),
@@ -375,8 +416,19 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
         }
         criteria = true;
     }
+    if let Some(path) = file {
+        filter.pid = pidfile(path, has("logpidfile")).map_err(|_| io::Error::other(Invalid))?;
+    }
     if let Some(word) = namespaces_of {
-        for name in spaces {
+        let chosen = spaces.is_some();
+        // What procps 4.0.4 compares without --nslist.
+        let usual = || vec!["ipc", "mnt", "net", "pid", "cgroup", "time"];
+        for name in spaces.unwrap_or_else(usual) {
+            // Older and smaller kernels lack these two.
+            let recent = matches!(name, "cgroup" | "time");
+            if !chosen && recent && proc.namespace(me, name).is_none() {
+                continue;
+            }
             filter.namespaces.push((name, namespace(proc, word, name)?));
         }
     }
@@ -533,21 +585,21 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
             );
         }
     }
-    let mut out = bu_sys::stdout();
     let count = has("count");
-    if count && !send {
-        writeln!(out, "{}", rows.len())?
-    }
     if !send && !list {
-        if has("echo") {
-            for (row, argv) in &rows {
+        // The wait is what matters, so output that fails is an error after it.
+        let written = bu_diag::stdout(|out| {
+            if count {
+                writeln!(out, "{}", rows.len())?
+            }
+            for (row, argv) in rows.iter().filter(|_| has("echo")) {
                 out.write_all(b"waiting for")?;
                 let argv = argv.as_ref().map(|argv| argv.as_slice());
-                write_listing(&mut out, &row.comm, argv, false)?;
+                write_listing(out, &row.comm, argv, false)?;
                 writeln!(out, " (pid {})", row.pid)?;
             }
-            out.flush()?;
-        }
+            Ok(())
+        });
         if threads {
             // A TID need not be a process ID. Probe its original task directory.
             wait::wait(
@@ -569,49 +621,55 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                 true,
             )?;
         }
-        return Ok(!rows.is_empty());
+        return written.map(|()| !rows.is_empty());
     }
     if send {
         let selected = rows.len();
-        let success = deliver(
-            proc,
-            rows.into_iter().map(|(row, _)| row).collect(),
-            sig,
-            has("echo"),
-            &mut out,
-            |pid, sig| match queue {
-                // macOS lacks sigqueue. SIGKILL cannot have a handler
-                // that observes the payload, so deliver it directly.
-                #[cfg(target_os = "macos")]
-                Some(_) if sig == SIGKILL => kill(pid, sig),
-                Some(value) => bu_sys::procinfo::sigqueue(pid, sig, value),
-                None => kill(pid, sig),
-            },
-        )?;
-        if count {
-            writeln!(out, "{selected}")?;
-        }
+        let mut success = false;
+        bu_diag::stdout(|out| {
+            success = deliver(
+                proc,
+                rows.into_iter().map(|(row, _)| row).collect(),
+                sig,
+                has("echo"),
+                out,
+                |pid, sig| match queue {
+                    // macOS lacks sigqueue. SIGKILL cannot have a handler
+                    // that observes the payload, so deliver it directly.
+                    #[cfg(target_os = "macos")]
+                    Some(_) if sig == SIGKILL => kill(pid, sig),
+                    Some(value) => bu_sys::procinfo::sigqueue(pid, sig, value),
+                    None => kill(pid, sig),
+                },
+            )?;
+            if count {
+                writeln!(out, "{selected}")?;
+            }
+            Ok(())
+        })?;
         return Ok(success);
     }
-    let mut success = false;
-    for (row, argv) in rows {
-        if !count && !has("quiet") {
-            if success {
+    bu_diag::stdout(|out| {
+        if count {
+            return writeln!(out, "{}", rows.len());
+        }
+        if has("quiet") || rows.is_empty() {
+            return Ok(());
+        }
+        for (i, (row, argv)) in rows.iter().enumerate() {
+            if i > 0 {
                 out.write_all(delim)?
             }
             write!(out, "{}", row.pid)?;
             if let Some(argv) = argv {
-                write_listing(&mut out, &row.comm, Some(&argv), has("shell-quote"))?;
+                write_listing(out, &row.comm, Some(argv), has("shell-quote"))?;
             } else if has("list-name") {
-                write_listing(&mut out, &row.comm, None, false)?;
+                write_listing(out, &row.comm, None, false)?;
             }
         }
-        success = true;
-    }
-    if success && list && !count && !has("quiet") {
-        writeln!(out)?
-    }
-    Ok(success)
+        writeln!(out)
+    })?;
+    Ok(!rows.is_empty())
 }
 
 fn deliver(
