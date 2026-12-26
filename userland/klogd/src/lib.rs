@@ -18,6 +18,8 @@ const OPTIONS: &[Spec] = &[
 ];
 const HELP:&str="Usage: klogd [-n] [-c LEVEL] [-f FILE] [--state CURSOR]\nForward kernel records to the local log socket. Stay attached with -n.\n-c sets the console level (1 through 8). Use -f - for stdout and --input - for saved device records.\n--state CURSOR follows the kernel's sequenced snapshots into the bounded file family -f FILE, keeping its place in CURSOR.";
 mod cursor;
+#[cfg(target_os = "linux")]
+mod kernel;
 fn bad(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s.to_owned())
 }
@@ -101,7 +103,14 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         return Err(bad("--state needs -f FILE"));
     }
     let level = value("console").and_then(console_level);
+    #[cfg(target_os = "linux")]
+    let running = match (state, value("input")) {
+        (None, None) => Some(kernel::Running::claim()?),
+        _ => None,
+    };
     if !p.options.iter().any(|o| o.name == "no-detach") {
+        #[cfg(target_os = "linux")]
+        drop(running);
         detach(args)?;
         return Ok(0);
     }
@@ -118,24 +127,41 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         )),
         None => None,
     };
-    let mut forward = |row: &[u8]| -> io::Result<()> {
-        let end = row
-            .iter()
-            .position(|&c| c == b';')
-            .ok_or_else(|| bad("invalid kernel record"))?;
-        let pri = std::str::from_utf8(row[..end].split(|&b| b == b',').next().unwrap())
-            .ok()
-            .and_then(|s| s.parse::<u8>().ok())
-            .filter(|p| *p < 192)
-            .ok_or_else(|| bad("invalid kernel priority"))?;
-        let mut bytes = format!("<{pri}>kernel: ").into_bytes();
-        bytes.extend(row[end + 1..].split(|&c| c == b'\n').next().unwrap());
+    let mut send = |priority: usize, text: &[u8]| -> io::Result<()> {
+        let mut bytes = format!("<{priority}>kernel: ").into_bytes();
+        bytes.extend(text);
         if let Some(file) = &mut out {
             bytes.push(b'\n');
             file.write_all(&bytes)
         } else {
             bu_syslog::send(Path::new(bu_syslog::SOCKET), &bytes)
         }
+    };
+    #[cfg(target_os = "linux")]
+    if let Some(running) = running {
+        return running.follow(|priority, text| {
+            let sent = send(priority, text);
+            if value("file").is_some() {
+                return sent;
+            }
+            if let Err(e) = sent {
+                bu_sys::eprintln!("klogd: {}", bu_diag::file_error(&e))
+            }
+            Ok(())
+        });
+    }
+    let mut forward = |row: &[u8]| -> io::Result<()> {
+        let record = dmesg::record::device(row).ok_or_else(|| bad("invalid kernel record"))?;
+        if record.pri >= 192 {
+            return Err(bad("invalid kernel priority"));
+        }
+        for line in record.text.split(|&c| c == b'\n') {
+            let (seconds, rest) = (record.us / 1_000_000, record.us % 1_000_000);
+            let mut text = format!("[{seconds:5}.{rest:06}] ").into_bytes();
+            text.extend(line);
+            send(record.pri, &text)?
+        }
+        Ok(())
     };
     if value("input") == Some(OsStr::new("-")) {
         for row in io::stdin().lock().split(b'\n') {
@@ -191,7 +217,10 @@ fn sequenced(file: &Path, state: &Path, input: Option<&OsStr>) -> io::Result<u8>
         match result {
             // A kernel without the snapshot file does not gain one later.
             Err(e) if e.kind() == io::ErrorKind::NotFound && !source.exists() => {
-                return Err(io::Error::new(e.kind(), format!("{}: {}", cursor::SOURCE, bu_diag::file_error(&e))))
+                return Err(io::Error::new(
+                    e.kind(),
+                    format!("{}: {}", cursor::SOURCE, bu_diag::file_error(&e)),
+                ))
             }
             Err(e) => {
                 // An append may have reached disk without its cursor: restore
@@ -199,7 +228,10 @@ fn sequenced(file: &Path, state: &Path, input: Option<&OsStr>) -> io::Result<u8>
                 follower = None;
                 failures = failures.saturating_add(1);
                 if failures == 1 {
-                    bu_sys::eprintln!("klogd: kernel log unavailable; retrying: {}", bu_diag::file_error(&e));
+                    bu_sys::eprintln!(
+                        "klogd: kernel log unavailable; retrying: {}",
+                        bu_diag::file_error(&e)
+                    );
                 }
             }
             Ok(()) if failures != 0 => {
