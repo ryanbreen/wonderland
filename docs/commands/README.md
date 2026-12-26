@@ -571,7 +571,7 @@ Accounts, groups, and passwords.
 - [`grpconv`](grpconv.md): Move password fields into gshadow
 - [`grpunconv`](grpunconv.md): Restore password fields to group
 - [`lastlog`](lastlog.md): Report the most recent login per account
-- [`logoutd`](logoutd.md): Enforce terminal login hours
+- [`logoutd`](logoutd.md): Log off those who may not be here at this time
 - [`newgidmap`](newgidmap.md): Set the group ID map of a user namespace
 - [`newuidmap`](newuidmap.md): Set the user ID map of a user namespace
 - [`newusers`](newusers.md): Create or update accounts in a batch
@@ -655,7 +655,7 @@ Kernel log.
 
 ### watchdog
 
-- [`watchdog`](watchdog.md): Feed a watchdog device
+- [`watchdog`](watchdog.md): Restart the machine when it is no longer healthy
 
 ### adjtimex
 
@@ -956,3 +956,4 @@ Console locking.
 - [`sshd_config`](sshd_config.5.md): Settings of the SSH server
 - [`sudoers`](sudoers.5.md): The sudo policy
 - [`sysstat`](sysstat.5.md): Settings of the daily activity files
+- [`watchdog.conf`](watchdog.conf.5.md): The settings of watchdog

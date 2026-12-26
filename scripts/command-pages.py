@@ -5,8 +5,8 @@
     python3 scripts/command-pages.py ls cp    # write the pages of ls and cp, and the index
 
 A page is made from the manual page in userland/man/pages, which is the only place to change
-its text. The facts at its top come from docs/compatibility.tsv, the command's suite, and the
-tables "What's missing" and "Where a command works" in README.md. The index has the groups and
+its text. The facts at its top come from docs/compatibility.tsv, the command's suite, the `apart`
+lines of scripts/reference-projects.tsv, and the tables "What's missing" and "Where a command works" in README.md. The index has the groups and
 the packages of the tables under "Every command" there. This script stops at a macro or an escape of man(7) that it does
 not know, and then says which.
 """
@@ -431,7 +431,7 @@ class Page:
         (PAGES / self.file).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def compared(name, rows, directory, release):
+def compared(name, rows, directory, release, apart):
     """What the records say of the command: its original, and how many of its cases came from it."""
     suite = ROOT / "userland" / directory / "suite"
     if name not in rows or not (suite / "manifest.json").exists():
@@ -446,6 +446,8 @@ def compared(name, rows, directory, release):
     tests = f"[{total:,} test case{'s' * (total != 1)}](../../userland/{directory}/suite)"
     row = rows[name]
     counts = [int(count) for count in row["cases"].split("; ")]
+    if not sum(counts) and name in apart:
+        return f"Compared with {apart[name]}, but not in its suite, which has {tests}."
     if not sum(counts):
         return f"Not compared with an original yet. It has {tests}."
     originals = Counter()
@@ -538,6 +540,7 @@ def main(names):
     directories = dict(versions["installed_names"]())
     header, *lines = (ROOT / "docs/compatibility.tsv").read_text(encoding="utf-8").splitlines()
     rows = {line.split("\t")[0]: dict(zip(header.split("\t"), line.split("\t"))) for line in lines}
+    apart = versions["hand_kept"]()["apart"]
     release = re.search(r"^release\t(\d+)", versions["STABLE"].read_text(encoding="utf-8"), re.M)[1]
     groups, works, missing = readme_tables()
     PAGES.mkdir(exist_ok=True)
@@ -550,7 +553,7 @@ def main(names):
         if page.section == "5":
             page.write(None, None, None)
         else:
-            page.write(compared(page.name, rows, directories.get(page.name, page.name), release),
+            page.write(compared(page.name, rows, directories.get(page.name, page.name), release, apart),
                        works.get(page.name), missing.get(page.name))
     index(pages, groups, directories)
 

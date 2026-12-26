@@ -1,7 +1,7 @@
 //! Each expected table is the PIO_SCRNMAP or PIO_UNISCRNMAP record the
 //! reference sent for the same file, and each message its words without the
 //! source location, observed with its requests answered by a stand-in console
-//! (suite/README.md).
+//! (mapscrn's suite/README.md).
 use super::*;
 use std::cell::RefCell;
 
@@ -134,7 +134,7 @@ impl Screen for Fake {
 }
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("mapscrn-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("bu-confont-screen-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir.join(name)
 }
@@ -145,12 +145,15 @@ fn run_with(
     map: Option<&std::path::Path>,
 ) -> (u8, String) {
     let mut err = Vec::new();
-    let status = run(
-        fake,
-        output.map(|p| p.as_os_str()),
-        map.map(|p| p.as_os_str()),
-        &mut err,
-    );
+    let mut report = Report {
+        name: "mapscrn",
+        verbose: false,
+        out: &mut err,
+    };
+    let saved = output.map_or(Ok(()), |p| save(fake, p.as_os_str(), &mut report));
+    let done =
+        saved.and_then(|()| map.map_or(Ok(()), |p| super::load(fake, p.as_os_str(), &mut report)));
+    let status = done.err().unwrap_or(0);
     (status, String::from_utf8(err).unwrap())
 }
 
@@ -231,4 +234,14 @@ fn run_saves_loads_and_reports() {
         (status, err.as_str()),
         (1, "mapscrn: ioctl(PIO_SCRNMAP): Invalid argument\n")
     );
+}
+
+#[test]
+fn a_mark_of_unicode_in_a_comment_counts() {
+    let direct = text(b"0x41 0x42#x\n0x42 '#'\n").unwrap();
+    let Map::Direct(map) = direct else { panic!() };
+    assert_eq!(map[0x41..0x43], *b"B#");
+    let unicode = text(b"# made from U+ values\n0x41 0x42\n").unwrap();
+    let Map::Unicode(map) = unicode else { panic!() };
+    assert_eq!(map[0x40..0x42], [0xf040, 0x42]);
 }

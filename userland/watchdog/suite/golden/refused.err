@@ -1,0 +1,3 @@
+{prog}: NOTE: Using --loop-exit so daemon will exit after 1 time intervals
+{prog}: This interval length (5) might reboot the system while the process sleeps! Try 4 or less
+{prog}: To force parameter(s) use the --force command line option.

@@ -1,0 +1,41 @@
+{prog}: NOTE: Using --loop-exit so daemon will exit after 2 time intervals
+{prog}: List 'temperature-sensor' added as 'warm'
+{prog}: List 'temperature-sensor' added as 'hot'
+{prog}: List 'temperature-sensor' added as 'cool'
+{prog}: Integer 'max-temperature' found = 80
+{prog}: String 'log-dir' found as '.'
+{prog}: starting daemon (5.16):
+{prog}:  int=1s realtime=no sync=no load=0,0,0 soft=no
+{prog}:  memory not checked
+{prog}:  ping: no machine to check
+{prog}:  file: no file to check
+{prog}:  pidfile: no server process to check
+{prog}:  interface: no interface to check
+{prog}:  temperature: maximum = 80
+{prog}:  temperature: warm
+{prog}:  temperature: hot
+{prog}:  temperature: cool
+{prog}:  no test binary files
+{prog}:  no repair binary files
+{prog}:  error retry time-out = 60 seconds
+{prog}:  repair attempts = 1
+{prog}:  alive=[none] heartbeat=[none] to=root no_act=yes force=yes
+{prog}: current temperature is 76.500 for warm
+{prog}: current temperature is 80.000 for hot
+{prog}: current temperature is -5.250 for cool
+{prog}: current temperature is 76.500 for warm
+{prog}: temperature increases above 72 (warm)
+{prog}: current temperature is 80.000 for hot
+{prog}: temperature increases above 78 (hot)
+{prog}: it is too hot inside (temperature = 80 >= 80 for hot)
+{prog}: Shutdown blocked by --no-action (error 252 = 'too hot')
+{prog}: current temperature is -5.250 for cool
+{prog}: still alive after 1 interval(s)
+{prog}: current temperature is 76.500 for warm
+{prog}: current temperature is 80.000 for hot
+{prog}: it is too hot inside (temperature = 80 >= 80 for hot)
+{prog}: Shutdown blocked by --no-action (error 252 = 'too hot')
+{prog}: current temperature is -5.250 for cool
+{prog}: still alive after 2 interval(s)
+{prog}: loop exit on interval counter reached
+{prog}: stopping daemon (5.16)

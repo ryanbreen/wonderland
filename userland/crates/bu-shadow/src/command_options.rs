@@ -534,8 +534,8 @@ List accounts and login activity.
             ];
             Some((
                 r#"Usage: logoutd [OPTIONS]
-Enforce terminal login hours.
-  -R, --root DIR  Select an offline account tree owned by the caller.
+Run in the background, and end the logins that /etc/porttime does not allow.
+  -R, --root DIR  Only list those logins, with the files below DIR.
   -h, --help  Display this summary.
   --version  Print the program version.
 "#,

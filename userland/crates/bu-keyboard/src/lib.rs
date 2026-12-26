@@ -84,9 +84,6 @@ impl Console {
     pub fn code(&self, scan: u8) -> io::Result<u8> {
         Ok(console::keycode(&self.0, scan.into())? as u8)
     }
-    pub fn assign(&self, scan: u8, code: u8) -> io::Result<()> {
-        console::set_keycode(&self.0, scan.into(), code.into())
-    }
     // VT_GETSTATE and TIOCLINUX.
     pub fn state(&self) -> io::Result<[u16; 3]> {
         let state = console::state(&self.0)?;
@@ -319,7 +316,7 @@ pub fn command(
                 }
             }
         }
-        if name != "setkeycodes" && !args.operands.is_empty() {
+        if !args.operands.is_empty() {
             return Err(usage("unexpected argument"));
         }
         run(args)

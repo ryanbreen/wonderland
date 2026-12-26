@@ -1027,6 +1027,16 @@ name = "bu-color"
 version = "0.1.0"
 
 [[package]]
+name = "bu-confont"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-keymap",
+ "bu-psf",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-copy"
 version = "0.1.0"
 dependencies = [
@@ -1663,7 +1673,9 @@ dependencies = [
  "bu-diag",
  "bu-nls",
  "bu-opt",
+ "bu-proc",
  "bu-sys",
+ "bu-syslog",
  "bu-table",
  "bu-time",
  "bu-utmp",
@@ -4512,10 +4524,9 @@ dependencies = [
 name = "loadunimap"
 version = "0.1.0"
 dependencies = [
- "bu-diag",
+ "bu-confont",
  "bu-keyboard",
  "bu-opt",
- "bu-psf",
  "bu-sys",
 ]
 
@@ -4972,6 +4983,7 @@ dependencies = [
 name = "mapscrn"
 version = "0.1.0"
 dependencies = [
+ "bu-confont",
  "bu-diag",
  "bu-keyboard",
  "bu-opt",
@@ -6226,10 +6238,10 @@ dependencies = [
 name = "setfont"
 version = "0.1.5"
 dependencies = [
+ "bu-confont",
  "bu-diag",
- "bu-opt",
+ "bu-keyboard",
  "bu-psf",
- "bu-run",
  "bu-sys",
  "bu-vt",
 ]
@@ -6238,7 +6250,9 @@ dependencies = [
 name = "setkeycodes"
 version = "0.1.5"
 dependencies = [
+ "bu-diag",
  "bu-keyboard",
+ "bu-opt",
  "bu-sys",
 ]
 
@@ -6659,6 +6673,7 @@ name = "sum"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-hash",
  "bu-io",
  "bu-opt",
  "bu-sys",
@@ -7459,8 +7474,13 @@ name = "watchdog"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-initctl",
+ "bu-mount",
  "bu-opt",
+ "bu-proc",
  "bu-sys",
+ "bu-syslog",
+ "bu-utmp",
 ]
 
 [[package]]

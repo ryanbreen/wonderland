@@ -1,1 +1,18 @@
-{prog}: device does not support watchdog requests
+{prog}: NOTE: Using --loop-exit so daemon will exit after 1 time intervals
+{prog}: starting daemon (5.16):
+{prog}:  int=1s realtime=no sync=no load=0,0,0 soft=no
+{prog}:  memory not checked
+{prog}:  ping: no machine to check
+{prog}:  file: no file to check
+{prog}:  pidfile: no server process to check
+{prog}:  interface: no interface to check
+{prog}:  temperature: no sensors to check
+{prog}:  no test binary files
+{prog}:  no repair binary files
+{prog}:  error retry time-out = 60 seconds
+{prog}:  repair attempts = 1
+{prog}:  alive=/dev/null heartbeat=[none] to=root no_act=no force=yes
+{prog}: cannot set timeout 60 (errno = 25 = 'Inappropriate ioctl for device')
+{prog}: cannot get watchdog identity (errno = 25 = 'Inappropriate ioctl for device')
+{prog}: loop exit on interval counter reached
+{prog}: stopping daemon (5.16)

@@ -1,6 +1,7 @@
 //! sum(1) — compute legacy checksums.
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
+use bu_hash::{Bsd, Digest, Sysv};
 use bu_opt::{Arg, Spec};
 use std::process::ExitCode;
 const HELP: &str = r#"Usage: sum [OPTION]... [FILE]...
@@ -40,41 +41,25 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         files.push(OsStr::new("-"));
     }
     let mut failed = false;
+    let mut buffer = vec![0; bu_io::PIECE];
     let result = bu_diag::stdout(|out| {
         for file in files {
-            let result = bu_io::input(file).and_then(|mut input| {
-                let mut sum = 0u32;
-                let mut len = 0u64;
-                loop {
-                    let buf = input.fill_buf()?;
-                    if buf.is_empty() {
-                        break;
-                    }
-                    if sysv {
-                        for &v in buf {
-                            sum = sum.wrapping_add(v as u32);
-                        }
-                    } else {
-                        for &v in buf {
-                            sum = (sum as u16).rotate_right(1).wrapping_add(v as u16) as u32;
-                        }
-                    }
-                    let n = buf.len();
-                    len += n as u64;
-                    input.consume(n);
-                }
-                Ok((sum, len))
-            });
-            let (mut sum, len) = match result {
-                Ok(pair) => pair,
+            let mut sum: Box<dyn Digest> = if sysv {
+                Box::new(Sysv::default())
+            } else {
+                Box::new(Bsd::default())
+            };
+            let len = match bu_io::pieces(file, &mut buffer, |piece| sum.update(piece)) {
+                Ok(len) => len,
                 Err(e) => {
                     diag.input_result(file, Err::<(), _>(e), &mut failed);
                     continue;
                 }
             };
+            let sum = sum.finish();
+            let sum = u16::from_be_bytes([sum[0], sum[1]]);
             if sysv {
-                sum = (sum & 65535) + (sum >> 16);
-                write!(out, "{} {}", (sum & 65535) + (sum >> 16), len.div_ceil(512))?;
+                write!(out, "{sum} {}", len.div_ceil(512))?;
             } else {
                 write!(out, "{sum:05} {:5}", len.div_ceil(1024))?;
             }
