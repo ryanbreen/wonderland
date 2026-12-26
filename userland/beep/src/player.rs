@@ -16,12 +16,25 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Where Debian's beep looks, in its order.
-const DEVICES: [&str; 3] = [
-    "/dev/input/by-path/platform-pcspkr-event-spkr",
-    "/dev/tty0",
-    "/dev/vc/0",
-];
+/// Where Debian's beep looks, in its order. Breenix has a sound device of its own,
+/// which takes a console's requests.
+const DEVICES: &[&str] = if cfg!(target_os = "breenix") {
+    &["/dev/sound", "/dev/tty0"]
+} else if cfg!(target_os = "linux") {
+    &[
+        "/dev/input/by-path/platform-pcspkr-event-spkr",
+        "/dev/tty0",
+        "/dev/vc/0",
+    ]
+} else {
+    &[]
+};
+/// Linux without a device has nothing to play on, as in the original. The others
+/// ring the bell.
+const HAS_BELL: bool = !cfg!(target_os = "linux");
+
+/// Whether some program may open a device here for whoever runs it.
+pub const PLAYS: bool = !DEVICES.is_empty();
 /// The signals after which beep ends with status 1.
 const ENDS: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
 /// The others that would leave a tone playing. They do what they do elsewhere,
@@ -34,7 +47,7 @@ const OTHERS: [i32; 7] = [
 pub enum Failure {
     /// The speaker is silent, and beep ends.
     Signal,
-    Refused(&'static str),
+    Refused(String),
     Device(String),
     Input(String),
     Output(String),
@@ -58,20 +71,25 @@ pub struct Player {
 }
 
 impl Player {
-    /// Find the device. Linux without one has nothing to play on, as in the
-    /// original. The others have no such device, and ring the bell.
+    /// Find the device, or the bell.
     pub fn open(device: Option<&OsStr>, verbose: bool, apart: bool) -> Result<Self, Failure> {
+        Self::first(device, DEVICES, HAS_BELL, verbose, apart)
+    }
+
+    pub(crate) fn first(
+        device: Option<&OsStr>,
+        devices: &[&str],
+        has_bell: bool,
+        verbose: bool,
+        apart: bool,
+    ) -> Result<Self, Failure> {
         let mut player = Self {
             sound: Sound::Bell { apart },
             verbose,
         };
         let tried: Vec<&OsStr> = match device {
             Some(device) => vec![device],
-            None if cfg!(target_os = "linux") => DEVICES.iter().map(OsStr::new).collect(),
-            None => {
-                player.note("ringing the bell of the terminal")?;
-                return Ok(player);
-            }
+            None => devices.iter().map(OsStr::new).collect(),
         };
         let mut failed = String::from("Could not open any device");
         for path in tried {
@@ -95,7 +113,16 @@ impl Player {
                 }
             }
         }
+        if device.is_none() && has_bell {
+            player.note("ringing the bell of the terminal")?;
+            return Ok(player);
+        }
         Err(Failure::Device(failed))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn rings(&self) -> bool {
+        matches!(self.sound, Sound::Bell { .. })
     }
 
     /// Say something on standard output with --verbose, as the original does.

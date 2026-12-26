@@ -934,7 +934,7 @@ Console locking.
 
 ### beep
 
-- [`beep`](beep.md): Play tones on the PC speaker
+- [`beep`](beep.md): Play tones on the speaker
 
 ### xterm
 

@@ -365,7 +365,7 @@ either, it isn't here.
 | [`mapscrn`](docs/commands/mapscrn.md) | yes | no | no | keeps the map, but does not use it |
 | [`fbset`](docs/commands/fbset.md) | yes | no | no | only whole modes |
 | [`resizecons`](docs/commands/resizecons.md) | yes, except in a PC's text mode | no | no | yes |
-| [`beep`](docs/commands/beep.md) | yes | only the terminal's bell | only the terminal's bell | only the terminal's bell |
+| [`beep`](docs/commands/beep.md) | yes | only the terminal's bell | only the terminal's bell | yes, with a sound device |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
 accounts and passwords in `master.passwd`, which none of these commands reads or changes.
@@ -579,13 +579,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,908 cases. bcapture records the 13,841 marked
-`"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand. The
+The suites' manifests hold 14,908 cases. bcapture records the 13,842 marked
+`"source":"gnu"`, and the 1,066 marked `"source":"manual"` are written by hand. The
 ORACLE files hold 14,373 rows, for 581 commands: 14,241 name a pinned reference
-program (453 of them with a `manual:` note, for a case bcapture did not record), 116
+program (452 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
 no reference (`none`): Breenix-only cases with no reference golden. 573 of 14,908
-cases have no ORACLE row (573 of the 1,067 marked `manual`).
+cases have no ORACLE row (573 of the 1,066 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

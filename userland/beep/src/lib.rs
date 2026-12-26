@@ -1,6 +1,6 @@
 //! beep(1): play tones on the PC speaker. The options, the devices, and the
-//! statuses are those of Debian's beep 1.4.9, seen from outside. Where there is
-//! no such speaker, the terminal's bell rings, which has a pitch of its own.
+//! statuses are those of Debian's beep 1.4.9, seen from outside. A system without
+//! a speaker rings the terminal's bell, which has a pitch of its own.
 #![forbid(unsafe_code)]
 mod notes;
 mod player;
@@ -40,22 +40,26 @@ const SUDO: [&str; 4] = ["SUDO_COMMAND", "SUDO_USER", "SUDO_UID", "SUDO_GID"];
 
 /// Why beep does not start. A setuid beep would open any device for anyone, and
 /// the original refuses root's rights through sudo too.
-fn refusal() -> Option<&'static str> {
-    if !cfg!(target_os = "linux") {
+fn refusal() -> Option<String> {
+    if !player::PLAYS {
         return None;
     }
     let (user, effective) = bu_sys::user_ids();
-    if user != effective || bu_sys::real_gid() != bu_sys::effective_gid() {
-        return Some(
-            "Running setuid or setgid, which is not supported for security reasons.
-beep: Error: Set up permissions for the pcspkr evdev device file instead.",
-        );
-    }
-    let sudo = user == 0 && SUDO.iter().any(|name| std::env::var_os(name).is_some());
-    sudo.then_some(
-        "Running as root under sudo, which is not supported for security reasons.
-beep: Error: Set up permissions for the pcspkr evdev device file and run as non-root user instead.",
-    )
+    let (how, instead) = if user != effective || bu_sys::real_gid() != bu_sys::effective_gid() {
+        ("setuid or setgid", "")
+    } else if user == 0 && SUDO.iter().any(|name| std::env::var_os(name).is_some()) {
+        ("as root under sudo", " and run as non-root user")
+    } else {
+        return None;
+    };
+    let advice = if cfg!(target_os = "linux") {
+        format!("Set up permissions for the pcspkr evdev device file{instead} instead.")
+    } else {
+        "Run it as the user at the screen instead.".into()
+    };
+    Some(format!(
+        "Running {how}, which is not supported for security reasons.\nbeep: Error: {advice}"
+    ))
 }
 
 /// Whether BEEP_LOG_LEVEL asks for what --verbose does.
