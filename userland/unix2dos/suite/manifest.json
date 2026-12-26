@@ -39,6 +39,11 @@
     {"id": "binary-status", "argv": ["file"], "source": "gnu", "fixture": "binary-status"},
     {"id": "quiet-missing", "argv": ["-q", "missing"], "source": "gnu"},
     {"id": "wide-input", "argv": [], "source": "gnu"},
-    {"id": "pair-report", "argv": ["-n", "f", "out"], "source": "gnu", "fixture": "pair-report"}
+    {"id": "pair-report", "argv": ["-n", "f", "out"], "source": "gnu", "fixture": "pair-report"},
+    {"id": "mac", "argv": ["-c", "mac", "-v", "-e", "d", "u", "-l", "u2"], "tree": ["d", "u", "u2"], "source": "gnu", "fixture": "mac"},
+    {"id": "pages", "argv": ["-iso", "a", "-850", "b", "-865", "c"], "tree": ["a", "b", "c"], "source": "gnu", "fixture": "pages"},
+    {"id": "wide", "argv": ["le", "-u", "be"], "tree": ["le", "be"], "source": "gnu", "fixture": "wide"},
+    {"id": "info-changed", "argv": ["-icd", "d", "u"], "source": "gnu", "fixture": "info-changed"},
+    {"id": "assume-mark", "argv": ["-v", "-ul"], "source": "gnu"}
   ]
 }

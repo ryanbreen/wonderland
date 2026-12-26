@@ -8,11 +8,16 @@
     {"id":"relative","argv":["--show-dot","./tool"],"env":{},"fixture":"tools","source":"gnu"},
     {"id":"home","argv":["--show-tilde","tool"],"env":{"PATH":"."},"source":"manual","fixture":"tools"},
     {"id":"skip","argv":["--skip-dot","--show-tilde","sh"],"env":{"PATH":".:/bin"},"source":"manual","fixture":"tools"},
-    {"id":"aliases","argv":["--read-alias","sh"],"env":{},"source":"manual"},
     {"id": "raw-bytes", "argv": [{"hex": "61ff62e9"}], "source": "gnu"},
     {"id": "relative-subdir", "argv": ["--show-dot", "./sub/tool"], "source": "gnu", "env": {}, "fixture": "relative-subdir"},
     {"id": "missing-direct", "argv": ["./sub/missing"], "source": "gnu", "env": {}, "fixture": "missing-direct"},
     {"id": "mistaken-options", "argv": ["-Z", "--foo", "/bin/sh", "--all=3"], "source": "gnu"},
-    {"id": "mistaken-only", "argv": ["--foo", "-aZ", "nosuch"], "source": "gnu"}
+    {"id": "mistaken-only", "argv": ["--foo", "-aZ", "nosuch"], "source": "gnu"},
+    {"id": "missing-in-folder", "argv": ["sub/nosuch", "../nosuch", "/no/such"], "source": "gnu"},
+    {"id": "read-alias", "argv": ["-i", "--show-dot", "ll", "./tool", "pip", "plain"], "fixture": "tools", "source": "gnu"},
+    {"id": "read-both", "argv": ["-i", "--read-functions", "--show-dot", "./tool", "run", "ll"], "fixture": "tools", "source": "gnu"},
+    {"id": "skip-reading", "argv": ["-i", "--read-functions", "--skip-alias", "--skip-functions", "--show-dot", "./tool"], "fixture": "tools", "source": "gnu"},
+    {"id": "skip-dot-relative", "argv": ["--skip-dot", "tool"], "env": {"PATH": "sub"}, "fixture": "relative-subdir", "source": "manual"},
+    {"id": "show-dot-parent", "argv": ["--show-dot", "tool"], "env": {"PATH": "./sub/../sub"}, "fixture": "relative-subdir", "source": "manual"}
   ]
 }

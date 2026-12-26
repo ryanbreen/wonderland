@@ -221,7 +221,6 @@ class Core:
             "man": {"refuse-t": "-t", "refuse-h": "-H", "refuse-x": "-X", "refuse-z": "-Z",
                     "refuse-c": "-c", "refuse-d": "-d", "refuse-device": "-T", "refuse-u": "-u",
                     "refuse-w": "-W"},
-            "which": {"aliases": "-i"},
             "zgrep": {"recursive": "-r"},
             "zmore": {"option": "-n"},
             "xz": {c: "--" + c for c in ("x86", "arm", "arm64", "armthumb", "ia64",

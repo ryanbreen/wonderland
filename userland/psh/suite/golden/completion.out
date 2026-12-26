@@ -1,0 +1,66 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 2 10 visible true
+1|$ PATH=bin2 zqvar=1
+2|$ second
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 2 16 visible true
+1|$ PATH=bin2 zqvar=1
+2|$ second d/a.c
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 4 5 visible true
+1|$ PATH=bin2 zqvar=1
+2|$ d/
+3|e/ f/
+4|$ d/
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 9 visible true
+1|$ PATH=bin2 zqvar=1
+2|$ d/
+3|e/ f/
+4|$ cat d/
+5|.hid  a.c   b.c   e/    f/
+6|$ cat d/
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 16 visible true
+1|$ PATH=bin2 zqvar=1
+2|$ d/
+3|e/ f/
+4|$ cat d/
+5|.hid  a.c   b.c   e/    f/
+6|$ cat d/f/y\ z
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 9 visible true
+1|$ PATH=bin2 zqvar=1
+2|$ d/
+3|e/ f/
+4|$ cat d/
+5|.hid  a.c   b.c   e/    f/
+6|$ until
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 15 visible true
+1|$ PATH=bin2 zqvar=1
+2|$ d/
+3|e/ f/
+4|$ cat d/
+5|.hid  a.c   b.c   e/    f/
+6|$ echo $zqvar
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+screen 24x80 cursor 6 6 visible true
+1|$ PATH=bin2 zqvar=1
+2|$ d/
+3|e/ f/
+4|$ cat d/
+5|.hid  a.c   b.c   e/    f/
+6|$ a!b
+after 24x80 400:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 8 1 visible true
+1|$ PATH=bin2 zqvar=1
+2|$ d/
+3|e/ f/
+4|$ cat d/
+5|.hid  a.c   b.c   e/    f/
+6|$ exit
+7|exit

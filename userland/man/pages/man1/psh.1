@@ -25,9 +25,10 @@ With no script and no
 .BR \-c ,
 read commands from standard input. Prompt for them when standard input
 and standard error are terminals.
-With
+On a terminal, edit command lines with the arrow keys and those of EDITING THE
+LINE, or with
 .B \-o vi
-on a terminal, edit command lines with the commands of vi(1).
+with the commands of vi(1).
 .SH OPTIONS
 .TP
 .B \-c
@@ -107,6 +108,15 @@ Keep function definitions out of the command history.
 .TP
 .B \-o pipefail
 Give a pipeline the status of its last command that failed.
+.TP
+.B \-o emacs
+Edit command lines with the keys of EDITING THE LINE. An interactive shell
+starts with this, unless
+.B \-o vi
+or
+.B +o emacs
+turns it off. Without either editor, or on a terminal that cannot move its
+cursor, the terminal edits the line.
 .TP
 .B \-o vi
 Edit command lines as POSIX describes for sh. A line starts in insert mode,
@@ -198,6 +208,34 @@ The file and text operators of
 .BR test (1)
 work here too. Join conditions with ! for not, && for and, || for or, and
 parentheses.
+.SH EDITING THE LINE
+.EX
+Left Right, C\-b C\-f   back or forward one character
+M\-b M\-f               back or forward one word
+Home End, C\-a C\-e     the start or the end of the line
+Up Down, C\-p C\-n      the command before or after in the history
+C\-r                   search back in the history while you type
+Backspace, C\-d        delete the character before or at the cursor
+C\-w M\-d               cut the word before or after the cursor
+C\-u C\-k               cut to the start or to the end of the line
+C\-y                   put back what was cut last
+C\-_                   undo
+Tab                   complete the name of a command, a file, or a variable
+Tab Tab               list what fits
+C\-x C\-e               edit the line with VISUAL, EDITOR, or emacs
+.EE
+.PP
+C\- is the control key, and M\- is Alt, or Escape before the key. C\-d on an
+empty line ends the shell. The editor is that of
+.BR bash (1),
+which describes its other keys, and the file that INPUTRC names, or .inputrc in
+the home directory, or /etc/inputrc, can change them. A line of that file after
+.B $if psh
+is for psh alone. psh has no
+.BR bind ,
+no
+.BR complete ,
+and no ! for commands of the history.
 .SH HISTORY
 An interactive shell numbers its commands and remembers them.
 .TP

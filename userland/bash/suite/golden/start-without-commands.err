@@ -1,0 +1,6 @@
+{prog}: ./missing: No such file or directory
+.: .: Is a directory
+./data: ./data: cannot execute binary file
+right: line 1: nosuch: command not found
+{prog}: ./missing: No such file or directory
+{prog}: line 14: exec: 2147483648: not found

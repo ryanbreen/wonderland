@@ -4,7 +4,7 @@
 
 Convert text between character encodings.
 
-Compared with **GNU C Library 2.41**, the version in Debian 13, in 65 of its [70 test cases](../../userland/iconv/suite).
+Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [70 test cases](../../userland/iconv/suite).
 
 > [!NOTE]
 > **What's missing:** Some East Asian character sets, such as ISO-2022-CN, IBM930, and Shift_JISX0213. [Differences](#differences) and [Limits](#limits) have more.

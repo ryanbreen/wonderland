@@ -20,6 +20,23 @@ fn cell(c: char, text: &[u8]) -> Cell {
     }
 }
 
+/// The length of the escape sequence that starts a text: one of ECMA-48's
+/// control sequences or control strings, or another one.
+pub fn sequence_len(text: &[u8]) -> usize {
+    match text {
+        [27, b'[', rest @ ..] => {
+            let end = rest.iter().position(|b| (64..=126).contains(b));
+            end.map_or(text.len(), |i| i + 3)
+        }
+        [27, b']', rest @ ..] => match rest.iter().position(|b| matches!(b, 7 | 27)) {
+            Some(i) if rest[i] == 7 => i + 3,
+            Some(i) => (i + 4).min(text.len()),
+            None => text.len(),
+        },
+        _ => text.len().min(2),
+    }
+}
+
 /// The column after a prompt's last line, without its escape sequences.
 fn prompt_width(prompt: &[u8]) -> usize {
     let start = prompt
@@ -29,18 +46,8 @@ fn prompt_width(prompt: &[u8]) -> usize {
     let mut text = &prompt[start..];
     let mut width = 0;
     while let Some(&first) = text.first() {
-        let len = match text {
-            // ECMA-48 control sequences and control strings.
-            [27, b'[', rest @ ..] => {
-                let end = rest.iter().position(|b| (64..=126).contains(b));
-                end.map_or(text.len(), |i| i + 3)
-            }
-            [27, b']', rest @ ..] => match rest.iter().position(|b| matches!(b, 7 | 27)) {
-                Some(i) if rest[i] == 7 => i + 3,
-                Some(i) => (i + 4).min(text.len()),
-                None => text.len(),
-            },
-            [27, ..] => text.len().min(2),
+        let len = match first {
+            27 => sequence_len(text),
             _ => {
                 let end = text.iter().position(|&b| b == 27).unwrap_or(text.len());
                 for (c, _) in units(&text[..end]) {
@@ -50,7 +57,7 @@ fn prompt_width(prompt: &[u8]) -> usize {
                         _ => width + wcwidth(c).max(0) as usize,
                     };
                 }
-                end.max(usize::from(first == 27))
+                end
             }
         };
         text = &text[len..];

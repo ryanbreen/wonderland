@@ -20,7 +20,7 @@ pub struct Tree {
 }
 
 /// A row, and what is drawn before its first line and before the others.
-pub(crate) struct Place {
+pub struct Place {
     pub row: usize,
     pub first: String,
     pub below: String,
@@ -32,7 +32,7 @@ const DEPTH: usize = 192;
 impl Tree {
     /// The rows in the order to print, and the width of the groups' lines. A
     /// tree too deep to draw, or one with a cycle, has none.
-    pub(crate) fn places(&self) -> Option<(Vec<Place>, usize)> {
+    pub fn places(&self) -> Option<(Vec<Place>, usize)> {
         let count = self.parents.len();
         let mut children = vec![Vec::new(); count];
         let mut roots = Vec::new();

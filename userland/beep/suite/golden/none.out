@@ -1,1 +1,1 @@
-beep: Error: Could not open any device
+beep: Error: Could not open /dev/none for writing: No such file or directory

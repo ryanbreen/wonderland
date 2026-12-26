@@ -915,7 +915,11 @@ pub fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                 status = missing(shell);
             }
         } else if has(b't') {
-            match shell.remembered(name) {
+            let path = shell.remembered(name);
+            if let Some((_, uses)) = shell.hashed.get_mut(name) {
+                *uses += 1;
+            }
+            match path {
                 Some(path) if has(b'l') => text.extend(reusable(name, &path)),
                 Some(path) if names.len() > 1 => {
                     text.extend([&name[..], b"\t", &path, b"\n"].concat());

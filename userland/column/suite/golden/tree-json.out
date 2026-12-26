@@ -1,0 +1,42 @@
+{
+   "table": [
+      {
+         "id": "1",
+         "parent": "0",
+         "name": "root",
+         "children": [
+            {
+               "id": "2",
+               "parent": "1",
+               "name": "kid",
+               "children": [
+                  {
+                     "id": "3",
+                     "parent": "2",
+                     "name": "grandkid"
+                  }
+               ]
+            },{
+               "id": "4",
+               "parent": "1",
+               "name": "other"
+            }
+         ]
+      },{
+         "id": "5",
+         "parent": "5",
+         "name": "self"
+      },{
+         "id": "6",
+         "parent": "7",
+         "name": "a",
+         "children": [
+            {
+               "id": "7",
+               "parent": "6",
+               "name": "b"
+            }
+         ]
+      }
+   ]
+}

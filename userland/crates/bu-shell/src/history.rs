@@ -499,7 +499,10 @@ impl Shell {
             comment: if comments { b'#' } else { 0 },
             ..Rules::default()
         };
-        if let Some(own) = self.value(b"histchars") {
+        if !self.bash {
+            // psh has no events.
+            rules.event = 0;
+        } else if let Some(own) = self.value(b"histchars") {
             rules.event = own.first().copied().unwrap_or(0);
             rules.quick = own.get(1).copied().unwrap_or(rules.quick);
             rules.comment = own.get(2).copied().unwrap_or(rules.comment);

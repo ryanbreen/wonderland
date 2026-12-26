@@ -1,0 +1,3 @@
+{"entries": [
+  {"path": "text", "kind": "file", "text": "abc\u0000defgh\u0000hello\tworld\nnext line\r\n\u0000"}
+]}

@@ -1,0 +1,27 @@
+{
+  "entries": [
+    {
+      "path": "p",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "p/run",
+      "kind": "file",
+      "text": "echo ran $0\n",
+      "mode": "0755"
+    },
+    {
+      "path": "c1",
+      "kind": "file",
+      "text": "",
+      "mode": "0755"
+    },
+    {
+      "path": "c2",
+      "kind": "file",
+      "text": "",
+      "mode": "0755"
+    }
+  ]
+}

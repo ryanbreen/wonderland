@@ -1,0 +1,2 @@
+{prog}: line 5: ${!@Q}: bad substitution
+{prog}: line 6: ${!#^}: bad substitution

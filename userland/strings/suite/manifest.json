@@ -37,6 +37,21 @@
     {"id": "dash-file", "argv": ["-", "text"], "fixture": "dash-file", "source": "gnu"},
     {"id": "file-dash", "argv": ["text", "-"], "fixture": "file-dash", "source": "gnu"},
     {"id": "missing", "argv": ["missing", "text"], "fixture": "missing", "source": "gnu"},
-    {"id": "directory", "argv": ["d"], "fixture": "directory", "source": "gnu"}
+    {"id": "directory", "argv": ["d"], "fixture": "directory", "source": "gnu"},
+    {"id": "data", "argv": ["-d", "-tx", "object"], "source": "gnu", "fixture": "data"},
+    {"id": "data-not-object", "argv": ["-dfT", "elf64-little", "text", "text"], "source": "gnu", "fixture": "data-not-object"},
+    {"id": "white-space", "argv": ["-fw", "-o", "-n010", "text"], "fixture": "data-not-object", "source": "gnu"},
+    {"id": "last-count", "argv": ["-8", "-n", "3", "-s", "|", "text"], "fixture": "data-not-object", "source": "gnu"},
+    {"id": "negative-count", "argv": ["-n", "-1", "text"], "fixture": "data-not-object", "source": "gnu"},
+    {"id": "count-text", "argv": ["-n", "5x", "text"], "fixture": "data-not-object", "source": "gnu"},
+    {"id": "unicode-hex", "argv": ["-U", "x", "-td", "utf8"], "source": "gnu", "fixture": "unicode-hex"},
+    {"id": "unicode-escape", "argv": ["--unicode=escape", "-el", "-n3", "utf8"], "fixture": "unicode-hex", "source": "gnu"},
+    {"id": "unicode-invalid", "argv": ["-Ui", "-eS", "utf8"], "fixture": "unicode-hex", "source": "gnu"},
+    {"id": "eight-bits", "argv": ["-eS", "-n6", "utf8"], "fixture": "unicode-hex", "source": "gnu"},
+    {"id": "unicode-unknown", "argv": ["-Uz", "utf8"], "fixture": "unicode-hex", "source": "gnu"},
+    {"id": "big-endian", "argv": ["-eb", "-n3", "-to"], "source": "gnu"},
+    {"id": "four-bytes", "argv": ["-eL", "-n3", "-to"], "source": "gnu"},
+    {"id": "argument-file", "argv": ["@words", "-f"], "source": "gnu", "fixture": "argument-file"},
+    {"id": "argument-folder", "argv": ["@d"], "source": "gnu", "fixture": "argument-folder"}
   ]
 }

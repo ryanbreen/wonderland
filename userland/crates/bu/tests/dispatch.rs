@@ -158,10 +158,12 @@ fn installed_names_match_list_and_preserve_existing_files() {
     {
         // The portable mirror ships core.tsv without the guest layout. The
         // layout links each fsck-TYPE and mkfs-TYPE under both spellings.
-        // setarch(8) also answers to the names of the personas it sets.
+        // setarch(8) also answers to the names of the personas it sets, and dos2unix and
+        // unix2dos to those for the line breaks of a Mac.
         let mut expected = ["[", "c++filt", "mklost+found"]
             .into_iter()
             .chain(["linux32", "linux64", "uname26", "i386", "x86_64"])
+            .chain(["mac2unix", "unix2mac"])
             .map(str::to_owned)
             .collect::<Vec<_>>();
         for command in commands {

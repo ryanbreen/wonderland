@@ -50,6 +50,16 @@
         "bogus"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "list", "argv": ["-n", "-l"], "source": "gnu"},
+    {"id": "table", "argv": ["--table"], "source": "gnu"},
+    {"id": "ask-and-tell", "argv": ["-i", "-v", "-c", "nosuchname"], "source": "gnu"},
+    {"id": "fast-and-tell", "argv": ["-v", "-f", "-c", "nosuchname"], "source": "gnu"},
+    {"id": "namespaces", "argv": ["-f", "-w", "-n", "--ns", "1", "--nslist", "net,ipc", "-c", "nosuchname"], "source": "gnu"},
+    {"id": "unknown-user", "argv": ["-u", "nosuchuser"], "source": "gnu"},
+    {"id": "word-is-a-command", "argv": ["-9", "{name}", "{pid}"], "env": {"BTEST_PROCESS": "9"}, "source": "manual"},
+    {"id": "word-is-no-user", "argv": ["-n", "root"], "source": "manual"},
+    {"id": "unknown-user-matches-nothing", "argv": ["-9", "-u", "nosuchuser", "-p", "{pid}"], "env": {"BTEST_PROCESS": "alive"}, "source": "manual"},
+    {"id": "posix-order", "argv": ["nosuchname", "--nslist", "x"], "env": {"POSIXLY_CORRECT": "1"}, "source": "manual"}
   ]
 }

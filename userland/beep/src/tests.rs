@@ -1,6 +1,6 @@
 use crate::{
     notes::{parse, Copies, Line, Note, Stop, OPTIONS},
-    player::Failure,
+    player::{Failure, Player},
 };
 use std::{
     cell::Cell,
@@ -86,6 +86,22 @@ fn the_first_of_help_version_and_error_counts() {
     assert_eq!(line(&["-e", "a", "--device=b", "-h"]), Err(Stop::Twice));
     assert!(matches!(line(&["-Z", "-h"]), Err(Stop::Usage(_))));
     assert!(matches!(line(&["440"]), Err(Stop::Usage(_))));
+}
+
+/// /dev/null takes no tone, so nothing here makes a sound.
+#[test]
+fn a_system_without_a_speaker_says_so_or_rings_the_bell() {
+    let open = |device, has_bell| {
+        let devices = &["/dev/none", "/dev/null"];
+        Player::first(device, devices, has_bell, false, false).map(|player| player.rings())
+    };
+    assert!(matches!(open(None, true), Ok(true)));
+    assert!(
+        matches!(open(None, false), Err(Failure::Device(e)) if e == "Could not open any device")
+    );
+    // The one that was asked for, or nothing.
+    let none = Some("/dev/none".as_ref());
+    assert!(matches!(open(none, true), Err(Failure::Device(_))));
 }
 
 /// Gives one piece at each read, and counts the tones when asked for one more.

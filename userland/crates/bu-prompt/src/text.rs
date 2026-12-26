@@ -595,7 +595,13 @@ impl Editor {
         if self.point == 0 || self.line.len() < 2 || count == 0 {
             return if count == 0 { Fine } else { Alert };
         }
-        if self.point == self.line.len() {
+        let at_end = self.point == self.line.len();
+        // With a negative count, only the last two of the line swap.
+        if count < 0 && !at_end {
+            return Fine;
+        }
+        let count = count.max(1);
+        if at_end {
             self.point -= self.before(self.point);
             if self.point == 0 {
                 self.point = self.line.len();
@@ -608,9 +614,8 @@ impl Editor {
         self.remember(Change::Begin);
         self.point = old;
         self.advance(count);
-        let to = self.point;
+        let to = self.point - moved.len();
         self.delete(start..old);
-        let to = if to > start { to - moved.len() } else { to };
         self.point = to;
         self.insert_text(&moved);
         self.remember(Change::End);
