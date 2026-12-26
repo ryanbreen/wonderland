@@ -37,6 +37,12 @@ impl std::fmt::Display for IdentityError {
 }
 impl std::error::Error for IdentityError {}
 
+/// All ones for zero, and zero for anything else, without a branch.
+fn zeros(byte: u8) -> u8 {
+    let wide = std::hint::black_box(u16::from(byte)).wrapping_sub(1);
+    (wide >> 8) as u8
+}
+
 impl Identity {
     /// Read PEM or DER files. The key can be in the same file as the
     /// certificates.
@@ -123,6 +129,36 @@ impl Identity {
         let text = text.strip_prefix(&[0, 2])?;
         let end = text.iter().position(|b| *b == 0).filter(|end| *end >= 8)?;
         Some(text[end + 1..].to_vec())
+    }
+
+    /// The secret that a client chose for TLS 1.2 and encrypted with this RSA key, in which the
+    /// version that it offered stands. If anything is wrong with it, the secret is another one,
+    /// made from RANDOM, so that the handshake fails at its end, and nobody learns from the time
+    /// or from an alert what was wrong (RFC 5246 section 7.4.7.1).
+    pub(super) fn unsealed(&self, sealed: &[u8], version: u16, random: [u8; 48]) -> [u8; 48] {
+        let mut secret = random;
+        let Private::Rsa(key) = &self.key else {
+            return secret;
+        };
+        // What the client sent is known to all, and so is whether it can be a number of that size.
+        let (modulus, _) = key.public();
+        if sealed.len() != modulus.len() || sealed >= modulus {
+            return secret;
+        }
+        let text = key.sign(sealed);
+        let (padding, own) = text.split_at(text.len() - 48);
+        let (front, zero) = padding.split_at(padding.len() - 1);
+        let version = version.to_be_bytes();
+        let mut wrong =
+            front[0] | front[1] ^ 2 | zero[0] | own[0] ^ version[0] | own[1] ^ version[1];
+        for byte in &front[2..] {
+            wrong |= zeros(*byte);
+        }
+        let good = zeros(std::hint::black_box(wrong));
+        for (out, own) in secret.iter_mut().zip(own) {
+            *out = std::hint::black_box(*out & !good | own & good);
+        }
+        secret
     }
 
     /// Sign with a scheme that `scheme` chose.

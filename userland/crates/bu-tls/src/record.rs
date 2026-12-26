@@ -350,6 +350,10 @@ impl Traffic {
         let secret = self.secret.as_deref().unwrap_or_default();
         finish(self.suite.bits, secret, messages)
     }
+    /// Take the last record for one that these keys did not seal.
+    pub(super) fn again(&mut self) {
+        self.seq = self.seq.saturating_sub(1);
+    }
     /// The nonce of the next record, and what precedes its data in TLS 1.2.
     fn nonce(&mut self) -> io::Result<([u8; 12], [u8; 8])> {
         let count = self.seq.to_be_bytes();

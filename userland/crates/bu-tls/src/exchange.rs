@@ -5,7 +5,6 @@ use super::x25519::{x25519, x25519_basepoint};
 use super::*;
 
 pub(super) const P256: u16 = 23;
-#[cfg(any(test, feature = "fixture"))]
 pub(super) const P384: u16 = 24;
 pub(super) const X25519: u16 = 29;
 /// ML-KEM-768 next to X25519.
@@ -14,7 +13,7 @@ pub(super) const HYBRID: u16 = 0x11ec;
 /// What the client offers unless told otherwise. TLS 1.2 takes the curves.
 pub(super) const USUAL: [u16; 8] = [HYBRID, X25519, P256, 30, 24, 25, 0x100, 0x101];
 /// Whether TLS 1.2 has this group for its key exchange with curves.
-fn older(group: u16) -> bool {
+pub(super) fn older(group: u16) -> bool {
     matches!(group, 23..=25 | 29 | 30)
 }
 
@@ -173,7 +172,6 @@ impl Secrets {
 }
 
 /// A server's half and the secret, for the half of a client.
-#[cfg(any(test, feature = "fixture"))]
 pub(super) fn answer(group: u16, peer: &[u8]) -> io::Result<(Vec<u8>, Vec<u8>)> {
     let bad = || invalid("invalid key share");
     let seal = |rank, peer: &[u8]| {
