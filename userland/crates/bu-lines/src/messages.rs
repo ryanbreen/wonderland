@@ -2,7 +2,7 @@
 //! numbers, as a run of Vim shows them.
 use super::{
     buffer::history::{now, Travel},
-    buffer::NEWEST,
+    buffer::{Buffer, NEWEST},
     files::Disk,
     without_controls, Editor, Result, Spot, ADDRESS, MODIFIED, NO_MATCH, UNKNOWN, WRITE,
 };
@@ -461,10 +461,24 @@ impl Editor {
         text
     }
 
+    /// Undo or redo. A text that lacks some of its file is read-only, also when it comes back,
+    /// because saving it would lose that. Vim replaces the file then.
+    pub(crate) fn with_losses<T>(&mut self, run: impl FnOnce(&mut Buffer) -> T) -> T {
+        let before = self.buffer.lossy;
+        let result = run(&mut self.buffer);
+        let after = self.buffer.lossy;
+        if after && !before {
+            self.held_back = !self.options.readonly;
+            self.set_flag("readonly", true);
+        } else if before && !after && std::mem::take(&mut self.held_back) {
+            self.set_flag("readonly", false);
+        }
+        result
+    }
     /// Undo some changes, or redo them, and say what that did.
     pub fn travel(&mut self, steps: isize) -> Result<Spot> {
         let before = self.buffer.len();
-        let done = self.buffer.travel(steps)?;
+        let done = self.with_losses(|buffer| buffer.travel(steps))?;
         self.tell_travel(before, &done);
         Ok(done.place)
     }
@@ -486,7 +500,7 @@ impl Editor {
     /// Go to a state of the text by its number, and say what that did.
     pub(crate) fn go_to_state(&mut self, state: usize) -> Result<Option<Spot>> {
         let before = self.buffer.len();
-        if let Some(done) = self.buffer.go_to_state(state) {
+        if let Some(done) = self.with_losses(|buffer| buffer.go_to_state(state)) {
             self.tell_travel(before, &done);
             return Ok(Some(done.place));
         }
@@ -509,7 +523,7 @@ impl Editor {
     /// :undo with a number, which is that of the last change that stays.
     pub(crate) fn go_to_change(&mut self, number: usize) -> Result<Option<Spot>> {
         let before = self.buffer.len();
-        let Some(mut done) = self.buffer.go_to_state(number) else {
+        let Some(mut done) = self.with_losses(|buffer| buffer.go_to_state(number)) else {
             return self.go_to_state(number);
         };
         if number > 0 && done.back {

@@ -248,6 +248,8 @@ pub struct Editor {
     read_only: Option<u64>,
     /// Whether the text can replace the file of its name.
     disk: files::Disk,
+    /// The text is read-only only because an undo brought back one that lacks some of its file.
+    held_back: bool,
     /// What a command says about the form of the file that it reads or writes.
     forced: format::Forced,
     last_pattern: Vec<u8>,

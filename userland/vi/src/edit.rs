@@ -1095,7 +1095,9 @@ impl Visual {
                 } else {
                     self.say(note);
                 }
-                return self.go_on(out);
+                let result = self.go_on(out);
+                self.editor.opened();
+                return result;
             }
             None => self.go_to_question(),
         }

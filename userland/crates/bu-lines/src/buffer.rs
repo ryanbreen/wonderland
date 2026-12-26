@@ -60,6 +60,8 @@ pub struct Buffer {
     /// What the options were that binary changed: textwidth, wrapmargin, and expandtab.
     pub(crate) before_binary: Option<(usize, usize, bool)>,
     partial: bool,
+    /// Some bytes of the file are not in the text, because ++bad= said so when it was read.
+    pub(crate) lossy: bool,
     pending: Change,
     /// What the command that runs changed, put in, or copied, for the marks [ and ].
     span: Option<[(usize, usize); 2]>,
@@ -249,6 +251,7 @@ impl Buffer {
             self.pending.exact = self.exact;
             self.pending.version = self.version;
             self.pending.partial = self.partial;
+            self.pending.lossy = self.lossy;
         }
     }
     // Record only displaced lines. Replaying the inverse in reverse order

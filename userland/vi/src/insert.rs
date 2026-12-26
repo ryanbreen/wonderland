@@ -361,6 +361,10 @@ impl Visual {
                 self.pos.col = line.len();
             }
         }
+        if self.typed && self.editor.flag("showmode") {
+            // The mode takes the place of the command that was typed.
+            self.unsay();
+        }
         self.begin_again();
     }
 
@@ -387,6 +391,13 @@ impl Visual {
 
     /// Take a key of insert or replace mode.
     pub(crate) fn input_key(&mut self, key: Key, character: &[u8]) -> Result<()> {
+        if self.changes(&key) {
+            if let Err(why) = self.editor.modifiable() {
+                self.insertion.register = None;
+                (self.insertion.quote, self.insertion.pair) = (None, None);
+                return self.refuse(why);
+            }
+        }
         if self.insertion.quoting() {
             return self.quoted_key(key, character);
         }
@@ -577,6 +588,29 @@ impl Visual {
         }
         self.goal = None;
         Ok(())
+    }
+
+    /// Whether a key can change the text, and does not only move the cursor, end the
+    /// insertion, or ask for another key.
+    fn changes(&self, key: &Key) -> bool {
+        if self.insertion.quoting() {
+            return !self.insertion.going;
+        }
+        // Ctrl-C, Ctrl-G, Ctrl-K, Ctrl-O, Ctrl-Q, Ctrl-R, and Ctrl-V
+        !matches!(
+            key,
+            Key::Escape
+                | Key::Byte(3 | 7 | 11 | 15 | 17 | 18 | 22)
+                | Key::Insert
+                | Key::Left
+                | Key::Right
+                | Key::Up
+                | Key::Down
+                | Key::Home
+                | Key::End
+                | Key::PageUp
+                | Key::PageDown
+        )
     }
 
     /// Say why a key does nothing, and stay in insert mode.
@@ -983,9 +1017,16 @@ impl Visual {
                     self.pos = start;
                     break;
                 };
-                // After Ctrl-G U and an arrow the blanks can be somewhere else.
-                let end = (self.pos.col + last.blanks).min(self.line(p.row).len());
-                let from = Pos::new(p.row, self.pos.col.saturating_sub(last.length));
+                // After Ctrl-G U and an arrow the cursor can be at other text than what was
+                // written, and the blanks somewhere else.
+                let line = self.line(p.row);
+                let after = line[self.pos.col..].iter().take(last.blanks);
+                let end = self.pos.col + after.take_while(|&&b| b == b' ').count();
+                let mut from = self.pos.col.saturating_sub(last.length);
+                while from > start.col && line[from] & 0xc0 == 0x80 {
+                    from -= 1;
+                }
+                let from = Pos::new(p.row, from.max(start.col));
                 self.erase(from, Pos::new(p.row, end))?;
                 self.insert(&last.old)?;
                 self.pos = from;
@@ -1237,6 +1278,7 @@ impl Visual {
         let p = self.pos;
         if std::mem::take(&mut self.insertion.indented)
             && self.indents()
+            && self.editor.modifiable().is_ok()
             && self.line(p.row).iter().all(blank)
         {
             self.erase(Pos::new(p.row, 0), Pos::new(p.row, self.line(p.row).len()))?;

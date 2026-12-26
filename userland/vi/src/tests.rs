@@ -865,6 +865,46 @@ fn nothing_changes_text_that_is_not_modifiable() {
     assert_eq!(vi.editor.buffer.bytes(), b"abc\n");
     press(&mut vi, b"yfc:set ma\rP");
     assert_eq!(vi.editor.buffer.bytes(), b"abcabc\n");
+    // The option can change in the middle of an insertion.
+    for keys in [
+        "\x12\"",
+        "\x12\x12\"",
+        "x",
+        "\x08",
+        "\x17",
+        "\x14",
+        "\r",
+        "\x16x",
+        "\x0be:",
+        "\x0e",
+    ] {
+        let mut vi = edit(b"abc", b"yfcA\x0f:set noma\r");
+        press(&mut vi, keys.as_bytes());
+        vi.key(Key::Paste(b"x".to_vec()), &mut Vec::new());
+        press(&mut vi, b"\x1b");
+        assert_eq!(vi.editor.buffer.bytes(), b"abc\n", "{keys:?}");
+    }
+}
+
+/// Measured: an arrow after Ctrl-G U leaves the cursor at text that gR did not write.
+#[test]
+fn backspace_over_cells_takes_whole_characters() {
+    for (keys, wanted) in [
+        ("x\x07U>\x08", "x\u{65e5}\u{672c}\n"),
+        ("\u{e9}\x07U>\x07U>\x08", "\u{e9} \u{65e5}\n"),
+    ] {
+        let mut vi = edit("\u{65e5}\u{672c}".as_bytes(), b"gR");
+        for &b in keys.as_bytes() {
+            let key = match b {
+                b'>' => Key::Right,
+                8 => Key::Backspace,
+                _ => Key::Byte(b),
+            };
+            vi.key(key, &mut Vec::new());
+        }
+        let bytes = vi.editor.buffer.bytes();
+        assert_eq!(String::from_utf8(bytes).as_deref(), Ok(wanted), "{keys}");
+    }
 }
 
 /// The name of a stranger's file must not reach the terminal as it is.

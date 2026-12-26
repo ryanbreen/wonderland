@@ -1241,6 +1241,13 @@ fn a_command_gives_back_what_it_leaves_alone_in_every_encoding() {
         // What is no UTF-8 is still converted.
         run(e, "r !printf 'x\\351\\n'").unwrap();
         assert_eq!(e.buffer.line(2), Some("x\u{e9}".as_bytes()));
+        // A line can start with the character that is a mark at the start of a file.
+        let file = "a\n\u{feff}b\n\u{feff}c\n".as_bytes();
+        fs::write(&path, file).unwrap();
+        for command in ["set fencs=utf-8", "e!", "2!cat", "2,$!cat", "w"] {
+            run(e, command).unwrap();
+        }
+        assert_eq!(fs::read(&path).unwrap(), file);
     });
 }
 
@@ -1384,6 +1391,28 @@ fn text_from_a_pipe_has_no_name_and_is_not_saved() {
         run(e, "1d").unwrap();
         run(e, "undo").unwrap();
         assert!(e.buffer.modified());
+    });
+}
+
+/// Measured, but for the refusals: Vim replaces the file then.
+#[test]
+fn an_undo_that_brings_back_a_text_without_some_of_its_file_does_not_save_it() {
+    with_file("lossy", b"a\xffb\n", |e, dir| {
+        for command in ["set fencs=utf-8", "e ++bad=drop", "e! ++bad=keep"] {
+            run(e, command).unwrap();
+        }
+        assert!(!e.readonly());
+        run(e, "undo").unwrap();
+        assert!(run(e, "w").is_err());
+        assert_eq!(fs::read(dir.join("doc")).unwrap(), b"a\xffb\n");
+        // Here this takes the undo back.
+        run(e, "undo").unwrap();
+        run(e, "w").unwrap();
+        assert_eq!(fs::read(dir.join("doc")).unwrap(), b"a\xffb\n");
+        run(e, "undo").unwrap();
+        run(e, "w!").unwrap();
+        assert_eq!(fs::read(dir.join("doc")).unwrap(), b"ab\n");
+        assert!(!e.readonly());
     });
 }
 

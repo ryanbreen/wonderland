@@ -2,7 +2,9 @@ use super::{
     buffer,
     buffers::Leaving,
     commands::words,
-    diagnostic, file,
+    diagnostic,
+    encoding::Encoding,
+    file,
     format::{strip_crlf, Forced, Form},
     names::{Pattern, Rules},
     seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, UNOPENED, UNREADABLE, WRITE,
@@ -421,7 +423,9 @@ impl Editor {
     }
     pub fn filter(&mut self, lo: usize, hi: usize, cmd: &[u8], out: &mut dyn Write) -> Result<()> {
         self.buffer.check(lo, hi)?;
-        let input = Self::staged(&self.for_command(lo, hi))?;
+        let text = self.for_command(lo, hi);
+        let marked = Encoding::marked(&text).is_some();
+        let input = Self::staged(&text)?;
         // POSIX ex Escape merges the streams in write order. Drain the
         // shared pipe before waiting, and reap the child even on read error.
         let (mut reader, writer) = io::pipe().map_err(|_| "Cannot open filter pipe")?;
@@ -440,7 +444,7 @@ impl Editor {
         drop(reader);
         let status = child.wait().map_err(|_| "Cannot wait for filter")?;
         read.map_err(|_| "Cannot read filter output")?;
-        self.decode_output(&mut data);
+        self.decode_output(&mut data, marked);
         if !status.success() {
             out.write_all(&data).map_err(|_| WRITE)?;
             return Err(FILTER_FAILED);
@@ -602,7 +606,7 @@ impl Editor {
         let read = reader.read_to_end(&mut data);
         let status = child.wait().map_err(|_| PIPE)?;
         read.map_err(|_| "Cannot read filter output")?;
-        self.decode_output(&mut data);
+        self.decode_output(&mut data, false);
         if !status.success() {
             self.note = format!("shell returned {}", status.code().unwrap_or(-1));
         }

@@ -15,6 +15,7 @@ pub(super) struct Change {
     pub edits: Vec<Edit>,
     pub version: u64,
     pub partial: bool,
+    pub lossy: bool,
     /// When it was finished, in seconds.
     time: u64,
     /// Its place among all changes, from 1.
@@ -82,6 +83,7 @@ pub(crate) struct Past {
     dot: usize,
     version: u64,
     partial: bool,
+    lossy: bool,
     history: History,
 }
 
@@ -287,25 +289,29 @@ impl Buffer {
                 dot: self.dot,
                 version: self.version,
                 partial: self.partial,
+                lossy: self.lossy,
                 history: std::mem::take(&mut self.history),
             })
     }
-    /// Make reading this text one change of the text before.
-    pub(crate) fn follow(&mut self, past: Past) {
-        // Measured: undoing it goes to the first line that is another.
+    /// Make reading this text one change of the text before, where the cursor had a place.
+    pub(crate) fn follow(&mut self, past: Past, place: Option<(usize, usize)>) {
+        // Measured: undoing it goes to the first line that is another, and if there is none to
+        // where the cursor was.
         let pairs = self.lines.iter().zip(&past.text);
         let same = pairs.take_while(|(new, old)| new.text == old.text).count();
         let last = self.len().min(past.text.len());
         let row = (same + 1).min(last).max(1);
+        let place = place.filter(|_| same == self.len().max(past.text.len()));
         self.alter();
         self.saved();
         self.history = past.history;
         self.pending = Change {
             whole: true,
-            place: Some((row, 0)),
+            place: place.or(Some((row, 0))),
             dot: past.dot,
             version: past.version,
             partial: past.partial,
+            lossy: past.lossy,
             edits: vec![Edit {
                 at: 0,
                 remove: self.len(),
@@ -318,6 +324,7 @@ impl Buffer {
     /// The file has the text now.
     pub(crate) fn written(&mut self) {
         self.saved();
+        self.lossy = false;
         let history = &mut self.history;
         history.writes += 1;
         history.write = history.writes;
@@ -541,6 +548,7 @@ impl Buffer {
         std::mem::swap(&mut self.dot, &mut change.dot);
         std::mem::swap(&mut self.version, &mut change.version);
         std::mem::swap(&mut self.partial, &mut change.partial);
+        std::mem::swap(&mut self.lossy, &mut change.lossy);
         if let Some(ends) = &mut change.selection {
             let now = b"<>".map(|key| self.mark_of(key));
             for (key, end) in b"<>".iter().zip(std::mem::replace(ends, now)) {
@@ -574,7 +582,7 @@ impl Buffer {
         let row = change.edits.iter().map(|e| e.at + 1).min().unwrap_or(1);
         match change.place {
             Some((0, col)) => (row, Some(col)),
-            Some((line, _)) if change.whole => (line, Some(0)),
+            Some((line, col)) if change.whole => (line, Some(col)),
             Some((line, col)) if line == row || line + 1 == row => (line, Some(col)),
             _ => (row, None),
         }

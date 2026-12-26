@@ -338,9 +338,10 @@ impl Editor {
         }
         Ok(())
     }
-    /// The commands of the command line have run, and autochdir counts from now on.
+    /// The commands of the command line have run, and autochdir counts from now on, unless
+    /// some of them wait for the answers to a substitution.
     pub fn opened(&mut self) {
-        if std::mem::take(&mut self.opening) {
+        if !self.waits() && !self.has_more() && std::mem::take(&mut self.opening) {
             self.follow_folder();
         }
     }
@@ -514,13 +515,14 @@ impl Editor {
             // file decides this, whatever was set before.
             let only = self.settings.only_read || answer == Answer::OnlyRead || reading.lossy;
             self.set_flag("readonly", only);
+            self.buffer.lossy = reading.lossy;
         }
         if self.asker.is_some() {
             // From now on another editor asks, and this one does not.
             self.mark_open();
         }
         if let Some(past) = before.flatten() {
-            self.buffer.follow(past);
+            self.buffer.follow(past, self.place);
         }
         self.disk = disk;
         self.follow_folder();

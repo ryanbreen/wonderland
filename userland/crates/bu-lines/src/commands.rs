@@ -555,7 +555,7 @@ impl Editor {
         &mut self,
         run: fn(&mut crate::Buffer) -> Result<(usize, Option<usize>)>,
     ) -> Result<()> {
-        match run(&mut self.buffer) {
+        match self.with_losses(run) {
             Ok(place) if self.ask => self.went = Some(place),
             Ok((row, _)) if self.options.ex => self.buffer.focus(row),
             // Measured: that there is nothing to undo is no failure.
