@@ -1,2 +1,2 @@
-tones: --new needs a --pitch
-Try 'tones --help' for more information.
+{prog}: --new needs a --pitch
+Try '{prog} --help' for more information.

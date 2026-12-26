@@ -1,2 +1,2 @@
-tones: extra operand '440'
-Try 'tones --help' for more information.
+{prog}: extra operand '440'
+Try '{prog} --help' for more information.

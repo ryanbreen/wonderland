@@ -1,2 +1,2 @@
-tones: invalid loudness '101'
-Try 'tones --help' for more information.
+{prog}: invalid loudness '101'
+Try '{prog} --help' for more information.

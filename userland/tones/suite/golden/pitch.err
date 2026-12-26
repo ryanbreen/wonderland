@@ -1,2 +1,2 @@
-tones: invalid pitch '0'
-Try 'tones --help' for more information.
+{prog}: invalid pitch '0'
+Try '{prog} --help' for more information.
