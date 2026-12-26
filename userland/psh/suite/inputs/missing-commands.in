@@ -1,0 +1,7 @@
+nosuch; echo $?
+./nosuch; echo $?
+command nosuch a; echo $?
+x=$(nosuch); echo $?
+PATH=; nosuch; echo $?
+(exec ./nosuch); echo $?
+if nosuch; then :; fi

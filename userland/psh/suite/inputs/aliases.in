@@ -1,7 +1,7 @@
 alias q="echo one
 echo two"
 q three
-alias g='echo ' pat=two; g pat
+alias g='echo ' pat=two; g pat 2>/dev/null
 alias if=echo; if true; then echo kw; fi; unalias if
 alias w1='while true' d1='do break'; w1; d1; done; echo $?
 alias a="if true; then"; a echo 3; fi

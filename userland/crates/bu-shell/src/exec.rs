@@ -2337,10 +2337,10 @@ impl Shell {
             }
             Found::Nothing => {
                 let path = self.value(b"PATH").unwrap_or_default();
-                let reason = if self.bash && path.is_empty() {
-                    "No such file or directory"
-                } else {
-                    "command not found"
+                let reason = match self.bash {
+                    true if path.is_empty() => "No such file or directory",
+                    true => "command not found",
+                    false => MISSING,
                 };
                 self.error_about(&self.readable(&words[0]), reason);
                 self.status = NOT_FOUND.into();
@@ -2380,6 +2380,8 @@ impl Shell {
         } else if error.kind() == std::io::ErrorKind::NotFound && file.exists() {
             // The interpreter that the file names is missing.
             "cannot execute: required file not found".to_owned()
+        } else if error.kind() == std::io::ErrorKind::NotFound && !self.bash {
+            MISSING.to_owned()
         } else {
             file_error(&error)
         };
@@ -2444,6 +2446,10 @@ impl Shell {
         shell.finish_child(|shell| shell.run(&mut Input::script(), ""))
     }
 }
+
+/// What psh says of a command that does not exist, as dash does. People and
+/// scripts search logs of sh for it.
+const MISSING: &str = "not found";
 
 /// The parts with the text of each brace expansion in its place. The other
 /// expansions inside it stay.
