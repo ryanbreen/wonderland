@@ -1,7 +1,7 @@
 //! ip(8) and the address, link, route, neighbour, and rule manuals.
 //!
-//! A command asks the kernel over rtnetlink(7). Breenix's kernel has no
-//! netlink: `fallback` builds the same messages from its proc(5) tables and
+//! A command asks the kernel over rtnetlink(7). An older Breenix's kernel has
+//! no netlink: `fallback` builds the same messages from its proc(5) tables and
 //! ioctls, so one printer serves both.
 #![forbid(unsafe_code)]
 mod addr;

@@ -753,17 +753,25 @@ Ask which way a packet to an address takes.
 ip route get 198.51.100.7
 .EE
 .SH HOSTS
-On Linux ip uses rtnetlink(7). Breenix has no netlink, so there ip reads proc(5)
-tables and interface requests. It shows addresses, links, routes, and IPv4
-neighbours, sets a link up or down or its MTU, adds and deletes
-IPv4 routes with via, dev, and metric, and deletes IPv4 neighbours. Any other
-change, route get, rule, monitor, nexthop, netconf, ntable, mroute, addrlabel,
-stats, tcp_metrics, token, and save fail with "RTNETLINK answers: Operation not
-supported" and status 2. It has no network namespaces either: netns lists none,
-and refuses to make one. Those tables don't hold queue disciplines, how sure the
-kernel is of a neighbour, or which IPv4 routes it made itself, so ip infers them.
-They don't hold IPv6 neighbours, or how long an address of a router's prefix
-lasts, either, and ip leaves those out.
+ip uses rtnetlink(7) on Linux and Breenix. Breenix's kernel lists links, and
+sets one up or down, its MTU, and its name while it is down. For IPv4 and IPv6 it
+lists, adds, changes, and deletes addresses, routes of the main table, and
+neighbors, and says which way a packet takes (route get). A route there is unicast
+or unreachable and has a gateway, onlink too, a device, and a metric. One of IPv6
+may have an end, as an IPv6 address may.
+.PP
+Breenix's kernel refuses the rest with a message, mostly with status 2: links that
+are made or deleted and their other settings, routes with src or in another table,
+a peer address, an IPv4 address with a lifetime, IPv6 addresses on lo, proxies,
+network namespaces, rule, monitor, nexthop, netconf, ntable, mroute, addrlabel,
+stats, and tcp_metrics.
+.PP
+The kernel of an older Breenix has no netlink, so there ip reads proc(5) tables
+and interface requests. It shows addresses, links, routes, and IPv4 neighbors,
+sets a link up or down or its MTU, adds and deletes IPv4 routes with via, dev, and
+metric, and deletes IPv4 neighbors. Any other change, route get, and save fail with
+"RTNETLINK answers: Operation not supported" and status 2. Those tables don't hold
+IPv6 neighbors, or how long an address lasts, and ip leaves those out.
 .PP
 macOS has neither, so a live read or change there fails with "network
 configuration is not supported on this host".
