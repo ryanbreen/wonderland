@@ -83,6 +83,9 @@ These items in `/etc/login.defs` change what login does.
 - **`/var/log/btmp`**\
   Refused attempts. Only root can read this file.
 
+- **`/etc/default/locale`**\
+  Variables for each session, such as `LANG=en_US.UTF-8`, a line for each. They count for more than the caller's.
+
 ## Where it works
 
 On macOS login refuses at the start with status 1. Passwords and sessions belong to Apple's own login system there. Use Apple's login(1).

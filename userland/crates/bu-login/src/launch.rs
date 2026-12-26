@@ -141,6 +141,12 @@ pub fn login_env(
     env
 }
 
+/// Put the variables that the system gives each session in place of the caller's.
+pub fn add_system_variables(env: &mut Env) {
+    let system = session::system_variables().into_iter();
+    env.extend(system.map(|(name, value)| (name.into(), value.into())));
+}
+
 /// The login.defs(5) items for root's PATH, the one that wins first. login
 /// and su rank them differently.
 pub const LOGIN_ROOT_PATH: [&str; 2] = ["ENV_ROOTPATH", "ENV_SUPATH"];

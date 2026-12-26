@@ -71,8 +71,8 @@ pub fn normalized(name: &OsStr) -> OsString {
     )
 }
 
-/// The names that a system without files for its locales takes: a language, and
-/// maybe a territory, with UTF-8.
+/// The names that a system takes without files for the locale: a language, and maybe
+/// a territory, with UTF-8.
 pub(crate) fn is_language(name: &OsStr) -> bool {
     let parts = Parts::new(name.as_bytes());
     let is_letters =

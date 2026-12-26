@@ -61,7 +61,9 @@ before \-delete. %l of a link that is gone is always an error.
 .TP
 .B \-exec, \-execdir, \-ok, \-okdir
 Substitute {} in a command ending with a quoted semicolon. End -exec with
-{} + to batch names. The dir forms run locally and the ok forms ask first. A batch of
+{} + to batch names. The dir forms run locally and the ok forms ask first, where
+.BR rm (1)
+says which answers are a yes. A batch of
 \-execdir runs before the search goes to another level or starting point. The
 dir forms refuse a PATH that is empty or has an entry that is not absolute.
 .TP

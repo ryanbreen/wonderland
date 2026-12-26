@@ -89,6 +89,7 @@
     {"id": "missing-operand", "argv": [], "source": "gnu"},
     {"id": "kept-file", "argv": ["-ri", "tree"], "source": "gnu", "fixture": "linkdir", "tree": ["tree", "target"]},
     {"id": "link-slash", "argv": ["-rv", "tree/out/"], "source": "gnu", "fixture": "linkdir", "tree": ["tree", "target"]},
-    {"id": "link-slash-full", "argv": ["-d", "-f", "tree/out/"], "source": "gnu", "fixture": "linkdir", "tree": ["tree", "target"]}
+    {"id": "link-slash-full", "argv": ["-d", "-f", "tree/out/"], "source": "gnu", "fixture": "linkdir", "tree": ["tree", "target"]},
+    {"id": "answer-of-locale", "argv": ["-iv", "a", "b", "c"], "source": "gnu", "fixture": "answers", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_MESSAGES": "xx_YY"}, "tree": ["a", "b", "c"]}
   ]
 }

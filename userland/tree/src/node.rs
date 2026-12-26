@@ -3,6 +3,7 @@ use crate::{
     options::{Options, Sort, Source},
     rules::{self, Rules},
 };
+use bu_collate::Collation;
 use std::{
     cmp::Ordering,
     collections::{HashMap, HashSet},
@@ -103,6 +104,7 @@ impl Node {
 
 pub struct Reader<'a> {
     pub options: &'a Options,
+    collation: Collation,
     /// Directories opened so far, so that no link leads into one twice.
     seen: HashSet<(u64, u64)>,
     device: u64,
@@ -114,6 +116,7 @@ impl<'a> Reader<'a> {
     pub fn new(options: &'a Options) -> Self {
         Self {
             options,
+            collation: Collation::current(),
             seen: HashSet::new(),
             device: 0,
             errors: 0,
@@ -247,7 +250,7 @@ impl<'a> Reader<'a> {
                 list.len()
             ));
         }
-        sort(o, &mut list);
+        self.sort(&mut list);
         Contents::Entries(list)
     }
 
@@ -287,7 +290,7 @@ impl<'a> Reader<'a> {
         if o.usage {
             node.meta.size += list.iter().map(|child| child.meta.size).sum::<u64>();
             // The order may be by size, which has changed.
-            sort(o, list);
+            self.sort(list);
         }
     }
 
@@ -345,30 +348,33 @@ impl<'a> Reader<'a> {
         }
         self.limited(kept)
     }
-}
 
-fn sort(o: &Options, list: &mut [Node]) {
-    if o.sort == Sort::None {
-        return;
-    }
-    let first = |n: &Node| {
-        o.directories_first && !n.directory()
-            || o.files_first && !o.directories_first && n.directory()
-    };
-    list.sort_unstable_by(|a, b| {
-        let order = match o.sort {
-            Sort::Size => b.meta.size.cmp(&a.meta.size),
-            // Within one second the names decide, as in the reference.
-            Sort::Modified => a.meta.modified.0.cmp(&b.meta.modified.0),
-            Sort::Changed => a.meta.changed.0.cmp(&b.meta.changed.0),
-            Sort::Version => version(&a.name, &b.name),
-            Sort::Name | Sort::None => Ordering::Equal,
+    /// Names are in the order of the locale.
+    fn sort(&self, list: &mut [Node]) {
+        let o = self.options;
+        if o.sort == Sort::None {
+            return;
+        }
+        let first = |n: &Node| {
+            o.directories_first && !n.directory()
+                || o.files_first && !o.directories_first && n.directory()
         };
-        let order = order.then_with(|| a.name.cmp(&b.name));
-        first(a)
-            .cmp(&first(b))
-            .then(if o.reverse { order.reverse() } else { order })
-    });
+        list.sort_unstable_by(|a, b| {
+            let order = match o.sort {
+                Sort::Size => b.meta.size.cmp(&a.meta.size),
+                // Within one second the names decide, as in the reference.
+                Sort::Modified => a.meta.modified.0.cmp(&b.meta.modified.0),
+                Sort::Changed => a.meta.changed.0.cmp(&b.meta.changed.0),
+                Sort::Version => version(&a.name, &b.name),
+                Sort::Name | Sort::None => Ordering::Equal,
+            };
+            let order = order.then_with(|| self.collation.compare(&a.name, &b.name));
+            let order = order.then_with(|| a.name.cmp(&b.name));
+            first(a)
+                .cmp(&first(b))
+                .then(if o.reverse { order.reverse() } else { order })
+        });
+    }
 }
 
 /// The order that strverscmp(3) describes: byte by byte, but numbers by

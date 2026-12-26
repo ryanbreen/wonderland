@@ -82,9 +82,8 @@ impl<'a> Found<'a> {
 
     pub fn chown(&self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
         use std::os::fd::AsRawFd;
-        const AT_EMPTY_PATH: usize = 0x1000;
         let file = self.file();
-        let (fd, uid, gid) = (
+        let (fd, own, group) = (
             file.as_raw_fd() as usize,
             id(uid) as usize,
             id(gid) as usize,
@@ -92,7 +91,16 @@ impl<'a> Found<'a> {
         let name = c"".as_ptr() as usize;
         // SAFETY: with AT_EMPTY_PATH, fchownat(2) acts on the open descriptor and only
         // reads the terminated empty name. Std's fchown refuses O_PATH.
-        unsafe { call(number::FCHOWNAT, [fd, name, uid, gid, AT_EMPTY_PATH, 0]) }.map(drop)
+        let held = unsafe { call(number::FCHOWNAT, [fd, name, own, group, AT_EMPTY_PATH, 0]) };
+        match (held, &self.0) {
+            // Breenix's kernel refuses every O_PATH descriptor until December 25, 2026.
+            (Err(e), Handle::Pin(file, at, follow))
+                if e.raw_os_error() == Some(crate::errno::EBADF) =>
+            {
+                named_owner(file, *at, *follow, uid, gid)
+            }
+            (result, _) => result.map(drop),
+        }
     }
 
     /// The file is not a link.
@@ -100,16 +108,31 @@ impl<'a> Found<'a> {
         let mode = mode & 0o7777;
         match &self.0 {
             Handle::Open(file) => file.set_permissions(permissions(mode)),
-            #[cfg(target_os = "linux")]
             Handle::Pin(file, at, follow) => match held_mode(file, mode) {
                 Some(result) => result,
                 None => named_mode(file, *at, *follow, mode),
             },
-            #[cfg(target_os = "breenix")]
-            Handle::Pin(file, at, follow) => named_mode(file, *at, *follow, mode),
         }
     }
 }
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+impl Entry<'_> {
+    /// Give the entry, which may be a link, the user and the group that `choose` has
+    /// for what it finds. `u32::MAX` leaves one as it is. What is looked at is what
+    /// changes, whatever has the name by then.
+    pub fn give(&self, choose: impl FnOnce(u32, u32) -> (u32, u32)) -> io::Result<()> {
+        let found = Found::open(*self, false)?;
+        let look = found.look()?;
+        match choose(look.uid, look.gid) {
+            (u32::MAX, u32::MAX) => Ok(()),
+            (uid, gid) => found.chown(Some(uid), Some(gid)),
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+const AT_EMPTY_PATH: usize = 0x1000;
 
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 fn permissions(mode: u32) -> std::fs::Permissions {
@@ -118,17 +141,21 @@ fn permissions(mode: u32) -> std::fs::Permissions {
 
 /// Set the mode of what an O_PATH descriptor holds. fchmodat2(2) does it from Linux 6.6 on,
 /// and its name in /proc/self/fd does it before (proc(5)). A filter of system calls can
-/// answer EPERM for a call that it does not know. None means that there is neither.
-#[cfg(target_os = "linux")]
+/// answer EPERM for a call that it does not know. Breenix has the call since it takes such
+/// a descriptor in fchownat(2), and never the way through the name. None means that there is
+/// neither.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
 fn held_mode(file: &File, mode: u32) -> Option<io::Result<()>> {
     use std::os::fd::AsRawFd;
-    const AT_EMPTY_PATH: usize = 0x1000;
     let (fd, name) = (file.as_raw_fd(), c"".as_ptr() as usize);
     let args = [fd as usize, name, mode as usize, AT_EMPTY_PATH, 0, 0];
     // SAFETY: fchmodat2(2) only reads the terminated empty name. Std's fchmod refuses O_PATH.
     match unsafe { call(crate::calls::shared::FCHMODAT2, args) } {
         Err(e) if matches!(e.raw_os_error(), Some(38 | crate::errno::EPERM)) => {}
         result => return Some(result.map(drop)),
+    }
+    if cfg!(target_os = "breenix") {
+        return None;
     }
     let name = format!("/proc/self/fd/{fd}");
     let same = |m: std::fs::Metadata| {
@@ -139,20 +166,26 @@ fn held_mode(file: &File, mode: u32) -> Option<io::Result<()>> {
     leads.then(|| std::fs::set_permissions(name, permissions(mode)))
 }
 
-/// The same through a second descriptor. Where the file cannot be read, and for a device or
-/// a socket, whose opening can fail or do something, only its name in the open directory is
-/// left. That call follows a link, so there is a look right before it.
+/// Where a change that a held file does not take goes instead.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
-fn named_mode(file: &File, at: Entry, follow: bool, mode: u32) -> io::Result<()> {
+enum Way {
+    /// A second descriptor for the file.
+    Open(File),
+    /// Its name in the open directory, as the number of the directory and the name.
+    Name(usize, std::ffi::CString),
+}
+
+/// The name is left where the file cannot be read, and for a link, a device, or a socket,
+/// whose opening fails or can do something. It led to the file right before.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn way(file: &File, at: Entry, follow: bool) -> io::Result<Way> {
     use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
     let changed = || io::Error::other("file changed during traversal");
     let held = file.metadata()?;
     let same = |m: Look| (m.dev, m.ino) == (held.dev(), held.ino());
     if held.is_file() || held.is_dir() {
         match at.open_read(follow, false) {
-            Ok(open) if same(open.metadata()?.into()) => {
-                return open.set_permissions(permissions(mode))
-            }
+            Ok(open) if same(open.metadata()?.into()) => return Ok(Way::Open(open)),
             Ok(_) => return Err(changed()),
             Err(e) if e.kind() != io::ErrorKind::PermissionDenied => return Err(e),
             Err(_) => {}
@@ -164,10 +197,44 @@ fn named_mode(file: &File, at: Entry, follow: bool, mode: u32) -> io::Result<()>
     const AT_FDCWD: i32 = -100;
     let dir = at.parent.map_or(AT_FDCWD, |dir| dir.as_raw_fd());
     let name = std::ffi::CString::new(at.name.as_os_str().as_bytes())?;
-    let args = [dir as usize, name.as_ptr() as usize, mode as usize, 0, 0, 0];
+    Ok(Way::Name(dir as usize, name))
+}
+
+/// The call for a name follows a link.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn named_mode(file: &File, at: Entry, follow: bool, mode: u32) -> io::Result<()> {
+    let (dir, name) = match way(file, at, follow)? {
+        Way::Open(file) => return file.set_permissions(permissions(mode)),
+        Way::Name(dir, name) => (dir, name),
+    };
+    let args = [dir, name.as_ptr() as usize, mode as usize, 0, 0, 0];
     // SAFETY: fchmodat(2) only reads the terminated name, which outlives the call. Std has
     // no chmod relative to a directory.
     unsafe { call(number::FCHMODAT, args) }.map(drop)
+}
+
+/// This one follows a link only if `follow` found the file behind one.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+fn named_owner(
+    file: &File,
+    at: Entry,
+    follow: bool,
+    uid: Option<u32>,
+    gid: Option<u32>,
+) -> io::Result<()> {
+    const AT_SYMLINK_NOFOLLOW: usize = 0x100;
+    let (dir, name) = match way(file, at, follow)? {
+        Way::Open(file) => return std::os::unix::fs::fchown(&file, uid, gid),
+        Way::Name(dir, name) => (dir, name),
+    };
+    let flags = match follow && Found::open(at, false)?.look()?.is_symlink() {
+        true => 0,
+        false => AT_SYMLINK_NOFOLLOW,
+    };
+    let (uid, gid) = (id(uid) as usize, id(gid) as usize);
+    // SAFETY: fchownat(2) only reads the terminated name, which outlives the call. Std has
+    // no chown relative to a directory.
+    unsafe { call(number::FCHOWNAT, [dir, name.as_ptr() as usize, uid, gid, flags, 0]) }.map(drop)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
@@ -261,4 +328,83 @@ fn a_change_reaches_what_was_found() -> io::Result<()> {
     })();
     fs::remove_dir_all(&root)?;
     result
+}
+
+/// A kernel that refuses AT_EMPTY_PATH for an O_PATH descriptor, as Breenix's did: a filter
+/// of the thread's system calls plays it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_kernel_that_refuses_a_held_file_still_changes_its_owner() {
+    use crate::privilege::Instruction;
+    use std::{fs, os::unix::fs::symlink, path::Path};
+    let step = |code, jump_true, jump_false, value| Instruction {
+        code,
+        jump_true,
+        jump_false,
+        value,
+    };
+    // seccomp(2): the number is at 0, and the low half of the fifth argument at 48.
+    let filter = [
+        step(0x20, 0, 0, 0),
+        step(0x15, 0, 3, number::FCHOWNAT as u32),
+        step(0x20, 0, 0, 48),
+        step(0x45, 0, 1, AT_EMPTY_PATH as u32),
+        step(0x06, 0, 0, 0x0005_0000 | crate::errno::EBADF as u32),
+        step(0x06, 0, 0, 0x7fff_0000),
+    ];
+    let root = std::env::temp_dir().join(format!("bu-found-refused-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let work = || -> io::Result<()> {
+        crate::privilege::set_no_new_privs()?;
+        crate::privilege::filter_system_calls(&filter)?;
+        let parent = File::open(&root)?;
+        let at = |name| Entry {
+            parent: Some(&parent),
+            name: Path::new(name),
+        };
+        let status = |name: &str| fs::symlink_metadata(root.join(name)).map(Look::from);
+        fs::write(root.join("file"), "")?;
+        fs::write(root.join("secret"), "")?;
+        fs::set_permissions(root.join("secret"), permissions(0o200))?;
+        fs::create_dir(root.join("dir"))?;
+        symlink("file", root.join("link"))?;
+        symlink("nowhere", root.join("dangling"))?;
+        at("fifo").make_node(0o010600, 0)?;
+        // Root gives the files away, and others may only name themselves.
+        let me = status("file")?;
+        let (uid, gid) = match me.uid {
+            0 => (4001, 4002),
+            uid => (uid, me.gid),
+        };
+        for name in ["file", "secret", "dir", "dangling", "fifo"] {
+            let found = Found::open(at(name), false)?;
+            found.chown(Some(uid), None)?;
+            assert_eq!((status(name)?.uid, status(name)?.gid), (uid, me.gid), "{name}");
+            found.chown(None, Some(gid))?;
+            assert_eq!((status(name)?.uid, status(name)?.gid), (uid, gid), "{name}");
+        }
+        at("dir").give(|_, _| (me.uid, me.gid))?;
+        assert_eq!((status("dir")?.uid, status("dir")?.gid), (me.uid, me.gid));
+        // The link itself, or the file behind it.
+        Found::open(at("file"), false)?.chown(Some(me.uid), Some(me.gid))?;
+        Found::open(at("link"), false)?.chown(Some(uid), Some(gid))?;
+        assert_eq!((status("link")?.uid, status("file")?.uid), (uid, me.uid));
+        Found::open(at("link"), true)?.chown(Some(uid), Some(gid))?;
+        assert_eq!(status("file")?.uid, uid);
+        // Something else has the name: that keeps its owner.
+        for name in ["file", "fifo"] {
+            let found = Found::open(at(name), false)?;
+            fs::rename(root.join(name), root.join("moved"))?;
+            fs::write(root.join("other"), "")?;
+            symlink("other", root.join(name))?;
+            assert!(found.chown(Some(uid), Some(gid)).is_err(), "{name}");
+            for name in ["other", name] {
+                assert_eq!(status(name)?.uid, me.uid, "{name}");
+            }
+        }
+        Ok(())
+    };
+    let result = std::thread::scope(|scope| scope.spawn(work).join().unwrap());
+    fs::remove_dir_all(&root).unwrap();
+    result.unwrap();
 }

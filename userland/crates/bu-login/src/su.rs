@@ -468,11 +468,15 @@ impl Caller {
                         .any(|name| name == key.as_bytes())
             });
             env.insert("SHELL".into(), shell.to_owned());
+            if self.name == "su" {
+                launch::add_system_variables(&mut env);
+            }
             return env;
         }
         let mut env: Env = std::env::vars_os().collect();
-        // Also with --preserve-environment, as pam_mail of the original has it.
+        // Also with --preserve-environment, as the original has it.
         if self.name == "su" {
+            launch::add_system_variables(&mut env);
             env.insert("MAIL".into(), format!("/var/mail/{}", account.name).into());
         }
         if request.preserve {
