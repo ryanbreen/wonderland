@@ -1,8 +1,9 @@
 //! The numbers of -M: whole ones with all their digits, and binary fractions of as many bits
-//! as PREC asks for. A small whole number is kept as a double like any other.
+//! as PREC asks for. A small whole number is kept as a double like any other, and so is a
+//! fraction of 53 bits.
 use super::{
     code::Math,
-    value::{integer, layout, non_decimal, number, point, whole, Text, Value},
+    value::{integer, layout, non_decimal, number, point, whole, Text, Value, EXACT},
     Res,
 };
 use bu_num::{Context, Float, Natural, Round};
@@ -163,19 +164,96 @@ impl From<Exact> for Value {
                 return Value::Num(if *negative { -(n as f64) } else { n as f64 });
             }
         }
+        if let Float(n) = &n {
+            if let Some(n) = (n.precision() == 53)
+                .then(|| fraction(n.to_f64()))
+                .flatten()
+            {
+                return Value::Num(n);
+            }
+        }
         Value::Big(Rc::new(n))
     }
 }
 
-/// X op Y for whole numbers whose result is a small one too.
+/// N if it has a fraction, and doubles are far from their limits there.
+#[inline]
+fn fraction(n: f64) -> Option<f64> {
+    in_range(n).filter(|n| n.trunc() != *n)
+}
+#[inline]
+fn in_range(n: f64) -> Option<f64> {
+    const LEAST: f64 = f64::from_bits(1 << 52) * (1u64 << 60) as f64;
+    (n.abs() < EXACT && n.abs() > LEAST).then_some(n)
+}
+
+/// A M B where doubles hold both, one of them is a fraction in the sense of -M, and the
+/// result is a double too.
+pub(super) fn with_doubles(m: Math, a: &Value, b: &Value, context: Context) -> Option<Value> {
+    if !is_double(context) || !matches!((a, b), (Value::Big(_), _) | (_, Value::Big(_))) {
+        return None;
+    }
+    let double = |v: &Value| match v {
+        Value::Num(n) => Some(*n),
+        Value::Big(n) => match &**n {
+            Float(n) if n.precision() == 53 => in_range(n.to_f64()),
+            _ => None,
+        },
+        _ => None,
+    };
+    let (x, y) = (double(a)?, double(b)?);
+    let n = in_range(match m {
+        Math::Add => x + y,
+        Math::Sub => x - y,
+        Math::Mul => x * y,
+        Math::Div if y != 0. => x / y,
+        Math::Rem if y != 0. => x % y,
+        _ => return None,
+    })?;
+    Some(match fraction(n) {
+        Some(n) => Value::Num(n),
+        None => Value::Big(Rc::new(Float(n.into()))),
+    })
+}
+
+/// What a processor does with doubles is what PREC and ROUNDMODE ask for at first.
+pub(super) fn is_double(context: Context) -> bool {
+    context.precision == 53 && context.round == Round::Nearest
+}
+
+/// The square root of X, if it is a fraction that doubles hold.
+pub(super) fn root(x: &Value, context: Context) -> Option<Value> {
+    match x {
+        // The root of a whole number has more bits.
+        Value::Num(n) if is_double(context) && whole(*n).is_none() => {
+            fraction(n.sqrt()).map(Value::Num)
+        }
+        _ => None,
+    }
+}
+
+/// X op Y for doubles whose result is one too. DOUBLES says that fractions can be computed
+/// with them.
 #[inline(never)]
-pub(super) fn small(m: Math, x: f64, y: f64) -> Option<f64> {
-    let (a, b) = (whole(x)?, whole(y)?);
+pub(super) fn small(m: Math, x: f64, y: f64, doubles: bool) -> Option<f64> {
+    let (Some(a), Some(b)) = (whole(x), whole(y)) else {
+        // A processor rounds each of these once, as -M does.
+        return match m {
+            _ if !doubles => None,
+            Math::Add => fraction(x + y),
+            Math::Sub => fraction(x - y),
+            Math::Mul => fraction(x * y),
+            Math::Div if y != 0. => fraction(x / y),
+            Math::Rem if y != 0. => fraction(x % y),
+            _ => None,
+        };
+    };
     let n = match m {
         Math::Add => x + y,
         Math::Sub => x - y,
         Math::Mul => x * y,
         Math::Div if b != 0 && a % b == 0 => (a / b) as f64,
+        Math::Div if b != 0 && doubles => return fraction(x / y),
         Math::Rem if b != 0 => (a % b) as f64,
         Math::Pow => a.checked_pow(u32::try_from(b).ok()?)? as f64,
         _ => return None,

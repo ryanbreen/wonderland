@@ -220,6 +220,19 @@ pub(super) enum Op {
     Measured(Target),
     Field(u32),
     FieldTop,
+    /// The field whose number is in a variable.
+    FieldGlobal(u32),
+    FieldLocal(u32),
+    /// An operation on the last N values that takes them from where they are. The operands
+    /// from this place on say where that is, and each of them pushes one value.
+    ConcatOf(u32, u32),
+    SubstrOf(u32, u32),
+    LengthOf(u32),
+    /// Update a global variable by one operand.
+    UpdateOf(u32, Math, u32),
+    ExtendOf(Target, u32),
+    /// Compare the value on the stack with an operand.
+    JumpCompareOf(Cmp, bool, u32, u32),
     Load(Target),
     GlobalArray(u32),
     LocalArray(u32),
@@ -310,6 +323,8 @@ pub(super) struct Function {
 pub(super) struct Code {
     pub(super) ops: Vec<Op>,
     pub(super) values: Vec<Value>,
+    /// What pushes the values of the operations that need not have them on the stack.
+    pub(super) operands: Vec<Op>,
     pub(super) regexes: Vec<Vec<u8>>,
     /// The pattern, whether every match counts, and what is changed.
     pub(super) edits: Vec<(Regex, bool, Edit)>,
@@ -660,6 +675,7 @@ impl<'a> Compiler<'a> {
             | Op::JumpIf(_, to)
             | Op::JumpCompare(.., to)
             | Op::JumpCompareNum(.., to, _)
+            | Op::JumpCompareOf(.., to, _)
             | Op::JumpGlobalInt(_, _, to, ..)
             | Op::JumpCase(to)
             | Op::JumpCaseMatch(_, to)
@@ -667,6 +683,30 @@ impl<'a> Compiler<'a> {
             | Op::IterNext(_, to) => *to = here,
             op => unreachable!("{op:?}"),
         }
+    }
+    /// Take back the operations that push the last N values, if each is one that only looks a
+    /// value up, and nothing jumps past it. Give their place among the operands.
+    fn operands(&mut self, n: usize) -> Option<u32> {
+        let start = self.here().checked_sub(n).filter(|&at| self.landed <= at)?;
+        let simple = |op: &Op| {
+            matches!(
+                op,
+                Op::Num(_)
+                    | Op::Const(_)
+                    | Op::Global(_)
+                    | Op::Local(_)
+                    | Op::Field(_)
+                    | Op::FieldGlobal(_)
+                    | Op::FieldLocal(_)
+                    | Op::Measured(Target::Global(_) | Target::Local(_))
+            )
+        };
+        if !self.code.ops[start..].iter().all(simple) {
+            return None;
+        }
+        let at = self.code.operands.len() as u32;
+        self.code.operands.extend(self.code.ops.drain(start..));
+        Some(at)
     }
     /// Take back the number that was just pushed, if it was one and nothing
     /// jumps past it.
@@ -878,7 +918,10 @@ impl<'a> Compiler<'a> {
                             }
                             _ => Op::JumpCompareNum(cmp, when, 0, n),
                         },
-                        None => Op::JumpCompare(cmp, when, 0),
+                        None => match self.operands(1) {
+                            Some(at) => Op::JumpCompareOf(cmp, when, 0, at),
+                            None => Op::JumpCompare(cmp, when, 0),
+                        },
                     };
                     return Ok(vec![self.emit(op)]);
                 }
@@ -925,7 +968,16 @@ impl<'a> Compiler<'a> {
                     }
                 }
                 self.expr(i)?;
-                self.emit(Op::FieldTop);
+                let op = match self.code.ops.last() {
+                    Some(&Op::Global(i)) if self.landed < self.here() => Op::FieldGlobal(i),
+                    Some(&Op::Local(i)) if self.landed < self.here() => Op::FieldLocal(i),
+                    _ => {
+                        self.emit(Op::FieldTop);
+                        return Ok(());
+                    }
+                };
+                self.code.ops.pop();
+                self.emit(op);
             }
             Expr::Index(..) => {
                 let target = self.target(e)?;
@@ -1031,10 +1083,15 @@ impl<'a> Compiler<'a> {
         self.expr(b)?;
         self.guard(a);
         let target = self.target(a)?;
-        self.emit(match op {
-            None => Op::Store(target, keep),
-            Some(op) => Op::Update(target, op, keep),
-        });
+        let op = match (op, target) {
+            (None, _) => Op::Store(target, keep),
+            (Some(op), Target::Global(slot)) if !keep => match self.operands(1) {
+                Some(at) => Op::UpdateOf(slot, op, at),
+                None => Op::Update(target, op, keep),
+            },
+            (Some(op), _) => Op::Update(target, op, keep),
+        };
+        self.emit(op);
         Ok(())
     }
     fn binary(&mut self, op: &str, a: &'a Expr, b: &'a Expr) -> Done {
@@ -1085,7 +1142,25 @@ impl<'a> Compiler<'a> {
                 for part in parts.iter().rev() {
                     self.expr(part)?;
                 }
-                self.emit(Op::Concat(parts.len() as u32));
+                let n = parts.len();
+                let at = self.operands(n);
+                if let Some(at) = at.map(|at| at as usize) {
+                    let text = |op: &Op| match op {
+                        Op::Const(i) => self.code.values[*i as usize].bytes(),
+                        _ => None,
+                    };
+                    let all: Option<Vec<_>> = self.code.operands[at..].iter().map(text).collect();
+                    if let Some(text) = all.map(|all| all.concat()) {
+                        self.code.operands.truncate(at);
+                        self.constant(&text);
+                        return Ok(());
+                    }
+                }
+                let op = match at {
+                    Some(at) => Op::ConcatOf(at, n as u32),
+                    None => Op::Concat(n as u32),
+                };
+                self.emit(op);
             }
             _ => {
                 self.expr(a)?;
@@ -1137,10 +1212,11 @@ impl<'a> Compiler<'a> {
     }
     /// Compile `s = s x` so that it adds to the bytes S already holds.
     fn extend(&mut self, a: &'a Expr, b: &'a Expr) -> Done<bool> {
-        let Expr::Var(name) = a else {
-            return Ok(false);
+        let base = match a {
+            Expr::Index(base, keys) if keys.iter().all(|key| self.read_only(key)) => base,
+            e => e,
         };
-        if self.table(name).is_some() {
+        if !matches!(base, Expr::Var(name) if self.table(name).is_none()) {
             return Ok(false);
         }
         let mut parts = Vec::new();
@@ -1152,7 +1228,7 @@ impl<'a> Compiler<'a> {
             parts.push(right);
             head = left;
         }
-        if parts.is_empty() || !matches!(head, Expr::Var(n) if n == name) {
+        if parts.is_empty() || head != a {
             return Ok(false);
         }
         let target = self.target(a)?;
@@ -1162,7 +1238,14 @@ impl<'a> Compiler<'a> {
         for part in parts.iter().rev() {
             self.expr(part)?;
         }
-        self.emit(Op::Extend(target, parts.len() as u32));
+        let item = !matches!(target, Target::Global(_) | Target::Local(_));
+        let alone = (parts.len() == 1 && !item).then(|| self.operands(1));
+        let alone = alone.flatten();
+        let op = match alone {
+            Some(at) => Op::ExtendOf(target, at),
+            None => Op::Extend(target, parts.len() as u32),
+        };
+        self.emit(op);
         Ok(true)
     }
     /// Evaluate E for its effects.
@@ -1375,6 +1458,7 @@ impl<'a> Compiler<'a> {
             Op::JumpIf(_, to)
             | Op::JumpCompare(.., to)
             | Op::JumpCompareNum(.., to, _)
+            | Op::JumpCompareOf(.., to, _)
             | Op::JumpGlobalInt(_, _, to, ..) => *to = start as u32,
             op => unreachable!("{op:?}"),
         }
@@ -1583,7 +1667,16 @@ impl<'a> Compiler<'a> {
                 _ => self.expr(arg)?,
             }
         }
-        self.emit(Op::Builtin(builtin, count as u32));
+        let at = match builtin {
+            Builtin::Length if count == 1 => self.operands(1),
+            Builtin::Substr => self.operands(count),
+            _ => None,
+        };
+        self.emit(match at {
+            Some(at) if builtin == Builtin::Length => Op::LengthOf(at),
+            Some(at) => Op::SubstrOf(at, count as u32),
+            None => Op::Builtin(builtin, count as u32),
+        });
         Ok(())
     }
 }

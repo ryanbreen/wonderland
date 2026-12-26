@@ -781,6 +781,15 @@ impl Vm {
     #[cold]
     fn exactly(&self, name: Builtin, args: &[Value], context: Context) -> Res<Option<Value>> {
         let of = |i: usize| args.get(i).unwrap_or(&Unset).exact(context);
+        match (name, args.first()) {
+            (Builtin::Int, Some(Num(n))) => return Ok(Some(Num(n.trunc() + 0.))),
+            (Builtin::Sqrt, Some(x)) => {
+                if let Some(root) = exact::root(x, context) {
+                    return Ok(Some(root));
+                }
+            }
+            _ => {}
+        }
         // A result is as precise as the argument, or as PREC.
         let alone = |f: fn(Context, &Float) -> Float| {
             let x = of(0);

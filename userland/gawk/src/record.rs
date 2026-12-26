@@ -290,6 +290,26 @@ impl Record {
             None => Value::Absent,
         })
     }
+    /// Find field I, so that it can be looked at.
+    #[inline]
+    pub(super) fn reach(&mut self, i: usize, how: &Splitter) -> Res<()> {
+        if self.spans.len() < i {
+            self.find(i, how)?;
+        }
+        Ok(())
+    }
+    /// The text of field I, or of the record for 0, if it is known and there is one.
+    #[inline]
+    pub(super) fn known(&self, i: usize) -> Option<&[u8]> {
+        if i == 0 {
+            let some = self.stale.is_none() && !self.text.is_empty();
+            return some.then(|| self.text());
+        }
+        if self.changed {
+            return self.values.get(i - 1)?.bytes();
+        }
+        self.text.get(self.spans.get(i - 1)?.clone())
+    }
     /// The fields as values that can be replaced. OFS is what will separate
     /// them in the text.
     pub(super) fn fields(&mut self, how: &Splitter, ofs: Value) -> Res<&mut Vec<Value>> {

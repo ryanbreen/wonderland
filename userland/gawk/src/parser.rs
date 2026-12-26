@@ -593,10 +593,11 @@ impl<'a> Parser<'a> {
         let operator = if name(word) { "" } else { "operator " };
         self.warn(&format!("{operator}`{word}' is {text}"))
     }
-    /// Warn about something that any kind of lint looks for.
+    /// Warn about something that every kind of lint but that for old awk looks for.
     fn remark(&self, text: &str) -> Parsed<()> {
         // The program is read again for its profile.
-        if self.cfg.lint == Lint::Off || self.keep && self.cfg.profile.is_some() {
+        let off = matches!(self.cfg.lint, Lint::Off | Lint::Old);
+        if off || self.keep && self.cfg.profile.is_some() {
             return Ok(());
         }
         self.warn(text)
@@ -1800,7 +1801,7 @@ fn effectless(e: &Expr) -> bool {
 
 /// Warn about the functions that no call names.
 fn uncalled(cfg: &Config, program: &Program) -> Parsed<()> {
-    if cfg.lint == Lint::Off {
+    if matches!(cfg.lint, Lint::Off | Lint::Old) {
         return Ok(());
     }
     let mut called = HashSet::new();

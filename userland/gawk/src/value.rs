@@ -83,7 +83,67 @@ impl From<bool> for Value {
     }
 }
 
+/// A string that is put together from pieces and stays short.
+#[derive(Default)]
+pub(super) struct Pieces {
+    data: [u8; SHORT],
+    len: usize,
+}
+impl Pieces {
+    /// Add S, if there is room.
+    #[inline(always)]
+    pub(super) fn add(&mut self, s: &[u8]) -> bool {
+        let end = self.len + s.len();
+        let Some(to) = self.data.get_mut(self.len..end) else {
+            return false;
+        };
+        // Copies of a fixed size need no call.
+        if let (Some(a), Some(b)) = (s.first_chunk::<8>(), s.last_chunk::<8>()) {
+            if s.len() > 16 {
+                to.copy_from_slice(s);
+            } else if let Some(front) = to.first_chunk_mut() {
+                *front = *a;
+                if let Some(back) = to.last_chunk_mut() {
+                    *back = *b;
+                }
+            }
+        } else if let (Some(a), Some(b)) = (s.first_chunk::<4>(), s.last_chunk::<4>()) {
+            if let Some(front) = to.first_chunk_mut() {
+                *front = *a;
+            }
+            if let Some(back) = to.last_chunk_mut() {
+                *back = *b;
+            }
+        } else if let ([a, .., b], [front, .., back]) = (s, &mut *to) {
+            (*front, *back) = (*a, *b);
+            if s.len() == 3 {
+                to[1] = s[1];
+            }
+        } else if let ([a], [front]) = (s, to) {
+            *front = *a;
+        }
+        self.len = end;
+        true
+    }
+    #[inline(always)]
+    pub(super) fn value(self) -> Value {
+        Short {
+            input: false,
+            len: self.len as u8,
+            data: self.data,
+        }
+    }
+}
+
 impl Value {
+    /// Drop this, without a call for what holds no memory.
+    #[inline(always)]
+    pub(super) fn discard(self) {
+        match self {
+            Num(_) | Short { .. } => std::mem::forget(self),
+            v => drop(v),
+        }
+    }
     pub(super) fn text(s: &[u8]) -> Self {
         Self::string(s, false)
     }
@@ -678,10 +738,46 @@ fn is_plain_hexadecimal(s: &[u8]) -> bool {
     matches!(s, [_, b'0', b'x' | b'X', ..]) && NUMBERS.load(Relaxed) == Numbers::Decimal as u8
 }
 
+/// The same for a number like most: few digits, perhaps with a sign and a point.
+#[inline]
+fn short_decimal(s: &[u8], point: u8) -> Option<(f64, usize)> {
+    let (negative, sign) = match s.first() {
+        Some(b'-') => (true, 1),
+        Some(b'+') => (false, 1),
+        _ => (false, 0),
+    };
+    let digits = &s[sign..];
+    // Fewer than 19 bytes hold no number that is too large for 64 bits.
+    if digits.len() > 18 || NUMBERS.load(Relaxed) != Numbers::Decimal as u8 {
+        return None;
+    }
+    let (mut n, mut end, mut whole) = (0u64, digits.len(), None);
+    for (i, &b) in digits.iter().enumerate() {
+        let d = b.wrapping_sub(b'0');
+        if d < 10 {
+            n = n.wrapping_mul(10).wrapping_add(d.into());
+        } else if b == point && whole.is_none() {
+            whole = Some(i);
+        } else if matches!(b, b'e' | b'E' | b'x' | b'X') {
+            return None;
+        } else {
+            end = i;
+            break;
+        }
+    }
+    let places = whole.map_or(0, |i| end - i - 1);
+    if end <= usize::from(whole.is_some()) || n > 1 << 53 {
+        return None;
+    }
+    // Both are exact, so the quotient is rounded once.
+    let n = n as f64 / TENS[places];
+    Some((if negative { -n } else { n }, sign + end))
+}
+
 /// The number at the start of S and its length, zero when no digit begins
 /// it. No blanks are skipped.
 fn decimal(s: &[u8], point: u8) -> (f64, usize) {
-    if let Some(found) = non_decimal_with(s, point) {
+    if let Some(found) = short_decimal(s, point).or_else(|| non_decimal_with(s, point)) {
         return found;
     }
     let negative = s.first() == Some(&b'-') && !is_plain_hexadecimal(s);

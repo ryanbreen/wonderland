@@ -312,7 +312,9 @@ impl Vm {
     pub(super) fn number_text(&self, v: &Value, output: bool) -> Res<Text<'static>> {
         let format = if output { &self.ofmt } else { &self.convfmt };
         let mut out = Vec::new();
-        if let (Some(digits), Num(n)) = (format.general, v) {
+        // ROUNDMODE is for these digits too.
+        let nearest = self.exact.is_none_or(|c| c.round == Round::Nearest);
+        if let (Some(digits), Num(n), true) = (format.general, v, nearest) {
             float(&mut out, *n, b'g', digits);
             localize(&mut out);
         } else {
