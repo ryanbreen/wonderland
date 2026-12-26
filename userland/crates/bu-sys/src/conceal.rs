@@ -109,8 +109,16 @@ fn a_child_hides_the_end_of_an_argument() {
     {
         conceal(1, b"secret");
         conceal(2, b"another end");
-        let own = crate::procinfo::arguments(std::process::id()).unwrap();
-        let own = own.join(&b' ');
+        #[cfg(target_os = "linux")]
+        let own = {
+            let list = std::fs::read("/proc/self/cmdline").unwrap();
+            let list = list.strip_suffix(b"\0").unwrap_or(&list);
+            list.split(|&b| b == 0).collect::<Vec<_>>().join(&b' ')
+        };
+        #[cfg(not(target_os = "linux"))]
+        let own = crate::procinfo::arguments(std::process::id())
+            .unwrap()
+            .join(&b' ');
         assert!(
             own.ends_with(b" -- --******"),
             "{}",

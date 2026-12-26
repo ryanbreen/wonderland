@@ -8,6 +8,7 @@ use bu_holds::{
     escaped,
     mounts::Mounts,
     net::{Socket, Sockets},
+    quick::Wanted,
     File, Id,
 };
 use bu_proc::Proc;
@@ -101,6 +102,15 @@ impl Names {
     }
     pub fn given(&self) -> bool {
         !self.targets.is_empty()
+    }
+    /// What a process has to use for one of the names to stand for it.
+    pub fn wanted(&self) -> Wanted {
+        Wanted {
+            files: self.objects.keys().copied().collect(),
+            mapped: self.given(),
+            devices: self.devices.keys().copied().collect(),
+            ..Default::default()
+        }
     }
     /// Whether a file with this inode number is asked for, of which only 32 bits count.
     pub fn wants(&self, inode: u32) -> bool {

@@ -111,6 +111,14 @@ without a question to a FUSE server. Where the kernel does not give it, as on ma
 FreeBSD, or a server keeps the answer back, such a process is listed by the name alone and
 gets no signal.
 .PP
+The working directory of fuser itself can be covered in the same way. A NAME that is not
+absolute, such as
+.BR . ,
+then starts from the directory where fuser is, and \-m selects the file system of that one.
+The original goes by its path, and
+.B \-km .
+signals the users of the file system that covers it.
+.PP
 A network or FUSE file system may not answer. fuser asks it nothing unless NAME is on it,
 and with \-m NAME can be its mount point even then. For another NAME on it, the answer has 15
 seconds to come. If none comes, \-m takes NAME for a file of that server, and \-k signals

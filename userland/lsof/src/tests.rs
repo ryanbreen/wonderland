@@ -649,7 +649,7 @@ fn pseudoterminals_of_two_instances() {
     let theirs = "11 10 0:1 / / rw - ext4 a rw\n12 11 0:2 / /dev rw - devtmpfs d rw\n\
                   13 12 0:9 / /dev/pts rw - devpts d rw\n";
     let both = Both {
-        theirs: table(Some(27), theirs),
+        theirs: table(Some(27), theirs).into(),
         own: &own,
         native: false,
     };

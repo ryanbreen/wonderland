@@ -36,7 +36,7 @@ pub use unmount::unmount;
 pub mod errno;
 mod file_status;
 #[cfg(target_os = "linux")]
-pub use file_status::birth_time;
+pub use file_status::{birth_time, known, Known};
 pub mod handlers;
 pub mod heap;
 #[cfg(feature = "measure")]

@@ -333,6 +333,7 @@ fn number(raw: &[u8]) -> Option<u64> {
 
 pub fn parse(p: &Proc, args: &[&[u8]], err: &mut dyn io::Write) -> io::Result<Request> {
     let mut o = Options::new(p);
+    o.files.spared.patience.leave(p);
     let mut words = args.iter().peekable();
     let mut directories: Vec<(&[u8], bool)> = Vec::new();
     // -x, for the directories of +d and +D.
