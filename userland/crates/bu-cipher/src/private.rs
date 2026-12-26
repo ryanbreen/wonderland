@@ -15,6 +15,14 @@ pub enum Private {
     Edwards(edwards::Name, Vec<u8>),
     Rsa(rsa::Private),
 }
+impl Drop for Private {
+    /// The other two do it by themselves.
+    fn drop(&mut self) {
+        if let Self::Edwards(_, seed) = self {
+            bu_sys::wipe(seed);
+        }
+    }
+}
 
 /// Why a file gives no key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

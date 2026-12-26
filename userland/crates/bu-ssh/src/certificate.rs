@@ -7,7 +7,7 @@ use super::{
 };
 
 /// What follows the name of a key, or of a signature, for a certificate.
-pub(crate) const MARK: &str = "-cert-v01@openssh.com";
+pub const MARK: &str = "-cert-v01@openssh.com";
 const USER: u32 = 1;
 const HOST: u32 = 2;
 

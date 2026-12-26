@@ -1,0 +1,2 @@
+# The reference ends most of its messages with CR LF; those bytes are payload.
+golden/*.err binary

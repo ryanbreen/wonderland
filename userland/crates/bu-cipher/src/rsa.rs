@@ -14,6 +14,13 @@ pub struct Private {
     /// Each as long as half the modulus.
     halves: Option<[Vec<u8>; 3]>,
 }
+impl Drop for Private {
+    fn drop(&mut self) {
+        bu_sys::wipe(&mut self.d);
+        let halves = self.halves.iter_mut().flatten();
+        halves.for_each(|half| bu_sys::wipe(half));
+    }
+}
 
 impl Private {
     /// A key of 1024 to 8192 bits.
