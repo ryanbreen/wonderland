@@ -458,9 +458,8 @@ impl Job {
     fn matches(&self, zone: &Zone, seconds: i64) -> io::Result<bool> {
         Ok(self.wait(zone, seconds)? == Some(0))
     }
-    /// 0 when the job is due, or else the minutes to pass before it can be. A change of
-    /// the clock may put the due minute earlier, so a wait ends before the next day's
-    /// first hour, or with this hour.
+    /// 0 when the job is due, or else the minutes to pass before it can be, if the clock
+    /// does not change on the way.
     fn wait(&self, zone: &Zone, seconds: i64) -> io::Result<Option<i64>> {
         let Some(c) = &self.calendar else {
             return Ok(None);
@@ -488,8 +487,8 @@ impl Job {
         Ok(Some(match (day, hour, min) {
             (true, true, true) => 0,
             (true, true, false) => 1,
-            (false, ..) if now[1] < 22 => (22 - now[1]) * 60 - now[0],
-            _ => 60 - now[0],
+            (true, ..) => 60 - now[0],
+            _ => (24 - now[1]) * 60 - now[0],
         }))
     }
     /// Search actual minute boundaries so skipped wall times never fire.
@@ -505,7 +504,16 @@ impl Job {
         while t <= last {
             match self.wait(&self.zone, t)? {
                 Some(0) => return Ok(Some(t)),
-                Some(n) => t = t.checked_add(n * 60).ok_or_else(invalid)?,
+                Some(mut n) => {
+                    // Where the clock changes on the way, go less far, down to the
+                    // next minute, so that no time after the change is passed over.
+                    let now = self.local_minute(t)?;
+                    let after = |n| t.checked_add(n * 60).ok_or_else(invalid);
+                    while n > 1 && self.local_minute(after(n)?)? != now + n {
+                        n /= 2;
+                    }
+                    t = after(n)?;
+                }
                 None => break,
             }
         }

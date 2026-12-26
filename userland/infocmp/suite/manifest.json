@@ -67,6 +67,8 @@
     {"id": "order-of-long-names", "argv": ["-1", "-I", "-A", ".", "alpha"], "source": "gnu", "fixture": "pair"},
     {"id": "order-of-termcap", "argv": ["-1", "-x", "-s", "c", "-A", ".", "alpha"], "source": "gnu", "fixture": "pair"},
     {"id": "c-source", "argv": ["-e", "-E", "-x", "-A", ".", "alpha"], "source": "gnu", "fixture": "pair"},
-    {"id": "compiled", "argv": ["-Q", "3", "-A", ".", "alpha"], "source": "gnu", "fixture": "pair"}
+    {"id": "compiled", "argv": ["-Q", "3", "-A", ".", "alpha"], "source": "gnu", "fixture": "pair"},
+    {"id": "relative-to-canceled", "argv": ["-u", "-x", "-A", ".", "-B", ".", "kid", "one", "two"], "source": "gnu", "fixture": "canceled"},
+    {"id": "relative-canceled-already", "argv": ["-u", "-x", "-A", ".", "-B", ".", "non", "one", "two"], "source": "gnu", "fixture": "canceled"}
   ]
 }

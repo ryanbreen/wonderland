@@ -149,7 +149,7 @@ pub(super) fn resolve(e: &Entry, all: &[Entry], stack: &mut Vec<Vec<u8>>) -> io:
     }
     stack.push(e.id().to_vec());
     let mut result = e.clone();
-    let mut cancelled = e.cancel.clone();
+    let mut cancelled: Vec<Vec<u8>> = Vec::new();
     for name in &e.uses {
         let parent = if let Some(parent) = all.iter().find(|p| p.aliases().any(|a| a == name)) {
             resolve(parent, all, stack)?
@@ -157,7 +157,8 @@ pub(super) fn resolve(e: &Entry, all: &[Entry], stack: &mut Vec<Vec<u8>>) -> io:
             lookup(name, None)?.0
         };
         for (k, v) in parent.caps {
-            if !cancelled.contains(&k) {
+            // A flag that an earlier one cancels can still come from a later one.
+            if !e.cancel.contains(&k) && (v == Value::Flag || !cancelled.contains(&k)) {
                 result.caps.entry(k).or_insert(v);
             }
         }

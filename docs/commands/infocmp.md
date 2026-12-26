@@ -4,7 +4,7 @@
 
 Print or compare terminal descriptions.
 
-Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in 11 of its [19 test cases](../../userland/infocmp/suite).
+Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [21 test cases](../../userland/infocmp/suite).
 
 > [!NOTE]
 > **What's missing:** Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). [Limits](#limits) has more.
@@ -79,7 +79,7 @@ Descriptions are looked for in TERMINFO, `.terminfo` in the home directory, the 
   An initializer for a structure in C.
 
 - **`-E`**\
-  The tables in C that `-e` names. Both options may be given.
+  The tables in C that `-e` names. Both options may be given. The numbers are of type short, or of type int if one of them is above 32767.
 
 - **`-Q n`**\
   The compiled entry in hexadecimal (1), base64 (2), or both (3).
@@ -146,7 +146,9 @@ With `-L`, a backslash is printed twice, as in the source; the reference prints 
 
 With `-R HP`, the escape characters in meml and memu are printed as \\E, and not as they are. With `-C` and `HP` or `AIX`, bs is left out, which those systems did not have.
 
-A quotation mark or a backslash in a terminal's names is written as an escape by `-E`, so that a compiler takes it.
+A quotation mark or a backslash in a terminal's names is written as an escape by `-E`, so that a compiler takes it. For the same reason the names in C of a terminal such as 3b1 start with an underscore, and the numbers are of type int where a short would cut one. The reference does neither.
+
+With `-u`, a number is printed when an earlier one of the others cancels it and a later one has it. The reference leaves it out, and the source then compiles without it.
 
 Every description in `TERMINFO_DIRS` is read; the reference reads only the first.
 

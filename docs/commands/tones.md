@@ -61,7 +61,7 @@ Other programs that play at the same time are heard too. The device takes root, 
   Start another note. It has the pitch, the length, and the loudness of the one before, until an option after `-n` says otherwise.
 
 - **`-t`**, **`--time`**\
-  At the end, print when the first sample was written, in nanoseconds since the start of 1970. With a recording, this shows how late the first note was heard.
+  At the end, print when the first sample was written, in nanoseconds since the start of 1970. With a recording, this shows how late the first note was heard. Nothing is printed if every note has a length of 0.
 
 - **`-h`**, **`--help`**\
   Show the options.

@@ -30,7 +30,7 @@ Sort by name. With more than one place, list each terminal once, after a column 
 For each description in this terminfo or termcap source, list the ones that it is built on with use= or tc=.
 .TP
 .BI \-U " source"
-For each description in this source, list the ones that are built on it.
+For each description in this source, list the ones that are built on it. For both options, \- is a file of that name, as with the reference, and /dev/stdin is standard input.
 .TP
 .BR \-v [\fIn\fR]
 Taken, and without effect, as with the reference.
@@ -42,6 +42,12 @@ Which of your own descriptions stand in for one of the system's:
 .PP
 .nf
     toe \-as | grep '^\e*.*[*+].*:'
+.fi
+.PP
+What the descriptions that another program prints are built on:
+.PP
+.nf
+    zcat terminals.gz | toe \-u /dev/stdin
 .fi
 .SH LIMITS
 The reference tells descriptions apart by a sum over their contents, so that it also marks some that differ, such as one with 80 columns and one that has 80 for something else, with a plus sign. Here a plus sign means that they are the same.

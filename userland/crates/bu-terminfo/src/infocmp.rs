@@ -254,7 +254,16 @@ fn by_others(entries: &[(Entry, PathBuf)], names: &[OsString], o: &Options) -> E
         ..Entry::default()
     };
     let has = |k: &str| first.text(k).is_some();
-    let given = |name: &[u8]| others.iter().find_map(|(o, _)| o.caps.get(name));
+    // What use= brings in: the first value, unless one before it cancels the
+    // name. A flag comes in all the same.
+    let given = |name: &[u8]| {
+        let mut before = others.iter().take_while(|(o, _)| !canceled(o, name));
+        let first = before.find_map(|(o, _)| o.caps.get(name));
+        first.or_else(|| {
+            let mut values = others.iter().filter_map(|(o, _)| o.caps.get(name));
+            values.find(|v| **v == Value::Flag)
+        })
+    };
     for (name, v) in &first.caps {
         // A termcap description says again what resets the terminal.
         let reset = o.has(b'C') && name == b"rs2" && !has("rs1") && !has("rs3");
@@ -270,7 +279,9 @@ fn by_others(entries: &[(Entry, PathBuf)], names: &[OsString], o: &Options) -> E
         }
     }
     for (name, v) in others.iter().flat_map(|(o, _)| &o.caps) {
-        if !first.caps.contains_key(name) && !e.cancel.contains(name) {
+        // The reference also cancels a number that is canceled already.
+        let brought = v.kind() == 1 || given(name).is_some();
+        if brought && !first.caps.contains_key(name) && !e.cancel.contains(name) {
             e.cancel.push(name.clone());
             e.named.insert(name.clone(), v.kind());
         }
@@ -278,7 +289,7 @@ fn by_others(entries: &[(Entry, PathBuf)], names: &[OsString], o: &Options) -> E
     e
 }
 
-/// The name of a terminal as part of a name in C.
+/// The name of a terminal as the start of a name in C, which is no digit.
 fn identifier(e: &Entry) -> String {
     let part = |&c: &u8| {
         if c.is_ascii_alphanumeric() {
@@ -287,7 +298,9 @@ fn identifier(e: &Entry) -> String {
             '_'
         }
     };
-    e.id().iter().map(part).collect()
+    let digit = e.id().first().is_some_and(u8::is_ascii_digit);
+    let start = if digit { "_" } else { "" };
+    start.chars().chain(e.id().iter().map(part)).collect()
 }
 
 /// The capabilities of a kind as the compiled form numbers them: those of the
@@ -361,7 +374,14 @@ fn tables(e: &Entry, o: &Options, out: &mut dyn Write) -> io::Result<()> {
             writeln!(out, "static char {variable:20}[] = \"{}\";", text(t))?;
         }
     }
-    let types = [("char", "bool"), ("short", "number"), ("char *", "string")];
+    // A short holds no more than 32767, and a compiler would cut a larger number.
+    let wide = |name: &&[u8]| matches!(e.caps.get(*name), Some(Value::Number(n)) if *n > 32767);
+    let number = if kinds[1].iter().any(wide) {
+        "int"
+    } else {
+        "short"
+    };
+    let types = [("char", "bool"), (number, "number"), ("char *", "string")];
     for ((kind, names), (c_type, table)) in kinds.iter().enumerate().zip(types) {
         let start = if kind == 0 { "\n" } else { "" };
         writeln!(out, "{start}static {c_type} {id}_{table}_data[] = {{")?;
@@ -396,4 +416,39 @@ fn tables(e: &Entry, o: &Options, out: &mut dyn Write) -> io::Result<()> {
         writeln!(out, "}};")?;
     }
     Ok(())
+}
+
+/// Where the reference leaves out what a compiler needs: a number that one
+/// terminal cancels and the next one has, and a type that holds a large one.
+#[test]
+fn no_number_is_lost() {
+    let entry = |names: &str, pairs: Option<i32>| {
+        let name = b"pairs".to_vec();
+        let mut e = Entry {
+            names: names.into(),
+            ..Entry::default()
+        };
+        match pairs {
+            Some(n) => drop(e.caps.insert(name, Value::Number(n))),
+            None => e.cancel.push(name),
+        }
+        (e, PathBuf::new())
+    };
+    let o = Options::read("infocmp", std::iter::empty()).unwrap();
+    let all = [
+        entry("3b1|A", Some(70000)),
+        entry("one|B", None),
+        entry("two|C", Some(70000)),
+    ];
+    let names = ["one".into(), "two".into()];
+    assert_eq!(by_others(&all, &names, &o).caps, all[0].0.caps);
+    let numbers = |n| {
+        let mut out = Vec::new();
+        tables(&entry("3b1|A", Some(n)).0, &o, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let line = text.lines().find(|l| l.contains("_number_data"));
+        line.unwrap().to_owned()
+    };
+    assert_eq!(numbers(70000), "static int _3b1_number_data[] = {");
+    assert_eq!(numbers(32767), "static short _3b1_number_data[] = {");
 }

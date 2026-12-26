@@ -99,6 +99,8 @@ fn filter(mut reader: impl Read, all: bool, hide: bool, out: &mut dyn Write) -> 
             i += width;
             // Keep the most recent page available for reverse line feeds.
             if y >= 256 {
+                // Motions alone come this far without a row.
+                page.row(y);
                 page.emit(128, None, out)?;
                 y -= 128;
             }
@@ -274,5 +276,22 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+#[test]
+fn motions_alone_go_down_any_number_of_rows() {
+    let page = |half_lines, all| {
+        let input = [b"\x1b9".repeat(half_lines), b"x\n".to_vec()].concat();
+        let mut out = Vec::new();
+        filter(input.as_slice(), all, false, &mut out).unwrap();
+        String::from_utf8(out).unwrap()
+    };
+    // Rows are written out from the 256th on.
+    for half_lines in [254, 256, 1000] {
+        assert_eq!(page(half_lines, false), "\nx\n", "{half_lines}");
+        let rows = page(half_lines, true);
+        assert_eq!(rows.lines().count(), page(4, true).lines().count() + half_lines / 2 - 2);
+        assert!(rows.trim_start_matches('\n').starts_with("x\n"));
     }
 }

@@ -36,7 +36,8 @@ NOTE is any of -p, -l, and -L.
   -V, --version           show the version
 ";
 
-fn play(device: &mut File, note: &Note) -> io::Result<()> {
+/// Play a note, and set `start` to the time of the first write of all.
+fn play(device: &mut File, note: &Note, start: &mut Option<SystemTime>) -> io::Result<()> {
     let mut block = Vec::with_capacity(BLOCK * FRAME);
     let mut frames = note.frames().peekable();
     while frames.peek().is_some() {
@@ -45,6 +46,7 @@ fn play(device: &mut File, note: &Note) -> io::Result<()> {
             let bytes = sample.to_ne_bytes();
             block.extend(bytes.into_iter().chain(bytes));
         }
+        start.get_or_insert_with(SystemTime::now);
         device.write_all(&block)?;
     }
     Ok(())
@@ -59,13 +61,15 @@ fn run(notes: &[Note], time: bool) -> Result<(), String> {
         .write(true)
         .open(DEVICE)
         .map_err(failed)?;
-    let start = SystemTime::now().duration_since(UNIX_EPOCH);
+    let mut start = None;
     for note in notes {
-        play(&mut device, note).map_err(failed)?;
+        play(&mut device, note, &mut start).map_err(failed)?;
     }
     // What was not played yet would go with the device.
     device.sync_all().map_err(failed)?;
-    if time {
+    // Notes without a length have no first sample.
+    if let Some(start) = start.filter(|_| time) {
+        let start = start.duration_since(UNIX_EPOCH);
         let start = start.map_err(|e| e.to_string())?.as_nanos();
         writeln!(bu_sys::stdout(), "{start}")
             .map_err(|e| format!("write error: {}", bu_diag::file_error(&e)))?;

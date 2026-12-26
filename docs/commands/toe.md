@@ -4,7 +4,7 @@
 
 List the terminals that have a description.
 
-Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in 8 of its [9 test cases](../../userland/toe/suite).
+Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [10 test cases](../../userland/toe/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -15,6 +15,12 @@ Which of your own descriptions stand in for one of the system's:
 
 ```
     toe -as | grep '^\*.*[*+].*:'
+```
+
+What the descriptions that another program prints are built on:
+
+```
+    zcat terminals.gz | toe -u /dev/stdin
 ```
 
 ## Usage
@@ -44,7 +50,7 @@ Without a directory, list the first place that is there: TERMINFO, `.terminfo` i
   For each description in this terminfo or termcap source, list the ones that it is built on with use= or `tc=`.
 
 - **`-U source`**\
-  For each description in this source, list the ones that are built on it.
+  For each description in this source, list the ones that are built on it. For both options, `-` is a file of that name, as with the reference, and `/dev/stdin` is standard input.
 
 - **`-v[n]`**\
   Taken, and without effect, as with the reference.

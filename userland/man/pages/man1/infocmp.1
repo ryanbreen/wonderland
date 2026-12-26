@@ -71,7 +71,7 @@ An initializer for a structure in C.
 .B \-E
 The tables in C that
 .B \-e
-names. Both options may be given.
+names. Both options may be given. The numbers are of type short, or of type int if one of them is above 32767.
 .TP
 .BI \-Q " n"
 The compiled entry in hexadecimal (1), base64 (2), or both (3).
@@ -169,7 +169,11 @@ bs is left out, which those systems did not have.
 .PP
 A quotation mark or a backslash in a terminal's names is written as an escape by
 .BR \-E ,
-so that a compiler takes it.
+so that a compiler takes it. For the same reason the names in C of a terminal such as 3b1 start with an underscore, and the numbers are of type int where a short would cut one. The reference does neither.
+.PP
+With
+.BR \-u ,
+a number is printed when an earlier one of the others cancels it and a later one has it. The reference leaves it out, and the source then compiles without it.
 .PP
 Every description in TERMINFO_DIRS is read; the reference reads only the first.
 .SH SEE ALSO
