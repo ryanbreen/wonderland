@@ -21,7 +21,10 @@ use std::{
 /// What to do.
 pub enum Request {
     Help,
-    Version,
+    /// The version, on standard output for --version and on standard error for -V.
+    Version {
+        usual: bool,
+    },
     /// -Q, with the kind of the names.
     Names(Vec<u8>),
     /// -G.
@@ -96,13 +99,13 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
     let words: Vec<Vec<u8>> = argv.map(OsStringExt::into_vec).collect();
     match words.first().map(|word| &word[..]) {
         Some(b"--help") => return Ok(Request::Help),
-        Some(b"--version") => return Ok(Request::Version),
+        Some(b"--version") => return Ok(Request::Version { usual: true }),
         _ => {}
     }
     let mut facts = facts();
     let split = split(&words)?;
     let Some(split) = split else {
-        return Ok(Request::Version);
+        return Ok(Request::Version { usual: false });
     };
     if let Some(target) = &split.target {
         facts.host = target.host.clone();
@@ -697,11 +700,6 @@ impl Plan {
                 "visualhostkey",
                 "VisualHostKey",
                 "keys are shown by their fingerprints",
-            ),
-            (
-                "obscurekeystroketiming",
-                "ObscureKeystrokeTiming",
-                "keys go out as they come",
             ),
             ("tunnel", "Tunnel", "use -L, -R, or -D"),
             ("addkeystoagent", "AddKeysToAgent", "use ssh-add"),

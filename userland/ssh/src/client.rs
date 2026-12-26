@@ -21,6 +21,7 @@ use crate::{
     share::{allocated, Door, Pipe, Road},
     terminal::Terminal,
     trust::{print, Book, News, Trusted},
+    veil::Veil,
 };
 use bu_ssh::{
     certificate::Certificate,
@@ -67,6 +68,9 @@ const UNKNOWN: u32 = 3;
 /// How many bytes a program of SOCKS can say ahead of its connection.
 const SAID: usize = 4096;
 const PROVE: &str = "hostkeys-prove-00@openssh.com";
+/// The name of a request that no server knows. It is as short as one with an at sign can be, which
+/// are the ones that anybody can choose (RFC 4250 section 4.6.1).
+const VEIL: &str = "@";
 
 const WRONG: Error = Error::Wrong("a message for a channel that is not there");
 
@@ -181,6 +185,7 @@ pub struct Client<'a> {
     terminal: Terminal,
     /// The session has a terminal.
     typed: bool,
+    veil: Veil,
     escape: Escape,
     /// Whether the server has said which keys it has.
     told: bool,
@@ -268,6 +273,7 @@ impl<'a> Client<'a> {
             agent: agent.filter(|path| forward::local(path).is_ok()),
             terminal: Terminal::new(),
             typed: plan.terminal,
+            veil: Veil::new(settings.word("obscurekeystroketiming")),
             escape: Escape::new(key_of(settings.word("escapechar")).filter(|_| plan.terminal)),
             told: false,
             broken: false,
@@ -913,7 +919,7 @@ impl<'a> Client<'a> {
                     return Ok(());
                 }
                 let what = self.asked.pop_front();
-                if let Some(what) = what.filter(|_| message[0] == NO) {
+                if let Some(what) = what.filter(|what| message[0] == NO && *what != VEIL) {
                     log::error(&format!("{what} request failed on channel {own}"));
                     let forced =
                         matches!(self.plan.settings.word("requesttty"), b"true" | b"force");
@@ -1467,6 +1473,11 @@ impl<'a> Client<'a> {
             limit.map(|limit| (since + limit).saturating_duration_since(now))
         };
         let mut all = vec![after(self.keyed, self.renew), self.pulse.left(now)];
+        all.push(
+            self.veil
+                .next()
+                .map(|next| next.saturating_duration_since(now)),
+        );
         all.push(self.idle.and_then(|since| after(since, self.unused)));
         all.push(self.last().and_then(|last| after(last, self.limit)));
         let open = self.channels.values().filter(|channel| channel.is_open());
@@ -1515,6 +1526,7 @@ impl<'a> Client<'a> {
             let entry = Ready::new(pipe.as_fd(), room, pipe.waiting() > 0);
             add(entry, Token::Share(*id));
         }
+        let beat = self.veil.next().map(|next| next <= Instant::now());
         for (own, channel) in &self.channels {
             if let State::Dialing(Some(dial)) = &channel.state {
                 let socket = dial.socket.as_fd();
@@ -1528,7 +1540,8 @@ impl<'a> Client<'a> {
             }
             let asks = matches!(channel.state, State::Asking { here: true, .. });
             if let Some(source) = &channel.source {
-                if asks || room && channel.speaks() {
+                let later = beat == Some(false) && self.main == Main::Open(*own);
+                if asks || room && channel.speaks() && !later {
                     let entry = Ready::new(source.file.as_fd(), true, false);
                     add(entry, Token::Source(*own));
                 }
@@ -1572,6 +1585,9 @@ impl<'a> Client<'a> {
                 }
                 Token::Source(own) => self.carry(own)?,
             }
+        }
+        if beat == Some(true) && self.veil.over(Instant::now()) {
+            self.pretend()?;
         }
         Ok(())
     }
@@ -1619,6 +1635,20 @@ impl<'a> Client<'a> {
         Ok(())
     }
 
+    /// Send a message that looks like a key, and whose answer looks like one that is shown: a
+    /// server says no to a request that it does not know (RFC 4254 section 5.4). The packets of
+    /// both have the same length.
+    fn pretend(&mut self) -> Result<()> {
+        let Some(channel) = self.typing().filter(|channel| channel.source.is_some()) else {
+            return Ok(());
+        };
+        let mut message = channel.message(ASK);
+        message.string(VEIL.as_bytes());
+        message.push(1);
+        self.line.say(&message)?;
+        self.asked.push_back(VEIL);
+        Ok(())
+    }
     /// Bring what is typed, or what a socket has, to the far side.
     fn carry(&mut self, own: u32) -> Result<()> {
         loop {
@@ -1674,6 +1704,7 @@ impl<'a> Client<'a> {
                         Step::Do(letter) => self.act(own, letter)?,
                     }
                 }
+                self.veil.typed(Instant::now(), size);
             } else {
                 channel.room -= size as u32;
                 self.piece[0] = DATA;
@@ -1691,6 +1722,7 @@ impl<'a> Client<'a> {
         channel.room = channel.room.saturating_sub(bytes.len() as u32);
         let mut message = channel.message(DATA);
         message.string(bytes);
+        self.veil.spoke = true;
         Ok(self.line.say(&message)?)
     }
 

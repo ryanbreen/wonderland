@@ -203,6 +203,7 @@ def clean(text):
     text = re.sub(r"MD5(:[0-9a-f]{2}){16}", "MD5:X", text)
     text = re.sub(r"Allocated port \d+", "Allocated port N", text)
     text = re.sub(r"pid=\d+", "pid=N", text)
+    text = re.sub(r"Port=\d+", "Port=N", text)
     return text
 
 
@@ -790,6 +791,44 @@ def mishaps(lab):
         client.terminate()
         print(" ", clean(client.communicate()[1].decode()))
 
+
+@scene
+def rhythm(lab):
+    """What someone on the way sees while one key is typed."""
+    ear = socket.create_server(("127.0.0.1", 0))
+    seen = []
+
+    def relay():
+        near = ear.accept()[0]
+        far = socket.create_connection(("127.0.0.1", PORT))
+        while True:
+            for one in select.select([near, far], [], [])[0]:
+                data = one.recv(65536)
+                if not data:
+                    near.close()
+                    far.close()
+                    return
+                seen.append((one is near, len(data)))
+                (far if one is near else near).sendall(data)
+
+    def press(pid, master):
+        time.sleep(0.5)
+        seen.clear()
+        os.write(master, b"a")
+        time.sleep(4)
+        for near, name in ((True, "to"), (False, "from")):
+            sizes = [size for side, size in seen if side == near]
+            many = len(sizes) if len(sizes) < 8 else "many"
+            print(f"  {many} {name} the server, lengths {sorted(set(sizes))}")
+        os.write(master, b"\x04\x04")
+
+    # The first cipher of the usual lists is not the same.
+    use = ("-t", "-c", "aes256-gcm@openssh.com", "-o", "HostKeyAlias=[127.0.0.1]:2222", "-l", "una", "-i", KEYS / "ed25519")
+    for value in ("yes", "interval:80", "no"):
+        there = threading.Thread(target=relay)
+        there.start()
+        lab.type("-o", f"ObscureKeystrokeTiming={value}", *use, "-o", f"Port={ear.getsockname()[1]}", "127.0.0.1", "echo ready; cat", keys=[("ready", press)], quiet=True)
+        there.join()
 
 @scene
 def algorithms(lab):

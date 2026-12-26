@@ -50,7 +50,7 @@ numberofpasswordprompts 3
 serveralivecountmax 3
 serveraliveinterval 120
 requiredrsasize 1024
-obscurekeystroketiming no
+obscurekeystroketiming yes
 ciphers chacha20-poly1305@openssh.com,aes128-gcm@openssh.com,aes256-gcm@openssh.com,aes128-ctr,aes256-ctr
 hostkeyalgorithms ssh-ed25519,rsa-sha2-256
 hostbasedacceptedalgorithms ssh-ed25519

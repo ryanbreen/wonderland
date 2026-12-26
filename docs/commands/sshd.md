@@ -147,6 +147,8 @@ The limits of `/etc/security/limits.conf` do not take effect. A session has thos
 
 What the client sent through a forwarded connection goes on to the program here after the client has closed it. A program that then takes none of it for 10 minutes loses the rest. The original waits without an end.
 
+The ssh of OpenSSH hides the rhythm of your typing with a server that offers a message for it, and this one offers none. Wonderland's ssh hides it with every server.
+
 ## Configuration
 
 [sshd\_config(5)](sshd_config.5.md) describes the file. sshd reads all that OpenSSH's sshd does. It warns about a line that asks for a comfort that it lacks, such as X11Forwarding, and goes on. It does not start with a line that restricts or protects something in a way that it cannot, such as a list of ciphers without one that it offers. The page lists the lines of both kinds.

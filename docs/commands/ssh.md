@@ -263,7 +263,7 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
   Ask for a terminal for a COMMAND too. With `-tt`, also when the standard input is none.
 
 - **`-V`**, **`--version`**\
-  Show the version.
+  Show the version. As in the original, `-V` writes it to standard error.
 
 - **`-v`**\
   Show what ssh does. Up to three of them show more.

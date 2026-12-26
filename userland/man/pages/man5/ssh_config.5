@@ -270,6 +270,11 @@ Send variables with these values, as in NAME=VALUE. The first SetEnv line counts
 .B EscapeChar
 The key that starts an escape: a character, ^ and a letter, or none. It is ~ otherwise.
 .TP
+.B ObscureKeystrokeTiming
+yes, the usual value, hides the rhythm of your typing from whoever sees the packets. In a session with a terminal, keys
+go out at a steady beat, about every 20 milliseconds, with messages of the same length between them and for 1 to 2.5
+seconds after the last one. interval:80 makes that 80 milliseconds, and no sends each key as you type it. See LIMITS.
+.TP
 .B EnableEscapeCommandline
 yes: ~C opens a line for commands.
 .TP
@@ -385,7 +390,7 @@ ssh knows every keyword of OpenSSH 10.0, and reads the values as it does. These 
 another value than no, none, or their usual one, ssh says so and does not connect:
 .IP \(bu 2
 AddKeysToAgent, CanonicalizeHostname, CheckHostIP, GSSAPIKeyExchange, HostbasedAuthentication, KnownHostsCommand, LogVerbose,
-ObscureKeystrokeTiming, PKCS11Provider, ProxyUseFdpass, SecurityKeyProvider, Tunnel, VerifyHostKeyDNS, and VisualHostKey
+PKCS11Provider, ProxyUseFdpass, SecurityKeyProvider, Tunnel, VerifyHostKeyDNS, and VisualHostKey
 .IP \(bu 2
 PubkeyAuthentication host\-bound. A login never names the key of the host, which the agent needs for keys that
 .B ssh\-add \-h
@@ -398,8 +403,10 @@ CanonicalizePermittedCNAMEs, EnableSSHKeysign, ForwardX11Timeout, ForwardX11Trus
 with GSSAPI, HostbasedAcceptedAlgorithms, SyslogFacility, TunnelDevice, and XAuthLocation. GSSAPIAuthentication yes, which
 Debian's /etc/ssh/ssh_config has, leaves the other logins as they are.
 .PP
-ObscureKeystrokeTiming is no here, and yes in the original: ssh sends each key as you type it, and someone who sees the
-packets can learn the rhythm of your typing.
+ObscureKeystrokeTiming sends a request that no server knows in place of a key, and the server says no to it, as RFC 4254
+asks of it. A server that hangs up at such a request needs no here. The length of a message still tells a key with several
+bytes, such as an arrow, from a letter, and with Compression it can tell a key from what stands in its place.
+More than 64 bytes at once, as from a paste, go out without all this.
 .PP
 Match version compares with the name of this ssh, and not with one that starts with OpenSSH.
 .PP

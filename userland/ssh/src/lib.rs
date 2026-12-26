@@ -22,6 +22,7 @@ mod terminal;
 mod tests;
 mod tokens;
 mod trust;
+mod veil;
 
 use bu_ssh::{config::shown, Error, Greeted, Offer};
 use client::Client;
@@ -46,9 +47,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 fn run(argv: impl Iterator<Item = OsString>) -> Result<u8, Exit> {
     match options::read(argv)? {
         Request::Help => Ok(print(HELP.as_bytes())),
-        Request::Version => {
+        Request::Version { usual } => {
             let line = bu_diag::version_line("ssh", env!("CARGO_PKG_VERSION"));
-            Ok(print(line.as_bytes()))
+            if usual {
+                return Ok(print(format!("{line}\n").as_bytes()));
+            }
+            log::plain(&line);
+            Ok(0)
         }
         Request::Names(query) => match show::names(&query) {
             Some(names) => {
