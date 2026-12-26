@@ -762,7 +762,7 @@ would take. Without the first file, Linux trusts no one and curl ends with statu
 the system decides, with its own authorities and those that its owner added, and
 the certificate must pass the checks here as well. The limits in
 .BR wget (1)
-apply, except that signatures with SHA\-224 count, that key encipherment or key
+apply, except that AES-CCM needs one of the lists below, that signatures with SHA\-224 count, that key encipherment or key
 agreement is always enough as the use of a key, and that a certificate whose
 subjectAltName has no DNS name or address can name the host in the last common name
 of its subject. The system on macOS takes no such name, so there it needs
@@ -836,7 +836,7 @@ known one changes nothing, and a list that leaves no suite ends with status 59.
 In the list for TLS 1.2, a word can stand for several suites: ALL, HIGH, and FIPS;
 the exchanges ECDHE, DHE, kRSA, and SRP; the keys ECDSA, aRSA, and aSRP, which is
 SRP without a certificate; the ciphers AES,
-AESGCM, AES128, AES256, and CHACHA20; the hashes SHA, SHA256, and SHA384 of the
+AESGCM, AESCCM, AES128, AES256, and CHACHA20; the hashes SHA, SHA256, and SHA384 of the
 suites without an AEAD; and the versions TLSv1.2, TLSv1, and SSLv3 that first had
 them. A plus joins words that all have to fit. An exclamation mark in front keeps
 the suites out, a minus takes them out for now, and a plus moves them to the end.
@@ -844,6 +844,9 @@ DEFAULT can come first, for what curl offers without the option. @STRENGTH puts
 the longest keys first, and @SECLEVEL=1 allows RSA keys and Diffie-Hellman fields
 from 1024 bits on, which are weak, where 2048 is the least otherwise. @SECLEVEL=0
 does no more than that, and 3 to 5 are not there.
+.IP
+The suites with AES-CCM, such as AES128-CCM and TLS_AES_128_CCM_SHA256, go out only when a list
+has them, as with the original. There are none with a short tag (CCM8), and none with Camellia, ARIA, or PSK.
 .TP
 .B \-\-curves LIST, \-\-sigalgs LIST
 Offer only these groups for the exchange of keys, or only these signature

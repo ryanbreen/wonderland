@@ -28,11 +28,13 @@ pub(super) struct Priority {
 /// The words that this program has a use for, in the order in which it prefers
 /// them, with their kinds. The names of suites are made of those of the first
 /// three kinds, and `names` has those of the last two.
-const WORDS: [(&str, &str, &str); 39] = [
+const WORDS: [(&str, &str, &str); 41] = [
     ("CIPHER", "AES-256-GCM", "AES256-GCM-SHA384"),
     ("CIPHER", "CHACHA20-POLY1305", "CHACHA20-POLY1305"),
+    ("CIPHER", "AES-256-CCM", "AES256-CCM"),
     ("CIPHER", "AES-256-CBC", "AES256"),
     ("CIPHER", "AES-128-GCM", "AES128-GCM-SHA256"),
+    ("CIPHER", "AES-128-CCM", "AES128-CCM"),
     ("CIPHER", "AES-128-CBC", "AES128"),
     ("KX", "ECDHE-ECDSA", "ECDHE-ECDSA-"),
     ("KX", "ECDHE-RSA", "ECDHE-RSA-"),
@@ -89,7 +91,7 @@ const MORE: [(&str, &str); 13] = [
     ("SIGN-ECDSA-SECP521R1-SHA512", "SIGN-ECDSA-SHA512"),
 ];
 /// Words for what this program does not have, so they change nothing.
-const FOREIGN: &str = "AES-128-CCM AES-256-CCM AES-128-CCM-8 AES-256-CCM-8 AES-192-CBC \
+const FOREIGN: &str = "AES-128-CCM-8 AES-256-CCM-8 AES-192-CBC \
     CAMELLIA-128-CBC CAMELLIA-256-CBC CAMELLIA-128-GCM CAMELLIA-256-GCM 3DES-CBC ARCFOUR-128 \
     NULL RSA-PSK RSA-EXPORT DHE-DSS PSK DHE-PSK ECDHE-PSK ANON-ECDH ANON-DH MD5 SHA512 \
     COMP-NULL COMP-DEFLATE COMP-ALL VERS-SSL3.0 VERS-TLS1.0 VERS-TLS1.1 VERS-DTLS1.0 \
@@ -203,7 +205,7 @@ pub(super) fn read(text: &[u8]) -> Result<Priority, Refusal> {
     let new = has("VERS-TLS1.3") && has("AEAD") && !groups.is_empty();
     for cipher in of("CIPHER").iter().filter(|_| new) {
         let name = cipher.replacen("AES", "AES_", 1).replace('-', "_");
-        if name.contains("GCM") || name.contains("POLY") {
+        if cipher.contains('-') {
             suites.extend(known(Version::Tls13, &format!("TLS_{name}")));
         }
     }
@@ -254,18 +256,18 @@ fn priority_strings() {
     let all = read(b"NORMAL").unwrap();
     assert_eq!(
         (all.suites.len(), all.groups.len(), all.schemes.len()),
-        (22, 10, 14)
+        (29, 10, 14)
     );
     assert_eq!(read(b" normal:%COMPAT: +RSA:+MAC-ALL"), Ok(all));
     assert_eq!(
         suites("NORMAL:-VERS-ALL:+VERS-TLS1.3:-aes-256-gcm"),
-        Ok(vec![0x1303, 0x1301])
+        Ok(vec![0x1303, 0x1301, 0x1304])
     );
     assert_eq!(
         suites("NONE:+VERS-TLS1.2:+AES-256-GCM:+ECDHE-RSA:+AEAD:+SIGN-ALL:+GROUP-ALL"),
         Ok(vec![0xc030])
     );
-    // What gnutls-cli lists for these, without the suites that it alone has.
+    // What GNU wget offers for these, without the suites that it cannot use then.
     assert_eq!(
         suites("PFS:-ECDHE-ECDSA:-AEAD"),
         Ok(vec![0xc014, 0xc013, 0x39, 0x33])
@@ -278,11 +280,11 @@ fn priority_strings() {
     assert_eq!(field.groups, vec![0x100, 0x101, 0x102, 0x103, 0x104]);
     assert_eq!(
         field.suites,
-        [0x1302, 0x1303, 0x9d, 0x35, 0x9f, 0xccaa, 0x39]
+        [0x1302, 0x1303, 0x1304, 0x9d, 0xc09d, 0x35, 0xc09c, 0x9f, 0xccaa, 0xc09f, 0x39, 0xc09e]
     );
     let none = read(b"NORMAL:-GROUP-ALL:-DHE-RSA:-AES-256-CBC").unwrap();
     assert_eq!((none.newest, none.groups), (Version::Tls12, vec![0]));
-    assert_eq!(none.suites, [0x9d, 0x9c, 0x2f]);
+    assert_eq!(none.suites, [0x9d, 0xc09d, 0x9c, 0xc09c, 0x2f]);
     let curve = read(b"NORMAL:-VERS-TLS1.3:-CURVE-ALL:+CURVE-SECP384R1").unwrap();
     assert_eq!((curve.newest, curve.groups), (Version::Tls12, vec![24]));
     let forced = read(b"NORMAL:%FORCE_ETM:%COMPAT").unwrap();

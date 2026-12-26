@@ -273,6 +273,7 @@ impl Security {
             identity: identity.as_ref(),
             oldest,
             suites: secret.as_ref().map_or(&[], |own| &own.suites),
+            ccm: true,
             session: way.session.as_ref(),
             watch: way.watch.as_ref(),
             keys: KeyLog::environment(),
