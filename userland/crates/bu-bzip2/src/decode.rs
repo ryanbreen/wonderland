@@ -540,10 +540,11 @@ fn expand(
                 break;
             }
         }
-        // The walk comes back early in a block that repeats itself, or in a damaged one.
-        let (head, whole) = text.split_at_mut(start);
-        for part in head.chunks_mut(whole.len()) {
-            part.copy_from_slice(&whole[..part.len()]);
+        // The walk comes back early in a block that repeats itself, or in a damaged one, whose
+        // length need not be a multiple of the part that repeats.
+        text.copy_within(start.., 0);
+        for i in len - start..len {
+            text[i] = text[i - (len - start)];
         }
         for piece in text.chunks_mut(STEPS) {
             runs.feed(piece)?;
