@@ -1,5 +1,15 @@
 Option -t is no longer valid, please specify it in /dev/null.
-Usage: watchdog [-Fq] [-c FILE] [-X COUNT]
-Feed the device named in the configuration file, at its interval and timeout in seconds.
--F stays in the foreground, -c selects the configuration file, -q leaves the device alone,
-and -X limits feeds.
+Usage: watchdog [OPTION]...
+Check the health of the system, and feed the watchdog device while all is well.
+
+  -c, --config-file FILE  read the settings from FILE, not from /etc/watchdog.conf
+  -F, --foreground        stay in the foreground, and log to stderr too
+  -q, --no-action         check and repair, but never restart, and leave the device alone
+  -v, --verbose           log what each check finds
+  -s, --sync              write out what the file systems hold at each round
+  -b, --softboot          act on the first failure, without a retry
+  -f, --force             take an interval or a load that would be refused, and run beside
+                          another watchdog
+  -X, --loop-exit COUNT   end after COUNT rounds
+      --help              show this text
+      --version           show the version

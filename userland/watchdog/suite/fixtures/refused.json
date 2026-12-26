@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "path": "local.conf",
+      "kind": "file",
+      "mode": "0600",
+      "text": "interval = 5\nwatchdog-timeout = 5\nlog-dir = .\n"
+    }
+  ]
+}

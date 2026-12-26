@@ -1,0 +1,47 @@
+{prog}: NOTE: Using --loop-exit so daemon will exit after 1 time intervals
+{prog}: Integer 'interval' found = 1
+{prog}: Integer 'max-load-1' found = 24
+{prog}: Integer 'max-load-15' found = 30
+{prog}: Integer 'logtick' found = 5
+{prog}: Integer 'verbose' found = 1
+{prog}: Ignoring invalid option at line 8 of config file: bogus=1
+{prog}: Warning: no '=' assignment at line 9 of config file
+{prog}: Warning: number expected for 'retry-timeout'
+{prog}: Warning: string expected for 'file'
+{prog}: Integer 'change' found = 3
+{prog}: Warning: file change interval, but no file (yet) at line 12 of config file
+{prog}: List 'file' added as 'missing#1'
+{prog}: Integer 'change' found = 100
+{prog}: List 'interface' added as 'none0'
+{prog}: List 'temperature-sensor' added as 'missing'
+{prog}: Integer 'max-temperature' found = 80
+{prog}: Variable 'realtime' not matched for 'maybe'
+{prog}: Variable 'softboot-option' found as 'NO' = 0
+{prog}: Variable 'temp-power-off' found as 'no' = 0
+{prog}: Variable 'watchdog-refresh-use-settimeout' found as 'auto' = 2
+{prog}: String 'admin' found as blank (NULL)
+{prog}: String 'admin' found as 'a "b" c'
+{prog}: String 'repair-binary' found as './repair'
+{prog}: Integer 'repair-maximum' found = 0
+{prog}: String 'heartbeat-file' found as blank (NULL)
+{prog}: String 'log-dir' found as '.'
+{prog}: starting daemon (5.16):
+{prog}:  int=1s realtime=no sync=yes load=24,18,30 soft=no
+{prog}:  memory not checked
+{prog}:  ping: no machine to check
+{prog}:  file: missing#1:100
+{prog}:  pidfile: no server process to check
+{prog}:  interface: none0
+{prog}:  temperature: maximum = 80
+{prog}:  temperature: missing
+{prog}:  no test binary files
+{prog}:  repair binary: time-out = 60
+{prog}:  repair binary: program = ./repair
+{prog}:  error retry time-out = 60 seconds
+{prog}:  repair attempts = unlimited
+{prog}:  alive=[none] heartbeat=[none] to=a "b" c no_act=yes force=yes
+{prog}: failed to open missing (No such file or directory)
+{prog}: Disabling temperature check for missing
+{prog}: cannot stat missing#1 (errno = 2 = 'No such file or directory')
+{prog}: loop exit on interval counter reached
+{prog}: stopping daemon (5.16)
