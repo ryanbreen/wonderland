@@ -377,6 +377,49 @@ fn a_sourced_file_is_one_change_also_when_it_asks() {
     std::fs::remove_file(path).unwrap();
 }
 
+#[test]
+fn what_waits_for_an_answer_keeps_its_place() {
+    // From Vim: only the line that has the error ends, in a file of commands and in -c.
+    let path = std::env::temp_dir().join(format!("vi-place-{}", std::process::id()));
+    std::fs::write(&path, "1s/foo/bar/c|2,1d|3s/$/?/\n3s/$/!/\n").unwrap();
+    let mut vi = edit(b"foo\nbar\nbaz", b"");
+    press(&mut vi, format!(":so {}\ry", path.display()).as_bytes());
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(vi.editor.buffer.bytes(), b"bar\nbar\nbaz!\n");
+    let mut vi = edit(b"foo\nbar\nbaz", b"");
+    let commands = ["1s/foo/bar/c|zzz|3s/$/?/", "2,1d", "3s/$/!/"];
+    let commands = commands.map(|line| line.as_bytes().to_vec());
+    vi.start(Vec::new(), commands.to_vec(), true);
+    press(&mut vi, b"y");
+    assert_eq!(vi.editor.buffer.bytes(), b"bar\nbar\nbaz!\n");
+}
+
+#[test]
+fn an_empty_text_has_its_line_until_all_of_a_command_is_done() {
+    // From Vim: the text, and whether it has a change.
+    let path = std::env::temp_dir().join(format!("vi-empty-{}", std::process::id()));
+    let write = format!(":g/^$/w {}\r", path.display());
+    for (keys, text, changed) in [
+        (":%s/$/x/c\ra", "x\n", true),
+        (":%s/$/x\\rx/gc\ra", "x\nx\n", true),
+        (":%s/$/x/c|%s/$/y/c\rna", "y\n", true),
+        (":%s/$/x/c\rn", "", false),
+        (":%s/$/x/c|2,1d\rq", "", false),
+        (&write, "", false),
+    ] {
+        std::fs::write(&path, "").unwrap();
+        let mut vi = edit(b"", b"");
+        press(
+            &mut vi,
+            format!(":e! {}\r{keys}", path.display()).as_bytes(),
+        );
+        assert_eq!(vi.editor.buffer.bytes(), text.as_bytes(), "{keys:?}");
+        assert_eq!(vi.editor.buffer.modified(), changed, "{keys:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"", "{keys:?}");
+        std::fs::remove_file(&path).unwrap();
+    }
+}
+
 fn press(vi: &mut Visual, keys: &[u8]) {
     for &b in keys {
         let key = match b {

@@ -85,9 +85,13 @@ impl Lines {
 
     /// Put lines in the place of others, and return those. As Vec::splice.
     pub fn splice(&mut self, rows: ops::Range<usize>, insert: Vec<Line>) -> Vec<Line> {
+        self.note(rows.start, rows.len(), insert.len());
+        self.exchange(rows, insert)
+    }
+    /// The same, but the text counts as the one that it was.
+    pub fn exchange(&mut self, rows: ops::Range<usize>, insert: Vec<Line>) -> Vec<Line> {
         assert!(rows.start <= rows.end && rows.end <= self.len);
         let (gone, new) = (rows.len(), insert.len());
-        self.note(rows.start, gone, new);
         let (first, at) = self.find(rows.start);
         self.len = self.len - gone + new;
         if let Some(block) = self.blocks.get_mut(first) {
@@ -127,7 +131,8 @@ impl Lines {
         self.put(0..0, insert);
         old
     }
-    fn note(&mut self, at: usize, gone: usize, new: usize) {
+    /// Some rows are others than in the file and in the copy.
+    pub fn note(&mut self, at: usize, gone: usize, new: usize) {
         self.since_file.note(at, gone, new);
         self.since_copy.note(at, gone, new);
     }

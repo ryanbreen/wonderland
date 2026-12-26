@@ -242,8 +242,10 @@ pub struct Editor {
     sources: Vec<(Vec<u8>, usize)>,
     /// The files and the line of the last error that was reported.
     reported: Option<(Vec<u8>, usize)>,
-    /// Whether the commands of the command line run.
-    pub caller: bool,
+    /// While the commands of the command line run, which of them does.
+    pub caller: Option<usize>,
+    /// Whether it was said that an error was one of the command line.
+    pub headed: bool,
     /// What :messages shows.
     pub messages: Vec<Vec<u8>>,
     last_macro: Option<u8>,
@@ -281,7 +283,9 @@ pub struct Editor {
     hushing: bool,
     pub aborted: bool,
     /// What comes after a substitution that asks, and runs when it has its answers.
-    later: VecDeque<commands::Later>,
+    later: VecDeque<commands::Waiting>,
+    /// Whether a command line runs. Another one in it, as those of a file, is a part of it.
+    running: bool,
     /// How many matches a command has substituted, and on how many lines.
     substituted: (usize, usize),
     /// The last shell command, and the names of files in it.
@@ -541,8 +545,15 @@ impl Editor {
     pub fn go_on(&mut self, out: &mut dyn Write) -> Result<()> {
         let mut steps = std::mem::take(&mut self.later);
         self.grouped(|editor| {
-            while let Some(step) = steps.pop_front() {
-                editor.step(step, out)?;
+            while let Some(waiting) = steps.pop_front() {
+                let place = waiting.place();
+                if !editor.resume(waiting, out)? {
+                    // The file goes on with its next line, and the command line with its next
+                    // command.
+                    while steps.front().is_some_and(|next| next.is_of(place)) {
+                        steps.pop_front();
+                    }
+                }
                 if editor.quit || editor.waits() {
                     break;
                 }
@@ -561,7 +572,10 @@ impl Editor {
         let before = self.buffer.len();
         self.note.clear();
         (self.shown, self.quiet) = (false, false);
+        let part = std::mem::replace(&mut self.running, true);
         let result = run(self);
+        self.running = part;
+        self.settle_text();
         self.finish_line();
         let after = self.buffer.len();
         let changed = before.abs_diff(after);
@@ -578,6 +592,14 @@ impl Editor {
         }
         self.warned = matches!(result, Err(MODIFIED));
         result
+    }
+    /// The one empty line of an empty text is there for a whole command line, with the answers
+    /// to its questions and with what waits for them. After that, however it ended, the text
+    /// is empty again and has no change if nothing was done to the line.
+    fn settle_text(&mut self) {
+        if !self.running && !self.waits() && !self.has_more() {
+            self.buffer.end_loan();
+        }
     }
     /// Finish the change, unless more answers to a substitution can add to it. Measured:
     /// what the answers change in one line is a change of its own.

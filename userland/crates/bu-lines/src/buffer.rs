@@ -33,13 +33,6 @@ pub(crate) struct Line {
     pub text: Text,
 }
 
-struct Lent {
-    text: Text,
-    /// Where the edit that put it in is among those of the change.
-    edit: usize,
-    version: u64,
-}
-
 #[derive(Default)]
 pub struct Buffer {
     pub(crate) lines: Lines,
@@ -76,8 +69,10 @@ pub struct Buffer {
     pub(crate) lossy: bool,
     /// The file that `lines.since_file` compares the text with.
     pub(crate) source: Option<Source>,
-    /// The empty line that an empty text has while a command runs.
-    lent: Option<Lent>,
+    /// The identity of the one empty line that an empty text has while a command runs. It is
+    /// among the lines, but it is no part of the text, which stays empty and has no change,
+    /// until something is done to it.
+    lent: Option<u64>,
     pending: Change,
     /// What the command that runs changed, put in, or copied, for the marks [ and ].
     span: Option<[(usize, usize); 2]>,
@@ -96,10 +91,17 @@ impl Buffer {
         self.dot
     }
     pub fn len(&self) -> usize {
-        self.lines.len()
+        match self.lent {
+            Some(_) => 0,
+            None => self.lines.len(),
+        }
     }
     pub fn is_empty(&self) -> bool {
-        self.lines.is_empty()
+        self.len() == 0
+    }
+    /// The number of the last line that a command can name, which an empty text has too.
+    pub(crate) fn rows(&self) -> usize {
+        self.lines.len()
     }
     pub fn revision(&self) -> u64 {
         self.version
@@ -123,7 +125,8 @@ impl Buffer {
         self.lines.get(n.checked_sub(1)?).map(|l| &l.text)
     }
     pub fn line_id(&self, n: usize) -> Option<u64> {
-        self.lines.get(n.checked_sub(1)?).map(|l| l.id)
+        let id = self.lines.get(n.checked_sub(1)?).map(|l| l.id);
+        id.filter(|_| self.lent.is_none())
     }
     pub fn bytes(&self) -> Vec<u8> {
         self.range(1, self.len())
@@ -145,40 +148,39 @@ impl Buffer {
         self.source = Some(source);
         self.lines.since_file.restart();
     }
-    /// Take an empty text for one empty line, as Vim does, while a command runs. Returns
-    /// whether it was empty.
-    pub(crate) fn lend(&mut self) -> bool {
-        if !self.is_empty() {
-            return false;
+    /// Take an empty text for one empty line, as Vim does, while a command runs.
+    pub(crate) fn lend(&mut self) {
+        if self.lines.is_empty() {
+            let line = self.fresh(vec![Text::from(&b""[..])]);
+            self.lent = line.first().map(|line| line.id);
+            self.lines.exchange(0..0, line);
+            self.dot = 1;
         }
-        let version = self.version;
-        let text = Text::from(&b""[..]);
-        self.replace(0, 0, vec![text.clone()]);
-        self.lent = Some(Lent {
-            text,
-            edit: self.pending.edits.len() - 1,
-            version,
-        });
-        true
     }
-    /// Whether the text is still only the line that it was lent.
-    pub(crate) fn is_lent(&self) -> bool {
-        let own = self.lent.as_ref().zip(self.shared_line(1));
-        self.len() == 1 && own.is_some_and(|(lent, line)| Rc::ptr_eq(&lent.text, line))
-    }
-    /// The command is done. If nothing came of it, the text is empty again, and is the one that
-    /// it was.
-    pub(crate) fn end_loan(&mut self) {
-        let same = self.is_lent();
-        let Some(lent) = self.lent.take() else { return };
-        let edit = self.pending.edits.get(lent.edit);
-        let own = edit.is_some_and(|e| (e.at, e.remove, e.insert.len()) == (0, 1, 0));
-        if !own || !same && !self.is_empty() {
+    /// The line is a part of the text from now on, because something is done to it.
+    fn own(&mut self) {
+        if self.lent.take().is_none() {
             return;
         }
-        self.pending.edits.truncate(lent.edit);
-        self.lines.splice(0..self.lines.len(), Vec::new());
-        (self.dot, self.version) = (0, lent.version);
+        if self.pending.edits.is_empty() {
+            self.start_change();
+            self.pending.dot = 0;
+        }
+        self.lines.note(0, 0, 1);
+        self.pending.edits.push(Edit {
+            at: 0,
+            remove: 1,
+            insert: Vec::new(),
+            moves: false,
+        });
+    }
+    /// The command is done. If nothing was done to the line, it goes, with its marks.
+    pub(crate) fn end_loan(&mut self) {
+        if let Some(lent) = self.lent.take() {
+            self.lines.exchange(0..1, Vec::new());
+            self.marks.retain(|_, id| *id != lent);
+            self.dot = 0;
+        }
     }
     /// The form is the one of the file.
     pub(crate) fn keep_form(&mut self) {
@@ -270,7 +272,7 @@ impl Buffer {
     /// Where a line is, which is probably close to a place. This looks farther and farther
     /// from there.
     pub fn position_near(&self, id: u64, near: usize) -> Option<usize> {
-        let len = self.len();
+        let len = self.rows();
         let near = near.saturating_sub(1).min(len);
         let (mut start, mut end) = (near, near);
         let mut reach = 8;
@@ -288,7 +290,7 @@ impl Buffer {
         None
     }
     pub(crate) fn check(&self, lo: usize, hi: usize) -> Result<()> {
-        if lo == 0 || lo > hi || hi > self.len() {
+        if lo == 0 || lo > hi || hi > self.rows() {
             Err(ADDRESS)
         } else {
             Ok(())
@@ -335,6 +337,7 @@ impl Buffer {
         if remove == 0 && insert.is_empty() {
             return;
         }
+        self.own();
         self.start_change();
         self.alter();
         if at + remove == self.len() && (remove == 0 || insert.is_empty()) {
@@ -409,6 +412,7 @@ impl Buffer {
             }
             end += 1;
         }
+        self.own();
         if registers {
             // More than nine would push the first ones out again.
             for (line, _) in &gone[gone.len().saturating_sub(9)..] {
@@ -476,9 +480,10 @@ impl Buffer {
     /// original version for undo, even for a long insertion. Each line that comes in takes
     /// the place of one that goes away, as far as there are any.
     pub fn edit(&mut self, at: usize, remove: usize, lines: Vec<Rc<[u8]>>) -> Result<()> {
-        if at > self.len() || remove > self.len() - at {
+        if at > self.rows() || remove > self.rows() - at {
             return Err(ADDRESS);
         }
+        self.own();
         if remove == 1
             && lines.len() == 1
             && self
@@ -511,7 +516,7 @@ impl Buffer {
         }
     }
     pub fn focus(&mut self, line: usize) {
-        self.dot = line.max(1).min(self.len());
+        self.dot = line.max(1).min(self.rows());
     }
     pub fn mark(&mut self, key: u8, row: usize, col: usize) -> Result<()> {
         self.check(row, row)?;

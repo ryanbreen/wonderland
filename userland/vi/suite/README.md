@@ -24,7 +24,9 @@ vi keeps an automatic copy of a file from its first change on, and adds each cha
 it draws the screen. The copy goes to the disk after `updatecount` keys, and when nothing was
 typed for `updatetime`. It has all of the text, or for a file over 1 MiB the name, the size, and
 the time of the file and what is another in the text, so that a change takes no longer in a long
-file. vi writes a copy of all of the text on `:preserve`, on a signal that ends it, and before it
+file. When the changes take much more room than a new copy, vi writes one under a name that ends in
+`.new`, which `-r` does not read, and gives it the name of the old one once it is whole and on the
+disk. vi writes a copy of all of the text on `:preserve`, on a signal that ends it, and before it
 writes over the file that a copy needs, and removes the copy when it leaves normally.
 [`journal.rs`](../../crates/bu-lines/src/journal.rs) describes the format.
 
@@ -35,7 +37,8 @@ debug build of ex and vi. It covers the startup files and recovery.
 
 `python3 userland/vi/tests/kill.py VI` stops vi with SIGKILL in the middle of an insertion,
 between commands, and at other moments, in a small file and in one of 3 MB, and compares what
-`-r` brings back. recovery.sh runs it, and it runs in a Linux container too. Killed with 1, 199,
+`-r` brings back. Then it stops vi at 200 moments while the copy of a file of 1.5 MB is written
+again. recovery.sh runs it, and it runs in a Linux container too. Killed with 1, 199,
 200, and 201 typed characters after 0, 3, 5, and 10 seconds, Vim 9.1.1230 brings back what was
 typed up to 200 characters before, or all of it after 4 seconds without a key. vi brings back
 all of it each time.

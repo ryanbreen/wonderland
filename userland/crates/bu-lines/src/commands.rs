@@ -5,9 +5,7 @@ use super::{
     columns::Columns,
     command_line,
     maps::WindowCommand,
-    more,
-    more::More,
-    read_line, seen,
+    more, read_line, seen,
     settings::{ListChars, Scope},
     substitute::replacement_field,
     Editor, Input, Result, ADDRESS, EMPTY, MODIFIED, UNKNOWN, WRITE,
@@ -396,14 +394,31 @@ pub(crate) enum Later {
     First(Vec<u8>),
     /// The keys of :normal, whether they are mapped, and the lines where they were not typed.
     Normal(Vec<u8>, bool, (usize, usize)),
-    /// The rest of a file of commands: the text of the file, the line where it goes on, and
-    /// the files that named it, with its own at the end.
-    Script(Vec<u8>, usize, Vec<(Vec<u8>, usize)>),
+    /// The rest of a file of commands: its name, its text, and the line where it goes on.
+    Script(Vec<u8>, Vec<u8>, usize),
 }
 
-impl Later {
+/// That, with the place that it came from: a file of commands says what is wrong there, and
+/// asks nothing.
+pub(crate) struct Waiting {
+    step: Later,
+    /// The files, each named by the one before it, and the line of each.
+    sources: Vec<(Vec<u8>, usize)>,
+    /// Which command of the command line it is from, if from any.
+    caller: Option<usize>,
+}
+
+impl Waiting {
     pub(crate) fn is_global(&self) -> bool {
-        matches!(self, Self::Lines(_, true) | Self::Global(..))
+        matches!(self.step, Later::Lines(_, true) | Later::Global(..))
+    }
+    /// The command of the command line that led to it, and through how many files.
+    pub(crate) fn place(&self) -> (Option<usize>, usize) {
+        (self.caller, self.sources.len())
+    }
+    /// Whether it ends too when a command from there fails.
+    pub(crate) fn is_of(&self, (caller, files): (Option<usize>, usize)) -> bool {
+        self.caller == caller && self.sources.len() >= files
     }
 }
 
@@ -436,19 +451,50 @@ impl Editor {
         if list.is_empty() {
             return;
         }
-        match self.later.back_mut() {
-            Some(Later::Lines(text, global)) if *global == self.in_global => {
+        let here = (self.in_global, self.caller);
+        if let Some(Waiting {
+            step: Later::Lines(text, global),
+            sources,
+            caller,
+        }) = self.later.back_mut()
+        {
+            if (*global, *caller) == here && *sources == self.sources {
                 text.push(b'\n');
                 text.extend_from_slice(list);
-            }
-            _ => {
-                let lines = Later::Lines(list.to_vec(), self.in_global);
-                self.later.push_back(lines);
+                return;
             }
         }
+        self.wait(Later::Lines(list.to_vec(), self.in_global));
     }
-    /// Run some of the commands that a substitution kept waiting.
-    pub(crate) fn step(&mut self, step: Later, out: &mut dyn Write) -> Result<()> {
+    /// Keep something for then, with the place where the editor is.
+    pub(crate) fn wait(&mut self, step: Later) {
+        self.later.push_back(Waiting {
+            step,
+            sources: self.sources.clone(),
+            caller: self.caller,
+        });
+    }
+    /// Run some of what a substitution kept waiting, as if at its place. Returns whether that
+    /// went well. What is wrong in a file of commands or on the command line is said there, and
+    /// only that line ends.
+    pub(crate) fn resume(&mut self, waiting: Waiting, out: &mut dyn Write) -> Result<bool> {
+        let sources = std::mem::replace(&mut self.sources, waiting.sources);
+        let caller = std::mem::replace(&mut self.caller, waiting.caller);
+        let result = match self.step(waiting.step, out) {
+            Err(error) if self.caller.is_some() || !self.sources.is_empty() => {
+                self.checkpoint()?;
+                if self.sources.is_empty() && !std::mem::replace(&mut self.headed, true) {
+                    let head = b"Error detected while processing command line:\n";
+                    out.write_all(head).map_err(|_| WRITE)?;
+                }
+                self.report(error, out).map(|()| false)
+            }
+            result => result.map(|()| true),
+        };
+        (self.sources, self.caller) = (sources, caller);
+        result
+    }
+    fn step(&mut self, step: Later, out: &mut dyn Write) -> Result<()> {
         // Only a screen keeps commands waiting, and there keys are the answers.
         let mut nothing = io::empty();
         let mut input = Input::typed(&mut nothing);
@@ -463,11 +509,8 @@ impl Editor {
             Later::Global(ids, text) => self.over_lines(ids, (b'g', None), &text, &mut input, out),
             Later::First(command) => self.run_first(Some(command), &mut input, out),
             Later::Normal(keys, mapped, rows) => self.type_in_lines(&keys, mapped, rows, out),
-            Later::Script(text, line, mut sources) => {
-                let name = sources.pop().unwrap_or_default().0;
-                let before = std::mem::replace(&mut self.sources, sources);
+            Later::Script(name, text, line) => {
                 let result = self.run_lines(&name, &text, line, &mut Vec::new(), &mut input, out);
-                self.sources = before;
                 self.quiet = true;
                 result
             }
@@ -484,7 +527,7 @@ impl Editor {
             return Ok(());
         };
         if self.waits() {
-            self.later.push_back(Later::First(command));
+            self.wait(Later::First(command));
             return Ok(());
         }
         self.forced = Default::default();
@@ -585,7 +628,7 @@ impl Editor {
         how: u8,
         out: &mut dyn Write,
     ) -> Result<()> {
-        if self.options.ex && (self.buffer.is_empty() || self.buffer.is_lent()) {
+        if self.options.ex && self.buffer.is_empty() {
             return Err(EMPTY);
         }
         self.buffer.check(lo, hi)?;
@@ -855,8 +898,7 @@ impl Editor {
                 }
                 self.run_list(&mut list, input, out)?;
                 if self.waits() {
-                    self.later
-                        .push_back(Later::Global(ids.collect(), s.to_vec()));
+                    self.wait(Later::Global(ids.collect(), s.to_vec()));
                     break;
                 }
                 if self.quit || self.cut {
@@ -903,6 +945,9 @@ impl Editor {
         while let Some(part) = next.take() {
             self.asked_more = self.asked_more.saturating_sub(1);
             self.checkpoint()?;
+            if self.options.ex {
+                self.buffer.lend();
+            }
             let before = (self.buffer.dot, self.buffer.revision(), self.went);
             let typed = std::mem::take(&mut self.typed);
             let said = self.ask && !self.in_global;
@@ -982,16 +1027,15 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
-        let mut lent = false;
         self.detail.clear();
-        let result = self.single_with(line, next, &mut lent, input, out);
-        if lent {
-            self.buffer.end_loan();
-        }
+        let result = self.single_with(line, next, input, out);
         if let Err(ADDRESS | BACKWARDS | more::NO_RANGE | "Argument required") = result {
-            // Measured: a file of commands gets the rest of the line with these errors.
-            let rest = if self.sources.is_empty() { b"" } else { line };
-            self.detail = rest.to_vec();
+            // Measured: these errors name the command, unless it is all that was typed. One of
+            // :g has its own name.
+            let typed = self.sources.is_empty() && self.caller.is_none() && !self.in_global;
+            if self.detail.is_empty() && !typed {
+                self.detail = line.to_vec();
+            }
         }
         result
     }
@@ -999,7 +1043,6 @@ impl Editor {
         &mut self,
         line: &'a [u8],
         next: &mut Option<&'a [u8]>,
-        lent: &mut bool,
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
@@ -1027,7 +1070,7 @@ impl Editor {
         let two = start[..start.len() - s.len()].contains(&b',');
         s = s.trim_ascii_start();
         let dot = self.buffer.dot;
-        let len = self.buffer.len();
+        let len = self.buffer.rows();
         let (mut lo, mut hi) = range.unwrap_or((dot, dot));
         if s.is_empty() || ex && s.starts_with(b"|") {
             if let Some(rest) = s.strip_prefix(b"|") {
@@ -1057,9 +1100,6 @@ impl Editor {
             let end = what.end(self, s);
             *next = end.map(|end| &s[end + 1..]);
             let args = &s[..end.unwrap_or(s.len())];
-            if matches!(what, More::Align(_)) {
-                *lent = self.buffer.lend();
-            }
             if what.only_tells() && self.silent() {
                 return self.more(what, bang, range, args, input, &mut io::sink());
             }
@@ -1096,14 +1136,6 @@ impl Editor {
         }
         if exit_if_clean {
             cmd = if self.buffer.modified() { b'X' } else { b'q' }
-        }
-        if ex && b"dyskgvm<>t&~x".contains(&cmd) {
-            // Measured: these take an empty text for one empty line.
-            *lent = self.buffer.lend();
-        }
-        let len = self.buffer.len();
-        if *lent && range.is_none() {
-            (lo, hi) = (1, 1);
         }
         // These act on the whole buffer or on none of it.
         if !ex && range.is_some() && b"!EHPQefhqu".contains(&cmd) {
@@ -1198,7 +1230,8 @@ impl Editor {
             b'=' => {
                 print = self.print_suffix(s)?;
                 if !self.silent() {
-                    writeln!(out, "{}", range.map_or(len, |r| r.1)).map_err(|_| WRITE)?;
+                    let row = range.map_or(self.buffer.len(), |r| r.1);
+                    writeln!(out, "{row}").map_err(|_| WRITE)?;
                 }
             }
             b'a' | b'i' | b'c' => {
@@ -1218,7 +1251,7 @@ impl Editor {
                 }
                 let (at, remove) = match cmd {
                     // Measured: the empty line of an empty text goes when others come.
-                    _ if ex && len == 0 => (0, 0),
+                    _ if ex && self.buffer.is_empty() => (0, 1),
                     b'c' => {
                         self.buffer.check(lo, hi)?;
                         (lo - 1, hi - lo + 1)
@@ -1286,7 +1319,7 @@ impl Editor {
                     }
                 }
                 let empty = data.is_empty() && below == 0;
-                if below == 0 {
+                if below == 0 && !(empty && self.buffer.is_empty()) {
                     self.buffer.replace(at, remove, data);
                 }
                 if ex && empty {
@@ -1296,7 +1329,7 @@ impl Editor {
             b'd' | b'y' => {
                 print = self.print_suffix(s)?.or(flag);
                 self.buffer.check(lo, hi)?;
-                if cmd == b'd' && self.buffer.is_lent() {
+                if cmd == b'd' && self.buffer.is_empty() {
                     // Measured: there is nothing to delete, and no register gets anything.
                     return Ok(());
                 }
@@ -1329,9 +1362,6 @@ impl Editor {
                     self.buffer.focus(hi);
                 }
                 let data = data.map_err(|error| self.blame(&[reg.unwrap_or(b'"')], error))?;
-                if self.has_own_line() && range.is_none() && !force {
-                    hi = 1;
-                }
                 let last = hi + data.len();
                 if ex && named > 0 {
                     // Measured: undoing it goes to the line that it had.

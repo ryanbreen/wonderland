@@ -680,6 +680,7 @@ impl Editor {
             true => Left::default(),
             false => self.loosen(),
         };
+        self.buffer.end_loan();
         let place = self.here();
         // Nothing is left of a text without a name.
         let vacant = !keep && self.name.is_empty();
@@ -1365,7 +1366,7 @@ impl Editor {
                 // The others wait for the answers.
                 each.range.0 = next.unwrap_or(usize::MAX);
                 each.command = command;
-                self.later.push_back(Later::Each(each));
+                self.wait(Later::Each(each));
                 return Ok(());
             }
         }

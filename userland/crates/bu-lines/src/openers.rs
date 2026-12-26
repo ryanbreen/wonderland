@@ -92,7 +92,7 @@ fn parts(name: &OsStr) -> Option<(u64, u32)> {
     Some((number, process.parse().ok()?))
 }
 
-fn is_alive(process: u32) -> bool {
+pub(crate) fn is_alive(process: u32) -> bool {
     let sent = i32::try_from(process).map(|process| bu_sys::process::kill(process, 0));
     // The process of another user is there, though it takes no signal.
     let denied = |error: &std::io::Error| error.kind() == std::io::ErrorKind::PermissionDenied;

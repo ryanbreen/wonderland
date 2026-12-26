@@ -346,6 +346,7 @@ impl Buffer {
     /// What undo needs to go back to this text after the file is read again, if the text has
     /// not too many lines. Below 0 there is no limit. Vim's reference manual, undoreload.
     pub(crate) fn past(&mut self, most: isize) -> Option<Past> {
+        self.end_loan();
         self.finish();
         usize::try_from(most)
             .map_or(true, |most| self.len() <= most)
@@ -577,6 +578,7 @@ impl Buffer {
     /// Undo one change, or redo it, and add that to what was done. Returns whether there was
     /// one.
     fn walk(&mut self, back: bool, done: &mut Option<Travel>) -> bool {
+        self.end_loan();
         self.settle();
         let Ok(place) = (if back { self.back() } else { self.forward() }) else {
             return false;
@@ -657,6 +659,7 @@ impl Buffer {
         }
     }
     pub fn undo(&mut self) -> Result<(usize, Option<usize>)> {
+        self.end_loan();
         self.settle();
         match self.turns() {
             true => self.forward(),
@@ -679,6 +682,7 @@ impl Buffer {
         Ok(place)
     }
     pub fn redo(&mut self) -> Result<(usize, Option<usize>)> {
+        self.end_loan();
         self.settle();
         // Measured: only another undo takes the undo back then.
         if self.levels == Some(0) {

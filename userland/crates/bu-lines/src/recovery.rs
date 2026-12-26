@@ -3,7 +3,7 @@ use super::{
     files::Disk,
     format::{Form, Format},
     journal::{self, Kept, Source},
-    openers::Marker,
+    openers::{is_alive, Marker},
     seen, Editor, Result, MODIFIED, WRITE,
 };
 use std::{
@@ -29,6 +29,8 @@ const FORM: &[u8] = b"Wonderland ex recovery 3\n";
 const LETTER: &[u8] = b"Wonderland ex recovery 2\n";
 const EARLIER: [&[u8]; 2] = [b"Wonderland ex recovery 1\n", b"Breenix ex recovery 1\n"];
 pub(crate) const PREFIX: &str = ".bu-ex-";
+/// The end of the name that a copy has until it is complete. Nobody reads one with it.
+const UNFINISHED: &str = ".new";
 
 pub(crate) fn same(a: &Metadata, b: &Metadata) -> bool {
     a.dev() == b.dev() && a.ino() == b.ino()
@@ -45,13 +47,33 @@ pub(crate) fn opened(path: &Path) -> io::Result<File> {
     OpenOptions::new().read(true).custom_flags(flags).open(path)
 }
 
+/// Whether a name still leads to the file that is open.
+fn is_at(file: &File, path: &Path) -> bool {
+    let both = file.metadata().ok().zip(fs::symlink_metadata(path).ok());
+    both.is_some_and(|(opened, current)| same(&opened, &current))
+}
+
 /// Remove a file, if its name still leads to the one that is open.
 pub(crate) fn remove_own(file: &File, path: &Path) {
-    if let (Ok(opened), Ok(current)) = (file.metadata(), fs::symlink_metadata(path)) {
-        if same(&opened, &current) {
-            let _ = fs::remove_file(path);
-        }
+    if is_at(file, path) {
+        let _ = fs::remove_file(path);
     }
+}
+
+/// Remove a copy that is not complete, if the editor that wrote it was killed.
+fn clear_unfinished(path: &Path) {
+    let Ok(file) = opened(path) else { return };
+    let ours = |meta: Metadata| meta.is_file() && meta.uid() == bu_sys::user_ids().0;
+    let left = process_of(path).is_some_and(|process| !is_alive(process));
+    if left && file.metadata().is_ok_and(ours) {
+        remove_own(&file, path);
+    }
+}
+
+/// The process that wrote a copy, which is in its name.
+fn process_of(path: &Path) -> Option<u32> {
+    let file = path.file_name()?.to_str()?;
+    file.strip_prefix(PREFIX)?.split('-').next()?.parse().ok()
 }
 
 fn checked_file(path: &Path, before: &Metadata, private: bool) -> io::Result<File> {
@@ -208,11 +230,9 @@ fn read_record(path: &Path) -> io::Result<Record> {
     if !complete || name.pop() != Some(0) {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let file = path.file_name().and_then(OsStr::to_str);
-    let process = file.and_then(|file| file.strip_prefix(PREFIX)?.split('-').next());
     Ok(Record {
         path: path.to_path_buf(),
-        process: process.and_then(|process| process.parse().ok()),
+        process: process_of(path),
         reader,
         time,
         name,
@@ -335,8 +355,10 @@ impl Editor {
     }
 
     /// Start a new copy, which has all of the text, or without `whole` names the file that has
-    /// most of it if the text is a long one. With `sync` it is on the disk then.
-    fn snapshot(&mut self, whole: bool, sync: bool) -> Result<Snapshot> {
+    /// most of it if the text is a long one. With `sync` it is on the disk then. It takes the
+    /// place of an old copy once it is complete, so that a program that is killed at any moment
+    /// leaves one of the two.
+    fn snapshot(&mut self, whole: bool, sync: bool, old: Option<&Snapshot>) -> Result<Snapshot> {
         let long =
             |source: &&Source| matches!(source.disk, Disk::File([.., size], _) if size > SMALL);
         let source = self.buffer.source.as_ref().filter(long);
@@ -350,44 +372,55 @@ impl Editor {
             _ => journal::whole(&self.buffer),
         };
         let folders = self.recovery_folders(&self.name);
-        let copy = folders
-            .iter()
-            .find_map(|dir| self.snapshot_in(dir, &text, source.clone()).ok());
-        let mut copy = copy.ok_or(SAVE)?;
-        if sync {
-            copy.sync()?;
-        }
+        let copy = folders.iter().find_map(|dir| {
+            self.snapshot_in(dir, (&text, source.clone()), sync, old)
+                .ok()
+        });
+        let copy = copy.ok_or(SAVE)?;
         self.buffer.lines.since_copy.restart();
         Ok(copy)
     }
 
-    fn snapshot_in(&self, dir: &Path, text: &[u8], source: Option<Source>) -> Result<Snapshot> {
+    fn snapshot_in(
+        &self,
+        dir: &Path,
+        (text, source): (&[u8], Option<Source>),
+        sync: bool,
+        old: Option<&Snapshot>,
+    ) -> Result<Snapshot> {
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| SAVE)?
             .as_nanos();
         let id = std::process::id();
-        let path = dir.join(format!("{PREFIX}{id}-{time}"));
+        let old = old.filter(|old| old.path.parent() == Some(dir) && is_at(&old.file, &old.path));
+        let path = match old {
+            Some(old) => old.path.clone(),
+            None => dir.join(format!("{PREFIX}{id}-{time}")),
+        };
+        let unfinished = dir.join(format!("{PREFIX}{id}-{time}{UNFINISHED}"));
         let name = match (&self.name[..], self.number) {
             (b"", 0 | 1) => key(format!("unnamed-{id}").as_bytes())?,
             // Each text without a name has its own.
             (b"", number) => key(format!("unnamed-{id}-{number}").as_bytes())?,
             (name, _) => key(name)?,
         };
-        // O_EXCL with owner read/write permissions protects a pre-existing
-        // file, including a dangling link or the document itself.
-        if path.as_os_str().as_bytes() == name {
+        // Only our own old copy gives way, and no other file, a dangling link, or the document
+        // itself. O_EXCL with owner read/write permissions does the same for the new one.
+        if path.as_os_str().as_bytes() == name
+            || old.is_none() && fs::symlink_metadata(&path).is_ok()
+        {
             return Err(SAVE);
         }
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(&path)
+            .open(&unfinished)
             .map_err(|_| SAVE)?;
         let mut copy = Snapshot {
             file,
-            path,
+            path: unfinished,
             name,
             source,
             form: self.buffer.form,
@@ -400,18 +433,31 @@ impl Editor {
         copy.add(&head).map_err(|_| SAVE)?;
         copy.add(text).map_err(|_| SAVE)?;
         copy.first = copy.size;
+        if sync {
+            copy.sync()?;
+        }
+        fs::rename(&copy.path, &path).map_err(|_| SAVE)?;
+        copy.path = path;
+        if sync {
+            // Not every file system keeps the name with the file. The copy is good without it.
+            let _ = File::open(dir).and_then(|dir| dir.sync_all());
+        }
         Ok(copy)
     }
 
     pub fn preserve(&mut self) -> Result<()> {
         // Even if the final write fails on hangup, retain the last good copy.
-        let mut copy = self.snapshot(true, true).inspect_err(|_| {
-            if let Some(old) = &mut self.recovery.automatic {
-                old.retain = true;
+        let mut old = self.recovery.automatic.take();
+        match self.snapshot(true, true, old.as_ref()) {
+            Ok(mut copy) => copy.retain = true,
+            Err(error) => {
+                if let Some(old) = &mut old {
+                    old.retain = true;
+                }
+                self.recovery.automatic = old;
+                return Err(error);
             }
-        })?;
-        copy.retain = true;
-        self.recovery.automatic = None;
+        }
         // POSIX ex Asynchronous Events defines preserve as a complete write.
         self.buffer.saved();
         Ok(())
@@ -457,7 +503,7 @@ impl Editor {
         let syncs = self.syncs();
         if !added || copy.as_ref().is_some_and(Snapshot::is_long) {
             // The old copy goes away, so the new one has to be on the disk first.
-            match self.snapshot(false, syncs && copy.is_some()) {
+            match self.snapshot(false, syncs && copy.is_some(), copy.as_ref()) {
                 Ok(new) => copy = Some(new),
                 Err(_) if added => {}
                 Err(error) => {
@@ -577,9 +623,9 @@ impl Editor {
         let copy = self.recovery.automatic.as_ref();
         let source = copy.and_then(|copy| copy.source.as_ref());
         if source.is_some_and(|source| source.disk.is_at(path)) {
-            if let Ok(copy) = self.snapshot(true, self.syncs()) {
-                self.recovery.automatic = Some(copy);
-            }
+            let old = self.recovery.automatic.take();
+            let new = self.snapshot(true, self.syncs(), old.as_ref()).ok();
+            self.recovery.automatic = new.or(old);
         }
     }
 
@@ -588,11 +634,15 @@ impl Editor {
         let folders = self.recovery_folders(name).into_iter();
         let entries = folders.filter_map(|dir| fs::read_dir(dir).ok()).flatten();
         entries.flatten().filter_map(|entry| {
-            if entry.file_name().as_bytes().starts_with(PREFIX.as_bytes()) {
-                read_record(&entry.path()).ok()
-            } else {
-                None
+            let (path, file) = (entry.path(), entry.file_name());
+            if !file.as_bytes().starts_with(PREFIX.as_bytes()) {
+                return None;
             }
+            if file.as_bytes().ends_with(UNFINISHED.as_bytes()) {
+                clear_unfinished(&path);
+                return None;
+            }
+            read_record(&path).ok()
         })
     }
 

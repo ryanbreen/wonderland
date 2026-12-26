@@ -472,7 +472,7 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         if let Some((lo, hi)) = range.filter(|_| self.options.ex) {
-            let (lo, hi) = match self.has_own_line() {
+            let (lo, hi) = match self.buffer.is_empty() {
                 true => (1, 1),
                 false => (lo, hi),
             };
@@ -637,14 +637,6 @@ impl Editor {
         form.ends = self.forced.ends.unwrap_or(form.ends);
         form.encoding = self.forced.encoding.unwrap_or(form.encoding);
         form
-    }
-    /// Give an empty text the one empty line that it has in ex. Returns whether it did.
-    pub(crate) fn has_own_line(&mut self) -> bool {
-        let empty = self.options.ex && self.buffer.is_empty();
-        if empty {
-            self.buffer.replace(0, 0, buffer::split(b"\n").collect());
-        }
-        empty
     }
     pub(crate) fn load(&mut self, name: &[u8], data: &[u8], form: Form) {
         self.toggle = false;
@@ -925,9 +917,8 @@ impl Editor {
                 }
                 let count = lines.len();
                 // Measured: ex takes a file into an empty text without the empty line.
-                let below = count > 0 && (pipe || self.ask) && self.has_own_line();
-                let at = usize::from(below && range.is_none()).max(at);
-                let at = at.min(self.buffer.len());
+                let instead = self.options.ex && self.buffer.is_empty() && !pipe && !self.ask;
+                let at = if instead { 0 } else { at };
                 if self.ask {
                     // Measured: undoing it goes to the line above it, or for a file to where
                     // the cursor was, if that is there.
@@ -935,7 +926,8 @@ impl Editor {
                     let place = if pipe { (at, 0) } else { (row, col) };
                     self.buffer.place(place.0, place.1);
                 }
-                self.buffer.replace(at, 0, lines);
+                let gone = usize::from(instead && count > 0);
+                self.buffer.replace(at, gone, lines);
                 self.warn_read_only();
                 self.count(reading.size, out)?;
                 if self.ask && self.buffer.len() > at {

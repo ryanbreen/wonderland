@@ -1586,11 +1586,12 @@ impl Visual {
         self.editor.leave_jump(1, 0);
         let mut said = vec![note];
         said.retain(|line| !line.is_empty());
-        let (mut headed, mut printed) = (false, false);
-        (self.starting, self.editor.caller) = (true, true);
-        let mut commands = commands.into_iter();
+        let mut printed = false;
+        (self.starting, self.editor.headed) = (true, false);
+        let mut commands = commands.into_iter().enumerate();
         let mut alone = self.pos.row == 1;
-        while let Some(line) = commands.next() {
+        while let Some((number, line)) = commands.next() {
+            self.editor.caller = Some(number);
             let from = self.pos;
             let whole = std::mem::take(&mut alone) && line.starts_with(b"/");
             if whole {
@@ -1602,7 +1603,7 @@ impl Visual {
             if let Err(error) = self.ex(&line, &mut text) {
                 self.pos = from;
                 if error != bu_lines::REFUSED {
-                    if !std::mem::replace(&mut headed, true) {
+                    if !std::mem::replace(&mut self.editor.headed, true) {
                         text.extend(b"Error detected while processing command line:\n");
                     }
                     text.extend(self.editor.explain(error));
@@ -1634,7 +1635,8 @@ impl Visual {
             }
             if self.editor.waits() {
                 // The screen asks, and the other commands come after the answers.
-                for line in commands.by_ref() {
+                for (number, line) in commands.by_ref() {
+                    self.editor.caller = Some(number);
                     self.editor.defer(&line);
                 }
             }
@@ -1642,7 +1644,7 @@ impl Visual {
                 break;
             }
         }
-        (self.starting, self.editor.caller) = (false, false);
+        (self.starting, self.editor.caller) = (false, None);
         let said = said.join(&b'\n');
         if said.contains(&b'\n') {
             self.unseen = said;

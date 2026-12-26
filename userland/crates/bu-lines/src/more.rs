@@ -1290,22 +1290,34 @@ impl Editor {
         if let Some((lo, hi)) = range.filter(|_| !self.buffer.is_empty()) {
             self.buffer.check(lo, hi)?;
         }
-        let mut typist = self.typist.take().ok_or("Recursive use of :normal")?;
+        if self.typist.is_none() {
+            return Err("Recursive use of :normal");
+        }
         if let Some((row, col)) = self.went.take() {
             // The command before this one has moved the cursor.
             self.buffer.focus(row);
             self.cursor = col.unwrap_or_else(|| self.first_text());
         }
         if let Some(rows) = range {
-            self.typist = Some(typist);
             return self.type_in_lines(keys, !plain, rows, out);
         }
         let held = self.buffer.hold(true);
-        typist.type_keys(self, keys, self.in_global, !plain, out);
+        self.type_keys(keys, self.in_global, !plain, out);
         self.buffer.hold(held);
-        self.typist = Some(typist);
         self.typed = true;
         self.checkpoint()
+    }
+    /// Type keys as a person would. These are commands of their own, and what they do to an
+    /// empty text is for the screen editor to say, as it is for the keys of a person.
+    fn type_keys(&mut self, keys: &[u8], whole: bool, mapped: bool, out: &mut dyn Write) {
+        let Some(mut typist) = self.typist.take() else {
+            return;
+        };
+        self.buffer.end_loan();
+        let running = std::mem::replace(&mut self.running, false);
+        typist.type_keys(self, keys, whole, mapped, out);
+        self.running = running;
+        self.typist = Some(typist);
     }
     /// Type keys at the start of each of some lines. Measured: Vim counts them, wherever the
     /// keys leave the lines that they had at first.
@@ -1316,22 +1328,20 @@ impl Editor {
         (from, to): (usize, usize),
         out: &mut dyn Write,
     ) -> Result<()> {
-        let mut typist = self.typist.take().ok_or("Recursive use of :normal")?;
         let held = self.buffer.hold(true);
         for row in from..=to {
             self.buffer.focus(row.min(self.buffer.len()));
-            typist.type_keys(self, keys, true, mapped, out);
+            self.type_keys(keys, true, mapped, out);
             if self.quit || self.aborted || crate::interrupted() {
                 break;
             }
             if self.waits() {
                 let rest = super::commands::Later::Normal(keys.to_vec(), mapped, (row + 1, to));
-                self.later.push_back(rest);
+                self.wait(rest);
                 break;
             }
         }
         self.buffer.hold(held);
-        self.typist = Some(typist);
         self.typed = true;
         // The keys said what there is to say about each line.
         self.quiet = !self.in_global;

@@ -223,12 +223,12 @@ impl Editor {
 
     pub(crate) fn address(&mut self, s: &mut &[u8]) -> Result<Option<usize>> {
         *s = s.trim_ascii_start();
-        let len = self.last_row();
+        let len = self.buffer.rows();
         let mut n = match s.first() {
             Some(b'0'..=b'9') => number(s)?.ok_or(ADDRESS)?,
             Some(b'.') => {
                 take(s)?;
-                self.row_here()
+                self.buffer.dot
             }
             Some(b'$') => {
                 take(s)?;
@@ -264,7 +264,7 @@ impl Editor {
                 };
                 self.search_lines(&pattern, self.buffer.dot, kind != b'?')?
             }
-            Some(b'+' | b'-' | b'^') => self.row_here(),
+            Some(b'+' | b'-' | b'^') => self.buffer.dot,
             _ => return Ok(None),
         };
         loop {
@@ -324,7 +324,7 @@ impl Editor {
         if self.ask && sourced && command.starts_with(b"|") {
             return Err(ADDRESS);
         }
-        let alone = self.ask && !self.caller && !sourced;
+        let alone = self.ask && self.caller.is_none() && !sourced;
         let asker = self.asker.clone().filter(|_| alone);
         let asker = asker.ok_or(BACKWARDS)?;
         if command.is_empty() || command.starts_with(b"|") {
@@ -358,7 +358,9 @@ impl Editor {
     /// Whether the lines that a command line names are there.
     pub fn check_lines(&mut self, line: &[u8]) -> Result<()> {
         let dot = self.buffer.dot;
+        self.buffer.lend();
         let lines = self.addresses(&mut &line[..]);
+        self.buffer.end_loan();
         self.buffer.dot = dot;
         lines.map(|_| ())
     }
@@ -366,15 +368,7 @@ impl Editor {
     /// The next line after a line, or the one before it, that a pattern matches.
     fn search_lines(&mut self, pattern: &[u8], from: usize, forward: bool) -> Result<usize> {
         let re = self.matcher(pattern)?;
-        if self.options.ex && self.buffer.lend() {
-            let found = re.matches(&self.buffer, 1);
-            self.buffer.end_loan();
-            return match found? {
-                true => Ok(1),
-                false => Err(NO_MATCH),
-            };
-        }
-        let len = self.buffer.len();
+        let len = self.buffer.rows();
         let mut row = from;
         let visits = if !self.options.ex || self.flag("wrapscan") {
             len
@@ -410,20 +404,8 @@ impl Editor {
         })
     }
 
-    /// The number of the last line. Measured: in ex an empty text has one, which is empty.
-    pub(crate) fn last_row(&self) -> usize {
-        self.buffer.len().max(usize::from(self.options.ex))
-    }
-    /// The number of the current line, which is that line in an empty text.
-    fn row_here(&self) -> usize {
-        match self.buffer.is_empty() {
-            true => self.last_row(),
-            false => self.buffer.dot,
-        }
-    }
-
     pub(crate) fn addresses(&mut self, s: &mut &[u8]) -> Result<Option<(usize, usize)>> {
-        let len = self.last_row();
+        let len = self.buffer.rows();
         let ex = self.options.ex;
         if let Some(rest) = s.strip_prefix(b"%").filter(|_| ex) {
             *s = rest;
@@ -435,18 +417,18 @@ impl Editor {
         while matches!(s.first(), Some(b',' | b';')) || !ex && s.first() == Some(&b'%') {
             let semi = take(s)? == b';';
             let start = last.unwrap_or(if semi || self.options.ex {
-                self.row_here()
+                self.buffer.dot
             } else {
                 1
             });
             if semi {
-                self.buffer.dot = start.min(self.buffer.len())
+                self.buffer.dot = start.min(len)
             }
             first = Some(start);
             // In ed only a bare separator extends to the end. In ex
             // either omitted address denotes dot (updated by ';').
             let default_end = if self.options.ex {
-                self.row_here()
+                self.buffer.dot
             } else {
                 last.unwrap_or(len)
             };
