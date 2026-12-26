@@ -396,7 +396,7 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`choom`](choom.md): Show or change a process's out-of-memory adjustment
 - [`chrt`](chrt.md): Run a command with a scheduling policy, or show or change that of a process
 - [`col`](col.md): Reorder lines after reverse cursor motion
-- [`colcrt`](colcrt.md): Display text with half-line motion
+- [`colcrt`](colcrt.md): Show underlines and half-line motion on a terminal
 - [`colrm`](colrm.md): Remove a range of text columns
 - [`column`](column.md): Arrange lines in columns, or line up their fields as a table
 - [`coresched`](coresched.md): Show or change the core scheduling cookie of tasks

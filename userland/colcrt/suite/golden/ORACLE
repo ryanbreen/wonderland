@@ -1,12 +1,14 @@
 underline	sha256:58439738b083a9f1498dd33f86902b71a9d737fa7552274c93315170e0e5209c colcrt	bsdextrautils 2.41.5-0+deb13u1
 suppress	sha256:58439738b083a9f1498dd33f86902b71a9d737fa7552274c93315170e0e5209c colcrt	bsdextrautils 2.41.5-0+deb13u1
 half	sha256:58439738b083a9f1498dd33f86902b71a9d737fa7552274c93315170e0e5209c colcrt	bsdextrautils 2.41.5-0+deb13u1
-motion	sha256:58439738b083a9f1498dd33f86902b71a9d737fa7552274c93315170e0e5209c colcrt	bsdextrautils 2.41.5-0+deb13u1
+motion	none colcrt manual: Breenix only; no reference golden: the pinned colcrt (sha256:58439738b083a9f1498dd33f86902b71a9d737fa7552274c93315170e0e5209c) drops the rest of a line after ESC 9 and prints 'base' alone; this golden puts the text half a line down on the row beneath, as the manual page says	none
 over	sha256:58439738b083a9f1498dd33f86902b71a9d737fa7552274c93315170e0e5209c colcrt	bsdextrautils 2.41.5-0+deb13u1
+raw	none colcrt manual: Breenix only; no reference golden: the pinned colcrt (sha256:858f19de7ba66cbfe72ef9e3bec20416ec394a537e4e6c96276529de747850ec) reports 'fgetwc() failed: Invalid or incomplete multibyte or wide character' and exits 1; this golden carries the byte through unchanged (byte transparency)	none
 missing	sha256:858f19de7ba66cbfe72ef9e3bec20416ec394a537e4e6c96276529de747850ec colcrt	bsdextrautils 2.41.5-0+deb13u1
 missing-bytes	sha256:858f19de7ba66cbfe72ef9e3bec20416ec394a537e4e6c96276529de747850ec colcrt	bsdextrautils 2.41.5-0+deb13u1
 invalid-option	sha256:858f19de7ba66cbfe72ef9e3bec20416ec394a537e4e6c96276529de747850ec colcrt	bsdextrautils 2.41.5-0+deb13u1
 bad-option	sha256:858f19de7ba66cbfe72ef9e3bec20416ec394a537e4e6c96276529de747850ec colcrt	bsdextrautils 2.41.5-0+deb13u1
-raw	none colcrt manual: Breenix only; no reference golden: the pinned colcrt (sha256:858f19de7ba66cbfe72ef9e3bec20416ec394a537e4e6c96276529de747850ec) reports 'fgetwc() failed: Invalid or incomplete multibyte or wide character' and exits 1; this golden carries the byte through unchanged (byte transparency)	none
 grouped	sha256:858f19de7ba66cbfe72ef9e3bec20416ec394a537e4e6c96276529de747850ec colcrt	bsdextrautils 2.41.5-0+deb13u1
 grouped-help	none colcrt manual: Breenix only; no reference golden: the pinned colcrt (sha256:858f19de7ba66cbfe72ef9e3bec20416ec394a537e4e6c96276529de747850ec) reads 'colcrt -2h' as -2 and -h, prints its own usage text on stdout and exits 0; this golden has this colcrt's help text, which is written fresh (GNU plan rule 1)	none
+layout	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 colcrt	bsdextrautils 2.41.5-0+deb13u1
+layout-plain	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 colcrt	bsdextrautils 2.41.5-0+deb13u1

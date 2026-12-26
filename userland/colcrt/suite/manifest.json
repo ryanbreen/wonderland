@@ -27,7 +27,7 @@
       "argv": [
         "--half-lines"
       ],
-      "source": "gnu"
+      "source": "manual"
     },
     {
       "id": "over",
@@ -44,6 +44,8 @@
     {"id": "invalid-option", "argv": ["-x"], "source": "gnu"},
     {"id": "bad-option", "argv": ["--bogus"], "source": "gnu"},
     {"id": "grouped", "argv": ["-22"], "source": "gnu"},
-    {"id": "grouped-help", "argv": ["-2h"], "source": "manual"}
+    {"id": "grouped-help", "argv": ["-2h"], "source": "manual"},
+    {"id": "layout", "argv": [], "source": "gnu"},
+    {"id": "layout-plain", "argv": ["-"], "source": "gnu"}
   ]
 }

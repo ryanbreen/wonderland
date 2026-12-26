@@ -1,5 +1,5 @@
-//! Place glyphs on half-line rows. The compact layout keeps an initial
-//! baseline for a leading underline and drops unused rows between glyphs.
+//! Place glyphs on half-line rows. Odd rows hold the lines of text, and the
+//! even ones between them hold underlines and half-line motions.
 #![forbid(unsafe_code)]
 use bu_bytes::ByteSlice;
 use std::{
@@ -8,34 +8,83 @@ use std::{
     process::ExitCode,
 };
 
-type Row = Vec<Vec<u8>>;
-fn emit(
-    rows: impl Iterator<Item = Row>,
+/// Text beyond this column is left out.
+const COLUMNS: usize = 132;
+
+#[derive(Clone, Default)]
+struct Row {
+    cells: Vec<Vec<u8>>,
+    /// The line of this row had a character, even a blank. An underline counts for
+    /// the row it is put on.
+    seen: bool,
+}
+
+struct Page {
+    rows: Vec<Row>,
+    /// The number of the first row still held.
     base: usize,
     all: bool,
-    out: &mut dyn Write,
-) -> io::Result<()> {
-    for (index, mut line) in rows.enumerate() {
-        while line.last().is_some_and(|c| c == b" ") {
-            line.pop();
-        }
-        if line.is_empty() && !all && base + index != 1 {
-            continue;
-        }
-        for glyph in line {
-            out.write_all(&glyph)?
-        }
-        writeln!(out)?;
-    }
-    Ok(())
+    hide: bool,
 }
+
+impl Page {
+    fn row(&mut self, y: usize) -> &mut Row {
+        if self.rows.len() <= y {
+            self.rows.resize_with(y + 1, Row::default);
+        }
+        &mut self.rows[y]
+    }
+
+    fn put(&mut self, y: usize, x: usize, glyph: &[u8]) {
+        let cells = &mut self.row(y).cells;
+        if cells.len() <= x {
+            cells.resize(x + 1, b" ".to_vec());
+        }
+        match (cells[x].as_slice(), glyph) {
+            (b"|", b"-") | (b"-", b"|") => cells[x] = b"+".to_vec(),
+            (b" ", _) => cells[x] = glyph.to_vec(),
+            _ => (),
+        }
+    }
+
+    /// Write the first rows. The one numbered `open` gets no newline.
+    fn emit(&mut self, count: usize, open: Option<usize>, out: &mut dyn Write) -> io::Result<()> {
+        for (index, mut row) in self.rows.drain(..count).enumerate() {
+            while row.cells.last().is_some_and(|c| c == b" ") {
+                row.cells.pop();
+            }
+            let blank = if (self.base + index) % 2 == 0 {
+                self.all && row.seen
+            } else {
+                self.all || self.hide || row.seen || self.base + index == 1
+            };
+            if row.cells.is_empty() && !blank {
+                continue;
+            }
+            for glyph in row.cells {
+                out.write_all(&glyph)?
+            }
+            if open != Some(index) {
+                writeln!(out)?;
+            }
+        }
+        self.base += count;
+        Ok(())
+    }
+}
+
 fn filter(mut reader: impl Read, all: bool, hide: bool, out: &mut dyn Write) -> io::Result<()> {
-    let mut rows: Vec<Row> = vec![vec![], vec![]];
-    let (mut y, mut x, mut base) = (1usize, 0usize, 0usize);
+    let mut page = Page {
+        rows: vec![],
+        base: 0,
+        all,
+        hide,
+    };
+    page.row(0).seen = true;
+    let (mut y, mut x) = (1usize, 0usize);
     let mut input = [0u8; 8192];
     let mut kept = 0;
-    let mut last = None;
-    let mut escape = false;
+    let (mut ended, mut escape, mut motion) = (true, false, false);
     loop {
         let n = reader.read(&mut input[kept..])?;
         let len = kept + n;
@@ -46,16 +95,14 @@ fn filter(mut reader: impl Read, all: bool, hide: bool, out: &mut dyn Write) -> 
                 break;
             }
             let width = input[i..len].units().next().unwrap().width();
-            let mut glyph = &input[i..i + width];
+            let glyph = &input[i..i + width];
             i += width;
-            last = Some(glyph[0]);
             // Keep the most recent page available for reverse line feeds.
             if y >= 256 {
-                rows.resize_with(rows.len().max(128), Vec::new);
-                emit(rows.drain(..128), base, all, out)?;
-                base += 128;
+                page.emit(128, None, out)?;
                 y -= 128;
             }
+            ended = glyph == b"\n";
             if std::mem::take(&mut escape) {
                 match glyph {
                     b"7" => y = y.saturating_sub(2),
@@ -63,56 +110,41 @@ fn filter(mut reader: impl Read, all: bool, hide: bool, out: &mut dyn Write) -> 
                     b"9" => y += 1,
                     _ => (),
                 }
+                motion = true;
                 continue;
             }
             match glyph {
                 b"\n" => {
+                    page.row(y);
                     y += 2;
                     x = 0;
                     continue;
                 }
-                b"\r" => {
-                    x = 0;
-                    continue;
-                }
+                // A tab at a stop stays there.
                 b"\t" => {
-                    x = (x / 8 + 1) * 8;
+                    x = x.next_multiple_of(8);
                     continue;
                 }
-                b"\x08" => continue,
                 b"\x1b" => {
                     escape = true;
                     continue;
                 }
+                // No other control character moves or prints.
+                [..=0x1f | 0x7f] | [0xc2, 0x80..=0x9f] => continue,
                 _ => (),
             }
-            if x >= 132 {
+            if x >= COLUMNS {
                 continue;
             }
-            let mut row = y;
-            if glyph == b"_" {
-                if hide {
-                    x += 1;
-                    continue;
-                }
-                glyph = b"-";
-                row += 1;
+            if y % 2 == 1 {
+                page.row(y + 1).seen = true;
+                page.row(y).seen |= glyph != b"_";
             }
-            if rows.len() <= row {
-                rows.resize(row + 1, vec![]);
+            match glyph {
+                b"_" if hide => (),
+                b"_" => page.put(y + 1, x, b"-"),
+                _ => page.put(y, x, glyph),
             }
-            let line = &mut rows[row];
-            if line.len() <= x {
-                line.resize(x + 1, b" ".to_vec())
-            }
-            line[x] = match (line[x].as_slice(), glyph) {
-                (b"|", b"-") | (b"-", b"|") => b"+".to_vec(),
-                (b" ", v) => v.to_vec(),
-                _ => {
-                    x += 1;
-                    continue;
-                }
-            };
             x += 1;
         }
         if n == 0 {
@@ -121,25 +153,16 @@ fn filter(mut reader: impl Read, all: bool, hide: bool, out: &mut dyn Write) -> 
         input.copy_within(i..len, 0);
         kept = len - i;
     }
-    // The last half-line is reserved for underlining at end of input.
-    let end = if last.is_none() {
-        1
-    } else if last == Some(10) {
-        y
-    } else {
-        y + 1
-    };
-    if end > 1
-        && end <= rows.len()
-        && end % 2 == 1
-        && rows[end - 1]
-            .iter()
-            .any(|c| c != b" " && c != b"-" && c != b"+")
-    {
-        rows[end - 1].clear();
+    // A last line without a newline is on the page too, and gets none.
+    let end = if ended { y } else { y + 2 };
+    while page.rows.len() > end && page.rows.last().is_some_and(|r| r.cells.is_empty()) {
+        page.rows.pop();
     }
-    rows.resize(end, vec![]);
-    emit(rows.into_iter(), base, all, out)
+    if page.rows.len() < end {
+        page.row(end - 1);
+    }
+    let open = (!ended && !motion).then_some(y);
+    page.emit(page.rows.len(), open, out)
 }
 fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
     bu_sys::quiet_sigpipe();

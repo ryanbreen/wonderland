@@ -1,10 +1,65 @@
 .TH COLCRT 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-colcrt \- display text with half-line motion
+colcrt \- show underlines and half\-line motion on a terminal
 .SH SYNOPSIS
-.B colcrt [\-2] [\-] [file ...]
+.B colcrt
+.RB [ \-2 ]
+.RB [ \- ]
+.RI [ file " ...]"
 .SH DESCRIPTION
-Read files in order or read standard input.
-Put underline marks on a separate row beneath the text.
-Use a lone dash or \-\-no\-underlining to suppress the marks.
-Use \-2 or \-\-half\-lines to print the intervening rows even when empty.
+Read the files in order, or standard input, and write the text so that a
+terminal without half\-line motion can show it. Each underline becomes a dash
+on a row of its own beneath the text. Text that ESC 9 moves half a line down,
+or ESC 8 half a line up, is put on the row between two lines, and ESC 7 goes
+up a whole line.
+.PP
+A row between two lines is printed only when something is on it, and blank
+lines after the first line are left out unless an option keeps them.
+.SH OPTIONS
+.TP
+.BR \- ", " \-\-no\-underlining
+Leave the underlines out, and keep every blank line.
+.TP
+.BR \-2 ", " \-\-half\-lines
+Print the row between two lines even when it is empty, and keep every blank
+line.
+.TP
+.BR \-h ", " \-\-help
+Show a short help text.
+.TP
+.BR \-V ", " \-\-version
+Show the version.
+.SH EXAMPLES
+Put the blank of a form on a row of dashes:
+.PP
+.nf
+  $ printf 'Name: ____\en' | colcrt
+  Name:
+        \-\-\-\-
+.fi
+.PP
+Show a page without its underlines:
+.PP
+.nf
+  colcrt \- page.txt
+.fi
+.SH LIMITS
+A line holds 132 columns, and what is beyond them is left out. A character
+takes one column, however wide the terminal draws it.
+.PP
+A tab at a tab stop stays where it is, so a tab at the start of a line does not
+indent it. Carriage returns and backspaces do not move back, and no other
+control character is printed, so a letter that was struck twice to make it bold
+shows twice. The original does the same.
+.PP
+Where the original drops the rest of a line, colcrt keeps it: after ESC 9 and
+after any other escape sequence, on the line after one of more than 132
+columns, and in input that is not valid text, where the original stops with an
+error. An escape character is left out together with the character after it.
+The original takes ESC 7 for one column back, and ESC 8 for nothing.
+.PP
+At most 128 lines up are kept for ESC 7 and ESC 8.
+.SH SEE ALSO
+.BR col (1),
+.BR colrm (1),
+.BR ul (1)
