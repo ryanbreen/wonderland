@@ -4,7 +4,7 @@
 
 Make hard links or symbolic links.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [18 test cases](../../userland/ln/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 18 of its [19 test cases](../../userland/ln/suite).
 
 ## Examples
 
@@ -31,13 +31,13 @@ A hard link gives the same file another name. With a directory destination each 
   Hard link the referent or the symbolic link itself. Directory hard links are refused unless `-d` or `-F` requests an attempt.
 
 - **`-f`**, **`-i`**, **`-n`**\
-  Replace an entry, ask first or treat a destination link to a directory as a link to replace. [rm(1)](rm.md) says which answers are a yes.
+  Replace an entry, ask first or treat a destination link to a directory as a link to replace. [rm(1)](rm.md) says which answers are a yes. The last of `-f` and `-i` counts.
 
 - **`-t DIR`**, **`-T`**\
   Use DIR as the destination directory or treat DEST as the exact output name.
 
 - **`-b`**, **`--backup[=CONTROL]`**, **`-S TEXT`**\
-  Save replaced entries. Choose simple or numbered backups. Set the simple suffix with `-S`.
+  Save replaced entries. Choose simple or numbered backups. A `-b` or `--backup` without CONTROL keeps the kind that an earlier one chose. Set the simple suffix with `-S`.
 
 - **`-v`**, **`--verbose`**\
   Report each completed operation.

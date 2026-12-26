@@ -20,11 +20,13 @@ that is to change places itself.
 Prompt before overwriting, leave existing files alone or force
 replacement.
 .BR rm (1)
-says which answers are a yes.
+says which answers are a yes. The last of the three counts.
 .TP
 .B \-u, \-\-update[=WHEN]
-Replace only older files by default. Choose all, none or none-fail to
-replace unconditionally, skip or fail on a skip.
+Replace only older files by default. Choose all, none, or none-fail to
+replace unconditionally, skip, or fail on a skip. The last --update or -u counts, wherever
+it stands. With none or none-fail, neither -f nor -i makes mv replace a file, and with -n no
+--update does.
 .TP
 .B \-\-strip\-trailing\-slashes
 Trim slashes from the ends of source names.
@@ -34,7 +36,8 @@ Use DIR as the destination directory or treat DEST as the exact output
 name.
 .TP
 .B \-b, \-\-backup[=CONTROL], \-S TEXT
-Save replaced entries. Choose simple or numbered backups. Set the simple
+Save replaced entries. Choose simple or numbered backups. A -b or --backup without
+CONTROL keeps the kind that an earlier one chose. Set the simple
 suffix with -S. The backup also makes room for a directory where a file was,
 and for a file where a directory was. A backup that would replace or move a link
 through which SOURCE was named is refused; the original then loses the link.
@@ -43,8 +46,8 @@ through which SOURCE was named is refused; the original then loses the link.
 Report each completed operation.
 .TP
 .B \-\-debug
-Report each operation as -v does, and add how the contents were copied. A
-move across filesystems copies with plain reads and writes, so that line always says no.
+Report each operation as -v does, say which files were skipped, and add how the contents
+were copied. A move across filesystems copies with plain reads and writes, so that line always says no.
 A directory that moves is one operation, without that line.
 .SH LIMITS
 UFS, the usual file system of FreeBSD, cannot give two files each other's names in one step. There
@@ -64,12 +67,19 @@ mask allows. Where the group cannot go along, the new group and others get only 
 permissions that both had, and the original gives the new group all that the first one
 had. A backup that would replace a file that the same command just moved is
 refused; the original replaces it.
-Combining --backup with --no-clobber fails. Wonderland sets no
+Combining --backup with --exchange, --no-clobber, or an --update of none or none-fail fails, and
+moves nothing. The original moves a file first where DEST does not exist, and then fails.
+Wonderland sets no
 security labels. -Z has no effect and --context=LABEL gives a warning.
-.SH EXAMPLE
+.SH EXAMPLES
 Rename a file, ask before replacing another, and say what was done.
 .EX
 mv -iv draft report
+.EE
+.PP
+Move the files that are not in the archive yet, and fail if one was there.
+.EX
+mv --update=none-fail *.log /srv/archive/
 .EE
 .SH SEE ALSO
 cp(1), ln(1)

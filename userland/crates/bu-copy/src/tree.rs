@@ -10,40 +10,6 @@ pub(super) fn parent(path: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 
-// Resolve aliases before creating anything, including a move's staging area.
-// A copy into itself is possible, because it leaves out what it creates.
-pub(super) fn check_destination(
-    src: &Path,
-    m: &Metadata,
-    dst: &Path,
-    moving: bool,
-) -> io::Result<()> {
-    let old = lookup(dst).map_err(cannot("stat", dst))?;
-    if old.as_ref().map(id) == Some(id(m)) {
-        return Err(same_file(src, dst));
-    }
-    if !moving || old.is_some_and(|old| !old.is_dir()) {
-        return Ok(());
-    }
-    let (from, to) = (bu_quote::diagnostic(src), bu_quote::diagnostic(dst));
-    let last = src.as_os_str().as_encoded_bytes().rsplit(|&b| b == b'/');
-    if matches!(last.clone().next(), Some(b"." | b"..")) {
-        let text = format!("cannot move {from} to {to}: Device or resource busy");
-        return Err(said(io::ErrorKind::ResourceBusy, text));
-    }
-    // A missing parent is an error of the move itself.
-    let Ok(above) = fs::canonicalize(parent(dst)) else {
-        return Ok(());
-    };
-    for path in above.ancestors() {
-        if id(&fs::metadata(path)?) == id(m) {
-            let text = format!("cannot move {from} to a subdirectory of itself, {to}");
-            return Err(said(io::ErrorKind::InvalidInput, text));
-        }
-    }
-    Ok(())
-}
-
 // bu-walk reports events through a callback. After failure, prevent it from
 // descending further (especially into an output reached through -L).
 #[derive(Default)]
@@ -114,6 +80,41 @@ pub(super) fn most_open() -> usize {
 }
 
 impl Engine {
+    // Resolve aliases before creating anything, including a move's staging area.
+    // A copy into itself is possible, because it leaves out what it creates.
+    pub(super) fn check_destination(
+        &self,
+        src: &Path,
+        m: &Metadata,
+        dst: &Path,
+        moving: bool,
+    ) -> io::Result<()> {
+        let old = lookup(dst).map_err(cannot("stat", &self.name(dst)))?;
+        if old.as_ref().map(id) == Some(id(m)) {
+            return Err(same_file(src, &self.name(dst)));
+        }
+        if !moving || old.is_some_and(|old| !old.is_dir()) {
+            return Ok(());
+        }
+        let (from, to) = (bu_quote::diagnostic(src), self.shown(dst));
+        let last = src.as_os_str().as_encoded_bytes().rsplit(|&b| b == b'/');
+        if matches!(last.clone().next(), Some(b"." | b"..")) {
+            let text = format!("cannot move {from} to {to}: Device or resource busy");
+            return Err(said(io::ErrorKind::ResourceBusy, text));
+        }
+        // A missing parent is an error of the move itself.
+        let Ok(above) = fs::canonicalize(parent(dst)) else {
+            return Ok(());
+        };
+        for path in above.ancestors() {
+            if id(&fs::metadata(path)?) == id(m) {
+                let text = format!("cannot move {from} to a subdirectory of itself, {to}");
+                return Err(said(io::ErrorKind::InvalidInput, text));
+            }
+        }
+        Ok(())
+    }
+
     /// Turn to the directory of `frame`, where `out` goes next.
     fn resume(&mut self, frame: &mut Frame, out: &Path) -> io::Result<()> {
         if frame.lost {
@@ -359,7 +360,7 @@ impl Engine {
                 Err(e)
                     if e.kind() == io::ErrorKind::CrossesDevices && !self.options.rename_only => {}
                 Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {
-                    return Err(cannot("overwrite", dst)(e))
+                    return Err(cannot("overwrite", &self.name(dst))(e))
                 }
                 Err(e) => return Err(self.cannot_create(src, dst, m, e)),
             }
@@ -376,7 +377,7 @@ impl Engine {
             report: self.options.report.filter(|_| m.is_dir()),
             ..Options::recursive()
         });
-        copier.stage = Some((payload.clone(), dst.to_owned()));
+        copier.stage = Some((payload.clone(), self.name(dst)));
         copier.links = links;
         let copied = if m.is_dir() {
             copier.tree(src, &payload, None)

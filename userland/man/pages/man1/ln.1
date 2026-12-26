@@ -20,15 +20,15 @@ are refused unless -d or -F requests an attempt.
 Replace an entry, ask first or treat a destination link to a directory as
 a link to replace.
 .BR rm (1)
-says which answers are a yes.
+says which answers are a yes. The last of -f and -i counts.
 .TP
 .B \-t DIR, \-T
 Use DIR as the destination directory or treat DEST as the exact output
 name.
 .TP
 .B \-b, \-\-backup[=CONTROL], \-S TEXT
-Save replaced entries. Choose simple or numbered backups. Set the simple
-suffix with -S.
+Save replaced entries. Choose simple or numbered backups. A -b or --backup without
+CONTROL keeps the kind that an earlier one chose. Set the simple suffix with -S.
 .TP
 .B \-v, \-\-verbose
 Report each completed operation.

@@ -43,7 +43,7 @@ Install a file with mode 755 unless another mode is given. In directory mode eve
   Use DIR as the destination directory or treat DEST as the exact output name.
 
 - **`-b`**, **`--backup[=CONTROL]`**, **`-S TEXT`**\
-  Save replaced entries. Choose simple or numbered backups. Set the simple suffix with `-S`.
+  Save replaced entries. Choose simple or numbered backups. A `-b` or `--backup` without CONTROL keeps the kind that an earlier one chose. Set the simple suffix with `-S`.
 
 - **`-v`**, **`--verbose`**\
   Report each completed operation.

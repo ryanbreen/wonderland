@@ -4,7 +4,7 @@
 
 Copy files or directory trees.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 85 of its [86 test cases](../../userland/cp/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 85 of its [90 test cases](../../userland/cp/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -64,10 +64,10 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   With `-r`, when a directory goes where a symbolic link to a directory is, follow that link and copy into the directory. Without it, cp does not replace the link and fails. The version of the original that Debian 13 has does this only with `--copy-contents`, and fails otherwise. A link that the same command made is not followed.
 
 - **`-i`**, **`-n`**, **`-f`**\
-  Prompt before overwriting, leave existing files alone or force replacement. [rm(1)](rm.md) says which answers are a yes.
+  Prompt before overwriting, leave existing files alone or force replacement. [rm(1)](rm.md) says which answers are a yes. The last of `-i` and `-n` counts, and `-f` changes neither.
 
 - **`-u`**, **`--update[=WHEN]`**\
-  Replace only older files by default. Choose all, none or none-fail to replace unconditionally, skip or fail on a skip.
+  Replace only older files by default. Choose all, none, or none-fail to replace unconditionally, skip, or fail on a skip. The last `--update` or `-u` counts, wherever it stands. With none or none-fail, `-i` does not ask, and with `-n` no `--update` makes cp replace a file.
 
 - **`--strip-trailing-slashes`**\
   Trim slashes from the ends of source names.
@@ -76,13 +76,13 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   Use DIR as the destination directory or treat DEST as the exact output name.
 
 - **`-b`**, **`--backup[=CONTROL]`**, **`-S TEXT`**\
-  Save replaced entries. CONTROL is none or off, simple or never, existing or nil, or numbered or t, and may be shortened. Set the simple suffix with `-S`. With `-f` too, cp of a file to its own name makes its backup. If the backup's name is a symbolic link then, cp writes to the file it leads to. This needs exactly that file and that name: a file found under its own name in the DIR that it is copied to is an error, and the backup made before it stays. With `-r` the backup of a file also makes room for a directory. With `-i` too, cp asks before that, and the original does not.
+  Save replaced entries. CONTROL is none or off, simple or never, existing or nil, or numbered or t, and may be shortened. The last CONTROL counts, and a `-b` or `--backup` without one keeps it. Without any, the variable `VERSION_CONTROL` has it, or else it is existing. Set the simple suffix with `-S`. With `-f` too, cp of a file to its own name makes its backup. If the backup's name is a symbolic link then, cp writes to the file it leads to. This needs exactly that file and that name: a file found under its own name in the DIR that it is copied to is an error, and the backup made before it stays. With `-r` the backup of a file also makes room for a directory. With `-i` too, cp asks before that, and the original does not.
 
 - **`-v`**, **`--verbose`**\
   Report each completed operation.
 
 - **`--debug`**\
-  Report each operation as `-v` does, and add how the contents were copied. This cp copies with plain reads and writes, so that line always says no.
+  Report each operation as `-v` does, say which files were skipped, and add how the contents were copied. This cp copies with plain reads and writes, so that line always says no.
 
 ## Limits
 
@@ -104,7 +104,7 @@ Inside a directory that it made or entered, cp works on that directory itself an
 
 A backup that would replace a file that the same command just made, or an earlier backup of its own, is refused; the original replaces it. So is a backup that would replace or move a link through which SOURCE was named.
 
-With several directories, a file of a later one is written through a link to a file that an earlier one brought, as in the original. `--remove-destination` puts the file in the link's place. Combining `--backup` with `--no-clobber` fails.
+With several directories, a file of a later one is written through a link to a file that an earlier one brought, as in the original. `--remove-destination` puts the file in the link's place. Combining `--backup` with `--no-clobber`, or with an `--update` of none or none-fail, fails.
 
 Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
 

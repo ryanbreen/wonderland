@@ -64,10 +64,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut nofollow = false;
     let mut target = None;
     let mut verbose = false;
-    let mut overwrite = "";
-    let mut backup = false;
-    let mut method = None;
-    let mut suffix = None;
+    let mut replace = false;
+    let mut replacing = Replacing::default();
     let mut directory = false;
     for o in parsed.options {
         match o.name {
@@ -81,18 +79,19 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 }
                 target = o.value.map(Path::new)
             }
-            "force" | "interactive" => overwrite = o.name,
+            "force" => {
+                replace = true;
+                replacing.force()
+            }
+            "interactive" => {
+                replace = true;
+                replacing.interactive()
+            }
             "verbose" => verbose = true,
             "physical" => logical = false,
             "logical" => logical = true,
-            "backup" | "short-backup" => {
-                backup = true;
-                method = o.value
-            }
-            "suffix" => {
-                backup = true;
-                suffix = o.value
-            }
+            "backup" | "short-backup" => replacing.backup(o.value),
+            "suffix" => replacing.suffix(o.value),
             "directory" | "" => directory = true,
             _ => {}
         }
@@ -136,7 +135,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         if !(literal || nofollow && last.is_symlink()) && last.is_dir() {
             target = Some(last)
         } else if files.len() > 1 && literal {
-            return diag.usage(format!("extra operand {}", q(files.get(2).map_or(last, Path::new))), 1);
+            return diag.usage(
+                format!("extra operand {}", q(files.get(2).map_or(last, Path::new))),
+                1,
+            );
         } else if files.len() > 1 {
             let reason = match fs::metadata(last) {
                 Ok(_) => "Not a directory".into(),
@@ -147,13 +149,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             dest = Some(last)
         }
     }
-    let backups = if backup {
-        match Backup::from_env(method, suffix) {
-            Ok(v) => v,
-            Err(e) => return diag.usage(e, 1),
-        }
-    } else {
-        Backup::None
+    let backups = match replacing.backups() {
+        Ok(v) => v,
+        Err(e) => return diag.usage(e, 1),
     };
     let mut reports = bu_diag::Reports::default();
     let mut status = ExitCode::SUCCESS;
@@ -187,7 +185,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             match create(&dst) {
                 Err(e)
                     if e.kind() == io::ErrorKind::AlreadyExists
-                        && (!overwrite.is_empty() || !matches!(backups, Backup::None)) => {}
+                        && (replace || !matches!(backups, Backup::None)) => {}
                 other => return other.map(|_| true),
             }
             let old = dst.symlink_metadata()?;
@@ -206,7 +204,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 same = true;
                 return Ok(false);
             }
-            if overwrite == "interactive" {
+            if replacing.overwrite() == Overwrite::Interactive {
                 bu_sys::eprint!("ln: replace {}? ", q(&dst));
                 let mut line = Vec::new();
                 io::stdin().lock().read_until(b'\n', &mut line)?;
@@ -292,7 +290,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     reports.finish(&diag, status)
 }
-use bu_copy::Backup;
+use bu_copy::{Backup, Overwrite, Replacing};
 use std::{fs, io, os::unix::fs::MetadataExt, path::Path};
 fn q(p: &Path) -> String {
     bu_quote::diagnostic(p)

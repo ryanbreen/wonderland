@@ -110,6 +110,8 @@
     {"id": "backup-of-a-directory", "argv": ["-Tb", "a", "dir"], "source": "gnu", "fixture": "conflicts", "tree": ["dir", "dir~"]},
     {"id": "exchange", "argv": ["-v", "--exchange", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["src", "old"], "source": "gnu"},
     {"id": "exchange-backup", "argv": ["-b", "--exchange", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "source": "gnu"},
-    {"id": "exchange-with-a-directory", "argv": ["-v", "--exchange", "-T", "old", "src/"], "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["src", "old"], "source": "gnu"}
+    {"id": "exchange-with-a-directory", "argv": ["-v", "--exchange", "-T", "old", "src/"], "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["src", "old"], "source": "gnu"},
+    {"id": "none-before-force", "argv": ["--update=none", "-f", "src/f", "old"], "fixture": "tree", "env": {"LC_ALL": "C"}, "tree": ["src", "old"], "source": "gnu"},
+    {"id": "through-a-moved-link", "argv": ["-v", "alias", "out", "alias"], "fixture": "slashes", "env": {"LC_ALL": "C"}, "tree": ["src"], "source": "gnu"}
   ]
 }
