@@ -187,6 +187,8 @@ pub(super) struct Host {
     /// The version and the mode of the last packet, as in its first byte.
     pub kind: u8,
     pub port: u16,
+    /// The address here to which its last packet came.
+    pub local: IpAddr,
     pub order: u64,
 }
 
@@ -222,7 +224,14 @@ pub(super) enum Rate {
 impl Recent {
     /// Note a packet. A score is a rate in packets a second: each packet adds
     /// a part of the burst, and the score fades with the burst's length.
-    pub fn note(&mut self, from: (IpAddr, u16), kind: u8, flags: u16, now: f64) -> Rate {
+    pub fn note(
+        &mut self,
+        from: (IpAddr, u16),
+        local: IpAddr,
+        kind: u8,
+        flags: u16,
+        now: f64,
+    ) -> Rate {
         let address = plain(from.0);
         let stamp = Stamp::now();
         self.next += 1;
@@ -250,6 +259,7 @@ impl Recent {
             flags: 0,
             kind,
             port: from.1,
+            local,
             order: 0,
         });
         let fade = (-(now - host.seen).max(0.0) / self.limit.burst).exp();
@@ -261,6 +271,7 @@ impl Recent {
         host.flags = flags & (LIMITED | KOD);
         host.kind = kind;
         host.port = from.1;
+        host.local = local;
         host.order = self.next;
         if flags & LIMITED == 0 || host.score <= self.limit.average {
             host.flags = 0;
@@ -301,6 +312,8 @@ impl Recent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const HERE: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
     fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
@@ -362,7 +375,7 @@ mod tests {
         let from = (ip("192.0.2.1"), 5000);
         let mut answers = [0; 3];
         for i in 0..60 {
-            let rate = recent.note(from, 0x23, LIMITED | KOD, f64::from(i) * 0.05);
+            let rate = recent.note(from, HERE, 0x23, LIMITED | KOD, f64::from(i) * 0.05);
             answers[rate as usize] += 1;
         }
         // Debian's ntpd sent ten kisses to such a flood, and answered the
@@ -373,7 +386,7 @@ mod tests {
         let from = (ip("192.0.2.2"), 5000);
         for i in 0..300 {
             let now = 100.0 + 1.05 * f64::from(i);
-            assert_eq!(recent.note(from, 0x23, LIMITED, now), Rate::Within);
+            assert_eq!(recent.note(from, HERE, 0x23, LIMITED, now), Rate::Within);
         }
         assert_eq!(recent.hosts[&from.0].count, 300);
     }
@@ -382,7 +395,7 @@ mod tests {
     fn the_list_of_hosts_ends() {
         let mut recent = Recent { room: Room { most: 3, least: 2, oldest: 100.0, youngest: 10.0 }, ..Recent::default() };
         let mut note = |last: u8, now: f64| {
-            recent.note((IpAddr::from([192, 0, 2, last]), 1), 0x23, 0, now);
+            recent.note((IpAddr::from([192, 0, 2, last]), 1), HERE, 0x23, 0, now);
             let mut hosts: Vec<_> = recent.order.values().map(|ip| ip.to_string()[8..].to_owned()).collect();
             assert_eq!(hosts.len(), recent.hosts.len());
             hosts.sort();

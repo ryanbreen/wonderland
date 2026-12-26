@@ -327,7 +327,7 @@ pub(super) fn line(text: &[u8]) -> Result<Vec<Command>, Fault> {
     match kind {
         "server" | "pool" | "peer" => out = vec![Command::Source(source(&mut line, kind)?)],
         "unpeer" => {
-            let host = line.need()?;
+            let (_, host) = host(&mut line)?;
             if host == b"clock" {
                 return Err(lacking("a reference clock"));
             }
@@ -557,7 +557,7 @@ pub(super) fn interfaces(word: &[u8]) -> Option<Interfaces> {
 }
 
 /// An address in numbers, where an IPv6 one can be in brackets.
-fn address(word: &[u8]) -> Option<IpAddr> {
+pub(super) fn address(word: &[u8]) -> Option<IpAddr> {
     let inner = word.strip_prefix(b"[").and_then(|w| w.strip_suffix(b"]"));
     bu_inet::parse_ip(inner.unwrap_or(word))
 }
@@ -590,7 +590,7 @@ fn parameter(kind: &str, word: &str, line: &mut Line<'_>) -> Result<Option<(Numb
         ("tinker", "stepback") => (StepBack, positive(line)?),
         ("tinker", "stepfwd") => (StepForward, positive(line)?),
         ("tinker", "stepout") => (Stepout, positive(line)?),
-        ("tinker", "huffpuff" | "dispersion") => {
+        ("tinker", "huffpuff" | "dispersion" | "tick") => {
             return Err(lacking(&format!("tinker {word}")));
         }
         ("limit", "average") => (LimitAverage, positive(line)?),
@@ -710,13 +710,19 @@ pub(super) fn family(v4: Option<bool>) -> bu_inet::Family {
     }
 }
 
-fn source(line: &mut Line<'_>, kind: &str) -> Result<Source, Fault> {
+/// The host of a server or unpeer line, and the kind of address before it.
+fn host<'a>(line: &mut Line<'a>) -> Result<(Option<bool>, &'a [u8]), Fault> {
     let mut v4 = None;
     let mut host = line.need()?;
     while matches!(host, b"-4" | b"--ipv4" | b"-6" | b"--ipv6") {
         v4 = Some(host.ends_with(b"4"));
         host = line.need()?;
     }
+    Ok((v4, host))
+}
+
+fn source(line: &mut Line<'_>, kind: &str) -> Result<Source, Fault> {
+    let (v4, host) = host(line)?;
     if host == b"clock" {
         return Err(lacking("a reference clock"));
     }
@@ -748,7 +754,10 @@ fn source(line: &mut Line<'_>, kind: &str) -> Result<Source, Fault> {
             "nts" | "ca" | "aead" | "noval" => {
                 return Err(lacking("Network Time Security (NTS)"));
             }
-            "mode" => return Err(lacking("mode, of reference clocks,")),
+            "mode" | "path" | "ppspath" | "baud" | "flag1" | "flag2" | "flag3" | "flag4"
+            | "time1" | "time2" | "stratum" | "refid" | "holdover" | "subtype" => {
+                return Err(lacking(&format!("{word}, of reference clocks,")));
+            }
             _ => return Err(line.wrong()),
         }
     }

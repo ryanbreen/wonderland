@@ -473,9 +473,20 @@ impl<C: Clock> Daemon<C> {
                 "minlstint" => real.map(|v| wanted.oldest = v).is_some(),
                 "resall" => plain.map(|v| wanted.all = v as u16).is_some(),
                 "resany" => plain.map(|v| wanted.any = v as u16).is_some(),
-                // Every host reaches this daemon at each of its addresses,
-                // and the list does not tell them apart.
-                "laddr" => return Some(Err(Wrong::Variable)),
+                // RFC 9327: a port may follow, and has no effect.
+                "laddr" => {
+                    let ip = value.parse::<SocketAddr>().map(|a| a.ip()).ok();
+                    let ip = ip.or_else(|| config::address(value.as_bytes()));
+                    // ntpq asks again and again after a wrong value.
+                    if ip.is_none() {
+                        return Some(Err(Wrong::Variable));
+                    }
+                    // As in the original, an address that is not one of this
+                    // host leaves nobody out.
+                    let own = |ip: &IpAddr| self.net.ports.iter().any(|p| p.address.ip() == *ip);
+                    wanted.local = ip.filter(own);
+                    true
+                }
                 "recent" => plain.is_some(),
                 _ => {
                     let (index, address) = match (index("addr."), index("last.")) {
@@ -642,11 +653,14 @@ struct Filter {
     newest: Option<f64>,
     all: u16,
     any: u16,
+    /// The address here that they asked.
+    local: Option<IpAddr>,
 }
 impl Filter {
     fn takes(&self, host: &access::Host, now: Stamp) -> bool {
         let silent = now.since(host.last);
-        host.count >= self.count
+        self.local.is_none_or(|ip| ip == host.local)
+            && host.count >= self.count
             && host.dropped >= self.dropped
             && host.score >= self.score
             && silent >= self.oldest

@@ -82,7 +82,15 @@ fn faults_of_a_line() {
             other => panic!("{text}: {other:?}"),
         }
     }
-    for text in ["refclock shm", "server 127.127.1.0", "server x nts", "tinker huffpuff 7200"] {
+    for text in [
+        "refclock shm",
+        "server 127.127.1.0",
+        "server x nts",
+        "server x flag1 1 iburst",
+        "server x path /dev/x",
+        "tinker huffpuff 7200",
+        "tinker step 0 tick 0.001 panic 0",
+    ] {
         assert!(matches!(line(text.as_bytes()), Err(Fault::Lacking(_))), "{text}");
     }
     // A host that a broken line would leave open stops the start.
@@ -329,7 +337,8 @@ fn ntpq_reads_the_state() {
 fn the_list_of_hosts_needs_a_nonce() {
     let mut daemon = daemon("");
     for host in 1..=40u8 {
-        daemon.recent.note(([192, 0, 2, host].into(), 123), 0x23, 0, 0.0);
+        let local = [127, 0, 0, if host == 7 { 1 } else { 2 }].into();
+        daemon.recent.note(([192, 0, 2, host].into(), 123), local, 0x23, 0, 0.0);
     }
     assert_eq!(ask(&mut daemon, 10, 0, "limit=9"), None);
     let forged = "nonce=eed9a7f7d8e0f883178fc8a4";
@@ -345,6 +354,15 @@ fn the_list_of_hosts_needs_a_nonce() {
     let rest = ask(&mut daemon, 10, 0, &more).unwrap().1;
     assert!(rest.contains("addr.0=192.0.2.26:123") && rest.contains("last.newest"), "{rest}");
     assert_eq!(rest.matches("ct.").count(), 15);
+    // Those that came to one address of this host. Another host's is no choice.
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let here = "127.0.0.1:123".parse().unwrap();
+    daemon.net.add("lo".into(), here, socket, (false, true), false, 0.0, &mut daemon.log);
+    for (address, count) in [("127.0.0.1", 1), ("127.0.0.1:9", 1), ("[::1]", 40)] {
+        let some = ask(&mut daemon, 10, 0, &format!("{nonce}, laddr={address}")).unwrap().1;
+        assert_eq!(some.matches("ct.").count(), count, "{some}");
+    }
+    assert_eq!(ask(&mut daemon, 10, 0, &format!("{nonce}, laddr=x")).unwrap().0, 0x0500);
 }
 
 #[test]

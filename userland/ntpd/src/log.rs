@@ -5,6 +5,7 @@ use bu_time::{Timestamp, Zone};
 use std::{
     fs::{File, OpenOptions},
     io::{self, Write},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -17,7 +18,19 @@ pub(super) struct Log {
     pub mask: u16,
     /// How much -d and -D ask for.
     pub debug: u32,
+    /// With -u: see `open`.
+    pub guarded: bool,
     zone: Option<Zone>,
+}
+
+/// Open a file to write to. The account of -u can own the folder and put a
+/// symbolic link in the file's place, and the superuser opens the file before
+/// it becomes that account. So a `guarded` file is never reached by a link.
+pub(super) fn open(path: &Path, options: &mut OpenOptions, guarded: bool) -> io::Result<File> {
+    if guarded {
+        options.custom_flags(bu_sys::OpenFlags::NOFOLLOW as i32);
+    }
+    options.create(true).open(path)
 }
 
 /// Everything but the events of single servers and of the system, which
@@ -28,11 +41,12 @@ impl Log {
     pub fn new(foreground: bool, debug: u32) -> Self {
         // Take the zone now: the file may be out of reach after a chroot.
         let tz = std::env::var("TZ").ok();
-        Self { foreground, file: None, mask: USUAL, debug, zone: Zone::load(tz.as_deref()).ok() }
+        let zone = Zone::load(tz.as_deref()).ok();
+        Self { foreground, file: None, mask: USUAL, debug, guarded: false, zone }
     }
 
     pub fn open(&mut self, path: &Path) -> io::Result<()> {
-        let file = OpenOptions::new().append(true).create(true).open(path)?;
+        let file = open(path, OpenOptions::new().append(true), self.guarded)?;
         self.file = Some((path.to_owned(), file));
         Ok(())
     }

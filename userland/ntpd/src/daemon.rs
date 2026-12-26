@@ -8,7 +8,7 @@ use crate::{
     log::Log,
     net::{Arrival, Net},
     packet::{refid, Packet, CONTROL, HEADER, SERVER},
-    peer::{Event, Peer, PHI},
+    peer::{flash, Event, Peer, PHI},
     stamp::{exp2, Stamp},
     stats::Statistics,
     system::{self, Rules},
@@ -280,9 +280,12 @@ impl<C: Clock> Daemon<C> {
             Command::Unpeer(host) => {
                 let id = std::str::from_utf8(&host).ok().and_then(|h| h.parse::<u16>().ok());
                 let address = bu_inet::parse_ip(&host);
-                let index = self.peers.iter().position(|p| {
+                // One name can stand for several servers. Like the original,
+                // each line removes the one that came last, and those that a
+                // pool gave stay without it.
+                let index = self.peers.iter().rposition(|p| {
                     Some(p.id) == id
-                        || p.source.host == host
+                        || p.configured && p.source.host == host
                         || address.is_some() && p.address.map(|a| a.ip()) == address
                 });
                 let Some(index) = index else {
@@ -559,8 +562,11 @@ impl<C: Clock> Daemon<C> {
             self.follow_lease(Path::new(config::PNP));
         }
         if let Some(path) = &self.files.pid {
-            let written = std::fs::write(path, std::process::id().to_string());
-            if let Err(e) = written {
+            use std::io::Write;
+            let mut options = std::fs::OpenOptions::new();
+            let file = crate::log::open(path, options.write(true).truncate(true), self.log.guarded);
+            let id = std::process::id().to_string();
+            if let Err(e) = file.and_then(|mut file| file.write_all(id.as_bytes())) {
                 let name = bu_quote::locale(path.as_os_str());
                 self.log.say("LOG", &format!("pid file {name}: {}", bu_diag::file_error(&e)));
             }
@@ -749,11 +755,13 @@ impl<C: Clock> Daemon<C> {
             }
             return;
         }
-        // With a choice, take one that no other line has, and one that this
-        // host can reach. A server of the lease gives way to the line.
+        // With a choice, take one that no other line has, one that this host
+        // can reach, and one that is not asked yet. Only without that does a
+        // server of the lease give way to the line.
         let free = |a: &&SocketAddr| self.peers.iter().all(|p| p.leased || p.address != Some(**a));
         let mut free: Vec<_> = addresses.iter().filter(free).copied().collect();
-        free.sort_by_key(|a| self.net.route(*a).is_none());
+        let asked = |a: &SocketAddr| self.peers.iter().any(|p| p.address == Some(*a));
+        free.sort_by_key(|a| (self.net.route(*a).is_none(), asked(a)));
         let Some(address) = free.first().copied() else {
             let name = String::from_utf8_lossy(&source.host).into_owned();
             self.log.say("CONFIG", &format!("{name}: duplicate, ignored"));
@@ -800,7 +808,8 @@ impl<C: Clock> Daemon<C> {
             return Ok(false);
         }
         let rate = if self.monitor || flags & access::LIMITED != 0 {
-            self.recent.note((from.ip(), from.port()), first & 0x3f, flags, now)
+            let local = self.net.ports.get(arrival.port).map_or(NOWHERE, |p| p.address.ip());
+            self.recent.note((from.ip(), from.port()), local, first & 0x3f, flags, now)
         } else {
             Rate::Within
         };
@@ -937,11 +946,13 @@ impl<C: Clock> Daemon<C> {
             true => self.keys.check(&arrival.bytes, HEADER).is_some_and(|k| key == 0 || k == key),
             false => true,
         };
-        if self.stats.wants(Statistic::Raw) {
-            self.write_raw(index, arrival, packet);
-        }
         let precision = exp2(self.precision);
         let fresh = self.peers[index].answer(packet, trusted, now, precision);
+        // What nobody asked for could be anyone's, and fill the disk.
+        let forged = flash::DUPLICATE | flash::BOGUS | flash::AUTH;
+        if self.stats.wants(Statistic::Raw) && self.peers[index].flash & forged == 0 {
+            self.write_raw(index, arrival, packet);
+        }
         self.report(index);
         self.served.processed += 1;
         let peer = &self.peers[index];
@@ -1469,6 +1480,73 @@ mod tests {
             let command = config::line(text.as_bytes()).unwrap().remove(0);
             assert!(daemon.apply(command).unwrap_err().contains("duplicate"), "{text}");
         }
+    }
+
+    #[test]
+    fn unpeer_removes_the_last_server_of_a_name() {
+        let mut daemon =
+            daemon("server -4 time.example\nserver -6 time.example\npool pool.example");
+        daemon.resolved(3, Ok(vec![([192, 0, 2, 1], 123).into()]));
+        let mut unpeer = |text: &str| {
+            let done = daemon.apply(config::line(text.as_bytes()).unwrap().remove(0));
+            (done.is_ok(), daemon.peers.iter().map(|p| p.id).collect::<Vec<_>>())
+        };
+        // As Debian's ntpd does it, whatever kind of address the line names.
+        assert_eq!(unpeer("unpeer -4 time.example"), (true, vec![1, 3, 4]));
+        assert_eq!(unpeer("unpeer time.example"), (true, vec![3, 4]));
+        assert_eq!(unpeer("unpeer pool.example"), (true, vec![4]));
+        assert_eq!(unpeer("unpeer pool.example"), (false, vec![4]));
+        assert_eq!(unpeer("unpeer 192.0.2.1"), (true, vec![]));
+    }
+
+    #[test]
+    fn a_name_takes_an_address_that_the_lease_does_not_have() {
+        let folder = Folder::new("both", &[("pnp", "ntpserver 192.0.2.1\n")]);
+        let mut daemon = daemon("");
+        daemon.follow_lease(&folder.0.join("pnp"));
+        daemon.apply(config::line(b"server time.example").unwrap().remove(0)).unwrap();
+        let id = daemon.peers.last().unwrap().id;
+        let both = vec![([192, 0, 2, 1], 123).into(), ([192, 0, 2, 2], 123).into()];
+        daemon.resolved(id, Ok(both));
+        assert_eq!(hosts(&daemon), ["192.0.2.1:123", "192.0.2.2:123"]);
+    }
+
+    #[test]
+    fn statistics_take_only_answers_that_were_asked_for() {
+        let folder = Folder::new("raw", &[]);
+        let mut daemon = daemon(&format!(
+            "server 192.0.2.1\nstatsdir {}/\nstatistics rawstats\nfilegen rawstats type none",
+            folder.0.display()
+        ));
+        let request = daemon.peers[0].poll(0.0, 6, Stamp(7), 0.0).unwrap();
+        let good = reply(&request, 0.0);
+        let from = ([192, 0, 2, 1], 123).into();
+        for (packet, lines) in [(Packet { origin: Stamp(8), ..good }, 0), (good, 1), (good, 1)] {
+            let (at, when) = (Stamp::now(), Instant::now());
+            daemon.arrived(&Arrival { port: 0, from, bytes: packet.bytes(), at, when }).unwrap();
+            let text = std::fs::read_to_string(folder.0.join("rawstats")).unwrap_or_default();
+            assert_eq!(text.lines().count(), lines, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_guarded_file_is_not_reached_by_a_link() {
+        let folder = Folder::new("link", &[("theirs", "theirs"), ("own", "")]);
+        let mut daemon = daemon(&format!(
+            "statsdir {}/\nstatistics protostats\nfilegen protostats type none",
+            folder.0.display()
+        ));
+        let link = folder.0.join("protostats");
+        std::os::unix::fs::symlink(folder.0.join("theirs"), &link).unwrap();
+        (daemon.log.guarded, daemon.stats.guarded) = (true, true);
+        assert!(daemon.stats.write(Statistic::Protocol, "x").is_err());
+        assert!(daemon.log.open(&link).is_err());
+        assert!(daemon.log.open(&folder.0.join("own")).is_ok());
+        assert_eq!(std::fs::read(folder.0.join("theirs")).unwrap(), b"theirs");
+        // Without -u, a link is the choice of whoever runs the daemon.
+        (daemon.log.guarded, daemon.stats.guarded) = (false, false);
+        daemon.stats.write(Statistic::Protocol, "x").unwrap();
+        assert!(std::fs::read(&link).unwrap().ends_with(b" x\n"));
     }
 
     #[test]

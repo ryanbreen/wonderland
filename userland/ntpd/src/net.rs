@@ -170,7 +170,7 @@ impl Net {
         Ok(())
     }
 
-    fn add(
+    pub fn add(
         &mut self,
         name: String,
         address: SocketAddr,

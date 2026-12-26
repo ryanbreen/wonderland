@@ -26,6 +26,8 @@ pub(super) struct Statistics {
     pub age: u64,
     /// `enable stats`, which a statistics line turns on too.
     pub on: bool,
+    /// With -u: see `log::open`.
+    pub guarded: bool,
 }
 
 const NAMES: [(Statistic, &str); 6] = [
@@ -68,7 +70,13 @@ impl Statistics {
             let set = Set { file: name.into(), span: Span::Day, link: true, enable: false, open: None };
             (kind, set)
         };
-        Self { directory: "/var/log/ntpsec/".into(), sets: NAMES.map(set).into(), age: 0, on: false }
+        Self {
+            directory: "/var/log/ntpsec/".into(),
+            sets: NAMES.map(set).into(),
+            age: 0,
+            on: false,
+            guarded: false,
+        }
     }
     pub fn enable(&mut self, kind: Statistic) {
         self.sets.get_mut(&kind).expect("every kind").enable = true;
@@ -105,7 +113,7 @@ impl Statistics {
             let mut name = base.clone().into_os_string();
             name.push(&wanted);
             let name = PathBuf::from(name);
-            let file = OpenOptions::new().append(true).create(true).open(&name)?;
+            let file = crate::log::open(&name, OpenOptions::new().append(true), self.guarded)?;
             if set.link && !wanted.is_empty() {
                 link(&name, &base);
             }

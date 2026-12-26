@@ -110,17 +110,22 @@ Trust the key with this number. It can be repeated.
 .TP
 .BR \-u ", " \-\-user " USER[:GROUP]"
 Run as this user, who keeps the right to set the clock and to listen on port
-123. Linux and Breenix have such a right.
+123. Linux and Breenix have such a right. The log, the file of
+.BR \-p ,
+and the statistics are then not written through a symbolic link, because this
+user could have made it.
 .TP
 .BR \-U ", " \-\-updateinterval " SECONDS"
 No effect: ntpd finds new addresses of this host within 5 seconds. The original
 hears of them from the kernel, whatever this option says.
 .TP
 .BR \-w ", " \-\-wait\-sync " SECONDS"
-Go to the background, but exit only when ntpd follows a server and has begun to
-correct the clock. A jump is over then, and a slow correction is not: with
+Go to the background, but exit only when ntpd follows a server. A jump is over then. A
+slow correction is not, and may not have begun: with
 .BR \-x ,
-the clock can still be off by up to 600 seconds. After SECONDS,
+the clock can still be off by up to 600 seconds. With
+.BR "disable ntp" ,
+nothing corrects it. After SECONDS,
 exit with an error and leave the daemon running. It cannot be used with
 .B \-n
 or
@@ -171,8 +176,20 @@ Ask the servers that this name stands for, up to
 of all. One that stops answering is replaced.
 .TP
 .BI unpeer " HOST"
-Do not ask this server any more. It can also be a number that ntpq shows. In a file, it
-counts for the servers of all lines, also of later ones.
+Do not ask this server any more. HOST can also be a number that ntpq shows. In a file, this line
+counts after all others, so it also removes a server of a later line. When several servers
+have this name, as with
+.B server \-4
+and
+.BR "server \-6" ,
+each
+.B unpeer
+line removes the last one that is left. A
+.B \-4
+or
+.B \-6
+before the name does not change that. The servers that a pool has given stay when the pool
+is removed.
 .PP
 Words after the name:
 .TP
@@ -286,7 +303,8 @@ that say so in a second.
 .TP
 .BI "mru" " NAME VALUE" ...
 How many hosts the list of hosts holds: maxdepth, maxmem in KiB, mindepth,
-maxage, and minage.
+maxage, and minage. initalloc, initmem, incalloc, and incmem have no effect: the list grows as it
+needs to.
 .PP
 Without a
 .B restrict
@@ -356,6 +374,10 @@ clock.
 .BR setvar ", " dscp ", " "rlimit filenum" ", " reset
 A variable for ntpq, the class of the packets that are sent, the number of
 open files, and counters to set to 0.
+.B rlimit memlock
+and
+.B rlimit stacksize
+are ignored with a message.
 .PP
 These words are of older versions and have no effect, as in the original: autokey, bclient,
 broadcastclient, broadcastdelay, calldelay, crypto, discard, manycastserver, mdnstries,
@@ -397,13 +419,14 @@ much. 110 when
 waited in vain, and 60 on macOS and FreeBSD.
 .SH LIMITS
 Reference clocks, such as a GPS receiver, are not supported: refclock, fudge, phone,
-.BR mode ,
-servers with the address 127.127.x.y, and enable calibrate. Neither is Network Time Security (NTS,
+servers with the address 127.127.x.y, enable calibrate, and these words of a server line: mode, path,
+ppspath, baud, flag1 to flag4, time1, time2, stratum, refid, holdover, and subtype. The original takes
+those words for other servers too. Neither is Network Time Security (NTS,
 RFC 8915): nts, ca, aead, noval, ntsstats, and ntskestats. Without
 it or a symmetric key, whoever controls the network can give a wrong time.
 .PP
-Also refused: leapsmearinterval, restrict mssntp, usestats, tinker huffpuff, tinker dispersion, and the
-option
+Also refused: leapsmearinterval, restrict mssntp, usestats, tinker huffpuff, tinker dispersion, tinker
+tick, and the option
 .BR \-\-assert .
 Keys have none of OpenSSL's other digests, such as SHA3 and BLAKE2.
 .PP
@@ -413,6 +436,11 @@ then. The original also believes servers without a key when
 .B restrict source notrust
 asks for one, and ntpd does not. A key of over 20
 characters that is not base 16 is not used.
+.PP
+The original locks itself into memory, so that it answers in time when memory is short. ntpd does
+not, and can be swapped out.
+.PP
+ntpq cannot read the variable headway of a server.
 .PP
 The original asks all servers that the name of a pool stands for at first, even when they are
 more than

@@ -112,13 +112,13 @@ Each *server* is asked like one of a `server` line with `iburst`. The lines of t
   Trust the key with this number. It can be repeated.
 
 - **`-u`**, **`--user USER[:GROUP]`**\
-  Run as this user, who keeps the right to set the clock and to listen on port 123. Linux and Breenix have such a right.
+  Run as this user, who keeps the right to set the clock and to listen on port 123. Linux and Breenix have such a right. The log, the file of `-p`, and the statistics are then not written through a symbolic link, because this user could have made it.
 
 - **`-U`**, **`--updateinterval SECONDS`**\
   No effect: ntpd finds new addresses of this host within 5 seconds. The original hears of them from the kernel, whatever this option says.
 
 - **`-w`**, **`--wait-sync SECONDS`**\
-  Go to the background, but exit only when ntpd follows a server and has begun to correct the clock. A jump is over then, and a slow correction is not: with `-x`, the clock can still be off by up to 600 seconds. After SECONDS, exit with an error and leave the daemon running. It cannot be used with `-n` or `-q`.
+  Go to the background, but exit only when ntpd follows a server. A jump is over then. A slow correction is not, and may not have begun: with `-x`, the clock can still be off by up to 600 seconds. With `disable ntp`, nothing corrects it. After SECONDS, exit with an error and leave the daemon running. It cannot be used with `-n` or `-q`.
 
 - **`-x`**, **`--slew`**\
   Correct differences of up to 600 seconds slowly. That takes 2000 seconds for each second.
@@ -153,7 +153,7 @@ A line with an error in it is reported and skipped. A line about access, interfa
   Ask the servers that this name stands for, up to `tos maxclock` of all. One that stops answering is replaced.
 
 - **`unpeer HOST`**\
-  Do not ask this server any more. It can also be a number that ntpq shows. In a file, it counts for the servers of all lines, also of later ones.
+  Do not ask this server any more. HOST can also be a number that ntpq shows. In a file, this line counts after all others, so it also removes a server of a later line. When several servers have this name, as with `server -4` and `server -6`, each `unpeer` line removes the last one that is left. A `-4` or `-6` before the name does not change that. The servers that a pool has given stay when the pool is removed.
 
 Words after the name:
 
@@ -242,7 +242,7 @@ When the file and the command line name no server, ntpd uses those that DHCP off
   What `limited` allows: requests in a second on average, how many at once, and how many packets that say so in a second.
 
 - **`mru NAME VALUE...`**\
-  How many hosts the list of hosts holds: maxdepth, maxmem in KiB, mindepth, maxage, and minage.
+  How many hosts the list of hosts holds: maxdepth, maxmem in KiB, mindepth, maxage, and minage. initalloc, initmem, incalloc, and incmem have no effect: the list grows as it needs to.
 
 Without a `restrict` line, all hosts may ask for the time, but not too often, and none may use ntpq.
 
@@ -268,7 +268,7 @@ A line of the file of keys has a number from 1 to 65535, a type, and the key: up
   `ntp` sets the clock, `monitor` keeps the list of hosts, and `stats` writes statistics. `auth` and `kernel` have no effect here: only the servers that you name are followed, and ntpd itself controls the clock.
 
 - **`setvar`**, **`dscp`**, **`rlimit filenum`**, **`reset`**\
-  A variable for ntpq, the class of the packets that are sent, the number of open files, and counters to set to 0.
+  A variable for ntpq, the class of the packets that are sent, the number of open files, and counters to set to 0. `rlimit memlock` and `rlimit stacksize` are ignored with a message.
 
 These words are of older versions and have no effect, as in the original: autokey, bclient, broadcastclient, broadcastdelay, calldelay, crypto, discard, manycastserver, mdnstries, requestkey, ttl, and the restrict flags nopeer and notrap.
 
@@ -286,11 +286,15 @@ SIGHUP opens the log and the statistics again and reads the leapfile. SIGINT, SI
 
 ## Limits
 
-Reference clocks, such as a GPS receiver, are not supported: refclock, fudge, phone, `mode`, servers with the address 127.127.x.y, and enable calibrate. Neither is Network Time Security (NTS, RFC 8915): nts, ca, aead, noval, ntsstats, and ntskestats. Without it or a symmetric key, whoever controls the network can give a wrong time.
+Reference clocks, such as a GPS receiver, are not supported: refclock, fudge, phone, servers with the address 127.127.x.y, enable calibrate, and these words of a server line: mode, path, ppspath, baud, flag1 to flag4, time1, time2, stratum, refid, holdover, and subtype. The original takes those words for other servers too. Neither is Network Time Security (NTS, RFC 8915): nts, ca, aead, noval, ntsstats, and ntskestats. Without it or a symmetric key, whoever controls the network can give a wrong time.
 
-Also refused: leapsmearinterval, restrict mssntp, usestats, tinker huffpuff, tinker dispersion, and the option `--assert`. Keys have none of OpenSSL's other digests, such as SHA3 and BLAKE2.
+Also refused: leapsmearinterval, restrict mssntp, usestats, tinker huffpuff, tinker dispersion, tinker tick, and the option `--assert`. Keys have none of OpenSSL's other digests, such as SHA3 and BLAKE2.
 
 The original goes on without protection when it cannot read a restrict or interface line, a file, or the number of a key, or find the host that a restrict line names. ntpd does not start then. The original also believes servers without a key when `restrict source notrust` asks for one, and ntpd does not. A key of over 20 characters that is not base 16 is not used.
+
+The original locks itself into memory, so that it answers in time when memory is short. ntpd does not, and can be swapped out.
+
+ntpq cannot read the variable headway of a server.
 
 The original asks all servers that the name of a pool stands for at first, even when they are more than `maxclock`.
 
