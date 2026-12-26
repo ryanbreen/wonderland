@@ -50,7 +50,9 @@ Show the release.
 .B COMMAND, PID
 The process that has the lock. The one that took it can have ended, as after
 .B flock 9
-in a shell. Then it is the first process that still has the file open.
+in a shell. Then it is the first process that still has the file open. The kernel names nobody
+for an OFDLCK, so this goes for one too. Of several that look alike, each belongs to another open
+file, where the original gives all of them to the first process.
 .TP
 .B TYPE
 FLOCK for flock(2), POSIX for fcntl(2), OFDLCK for a lock of an open file, and LEASE.
@@ -88,7 +90,8 @@ Only root sees the files of other users. For anyone else SIZE and HOLDERS are em
 where the file system is mounted, followed by three dots.
 .PP
 In a container the kernel hides a lock whose process has ended, though another process still
-keeps it.
+keeps it. Where the container also forbids kcmp(2), as Docker's do, processes that share an open
+file cannot be told from those that have one each.
 .SH HOSTS
 The locks come from /proc/locks, which Linux and Breenix have. Breenix does not list a lock that
 still waits, nor tell who has a locked file open, so BLOCKER and HOLDERS are empty there. macOS and FreeBSD do not have it, so

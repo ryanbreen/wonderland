@@ -102,7 +102,7 @@ Every key also brings a new reading.
   How often it came.
 
 - **`DELTA`**\
-  How often it came since the last reading.
+  How often it came since the last reading, on the processors that were on both times.
 
 - **`NAME`**\
   The controller, the trigger, and the drivers of an interrupt, or what a soft interrupt is for.

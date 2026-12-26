@@ -25,6 +25,12 @@ fn an_object_goes_by_its_key_or_its_identifier() {
 }
 
 #[test]
+fn a_name_cannot_move_the_cursor() {
+    let (_, err) = ipcrm(&["--posix-shmem", "a\x1b[2K\nname"]);
+    assert_eq!(err, "ipcrm: name `a\\x1b[2K\\x0aname' not found\n");
+}
+
+#[test]
 fn an_object_goes_by_its_name() {
     let name = format!("ipcrm-named-{}", std::process::id());
     let mut args = vec!["-v"];

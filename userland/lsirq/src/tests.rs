@@ -68,6 +68,22 @@ fn a_page_tells_the_share_of_each_processor_and_what_is_new() {
 }
 
 #[test]
+fn a_processor_that_goes_off_takes_nothing_back() {
+    let read = |text: &str| Reading::parse(text.as_bytes(), false, None).unwrap();
+    let new = |now: &Reading| {
+        let rows = now.rows.iter().map(|row| row.delta).collect::<Vec<_>>();
+        (rows, now.cpus.iter().map(|cpu| cpu.delta).collect::<Vec<_>>())
+    };
+    let all = read("CPU0 CPU1 CPU2\n 1: 10 900 5\n 2: 7 7 7\n 3: 50 0 0\n");
+    let mut without = read("CPU0 CPU2\n 1: 12 8\n 3: 4 0\n");
+    without.since(&all);
+    assert_eq!(new(&without), (vec![5, 4], vec![6, 3]));
+    let mut again = read("CPU0 CPU1 CPU2\n 1: 13 950 8\n 2: 9 9 9\n 3: 4 0 0\n");
+    again.since(&without);
+    assert_eq!(new(&again), (vec![1, 0, 0], vec![1, 0, 0]));
+}
+
+#[test]
 fn a_page_of_json_has_the_title_above_it() {
     let choice = choice(Key::Total);
     let reading = Reading::parse(b" CPU0\n ERR: 3\n", false, None).unwrap();

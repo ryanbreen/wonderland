@@ -240,6 +240,10 @@ fn run(args: &[OsString], out: &mut Reports) -> Result<ExitCode, Failure> {
     }
     end.map_err(Failure::Usage)?;
     let operands = parsed.operands;
+    // The original takes the last word for the PID, and passes over one before it.
+    if process.is_some() && operands.len() > 2 {
+        return Err(Failure::Usage("only one PID can be given".into()));
+    }
     let id = match process {
         Some(n) => u32::try_from(n).map_err(|_| format!("invalid PID argument: '{n}'"))?,
         None => 0,

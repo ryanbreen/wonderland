@@ -7,7 +7,7 @@ use std::{
     ffi::OsString,
     fs::File,
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     process::ExitCode,
 };
 
@@ -114,13 +114,17 @@ fn report(parsed: &Parsed, mut columns: Vec<Column>) -> io::Result<u8> {
     let complain = |what: &str, name: &[u8], error: &io::Error| {
         let mut out = bu_sys::messages().lock();
         let reason = bu_diag::file_error(error);
-        let line = [format!("fincore: {what}: ").as_bytes(), name, format!(": {reason}\n").as_bytes()].concat();
+        let name = bu_table::escape(name, b"");
+        let line = [format!("fincore: {what}: ").as_bytes(), &name, format!(": {reason}\n").as_bytes()].concat();
         // Nobody reads the messages when this fails.
         let _ = out.write_all(&line);
     };
     for name in &parsed.operands {
         let name = name.as_bytes();
-        let opened = File::open(std::ffi::OsStr::from_bytes(name)).and_then(|file| Ok((file.metadata()?, file)));
+        // A named pipe without a writer would keep the open waiting.
+        let mut options = File::options();
+        options.read(true).custom_flags(bu_sys::OpenFlags::NONBLOCK as i32);
+        let opened = options.open(std::ffi::OsStr::from_bytes(name)).and_then(|file| Ok((file.metadata()?, file)));
         let (known, file) = match opened {
             Ok(opened) => opened,
             Err(e) => {

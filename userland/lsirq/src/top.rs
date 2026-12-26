@@ -47,7 +47,7 @@ impl Page<'_> {
     /// The lines of one page, and which of them holds the names of the columns.
     pub fn lines(&self, now: &Reading, format: Format) -> io::Result<(Vec<Vec<u8>>, Option<usize>)> {
         let total: u64 = now.rows.iter().fold(0, |sum, row| sum.wrapping_add(row.total));
-        let delta: i64 = now.rows.iter().fold(0, |sum, row| sum.wrapping_add(row.delta));
+        let delta: u64 = now.rows.iter().fold(0, |sum, row| sum.wrapping_add(row.delta));
         let mut lines = vec![format!("irqtop | total: {total} delta: {delta} | {}", self.title).into_bytes(), Vec::new()];
         let mut text = Vec::new();
         now.table(&self.choice.keys, self.choice.threshold).print(&mut text, format, true)?;
@@ -104,14 +104,24 @@ impl Page<'_> {
 }
 
 impl Reading {
-    /// Count what came since an earlier reading.
+    /// Count what came since an earlier reading. A processor may have gone off or on meanwhile,
+    /// and an interrupt may have gone, so this goes by each counter that both readings have.
     pub(super) fn since(&mut self, old: &Reading) {
-        let delta = |new: u64, old: Option<u64>| old.map_or(0, |old| new.wrapping_sub(old) as i64);
-        for cpu in &mut self.cpus {
-            cpu.delta = delta(cpu.total, old.cpus.iter().find(|was| was.number == cpu.number).map(|was| was.total));
-        }
         for row in &mut self.rows {
-            row.delta = delta(row.total, old.rows.iter().find(|was| was.id == row.id).map(|was| was.total));
+            let Some(was) = old.rows.iter().find(|was| was.id == row.id) else { continue };
+            let mut before = was.counts.iter().peekable();
+            let mut cpus = self.cpus.iter_mut();
+            for &(number, count) in &row.counts {
+                // Both go by the order of the processors.
+                while before.next_if(|was| was.0 < number).is_some() {}
+                let Some(was) = before.next_if(|was| was.0 == number) else { continue };
+                // A driver that is loaded again starts again from 0.
+                let new = count.checked_sub(was.1).unwrap_or(count);
+                row.delta = row.delta.wrapping_add(new);
+                if let Some(cpu) = cpus.find(|cpu| cpu.number == number) {
+                    cpu.delta = cpu.delta.wrapping_add(new);
+                }
+            }
         }
     }
 }
@@ -183,7 +193,9 @@ pub(super) fn run(parsed: &Parsed) -> Result<(), Failure> {
         let mut out = bu_sys::stdout();
         loop {
             let width = if bu_sys::isatty(out.as_fd()) { bu_sys::terminal_columns(out.as_fd()) } else { None };
-            for line in page(&choice, width.map(usize::from))?.0 {
+            // A serial line tells of no columns.
+            let width = width.map(|cells| if cells == 0 { 80 } else { cells.into() });
+            for line in page(&choice, width)?.0 {
                 out.write_all(&line).and_then(|()| out.write_all(b"\n")).map_err(failed)?;
             }
             out.flush().map_err(failed)?;

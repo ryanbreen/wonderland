@@ -47,6 +47,21 @@ fn a_lock_belongs_to_who_has_the_file_when_its_owner_has_ended() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// The PIDs are larger than any that Linux gives, so no real process has them.
+#[test]
+fn locks_that_look_alike_have_an_owner_each() {
+    let lock = "OFDLCK ADVISORY  READ -1 00:5e:4 0 9";
+    let root = tree("alike", &[(5_000_001, b"a\n", lock), (5_000_002, b"b,3\n1,c\n", lock)]);
+    let data = format!("1: {lock}\n2: {lock}\n3: {lock}\n");
+    let options = |pid| Options { pid, format: Format::Raw, ..Options::default() };
+    let names = ["COMMAND", "PID"];
+    assert_eq!(show(&data, &root, &options(0), &names[1..]), "PID\n-1\n5000002\n5000001\n");
+    assert_eq!(show(&data, &root, &options(5_000_001), &names), "COMMAND PID\na 5000001\n");
+    let expected = "HOLDERS\n5000001,a,3\\x0a5000002,b,3?1,c,3\n";
+    assert_eq!(show(&data, &root, &options(5_000_002), &["HOLDERS"]), expected);
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// The last mount of the device, as with the original.
 #[test]
 fn a_file_that_nobody_may_see_shows_its_mount() {

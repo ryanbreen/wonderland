@@ -49,7 +49,7 @@ Remove System V objects by identifier or key, and POSIX objects by name. Look at
   Remove the POSIX object with this name. The name of a queue starts with a slash.
 
 - **`-a`**, **`--all[=KIND]`**\
-  Remove every object that you may remove, or every one of a KIND: shm, msg, or sem for System V, and pshm, pmsg, or psem for POSIX. This comes after all other options.
+  Remove every object that you may remove, or every one of a KIND: shm, msg, or sem for System V, and pshm, pmsg, or psem for POSIX. This comes after all other options, and when it is given more than once, only the last one counts.
 
 - **`-v`**, **`--verbose`**\
   Say what is removed. This counts for the options after it, and for `-a`.
@@ -62,7 +62,9 @@ Remove System V objects by identifier or key, and POSIX objects by name. Look at
 
 ## Notes
 
-All that is in `/dev/shm` counts as POSIX shared memory, except semaphores. A POSIX semaphore that you may not use, and a queue that you may not read, are left out of `-a` without a word.
+All that is in `/dev/shm` counts as POSIX shared memory, except directories and what has a name that starts with sem. and so belongs to semaphores. A POSIX semaphore that you may not use, and a queue that you may not read, are left out of `-a` without a word. So is shared memory with such a name, which `--posix-shmem` removes; the original can take it for a semaphore. It also ends at a directory.
+
+A character that could move the cursor is shown as \\xHH in the name of a POSIX object. The original writes it as it is.
 
 A key or an identifier with too many digits is refused, where the original drops the digits that do not fit, and can remove an object that you did not name.
 

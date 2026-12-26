@@ -128,6 +128,20 @@ impl System<'_> {
         holders.iter().filter(move |holder| !lock.waiting && holder.lock.is(&lock))
     }
 
+    /// A process for each open file that has this lock. Two of them can have the same lock for
+    /// reading, and processes that fork share one.
+    fn owners(&mut self, lock: &Lock) -> Vec<u32> {
+        let mut files: Vec<(u32, u32)> = Vec::new();
+        for holder in self.holders(lock) {
+            let file = (holder.pid, holder.fd.parse().unwrap_or(u32::MAX));
+            // Who may read the locks of a process may compare its files too.
+            if !files.iter().any(|&known| bu_sys::namespace::same_open_file(known, file).unwrap_or(false)) {
+                files.push(file);
+            }
+        }
+        files.into_iter().map(|(pid, _)| pid).collect()
+    }
+
     /// The file that is locked, as the process has it open.
     fn file(&mut self, lock: &Lock) -> Option<&Open> {
         let pid = u32::try_from(lock.pid).ok()?;
@@ -189,12 +203,21 @@ fn rows(data: &[u8], proc: &Proc, options: &Options, columns: &[Column]) -> Vec<
     let mut system = System { proc, holders: None, files: BTreeMap::new(), mounts: None };
     let mut locks: Vec<Lock> = data.split(|&b| b == b'\n').filter_map(Lock::parse).collect();
     let recorded = locks.clone();
-    for lock in &mut locks {
+    let mut settled = vec![false; locks.len()];
+    for at in 0..locks.len() {
+        let lock = &recorded[at];
         // Whoever took the lock has ended, or is not named. Another process has the file now.
         let there = u32::try_from(lock.pid).is_ok_and(|pid| proc.process(pid).exists());
-        if !there {
-            let first = system.holders(lock).next().map(|holder| holder.pid.into());
-            lock.pid = first.unwrap_or(lock.pid);
+        if there || settled[at] || lock.waiting {
+            continue;
+        }
+        // Locks that look alike belong to one open file each.
+        let mut owners = system.owners(lock).into_iter();
+        for other in at..locks.len() {
+            if !recorded[other].waiting && recorded[other].is(lock) {
+                settled[other] = true;
+                locks[other].pid = owners.next().map_or(lock.pid, i64::from);
+            }
         }
     }
     let has = |name| columns.iter().any(|column| column.name == name);
@@ -230,7 +253,9 @@ fn rows(data: &[u8], proc: &Proc, options: &Options, columns: &[Column]) -> Vec<
             "HOLDERS" => {
                 let known: Vec<_> = system.holders(recorded).map(|holder| (holder.pid, holder.fd.clone())).collect();
                 let line = |(pid, fd): (u32, String)| {
-                    let name = system.command(i64::from(pid));
+                    let mut name = system.command(i64::from(pid));
+                    // A newline would start another holder.
+                    name.iter_mut().filter(|byte| **byte == b'\n').for_each(|byte| *byte = b'?');
                     [pid.to_string().as_bytes(), b",", &name, b",", fd.as_bytes()].concat()
                 };
                 known.into_iter().map(line).collect::<Vec<_>>().join(&b'\n')

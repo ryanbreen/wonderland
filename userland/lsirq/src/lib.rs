@@ -59,15 +59,17 @@ struct Interrupt {
     id: Vec<u8>,
     name: Vec<u8>,
     total: u64,
+    /// The number of each processor that is counted, and its counter.
+    counts: Vec<(u32, u64)>,
     /// How many came since the last reading.
-    delta: i64,
+    delta: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Processor {
     number: u32,
     total: u64,
-    delta: i64,
+    delta: u64,
 }
 
 /// The counters of one reading.
@@ -119,7 +121,7 @@ impl Reading {
             let Some(colon) = line.iter().position(|&b| b == b':') else { continue };
             let id = line[..colon].trim_ascii().to_vec();
             let mut rest = words(&line[colon + 1..]).peekable();
-            let mut total = 0u64;
+            let (mut total, mut counts) = (0u64, Vec::new());
             for cpu in &mut cpus {
                 // Some rows have fewer counters than there are processors, or only one.
                 let count = |word: &&[u8]| std::str::from_utf8(word).ok()?.parse::<u64>().ok();
@@ -128,6 +130,7 @@ impl Reading {
                 if wanted(cpu.number) {
                     total = total.wrapping_add(n);
                     cpu.total = cpu.total.wrapping_add(n);
+                    counts.push((cpu.number, n));
                 }
             }
             let name = if soft {
@@ -136,7 +139,7 @@ impl Reading {
             } else {
                 rest.collect::<Vec<_>>().join(&b' ')
             };
-            rows.push(Interrupt { id, name, total, delta: 0 });
+            rows.push(Interrupt { id, name, total, counts, delta: 0 });
         }
         cpus.retain(|cpu| wanted(cpu.number));
         Some(Self { cpus, rows })

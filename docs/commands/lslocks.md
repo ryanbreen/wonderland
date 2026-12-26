@@ -9,9 +9,9 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 6 of its [8 te
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **Limits:** Only root sees the files of other users. For anyone else SIZE and HOLDERS are empty, and PATH is where the file system is mounted, followed by three dots.
->
-> In a container the kernel hides a lock whose process has ended, though another process still keeps it.
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Columns](#columns) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -73,10 +73,16 @@ A process locks a file so that others wait for it, or give up. lslocks lists the
 - **`-V`**, **`--version`**\
   Show the release.
 
+## Limits
+
+Only root sees the files of other users. For anyone else SIZE and HOLDERS are empty, and PATH is where the file system is mounted, followed by three dots.
+
+In a container the kernel hides a lock whose process has ended, though another process still keeps it. Where the container also forbids kcmp(2), as Docker's do, processes that share an open file cannot be told from those that have one each.
+
 ## Columns
 
 - **`COMMAND`**, **`PID`**\
-  The process that has the lock. The one that took it can have ended, as after `flock 9` in a shell. Then it is the first process that still has the file open.
+  The process that has the lock. The one that took it can have ended, as after `flock 9` in a shell. Then it is the first process that still has the file open. The kernel names nobody for an OFDLCK, so this goes for one too. Of several that look alike, each belongs to another open file, where the original gives all of them to the first process.
 
 - **`TYPE`**\
   FLOCK for flock(2), POSIX for fcntl(2), OFDLCK for a lock of an open file, and LEASE.

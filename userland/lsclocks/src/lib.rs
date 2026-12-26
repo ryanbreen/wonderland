@@ -124,13 +124,19 @@ impl Clock {
     }
 
     fn process(pid: i32) -> Result<Self, String> {
+        // A clock has 29 bits for the process. Linux gives no PID that needs more.
+        let clock = if pid < 1 << 28 {
+            bu_sys::util::clock((!pid << 3) | 2)
+        } else {
+            Err(io::ErrorKind::InvalidInput.into())
+        };
         let failed = |e: io::Error| {
             // The clock of a process that is not there is no clock (clock_gettime(2)).
             let gone = e.kind() == io::ErrorKind::InvalidInput && bu_sys::process_gone(pid);
             let reason = if gone { "No such process".into() } else { bu_diag::file_error(&e).to_string() };
             format!("Could not get CPU clock of process {pid}: {reason}")
         };
-        let [time, resolution] = bu_sys::util::clock((!pid << 3) | 2).map_err(failed)?;
+        let [time, resolution] = clock.map_err(failed)?;
         let name = pid.to_string().into();
         let (time, resolution) = (Some(time), Some(resolution));
         Ok(Self { kind: "cpu", id: None, label: OsString::new(), name, time, resolution })

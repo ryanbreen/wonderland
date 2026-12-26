@@ -162,9 +162,11 @@ fn lasting(proc: &Proc, pid: u32, pidwait: bool) -> io::Result<Option<i128>> {
 
 fn wait_for(proc: &Proc, targets: Vec<(i32, i128)>, pidwait: bool) -> io::Result<()> {
     // pidwait learns of an end at once, where the system tells of it. Each watch takes a
-    // descriptor, so there are not many.
+    // descriptor, so there are not many, and some are left for the files that are read meanwhile.
+    let spare: Vec<_> = (0..8).map_while(|_| fs::File::open("/dev/null").ok()).collect();
     let watch = |&(pid, _): &(i32, i128)| pidwait.then(|| Watch::open(pid).ok()).flatten();
     let mut watches: Vec<Watch> = targets.iter().take(200).filter_map(watch).collect();
+    drop(spare);
     wait::wait(
         targets,
         |pid| {

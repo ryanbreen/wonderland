@@ -41,6 +41,14 @@ fn the_runtime_of_an_ordinary_process_is_shown_and_set() {
 }
 
 #[test]
+fn a_second_process_is_not_passed_over() {
+    let sleeper = Sleeper::new();
+    let refused = sleeper.chrt("-i -p 0 1").unwrap_err();
+    assert!(refused.starts_with("chrt: only one PID can be given\n"), "{refused}");
+    assert!(sleeper.chrt("-p").unwrap().starts_with("current scheduling policy: SCHED_OTHER\n"));
+}
+
+#[test]
 fn a_deadline_has_three_parameters() {
     let sleeper = Sleeper::new();
     if let Err(refused) = sleeper.chrt("-d -R -T 5000000 -D 10000000 -P 20000000 -p 0") {

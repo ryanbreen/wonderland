@@ -12,7 +12,7 @@ use bu_sys::{
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File},
-    io::{self, Write},
+    io::{self, Read, Write},
     os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     process::ExitCode,
 };
@@ -156,6 +156,9 @@ impl Remover {
     }
 
     fn name(&mut self, kind: Named, name: &[u8], listed: bool) -> Result<(), End> {
+        // Anybody may choose the name of an object, so it must not move the cursor.
+        let shown = bu_table::escape(name, b"");
+        let shown = shown.as_slice();
         if self.verbose {
             let what = match kind {
                 Named::Memory => "shared memory",
@@ -164,14 +167,18 @@ impl Remover {
             };
             // --all says it twice in the original.
             for _ in 0..=usize::from(listed) {
-                self.out.bytes(&[format!("removing POSIX {what} `").as_bytes(), name, b"'\n"]);
+                self.out.bytes(&[format!("removing POSIX {what} `").as_bytes(), shown, b"'\n"]);
             }
         }
         match posix_ipc::remove(kind, name) {
             Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => self.complain(&[b"name `", name, b"' not found"]),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => self.complain(&[b"name `", shown, b"' not found"]),
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                self.complain(&[b"permission denied for name `", name, b"'"]);
+                self.complain(&[b"permission denied for name `", shown, b"'"]);
+            }
+            // One that cannot go keeps none of the others.
+            Err(e) if listed => {
+                self.complain(&[b"name `", shown, format!("' failed: {}", bu_diag::file_error(&e)).as_bytes()]);
             }
             Err(e) => return Err(format!("name failed: {}", bu_diag::file_error(&e)).into()),
         }
@@ -186,7 +193,8 @@ impl Remover {
                 }
             }
             Posix(kind) => {
-                for name in names(kind).map_err(|e| bu_diag::file_error(&e).to_string())? {
+                let folder = if kind == Named::Queue { "/dev/mqueue" } else { "/dev/shm" };
+                for name in names(kind, folder).map_err(|e| bu_diag::file_error(&e).to_string())? {
                     self.name(kind, &name, true)?;
                 }
             }
@@ -197,12 +205,13 @@ impl Remover {
 
 /// The POSIX objects of a kind. shm_overview(7), sem_overview(7), and
 /// mq_overview(7) say where Linux shows them. A semaphore that the caller may not
-/// use and a queue that it may not read are left out, as in the original.
-fn names(kind: Named) -> io::Result<Vec<Vec<u8>>> {
+/// use and a queue that it may not read are left out, as in the original. So is a
+/// directory, where the original ends.
+fn names(kind: Named, folder: &str) -> io::Result<Vec<Vec<u8>>> {
     if !cfg!(any(target_os = "linux", target_os = "breenix")) {
         return Err(io::ErrorKind::Unsupported.into());
     }
-    let files = match fs::read_dir(if kind == Named::Queue { "/dev/mqueue" } else { "/dev/shm" }) {
+    let files = match fs::read_dir(folder) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         files => files?,
     };
@@ -211,24 +220,34 @@ fn names(kind: Named) -> io::Result<Vec<Vec<u8>>> {
         let file = file?;
         let name = file.file_name();
         let name = name.as_bytes();
+        // One that has gone since needs nothing more.
+        let Ok(what) = file.file_type() else { continue };
         // Anybody can put a named pipe or a link there, so only a file is opened.
-        let open = |write| -> Option<u64> {
-            if !file.file_type().ok()?.is_file() {
+        let open = |write| -> Option<File> {
+            if !what.is_file() {
                 return None;
             }
             let flags = (OpenFlags::NONBLOCK | OpenFlags::NOFOLLOW) as i32;
-            let opened = File::options().read(true).write(write).custom_flags(flags).open(file.path()).ok()?;
-            Some(opened.metadata().ok()?.len())
+            File::options().read(true).write(write).custom_flags(flags).open(file.path()).ok()
         };
         match (kind, name.strip_prefix(b"sem.")) {
-            (Named::Memory, None) => names.push(name.to_vec()),
-            // A sem_t has 32 bytes, and sem_open(3) refuses a shorter file.
-            (Named::Semaphore, Some(name)) if open(true).is_some_and(|size| size >= 32) => names.push(name.to_vec()),
+            (Named::Memory, None) if !what.is_dir() => names.push(name.to_vec()),
+            (Named::Semaphore, Some(name)) if open(true).is_some_and(semaphore) => names.push(name.to_vec()),
             (Named::Queue, _) if open(false).is_some() => names.push([b"/", name].concat()),
             _ => {}
         }
     }
     Ok(names)
+}
+
+/// Whether a file holds a sem_t, as sem_open(3) of a 64-bit Debian leaves it: 32 bytes,
+/// which are the value, how many wait, the flag of a semaphore that processes share, and
+/// zeros. Shared memory may have such a name too, and nobody asked to remove that.
+fn semaphore(file: File) -> bool {
+    let mut content = Vec::new();
+    let read = file.take(33).read_to_end(&mut content);
+    let flag = [0x80u32.to_ne_bytes(), [0; 4]].concat();
+    read.is_ok() && content.len() == 32 && content[8..16] == flag && content[16..].iter().all(|&byte| byte == 0)
 }
 
 /// strtoul(3) in base 0: spaces and a sign may come first. A number of 64 bits
@@ -361,6 +380,25 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What anybody can put beside the objects of a user who removes them all.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn all_takes_only_objects() {
+        let folder = std::env::temp_dir().join(format!("ipcrm-{}", std::process::id()));
+        fs::create_dir_all(folder.join("directory")).unwrap();
+        let mut semaphore = [0; 32];
+        // Shared memory that is named like a semaphore, and is as long as one.
+        fs::write(folder.join("sem.memory"), semaphore).unwrap();
+        (semaphore[0], semaphore[8]) = (3, 0x80);
+        fs::write(folder.join("sem.jobs"), semaphore).unwrap();
+        fs::write(folder.join("sem.long"), [semaphore, [0; 32]].concat()).unwrap();
+        fs::write(folder.join("memory"), "").unwrap();
+        let names = |kind| names(kind, folder.to_str().unwrap()).unwrap();
+        assert_eq!(names(Named::Semaphore), [b"jobs"]);
+        assert_eq!(names(Named::Memory), [b"memory"]);
+        fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn keys_are_whole() {
