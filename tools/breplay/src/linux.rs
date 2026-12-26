@@ -522,10 +522,11 @@ pub fn command(
             allow(&rules, Path::new("/bin/sh"), READ_FILE | EXECUTE)?;
         }
     }
-    if matches!(program, "nameif" | "ipmaddr" | "iptunnel") {
+    if matches!(program, "nameif" | "ipmaddr" | "iptunnel" | "watchdog") {
         // nameif and iptunnel list interfaces from /proc/net/dev, and ipmaddr
         // reads the multicast tables beside it. /proc/net is a link through
-        // /proc/self, so the grant covers /proc, read-only.
+        // /proc/self, so the grant covers /proc, read-only. watchdog(8) checks
+        // the load, the memory, and the interfaces there.
         allow(&rules, Path::new("/proc"), READ_FILE | READ_DIR)?;
     }
     if process_table(program) {

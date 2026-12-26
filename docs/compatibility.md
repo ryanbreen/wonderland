@@ -29,7 +29,7 @@ the [status](../README.md#status).
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 121 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 120 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -102,7 +102,7 @@ the one that these cases were run from.
 | [sysklogd](https://github.com/troglobit/sysklogd/releases) | 1.5.1 | no package | sysklogd 1.5.1-r5 | 2 | `klogd` |
 | [dpkg](https://tracker.debian.org/pkg/dpkg) | 1.22.22 | same | dpkg 1.22.22 | 50 | `start-stop-daemon` |
 | [debianutils](https://tracker.debian.org/pkg/debianutils) | 5.23.2 | same | debianutils 5.23.2 | 15 | `run-parts` |
-| [watchdog](https://sourceforge.net/projects/watchdog/files/watchdog/) | 5.16 | same | watchdog 5.16-1.1 | 4 | `watchdog` |
+| [watchdog](https://sourceforge.net/projects/watchdog/files/watchdog/) | 5.16 | same | watchdog 5.16-1.1 | 13 | `watchdog` |
 | [adjtimex](https://tracker.debian.org/pkg/adjtimex) | 1.29 | same | adjtimex 1.29-12 | 5 | `adjtimex` |
 | [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 131 | `getconf getent iconv ldd locale localedef tzselect zdump zic` |
 | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | 0.23.1 | same | gettext-base 0.23.1-2 | 107 | `envsubst gettext ngettext` |
@@ -291,7 +291,7 @@ written by hand.
 | `unzip` | none | 118 | `password-ask password-ask-none password-ask-empty` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |
 | `vi` | none | 67 | `recover-edit term hangup window-long scriptout-joined` |
-| `watchdog` | watchdog 5.16 | 4 | `noact foreground` |
+| `watchdog` | watchdog 5.16 | 13 | `stop` |
 | `zip` | none | 102 | `sealed-ask sealed-differ` |
 
 ## Programs with no original, or no record of one
@@ -305,7 +305,7 @@ version. Their cases were written by hand.
 
 | Program | Project | Debian 13 | Cases | Note |
 |---|---|---|---|---|
-| `logoutd` | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | no package | 1 | Debian 13's shadow-utils packages do not have it. |
+| `logoutd` | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | no package | 1 | NixOS 23.05's shadow 4.13. Debian 13's shadow-utils packages do not have it. |
 | `openvt` | [kbd](https://www.kernel.org/pub/linux/utils/kbd/) | 2.7.1 | 6 |  |
 | `sa1` | [sysstat](https://github.com/sysstat/sysstat/tags) | 12.7.5 | 3 |  |
 | `setpgid` | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | no package | 2 | Debian 13's util-linux packages do not have it. |

@@ -80,6 +80,8 @@ mod newer;
 #[cfg(target_arch = "x86_64")]
 pub use newer::fetch;
 pub use newer::newer;
+mod settled;
+pub use settled::Settled;
 #[cfg(target_os = "linux")]
 pub mod power;
 #[cfg(target_os = "linux")]
@@ -364,6 +366,25 @@ pub fn change_status(
     }
     flag_word(fd, FlagWord::SetStatus, wanted)?;
     flag_word(fd, FlagWord::GetStatus, 0)
+}
+
+/// The name that a watchdog driver gives its device: ioctl(2) WDIOC_GETSUPPORT, which
+/// answers `struct watchdog_info` of the kernel's watchdog API: its options and the firmware
+/// version, 32 bits each, and a name of 32 bytes.
+pub fn watchdog_identity(device: std::os::fd::BorrowedFd<'_>) -> io::Result<Vec<u8>> {
+    const GET_SUPPORT: usize = 0x8028_5700;
+    let mut record = [0u32; 10];
+    // SAFETY: the request writes the 40 bytes of the live record. Std has no such request.
+    unsafe { calls::ioctl(device, GET_SUPPORT, record.as_mut_ptr() as usize) }?;
+    let name = record[2..].iter().flat_map(|word| word.to_ne_bytes());
+    Ok(name.take_while(|&byte| byte != 0).collect())
+}
+
+/// Keep every page that this process has, or will have, in memory: mlockall(2) with
+/// MCL_CURRENT and MCL_FUTURE. macOS and FreeBSD answer ENOSYS here.
+pub fn lock_memory() -> io::Result<()> {
+    // SAFETY: the call takes a set of flags and no pointer. Std has no such call.
+    unsafe { calls::call(calls::number::MLOCKALL, [3, 0, 0, 0, 0, 0]) }.map(drop)
 }
 
 /// Set the watchdog timeout and return the negotiated value, or feed it

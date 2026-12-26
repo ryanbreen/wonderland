@@ -1676,7 +1676,9 @@ dependencies = [
  "bu-diag",
  "bu-nls",
  "bu-opt",
+ "bu-proc",
  "bu-sys",
+ "bu-syslog",
  "bu-table",
  "bu-time",
  "bu-utmp",
@@ -6673,6 +6675,7 @@ name = "sum"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-hash",
  "bu-io",
  "bu-opt",
  "bu-sys",
@@ -7473,8 +7476,13 @@ name = "watchdog"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-initctl",
+ "bu-mount",
  "bu-opt",
+ "bu-proc",
  "bu-sys",
+ "bu-syslog",
+ "bu-utmp",
 ]
 
 [[package]]

@@ -25,6 +25,7 @@ pub(crate) mod number {
     pub const CAPGET: usize = 125;
     pub const CAPSET: usize = 126;
     pub const FSTATFS: usize = 138;
+    pub const MLOCKALL: usize = 151;
     pub const PRCTL: usize = 157;
     pub const SWAPON: usize = 167;
     pub const SWAPOFF: usize = 168;
@@ -67,6 +68,7 @@ pub(crate) mod number {
     pub const CLONE: usize = 220;
     pub const EXECVE: usize = 221;
     pub const SWAPOFF: usize = 225;
+    pub const MLOCKALL: usize = 230;
     pub const WAIT4: usize = 260;
     pub const SETNS: usize = 268;
     pub const KCMP: usize = 272;

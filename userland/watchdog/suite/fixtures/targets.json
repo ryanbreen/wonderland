@@ -1,0 +1,28 @@
+{
+  "entries": [
+    {
+      "path": "here",
+      "kind": "file",
+      "mode": "0600",
+      "text": ""
+    },
+    {
+      "path": "gone_pid",
+      "kind": "file",
+      "mode": "0600",
+      "text": "99999999\n"
+    },
+    {
+      "path": "bad_pid",
+      "kind": "file",
+      "mode": "0600",
+      "text": "none\n"
+    },
+    {
+      "path": "local.conf",
+      "kind": "file",
+      "mode": "0600",
+      "text": "file = here\nfile = missing\npidfile = gone_pid\npidfile = bad_pid\npidfile = missing.pid\nretry-timeout = 0\nlog-dir = .\n"
+    }
+  ]
+}

@@ -277,9 +277,9 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 607 names, 580 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 607 names, 581 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
-  7 with no original yet. The last one is `psh`, which has no original.
+  6 with no original yet. The last one is `psh`, which has no original.
   [The details](docs/compatibility.md) are per command.
 - **Options.** We've [listed 8,837 options and modes](tools/breplay/options.tsv), and
   5,337 of them (60.4%) are used in at least one test. For the ones people use every day,
@@ -339,7 +339,6 @@ either, it isn't here.
 | [`infocmp`](docs/commands/infocmp.md) | Descriptions as C source (`-e`, `-E`), comparing files (`-F`), and 17 other options. |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
-| [`watchdog`](docs/commands/watchdog.md) | Every health check, such as load, memory, and `ping`. It only feeds the device. |
 
 ### Where a command works
 
@@ -349,10 +348,11 @@ either, it isn't here.
 | [`free`](docs/commands/free.md), [`ss`](docs/commands/ss.md), [`vmstat`](docs/commands/vmstat.md) | yes | no | yes | yes |
 | [`ip`](docs/commands/ip.md), [`ifconfig`](docs/commands/ifconfig.md), [`route`](docs/commands/route.md), [`arp`](docs/commands/arp.md) | yes | no | no | yes |
 | [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md) | yes | no | cannot check the system's passwords | yes |
-| [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
+| [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md), [`logoutd`](docs/commands/logoutd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
 | [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | only checks its settings | yes |
 | [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
 | [`lsusb`](docs/commands/lsusb.md) | yes | no | no | yes |
+| [`watchdog`](docs/commands/watchdog.md) | yes | only without a restart (`-q`) | only without a restart (`-q`) | yes |
 | [`ftpd`](docs/commands/ftpd.md) | yes | only anonymous clients | only anonymous clients | yes |
 | [`stdbuf`](docs/commands/stdbuf.md) | yes | only for Wonderland's commands | only for Wonderland's commands | yes |
 | [`loadkeys`](docs/commands/loadkeys.md) | yes | only checks and converts keymaps | only checks and converts keymaps | yes |
@@ -575,13 +575,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,598 cases. bcapture records the 13,531 marked
-`"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,063 rows, for 581 commands: 13,931 name a pinned reference
-program (453 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 14,606 cases. bcapture records the 13,540 marked
+`"source":"gnu"`, and the 1,066 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,071 rows, for 581 commands: 13,939 name a pinned reference
+program (452 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 572 of 14,598
-cases have no ORACLE row (572 of the 1,067 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 572 of 14,606
+cases have no ORACLE row (572 of the 1,066 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

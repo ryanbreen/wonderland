@@ -1,11 +1,12 @@
 //! Keep a parent alive across the keyboard signals meant for its child.
 use crate::{
     set_disposition,
-    signal::{sigaction, SIGINT, SIGQUIT, SIG_IGN},
+    signal::{sigaction, sigprocmask, SIGINT, SIGQUIT, SIG_IGN, SIG_SETMASK},
     Handler,
 };
 use std::{
-    io,
+    fs::File,
+    io::{self, Write},
     os::{
         fd::{AsRawFd, BorrowedFd},
         unix::process::CommandExt,
@@ -56,4 +57,23 @@ pub fn share_descriptor(command: &mut Command, fd: BorrowedFd<'_>) {
     // is async-signal-safe and fails on a number that is no longer open.
     // Std passes only standard descriptors to a child.
     unsafe { command.pre_exec(move || crate::launch::inherit(fd, false)) };
+}
+
+/// Start the command as an ordinary program, whatever the daemon that starts it has set for
+/// itself: with these signals blocked, and with this score adjustment of
+/// proc_pid_oom_score_adj(5).
+pub fn ordinary(command: &mut Command, blocked: u64, score: Option<i32>) {
+    let score = score.map(|score| score.to_string());
+    let prepare = move || {
+        if let Some(score) = &score {
+            // Without it, the program is only spared more than others.
+            let file = File::options().write(true).open("/proc/self/oom_score_adj");
+            let _ = file.and_then(|mut file| file.write_all(score.as_bytes()));
+        }
+        sigprocmask(SIG_SETMASK, Some(&blocked), None)
+    };
+    // SAFETY: the callback owns plain values and calls only open(2), write(2), close(2), and
+    // sigprocmask(2). Std converts a path as short as this one on the stack, so nothing here
+    // allocates or takes a lock after the fork. Std gives a child its parent's signal mask.
+    unsafe { command.pre_exec(prepare) };
 }

@@ -1,0 +1,50 @@
+{prog}: NOTE: Using --loop-exit so daemon will exit after 2 time intervals
+{prog}: List 'file' added as 'here'
+{prog}: List 'file' added as 'missing'
+{prog}: List 'pidfile' added as 'gone_pid'
+{prog}: List 'pidfile' added as 'bad_pid'
+{prog}: List 'pidfile' added as 'missing.pid'
+{prog}: Integer 'retry-timeout' found = 0
+{prog}: String 'log-dir' found as '.'
+{prog}: starting daemon (5.16):
+{prog}:  int=1s realtime=no sync=no load=0,0,0 soft=no
+{prog}:  memory not checked
+{prog}:  ping: no machine to check
+{prog}:  file: here:0
+{prog}:  file: missing:0
+{prog}:  pidfile: gone_pid
+{prog}:  pidfile: bad_pid
+{prog}:  pidfile: missing.pid
+{prog}:  interface: no interface to check
+{prog}:  temperature: no sensors to check
+{prog}:  no test binary files
+{prog}:  no repair binary files
+{prog}:  error retry time-out = 0 seconds
+{prog}:  repair attempts = 1
+{prog}:  alive=[none] heartbeat=[none] to=root no_act=yes force=yes
+{prog}: file here status OK
+{prog}: cannot stat missing (errno = 2 = 'No such file or directory')
+{prog}: Repair attempt 1 for missing
+{prog}: Shutdown blocked by --no-action (error 2 = 'No such file or directory')
+{prog}: pinging process 99999999 (gone_pid) gave errno = 3 = 'No such process'
+{prog}: Repair attempt 1 for gone_pid
+{prog}: Shutdown blocked by --no-action (error 3 = 'No such process')
+{prog}: was able to ping process 0 (bad_pid)
+{prog}: cannot open missing.pid (errno = 2 = 'No such file or directory')
+{prog}: Repair attempt 1 for missing.pid
+{prog}: Shutdown blocked by --no-action (error 2 = 'No such file or directory')
+{prog}: still alive after 1 interval(s)
+{prog}: file here status OK
+{prog}: cannot stat missing (errno = 2 = 'No such file or directory')
+{prog}: Repair count exceeded (2 for missing)
+{prog}: Shutdown blocked by --no-action (error 2 = 'No such file or directory')
+{prog}: pinging process 99999999 (gone_pid) gave errno = 3 = 'No such process'
+{prog}: Repair count exceeded (2 for gone_pid)
+{prog}: Shutdown blocked by --no-action (error 3 = 'No such process')
+{prog}: was able to ping process 0 (bad_pid)
+{prog}: cannot open missing.pid (errno = 2 = 'No such file or directory')
+{prog}: Repair count exceeded (2 for missing.pid)
+{prog}: Shutdown blocked by --no-action (error 2 = 'No such file or directory')
+{prog}: still alive after 2 interval(s)
+{prog}: loop exit on interval counter reached
+{prog}: stopping daemon (5.16)

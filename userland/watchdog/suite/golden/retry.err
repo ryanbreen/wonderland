@@ -1,0 +1,24 @@
+{prog}: NOTE: Using --loop-exit so daemon will exit after 3 time intervals
+{prog}: starting daemon (5.16):
+{prog}:  int=1s realtime=no sync=no load=0,0,0 soft=yes
+{prog}:  memory not checked
+{prog}:  ping: no machine to check
+{prog}:  file: missing:0
+{prog}:  pidfile: no server process to check
+{prog}:  interface: no interface to check
+{prog}:  temperature: no sensors to check
+{prog}:  test binary time-out = 60
+{prog}:  test binary V0: killed
+{prog}:  no repair binary files
+{prog}:  error retry time-out = 0 seconds
+{prog}:  repair attempts = 2
+{prog}:  alive=[none] heartbeat=[none] to=root no_act=yes force=yes
+{prog}: cannot stat missing (errno = 2 = 'No such file or directory')
+{prog}: test binary killed was killed by uncaught signal 9
+{prog}: cannot stat missing (errno = 2 = 'No such file or directory')
+{prog}: test binary killed was killed by uncaught signal 9
+{prog}: cannot stat missing (errno = 2 = 'No such file or directory')
+{prog}: Repair count exceeded (3 for missing)
+{prog}: test binary killed was killed by uncaught signal 9
+{prog}: loop exit on interval counter reached
+{prog}: stopping daemon (5.16)

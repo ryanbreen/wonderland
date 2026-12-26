@@ -196,6 +196,7 @@ impl Options {
         diag: &Diagnostics,
         out: &mut impl Write,
         list: &OsStr,
+        buffer: &mut [u8],
     ) -> io::Result<bool> {
         let label = if list == "-" {
             "'standard input'".into()
@@ -256,7 +257,7 @@ impl Options {
                     0,
                 );
             }
-            let status = match record.algorithm.digest(path) {
+            let status = match record.algorithm.digest(path, buffer) {
                 Ok((bytes, _)) if bytes.starts_with(&record.expected) => {
                     report.verified += 1;
                     if self.quiet {

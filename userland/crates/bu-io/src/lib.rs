@@ -16,6 +16,36 @@ pub fn input(path: impl AsRef<std::path::Path>) -> io::Result<Box<dyn io::BufRea
     }
 }
 
+/// Give all of an input to `each`, piece by piece, and return its length. `buffer` is the room for
+/// a piece, and may serve one file after another. For a program that only looks at its input,
+/// this takes fewer calls and copies than [`input`].
+pub fn pieces(
+    path: impl AsRef<std::path::Path>,
+    buffer: &mut [u8],
+    mut each: impl FnMut(&[u8]),
+) -> io::Result<u64> {
+    let path = path.as_ref();
+    let mut input: Box<dyn Read> = if path.as_os_str() == "-" {
+        Box::new(stdin()?)
+    } else {
+        Box::new(std::fs::File::open(path)?)
+    };
+    let mut count = 0;
+    loop {
+        match input.read(buffer) {
+            Ok(0) => return Ok(count),
+            Ok(n) => {
+                each(&buffer[..n]);
+                count += n as u64;
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+/// A good size for the buffer of [`pieces`]: few calls, and still in the caches near the processor.
+pub const PIECE: usize = 1 << 16;
+
 /// Write padding without the format machinery's 16-bit width limit.
 pub fn pad(out: &mut impl Write, byte: u8, mut count: usize) -> io::Result<()> {
     let block = [byte; 256];
@@ -55,6 +85,22 @@ pub fn copy_stdin(out: &mut impl Write) -> io::Result<()> {
             Err(e) => return Err(e),
         }
     }
+}
+
+#[test]
+fn pieces_are_the_whole_file() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs");
+    let whole = std::fs::read(path).unwrap();
+    for size in [1, 7, whole.len(), whole.len() + 1] {
+        let (mut seen, mut most) = (Vec::new(), 0);
+        let count = pieces(path, &mut vec![0; size], |piece| {
+            seen.extend_from_slice(piece);
+            most = most.max(piece.len());
+        });
+        assert_eq!(count.unwrap(), whole.len() as u64);
+        assert!(seen == whole && most <= size);
+    }
+    assert!(pieces("/nowhere/at/all", &mut [0; 9], |_| ()).is_err());
 }
 
 #[test]
