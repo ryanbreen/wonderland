@@ -5,7 +5,7 @@
 //! does, so that the clock is still kept. Two kinds of lines stop the start
 //! instead, since the user would have less than the file asks for: one with a
 //! word that this program knows and does not have, and a broken line about
-//! access or keys.
+//! access, interfaces, or keys. So does a file that cannot be read.
 use crate::access;
 use std::{
     ffi::{OsStr, OsString},
@@ -190,7 +190,7 @@ pub(super) enum Fault {
     Syntax(usize, String),
     /// The line asks for something that this program does not have.
     Lacking(String),
-    /// The line is about access or keys and cannot be carried out.
+    /// The line is about access, interfaces, or keys and cannot be carried out.
     Unsafe(String),
 }
 impl std::fmt::Display for Fault {
@@ -397,17 +397,7 @@ pub(super) fn line(text: &[u8]) -> Result<Vec<Command>, Fault> {
             let statistic = statistic(word, &line)?;
             out.push(Command::Generation(statistic, generation(&mut line)?));
         }
-        "interface" | "nic" => {
-            let missing = line.missing();
-            let action = match line.text().ok_or(missing)? {
-                "listen" => Listen::Listen,
-                "ignore" => Listen::Ignore,
-                "drop" => Listen::Drop,
-                _ => return Err(line.wrong()),
-            };
-            let which = interfaces(line.need()?).ok_or_else(|| line.wrong())?;
-            out.push(Command::Interface(action, which));
-        }
+        "interface" | "nic" => return interface(&mut line, kind),
         "setvar" => {
             let rest = &text[line.words.get(1).ok_or_else(|| line.missing())?.0 - 1..];
             let rest = String::from_utf8_lossy(rest.split(|b| *b == b'#').next().unwrap_or_default());
@@ -533,6 +523,20 @@ fn generation(line: &mut Line<'_>) -> Result<Generation, Fault> {
         }
     }
     Ok(found)
+}
+
+/// Without its line, ntpd would listen where the user does not want it to.
+fn interface(line: &mut Line<'_>, kind: &str) -> Result<Vec<Command>, Fault> {
+    let bad = |fault| Fault::Unsafe(format!("{kind}: {fault}"));
+    let action = match line.need().map_err(bad)? {
+        b"listen" => Listen::Listen,
+        b"ignore" => Listen::Ignore,
+        b"drop" => Listen::Drop,
+        _ => return Err(bad(line.wrong())),
+    };
+    let which = interfaces(line.need().map_err(bad)?).ok_or_else(|| bad(line.wrong()))?;
+    line.done().map_err(bad)?;
+    Ok(vec![Command::Interface(action, which)])
 }
 
 pub(super) fn interfaces(word: &[u8]) -> Option<Interfaces> {
@@ -754,15 +758,31 @@ fn source(line: &mut Line<'_>, kind: &str) -> Result<Source, Fault> {
 
 /// The commands of a file and of those that it includes, and then of the
 /// folder ntp.d next to it. An error stops the start; `say` hears what does
-/// not.
-pub(super) fn load(path: &Path, say: &mut dyn FnMut(String)) -> io::Result<Vec<Command>> {
+/// not. Only a file that nobody `named` may be missing.
+pub(super) fn load(
+    path: &Path,
+    named: bool,
+    say: &mut dyn FnMut(String),
+) -> io::Result<Vec<Command>> {
     let mut reader = Reader { say, budget: LIMIT, out: Vec::new() };
-    reader.include(path, 0)?;
+    let missing = || {
+        let found = std::fs::metadata(path);
+        let absent = [io::ErrorKind::NotFound, io::ErrorKind::NotADirectory];
+        found.err().filter(|e| absent.contains(&e.kind()))
+    };
+    match missing().filter(|_| !named) {
+        Some(e) => (reader.say)(unreadable(path, &e)),
+        None => reader.include(path, 0)?,
+    }
     let folder = path.with_file_name("ntp.d");
     if folder.is_dir() && folder != path {
         reader.include(&folder, 0)?;
     }
     Ok(reader.out)
+}
+
+fn unreadable(path: &Path, e: &io::Error) -> String {
+    format!("cannot read {}: {}", bu_quote::locale(path.as_os_str()), bu_diag::file_error(e))
 }
 
 struct Reader<'a> {
@@ -778,8 +798,9 @@ impl Reader<'_> {
             return self.file(path, depth);
         }
         let mut files = Vec::new();
-        for entry in std::fs::read_dir(path)? {
-            let file = entry?.path();
+        let fail = |e| io::Error::other(unreadable(path, &e));
+        for entry in std::fs::read_dir(path).map_err(fail)? {
+            let file = entry.map_err(fail)?.path();
             if file.extension() == Some(OsStr::new("conf")) && !file.is_dir() {
                 files.push(file);
             }
@@ -791,12 +812,9 @@ impl Reader<'_> {
     fn file(&mut self, path: &Path, depth: usize) -> io::Result<()> {
         let name = bu_quote::locale(path.as_os_str());
         let mut bytes = Vec::new();
-        let read = File::open(path)
-            .and_then(|file| file.take(self.budget + 1).read_to_end(&mut bytes));
-        if let Err(e) = read {
-            (self.say)(format!("cannot read {name}: {}", bu_diag::file_error(&e)));
-            return Ok(());
-        }
+        File::open(path)
+            .and_then(|file| file.take(self.budget + 1).read_to_end(&mut bytes))
+            .map_err(|e| io::Error::other(unreadable(path, &e)))?;
         self.budget = self
             .budget
             .checked_sub(bytes.len() as u64)

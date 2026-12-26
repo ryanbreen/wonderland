@@ -444,12 +444,21 @@ impl<C: Clock> Daemon<C> {
         let name = String::from_utf8_lossy(&source.host).into_owned();
         let numeric = bu_inet::parse_ip(&source.host).filter(|_| !source.pool);
         let address = address.or(numeric.map(|ip| SocketAddr::new(ip, source.port)));
+        // One name can be asked for both kinds of address, or at two ports.
+        let line = |s: &Source| (s.host.clone(), s.port);
         let same = |p: &Peer| {
             address.is_some() && p.address == address
-                || configured && p.configured && p.source.host == source.host
+                || configured
+                    && p.configured
+                    && line(&p.source) == line(&source)
+                    && (p.source.v4 == source.v4 || p.source.v4.is_none() || source.v4.is_none())
         };
-        if self.peers.iter().any(same) {
-            return Err(format!("{name}: duplicate, ignored"));
+        if let Some(index) = self.peers.iter().position(same) {
+            if !configured || !self.peers[index].leased {
+                return Err(format!("{name}: duplicate, ignored"));
+            }
+            // The user's own line stays when the lease no longer has it.
+            self.demobilize(index);
         }
         if let Some(address) = address {
             if !config::unicast(address.ip()) {
@@ -478,11 +487,13 @@ impl<C: Clock> Daemon<C> {
         self.peers[index].note(Event::Demobilize);
         self.report(index);
         let peer = self.peers.remove(index);
-        if let Some(address) = peer.address {
-            self.access.dismiss(address.ip());
+        let ip = peer.address.map(|a| a.ip());
+        if let Some(ip) = ip.filter(|_| self.peers.iter().all(|p| p.address.map(|a| a.ip()) != ip)) {
+            self.access.dismiss(ip);
         }
         if self.system.peer == Some(peer.id) {
             self.system.peer = None;
+            self.alone = self.now();
         }
     }
 
@@ -677,12 +688,17 @@ impl<C: Clock> Daemon<C> {
         Ok(false)
     }
 
+    /// Whether as many servers are asked as `tos maxclock` allows. A pool line
+    /// is none itself.
+    fn full(&self) -> bool {
+        self.peers.iter().filter(|p| !p.source.pool).count() >= self.rules.maxclock
+    }
     fn look_up(&mut self, index: usize) {
         let now = self.now();
-        let taken = self.peers.len();
+        let full = self.full();
         let peer = &mut self.peers[index];
         peer.next = now + exp2(peer.hpoll);
-        if peer.source.pool && taken >= self.rules.maxclock {
+        if peer.source.pool && full {
             peer.tried = true;
             return;
         }
@@ -725,7 +741,7 @@ impl<C: Clock> Daemon<C> {
         if source.pool {
             self.peers[index].tried = true;
             for address in addresses {
-                if self.peers.len() >= self.rules.maxclock {
+                if self.full() {
                     break;
                 }
                 // The other names of the pool can give the same servers.
@@ -734,8 +750,8 @@ impl<C: Clock> Daemon<C> {
             return;
         }
         // With a choice, take one that no other line has, and one that this
-        // host can reach.
-        let free = |a: &&SocketAddr| self.peers.iter().all(|p| p.address != Some(**a));
+        // host can reach. A server of the lease gives way to the line.
+        let free = |a: &&SocketAddr| self.peers.iter().all(|p| p.leased || p.address != Some(**a));
         let mut free: Vec<_> = addresses.iter().filter(free).copied().collect();
         free.sort_by_key(|a| self.net.route(*a).is_none());
         let Some(address) = free.first().copied() else {
@@ -743,21 +759,26 @@ impl<C: Clock> Daemon<C> {
             self.log.say("CONFIG", &format!("{name}: duplicate, ignored"));
             return self.demobilize(index);
         };
-        self.access.admit(address.ip());
         self.peers[index].address = Some(address);
         self.peers[index].next = now;
+        if let Some(old) = self.peers.iter().position(|p| p.leased && p.address == Some(address)) {
+            self.demobilize(old);
+        }
+        self.access.admit(address.ip());
     }
 
     /// Follow the servers of the DHCP lease.
     fn follow_lease(&mut self, pnp: &Path) {
         let offered = config::dhcp(pnp);
-        let gone = |p: &Peer| p.address.is_some_and(|a| !offered.contains(&a.ip()));
+        let gone = |p: &Peer| p.leased && p.address.is_some_and(|a| !offered.contains(&a.ip()));
         while let Some(index) = self.peers.iter().position(gone) {
             self.demobilize(index);
         }
         for ip in offered {
             let source = Source { iburst: true, ..Source::new(ip.to_string().as_bytes(), false) };
-            let _ = self.mobilize(source, None, false);
+            if self.mobilize(source, None, false).is_ok() {
+                self.peers.last_mut().expect("the new server").leased = true;
+            }
         }
     }
 
@@ -772,6 +793,10 @@ impl<C: Clock> Daemon<C> {
         let flags = self.access.flags(from.ip(), from.port());
         if flags & access::IGNORE != 0 {
             self.served.restricted += 1;
+            return Ok(false);
+        }
+        if flags & access::FLAKE != 0 && self.draw() % 10 == 0 {
+            self.served.limited += 1;
             return Ok(false);
         }
         let rate = if self.monitor || flags & access::LIMITED != 0 {
@@ -815,7 +840,7 @@ impl<C: Clock> Daemon<C> {
             return Ok(false);
         }
         if mode == SERVER {
-            return self.answered(arrival, &packet, now);
+            return self.answered(arrival, &packet, flags, now);
         }
         if mode == crate::packet::CLIENT || mode == 0 && version == 1 {
             self.serve(arrival, &packet, flags, rate);
@@ -843,7 +868,7 @@ impl<C: Clock> Daemon<C> {
             self.served.restricted += 1;
             return;
         }
-        if rate == Rate::Over || flags & access::FLAKE != 0 && self.draw() % 10 == 0 {
+        if rate == Rate::Over {
             self.served.limited += 1;
             return;
         }
@@ -891,7 +916,13 @@ impl<C: Clock> Daemon<C> {
     }
 
     /// Take the answer of a server.
-    fn answered(&mut self, arrival: &Arrival, packet: &Packet, now: f64) -> io::Result<bool> {
+    fn answered(
+        &mut self,
+        arrival: &Arrival,
+        packet: &Packet,
+        flags: u16,
+        now: f64,
+    ) -> io::Result<bool> {
         let from = arrival.from;
         let index = self.peers.iter().position(|p| {
             p.address.is_some_and(|a| a.ip() == from.ip() && a.port() == from.port())
@@ -900,13 +931,17 @@ impl<C: Clock> Daemon<C> {
             self.served.declined += 1;
             return Ok(false);
         };
+        // The line of the server can ask for a key, and so can a rule.
         let key = self.peers[index].source.key;
-        let authentic = key != 0 && self.keys.check(&arrival.bytes, HEADER) == Some(key);
+        let trusted = match key != 0 || flags & access::NOTRUST != 0 {
+            true => self.keys.check(&arrival.bytes, HEADER).is_some_and(|k| key == 0 || k == key),
+            false => true,
+        };
         if self.stats.wants(Statistic::Raw) {
             self.write_raw(index, arrival, packet);
         }
         let precision = exp2(self.precision);
-        let fresh = self.peers[index].answer(packet, authentic, now, precision);
+        let fresh = self.peers[index].answer(packet, trusted, now, precision);
         self.report(index);
         self.served.processed += 1;
         let peer = &self.peers[index];
@@ -1119,6 +1154,7 @@ impl<C: Clock> Daemon<C> {
             offset: self.system.offset,
             ..System::new()
         };
+        self.alone = now;
         self.battery = 0.0;
         self.save_battery(now);
     }
@@ -1404,3 +1440,89 @@ fn precision() -> i8 {
 }
 /// The address of this host that a server without one is shown with.
 pub(super) const NOWHERE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{daemon, reply, Folder};
+
+    fn hosts<C>(daemon: &Daemon<C>) -> Vec<String> {
+        daemon.peers.iter().map(|p| format!("{}:{}", name_of(p), p.source.port)).collect()
+    }
+
+    #[test]
+    fn a_pool_line_takes_no_place_of_its_own() {
+        for most in [1, 3] {
+            let mut daemon = daemon(&format!("pool time.example\ntos maxclock {most}"));
+            let found = (1..=5).map(|i| SocketAddr::from(([192, 0, 2, i], 123))).collect();
+            daemon.resolved(1, Ok(found));
+            assert_eq!(daemon.peers.len(), 1 + most);
+        }
+    }
+
+    #[test]
+    fn one_name_for_two_kinds_of_address_or_two_ports() {
+        let mut daemon = daemon(
+            "server -4 time.example\nserver -6 time.example\nserver time.example port 1123",
+        );
+        for text in ["server -4 time.example", "server time.example", "server -6 time.example"] {
+            let command = config::line(text.as_bytes()).unwrap().remove(0);
+            assert!(daemon.apply(command).unwrap_err().contains("duplicate"), "{text}");
+        }
+    }
+
+    #[test]
+    fn only_the_servers_of_the_lease_go_with_it() {
+        let folder = Folder::new("lease", &[("pnp", "ntpserver 192.0.2.1\nntpserver 192.0.2.2\n")]);
+        let pnp = folder.0.join("pnp");
+        let mut daemon = daemon("");
+        daemon.follow_lease(&pnp);
+        assert_eq!(hosts(&daemon), ["192.0.2.1:123", "192.0.2.2:123"]);
+        // One of the lease, one that is not in it, and a name of another one.
+        for text in ["server 192.0.2.1", "server 192.0.2.3", "server time.example"] {
+            daemon.apply(config::line(text.as_bytes()).unwrap().remove(0)).unwrap();
+        }
+        let id = daemon.peers.last().unwrap().id;
+        daemon.resolved(id, Ok(vec![([192, 0, 2, 2], 123).into()]));
+        daemon.follow_lease(&pnp);
+        std::fs::write(&pnp, "ntpserver 192.0.2.4\n").unwrap();
+        daemon.follow_lease(&pnp);
+        assert_eq!(
+            hosts(&daemon),
+            ["192.0.2.1:123", "192.0.2.3:123", "192.0.2.2:123", "192.0.2.4:123"]
+        );
+    }
+
+    #[test]
+    fn orphan_mode_waits_after_the_last_server_was_removed() {
+        let mut daemon = daemon("server 192.0.2.1\ntos orphan 5 orphanwait 100");
+        daemon.alone = -1000.0;
+        daemon.system.peer = Some(1);
+        daemon.demobilize(0);
+        let now = daemon.now();
+        daemon.orphan(now + 99.0);
+        assert_eq!(daemon.system.stratum, 16);
+        daemon.orphan(now + 101.0);
+        assert_eq!(daemon.system.stratum, 5);
+    }
+
+    #[test]
+    fn notrust_is_for_the_answers_of_servers_too() {
+        for (flags, reach) in [("", 1), (" notrust", 0)] {
+            let mut daemon =
+                daemon(&format!("server 192.0.2.1\nrestrict 192.0.2.0/24{flags}\ntrustedkey 1"));
+            daemon.keys.load(b"1 MD5 apple\n2 MD5 pear\n", &mut |_| {});
+            for (key, reach) in [(None, reach), (Some(2), reach), (Some(1), 1)] {
+                let request = daemon.peers[0].poll(0.0, 6, Stamp(7), 0.0).unwrap();
+                let mut bytes = reply(&request, 0.0).bytes();
+                if let Some(key) = key {
+                    daemon.keys.sign(key, &mut bytes);
+                }
+                let from = ([192, 0, 2, 1], 123).into();
+                let (at, when) = (Stamp::now(), Instant::now());
+                daemon.arrived(&Arrival { port: 0, from, bytes, at, when }).unwrap();
+                assert_eq!(daemon.peers[0].reach & 1, reach, "{flags} {key:?}");
+            }
+        }
+    }
+}

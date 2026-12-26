@@ -46,7 +46,7 @@ Use IPv6 alone.
 .TP
 .BR \-c ", " \-\-configfile " FILE"
 Read FILE instead of /etc/ntpsec/ntp.conf, or of /etc/ntp.conf when there is no
-/etc/ntpsec/ntp.conf.
+/etc/ntpsec/ntp.conf. FILE has to be there.
 .TP
 .BR \-d ", " \-\-debug\-level
 Show more of what happens. It can be repeated.
@@ -88,7 +88,7 @@ Do not listen on interfaces with a colon in their names.
 No effect, as in Debian.
 .TP
 .BR \-n ", " \-\-nofork
-Stay in the foreground, and write messages to standard error.
+Stay in the foreground, and write messages to standard output.
 .TP
 .BR \-N ", " \-\-nice
 Run at the highest priority.
@@ -117,7 +117,10 @@ No effect: ntpd finds new addresses of this host within 5 seconds. The original
 hears of them from the kernel, whatever this option says.
 .TP
 .BR \-w ", " \-\-wait\-sync " SECONDS"
-Go to the background, but exit only when the clock is right. After SECONDS,
+Go to the background, but exit only when ntpd follows a server and has begun to
+correct the clock. A jump is over then, and a slow correction is not: with
+.BR \-x ,
+the clock can still be off by up to 600 seconds. After SECONDS,
 exit with an error and leave the daemon running. It cannot be used with
 .B \-n
 or
@@ -144,9 +147,9 @@ A line of the file has a word and its values, and
 starts a comment. After the file, ntpd reads the files whose names end in .conf
 in the folder ntp.d next to it, in the order of their names.
 .PP
-A line with an error in it is reported and skipped. A line about access or keys
-that cannot be carried out, and one that asks for something that is not here,
-stop the start.
+A line with an error in it is reported and skipped. A line about access, interfaces,
+or keys that cannot be carried out, one that asks for something that is not here, and a
+file that cannot be read stop the start. Only the usual file may be missing.
 .TP
 .BI includefile " FILE"
 Read FILE at this point. A relative name starts at the folder of the file that
@@ -168,7 +171,8 @@ Ask the servers that this name stands for, up to
 of all. One that stops answering is replaced.
 .TP
 .BI unpeer " HOST"
-Do not ask this server any more. It can also be a number that ntpq shows.
+Do not ask this server any more. It can also be a number that ntpq shows. In a file, it
+counts for the servers of all lines, also of later ones.
 .PP
 Words after the name:
 .TP
@@ -254,7 +258,8 @@ Drop requests that come too often, and tell the host so. See
 .BR limit .
 .TP
 .B notrust
-Take only packets with a trusted key.
+Do not give it the time, and do not take its time, without a trusted key. Its ntpq
+needs none.
 .TP
 .B version
 Drop packets of another version of the protocol.
@@ -308,7 +313,7 @@ and
 .B minclock
 are the fewest servers to set the clock by and to combine.
 .B maxclock
-is the most to ask.
+is the most to ask, where a pool line itself does not count.
 .B floor
 and
 .B ceiling
@@ -402,9 +407,16 @@ option
 .BR \-\-assert .
 Keys have none of OpenSSL's other digests, such as SHA3 and BLAKE2.
 .PP
-The original goes on without protection when it cannot read a restrict line, find
-the host that it names, or read the number of a key. ntpd does not start then. A key of over 20
+The original goes on without protection when it cannot read a restrict or interface line, a
+file, or the number of a key, or find the host that a restrict line names. ntpd does not start
+then. The original also believes servers without a key when
+.B restrict source notrust
+asks for one, and ntpd does not. A key of over 20
 characters that is not base 16 is not used.
+.PP
+The original asks all servers that the name of a pool stands for at first, even when they are
+more than
+.BR maxclock .
 .PP
 With
 .BR \-q ,

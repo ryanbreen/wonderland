@@ -55,7 +55,7 @@ Each *server* is asked like one of a `server` line with `iburst`. The lines of t
   Use IPv6 alone.
 
 - **`-c`**, **`--configfile FILE`**\
-  Read FILE instead of `/etc/ntpsec/ntp.conf`, or of `/etc/ntp.conf` when there is no `/etc/ntpsec/ntp.conf`.
+  Read FILE instead of `/etc/ntpsec/ntp.conf`, or of `/etc/ntp.conf` when there is no `/etc/ntpsec/ntp.conf`. FILE has to be there.
 
 - **`-d`**, **`--debug-level`**\
   Show more of what happens. It can be repeated.
@@ -91,7 +91,7 @@ Each *server* is asked like one of a `server` line with `iburst`. The lines of t
   No effect, as in Debian.
 
 - **`-n`**, **`--nofork`**\
-  Stay in the foreground, and write messages to standard error.
+  Stay in the foreground, and write messages to standard output.
 
 - **`-N`**, **`--nice`**\
   Run at the highest priority.
@@ -118,7 +118,7 @@ Each *server* is asked like one of a `server` line with `iburst`. The lines of t
   No effect: ntpd finds new addresses of this host within 5 seconds. The original hears of them from the kernel, whatever this option says.
 
 - **`-w`**, **`--wait-sync SECONDS`**\
-  Go to the background, but exit only when the clock is right. After SECONDS, exit with an error and leave the daemon running. It cannot be used with `-n` or `-q`.
+  Go to the background, but exit only when ntpd follows a server and has begun to correct the clock. A jump is over then, and a slow correction is not: with `-x`, the clock can still be off by up to 600 seconds. After SECONDS, exit with an error and leave the daemon running. It cannot be used with `-n` or `-q`.
 
 - **`-x`**, **`--slew`**\
   Correct differences of up to 600 seconds slowly. That takes 2000 seconds for each second.
@@ -139,7 +139,7 @@ Each *server* is asked like one of a `server` line with `iburst`. The lines of t
 
 A line of the file has a word and its values, and `#` starts a comment. After the file, ntpd reads the files whose names end in `.conf` in the folder ntp.d next to it, in the order of their names.
 
-A line with an error in it is reported and skipped. A line about access or keys that cannot be carried out, and one that asks for something that is not here, stop the start.
+A line with an error in it is reported and skipped. A line about access, interfaces, or keys that cannot be carried out, one that asks for something that is not here, and a file that cannot be read stop the start. Only the usual file may be missing.
 
 - **`includefile FILE`**\
   Read FILE at this point. A relative name starts at the folder of the file that has this line. A folder stands for its files whose names end in `.conf`.
@@ -153,7 +153,7 @@ A line with an error in it is reported and skipped. A line about access or keys 
   Ask the servers that this name stands for, up to `tos maxclock` of all. One that stops answering is replaced.
 
 - **`unpeer HOST`**\
-  Do not ask this server any more. It can also be a number that ntpq shows.
+  Do not ask this server any more. It can also be a number that ntpq shows. In a file, it counts for the servers of all lines, also of later ones.
 
 Words after the name:
 
@@ -221,7 +221,7 @@ When the file and the command line name no server, ntpd uses those that DHCP off
     Drop requests that come too often, and tell the host so. See `limit`.
 
   - **`notrust`**\
-    Take only packets with a trusted key.
+    Do not give it the time, and do not take its time, without a trusted key. Its ntpq needs none.
 
   - **`version`**\
     Drop packets of another version of the protocol.
@@ -259,7 +259,7 @@ A line of the file of keys has a number from 1 to 65535, a type, and the key: up
 ### The clock
 
 - **`tos NAME VALUE...`**\
-  `minsane` and `minclock` are the fewest servers to set the clock by and to combine. `maxclock` is the most to ask. `floor` and `ceiling` are the strata to accept, `maxdist` is the greatest uncertainty in seconds, and `mindist` is the least that is assumed. `orphan` gives the time to others by this host's own clock, as a server of that stratum, when no server has been there for `orphanwait` seconds.
+  `minsane` and `minclock` are the fewest servers to set the clock by and to combine. `maxclock` is the most to ask, where a pool line itself does not count. `floor` and `ceiling` are the strata to accept, `maxdist` is the greatest uncertainty in seconds, and `mindist` is the least that is assumed. `orphan` gives the time to others by this host's own clock, as a server of that stratum, when no server has been there for `orphanwait` seconds.
 
 - **`tinker NAME VALUE...`**\
   `step`, `stepback`, and `stepfwd` are the difference from which on the clock jumps, and 0 is never. `stepout` is how long it has to last, `panic` the difference that ends ntpd, with 0 for none, `freq` the rate at the start, and `allan` the poll interval from which on the rate counts more than the time.
@@ -290,7 +290,9 @@ Reference clocks, such as a GPS receiver, are not supported: refclock, fudge, ph
 
 Also refused: leapsmearinterval, restrict mssntp, usestats, tinker huffpuff, tinker dispersion, and the option `--assert`. Keys have none of OpenSSL's other digests, such as SHA3 and BLAKE2.
 
-The original goes on without protection when it cannot read a restrict line, find the host that it names, or read the number of a key. ntpd does not start then. A key of over 20 characters that is not base 16 is not used.
+The original goes on without protection when it cannot read a restrict or interface line, a file, or the number of a key, or find the host that a restrict line names. ntpd does not start then. The original also believes servers without a key when `restrict source notrust` asks for one, and ntpd does not. A key of over 20 characters that is not base 16 is not used.
+
+The original asks all servers that the name of a pool stands for at first, even when they are more than `maxclock`.
 
 With `-q`, the original waits forever for servers that answer but have no time to give, and says that it set the clock when it could not.
 

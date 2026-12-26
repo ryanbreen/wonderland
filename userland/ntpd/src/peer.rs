@@ -78,6 +78,9 @@ struct Request {
     cookie: Stamp,
     sent: Stamp,
     at: f64,
+    /// Since when nothing has come, also where requests follow each other
+    /// faster than a server is waited for.
+    silent: f64,
 }
 
 #[derive(Default)]
@@ -97,6 +100,8 @@ pub(super) struct Peer {
     pub source: Source,
     /// A line of the file made it, and not a pool or DHCP.
     pub configured: bool,
+    /// DHCP offered it, and it goes when the lease no longer has it.
+    pub leased: bool,
     /// Nothing until a name has been looked up, and never for a pool.
     pub address: Option<SocketAddr>,
     /// The address here that the server sees.
@@ -148,6 +153,7 @@ impl Peer {
             id,
             source,
             configured,
+            leased: false,
             address: None,
             local: None,
             last: Packet::default(),
@@ -270,6 +276,10 @@ impl Peer {
                 self.burst = BURST - 1;
             }
         }
+        let silent = match &self.request {
+            Some(old) if self.tried => old.silent,
+            _ => now,
+        };
         self.next = if self.burst > 0 {
             now + GAP
         } else {
@@ -277,7 +287,7 @@ impl Peer {
             now + exp2(self.hpoll) * (1.0 - spread / 16.0)
         };
         self.sent = Stamp::now();
-        self.request = Some(Request { cookie, sent: self.sent, at: now });
+        self.request = Some(Request { cookie, sent: self.sent, at: now, silent });
         self.counts.sent += 1;
         Some(Packet {
             version: self.source.version,
@@ -289,13 +299,13 @@ impl Peer {
     }
     /// Whether the first burst has ended and its last answer had time to come.
     pub fn exhausted(&self, now: f64) -> bool {
-        self.denied || self.tried && self.request.as_ref().is_none_or(|r| now - r.at >= GAP)
+        self.denied || self.tried && self.request.as_ref().is_none_or(|r| now - r.silent >= GAP)
     }
 
-    /// Take an answer that came at `now` on the daemon's clock. `authentic`
-    /// is whether it had the key that this server needs. True means that
-    /// there is a new sample.
-    pub fn answer(&mut self, packet: &Packet, authentic: bool, now: f64, precision: f64) -> bool {
+    /// Take an answer that came at `now` on the daemon's clock. `trusted` is
+    /// whether it had the key that it needs, if any. True means that there is
+    /// a new sample.
+    pub fn answer(&mut self, packet: &Packet, trusted: bool, now: f64, precision: f64) -> bool {
         self.counts.received += 1;
         self.flash = 0;
         if packet.transmit == self.previous && !packet.transmit.is_zero() {
@@ -309,7 +319,7 @@ impl Peer {
             self.counts.bogus += 1;
             return false;
         }
-        if self.source.key != 0 && !authentic {
+        if !trusted {
             self.flash = flash::AUTH;
             self.counts.bad_auth += 1;
             if self.event != Event::BadAuth as u8 {

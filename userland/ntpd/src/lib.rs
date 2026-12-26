@@ -63,7 +63,7 @@ Keep the system clock right with NTP servers, and give the time to others.
   -t, --trustedkey=KEY       trust this key; can be repeated
   -u, --user=USER[:GROUP]    run as this user, who can still set the clock
   -U, --updateinterval=SEC   no effect: new addresses are found in 5 seconds
-  -w, --wait-sync=SEC        exit once the clock is right, or fail after SEC
+  -w, --wait-sync=SEC        exit once a server is followed, or fail after SEC
   -x, --slew                 step only if the clock is over 600 seconds off
   -z, --var=NAME=VALUE       add a variable for ntpq
   -Z, --dvar=NAME=VALUE      the same, and list it with the others
@@ -133,6 +133,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 #[derive(Default)]
 struct Choices {
     file: PathBuf,
+    /// -c named that file.
+    named: bool,
     only: Option<bool>,
     debug: u32,
     gate: bool,
@@ -245,6 +247,7 @@ impl Choices {
             };
             found.lines.push(Line::Source(source));
         }
+        found.named = file.is_some();
         found.file = file.unwrap_or_else(|| default_file(present)).into();
         Ok(Some(found))
     }
@@ -329,14 +332,17 @@ fn prepare(
     let name = bu_quote::locale(choices.file.as_os_str());
     daemon.log.say("CONFIG", &format!("reading {name}"));
     let log = &mut daemon.log;
-    let lines = config::load(&choices.file, &mut |text| log.say("CONFIG", &text))?;
+    let lines = config::load(&choices.file, choices.named, &mut |text| log.say("CONFIG", &text))?;
     if choices.slew {
         // The file can still choose others.
         (daemon.control.limits.step_forward, daemon.control.limits.step_back) = (600.0, 600.0);
     }
-    // The servers come last, when the keys and the rules for them are known.
+    // The servers come last, when the keys and the rules for them are known,
+    // and then the unpeer lines, wherever in the file they are.
     let all = given.into_iter().chain(lines);
     let (sources, others): (Vec<_>, Vec<_>) = all.partition(|l| matches!(l, Line::Source(_)));
+    let (removed, others): (Vec<_>, Vec<_>) =
+        others.into_iter().partition(|l| matches!(l, Line::Unpeer(_)));
     for line in others {
         let moved = matches!(line, Line::Log(_));
         if let Err(why) = daemon.apply(line) {
@@ -347,7 +353,7 @@ fn prepare(
         }
     }
     daemon.dhcp = sources.is_empty();
-    for line in sources {
+    for line in sources.into_iter().chain(removed) {
         if let Err(why) = daemon.apply(line) {
             daemon.log.say("CONFIG", &why);
         }
@@ -373,7 +379,7 @@ fn detach(choices: &Choices, args: &[OsString]) -> io::Result<ExitCode> {
     // Say here what is wrong with the user and the file, while someone can
     // read it.
     choices.user.as_deref().map(account::find).transpose()?;
-    config::load(&choices.file, &mut |text| {
+    config::load(&choices.file, choices.named, &mut |text| {
         let _ = writeln!(io::stderr(), "ntpd: {text}");
     })?;
     let mut child = Command::new(std::env::current_exe()?);

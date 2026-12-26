@@ -10,9 +10,9 @@ use crate::{
 use std::net::{IpAddr, SocketAddr};
 
 /// A folder of its own for a test, with these files.
-struct Folder(PathBuf);
+pub(super) struct Folder(pub PathBuf);
 impl Folder {
-    fn new(name: &str, files: &[(&str, &str)]) -> Self {
+    pub fn new(name: &str, files: &[(&str, &str)]) -> Self {
         let dir = std::env::temp_dir().join(format!("ntpd-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for (file, text) in files {
@@ -23,8 +23,11 @@ impl Folder {
         Self(dir)
     }
     fn load(&self, name: &str) -> (io::Result<Vec<Line>>, Vec<String>) {
+        self.load_named(name, true)
+    }
+    fn load_named(&self, name: &str, named: bool) -> (io::Result<Vec<Line>>, Vec<String>) {
         let mut said = Vec::new();
-        let result = config::load(&self.0.join(name), &mut |text| said.push(text));
+        let result = config::load(&self.0.join(name), named, &mut |text| said.push(text));
         (result, said)
     }
 }
@@ -84,7 +87,8 @@ fn faults_of_a_line() {
     }
     // A host that a broken line would leave open stops the start.
     for text in
-        ["restrict default nomodfy", "restrict 10.0.0.0 mask x", "server x key 0", "trustedkey 1...4"]
+        ["restrict default nomodfy", "restrict 10.0.0.0 mask x", "server x key 0", "trustedkey 1...4",
+            "interface lisen eth0", "interface listen 192.0.2.1/33", "interface listen"]
     {
         assert!(matches!(line(text.as_bytes()), Err(Fault::Unsafe(_))), "{text}");
     }
@@ -108,9 +112,10 @@ fn includes_start_at_their_file() {
     let folder = Folder::new(
         "include",
         &[
-            ("a", "includefile b\nserver 127.0.0.1\nfoo\nincludefile none\nserver 127.0.0.4\n"),
+            ("a", "includefile b\nserver 127.0.0.1\nfoo\nserver 127.0.0.4\n"),
             ("b", "server 127.0.0.2\n"),
             ("loop", "includefile loop\n"),
+            ("gone", "server 127.0.0.1\nincludefile none\n"),
             ("main", "includefile conf.d\nserver 127.0.0.3\n"),
             ("sub/main", "server 127.0.0.1\n"),
             ("sub/ntp.d/b.conf", "server 127.0.0.3\n"),
@@ -127,13 +132,19 @@ fn includes_start_at_their_file() {
     );
     let (lines, said) = folder.load("a");
     assert_eq!(hosts(&lines.unwrap()), ["127.0.0.2", "127.0.0.1", "127.0.0.4"]);
-    assert!(said[0].contains("line 3: column 1 syntax error") && said.len() == 2, "{said:?}");
+    assert!(said[0].contains("line 3: column 1 syntax error") && said.len() == 1, "{said:?}");
     assert!(folder.load("loop").0.is_err());
+    // What a file asks for is not known without it. Only the usual one may be
+    // missing.
+    for name in ["gone", "none", "sub/none"] {
+        let why = folder.load(name).0.unwrap_err().to_string();
+        assert!(why.starts_with("cannot read ") && why.contains("none"), "{why}");
+    }
     assert_eq!(hosts(&folder.load("main").0.unwrap()), ["127.0.0.1", "127.0.0.2", "127.0.0.3"]);
     // The folder ntp.d belongs to the file next to it, also without that file.
     let (lines, said) = folder.load("sub/main");
     assert_eq!((hosts(&lines.unwrap()).len(), said.len()), (3, 0));
-    let (lines, said) = folder.load("sub/none");
+    let (lines, said) = folder.load_named("sub/none", false);
     assert_eq!((hosts(&lines.unwrap()), said.len()), (vec!["127.0.0.2".into(), "127.0.0.3".into()], 1));
     assert!(folder.load("big").0.unwrap_err().to_string().contains("64 KiB"));
 }
@@ -157,7 +168,7 @@ fn debians_configuration_file_comes_first() {
 }
 
 /// The answer of a server that is `ahead` seconds before this host.
-fn reply(request: &Packet, ahead: f64) -> Packet {
+pub(super) fn reply(request: &Packet, ahead: f64) -> Packet {
     let there = Stamp::now().plus(ahead);
     Packet {
         version: 4,
@@ -190,12 +201,12 @@ fn only_the_answer_to_the_last_request_counts() {
             Packet { mode: 5, ..good },
             Packet { version: 3, ..good },
         ] {
-            assert!(!peer.answer(&bad, false, now, 1e-6));
+            assert!(!peer.answer(&bad, true, now, 1e-6));
             assert_eq!(peer.flash, flash::BOGUS);
         }
-        peer.answer(&good, false, now, 1e-6);
+        peer.answer(&good, true, now, 1e-6);
         assert_eq!(peer.flash, 0);
-        assert!(!peer.answer(&good, false, now, 1e-6));
+        assert!(!peer.answer(&good, true, now, 1e-6));
         assert_eq!(peer.flash, flash::DUPLICATE);
         now += 2.0;
     }
@@ -213,15 +224,31 @@ fn only_the_answer_to_the_last_request_counts() {
 }
 
 #[test]
+fn a_silent_server_is_given_up_at_any_interval() {
+    for (minpoll, end) in [(0, 2.0), (1, 2.0), (6, 2.0)] {
+        let source = Source { minpoll, maxpoll: minpoll, ..Source::new(b"192.0.2.1", false) };
+        let mut peer = Peer::new(1, source, true, 0.0);
+        let mut now = 0.0;
+        while !peer.exhausted(now) && now < 60.0 {
+            if peer.next <= now {
+                peer.poll(now, 6, Stamp(1), 0.0);
+            }
+            now += 0.25;
+        }
+        assert_eq!(now, end, "{minpoll}");
+    }
+}
+
+#[test]
 fn a_server_can_ask_for_fewer_questions_or_none() {
     let kiss = |code: &[u8; 4], poll| {
         let mut peer = Peer::new(1, Source::new(b"192.0.2.1", false), true, 0.0);
         let request = peer.poll(0.0, 6, Stamp(7), 0.0).unwrap();
         let packet = Packet { leap: 3, stratum: 0, refid: *code, poll, ..reply(&request, 0.0) };
         // One that somebody made up has no effect.
-        peer.answer(&Packet { origin: Stamp(8), ..packet }, false, 0.1, 1e-6);
+        peer.answer(&Packet { origin: Stamp(8), ..packet }, true, 0.1, 1e-6);
         assert!(!peer.denied && peer.next == 64.0);
-        peer.answer(&packet, false, 0.1, 1e-6);
+        peer.answer(&packet, true, 0.1, 1e-6);
         peer
     };
     let rate = kiss(b"RATE", 9);
@@ -231,7 +258,7 @@ fn a_server_can_ask_for_fewer_questions_or_none() {
     assert_eq!(deny.poll(1000.0, 6, Stamp(9), 0.0), None);
 }
 
-struct NoClock;
+pub(super) struct NoClock;
 impl Clock for NoClock {
     fn step(&mut self, _: f64) -> io::Result<()> {
         unreachable!()
@@ -246,7 +273,7 @@ impl Clock for NoClock {
         Ok(())
     }
 }
-fn daemon(text: &str) -> Daemon<NoClock> {
+pub(super) fn daemon(text: &str) -> Daemon<NoClock> {
     let mut daemon = Daemon::new(NoClock, Log::new(true, 0)).unwrap();
     daemon.log.mask = 0;
     for command in text.lines().flat_map(|l| line(l.as_bytes()).unwrap()) {

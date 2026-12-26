@@ -59,22 +59,20 @@ fn cipher(name: &str) -> Option<usize> {
 
 impl Keys {
     /// Replace the table by the lines of a key file. A line that cannot be
-    /// used leaves its key out, and `say` hears why.
+    /// used leaves its key out, and `say` hears why. It may hold a secret in any
+    /// place, so what it has there is not repeated.
     pub fn load(&mut self, text: &[u8], say: &mut dyn FnMut(String)) {
         self.table.clear();
-        for line in text.split(|b| *b == b'\n') {
+        for (index, line) in text.split(|b| *b == b'\n').enumerate() {
+            let place = index + 1;
             let line = line.split(|b| *b == b'#').next().unwrap_or_default();
             let mut words = line.split(u8::is_ascii_whitespace).filter(|w| !w.is_empty());
             let Some(number) = words.next() else { continue };
             let name = String::from_utf8_lossy(number);
             let id = match name.parse::<u32>() {
                 Ok(id @ 1..=65535) => id as u16,
-                Ok(id) if id > 65535 => {
-                    say(format!("key {id} is over 65535, not used"));
-                    continue;
-                }
                 _ => {
-                    say(format!("{name:?} is not the number of a key, not used"));
+                    say(format!("line {place} has no number of a key from 1 to 65535, not used"));
                     continue;
                 }
             };
@@ -109,7 +107,7 @@ impl Keys {
                 secret.resize(size, 0);
                 Kind::Cmac
             } else {
-                say(format!("unknown type {kind} for key {id}, not used"));
+                say(format!("line {place} has an unknown type for key {id}, not used"));
                 continue;
             };
             self.table.insert(id, Key { kind, secret });
