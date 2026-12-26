@@ -104,6 +104,9 @@ shows the one that the process has. \-m leaves out the policy of \-e, whose only
 .PP
 With \-a and a PID that does not exist, the original says nothing and ends with status 0. This
 says so, and ends with status 1.
+.PP
+With \-v and a COMMAND, the original reports the new policy on a terminal, and loses the report
+when its output goes to a file or a pipe. Here it is there in each case.
 .SH HOSTS
 Linux tells the runtime of an ordinary process since 6.12. An older one has no such line.
 .PP

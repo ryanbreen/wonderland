@@ -106,6 +106,8 @@ Of several policies the last one counts.
 
 With `-a` and a PID that does not exist, the original says nothing and ends with status 0. This says so, and ends with status 1.
 
+With `-v` and a COMMAND, the original reports the new policy on a terminal, and loses the report when its output goes to a file or a pipe. Here it is there in each case.
+
 ## Exit status
 
 1 when something failed, 126 when COMMAND could not be run, 127 when it was not found, and otherwise the status of COMMAND.
