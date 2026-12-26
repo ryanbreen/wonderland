@@ -277,9 +277,9 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 607 names, 580 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 607 names, 581 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
-  7 with no original yet. The last one is `psh`, which has no original.
+  6 with no original yet. The last one is `psh`, which has no original.
   [The details](docs/compatibility.md) are per command.
 - **Options.** We've [listed 8,837 options and modes](tools/breplay/options.tsv), and
   5,337 of them (60.4%) are used in at least one test. For the ones people use every day,
@@ -339,8 +339,6 @@ either, it isn't here.
 | [`infocmp`](docs/commands/infocmp.md) | Descriptions as C source (`-e`, `-E`), comparing files (`-F`), and 17 other options. |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
-| [`fbset`](docs/commands/fbset.md) | Changing the screen's mode or timings, except on Breenix, where it selects whole modes. |
-| [`beep`](docs/commands/beep.md) | The speaker. It rings the terminal's bell, whatever pitch you ask for. |
 
 ### Where a command works
 
@@ -361,6 +359,9 @@ either, it isn't here.
 | [`dumpkeys`](docs/commands/dumpkeys.md) | yes | no | no | yes |
 | [`setfont`](docs/commands/setfont.md), [`loadunimap`](docs/commands/loadunimap.md), [`setkeycodes`](docs/commands/setkeycodes.md) | yes | no | no | yes |
 | [`mapscrn`](docs/commands/mapscrn.md) | yes | no | no | keeps the map, but does not use it |
+| [`fbset`](docs/commands/fbset.md) | yes | no | no | only whole modes |
+| [`resizecons`](docs/commands/resizecons.md) | yes, except in a PC's text mode | no | no | yes |
+| [`beep`](docs/commands/beep.md) | yes | only the terminal's bell | only the terminal's bell | only the terminal's bell |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
 accounts and passwords in `master.passwd`, which none of these commands reads or changes.
@@ -574,13 +575,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,603 cases. bcapture records the 13,536 marked
-`"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,066 rows, for 580 commands: 13,934 name a pinned reference
-program (451 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 14,606 cases. bcapture records the 13,540 marked
+`"source":"gnu"`, and the 1,066 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,071 rows, for 581 commands: 13,939 name a pinned reference
+program (452 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,603
-cases have no ORACLE row (574 of the 1,067 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 572 of 14,606
+cases have no ORACLE row (572 of the 1,066 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.
