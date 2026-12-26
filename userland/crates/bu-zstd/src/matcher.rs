@@ -580,9 +580,12 @@ pub trait Find {
 /// Intel's processors up to Broadwell make `tzcnt` wait for the old value of the register that it
 /// writes. In the loop over a row that is what the candidate before was read from, so each
 /// candidate would wait until the one before has come from memory. A multiplication does not:
-/// the top bits of the product are different for each power of two.
+/// the top bits of the product are different for each power of two. ARM64 has no such wait.
 #[inline(always)]
 fn lowest(mask: u64) -> usize {
+    if !cfg!(target_arch = "x86_64") {
+        return mask.trailing_zeros() as usize;
+    }
     const SPREAD: u64 = 0x03f7_9d71_b4cb_0a89;
     const PLACES: [u8; 64] = {
         let mut places = [0; 64];
