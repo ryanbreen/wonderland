@@ -75,7 +75,8 @@ pub(super) fn telnet(link: &mut Link, id: &str) -> io::Result<()> {
     }
     let ask = [[DO, 24], [DO, 31], [DO, 35], [DO, 39]];
     let ask: Vec<&[u8]> = ask.iter().map(|own| &own[..]).collect();
-    match id.split_once('-').map_or("", |(_, rest)| rest) {
+    let rest = id.split_once('-').map_or("", |(_, rest)| rest);
+    match rest {
         "proxy" => {
             while link.line()?.is_some_and(|line| !line.is_empty()) {}
             link.say("HTTP/1.1 200 Go on\r\n\r\n")?;
@@ -114,5 +115,9 @@ pub(super) fn telnet(link: &mut Link, id: &str) -> io::Result<()> {
         _ => {}
     }
     let told = link.told().join("\n");
-    link.say(&(told + "\nbye\n"))
+    link.say(&(told + "\nbye\n"))?;
+    match rest {
+        "upload" | "defaults" | "binary" | "cut-parameter" => link.reset(),
+        _ => Ok(()),
+    }
 }

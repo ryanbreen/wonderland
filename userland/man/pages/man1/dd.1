@@ -231,7 +231,7 @@ dd if=/dev/sdb of=disk.img bs=4K conv=noerror,sync
 .EE
 .SH LIMITS
 .B direct
-is only on Linux, and
+is only on Linux and FreeBSD, and
 .B noatime
 only on Linux and Breenix. Elsewhere dd refuses these flags. The reference's
 flags for other systems, such as cio, binary, and text, are refused everywhere.

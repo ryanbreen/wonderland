@@ -659,9 +659,9 @@
       "id": "stacked-target",
       "argv": [
         "-F",
-        "mounts",
+        "stacked",
         "-T",
-        "/srv",
+        "/dev",
         "-n",
         "-o",
         "ID,SOURCE,TARGET"

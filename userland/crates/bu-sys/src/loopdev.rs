@@ -26,13 +26,14 @@ pub const AUTOCLEAR: u32 = 4;
 pub const PARTSCAN: u32 = 8;
 pub const DIRECT_IO: u32 = 16;
 
-/// The libc crate's O_DIRECT, to open a backing file for direct I/O. Hosts
-/// without loop devices open it as usual.
+/// The libc crate's O_DIRECT, to open a backing file for direct I/O. macOS has none.
 #[cfg(all(any(target_os = "linux", target_os = "breenix"), target_arch = "aarch64"))]
 pub const OPEN_DIRECT: i32 = 0x1_0000;
 #[cfg(all(any(target_os = "linux", target_os = "breenix"), target_arch = "x86_64"))]
 pub const OPEN_DIRECT: i32 = 0x4000;
-#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+#[cfg(target_os = "freebsd")]
+pub const OPEN_DIRECT: i32 = 0x1_0000;
+#[cfg(target_os = "macos")]
 pub const OPEN_DIRECT: i32 = 0;
 
 /// struct loop_info64: 232 bytes with no padding.

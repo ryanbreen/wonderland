@@ -2,28 +2,56 @@
   "format": 1,
   "program": "ntpd",
   "binary": "ntpd",
-  "provenance": "The unprivileged peer supplies a valid NTPv4 response outside the panic threshold. Without -g the client refuses it. With -g the kernel must deny clock_settime. The alternate port and diagnostics are specific to this client. The ignored case starts from a configuration written for a full server. No case is recorded by bcapture. golden/ORACLE says what the reference did with the same reply, and where this client differs.",
+  "provenance": "The unprivileged peer answers as an NTPv4 server outside the panic threshold. Without -g the daemon refuses its time. With -g the kernel must deny clock_settime. The alternate port is specific to this daemon. No case is recorded by bcapture. golden/ORACLE says what the reference did with the same answers, and where this daemon differs. The messages go to a file after the first lines, because what follows depends on the host's interfaces.",
   "cases": [
     {
       "id": "clock",
-      "argv": ["-qg", "-c", {"hex":"6e74702eff"}],
+      "argv": [
+        "-qg",
+        "-c",
+        {
+          "hex": "6e74702eff"
+        }
+      ],
       "fixture": "server",
       "source": "manual",
-      "env": {"LOOPBACK_PEER":"1"}
+      "timeout_ms": 30000,
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
     },
     {
       "id": "panic",
-      "argv": ["-n", "-c", {"hex":"6e74702eff"}],
+      "argv": [
+        "-q",
+        "-c",
+        {
+          "hex": "6e74702eff"
+        }
+      ],
       "fixture": "server",
       "source": "manual",
-      "env": {"LOOPBACK_PEER":"1"}
+      "timeout_ms": 30000,
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
     },
     {
       "id": "ignored",
-      "argv": ["-qg", "-c", "full.conf"],
+      "argv": [
+        "-qg",
+        "-c",
+        "full.conf"
+      ],
       "fixture": "full",
       "source": "manual",
-      "env": {"LOOPBACK_PEER":"1"}
+      "timeout_ms": 30000,
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
     },
     {
       "id": "minsane",
@@ -32,10 +60,45 @@
         "-c",
         "sane.conf"
       ],
-      "source": "manual",
       "fixture": "sane",
+      "source": "manual",
+      "timeout_ms": 30000,
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
+      }
+    },
+    {
+      "id": "options",
+      "argv": [
+        "-qgx4L",
+        "-c",
+        "o.conf",
+        "-f",
+        "drift",
+        "-k",
+        "keys",
+        "-t",
+        "3",
+        "-l",
+        "log",
+        "-p",
+        "pid",
+        "-s",
+        ".",
+        "-U",
+        "0",
+        "-z",
+        "place=attic",
+        "-Z",
+        "shelf=2"
+      ],
+      "fixture": "options",
+      "source": "manual",
+      "timeout_ms": 30000,
+      "env": {
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     },
     {
@@ -45,10 +108,12 @@
         "-c",
         "full.conf"
       ],
-      "source": "manual",
       "fixture": "full",
+      "source": "manual",
+      "timeout_ms": 30000,
       "env": {
-        "LOOPBACK_PEER": "1"
+        "LOOPBACK_PEER": "1",
+        "BTEST_TIME": "1"
       }
     }
   ]

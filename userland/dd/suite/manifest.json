@@ -135,6 +135,7 @@
     {"id": "directory-flag-output", "argv": ["iflag=directory"], "env": {"LC_ALL": "C"}, "fixture": "directory-flag-output", "source": "gnu"},
     {"id": "flags", "tree": ["b"], "argv": ["if=a", "of=b", "iflag=noctty,nofollow,nonblock,sync,dsync,append,nocache", "oflag=noctty,nofollow,nonblock,sync,dsync,nocache,skip_bytes,count_bytes", "status=noxfer"], "env": {"LC_ALL": "C"}, "fixture": "flags", "source": "gnu"},
     {"id": "flags-linux", "tree": ["b"], "argv": ["if=a", "of=b", "iflag=noatime,direct", "oflag=nocache", "status=noxfer"], "env": {"LC_ALL": "C"}, "fixture": "flags-linux", "source": "gnu"},
+    {"id": "flags-direct", "tree": ["b"], "argv": ["if=a", "of=b", "iflag=direct", "oflag=direct", "status=noxfer"], "env": {"LC_ALL": "C"}, "fixture": "flags-linux", "source": "gnu"},
     {"id": "nocache-whole", "argv": ["if=a", "iflag=nocache", "count=0", "status=noxfer"], "env": {"LC_ALL": "C"}, "fixture": "nocache-whole", "source": "gnu"},
     {"id": "sync-pipe", "argv": ["if=a", "oflag=sync", "status=noxfer"], "env": {"LC_ALL": "C"}, "fixture": "sync-pipe", "source": "gnu"},
     {"id": "fsync-pipe", "argv": ["if=a", "conv=fdatasync", "status=noxfer"], "env": {"LC_ALL": "C"}, "fixture": "fsync-pipe", "source": "gnu"},

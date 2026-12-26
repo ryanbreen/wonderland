@@ -169,6 +169,16 @@ fn archive_reads() -> io::Result<()> {
         .open(&path)?;
     file.read_exact(&mut [0; 4])?;
     assert_eq!(file.metadata()?.accessed()?, UNIX_EPOCH);
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[test]
+fn data_and_holes() -> io::Result<()> {
+    let tmp = Temp::new("holes")?;
+    let path = tmp.0.join("input");
+    fs::write(&path, b"data")?;
+    let file = File::open(&path)?;
     assert_eq!(bu_sys::seek_extent(&file, 0, false)?, Some(0));
     assert_eq!(bu_sys::seek_extent(&file, 0, true)?, Some(4));
     assert_eq!(bu_sys::seek_extent(&file, 4, false)?, None);

@@ -240,3 +240,25 @@ impl Trace {
         self.say(|| "       missing timezone".into());
     }
 }
+
+/// An empty date is midnight of the current day. No case of date's suite can hold these
+/// lines, because they name the day. They are what date 9.7 of GNU coreutils wrote for an
+/// empty line of -f on 2026-12-25, up to the lines about the result, which date adds.
+#[test]
+fn an_empty_date_is_midnight_of_the_current_day() {
+    let mut trace = Trace::new("TZ=\"UTC\" environment value".into());
+    let now = Timestamp::new(1_798_156_800 + 76_543, 21).unwrap();
+    let time = Zone::utc().parse_traced("", now, &mut trace).unwrap();
+    assert_eq!((time.seconds(), time.nanoseconds()), (1_798_156_800, 0));
+    assert_eq!(
+        trace.lines,
+        [
+            "parsed number part: 00:00:00",
+            "input timezone: TZ=\"UTC\" environment value",
+            "using specified time as starting value: '00:00:00'",
+            "using current date as starting value: '(Y-M-D) 2026-12-25'",
+            "starting date/time: '(Y-M-D) 2026-12-25 00:00:00'",
+            "'(Y-M-D) 2026-12-25 00:00:00' = 1798156800 epoch-seconds",
+        ]
+    );
+}

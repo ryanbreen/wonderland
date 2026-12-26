@@ -990,6 +990,7 @@ version = "0.1.0"
 dependencies = [
  "bu-case",
  "bu-crc",
+ "bu-sys",
 ]
 
 [[package]]
@@ -2465,6 +2466,9 @@ dependencies = [
 [[package]]
 name = "bu-zstd"
 version = "0.1.0"
+dependencies = [
+ "bu-sys",
+]
 
 [[package]]
 name = "bunzip2"
@@ -5408,12 +5412,16 @@ dependencies = [
 name = "ntpd"
 version = "0.1.1"
 dependencies = [
+ "bu-cipher",
  "bu-diag",
  "bu-inet",
+ "bu-mac",
  "bu-opt",
+ "bu-privilege",
  "bu-quote",
  "bu-sys",
  "bu-syslog",
+ "bu-time",
 ]
 
 [[package]]

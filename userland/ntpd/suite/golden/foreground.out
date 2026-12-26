@@ -1,0 +1,5 @@
+{time}-{time}-{time}T{time}:{time}:{time} ntpd[{time}]: INIT: ntpd (Wonderland) {version:ntpd}: Starting
+{time}-{time}-{time}T{time}:{time}:{time} ntpd[{time}]: INIT: Command line: ntpd -n -c full.conf
+{time}-{time}-{time}T{time}:{time}:{time} ntpd[{time}]: CONFIG: reading ‘full.conf’
+{time}-{time}-{time}T{time}:{time}:{time} ntpd[{time}]: CONFIG: ‘full.conf’ line 6: broadcastclient has no effect
+{time}-{time}-{time}T{time}:{time}:{time} ntpd[{time}]: LOG: switching logging to file ‘log’

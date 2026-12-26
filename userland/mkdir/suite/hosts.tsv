@@ -1,3 +1,5 @@
 mode-sticky-last	macos-unsupported	host lacks the facility
 mode-set-id-parent	macos-unsupported	host lacks the facility
 mode-set-id-kept	macos-unsupported	host lacks the facility
+mode-set-id-parent	freebsd-unsupported	host lacks the facility
+mode-set-id-kept	freebsd-unsupported	host lacks the facility

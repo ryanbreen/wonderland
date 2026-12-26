@@ -169,7 +169,7 @@ impl OpenFlags {
     #[cfg(target_os = "breenix")]
     pub const NOATIME: u32 = libbreenix::fs::O_NOATIME;
     /// Transfer between the device and the program without the page cache.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     pub const DIRECT: u32 = crate::loopdev::OPEN_DIRECT as u32;
     pub const DIRECTORY: u32 = os::fs::O_DIRECTORY;
     pub const NOFOLLOW: u32 = os::fs::O_NOFOLLOW;

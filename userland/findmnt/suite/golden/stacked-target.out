@@ -1,2 +1,2 @@
-24 /dev/sda3 /srv
-25 over      /srv
+24 /dev/sda3 /dev
+25 over      /dev

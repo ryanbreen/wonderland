@@ -317,7 +317,7 @@ either, it isn't here.
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |
-| [`ntpd`](docs/commands/ntpd.md) | Serving time to others, answers to `ntpq`, and authentication. It only sets this system's clock. |
+| [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
 | [`socat`](docs/commands/socat.md) | TLS, SCTP, raw IP, and network interfaces. |
 | [`ftp`](docs/commands/ftp.md) | Line editing, history, and completion at the prompt. |
 | [`traceroute`](docs/commands/traceroute.md) | The names of the hops, and options for the first hop, the port, and the type of service. |
@@ -573,13 +573,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,592 cases. bcapture records the 13,525 marked
-`"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,055 rows, for 580 commands: 13,923 name a pinned reference
-program (451 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 14,595 cases. bcapture records the 13,527 marked
+`"source":"gnu"`, and the 1,068 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,058 rows, for 580 commands: 13,926 name a pinned reference
+program (452 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,592
-cases have no ORACLE row (574 of the 1,067 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,595
+cases have no ORACLE row (574 of the 1,068 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

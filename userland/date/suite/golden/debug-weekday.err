@@ -40,14 +40,3 @@
 {prog}: final: (Y-M-D) 2020-06-18 10:01:30 (UTC)
 {prog}: final: (Y-M-D) 2020-06-18 12:01:30 (UTC+02)
 {prog}: output format: '%s'
-{prog}: parsed number part: 00:00:00
-{prog}: input timezone: TZ="UTC" environment value
-{prog}: using specified time as starting value: '00:00:00'
-{prog}: using current date as starting value: '(Y-M-D) 2026-12-25'
-{prog}: starting date/time: '(Y-M-D) 2026-12-25 00:00:00'
-{prog}: '(Y-M-D) 2026-12-25 00:00:00' = 1798156800 epoch-seconds
-{prog}: timezone: TZ="UTC" environment value
-{prog}: final: 1798156800.000000000 (epoch-seconds)
-{prog}: final: (Y-M-D) 2026-12-25 00:00:00 (UTC)
-{prog}: final: (Y-M-D) 2026-12-25 00:00:00 (UTC+00)
-{prog}: output format: '%s'

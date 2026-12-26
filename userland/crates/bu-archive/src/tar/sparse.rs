@@ -11,10 +11,10 @@ pub(super) enum Version {
     One,
 }
 
-#[cfg(any(target_os = "breenix", target_os = "linux"))]
+#[cfg(not(target_os = "macos"))]
 use bu_sys::seek_extent as extent;
 
-#[cfg(not(any(target_os = "breenix", target_os = "linux")))]
+#[cfg(target_os = "macos")]
 fn extent(_: &File, _: u64, _: bool) -> Result<Option<u64>> {
     Err(io::ErrorKind::Unsupported.into())
 }
@@ -80,7 +80,8 @@ pub(crate) fn scan(file: &mut File, e: &mut Entry, raw: bool) -> Result<()> {
         offset += len
     }
     file.rewind()?;
-    finish(e, spans, false)
+    // On macOS this scan stands for the search, so its map ends as that one does.
+    finish(e, spans, cfg!(target_os = "macos") && !raw)
 }
 
 /// Store the map. A search for holes always finds one at the end, though it may be empty.
