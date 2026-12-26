@@ -15,8 +15,15 @@ use std::{
 /// The type of the answer: by the end of the URI, or the one for all others.
 pub fn kind(x: &Exchange) -> Option<Vec<u8>> {
     let settings = x.settings();
-    let name = x.path.rsplit(|byte| *byte == b'/').next().unwrap_or_default();
-    let end = name.iter().rposition(|byte| *byte == b'.').map(|dot| &name[dot + 1..]);
+    let name = x
+        .path
+        .rsplit(|byte| *byte == b'/')
+        .next()
+        .unwrap_or_default();
+    let end = name
+        .iter()
+        .rposition(|byte| *byte == b'.')
+        .map(|dot| &name[dot + 1..]);
     let known = end.and_then(|end| match settings.types.get(end) {
         Some(kind) => Some(kind),
         None => settings.types.get(&end.to_ascii_lowercase()),
@@ -65,7 +72,10 @@ pub fn find(x: &mut Exchange) -> Outcome {
     let root = x.root();
     if is_unsafe(file.strip_prefix(&root[..]).unwrap_or(&file)) {
         let shown = String::from_utf8_lossy(&file);
-        x.log(Level::Error, &format!("\"{shown}\" leads out of its folder"));
+        x.log(
+            Level::Error,
+            &format!("\"{shown}\" leads out of its folder"),
+        );
         return Outcome::Status(404);
     }
     if is_folder {
@@ -76,7 +86,10 @@ pub fn find(x: &mut Exchange) -> Outcome {
             return listing(x, &file);
         }
         let shown = String::from_utf8_lossy(&file);
-        x.log(Level::Error, &format!("directory index of \"{shown}\" is forbidden"));
+        x.log(
+            Level::Error,
+            &format!("directory index of \"{shown}\" is forbidden"),
+        );
         return Outcome::Status(403);
     }
     if reads && x.settings().gzip_static != Extent::Off {
@@ -180,10 +193,12 @@ pub fn has_tag(list: &[u8], etag: Option<&str>, is_weak: bool) -> bool {
     let Some(etag) = etag else {
         return false;
     };
-    list.split(|byte| *byte == b',').map(<[u8]>::trim_ascii).any(|tag| {
-        let bare = tag.strip_prefix(b"W/").filter(|_| is_weak).unwrap_or(tag);
-        bare == etag.as_bytes()
-    })
+    list.split(|byte| *byte == b',')
+        .map(<[u8]>::trim_ascii)
+        .any(|tag| {
+            let bare = tag.strip_prefix(b"W/").filter(|_| is_weak).unwrap_or(tag);
+            bare == etag.as_bytes()
+        })
 }
 
 /// The packed file beside a file, if there is one and the client takes it.
@@ -222,10 +237,17 @@ fn index(x: &mut Exchange, folder: &[u8]) -> Option<Outcome> {
         let is_all = error.kind() != io::ErrorKind::NotFound
             || place == 0 && fs::metadata(as_path(folder)).is_err();
         if is_all {
-            let what = if code == 403 { "is forbidden" } else { "is not found" };
+            let what = if code == 403 {
+                "is forbidden"
+            } else {
+                "is not found"
+            };
             let shown = String::from_utf8_lossy(&file);
             if code != 404 || settings.log_not_found {
-                x.log(level, &format!("\"{shown}\" {what} ({})", crate::log::cause(&error)));
+                x.log(
+                    level,
+                    &format!("\"{shown}\" {what} ({})", crate::log::cause(&error)),
+                );
             }
             return Some(Outcome::Status(code));
         }
@@ -274,7 +296,9 @@ fn listing(x: &mut Exchange, folder: &[u8]) -> Outcome {
     let mut format = settings.autoindex_format;
     let mut callback = Vec::new();
     if format == Listing::Jsonp {
-        callback = x.value(&crate::value::Var::Argument(b"callback".into())).unwrap_or_default();
+        callback = x
+            .value(&crate::value::Var::Argument(b"callback".into()))
+            .unwrap_or_default();
         // Nothing but a name may come in front of the list.
         let is_name = |byte: &u8| byte.is_ascii_alphanumeric() || b"_$.".contains(byte);
         if callback.is_empty() || !callback.iter().all(is_name) {
@@ -287,7 +311,10 @@ fn listing(x: &mut Exchange, folder: &[u8]) -> Outcome {
         Listing::Json => ("application/json", json(&list)),
         Listing::Jsonp => {
             let start = [b"/* callback */\r\n", &callback[..], b"("].concat();
-            ("application/javascript", [&start[..], &json(&list), b");"].concat())
+            (
+                "application/javascript",
+                [&start[..], &json(&list), b");"].concat(),
+            )
         }
     };
     let mut reply = Reply::text(200, Some(kind.into()), text);
@@ -333,7 +360,10 @@ fn html(x: &mut Exchange, settings: &Settings, list: &[Entry]) -> Vec<u8> {
         let mut tail: &[u8] = b"";
         if width > WIDTH {
             let starts = shown.iter().enumerate().filter(|(_, byte)| is_start(byte));
-            let cut = starts.map(|(at, _)| at).nth(WIDTH - 3).unwrap_or(shown.len());
+            let cut = starts
+                .map(|(at, _)| at)
+                .nth(WIDTH - 3)
+                .unwrap_or(shown.len());
             shown.truncate(cut);
             (tail, width) = (b"..&gt;", WIDTH);
         }
@@ -394,7 +424,11 @@ fn xml(list: &[Entry]) -> Vec<u8> {
 fn json(list: &[Entry]) -> Vec<u8> {
     let mut out = b"[".to_vec();
     for (place, entry) in list.iter().enumerate() {
-        out.extend(if place == 0 { &b"\r\n{ \"name\":\""[..] } else { b",\r\n{ \"name\":\"" });
+        out.extend(if place == 0 {
+            &b"\r\n{ \"name\":\""[..]
+        } else {
+            b",\r\n{ \"name\":\""
+        });
         crate::log::escape(crate::log::Escape::Json, Some(&entry.name), &mut out);
         let date = bu_http::date::format(entry.modified);
         let (kind, size) = match entry.is_folder {

@@ -12,7 +12,9 @@ use std::{fmt::Write as _, net::SocketAddr, rc::Rc};
 fn argument<'a>(args: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
     args.split(|byte| *byte == b'&').find_map(|pair| {
         let (known, value) = pair.split_at_checked(name.len())?;
-        value.strip_prefix(b"=").filter(|_| known.eq_ignore_ascii_case(name))
+        value
+            .strip_prefix(b"=")
+            .filter(|_| known.eq_ignore_ascii_case(name))
     })
 }
 
@@ -22,7 +24,11 @@ fn port(address: Option<SocketAddr>) -> Option<Vec<u8>> {
 
 /// The values of the fields of one name, one after the other. Dashes stand for underscores in
 /// names of variables.
-fn join<'a>(fields: impl Iterator<Item = (&'a [u8], &'a [u8])>, name: &[u8], by: &[u8]) -> Option<Vec<u8>> {
+fn join<'a>(
+    fields: impl Iterator<Item = (&'a [u8], &'a [u8])>,
+    name: &[u8],
+    by: &[u8],
+) -> Option<Vec<u8>> {
     let fits = |known: &[u8]| {
         let letter = |byte: &u8| match byte {
             b'-' => b'_',
@@ -41,10 +47,12 @@ fn join<'a>(fields: impl Iterator<Item = (&'a [u8], &'a [u8])>, name: &[u8], by:
 }
 /// The fields of a head that goes out.
 fn sent(head: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
-    head.split(|byte| *byte == b'\n').skip(1).filter_map(|line| {
-        let colon = line.iter().position(|byte| *byte == b':')?;
-        Some((&line[..colon], line[colon + 1..].trim_ascii()))
-    })
+    head.split(|byte| *byte == b'\n')
+        .skip(1)
+        .filter_map(|line| {
+            let colon = line.iter().position(|byte| *byte == b':')?;
+            Some((&line[..colon], line[colon + 1..].trim_ascii()))
+        })
 }
 
 impl Exchange {
@@ -80,7 +88,9 @@ impl Exchange {
                 Some(std::net::IpAddr::V6(address)) => Some(address.octets().into()),
                 None => Some(b"unix:".into()),
             },
-            Var::BodyBytesSent => text(self.sent.saturating_sub(self.head.len() as u64).to_string()),
+            Var::BodyBytesSent => {
+                text(self.sent.saturating_sub(self.head.len() as u64).to_string())
+            }
             Var::BytesSent => text(self.sent.to_string()),
             Var::Connection => text(self.link.number.to_string()),
             Var::ConnectionRequests => text(self.link.requests.get().to_string()),
@@ -89,7 +99,8 @@ impl Exchange {
             Var::ContentType => request.field("content-type").map(<[u8]>::to_vec),
             Var::DocumentRoot => Some(self.root()),
             Var::ForwardedFor => {
-                let mut list = join(request.fields(), b"x_forwarded_for", b", ").unwrap_or_default();
+                let mut list =
+                    join(request.fields(), b"x_forwarded_for", b", ").unwrap_or_default();
                 if !list.is_empty() {
                     list.extend(b", ");
                 }
@@ -117,17 +128,32 @@ impl Exchange {
             }
             Var::NginxVersion => Some(crate::VERSION.into()),
             Var::Pid => text(std::process::id().to_string()),
-            Var::Pipe => Some(if self.link.pipelined.get() { b"p" } else { b"." }.into()),
+            Var::Pipe => Some(
+                if self.link.pipelined.get() {
+                    b"p"
+                } else {
+                    b"."
+                }
+                .into(),
+            ),
             Var::RealpathRoot => {
                 let root = self.root();
-                let path = std::path::Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&root));
+                let path = std::path::Path::new(
+                    <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&root),
+                );
                 let path = std::fs::canonicalize(path).ok()?;
-                Some(std::os::unix::ffi::OsStringExt::into_vec(path.into_os_string()))
+                Some(std::os::unix::ffi::OsStringExt::into_vec(
+                    path.into_os_string(),
+                ))
             }
             Var::RemoteAddr => text(self.link.client()),
             Var::RemotePort => port(self.link.peer),
-            Var::RemoteUser => crate::access::credentials(request.field("authorization")?).map(|(user, _)| user),
-            Var::Request => Some(request.line()).filter(|line| !line.is_empty()).map(<[u8]>::to_vec),
+            Var::RemoteUser => {
+                crate::access::credentials(request.field("authorization")?).map(|(user, _)| user)
+            }
+            Var::Request => Some(request.line())
+                .filter(|line| !line.is_empty())
+                .map(<[u8]>::to_vec),
             Var::RequestCompletion => Some(if self.is_complete { &b"OK"[..] } else { b"" }.into()),
             Var::RequestFilename => {
                 let path = self.path.clone();
@@ -142,9 +168,13 @@ impl Exchange {
                 text(format!("{id:032x}"))
             }
             Var::RequestLength => text(self.length.to_string()),
-            Var::RequestMethod => Some(&self.method).filter(|method| !method.is_empty()).cloned(),
+            Var::RequestMethod => Some(&self.method)
+                .filter(|method| !method.is_empty())
+                .cloned(),
             Var::RequestTime => text(seconds(self.started.elapsed())),
-            Var::RequestUri => Some(request.target()).filter(|target| !target.is_empty()).map(<[u8]>::to_vec),
+            Var::RequestUri => Some(request.target())
+                .filter(|target| !target.is_empty())
+                .map(<[u8]>::to_vec),
             Var::Scheme => Some(b"http".into()),
             Var::ServerAddr => Some(match &self.link.address {
                 Address::Local(_) => self.link.address.to_string().into(),
@@ -158,7 +188,9 @@ impl Exchange {
                 Address::Local(_) => Some(Vec::new()),
                 Address::Net(address) => port(self.link.local.or(Some(*address))),
             },
-            Var::ServerProtocol => Some(request.protocol()).filter(|name| !name.is_empty()).map(<[u8]>::to_vec),
+            Var::ServerProtocol => Some(request.protocol())
+                .filter(|name| !name.is_empty())
+                .map(<[u8]>::to_vec),
             Var::Status => text(format!("{:03}", self.status)),
             Var::TimeIso => Some(self.clock.now().iso.clone().into()),
             Var::TimeLocal => Some(self.clock.now().local.clone().into()),
@@ -171,7 +203,9 @@ impl Exchange {
                 cookies.split(|byte| *byte == b';').find_map(|pair| {
                     let (known, value) = pair.trim_ascii().split_at_checked(name.len())?;
                     let value = value.trim_ascii_start().strip_prefix(b"=")?;
-                    known.eq_ignore_ascii_case(name).then(|| value.trim_ascii_start().into())
+                    known
+                        .eq_ignore_ascii_case(name)
+                        .then(|| value.trim_ascii_start().into())
                 })
             }
             Var::Field(name) => {
@@ -209,9 +243,18 @@ impl Exchange {
         if let Some(var) = &config.stands[number] {
             return self.value(var);
         }
-        if config.names.sources[number] == Source::Given && self.settings().uninitialized_variable_warn {
-            let text = format!("using uninitialized \"{}\" variable", config.names.names[number]);
-            let text = if self.is_over { text + " while logging request" } else { text };
+        if config.names.sources[number] == Source::Given
+            && self.settings().uninitialized_variable_warn
+        {
+            let text = format!(
+                "using uninitialized \"{}\" variable",
+                config.names.names[number]
+            );
+            let text = if self.is_over {
+                text + " while logging request"
+            } else {
+                text
+            };
             self.log(Level::Warn, &text);
         }
         Some(Vec::new())
@@ -223,9 +266,18 @@ impl Exchange {
         self.own[number] = Some(value);
     }
     /// Keep the groups of a match, and give the variables of its named ones their values.
-    pub fn matched(&mut self, pattern: &crate::value::Pattern, text: Vec<u8>, groups: bu_pcre::Captures) {
+    pub fn matched(
+        &mut self,
+        pattern: &crate::value::Pattern,
+        text: Vec<u8>,
+        groups: bu_pcre::Captures,
+    ) {
         for (group, number) in &pattern.groups {
-            let value = groups.get(*group).cloned().flatten().map_or(&b""[..], |span| &text[span]);
+            let value = groups
+                .get(*group)
+                .cloned()
+                .flatten()
+                .map_or(&b""[..], |span| &text[span]);
             self.set_own(*number, value.into());
         }
         self.groups = Some((text, groups));
@@ -268,7 +320,10 @@ fn arguments_and_fields() {
     assert_eq!(argument(args, b"d"), None);
     assert_eq!(argument(args, b"e"), Some(&b""[..]));
     let head = b"HTTP/1.1 200 OK\r\nCache-Control: a\r\ncache-control: b\r\n\r\n";
-    assert_eq!(join(sent(head), b"cache_control", b", "), Some(b"a, b".to_vec()));
+    assert_eq!(
+        join(sent(head), b"cache_control", b", "),
+        Some(b"a, b".to_vec())
+    );
     assert_eq!(join(sent(head), b"cache", b", "), None);
     let mut line = Vec::new();
     escape(crate::log::Escape::Default, Some(b"\"\xe9"), &mut line);

@@ -132,7 +132,9 @@ impl Kinds {
         let kind = kind.split(|byte| *byte == b';').next().unwrap_or_default();
         match self {
             Self::All => true,
-            Self::These(kinds) => kinds.iter().any(|known| known.eq_ignore_ascii_case(kind.trim_ascii_end())),
+            Self::These(kinds) => kinds
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(kind.trim_ascii_end())),
         }
     }
 }
@@ -260,7 +262,10 @@ pub fn default_types() -> Types {
         ("jpg", "image/jpeg"),
     ];
     let bytes = |text: &str| text.as_bytes().to_vec();
-    known.iter().map(|(end, kind)| (bytes(end), bytes(kind))).collect()
+    known
+        .iter()
+        .map(|(end, kind)| (bytes(end), bytes(kind)))
+        .collect()
 }
 
 /// The levels of the error log, the gravest first.

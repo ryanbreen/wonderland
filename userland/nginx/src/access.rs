@@ -39,7 +39,10 @@ pub fn credentials(field: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     }
     let text = bu_http::auth::unbase64(rest.trim_ascii())?;
     // A password without a name is nobody's.
-    let colon = text.iter().position(|byte| *byte == b':').filter(|colon| *colon > 0)?;
+    let colon = text
+        .iter()
+        .position(|byte| *byte == b':')
+        .filter(|colon| *colon > 0)?;
     Some((text[..colon].into(), text[colon + 1..].into()))
 }
 
@@ -118,7 +121,10 @@ mod tests {
         assert_eq!(of("2001:db8:1::"), Some(true));
         assert_eq!(of("2001:db9::"), None);
         assert_eq!(verdict(&rules, None), None);
-        assert_eq!(network("1.2.3.4".parse().unwrap(), 0), "0.0.0.0".parse::<IpAddr>().unwrap());
+        assert_eq!(
+            network("1.2.3.4".parse().unwrap(), 0),
+            "0.0.0.0".parse::<IpAddr>().unwrap()
+        );
     }
 
     #[test]
@@ -131,7 +137,10 @@ mod tests {
         // The digest of "abc" in RFC 3174.
         assert!(is_right(stored(file, b"b").unwrap(), b"abc"));
         assert!(!is_right(b"{SSHA}qZk+NkcGgWq6PiVxeFDCbJzQ2J0=", b"abc"));
-        assert_eq!(credentials(b"bAsic YTpiOmM="), Some((b"a".to_vec(), b"b:c".to_vec())));
+        assert_eq!(
+            credentials(b"bAsic YTpiOmM="),
+            Some((b"a".to_vec(), b"b:c".to_vec()))
+        );
         assert_eq!(credentials(b"Basic YQ=="), None);
     }
 }

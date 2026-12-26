@@ -24,12 +24,17 @@ pub fn takes_gzip(x: &Exchange, settings: &Settings) -> bool {
     let field = request.field("accept-encoding").unwrap_or_default();
     let accepts = field.split(|byte| *byte == b',').any(|coding| {
         let mut parts = coding.split(|byte| *byte == b';').map(<[u8]>::trim_ascii);
-        let is_gzip = parts.next().is_some_and(|name| name.eq_ignore_ascii_case(b"gzip"));
+        let is_gzip = parts
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case(b"gzip"));
         // A weight of zero is a refusal: RFC 9110 section 12.4.2.
-        is_gzip && !parts.any(|part| {
-            let weight = part.strip_prefix(b"q=").or_else(|| part.strip_prefix(b"Q="));
-            weight.is_some_and(|weight| weight.iter().all(|byte| b"0.".contains(byte)))
-        })
+        is_gzip
+            && !parts.any(|part| {
+                let weight = part
+                    .strip_prefix(b"q=")
+                    .or_else(|| part.strip_prefix(b"Q="));
+                weight.is_some_and(|weight| weight.iter().all(|byte| b"0.".contains(byte)))
+            })
     });
     if !accepts {
         return false;
@@ -57,7 +62,10 @@ fn suits_proxy(x: &Exchange, settings: &Settings, fields: &Fields, reply: &Reply
     let control = |word: &[u8]| {
         fields.list.iter().any(|(name, value)| {
             name.eq_ignore_ascii_case("cache-control")
-                && value.to_ascii_lowercase().windows(word.len()).any(|part| part == word)
+                && value
+                    .to_ascii_lowercase()
+                    .windows(word.len())
+                    .any(|part| part == word)
         })
     };
     let is_expired = fields.list.iter().any(|(name, value)| {
@@ -83,7 +91,10 @@ enum Ranges {
     Unsatisfied,
 }
 fn ranges(field: &[u8], size: u64, most: usize) -> Ranges {
-    let Some(rest) = field.split_at_checked(6).filter(|(unit, _)| unit.eq_ignore_ascii_case(b"bytes=")) else {
+    let Some(rest) = field
+        .split_at_checked(6)
+        .filter(|(unit, _)| unit.eq_ignore_ascii_case(b"bytes="))
+    else {
         return Ranges::None;
     };
     let mut parts = Vec::new();
@@ -156,7 +167,10 @@ static BOUNDARY: AtomicU64 = AtomicU64::new(0);
 
 /// Whether add_header without `always` is for this code, and expires.
 fn is_usual(status: u16) -> bool {
-    matches!(status, 200 | 201 | 204 | 206 | 301 | 302 | 303 | 304 | 307 | 308)
+    matches!(
+        status,
+        200 | 201 | 204 | 206 | 301 | 302 | 303 | 304 | 307 | 308
+    )
 }
 
 /// Whether the connection can go on behind this answer.
@@ -190,8 +204,13 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
     let is_packable = settings.gzip
         && !reply.is_packed
         && matches!(status, 200 | 403 | 404)
-        && reply.kind.as_ref().is_some_and(|kind| settings.gzip_types.has(kind))
-        && reply.length.is_none_or(|length| length >= settings.gzip_min_length);
+        && reply
+            .kind
+            .as_ref()
+            .is_some_and(|kind| settings.gzip_types.has(kind))
+        && reply
+            .length
+            .is_none_or(|length| length >= settings.gzip_min_length);
 
     // expires and add_header speak of the answer as it is before it is packed, and can ask
     // for each field that is there so far, those of the lines before them among them.
@@ -199,15 +218,24 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
     let can_chunk = x.request.version >= 11 && settings.chunked_transfer_encoding;
     let has_end = reply.length.is_some() || can_chunk || matches!(status, 204 | 304);
     let is_asked = matches!(settings.expires, Expires::Variable(_))
-        || settings.add_header.iter().any(|added| added.value.plain().is_none());
+        || settings
+            .add_header
+            .iter()
+            .any(|added| added.value.plain().is_none());
     x.head = match is_asked {
-        true => first_fields(x, &settings, &reply, has_end && keeps(x, &settings, is_ending)),
+        true => first_fields(
+            x,
+            &settings,
+            &reply,
+            has_end && keeps(x, &settings, is_ending),
+        ),
         false => Vec::new(),
     };
     if is_usual(status) {
         expires(x, &settings, &reply, &mut more);
         for (name, value) in &more.list {
-            x.head.extend([name.as_bytes(), b": ", value, b"\r\n"].concat());
+            x.head
+                .extend([name.as_bytes(), b": ", value, b"\r\n"].concat());
         }
     }
     let mut etag = reply.etag.clone().map(String::into_bytes);
@@ -224,7 +252,8 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
             continue;
         }
         if !value.is_empty() {
-            x.head.extend([added.name.as_bytes(), b": ", &value, b"\r\n"].concat());
+            x.head
+                .extend([added.name.as_bytes(), b": ", &value, b"\r\n"].concat());
             more.add(&added.name, value);
         }
     }
@@ -244,7 +273,10 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
     } else if reply.has_ranges && settings.max_ranges != 0 && status == 200 {
         let field = x.request.field("range").filter(|_| suits_range(x, &reply));
         let size = size.unwrap_or(0);
-        match field.filter(|_| size != 0).map(|field| ranges(field, size, settings.max_ranges)) {
+        match field
+            .filter(|_| size != 0)
+            .map(|field| ranges(field, size, settings.max_ranges))
+        {
             Some(Ranges::Unsatisfied) => {
                 return match x.fail_range(size) {
                     Some(page) => finish(x, page, is_ending),
@@ -266,7 +298,10 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
     let has_no_body = matches!(status, 204 | 304) || x.is_head();
     let has_trailer = x.request.version >= 11
         && !has_no_body
-        && settings.add_trailer.iter().any(|added| added.always || is_usual(status));
+        && settings
+            .add_trailer
+            .iter()
+            .any(|added| added.always || is_usual(status));
     if has_trailer {
         reply.length = None;
     }
@@ -284,7 +319,13 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
         head.extend(name.as_bytes());
         head.extend(b": ");
         // No value begins a line of its own.
-        head.extend(value.iter().map(|byte| if b"\r\n\0".contains(byte) { b' ' } else { *byte }));
+        head.extend(value.iter().map(|byte| {
+            if b"\r\n\0".contains(byte) {
+                b' '
+            } else {
+                *byte
+            }
+        }));
         head.extend(b"\r\n");
     };
     line("Server", pages::server(settings.server_tokens).as_bytes());
@@ -292,7 +333,9 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
     if let Some(kind) = reply.kind.as_ref().filter(|_| status != 204) {
         let mut kind = kind.clone();
         if let Some(charset) = &settings.charset {
-            let has_none = !kind.windows(8).any(|part| part.eq_ignore_ascii_case(b"charset="));
+            let has_none = !kind
+                .windows(8)
+                .any(|part| part.eq_ignore_ascii_case(b"charset="));
             if has_none && settings.charset_types.has(&kind) {
                 let charset = x.expand(charset);
                 if !charset.is_empty() {
@@ -334,7 +377,10 @@ pub fn finish(x: &mut Exchange, mut reply: Reply, is_ending: bool) -> Output {
         fields.add("Content-Encoding", "gzip");
     }
     if let Some(realm) = x.realm.take().filter(|_| status == 401) {
-        fields.add("WWW-Authenticate", [b"Basic realm=\"", &realm[..], b"\""].concat());
+        fields.add(
+            "WWW-Authenticate",
+            [b"Basic realm=\"", &realm[..], b"\""].concat(),
+        );
     }
     fields.list.extend(more.list);
     if packs {
@@ -449,7 +495,10 @@ fn first_fields(x: &Exchange, settings: &Settings, reply: &Reply, keeps: bool) -
         line("Location", &location.to);
     }
     if let Some(realm) = &x.realm {
-        line("WWW-Authenticate", &[b"Basic realm=\"", &realm[..], b"\""].concat());
+        line(
+            "WWW-Authenticate",
+            &[b"Basic realm=\"", &realm[..], b"\""].concat(),
+        );
     }
     line("Connection", if keeps { b"keep-alive" } else { b"close" });
     if let Some(seconds) = settings.keepalive_timeout.1.filter(|_| keeps) {
@@ -493,10 +542,13 @@ fn expires(x: &mut Exchange, settings: &Settings, reply: &Reply, fields: &mut Fi
     fields.add("Expires", bu_http::date::format(until));
     // What is over already is not to be kept.
     let is_past = until < now || matches!(expires, Expires::After(time) if time < 0);
-    fields.add("Cache-Control", match is_past {
-        true => "no-cache".into(),
-        false => format!("max-age={}", until - now),
-    });
+    fields.add(
+        "Cache-Control",
+        match is_past {
+            true => "no-cache".into(),
+            false => format!("max-age={}", until - now),
+        },
+    );
 }
 
 /// Whether the copy of the client is of this file, so that a part of it is any use.
@@ -526,7 +578,11 @@ fn cut(reply: &mut Reply, parts: &[(u64, u64)], size: u64, x: &mut Exchange) -> 
         if !kind.is_empty() {
             let mut kind = kind.clone();
             let settings = x.settings();
-            if let Some(charset) = settings.charset.as_ref().filter(|_| settings.charset_types.has(&kind)) {
+            if let Some(charset) = settings
+                .charset
+                .as_ref()
+                .filter(|_| settings.charset_types.has(&kind))
+            {
                 kind.extend([b"; charset=", &x.expand(charset)[..]].concat());
             }
             text.extend([b"Content-Type: ", &kind[..], b"\r\n"].concat());
@@ -585,7 +641,8 @@ impl Output {
             if !self.is_chunked {
                 self.ready = block;
             } else if !block.is_empty() {
-                self.ready.extend(format!("{:x}\r\n", block.len()).as_bytes());
+                self.ready
+                    .extend(format!("{:x}\r\n", block.len()).as_bytes());
                 self.ready.extend(block);
                 self.ready.extend(b"\r\n");
             }
@@ -620,7 +677,11 @@ impl Output {
             Piece::File(start, end) => end - start,
         };
         // Above that, sendfile(2) costs less than to copy a file twice.
-        let small = if self.uses_sendfile { 8 << 10 } else { 32 << 10 };
+        let small = if self.uses_sendfile {
+            8 << 10
+        } else {
+            32 << 10
+        };
         if self.body.pieces.iter().map(size).sum::<u64>() > small {
             return Ok(());
         }
@@ -675,7 +736,9 @@ impl Output {
                     room -= count;
                 }
                 Some(Piece::File(start, end)) => {
-                    let count = usize::try_from(*end - *start).unwrap_or(usize::MAX).min(room);
+                    let count = usize::try_from(*end - *start)
+                        .unwrap_or(usize::MAX)
+                        .min(room);
                     if let Some(file) = self.body.file.as_ref().filter(|_| count > 0) {
                         read(file, *start, count, out)?;
                     }
@@ -697,7 +760,16 @@ fn trailer(x: &mut Exchange) -> Vec<u8> {
         if added.always || is_usual(x.status) {
             let value = x.expand(&added.value);
             if !value.is_empty() {
-                let value: Vec<u8> = value.iter().map(|byte| if b"\r\n\0".contains(byte) { b' ' } else { *byte }).collect();
+                let value: Vec<u8> = value
+                    .iter()
+                    .map(|byte| {
+                        if b"\r\n\0".contains(byte) {
+                            b' '
+                        } else {
+                            *byte
+                        }
+                    })
+                    .collect();
                 out.extend([added.name.as_bytes(), b": ", &value, b"\r\n"].concat());
             }
         }
@@ -715,8 +787,16 @@ fn ranges_of_a_file() {
     assert_eq!(of("bytes=0-,0-"), Ranges::None);
     assert_eq!(of("lines=0-4"), Ranges::None);
     assert_eq!(of("bytes=0-0,1-1,2-2,3-3,4-4,5-5"), Ranges::None);
-    for field in ["bytes=", "bytes=37-", "bytes=-0", "bytes=5-2", "bytes=a-b", "bytes=0-4,",
-                  "bytes=0-99999999999999999999", "bytes=9223372036854775807-9223372036854775807"] {
+    for field in [
+        "bytes=",
+        "bytes=37-",
+        "bytes=-0",
+        "bytes=5-2",
+        "bytes=a-b",
+        "bytes=0-4,",
+        "bytes=0-99999999999999999999",
+        "bytes=9223372036854775807-9223372036854775807",
+    ] {
         assert_eq!(of(field), Ranges::Unsatisfied, "{field}");
     }
 }

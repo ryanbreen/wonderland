@@ -42,7 +42,10 @@ pub fn time(word: &[u8]) -> Option<Duration> {
         let digits = rest.iter().take_while(|byte| byte.is_ascii_digit()).count();
         let value = number(&rest[..digits])?;
         rest = &rest[digits..];
-        let unit = rest.iter().take_while(|byte| byte.is_ascii_alphabetic()).count();
+        let unit = rest
+            .iter()
+            .take_while(|byte| byte.is_ascii_alphabetic())
+            .count();
         let name = std::str::from_utf8(&rest[..unit]).ok()?;
         rest = &rest[unit..];
         let place = match name {
@@ -57,7 +60,9 @@ pub fn time(word: &[u8]) -> Option<Duration> {
         total = total.checked_add(value.checked_mul(UNITS[place].1)?)?;
         rest = rest.trim_ascii_start();
     }
-    i64::try_from(total).ok().map(|_| Duration::from_millis(total))
+    i64::try_from(total)
+        .ok()
+        .map(|_| Duration::from_millis(total))
 }
 /// The same in whole seconds, for what counts them.
 pub fn seconds(word: &[u8]) -> Option<i64> {

@@ -1,7 +1,10 @@
 //! The signals of the "Controlling nginx" page of the documentation.
 use bu_sys::{
     handlers,
-    signal::{sigaction, Sigaction, Signal, SignalSet, SIGCHLD, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2, SIGWINCH},
+    signal::{
+        sigaction, Sigaction, Signal, SignalSet, SIGCHLD, SIGHUP, SIGINT, SIGQUIT, SIGTERM,
+        SIGUSR1, SIGUSR2, SIGWINCH,
+    },
 };
 use std::io;
 

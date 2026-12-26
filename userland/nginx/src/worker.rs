@@ -64,7 +64,11 @@ const LISTENER: u64 = 1 << 63;
 const PAUSE: Duration = Duration::from_millis(500);
 
 impl Worker {
-    pub fn new(config: Rc<Config>, number: usize, title: Option<bu_sys::Title>) -> io::Result<Self> {
+    pub fn new(
+        config: Rc<Config>,
+        number: usize,
+        title: Option<bu_sys::Title>,
+    ) -> io::Result<Self> {
         let poller = match config.main.uses_poll {
             Some(true) => Poller::with_poll()?,
             _ => Poller::new()?,
@@ -95,14 +99,22 @@ impl Worker {
     fn log(&self, level: Level, text: &str) {
         let logs = self.config.main.error_log.as_deref();
         let logs = logs.map_or(&[][..], |logs| logs);
-        report(&self.config.logs, &self.shared.clock, logs, level, None, text);
+        report(
+            &self.config.logs,
+            &self.shared.clock,
+            logs,
+            level,
+            None,
+            text,
+        );
     }
 
     /// Serve until something ends it.
     pub fn run(&mut self, signals: &mut Signals) -> io::Result<End> {
         let mut events = Vec::new();
         loop {
-            self.poller.wait(&mut events, self.limit(), signals.welcome)?;
+            self.poller
+                .wait(&mut events, self.limit(), signals.welcome)?;
             if let Some(end) = self.obey(signals) {
                 self.config.logs.flush(None);
                 return Ok(end);
@@ -111,7 +123,9 @@ impl Worker {
                 self.serve(event);
             }
             self.ring();
-            if self.shared.is_ending && (self.open == 0 || self.last.is_some_and(|last| last <= Instant::now())) {
+            if self.shared.is_ending
+                && (self.open == 0 || self.last.is_some_and(|last| last <= Instant::now()))
+            {
                 self.break_off();
                 return Ok(End::Done);
             }
@@ -129,7 +143,10 @@ impl Worker {
         // The log of the master has said it already where the signal came from there.
         let mut take = |this: &Self, number, what: &str| {
             let text = signals.take(number);
-            if let Some(text) = text.as_ref().filter(|_| this.title.is_none() || !Signals::is_from_parent(number)) {
+            if let Some(text) = text
+                .as_ref()
+                .filter(|_| this.title.is_none() || !Signals::is_from_parent(number))
+            {
                 this.log(Level::Notice, &format!("{text}, {what}"));
             }
             text.is_some()
@@ -144,7 +161,16 @@ impl Worker {
         if take(self, signals::REOPEN, "reopening logs") {
             self.reopen();
         }
-        if take(self, signals::RELOAD, if self.title.is_some() { "ignoring" } else { "reconfiguring" }) && self.title.is_none() {
+        if take(
+            self,
+            signals::RELOAD,
+            if self.title.is_some() {
+                "ignoring"
+            } else {
+                "reconfiguring"
+            },
+        ) && self.title.is_none()
+        {
             return Some(End::Reload);
         }
         None
@@ -152,8 +178,15 @@ impl Worker {
     fn reopen(&mut self) {
         self.log(Level::Notice, "reopening logs");
         let mut configs = vec![&self.config];
-        for connection in self.slots.iter().filter_map(|slot| slot.connection.as_ref()) {
-            if !configs.iter().any(|known| Rc::ptr_eq(known, connection.config())) {
+        for connection in self
+            .slots
+            .iter()
+            .filter_map(|slot| slot.connection.as_ref())
+        {
+            if !configs
+                .iter()
+                .any(|known| Rc::ptr_eq(known, connection.config()))
+            {
                 configs.push(connection.config());
             }
         }
@@ -173,10 +206,17 @@ impl Worker {
             title.set("nginx: worker process is shutting down");
         }
         self.stop_accepting();
-        self.config.listeners.iter().for_each(|listener| listener.close());
+        self.config
+            .listeners
+            .iter()
+            .for_each(|listener| listener.close());
         self.last = self.config.main.shutdown.map(|time| Instant::now() + time);
         for index in 0..self.slots.len() {
-            if self.slots[index].connection.as_ref().is_some_and(|connection| connection.is_kept()) {
+            if self.slots[index]
+                .connection
+                .as_ref()
+                .is_some_and(|connection| connection.is_kept())
+            {
                 self.close(index);
             }
         }
@@ -210,7 +250,8 @@ impl Worker {
                 false => Interest::Read,
             };
             listener.with(self.number, |socket| {
-                self.poller.add(socket.fd(), LISTENER | index as u64, interest)
+                self.poller
+                    .add(socket.fd(), LISTENER | index as u64, interest)
             })?;
         }
         Ok(())
@@ -252,7 +293,10 @@ impl Worker {
         loop {
             let most = config.main.connections.unwrap_or(512);
             if self.open + config.listeners.len() >= most && !self.make_room() {
-                self.log(Level::Alert, &format!("{most} worker_connections are not enough"));
+                self.log(
+                    Level::Alert,
+                    &format!("{most} worker_connections are not enough"),
+                );
                 return self.pause();
             }
             match listener.accept(self.number) {
@@ -277,7 +321,10 @@ impl Worker {
     /// Close the connection that has waited longest for another request.
     fn make_room(&mut self) -> bool {
         let connections = self.slots.iter().enumerate().filter_map(|(index, slot)| {
-            let connection = slot.connection.as_ref().filter(|connection| connection.is_kept())?;
+            let connection = slot
+                .connection
+                .as_ref()
+                .filter(|connection| connection.is_kept())?;
             Some((connection.deadline, index))
         });
         let oldest = connections.min();
@@ -307,13 +354,22 @@ impl Worker {
             pipelined: Cell::new(false),
         };
         let connection = Connection::new(stream, link, Rc::clone(&self.config), (number, site));
-        let index = self.free.pop().map_or(self.slots.len(), |index| index as usize);
+        let index = self
+            .free
+            .pop()
+            .map_or(self.slots.len(), |index| index as usize);
         if index == self.slots.len() {
             self.slots.push(Slot::default());
         }
         let token = self.token(index);
-        if let Err(error) = self.poller.add(connection.stream.fd(), token, connection.interest) {
-            self.log(Level::Alert, &format!("epoll_ctl() failed ({})", cause(&error)));
+        if let Err(error) = self
+            .poller
+            .add(connection.stream.fd(), token, connection.interest)
+        {
+            self.log(
+                Level::Alert,
+                &format!("epoll_ctl() failed ({})", cause(&error)),
+            );
             self.free.push(index as u32);
             return;
         }
@@ -342,12 +398,19 @@ impl Worker {
         };
         if interest != connection.interest {
             connection.interest = interest;
-            if self.poller.change(connection.stream.fd(), token, interest).is_err() {
+            if self
+                .poller
+                .change(connection.stream.fd(), token, interest)
+                .is_err()
+            {
                 return self.close(index);
             }
         }
         // Most deadlines move on before they pass, so that one alarm at a time is enough.
-        if connection.alarm.is_none_or(|alarm| connection.deadline < alarm) {
+        if connection
+            .alarm
+            .is_none_or(|alarm| connection.deadline < alarm)
+        {
             connection.alarm = Some(connection.deadline);
             self.alarms.push(Reverse((connection.deadline, token)));
         }
@@ -364,7 +427,9 @@ impl Worker {
         if self.alarms.len() > 1024 + 4 * self.open {
             let slots = &self.slots;
             self.alarms.retain(|Reverse((_, token))| {
-                slots.get(*token as u32 as usize).is_some_and(|slot| u64::from(slot.turn) == token >> 32)
+                slots
+                    .get(*token as u32 as usize)
+                    .is_some_and(|slot| u64::from(slot.turn) == token >> 32)
             });
         }
     }
@@ -397,7 +462,10 @@ impl Worker {
         }
         if self.resume.is_some_and(|resume| resume <= now) {
             if let Err(error) = self.accept_again() {
-                self.log(Level::Alert, &format!("epoll_ctl() failed ({})", cause(&error)));
+                self.log(
+                    Level::Alert,
+                    &format!("epoll_ctl() failed ({})", cause(&error)),
+                );
                 self.pause();
             }
         }

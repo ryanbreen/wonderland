@@ -71,7 +71,9 @@ impl Intake {
                     }
                 }
                 State::Size(digits, size) => match (byte as char).to_digit(16) {
-                    Some(digit) if digits < 15 => State::Size(digits + 1, size << 4 | u64::from(digit)),
+                    Some(digit) if digits < 15 => {
+                        State::Size(digits + 1, size << 4 | u64::from(digit))
+                    }
                     None if digits > 0 && b"\r\n; \t".contains(&byte) => {
                         count = 0;
                         State::Extension(size)

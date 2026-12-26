@@ -120,7 +120,10 @@ pub struct Parser {
 
 const BAD_LINE: &str = "client sent invalid request while reading client request line";
 fn bad(code: u16, text: &str) -> Next {
-    Next::Bad(code, format!("client sent {text} while reading client request headers"))
+    Next::Bad(
+        code,
+        format!("client sent {text} while reading client request headers"),
+    )
 }
 
 impl Parser {
@@ -236,7 +239,12 @@ impl Parser {
             return wrong();
         }
         request.method = (0, end);
-        let skip = |from: usize| line[from..].iter().take_while(|byte| **byte == b' ').count();
+        let skip = |from: usize| {
+            line[from..]
+                .iter()
+                .take_while(|byte| **byte == b' ')
+                .count()
+        };
         let start = end + skip(end);
         let rest = &line[start..];
         let size = rest.iter().take_while(|byte| **byte != b' ').count();
@@ -278,7 +286,10 @@ impl Parser {
         }
         let digits = |part: &[u8]| {
             let is_number = (1..=3).contains(&part.len()) && part.iter().all(u8::is_ascii_digit);
-            is_number.then(|| part.iter().fold(0, |sum, digit| sum * 10 + u16::from(digit - b'0')))
+            is_number.then(|| {
+                part.iter()
+                    .fold(0, |sum, digit| sum * 10 + u16::from(digit - b'0'))
+            })
         };
         let numbers = version.strip_prefix(b"HTTP/").and_then(|version| {
             let dot = version.iter().position(|byte| *byte == b'.')?;
@@ -307,13 +318,26 @@ impl Parser {
         let (name, value) = (&line[..size], line.get(size + 1..));
         // Whatever could make another server see other fields ends the request.
         let is_bad = |byte: &u8| *byte <= b' ' || *byte == 0x7f;
-        if name.is_empty() || name.iter().any(is_bad) || line.iter().any(|byte| b"\0\r".contains(byte)) {
-            let end = line.iter().position(|byte| is_bad(byte) || *byte == b':').unwrap_or(0);
+        if name.is_empty()
+            || name.iter().any(is_bad)
+            || line.iter().any(|byte| b"\0\r".contains(byte))
+        {
+            let end = line
+                .iter()
+                .position(|byte| is_bad(byte) || *byte == b':')
+                .unwrap_or(0);
             let end = match name.iter().any(is_bad) || name.is_empty() {
                 true => end,
-                false => line.iter().position(|byte| b"\0\r".contains(byte)).unwrap_or(0),
+                false => line
+                    .iter()
+                    .position(|byte| b"\0\r".contains(byte))
+                    .unwrap_or(0),
             };
-            let shown = format!("{}\\x{:02x}...", String::from_utf8_lossy(&line[..end]), line[end]);
+            let shown = format!(
+                "{}\\x{:02x}...",
+                String::from_utf8_lossy(&line[..end]),
+                line[end]
+            );
             return Some(bad(400, &format!("invalid header line: \"{shown}\"")));
         }
         let Some(value) = value else {
@@ -321,7 +345,8 @@ impl Parser {
             return None;
         };
         let is_plain = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'-';
-        let is_known = |byte: &u8| is_plain(byte) || settings.underscores_in_headers && *byte == b'_';
+        let is_known =
+            |byte: &u8| is_plain(byte) || settings.underscores_in_headers && *byte == b'_';
         if settings.ignore_invalid_headers && !name.iter().all(is_known) {
             self.ignored.push(format!(
                 "client sent {} while reading client request headers",
@@ -341,25 +366,31 @@ impl Parser {
         let name = name.to_ascii_lowercase();
         let known = || request.field(std::str::from_utf8(&name).unwrap_or_default());
         let again = |before: &[u8]| {
-            Some(bad(400, &format!(
-                "duplicate header line: \"{}\", previous value: \"{}\"",
-                String::from_utf8_lossy(line),
-                format_args!(
-                    "{}: {}",
-                    String::from_utf8_lossy(&line[..size]),
-                    String::from_utf8_lossy(before)
-                )
-            )))
+            Some(bad(
+                400,
+                &format!(
+                    "duplicate header line: \"{}\", previous value: \"{}\"",
+                    String::from_utf8_lossy(line),
+                    format_args!(
+                        "{}: {}",
+                        String::from_utf8_lossy(&line[..size]),
+                        String::from_utf8_lossy(before)
+                    )
+                ),
+            ))
         };
         match &name[..] {
             b"host" => {
                 if let Some(before) = known() {
                     let shown = |value: &[u8]| String::from_utf8_lossy(value).into_owned();
-                    return Some(bad(400, &format!(
-                        "duplicate host header: \"{}\", previous value: \"Host: {}\"",
-                        shown(line),
-                        shown(before)
-                    )));
+                    return Some(bad(
+                        400,
+                        &format!(
+                            "duplicate host header: \"{}\", previous value: \"Host: {}\"",
+                            shown(line),
+                            shown(before)
+                        ),
+                    ));
                 }
                 let host = host_name(value);
                 if host.is_none() {
@@ -374,15 +405,26 @@ impl Parser {
                 if let Some(before) = known() {
                     return again(before);
                 }
-                let length = crate::units::number(value).filter(|length| i64::try_from(*length).is_ok());
+                let length =
+                    crate::units::number(value).filter(|length| i64::try_from(*length).is_ok());
                 match length {
                     Some(length) => request.body = Length::Bytes(length),
                     None => return Some(bad(400, "invalid \"Content-Length\" header")),
                 }
             }
-            b"transfer-encoding" | b"if-modified-since" | b"if-unmodified-since"
-            | b"if-match" | b"if-none-match" | b"user-agent" | b"referer" | b"content-type"
-            | b"range" | b"if-range" | b"expect" | b"upgrade" | b"authorization" => {
+            b"transfer-encoding"
+            | b"if-modified-since"
+            | b"if-unmodified-since"
+            | b"if-match"
+            | b"if-none-match"
+            | b"user-agent"
+            | b"referer"
+            | b"content-type"
+            | b"range"
+            | b"if-range"
+            | b"expect"
+            | b"upgrade"
+            | b"authorization" => {
                 if let Some(before) = known() {
                     return again(before);
                 }
@@ -437,7 +479,10 @@ impl Parser {
 /// Where the method ends, or how many bytes it takes to see that it is none.
 fn method_end(line: &[u8]) -> Result<usize, usize> {
     let line = line.trim_ascii_start();
-    match line.iter().position(|byte| !(byte.is_ascii_uppercase() || b"_-".contains(byte))) {
+    match line
+        .iter()
+        .position(|byte| !(byte.is_ascii_uppercase() || b"_-".contains(byte)))
+    {
         None => Ok(line.len()),
         Some(end) if end > 0 && line[end] == b' ' => Ok(end),
         Some(end) => Err(end + 1),
@@ -450,9 +495,14 @@ fn split_scheme(target: &[u8]) -> Option<(&[u8], &[u8])> {
     let (scheme, rest) = target.split_at(end);
     let is_scheme = !scheme.is_empty()
         && scheme[0].is_ascii_alphabetic()
-        && scheme.iter().all(|byte| byte.is_ascii_alphanumeric() || b"+-.".contains(byte));
+        && scheme
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"+-.".contains(byte));
     let rest = rest.strip_prefix(b"://").filter(|_| is_scheme)?;
-    let end = rest.iter().position(|byte| b"/?#".contains(byte)).unwrap_or(rest.len());
+    let end = rest
+        .iter()
+        .position(|byte| b"/?#".contains(byte))
+        .unwrap_or(rest.len());
     let (host, path) = rest.split_at(end);
     // Without a path the root is meant.
     Some((host, if path.is_empty() { b"/" } else { path }))
@@ -462,7 +512,10 @@ fn split_scheme(target: &[u8]) -> Option<(&[u8], &[u8])> {
 pub fn host_name(host: &[u8]) -> Option<Vec<u8>> {
     let end = match host.first()? {
         b'[' => host.iter().position(|byte| *byte == b']')? + 1,
-        _ => host.iter().position(|byte| *byte == b':').unwrap_or(host.len()),
+        _ => host
+            .iter()
+            .position(|byte| *byte == b':')
+            .unwrap_or(host.len()),
     };
     let name = &host[..end];
     let is_bad = |byte: &u8| *byte <= b' ' || *byte == 0x7f || b"/\\".contains(byte);
@@ -588,7 +641,8 @@ mod tests {
     /// The same head, however it is cut.
     #[test]
     fn heads_in_parts() {
-        let input = b"\r\nGET /a/./b/../%63?x=%20#y HTTP/1.1\r\nHost: A.b.:80\r\nX:  1 \r\n\r\nrest";
+        let input =
+            b"\r\nGET /a/./b/../%63?x=%20#y HTTP/1.1\r\nHost: A.b.:80\r\nX:  1 \r\n\r\nrest";
         let settings = Said::default().settle();
         for step in [1, 7, 200] {
             let mut parser = Parser::default();

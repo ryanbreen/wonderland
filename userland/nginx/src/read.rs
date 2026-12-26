@@ -122,7 +122,10 @@ impl Reader<'_> {
             Ok(mut file) => {
                 let mut bytes = Vec::new();
                 if let Err(error) = std::io::Read::read_to_end(&mut file, &mut bytes) {
-                    return Err(Fault::Placed(Level::Crit, failure("pread()", &path, &error)));
+                    return Err(Fault::Placed(
+                        Level::Crit,
+                        failure("pread()", &path, &error),
+                    ));
                 }
                 bytes
             }
@@ -273,9 +276,12 @@ impl Reader<'_> {
             return fail("no \"events\" section in configuration".into());
         }
         if self.main.user.is_none() && bu_sys::user_ids().1 == 0 {
-            self.main.user = Some(directives::nobody().map_err(|text| Fault::Placed(Level::Emerg, text))?);
+            self.main.user =
+                Some(directives::nobody().map_err(|text| Fault::Placed(Level::Emerg, text))?);
         }
-        self.logs.open(None).map_err(|text| Fault::Placed(Level::Emerg, text))
+        self.logs
+            .open(None)
+            .map_err(|text| Fault::Placed(Level::Emerg, text))
     }
     /// Give each block what it takes from the one around it.
     fn settle(&mut self) {
@@ -314,7 +320,8 @@ impl Reader<'_> {
             let node = &mut self.nodes[number];
             node.said = said;
             node.settings = Rc::new(settings.settle());
-            node.prefixes.sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
+            node.prefixes
+                .sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
         }
     }
     fn name_sites(&mut self) {
@@ -396,7 +403,9 @@ fn directive(reader: &mut Reader<'_>, source: &mut Source, words: &[Vec<u8>], en
 fn glob(pattern: &[u8]) -> Vec<Vec<u8>> {
     let is_absolute = pattern.starts_with(b"/");
     let mut found = vec![PathBuf::from(if is_absolute { "/" } else { "" })];
-    let parts = pattern.split(|byte| *byte == b'/').filter(|part| !part.is_empty());
+    let parts = pattern
+        .split(|byte| *byte == b'/')
+        .filter(|part| !part.is_empty());
     for part in parts {
         let is_plain = !part.iter().any(|byte| b"*?[".contains(byte));
         let mut next = Vec::new();
@@ -419,7 +428,10 @@ fn glob(pattern: &[u8]) -> Vec<Vec<u8>> {
     }
     found.retain(|path| path.symlink_metadata().is_ok());
     found.sort();
-    found.into_iter().map(|path| OsString::from(path).into_vec()).collect()
+    found
+        .into_iter()
+        .map(|path| OsString::from(path).into_vec())
+        .collect()
 }
 /// Whether a name fits a pattern of glob(7).
 fn fits(pattern: &[u8], name: &[u8]) -> bool {
@@ -431,7 +443,12 @@ fn fits(pattern: &[u8], name: &[u8]) -> bool {
             let Some((&byte, after)) = name.split_first() else {
                 return false;
             };
-            let end = rest.iter().skip(1).position(|byte| *byte == b']').unwrap_or(0) + 1;
+            let end = rest
+                .iter()
+                .skip(1)
+                .position(|byte| *byte == b']')
+                .unwrap_or(0)
+                + 1;
             let (set, rest) = (&rest[..end], &rest[end + 1..]);
             let (is_not, set) = match set.split_first() {
                 Some((b'!' | b'^', set)) => (true, set),
@@ -452,9 +469,7 @@ fn fits(pattern: &[u8], name: &[u8]) -> bool {
             }
             is_in != is_not && fits(rest, after)
         }
-        Some((b'\\', [byte, rest @ ..])) => {
-            name.first() == Some(byte) && fits(rest, &name[1..])
-        }
+        Some((b'\\', [byte, rest @ ..])) => name.first() == Some(byte) && fits(rest, &name[1..]),
         Some((byte, rest)) => name.first() == Some(byte) && fits(rest, &name[1..]),
     }
 }

@@ -527,7 +527,9 @@ impl GzipPacker {
 /// A member in parts is the member of the whole, however it was cut.
 #[test]
 fn gzip_in_parts() {
-    let text: Vec<u8> = (0..300_000u32).map(|i| (i.wrapping_mul(i) % 251) as u8).collect();
+    let text: Vec<u8> = (0..300_000u32)
+        .map(|i| (i.wrapping_mul(i) % 251) as u8)
+        .collect();
     for cut in [1, 7000, 65_536, 400_000] {
         let size = if cut == 1 { 100 } else { text.len() };
         for whole in [&text[..size], &[]] {
@@ -540,7 +542,13 @@ fn gzip_in_parts() {
             let mut one = GzipPacker::new(1).pack(whole, true).unwrap();
             for mut packed in [packed, std::mem::take(&mut one)] {
                 let mut out = Vec::new();
-                decode(&mut packed.as_slice(), &mut out, Format::Gzip, &mut Work::default()).unwrap();
+                decode(
+                    &mut packed.as_slice(),
+                    &mut out,
+                    Format::Gzip,
+                    &mut Work::default(),
+                )
+                .unwrap();
                 assert_eq!(out, whole);
                 packed.clear();
             }

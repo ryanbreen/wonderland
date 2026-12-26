@@ -205,7 +205,10 @@ impl Connection {
                     (Some(error), false) => failed(error) + " while waiting for the next request",
                     (None, true) => "client closed connection while waiting for request".into(),
                     (None, false) => {
-                        self.tell(shared, &format!("client {client} closed keepalive connection"));
+                        self.tell(
+                            shared,
+                            &format!("client {client} closed keepalive connection"),
+                        );
                         return;
                     }
                 };
@@ -216,7 +219,11 @@ impl Connection {
                     Some(error) => failed(error),
                     None => "client prematurely closed connection".into(),
                 };
-                self.give_up(400, &format!("{text} while reading client request {part}"), shared);
+                self.give_up(
+                    400,
+                    &format!("{text} while reading client request {part}"),
+                    shared,
+                );
             }
             State::Rest(_) => self.close_exchange(),
             _ => (),
@@ -224,12 +231,23 @@ impl Connection {
     }
     /// Who the client is, and where it came to, for a message without a request.
     fn whom(&self) -> String {
-        format!(", client: {}, server: {}", self.link.client(), self.link.address)
+        format!(
+            ", client: {}, server: {}",
+            self.link.client(),
+            self.link.address
+        )
     }
     fn tell(&self, shared: &Shared, text: &str) {
         let logs = &self.settings.error_log;
         let number = Some(self.link.number);
-        report(&self.config.logs, &shared.clock, logs, Level::Info, number, text);
+        report(
+            &self.config.logs,
+            &shared.clock,
+            logs,
+            Level::Info,
+            number,
+            text,
+        );
     }
 
     /// Nothing happened in time. The answer is what `go` gives.
@@ -237,21 +255,38 @@ impl Connection {
         if std::mem::take(&mut self.is_paused) {
             return self.go(false, shared);
         }
-        let timed = format!("client timed out ({})", cause(&io::Error::from_raw_os_error(TIMED_OUT)));
+        let timed = format!(
+            "client timed out ({})",
+            cause(&io::Error::from_raw_os_error(TIMED_OUT))
+        );
         let settings = match &self.state {
             State::Answer(x, _) => x.settings(),
             _ => Rc::clone(&self.settings),
         };
         match &self.state {
             State::Idle if self.link.requests.get() == 0 => {
-                self.tell(shared, &format!("{timed} while waiting for request{}", self.whom()));
+                self.tell(
+                    shared,
+                    &format!("{timed} while waiting for request{}", self.whom()),
+                );
             }
             State::Head => {
-                let part = if self.parser.has_line() { "headers" } else { "line" };
-                self.give_up(408, &format!("{timed} while reading client request {part}"), shared);
+                let part = if self.parser.has_line() {
+                    "headers"
+                } else {
+                    "line"
+                };
+                self.give_up(
+                    408,
+                    &format!("{timed} while reading client request {part}"),
+                    shared,
+                );
             }
             State::Answer(x, _) => {
-                x.log(Level::Info, &format!("{timed} while sending response to client"));
+                x.log(
+                    Level::Info,
+                    &format!("{timed} while sending response to client"),
+                );
                 self.close_exchange();
             }
             State::Rest(_) => self.close_exchange(),
@@ -269,10 +304,16 @@ impl Connection {
         let request = std::mem::take(&mut self.parser.request);
         let site = &self.config.listeners[self.place.0].sites[self.place.1];
         // One without a host has the name "".
-        let host = request.host.as_deref().or((request.version == 10).then_some(b""));
+        let host = request
+            .host
+            .as_deref()
+            .or((request.version == 10).then_some(b""));
         let found = host.and_then(|host| site.names.find(host, host));
         let (server, groups) = match found {
-            Some(Match { value, by }) => (*value, by.map(|(pattern, groups)| (Rc::clone(pattern), groups))),
+            Some(Match { value, by }) => (
+                *value,
+                by.map(|(pattern, groups)| (Rc::clone(pattern), groups)),
+            ),
             None => (site.default_server(), None),
         };
         let host = request.host.clone().unwrap_or_default();
@@ -341,7 +382,10 @@ impl Connection {
         }
         let mut output = reply::finish(&mut x, reply, shared.is_ending);
         if let Err(error) = output.join_small(&mut shared.spare) {
-            x.log(Level::Alert, &format!("a file got shorter while it was read ({error})"));
+            x.log(
+                Level::Alert,
+                &format!("a file got shorter while it was read ({error})"),
+            );
             write_logs(&mut x);
             return None;
         }
@@ -435,7 +479,10 @@ impl Connection {
                         }
                     }
                     Err(error) => {
-                        x.log(Level::Alert, &format!("a file got shorter while it was sent ({error})"));
+                        x.log(
+                            Level::Alert,
+                            &format!("a file got shorter while it was sent ({error})"),
+                        );
                         return Sent::Broken;
                     }
                 }
@@ -454,7 +501,10 @@ impl Connection {
                     return wait(&mut self.deadline, Interest::Write);
                 }
                 Err(error) => {
-                    let text = format!("send() failed ({}) while sending response to client", cause(&error));
+                    let text = format!(
+                        "send() failed ({}) while sending response to client",
+                        cause(&error)
+                    );
                     x.log(Level::Info, &text);
                     return Sent::Broken;
                 }
@@ -466,7 +516,8 @@ impl Connection {
         if self.is_corked {
             self.cork(false);
         }
-        let State::Answer(mut x, mut output) = std::mem::replace(&mut self.state, State::Linger) else {
+        let State::Answer(mut x, mut output) = std::mem::replace(&mut self.state, State::Linger)
+        else {
             return None;
         };
         x.is_complete = true;
@@ -502,7 +553,9 @@ impl Connection {
         Some(())
     }
     fn wait_for_rest(&mut self) {
-        self.deadline = self.until.min(Instant::now() + self.settings.lingering_timeout);
+        self.deadline = self
+            .until
+            .min(Instant::now() + self.settings.lingering_timeout);
     }
     /// The request is over, and the next one may come.
     fn next(&mut self, shared: &Shared) -> Option<()> {
@@ -532,7 +585,10 @@ impl Connection {
 }
 
 fn is_early(error: &io::Error) -> bool {
-    matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted)
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+    )
 }
 /// Whether the system, or the kind of file, has no sendfile(2).
 fn is_missing(error: &io::Error) -> bool {
@@ -542,7 +598,9 @@ fn is_missing(error: &io::Error) -> bool {
 /// How much of an answer may go out now, or how long nothing may.
 fn allowance(rate: u64, after: u64, sent: u64, since: Duration) -> Result<usize, Duration> {
     // One buffer goes out at once.
-    let allowed = u128::from(after) + u128::from(rate.min(32768)) + u128::from(rate) * since.as_millis() / 1000;
+    let allowed = u128::from(after)
+        + u128::from(rate.min(32768))
+        + u128::from(rate) * since.as_millis() / 1000;
     let sent = u128::from(sent);
     if sent < allowed {
         return Ok(usize::try_from(allowed - sent).unwrap_or(usize::MAX));
@@ -575,7 +633,13 @@ fn write_logs(x: &mut Exchange) {
                 };
                 if let Err(error) = write() {
                     let path = as_path(&path).display();
-                    x.log(Level::Crit, &format!("open() \"{path}\" failed ({}) while logging request", cause(&error)));
+                    x.log(
+                        Level::Crit,
+                        &format!(
+                            "open() \"{path}\" failed ({}) while logging request",
+                            cause(&error)
+                        ),
+                    );
                 }
             }
         }

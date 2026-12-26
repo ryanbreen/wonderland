@@ -237,7 +237,12 @@ table! {
 }
 
 impl Directive {
-    pub fn carry_out(&self, reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) -> Outcome {
+    pub fn carry_out(
+        &self,
+        reader: &mut Reader<'_>,
+        source: &mut Source,
+        words: Words<'_>,
+    ) -> Outcome {
         let said = &mut reader.nodes[reader.at].said;
         let bad = || invalid(self.name);
         match self.does {
@@ -253,9 +258,11 @@ impl Directive {
                 let number = units::number(&words[0]).ok_or_else(shown)?;
                 put(slot(said), self.name, number as usize)
             }
-            Does::Time(slot) => {
-                put(slot(said), self.name, units::time(&words[0]).ok_or_else(bad)?)
-            }
+            Does::Time(slot) => put(
+                slot(said),
+                self.name,
+                units::time(&words[0]).ok_or_else(bad)?,
+            ),
             Does::Nothing => Ok(()),
         }
     }
@@ -285,12 +292,21 @@ fn main_flag(slot: &mut Option<bool>, name: &str, words: Words<'_>) -> Outcome {
     put(slot, name, flag(name, &words[0])?)
 }
 fn choice<T: Copy>(word: &[u8], choices: &[(&str, T)]) -> Result<T, String> {
-    let found = choices.iter().find(|(name, _)| word.eq_ignore_ascii_case(name.as_bytes()));
+    let found = choices
+        .iter()
+        .find(|(name, _)| word.eq_ignore_ascii_case(name.as_bytes()));
     let wrong = || format!("invalid value \"{}\"", text(word));
     found.map(|(_, value)| *value).ok_or_else(wrong)
 }
 fn extent(word: &[u8]) -> Result<Extent, String> {
-    choice(word, &[("off", Extent::Off), ("on", Extent::On), ("always", Extent::Always)])
+    choice(
+        word,
+        &[
+            ("off", Extent::Off),
+            ("on", Extent::On),
+            ("always", Extent::Always),
+        ],
+    )
 }
 /// A directive of which only the default is done.
 fn only_off(name: &str, words: Words<'_>) -> Outcome {
@@ -309,7 +325,11 @@ fn body_timeout(_: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
 fn table_size(name: &str, words: Words<'_>) -> Outcome {
     match units::size(&words[0]) {
         Some(_) => Ok(()),
-        None => Err(format!("invalid number \"{}\" in \"{name}\" directive", text(&words[0])).into()),
+        None => Err(format!(
+            "invalid number \"{}\" in \"{name}\" directive",
+            text(&words[0])
+        )
+        .into()),
     }
 }
 fn buffers(name: &str, words: Words<'_>) -> Result<(usize, usize), String> {
@@ -348,7 +368,10 @@ fn worker_cpu_affinity(reader: &mut Reader<'_>, source: &Source, words: Words<'_
         let bits = word.iter().rev().map(|digit| *digit == b'1');
         match is_mask {
             true => Ok(bits.collect::<Vec<bool>>()),
-            false => Err(format!("invalid character in worker_cpu_affinity mask \"{}\"", text(word))),
+            false => Err(format!(
+                "invalid character in worker_cpu_affinity mask \"{}\"",
+                text(word)
+            )),
         }
     };
     let masks = match words {
@@ -360,7 +383,8 @@ fn worker_cpu_affinity(reader: &mut Reader<'_>, source: &Source, words: Words<'_
             };
             // A mask of its own for each processor that may be used.
             let used = (0..all.len()).filter(|&number| all[number]);
-            used.map(|number| (0..=number).map(|bit| bit == number).collect()).collect()
+            used.map(|number| (0..=number).map(|bit| bit == number).collect())
+                .collect()
         }
         words => words.iter().map(mask).collect::<Result<Vec<_>, _>>()?,
     };
@@ -368,7 +392,9 @@ fn worker_cpu_affinity(reader: &mut Reader<'_>, source: &Source, words: Words<'_
     Ok(())
 }
 fn worker_priority(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    let number = std::str::from_utf8(&words[0]).ok().and_then(|word| word.parse().ok());
+    let number = std::str::from_utf8(&words[0])
+        .ok()
+        .and_then(|word| word.parse().ok());
     let number = number.ok_or_else(|| format!("invalid number \"{}\"", text(&words[0])))?;
     put(&mut reader.main.priority, "worker_priority", number)
 }
@@ -386,7 +412,11 @@ fn shutdown_timeout(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Ou
     put(&mut reader.main.shutdown, "worker_shutdown_timeout", time)
 }
 fn working_directory(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    put(&mut reader.main.directory, "working_directory", words[0].clone())
+    put(
+        &mut reader.main.directory,
+        "working_directory",
+        words[0].clone(),
+    )
 }
 fn pid(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     let path = reader.path(&words[0], false);
@@ -409,7 +439,13 @@ fn user(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
     let group = accounts::group(group_name);
     let group = group.ok_or_else(|| format!("getgrnam(\"{}\") failed", text(group_name)))?;
     let mut groups = vec![group.gid];
-    groups.extend(found.group_ids().into_iter().skip(1).filter(|gid| *gid != group.gid));
+    groups.extend(
+        found
+            .group_ids()
+            .into_iter()
+            .skip(1)
+            .filter(|gid| *gid != group.gid),
+    );
     reader.main.user = Some(User {
         name: name.clone(),
         uid: found.uid,
@@ -461,8 +497,13 @@ fn error_log(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     Ok(())
 }
 fn worker_connections(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    let number = units::number(&words[0]).ok_or_else(|| format!("invalid number \"{}\"", text(&words[0])))?;
-    put(&mut reader.main.connections, "worker_connections", number as usize)
+    let number = units::number(&words[0])
+        .ok_or_else(|| format!("invalid number \"{}\"", text(&words[0])))?;
+    put(
+        &mut reader.main.connections,
+        "worker_connections",
+        number as usize,
+    )
 }
 fn accept_mutex(_: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     match flag("accept_mutex", &words[0])? {
@@ -526,7 +567,10 @@ fn location(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) -> O
     let outer = reader.at;
     let shown = text(name);
     let within = |name: &[u8], what: &str| {
-        Err(format!("location \"{shown}\" cannot be inside the {what} location \"{}\"", text(name)))
+        Err(format!(
+            "location \"{shown}\" cannot be inside the {what} location \"{}\"",
+            text(name)
+        ))
     };
     match &reader.nodes[outer].kind {
         Kind::Block => (),
@@ -540,7 +584,9 @@ fn location(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) -> O
         Kind::Prefix(around, _) => {
             if !matches!(kind, Kind::Like(_)) && !name.starts_with(around) {
                 let around = text(around);
-                return Err(format!("location \"{shown}\" is outside location \"{around}\"").into());
+                return Err(
+                    format!("location \"{shown}\" is outside location \"{around}\"").into(),
+                );
             }
         }
         Kind::Like(around) if !matches!(kind, Kind::Like(_)) => {
@@ -584,8 +630,21 @@ fn limit_except(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) 
     let mut methods = Vec::new();
     for word in words {
         const KNOWN: [&[u8]; 15] = [
-            b"GET", b"HEAD", b"POST", b"PUT", b"DELETE", b"MKCOL", b"COPY", b"MOVE", b"OPTIONS",
-            b"PROPFIND", b"PROPPATCH", b"LOCK", b"UNLOCK", b"PATCH", b"TRACE",
+            b"GET",
+            b"HEAD",
+            b"POST",
+            b"PUT",
+            b"DELETE",
+            b"MKCOL",
+            b"COPY",
+            b"MOVE",
+            b"OPTIONS",
+            b"PROPFIND",
+            b"PROPPATCH",
+            b"LOCK",
+            b"UNLOCK",
+            b"PATCH",
+            b"TRACE",
         ];
         let name = word.to_ascii_uppercase();
         if !KNOWN.contains(&&name[..]) {
@@ -598,7 +657,9 @@ fn limit_except(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) 
     }
     let (outer, number) = (reader.at, reader.nodes.len());
     let server = reader.nodes[outer].server;
-    reader.nodes.push(Node::new(Kind::Block, Some(outer), server));
+    reader
+        .nodes
+        .push(Node::new(Kind::Block, Some(outer), server));
     reader.nodes[outer].limit = Some((methods, number));
     reader.enter(source, number, LIMIT)
 }
@@ -611,7 +672,10 @@ fn root(reader: &mut Reader<'_>, words: Words<'_>, is_alias: bool) -> Outcome {
         if is_alias != matches!(root.strip, Strip::Nothing) {
             return Err(duplicate(name).into());
         }
-        let text = format!("{}, \"{other}\" directive was specified earlier", duplicate(name));
+        let text = format!(
+            "{}, \"{other}\" directive was specified earlier",
+            duplicate(name)
+        );
         return Err(text.into());
     }
     let mut value = reader.path_value(&words[0], false)?;
@@ -662,7 +726,11 @@ fn try_files(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     Ok(())
 }
 fn index(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
-    let mut list = reader.said().index.take().map_or(Vec::new(), |list| list.to_vec());
+    let mut list = reader
+        .said()
+        .index
+        .take()
+        .map_or(Vec::new(), |list| list.to_vec());
     for (place, word) in words.iter().enumerate() {
         if word.starts_with(b"/") && place + 1 != words.len() {
             let text = "only the last index in \"index\" directive should be absolute";
@@ -678,7 +746,11 @@ fn index(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome 
 }
 fn types(reader: &mut Reader<'_>, source: &mut Source, _: Words<'_>) -> Outcome {
     // A block of the same level adds to what is there, and hides what is further out.
-    let mut types = reader.said().types.take().map_or(Types::new(), |types| (*types).clone());
+    let mut types = reader
+        .said()
+        .types
+        .take()
+        .map_or(Types::new(), |types| (*types).clone());
     reader.read(source, true, &mut |reader, source, words, end| {
         if end == End::Open {
             return Err("unexpected \"{\"".into());
@@ -698,7 +770,11 @@ fn types(reader: &mut Reader<'_>, source: &mut Source, _: Words<'_>) -> Outcome 
     Ok(())
 }
 fn default_type(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
-    put(&mut reader.said().default_type, "default_type", Rc::new(words[0].clone()))
+    put(
+        &mut reader.said().default_type,
+        "default_type",
+        Rc::new(words[0].clone()),
+    )
 }
 fn error_page(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     let (page, words) = words.split_last().ok_or("no page")?;
@@ -729,7 +805,9 @@ fn error_page(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome 
     }
     let to = Value::parse(page, &mut reader.names)?;
     let slot = &mut reader.said().error_page;
-    let mut pages = slot.take().map_or(Vec::new(), |pages| Rc::try_unwrap(pages).unwrap_or_default());
+    let mut pages = slot.take().map_or(Vec::new(), |pages| {
+        Rc::try_unwrap(pages).unwrap_or_default()
+    });
     pages.push(ErrorPage { codes, answer, to });
     *slot = Some(Rc::new(pages));
     Ok(())
@@ -754,13 +832,18 @@ fn rule(reader: &mut Reader<'_>, source: &Source, word: &[u8], allows: bool) -> 
             let bits = bits.ok_or_else(wrong)? as u8;
             let net = crate::access::network(address, bits);
             if net != address {
-                reader.warn(source, &format!("low address bits of {word} are meaningless"));
+                reader.warn(
+                    source,
+                    &format!("low address bits of {word} are meaningless"),
+                );
             }
             Whom::Net(net, bits)
         }
     };
     let slot = &mut reader.said().access;
-    let mut rules = slot.take().map_or(Vec::new(), |rules| Rc::try_unwrap(rules).unwrap_or_default());
+    let mut rules = slot.take().map_or(Vec::new(), |rules| {
+        Rc::try_unwrap(rules).unwrap_or_default()
+    });
     rules.push(Rule { allows, whom });
     *slot = Some(Rc::new(rules));
     Ok(())
@@ -782,7 +865,11 @@ fn keepalive_disable(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> O
             _ => return Err(format!("invalid value \"{}\"", text(word)).into()),
         }
     }
-    put(&mut reader.said().keepalive_disable, "keepalive_disable", found)
+    put(
+        &mut reader.said().keepalive_disable,
+        "keepalive_disable",
+        found,
+    )
 }
 fn keepalive_timeout(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     let wrong = || invalid("keepalive_timeout");
@@ -791,11 +878,18 @@ fn keepalive_timeout(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> O
         Some(word) => Some(units::seconds(word).ok_or_else(wrong)? as u64),
         None => None,
     };
-    put(&mut reader.said().keepalive_timeout, "keepalive_timeout", (time, header))
+    put(
+        &mut reader.said().keepalive_timeout,
+        "keepalive_timeout",
+        (time, header),
+    )
 }
 fn rate(reader: &mut Reader<'_>, name: &str, word: &[u8], slot: Slot<Value>) -> Outcome {
     let value = Value::parse(word, &mut reader.names)?;
-    if value.plain().is_some_and(|plain| units::size(plain).is_none()) {
+    if value
+        .plain()
+        .is_some_and(|plain| units::size(plain).is_none())
+    {
         return Err(invalid(name).into());
     }
     put(slot(reader.said()), name, value)
@@ -807,7 +901,9 @@ fn add(reader: &mut Reader<'_>, words: Words<'_>, slot: Slot<Rc<Vec<Added>>>) ->
     }
     let value = Value::parse(&words[1], &mut reader.names)?;
     let slot = slot(reader.said());
-    let mut list = slot.take().map_or(Vec::new(), |list| Rc::try_unwrap(list).unwrap_or_default());
+    let mut list = slot
+        .take()
+        .map_or(Vec::new(), |list| Rc::try_unwrap(list).unwrap_or_default());
     list.push(Added {
         name: text(&words[0]).into_owned(),
         value,
@@ -827,7 +923,10 @@ pub fn expiry(word: &[u8], is_modified: bool) -> Result<Expires, String> {
     }
     if let Some(time) = word.strip_prefix(b"@") {
         if is_modified {
-            return Err(format!("daily time \"{}\" cannot be used with \"modified\" parameter", text(word)));
+            return Err(format!(
+                "daily time \"{}\" cannot be used with \"modified\" parameter",
+                text(word)
+            ));
         }
         let time = units::seconds(time).ok_or_else(wrong)?;
         if time > 86_400 {
@@ -848,9 +947,7 @@ pub fn expiry(word: &[u8], is_modified: bool) -> Result<Expires, String> {
 }
 fn expires(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     let expires = match words {
-        [word] if word.contains(&b'$') => {
-            Expires::Variable(Value::parse(word, &mut reader.names)?)
-        }
+        [word] if word.contains(&b'$') => Expires::Variable(Value::parse(word, &mut reader.names)?),
         [word] => expiry(word, false)?,
         [first, word] if first == b"modified" => expiry(word, true)?,
         _ => return Err(invalid("expires").into()),
@@ -916,7 +1013,11 @@ fn gzip_disable(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcom
             word => Browsers::Like(Pattern::new(word, true, &mut reader.names)?),
         });
     }
-    put(&mut reader.said().gzip_disable, "gzip_disable", Rc::new(list))
+    put(
+        &mut reader.said().gzip_disable,
+        "gzip_disable",
+        Rc::new(list),
+    )
 }
 
 fn log_format(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
@@ -963,17 +1064,24 @@ fn access_log(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome 
     for (place, word) in words.iter().enumerate().skip(1) {
         if let Some(size) = word.strip_prefix(b"buffer=") {
             let size = units::size(size).filter(|size| *size > 0);
-            log.buffer = size.ok_or_else(|| format!("invalid buffer size \"{}\"", text(&word[7..])))? as usize;
+            log.buffer = size
+                .ok_or_else(|| format!("invalid buffer size \"{}\"", text(&word[7..])))?
+                as usize;
         } else if let Some(time) = word.strip_prefix(b"flush=") {
             let time = units::time(time).filter(|time| !time.is_zero());
-            log.flush = Some(time.ok_or_else(|| format!("invalid flush time \"{}\"", text(&word[6..])))?);
+            log.flush =
+                Some(time.ok_or_else(|| format!("invalid flush time \"{}\"", text(&word[6..])))?);
         } else if let Some(value) = word.strip_prefix(b"if=") {
             log.only = Some(Value::parse(value, &mut reader.names)?);
         } else if word == b"gzip" || word.starts_with(b"gzip=") {
-            return Err("the \"gzip\" parameter of the \"access_log\" directive is not supported".into());
+            return Err(
+                "the \"gzip\" parameter of the \"access_log\" directive is not supported".into(),
+            );
         } else if place == 1 {
             let format = reader.formats.iter().find(|format| format.name == *word);
-            log.format = format.ok_or_else(|| format!("unknown log format \"{}\"", text(word)))?.clone();
+            log.format = format
+                .ok_or_else(|| format!("unknown log format \"{}\"", text(word)))?
+                .clone();
         } else {
             return Err(format!("invalid parameter \"{}\"", text(word)).into());
         }
@@ -1029,7 +1137,8 @@ fn map(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) -> Outcom
                 Some(pattern) => (pattern, true),
                 None => (pattern, false),
             };
-            map.names.add_pattern(Pattern::new(pattern, icase, &mut reader.names)?, value);
+            map.names
+                .add_pattern(Pattern::new(pattern, icase, &mut reader.names)?, value);
             return Ok(());
         }
         let is_mask = has_hostnames && (key.contains(&b'*') || key.starts_with(b"."));
@@ -1064,7 +1173,9 @@ fn set(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     step(reader, Step::Set(to, value))
 }
 fn is_elsewhere(word: &[u8]) -> bool {
-    [&b"http://"[..], b"https://", b"$scheme"].iter().any(|start| word.starts_with(start))
+    [&b"http://"[..], b"https://", b"$scheme"]
+        .iter()
+        .any(|start| word.starts_with(start))
 }
 fn give_back(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     let code = units::number(&words[0]).filter(|code| *code <= 999);
@@ -1074,7 +1185,9 @@ fn give_back(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
         (None, [word]) if is_elsewhere(word) => (302, Some(word)),
         _ => return Err(format!("invalid return code \"{}\"", text(&words[0])).into()),
     };
-    let value = word.map(|word| Value::parse(word, &mut reader.names)).transpose()?;
+    let value = word
+        .map(|word| Value::parse(word, &mut reader.names))
+        .transpose()?;
     step(reader, Step::Return(code, value))
 }
 fn rewrite(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
@@ -1104,14 +1217,19 @@ fn rewrite(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
         None => (word, None),
     };
     let to = Value::parse(path, &mut reader.names)?;
-    let args = args.map(|args| Value::parse(args, &mut reader.names)).transpose()?;
-    step(reader, Step::Rewrite(Rewrite {
-        pattern,
-        to,
-        args,
-        keeps_args,
-        then,
-    }))
+    let args = args
+        .map(|args| Value::parse(args, &mut reader.names))
+        .transpose()?;
+    step(
+        reader,
+        Step::Rewrite(Rewrite {
+            pattern,
+            to,
+            args,
+            keeps_args,
+            then,
+        }),
+    )
 }
 fn condition(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) -> Outcome {
     let condition = parse_condition(reader, words)?;
@@ -1122,7 +1240,9 @@ fn condition(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) -> 
         _ => IF,
     };
     step(reader, Step::If(condition, number))?;
-    reader.nodes.push(Node::new(Kind::Block, Some(outer), server));
+    reader
+        .nodes
+        .push(Node::new(Kind::Block, Some(outer), server));
     reader.enter(source, number, inside)
 }
 fn parse_condition(reader: &mut Reader<'_>, words: Words<'_>) -> Result<Condition, String> {
@@ -1177,7 +1297,11 @@ fn parse_condition(reader: &mut Reader<'_>, words: Words<'_>) -> Result<Conditio
         _ => return wrong(first),
     };
     match &words[..] {
-        [_, path] => Ok(Condition::File(test, reader.path_value(path, false)?, is_not)),
+        [_, path] => Ok(Condition::File(
+            test,
+            reader.path_value(path, false)?,
+            is_not,
+        )),
         _ => wrong(first),
     }
 }

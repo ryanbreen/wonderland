@@ -200,9 +200,7 @@ mod epoll {
             };
             match ask(events) {
                 // A kernel that cannot wake one process alone wakes them all.
-                Err(error)
-                    if events & EXCLUSIVE != 0 && error.raw_os_error() == Some(EINVAL) =>
-                {
+                Err(error) if events & EXCLUSIVE != 0 && error.raw_os_error() == Some(EINVAL) => {
                     ask(IN)
                 }
                 result => result,
@@ -397,7 +395,9 @@ mod tests {
             let mut events = Vec::new();
             let mut wait = |poller: &mut Poller, limit| {
                 let limit = Some(Duration::from_millis(limit));
-                poller.wait(&mut events, limit, SignalSet::default()).unwrap();
+                poller
+                    .wait(&mut events, limit, SignalSet::default())
+                    .unwrap();
                 events.clone()
             };
             poller.add(c.as_fd(), 6, Interest::Read).unwrap();

@@ -11,13 +11,7 @@ use crate::{
     value::{Value, Var},
 };
 use std::{
-    cell::Cell,
-    collections::VecDeque,
-    fs::File,
-    io,
-    net::SocketAddr,
-    path::Path,
-    rc::Rc,
+    cell::Cell, collections::VecDeque, fs::File, io, net::SocketAddr, path::Path, rc::Rc,
     time::Instant,
 };
 
@@ -168,7 +162,13 @@ pub struct Exchange {
 const TURNS: usize = 10;
 
 impl Exchange {
-    pub fn new(config: Rc<Config>, clock: Rc<Clock>, link: Rc<Link>, request: Request, server: usize) -> Self {
+    pub fn new(
+        config: Rc<Config>,
+        clock: Rc<Clock>,
+        link: Rc<Link>,
+        request: Request,
+        server: usize,
+    ) -> Self {
         let node = config.servers[server].node;
         Self {
             config,
@@ -232,7 +232,10 @@ impl Exchange {
             shown(self.server_name())
         );
         for (name, value) in [
-            ("request", Some(self.request.line()).filter(|line| !line.is_empty())),
+            (
+                "request",
+                Some(self.request.line()).filter(|line| !line.is_empty()),
+            ),
             ("host", self.request.field("host")),
             ("referrer", self.request.field("referer")),
         ] {
@@ -240,7 +243,14 @@ impl Exchange {
                 line += &format!(", {name}: \"{}\"", shown(value));
             }
         }
-        report(&self.config.logs, &self.clock, logs, level, Some(self.link.number), &line);
+        report(
+            &self.config.logs,
+            &self.clock,
+            logs,
+            level,
+            Some(self.link.number),
+            &line,
+        );
     }
 
     /// The answer to a request whose head holds.
@@ -297,7 +307,10 @@ impl Exchange {
         let server = self.config.servers[self.server].node;
         let Some(&node) = self.config.nodes[server].named.get(name) else {
             let name = String::from_utf8_lossy(name);
-            self.log(Level::Error, &format!("could not find named location \"{name}\""));
+            self.log(
+                Level::Error,
+                &format!("could not find named location \"{name}\""),
+            );
             (self.has_failed, self.over) = (true, None);
             return Outcome::Status(500);
         };
@@ -338,7 +351,10 @@ impl Exchange {
         if let Some(&node) = around.exact.get(&self.path) {
             return Some((node, true));
         }
-        let longest = around.prefixes.iter().find(|(name, _)| self.path.starts_with(name));
+        let longest = around
+            .prefixes
+            .iter()
+            .find(|(name, _)| self.path.starts_with(name));
         let mut found = longest.map(|(_, node)| (*node, false));
         if let Some((node, _)) = found {
             if let Some(inner) = self.find(node) {
@@ -489,7 +505,11 @@ impl Exchange {
             return Flow::On;
         };
         if logs {
-            let text = format!("\"{}\" matches \"{}\"", shown(&rewrite.pattern.text), shown(&self.path));
+            let text = format!(
+                "\"{}\" matches \"{}\"",
+                shown(&rewrite.pattern.text),
+                shown(&self.path)
+            );
             self.log(Level::Notice, &text);
         }
         self.matched(&rewrite.pattern, self.path.clone(), groups);
@@ -499,7 +519,10 @@ impl Exchange {
             false => self.expand(&rewrite.to),
         };
         let new = rewrite.args.as_ref().map(|args| self.expand_encoded(args));
-        let old = self.args.clone().filter(|old| rewrite.keeps_args && !old.is_empty());
+        let old = self
+            .args
+            .clone()
+            .filter(|old| rewrite.keeps_args && !old.is_empty());
         let args = match (new, old) {
             (Some(mut new), Some(old)) => {
                 if !new.is_empty() {
@@ -517,7 +540,10 @@ impl Exchange {
                 path.extend(args);
             }
             if logs {
-                self.log(Level::Notice, &format!("rewritten redirect: \"{}\"", shown(&path)));
+                self.log(
+                    Level::Notice,
+                    &format!("rewritten redirect: \"{}\"", shown(&path)),
+                );
             }
             self.status = code;
             self.location = Some(Location::new(path));
@@ -545,7 +571,10 @@ impl Exchange {
         for part in value.0.iter() {
             match part {
                 crate::value::Part::Group(number) => {
-                    out.extend(encode(self.group(*number).unwrap_or_default(), Escaped::Query));
+                    out.extend(encode(
+                        self.group(*number).unwrap_or_default(),
+                        Escaped::Query,
+                    ));
                 }
                 part => out.extend(self.expand(&Value(Rc::new([part.clone()])))),
             }
@@ -582,7 +611,8 @@ impl Exchange {
     }
     /// Whether the password is right, or nothing where none is asked for.
     fn password(&mut self, settings: &Settings) -> Option<Result<(), u16>> {
-        let (Some(realm), Some(file)) = (&settings.auth_basic, &settings.auth_basic_user_file) else {
+        let (Some(realm), Some(file)) = (&settings.auth_basic, &settings.auth_basic_user_file)
+        else {
             return None;
         };
         let realm = self.expand(realm);
@@ -595,7 +625,10 @@ impl Exchange {
         };
         let field = self.request.field("authorization");
         let Some((user, password)) = field.and_then(access::credentials) else {
-            self.log(Level::Info, "no user/password was provided for basic authentication");
+            self.log(
+                Level::Info,
+                "no user/password was provided for basic authentication",
+            );
             return ask(self);
         };
         let path = self.expand(file);
@@ -606,7 +639,11 @@ impl Exchange {
                     error.kind(),
                     io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
                 );
-                let level = if is_missing { Level::Error } else { Level::Crit };
+                let level = if is_missing {
+                    Level::Error
+                } else {
+                    Level::Crit
+                };
                 self.log(level, &failure("open()", &path, &error));
                 return Some(Err(if is_missing { 403 } else { 500 }));
             }
@@ -614,7 +651,10 @@ impl Exchange {
         let name = String::from_utf8_lossy(&user).into_owned();
         let Some(stored) = access::stored(&bytes, &user) else {
             let path = String::from_utf8_lossy(&path);
-            self.log(Level::Error, &format!("user \"{name}\" was not found in \"{path}\""));
+            self.log(
+                Level::Error,
+                &format!("user \"{name}\" was not found in \"{path}\""),
+            );
             return ask(self);
         };
         if access::is_right(stored, &password) {
@@ -680,7 +720,11 @@ impl Exchange {
         match settings.root.strip {
             Strip::Nothing => file.extend(path),
             Strip::Prefix(size) => {
-                file.extend(if self.is_below(size, path) { &path[size..] } else { path });
+                file.extend(if self.is_below(size, path) {
+                    &path[size..]
+                } else {
+                    path
+                });
             }
             Strip::Whole => (),
         }
@@ -690,9 +734,13 @@ impl Exchange {
     /// SIZE bytes. The present block may lie anywhere within it.
     fn is_below(&self, size: usize, path: &[u8]) -> bool {
         let nodes = &self.config.nodes;
-        std::iter::successors(Some(self.node), |node| nodes[*node].outer).any(|node| match &nodes[node].kind {
-            Kind::Exact(name) | Kind::Prefix(name, _) => name.len() == size && path.starts_with(name),
-            _ => false,
+        std::iter::successors(Some(self.node), |node| nodes[*node].outer).any(|node| {
+            match &nodes[node].kind {
+                Kind::Exact(name) | Kind::Prefix(name, _) => {
+                    name.len() == size && path.starts_with(name)
+                }
+                _ => false,
+            }
         })
     }
 
@@ -711,7 +759,10 @@ impl Exchange {
         self.closes |= matches!(code, 400 | 413 | 414 | 497 | 500 | 501);
         let settings = self.settings();
         if !self.has_failed {
-            let page = settings.error_page.iter().find(|page| page.codes.contains(&code));
+            let page = settings
+                .error_page
+                .iter()
+                .find(|page| page.codes.contains(&code));
             if let Some(page) = page {
                 self.has_failed = !settings.recursive_error_pages;
                 self.over = match page.answer {

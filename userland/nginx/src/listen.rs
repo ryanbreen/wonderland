@@ -1,9 +1,5 @@
 //! The addresses of listen, and the sockets that wait there.
-use crate::{
-    log::cause,
-    names::ServerNames,
-    units,
-};
+use crate::{log::cause, names::ServerNames, units};
 use bu_sys::socket::{self, Kind, Setting};
 use std::{
     cell::RefCell,
@@ -134,7 +130,11 @@ impl Listener {
         &self.sites[0].address
     }
     /// Do something with the socket of a worker.
-    pub fn with<T>(&self, worker: usize, act: impl FnOnce(&Socket) -> io::Result<T>) -> io::Result<T> {
+    pub fn with<T>(
+        &self,
+        worker: usize,
+        act: impl FnOnce(&Socket) -> io::Result<T>,
+    ) -> io::Result<T> {
         let sockets = self.sockets.borrow();
         match sockets.get(worker % sockets.len().max(1)) {
             Some(socket) => act(socket),
@@ -194,7 +194,8 @@ fn addresses(word: &[u8]) -> Result<Vec<Address>, String> {
     let Ok(text) = std::str::from_utf8(word) else {
         return fail("invalid host");
     };
-    let port = |text: &str| units::number(text.as_bytes()).filter(|port| (1..=65535).contains(port));
+    let port =
+        |text: &str| units::number(text.as_bytes()).filter(|port| (1..=65535).contains(port));
     let (host, port) = if let Some(rest) = text.strip_prefix('[') {
         let Some((host, rest)) = rest.split_once(']') else {
             return fail("invalid host");
@@ -301,13 +302,17 @@ pub fn parse(words: &[Vec<u8>]) -> Result<Listen, String> {
                 options.keep_alive = Some(match value {
                     "on" => Some([0; 3]),
                     "off" => None,
-                    _ => Some(keep_alive(value).ok_or(format!(
-                        "invalid so_keepalive value: \"{value}\""
-                    ))?),
+                    _ => Some(
+                        keep_alive(value)
+                            .ok_or(format!("invalid so_keepalive value: \"{value}\""))?,
+                    ),
                 });
             }
-            ("ssl" | "http2" | "quic" | "proxy_protocol" | "setfib" | "accept_filter"
-            | "multipath", _) => {
+            (
+                "ssl" | "http2" | "quic" | "proxy_protocol" | "setfib" | "accept_filter"
+                | "multipath",
+                _,
+            ) => {
                 return Err(format!(
                     "the \"{name}\" parameter of the \"listen\" directive is not supported"
                 ));
@@ -335,9 +340,9 @@ fn keep_alive(value: &str) -> Option<[i32; 3]> {
 /// Put the sites that one socket serves together, and check that the options agree.
 pub fn gather(sites: Vec<Site>) -> Vec<Listener> {
     let mut listeners: Vec<Listener> = Vec::new();
-    let (wide, narrow): (Vec<Site>, Vec<Site>) = sites.into_iter().partition(|site| {
-        matches!(site.address, Address::Net(address) if address.ip().is_unspecified())
-    });
+    let (wide, narrow): (Vec<Site>, Vec<Site>) = sites.into_iter().partition(
+        |site| matches!(site.address, Address::Net(address) if address.ip().is_unspecified()),
+    );
     for site in wide {
         listeners.push(Listener {
             sockets: RefCell::default(),
@@ -345,17 +350,18 @@ pub fn gather(sites: Vec<Site>) -> Vec<Listener> {
         });
     }
     for site in narrow {
-        let shared = listeners.iter_mut().find(|listener| {
-            match (listener.address(), &site.address) {
-                (Address::Net(wide), Address::Net(address)) => {
-                    !site.options.own
-                        && wide.ip().is_unspecified()
-                        && wide.port() == address.port()
-                        && wide.is_ipv4() == address.is_ipv4()
-                }
-                _ => false,
-            }
-        });
+        let shared =
+            listeners
+                .iter_mut()
+                .find(|listener| match (listener.address(), &site.address) {
+                    (Address::Net(wide), Address::Net(address)) => {
+                        !site.options.own
+                            && wide.ip().is_unspecified()
+                            && wide.port() == address.port()
+                            && wide.is_ipv4() == address.is_ipv4()
+                    }
+                    _ => false,
+                });
         match shared {
             Some(listener) => listener.sites.push(site),
             None => listeners.push(Listener {
@@ -376,7 +382,11 @@ pub fn open(
     tell: &dyn Fn(crate::conf::Level, &str),
 ) -> Result<(), String> {
     use crate::conf::Level;
-    let old = |listener: &Listener| before.iter().find(|old| old.address() == listener.address());
+    let old = |listener: &Listener| {
+        before
+            .iter()
+            .find(|old| old.address() == listener.address())
+    };
     // Each worker has a socket, unless there is one already that shares its address with none.
     let wanted = |listener: &Listener| {
         let is_split = |listener: &Listener| listener.sites[0].options.reuse_port;
@@ -388,7 +398,11 @@ pub fn open(
     };
     for listener in listeners {
         let sockets = old(listener).map(|old| old.sockets.borrow());
-        for socket in sockets.iter().flat_map(|sockets| sockets.iter()).take(wanted(listener)) {
+        for socket in sockets
+            .iter()
+            .flat_map(|sockets| sockets.iter())
+            .take(wanted(listener))
+        {
             let copy = socket.copy().map_err(|error| error.to_string())?;
             listener.sockets.borrow_mut().push(copy);
         }
@@ -502,7 +516,9 @@ pub fn unlink(listeners: &[Listener], kept: &[Listener]) {
         let Address::Local(path) = listener.address() else {
             continue;
         };
-        let is_kept = kept.iter().any(|other| other.address() == listener.address());
+        let is_kept = kept
+            .iter()
+            .any(|other| other.address() == listener.address());
         let is_socket = fs::symlink_metadata(path).is_ok_and(|found| found.file_type().is_socket());
         if !is_kept && !listener.sockets.borrow().is_empty() && is_socket {
             let _ = fs::remove_file(path);

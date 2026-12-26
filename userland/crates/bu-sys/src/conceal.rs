@@ -83,7 +83,9 @@ impl Place {
 }
 /// This process's memory, and fields of /proc/self/stat with addresses in it.
 #[cfg(target_os = "linux")]
-fn memory<const COUNT: usize>(numbers: [usize; COUNT]) -> std::io::Result<(std::fs::File, [u64; COUNT])> {
+fn memory<const COUNT: usize>(
+    numbers: [usize; COUNT],
+) -> std::io::Result<(std::fs::File, [u64; COUNT])> {
     let wrong = || std::io::Error::from(std::io::ErrorKind::InvalidData);
     let stat = std::fs::read("/proc/self/stat")?;
     // The name of the program is in parentheses, and can hold spaces and parentheses.

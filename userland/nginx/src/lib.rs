@@ -179,7 +179,10 @@ pub fn main(args: impl Iterator<Item = OsString>) -> ExitCode {
     if asked.version {
         let _ = writeln!(std::io::stderr(), "nginx version: {SERVER}");
         if asked.options {
-            let _ = writeln!(std::io::stderr(), "configure arguments: --with-http_gzip_static_module");
+            let _ = writeln!(
+                std::io::stderr(),
+                "configure arguments: --with-http_gzip_static_module"
+            );
         }
         if asked.help {
             let _ = std::io::stderr().write_all(USAGE.as_bytes());
@@ -206,7 +209,10 @@ fn start(asked: Asked) -> std::io::Result<ExitCode> {
     if !prefix.ends_with(b"/") {
         prefix.push(b'/');
     }
-    let path = absolute(&prefix, asked.configuration.unwrap_or_else(|| CONFIGURATION.into()));
+    let path = absolute(
+        &prefix,
+        asked.configuration.unwrap_or_else(|| CONFIGURATION.into()),
+    );
     let error_log = asked.error_log.filter(|path| path != b"stderr");
     let ways = Ways {
         path,
@@ -272,7 +278,11 @@ fn start(asked: Asked) -> std::io::Result<ExitCode> {
     let second = Start {
         clock: &clock,
         files: &config.logs,
-        logs: config.main.error_log.as_deref().map_or(&logs[..], |logs| logs),
+        logs: config
+            .main
+            .error_log
+            .as_deref()
+            .map_or(&logs[..], |logs| logs),
     };
     let tell = |level, text: &str| second.tell(level, text);
     let pid = match master::open_pid(&config) {
@@ -311,7 +321,13 @@ fn the_options() {
     assert_eq!(asked.configuration.as_deref(), Some(&b"ok.conf"[..]));
     assert_eq!(asked.prefix.as_deref(), Some(&b"/x"[..]));
     assert_eq!(asked.directives, b"daemon off;");
-    assert_eq!(ask(&["-s", "foo"]).unwrap_err(), "invalid option: \"-s foo\"");
+    assert_eq!(
+        ask(&["-s", "foo"]).unwrap_err(),
+        "invalid option: \"-s foo\""
+    );
     assert_eq!(ask(&["-tx"]).unwrap_err(), "invalid option: \"x\"");
-    assert_eq!(ask(&["-c"]).unwrap_err(), "option \"-c\" requires file name");
+    assert_eq!(
+        ask(&["-c"]).unwrap_err(),
+        "option \"-c\" requires file name"
+    );
 }

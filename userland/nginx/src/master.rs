@@ -46,7 +46,14 @@ pub struct Master<'a> {
 /// The logs of the top, and the clock to write to them with.
 fn tell(config: &Config, clock: &Clock, level: Level, text: &str) {
     let logs = config.main.error_log.as_deref();
-    report(&config.logs, clock, logs.map_or(&[][..], |logs| logs), level, None, text);
+    report(
+        &config.logs,
+        clock,
+        logs.map_or(&[][..], |logs| logs),
+        level,
+        None,
+        text,
+    );
 }
 fn take_errors(config: &Config) {
     if let Some((file, _)) = config.main.error_log.as_ref().and_then(|logs| logs.first()) {
@@ -76,19 +83,31 @@ fn write_pid(mut file: &File) -> io::Result<()> {
 pub fn run(ways: &Ways, config: Config, pid: File) -> io::Result<ExitCode> {
     let clock = Clock::new(config.zone.clone());
     let say = |level, text: &str| tell(&config, &clock, level, text);
-    let method = if config.main.uses_poll == Some(true) || !cfg!(any(target_os = "linux", target_os = "breenix")) {
+    let method = if config.main.uses_poll == Some(true)
+        || !cfg!(any(target_os = "linux", target_os = "breenix"))
+    {
         "poll"
     } else {
         "epoll"
     };
-    say(Level::Notice, &format!("using the \"{method}\" event method"));
+    say(
+        Level::Notice,
+        &format!("using the \"{method}\" event method"),
+    );
     say(Level::Notice, crate::SERVER);
     if let Ok([name, _, release, ..]) = bu_sys::system_fields() {
-        say(Level::Notice, &format!("OS: {} {}", name.display(), release.display()));
+        say(
+            Level::Notice,
+            &format!("OS: {} {}", name.display(), release.display()),
+        );
     }
     if let Ok(limits) = shell::limit(Limit::Files) {
-        let [soft, hard] = limits.map(|limit| limit.map_or("unlimited".into(), |limit| limit.to_string()));
-        say(Level::Notice, &format!("getrlimit(RLIMIT_NOFILE): {soft}:{hard}"));
+        let [soft, hard] =
+            limits.map(|limit| limit.map_or("unlimited".into(), |limit| limit.to_string()));
+        say(
+            Level::Notice,
+            &format!("getrlimit(RLIMIT_NOFILE): {soft}:{hard}"),
+        );
     }
     let is_daemon = config.main.daemon != Some(false);
     if is_daemon {
@@ -97,7 +116,10 @@ pub fn run(ways: &Ways, config: Config, pid: File) -> io::Result<ExitCode> {
         }
         process::setsid()?;
         bu_sys::replace_umask(0);
-        let null = OpenOptions::new().read(true).write(true).open("/dev/null")?;
+        let null = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/null")?;
         bu_sys::launch::redirect(&null, 0)?;
         bu_sys::launch::redirect(&null, 1)?;
         take_errors(&config);
@@ -179,14 +201,20 @@ impl Master<'_> {
                 self.say(Level::Notice, &format!("{text}, shutting down"));
                 is_ending = true;
                 self.signal(signals::QUIT);
-                self.config.listeners.iter().for_each(|listener| listener.close());
+                self.config
+                    .listeners
+                    .iter()
+                    .for_each(|listener| listener.close());
             }
             if let Some(text) = signals.take(signals::PAUSE) {
                 // A terminal sends it whenever its window changes.
                 if !self.is_daemon {
                     self.say(Level::Notice, &format!("{text}, ignoring"));
                 } else {
-                    self.say(Level::Notice, &format!("{text}, stop accepting connections"));
+                    self.say(
+                        Level::Notice,
+                        &format!("{text}, stop accepting connections"),
+                    );
                     self.signal(signals::QUIT);
                 }
             }
@@ -206,7 +234,10 @@ impl Master<'_> {
                 self.reopen();
             }
             if let Some(text) = signals.take(signals::UPGRADE) {
-                self.say(Level::Error, &format!("{text}, ignoring: a program that runs cannot be replaced"));
+                self.say(
+                    Level::Error,
+                    &format!("{text}, ignoring: a program that runs cannot be replaced"),
+                );
             }
             if let Some(text) = signals.take(signals::CHILD) {
                 self.say(Level::Notice, &text);
@@ -256,7 +287,10 @@ impl Master<'_> {
             }
             Ok(Fork::Child) => std::process::exit(self.work(number, signals)),
             Err(error) => {
-                let text = format!("fork() failed while spawning \"worker process\" ({})", cause(&error));
+                let text = format!(
+                    "fork() failed while spawning \"worker process\" ({})",
+                    cause(&error)
+                );
                 self.say(Level::Alert, &text);
             }
         }
@@ -269,9 +303,13 @@ impl Master<'_> {
             self.say(Level::Emerg, &text);
             return FATAL;
         }
-        let ended = Worker::new(Rc::clone(&self.config), number, Some(title)).and_then(|mut worker| worker.run(signals));
+        let ended = Worker::new(Rc::clone(&self.config), number, Some(title))
+            .and_then(|mut worker| worker.run(signals));
         if let Err(error) = ended {
-            self.say(Level::Alert, &format!("the worker cannot go on ({})", cause(&error)));
+            self.say(
+                Level::Alert,
+                &format!("the worker cannot go on ({})", cause(&error)),
+            );
             return FATAL;
         }
         self.say(Level::Notice, "exiting");
@@ -289,17 +327,30 @@ impl Master<'_> {
         ] {
             let result = value.map_or(Ok(()), |value| shell::set_limit(limit, [Some(value); 2]));
             if let Err(error) = result {
-                self.say(Level::Alert, &failed(&format!("setrlimit({name}, {})", value.unwrap_or(0)), &error));
+                self.say(
+                    Level::Alert,
+                    &failed(
+                        &format!("setrlimit({name}, {})", value.unwrap_or(0)),
+                        &error,
+                    ),
+                );
             }
         }
         if let Some(nice) = main.priority {
             if let Err(error) = process::setpriority(process::Scope::Process, 0, nice) {
-                self.say(Level::Alert, &failed(&format!("setpriority({nice})"), &error));
+                self.say(
+                    Level::Alert,
+                    &failed(&format!("setpriority({nice})"), &error),
+                );
             }
         }
         if let Some(user) = &main.user {
-            process::take_account_groups(&user.name, user.gid, &user.groups)
-                .map_err(|error| failed(&format!("initgroups({}, {})", user.name.escape_ascii(), user.gid), &error))?;
+            process::take_account_groups(&user.name, user.gid, &user.groups).map_err(|error| {
+                failed(
+                    &format!("initgroups({}, {})", user.name.escape_ascii(), user.gid),
+                    &error,
+                )
+            })?;
             process::setresgid(user.gid, user.gid, user.gid)
                 .map_err(|error| failed(&format!("setgid({})", user.gid), &error))?;
             process::setresuid(user.uid, user.uid, user.uid)
@@ -319,7 +370,9 @@ impl Master<'_> {
         }
         if let Some(path) = &main.directory {
             let changed = std::env::set_current_dir(as_path(path));
-            changed.map_err(|error| failed(&format!("chdir(\"{}\")", as_path(path).display()), &error))?;
+            changed.map_err(|error| {
+                failed(&format!("chdir(\"{}\")", as_path(path).display()), &error)
+            })?;
         }
         Ok(())
     }
@@ -332,14 +385,19 @@ impl Master<'_> {
             let child = self.children.remove(place);
             let (level, how) = match (status.signal(), status.code()) {
                 (Some(signal), _) => (Level::Alert, format!("exited on signal {signal}")),
-                (_, code) => (Level::Notice, format!("exited with code {}", code.unwrap_or(0))),
+                (_, code) => (
+                    Level::Notice,
+                    format!("exited with code {}", code.unwrap_or(0)),
+                ),
             };
             self.say(level, &format!("worker process {pid} {how}"));
             if child.is_leaving || is_ending {
                 continue;
             }
             if status.code() == Some(FATAL) {
-                let text = format!("worker process {pid} exited with fatal code {FATAL} and cannot be respawned");
+                let text = format!(
+                    "worker process {pid} exited with fatal code {FATAL} and cannot be respawned"
+                );
                 self.say(Level::Alert, &text);
                 continue;
             }
@@ -367,7 +425,13 @@ impl Master<'_> {
             }
         };
         let workers = config.main.workers.unwrap_or(1).max(workers);
-        if let Err(text) = listen::open(&config.listeners, &self.config.listeners, workers, false, &say) {
+        if let Err(text) = listen::open(
+            &config.listeners,
+            &self.config.listeners,
+            workers,
+            false,
+            &say,
+        ) {
             say(Level::Emerg, &text);
             listen::unlink(&config.listeners, &self.config.listeners);
             return false;
@@ -402,9 +466,21 @@ pub fn send(config: &Config, number: i32) -> Result<(), (Level, String)> {
     let text = String::from_utf8_lossy(&text);
     let text = text.trim_end_matches(['\r', '\n']);
     // Zero and numbers below it would reach other processes than the server.
-    let pid = text.parse::<i32>().ok().filter(|pid| *pid > 0 && !text.starts_with('+'));
+    let pid = text
+        .parse::<i32>()
+        .ok()
+        .filter(|pid| *pid > 0 && !text.starts_with('+'));
     let shown = as_path(&path).display();
-    let pid = pid.ok_or_else(|| (Level::Error, format!("invalid PID number \"{text}\" in \"{shown}\"")))?;
-    process::kill(pid, number)
-        .map_err(|error| (Level::Alert, format!("kill({pid}, {number}) failed ({})", cause(&error))))
+    let pid = pid.ok_or_else(|| {
+        (
+            Level::Error,
+            format!("invalid PID number \"{text}\" in \"{shown}\""),
+        )
+    })?;
+    process::kill(pid, number).map_err(|error| {
+        (
+            Level::Alert,
+            format!("kill({pid}, {number}) failed ({})", cause(&error)),
+        )
+    })
 }
