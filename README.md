@@ -5,7 +5,7 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **592 commands.** 591 stand in for programs from 89 existing packages, and the other
+- **593 commands.** 592 stand in for programs from 89 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
 - **801,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
@@ -113,7 +113,7 @@ the project's test tools and shared libraries.
 |---|---:|---|
 | **curl** | 1 | [`curl`](docs/commands/curl.md) |
 | **GNU Wget** | 1 | [`wget`](docs/commands/wget.md) |
-| **OpenSSH**<br>serves connections on Linux and Breenix | 1 | [`sshd`](docs/commands/sshd.md) |
+| **OpenSSH**<br>`sshd` serves connections on Linux and Breenix | 2 | [`ssh`](docs/commands/ssh.md) [`sshd`](docs/commands/sshd.md) |
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
 | **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
 | **iputils** | 4 | [`arping`](docs/commands/arping.md) [`clockdiff`](docs/commands/clockdiff.md) [`ping6`](docs/commands/ping6.md) [`tracepath`](docs/commands/tracepath.md) |
@@ -200,6 +200,9 @@ their own right:
   or only what changed in them since a given version, signs queries with TSIG keys, and can
   show replies as YAML. `host` can list a zone, too, and `nslookup` takes questions at a
   prompt.
+- **`ssh`** logs in with keys, certificates, an agent, or a password, checks the server
+  against your known hosts, and reads OpenSSH's configuration files. It forwards ports, Unix
+  sockets, and the agent, serves as a SOCKS proxy, and goes by way of other hosts.
 - **`sshd`** gives OpenSSH's clients shells, commands, and file transfers over SFTP, with many
   sessions in one connection. Users log in with public keys or certificates, which a
   revocation list can take back. It forwards ports, Unix sockets, and the client's agent, and
@@ -285,7 +288,7 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 609 names, 583 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 610 names, 584 have been compared
   only with Debian stable's version, 19 with a different version in some or all cases, and
   6 with no original yet. The last one is `psh`, which has no original.
   [The details](docs/compatibility.md) are per command.
@@ -321,6 +324,7 @@ either, it isn't here.
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Servers with TLS 1.1 or older. |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
+| [`ssh`](docs/commands/ssh.md) | Several sessions over one shared connection, security keys, X11 forwarding, tunnels, and keys with a passphrase in OpenSSH's own format, unless the agent has them. |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |
@@ -583,13 +587,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,124 cases. bcapture records the 14,040 marked
-`"source":"gnu"`, and the 1,084 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,579 rows, for 581 commands: 14,439 name a pinned reference
-program (452 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 15,145 cases. bcapture records the 14,046 marked
+`"source":"gnu"`, and the 1,099 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,600 rows, for 582 commands: 14,460 name a pinned reference
+program (467 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 24 name
-no reference (`none`): Breenix-only cases with no reference golden. 583 of 15,124
-cases have no ORACLE row (583 of the 1,084 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 583 of 15,145
+cases have no ORACLE row (583 of the 1,099 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

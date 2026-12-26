@@ -702,8 +702,9 @@ Locales, time zones, and system queries.
 
 ### OpenSSH
 
-Serves connections on Linux and Breenix.
+`sshd` serves connections on Linux and Breenix.
 
+- [`ssh`](ssh.md): Log in on another computer, and run commands there
 - [`sshd`](sshd.md): Serve SSH logins, commands, file transfers, and forwarding
 
 ### iproute2
@@ -962,6 +963,7 @@ Console locking.
 - [`magic`](magic.5.md): Pattern files for [file(1)](file.md)
 - [`manpath`](manpath.5.md): Configuration of the manual page path
 - [`passwd`](passwd.5.md): Account names and login settings
+- [`ssh_config`](ssh_config.5.md): Settings of the SSH client
 - [`sshd_config`](sshd_config.5.md): Settings of the SSH server
 - [`sudoers`](sudoers.5.md): The sudo policy
 - [`sysstat`](sysstat.5.md): Settings of the daily activity files

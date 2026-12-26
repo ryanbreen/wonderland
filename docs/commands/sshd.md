@@ -23,7 +23,7 @@ sshd [-46DeGqTtV] [-C CONNECTION] ... [-c CERTIFICATE] ... [-f CONFIG] [-g TIME]
      [-h HOST_KEY] ... [-o LINE] ... [-p PORT] ...
 ```
 
-sshd accepts SSH version 2 connections. As the account that logged in, it runs shells, commands, and the sftp subsystem, and it forwards connections. A connection can have many sessions at once, as with ControlMaster of ssh. It reads its settings from `/etc/ssh/sshd_config`, or from the file named with `-f`, and then the options on its command line, which win.
+sshd accepts SSH version 2 connections. As the account that logged in, it runs shells, commands, and the sftp subsystem, and it forwards connections. A connection can have many sessions at once, as with ControlMaster of OpenSSH's ssh. It reads its settings from `/etc/ssh/sshd_config`, or from the file named with `-f`, and then the options on its command line, which win.
 
 Logins use public keys and certificates only. The client must prove it holds an Ed25519, ECDSA, or RSA key listed in the account's `~/.ssh/authorized_keys`, in the files that AuthorizedKeysFile names, or by AuthorizedKeysCommand, or one with a certificate of an authority that these lines or TrustedUserCAKeys name. There are no keys of security devices. There is no password or keyboard-interactive login, unknown users are refused, and root does not log in. The account must also pass the checks login makes: the account must not be expired, and its shell must be listed in `/etc/shells`. While `/etc/nologin` exists, nobody logs in, and clients show its text.
 
@@ -37,7 +37,7 @@ Without `-D`, sshd binds its listeners, prepares its host key, and then detaches
 
 Serving connections needs Linux or Breenix, and root. On other systems sshd reads its options, configuration, and host keys, and only `-t`, `-T`, and `-G` are useful.
 
-The server names itself `OpenSSH_compatible_Wonderland` to its clients. Some clients use a part of the protocol only with a server whose name begins with OpenSSH: ssh(1) then says when nobody reads the output of a command any more, so that ssh HOST yes | head `-1` ends.
+The server names itself `OpenSSH_compatible_Wonderland` to its clients. Some clients use a part of the protocol only with a server whose name begins with OpenSSH: [ssh(1)](ssh.md) then says when nobody reads the output of a command any more, so that ssh HOST yes | head `-1` ends.
 
 A session has `SSH_CLIENT` and `SSH_CONNECTION` in its environment, which name the client's address and port and the server's, and with a terminal `SSH_TTY`. With the client's agent it has `SSH_AUTH_SOCK`, a socket in a directory of the account's own below `/tmp`, which lasts as long as the connection. The variables in `/etc/environment` and `/etc/default/locale`, such as `LANG=en_US.UTF-8`, are in it too, and count for more than those that the client sends. [su(1)](su.md) says how these files are read.
 
@@ -155,6 +155,6 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 
 ## Related
 
-ssh(1), [login(1)](login.md), sftp(1), [sshd\_config(5)](sshd_config.5.md), utmp(5)
+[ssh(1)](ssh.md), [login(1)](login.md), sftp(1), [sshd\_config(5)](sshd_config.5.md), utmp(5)
 
 [Manual page](../../userland/man/pages/man8/sshd.8) · [All commands](README.md)

@@ -445,6 +445,7 @@ socat
 sort
 split
 ss
+ssh
 sshd
 start-stop-daemon
 stat
