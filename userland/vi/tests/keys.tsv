@@ -1367,6 +1367,7 @@ text 227	1	1		xjxkxxuxU	bcd\nfgh\n	1	1	c
 text 228	1	1		:s/a/x/\r:s/b/y/e\rn.	x\nb\nc\nb\n	2	1	
 text 229	1	1	si	jA#b\eo # x\e	if a\n   #b\n    # x\nb\n	3	7	
 text 230	1	1		wrXjxg;iY\e	abc Xef ghi\nY\n	2	1	j
+text 64	1	1		ggdG:%j\rp	\na\nb\n	2	1	a\nb\n
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

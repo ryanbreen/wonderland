@@ -305,7 +305,8 @@ impl Editor {
         command: &[u8],
         out: &mut dyn Write,
     ) -> Result<(usize, usize)> {
-        if low <= high || !self.options.ex {
+        // All lines of an empty text are none, and not a range the wrong way around.
+        if low <= high || !self.options.ex || self.buffer.is_empty() {
             return Ok((low, high));
         }
         if self.hushing {
