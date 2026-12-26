@@ -195,6 +195,13 @@
       ]
     },
     {
+      "id": "joined-lzw",
+      "source": "gnu",
+      "argv": [
+        "-dc"
+      ]
+    },
+    {
       "id": "padded",
       "source": "gnu",
       "argv": [

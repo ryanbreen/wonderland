@@ -97,11 +97,16 @@ fn start(name: &str, version: &str, mut o: Options) -> Result<u8, Refusal> {
         return bench::run(version, &mut o, b, dictionary.as_ref());
     }
     if o.mode == Mode::List {
+        if o.display >= 3 {
+            bu_sys::eprintln!("{}", bu_diag::version_line(name, version));
+        }
         if files.iter().any(|f| f == "-") {
-            return Err(refuse(
-                1,
-                "zstd: --list does not support reading from standard input \nNo files given \n",
-            ));
+            let mut text =
+                "zstd: --list does not support reading from standard input \n".to_owned();
+            if !o.named {
+                text += "No files given \n";
+            }
+            return Err(refuse(1, text));
         }
         let files: Vec<&OsStr> = files.iter().map(|f| &**f).collect();
         return report::list(&files, o.display >= 3)

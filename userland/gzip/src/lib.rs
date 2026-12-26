@@ -106,15 +106,24 @@ fn pack<W: Write>(
         plain: stats.size,
         compressed: out.size,
         stats,
-        lzw: false,
     })
+}
+
+/// Expand a file of compress(1), and return the size of what was in it.
+fn unpack_lzw(input: &mut impl BufRead, out: &mut impl Write, work: &mut Work) -> io::Result<u64> {
+    let mut buf = Count {
+        inner: BufWriter::new(out),
+        size: 0,
+    };
+    bu_lzw::decode(input, &mut buf, |n| work.charge(n))?;
+    buf.flush()?;
+    Ok(buf.size)
 }
 
 struct Conversion {
     stats: Stats,
     compressed: u64,
     plain: u64,
-    lzw: bool,
 }
 
 impl Conversion {
@@ -200,7 +209,7 @@ impl Totals {
             let date = Timestamp::new(seconds, 0)
                 .and_then(|t| zone.format(t, "%b %e %R"))
                 .map_err(|_| io::Error::other("time out of range"))?;
-            if result.lzw {
+            if stats.lzw {
                 write!(out, "compr ffffffffffffffff {date} ")?;
             } else {
                 write!(out, "defla {:08x} {date} ", stats.checksum)?;
@@ -381,7 +390,6 @@ impl Run {
                 stats: Stats::default(),
                 plain: out.size,
                 compressed: size,
-                lzw: false,
             });
         }
         let mut head = magic.to_vec();
@@ -407,21 +415,26 @@ impl Run {
                 } else {
                     0
                 }; // RFC 1952 CRC32 and ISIZE
+                if info.lzw {
+                    let size = unpack_lzw(&mut [31].chain(&mut reader), out, &mut self.work)
+                        .map_err(|e| self.damaged(e))?;
+                    info = Stats {
+                        size,
+                        header: 0,
+                        trailing: false,
+                        ..info
+                    };
+                }
                 info
             }
             // ArchiveTeam "Compress (Unix)", 0x1f compression family,
             // and Library of Congress FDD000531 (LZW and SCO LZH).
-            [31, 157] => {
-                let mut buf = BufWriter::new(&mut *out);
-                bu_lzw::decode(&mut reader, &mut buf, |n| self.work.charge(n))
-                    .map_err(|e| self.damaged(e))?;
-                buf.flush()?;
-                Stats {
-                    size: buf.get_ref().size,
-                    members: 1,
-                    ..Stats::default()
-                }
-            }
+            [31, 157] => Stats {
+                size: unpack_lzw(&mut reader, out, &mut self.work).map_err(|e| self.damaged(e))?,
+                members: 1,
+                lzw: true,
+                ..Stats::default()
+            },
             [31, 30 | 31] => return Err(io::Error::other("pack format is unsupported")),
             [31, 160] => return Err(io::Error::other("SCO compress -H format is unsupported")),
             [b'P', b'K'] => {
@@ -483,7 +496,6 @@ impl Run {
             stats,
             plain: out.size,
             compressed: counted.get_ref().size,
-            lzw: magic == [31, 157],
         })
     }
 

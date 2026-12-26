@@ -742,6 +742,18 @@
    ]
   },
   {
+   "id": "multipart-unnamed",
+   "argv": [
+    "-d",
+    "two.lzo"
+   ],
+   "source": "gnu",
+   "fixture": "unnamed",
+   "tree": [
+    "two"
+   ]
+  },
+  {
    "id": "multipart-named",
    "argv": [
     "-dN",

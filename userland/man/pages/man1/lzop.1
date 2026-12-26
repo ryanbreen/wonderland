@@ -14,7 +14,8 @@ file stays as it was, even with \-f.
 .PP
 To restore, strip .lzo or .lzop, in any letter case, or change .tzo to .tar.
 A file can hold several members. When these go to separate files, their names
-come from the compressed file.
+come from the compressed file. If a later one has no name there, only the members before it
+are restored, and the exit status is 1.
 .SH OPTIONS
 .SS Operations
 .TP

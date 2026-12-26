@@ -14,7 +14,7 @@ write a sequence of independent gzip members. The default level is 6.
 .PP
 An omitted file list or a single dash selects standard input and
 standard output. Decoding accepts concatenated gzip members, Unix
-compress streams, and deflated ZIP files. Use standard input or standard output
+compress streams, also after gzip members, and deflated ZIP files. Use standard input or standard output
 for ZIP. Of several entries only the first is read, with a warning, and a file
 that has them, or unknown data after the first, is not replaced.
 Encrypted archives, pack, and SCO compress \-H

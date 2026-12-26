@@ -515,6 +515,13 @@ impl Run {
         // No member reaches its target before the last one has passed.
         let mut waiting = Vec::new();
         loop {
+            if to_files && !first && stored(&header.name, naming.names == Names::Path).is_none() {
+                // Only the first member can be named after the input. It is whole, and stays.
+                let reason = "multipart archive, but no filename stored (use option '-o')";
+                self.error(source.name(), reason);
+                self.publish(waiting);
+                return false;
+            }
             let (path, origin) = self.name(source, &header, first, &mut naming);
             let mut own = None;
             let mut skipped = false;

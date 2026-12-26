@@ -45,7 +45,8 @@ Write the results into a copy of the input's directory tree.
 Symbolic links below dir are not followed.
 .TP
 .B \-\-filelist file
-Read names from a file, one on each line.
+Read names from a file, one on each line. An empty list is an error. The list can come from a pipe,
+which zstd 1.5.7 refuses.
 .TP
 .B \-r
 Descend into directories.

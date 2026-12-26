@@ -11,6 +11,8 @@ pub struct Stats {
     /// Whether anything but zero bytes follows the last member, and whether such bytes do.
     pub trailing: bool,
     pub padded: bool,
+    /// Whether that is a file of compress(1), whose first byte has been read.
+    pub lzw: bool,
     /// Final component of the first member's FNAME (RFC 1952 section 2.3.1).
     pub basename: Vec<u8>,
     pub mtime: u32,
@@ -320,6 +322,11 @@ fn members<I: Inflate>(
                         Some(139) if byte == 31 => {
                             first = result;
                             continue;
+                        }
+                        Some(157) if byte == 31 => {
+                            result.trailing = true;
+                            result.lzw = true;
+                            return Ok(result);
                         }
                         // Too short to say whether a member was to follow.
                         None if byte != 0 => return Err(io::ErrorKind::UnexpectedEof.into()),

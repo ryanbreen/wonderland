@@ -4,7 +4,7 @@
 
 Compress or restore Zstandard files.
 
-Compared with **Zstandard 1.5.7**, the version in Debian 13, in 72 of its [76 test cases](../../userland/zstd/suite).
+Compared with **Zstandard 1.5.7**, the version in Debian 13, in 74 of its [77 test cases](../../userland/zstd/suite).
 
 > [!NOTE]
 > **Limits:** Results differ in size from those of other encoders. Every Zstandard reader takes them. The three ways to train share one method, and choose other dictionaries than those of other programs. As in the original, the older format that lz4 `-l` writes is not read, and lz4 files are made and read without the dictionary of `-D`.
@@ -66,7 +66,7 @@ unzstd is zstd `-d`, zstdcat is zstd `-dcf`, and zstdmt is zstd `-T0`. N may end
   Write the results into a copy of the input's directory tree. Symbolic links below dir are not followed.
 
 - **`--filelist file`**\
-  Read names from a file, one on each line.
+  Read names from a file, one on each line. An empty list is an error. The list can come from a pipe, which zstd 1.5.7 refuses.
 
 - **`-r`**\
   Descend into directories.

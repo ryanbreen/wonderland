@@ -4,7 +4,7 @@
 
 Compress files or expand compressed data.
 
-Compared with **GNU Gzip 1.13**, the version in Debian 13, in 60 of its [72 test cases](../../userland/gzip/suite).
+Compared with **GNU Gzip 1.13**, the version in Debian 13, in 62 of its [73 test cases](../../userland/gzip/suite).
 
 ## Examples
 
@@ -22,7 +22,7 @@ gzip [OPTION]... [FILE]...
 
 Compress each named file to a sibling with `.gz` appended. If that name is too long, write `.tgz` in place of `.tar`, or shorten the parts between the dots, and show the new name. Save the original basename and modification time in the stream. With several inputs and `-c` write a sequence of independent gzip members. The default level is 6.
 
-An omitted file list or a single dash selects standard input and standard output. Decoding accepts concatenated gzip members, Unix compress streams, and deflated ZIP files. Use standard input or standard output for ZIP. Of several entries only the first is read, with a warning, and a file that has them, or unknown data after the first, is not replaced. Encrypted archives, pack, and SCO compress `-H` are unsupported.
+An omitted file list or a single dash selects standard input and standard output. Decoding accepts concatenated gzip members, Unix compress streams, also after gzip members, and deflated ZIP files. Use standard input or standard output for ZIP. Of several entries only the first is read, with a warning, and a file that has them, or unknown data after the first, is not replaced. Encrypted archives, pack, and SCO compress `-H` are unsupported.
 
 For file output, refuse an existing destination unless forced. When standard input is a terminal, ask first, and replace it if the answer begins with y. Keep the original until conversion succeeds. An error, or a signal such as that of Control-C, removes what was written so far, but not a file that another program has put in its place. Damaged data or a failed output also ends the work, and the files after it stay as they are. After a wrong checksum, `-t` and `-l` go on with the next file, and after a wrong checksum of the header, every mode does. A .Z file that ends inside a code is damaged, which gzip 1.13 does not notice. Preserve ordinary access permissions, file times, and, as far as the caller may set them, the owner and group.
 

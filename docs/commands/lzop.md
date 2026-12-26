@@ -4,7 +4,7 @@
 
 Compress files quickly or restore lzop files.
 
-Compared with **lzop 1.04**, the version in Debian 13, in 97 of its [117 test cases](../../userland/lzop/suite).
+Compared with **lzop 1.04**, the version in Debian 13, in 98 of its [118 test cases](../../userland/lzop/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 
@@ -44,7 +44,7 @@ Compress each FILE into a new file with the suffix `.lzo`, and keep the input. T
 
 An existing output file stops that conversion unless you give `-f`. Output gets its final name only after all checks pass. If the data is damaged, an existing file stays as it was, even with `-f`.
 
-To restore, strip `.lzo` or `.lzop`, in any letter case, or change `.tzo` to `.tar`. A file can hold several members. When these go to separate files, their names come from the compressed file.
+To restore, strip `.lzo` or `.lzop`, in any letter case, or change `.tzo` to `.tar`. A file can hold several members. When these go to separate files, their names come from the compressed file. If a later one has no name there, only the members before it are restored, and the exit status is 1.
 
 ## Options
 

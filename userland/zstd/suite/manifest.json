@@ -79,6 +79,7 @@
     {"id": "flat", "argv": ["-r", "-5", "--output-dir-flat", "out", "d"], "source": "gnu", "fixture": "tree", "tree": ["out", "d/one.zst"]},
     {"id": "mirror", "argv": ["-qv", "-8", "-r", "--output-dir-mirror=out", "d"], "source": "gnu", "fixture": "tree", "tree": ["out"]},
     {"id": "names", "argv": ["--filelist=list", "--exclude-compressed", "-10"], "source": "gnu", "fixture": "names", "tree": ["text.zst", "old.gz.zst"]},
+    {"id": "names-empty", "argv": ["--filelist=/dev/null", "-c", "text"], "source": "gnu", "fixture": "names"},
     {"id": "dictionary", "argv": ["-D", "dict", "--no-dictID", "-11", "b"], "source": "gnu", "fixture": "dictionary", "tree": ["b.zst"]},
     {"id": "patch", "argv": ["-dc", "--patch-from=one", "patch.zst"], "source": "gnu", "fixture": "dictionary"},
     {"id": "replace", "argv": ["-14", "text"], "source": "gnu", "fixture": "replace", "tree": ["text.zst"]},
