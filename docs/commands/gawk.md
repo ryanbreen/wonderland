@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 253 and with **GNU Awk 5.4.2** in 1 of its [254 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 263 and with **GNU Awk 5.4.2** in 1 of its [264 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -56,7 +56,7 @@ Use print with OFS between values or printf for an explicit format. split fills 
   Use quoted CSV fields with `-k`. Select byte positions in strings with `-b`.
 
 - **`-M`**, **`-n`**\
-  Compute with whole numbers of any length and binary fractions of any precision, as under [Exact arithmetic](#exact-arithmetic), or allow octal and hexadecimal input. With `-n`, octal and hexadecimal input keeps its spelling when it is printed.
+  Compute with whole numbers of any length and binary fractions of any precision, as under [Exact arithmetic](#exact-arithmetic), or allow octal and hexadecimal input. With `-n`, octal and hexadecimal input keeps its spelling when it is printed. With `-c` or `-P`, `-n` is ignored, and a warning says so.
 
 - **`-P`**, **`--posix`**, **`-c`**, **`-S`**\
   Request POSIX or traditional rules, which have no modules, no namespaces, and no lines that start with @. With `-c`, a character that \\x or an octal escape names in a pattern stands for itself. Sandbox mode blocks external commands, redirections, and modules.
@@ -170,7 +170,9 @@ Under `-M`, a whole number has at most 2^30 bits, about 323 million digits. A lo
 
 Under `-M`, text is read as a number at each use, with the PREC and ROUNDMODE of that moment. The original keeps what the first use of a field or a string made of it.
 
-Every comparison with NaN except != is false. In the original, under `-M`, a field or a variable that was never set is less than NaN, an infinity and NaN are like empty text beside a string, and no number is less than int("+inf"). The sign of a NaN from an operation can differ, and the warning about `log(-inf)` and `sqrt(-inf)` has no number there. With ROUNDMODE U or A, %.0a of the original raises a digit that is exact already, or prints none.
+Between numbers, every comparison with NaN except != is false. Beside text, an infinity and NaN are compared as the text that they print, such as +nan. An empty field is text, and so is one that the record does not have. The original compares an infinity and NaN as empty text there, and takes a variable or an array element that was never set for less than NaN. Under `-M`, int("+inf") and int("+nan") are also less than every finite number in the original, and a whole number in the input that follows a NaN there is equal to nothing until a fraction has been read. The sign of a NaN from an operation can differ, and the warning about `log(-inf)` and `sqrt(-inf)` has no number there. With ROUNDMODE U or A, %.0a of the original raises a digit that is exact already, or prints none.
+
+A parameter can have the name of a built-in function, such as length or substr, and a variable that `length()` has read can become an array later. The original refuses both.
 
 With `--posix` and `--traditional`, \\w, \\\<, and their kind are still operators, `match()` takes a third argument, and `split()` a fourth. The original takes the letter for itself, with a warning, and refuses the arguments.
 

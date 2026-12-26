@@ -243,7 +243,7 @@ impl Vm {
         } else {
             Numbers::Decimal
         };
-        read_numbers_as(numbers);
+        read_numbers_as(numbers, cfg.big);
         let mut code = code::compile(program, &cfg)?;
         let mut vm = Self {
             globals: vec![Unset; code.names.len()],
@@ -399,6 +399,8 @@ impl Vm {
         }
     }
     pub(super) fn warn(&self, text: &str) {
+        // What was printed before comes first where both go to one file.
+        self.streams.settle();
         bu_sys::eprintln!("{}warning: {text}", self.record_spot());
     }
     /// Say once that S, whose characters are to be counted, has other bytes too.
@@ -487,14 +489,15 @@ impl Vm {
             .into()
         })
     }
-    /// Minus V, or V as a number, under -M.
-    fn signed(&self, v: &Value, m: Math) -> Value {
+    /// V as a number, or MINUS it. The sign of a zero changes too.
+    fn signed(&self, v: &Value, minus: bool) -> Value {
         let Some(context) = self.exact else {
-            return Num(v.num());
+            let n = v.num();
+            return Num(if minus { -n } else { n });
         };
-        match (m, v) {
-            (Math::Sub, Num(n)) if *n != 0. => Num(-n),
-            (Math::Sub, _) => v.exact(context).minus().plus(context).into(),
+        match v {
+            Num(n) if minus && *n != 0. => Num(-n),
+            _ if minus => v.exact(context).minus().plus(context).into(),
             _ => v.exact(context).plus(context).into(),
         }
     }
@@ -1381,16 +1384,10 @@ impl Vm {
                     self.stack.push(v.into());
                 }
                 Op::Negate | Op::Plus => {
-                    let v = self.pop();
-                    let m = if matches!(op, Op::Plus) {
-                        Math::Add
-                    } else {
-                        Math::Sub
-                    };
-                    let v = match v {
-                        v if self.exact.is_some() => self.signed(&v, m),
-                        v if v.num().is_nan() && matches!(op, Op::Negate) => Num(-v.num()),
-                        v => self.math(m, &Num(0.), &v, false)?,
+                    let minus = matches!(op, Op::Negate);
+                    let v = match self.pop() {
+                        Num(n) if self.exact.is_none() => Num(if minus { -n } else { n }),
+                        v => self.signed(&v, minus),
                     };
                     self.stack.push(v);
                 }

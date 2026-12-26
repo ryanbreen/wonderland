@@ -136,7 +136,12 @@ const OPTIONS: &[(char, &str, Arg, &str)] = &[
         Flag,
         "Forbid external commands and redirections",
     ),
-    ('M', "bignum", Flag, "Use arbitrary-precision integers"),
+    (
+        'M',
+        "bignum",
+        Flag,
+        "Compute with integers and fractions of any precision",
+    ),
     (
         'n',
         "non-decimal-data",
@@ -647,10 +652,34 @@ fn parse_options(
         sources.append(&syntax(program.as_bytes()), 0, 0)?;
         args = remaining;
     }
+    if config.profile.is_some() && config.pretty.take().is_some() {
+        // The profile goes to the file named last, and the others are empty.
+        bu_sys::eprintln!("{name}: warning: `--profile' overrides `--pretty-print'");
+        config.profile = listings.pop();
+        for file in listings {
+            let screen = file == "-" || file == "/dev/stdout";
+            if !screen && Some(&file) != config.profile.as_ref() {
+                let _ = fs::write(file, "");
+            }
+        }
+    }
+    let mut overrides = Vec::new();
+    if config.posix && config.traditional {
+        overrides.push("`--posix' overrides `--traditional'");
+    }
+    if config.non_decimal && (config.posix || config.traditional) {
+        overrides.push("`--posix'/`--traditional' overrides `--non-decimal-data'");
+        config.non_decimal = false;
+    }
+    if config.posix && config.bytes {
+        overrides.push("`--posix' overrides `--characters-as-bytes'");
+    }
+    for text in overrides {
+        bu_sys::eprintln!("{name}: warning: {text}");
+    }
     if config.posix {
         config.traditional = true;
         config.bytes = false;
-        config.non_decimal = false;
         config.numeric = true;
     }
     if config.numeric {
@@ -725,17 +754,6 @@ fn parse_options(
             return Err(
                 format!("{place}: {line}\n{name}: {place}: {gap}^ syntax error").into_bytes(),
             );
-        }
-    }
-    if config.profile.is_some() && config.pretty.take().is_some() {
-        // The profile goes to the file named last, and the others are empty.
-        bu_sys::eprintln!("{name}: warning: `--profile' overrides `--pretty-print'");
-        config.profile = listings.pop();
-        for file in listings {
-            let screen = file == "-" || file == "/dev/stdout";
-            if !screen && Some(&file) != config.profile.as_ref() {
-                let _ = fs::write(file, "");
-            }
         }
     }
     config.source = sources.text;

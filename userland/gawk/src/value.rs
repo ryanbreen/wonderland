@@ -14,7 +14,7 @@ use std::{
     io::Write,
     ops::{Deref, Range},
     rc::Rc,
-    sync::atomic::{AtomicU8, Ordering::Relaxed},
+    sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed},
 };
 
 pub(super) type Array = Rc<RefCell<Table>>;
@@ -229,7 +229,9 @@ impl Value {
     pub(super) fn numeric(&self) -> Option<f64> {
         match self {
             Num(n) => Some(*n),
-            Unset | Blank | Absent | Pending(_) => Some(0.),
+            Unset | Blank | Pending(_) => Some(0.),
+            // It compares as empty text.
+            Absent => None,
             Big(n) => Some(n.to_f64()),
             _ if self.is_input() => looks_numeric(self.bytes()?),
             _ => None,
@@ -463,9 +465,12 @@ pub(super) enum Numbers {
 }
 /// The choice for every string there is.
 static NUMBERS: AtomicU8 = AtomicU8::new(Numbers::Decimal as u8);
+/// Whether they are read for -M, which changes the ones that an option allows.
+static EXACT_DATA: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn read_numbers_as(numbers: Numbers) {
+pub(super) fn read_numbers_as(numbers: Numbers, exact: bool) {
     NUMBERS.store(numbers as u8, Relaxed);
+    EXACT_DATA.store(exact, Relaxed);
 }
 pub(super) fn is_posix() -> bool {
     NUMBERS.load(Relaxed) == Numbers::Posix as u8
@@ -513,7 +518,8 @@ fn strtod_only(s: &[u8], mark: u8) -> Option<(f64, usize)> {
         });
         return Some((signed(f64::NAN), sign + 3 + tail.unwrap_or(0)));
     }
-    if !starts(b"0x") {
+    // With -M, --posix takes a hexadecimal number for text.
+    if !starts(b"0x") || is_posix() && EXACT_DATA.load(Relaxed) {
         return None;
     }
     let digit = |i: usize| rest.get(i).and_then(|&b| char::from(b).to_digit(16));
@@ -598,11 +604,16 @@ fn non_decimal_with(s: &[u8], point: u8) -> Option<(f64, usize)> {
         n if n == Numbers::Posix as u8 => return strtod_only(s, point),
         _ => {}
     }
+    let exact = EXACT_DATA.load(Relaxed);
     let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
     let (base, from) = match &s[sign..] {
+        // Without -M, one with a sign can have a fraction.
+        [b'0', b'x' | b'X', ..] if sign == 1 && !exact => return strtod_only(s, point),
         [b'0', b'x' | b'X', d, ..] if d.is_ascii_hexdigit() => (16, sign + 2),
-        // With a sign, a number that begins with 0 is decimal.
-        [b'0', b'0'..=b'7', ..] if sign == 0 => (8, 1),
+        // With -M, the prefix alone is zero.
+        [b'0', b'x' | b'X', ..] if exact => (16, sign + 2),
+        // With a sign, a number that begins with 0 is decimal, but not with -M.
+        [b'0', b'0'..=b'7', ..] if sign == 0 || exact => (8, sign + 1),
         _ => return None,
     };
     let (mut n, mut i) = (0., from);
@@ -617,13 +628,20 @@ fn non_decimal_with(s: &[u8], point: u8) -> Option<(f64, usize)> {
     Some((if s[0] == b'-' { -n } else { n }, i))
 }
 
+/// Whether S, which has a sign, is a hexadecimal number that no option allows. The original
+/// makes it a zero without the sign.
+#[cold]
+fn is_plain_hexadecimal(s: &[u8]) -> bool {
+    matches!(s, [_, b'0', b'x' | b'X', ..]) && NUMBERS.load(Relaxed) == Numbers::Decimal as u8
+}
+
 /// The number at the start of S and its length, zero when no digit begins
 /// it. No blanks are skipped.
 fn decimal(s: &[u8], point: u8) -> (f64, usize) {
     if let Some(found) = non_decimal_with(s, point) {
         return found;
     }
-    let negative = s.first() == Some(&b'-');
+    let negative = s.first() == Some(&b'-') && !is_plain_hexadecimal(s);
     let mut i = usize::from(matches!(s.first(), Some(b'+' | b'-')));
     let (mut mantissa, mut digits, mut places) = (0u64, 0usize, 0i32);
     let mut significant = 0usize;

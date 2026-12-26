@@ -937,7 +937,7 @@ impl<'a> Compiler<'a> {
                             if matches!(**a, Expr::Num(_)) && !(self.cfg.big && *n == 0.) =>
                         {
                             if op == "-" {
-                                *n = 0. - *n;
+                                *n = -*n;
                             }
                         }
                         _ => {

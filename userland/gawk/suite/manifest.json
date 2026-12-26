@@ -684,6 +684,16 @@
     {"id": "exact-largest", "argv": ["-M", "BEGIN { PREC = \"single\"; n = split(\"N Z U D A\", modes); for (i = 1; i <= n; i++) { ROUNDMODE = modes[i]; printf \"%.5g %.5g\\n\", 14 ^ 2 ^ 100, (-14) ^ (2 ^ 100 + 1) } }"], "source": "gnu"},
     {"id": "intdiv-infinite", "argv": ["-l", "intdiv", "{ print intdiv($1, $2, r), r[\"quotient\"], r[\"remainder\"] }"], "source": "gnu"},
     {"id": "exact-intdiv-infinite", "argv": ["-M", "-l", "intdiv", "{ print intdiv($1, $2, r), length(r), r[\"quotient\"], r[\"remainder\"] }"], "source": "gnu"},
-    {"id": "srand", "argv": ["BEGIN { print srand(42), srand(-7.5), srand(1e30), srand() }"], "source": "gnu"}
+    {"id": "srand", "argv": ["BEGIN { print srand(42), srand(-7.5), srand(1e30), srand() }"], "source": "gnu"},
+    {"id": "truth", "argv": ["{ print \"[\" $0 \"]\", ($0 ? \"true\" : \"false\"), !$0, $0 == 0, $0 + 0, typeof($0) }"], "source": "gnu"},
+    {"id": "truth-data", "argv": ["-n", "{ print \"[\" $0 \"]\", ($0 ? \"true\" : \"false\"), !$0, $0 == 0, $0 + 0, typeof($0) }"], "source": "gnu"},
+    {"id": "truth-posix", "argv": ["--posix", "{ print \"[\" $0 \"]\", ($0 ? \"true\" : \"false\"), !$0, $0 == 0, $0 + 0, $0 < 5 }"], "source": "gnu"},
+    {"id": "exact-truth", "argv": ["-M", "{ print \"[\" $0 \"]\", ($0 ? \"true\" : \"false\"), !$0, $0 == 0, $0 + 0, typeof($0) }"], "source": "gnu"},
+    {"id": "exact-truth-data", "argv": ["-M", "-n", "{ print \"[\" $0 \"]\", ($0 ? \"true\" : \"false\"), !$0, $0 == 0, $0 + 0, typeof($0) }"], "source": "gnu"},
+    {"id": "exact-truth-posix", "argv": ["-M", "--posix", "{ print \"[\" $0 \"]\", ($0 ? \"true\" : \"false\"), !$0, $0 == 0, $0 + 0, $0 < 5 }"], "source": "gnu"},
+    {"id": "missing-field", "argv": ["$1 == 0 { print \"zero\", NR } { x = $3; a[1] = x; print $3 == 0, x == 0, a[1] >= 0, $3 == \"\", $3 <= 0, u == 0, u == \"\"; switch ($3) { case 0: print \"zero\"; break; case \"\": print \"empty\" } }"], "source": "gnu"},
+    {"id": "minus-zero", "argv": ["{ x = 0; y = -x; printf \"%g %.0f %.1f %f %e %+g %05g %a %d %s|\", y, y, y, y, y, y, y, y, y, y; print y, -0, y \"\", 1 - y; printf \"%g %g %g %g %g %g %g %g %g\\n\", -0, -$1, +$1, -\"\", -u, - -0, 0 - 0, -(1 - 1), atan2(-0, -1); a[-0]; for (k in a) print \"[\" k \"]\"; printf \"%g %g %g\\n\", $1, $2, $2 + 0 }"], "source": "gnu"},
+    {"id": "data-option-traditional", "argv": ["-n", "-c", "{ print $1 + 0, $2 + 0, $1 == 17 }"], "source": "gnu"},
+    {"id": "options-posix", "argv": ["-n", "-c", "-b", "-P", "{ print $1 + 0, $2 + 0, $1 == 17 }"], "source": "gnu"}
   ]
 }

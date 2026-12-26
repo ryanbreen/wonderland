@@ -83,8 +83,6 @@ pub(super) fn read(s: &[u8], context: Context) -> Exact {
     let digits = &s[usize::from(matches!(s.first(), Some(b'+' | b'-')))..len];
     let negative = s[0] == b'-';
     match digits.strip_prefix(b"0x").or(digits.strip_prefix(b"0X")) {
-        // --posix reads no such number here.
-        Some(_) if super::value::is_posix() => 0.into(),
         Some(digits) => new(negative, Natural::from_based(digits, 4)),
         None if digits[0] == b'0' => new(negative, Natural::from_based(digits, 3)),
         // The name of an infinity or of NaN.
