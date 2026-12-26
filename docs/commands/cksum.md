@@ -31,7 +31,7 @@ With no algorithm print a CRC and byte count. A dash or no files selects standar
   Choose bsd, sysv, crc, crc32b, md5, sha1, sha224, sha256, sha384, sha512, sha2, sha3 or blake2b. For sha2 and sha3 choose 224, 256, 384 or 512 bits. BLAKE2b accepts whole bytes through 512 bits.
 
 - **`--base64`**, **`--raw`**, **`--untagged`**, **`--debug`**\
-  Encode a digest in base64, emit bytes for one input, put the digest first or report the computation on standard error.
+  Encode a digest in base64, emit bytes for one input, put the digest first, or name on standard error the processor instruction that computes the default CRC.
 
 - **`-b`**, **`-t`**, **`--tag`**, **`-z`**\
   Mark binary files with an asterisk or text files with a space. Use `--tag` to include the algorithm or `-z` to output literal names terminated by NUL.

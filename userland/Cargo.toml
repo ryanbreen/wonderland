@@ -213,3 +213,30 @@ opt-level = 3
 
 [profile.release.package.bzip2]
 opt-level = 3
+
+[profile.release.package.cksum]
+opt-level = 3
+
+[profile.release.package.md5sum]
+opt-level = 3
+
+[profile.release.package.sha1sum]
+opt-level = 3
+
+[profile.release.package.sha224sum]
+opt-level = 3
+
+[profile.release.package.sha256sum]
+opt-level = 3
+
+[profile.release.package.sha384sum]
+opt-level = 3
+
+[profile.release.package.sha512sum]
+opt-level = 3
+
+[profile.release.package.b2sum]
+opt-level = 3
+
+[profile.release.package.sum]
+opt-level = 3
