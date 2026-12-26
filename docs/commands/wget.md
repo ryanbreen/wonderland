@@ -7,7 +7,7 @@ Retrieve files over HTTP, HTTPS, FTP, and FTPS.
 Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 233 of its [242 test cases](../../userland/wget/suite).
 
 > [!NOTE]
-> **What's missing:** Its own public suffix list. Without Debian's `publicsuffix` package, `a.github.io` can set a cookie that `b.github.io` gets. [Limits](#limits) has more.
+> **What's missing:** Servers with TLS 1.1 or older. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Logins](#logins) · [Exit status](#exit-status) · [Limits](#limits) · [References](#references) · [Related](#related)
 
@@ -205,7 +205,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
   Send VERB instead of GET. The body, if any, comes from `--body-data=DATA` or `--body-file=FILE` in the same way.
 
 - **`--load-cookies=FILE`**, **`--save-cookies=FILE`**\
-  Start with the cookies in FILE, or write them to FILE at the end. Session cookies are left out unless `--keep-session-cookies` is given. `--no-cookies` turns cookies off. No site can set a cookie for a domain that others share, such as co.uk or github.io. Those come from `/usr/share/publicsuffix/public_suffix_list.dat`, which the package publicsuffix of Debian brings. Without that file, only a last label alone and the likes of co.uk and com.au count as shared, so a page of me.github.io can then set a cookie that you.github.io gets. GNU wget has a list of its own.
+  Start with the cookies in FILE, or write them to FILE at the end. Session cookies are left out unless `--keep-session-cookies` is given. `--no-cookies` turns cookies off. No site can set a cookie for a domain that others share, such as co.uk or github.io. The command has the public suffix list of publicsuffix.org, as it was on March 28, 2025, which is the one in Debian 13. When `/usr/share/publicsuffix/public_suffix_list.dat` is newer, that file counts instead. Its line VERSION says when it was made, or else the time of the file.
 
 - **`--max-redirect=N`**\
   Follow at most N redirects. The default is 20.

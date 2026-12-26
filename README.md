@@ -312,8 +312,8 @@ either, it isn't here.
 | [`column`](docs/commands/column.md) | Trees, the properties of columns, wrapping and cutting, and `-m`. |
 | [`dos2unix`](docs/commands/dos2unix.md), [`unix2dos`](docs/commands/unix2dos.md) | UTF-16, except on standard input. Code pages, and the report of `-i`. |
 | **Network** | |
-| [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Its own public suffix list. Without Debian's `publicsuffix` package, `a.github.io` can set a cookie that `b.github.io` gets. |
-| [`wget`](docs/commands/wget.md) | Its own public suffix list. Without Debian's `publicsuffix` package, `a.github.io` can set a cookie that `b.github.io` gets. |
+| [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Servers with TLS 1.1 or older. |
+| [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |

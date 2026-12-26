@@ -1,10 +1,16 @@
 //! The domains that unrelated sites share, such as co.uk and github.io, by the public
-//! suffix list that the system keeps. The list changes every week, so none is built in.
+//! suffix list of <https://publicsuffix.org/>: the one in data, or the system's if it is newer.
 use crate::url::split;
-use std::{collections::HashSet, fs, sync::OnceLock};
+use std::{collections::HashSet, fs, sync::OnceLock, time::SystemTime};
 
 /// Where the package publicsuffix of Debian and its relatives has the list.
 const LIST: &str = "/usr/share/publicsuffix/public_suffix_list.dat";
+
+/// That file of Debian's publicsuffix 20250328.1952-0.1, unchanged. LICENSE-MPL-2.0.txt
+/// beside it has its terms.
+const OWN: &[u8] = include_bytes!("../data/public_suffix_list.dat");
+/// When its text was made: March 28, 2025, 19:52 UTC.
+const MADE: u64 = 1_743_191_520;
 
 /// The rules, each as the list has it, with other letters spelled as DNS does.
 type Rules = HashSet<Vec<u8>>;
@@ -26,14 +32,29 @@ fn rules(text: &[u8]) -> Option<Rules> {
         .collect();
     (!rules.is_empty()).then_some(rules)
 }
-/// The best guess without a list: com alone, and the likes of co.uk and com.au.
-fn common(domain: &[u8]) -> bool {
-    const COMMON: [&[u8]; 15] = [
-        b"ac", b"co", b"com", b"edu", b"go", b"gob", b"gov", b"ltd", b"me", b"mil", b"ne", b"net",
-        b"or", b"org", b"plc",
-    ];
-    let (second, top) = split(domain, b'.');
-    top.len() == 2 && COMMON.contains(&second) || top.is_empty()
+/// Whether a list was made after ours, by the line that newer ones have, such as
+/// "// VERSION: 2025-09-01_08-15-00_UTC", or else by the time of its file.
+fn newer(text: &[u8], modified: Option<SystemTime>) -> bool {
+    let line = text
+        .split(|b| *b == b'\n')
+        .take(20)
+        .find_map(|line| line.strip_prefix(b"// VERSION: "));
+    match line {
+        // Dates in this form sort as text does.
+        Some(version) => version > b"2025-03-28_19-52-00".as_slice(),
+        None => modified
+            .and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .is_some_and(|at| at.as_secs() > MADE),
+    }
+}
+/// The rules of the system's list if it is newer, and otherwise ours.
+fn load() -> Rules {
+    let modified = fs::metadata(LIST).and_then(|file| file.modified()).ok();
+    fs::read(LIST)
+        .ok()
+        .filter(|text| newer(text, modified))
+        .and_then(|text| rules(&text))
+        .unwrap_or_else(|| rules(OWN).unwrap_or_default())
 }
 
 fn has(rules: &Rules, domain: &[u8]) -> bool {
@@ -43,15 +64,12 @@ fn has(rules: &Rules, domain: &[u8]) -> bool {
     rules.contains(domain) || any && !rules.contains(&[b"!", domain].concat())
 }
 /// Whether no one site can speak for this domain, which is in small letters. The first
-/// question reads the list.
+/// question reads the list, so a run without such a cookie does not.
 pub(crate) fn shared(domain: &[u8]) -> bool {
-    static RULES: OnceLock<Option<Rules>> = OnceLock::new();
+    static RULES: OnceLock<Rules> = OnceLock::new();
     // The root can be written out.
     let domain = domain.strip_suffix(b".").unwrap_or(domain);
-    match RULES.get_or_init(|| rules(&fs::read(LIST).ok()?)) {
-        Some(rules) => has(rules, domain),
-        None => common(domain),
-    }
+    has(RULES.get_or_init(load), domain)
 }
 
 #[test]
@@ -75,5 +93,34 @@ fn a_domain_goes_by_the_rules_of_the_list() {
         ("co.unlisted", false),
     ] {
         assert_eq!(has(&rules, domain.as_bytes()), shared, "{domain}");
+    }
+}
+#[test]
+fn a_newer_list_of_the_system_takes_the_place_of_ours() {
+    use std::time::Duration;
+    let at = |seconds| Some(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds));
+    let dated = |date: &str| format!("// a remark\n\n// VERSION: {date}_UTC\ncom\n");
+    assert!(newer(b"com\n", at(MADE + 60)));
+    assert!(!newer(b"com\n", at(MADE)));
+    assert!(!newer(b"com\n", None));
+    // The line in the list says more than the time of a copy.
+    assert!(newer(dated("2025-04-01_00-00-00").as_bytes(), at(0)));
+    assert!(!newer(
+        dated("2024-12-31_23-59-59").as_bytes(),
+        at(MADE + 60)
+    ));
+}
+#[test]
+fn our_own_list_has_the_domains_that_sites_share() {
+    let own = rules(OWN).unwrap();
+    for (domain, shared) in [
+        ("github.io", true),
+        ("co.uk", true),
+        ("pages.dev", true),
+        ("xn--55qx5d.cn", true),
+        ("example.com", false),
+        ("bbc.co.uk", false),
+    ] {
+        assert_eq!(has(&own, domain.as_bytes()), shared, "{domain}");
     }
 }

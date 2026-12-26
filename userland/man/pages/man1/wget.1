@@ -421,10 +421,10 @@ cookies are left out unless
 .B \-\-keep\-session\-cookies
 is given.
 .B \-\-no\-cookies
-turns cookies off. No site can set a cookie for a domain that others share, such as co.uk or github.io. Those come from
-/usr/share/publicsuffix/public_suffix_list.dat, which the package publicsuffix of Debian brings. Without that file, only a
-last label alone and the likes of co.uk and com.au count as shared, so a page of me.github.io can then set a cookie
-that you.github.io gets. GNU wget has a list of its own.
+turns cookies off. No site can set a cookie for a domain that others share, such as co.uk or github.io. The command has the public suffix list of
+publicsuffix.org, as it was on March 28, 2025, which is the one in Debian 13. When
+/usr/share/publicsuffix/public_suffix_list.dat is newer, that file counts instead. Its line VERSION says when it was
+made, or else the time of the file.
 .TP
 .BI "\-\-max\-redirect=" N
 Follow at most N redirects. The default is 20.

@@ -8,7 +8,7 @@ was really compared with, and Wonderland claims no other version. When Debian st
 to a new one, nothing here speaks for it until its output has been captured and compared.
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
-security updates, on 2026-12-23. The original's own version decides, so the revision of
+security updates, on 2026-12-26. The original's own version decides, so the revision of
 Debian's package can differ. The 607 installed names stand like this:
 
 | Names | Compared with |
@@ -369,6 +369,14 @@ commands, not cases.
 | `numbers-dates` | GNU Coreutils 9.7 (24), GNU sed 4.9 (1), GNU Diffutils 3.10 (1), GNU bc 1.07.1 (1), dash 0.5.12 (1), GNU C Library 2.41 (1) |
 | `report-generator` | GNU Coreutils 9.7 (15), GNU Grep 3.11 (1), GNU sed 4.9 (1), GNU Awk 5.2.1 (1), dash 0.5.12 (1), util-linux 2.41.5 (1) |
 | `text-pipeline` | GNU Coreutils 9.7 (31), GNU Grep 3.11 (1), GNU sed 4.9 (1), GNU Awk 5.2.1 (1), GNU Diffutils 3.10 (2), dash 0.5.12 (1), util-linux 2.41.5 (2) |
+
+## Data that programs carry
+
+These programs contain a list that others publish, unchanged. `NOTICE` has its terms.
+
+| Data | Version | Debian 13 | Programs | File |
+|---|---|---|---|---|
+| [Public Suffix List](https://publicsuffix.org/list/) | 20250328.1952 | same | `curl wget` | `userland/crates/bu-http/data/public_suffix_list.dat` |
 
 ## For machines
 

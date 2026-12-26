@@ -206,6 +206,11 @@ struct Parser {
     global: Vec<Given>,
     variables: Variables,
     depth: usize,
+    /// Whether the line of a file gives a switch a value that says no. The original turns the
+    /// switch on, which can trust a wrong server or replace a file.
+    no: bool,
+    /// How many words of the command line are left, with the one that is read now.
+    left: usize,
 }
 
 /// Options come from the startup file, then from the command line. A file
@@ -219,6 +224,7 @@ pub(crate) fn parse(args: &[OsString]) -> std::result::Result<Vec<Operation>, St
             parser.depth = 0;
         }
     }
+    parser.left = args.len();
     let mut args = args
         .iter()
         .map(|word| -> Text { word.as_bytes().to_vec().leak() });
@@ -235,8 +241,11 @@ pub(crate) fn parse(args: &[OsString]) -> std::result::Result<Vec<Operation>, St
             parser.address(word).map(|()| false)
         };
         match result.and_then(|taken| parser.single().map(|()| taken)) {
-            Ok(true) => next = args.next(),
-            Ok(false) => {}
+            Ok(true) => {
+                next = args.next();
+                parser.left -= 2;
+            }
+            Ok(false) => parser.left -= 1,
             Err(Fault::Shown) => return Err(Stop::Shown),
             Err(fault) => {
                 let (code, text) = fault.text();
@@ -270,14 +279,12 @@ impl Parser {
         console::detail("The etag options only work on a single URL");
         Err(Fault::Misused)
     }
-    /// Whether a line of a file gives a switch a value that says no. The original turns the
-    /// switch on, which can trust a wrong server or replace a file.
-    fn denied(&self, next: Option<Text>) -> bool {
-        let no = |value: Text| {
-            let mut words = ["false", "no", "off", "0"].iter();
-            words.any(|word| value.eq_ignore_ascii_case(word.as_bytes()))
-        };
-        self.depth > 0 && next.is_some_and(no)
+    /// Keep a password from the list of processes, which anyone can read. It is the end of the
+    /// word that has `after` words behind it.
+    fn hide(&self, rule: &Rule, value: Text, after: usize) {
+        if self.depth == 0 && table::SECRET.contains(&rule.name) {
+            bu_sys::conceal(self.left - after, value);
+        }
     }
     /// Take one word of options. The result tells whether `next` was the
     /// value of one.
@@ -300,7 +307,7 @@ impl Parser {
                 if expanded.is_some() {
                     return Err(Fault::Expansion);
                 }
-                if self.denied(next) {
+                if self.no {
                     return Err(Fault::Misused);
                 }
                 let on = on != name.contains("disable-ep");
@@ -318,6 +325,8 @@ impl Parser {
                     .expand(value)
                     .map_err(|_| Fault::Expansion)?
                     .leak();
+            } else {
+                self.hide(rule, value, 1);
             }
             return self.value(rule, value).map(|()| true);
         }
@@ -337,14 +346,16 @@ impl Parser {
                 }
             }
             if matches!(rule.takes, Takes::Switch | Takes::Fixed) {
-                if rest.is_empty() && self.denied(next) {
+                if rest.is_empty() && self.no {
                     return Err(Fault::Misused);
                 }
                 self.switch(rule, !table::negative(letter), next)?;
             } else if rest.is_empty() {
                 let value = next.ok_or(Fault::Bare)?;
+                self.hide(rule, value, 1);
                 return self.value(rule, value).map(|()| true);
             } else {
+                self.hide(rule, rest, 0);
                 return self.value(rule, rest).map(|()| false);
             }
         }
@@ -749,7 +760,13 @@ impl Parser {
         };
         self.depth += 1;
         for (at, line) in text.split(|b| *b == b'\n').enumerate() {
-            let Some(config::Line { word, value, more }) = config::option(line) else {
+            let Some(config::Line {
+                word,
+                value,
+                more,
+                no,
+            }) = config::option(line)
+            else {
                 continue;
             };
             let word: Text = word.leak();
@@ -765,7 +782,10 @@ impl Parser {
             }
             let value = next.filter(|value| !value.is_empty());
             let before = (self.now.urls.len(), self.now.opts.list.len());
-            let result = match self.option(word, next) {
+            self.no = no;
+            let taken = self.option(word, next);
+            self.no = false;
+            let result = match taken {
                 // A value for a switch.
                 Ok(false) if value.is_some() => Err(None),
                 Ok(_) => self.single().map_err(|fault| {
@@ -779,7 +799,7 @@ impl Parser {
                 Err(fault) => Err(Some(fault)),
             };
             if let Err(fault) = result {
-                let text = fault.map_or("is badly used here", |fault| fault.text().1);
+                let text = fault.map_or("had unsupported trailing garbage", |fault| fault.text().1);
                 console::detail(&format!("{place}:{}: '{own}' {text}", at + 1));
                 return Err(());
             }
