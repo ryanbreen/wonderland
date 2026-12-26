@@ -21,7 +21,8 @@ Each
 .I MAP
 is a file in the form of keymaps(5), or the name of one below
 /usr/share/keymaps, such as us, de, or dvorak. The endings .kmap and .map, and
-those of gzip, bzip2, xz, and zstd files, may be left out. With no
+those of gzip, bzip2, xz, and zstd files, may be left out of such a name. A file
+by the name itself comes first, also one in the current folder. With no
 .IR MAP ,
 or with \-, loadkeys reads standard input. Several maps add up, and a later one
 wins.
@@ -49,7 +50,7 @@ Clear the compose table, if the text has no compose lines.
 Load the keymap into this console.
 .TP
 .BR \-d ", " \-\-default
-Load the keymap called defkeymap, before any
+Load the keymap called defkeymap below /usr/share/keymaps, before any
 .IR MAP .
 .TP
 .BR \-m ", " \-\-mktable
@@ -66,7 +67,11 @@ Undo an earlier
 Clear the function key strings that the text does not give.
 .TP
 .BR \-u ", " \-\-unicode
-Load the keymap for UTF-8 mode, whatever mode the keyboard is in. With
+Load the keymap for UTF-8 mode, whatever mode the keyboard is in. The keyboard
+is in that mode while the keys are set, and then in its own again. A desktop
+turns the keyboard of its console off, and there this takes
+.BR \-C ,
+because what is typed in that moment reaches the console too. With
 .B \-b
 and
 .BR \-m ,
@@ -87,9 +92,10 @@ Where the name of a
 .I MAP
 is looked up. An
 .B include
-line looks beside the file that has it, in a folder called include one or two
-levels up from there, in the same places from the current folder, and in the
-include folders below this one.
+line looks beside the file that has it, in a folder called include beside that
+folder or one level up, in the include folders below this one, and then in the
+same places from the current folder. For a file below this one, it does not look
+in the current folder. Only a regular file is read.
 .SH ENVIRONMENT
 .TP
 .B LOADKEYS_INCLUDE_PATH
@@ -123,7 +129,24 @@ A file that is not there is an error, and nothing is loaded. The other one goes
 on with the rest and exits 0.
 .IP \(bu 2
 A number that no action has is an error, and so is a compose line whose result
-is not a character.
+is not a character, and a range of maps that runs backward, such as 4\-1. The
+other one leaves out the maps of that range, and takes them away from the
+console.
+.IP \(bu 2
+More compose lines than the 256 that a console holds are an error in the text,
+also with
+.BR \-p .
+The other one finds out after it has changed the keys and the strings.
+.IP \(bu 2
+The other one takes an include file, and the defkeymap of
+.BR \-d ,
+from the current folder first, where somebody else may have left one, and it
+opens devices. A text includes at most 256 files here.
+.IP \(bu 2
+For
+.B \-u
+on the console of a desktop, the other one turns the keyboard on without
+.BR \-C .
 .IP \(bu 2
 After a
 .B charset
@@ -132,6 +155,18 @@ character that has its byte in Latin-1.
 .IP \(bu 2
 .B \-p
 needs no console.
+.PP
+These are as they are with kbd's:
+.IP \(bu 2
+When the kernel does not take an action, loadkeys names the key, loads the rest,
+and exits 0.
+.IP \(bu 2
+A line with several symbols does not undo all of an earlier one for the same
+key. After
+.BR alt_is_meta ,
+the Meta forms that the earlier one gave stay. After one with a letter alone,
+the key's plain letter is still one that Caps Lock changes. A line with one
+symbol does replace the earlier ones.
 .PP
 When no console can be found, loadkeys prints "Couldn't get a file descriptor
 referring to the console." and exits 1. A
@@ -158,7 +193,8 @@ Write a binary keymap for an initial RAM disk.
 loadkeys -b -u uk > uk.bmap
 .EE
 .SH EXIT STATUS
-0 on success, 1 when a request failed, and 64 when an option or an argument is
+0 on success, also when the kernel did not take some of the actions, 1 when a
+request failed, and 64 when an option or an argument is
 wrong.
 .SH SEE ALSO
 .BR dumpkeys (1),

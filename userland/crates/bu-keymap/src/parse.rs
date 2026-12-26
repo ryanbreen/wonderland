@@ -4,10 +4,14 @@ use crate::{
     symbols::{symbols, Encoding, FUNCTION},
     Keymap, MODIFIERS,
 };
+use bu_sys::console::{ACCENTS_MAX, STRING_MAX};
 use std::path::{Path, PathBuf};
 
 /// How deep a file may include others, which stops one that includes itself.
 const DEPTH: usize = 20;
+/// How many files a keymap may include, since a few that include one another
+/// several times over would never end.
+const INCLUDES: usize = 256;
 
 /// What is wrong with a text, and the line it is on.
 #[derive(Debug, PartialEq, Eq)]
@@ -24,6 +28,7 @@ pub struct Reader<'a> {
     pub keymap: Keymap,
     encoding: Encoding,
     alt_is_meta: bool,
+    includes: usize,
     /// Told of each file that a text includes.
     pub opened: &'a dyn Fn(&Path),
 }
@@ -252,6 +257,7 @@ impl<'a> Reader<'a> {
             keymap: Keymap::default(),
             encoding: Encoding::new(unicode),
             alt_is_meta: false,
+            includes: 0,
             opened,
         }
     }
@@ -302,8 +308,12 @@ impl<'a> Reader<'a> {
                 if depth == DEPTH {
                     return c.fault("the include files are nested too deep");
                 }
+                self.includes += 1;
+                if self.includes > INCLUDES {
+                    return c.fault(format!("the keymap includes over {INCLUDES} files"));
+                }
                 (self.opened)(&path);
-                let text = files::read(&path).or_else(|e| {
+                let text = files::read_found(&path).or_else(|e| {
                     c.fault(quoted(
                         "cannot read the include file '",
                         &name,
@@ -341,6 +351,10 @@ impl<'a> Reader<'a> {
             } else {
                 first
             };
+            // Without its maps, a list would take away the ones it was to keep.
+            if last < first {
+                return c.fault(format!("the range {first}-{last} runs backward"));
+            }
             let known = first.min(256)..last.saturating_add(1).min(256);
             self.keymap.maps.extend(known.map(|map| map as u8));
             if !c.take(b',') {
@@ -492,7 +506,7 @@ impl<'a> Reader<'a> {
         let mut text = c.need_string()?;
         // The kernel's strings end at a NUL.
         text.truncate(text.iter().position(|b| *b == 0).unwrap_or(text.len()));
-        if text.len() > bu_sys::console::STRING_MAX {
+        if text.len() > STRING_MAX {
             return c.fault("a string is over 511 bytes");
         }
         self.keymap.strings.insert(function as u8, text);
@@ -510,8 +524,7 @@ impl<'a> Reader<'a> {
                     return c.fault(quoted("no usual compose lines for '", &set, "'"));
                 }
             }
-            let table = self.keymap.compose.get_or_insert_with(Vec::new);
-            table.extend(&symbols().compose);
+            self.composed(c, &symbols().compose)?;
             return c.end();
         }
         c.at = start;
@@ -531,9 +544,20 @@ impl<'a> Reader<'a> {
             c.at = at;
             return c.unexpected("a character");
         };
-        let table = self.keymap.compose.get_or_insert_with(Vec::new);
-        table.push([accent, base, result]);
+        self.composed(c, &[[accent, base, result]])?;
         c.end()
+    }
+
+    /// Add to the compose table, up to what a console holds.
+    fn composed(&mut self, c: &Cursor<'_>, lines: &[[u32; 3]]) -> Result<()> {
+        let table = self.keymap.compose.get_or_insert_with(Vec::new);
+        table.extend(lines);
+        if table.len() > ACCENTS_MAX {
+            return c.fault(format!(
+                "the keymap has more than the {ACCENTS_MAX} compose lines that a console holds"
+            ));
+        }
+        Ok(())
     }
 
     fn typed(&self, c: &mut Cursor<'_>) -> Result<u32> {
@@ -626,6 +650,26 @@ mod tests {
     }
 
     #[test]
+    fn what_an_earlier_line_leaves() {
+        let text = "keymaps 0-1,8-9\nalt_is_meta\nkeycode 2 = one exclam\n\
+                    keycode 2 = two at\nkeycode 30 = a\nkeycode 30 = b B\n";
+        let k = read(true, text).unwrap();
+        assert_eq!(row(&k, 2), [(0, 0x32), (1, 0x40), (8, 0x0831), (9, 0x0821)]);
+        assert_eq!(
+            row(&k, 30),
+            [(0, 0x0b62), (1, 0x42), (8, 0x0861), (9, 0x0842)]
+        );
+    }
+
+    #[test]
+    fn a_map_that_comes_later_has_no_meta_form() {
+        let text = "alt_is_meta\nkeycode 2 = one\nalt keycode 3 = a\nkeycode 30 = a\n";
+        let k = read(true, text).unwrap();
+        assert_eq!(row(&k, 2), [(0, 0x31), (8, 0x31)]);
+        assert_eq!(row(&k, 30), [(0, 0x0b61), (8, 0x0861)]);
+    }
+
+    #[test]
     fn a_wrong_line_is_named() {
         let wrong = |text: &str| {
             let fault = read(true, text).err().unwrap();
@@ -637,6 +681,11 @@ mod tests {
             wrong("keymaps 0\nshift keycode 30 = a\n"),
             (2, "the keymaps line does not list map 1".into())
         );
+        assert_eq!(
+            wrong("keymaps 0,4-1"),
+            (1, "the range 4-1 runs backward".into())
+        );
+        assert_eq!(wrong(&"compose as usual\n".repeat(4)).0, 4);
         assert_eq!(
             wrong("keycode = a"),
             (1, "expected a number, not '='".into())

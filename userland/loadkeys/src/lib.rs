@@ -95,7 +95,8 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            let _ = io::stderr().write_all(&[b"loadkeys: ", &message[..], b"\n"].concat());
+            let _ =
+                io::stderr().write_all(&[b"loadkeys: ", &visible(&message)[..], b"\n"].concat());
             ExitCode::FAILURE
         }
     }
@@ -120,9 +121,25 @@ fn named(path: &Path, message: impl std::fmt::Display) -> Failure {
     .concat()
 }
 
+/// Text whose bytes cannot control the terminal, since a keymap that somebody
+/// else wrote can be quoted in it.
+fn visible(text: &[u8]) -> Vec<u8> {
+    let mut out = String::new();
+    for chunk in text.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            match c.is_control() {
+                true => out.extend(c.escape_default()),
+                false => out.push(c),
+            }
+        }
+        out.push_str(&chunk.invalid().escape_ascii().to_string());
+    }
+    out.into_bytes()
+}
+
 fn note(verbose: bool, before: &str, name: &[u8]) {
     if verbose {
-        let _ = io::stderr().write_all(&[before.as_bytes(), name, b"\n"].concat());
+        let _ = io::stderr().write_all(&[before.as_bytes(), &visible(name), b"\n"].concat());
     }
 }
 
@@ -146,17 +163,21 @@ fn read(request: &Request<'_>, unicode: bool) -> Result<Keymap, Failure> {
     };
     let mut names = request.maps.clone();
     if request.has("default") {
-        // The maps named come after it. Debian ships it as defkeymap.kmap.gz.
-        let plain = OsStr::new("defkeymap.map");
-        let found = files::keymap(plain).is_some();
-        names.insert(
-            0,
-            if found {
-                plain
-            } else {
-                OsStr::new("defkeymap")
-            },
-        );
+        // The maps named come after it. Nobody named this file, so one in the
+        // current folder is not it. Debian ships it as defkeymap.kmap.gz.
+        let mut found = ["defkeymap.map", "defkeymap"].iter().map(Path::new);
+        let path = found.find_map(files::installed).ok_or_else(|| {
+            named(
+                Path::new("defkeymap"),
+                "no keymap of that name in /usr/share/keymaps",
+            )
+        })?;
+        note(verbose, "Loading ", path.as_os_str().as_encoded_bytes());
+        let text = files::read_found(&path);
+        read(
+            &text.map_err(|e| named(&path, bu_diag::file_error(&e)))?,
+            Some(&path),
+        )?;
     } else if names.is_empty() {
         names.push(OsStr::new("-"));
     }
@@ -177,7 +198,11 @@ fn read(request: &Request<'_>, unicode: bool) -> Result<Keymap, Failure> {
             )
         })?;
         note(verbose, "Loading ", path.as_os_str().as_encoded_bytes());
-        let text = files::read(&path).map_err(|e| named(&path, bu_diag::file_error(&e)))?;
+        let text = match path == Path::new(name) {
+            true => files::read(&path),
+            false => files::read_found(&path),
+        };
+        let text = text.map_err(|e| named(&path, bu_diag::file_error(&e)))?;
         read(&text, Some(&path))?;
     }
     Ok(reader.finish())

@@ -2,8 +2,8 @@
 use crate::{read, Failure, Request, FRONT};
 use bu_keyboard::{keyboard, Console, K_UNICODE, K_XLATE};
 use bu_keymap::{Keymap, NO_MAP};
-use bu_sys::console;
-use std::{io, process::ExitCode};
+use bu_sys::{console, Signal, SignalSet};
+use std::{fmt::Write, io, process::ExitCode};
 
 pub const HELP: &str = "Usage: loadkeys [OPTION]... [MAP]...
 Load the keymap of each MAP, a file in the form of keymaps(5) or the name of
@@ -52,26 +52,30 @@ fn load(request: &Request<'_>, console: &Console) -> Result<(), Failure> {
         .mode()
         .map_err(|e| failed("cannot read the keyboard's mode", &e))?;
     let unicode = unicode(request, mode);
-    if unicode && mode != K_UNICODE {
-        eprintln!("loadkeys: the keyboard is not in Unicode mode, which this keymap needs (kbd_mode -u sets it)");
+    // The kernel takes characters only in Unicode mode, and 8-bit actions in
+    // every mode.
+    let change = unicode && mode != K_UNICODE;
+    if change && mode != K_XLATE && request.device.is_none() {
+        // A desktop turns its console's keyboard off. In another mode, what is
+        // typed in its windows would reach that console's terminal too.
+        return Err(b"this console's keyboard belongs to a desktop or another program, and a Unicode keymap would turn it on for a moment (-C names a console)".to_vec());
+    }
+    if change {
+        bu_sys::eprintln!("loadkeys: the keyboard is not in Unicode mode, which this keymap needs (kbd_mode -u sets it)");
     } else if !unicode && mode == K_UNICODE {
-        eprintln!("loadkeys: the keyboard is in Unicode mode, and this keymap is not for it (kbd_mode -a ends it)");
+        bu_sys::eprintln!("loadkeys: the keyboard is in Unicode mode, and this keymap is not for it (kbd_mode -a ends it)");
     }
     let keymap = read(request, unicode)?;
     if request.has("parse") {
         return Ok(());
     }
-    // The kernel takes characters only in Unicode mode.
-    let own = if unicode { K_UNICODE } else { K_XLATE };
-    if own != mode {
-        let set = console.set_mode(own);
-        set.map_err(|e| failed("cannot set the keyboard's mode", &e))?;
-    }
-    let keys = keys(&keymap, console, request.verbose());
-    if own != mode {
-        let set = console.set_mode(mode);
-        set.map_err(|e| failed("cannot set the keyboard's mode", &e))?;
-    }
+    let mut said = String::new();
+    let mut set = || keys(&keymap, console, request.verbose(), &mut said);
+    let keys = match change {
+        true => in_unicode_mode(console, mode, set),
+        false => set(),
+    };
+    bu_sys::eprint!("{said}");
     let keys = keys?;
     let strings = strings(request, &keymap, console)?;
     let compose = compose(request, &keymap, console, unicode)?;
@@ -80,32 +84,63 @@ fn load(request: &Request<'_>, console: &Console) -> Result<(), Failure> {
             1 => format!("1 {what}"),
             _ => format!("{n} {what}s"),
         };
-        eprintln!("\nChanged {}", count(keys, "key"));
-        eprintln!("Changed {}", count(strings, "string"));
+        bu_sys::eprintln!("\nChanged {}", count(keys, "key"));
+        bu_sys::eprintln!("Changed {}", count(strings, "string"));
         match compose {
-            Some(n) => eprintln!("Loaded {}", count(n, "compose definition")),
-            None => eprintln!("(No change in compose definitions)"),
+            Some(n) => bu_sys::eprintln!("Loaded {}", count(n, "compose definition")),
+            None => bu_sys::eprintln!("(No change in compose definitions)"),
         }
     }
     Ok(())
 }
 
+/// Do `work` with the keyboard in Unicode mode, and set `mode` again. No signal
+/// may end the command in between.
+fn in_unicode_mode<T>(
+    console: &Console,
+    mode: u8,
+    work: impl FnOnce() -> Result<T, Failure>,
+) -> Result<T, Failure> {
+    let cannot = |e: io::Error| failed("cannot set the keyboard's mode", &e);
+    let mut all = SignalSet::default();
+    (1..32)
+        .filter_map(Signal::from_number)
+        .for_each(|signal| all.insert(signal));
+    let held = all.block().map_err(cannot)?;
+    let done = console.set_mode(K_UNICODE).map_err(cannot).and_then(|()| {
+        let done = work();
+        console.set_mode(mode).map_err(cannot).and(done)
+    });
+    held.restore().map_err(cannot)?;
+    done
+}
+
 /// Set the action of each key, and take away the maps that a `keymaps` line
-/// leaves out. The number of keys set.
-fn keys(keymap: &Keymap, console: &Console, verbose: bool) -> Result<usize, Failure> {
+/// leaves out. The number of keys set. What there is to say goes to `said`, as
+/// a write can wait or end the command.
+fn keys(
+    keymap: &Keymap,
+    console: &Console,
+    verbose: bool,
+    said: &mut String,
+) -> Result<usize, Failure> {
     let mut changed = 0;
     for (&(map, key), &code) in &keymap.keys {
         match console.bind(map, key, code) {
             Ok(()) => {
                 changed += 1;
                 if verbose {
-                    eprintln!("keycode {key}, table {map} = {code}");
+                    let _ = writeln!(said, "keycode {key}, table {map} = {code}");
                 }
             }
-            // One action that this kernel does not have leaves the rest.
-            Err(e) if e.kind() == io::ErrorKind::InvalidInput => eprintln!(
-                "loadkeys: the kernel does not take the action 0x{code:04x} for keycode {key} in map {map}"
-            ),
+            // One action that this kernel does not have leaves the rest, and
+            // the status, as they are with kbd 2.7.1.
+            Err(e) if e.kind() == io::ErrorKind::InvalidInput => {
+                let _ = writeln!(
+                    said,
+                    "loadkeys: the kernel does not take the action 0x{code:04x} for keycode {key} in map {map}"
+                );
+            }
             Err(e) => return Err(failed(format!("cannot set keycode {key} in map {map}"), &e)),
         }
     }
@@ -149,14 +184,6 @@ fn compose(
         None if request.has("clearcompose") => &[],
         None => return Ok(None),
     };
-    if table.len() > console::ACCENTS_MAX {
-        let most = console::ACCENTS_MAX;
-        return Err(format!(
-            "{} compose lines are over the {most} a console holds",
-            table.len()
-        )
-        .into());
-    }
     let set = match unicode {
         true => console::set_unicode_accents(&console.0, table),
         false => {

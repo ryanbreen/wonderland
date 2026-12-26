@@ -18,8 +18,15 @@ dumpkeys \- write the keyboard map of the text console
 .IR DEVICE ]
 .SH DESCRIPTION
 Write what each key of the text console does, the function key strings, and the
-compose table, in the form of keymaps(5). loadkeys(1) reads it back to the same
-tables. The characters are the ones of the mode that the keyboard is in, UTF-8
+compose table, in the form of keymaps(5), which loadkeys(1) reads. A key without
+an action has no line, except with
+.BR \-f ,
+and neither has an empty string, so loading the text leaves what such a key does
+by then. To go back to exactly these tables, use
+.B \-f
+here and
+.B "loadkeys \-c \-s"
+there. The characters are the ones of the mode that the keyboard is in, UTF-8
 or 8-bit; see kbd_mode(1). A desktop has a keyboard layout of its own, which is
 not in here.
 .SH OPTIONS
@@ -114,6 +121,11 @@ writes nothing, and its
 .B \-k
 writes the strings too. This one does what each option says.
 .IP \(bu 2
+Where a character's name would read back as another one, this one writes its
+number. Without
+.BR \-c ,
+that is the Greek letter mu, U+03bc, since mu is the micro sign.
+.IP \(bu 2
 In UTF-8 mode, an accent over 127 in a compose line is written as U+00b0, not
 as one byte.
 .PP
@@ -125,9 +137,9 @@ device that is not a console is named, as "Couldn't open" and the device.
 Keep the keymap in a file, try another, and go back.
 .PP
 .EX
-dumpkeys > before.map
+dumpkeys -f > before.map
 loadkeys de
-loadkeys before.map
+loadkeys -c -s before.map
 .EE
 .PP
 See what the A key does in each map.

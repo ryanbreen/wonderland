@@ -262,15 +262,39 @@ impl Encoding {
     }
 
     /// The name of a character, or its U+ number.
-    pub fn character_name(&self, character: u32) -> String {
+    fn character_name(&self, character: u32) -> String {
         match symbols().named.get(&character) {
             Some(name) => (*name).to_owned(),
             None => format!("U+{character:04x}"),
         }
     }
 
-    /// The symbol of an action.
+    /// The symbol of an action. Two characters can have one name, as U+00B5 and
+    /// U+03BC have `mu`, and a character set can give a name to another one, so
+    /// a character whose name does not read back has its number.
     pub fn symbol(&self, code: u16) -> String {
+        let name = self.name(code);
+        let Some(character) = self.typed(code) else {
+            return name;
+        };
+        // An action without a name has its number already, and an 8-bit console
+        // has none for a character over 0xff.
+        if name.starts_with("0x") || !self.unicode && character > 0xff {
+            return name;
+        }
+        let bare = name.strip_prefix('+').unwrap_or(&name);
+        let read = self.action(bare.as_bytes()).and_then(|c| self.typed(c));
+        if read == Some(character) {
+            return name;
+        }
+        let letter = if code & 0xff00 == LETTER { "+" } else { "" };
+        match self.unicode {
+            true => format!("{letter}U+{character:04x}"),
+            false => format!("{letter}0x{character:04x}"),
+        }
+    }
+
+    fn name(&self, code: u16) -> String {
         let table = symbols();
         if code >= CHARACTERS {
             return self.character_name((code ^ UNICODE).into());
@@ -378,5 +402,12 @@ mod tests {
         assert_eq!(e.symbol(0x0b61), "+a");
         assert_eq!(e.symbol(0xf430), "cyrillic_small_letter_a");
         assert_eq!(e.symbol(0x0ce0), "0x0ce0");
+        assert_eq!(e.symbol(0x0091), "0x0091");
+        assert_eq!(e.symbol(0xf0b5), "mu");
+        assert_eq!(e.symbol(0xf3bc), "U+03bc");
+        let mut greek = e;
+        assert!(greek.set_charset(b"iso-8859-7"));
+        assert_eq!(greek.symbol(0xf3bc), "mu");
+        assert_eq!(greek.symbol(0xf0b5), "U+00b5");
     }
 }

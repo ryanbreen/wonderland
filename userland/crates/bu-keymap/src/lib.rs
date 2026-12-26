@@ -42,7 +42,9 @@ pub struct Keymap {
     /// The action of each (map, key) that the text sets.
     pub keys: BTreeMap<(u8, u8), u16>,
     /// The keys that a line gives one symbol, and what they do alone. The maps
-    /// without an action of their own follow from it.
+    /// without an action of their own follow from it, and a letter alone stays
+    /// one that Caps Lock acts on, even if a later line has more symbols. That
+    /// is what kbd 2.7.1 makes of the two lines.
     single: BTreeMap<u8, u16>,
     pub strings: BTreeMap<u8, Vec<u8>>,
     /// The compose table: accent, base, and result. None if the text has no
@@ -52,7 +54,8 @@ pub struct Keymap {
 
 impl Keymap {
     /// Set one entry. After `alt_is_meta`, the same key under Alt is its Meta
-    /// form if nothing else is set there.
+    /// form if nothing else is set there. A Meta form that an earlier line gave
+    /// stays, as it does with kbd 2.7.1.
     fn set(&mut self, map: u8, key: u8, code: u16, alt_is_meta: bool) {
         self.keys.insert((map, key), code);
         let alt = map | ALT;
@@ -66,7 +69,9 @@ impl Keymap {
     /// `keycode N = SYMBOL`: what the key does alone, in place of every line
     /// before this one.
     fn set_single(&mut self, key: u8, code: u16, alt_is_meta: bool) {
-        self.keys.retain(|&(_, k), _| k != key);
+        for map in 0..=255 {
+            self.keys.remove(&(map, key));
+        }
         self.single.insert(key, code);
         if self.maps.contains(&0) {
             self.set(0, key, code, alt_is_meta);
@@ -102,7 +107,9 @@ impl Keymap {
             // A later line may have changed it.
             let alone = self.keys.get(&(0, key)).copied().unwrap_or(alone);
             for map in self.maps.clone() {
-                if map == 0 || !self.keys.contains_key(&(map, key)) {
+                if map == 0 {
+                    self.keys.insert((map, key), expanded(alone, map));
+                } else if !self.keys.contains_key(&(map, key)) {
                     self.set(map, key, expanded(alone, map), alt_is_meta);
                 }
             }

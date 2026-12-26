@@ -44,7 +44,7 @@ loadkeys {-b|-m} [-u] [MAP...]
 
 Change what each key of the text console does, alone and with Shift, AltGr, Control, and Alt, and what the function keys and the compose table give. A desktop has a keyboard layout of its own, which this leaves as it is.
 
-Each *MAP* is a file in the form of keymaps(5), or the name of one below `/usr/share/keymaps`, such as us, de, or dvorak. The endings `.kmap` and `.map`, and those of gzip, bzip2, xz, and zstd files, may be left out. With no *MAP*, or with `-`, loadkeys reads standard input. Several maps add up, and a later one wins.
+Each *MAP* is a file in the form of keymaps(5), or the name of one below `/usr/share/keymaps`, such as us, de, or dvorak. The endings `.kmap` and `.map`, and those of gzip, bzip2, xz, and zstd files, may be left out of such a name. A file by the name itself comes first, also one in the current folder. With no *MAP*, or with `-`, loadkeys reads standard input. Several maps add up, and a later one wins.
 
 All of the text is read before anything changes, so a wrong line loads nothing. The keys that the text leaves out keep what they do. A `keymaps` line in it also takes away the maps that it does not list.
 
@@ -65,7 +65,7 @@ The keymap is loaded for the mode that the keyboard is in, UTF-8 or 8-bit; see [
   Load the keymap into this console.
 
 - **`-d`**, **`--default`**\
-  Load the keymap called defkeymap, before any *MAP*.
+  Load the keymap called defkeymap below `/usr/share/keymaps`, before any *MAP*.
 
 - **`-m`**, **`--mktable`**\
   Write the keymap as the C source of a kernel's built-in map, and load nothing.
@@ -80,7 +80,7 @@ The keymap is loaded for the mode that the keyboard is in, UTF-8 or 8-bit; see [
   Clear the function key strings that the text does not give.
 
 - **`-u`**, **`--unicode`**\
-  Load the keymap for UTF-8 mode, whatever mode the keyboard is in. With `-b` and `-m`, characters over 127 get Unicode actions.
+  Load the keymap for UTF-8 mode, whatever mode the keyboard is in. The keyboard is in that mode while the keys are set, and then in its own again. A desktop turns the keyboard of its console off, and there this takes `-C`, because what is typed in that moment reaches the console too. With `-b` and `-m`, characters over 127 get Unicode actions.
 
 - **`-v`**, **`--verbose`**\
   Print each file that is read, each key that is set, and how much changed.
@@ -99,7 +99,7 @@ The keymap is loaded for the mode that the keyboard is in, UTF-8 or 8-bit; see [
 ## Files
 
 - **`/usr/share/keymaps`**\
-  Where the name of a *MAP* is looked up. An `include` line looks beside the file that has it, in a folder called include one or two levels up from there, in the same places from the current folder, and in the include folders below this one.
+  Where the name of a *MAP* is looked up. An `include` line looks beside the file that has it, in a folder called include beside that folder or one level up, in the include folders below this one, and then in the same places from the current folder. For a file below this one, it does not look in the current folder. Only a regular file is read.
 
 ## Environment
 
@@ -111,15 +111,23 @@ The keymap is loaded for the mode that the keyboard is in, UTF-8 or 8-bit; see [
 Some things differ from kbd's loadkeys on purpose:
 
 - A file that is not there is an error, and nothing is loaded. The other one goes on with the rest and exits 0.
-- A number that no action has is an error, and so is a compose line whose result is not a character.
+- A number that no action has is an error, and so is a compose line whose result is not a character, and a range of maps that runs backward, such as 4-1. The other one leaves out the maps of that range, and takes them away from the console.
+- More compose lines than the 256 that a console holds are an error in the text, also with `-p`. The other one finds out after it has changed the keys and the strings.
+- The other one takes an include file, and the defkeymap of `-d`, from the current folder first, where somebody else may have left one, and it opens devices. A text includes at most 256 files here.
+- For `-u` on the console of a desktop, the other one turns the keyboard on without `-C`.
 - After a `charset` line, a name such as euro stands for that character. The other one loads the character that has its byte in Latin-1.
 - `-p` needs no console.
+
+These are as they are with kbd's:
+
+- When the kernel does not take an action, loadkeys names the key, loads the rest, and exits 0.
+- A line with several symbols does not undo all of an earlier one for the same key. After `alt_is_meta`, the Meta forms that the earlier one gave stay. After one with a letter alone, the key's plain letter is still one that Caps Lock changes. A line with one symbol does replace the earlier ones.
 
 When no console can be found, loadkeys prints "Couldn't get a file descriptor referring to the console." and exits 1. A `-C` device that is not a console is named, as "Couldn't open" and the device.
 
 ## Exit status
 
-0 on success, 1 when a request failed, and 64 when an option or an argument is wrong.
+0 on success, also when the kernel did not take some of the actions, 1 when a request failed, and 64 when an option or an argument is wrong.
 
 ## Related
 

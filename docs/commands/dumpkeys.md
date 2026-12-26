@@ -19,9 +19,9 @@ Compared with **kbd 2.7.1**, the version in Debian 13, in 1 of its [3 test cases
 Keep the keymap in a file, try another, and go back.
 
 ```sh
-dumpkeys > before.map
+dumpkeys -f > before.map
 loadkeys de
-loadkeys before.map
+loadkeys -c -s before.map
 ```
 
 See what the A key does in each map.
@@ -37,7 +37,7 @@ dumpkeys [-1fnv] [-S N] [-c NAME] [-k|-t|-d] [-C DEVICE]
 dumpkeys {-i|-l} [-C DEVICE]
 ```
 
-Write what each key of the text console does, the function key strings, and the compose table, in the form of keymaps(5). [loadkeys(1)](loadkeys.md) reads it back to the same tables. The characters are the ones of the mode that the keyboard is in, UTF-8 or 8-bit; see [kbd\_mode(1)](kbd_mode.md). A desktop has a keyboard layout of its own, which is not in here.
+Write what each key of the text console does, the function key strings, and the compose table, in the form of keymaps(5), which [loadkeys(1)](loadkeys.md) reads. A key without an action has no line, except with `-f`, and neither has an empty string, so loading the text leaves what such a key does by then. To go back to exactly these tables, use `-f` here and `loadkeys -c -s` there. The characters are the ones of the mode that the keyboard is in, UTF-8 or 8-bit; see [kbd\_mode(1)](kbd_mode.md). A desktop has a keyboard layout of its own, which is not in here.
 
 ## Options
 
@@ -92,6 +92,7 @@ Some things differ from kbd's dumpkeys on purpose:
 - Where its short lines would read back to another table, as with a key that does something different under Alt than its Meta form, this one writes more lines.
 - With `-1`, it lists the maps that a console does not have as VoidSymbol, and its own loadkeys refuses them. This one leaves them out.
 - Its `-t` writes nothing, and its `-k` writes the strings too. This one does what each option says.
+- Where a character's name would read back as another one, this one writes its number. Without `-c`, that is the Greek letter mu, U+03bc, since mu is the micro sign.
 - In UTF-8 mode, an accent over 127 in a compose line is written as U+00b0, not as one byte.
 
 When no console can be found, dumpkeys prints "Couldn't get a file descriptor referring to the console." and exits 1. A `-C` device that is not a console is named, as "Couldn't open" and the device.
