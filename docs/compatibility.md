@@ -84,7 +84,7 @@ the one that these cases were run from.
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | no package | util-linux 2.42.4-2.fc46, util-linux-extra 2.42.4-1 | 35 | `getino irqtop lsclocks` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.42.4 | 2.41.5 | util-linux-extra 2.42.4-1 | 7 | `lsirq` |
-| [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 273 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
+| [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 276 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.7 | no package | procps 4.0.7-2.1 | 10 | `hugetop` |
 | [psmisc](https://gitlab.com/psmisc/psmisc/-/tags) | 23.7 | same | psmisc 23.7-2 | 39 | `fuser killall peekfd prtstat pslog pstree` |
 | [lsof](https://github.com/lsof-org/lsof/releases) | 4.99.4 | same | lsof 4.99.4+dfsg-2 | 17 | `lsof` |
@@ -133,7 +133,7 @@ the one that these cases were run from.
 | [attr](https://download.savannah.nongnu.org/releases/attr/) | 2.5.2 | same | attr 1:2.5.2-3 | 13 | `attr getfattr setfattr` |
 | [pciutils](https://www.kernel.org/pub/software/utils/pciutils/) | 3.13.0 | same | pciutils 1:3.13.0-2 | 70 | `lspci` |
 | [usbutils](https://www.kernel.org/pub/linux/utils/usb/usbutils/) | 018 | same | usbutils 1:018-2 | 9 | `lsusb` |
-| [GNU ncurses](https://ftp.gnu.org/gnu/ncurses/) | 6.5+20250216 | same | ncurses-bin 6.5+20250216-2 | 139 | `captoinfo clear infocmp infotocap reset tabs tic toe tput tset` |
+| [GNU ncurses](https://ftp.gnu.org/gnu/ncurses/) | 6.5+20250216 | same | ncurses-bin 6.5+20250216-2 | 148 | `captoinfo clear infocmp infotocap reset tabs tic toe tput tset` |
 | [kbd](https://www.kernel.org/pub/linux/utils/kbd/) | 2.7.1 | same | kbd 2.7.1-2 | 148 | `chvt deallocvt dumpkeys fgconsole getkeycodes kbd_mode kbdinfo kbdrate loadkeys loadunimap mapscrn psfaddtable psfgettable psfstriptable psfxtable resizecons setfont setkeycodes setleds setvtrgb showconsolefont showkey unicode_start unicode_stop` |
 | [vlock](https://tracker.debian.org/pkg/vlock) | 2.2.2 | same | vlock 2.2.2-12+b1 | 3 | `vlock` |
 | [fbset](https://tracker.debian.org/pkg/fbset) | 2.1 | same | fbset 2.1-34 | 3 | `fbset` |
@@ -275,10 +275,10 @@ written by hand.
 | `ntpd` | NTPsec 1.2.3 | 3 | `clock ignored options` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
 | `patch` | GNU patch 2.8 | 174 | `ed` |
-| `pgrep` | procps 4.0.4 | 25 | `environment` |
+| `pgrep` | procps 4.0.4 | 26 | `environment` |
 | `pidof` | sysvinit 3.14 | 10 | `separator` |
 | `pidstat` | sysstat 12.7.5 | 5 | `usage` |
-| `pkill` | procps 4.0.4 | 12 | `release` |
+| `pkill` | procps 4.0.4 | 13 | `release` |
 | `poweroff` | sysvinit 3.14 | 1 | `invalid` |
 | `reboot` | sysvinit 3.14 | 2 | `invalid` |
 | `sa1` | sysstat 12.7.5 | 0 | `usage` |

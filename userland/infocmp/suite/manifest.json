@@ -59,6 +59,14 @@
     {"id": "bad-width", "argv": ["-w", "abc", "xterm"], "source": "gnu", "env": {"TERM": "xterm"}},
     {"id": "missing-directory", "argv": ["-A", "absent", "xterm"], "source": "gnu", "env": {"TERM": "xterm"}},
     {"id": "held", "argv": [], "source": "gnu", "env": {"TERM": "part", "TERMINFO": "b64:GgEbAAIAEAAGAAkAcGFydHxDYW5jZWxlZCBhbmQgb2Jzb2xldGUAAAEAUAD______________________________________v___wAA_v______AgAHABtbSBtbSgA="}},
-    {"id": "held-in-dirs", "argv": [], "source": "gnu", "env": {"TERM": "part", "TERMINFO_DIRS": "nowhere:b64:GgEbAAIAEAAGAAkAcGFydHxDYW5jZWxlZCBhbmQgb2Jzb2xldGUAAAEAUAD______________________________________v___wAA_v______AgAHABtbSBtbSgA=:elsewhere"}}
+    {"id": "held-in-dirs", "argv": [], "source": "gnu", "env": {"TERM": "part", "TERMINFO_DIRS": "nowhere:b64:GgEbAAIAEAAGAAkAcGFydHxDYW5jZWxlZCBhbmQgb2Jzb2xldGUAAAEAUAD______________________________________v___wAA_v______AgAHABtbSBtbSgA=:elsewhere"}},
+    {"id": "common", "argv": ["-c", "-A", ".", "-B", ".", "alpha", "beta"], "source": "gnu", "fixture": "pair"},
+    {"id": "neither", "argv": ["-n", "-q", "-A", ".", "-B", ".", "alpha", "beta"], "source": "gnu", "fixture": "pair"},
+    {"id": "without-padding", "argv": ["-d", "-p", "-x", "-A", ".", "-B", ".", "alpha", "beta"], "source": "gnu", "fixture": "pair"},
+    {"id": "relative", "argv": ["-u", "-x", "-A", ".", "-B", ".", "alpha", "beta"], "source": "gnu", "fixture": "pair"},
+    {"id": "order-of-long-names", "argv": ["-1", "-I", "-A", ".", "alpha"], "source": "gnu", "fixture": "pair"},
+    {"id": "order-of-termcap", "argv": ["-1", "-x", "-s", "c", "-A", ".", "alpha"], "source": "gnu", "fixture": "pair"},
+    {"id": "c-source", "argv": ["-e", "-E", "-x", "-A", ".", "alpha"], "source": "gnu", "fixture": "pair"},
+    {"id": "compiled", "argv": ["-Q", "3", "-A", ".", "alpha"], "source": "gnu", "fixture": "pair"}
   ]
 }

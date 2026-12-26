@@ -350,7 +350,7 @@ either, it isn't here.
 | [`ldd`](docs/commands/ldd.md) | The loader's cache, so a library that only the cache names is not found. |
 | [`cal`](docs/commands/cal.md) | Marking today, names of months and days in other languages, and the options `-A`, `-B`, and `-m MONTH` of Debian's `cal`. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
-| [`infocmp`](docs/commands/infocmp.md) | Descriptions as C source (`-e`, `-E`), comparing files (`-F`), and 17 other options. |
+| [`infocmp`](docs/commands/infocmp.md) | Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`sadf`](docs/commands/sadf.md) | SVG pictures (`-g`), raw counters (`-r`), and converting the files of older versions (`-c`). |
 | [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
@@ -591,13 +591,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,085 cases. bcapture records the 14,009 marked
-`"source":"gnu"`, and the 1,076 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,540 rows, for 581 commands: 14,408 name a pinned reference
+The suites' manifests hold 15,102 cases. bcapture records the 14,021 marked
+`"source":"gnu"`, and the 1,081 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,552 rows, for 581 commands: 14,420 name a pinned reference
 program (452 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 583 of 15,085
-cases have no ORACLE row (583 of the 1,076 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 588 of 15,102
+cases have no ORACLE row (588 of the 1,081 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

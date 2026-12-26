@@ -886,12 +886,12 @@ Terminal descriptions.
 
 - [`captoinfo`](captoinfo.md): Translate termcap into terminfo
 - [`clear`](clear.md): Erase the terminal display
-- [`infocmp`](infocmp.md): Inspect compiled terminal descriptions
+- [`infocmp`](infocmp.md): Print or compare terminal descriptions
 - [`infotocap`](infotocap.md): Translate terminfo into termcap
 - [`reset`](reset.md): Restore a terminal that a program left unusable
 - [`tabs`](tabs.md): Set hardware tab stops
 - [`tic`](tic.md): Compile terminal descriptions
-- [`toe`](toe.md): List terminal names and descriptions
+- [`toe`](toe.md): List the terminals that have a description
 - [`tput`](tput.md): Query terminal features or emit control sequences
 - [`tset`](tset.md): Select a terminal type and initialize the terminal
 

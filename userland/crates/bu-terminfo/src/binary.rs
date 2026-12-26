@@ -111,6 +111,8 @@ impl Entry {
                     };
                     if let Some(v) = v {
                         e.caps.insert(key.to_vec(), v);
+                    } else if ext && !(kind == 2 && cancelled[i]) {
+                        e.named.insert(key.to_vec(), kind);
                     }
                 }
             }
@@ -131,13 +133,16 @@ impl Entry {
             let mut counts = [0; 3];
             let mut items = Vec::new();
             // A canceled number or string keeps its place, as -2. A name that
-            // no table has counts as a string's.
-            let mut all: BTreeMap<_, _> = self.cancel.iter().map(|key| (key, None)).collect();
+            // no table has counts as a string's, if nothing says otherwise.
+            let names_only = self.named.keys().chain(&self.cancel);
+            let mut all: BTreeMap<_, _> = names_only.map(|key| (key, None)).collect();
             all.extend(self.caps.iter().map(|(key, v)| (key, Some(v))));
             for (key, v) in all {
                 let spec = find(key);
-                let kind = v.map_or_else(|| spec.map_or(2, |k| k.kind), Value::kind);
-                if ext != spec.is_none() || v.is_none() && kind == 0 {
+                let kind = v.map_or_else(|| self.kind_of(key), Value::kind);
+                if ext != spec.is_none()
+                    || v.is_none() && kind == 0 && !self.named.contains_key(key)
+                {
                     continue;
                 }
                 let idx = spec.map_or(counts[kind], |k| k.index);
@@ -158,6 +163,7 @@ impl Entry {
             let mut names = Vec::new();
             for (kind, i, k, v) in items {
                 match v {
+                    None if !self.cancel.contains(k) => (),
                     None if kind == 1 => nums[i * width] = 254,
                     None => offsets[i * 2] = 254,
                     Some(Value::Flag) => flags[i] = 1,

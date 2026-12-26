@@ -1,0 +1,399 @@
+//! What infocmp does with entries of the database: print one, compare two, and
+//! describe one by others.
+use super::*;
+use source::{escape, place, render, Style};
+use tools::{message, path, print_compiled, tell_form, Options};
+
+const KINDS: [&str; 3] = ["booleans", "numbers", "strings"];
+
+pub(super) fn describe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
+    let mut names = o.files.clone();
+    let source = o.has(b'e') || o.has(b'E');
+    let compare = !source && (b"cdn".iter().any(|f| o.has(*f)) || names.len() > 1 && !o.has(b'u'));
+    if names.is_empty() || names.len() == 1 && (compare || o.has(b'u')) {
+        // A comparison is with the terminal of the user.
+        names.push(
+            env::var_os("TERM")
+                .ok_or_else(|| message(&[b"environment variable TERM not set"], true, false))?,
+        );
+    }
+    if names.len() == 1 && (compare || o.has(b'u')) {
+        names.push(names[0].clone());
+    }
+    let verbose = o.has(b'v');
+    if verbose {
+        tell_form("infocmp", o);
+    }
+    let mut entries = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        let dir = o.dirs[i.min(1)].as_deref();
+        let (mut e, from) = load(name, dir)?;
+        if verbose {
+            let place = dir.map_or("database".into(), |_| format!("file {}", from.display()));
+            bu_sys::eprintln!("infocmp: reading entry {} from {place}", name.display());
+        }
+        if !o.extended() {
+            e.named.clear();
+            e.caps.retain(|k, _| find(k).is_some());
+            e.cancel.retain(|k| find(k).is_some());
+        }
+        if let Some(Value::Text(map)) = e.caps.get_mut(b"acsc".as_slice()) {
+            *map = source::sorted_map(map);
+        }
+        entries.push((e, from));
+    }
+    let (e, from) = &entries[0];
+    if source {
+        if o.has(b'e') {
+            initializer(e, o, out)?;
+        }
+        return if o.has(b'E') {
+            tables(e, o, out)
+        } else {
+            Ok(())
+        };
+    }
+    if compare {
+        let [(a, _), (b, _)] = entries.as_slice() else {
+            return Err(message(&[b"too many names to compare"], true, false));
+        };
+        if verbose {
+            let what = if o.has(b'c') {
+                "common capabilities"
+            } else {
+                "differences"
+            };
+            bu_sys::eprintln!("infocmp: dumping {what}");
+        }
+        let ids = [names[0].as_bytes(), names[1].as_bytes()];
+        out.write_all(&[b"comparing ", ids[0], b" to ", ids[1], b".\n"].concat())?;
+        return differences(a, b, o, out);
+    }
+    if o.has(b'u') && o.dump != 0 {
+        let text = b"-Q prints a whole entry, and -u only what differs";
+        return Err(message(&[text], true, false));
+    }
+    let relative = o.has(b'u').then(|| by_others(&entries, &names[1..], o));
+    if verbose && relative.is_some() {
+        bu_sys::eprintln!("infocmp: dumping use entry");
+    } else if verbose {
+        bu_sys::eprintln!("infocmp: about to dump {}", names[0].display());
+    }
+    let e = relative.as_ref().unwrap_or(e);
+    let mut text = Vec::new();
+    if o.dump != 0 {
+        print_compiled(e, o, &mut text)?;
+    } else if o.has(b'C') {
+        if let Some(n) = termcap::render(e, o, &mut text, true)? {
+            let id = e.id().escape_ascii();
+            bu_sys::eprintln!("infocmp: {id} entry is {n} bytes long");
+        }
+    } else {
+        render(e, o, &mut text)?;
+    }
+    if verbose {
+        // The comments before the description do not count.
+        let lines = text.split_inclusive(|&c| c == b'\n');
+        let length: usize = lines
+            .skip_while(|l| l.starts_with(b"# "))
+            .map(<[u8]>::len)
+            .sum();
+        bu_sys::eprintln!("infocmp: length {}", length - 1);
+    }
+    if !o.has(b'q') && relative.is_none() {
+        out.write_all(b"#\tReconstructed via infocmp from file: ")?;
+        path(out, from)?;
+        writeln!(out)?;
+    }
+    out.write_all(&text)
+}
+
+fn load(name: &OsStr, dir: Option<&Path>) -> io::Result<(Entry, PathBuf)> {
+    let unknown = |e: &io::Error| e.kind() == io::ErrorKind::NotFound;
+    lookup(name.as_bytes(), dir)
+        .or_else(|e| {
+            if dir.is_none() && unknown(&e) {
+                Entry::load(name).map(|x| (x, PathBuf::from("built-in")))
+            } else {
+                Err(e)
+            }
+        })
+        .map_err(|e| {
+            if !unknown(&e) {
+                return e;
+            }
+            let start = b"error: no match in terminfo database for terminal type \"";
+            message(&[start, name.as_bytes(), b"\""], true, false)
+        })
+}
+
+/// The entry's capabilities that no table names, by kind and name.
+fn own(e: &Entry) -> impl Iterator<Item = (usize, &[u8])> {
+    let caps = e.caps.iter().map(|(k, v)| (v.kind(), k.as_slice()));
+    let named = e
+        .named
+        .keys()
+        .chain(&e.cancel)
+        .map(|k| (e.kind_of(k), k.as_slice()));
+    let mut all: Vec<_> = caps
+        .chain(named)
+        .filter(|(_, k)| find(k).is_none())
+        .collect();
+    all.sort();
+    all.dedup();
+    all.into_iter()
+}
+fn canceled(e: &Entry, name: &[u8]) -> bool {
+    e.cancel.iter().any(|c| c == name)
+}
+
+/// The capabilities that differ (-d), that both have with one value (-c), or
+/// that neither has (-n).
+fn differences(a: &Entry, b: &Entry, o: &Options, out: &mut dyn Write) -> io::Result<()> {
+    let brief = o.has(b'q');
+    let long = o.has(b'L') || o.has(b'C');
+    let order = if o.has(b'C') {
+        o.sort.unwrap_or(b'c')
+    } else {
+        o.order()
+    };
+    let quoted = |t: &[u8]| {
+        let t = if o.has(b'g') || o.has(b'G') {
+            source::constants(t, o.has(b'g'))
+        } else {
+            t.to_vec()
+        };
+        if !long {
+            return escape(&t, Style::Terminfo);
+        }
+        // With the long names a backslash stands for itself.
+        let parts = t.split(|&c| c == b'\\').map(|t| escape(t, Style::Long));
+        parts.collect::<Vec<_>>().join(&b'\\')
+    };
+    for (kind, title) in KINDS.iter().enumerate() {
+        if !brief {
+            writeln!(out, "    comparing {title}.")?;
+        }
+        // Three of termcap's own names show without -x where the names or
+        // their order are not terminfo's, and the others do not.
+        let shown = |k: &&Name| {
+            k.kind == kind
+                && match k.short {
+                    b"OTbs" | b"OTug" | b"OTi2" => o.extended() || long || order == b'l',
+                    b"meml" | b"memu" => o.extended(),
+                    n => o.extended() || !n.starts_with(b"OT") && n != b"box1",
+                }
+        };
+        let mut keys: Vec<(_, &[u8], &[u8])> = Vec::new();
+        for k in catalog().iter().filter(shown) {
+            let name = match () {
+                () if o.has(b'C') => k.termcap(),
+                () if o.has(b'L') => k.long,
+                () => k.short,
+            };
+            keys.push((place(order, k.short, Some(k)), k.short, name));
+        }
+        if o.extended() {
+            for (_, k) in own(a).chain(own(b)).filter(|(n, _)| *n == kind) {
+                keys.push((place(order, k, None), k, k));
+            }
+        }
+        keys.sort();
+        keys.dedup();
+        for (_, key, name) in keys {
+            let (x, y) = (a.caps.get(key), b.caps.get(key));
+            let same = match (x, y) {
+                (Some(Value::Text(x)), Some(Value::Text(y))) if o.has(b'p') => {
+                    unpadded(x) == unpadded(y)
+                }
+                _ => x == y,
+            };
+            let value = |e: &Entry, v: Option<&Value>| match v {
+                Some(Value::Flag) => b"T".to_vec(),
+                Some(Value::Number(n)) => n.to_string().into_bytes(),
+                Some(Value::Text(t)) => [b"'", quoted(t).as_slice(), b"'"].concat(),
+                None if kind == 0 => b"F".to_vec(),
+                None if brief && canceled(e, key) => b"@".to_vec(),
+                None if brief => b"-".to_vec(),
+                None => b"NULL".to_vec(),
+            };
+            let line = if o.has(b'c') {
+                if !same || x.is_none() && kind > 0 {
+                    continue;
+                }
+                [name, b"= ", &value(a, x)].concat()
+            } else if o.has(b'n') {
+                if x.is_some() || y.is_some() || kind == 0 {
+                    continue;
+                }
+                [b"!", name].concat()
+            } else if same {
+                continue;
+            } else {
+                let between: &[u8] = if kind == 0 && !brief { b":" } else { b", " };
+                [name, b": ", &value(a, x), between, &value(b, y)].concat()
+            };
+            out.write_all(&[b"\t", line.as_slice(), b".\n"].concat())?;
+        }
+        if kind == 2 && o.has(b'n') {
+            // Neither builds on another description.
+            out.write_all(b"\t!use.\n")?;
+        }
+    }
+    Ok(())
+}
+
+/// The first entry as what it adds to the others, or takes from them (-u).
+fn by_others(entries: &[(Entry, PathBuf)], names: &[OsString], o: &Options) -> Entry {
+    let (first, others) = (&entries[0].0, &entries[1..]);
+    let mut e = Entry {
+        names: first.names.clone(),
+        uses: names.iter().map(|n| n.as_bytes().to_vec()).collect(),
+        cancel: first.cancel.clone(),
+        named: first.named.clone(),
+        ..Entry::default()
+    };
+    let has = |k: &str| first.text(k).is_some();
+    let given = |name: &[u8]| others.iter().find_map(|(o, _)| o.caps.get(name));
+    for (name, v) in &first.caps {
+        // A termcap description says again what resets the terminal.
+        let reset = o.has(b'C') && name == b"rs2" && !has("rs1") && !has("rs3");
+        let same = match (given(name), v) {
+            _ if reset => false,
+            (Some(Value::Text(x)), Value::Text(y)) if o.has(b'p') => unpadded(x) == unpadded(y),
+            (x, y) => x == Some(y),
+        };
+        if same {
+            e.named.insert(name.clone(), v.kind());
+        } else {
+            e.caps.insert(name.clone(), v.clone());
+        }
+    }
+    for (name, v) in others.iter().flat_map(|(o, _)| &o.caps) {
+        if !first.caps.contains_key(name) && !e.cancel.contains(name) {
+            e.cancel.push(name.clone());
+            e.named.insert(name.clone(), v.kind());
+        }
+    }
+    e
+}
+
+/// The name of a terminal as part of a name in C.
+fn identifier(e: &Entry) -> String {
+    let part = |&c: &u8| {
+        if c.is_ascii_alphanumeric() {
+            c as char
+        } else {
+            '_'
+        }
+    };
+    e.id().iter().map(part).collect()
+}
+
+/// The capabilities of a kind as the compiled form numbers them: those of the
+/// table, and with -x the entry's own after them.
+fn numbered<'a>(e: &'a Entry, o: &Options, kind: usize) -> Vec<&'a [u8]> {
+    let mut table: Vec<_> = catalog().iter().filter(|k| k.kind == kind).collect();
+    table.sort_by_key(|k| k.index);
+    let mut names: Vec<_> = table.iter().map(|k| k.short).collect();
+    if o.has(b'x') {
+        names.extend(own(e).filter(|(n, _)| *n == kind).map(|(_, k)| k));
+    }
+    names
+}
+
+/// The entry as the initializer of a structure in C (-e), of the tables of -E.
+fn initializer(e: &Entry, o: &Options, out: &mut dyn Write) -> io::Result<()> {
+    let name = identifier(e);
+    let all = [0, 1, 2].map(|kind| numbered(e, o, kind).len());
+    let extra = [0, 1, 2].map(|kind| {
+        let own = own(e).filter(|(n, _)| *n == kind).count();
+        if o.has(b'x') {
+            own
+        } else {
+            0
+        }
+    });
+    writeln!(out, "\t{{\n\t\t{name}_alias_data,")?;
+    writeln!(out, "\t\t(char *)0,\t/* pointer to string table */")?;
+    for table in ["bool", "number", "string"] {
+        writeln!(out, "\t\t{name}_{table}_data,")?;
+    }
+    writeln!(out, "#if NCURSES_XNAMES")?;
+    writeln!(
+        out,
+        "\t\t(char *)0,\t/* pointer to extended string table */"
+    )?;
+    let names = if extra == [0; 3] {
+        "(char **)0".into()
+    } else {
+        format!("{name}_string_ext_data")
+    };
+    writeln!(out, "\t\t{names},\t/* ...corresponding names */")?;
+    for (what, counts) in [("total", all), ("extensions to", extra)] {
+        for (kind, n) in ["Booleans", "Numbers", "Strings"].iter().zip(counts) {
+            writeln!(out, "\t\t{n},\t\t/* count {what} {kind} */")?;
+        }
+    }
+    writeln!(out, "#endif /* NCURSES_XNAMES */\n\t}}")
+}
+
+/// The capabilities as tables in C (-E).
+fn tables(e: &Entry, o: &Options, out: &mut dyn Write) -> io::Result<()> {
+    let id = identifier(e);
+    let text = |t: &[u8]| -> String {
+        let one = |&c: &u8| match c {
+            b' '..=b'~' if !b"\"\\".contains(&c) => char::from(c).to_string(),
+            _ => format!("\\{c:03o}"),
+        };
+        t.iter().map(one).collect()
+    };
+    writeln!(
+        out,
+        "\nstatic char {id}_alias_data[] = \"{}\";\n",
+        text(&e.names)
+    )?;
+    let kinds = [0, 1, 2].map(|kind| numbered(e, o, kind));
+    let shown = |name: &[u8]| String::from_utf8_lossy(name).into_owned();
+    for name in &kinds[2] {
+        if let Some(Value::Text(t)) = e.caps.get(*name) {
+            let variable = format!("{id}_s_{}", shown(name));
+            writeln!(out, "static char {variable:20}[] = \"{}\";", text(t))?;
+        }
+    }
+    let types = [("char", "bool"), ("short", "number"), ("char *", "string")];
+    for ((kind, names), (c_type, table)) in kinds.iter().enumerate().zip(types) {
+        let start = if kind == 0 { "\n" } else { "" };
+        writeln!(out, "{start}static {c_type} {id}_{table}_data[] = {{")?;
+        for (i, name) in names.iter().enumerate() {
+            let value = match e.caps.get(*name) {
+                Some(Value::Flag) => "TRUE".into(),
+                Some(Value::Number(n)) => n.to_string(),
+                Some(Value::Text(_)) => format!("{id}_s_{}", shown(name)),
+                None if kind == 0 => "FALSE".into(),
+                None => {
+                    let what = if canceled(e, name) {
+                        "CANCELLED"
+                    } else {
+                        "ABSENT"
+                    };
+                    format!("{what}_{}", ["", "NUMERIC", "STRING"][kind])
+                }
+            };
+            writeln!(out, "\t/* {i:3}: {:8} */\t{value},", shown(name))?;
+        }
+        writeln!(out, "}};")?;
+    }
+    if o.has(b'x') && own(e).next().is_some() {
+        writeln!(out, "static char * {id}_string_ext_data[] = {{")?;
+        for (kind, what) in ["bool", "num", "str"].iter().enumerate() {
+            for (i, name) in kinds[kind].iter().enumerate() {
+                if find(name).is_none() {
+                    writeln!(out, "\t/* {i:3}: {what} */\t\"{}\",", text(name))?;
+                }
+            }
+        }
+        writeln!(out, "}};")?;
+    }
+    Ok(())
+}
