@@ -58,6 +58,7 @@
     {"id": "no-term", "argv": [], "source": "gnu"},
     {"id": "bad-width", "argv": ["-w", "abc", "xterm"], "source": "gnu", "env": {"TERM": "xterm"}},
     {"id": "missing-directory", "argv": ["-A", "absent", "xterm"], "source": "gnu", "env": {"TERM": "xterm"}},
-    {"id": "held", "argv": [], "source": "gnu", "env": {"TERM": "part", "TERMINFO": "b64:GgEbAAIAEAAGAAkAcGFydHxDYW5jZWxlZCBhbmQgb2Jzb2xldGUAAAEAUAD______________________________________v___wAA_v______AgAHABtbSBtbSgA="}}
+    {"id": "held", "argv": [], "source": "gnu", "env": {"TERM": "part", "TERMINFO": "b64:GgEbAAIAEAAGAAkAcGFydHxDYW5jZWxlZCBhbmQgb2Jzb2xldGUAAAEAUAD______________________________________v___wAA_v______AgAHABtbSBtbSgA="}},
+    {"id": "held-in-dirs", "argv": [], "source": "gnu", "env": {"TERM": "part", "TERMINFO_DIRS": "nowhere:b64:GgEbAAIAEAAGAAkAcGFydHxDYW5jZWxlZCBhbmQgb2Jzb2xldGUAAAEAUAD______________________________________v___wAA_v______AgAHABtbSBtbSgA=:elsewhere"}}
   ]
 }

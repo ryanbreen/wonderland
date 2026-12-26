@@ -123,6 +123,7 @@
       ],
       "source": "gnu",
       "fixture": "full"
-    }
+    },
+    {"id": "wrapped-termcap", "argv": ["-W", "-w40", "long"], "source": "gnu", "fixture": "long"}
   ]
 }

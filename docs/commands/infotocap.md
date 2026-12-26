@@ -4,7 +4,7 @@
 
 Translate terminfo into termcap.
 
-Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [12 test cases](../../userland/infotocap/suite).
+Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [13 test cases](../../userland/infotocap/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -97,7 +97,7 @@ Mistakes in the source are reported on standard error with their line, column, a
   Print terminfo with the long names of the capabilities.
 
 - **`-N`**\
-  Leave out what a termcap entry takes for granted, such as a bell and a carriage return.
+  Leave out what a termcap entry takes for granted, such as a bell and a carriage return. Terminfo output then keeps what only termcap had, such as OTbs, and has its strings as `-L` writes them.
 
 - **`-q`**\
   Leave out the comments of the source.
@@ -106,7 +106,7 @@ Mistakes in the source are reported on standard error with their line, column, a
   Taken, but these only change what [tic(1)](tic.md) does when it installs entries.
 
 - **`-Q[n]`**\
-  With terminfo output, print each entry in its compiled form instead: in hexadecimal for 1, in base64 for 2, and in both for 3. TERMINFO may hold either. An entry with use= is printed whole. Termcap output stays as it is.
+  With terminfo output, print each entry in its compiled form instead: in hexadecimal for 1, in base64 for 2, and in both for 3. TERMINFO may hold either, and so may a place in `TERMINFO_DIRS`. An entry with use= is printed whole. Termcap output stays as it is.
 
 - **`-R system`**\
   Only the capabilities that an older system had: SVr1, Ultrix, HP, AIX, or BSD. Any other name leaves out nothing.
@@ -127,7 +127,7 @@ Mistakes in the source are reported on standard error with their line, column, a
   Tell on standard error how the output is sorted, its width, and its form.
 
 - **`-W`**\
-  With `-w` and terminfo output, break a string that is longer than a line.
+  With `-w`, break a string that is longer than a line.
 
 - **`-w[n]`**\
   The width of the output, 60 columns by default.
@@ -142,17 +142,19 @@ Mistakes in the source are reported on standard error with their line, column, a
 
 A description that the reference misreads is read by its own rules here. A canceled flag, such as am@, stays canceled, while the reference prints it as set. The capability after an empty field, such as km in "am,, km", is kept. A digit that a termcap string has as an escape, as in `k1=\06123`, belongs to the string, while the reference takes it for a delay.
 
-On the first line of a terminfo description, a flag that no table names stays in the description, as in "demo|Demo terminal,AX, cols#80,", and as with the reference. On a line of its own, AX is a capability.
+On the first line of a terminfo description, a flag that no table names, or a name that starts with a capital, belongs to the description, as in "demo|Demo terminal,AX, cols#80,". On a line of its own, AX is a capability. So `-0` can print an entry that loses AX when it is compiled again. All of this is as with the reference; `-1` prints a form that loses nothing.
 
-With `-L`, a backslash is printed twice, as in the source; the reference prints one, which reads back as something else.
+With `-L` or `-N`, a backslash is printed twice, as in the source; the reference prints one, which reads back as something else.
 
-A map of line characters is not made from the capabilities that XENIX and AIX had for them (box1, G1, and others).
+What only XENIX and AIX had is not translated: no map of line characters is made from box1, G1, and others, and PS is not taken for pf.
 
-With `-R HP` the strings meml and memu are printed under their names with their escapes, which the reference drops.
+With `-R HP`, the strings meml and memu keep their escapes, which the reference drops, and stand in another place.
 
-The checks that compare each string in the two forms, which the reference makes with `-cv`, are not made.
+With `-a`, a capability behind two dots stays commented out; the reference takes it as if it had none. A termcap string that no table names has its parameters translated, as others have; the reference leaves them.
 
-The `-D` list names every directory that would be looked in, also those that do not exist.
+The closer checks that the reference makes with `-cv` are not made: the two forms of a string, the number of its parameters, a missing sgr, a terminal without cursor addressing, keys that send the same, and rmacs and smacs without enacs. Without `-v`, these are not reported: two entries with the same first name, hardware tabs of another width than 8, and an operator that termcap does not have. A length that `-c` tells can differ by a few bytes, and so can the entries that it warns of.
+
+The `-D` list names every directory that would be looked in, also those that do not exist. The reference's list differs.
 
 With `-Q` and several entries, each is printed once; the reference prints the earlier ones again before each of them, and puts the names of use= after the compiled text.
 

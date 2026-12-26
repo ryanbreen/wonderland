@@ -4,8 +4,8 @@ use super::*;
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Style {
     Terminfo,
-    /// Terminfo with the long names (-L), which writes the punctuation in
-    /// octal and the control characters with a caret.
+    /// Terminfo with the long names (-L) or without defaults (-N): punctuation in
+    /// octal, and control characters with a caret.
     Long,
     Termcap,
     /// Termcap without the escapes that BSD's library did not read.
@@ -185,7 +185,21 @@ pub(super) fn render(e: &Entry, o: &tools::Options, out: &mut dyn Write) -> io::
     if no_lines {
         writeln!(out, "# (rmacs/smacs removed for consistency)")?;
     }
-    let left_out = |name: &[u8]| no_lines && matches!(name, b"smacs" | b"rmacs");
+    // Names that no table has, and those that only termcap had, are shown on
+    // request. infocmp has them from the database.
+    let shown = |name: &[u8], spec: Option<&Name>| {
+        listed(spec)
+            && (o.extended()
+                || spec.is_some() && (!name.starts_with(b"OT") || o.has(b'L') || o.has(b'N')))
+            && !(no_lines && matches!(name, b"smacs" | b"rmacs"))
+    };
+    // With -N the names stay short, in the order of the long ones, and the
+    // strings are written as with the long names.
+    let named = |name: &[u8], spec: Option<&Name>, long: bool| {
+        spec.map_or(name.to_vec(), |k| {
+            if long { k.long } else { k.short }.to_vec()
+        })
+    };
     let mut text = e.names.clone();
     text.push(b',');
     let mut kinds: [Vec<Vec<u8>>; 4] = Default::default();
@@ -193,20 +207,11 @@ pub(super) fn render(e: &Entry, o: &tools::Options, out: &mut dyn Write) -> io::
         let mut fields = vec![];
         for (name, v) in e.caps.iter().filter(|(_, v)| v.kind() == kind) {
             let spec = find(name);
-            let commented = name[0] == b'.';
-            if (spec.is_none() && !commented || name.starts_with(b"OT") && !o.has(b'L'))
-                && !o.has(b'x')
-                || commented && o.has(b't')
-                || !listed(spec)
-                || left_out(name)
-            {
+            if !shown(name, spec) || name[0] == b'.' && o.has(b't') {
                 continue;
             }
-            let k = spec.map_or(
-                name.as_slice(),
-                |k| if o.has(b'L') { k.long } else { k.short },
-            );
-            let mut item = k.to_vec();
+            let mut item = named(name, spec, o.has(b'L') && !o.has(b'N'));
+            let start = item.len() + 1;
             match v {
                 Value::Number(n)
                     if *n >= 256
@@ -225,7 +230,7 @@ pub(super) fn render(e: &Entry, o: &tools::Options, out: &mut dyn Write) -> io::
                         t = constants(&t, o.has(b'g'));
                     }
                     item.push(b'=');
-                    let style = if o.has(b'L') {
+                    let style = if o.has(b'L') || o.has(b'N') {
                         Style::Long
                     } else {
                         Style::Terminfo
@@ -233,31 +238,30 @@ pub(super) fn render(e: &Entry, o: &tools::Options, out: &mut dyn Write) -> io::
                     let text = escape(&t, style);
                     item.extend(if o.has(b'f') { indented(&text) } else { text });
                     if o.has(b'W') && !item.contains(&b'\n') {
-                        item = wrapped(&item, k.len() + 1, o.width);
+                        item = wrapped(&item, start, o.width, false);
                     }
                 }
                 Value::Flag => (),
             }
-            fields.push((spec.map_or(usize::MAX, |k| k.index), k, item));
+            let index = spec.map_or(usize::MAX, |k| k.index);
+            fields.push((index, named(name, spec, o.has(b'L')), item));
         }
         for key in &e.cancel {
             let spec = find(key);
-            if !listed(spec) || left_out(key) || key.starts_with(b"OT") {
+            if !shown(key, spec) || key[0] == b'.' && o.has(b't') {
                 continue;
             }
             if spec.map_or(2, |k| k.kind) == kind {
                 let index = spec.map_or(usize::MAX, |k| k.index);
-                let k = spec.map_or(
-                    key.as_slice(),
-                    |k| if o.has(b'L') { k.long } else { k.short },
-                );
-                fields.push((index, k, [k, b"@"].concat()))
+                let mut item = named(key, spec, o.has(b'L') && !o.has(b'N'));
+                item.push(b'@');
+                fields.push((index, named(key, spec, o.has(b'L')), item))
             }
         }
         if o.sort == b'd' {
             fields.sort()
         } else {
-            fields.sort_by_key(|(index, name, _)| (*index == usize::MAX, *name))
+            fields.sort_by(|a, b| (a.0 == usize::MAX, &a.1).cmp(&(b.0 == usize::MAX, &b.1)))
         }
         items.extend(fields.into_iter().map(|(.., item)| item));
     }
@@ -302,8 +306,9 @@ fn no_spaces(t: &[u8]) -> Vec<u8> {
 }
 /// Break a long string on lines of the width (-W), each one below the first
 /// character of its text. An escape stays with the letters after it, and an
-/// operator with what belongs to it.
-fn wrapped(item: &[u8], start: usize, width: usize) -> Vec<u8> {
+/// operator with what belongs to it. Termcap ends each line but the last with
+/// a backslash.
+pub(super) fn wrapped(item: &[u8], start: usize, width: usize, tc: bool) -> Vec<u8> {
     let width = width.max(32);
     let (mut out, text) = (item[..start].to_vec(), no_spaces(&item[start..]));
     let indent = start.min(8);
@@ -334,7 +339,8 @@ fn wrapped(item: &[u8], start: usize, width: usize) -> Vec<u8> {
             _ => (1, 1),
         };
         if room > left && (lines == 1 || left < width - indent) {
-            out.extend(b"\n\t");
+            // The colon before a termcap name takes a column too.
+            out.extend(if tc { b"\\\n\t ".as_slice() } else { b"\n\t" });
             out.extend(std::iter::repeat_n(b' ', indent));
             left = width - indent;
             lines += 1;

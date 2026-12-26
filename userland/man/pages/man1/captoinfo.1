@@ -7,7 +7,11 @@ captoinfo \- translate termcap into terminfo
 .RI [ file ]
 .SH DESCRIPTION
 Read termcap descriptions and print them as terminfo, with the comments between them.
-A dash is standard input. Without a file, the one named in TERMCAP is read, or /etc/termcap. Terminfo source is read too.
+A dash is standard input. Terminfo source is read too.
+.PP
+Without a file, TERMCAP holds a description or names a file, and only the terminal that TERM names is printed, whatever
+.B \-e
+says. If TERMCAP or TERM is not set, all of /etc/termcap is printed.
 .PP
 A termcap entry takes some capabilities for granted, such as a bell and a carriage return. They are added, and so is the map of a VT100's line characters when the entry has strings that start and stop them.
 .PP
@@ -56,7 +60,9 @@ Print termcap in the form that BSD reads: \e072 for a colon, and no string that 
 Print terminfo with the long names of the capabilities.
 .TP
 .B \-N
-Leave out what a termcap entry takes for granted, such as a bell and a carriage return.
+Leave out what a termcap entry takes for granted, such as a bell and a carriage return. Terminfo output then keeps what only termcap had, such as OTbs, and has its strings as
+.B \-L
+writes them.
 .TP
 .B \-q
 Leave out the comments of the source.
@@ -67,7 +73,7 @@ Taken, but these only change what
 does when it installs entries.
 .TP
 .BI \-Q [ n ]
-With terminfo output, print each entry in its compiled form instead: in hexadecimal for 1, in base64 for 2, and in both for 3. TERMINFO may hold either. An entry with use= is printed whole. Termcap output stays as it is.
+With terminfo output, print each entry in its compiled form instead: in hexadecimal for 1, in base64 for 2, and in both for 3. TERMINFO may hold either, and so may a place in TERMINFO_DIRS. An entry with use= is printed whole. Termcap output stays as it is.
 .TP
 .BI \-R " system"
 Only the capabilities that an older system had: SVr1, Ultrix, HP, AIX, or BSD. Any other name leaves out nothing.
@@ -89,8 +95,8 @@ Tell on standard error how the output is sorted, its width, and its form.
 .TP
 .B \-W
 With
-.B \-w
-and terminfo output, break a string that is longer than a line.
+.BR \-w ,
+break a string that is longer than a line.
 .TP
 .BI \-w [ n ]
 The width of the output, 60 columns by default.
@@ -110,19 +116,48 @@ One capability on each line, for one terminal.
 .EX
 captoinfo -1 -e vt100 terminals.tc
 .EE
+.PP
+Translate the description that TERMCAP holds for this terminal.
+.EX
+captoinfo
+.EE
 .SH LIMITS
 A description that the reference misreads is read by its own rules here. A canceled flag, such as am@, stays canceled, while the reference prints it as set. The capability after an empty field, such as km in "am,, km", is kept.
 A digit that a termcap string has as an escape, as in k1=\e06123, belongs to the string, while the reference takes it for a delay.
 .PP
-On the first line of a terminfo description, a flag that no table names stays in the description, as in "demo|Demo terminal,AX, cols#80,", and as with the reference. On a line of its own, AX is a capability.
+On the first line of a terminfo description, a flag that no table names, or a name that starts with a capital, belongs to the description, as in "demo|Demo terminal,AX, cols#80,". On a line of its own, AX is a capability. So
+.B \-0
+can print an entry that loses AX when it is compiled again. All of this is as with the reference;
+.B \-1
+prints a form that loses nothing.
 .PP
 With
-.BR \-L ,
+.BR \-L " or " \-N ,
 a backslash is printed twice, as in the source; the reference prints one, which reads back as something else.
 .PP
-A map of line characters is not made from the capabilities that XENIX and AIX had for them (box1, G1, and others).
+What only XENIX and AIX had is not translated: no map of line characters is made from box1, G1, and others, and PS is not taken for pf.
 .PP
-A description in TERMCAP itself is not read, only a file named there.
+With
+.BR "\-R HP" ,
+the strings meml and memu keep their escapes, which the reference drops, and stand in another place.
+.PP
+With
+.BR \-a ,
+a capability behind two dots stays commented out; the reference takes it as if it had none. A termcap string that no table names has its parameters translated, as others have; the reference leaves them.
+.PP
+The closer checks that the reference makes with
+.B \-cv
+are not made: the two forms of a string, the number of its parameters, a missing sgr, a terminal without cursor addressing, keys that send the same, and rmacs and smacs without enacs. Without
+.BR \-v ,
+these are not reported: two entries with the same first name, hardware tabs of another width than 8, and an operator that termcap does not have. A length that
+.B \-c
+tells can differ by a few bytes, and so can the entries that it warns of.
+.PP
+The
+.B \-D
+list names every directory that would be looked in, also those that do not exist. The reference's list differs.
+.PP
+When the file that TERMCAP names is missing, that is an error. The reference reads its name as a description.
 .PP
 With
 .B \-Q

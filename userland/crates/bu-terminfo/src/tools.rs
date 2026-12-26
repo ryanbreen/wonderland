@@ -88,6 +88,10 @@ impl Options {
     pub fn has(&self, f: u8) -> bool {
         self.flags.contains(&f)
     }
+    /// Take names that no table has (-x). -a does so too.
+    pub fn extended(&self) -> bool {
+        self.has(b'x') || self.has(b'a')
+    }
     fn read(name: &str, mut args: impl Iterator<Item = OsString>) -> io::Result<Self> {
         let mut o = Self {
             flags: match name {
@@ -509,18 +513,31 @@ fn compile(name: &str, o: &Options, out: &mut dyn Write) -> io::Result<()> {
     let show = o.flags.iter().any(|f| b"ICL".contains(f));
     let termcap = o.has(b'C');
     let check = o.has(b'c');
-    let cap = env::var_os("TERMCAP").unwrap_or_else(|| "/etc/termcap".into());
-    let from = match o.files.first() {
-        Some(f) => f,
-        None if name == "captoinfo" => &cap,
-        None => {
-            return Err(io::Error::other(format!(
-                "File name needed.  Usage:\n\t{}",
-                compiler_usage(name)
-            )))
+    let mut select = o.select.clone();
+    let mut from = o.files.first().cloned();
+    let mut held = None;
+    if from.is_none() && name == "captoinfo" {
+        from = Some("/etc/termcap".into());
+        // TERMCAP names a file or holds a description, and is for one terminal.
+        if let (Some(value), Some(term)) = (env::var_os("TERMCAP"), env::var_os("TERM")) {
+            select = Some(vec![term.into_vec()]);
+            if value.as_bytes().starts_with(b"/") || Path::new(&value).exists() {
+                from = Some(value);
+            } else {
+                from = Some("$TERMCAP".into());
+                held = Some(value.into_vec());
+            }
         }
+    }
+    let Some(from) = &from else {
+        return Err(io::Error::other(format!(
+            "File name needed.  Usage:\n\t{}",
+            compiler_usage(name)
+        )));
     };
-    let data = if from != "-" && Path::new(from).is_dir() {
+    let data = if let Some(text) = held {
+        Ok(text)
+    } else if from != "-" && Path::new(from).is_dir() {
         Err(message(
             &[b"cannot open '", from.as_bytes(), b"'; it is not a file"],
             true,
@@ -529,7 +546,7 @@ fn compile(name: &str, o: &Options, out: &mut dyn Write) -> io::Result<()> {
     } else {
         load_named(from)
     }?;
-    if let Some(names) = o.select.as_ref().filter(|_| o.has(b's')) {
+    if let Some(names) = select.as_ref().filter(|_| o.has(b's')) {
         let mut text = b"Entries that will be compiled:\n".to_vec();
         for (i, name) in names.iter().enumerate() {
             text.extend([format!("{}:", i + 1).as_bytes(), name, b"\n"].concat());
@@ -616,7 +633,7 @@ fn compile(name: &str, o: &Options, out: &mut dyn Write) -> io::Result<()> {
     for (i, e) in all.iter().enumerate() {
         // The description counts as a name here.
         let mut names = e.names.split(|&c| c == b'|');
-        if let Some(wanted) = &o.select {
+        if let Some(wanted) = &select {
             if !names.any(|n| wanted.iter().any(|w| w == n)) {
                 continue;
             }
@@ -662,7 +679,7 @@ fn compile(name: &str, o: &Options, out: &mut dyn Write) -> io::Result<()> {
                 render(item, o, out)?
             }
         } else {
-            install(root.as_deref().ok_or_else(bad)?, &without_obsolete(item, o))?
+            install(root.as_deref().ok_or_else(bad)?, &to_compile(item, o))?
         }
         count += 1
     }
@@ -680,23 +697,21 @@ fn compile(name: &str, o: &Options, out: &mut dyn Write) -> io::Result<()> {
     Ok(())
 }
 /// What a compiled entry holds: the capabilities that terminfo no longer has
-/// stay out of it without -x.
-fn without_obsolete(e: &Entry, o: &Options) -> Entry {
+/// stay out of it without -x or -a, and those commented out with -t.
+fn to_compile(e: &Entry, o: &Options) -> Entry {
     let mut e = e.clone();
-    if !o.has(b'x') {
-        let kept =
-            |name: &[u8]| !name.starts_with(b"OT") && !matches!(name, b"meml" | b"memu" | b"box1");
-        e.caps.retain(|name, _| kept(name));
-        e.cancel.retain(|name| kept(name));
-    }
+    let kept = |name: &[u8]| {
+        !(name[0] == b'.' && o.has(b't'))
+            && (o.extended()
+                || !name.starts_with(b"OT") && !matches!(name, b"meml" | b"memu" | b"box1"))
+    };
+    e.caps.retain(|name, _| kept(name));
+    e.cancel.retain(|name| kept(name));
     e
 }
 /// Print a compiled entry as text, which TERMINFO may hold (-Q).
 fn print_compiled(e: &Entry, o: &Options, out: &mut dyn Write) -> io::Result<()> {
-    let mut e = without_obsolete(e, o);
-    e.caps
-        .retain(|name, _| name[0] != b'.' && (o.has(b'x') || find(name).is_some()));
-    let data = e.encode()?;
+    let data = to_compile(e, o).encode()?;
     // A line ends before the first piece that does not fit. The end of the
     // hexadecimal form is a piece too, and base64 comes in pieces of one, one,
     // and two characters (tic -I -Q3 -w0 to -w60).

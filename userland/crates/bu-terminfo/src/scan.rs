@@ -32,8 +32,6 @@ struct Scanner<'a> {
     dotted: bool,
     /// Keep a capability that no table names (-x).
     unknown: bool,
-    /// Keep termcap's own capabilities without -x.
-    obsolete: bool,
 }
 
 /// The longest string that raises no doubt about a missing separator.
@@ -268,7 +266,7 @@ impl Scanner<'_> {
             .iter()
             .filter(|k| {
                 if tc {
-                    k.cap == key
+                    k.termcap() == key
                 } else {
                     k.short == key || k.long == key
                 }
@@ -327,8 +325,9 @@ impl Scanner<'_> {
                 return Ok(());
             }
         };
-        // A termcap name can stand for capabilities of two kinds.
-        let fits = spec.iter().find(|k| k.kind == value.kind());
+        // A termcap name can stand for capabilities of two kinds, and ML for
+        // two strings: the later one sets both margins, as termcap's did.
+        let fits = spec.iter().rfind(|k| k.kind == value.kind());
         if let Some(k) = fits.or(spec.first()) {
             // A string without a value is empty.
             let value = match value {
@@ -570,6 +569,20 @@ fn starts_capability(rest: &[u8]) -> bool {
 /// The characters of a VT100's line drawing, each one its own name.
 const VT100_LINES: &[u8] = b"`afgijklmnopqrstuvwxyz{|}~";
 
+/// Hardware tabs (pt) stop at each 8 columns. This holds beside a tc= too.
+fn hardware_tabs(e: &mut Entry) {
+    if e.caps.contains_key(b"OTpt".as_slice()) {
+        for (name, value) in [
+            ("it", Value::Number(8)),
+            ("ht", Value::Text(b"\t".to_vec())),
+        ] {
+            if !e.cancel.iter().any(|c| c == name.as_bytes()) {
+                e.caps.entry(name.into()).or_insert(value);
+            }
+        }
+    }
+}
+
 /// The capabilities that a termcap description takes for granted, but for
 /// those that it cancels.
 fn defaults(e: &mut Entry) {
@@ -645,8 +658,7 @@ pub(super) fn read(
         terminal: vec![],
         silent,
         dotted: opts.has(b'a'),
-        unknown: opts.has(b'x') || opts.has(b'a'),
-        obsolete: opts.has(b'C') || opts.has(b'L'),
+        unknown: opts.extended(),
         starts,
     };
     let mut source = Source {
@@ -731,14 +743,14 @@ pub(super) fn read(
             if e.uses.is_empty() {
                 defaults(&mut e);
             }
+            hardware_tabs(&mut e);
             line_characters(&mut e);
-        }
-        if !s.obsolete && !s.unknown {
-            e.caps.retain(|name, _| !name.starts_with(b"OT"));
         }
         s.terminal.clear();
         source.entries.push(e);
     }
     source.after = [before, inside, data[comments..].to_vec()].concat();
+    let empty = source.after.iter().take_while(|&&c| c == b'\n').count();
+    source.after.drain(..empty);
     Ok(source)
 }

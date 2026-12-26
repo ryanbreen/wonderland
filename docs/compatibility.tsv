@@ -44,7 +44,7 @@ bzless	bzip2	1.0.8	bzip2 1.0.8-6	8	https://sourceware.org/bzip2/	1.0.8	0	none	1.
 bzmore	bzip2	1.0.8	bzip2 1.0.8-6	8	https://sourceware.org/bzip2/	1.0.8	0	none	1.0.8	bzip2 1.0.8-6	same
 c++filt	GNU Binutils	2.44	binutils 2.44-3	6	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 cal	util-linux	2.41.6	util-linux 2.41.6-1.fc43	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
-captoinfo	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	4	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
+captoinfo	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	6	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 cat	GNU Coreutils	9.7	coreutils 9.7-3	13	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 catman	man-db	2.13.1	man-db 2.13.1-1	8	https://download.savannah.nongnu.org/releases/man-db/	2.13.1	0	none	2.13.1	man-db 2.13.1-1	same
 cfdisk	util-linux	2.41.5	fdisk 2.41.5-0+deb13u1	3	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	fdisk 2.41.5-0+deb13u1	same
@@ -214,8 +214,8 @@ ifquery	ifupdown	0.8.44	ifupdown 0.8.44+deb13u1	22	https://tracker.debian.org/pk
 ifup	ifupdown	0.8.44	ifupdown 0.8.44+deb13u1	33	https://tracker.debian.org/pkg/ifupdown	unknown	0	none	0.8.44	ifupdown 0.8.44+deb13u1	same
 inetd	GNU Inetutils	2.6	inetutils-inetd 2:2.6-3+deb13u3	2	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-inetd 2:2.6-3+deb13u3	same
 info	GNU Texinfo	7.1.1	info 7.1.1-1+b1	57	https://ftp.gnu.org/gnu/texinfo/	unknown	0	freebsd 8 (unknown); macos 8 (unknown)	7.1.1	info 7.1.1-1+b1	same
-infocmp	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	10	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
-infotocap	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	12	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
+infocmp	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	11	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
+infotocap	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	13	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 install	GNU Coreutils	9.7	coreutils 9.7-3	32	https://ftp.gnu.org/gnu/coreutils/	unknown	0	freebsd 2 (unknown); linux 2 (unknown); macos 2 (unknown)	9.7	coreutils 9.7-3	same
 ionice	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	11	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 iostat	sysstat	12.7.5	sysstat 12.7.5-2+b2	3	https://github.com/sysstat/sysstat/tags	unknown	1	none	12.7.5	sysstat 12.7.5-2+b2	same
@@ -496,7 +496,7 @@ telnetd	GNU Inetutils	2.6	inetutils-telnetd 2:2.6-3+deb13u3	2	https://ftp.gnu.or
 test	GNU Coreutils	9.7	coreutils 9.7-3	41	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 tftp	tftp-hpa	5.2+20240610	tftp-hpa 5.2+20240610-3	5	https://www.kernel.org/pub/software/network/tftp/	unknown	0	none	5.2+20240610	tftp-hpa 5.2+20240610-3	same
 tftpd	tftp-hpa	5.2+20240610	tftpd-hpa 5.2+20240610-3	6	https://www.kernel.org/pub/software/network/tftp/	unknown	0	none	5.2+20240610	tftpd-hpa 5.2+20240610-3	same
-tic	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	12	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
+tic	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	13	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
 time	GNU Time	1.9	time 1.9-0.2+b1	4	https://ftp.gnu.org/gnu/time/	unknown	0	none	1.9	time 1.9-0.2+b1	same
 timeout	GNU Coreutils	9.7	coreutils 9.7-3	5	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 tload	procps	4.0.4	procps 2:4.0.4-9	3	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same

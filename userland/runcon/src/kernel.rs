@@ -3,7 +3,7 @@ use std::{
     ffi::OsStr,
     fs::{self, File},
     io::{self, Read, Write},
-    os::unix::{fs::MetadataExt, process::CommandExt},
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -98,19 +98,41 @@ impl Kernel for System {
     }
 
     fn run(&mut self, command: &OsStr, args: &[&OsStr]) -> io::Error {
-        let mut direct = Command::new(command);
-        let error = bu_sys::preserve_sigpipe(direct.args(args)).exec();
-        if error.raw_os_error() != Some(bu_sys::errno::ENOEXEC) {
-            return error;
-        }
-        // POSIX: a file that the kernel cannot run is a script for the shell.
-        // The search passed over the files that nobody may execute.
-        let runs = |p: &PathBuf| p.metadata().is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0);
-        let found = std::env::var_os("PATH")
-            .filter(|_| !command.as_encoded_bytes().contains(&b'/'))
-            .and_then(|path| std::env::split_paths(&path).map(|d| d.join(command)).find(runs));
-        let mut shell = Command::new("/bin/sh");
-        shell.arg(found.as_deref().map_or(command, Path::as_os_str)).args(args);
-        bu_sys::preserve_sigpipe(&mut shell).exec()
+        execute(command, args, std::env::var_os("PATH").as_deref())
     }
+}
+
+/// Execute a command as execvp(3) does. Each file on the path is tried in turn,
+/// so the shell gets the very file that the kernel found to be no program, and
+/// not one that this process may not execute.
+pub(super) fn execute(command: &OsStr, args: &[&OsStr], path: Option<&OsStr>) -> io::Error {
+    let named = command.as_encoded_bytes().contains(&b'/') || command.is_empty();
+    let files: Vec<PathBuf> = if named {
+        vec![command.into()]
+    } else {
+        // An empty place on the path is the current directory.
+        let places = std::env::split_paths(path.unwrap_or(OsStr::new("/bin:/usr/bin")));
+        let place = |p: PathBuf| if p.as_os_str().is_empty() { ".".into() } else { p };
+        places.map(|p| place(p).join(command)).collect()
+    };
+    let mut reason = io::Error::from(io::ErrorKind::NotFound);
+    for file in files {
+        let mut direct = Command::new(&file);
+        let error = bu_sys::preserve_sigpipe(direct.arg0(command).args(args)).exec();
+        if error.raw_os_error() == Some(bu_sys::errno::ENOEXEC) {
+            // POSIX: a file that the kernel cannot run is a script for the shell.
+            let mut shell = Command::new("/bin/sh");
+            return bu_sys::preserve_sigpipe(shell.arg(&file).args(args)).exec();
+        }
+        // The search goes on after these, and a refusal is the reason to give.
+        match error.kind() {
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                if reason.kind() == io::ErrorKind::PermissionDenied => {}
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory | io::ErrorKind::PermissionDenied => {
+                reason = error;
+            }
+            _ => return error,
+        }
+    }
+    reason
 }

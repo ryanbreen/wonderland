@@ -56,6 +56,17 @@ struct Name {
     /// its first letter. P marks a string that takes parameters.
     subsets: &'static [u8],
 }
+impl Name {
+    /// Its name in a termcap description. Only a listing for HP's system
+    /// (-R HP) prints the memory locks under their terminfo names.
+    fn termcap(&self) -> &'static [u8] {
+        match self.short {
+            b"meml" => b"ml",
+            b"memu" => b"mu",
+            _ => self.cap,
+        }
+    }
+}
 fn catalog() -> &'static [Name] {
     static TABLE: OnceLock<Vec<Name>> = OnceLock::new();
     TABLE.get_or_init(|| {
@@ -85,6 +96,20 @@ fn find(key: &[u8]) -> Option<&'static Name> {
 fn bad() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid terminal description")
 }
+/// The places of a list, with colons between them. The colon of a compiled
+/// entry (`hex:` or `b64:`) is its own.
+fn places(list: &OsStr) -> Vec<PathBuf> {
+    let mut places: Vec<Vec<u8>> = Vec::new();
+    for part in list.as_bytes().split(|&c| c == b':') {
+        match places.last_mut() {
+            Some(last) if last == b"hex" || last == b"b64" => last.extend([b":", part].concat()),
+            _ => places.push(part.to_vec()),
+        }
+    }
+    let named = places.iter().filter(|p| !p.is_empty());
+    named.map(|p| OsStr::from_bytes(p).into()).collect()
+}
+/// Where to look for a description: directories, and entries themselves.
 fn roots() -> Vec<PathBuf> {
     env::var_os("TERMINFO")
         .map(PathBuf::from)
@@ -93,8 +118,7 @@ fn roots() -> Vec<PathBuf> {
         .chain(
             env::var_os("TERMINFO_DIRS")
                 .iter()
-                .flat_map(env::split_paths)
-                .filter(|p| !p.as_os_str().is_empty()),
+                .flat_map(|list| places(list)),
         )
         .chain(["/etc/terminfo", "/lib/terminfo", "/usr/share/terminfo"].map(PathBuf::from))
         .collect()
@@ -109,14 +133,14 @@ fn safe(n: &[u8]) -> io::Result<()> {
 fn unknown() -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, "unknown terminal type")
 }
-/// TERMINFO may hold a compiled entry itself, as `tic -I -Q` prints it.
-fn holds_entry(value: &[u8]) -> bool {
-    value.starts_with(b"hex:") || value.starts_with(b"b64:")
-}
-/// The entry in such a value: in hexadecimal, or in base64 with either of its
-/// alphabets and with its padding. White space may stand anywhere.
+/// The compiled entry that TERMINFO, or a place in TERMINFO_DIRS, may hold
+/// itself, as `tic -I -Q` prints it: in hexadecimal, or in base64 with either of
+/// its alphabets and with its padding. White space may stand anywhere.
 fn entry_in(value: &[u8]) -> Option<Entry> {
     let (form, text) = value.split_at_checked(4)?;
+    if form != b"hex:" && form != b"b64:" {
+        return None;
+    }
     let text: Vec<u8> = text
         .iter()
         .copied()
@@ -156,14 +180,12 @@ fn entry_in(value: &[u8]) -> Option<Entry> {
 /// names no terminal, so it is reported as unknown like any other.
 fn lookup(n: &[u8], root: Option<&Path>) -> io::Result<(Entry, PathBuf)> {
     safe(n).map_err(|_| unknown())?;
-    let held = env::var_os("TERMINFO").filter(|v| root.is_none() && holds_entry(v.as_bytes()));
-    if let Some(e) = held.as_ref().and_then(|v| entry_in(v.as_bytes())) {
-        if e.names.split(|&c| c == b'|').any(|name| name == n) {
-            return Ok((e, "$TERMINFO".into()));
-        }
-    }
     for base in root.map_or_else(roots, |p| vec![p.to_owned()]) {
-        if held.as_deref() == Some(base.as_os_str()) {
+        let held = entry_in(base.as_os_str().as_bytes()).filter(|_| root.is_none());
+        if let Some(e) = held {
+            if e.names.split(|&c| c == b'|').any(|name| name == n) {
+                return Ok((e, "$TERMINFO".into()));
+            }
             continue;
         }
         for dir in [

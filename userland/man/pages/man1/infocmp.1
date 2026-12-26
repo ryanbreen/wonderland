@@ -13,4 +13,20 @@ Use \-d for differences, \-c for shared values, or \-n for absent capabilities.
 .PP
 TERMINFO names a directory to look in first, or holds a compiled entry itself: hex: or b64: with the entry in hexadecimal or base64, as
 .B tic \-I \-Q
-prints it.
+prints it. Each place in TERMINFO_DIRS, with colons between them, may do the same.
+.SH LIMITS
+The options \-a, \-e, \-E, \-f, \-F, \-g, \-G, \-i, \-K, \-l, \-p, \-Q, \-r, \-R, \-t, \-T, \-u, \-U, \-v, and \-W are refused.
+.B infotocap \-I
+reads what infocmp prints, and takes many of them.
+.PP
+\-I and \-sl sort by the terminfo names here; the reference sorts by the long names, and then also prints what only termcap had, such as OTbs. \-sc sorts by the terminfo names too, not by those of termcap.
+.PP
+When two terminals are compared, \-c and \-n print both values, where the reference prints one or none, and \-d can differ too.
+.PP
+\-C does not always say in a comment what was left out for its size, as the reference does.
+.PP
+With \-L, a backslash is printed twice, as in the source; the reference prints one, which reads back as something else.
+.PP
+The \-D list names every directory that would be looked in, also those that do not exist. The reference's list differs.
+.PP
+Every description in TERMINFO_DIRS is read; the reference reads only the first.

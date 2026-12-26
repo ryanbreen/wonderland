@@ -27,6 +27,8 @@ Set the control keys and the window size, and send the strings that initialize t
 
 The terminal is the first of standard error, standard output, standard input, and `/dev/tty` that is one. An unknown terminal type is asked for.
 
+TERMINFO names a directory to look in first, or holds a compiled entry itself: hex: or b64: with the entry in hexadecimal or base64, as `tic -I -Q` prints it. Each place in `TERMINFO_DIRS`, with colons between them, may do the same.
+
 ## Options
 
 - **`-q`**, **`-`**\

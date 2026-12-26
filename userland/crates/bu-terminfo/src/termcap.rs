@@ -1,5 +1,5 @@
 //! Terminfo descriptions in termcap's words, within termcap's size.
-use super::source::{escape, lay_out, split_padding, Style};
+use super::source::{escape, lay_out, split_padding, wrapped, Style};
 use super::*;
 use std::collections::VecDeque;
 
@@ -194,8 +194,7 @@ fn layout(e: &Entry, o: &tools::Options, cuts: &Cuts, reduce: bool, out: &mut Ve
             // An own string without a termcap name has no place here.
             (None, n) if n[0] != b'.' && (v.kind() < 2 || n.len() == 2) => n,
             (None, _) | (_, b"OTNL" | b"box1") => continue,
-            (_, b"meml") if cuts.subset.is_none() => b"ml",
-            (_, b"memu") if cuts.subset.is_none() => b"mu",
+            (Some(k), b"meml" | b"memu") if cuts.subset.is_none() => k.termcap(),
             (_, b"is3") if !has("OTi2") => b"i2",
             (_, b"rs2") if reset => b"rs",
             (Some(k), _) => k.cap,
@@ -219,7 +218,14 @@ fn layout(e: &Entry, o: &tools::Options, cuts: &Cuts, reduce: bool, out: &mut Ve
                     None => t.windows(2).any(|w| w == b"%p"),
                 };
                 match translate(&indexed_color(&t), strict, parameters) {
-                    Some(text) => [cap, b"=", &text].concat(),
+                    Some(text) => {
+                        let item = [cap, b"=", &text].concat();
+                        if o.has(b'W') {
+                            wrapped(&item, cap.len() + 1, o.width, true)
+                        } else {
+                            item
+                        }
+                    }
                     None if cuts.untranslatable => continue,
                     None => [b"..", cap, b"=", &escape(&t, Style::Comment)].concat(),
                 }
@@ -251,7 +257,7 @@ fn layout(e: &Entry, o: &tools::Options, cuts: &Cuts, reduce: bool, out: &mut Ve
         if cuts.leaves_out(name, spec) {
             continue;
         }
-        let cap = spec.map_or(name.as_slice(), |k| k.cap);
+        let cap = spec.map_or(name.as_slice(), |k| k.termcap());
         if cap.len() == 2 {
             let item = [cap, b"@"].concat();
             kinds[spec.map_or(2, |k| k.kind)].push((spec.is_none(), cap, item));

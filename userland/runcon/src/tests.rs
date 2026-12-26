@@ -154,3 +154,34 @@ fn help_and_version() {
     assert_eq!(status, 0);
     assert!(out.starts_with("runcon (Wonderland) "));
 }
+
+/// The first script on the path has execute permission for others only. The
+/// kernel refuses it to its owner, and the shell must not run it either.
+#[test]
+fn the_shell_runs_the_script_that_the_kernel_found() {
+    use std::os::unix::fs::PermissionsExt;
+    const ROOT: &str = "RUNCON_TEST_ROOT";
+    if let Some(root) = std::env::var_os(ROOT) {
+        // This is the process that becomes the command.
+        let path = std::env::join_paths(["refused", "found"].map(|d| std::path::Path::new(&root).join(d))).unwrap();
+        panic!("{}", kernel::execute(OsStr::new("job"), &[OsStr::new("word")], Some(&path)));
+    }
+    let root = std::env::temp_dir().join(format!("runcon-{}", std::process::id()));
+    for (place, mode) in [("refused", 0o655), ("found", 0o755)] {
+        let file = root.join(place).join("job");
+        std::fs::create_dir_all(root.join(place)).unwrap();
+        std::fs::write(&file, format!("echo {place} $1\n")).unwrap();
+        std::fs::set_permissions(&file, PermissionsExt::from_mode(mode)).unwrap();
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "tests::the_shell_runs_the_script_that_the_kernel_found", "--nocapture"])
+        .env(ROOT, &root)
+        .output()
+        .unwrap();
+    // Root may execute a file that anyone may.
+    let first = std::process::Command::new(root.join("refused/job")).status();
+    let first = !first.is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied);
+    std::fs::remove_dir_all(&root).unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.ends_with(if first { "refused word\n" } else { "found word\n" }), "{text}");
+}
