@@ -542,5 +542,5 @@ fn leave(db: &mut Db, a: &Args, policy: &Policy, user: &[u8], group: &[u8]) -> D
         }],
         operands: vec![],
     });
-    groups::manage(db, &delete, 0, group)
+    groups::manage(Path::new("/"), db, &delete, 0, group)
 }

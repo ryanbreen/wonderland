@@ -119,7 +119,7 @@ fn join(db: &mut Db, user: &[u8], group: &[u8]) -> Result<(Level, String)> {
         options: vec![option("add", Some(user))],
         operands: vec![],
     });
-    groups::manage(db, &add, 0, group)?;
+    groups::manage(Path::new("/"), db, &add, 0, group)?;
     Ok((Level::Info, format!("Adding user `{}' to group `{}' ...", shown(user), shown(group))))
 }
 

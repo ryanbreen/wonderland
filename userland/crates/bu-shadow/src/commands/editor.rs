@@ -349,7 +349,7 @@ fn drafted(db: &mut Db, file: &str) -> Result<Vec<u8>> {
         "passwd" => db.public().into_owned(),
         _ => table(db, file).clone(),
     };
-    Ok(db.bytes(&rows, file))
+    Ok(db.bytes(&rows, &rows, file))
 }
 
 /// The lists of members of each group, one for each of its records.

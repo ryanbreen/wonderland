@@ -24,7 +24,7 @@ The rules judge the path of the command after the symbolic links in its director
 .PP
 A file without a #! line that is no program runs with /bin/sh, as in the original.
 .PP
-A caller whose account has expired, or whose password is past its grace period, cannot use sudo. One whose password is due for a change chooses a new one after the password, and the command runs then. That holds too when sudo remembers the password, when the caller stays the same user, and for root, whose account and password can be past their end like any other. A rule without a password does not ask for a new one.
+A caller whose account has expired, or whose password is past its grace period, cannot use sudo, and hears so after the password. The original lets such a caller run a command with rootpw, targetpw, or runaspw. One whose password is due for a change chooses a new one after the password, and the command runs then. That holds too when sudo remembers the password, when the caller stays the same user, and for root, whose account and password can be past their end like any other. A rule without a password does not ask for a new one.
 .SH OPTIONS
 .TP
 .B \-u, \-\-user=USER

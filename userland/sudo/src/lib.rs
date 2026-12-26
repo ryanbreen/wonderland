@@ -587,13 +587,6 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
             &doubts.join(&b", "[..]),
         ]);
     }
-    if uid != 0 {
-        // An expired account has no rights left to lend, with or without a password.
-        let own = session::inspect(root(), &call.caller.account.name);
-        if own.map_or(true, |own| own.expired || own.age == PasswordAge::Inactive) {
-            return Err(call.refuse_as("caller", Matter::Unasked, REQUIRED, &[LOCKED]));
-        }
-    }
     match request.mode {
         Mode::Validate => call.validate(&db),
         Mode::List => call.list(&db),
@@ -1570,19 +1563,26 @@ impl Call<'_> {
     fn authenticate(&self, needed: bool, same: bool) -> Result<bool, u8> {
         let exempt = |name: &Vec<u8>| self.caller.person.groups.contains(name);
         let exempt = self.defaults.exempt_group.as_ref().is_some_and(exempt);
-        // The account whose password counts has to be good for a login, whether or
-        // not anybody types that password. That holds for root too.
-        let own = session::inspect(root(), &self.asked.name);
-        let own = own.ok().filter(|own| !own.expired && own.age != PasswordAge::Inactive);
-        let Some(own) = own else {
-            return Err(self.refuse_as("caller", Matter::Unasked, REQUIRED, &[LOCKED]));
+        let good = |name: &str| {
+            let own = session::inspect(root(), name).ok();
+            own.filter(|own| !own.expired).map(|own| own.age).filter(|age| *age != PasswordAge::Inactive)
         };
-        let due = own.age == PasswordAge::ChangeRequired;
-        drop(own);
+        // The account whose password counts has to be good for a login, whether or
+        // not anybody types that password. That holds for root too. And an expired
+        // account has no rights left to lend, whoever's password counts.
+        let caller = &self.caller.account;
+        let own = good(&self.asked.name);
+        let lends = caller.uid == 0 || caller.name == self.asked.name || good(&caller.name).is_some();
+        let due = own == Some(PasswordAge::ChangeRequired);
+        let able = || match own.is_some() && lends {
+            true => Ok(()),
+            false => Err(self.refuse_as("caller", Matter::Unasked, REQUIRED, &[LOCKED])),
+        };
         if !needed || exempt {
-            return Ok(false);
+            return able().map(|()| false);
         }
-        if self.caller.account.uid == 0 || same {
+        if caller.uid == 0 || same {
+            able()?;
             if due {
                 self.ask(true)?;
             }
@@ -1591,6 +1591,7 @@ impl Call<'_> {
         let timeout = self.defaults.timestamp_timeout;
         let stamp = self.stamp.as_ref().filter(|_| !self.request.fresh);
         if stamp.is_some_and(|stamp| stamp.valid(timeout)) {
+            able()?;
             if due {
                 self.ask(true)?;
             }
@@ -1604,7 +1605,9 @@ impl Call<'_> {
                 &[REQUIRED],
             ));
         }
+        // Only who knows the password hears about the account.
         self.ask(false)?;
+        able()?;
         if let Some(stamp) = stamp.filter(|_| !self.request.no_update && timeout != 0.0) {
             if let Err(e) = stamp.update() {
                 say(&[

@@ -51,6 +51,10 @@ fn login_defs_names_the_method_and_its_rounds() {
     let mut config = edit::Defaults::default();
     config.parse(b"ENCRYPT_METHOD YESCRYPT\n");
     assert_eq!(method("chgpasswd", &[], &config), "$6$rounds=500000");
+    assert_eq!(method("gpasswd", &[], &config), "$6$rounds=500000");
+    let mut config = edit::Defaults::default();
+    config.parse(b"MD5_CRYPT_ENAB yes\n");
+    assert!(method("gpasswd", &[], &config).starts_with("$1"));
 }
 
 fn password_db() -> Db {
@@ -155,8 +159,8 @@ fn a_group_admin_cannot_delegate_or_change_another_login() {
         }],
         operands: vec![],
     });
-    assert!(groups::manage(&mut db, &add, 1002, b"staff").is_err());
-    groups::manage(&mut db, &add, 1001, b"staff").unwrap();
+    assert!(groups::manage(Path::new("/"), &mut db, &add, 1002, b"staff").is_err());
+    groups::manage(Path::new("/"), &mut db, &add, 1001, b"staff").unwrap();
     assert_eq!(db.groups[0][3], b"bob");
     let delegate = Args(bu_opt::Parsed {
         options: vec![bu_opt::OptionValue {
@@ -165,7 +169,7 @@ fn a_group_admin_cannot_delegate_or_change_another_login() {
         }],
         operands: vec![OsStr::new("bob")],
     });
-    assert!(groups::manage(&mut db, &delegate, 1001, b"staff").is_err());
+    assert!(groups::manage(Path::new("/"), &mut db, &delegate, 1001, b"staff").is_err());
     assert!(target(&db, "passwd", &delegate, 1001).is_err());
     let lock = Args(bu_opt::Parsed {
         options: vec![bu_opt::OptionValue {

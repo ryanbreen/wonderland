@@ -118,6 +118,8 @@ says where the files of a locale are.
 .PP
 With \-g and a LOGIN, the original can report a member of the group in place of LOGIN.
 .PP
+An account whose primary group has no line in group(5) is listed. The original leaves it out, or says that it cannot find it.
+.PP
 \-R (\-\-root) is an addition.
 .SH HOSTS
 On macOS the accounts are not in /etc/passwd, so lslogins refuses there with status 1,

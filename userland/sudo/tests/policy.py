@@ -204,6 +204,11 @@ def test_who_may_not():
     shadow("ua", 7, "1")
     status, out, err = plain("-n", "id", "-u")
     assert (status, out) == (1, b"") and b"account validation failure" in err, err
+    # Without the password nobody hears about that end.
+    policy("ALL ALL=(root) ALL\n")
+    for guess, says in ((b"wrong", False), (GOOD, True)):
+        status, out, err = plain("-S", "id", "-u", input=guess + b"\n")
+        assert (status, out, b"account validation failure" in err) == (1, b"", says), err
     assert plain("-n", "id", uid=4242, groups=())[::2] == (1, b"sudo: you do not exist in the passwd database\n")
 
 

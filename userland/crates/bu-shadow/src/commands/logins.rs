@@ -314,6 +314,17 @@ fn wrote(e: io::Error) -> String {
     format!("write error: {}", ioerr(e))
 }
 
+fn own_escapes(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for (i, &b) in text.iter().enumerate() {
+        out.push(b);
+        if b == b'\\' && text.get(i + 1) == Some(&b'x') {
+            out.extend(b"x5c");
+        }
+    }
+    out
+}
+
 /// Anybody can choose the comment of an account. So no cell moves the cursor, ends
 /// early, or makes a shell that reads an assignment run a command.
 fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()> {
@@ -328,6 +339,8 @@ fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()>
     };
     let shown = |cell: &Vec<u8>| match detail {
         true => cell.clone(),
+        // An escape that the text has itself is told from ours.
+        false if aligned => bu_table::escape(&own_escapes(cell), special),
         false => bu_table::escape(cell, special),
     };
     let rows: Vec<Row> = rows.iter().map(|row| row.iter().map(shown).collect()).collect();

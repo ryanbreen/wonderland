@@ -1127,7 +1127,9 @@ pub(super) fn user(
     if place.is_some_and(|v| !v.is_empty() && !parse::absolute(v)) {
         return Err(Kind::Value.with("homedir must be an absolute path"));
     }
-    if new != user || new_uid != uid || place.is_some_and(|v| v != home) {
+    // The IDs of a range that is taken away can be those of a process in a container.
+    let ranges = a.has("del-subuids") || a.has("del-subgids");
+    if new != user || new_uid != uid || ranges || place.is_some_and(|v| v != home) {
         idle()?;
     }
     if let Some(v) = place {

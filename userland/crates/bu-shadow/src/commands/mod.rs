@@ -211,7 +211,7 @@ pub(super) fn execute(tool: &str, a: &Args) -> Result<()> {
             "newusers" => homes = Some(batch::users(&root, &mut db, a)?),
             "groupmems" => batch::membership(&mut db, a, label)?,
             "chsh" | "chfn" => profile::change(&root, &mut db, tool, a, uid, label)?,
-            "gpasswd" => groups::manage(&mut db, a, uid, label)?,
+            "gpasswd" => groups::manage(&root, &mut db, a, uid, label)?,
             _ => return Err("unknown account operation".into()),
         }
         // Another program's lock stops passwd also when the entry is as asked.

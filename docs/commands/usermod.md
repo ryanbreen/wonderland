@@ -119,7 +119,7 @@ The options `-v`, `-V`, `-w`, and `-W` may repeat. IDs are taken before others a
 
 ## Limits
 
-The user must have no running process while the name, the user ID, or the home really changes. usermod names one that it finds, after it has checked the rest of the request, and its exit status is 8.
+The user must have no running process while the name, the user ID, or the home really changes, or with `-V` or `-W`. usermod names one that it finds, after it has checked the rest of the request, and its exit status is 8.
 
 The owner of files changes only in a home directory that belongs to the user. Links above it are followed, and those in it are not. If the home is a link itself, nothing in it changes, as in the original. Files elsewhere keep the old ID, and [find(1)](find.md) finds them with `-nouser`. For `-m`, every directory above the old home and the new one must belong to root, and only root may be able to write to it. A link there is followed if it belongs to root, and below the DIR of `-R` and `-P` it leads below DIR. The original also moves a home elsewhere, for example below `/dev/shm`.
 

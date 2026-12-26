@@ -15,6 +15,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [38
 >
 > With `-g` and a LOGIN, the original can report a member of the group in place of LOGIN.
 >
+> An account whose primary group has no line in group(5) is listed. The original leaves it out, or says that it cannot find it.
+>
 > `-R` (`--root`) is an addition.
 
 ## Usage
