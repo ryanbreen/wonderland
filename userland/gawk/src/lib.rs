@@ -179,10 +179,10 @@ pub fn run_with_args(
     let result = if listed { vm.assign() } else { vm.execute() };
     let ended = result.is_ok();
     vm.drop_edit();
-    if ended {
-        vm.left_open();
-    }
-    let finish = vm.streams.finish().or_else(|e| vm.unwritten(b"-", e));
+    let closed = vm.close_all(ended);
+    let finish = closed
+        .and(vm.streams.finish())
+        .or_else(|e| vm.unwritten(b"-", e));
     if let Err(f) = result.and(finish) {
         let mut message = vm.fatal(ended).into_bytes();
         match f {

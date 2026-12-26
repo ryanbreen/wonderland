@@ -1,0 +1,3 @@
+{prog}: warning: no explicit close of pipe `read x; read y; echo 2 $x' provided
+{prog}: warning: failure status (3) on pipe close of `read x; read y; echo 1 $x; exit 3': Success
+{prog}: warning: no explicit close of pipe `read x; read y; echo 1 $x; exit 3' provided

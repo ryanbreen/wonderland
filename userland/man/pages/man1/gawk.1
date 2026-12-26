@@ -273,9 +273,12 @@ puts marks between the spaces and zeros that fill a width in %d too, leaves out 
 of more than one byte, and makes groups of three in %f and %g in every locale.
 .PP
 \-L says nothing about @include, SYMTAB, an empty program, a source without a last newline,
-an assignment behind && or || in a condition, the status of a command that is still open at the
-end, or the fractions that lshift(), rshift(), and compl() lose under \-M. In a function that was
+an assignment behind && or || in a condition, the RT of a last record without a separator, or the
+fractions that lshift(), rshift(), and compl() lose under \-M. In a function that was
 given an array by another function, it can name the array by the parameter of either.
+.PP
+%s of strftime() is the timestamp that it was given. When the third argument asks for UTC, the
+original gives one that is off by the distance of the local time from UTC.
 .PP
 lshift() and rshift() by 64 or more give 0. The original shifts by what a division by 64 leaves.
 .PP

@@ -44,6 +44,15 @@ fn numberless(v: &Value) -> bool {
     matches!(v, Pattern(_)) || !v.is_unset() && v.numeric().is_none()
 }
 
+/// How it is told that PATH was closed with a STATUS other than 0.
+fn failed(kind: Kind, path: &[u8], status: i32) -> String {
+    let what = match kind {
+        Kind::Coprocess => "two-way pipe",
+        kind => kind.name(),
+    };
+    let path = path.diagnostic();
+    format!("failure status ({status}) on {what} close of `{path}': Success")
+}
 /// Whether FORMAT is one for a number with a fraction, like %.6g.
 fn fraction(format: &[u8]) -> bool {
     let format = String::from_utf8_lossy(format);
@@ -344,13 +353,7 @@ impl Vm {
             ))?;
         }
         if status > 0 {
-            let pipe = match kind {
-                Kind::Coprocess => "two-way pipe",
-                kind => kind.name(),
-            };
-            self.remark(&format!(
-                "failure status ({status}) on {pipe} close of `{shown}': Success"
-            ))?;
+            self.remark(&failed(kind, path, status))?;
         }
         Ok(())
     }
@@ -421,18 +424,28 @@ impl Vm {
         }
         Ok(())
     }
-    /// Say what the program left open. This is never an error.
-    pub(super) fn left_open(&self) {
-        if !self.lint {
-            return;
+    /// Close what the program left open, the last first. If it ENDED well, --lint tells of each,
+    /// and only a status other than 0 can end it as an error.
+    pub(super) fn close_all(&mut self, ended: bool) -> Res<()> {
+        let mut result = Ok(());
+        while let Some((kind, path, status)) = self.streams.close_last() {
+            if self.lint && ended && result.is_ok() {
+                self.streams.settle();
+                let place = format!("{}: {}warning:", self.cfg.name(), self.record_place());
+                if let Ok(status @ 1..) = status {
+                    let text = failed(kind, &path, status);
+                    if self.lint_fatal() {
+                        result = Err(text.into());
+                        continue;
+                    }
+                    bu_sys::eprintln!("{place} {text}");
+                }
+                let (what, path) = (kind.name(), path.diagnostic());
+                bu_sys::eprintln!("{place} no explicit close of {what} `{path}' provided");
+            }
+            result = result.and(status.map(|_| ()));
         }
-        for (kind, path) in self.streams.left() {
-            let (what, path) = (kind.name(), path.diagnostic());
-            let (name, record) = (self.cfg.name(), self.record_place());
-            bu_sys::eprintln!(
-                "{name}: {record}warning: no explicit close of {what} `{path}' provided"
-            );
-        }
+        result
     }
     /// Whether an array of SIZE at the start of a loop has as many elements at its end.
     pub(super) fn loop_ended(&self, array: &Array, size: usize) -> Res<()> {

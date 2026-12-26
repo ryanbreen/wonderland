@@ -965,9 +965,13 @@ impl Vm {
         }
         Ok(Blank)
     }
+    /// Whether what --lint finds is an error.
+    pub(super) fn lint_fatal(&self) -> bool {
+        &*self.globals[LINT as usize].plain() == b"fatal"
+    }
     /// Say what lint found.
     pub(super) fn remark(&self, text: &str) -> Res<()> {
-        if &*self.globals[LINT as usize].plain() == b"fatal" {
+        if self.lint_fatal() {
             return Err(text.into());
         }
         self.warn(text);

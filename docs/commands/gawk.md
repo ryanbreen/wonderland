@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 263 and with **GNU Awk 5.4.2** in 1 of its [306 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 263 and with **GNU Awk 5.4.2** in 1 of its [307 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -183,7 +183,9 @@ PROCINFO has no `api_major` and `api_minor`, because no library written in C can
 
 The flag ' groups digits in one way with and without `-M`. Under `-M`, the original puts marks between the spaces and zeros that fill a width in %d too, leaves out marks of more than one byte, and makes groups of three in %f and %g in every locale.
 
-`-L` says nothing about `@include`, SYMTAB, an empty program, a source without a last newline, an assignment behind && or || in a condition, the status of a command that is still open at the end, or the fractions that `lshift()`, `rshift()`, and `compl()` lose under `-M`. In a function that was given an array by another function, it can name the array by the parameter of either.
+`-L` says nothing about `@include`, SYMTAB, an empty program, a source without a last newline, an assignment behind && or || in a condition, the RT of a last record without a separator, or the fractions that `lshift()`, `rshift()`, and `compl()` lose under `-M`. In a function that was given an array by another function, it can name the array by the parameter of either.
+
+%s of `strftime()` is the timestamp that it was given. When the third argument asks for UTC, the original gives one that is off by the distance of the local time from UTC.
 
 `lshift()` and `rshift()` by 64 or more give 0. The original shifts by what a division by 64 leaves.
 

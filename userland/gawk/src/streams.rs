@@ -765,9 +765,11 @@ impl Streams {
     pub(super) fn kind(&self, path: &[u8]) -> Option<Kind> {
         self.open.iter().find(|c| c.path == path).map(|c| c.kind)
     }
-    /// What is still open, the last first.
-    pub(super) fn left(&self) -> impl Iterator<Item = (Kind, &[u8])> {
-        self.open.iter().rev().map(|c| (c.kind, c.path.as_slice()))
+    /// Close what was opened last of what is still open.
+    pub(super) fn close_last(&mut self) -> Option<(Kind, Vec<u8>, Res<i32>)> {
+        let mut c = self.open.pop()?;
+        let status = c.close(b"");
+        Some((c.kind, c.path, status))
     }
     /// What PATH is, if it is open only to read from it.
     pub(super) fn reading(&self, path: &[u8]) -> Option<&'static str> {
@@ -795,13 +797,7 @@ impl Streams {
         Ok(ended(shell(cmd, &self.environ).status()?))
     }
     pub(super) fn finish(&mut self) -> Res<()> {
-        let mut result = Ok(());
-        for mut c in self.open.drain(..) {
-            result = result.and(c.close(b"").map(|_| ()));
-        }
-        result.and(
-            self.flush_stdout()
-                .map_err(|e| Flow::Fail(Box::new(crate::Failure::Stdout(bu_diag::file_error(&e))))),
-        )
+        self.flush_stdout()
+            .map_err(|e| Flow::Fail(Box::new(crate::Failure::Stdout(bu_diag::file_error(&e)))))
     }
 }
