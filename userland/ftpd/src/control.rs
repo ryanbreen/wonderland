@@ -1,17 +1,32 @@
-//! RFC 959 §§4.1.3 and 5.2, RFC 1123 §4.1.2.12. Keep control parsing
-//! incremental so a partial command cannot block a data transfer.
+//! The control connection: RFC 959 §§4.1.3 and 5.2, RFC 1123 §4.1.2.12. A
+//! partial command cannot block a data transfer.
 use std::{
-    io::{self, BufRead, BufReader, Read, Write},
+    collections::VecDeque,
+    io::{self, Read, Write},
     net::TcpStream,
     os::fd::AsFd,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
-pub(crate) fn remaining(deadline: Instant) -> io::Result<std::time::Duration> {
-    deadline
-        .checked_duration_since(Instant::now())
-        .filter(|d| !d.is_zero())
-        .ok_or(io::ErrorKind::TimedOut.into())
+const IAC: u8 = 255;
+/// The longest command, with its line end.
+const LONGEST: usize = 4096;
+/// How much of what a client sent during a transfer is kept for later.
+const AHEAD: usize = 8192;
+
+/// The time that is left, and an error when none is. No deadline is forever.
+fn remaining(deadline: Option<Instant>) -> io::Result<Option<Duration>> {
+    let Some(deadline) = deadline else {
+        return Ok(None);
+    };
+    match deadline.checked_duration_since(Instant::now()) {
+        Some(left) if !left.is_zero() => Ok(Some(left)),
+        _ => Err(io::ErrorKind::TimedOut.into()),
+    }
+}
+/// The moment when a wait that starts now is over.
+pub(crate) fn deadline(limit: Duration) -> Option<Instant> {
+    (!limit.is_zero()).then(|| Instant::now() + limit)
 }
 
 #[derive(Default)]
@@ -24,23 +39,21 @@ enum Telnet {
     SubCommand,
 }
 
+/// One line from the client. `None` stands for one that no command can be: too
+/// long, or with a NUL or a bare carriage return in it.
+pub(crate) type Line = Option<Vec<u8>>;
+
 #[derive(Default)]
 struct Decoder {
     state: Telnet,
-    count: usize,
+    line: Vec<u8>,
+    spoiled: bool,
     interrupted: bool,
-    // Complete lines retained during a transfer precede the current line.
-    start: usize,
 }
 
 impl Decoder {
-    fn feed(&mut self, b: u8, bytes: &mut Vec<u8>, mut stream: &TcpStream) -> io::Result<bool> {
+    fn feed(&mut self, b: u8, mut stream: &TcpStream) -> io::Result<Option<Line>> {
         use Telnet::*;
-        const IAC: u8 = 255;
-        self.count += 1;
-        if self.count > 4096 {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
         match std::mem::take(&mut self.state) {
             Text if b == IAC => self.state = Command,
             // Some peers send the second IAC itself as the urgent byte.
@@ -55,7 +68,8 @@ impl Decoder {
             SubCommand if b != 240 => self.state = Sub,
             SubCommand => (),
             Command if b == 244 => {
-                bytes.truncate(self.start);
+                self.line.clear();
+                self.spoiled = false;
                 self.interrupted = true;
             }
             Command if (236..IAC).contains(&b) => self.interrupted = false,
@@ -63,159 +77,204 @@ impl Decoder {
                 // TCP can deliver DM out of band after IP. Keep the first
                 // command byte in that case. IAC IAC encodes a literal IAC.
                 if matches!(state, Command) && b != IAC && !self.interrupted {
-                    bytes.push(IAC);
+                    self.line.push(IAC);
                 }
                 self.interrupted = false;
-                if b == b'\n' {
-                    self.count = 0;
-                    if bytes.last() == Some(&b'\r') {
-                        bytes.pop();
+                if b != b'\n' {
+                    self.line.push(b);
+                    if self.line.len() >= LONGEST {
+                        self.spoiled = true;
+                        self.line.clear();
                     }
-                    let line = &bytes[self.start..];
-                    if line.contains(&0) || line.contains(&b'\r') {
-                        return Err(io::ErrorKind::InvalidData.into());
-                    }
-                    return Ok(true);
+                    return Ok(None);
                 }
-                bytes.push(b);
+                let mut line = std::mem::take(&mut self.line);
+                if line.last() == Some(&b'\r') {
+                    line.pop();
+                }
+                let spoiled = std::mem::take(&mut self.spoiled);
+                let odd = line.iter().any(|b| matches!(b, 0 | b'\r'));
+                return Ok(Some((!spoiled && !odd).then_some(line)));
             }
         }
-        Ok(false)
-    }
-
-    fn chunk(&mut self, input: &mut BufReader<TcpStream>, bytes: &mut Vec<u8>) -> io::Result<bool> {
-        if input.fill_buf()?.is_empty() {
-            return Err(io::ErrorKind::UnexpectedEof.into());
-        }
-        while let Some(&b) = input.buffer().first() {
-            input.consume(1);
-            if self.feed(b, bytes, input.get_ref())? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        Ok(None)
     }
 }
 
-pub(crate) fn login_line(
-    input: &mut BufReader<TcpStream>,
-    bytes: &mut Vec<u8>,
-    deadline: Instant,
-) -> io::Result<bool> {
-    let mut decoder = Decoder::default();
-    bytes.clear();
-    loop {
-        let left = remaining(deadline)?;
-        if input.buffer().is_empty() && !bu_inet::ready(input.get_ref(), false, Some(left))?.0 {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        match decoder.chunk(input, bytes) {
-            Ok(false) => continue,
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(false),
-            result => return result,
-        }
-    }
-}
-
-pub(super) struct Control {
-    pub input: BufReader<TcpStream>,
+pub(crate) struct Control {
+    pub stream: TcpStream,
     decoder: Decoder,
-    bytes: Vec<u8>,
+    lines: VecDeque<Line>,
+    /// Whether the client has closed the connection.
+    ended: bool,
     pub failed: bool,
 }
 
 impl Control {
-    pub fn new(input: BufReader<TcpStream>) -> Self {
+    pub fn new(stream: TcpStream) -> Self {
         Self {
-            input,
+            stream,
             decoder: Decoder::default(),
-            bytes: Vec::new(),
+            lines: VecDeque::new(),
+            ended: false,
             failed: false,
         }
     }
-    pub fn next(&mut self) -> io::Result<Option<Vec<u8>>> {
-        if self.decoder.start != 0 {
-            let end = self.bytes.iter().position(|&b| b == b'\n').unwrap();
-            let line = self.bytes[..end].to_vec();
-            self.bytes.drain(..=end);
-            self.decoder.start -= end + 1;
-            return Ok(Some(line));
-        }
-        loop {
-            match self.decoder.chunk(&mut self.input, &mut self.bytes) {
-                Ok(true) => return Ok(Some(std::mem::take(&mut self.bytes))),
-                Ok(false) => (),
-                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
-                Err(e) => return Err(e),
-            }
-        }
-    }
-    pub fn reply(&self, bytes: &[u8]) -> io::Result<()> {
-        // RFC 3659 §2.2. Quote IAC on the control connection only.
-        let mut stream = self.input.get_ref();
-        for part in bytes.split_inclusive(|&b| b == 255) {
-            stream.write_all(part)?;
-            if part.last() == Some(&255) {
-                stream.write_all(&[255])?
+
+    /// Take what has arrived.
+    fn read(&mut self) -> io::Result<()> {
+        let mut bytes = [0; 4096];
+        let count = match self.stream.read(&mut bytes) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => return Ok(()),
+            result => result?,
+        };
+        self.ended |= count == 0;
+        for &b in &bytes[..count] {
+            if let Some(line) = self.decoder.feed(b, &self.stream)? {
+                self.lines.push_back(line);
             }
         }
         Ok(())
     }
+
+    /// The next line, or nothing when the client has closed the connection.
+    pub fn next(&mut self, deadline: Option<Instant>) -> io::Result<Option<Line>> {
+        loop {
+            let left = remaining(deadline)?;
+            if let Some(line) = self.lines.pop_front() {
+                return Ok(Some(line));
+            }
+            if self.ended {
+                return Ok(None);
+            }
+            if bu_inet::ready(&self.stream, false, left)?.0 {
+                self.read()?;
+            }
+        }
+    }
+
+    /// What another process needs to go on with the conversation, from the
+    /// line that this one could not serve.
+    pub fn rest(&self, line: &[u8]) -> Vec<u8> {
+        let mut rest = [line, b"\n"].concat();
+        for line in &self.lines {
+            rest.extend(line.as_deref().unwrap_or(b"\0"));
+            rest.push(b'\n');
+        }
+        rest.extend(&self.decoder.line);
+        rest
+    }
+    /// Go on from what `rest` gave.
+    pub fn resume(&mut self, rest: &[u8]) {
+        self.lines.clear();
+        self.decoder = Decoder::default();
+        let mut parts = rest.split(|&b| b == b'\n').peekable();
+        while let Some(part) = parts.next() {
+            if parts.peek().is_none() {
+                self.decoder.line = part.to_vec();
+            } else {
+                self.lines.push_back((part != b"\0").then(|| part.to_vec()));
+            }
+        }
+    }
+
+    pub fn reply(&self, bytes: &[u8]) -> io::Result<()> {
+        // RFC 3659 §2.2. Quote IAC on the control connection only.
+        let mut quoted = Vec::with_capacity(bytes.len());
+        for &b in bytes {
+            quoted.push(b);
+            if b == IAC {
+                quoted.push(b);
+            }
+        }
+        (&self.stream).write_all(&quoted)
+    }
+
+    /// Serve the commands that a client may give while a file moves, and keep
+    /// the others for later, as RFC 959 §4.1.1 has it.
+    /// The result is whether the client asked to stop.
+    fn during(&mut self, status: impl Fn() -> String) -> io::Result<bool> {
+        let kept = self.lines.len();
+        self.read()?;
+        if self.ended {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        let mut stop = false;
+        for line in self.lines.split_off(kept) {
+            let is = |name: &[u8]| {
+                line.as_ref()
+                    .is_some_and(|line| line.eq_ignore_ascii_case(name))
+            };
+            if stop {
+                self.lines.push_back(line);
+            } else if is(b"ABOR") {
+                stop = true;
+            } else if is(b"STAT") {
+                self.reply(format!("213 Status: {}\r\n", status()).as_bytes())?;
+            } else if self.lines.iter().flatten().map(Vec::len).sum::<usize>() < AHEAD {
+                self.lines.push_back(line);
+            } else {
+                self.reply(b"503 A transfer is in progress.\r\n")?;
+            }
+        }
+        Ok(stop)
+    }
+
+    /// Wait until a listener has a connection. The result is whether it has: the
+    /// client can also ask to stop.
+    pub fn wait_for(&mut self, listener: &impl AsFd, limit: Duration) -> io::Result<bool> {
+        let deadline = deadline(limit);
+        loop {
+            let left = remaining(deadline)?;
+            let (ready, asked) = bu_inet::ready_either(listener, Some(self.stream.as_fd()), left)?;
+            if asked && self.during(|| "waiting for the data connection".into())? {
+                return Ok(false);
+            }
+            if ready {
+                return Ok(true);
+            }
+        }
+    }
 }
 
-pub(super) struct Data<'a> {
+/// A data connection that keeps an eye on the control connection.
+pub(crate) struct Data<'a> {
     pub socket: TcpStream,
     pub control: &'a mut Control,
     pub aborted: bool,
     pub count: u64,
+    /// The size of the whole file, when it is known.
+    pub size: Option<u64>,
+    /// How long the peer can do nothing.
+    pub limit: Duration,
 }
 
 impl Data<'_> {
-    fn command(&mut self) -> io::Result<()> {
-        let ctl = &mut self.control;
-        if !ctl.decoder.chunk(&mut ctl.input, &mut ctl.bytes)? {
-            return Ok(());
-        }
-        let mut stream = ctl.input.get_ref();
-        let line = &ctl.bytes[ctl.decoder.start..];
-        if line.eq_ignore_ascii_case(b"ABOR") {
-            self.aborted = true;
-        } else if line.eq_ignore_ascii_case(b"STAT") {
-            write!(stream, "213 {} bytes transferred\r\n", self.count)?;
-        } else if ctl.bytes.len() < ctl.input.capacity() {
-            // RFC 959 §4.1.1. Deliver QUIT and other ordinary commands
-            // after the transfer result, retaining at most one buffer.
-            ctl.bytes.push(b'\n');
-            ctl.decoder.start = ctl.bytes.len();
-        } else {
-            stream.write_all(b"503 Transfer in progress\r\n")?;
-        }
-        ctl.bytes.truncate(ctl.decoder.start);
-        Ok(())
-    }
-
     fn perform(
         &mut self,
         writing: bool,
         mut op: impl FnMut(&mut TcpStream) -> io::Result<usize>,
     ) -> io::Result<usize> {
-        let deadline = Instant::now() + super::BLOCK;
+        let deadline = deadline(self.limit);
         loop {
             if self.aborted || self.control.failed {
                 return Err(io::ErrorKind::ConnectionAborted.into());
             }
             let left = remaining(deadline)?;
-            let input = &self.control.input;
-            if !input.buffer().is_empty()
-                || bu_inet::ready(input.get_ref(), false, Some(std::time::Duration::ZERO))?.0
-            {
-                if let Err(e) = self.command() {
-                    self.control.failed = true;
-                    return Err(e);
+            if bu_inet::ready(&self.control.stream, false, Some(Duration::ZERO))?.0 {
+                let (count, size) = (self.count, self.size);
+                let asked = self.control.during(|| match size {
+                    Some(size) => format!("{count} of {size} bytes transferred"),
+                    None => format!("{count} bytes transferred"),
+                });
+                match asked {
+                    Ok(stop) => self.aborted = stop,
+                    Err(e) => {
+                        self.control.failed = true;
+                        return Err(e);
+                    }
                 }
-                if self.aborted {
-                    return Err(io::ErrorKind::ConnectionAborted.into());
-                }
+                continue;
             }
             match op(&mut self.socket) {
                 Ok(n) => {
@@ -225,29 +284,29 @@ impl Data<'_> {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => (),
                 Err(e) => return Err(e),
             }
-            let input = &self.control.input;
-            if input.buffer().is_empty() {
-                wait(&self.socket, input.get_ref(), writing, left)?;
-            }
+            wait(&self.socket, &self.control.stream, writing, left)?;
         }
     }
 }
 
+/// Wait until the data connection can move, or the client says something.
 fn wait(
     data: &TcpStream,
     control: &TcpStream,
     writing: bool,
-    left: std::time::Duration,
+    left: Option<Duration>,
 ) -> io::Result<()> {
     #[cfg(not(target_os = "breenix"))]
     {
-        let (read, write, cmd) = bu_sys::terminal::poll_terminal(
+        let (read, write, asked) = bu_sys::terminal::poll_terminal(
             data.as_fd(),
             Some(control.as_fd()),
             writing,
-            left.as_millis() as i32 + 1,
+            left.map_or(-1, |left| {
+                left.as_millis().min(i32::MAX as u128 - 1) as i32 + 1
+            }),
         )?;
-        if writing && read && !write && !cmd {
+        if writing && read && !write && !asked {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
     }
@@ -267,7 +326,7 @@ fn wait(
             PollFd::new(fd(data), if writing { POLLOUT } else { POLLIN }),
             PollFd::new(fd(control), POLLIN),
         ];
-        poll_ns(&mut fds, Some(left.as_nanos() as u64))
+        poll_ns(&mut fds, left.map(|left| left.as_nanos() as u64))
             .map_err(|Error::Os(e)| io::Error::from_raw_os_error(e as i32))?;
     }
     Ok(())

@@ -3,73 +3,285 @@
 ftpd \- serve FTP file transfers
 .SH SYNOPSIS
 .B ftpd
-.RB [ \-D ]
-.RB [ \-A ]
-.RB [ \-l " [" \-l ]]
+.RB [ \-46AdDlq ]
+.RB [ \-a
+.BR default ]
+.RB [ \-p [\fIFILE\fP]]
+.RB [ \-t
+.IR SECONDS ]
+.RB [ \-T
+.IR SECONDS ]
+.RB [ \-u
+.IR MODE ]
 .SH DESCRIPTION
-By default, serve one TCP connection passed on standard input by
-.BR inetd (8).
-The service is disabled on installation.
-FTP sends passwords and file contents in clear text.
+ftpd lets the users of this system, or anyone at all, list, fetch, and store
+files over FTP. It serves the one connection that
+.BR inetd (8)
+passes on standard input. With
+.B \-D
+it waits for connections itself.
+Nothing starts it on installation.
 .PP
-Serving needs Breenix, whose accounts and login records ftpd uses.
-On other systems ftpd only checks its command line. It then reports that it
-cannot serve, and exits with status 1.
+FTP sends passwords and file contents in clear text. On a network that you do
+not trust, use
+.BR scp (1)
+or
+.BR sftp (1).
 .SH OPTIONS
 .TP
-.BR \-D ", " \-\-daemon
-Detach and accept connections on the IPv4 ftp service port (default 21).
-Allow 32 sessions in total and eight per source address.
-Further connections receive 421.
+.BR \-4 ", " \-\-ipv4
+With
+.BR \-D ,
+listen on IPv4 only.
 .TP
-.BR \-A ", " \-\-anonymous-only
-Refuse ordinary accounts. Anonymous access requires the dedicated FTP
-account. Its home becomes the session root before the worker takes its
-identity. Use a separate directory. The home and its parents must be
-owned by UID zero and closed to group and other writes.
-The account must have an allowed shell,
-an unexpired account, and nonzero user and group IDs.
+.BR \-6 ", " \-\-ipv6
+With
+.BR \-D ,
+listen on IPv6 only. Without
+.B \-4
+and
+.BR \-6 ,
+or with both, listen on both.
+.TP
+.BR \-a ", " \-\-auth=default
+Check passwords in the account files. This is what ftpd always does, and
+.B default
+is the only value.
+.TP
+.BR \-A ", " \-\-anonymous\-only
+Refuse every account but the anonymous one.
+.TP
+.BR \-d ", " \-\-debug
+Log each command and each reply, and no password.
+.TP
+.BR \-D ", " \-\-daemon
+Detach, and accept connections on the
+.B ftp
+port of
+.BR services (5),
+which is 21.
 .TP
 .BR \-l ", " \-\-logging
-Send successful and refused logins to syslog with the FTP facility.
-Repeat to log file operations and paths, where the log socket is available.
+Log each connection, login, and refused login. Given twice, log each file that
+is fetched, stored, renamed, or deleted too, and each directory that is made or
+removed. The facility of
+.BR syslog (3)
+is LOG_FTP.
+.TP
+.B \-\-non\-rfc2577
+Tell a client at once whether an account can log in. Without it, a password is
+asked for every name, so that nobody can find out which accounts there are.
+.TP
+.BR \-p [\fIFILE\fP] ", " \-\-pidfile [=\fIFILE\fP]
+With
+.BR \-D ,
+write the process ID to
+.I FILE
+in place of
+.IR /run/ftpd.pid .
+Without
+.IR FILE ,
+write it nowhere.
+.TP
+.BR \-q ", " \-\-no\-version
+Do not tell a client the version of ftpd or of the system.
+.TP
+.BI \-t " SECONDS" "\fR, \fP\-\-timeout=" SECONDS
+End a session after this much silence. The default is 900. Zero is no limit.
+.TP
+.BI \-T " SECONDS" "\fR, \fP\-\-max\-timeout=" SECONDS
+The longest silence that a client can ask for with SITE IDLE. The default is
+7200.
+.TP
+.BI \-u " MODE" "\fR, \fP\-\-umask=" MODE
+The file mode creation mask of each session, in octal. The default is 027.
+.TP
+.BR \-? ", " \-\-help
+Print help.
+.TP
+.B \-\-usage
+Print the options in short.
+.TP
+.BR \-V ", " \-\-version
+Print the version.
 .SH ACCESS
-Use the login account database. Refuse expired passwords, disabled accounts,
-and names in /etc/ftpusers. The presence of /etc/nologin prevents logins.
-Remote administrative login follows /etc/login.defs.
-The session monitor records logins in utmp, wtmp, and lastlog, and refusals
-in btmp. File commands run with the account's groups and identity.
-.SH TRANSFERS
-The initial representation is network ASCII. TYPE I selects binary.
-Use PORT, EPRT, PASV, or EPSV before a transfer. Both ends of the data
-connection must match the control peers. Active destinations must use
-unprivileged ports. EPSV ALL disables the other setup commands.
+An account can log in with its password when all of this is true:
+.IP \(bu 2
+.I /etc/ftpusers
+does not name it.
+.IP \(bu 2
+Its shell is in
+.IR /etc/shells .
+.IP \(bu 2
+It has a password, and neither the password nor the account has expired.
+.IP \(bu 2
+It is not root, or
+.BR login.defs (5)
+lets root log in from the network.
 .PP
-Use RETR, STOR, or APPE to transfer files, and LIST, NLST, or MLSD for
-directories. REST accepts a byte offset for the next binary RETR or STOR.
-LIST and NLST prefer literal names. Otherwise they accept brace alternatives,
-a leading tilde for the login directory, and *, ?, and bracket patterns in
-path components. Expansion allows 4096 alternatives and intermediate paths
-combined. Leading flags are accepted and ignored, including sorting and
-recursion requests.
+The session then runs with the user ID and the groups of the account, and starts
+in its home. If
+.I /etc/ftpchroot
+names the account, its home is the root of the session.
 .PP
-During a transfer, STAT reports the byte count and ABOR ends the transfer
-while keeping the session open. At other times, STAT reports session or
-file status, or lists a directory on the control connection.
-SIZE, MDTM, and MLST report metadata. FEAT lists supported extensions.
+Someone who gives the name
+.B anonymous
+or
+.B ftp
+gets the account
+.BR ftp ,
+with any password, if there is such an account and
+.I /etc/ftpusers
+names neither. The home of that account is the root of the session.
+On macOS the account is
+.BR anonymous ,
+because the
+.B ftp
+there is Apple's own, and its home cannot be changed.
+.PP
+Nobody but root may be able to change a directory above a home that becomes a
+root. The home itself has to belong to root or to the account.
+Otherwise ftpd refuses the session, and logs why.
+.PP
+A login has to be complete after two minutes. After five wrong passwords, ftpd
+closes the connection. With
+.BR \-D ,
+it serves up to 128 sessions at once, and up to 32 from one address. Others get
+the reply 421.
+.PP
+On Linux and Breenix, utmp, wtmp, and lastlog have each login, and btmp has each
+refused one.
+.SH COMMANDS
+A session starts in ASCII, which sends each line end as a carriage return and a line
+feed. TYPE I turns that off, and most clients send it themselves.
+.PP
+.nf
+USER PASS QUIT              log in, and end the session
+CWD CDUP PWD                move between directories
+LIST NLST MLSD              list files over a data connection
+STAT MLST SIZE MDTM         tell about a file over the control connection
+RETR STOR APPE STOU         fetch, store, add to, and store under a new name
+REST                        start the next RETR or STOR at an offset
+RNFR RNTO DELE MKD RMD      change names and directories
+PORT EPRT LPRT              the client waits for the data connection
+PASV EPSV LPSV              the server waits for it
+TYPE MODE STRU ALLO         how data is sent
+ABOR STAT                   stop a transfer, and ask how far it is
+FEAT OPTS HELP SYST NOOP    ask about the server
+SITE CHMOD, HELP, IDLE, UMASK
+.fi
+.PP
+XCWD, XCUP, XPWD, XMKD, and XRMD are other names of CWD, CDUP, PWD, MKD, and RMD.
+.PP
+LIST, NLST, and STAT take a name, a pattern with
+.BR * ,
+.BR ? ,
+.BR [ ] ,
+or
+.BR { } ,
+and
+.B ~
+for a home.
+LIST and NLST take these options of
+.BR ls (1)
+as well: 1ACFLRSTWacdfgiklmnopqrstux.
+.PP
+Both ends of a data connection have to be the two hosts that talk already.
+.SH FILES
+.TP
+.I /etc/ftpusers
+The accounts that cannot log in, one on a line.
+.TP
+.I /etc/ftpchroot
+The accounts that see only their home, one on a line.
+.TP
+.I /etc/ftpwelcome
+What a client reads before it logs in.
+.TP
+.I /etc/motd
+What a client reads after it. An anonymous session reads the file below its own
+root.
+.TP
+.I /etc/nologin
+If this file exists, ftpd shows it to each client and closes the connection.
+.TP
+.I /run/ftpd.pid
+The process ID of a server that
+.B \-D
+started. On macOS and FreeBSD it is
+.IR /var/run/ftpd.pid .
+.SH EXIT STATUS
+.TP
+.B 0
+The client ended the session, or
+.B \-D
+started the server.
+.TP
+.B 1
+The connection was lost, or timed out, or there is none.
+.TP
+.B 64
+An option or its value is wrong.
+.SH EXAMPLES
+Serve all users from
+.BR inetd (8),
+with a line in
+.IR /etc/inetd.conf :
+.PP
+.nf
+ftp stream tcp nowait root /usr/sbin/ftpd ftpd \-l
+.fi
+.PP
+Give everyone the files in
+.IR /srv/ftp ,
+and nobody anything else:
+.PP
+.nf
+useradd \-r \-d /srv/ftp \-s /usr/sbin/nologin ftp
+mkdir \-p /srv/ftp/pub
+sed \-i \-e '/^ftp$/d' \-e '/^anonymous$/d' /etc/ftpusers
+ftpd \-D \-A \-l
+.fi
 .SH LIMITS
-Control lines can contain up to 4096 bytes including the line ending.
-Login has a one-minute deadline. After login, control reads time out
-after 15 minutes of inactivity. Data connections
-time out after 60 seconds of inactivity. File data and directory listings
-are streamed. The access denial list is limited to one MiB.
+On macOS and FreeBSD, ftpd serves only the anonymous account, because their
+passwords are not in files that it reads. It answers every other name with 530.
 .PP
-These options of the original are missing, and are refused:
-\-4, \-6, \-a, \-d, \-p, \-q, \-t, \-T, \-u, and \-\-non\-rfc2577.
-The server uses IPv4 with \-D, never names its version, and does not tell a
-client whether an account exists.
+A static binary checks no yescrypt password, as
+.BR passwd (5)
+tells. Such a login is refused.
+.PP
+Where ftpd differs from GNU Inetutils:
+.IP \(bu 2
+.B \-a pam
+is refused, because ftpd has no PAM.
+.IP \(bu 2
+.B \-6
+is IPv6 only. The original takes IPv4 connections with it too.
+.IP \(bu 2
+.BR \-t ,
+.BR \-T ,
+and
+.B \-u
+refuse a value that is not a number. The original takes 0 for it.
+.IP \(bu 2
+An account whose password has expired is refused.
+.IP \(bu 2
+An upload with REST to an offset after the end of the file is refused, because the
+original leaves a hole there. APPE always adds at the end.
+.IP \(bu 2
+Every command gets a reply. The original leaves unknown ones, and wrong values of
+some others, without one.
+.IP \(bu 2
+ABOR and STAT work in a transfer whether a client marks them as urgent or not.
+.PP
+The security commands of RFC 2228, such as AUTH and PROT, are answered with 502, as
+the original answers them. So there is no FTP over TLS.
+ACCT, SMNT, REIN, and the mail commands are answered so too.
+.PP
+A command can have 4096 bytes. A pattern can have 4096 alternatives in braces and
+directories on its way.
 .SH SEE ALSO
 .BR ftp (1),
-.BR login (1),
 .BR inetd (8),
-RFC 959, RFC 2428, and RFC 3659.
+.BR login.defs (5),
+RFC 959, RFC 1639, RFC 2389, RFC 2428, RFC 2577, and RFC 3659.

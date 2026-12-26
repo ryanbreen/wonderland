@@ -1,9 +1,27 @@
+use super::{
+    control::Control,
+    login::{accept_session, SESSIONS_OF_ONE},
+    session::{Event, Session, Who},
+    transfer::Kind,
+    Log, Options,
+};
 use std::{
     fs,
     io::{Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
     os::unix::ffi::OsStrExt,
 };
+
+/// Serve a client that has logged in, in this directory.
+fn serve(stream: TcpStream, kind: Kind) {
+    let mut session = Session::new(Control::new(stream), Options::default(), Log::open()).unwrap();
+    session.who = Who::User("u".into());
+    session.kind = kind;
+    session.home = std::env::current_dir().unwrap();
+    if let Ok(Event::Quit) = session.talk(None) {
+        session.reply(b"221 Goodbye.\r\n").unwrap();
+    }
+}
 
 #[test]
 fn active_store_and_passive_retrieve_binary_path() {
@@ -19,7 +37,7 @@ fn active_store_and_passive_retrieve_binary_path() {
     let server = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
         (&stream).write_all(b"220 test\r\n").unwrap();
-        super::transfer::serve(std::io::BufReader::new(stream), false, false).unwrap();
+        serve(stream, Kind::Ascii);
     });
     let mut ftp = bu_ftp::Session::new(ctl);
     ftp.greeting().unwrap();
@@ -49,7 +67,7 @@ fn control() -> (bu_ftp::Session, std::thread::JoinHandle<()>) {
     let server = std::thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
         (&stream).write_all(b"220 test\r\n").unwrap();
-        super::transfer::serve(std::io::BufReader::new(stream), false, false).unwrap();
+        serve(stream, Kind::Ascii);
     });
     let mut ftp = bu_ftp::Session::new(ctl);
     ftp.greeting().unwrap();
@@ -71,20 +89,10 @@ fn status_uses_control_connection() {
     let (mut ftp, server) = control();
     ftp.expect(b"STAT", None, b'2').unwrap();
     ftp.expect(b"STAT", Some(b"Cargo.toml"), b'2').unwrap();
-    ftp.expect(b"STAT", Some(b"Cargo.toml/missing"), b'5')
+    ftp.expect(b"STAT", Some(b"Cargo.toml/missing"), b'2')
         .unwrap();
     ftp.expect(b"QUIT", None, b'2').unwrap();
     server.join().unwrap();
-}
-
-#[test]
-fn binary_type_before_login() {
-    let mut binary = false;
-    assert_eq!(
-        super::transfer::common(b"TYPE", b"I", &mut binary),
-        Some(b"200 Binary\r\n".as_slice())
-    );
-    assert!(binary);
 }
 
 #[test]
@@ -94,7 +102,7 @@ fn failed_fork_does_not_end_daemon() {
     let first = TcpStream::connect(address).unwrap();
     let second = TcpStream::connect(address).unwrap();
     let mut fail = true;
-    let accepted = super::accept_session(
+    let accepted = accept_session(
         listener,
         || {
             if std::mem::take(&mut fail) {
@@ -140,7 +148,7 @@ fn followup_admission() {
     let clients: Vec<_> = (0..48).map(|_| TcpStream::connect(addr).unwrap()).collect();
     let mut forks = 0;
     let mut calls = 0;
-    let result = super::accept_session(
+    let result = accept_session(
         listener,
         || {
             forks += 1;
@@ -156,7 +164,7 @@ fn followup_admission() {
         },
     );
     assert!(result.is_err());
-    assert_eq!(forks, 8);
+    assert_eq!(forks as usize, SESSIONS_OF_ONE);
     for mut stream in &clients[forks as usize..clients.len() - 1] {
         let mut code = [0; 4];
         stream.read_exact(&mut code).unwrap();
@@ -171,9 +179,7 @@ fn raw_control() -> std::io::BufReader<TcpStream> {
         .set_read_timeout(Some(std::time::Duration::from_secs(3)))
         .unwrap();
     let stream = listener.accept().unwrap().0;
-    std::thread::spawn(move || {
-        super::transfer::serve(std::io::BufReader::new(stream), false, true)
-    });
+    std::thread::spawn(move || serve(stream, Kind::Image));
     std::io::BufReader::new(client)
 }
 
@@ -305,20 +311,78 @@ fn login_deadline_covers_buffered_commands() {
     use std::time::{Duration, Instant};
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-    let mut input = std::io::BufReader::new(listener.accept().unwrap().0);
+    let mut input = Control::new(listener.accept().unwrap().0);
     client.write_all(b"NOOP\r\nNOOP\r\n").unwrap();
-    let mut bytes = Vec::new();
-    assert!(super::transfer::login_line(
-        &mut input,
-        &mut bytes,
-        Instant::now() + Duration::from_secs(60)
-    )
-    .unwrap());
-    assert_eq!(bytes, b"NOOP");
+    let line = input.next(Some(Instant::now() + Duration::from_secs(60)));
+    assert_eq!(line.unwrap().unwrap().unwrap(), b"NOOP");
+    let late = input.next(Some(Instant::now())).unwrap_err();
+    assert_eq!(late.kind(), std::io::ErrorKind::TimedOut);
+}
+
+/// USER in a session goes to the process that can check another password,
+/// with everything that the client sent after it.
+#[test]
+fn a_new_user_takes_the_rest_of_the_talk_along() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let stream = listener.accept().unwrap().0;
+    let mut child = Control::new(stream.try_clone().unwrap());
+    client.write_all(b"USER a\r\nPASS b\r\nN\0\r\nPW").unwrap();
+    let first = child.next(None).unwrap().unwrap().unwrap();
+    let rest = child.rest(&first);
+    client.write_all(b"D\r\n").unwrap();
+    let mut parent = Control::new(stream);
+    parent.resume(&rest);
+    let lines: Vec<_> = (0..4)
+        .map(|_| parent.next(None).unwrap().unwrap())
+        .collect();
+    let line = |text: &[u8]| Some(text.to_vec());
     assert_eq!(
-        super::transfer::login_line(&mut input, &mut bytes, Instant::now())
-            .unwrap_err()
-            .kind(),
-        std::io::ErrorKind::TimedOut
+        lines,
+        [line(b"USER a"), line(b"PASS b"), None, line(b"PWD")]
     );
+}
+
+#[test]
+fn wildcard_crosses_private_directory() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("glob-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    for dir in ["a", "b", "c"] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+    for file in ["a/d.txt", "c/d.txt"] {
+        fs::write(root.join(file), []).unwrap();
+    }
+    fs::set_permissions(root.join("b"), fs::Permissions::from_mode(0o000)).unwrap();
+    let results = ["*/d.txt", "*/*.txt"].map(|pattern| {
+        let pattern = root.join(pattern).into_os_string().into_encoded_bytes();
+        super::listing::names(&pattern, &root)
+    });
+    fs::set_permissions(root.join("b"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::remove_dir_all(&root).unwrap();
+    for result in results {
+        let out = result.unwrap();
+        for name in [b"a/d.txt\n", b"c/d.txt\n"] {
+            assert!(out.windows(name.len()).any(|w| w == name));
+        }
+    }
+}
+
+/// A resumed upload never leaves a hole in a file, and one at an offset within it
+/// replaces what follows.
+#[test]
+fn an_upload_past_the_end_is_refused() {
+    let path = std::env::temp_dir().join(format!("ftpd-rest-{}", std::process::id()));
+    fs::write(&path, b"0123").unwrap();
+    let name = path.as_os_str().as_bytes();
+    let (mut ftp, server) = control();
+    ftp.expect(b"TYPE", Some(b"I"), b'2').unwrap();
+    ftp.expect(b"EPSV", None, b'2').unwrap();
+    ftp.expect(b"REST", Some(b"9"), b'3').unwrap();
+    ftp.expect(b"STOR", Some(name), b'5').unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"0123");
+    fs::remove_file(&path).unwrap();
+    ftp.expect(b"QUIT", None, b'2').unwrap();
+    server.join().unwrap();
 }

@@ -115,7 +115,7 @@ the project's test tools and shared libraries.
 | **iproute2** | 2 | [`ip`](docs/commands/ip.md) [`ss`](docs/commands/ss.md) |
 | **net-tools** | 7 | [`arp`](docs/commands/arp.md) [`ifconfig`](docs/commands/ifconfig.md) [`ipmaddr`](docs/commands/ipmaddr.md) [`iptunnel`](docs/commands/iptunnel.md) [`nameif`](docs/commands/nameif.md) [`netstat`](docs/commands/netstat.md) [`route`](docs/commands/route.md) |
 | **iputils** | 4 | [`arping`](docs/commands/arping.md) [`clockdiff`](docs/commands/clockdiff.md) [`ping6`](docs/commands/ping6.md) [`tracepath`](docs/commands/tracepath.md) |
-| **GNU Inetutils**<br>`ftpd` serves connections only on Breenix | 8 | [`ftp`](docs/commands/ftp.md) [`ftpd`](docs/commands/ftpd.md) [`inetd`](docs/commands/inetd.md) [`ping`](docs/commands/ping.md) [`syslogd`](docs/commands/syslogd.md) [`telnet`](docs/commands/telnet.md) [`telnetd`](docs/commands/telnetd.md) [`traceroute`](docs/commands/traceroute.md) |
+| **GNU Inetutils**<br>`ftpd` serves only anonymous clients on macOS and FreeBSD | 8 | [`ftp`](docs/commands/ftp.md) [`ftpd`](docs/commands/ftpd.md) [`inetd`](docs/commands/inetd.md) [`ping`](docs/commands/ping.md) [`syslogd`](docs/commands/syslogd.md) [`telnet`](docs/commands/telnet.md) [`telnetd`](docs/commands/telnetd.md) [`traceroute`](docs/commands/traceroute.md) |
 | **BIND 9**<br>DNS lookups | 3 | [`dig`](docs/commands/dig.md) [`host`](docs/commands/host.md) [`nslookup`](docs/commands/nslookup.md) |
 | **whois** | 2 | [`mkpasswd`](docs/commands/mkpasswd.md) [`whois`](docs/commands/whois.md) |
 | **OpenBSD netcat** | 1 | [`nc`](docs/commands/nc.md) |
@@ -356,7 +356,7 @@ have the rest, under Limits. A limit that the original has too is not here.
 | [`passwd`](docs/commands/passwd.md), [`useradd`](docs/commands/useradd.md) | yes | only other trees (`-R`) | only other trees (`-R`) | yes |
 | [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | only checks its settings | yes |
 | [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
-| [`ftpd`](docs/commands/ftpd.md) | no | no | no | yes |
+| [`ftpd`](docs/commands/ftpd.md) | yes | only anonymous clients | only anonymous clients | yes |
 | [`loadkeys`](docs/commands/loadkeys.md), [`dumpkeys`](docs/commands/dumpkeys.md), [`setfont`](docs/commands/setfont.md), [`setkeycodes`](docs/commands/setkeycodes.md), [`lsusb`](docs/commands/lsusb.md) | no | no | no | yes |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
@@ -575,12 +575,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,566 cases. bcapture records the 13,499 marked
+The suites' manifests hold 14,567 cases. bcapture records the 13,500 marked
 `"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,027 rows, for 580 commands: 13,895 name a pinned reference
+ORACLE files hold 14,028 rows, for 580 commands: 13,896 name a pinned reference
 program (453 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 576 of 14,566
+no reference (`none`): Breenix-only cases with no reference golden. 576 of 14,567
 cases have no ORACLE row (576 of the 1,067 marked `manual`).
 <!-- goldens: end -->
 

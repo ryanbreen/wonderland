@@ -4,54 +4,190 @@
 
 Serve FTP file transfers.
 
-Compared with **GNU Inetutils 2.6**, the version in Debian 13, in all of its [4 test cases](../../userland/ftpd/suite).
+Compared with **GNU Inetutils 2.6**, the version in Debian 13, in 4 of its [5 test cases](../../userland/ftpd/suite).
 
-**Where it works:** Linux: no · macOS: no · FreeBSD: no · Breenix: yes
+**Where it works:** Linux: yes · macOS: only anonymous clients · FreeBSD: only anonymous clients · Breenix: yes
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Access](#access) · [Commands](#commands) · [Files](#files) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
+
+## Examples
+
+Serve all users from [inetd(8)](inetd.md), with a line in `/etc/inetd.conf`:
+
+```sh
+ftp stream tcp nowait root /usr/sbin/ftpd ftpd -l
+```
+
+Give everyone the files in `/srv/ftp`, and nobody anything else:
+
+```sh
+useradd -r -d /srv/ftp -s /usr/sbin/nologin ftp
+mkdir -p /srv/ftp/pub
+sed -i -e '/^ftp$/d' -e '/^anonymous$/d' /etc/ftpusers
+ftpd -D -A -l
+```
+
 ## Usage
 
 ```
-ftpd [-D] [-A] [-l [-l]]
+ftpd [-46AdDlq] [-a default] [-p[FILE]] [-t SECONDS] [-T SECONDS] [-u MODE]
 ```
 
-By default, serve one TCP connection passed on standard input by [inetd(8)](inetd.md). The service is disabled on installation. FTP sends passwords and file contents in clear text.
+ftpd lets the users of this system, or anyone at all, list, fetch, and store files over FTP. It serves the one connection that [inetd(8)](inetd.md) passes on standard input. With `-D` it waits for connections itself. Nothing starts it on installation.
 
-Serving needs Breenix, whose accounts and login records ftpd uses. On other systems ftpd only checks its command line. It then reports that it cannot serve, and exits with status 1.
+FTP sends passwords and file contents in clear text. On a network that you do not trust, use scp(1) or sftp(1).
 
 ## Options
 
-- **`-D`**, **`--daemon`**\
-  Detach and accept connections on the IPv4 ftp service port (default 21). Allow 32 sessions in total and eight per source address. Further connections receive 421.
+- **`-4`**, **`--ipv4`**\
+  With `-D`, listen on IPv4 only.
+
+- **`-6`**, **`--ipv6`**\
+  With `-D`, listen on IPv6 only. Without `-4` and `-6`, or with both, listen on both.
+
+- **`-a`**, **`--auth=default`**\
+  Check passwords in the account files. This is what ftpd always does, and `default` is the only value.
 
 - **`-A`**, **`--anonymous-only`**\
-  Refuse ordinary accounts. Anonymous access requires the dedicated FTP account. Its home becomes the session root before the worker takes its identity. Use a separate directory. The home and its parents must be owned by UID zero and closed to group and other writes. The account must have an allowed shell, an unexpired account, and nonzero user and group IDs.
+  Refuse every account but the anonymous one.
+
+- **`-d`**, **`--debug`**\
+  Log each command and each reply, and no password.
+
+- **`-D`**, **`--daemon`**\
+  Detach, and accept connections on the `ftp` port of services(5), which is 21.
 
 - **`-l`**, **`--logging`**\
-  Send successful and refused logins to syslog with the FTP facility. Repeat to log file operations and paths, where the log socket is available.
+  Log each connection, login, and refused login. Given twice, log each file that is fetched, stored, renamed, or deleted too, and each directory that is made or removed. The facility of syslog(3) is `LOG_FTP`.
 
-## Limits
+- **`--non-rfc2577`**\
+  Tell a client at once whether an account can log in. Without it, a password is asked for every name, so that nobody can find out which accounts there are.
 
-Control lines can contain up to 4096 bytes including the line ending. Login has a one-minute deadline. After login, control reads time out after 15 minutes of inactivity. Data connections time out after 60 seconds of inactivity. File data and directory listings are streamed. The access denial list is limited to one MiB.
+- **`-p[FILE]`**, **`--pidfile[=FILE]`**\
+  With `-D`, write the process ID to *FILE* in place of `/run/ftpd.pid`. Without *FILE*, write it nowhere.
 
-These options of the original are missing, and are refused: `-4`, `-6`, `-a`, `-d`, `-p`, `-q`, `-t`, `-T`, `-u`, and `--non-rfc2577`. The server uses IPv4 with `-D`, never names its version, and does not tell a client whether an account exists.
+- **`-q`**, **`--no-version`**\
+  Do not tell a client the version of ftpd or of the system.
+
+- **`-t SECONDS`**, **`--timeout=SECONDS`**\
+  End a session after this much silence. The default is 900. Zero is no limit.
+
+- **`-T SECONDS`**, **`--max-timeout=SECONDS`**\
+  The longest silence that a client can ask for with SITE IDLE. The default is 7200.
+
+- **`-u MODE`**, **`--umask=MODE`**\
+  The file mode creation mask of each session, in octal. The default is 027.
+
+- **`-?`**, **`--help`**\
+  Print help.
+
+- **`--usage`**\
+  Print the options in short.
+
+- **`-V`**, **`--version`**\
+  Print the version.
 
 ## Access
 
-Use the login account database. Refuse expired passwords, disabled accounts, and names in `/etc/ftpusers`. The presence of `/etc/nologin` prevents logins. Remote administrative login follows `/etc/login.defs`. The session monitor records logins in utmp, wtmp, and lastlog, and refusals in btmp. File commands run with the account's groups and identity.
+An account can log in with its password when all of this is true:
 
-## Transfers
+- `/etc/ftpusers` does not name it.
+- Its shell is in `/etc/shells`.
+- It has a password, and neither the password nor the account has expired.
+- It is not root, or login.defs(5) lets root log in from the network.
 
-The initial representation is network ASCII. TYPE I selects binary. Use PORT, EPRT, PASV, or EPSV before a transfer. Both ends of the data connection must match the control peers. Active destinations must use unprivileged ports. EPSV ALL disables the other setup commands.
+The session then runs with the user ID and the groups of the account, and starts in its home. If `/etc/ftpchroot` names the account, its home is the root of the session.
 
-Use RETR, STOR, or APPE to transfer files, and LIST, NLST, or MLSD for directories. REST accepts a byte offset for the next binary RETR or STOR. LIST and NLST prefer literal names. Otherwise they accept brace alternatives, a leading tilde for the login directory, and \*, ?, and bracket patterns in path components. Expansion allows 4096 alternatives and intermediate paths combined. Leading flags are accepted and ignored, including sorting and recursion requests.
+Someone who gives the name `anonymous` or `ftp` gets the account `ftp`, with any password, if there is such an account and `/etc/ftpusers` names neither. The home of that account is the root of the session. On macOS the account is `anonymous`, because the `ftp` there is Apple's own, and its home cannot be changed.
 
-During a transfer, STAT reports the byte count and ABOR ends the transfer while keeping the session open. At other times, STAT reports session or file status, or lists a directory on the control connection. SIZE, MDTM, and MLST report metadata. FEAT lists supported extensions.
+Nobody but root may be able to change a directory above a home that becomes a root. The home itself has to belong to root or to the account. Otherwise ftpd refuses the session, and logs why.
+
+A login has to be complete after two minutes. After five wrong passwords, ftpd closes the connection. With `-D`, it serves up to 128 sessions at once, and up to 32 from one address. Others get the reply 421.
+
+On Linux and Breenix, utmp, wtmp, and lastlog have each login, and btmp has each refused one.
+
+## Commands
+
+A session starts in ASCII, which sends each line end as a carriage return and a line feed. TYPE I turns that off, and most clients send it themselves.
+
+```
+USER PASS QUIT              log in, and end the session
+CWD CDUP PWD                move between directories
+LIST NLST MLSD              list files over a data connection
+STAT MLST SIZE MDTM         tell about a file over the control connection
+RETR STOR APPE STOU         fetch, store, add to, and store under a new name
+REST                        start the next RETR or STOR at an offset
+RNFR RNTO DELE MKD RMD      change names and directories
+PORT EPRT LPRT              the client waits for the data connection
+PASV EPSV LPSV              the server waits for it
+TYPE MODE STRU ALLO         how data is sent
+ABOR STAT                   stop a transfer, and ask how far it is
+FEAT OPTS HELP SYST NOOP    ask about the server
+SITE CHMOD, HELP, IDLE, UMASK
+```
+
+XCWD, XCUP, XPWD, XMKD, and XRMD are other names of CWD, CDUP, PWD, MKD, and RMD.
+
+LIST, NLST, and STAT take a name, a pattern with `*`, `?`, `[`]`,` or `{`}`,` and `~` for a home. LIST and NLST take these options of [ls(1)](ls.md) as well: 1ACFLRSTWacdfgiklmnopqrstux.
+
+Both ends of a data connection have to be the two hosts that talk already.
+
+## Files
+
+- **`/etc/ftpusers`**\
+  The accounts that cannot log in, one on a line.
+
+- **`/etc/ftpchroot`**\
+  The accounts that see only their home, one on a line.
+
+- **`/etc/ftpwelcome`**\
+  What a client reads before it logs in.
+
+- **`/etc/motd`**\
+  What a client reads after it. An anonymous session reads the file below its own root.
+
+- **`/etc/nologin`**\
+  If this file exists, ftpd shows it to each client and closes the connection.
+
+- **`/run/ftpd.pid`**\
+  The process ID of a server that `-D` started. On macOS and FreeBSD it is `/var/run/ftpd.pid`.
+
+## Exit status
+
+- **`0`**\
+  The client ended the session, or `-D` started the server.
+
+- **`1`**\
+  The connection was lost, or timed out, or there is none.
+
+- **`64`**\
+  An option or its value is wrong.
+
+## Limits
+
+On macOS and FreeBSD, ftpd serves only the anonymous account, because their passwords are not in files that it reads. It answers every other name with 530.
+
+A static binary checks no yescrypt password, as [passwd(5)](passwd.5.md) tells. Such a login is refused.
+
+Where ftpd differs from GNU Inetutils:
+
+- `-a pam` is refused, because ftpd has no PAM.
+- `-6` is IPv6 only. The original takes IPv4 connections with it too.
+- `-t`, `-T`, and `-u` refuse a value that is not a number. The original takes 0 for it.
+- An account whose password has expired is refused.
+- An upload with REST to an offset after the end of the file is refused, because the original leaves a hole there. APPE always adds at the end.
+- Every command gets a reply. The original leaves unknown ones, and wrong values of some others, without one.
+- ABOR and STAT work in a transfer whether a client marks them as urgent or not.
+
+The security commands of RFC 2228, such as AUTH and PROT, are answered with 502, as the original answers them. So there is no FTP over TLS. ACCT, SMNT, REIN, and the mail commands are answered so too.
+
+A command can have 4096 bytes. A pattern can have 4096 alternatives in braces and directories on its way.
 
 ## Related
 
-[ftp(1)](ftp.md), [login(1)](login.md), [inetd(8)](inetd.md), RFC 959, RFC 2428, and RFC 3659.
+[ftp(1)](ftp.md), [inetd(8)](inetd.md), login.defs(5), RFC 959, RFC 1639, RFC 2389, RFC 2428, RFC 2577, and RFC 3659.
 
 [Manual page](../../userland/man/pages/man8/ftpd.8) · [All commands](README.md)
