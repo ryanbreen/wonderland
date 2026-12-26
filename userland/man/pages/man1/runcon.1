@@ -21,13 +21,18 @@ or in the current context with the parts that \-u, \-r, \-t, and \-l name
 changed. With no operand, print the current context. Options end at the
 first operand, so the command's own options follow it.
 .PP
-Breenix has no SELinux. As on a Linux kernel without it, the current
-context cannot be read, and runcon refuses to run any command, saying it
-may be used only on a SELinux kernel. It never runs the command.
+A context is a user, a role, a type, and often a range, with colons between
+them. The policy must have it, and must also let the calling process change to it.
+.PP
+On a kernel without SELinux, such as Breenix's, the current context cannot be
+read, and runcon refuses to run a command, saying that it may be used only on a
+SELinux kernel.
 .SH OPTIONS
 .TP
 .BR \-c ", " \-\-compute
-Compute the context the transition to the command would give.
+Start from the context that running the command would give, and not from the
+current one. The command is then the name of its file, and PATH is not searched
+for that context.
 .TP
 .BR \-u ", " \-\-user " \fIuser\fR"
 The user part of the context.
@@ -47,12 +52,30 @@ Show the help and exit.
 .B \-\-version
 Show the version and exit.
 .SH EXIT STATUS
-125 when runcon itself fails, which on a kernel without SELinux is always,
-and 0 after showing a context.
-.SH EXAMPLE
+That of the command, or
+.TP
+125
+if runcon itself fails.
+.TP
+126
+if the command is found but cannot be run.
+.TP
+127
+if the command is not found.
+.SH EXAMPLES
+Show the current context.
+.EX
+runcon
+.EE
+.PP
 Run a program with another type.
 .EX
-runcon -t unconfined_t true
+runcon -t unconfined_t id -Z
+.EE
+.PP
+Run a server in the context that the policy gives it, at another level.
+.EX
+runcon -c -l s0:c42 /usr/sbin/nginx
 .EE
 .SH SEE ALSO
 chcon(1)

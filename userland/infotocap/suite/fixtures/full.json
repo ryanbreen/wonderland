@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "path": "desc",
+      "kind": "file",
+      "text": "# Terminals of our own.\nwide|tall|A terminal with more than termcap holds,\n\tam, bce, km, mir, msgr, xenl, npc,\n\tcols#132, lines#43, it#8, colors#256, pairs#0x7fff, xmc#0,\n\tbel=^G, cr=\\r, cub1=^H, cud1=\\n, ind=\\n, ht=^I,\n\tclear=\\E[H\\E[2J$<50>, el=\\E[K$<3>, ed=\\E[J$<20/>, cup=\\E[%i%p1%d;%p2%dH$<5>,\n\tcsr=\\E[%i%p1%d;%p2%dr, home=\\E[H, cuf1=\\E[C, cuu1=\\E[A,\n\tcuf=\\E[%p1%dC, cub=\\E[%p1%dD, cuu=\\E[%p1%dA, cud=\\E[%p1%dB,\n\tech=\\E[%p1%dX, ich=\\E[%p1%d@, dch=\\E[%p1%dP, il=\\E[%p1%dL, dl=\\E[%p1%dM,\n\til1=\\E[L, dl1=\\E[M, dch1=\\E[P, smir=\\E[4h, rmir=\\E[4l,\n\tsmcup=\\E7\\E[?47h, rmcup=\\E[2J\\E[?47l\\E8, smso=\\E[7m, rmso=\\E[27m,\n\tsmul=\\E[4m, rmul=\\E[24m, bold=\\E[1m, blink=\\E[5m, rev=\\E[7m, sgr0=\\E[m\\E(B,\n\tsmacs=\\E(0, rmacs=\\E(B, acsc=``aaffggjjkkllmmnnooqqssttuuvvwwxx~~,\n\tsgr=\\E[0%?%p1%p6%|%t;1%;%?%p2%t;4%;%?%p1%p3%|%t;7%;%?%p4%t;5%;m%?%p9%t\\E(0%e\\E(B%;,\n\tsetaf=\\E[%?%p1%{8}%<%t3%p1%d%e%p1%{16}%<%t9%p1%{8}%-%d%e38;5;%p1%d%;m,\n\tsetab=\\E[%?%p1%{8}%<%t4%p1%d%e%p1%{16}%<%t10%p1%{8}%-%d%e48;5;%p1%d%;m,\n\top=\\E[39;49m, rs2=\\Ec\\E[?1;3l, is2=\\E[?7h, vpa=\\E[%i%p1%dd,\n\tkcuu1=\\EOA, kcud1=\\EOB, kcuf1=\\EOC, kcub1=\\EOD, khome=\\E[1~, kend=\\E[4~,\n\tkbs=^H, kdch1=\\E[3~, kich1=\\E[2~, knp=\\E[6~, kpp=\\E[5~,\n\tkf1=\\E[21;5~, kf21=\\E[21;6~,\n\tkf2=\\E[22;5~, kf22=\\E[22;6~,\n\tkf3=\\E[23;5~, kf23=\\E[23;6~,\n\tkf4=\\E[24;5~, kf24=\\E[24;6~,\n\tkf5=\\E[25;5~, kf25=\\E[25;6~,\n\tkf6=\\E[26;5~, kf26=\\E[26;6~,\n\tkf7=\\E[27;5~, kf27=\\E[27;6~,\n\tkf8=\\E[28;5~, kf28=\\E[28;6~,\n\tkf9=\\E[29;5~, kf29=\\E[29;6~,\n\tkf10=\\E[30;5~, kf30=\\E[30;6~,\n\tkf11=\\E[31;5~, kf31=\\E[31;6~,\n\tkf12=\\E[32;5~, kf32=\\E[32;6~,\n# One that takes the rest from the first.\nnarrow|A narrower screen,\n\tcols#80, .lines#24, pfkey=\\E[%p1%'x'%+%c;%p2%s~, .smul=\\E[4m, home@,\n\tuse=wide,\n"
+    },
+    {
+      "path": "odd",
+      "kind": "file",
+      "text": "odd|A description with mistakes,\n\tam, cols#80x, FOO, bel, el=\\q[K, sgr0=\\E[m, bold=\\E[1m,\n\tcup=\\E[%d;%dH, lines=24, km,\n"
+    }
+  ]
+}

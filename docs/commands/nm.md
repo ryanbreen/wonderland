@@ -7,6 +7,8 @@ List symbols in ELF objects.
 Compared with **GNU Binutils 2.44**, the version in Debian 13, in 31 of its [32 test cases](../../userland/nm/suite).
 
 > [!NOTE]
+> **What's missing:** 32-bit and big-endian files.
+>
 > **Limits:** This command reads little-endian ELF64 files. It has no plugins, so the symbols of objects for link-time optimization are those of their symbol table.
 
 ## Examples

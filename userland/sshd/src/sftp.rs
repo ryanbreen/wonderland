@@ -203,8 +203,12 @@ impl Session {
                 Ok(Reply::Status(Status::Ok))
             }
             Request::Readlink(name) => Ok(path_reply(&fs::read_link(path(name))?)),
-            // The draft has the link first. The servers of OpenSSH have the target first, whoever
-            // the client is, and clients go by the name of the server, which begins like theirs.
+            // The draft has the link first. OpenSSH has the target first. We found that with
+            // Debian 13's sftp and sftp-server (10.0p1), run as black boxes: for `ln -s TARGET
+            // NAME`, sftp sent 20, the request's number, and the strings `TARGET` and
+            // `/work/d/NAME`, and sftp-server made a link `second` to `first` for a request
+            // with the strings `first` and `second`. Clients go by the name of the server,
+            // which begins like theirs here.
             Request::Symlink(target, link) => {
                 unix::symlink(OsStr::from_bytes(target), path(link))?;
                 Ok(Reply::Status(Status::Ok))

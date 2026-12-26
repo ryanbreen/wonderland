@@ -3,12 +3,13 @@
 Wonderland was developed in the Breenix repository up to commit
 `e06739edccea6a7ce45b5af9dfafafaf80095038`, made on 2026-12-21.
 [PROVENANCE.md](PROVENANCE.md) lists the Breenix pull requests behind each command and
-crate. Work here follows the clean-room rule below, and each pull request
-attests to it (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+crate. Work here follows the clean-room rule below. Most pull requests attest to it in
+a checklist (see [CONTRIBUTING.md](CONTRIBUTING.md)). Some have no checklist, and a few
+leave a box open and say why.
 
 ## The rule
 
-Nobody reads the source of any program that Wonderland stands in for, in any version
+Nobody may read the source of any program that Wonderland stands in for, in any version
 and from any project: not GNU Coreutils, tar, grep, Bash, or curl, and not any other
 package in the [tables of the README](README.md#every-command).
 
@@ -46,6 +47,21 @@ open headers, and the rust-lang libc crate's ABI bindings", and asks that the li
 of the specific material be checked. NVIDIA's proprietary driver and firmware dumps
 are outside that allowance.
 
+## Where the rule was broken
+
+A run of the original `gawk` printed GNU's library for editing files in place, and the
+agent that saw it then wrote our version ([#94](https://github.com/ryanbreen/wonderland/pull/94)).
+A search result showed a scrap of another project's source to the agent that wrote how
+`cp`, `mv`, and `install` give a copy its attributes and permissions. Both pieces were
+taken out and written again by agents that had seen neither that source nor the old code
+([#246](https://github.com/ryanbreen/wonderland/pull/246) and
+[#252](https://github.com/ryanbreen/wonderland/pull/252)). Other excerpts reached agents in
+[#154](https://github.com/ryanbreen/wonderland/pull/154),
+[#336](https://github.com/ryanbreen/wonderland/pull/336),
+[#354](https://github.com/ryanbreen/wonderland/pull/354), and
+[#419](https://github.com/ryanbreen/wonderland/pull/419), and each of those says what was seen.
+There may be cases that we have not found.
+
 ## Black-box references
 
 A reference program is used as a black box: it is run, and its output is recorded.
@@ -79,26 +95,26 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,566 cases. bcapture records the 13,499 marked
-`"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 14,593 cases. bcapture records the 13,524 marked
+`"source":"gnu"`, and the 1,069 marked `"source":"manual"` are written by hand.
 
-The ORACLE files hold 14,027 rows, for 580 commands.
+The ORACLE files hold 14,056 rows, for 580 commands.
 
-- 13,895 rows name a pinned reference program:
-  - 13,885 by a container image's SHA-256 ID (`sha256:...`);
+- 13,924 rows name a pinned reference program:
+  - 13,914 by a container image's SHA-256 ID (`sha256:...`);
   - 9 by a local image tag (`breenix-p2c-util`);
   - 1 by a Homebrew package.
 
   453 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 13,442 name the reference without a note.
+  note says why. The other 13,471 name the reference without a note.
 - 116 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
-- 16 of 14,027 rows, in 8 commands (`colcrt`, `crond`, `dircolors`, `ed`, `funzip`,
+- 16 of 14,056 rows, in 8 commands (`colcrt`, `crond`, `dircolors`, `ed`, `funzip`,
   `unzip`, `vi`, and `zip`), name the reference `none`. They are Breenix-only cases
   with no reference golden, so their goldens are not a reference's output. 16 of 16
   say why after `manual:`.
 
-576 of 14,566 cases have no ORACLE row (576 of the 1,067 marked `manual`).
+574 of 14,593 cases have no ORACLE row (574 of the 1,069 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code

@@ -25,6 +25,8 @@ clear [-x] [-T TERM]
 
 Write the sequence that clears the screen of this kind of terminal, and then the one that forgets the lines that scrolled off it, where the terminal has one. Both come from the terminal's description in the terminfo database. A terminal that cannot be cleared, such as dumb, gives status 1 and no output.
 
+TERMINFO names a directory to look in first, or holds a compiled entry itself: hex: or b64: with the entry in hexadecimal or base64, as `tic -I -Q` prints it. Each place in `TERMINFO_DIRS`, with colons between them, may do the same.
+
 ## Options
 
 - **`-T TERM`**\

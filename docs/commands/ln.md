@@ -31,7 +31,7 @@ A hard link gives the same file another name. With a directory destination each 
   Hard link the referent or the symbolic link itself. Directory hard links are refused unless `-d` or `-F` requests an attempt.
 
 - **`-f`**, **`-i`**, **`-n`**\
-  Replace an entry, ask first or treat a destination link to a directory as a link to replace.
+  Replace an entry, ask first or treat a destination link to a directory as a link to replace. [rm(1)](rm.md) says which answers are a yes.
 
 - **`-t DIR`**, **`-T`**\
   Use DIR as the destination directory or treat DEST as the exact output name.

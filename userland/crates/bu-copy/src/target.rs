@@ -14,6 +14,8 @@ pub(super) struct Target<'a> {
     /// Whether this command has just made it, for its user alone.
     pub made: bool,
     held: On<'a>,
+    /// The place of a node that has a handle.
+    node: Option<Place<'a>>,
 }
 enum On<'a> {
     File(Rc<Held>),
@@ -55,6 +57,7 @@ impl<'a> Target<'a> {
             path,
             made: false,
             held: On::File(held.into()),
+            node: None,
         }
     }
 
@@ -64,6 +67,7 @@ impl<'a> Target<'a> {
             path,
             made: true,
             held: On::File(held),
+            node: None,
         }
     }
 
@@ -72,6 +76,7 @@ impl<'a> Target<'a> {
             path,
             made: false,
             held: On::Name(place),
+            node: None,
         }
     }
 
@@ -118,7 +123,8 @@ impl<'a> Target<'a> {
         let (to, now) = match hold(place, path, false, false) {
             Ok(held) => {
                 let now = held.metadata()?;
-                (Self::new(path, held), now)
+                let node = Some(place);
+                (Self { node, ..Self::new(path, held) }, now)
             }
             Err(e) => {
                 let now = fs::symlink_metadata(path).map_err(|_| e)?;
@@ -175,7 +181,10 @@ impl<'a> Target<'a> {
 
     pub fn set_times(&self, accessed: (i64, i64), modified: (i64, i64)) -> io::Result<()> {
         match &self.held {
-            On::File(held) => held.set_times(accessed, modified),
+            On::File(held) => match &self.node {
+                Some(place) => held.set_node_times(place, accessed, modified),
+                None => held.set_times(accessed, modified),
+            },
             On::Name(_) => bu_sys::set_file_times(self.path, accessed, modified, true),
         }
     }

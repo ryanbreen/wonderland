@@ -1,78 +1,65 @@
 use super::*;
-fn fields(s: &[u8], sep: u8) -> Vec<&[u8]> {
-    let mut slash = false;
-    s.split(|&c| {
-        let split = !slash && c == sep;
-        slash = !slash && c == b'\\';
-        split
-    })
-    .map(<[u8]>::trim_ascii)
-    .collect()
+
+/// How a byte string is written in a description.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Style {
+    Terminfo,
+    /// Terminfo with the long names (-L) or without defaults (-N): punctuation in
+    /// octal, and control characters with a caret.
+    Long,
+    Termcap,
+    /// Termcap without the escapes that BSD's library did not read.
+    Strict,
+    /// A terminfo string that a termcap description carries as a comment.
+    Comment,
 }
-fn unescape(s: &[u8]) -> Vec<u8> {
-    let mut v = vec![];
-    let mut i = 0;
-    while i < s.len() {
-        let c = s[i];
-        i += 1;
-        if i == s.len() {
-            v.push(c);
-            break;
-        }
-        match c {
-            b'^' => {
-                v.push(if s[i] == b'?' { 127 } else { s[i] & 31 });
-                i += 1;
-            }
-            b'\\' => {
-                let x = s[i];
-                i += 1;
-                v.push(match x {
-                    b'E' | b'e' => 27,
-                    b'n' | b'l' => 10,
-                    b'r' => 13,
-                    b't' => 9,
-                    b'b' => 8,
-                    b'f' => 12,
-                    b's' => 32,
-                    b'a' => 7,
-                    b'0'..=b'7' => {
-                        let mut n = x - 48;
-                        for _ in 0..2 {
-                            if !matches!(s.get(i), Some(b'0'..=b'7')) {
-                                break;
-                            }
-                            n = n.wrapping_mul(8) + (s[i] - 48);
-                            i += 1;
-                        }
-                        if n == 0 {
-                            128
-                        } else {
-                            n
-                        }
-                    }
-                    _ => x,
-                });
-            }
-            _ => v.push(c),
-        }
+
+/// The width of a byte that is not a plain control character.
+fn width(c: u8, style: Style) -> usize {
+    match c {
+        27 | 10 | 13 | 128 | b'\\' => 2,
+        b',' | b'^' if style == Style::Terminfo => 2,
+        0..=31 | 127 => 0,
+        127.. => 4,
+        _ => 1,
     }
-    v
 }
-pub(super) fn escape(v: &[u8], tc: bool) -> Vec<u8> {
+
+/// Write a string with its escapes. A control character has the caret form
+/// in a short string and the octal form in a long one, except before a
+/// digit, which an octal number would take in.
+pub(super) fn escape(v: &[u8], style: Style) -> Vec<u8> {
+    let tc = style != Style::Terminfo;
+    let width: usize = v.iter().map(|&c| width(c, style)).sum();
+    let long = width > 3 && style != Style::Long;
     let mut out = Vec::new();
+    // The caret of the operator "%^" is not a control character's.
+    let mut operator = false;
     for (i, &c) in v.iter().enumerate() {
+        let after = operator;
+        operator = c == b'%' && !after;
+        let octal = long && !v.get(i + 1).is_some_and(u8::is_ascii_digit);
         match c {
             27 => out.extend(b"\\E"),
             10 => out.extend(b"\\n"),
             13 => out.extend(b"\\r"),
-            0..=31 if v.len() > 2 && !v.get(i + 1).is_some_and(u8::is_ascii_digit) => {
-                out.extend(format!("\\{c:03o}").as_bytes())
+            0..=31 if !octal => out.extend([b'^', c + 64]),
+            127 if !tc && !octal => out.extend(b"^?"),
+            128 if style != Style::Strict => out.extend(b"\\0"),
+            b' ' if style != Style::Long && (i == 0 || i + 1 == v.len()) => {
+                out.extend(if style == Style::Strict {
+                    b"\\040".as_slice()
+                } else {
+                    b"\\s"
+                })
             }
-            128..=255 => out.extend(format!("\\{c:03o}").as_bytes()),
-            0..=31 => out.extend([b'^', c + 64]),
-            127 => out.extend(b"^?"),
-            b'\\' | b'^' | b',' if !tc || c != b',' => out.extend([b'\\', c]),
+            0..=31 | 127.. => out.extend(format!("\\{c:03o}").as_bytes()),
+            b'\\' => out.extend(b"\\\\"),
+            b'^' if after => out.push(c),
+            b'^' if tc => out.extend(b"\\136"),
+            b'^' | b',' if !tc => out.extend([b'\\', c]),
+            b':' if style == Style::Comment => out.extend(b"\\:"),
+            b',' | b'!' if style == Style::Long => out.extend(format!("\\{c:03o}").as_bytes()),
             b':' if tc => out.extend(b"\\072"),
             _ => out.push(c),
         }
@@ -94,7 +81,7 @@ fn delay(s: &[u8]) -> usize {
 pub fn unpadded(s: &[u8]) -> Vec<u8> {
     split_padding(s).1
 }
-fn split_padding(mut s: &[u8]) -> (Vec<u8>, Vec<u8>) {
+pub(super) fn split_padding(mut s: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let mut prefix = vec![];
     let mut text = vec![];
     while let Some(i) = s.windows(2).position(|w| w == b"$<") {
@@ -112,8 +99,21 @@ fn split_padding(mut s: &[u8]) -> (Vec<u8>, Vec<u8>) {
     text.extend(s);
     (prefix, text)
 }
+/// A termcap string as terminfo writes it: the delay after the text, and
+/// the parameters by number. `plain` is how many bytes at its start were
+/// written as themselves: a digit after an escape, or from one, is text.
+pub(super) fn termcap_text(t: &[u8], plain: usize) -> Vec<u8> {
+    let n = delay(&t[..plain]);
+    let mut text = parameters(&t[n..]);
+    if n > 0 {
+        text.extend(b"$<");
+        text.extend(&t[..n]);
+        text.extend(b"/>");
+    }
+    text
+}
 // Translate sequential termcap parameters to terminfo's numbered stack.
-fn parameters(v: &[u8], tc: bool) -> Vec<u8> {
+fn parameters(v: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut i = 0;
     let mut n = 1;
@@ -125,15 +125,7 @@ fn parameters(v: &[u8], tc: bool) -> Vec<u8> {
         }
         let op = v[i + 1];
         i += 2;
-        if tc && op == b'p' && v.get(i).is_some_and(u8::is_ascii_digit) {
-            if v[i] == b'2' && n == 1 {
-                out.extend(b"%r")
-            }
-            i += 1;
-            n += 1;
-            continue;
-        }
-        if !tc && matches!(op, b'd' | b'2' | b'3' | b'.' | b'+') {
+        if matches!(op, b'd' | b'2' | b'3' | b'.' | b'+') {
             out.extend(format!("%p{n}").as_bytes());
             n += 1;
             match op {
@@ -145,135 +137,11 @@ fn parameters(v: &[u8], tc: bool) -> Vec<u8> {
                 }
                 _ => out.extend([b'%', op]),
             }
-        } else if tc && op == b'0' && matches!(v.get(i..i + 2), Some(b"2d" | b"3d")) {
-            out.extend([b'%', v[i]]);
-            i += 2
         } else {
-            out.extend([b'%', if tc && op == b'c' { b'.' } else { op }]);
+            out.extend([b'%', op]);
         }
     }
     out
-}
-pub(super) fn parse(data: &[u8], opts: &tools::Options) -> io::Result<Vec<Entry>> {
-    let mut records: Vec<Vec<u8>> = Vec::new();
-    let mut continued = false;
-    for line in data.split(|&c| c == 10) {
-        let s = line.trim_ascii();
-        if s.is_empty() || s[0] == b'#' {
-            continue;
-        }
-        if records.is_empty() || (!continued && !line[0].is_ascii_whitespace()) {
-            records.push(vec![])
-        }
-        continued = s.ends_with(b"\\");
-        records
-            .last_mut()
-            .unwrap()
-            .extend(s.strip_suffix(b"\\").unwrap_or(s));
-    }
-    let mut entries = Vec::new();
-    for record in records {
-        let tc = record.iter().find(|&&c| matches!(c, b':' | b',')) == Some(&b':');
-        let f = fields(&record, if tc { b':' } else { b',' });
-        let mut e = Entry {
-            names: f[0].to_vec(),
-            ..Entry::default()
-        };
-        for a in e.aliases() {
-            safe(a)?;
-        }
-        for &field in &f[1..] {
-            if field.is_empty() || field.starts_with(b".") {
-                continue;
-            }
-            let pos = if tc {
-                2.min(field.len())
-            } else {
-                field
-                    .iter()
-                    .position(|&c| matches!(c, b'@' | b'#' | b'='))
-                    .unwrap_or(field.len())
-            };
-            let key = &field[..pos];
-            let val = field.get(pos + 1..).unwrap_or_default();
-            if key == if tc { b"tc".as_slice() } else { b"use" } {
-                safe(val)?;
-                e.uses.push(val.to_vec());
-                continue;
-            }
-            let spec = catalog().iter().find(|k| {
-                if tc {
-                    k.cap == key
-                } else {
-                    k.short == key || k.long == key
-                }
-            });
-            if (spec.is_none() || !tc && key.starts_with(b"OT")) && !opts.has(b'x') {
-                continue;
-            }
-            let name = spec.map_or(key, |k| k.short).to_vec();
-            let v = match field.get(pos) {
-                None => Value::Flag,
-                Some(b'@') => {
-                    e.cancel.push(name);
-                    continue;
-                }
-                Some(b'#') => {
-                    let s = std::str::from_utf8(val).map_err(|_| bad())?;
-                    let n = if let Some(hex) = s.strip_prefix("0x") {
-                        i32::from_str_radix(hex, 16)
-                    } else if s.starts_with('0') {
-                        i32::from_str_radix(s, 8)
-                    } else {
-                        s.parse()
-                    }
-                    .map_err(|_| bad())?;
-                    if n < 0 {
-                        return Err(bad());
-                    }
-                    Value::Number(n)
-                }
-                _ => {
-                    let t = unescape(val);
-                    Value::Text(if tc {
-                        let n = delay(val);
-                        let mut converted = parameters(&t[n..], false);
-                        if n > 0 {
-                            converted.extend(b"$<");
-                            converted.extend(&val[..n]);
-                            converted.extend(b"/>");
-                        }
-                        converted
-                    } else {
-                        t
-                    })
-                }
-            };
-            if spec.is_some_and(|k| k.kind != v.kind()) {
-                return Err(bad());
-            }
-            e.caps.insert(name, v);
-        }
-        if tc && !opts.has(b'N') && !opts.has(b'U') {
-            for (k, v) in [
-                ("bel", "\x07"),
-                ("cr", "\r"),
-                ("cud1", "\n"),
-                ("ht", "\t"),
-                ("ind", "\n"),
-                ("kbs", "\x08"),
-                ("kcub1", "\x08"),
-                ("kcud1", "\n"),
-                ("nel", "\r\n"),
-            ] {
-                e.caps
-                    .entry(k.as_bytes().to_vec())
-                    .or_insert_with(|| Value::Text(v.as_bytes().to_vec()));
-            }
-        }
-        entries.push(e)
-    }
-    Ok(entries)
 }
 pub(super) fn resolve(e: &Entry, all: &[Entry], stack: &mut Vec<Vec<u8>>) -> io::Result<Entry> {
     if stack.len() > 64 || stack.iter().any(|n| n == e.id()) {
@@ -281,6 +149,7 @@ pub(super) fn resolve(e: &Entry, all: &[Entry], stack: &mut Vec<Vec<u8>>) -> io:
     }
     stack.push(e.id().to_vec());
     let mut result = e.clone();
+    let mut cancelled = e.cancel.clone();
     for name in &e.uses {
         let parent = if let Some(parent) = all.iter().find(|p| p.aliases().any(|a| a == name)) {
             resolve(parent, all, stack)?
@@ -288,128 +157,312 @@ pub(super) fn resolve(e: &Entry, all: &[Entry], stack: &mut Vec<Vec<u8>>) -> io:
             lookup(name, None)?.0
         };
         for (k, v) in parent.caps {
-            result.caps.entry(k).or_insert(v);
+            if !cancelled.contains(&k) {
+                result.caps.entry(k).or_insert(v);
+            }
         }
-    }
-    for key in &e.cancel {
-        result.caps.remove(key);
+        cancelled.extend(parent.cancel);
     }
     result.uses.clear();
-    result.cancel.clear();
     stack.pop();
     Ok(result)
 }
+/// The map of the alternate character set in the order of its characters.
+pub(super) fn sorted_map(t: &[u8]) -> Vec<u8> {
+    let mut pairs: Vec<_> = t.chunks(2).collect();
+    if t.len() % 2 == 0 {
+        pairs.sort_by_key(|p| p[0]);
+    }
+    pairs.concat()
+}
+/// Write a description as terminfo source.
 pub(super) fn render(e: &Entry, o: &tools::Options, out: &mut dyn Write) -> io::Result<()> {
-    let tc = o.has(b'C') || o.has(b'K');
-    let sep = if tc { b':' } else { b',' };
-    out.write_all(&e.names)?;
-    out.write_all(&[sep])?;
-    for kind in 0..4 {
+    let listed = |spec: Option<&Name>| {
+        o.subset
+            .is_none_or(|s| spec.is_some_and(|k| k.subsets.contains(&s)))
+    };
+    let no_lines = !listed(find(b"acsc")) && termcap::foreign_lines(e);
+    if no_lines {
+        writeln!(out, "# (rmacs/smacs removed for consistency)")?;
+    }
+    // Names that no table has, and those that only termcap had, are shown on
+    // request. infocmp has them from the database.
+    let shown = |name: &[u8], spec: Option<&Name>| {
+        listed(spec)
+            && (o.extended()
+                || spec.is_some() && (!name.starts_with(b"OT") || o.has(b'L') || o.has(b'N')))
+            && !(no_lines && matches!(name, b"smacs" | b"rmacs"))
+    };
+    // With -N the names stay short, in the order of the long ones, and the
+    // strings are written as with the long names.
+    let named = |name: &[u8], spec: Option<&Name>, long: bool| {
+        spec.map_or(name.to_vec(), |k| {
+            if long { k.long } else { k.short }.to_vec()
+        })
+    };
+    let mut text = e.names.clone();
+    text.push(b',');
+    let mut kinds: [Vec<Vec<u8>>; 4] = Default::default();
+    for (kind, items) in kinds.iter_mut().enumerate().take(3) {
         let mut fields = vec![];
-        for (name, v) in &e.caps {
-            if v.kind() != kind {
-                continue;
-            }
+        for (name, v) in e.caps.iter().filter(|(_, v)| v.kind() == kind) {
             let spec = find(name);
-            if (spec.is_none() || name.starts_with(b"OT")) && !o.has(b'x') {
+            if !shown(name, spec) || name[0] == b'.' && o.has(b't') {
                 continue;
             }
-            let k = spec.map_or(name.as_slice(), |k| {
-                if tc {
-                    k.cap
-                } else if o.has(b'L') {
-                    k.long
-                } else {
-                    k.short
-                }
-            });
-            let mut item = k.to_vec();
+            let mut item = named(name, spec, o.has(b'L') && !o.has(b'N'));
+            let start = item.len() + 1;
             match v {
                 Value::Number(n)
-                    if !tc
-                        && *n >= 256
+                    if *n >= 256
                         && ((*n as u32).is_power_of_two() || (*n as u32 + 1).is_power_of_two()) =>
                 {
                     item.extend(format!("#{n:#x}").as_bytes())
                 }
                 Value::Number(n) => item.extend(format!("#{n}").as_bytes()),
                 Value::Text(t) => {
-                    let sorted;
-                    let t = if name == b"acsc" && t.len() % 2 == 0 {
-                        let mut pairs = t.chunks_exact(2).collect::<Vec<_>>();
-                        pairs.sort_by_key(|p| p[0]);
-                        sorted = pairs.concat();
-                        &sorted
+                    let mut t = if name == b"acsc" {
+                        sorted_map(t)
                     } else {
-                        t
+                        t.clone()
                     };
-                    let unsupported = tc
-                        && t.windows(2)
-                            .any(|w| matches!(w, b"%?" | b"%{" | b"%'" | b"%P" | b"%g"));
-                    if unsupported {
-                        item.splice(..0, b"..".iter().copied());
+                    if o.has(b'g') || o.has(b'G') {
+                        t = constants(&t, o.has(b'g'));
                     }
                     item.push(b'=');
-                    item.extend(escape(
-                        &if tc && !unsupported {
-                            let (mut delay, text) = split_padding(t);
-                            delay.extend(parameters(&text, true));
-                            delay
-                        } else {
-                            t.clone()
-                        },
-                        tc,
-                    ));
+                    let style = if o.has(b'L') || o.has(b'N') {
+                        Style::Long
+                    } else {
+                        Style::Terminfo
+                    };
+                    let text = escape(&t, style);
+                    item.extend(if o.has(b'f') { indented(&text) } else { text });
+                    if o.has(b'W') && !item.contains(&b'\n') {
+                        item = wrapped(&item, start, o.width, false);
+                    }
                 }
-                _ => (),
+                Value::Flag => (),
             }
-            fields.push((spec.map_or(usize::MAX, |k| k.index), item));
+            let index = spec.map_or(usize::MAX, |k| k.index);
+            fields.push((index, named(name, spec, o.has(b'L')), item));
         }
         for key in &e.cancel {
-            if find(key).map_or(3, |k| k.kind) == kind {
-                fields.push((
-                    find(key).map_or(usize::MAX, |k| k.index),
-                    [key.as_slice(), b"@"].concat(),
-                ))
+            let spec = find(key);
+            if !shown(key, spec) || key[0] == b'.' && o.has(b't') {
+                continue;
+            }
+            if spec.map_or(2, |k| k.kind) == kind {
+                let index = spec.map_or(usize::MAX, |k| k.index);
+                let mut item = named(key, spec, o.has(b'L') && !o.has(b'N'));
+                item.push(b'@');
+                fields.push((index, named(key, spec, o.has(b'L')), item))
             }
         }
-        if kind == 3 {
-            for key in &e.uses {
-                fields.push((
-                    0,
-                    [if tc { b"tc=".as_slice() } else { b"use=" }, key].concat(),
-                ))
-            }
-        } else if o.sort == b'd' {
+        if o.sort == b'd' {
             fields.sort()
         } else {
-            fields.sort_by_key(|(index, item)| {
-                let len = if tc {
-                    2
-                } else {
-                    item.iter()
-                        .position(|&c| matches!(c, b'=' | b'#' | b'@'))
-                        .unwrap_or(item.len())
-                };
-                (*index == usize::MAX, item[..len.min(item.len())].to_vec())
-            })
+            fields.sort_by(|a, b| (a.0 == usize::MAX, &a.1).cmp(&(b.0 == usize::MAX, &b.1)))
         }
-        // The terminfo width counts capability text, with space reserved
-        // for the tab stop and the trailing comma and space.
-        let mut col = 0;
-        for (_, item) in fields {
-            if !o.has(b'0')
-                && (col == 0 || o.has(b'1') || col + item.len() + if tc { 1 } else { 10 } > o.width)
-            {
-                out.write_all(if tc { b"\\\n\t:" } else { b"\n\t" })?;
-                col = usize::from(tc);
-            } else if !tc {
-                out.write_all(b" ")?;
+        items.extend(fields.into_iter().map(|(.., item)| item));
+    }
+    kinds[3] = e
+        .uses
+        .iter()
+        .map(|u| [o.uses, u.as_slice()].concat())
+        .collect();
+    lay_out(&kinds, o, false, &mut text);
+    text.push(b'\n');
+    out.write_all(&text)
+}
+/// Put the fields of each kind on lines of their own, up to the width.
+pub(super) fn lay_out(kinds: &[Vec<Vec<u8>>; 4], o: &tools::Options, tc: bool, out: &mut Vec<u8>) {
+    let line = o.has(b'0');
+    let mut col = if line { out.len() } else { 0 };
+    // The width counts the text of the capabilities alone, and leaves room for
+    // the tab stop and what stands between them.
+    let spare = if tc { 9 } else { 10 };
+    for (kind, items) in kinds.iter().enumerate() {
+        // The other descriptions follow on the line of the last capability.
+        if !line && kind < 3 && !items.is_empty() {
+            col = 0;
+        }
+        for item in items {
+            let full = col + item.len() + spare > o.width;
+            if !line && col == 0 || full {
+                out.extend(if tc { b"\\\n\t:".as_slice() } else { b"\n\t" });
+                col = 0;
+            } else if !tc && !line {
+                out.push(b' ');
             }
-            out.write_all(&item)?;
-            out.write_all(&[sep])?;
-            col += item.len() + usize::from(tc);
+            out.extend(item);
+            out.push(if tc { b':' } else { b',' });
+            col += item.len() + usize::from(line);
         }
     }
-    writeln!(out)
+}
+fn no_spaces(t: &[u8]) -> Vec<u8> {
+    let words: Vec<_> = t.split(|&c| c == b' ').collect();
+    words.join(b"\\s".as_slice())
+}
+/// Break a long string on lines of the width (-W), each one below the first
+/// character of its text. An escape stays with the letters after it, and an
+/// operator with what belongs to it. Termcap ends each line but the last with
+/// a backslash.
+pub(super) fn wrapped(item: &[u8], start: usize, width: usize, tc: bool) -> Vec<u8> {
+    let width = width.max(32);
+    let (mut out, text) = (item[..start].to_vec(), no_spaces(&item[start..]));
+    let indent = start.min(8);
+    let mut left = width.saturating_sub(start);
+    let mut at = 0;
+    let mut lines = 1;
+    let mut escape_last = false;
+    while at < text.len() {
+        let rest = &text[at..];
+        let letters = |t: &[u8]| t.iter().take_while(|c| c.is_ascii_alphanumeric()).count();
+        // How much stays together, and the room that it needs.
+        let (n, room) = match rest {
+            [b'\\', c, more @ ..] if c.is_ascii_alphanumeric() || *c == b'\\' => {
+                let n = 2 + letters(more);
+                // The end of the string needs more room.
+                escape_last = n == rest.len();
+                let last = if lines == 1 { 10 } else { 10 - indent };
+                (n, n + if n < rest.len() { 1 } else { last })
+            }
+            [b'\\', _, ..] => (2, 2),
+            [b'%', b'p' | b'P', _, ..] => (3, 3),
+            [b'%', b'\'', c, b'\'', ..] if *c != b'\\' => (4, 4),
+            [b'%', b'{', more @ ..] => {
+                let n = 3 + more.iter().position(|&c| c == b'}').unwrap_or(0);
+                (n.min(rest.len()), n)
+            }
+            [b'%', ..] => (1, 2),
+            _ => (1, 1),
+        };
+        if room > left && (lines == 1 || left < width - indent) {
+            // The colon before a termcap name takes a column too.
+            out.extend(if tc { b"\\\n\t ".as_slice() } else { b"\n\t" });
+            out.extend(std::iter::repeat_n(b' ', indent));
+            left = width - indent;
+            lines += 1;
+        }
+        out.extend(&rest[..n]);
+        left = left.saturating_sub(n);
+        at += n;
+    }
+    let long = start + text.len() > width || escape_last && item.len() > width - 10;
+    if lines == 1 || !long {
+        return item.to_vec();
+    }
+    out
+}
+/// Write the character constants of a string as numbers (-g), or its numbers
+/// as characters where they have one (-G).
+fn constants(t: &[u8], numbers: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(&c) = t.get(at) {
+        let rest = &t[at..];
+        if c != b'%' {
+            out.push(c);
+            at += 1;
+            continue;
+        }
+        if let [b'%', b'\'', c, b'\'', ..] = rest {
+            if numbers && (b' '..=b'~').contains(c) && *c != b'\\' {
+                out.extend(format!("%{{{c}}}").as_bytes());
+            } else {
+                out.extend(&rest[..4]);
+            }
+            at += 4;
+        } else if rest.starts_with(b"%{") {
+            let n = rest
+                .iter()
+                .position(|&c| c == b'}')
+                .map_or(rest.len(), |n| n + 1);
+            let value = std::str::from_utf8(&rest[2..n.max(3) - 1])
+                .ok()
+                .and_then(|s| s.parse::<u8>().ok());
+            match value.filter(|c| !numbers && (b' '..=b'~').contains(c)) {
+                Some(c) => out.extend([b'%', b'\'', c, b'\'']),
+                None => out.extend(&rest[..n]),
+            }
+            at += n;
+        } else {
+            out.extend(&rest[..rest.len().min(2)]);
+            at += 2;
+        }
+    }
+    out
+}
+/// Break an escaped string at its parameters and conditions (-f): each branch
+/// on lines of its own, a tab further in for each level. A short string
+/// without a condition stays on one line.
+fn indented(t: &[u8]) -> Vec<u8> {
+    let t = no_spaces(t);
+    let mut out = Vec::new();
+    let mut depth = 0;
+    if t.len() <= 50 && !t.windows(2).any(|w| w == b"%?") {
+        return t;
+    }
+    let start = |out: &mut Vec<u8>, depth: usize| {
+        while out.ends_with(b"\t") {
+            out.pop();
+        }
+        if !out.ends_with(b"\n") {
+            out.push(b'\n');
+        }
+        out.extend(std::iter::repeat_n(b'\t', depth + 2));
+    };
+    if t[0] == b'%' {
+        start(&mut out, 0);
+    }
+    let mut at = 0;
+    while at < t.len() {
+        let op = if t[at] == b'%' {
+            t.get(at + 1).copied()
+        } else {
+            None
+        };
+        match op {
+            Some(b'?') => {
+                start(&mut out, depth);
+                out.extend(b"%?");
+                depth += 1;
+            }
+            Some(b't') => {
+                start(&mut out, depth);
+                out.extend(b"%t");
+            }
+            Some(b'e') => {
+                start(&mut out, depth.saturating_sub(1));
+                out.extend(b"%e");
+                // A text goes on the line of the parameter that follows it.
+                let rest = &t[at + 2..];
+                let n = rest.iter().position(|&c| c == b'%').unwrap_or(rest.len());
+                if n > 0 && !matches!(rest.get(n + 1), Some(b'p' | b'?')) {
+                    start(&mut out, depth);
+                }
+            }
+            Some(b';') => {
+                depth = depth.saturating_sub(1);
+                start(&mut out, depth);
+                out.extend(b"%;");
+                if at + 2 < t.len() {
+                    start(&mut out, depth);
+                }
+            }
+            Some(b'p') => {
+                start(&mut out, depth);
+                out.extend(b"%p");
+            }
+            Some(c) => out.extend([b'%', c]),
+            None => {
+                out.push(t[at]);
+                at += 1;
+                continue;
+            }
+        }
+        at += 2;
+    }
+    out
 }

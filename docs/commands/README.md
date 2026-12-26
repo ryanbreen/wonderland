@@ -723,7 +723,7 @@ Serves connections on Linux and Breenix.
 
 ### GNU Inetutils
 
-`ftpd` serves connections only on Breenix.
+`ftpd` serves only anonymous clients on macOS and FreeBSD.
 
 - [`ftp`](ftp.md): Transfer files over FTP
 - [`ftpd`](ftpd.md): Serve FTP file transfers
@@ -875,7 +875,7 @@ FAT file systems.
 
 ### usbutils
 
-- [`lsusb`](lsusb.md): List USB devices, ports and descriptors
+- [`lsusb`](lsusb.md): List USB devices
 
 ### GNU ncurses
 

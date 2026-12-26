@@ -114,21 +114,24 @@ impl Client {
                     let mut input = BufReader::new(&client);
                     let mut client = &client;
                     if ftp {
-                        until(&mut input, b"220 FTP service ready\r\n")?;
+                        until(&mut input, b") ready.\r\n")?;
                         let (user, password): (&[u8], &[u8]) = if only {
                             (
-                                b"530 Only anonymous logins are allowed\r\n",
-                                b"503 Send USER first\r\n",
+                                b"530 Sorry, only anonymous ftp allowed\r\n",
+                                b"503 Login with USER first.\r\n",
                             )
                         } else {
-                            (b"331 Password required\r\n", b"530 Login incorrect\r\n")
+                            (
+                                b"331 Password required for !.\r\n",
+                                b"530 Login incorrect.\r\n",
+                            )
                         };
                         client.write_all(b"USER !\r\n")?;
                         until(&mut input, user)?;
                         client.write_all(b"PASS -\r\n")?;
                         until(&mut input, password)?;
                         client.write_all(b"QUIT\r\n")?;
-                        until(&mut input, b"221 Goodbye\r\n")?;
+                        until(&mut input, b"221 Goodbye.\r\n")?;
                     } else {
                         let mut offer = [0; 18];
                         input.read_exact(&mut offer)?;

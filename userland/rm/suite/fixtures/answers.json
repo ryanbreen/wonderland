@@ -1,0 +1,9 @@
+{"entries": [
+  {"path": "a", "kind": "file", "hex": ""},
+  {"path": "b", "kind": "file", "hex": ""},
+  {"path": "c", "kind": "file", "hex": ""},
+  {"path": "locales", "kind": "directory"},
+  {"path": "locales/xx_YY", "kind": "directory"},
+  {"path": "locales/xx_YY/LC_MESSAGES", "kind": "directory"},
+  {"path": "locales/xx_YY/LC_MESSAGES/SYS_LC_MESSAGES", "kind": "file", "hex": "10110320050000001c000000240000002c00000030000000330000005e5b2b3179595d005e5b2d306e4e5d00796573006e6f005554462d3800"}
+]}

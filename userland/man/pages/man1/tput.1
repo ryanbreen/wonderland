@@ -23,6 +23,10 @@ standard output.
 .TP
 .B longname
 Print the description of the terminal.
+.PP
+TERMINFO names a directory to look in first, or holds a compiled entry itself: hex: or b64: with the entry in hexadecimal or base64, as
+.B tic \-I \-Q
+prints it. Each place in TERMINFO_DIRS, with colons between them, may do the same.
 .SH OPTIONS
 .TP
 .B \-T TYPE

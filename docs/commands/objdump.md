@@ -7,7 +7,7 @@ Display ELF headers, tables, instructions, and bytes.
 Compared with **GNU Binutils 2.44**, the version in Debian 13, in 47 of its [48 test cases](../../userland/objdump/suite).
 
 > [!NOTE]
-> **What's missing:** Disassembly for processors other than AArch64, and most SVE and SME instructions. [Limits](#limits) has more.
+> **What's missing:** Disassembly for processors other than AArch64, and most SVE and SME instructions. 32-bit and big-endian files. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Limits](#limits) · [Reports](#reports) · [Debugging data](#debugging-data) · [Disassembly](#disassembly) · [Related](#related)
 

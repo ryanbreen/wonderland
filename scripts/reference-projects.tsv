@@ -107,6 +107,7 @@ project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
 image	breenix-p2c-util	cal	util-linux 2.41.6-1.fc43
 image	sha256:74d3f23045ce	umockdev-run	usbutils 1:018-2
+image	sha256:e4bb3f8a239a	umockdev-run	usbutils 1:018-2
 program	beep	beep
 program	logoutd	shadow-utils
 program	psh	none

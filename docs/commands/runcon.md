@@ -4,17 +4,26 @@
 
 Run a command in another SELinux security context.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [19 test cases](../../userland/runcon/suite).
-
-> [!NOTE]
-> **What's missing:** Running a command in another SELinux context, which is its purpose.
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [20 test cases](../../userland/runcon/suite).
 
 ## Examples
+
+Show the current context.
+
+```sh
+runcon
+```
 
 Run a program with another type.
 
 ```sh
-runcon -t unconfined_t true
+runcon -t unconfined_t id -Z
+```
+
+Run a server in the context that the policy gives it, at another level.
+
+```sh
+runcon -c -l s0:c42 /usr/sbin/nginx
 ```
 
 ## Usage
@@ -27,12 +36,14 @@ runcon
 
 Run *command* in the security context *context*, or in the current context with the parts that `-u`, `-r`, `-t`, and `-l` name changed. With no operand, print the current context. Options end at the first operand, so the command's own options follow it.
 
-Breenix has no SELinux. As on a Linux kernel without it, the current context cannot be read, and runcon refuses to run any command, saying it may be used only on a SELinux kernel. It never runs the command.
+A context is a user, a role, a type, and often a range, with colons between them. The policy must have it, and must also let the calling process change to it.
+
+On a kernel without SELinux, such as Breenix's, the current context cannot be read, and runcon refuses to run a command, saying that it may be used only on a SELinux kernel.
 
 ## Options
 
 - **`-c`**, **`--compute`**\
-  Compute the context the transition to the command would give.
+  Start from the context that running the command would give, and not from the current one. The command is then the name of its file, and PATH is not searched for that context.
 
 - **`-u`**, **`--user user`**\
   The user part of the context.
@@ -54,7 +65,16 @@ Breenix has no SELinux. As on a Linux kernel without it, the current context can
 
 ## Exit status
 
-125 when runcon itself fails, which on a kernel without SELinux is always, and 0 after showing a context.
+That of the command, or
+
+- **`125`**\
+  if runcon itself fails.
+
+- **`126`**\
+  if the command is found but cannot be run.
+
+- **`127`**\
+  if the command is not found.
 
 ## Related
 

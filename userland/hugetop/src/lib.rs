@@ -15,6 +15,7 @@ use bu_screen::{Event, InputMode, Screen, Terminal};
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
+use std::num::IntErrorKind;
 use std::os::fd::AsFd;
 use std::path::Path;
 use std::process::ExitCode;
@@ -125,9 +126,15 @@ fn options(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> Resul
         match option.name {
             "delay" => {
                 let text = option.value.unwrap_or_default().to_string_lossy();
-                let Ok(delay) = text.parse::<i64>() else {
-                    let _ = writeln!(err, "{NAME}: illegal delay: '{text}'");
-                    return Err(1);
+                // strtol(3) skips blanks before the number.
+                let delay = match text.trim_start().parse::<i64>() {
+                    Ok(delay) => delay,
+                    Err(e) => {
+                        let large = matches!(e.kind(), IntErrorKind::PosOverflow | IntErrorKind::NegOverflow);
+                        let reason = if large { ": Numerical result out of range" } else { "" };
+                        let _ = writeln!(err, "{NAME}: illegal delay: '{text}'{reason}");
+                        return Err(1);
+                    }
                 };
                 if delay <= 0 {
                     let _ = writeln!(err, "{NAME}: delay must be positive integer");
@@ -156,7 +163,12 @@ fn interactive(sys: &Path, o: &Options) -> io::Result<()> {
     let mut screen = Screen::new(bu_sys::stdout(), false)?;
     loop {
         let (rows, cols) = terminal.window();
-        let lines: Vec<Vec<u8>> = display(sys, Path::new("/proc"), o, &title(), cols).into_iter().take(rows).collect();
+        let mut lines = display(sys, Path::new("/proc"), o, &title(), cols);
+        lines.truncate(rows);
+        // The names of the columns stand out on a terminal.
+        for line in lines.iter_mut().filter(|line| line.starts_with(b"     PID")) {
+            *line = [b"\x1b[7m", line.as_slice(), b"\x1b[m"].concat();
+        }
         screen.draw(rows, cols, &lines, false)?;
         match terminal.wait(Duration::from_secs(o.delay))? {
             Event::Key(b'q' | b'Q') | Event::Eof | Event::Signal(_) => return Ok(()),
@@ -201,9 +213,8 @@ fn display(sys: &Path, proc: &Path, o: &Options, title: &str, width: usize) -> V
     }
     let fill = width.saturating_sub(2);
     lines.push(format!("{HEADER:<fill$}"));
-    let page = default_page(proc);
     for holder in holders(proc) {
-        let amount = |kib: u64| if o.human { size(kib) } else { (kib / page).to_string() };
+        let amount = |kib: u64| if o.human { size(kib) } else { kib.to_string() };
         lines.push(format!("{:>8} {:>10} {:>10} {}", holder.pid, amount(holder.shared), amount(holder.private), holder.command));
     }
     lines
@@ -218,23 +229,25 @@ fn display(sys: &Path, proc: &Path, o: &Options, title: &str, width: usize) -> V
 
 fn summary(label: &str, pools: &[Pool]) -> String {
     let pools: Vec<String> = pools.iter().map(|p| format!("{} - {}/{}", size(p.size), p.free, p.total)).collect();
-    format!("{label}: {}", pools.join(", "))
+    [label, ":", if pools.is_empty() { "" } else { " " }, &pools.join(", ")].concat()
 }
 
-/// A size in KiB in binary units: one decimal below 10, whole above.
+/// A size in KiB in the first unit in which it takes three characters: one
+/// decimal below 10, and otherwise a whole number, rounded down.
 fn size(kib: u64) -> String {
-    const UNITS: [&str; 6] = ["Ki", "Mi", "Gi", "Ti", "Pi", "Ei"];
+    const UNITS: [&str; 5] = ["Ki", "Mi", "Gi", "Ti", "Pi"];
+    if kib == 0 {
+        return "0B".into();
+    }
     let mut value = kib as f64;
     let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
+    while value >= 1000.0 && unit < UNITS.len() - 1 {
         value /= 1024.0;
         unit += 1;
     }
-    if value < 10.0 {
-        format!("{value:.1}{}", UNITS[unit])
-    } else {
-        format!("{value:.0}{}", UNITS[unit])
-    }
+    let exact = format!("{value:.1}");
+    let text = if exact.len() > 3 { format!("{value:.0}", value = value.trunc()) } else { exact };
+    text + UNITS[unit]
 }
 
 fn number(path: &Path) -> u64 {
@@ -268,16 +281,6 @@ fn nodes(sys: &Path) -> Option<Vec<Node>> {
     Some(nodes)
 }
 
-/// The default huge page size in KiB, from meminfo's `Hugepagesize`.
-fn default_page(proc: &Path) -> u64 {
-    let text = fs::read_to_string(proc.join("meminfo")).unwrap_or_default();
-    text.lines()
-        .find_map(|line| line.strip_prefix("Hugepagesize:"))
-        .and_then(|rest| rest.split_whitespace().next()?.parse().ok())
-        .filter(|&kib| kib > 0)
-        .unwrap_or(2048)
-}
-
 /// The processes that hold huge pages, by process ID.
 fn holders(proc: &Path) -> Vec<Holder> {
     let Ok(entries) = fs::read_dir(proc) else { return Vec::new() };
@@ -297,12 +300,21 @@ fn holders(proc: &Path) -> Vec<Holder> {
             if shared == 0 && private == 0 {
                 return None;
             }
-            let command = fs::read_to_string(entry.path().join("comm")).unwrap_or_default().trim_end_matches('\n').to_owned();
+            let command = shown(&fs::read(entry.path().join("comm")).unwrap_or_default());
             Some(Holder { pid, shared, private, command })
         })
         .collect();
     holders.sort_by_key(|h| h.pid);
     holders
+}
+
+/// A process's name from its comm file, with a question mark for each control
+/// character and for what is not UTF-8. A process names itself, and must not
+/// move the cursor or add rows.
+fn shown(comm: &[u8]) -> String {
+    let name = comm.strip_suffix(b"\n").unwrap_or(comm);
+    let mark = |c: char| if c.is_control() || c == char::REPLACEMENT_CHARACTER { '?' } else { c };
+    String::from_utf8_lossy(name).chars().map(mark).collect()
 }
 
 #[cfg(test)]

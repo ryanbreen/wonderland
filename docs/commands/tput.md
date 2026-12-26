@@ -38,6 +38,8 @@ Look up each CAPABILITY in the terminal's description, by its terminfo name, suc
 - **`longname`**\
   Print the description of the terminal.
 
+TERMINFO names a directory to look in first, or holds a compiled entry itself: hex: or b64: with the entry in hexadecimal or base64, as `tic -I -Q` prints it. Each place in `TERMINFO_DIRS`, with colons between them, may do the same.
+
 ## Options
 
 - **`-T TYPE`**\

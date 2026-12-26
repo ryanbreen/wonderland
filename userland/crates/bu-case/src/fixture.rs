@@ -1,214 +1,271 @@
-use crate::{json::Json, Fields};
-use std::borrow::Cow;
-use std::collections::BTreeMap;
-use std::fs::{self, File, FileTimes, OpenOptions, Permissions};
+//! The files that a case starts with. All of a fixture is checked before any of it is
+//! made, so a mistake leaves nothing behind.
+use crate::{Fields, Json};
+use std::ffi::OsString;
+use std::fs::{self, DirBuilder, File, FileTimes, OpenOptions, Permissions};
 use std::io::{self, Write};
-use std::os::unix::fs::{symlink, FileExt, MetadataExt, PermissionsExt};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{symlink, DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
-const FIXTURE_BYTES: usize = 16 * 1024 * 1024;
+/// The most bytes that the files of a fixture can have together.
+const LARGEST: u64 = 16 * 1024 * 1024;
 
-pub struct Fixture(BTreeMap<PathBuf, Entry>);
+/// What to make, sorted by the parts of the paths. So a folder is right before all that it
+/// holds, at any depth, and one walk goes into each folder and out of it once.
+pub struct Fixture(Vec<Item>);
 
-enum Entry {
-    Directory(Attributes),
-    // The contents, how often they repeat, and what then lies at some offsets.
-    File(Attributes, Contents, usize, Vec<(u64, Vec<u8>)>),
-    Symlink(std::ffi::OsString),
+struct Item {
+    path: PathBuf,
+    what: What,
 }
 
-enum Contents {
-    Bytes(Vec<u8>),
-    // Text with "owner_ids": true. The account that runs a case varies by
-    // host, so {uid} and {gid} stand for the IDs of the file's owner.
-    OwnerIds(String),
+enum What {
+    Folder { last: Last },
+    Bytes { piece: Piece, times: u64, patches: Vec<Patch>, last: Last },
+    Link { to: OsString },
 }
 
-struct Attributes {
-    mode: u32,
-    mtime: Option<SystemTime>,
+/// What is set last, when nothing more is written.
+struct Last {
+    permissions: Permissions,
+    stamps: Option<FileTimes>,
 }
 
-impl Attributes {
-    fn parse(fields: &mut Fields, default_mode: u32) -> Result<Self, String> {
-        let mode = match fields.string("mode")? {
-            Some(octal) => u32::from_str_radix(&octal, 8)
-                .ok()
-                .filter(|&mode| mode <= 0o7777)
-                .ok_or("invalid octal mode")?,
-            None => default_mode,
-        };
-        let mtime = fields
-            .integer("mtime")?
-            .map(|seconds| {
-                UNIX_EPOCH
-                    .checked_add(Duration::from_secs(seconds))
-                    .ok_or("mtime out of range")
-            })
-            .transpose()?;
-        Ok(Self { mode, mtime })
-    }
-
-    fn apply(&self, file: &File) -> io::Result<()> {
-        file.set_permissions(Permissions::from_mode(self.mode))?;
-        if let Some(time) = self.mtime {
-            file.set_times(FileTimes::new().set_modified(time))?;
-        }
-        Ok(())
-    }
+/// What the contents of a file repeat.
+enum Piece {
+    Fixed(Vec<u8>),
+    /// Text in which `{uid}` and `{gid}` stand for the owner of the file.
+    Owned(String),
 }
 
-impl Contents {
-    /// The length with each ID at its widest, ten digits.
-    fn longest(&self) -> usize {
-        match self {
-            Self::Bytes(bytes) => bytes.len(),
-            Self::OwnerIds(text) => expand(text, u32::MAX, u32::MAX).len(),
-        }
-    }
-
-    fn bytes(&self, file: &File) -> io::Result<Cow<'_, [u8]>> {
-        Ok(match self {
-            Self::Bytes(bytes) => bytes.into(),
-            Self::OwnerIds(text) => {
-                let owner = file.metadata()?;
-                expand(text, owner.uid(), owner.gid()).into_bytes().into()
-            }
-        })
-    }
-}
-
-fn expand(text: &str, uid: u32, gid: u32) -> String {
-    text.replace("{uid}", &uid.to_string())
-        .replace("{gid}", &gid.to_string())
+/// Bytes that replace others of the repeated contents.
+struct Patch {
+    at: u64,
+    bytes: Vec<u8>,
 }
 
 impl Fixture {
     pub fn parse(text: &str) -> Result<Self, String> {
-        let mut root = Fields::new(Json::parse(text)?)?;
-        let mut entries = BTreeMap::new();
-        let mut bytes_left = FIXTURE_BYTES;
-        for value in root.array("entries")? {
-            let mut fields = Fields::new(value)?;
-            let name = fields.native("path")?;
-            use std::os::unix::ffi::OsStrExt;
-            if name
-                .as_bytes()
-                .split(|&b| b == b'/')
-                .any(|part| matches!(part, b"" | b"." | b".."))
-            {
-                return Err(format!("invalid fixture path {name:?}"));
+        let mut fields = Fields::new(Json::parse(text)?)?;
+        let rows = fields.array("entries")?;
+        fields.finish()?;
+        let mut items = Vec::with_capacity(rows.len());
+        let mut room = LARGEST;
+        for (index, row) in rows.into_iter().enumerate() {
+            let number = index + 1;
+            let mut fields = Fields::new(row).map_err(|e| format!("entry {number}: {e}"))?;
+            let path = fields.native("path").map_err(|e| format!("entry {number}: {e}"))?;
+            let path = PathBuf::from(path);
+            let what = relative(&path)
+                .and_then(|()| What::parse(fields, &mut room))
+                .map_err(|e| format!("entry {number}, {path:?}: {e}"))?;
+            items.push(Item { path, what });
+        }
+        items.sort_by(|one, other| one.path.cmp(&other.path));
+        if let Some(pair) = items.windows(2).find(|pair| pair[0].path == pair[1].path) {
+            return Err(format!("{:?}: the path is there twice", pair[0].path));
+        }
+        // The folders from the root to where the walk is. Nothing can be made in a link, or in
+        // a folder that the fixture does not name.
+        let mut around = vec![Path::new("")];
+        for Item { path, what } in &items {
+            let holder = path.parent().unwrap_or(Path::new(""));
+            while around.pop_if(|folder| !holder.starts_with(folder)).is_some() {}
+            if around.last() != Some(&holder) {
+                return Err(format!("{path:?}: {holder:?} is not an entry of kind directory"));
             }
-            let entry = match fields.required_string("kind")?.as_str() {
-                "directory" => Entry::Directory(Attributes::parse(&mut fields, 0o755)?),
-                "symlink" => Entry::Symlink(fields.native("target")?),
-                "file" => {
-                    let ids = fields.boolean("owner_ids")?;
-                    let contents = match (fields.0.remove("text"), fields.string("hex")?) {
-                        (Some(Json::String(text)), None) if ids => Contents::OwnerIds(text),
-                        _ if ids => return Err(format!("{name:?}: owner_ids needs text")),
-                        (Some(Json::String(text)), None) => Contents::Bytes(text.into_bytes()),
-                        (None, Some(hex)) => Contents::Bytes(decode_hex(&hex)?),
-                        (None, None) => Contents::Bytes(Vec::new()),
-                        _ => return Err(format!("{name:?}: expected one of text or hex")),
-                    };
-                    let repeat = usize::try_from(fields.integer("repeat")?.unwrap_or(1))
-                        .map_err(|_| "fixture repeat out of range")?;
-                    let size = contents
-                        .longest()
-                        .checked_mul(repeat)
-                        .ok_or("fixture file too large")?;
-                    bytes_left = bytes_left
-                        .checked_sub(size)
-                        .ok_or("fixture exceeds 16 MiB")?;
-                    let mut parts = Vec::new();
-                    if fields.0.contains_key("parts") {
-                        for part in fields.array("parts")? {
-                            let mut part = Fields::new(part)?;
-                            let at = part.integer("at")?.ok_or("a part needs an offset")?;
-                            let bytes = decode_hex(&part.required_string("hex")?)?;
-                            part.finish()?;
-                            if usize::try_from(at)
-                                .ok()
-                                .and_then(|at| at.checked_add(bytes.len()))
-                                .is_none_or(|end| end > size)
-                            {
-                                return Err(format!("{name:?}: a part lies past the end"));
-                            }
-                            parts.push((at, bytes));
-                        }
-                    }
-                    let attributes = Attributes::parse(&mut fields, 0o644)?;
-                    Entry::File(attributes, contents, repeat, parts)
-                }
-                kind => return Err(format!("{name:?}: unknown fixture kind {kind:?}")),
-            };
-            fields.finish()?;
-            if entries.insert(PathBuf::from(&name), entry).is_some() {
-                return Err(format!("duplicate fixture path {name:?}"));
+            if let What::Folder { .. } = what {
+                around.push(path);
             }
         }
-        root.finish()?;
-        for path in entries.keys() {
-            let parent = path
-                .parent()
-                .expect("fixture paths are relative and nonempty");
-            if !parent.as_os_str().is_empty()
-                && !matches!(entries.get(parent), Some(Entry::Directory(_)))
-            {
-                return Err(format!(
-                    "{} must have an explicit directory parent",
-                    path.display()
-                ));
-            }
-        }
-        Ok(Self(entries))
+        Ok(Self(items))
     }
 
-    /// Materialize into an empty directory owned by the caller.
+    /// Make the files in `root`, a folder with nothing in it. An error of the system comes
+    /// back as it is: its number tells the runner that a host cannot have such a name.
     pub fn materialize(&self, root: &Path) -> io::Result<()> {
-        if !fs::symlink_metadata(root)?.is_dir() || fs::read_dir(root)?.next().is_some() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "fixture root must be an empty directory",
-            ));
+        let empty = fs::symlink_metadata(root).is_ok_and(|found| found.is_dir())
+            && fs::read_dir(root).is_ok_and(|mut names| names.next().is_none());
+        if !empty {
+            let reason = format!("{root:?} is not an empty directory");
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, reason));
         }
-        for (path, entry) in &self.0 {
-            let path = root.join(path);
-            match entry {
-                Entry::Directory(_) => fs::create_dir(&path)?,
-                Entry::Symlink(target) => symlink(target, path)?,
-                Entry::File(attrs, contents, repeat, parts) => {
-                    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
-                    let bytes = contents.bytes(&file)?;
-                    if !bytes.is_empty() {
-                        // Make one write for common generators such as a repeated byte.
-                        file.write_all(&bytes.repeat(*repeat))?;
-                    }
-                    for (at, bytes) in parts {
-                        file.write_all_at(bytes, *at)?;
-                    }
-                    attrs.apply(&file)?;
-                }
+        // A folder can refuse new files once it has its own mode, and takes a new time with
+        // each of them. So the walk sets both when it leaves the folder.
+        let mut around: Vec<(&Path, &Last)> = Vec::new();
+        for Item { path, what } in &self.0 {
+            while let Some((folder, last)) = around.pop_if(|(folder, _)| !path.starts_with(folder)) {
+                last.set(&File::open(root.join(folder))?)?;
+            }
+            what.make(&root.join(path))?;
+            if let What::Folder { last } = what {
+                around.push((path, last));
             }
         }
-        // Directory permissions and mtimes are final only after creating children.
-        for (path, entry) in self.0.iter().rev() {
-            if let Entry::Directory(attrs) = entry {
-                attrs.apply(&File::open(root.join(path))?)?;
-            }
+        while let Some((folder, last)) = around.pop() {
+            last.set(&File::open(root.join(folder))?)?;
         }
         Ok(())
     }
 }
 
-pub(super) fn decode_hex(hex: &str) -> Result<Vec<u8>, String> {
-    if hex.len() % 2 != 0 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err("invalid fixture hex".into());
+/// Check that a path leads to one place below the root.
+fn relative(path: &Path) -> Result<(), String> {
+    let mut parts = path.as_os_str().as_bytes().split(|&byte| byte == b'/');
+    if parts.any(|part| matches!(part, b"" | b"." | b"..")) {
+        return Err("the path is absolute, or has an empty, \".\", or \"..\" part".into());
     }
-    (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|e| e.to_string()))
-        .collect()
+    Ok(())
+}
+
+impl What {
+    /// Read the fields after the path. The file takes its size from `room`.
+    fn parse(mut fields: Fields, room: &mut u64) -> Result<Self, String> {
+        let kind = fields.required_string("kind")?;
+        let what = match kind.as_str() {
+            "directory" => Self::Folder { last: Last::parse(&mut fields, 0o755)? },
+            "file" => Self::file(&mut fields, room)?,
+            "symlink" => Self::Link { to: fields.native("target")? },
+            _ => return Err(format!("unknown kind {kind:?}")),
+        };
+        fields.finish()?;
+        Ok(what)
+    }
+
+    fn file(fields: &mut Fields, room: &mut u64) -> Result<Self, String> {
+        let piece = Piece::parse(fields)?;
+        let times = fields.integer("repeat")?.unwrap_or(1);
+        // An owner's number has at least one digit, and at most the 10 of u32::MAX. Such a
+        // file is `None` when it has more bytes than a u64 can count.
+        let length = |digits: usize| {
+            let number = "1".repeat(digits);
+            (piece.bytes(&number, &number).len() as u64).checked_mul(times)
+        };
+        *room = length(10)
+            .and_then(|longest| room.checked_sub(longest))
+            .ok_or_else(|| format!("the files have more than {LARGEST} bytes in all"))?;
+        let mut patches = Vec::new();
+        if fields.0.contains_key("parts") {
+            // A part has to be inside whatever the owner is.
+            let shortest = length(1).unwrap_or(0);
+            for part in fields.array("parts")? {
+                let patch = Patch::parse(part)?;
+                let after = shortest.checked_sub(patch.at);
+                if after.is_none_or(|after| after < patch.bytes.len() as u64) {
+                    return Err(format!("the part at {} goes past the end of the file", patch.at));
+                }
+                patches.push(patch);
+            }
+        }
+        Ok(Self::Bytes { piece, times, patches, last: Last::parse(fields, 0o644)? })
+    }
+
+    fn make(&self, path: &Path) -> io::Result<()> {
+        match self {
+            Self::Folder { .. } => {
+                const OURS: u32 = 0o700;
+                DirBuilder::new().mode(OURS).create(path)?;
+                // The umask can take away even that.
+                fs::set_permissions(path, Permissions::from_mode(OURS))
+            }
+            Self::Bytes { piece, times, patches, last } => {
+                let mut file = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(path)?;
+                let owner = file.metadata()?;
+                let (uid, gid) = (owner.uid().to_string(), owner.gid().to_string());
+                // `parse` has seen that all of this is at most LARGEST.
+                let mut contents = piece.bytes(&uid, &gid).repeat(*times as usize);
+                for Patch { at, bytes } in patches {
+                    contents[*at as usize..][..bytes.len()].copy_from_slice(bytes);
+                }
+                file.write_all(&contents)?;
+                last.set(&file)
+            }
+            Self::Link { to } => symlink(to, path),
+        }
+    }
+}
+
+impl Last {
+    /// Read the mode, which is `usual` unless the entry has one, and the time.
+    fn parse(fields: &mut Fields, usual: u32) -> Result<Self, String> {
+        let mode = match fields.string("mode")? {
+            Some(digits) => octal(&digits)
+                .ok_or_else(|| format!("mode {digits:?} is not an octal number up to 7777"))?,
+            None => usual,
+        };
+        let mut stamps = None;
+        if let Some(seconds) = fields.integer("mtime")? {
+            let since = Duration::from_secs(seconds);
+            let time = SystemTime::UNIX_EPOCH.checked_add(since);
+            let time = time.ok_or_else(|| format!("mtime {seconds} is too large"))?;
+            stamps = Some(FileTimes::new().set_modified(time));
+        }
+        Ok(Self { permissions: Permissions::from_mode(mode), stamps })
+    }
+
+    /// Give an open file its time and its mode. A write would change the first, and can clear
+    /// bits of the second.
+    fn set(&self, file: &File) -> io::Result<()> {
+        if let Some(stamps) = self.stamps {
+            file.set_times(stamps)?;
+        }
+        file.set_permissions(self.permissions.clone())
+    }
+}
+
+fn octal(digits: &str) -> Option<u32> {
+    // from_str_radix alone would take a sign too.
+    let plain = digits.bytes().all(|b| b.is_ascii_digit());
+    let mode = u32::from_str_radix(digits, 8).ok()?;
+    (plain && mode <= 0o7777).then_some(mode)
+}
+
+impl Piece {
+    fn parse(fields: &mut Fields) -> Result<Self, String> {
+        let owned = fields.boolean("owner_ids")?;
+        match (fields.string("text")?, fields.string("hex")?) {
+            (Some(_), Some(_)) => Err("both text and hex".into()),
+            (Some(text), None) if owned => Ok(Self::Owned(text)),
+            _ if owned => Err("owner_ids needs text".into()),
+            (Some(text), None) => Ok(Self::Fixed(text.into_bytes())),
+            (None, Some(hex)) => decode_hex(&hex).map(Self::Fixed),
+            (None, None) => Ok(Self::Fixed(Vec::new())),
+        }
+    }
+
+    fn bytes(&self, uid: &str, gid: &str) -> Vec<u8> {
+        match self {
+            Self::Fixed(bytes) => bytes.clone(),
+            Self::Owned(text) => text.replace("{uid}", uid).replace("{gid}", gid).into_bytes(),
+        }
+    }
+}
+
+impl Patch {
+    fn parse(part: Json) -> Result<Self, String> {
+        let mut fields = Fields::new(part).map_err(|e| format!("parts: {e}"))?;
+        let at = fields.integer("at")?.ok_or("a part without at")?;
+        let bytes = decode_hex(&fields.required_string("hex")?)?;
+        fields.finish()?;
+        Ok(Self { at, bytes })
+    }
+}
+
+/// The bytes that pairs of hexadecimal digits stand for.
+pub(super) fn decode_hex(hex: &str) -> Result<Vec<u8>, String> {
+    let digit = |byte: u8| char::from(byte).to_digit(16);
+    hex.as_bytes()
+        .chunks(2)
+        .map(|pair| match *pair {
+            [high, low] => Some((digit(high)? << 4 | digit(low)?) as u8),
+            _ => None,
+        })
+        .collect::<Option<_>>()
+        .ok_or_else(|| format!("{hex:?} is not pairs of hexadecimal digits"))
 }
