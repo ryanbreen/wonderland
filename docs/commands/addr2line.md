@@ -7,6 +7,8 @@ Map an ELF address to a source location.
 Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [4 test cases](../../userland/addr2line/suite).
 
 > [!NOTE]
+> **What's missing:** 32-bit and big-endian files.
+>
 > **Limits:** The reader handles little-endian ELF64 with embedded, uncompressed DWARF line programs. Function and inline ranges use contiguous PC intervals. Split debug files, range lists, and response files are unsupported.
 
 ## Examples

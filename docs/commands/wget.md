@@ -7,7 +7,7 @@ Retrieve files over HTTP, HTTPS, FTP, and FTPS.
 Compared with **GNU Wget 1.25.0**, the version in Debian 13, in 233 of its [242 test cases](../../userland/wget/suite).
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **What's missing:** Its own public suffix list. Without Debian's `publicsuffix` package, `a.github.io` can set a cookie that `b.github.io` gets. [Limits](#limits) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Logins](#logins) · [Exit status](#exit-status) · [Limits](#limits) · [References](#references) · [Related](#related)
 

@@ -209,10 +209,6 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
     let keys: Vec<_> = keys.into_iter().zip(certificates).collect();
     // A session's SFTP server is this program again.
     let own = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("/usr/sbin/sshd"));
-    #[cfg(target_os = "breenix")]
-    if let Some(lease) = &mut lease {
-        lease.begin();
-    }
     for address in door.addresses() {
         note!("sshd: listening on {address}");
     }
@@ -222,25 +218,22 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
 
     // The end of a connection interrupts the wait for the next one.
     let _ = signal::sigaction(signal::SIGCHLD, Some(&Sigaction::counted()), None);
+    #[cfg(target_os = "breenix")]
+    if let Some(lease) = &mut lease {
+        lease.start();
+    }
     // A lease looks for its end between the connections.
     let timeout = if leased { 20 } else { -1 };
     loop {
         #[cfg(target_os = "breenix")]
-        if let Some(lease) = &mut lease {
-            if let Some(reason) = lease.stop_reason() {
-                lease.finish(door, reason);
-                return Ok(());
-            }
+        if lease.as_mut().is_some_and(|lease| lease.over(&mut door)) {
+            return Ok(());
         }
         // Take the next connection. A lease then refuses any other peer.
         let (client, from) = match door.next(timeout) {
             Ok(Event::Client(client, from)) => (client, from),
             Ok(Event::Quiet) => continue,
             Ok(Event::Over(end)) => {
-                #[cfg(target_os = "breenix")]
-                if let Some(lease) = &mut lease {
-                    lease.active -= 1;
-                }
                 let from = end.peer;
                 if !end.known {
                     note!("sshd: connection from {from} ended without a login");
@@ -290,10 +283,6 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
             Ok(Fork::Parent(pid)) => {
                 drop((client, login));
                 door.count(waiting, from, pid);
-                #[cfg(target_os = "breenix")]
-                if let Some(lease) = &mut lease {
-                    lease.active += 1;
-                }
             }
             Err(error) => bu_sys::eprintln!("sshd: fork: {}", bu_diag::file_error(&error)),
         }
@@ -443,57 +432,62 @@ fn reason(error: &Error) -> String {
 #[cfg(target_os = "breenix")]
 mod breenix {
     use super::{log, report, tell, Arc, Door, Duration, Exit, Instant, Key, Path};
-    use super::{SocketAddr, TcpStream};
+    use super::{PathBuf, SocketAddr, TcpStream};
     use crate::{config, note, peer};
-    use bu_sys::shell::wait;
+    use bu_sys::signal::{self, SIGTERM};
     use libbreenix::ssh::{host_keys, machine_state};
 
+    /// How long a lease is, from when the server can serve.
+    const LEASE: Duration = Duration::from_secs(45);
+
+    /// `--allow-peer` and `--lease-done`: a server for one peer and a short time, which ends by
+    /// itself, so that a test that fails leaves no open door.
     pub struct Lease {
-        lease: config::Lease,
-        deadline: Instant,
+        peer: std::net::IpAddr,
+        done: Option<PathBuf>,
+        end: Instant,
         refused: u64,
-        pub active: u32,
     }
     impl Lease {
         pub fn new(lease: config::Lease) -> Self {
             Self {
-                lease,
-                deadline: Instant::now(),
+                peer: lease.peer.into(),
+                done: lease.done,
+                end: Instant::now() + LEASE,
                 refused: 0,
-                active: 0,
             }
         }
-        pub fn begin(&mut self) {
-            self.deadline = Instant::now() + Duration::from_secs(45);
+        /// The server is ready, and its time begins.
+        pub fn start(&mut self) {
+            self.end = Instant::now() + LEASE;
         }
-        pub fn stop_reason(&mut self) -> Option<&'static str> {
-            if Instant::now() >= self.deadline {
-                Some("timeout")
-            } else if self.lease.done.as_ref().is_some_and(|path| path.is_file()) {
-                Some("done")
-            } else {
-                None
-            }
-        }
+        /// Give a connection back if it is the peer's.
         pub fn admit(&mut self, client: TcpStream, from: SocketAddr) -> Option<TcpStream> {
-            let allowed = self.lease.peer.into();
-            peer::admit(client.into(), from.ip(), allowed, &mut self.refused).map(TcpStream::from)
+            let client = peer::admit(client.into(), from.ip(), self.peer, &mut self.refused);
+            client.map(TcpStream::from)
         }
-        pub fn finish(&mut self, door: Door, mut reason: &str) {
-            drop(door);
-            // Give the authenticated completion command time to send its SSH exit status.
-            while self.active > 0 && Instant::now() < self.deadline {
-                while let Ok(Some(_)) = wait(-1, false, false) {
-                    self.active -= 1;
+        /// Whether the server has to stop now, which this then reports.
+        ///
+        /// Once the file is there, nobody listens any more, so another server can have the port.
+        /// The command that makes the file is itself one of the peer's, and the client still has
+        /// to get its status. So a connection can end by itself until the time is over.
+        pub fn over(&mut self, door: &mut Door) -> bool {
+            let reason = if Instant::now() >= self.end {
+                for process in door.processes() {
+                    let _ = signal::kill(process, SIGTERM);
                 }
-                if self.active > 0 {
-                    std::thread::sleep(Duration::from_millis(20));
+                "timeout"
+            } else {
+                if self.done.as_deref().is_some_and(Path::is_file) {
+                    door.close();
                 }
-            }
-            if self.active > 0 {
-                reason = "timeout";
-            }
+                if !door.closed() || door.processes().next().is_some() {
+                    return false;
+                }
+                "done"
+            };
             note!("sshd: lease-end reason={reason} refused={}", self.refused);
+            true
         }
     }
 

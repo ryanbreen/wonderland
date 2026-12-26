@@ -259,6 +259,52 @@ pub fn sched_setaffinity(pid: u32, mask: &[u8]) -> io::Result<()> {
 /// (0-11), years since 1900, day of the week, day of the year, and DST flag.
 pub type RtcTime = [i32; 9];
 
+/// The fields of a clock on UTC, `seconds` after the start of 1970 or, if negative, before
+/// it, or `None` if they cannot hold the year. The calendar is the Gregorian one for all
+/// years, and each day has 86,400 seconds (POSIX XBD 4.19).
+pub fn rtc_fields(seconds: i64) -> Option<RtcTime> {
+    let (day, second) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    // Count from the first day of the year 1, where a cycle of 400 years begins, each part
+    // of which has its longer years last.
+    const YEARS: i64 = 1969;
+    const EPOCH: i64 = YEARS * 365 + YEARS / 4 - YEARS / 100 + YEARS / 400;
+    let day = day + EPOCH;
+    // That day was a Monday, and the names count from Sunday.
+    let weekday = (day + 1).rem_euclid(7);
+    const FOUR: i64 = 4 * 365 + 1;
+    const CENTURY: i64 = 25 * FOUR - 1;
+    const CYCLE: i64 = 4 * CENTURY + 1;
+    let (cycles, rest) = (day.div_euclid(CYCLE), day.rem_euclid(CYCLE));
+    // The last day of a cycle, and of four years, would start a fifth part.
+    let centuries = (rest / CENTURY).min(3);
+    let rest = rest - centuries * CENTURY;
+    let (fours, rest) = (rest / FOUR, rest % FOUR);
+    let years = (rest / 365).min(3);
+    let year_day = rest - years * 365;
+    let leap = years == 3 && (fours < 24 || centuries == 3);
+    let mut month = 0;
+    let mut date = year_day;
+    for length in [31, 28 + i64::from(leap), 31, 30, 31, 30, 31, 31, 30, 31, 30] {
+        if date < length {
+            break;
+        }
+        date -= length;
+        month += 1;
+    }
+    let year = 1 + 400 * cycles + 100 * centuries + 4 * fours + years;
+    Some([
+        (second % 60) as i32,
+        (second / 60 % 60) as i32,
+        (second / 3600) as i32,
+        date as i32 + 1,
+        month,
+        i32::try_from(year - 1900).ok()?,
+        weekday as i32,
+        year_day as i32,
+        0,
+    ])
+}
+
 /// RTC_RD_TIME, _IOR('p', 0x09, struct rtc_time).
 const RTC_RD_TIME: u64 = 0x8024_7009;
 /// RTC_SET_TIME, _IOW('p', 0x0a, struct rtc_time).
@@ -365,6 +411,40 @@ pub fn rtc_parameter_set(
 ) -> io::Result<()> {
     let mut words = [parameter, value, index.into()];
     backend::rtc_request(fd, RTC_PARAM_SET, &mut words)
+}
+
+#[test]
+fn clock_fields_follow_the_calendar() {
+    // Walk through 900 years day by day, with the rules alone: 365 days, and one more in a
+    // year that 4 divides, unless 100 does and 400 does not.
+    let (mut year, mut month, mut date, mut year_day) = (1500, 0, 1, 0);
+    // 1500-01-01 was a Monday, 171,664 days before 1970.
+    for day in -171_664..157_100_i64 {
+        let weekday = (day + 171_665).rem_euclid(7) as i32;
+        let second = day.rem_euclid(86_400) as i32;
+        let clock = [second % 60, second / 60 % 60, second / 3600];
+        let expected = [clock[0], clock[1], clock[2], date, month, year - 1900, weekday, year_day, 0];
+        assert_eq!(rtc_fields(day * 86_400 + i64::from(second)), Some(expected), "{day}");
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let length = match month {
+            1 => 28 + i32::from(leap),
+            3 | 5 | 8 | 10 => 30,
+            _ => 31,
+        };
+        (date, year_day) = (date + 1, year_day + 1);
+        if date > length {
+            (month, date) = (month + 1, 1);
+        }
+        if month == 12 {
+            (year, month, year_day) = (year + 1, 0, 0);
+        }
+    }
+    let last = [59, 59, 23, 31, 11, i32::MAX];
+    let end = rtc_fields(67_768_036_191_676_799).unwrap();
+    assert_eq!(end[..6], last);
+    for past in [67_768_036_191_676_800, i64::MAX, i64::MIN] {
+        assert_eq!(rtc_fields(past), None);
+    }
 }
 
 /// Tell the kernel its time zone, in minutes west of UTC, with settimeofday(2)

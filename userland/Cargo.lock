@@ -7663,6 +7663,7 @@ name = "yes"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
+ "bu-opt",
  "bu-sys",
 ]
 

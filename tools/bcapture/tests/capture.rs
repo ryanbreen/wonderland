@@ -210,7 +210,7 @@ fn yes_prefixes_match_committed_streams_and_sigpipe() {
         .status()
         .unwrap()
         .success());
-    for required in ["default-y", "multiple-strings"] {
+    for required in ["no-operand", "joined-operands"] {
         assert!(ids.iter().any(|id| id == required), "missing {required}");
     }
     let golden = tmp.path().join("golden");

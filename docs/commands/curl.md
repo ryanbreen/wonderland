@@ -7,7 +7,7 @@ Transfer data to or from a URL.
 Compared with **curl 8.14.1**, the version in Debian 13, in all of its [1,046 test cases](../../userland/curl/suite).
 
 > [!NOTE]
-> **What's missing:** SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. [Limits](#limits-1) has more.
+> **What's missing:** SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Its own public suffix list. Without Debian's `publicsuffix` package, `a.github.io` can set a cookie that `b.github.io` gets. [Limits](#limits-1) has more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Configuration](#configuration) · [Requests](#requests) · [Authentication](#authentication) · [Kerberos](#kerberos) · [TLS](#tls) · [FTP](#ftp) · [SFTP and SCP](#sftp-and-scp) · [Mail](#mail) · [Mailboxes](#mailboxes) · [WebSocket](#websocket) · [Dictionaries, gopher, and telnet](#dictionaries-gopher-and-telnet) · [Directories](#directories) · [MQTT](#mqtt) · [RTSP](#rtsp) · [RTMP](#rtmp) · [SMB](#smb) · [Hosts](#hosts) · [Files of this computer](#files-of-this-computer) · [Output](#output) · [Connections](#connections) · [Exit status](#exit-status) · [Limits](#limits-1) · [References](#references) · [Related](#related)
 
