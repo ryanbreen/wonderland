@@ -1,6 +1,6 @@
 //! Virtual consoles and keyboards: the requests of ioctl_vt(2) and
-//! ioctl_console(2), the requests of frame buffer devices, and Breenix's
-//! display modes.
+//! ioctl_console(2), the requests of frame buffer devices and of the PC
+//! speaker, and Breenix's display modes.
 //!
 //! Each public function names one request and builds its record here, at
 //! the exact size the request reads or writes, so the kernel stays inside
@@ -26,6 +26,7 @@ pub mod frame;
 mod linux;
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 mod macos;
+pub mod speaker;
 
 #[cfg(target_os = "breenix")]
 use breenix as backend;

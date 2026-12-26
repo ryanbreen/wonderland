@@ -13,23 +13,23 @@ Debian's package can differ. The 607 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 580 | Debian stable's version, in every recorded case |
+| 581 | Debian stable's version, in every recorded case |
 | 3 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 16 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
-| 7 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
+| 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
 | 1 | nothing to match: `psh` is Wonderland's own |
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
 expected output, or that read ours back, and its version. 607 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 599 of them have such records,
-from 87 projects, and 7 have none. Being listed does not mean that every option works: see
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 600 of them have such records,
+from 88 projects, and 6 have none. Being listed does not mean that every option works: see
 the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 120 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 121 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -136,6 +136,7 @@ the one that these cases were run from.
 | [kbd](https://www.kernel.org/pub/linux/utils/kbd/) | 2.7.1 | same | kbd 2.7.1-2 | 148 | `chvt deallocvt dumpkeys fgconsole getkeycodes kbd_mode kbdinfo kbdrate loadkeys loadunimap mapscrn psfaddtable psfgettable psfstriptable psfxtable resizecons setfont setkeycodes setleds setvtrgb showconsolefont showkey unicode_start unicode_stop` |
 | [vlock](https://tracker.debian.org/pkg/vlock) | 2.2.2 | same | vlock 2.2.2-12+b1 | 3 | `vlock` |
 | [fbset](https://tracker.debian.org/pkg/fbset) | 2.1 | same | fbset 2.1-34 | 3 | `fbset` |
+| [beep](https://github.com/spkr-beep/beep/releases) | 1.4.9 | same | beep 1.4.9-1.1+b1 | 3 | `beep` |
 | [xterm](https://invisible-island.net/xterm/xterm.log.html) | 398 | same | xterm 398-1 | 6 | `resize` |
 
 `zip`: Zip gave the expected output. UnZip read back archives that our `zip` made.
@@ -245,6 +246,7 @@ written by hand.
 
 | Program | Original that the record names | Its other cases | Our own cases |
 |---|---|---|---|
+| `beep` | beep 1.4.9 | 3 | `repeat` |
 | `chvt` | kbd 2.7.1 | 2 | `switch bad-byte extra chvt-switches chvt-waits chvt-bad-number` |
 | `colcrt` | none | 10 | `raw grouped-help` |
 | `crond` | none | 1 | `startup` |
@@ -303,7 +305,6 @@ version. Their cases were written by hand.
 
 | Program | Project | Debian 13 | Cases | Note |
 |---|---|---|---|---|
-| `beep` | [beep](https://github.com/spkr-beep/beep/releases) | 1.4.9 | 2 | Debian 13's needs a sound device to do anything but show its usage text, and a container has none. |
 | `logoutd` | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | no package | 1 | Debian 13's shadow-utils packages do not have it. |
 | `openvt` | [kbd](https://www.kernel.org/pub/linux/utils/kbd/) | 2.7.1 | 6 |  |
 | `sa1` | [sysstat](https://github.com/sysstat/sysstat/tags) | 12.7.5 | 3 |  |

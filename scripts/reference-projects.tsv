@@ -126,10 +126,10 @@ note	crond	Its case ran `cron`, the daemon of Debian's cron, whose `-L` ours has
 note	inetd	Debian 13 has GNU's as `inetutils-inetd`. Its `inetd`, in `openbsd-inetd`, is another program.
 note	ipcalc	Debian 13 has ipcalc-ng's as `ipcalc-ng`. Its `ipcalc` package is another program.
 note	which	Debian 13 has GNU's as `gnu-which`. Its default `which` is the one in debianutils.
-note	beep	Debian 13's needs a sound device to do anything but show its usage text, and a container has none.
 note	vigr	Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts.
 note	vipw	Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts.
 reader	zip	UnZip
+own	beep	repeat
 own	chvt	switch bad-byte extra chvt-switches chvt-waits chvt-bad-number
 own	deallocvt	release unused busy bad-number
 own	dnsdomainname	refuse

@@ -934,7 +934,7 @@ Console locking.
 
 ### beep
 
-- [`beep`](beep.md): Ring the terminal bell
+- [`beep`](beep.md): Play tones on the PC speaker
 
 ### xterm
 
