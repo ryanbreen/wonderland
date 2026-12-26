@@ -46,7 +46,7 @@ With several sources DEST must be a directory. Across filesystems the move copie
   Replace only older files by default. Choose all, none, or none-fail to replace unconditionally, skip, or fail on a skip. The last `--update` or `-u` counts, wherever it stands. With none or none-fail, neither `-f` nor `-i` makes mv replace a file, and with `-n` no `--update` does.
 
 - **`--strip-trailing-slashes`**\
-  Trim slashes from the ends of source names.
+  Trim slashes from the ends of source names. The original does so only where DEST is a directory.
 
 - **`-t DIR`**, **`-T`**\
   Use DIR as the destination directory or treat DEST as the exact output name.

@@ -100,7 +100,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         return diag.usage("missing file operand", 1);
     }
     if relative && !symbolic {
-        return diag.usage("cannot do --relative without --symbolic", 1);
+        return diag.error("cannot do --relative without --symbolic", 1);
     }
     if literal && target.is_some() {
         return diag.usage(
@@ -166,6 +166,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         let mut source = src.to_owned();
         let mut saved = None;
         let mut same = false;
+        let mut in_the_way = false;
         let result = (|| -> io::Result<bool> {
             if relative {
                 source = realpath::relative(&realpath::missing(parent)?, &realpath::missing(src)?)
@@ -190,7 +191,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             }
             let old = dst.symlink_metadata()?;
             if old.is_dir() {
-                return Err(io::Error::from_raw_os_error(21));
+                in_the_way = true;
+                return Ok(false);
             }
             // Replacing the only name of the file a symbolic link leads to loses it.
             let last_name = symbolic
@@ -243,6 +245,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         })();
         if same {
             status = diag.error(format!("{} and {} are the same file", q(src), q(&dst)), 1)
+        }
+        if in_the_way {
+            let name = bu_diag::input_name(dst.as_os_str());
+            status = diag.error(format!("{name}: cannot overwrite directory"), 1)
         }
         match result {
             Ok(true) if verbose => {

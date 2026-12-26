@@ -70,7 +70,7 @@ Copy one file to a new name or collect sources in a directory. A directory sourc
   Replace only older files by default. Choose all, none, or none-fail to replace unconditionally, skip, or fail on a skip. The last `--update` or `-u` counts, wherever it stands. With none or none-fail, `-i` does not ask, and with `-n` no `--update` makes cp replace a file.
 
 - **`--strip-trailing-slashes`**\
-  Trim slashes from the ends of source names.
+  Trim slashes from the ends of source names. The original does so only where DEST is a directory.
 
 - **`-t DIR`**, **`-T`**\
   Use DIR as the destination directory or treat DEST as the exact output name.
