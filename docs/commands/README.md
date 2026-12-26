@@ -10,6 +10,7 @@ Each command has a page with its options, and with examples and what it lacks wh
 - [Processes, users, and the running system](#processes-users-and-the-running-system)
 - [Networking](#networking)
 - [Binaries, file systems, and hardware](#binaries-file-systems-and-hardware)
+- [Made for Breenix](#made-for-breenix)
 - [Wonderland's own tools](#wonderlands-own-tools)
 - [Files that the commands read](#files-that-the-commands-read)
 
@@ -941,6 +942,16 @@ Console locking.
 ### xterm
 
 - [`resize`](resize.md): Query the terminal and print its dimensions for a shell
+
+## Made for Breenix
+
+[Wonderland](#wonderland)
+
+### Wonderland
+
+Commands of our own, with no counterpart package.
+
+- [`tones`](tones.md): Play notes on the sound device of Breenix
 
 ## Wonderland's own tools
 

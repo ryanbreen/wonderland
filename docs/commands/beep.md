@@ -47,16 +47,16 @@ beep [-e DEVICE] [--verbose] [TONE] [-n TONE]...
 
 Play one or more tones on the speaker of the machine, to say that something is done or went wrong. Each *TONE* is any of `-f`, `-l`, `-r`, `-d`, `-D`, `-s`, and `-c`, and what it does not name has the usual value. The last use of an option counts.
 
-On Linux, beep uses the first of these that it can open and that plays tones:
+On Linux and Breenix, beep uses the first of these that it can open and that plays tones:
 
 - `/dev/input/by-path/platform-pcspkr-event-spkr`, which is there while the kernel's pcspkr module is loaded. Its permissions decide who may beep.
 - `/dev/tty0` and `/dev/vc/0`, the console that is shown. It takes root, or a login on it.
 
 If there is none, beep says "Could not open any device", and exits 1. That is what happens on a machine without a speaker, and without pcspkr, unless you are root.
 
-On Breenix, beep uses `/dev/sound`, which is there on a machine with a sound device that Breenix has a driver for, or else `/dev/tty0`, the console. Both take root, or the user who owns the seat, and play a soft tone.
+Breenix has no event device for a speaker. Its console plays a soft tone, if the machine has a sound device that Breenix has a driver for.
 
-Where Breenix lets it use neither, and on macOS and FreeBSD, which have no such device, beep rings the terminal's bell, and the terminal decides how it sounds, if it sounds at all. With `-e` it rings nothing, and fails.
+macOS and FreeBSD have no such device. There, beep rings the terminal's bell, and the terminal decides how it sounds, if it sounds at all. With `-e` it rings nothing, and fails.
 
 ## Options
 
@@ -91,7 +91,7 @@ Lengths, pauses, and counts go up to 300000.
   Start another tone. What came before `-n` does not count for it.
 
 - **`-e`**, **`--device=DEVICE`**\
-  Use this event device, console, or sound device of Breenix, and look for no other. macOS and FreeBSD have none that plays, so there this is an error, with status 1.
+  Use this event device or console, and look for no other. macOS and FreeBSD have none that plays, so there this is an error, with status 1.
 
 - **`--verbose`**, **`--debug`**\
   Say which device plays, and what, on standard output.
@@ -105,9 +105,9 @@ Lengths, pauses, and counts go up to 300000.
 ## Limits
 
 - The terminal's bell has a pitch of its own, so where beep rings that, it checks `-f`, and does nothing else with it.
-- A console and `/dev/sound` play no tone under 19 Hertz, and take a lower one for 18.
-- Two beeps at once share one speaker, and the one that ends first silences it. On `/dev/sound` each has its own tone.
-- A tone plays on if `kill -KILL` or `kill -STOP` hits beep during it, because no program can act on those. Another `beep` silences it. `/dev/sound` falls silent when beep is killed.
+- A console plays no tone under 19 Hertz, and take a lower one for 18.
+- Two beeps at once share one speaker, and the one that ends first silences it.
+- A tone plays on if `kill -KILL` or `kill -STOP` hits beep during it, because no program can act on those. Another `beep` silences it.
 
 ## Environment
 

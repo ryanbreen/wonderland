@@ -655,3 +655,4 @@ setpriv	--reuid --regid --clear-groups --nnp --bounding-set	-d,--dump --nnp,--no
 enosys	-s -i -m	-s:,--syscall: -i:,--ioctl: -l,--list -m,--list-ioctl -d?,--dump? -h,--help -V,--version
 peekfd	-n -c -t	-8,--eight-bit-clean -n,--no-headers -c,--follow -t,--tgid -d,--duplicates-removed -h,--help -V,--version
 iptunnel	@show @add @change @del	@show @add @change @del -V,--version -h,--help -s,-stats
+tones	-p -l	-p:,--pitch: -l:,--length: -L:,--loudness: -n,--new -t,--time -h,--help -V,--version

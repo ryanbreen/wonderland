@@ -502,6 +502,7 @@ time	GNU Time	1.9	time 1.9-0.2+b1	4	https://ftp.gnu.org/gnu/time/	unknown	0	none
 timeout	GNU Coreutils	9.7	coreutils 9.7-3	5	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 tload	procps	4.0.4	procps 2:4.0.4-9	3	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 toe	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	8	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same
+tones	none	none	none	0	none	own	0	none	none	none	own
 top	procps	4.0.4	procps 2:4.0.4-9	49	https://gitlab.com/procps-ng/procps/-/tags	unknown	4	none	4.0.4	procps 2:4.0.4-9	same
 touch	GNU Coreutils	9.7	coreutils 9.7-3	17	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 tput	GNU ncurses	6.5+20250216	ncurses-bin 6.5+20250216-2	41	https://ftp.gnu.org/gnu/ncurses/	unknown	0	none	6.5+20250216	ncurses-bin 6.5+20250216-2	same

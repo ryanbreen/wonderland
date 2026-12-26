@@ -5,8 +5,9 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **592 commands.** 591 stand in for programs from 88 existing packages, and the other
-  is a new POSIX shell. [Every one is listed below](#every-command).
+- **593 commands.** 591 stand in for programs from 88 existing packages. The other two are
+  a new POSIX shell, and a player of tones that we made just for Breenix.
+  [Every one is listed below](#every-command).
 - **800,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
 - **More than 15,000 test cases.** For more than 13,800 of them, the expected output was
@@ -148,6 +149,12 @@ the project's test tools and shared libraries.
 | **beep** | 1 | [`beep`](docs/commands/beep.md) |
 | **xterm** | 1 | [`resize`](docs/commands/resize.md) |
 
+### Made for Breenix
+
+| Package | Count | Commands |
+|---|---:|---|
+| **Wonderland**<br>commands of our own, with no counterpart package | 1 | [`tones`](docs/commands/tones.md) |
+
 ## A closer look
 
 I wanted to see how far the rabbit hole goes. Some of these commands are big programs in
@@ -284,9 +291,9 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 609 names, 582 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 610 names, 582 have been compared
   only with Debian stable's version, 20 with a different version in some or all cases, and
-  6 with no original yet. The last one is `psh`, which has no original.
+  6 with no original yet. The last two are `psh` and `tones`, which have no original.
   [The details](docs/compatibility.md) are per command.
 - **Options.** We've [listed 8,890 options and modes](tools/breplay/options.tsv), and
   5,426 of them (61.0%) are used in at least one test. For the ones people use every day,
@@ -370,6 +377,7 @@ either, it isn't here.
 | [`fbset`](docs/commands/fbset.md) | yes | no | no | only whole modes |
 | [`resizecons`](docs/commands/resizecons.md) | yes, except in a PC's text mode | no | no | yes |
 | [`beep`](docs/commands/beep.md) | yes | only the terminal's bell | only the terminal's bell | yes, with a sound device |
+| [`tones`](docs/commands/tones.md) | no | no | no | yes, with a sound device |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
 accounts and passwords in `master.passwd`, which none of these commands reads or changes.
@@ -440,7 +448,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 697 workspace members.
+one, and `--workspace` builds the 698 workspace members.
 
 ### A static Linux binary
 

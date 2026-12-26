@@ -448,6 +448,8 @@ def compared(name, rows, directory, release, apart):
     counts = [int(count) for count in row["cases"].split("; ")]
     if not sum(counts) and name in apart:
         return f"Compared with {apart[name]}, but not in its suite, which has {tests}."
+    if row["standing"] == "own" and not sum(counts):
+        return f"A command of our own, with no original. It has {tests}."
     if not sum(counts):
         return f"Not compared with an original yet. It has {tests}."
     originals = Counter()
