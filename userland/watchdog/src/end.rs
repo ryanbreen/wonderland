@@ -75,7 +75,9 @@ impl Daemon {
         self.remove_pid_file();
         if code != RESET {
             let _ = machine.take(Step::Record);
-            let _ = machine.take(Step::AccountingOff);
+            if let Err(e) = machine.take(Step::AccountingOff) {
+                say!(self.log, ERR, "failed stopping acct() (", bu_sys::errno::reason(&e), ")");
+            }
             let _ = machine.take(Step::Sync);
             let _ = machine.take(Step::SwapOff);
             self.unmount(machine);
