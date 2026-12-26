@@ -14,9 +14,9 @@
 //! reading the scancode table, and for reading and loading the Unicode map,
 //! though an action's number means another thing on each. The font tables of
 //! GIO_FONTX and PIO_FONTX and the keycodes setkeycodes assigns hold Breenix's
-//! own encodings, so other hosts refuse those as unsupported. macOS has no
-//! virtual consoles and no frame buffer device, so no descriptor there takes
-//! any of these requests.
+//! own encodings, so other hosts refuse those as unsupported. Linux's fonts
+//! go through KDFONTOP, which Breenix lacks. macOS has no virtual consoles and
+//! no frame buffer device, so no descriptor there takes any of these requests.
 
 #[cfg(target_os = "breenix")]
 mod breenix;
@@ -85,7 +85,13 @@ const KDGKBMETA: u64 = 0x4b62;
 /// record's fields, and the values KD_FONT_OP_GET takes come from tracing
 /// kbd's showconsolefont's system calls against a stand-in console.
 const KDFONTOP: u64 = 0x4b72;
+const KD_FONT_OP_SET: u32 = 0;
 const KD_FONT_OP_GET: u32 = 1;
+const KD_FONT_OP_SET_DEFAULT: u32 = 2;
+/// The operations for fonts over 32 pixels in either direction. kbd's setfont
+/// sends them, and Linux's console was seen to take up to 64 by 128 pixels.
+const KD_FONT_OP_SET_TALL: u32 = 4;
+const KD_FONT_OP_GET_TALL: u32 = 5;
 /// Breenix's built-in typeface (contract section 1.5).
 const VT_FONTRESET: u64 = 0x56b1;
 // ioctl_list(2) (Debian buster) numbers. The LED bits, the 48-byte colour
@@ -454,7 +460,15 @@ pub fn font_size(fd: &File) -> Result<FontSize> {
             count: glyphs.len() as u32,
         });
     }
-    let mut record = font_op_record(KD_FONT_OP_GET, 32, 32, 4096);
+    font_op(fd, font_op_record(KD_FONT_OP_GET, 32, 32, 4096), &mut [])
+}
+
+/// Send a KDFONTOP record with `glyphs`, or with no pointer if that is empty,
+/// and return the size that comes back.
+fn font_op(fd: &File, mut record: [u8; 32], glyphs: &mut [u8]) -> Result<FontSize> {
+    if !glyphs.is_empty() {
+        record[24..].copy_from_slice(&(glyphs.as_mut_ptr() as u64).to_ne_bytes());
+    }
     request(fd, KDFONTOP, Arg::Record(&mut record))?;
     let field = |i: usize| u32::from_ne_bytes(record[4 * i..4 * i + 4].try_into().unwrap());
     Ok(FontSize {
@@ -462,6 +476,124 @@ pub fn font_size(fd: &File) -> Result<FontSize> {
         height: field(3),
         count: field(4),
     })
+}
+
+/// The largest font of Linux's consoles.
+pub const FONT_MAX: FontSize = FontSize {
+    width: 64,
+    height: 128,
+    count: GLYPHS_MAX as u32,
+};
+
+/// A font of Linux's consoles: its size, and the rows of each glyph in turn,
+/// each row in whole bytes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Bitmap {
+    pub size: FontSize,
+    pub glyphs: Vec<u8>,
+}
+
+impl Bitmap {
+    /// The bytes of one row.
+    pub fn pitch(&self) -> usize {
+        self.size.width.div_ceil(8) as usize
+    }
+}
+
+/// The rows that a glyph takes in KDFONTOP's records: 32, or, for the
+/// operations for large fonts, the font's height.
+fn font_op_rows(tall: bool, height: u32) -> usize {
+    if tall {
+        height as usize
+    } else {
+        32
+    }
+}
+
+/// KD_FONT_OP_GET: the font of a Linux console.
+pub fn bitmap(fd: &File) -> Result<Bitmap> {
+    let most = FONT_MAX;
+    // Linux before 6.2 has no operations for large fonts.
+    let ask = |op, side: FontSize| {
+        font_op(
+            fd,
+            font_op_record(op, side.width, side.height, 4096),
+            &mut [],
+        )
+    };
+    let (tall, size) = match ask(KD_FONT_OP_GET_TALL, most) {
+        Ok(size) => (true, size),
+        Err(_) => (false, font_size(fd)?),
+    };
+    if size.width > most.width || size.height > most.height || size.count > most.count {
+        return Err(io::Error::other("the console's font is too large"));
+    }
+    let mut font = Bitmap {
+        size,
+        glyphs: Vec::new(),
+    };
+    // Room for the largest font, whatever the size was that came back.
+    let mut data = vec![0u8; (most.width / 8 * most.height * most.count) as usize];
+    let op = if tall {
+        KD_FONT_OP_GET_TALL
+    } else {
+        KD_FONT_OP_GET
+    };
+    let side = if tall { size.height } else { 32 };
+    font_op(
+        fd,
+        font_op_record(op, size.width, side, most.count),
+        &mut data,
+    )?;
+    let (row, rows) = (font.pitch(), size.height as usize);
+    let cells = data.chunks_exact((row * font_op_rows(tall, size.height)).max(1));
+    for cell in cells.take(size.count as usize) {
+        font.glyphs.extend_from_slice(&cell[..row * rows]);
+    }
+    Ok(font)
+}
+
+/// KD_FONT_OP_SET: load a font into a Linux console with cells of `height`
+/// rows, which cuts glyphs off or leaves rows blank below them. A console that
+/// takes only fonts of 256 or 512 glyphs gets blank ones to fill it up.
+pub fn set_bitmap(fd: &File, font: &Bitmap, height: u32) -> Result<()> {
+    let (size, most) = (font.size, FONT_MAX);
+    let (row, rows) = (font.pitch(), size.height as usize);
+    let fits = (1..=most.width).contains(&size.width)
+        && (1..=most.height).contains(&size.height)
+        && (1..=most.height).contains(&height)
+        && font.glyphs.len() == row * rows * size.count as usize;
+    if !fits || size.count == 0 || size.count > most.count {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let tall = size.width > 32 || height > 32;
+    let cell = row * font_op_rows(tall, height);
+    let full = if size.count <= 256 { 256 } else { 512 };
+    let mut data = vec![0u8; cell * full as usize];
+    let shown = row * rows.min(height as usize);
+    for (cell, glyph) in data
+        .chunks_exact_mut(cell)
+        .zip(font.glyphs.chunks_exact(row * rows))
+    {
+        cell[..shown].copy_from_slice(&glyph[..shown]);
+    }
+    let op = if tall {
+        KD_FONT_OP_SET_TALL
+    } else {
+        KD_FONT_OP_SET
+    };
+    let mut set =
+        |count| font_op(fd, font_op_record(op, size.width, height, count), &mut data).map(drop);
+    match set(size.count) {
+        Err(e) if e.kind() == ErrorKind::InvalidInput && size.count != full => set(full),
+        done => done,
+    }
+}
+
+/// KD_FONT_OP_SET_DEFAULT without a font's name: the kernel's own font for the
+/// screen. Every one of those has its glyphs in the order of code page 437.
+pub fn set_default_font(fd: &File) -> Result<()> {
+    font_op(fd, font_op_record(KD_FONT_OP_SET_DEFAULT, 0, 0, 0), &mut []).map(drop)
 }
 
 /// PIO_FONTX: install `glyphs` (at most GLYPHS_MAX) with cell `height`.
@@ -749,6 +881,23 @@ mod tests {
         assert_eq!(display_mode(&null).unwrap_err().raw_os_error(), enotty);
         assert_eq!(meta_mode(&null).unwrap_err().raw_os_error(), enotty);
         assert_eq!(font_size(&null).unwrap_err().raw_os_error(), enotty);
+        assert_eq!(bitmap(&null).unwrap_err().raw_os_error(), enotty);
+        let e = set_default_font(&null).unwrap_err();
+        assert_eq!(e.raw_os_error(), enotty);
+        let mut font = Bitmap {
+            size: FontSize {
+                width: 9,
+                height: 2,
+                count: 1,
+            },
+            glyphs: vec![0; 4],
+        };
+        let e = set_bitmap(&null, &font, 40).unwrap_err();
+        assert_eq!(e.raw_os_error(), enotty);
+        // Glyphs that the size does not fit never reach the kernel.
+        font.size.width = 17;
+        let e = set_bitmap(&null, &font, 40).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidInput);
         assert_eq!(keycode(&null, 1).unwrap_err().raw_os_error(), enotty);
         assert_eq!(unicode_map(&null).unwrap_err().raw_os_error(), enotty);
         let e = set_unicode_map(&null, &[[0x41, 1]]).unwrap_err();

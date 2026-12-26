@@ -1026,6 +1026,16 @@ name = "bu-color"
 version = "0.1.0"
 
 [[package]]
+name = "bu-confont"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-keymap",
+ "bu-psf",
+ "bu-sys",
+]
+
+[[package]]
 name = "bu-copy"
 version = "0.1.0"
 dependencies = [
@@ -4508,10 +4518,9 @@ dependencies = [
 name = "loadunimap"
 version = "0.1.0"
 dependencies = [
- "bu-diag",
+ "bu-confont",
  "bu-keyboard",
  "bu-opt",
- "bu-psf",
  "bu-sys",
 ]
 
@@ -4968,6 +4977,7 @@ dependencies = [
 name = "mapscrn"
 version = "0.1.0"
 dependencies = [
+ "bu-confont",
  "bu-diag",
  "bu-keyboard",
  "bu-opt",
@@ -6218,7 +6228,9 @@ dependencies = [
 name = "setfont"
 version = "0.1.5"
 dependencies = [
+ "bu-confont",
  "bu-diag",
+ "bu-keyboard",
  "bu-opt",
  "bu-psf",
  "bu-run",

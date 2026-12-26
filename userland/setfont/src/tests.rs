@@ -1,4 +1,5 @@
-use super::*;
+use crate::format::*;
+use bu_vt::font::Font;
 
 #[test]
 fn psf1_extended_slots_aliases_and_sequences() {

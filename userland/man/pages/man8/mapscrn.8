@@ -9,6 +9,13 @@ mapscrn \- load the console's screen map
 .SH DESCRIPTION
 The screen map turns each byte a program writes to the console into the
 character the console shows. mapscrn loads it from \fImap-file\fR.
+Programs that write UTF-8 do not go through it.
+.PP
+\fImap-file\fR is a file, or the name of one in /usr/share/consoletrans, such
+as iso15 or cp437. The endings .trans, _to_uni.trans, and .acm, and those of
+gzip, bzip2, xz, and zstd files, may be left out of such a name, and of a path.
+A file by the name itself comes first, also one in the current folder. A map
+may be compressed.
 .PP
 A \fImap-file\fR of exactly 256 bytes is a direct map: byte \fIn\fR of the
 file is what byte \fIn\fR shows. One of exactly 512 bytes maps the 256 bytes
@@ -19,7 +26,9 @@ a leading 0, or hexadecimal with 0x), a quoted character such as 'A', or a
 Unicode value written U+XXXX. Columns after the second are ignored, a line
 with fewer than two is skipped, and # starts a comment.
 A byte the file does not name shows itself.
-When any value is written U+ or is over 255, the map is loaded as Unicode.
+When any value is over 255, or U+ is anywhere in the file, also in a comment,
+the map is loaded as Unicode: then 0x41 is the character U+0041, and not the
+glyph at position 65 of the font.
 .PP
 mapscrn looks up the console before it reads the file.
 .SH OPTIONS
@@ -47,7 +56,14 @@ cannot be read, 65 when \fImap-file\fR cannot be found or \fIfile\fR cannot
 be written, and 64 for an option mapscrn does not know.
 .SH NOTES
 mapscrn uses the GIO_SCRNMAP, PIO_SCRNMAP, GIO_UNISCRNMAP, and PIO_UNISCRNMAP
-requests of ioctl_kd(2); loading a map needs root.
+requests of ioctl_kd(2); loading a map needs root. A console shows a loaded map
+once ESC ( K selects it, which
+.B "setfont \-m"
+does too.
+.PP
+kbd's mapscrn refuses a line whose second column is '#' or a comment alone,
+and so two of the maps that come with it, ISIRI-3342 and cp857. mapscrn here
+loads them.
 .PP
 Breenix serves the direct map (GIO_SCRNMAP and PIO_SCRNMAP) but not yet the
 Unicode map. It stores the direct map and returns it to GIO_SCRNMAP, but its
@@ -55,5 +71,12 @@ console is UTF-8 only and does not use the map, so loading one there does not
 change what the screen shows. There, a Unicode map file reports "Breenix does not provide
 PIO_UNISCRNMAP yet" and exits 1, and \-o reports that GIO_UNISCRNMAP is not
 provided and saves the direct map.
+.SH EXAMPLE
+Load the map for ISO 8859-15, keeping the one in use, and go back.
+.PP
+.EX
+mapscrn -o before.map 8859-15
+mapscrn before.map
+.EE
 .SH SEE ALSO
 .BR setfont (8), " " setvtrgb (8)

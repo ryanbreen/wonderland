@@ -16,7 +16,7 @@ loadunimap [-C device] [-o file] [map]
 
 The console's Unicode map says which glyph of its font shows each character. loadunimap replaces it with the one in *map*, saves the one in use, or both. A font that carries its own map does not need this, and [setfont(8)](setfont.md) loads a font and a map together.
 
-*map* is a file. When there is none of that name, loadunimap looks for it in `/usr/share/unimaps`, and there with `.uni` added too. A *map* that holds a slash is looked for only where it says, as it is and with `.uni` added.
+*map* is a file, or the name of one in `/usr/share/unimaps`. The endings `.uni` and `.sfm`, and those of gzip, bzip2, xz, and zstd files, may be left out of such a name, and of a path. A file by the name itself comes first, also one in the current folder. A map may be compressed.
 
 ## Options
 
@@ -45,7 +45,7 @@ The rest of a line that loadunimap does not understand is reported and ignored. 
 ## Files
 
 - **`/usr/share/unimaps`**\
-  Where maps are looked up by name.
+  Where maps are looked up by name. Debian has its maps in `/usr/share/consoletrans`, from where they load by their path.
 
 ## Notes
 

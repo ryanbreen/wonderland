@@ -6,42 +6,165 @@ Load a bitmap font for the text console.
 
 Compared with **kbd 2.7.1**, the version in Debian 13, in 1 of its [10 test cases](../../userland/setfont/suite).
 
-**Where it works:** Linux: no · macOS: no · FreeBSD: no · Breenix: yes
+**Where it works:** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
+
+> [!NOTE]
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Files](#files) · [Notes](#notes) · [Exit status](#exit-status) · [Related](#related)
+
+## Examples
+
+Load a larger font, and go back to the default one.
+
+```sh
+setfont Lat15-Terminus32x16
+setfont
+```
+
+Save the font in use with its Unicode map, try another one, and put it back.
+
+```sh
+setfont -O before.psf Lat15-VGA8
+setfont before.psf
+```
+
+Double the font on a screen with very small pixels.
+
+```sh
+setfont -d Lat15-Terminus24x12
+```
+
+Load the 14-row font of a code page file.
+
+```sh
+setfont -14 880
+```
 
 ## Usage
 
 ```
-setfont [-C DEVICE] [-o SAVE] [-O SAVE] [-hN] [-u MAP] [FONT | -R]
+setfont [OPTION...] [FONT...]
 ```
 
-Select the glyphs used to draw text on the console. A change in glyph height can change how many rows fit on screen. Desktop applications choose their own fonts.
+Change the glyphs that draw text on the console. A font of another size changes how many rows and columns fit on the screen. A desktop has fonts of its own, which this leaves as they are.
 
-Use a PSF1 or PSF2 file, or a raw file with 256 glyphs and one byte per row. If no file matches, breen-8x12 and breen-8x16 select the embedded fonts. Run setfont with no arguments or just a device selection to return to the built-in typeface. Without FONT or `-R`, saving leaves the font unchanged, and `-u` MAP updates only the current font's mapping.
+Each *FONT* is a file, or the name of one in `/usr/share/consolefonts`, such as Lat15-Terminus16. The endings `.psfu`, `.psf`, `.cp`, and `.fnt`, and those of gzip, bzip2, xz, and zstd files, may be left out of such a name, and of a path. A file by the name itself comes first, also one in the current folder. With several fonts, setfont joins them in order: all must be PSF files of the same width and height, with 512 glyphs at most together.
+
+With no *FONT* and nothing to save, map, or reset, setfont loads the font called default in that folder, or else default8x16.
+
+A PSF file, of either version, says which characters its glyphs are for, and setfont loads that Unicode map with it. A file without a header has 256 glyphs, 8 pixels wide, with one byte for each row; it leaves the map in use as it is. A code page file, 9780 bytes long, has the same 256 glyphs with 8, 14, and 16 rows, and `-8`, `-14`, or `-16` says which to load. A font is up to 64 pixels wide and 128 high.
+
+Saving comes first, then the screen map, the font, and the Unicode map. Loading takes root.
 
 ## Options
 
-- **`-R`**\
-  Reset the typeface, cell size, and Unicode map.
+Each option is a word of its own. `-fv` is not `-f -v`, and `-om` is not `-o m`.
 
-- **`-hN`**\
-  Use N rows per glyph, from 1 through 32. Attach the number to the option.
+- **`-o`**, **`--output-font=FILE`**\
+  Save the font in use to *FILE*. It is written as PSF version 1 if it is 8 pixels wide, up to 32 high, and has 256 or 512 glyphs, and as version 2 if not.
 
-- **`-o SAVE`**\
-  Save the current font without its Unicode mapping.
+- **`-O`**, **`--output-fullfont=FILE`**\
+  The same, with the Unicode map.
 
-- **`-O SAVE`**\
-  Save the current font with its Unicode mapping before any changes. Bitmap fonts are saved in PSF2. The built-in outline font is saved as a Breenix reset record. Supply either file as FONT to restore it.
+- **`-om`**, **`--output-consolemap=FILE`**\
+  Save the screen map in use to *FILE*, which [mapscrn(8)](mapscrn.md) describes.
 
-- **`-u MAP`**\
-  Read the mapping from Unicode characters to glyph positions from MAP. Each line gives a slot followed by its aliases. Numbers are decimal, octal with a leading 0, or hexadecimal with a 0x prefix. Aliases also accept U+ notation. For example, 65 65 U+0391 gives two characters the same bitmap. Comma-separated sequences are checked and skipped. Use none to omit the embedded mapping. The console maps individual characters in the Basic Multilingual Plane.
+- **`-ou`**, **`--output-unicodemap=FILE`**\
+  Save the Unicode map in use to *FILE*, as text.
 
-- **`-C DEVICE`**\
-  Select the console device.
+- **`-m`**, **`--consolemap=MAP`**\
+  Load a screen map, a file or the name of one in `/usr/share/consoletrans`, and have the console use it. It is for programs that write another character set than UTF-8. `none` loads none.
 
-Breenix accepts glyphs eight pixels wide, so `-d` cannot double them. The console has no single-byte translation table for `-m`. Use `--license` for the terms covering the embedded fonts.
+- **`-u`**, **`--unicodemap=MAP`**\
+  Load a Unicode map, a file or the name of one in `/usr/share/unimaps`, in place of the font's own. [loadunimap(8)](loadunimap.md) describes the file. `none` leaves the map in use as it is.
+
+- **`-N`**, **`--default8x=N`**\
+  Load the font with *N* rows from a code page file. With no *FONT*, use default8x*N* in place of default8x16. *N* is 1 to 32.
+
+- **`-hN`**, **`--font-height=N`**\
+  Give each character *N* rows on the screen, 1 to 32, which cuts taller glyphs off and leaves space below shorter ones. The number is a part of the word: `-h` alone shows the options.
+
+- **`-d`**, **`--double`**\
+  Make each pixel two wide and two high, for a font up to 32 pixels wide and 64 high.
+
+- **`-f`**, **`--force`**\
+  Load the *MAP* of `-u` even if it is empty.
+
+- **`-R`**, **`--reset`**\
+  Load the font that the kernel has built in, with a map for its characters. It takes no *FONT*.
+
+- **`-C`**, **`--console=DEVICE`**\
+  Use this console. Without it, setfont uses standard input, the terminal it runs on, or the console that is shown, whichever is a console first.
+
+- **`-v`**, **`--verbose`**\
+  Say what is loaded and saved. Given twice, also print the characters of each glyph.
+
+- **`-h`**, **`--help`**\
+  Show the options.
+
+- **`-V`**, **`--version`**\
+  Show the version.
+
+## Limits
+
+- There is no console to load a font into on macOS and FreeBSD.
+- Breenix's console takes one *FONT*, 8 pixels wide, with 256 or 512 glyphs up to 32 rows high, and has no screen map. So `-d`, `-f`, `-m`, `-om`, `-ou`, `-v`, and the `-N` form are refused there. The fonts breen-8x12 and breen-8x16 are built into setfont, and `--license` shows the terms for them. With no arguments, or with `-R`, it goes back to the console's own typeface, which has no bitmap: `-O` saves a short record for it that setfont reads. Files may not be compressed. In the map of `-u`, each line has a position and the characters for it, and `none` leaves the font without a map. An option that is wrong exits 1.
+
+## Files
+
+- **`/usr/share/consolefonts`**\
+  Fonts.
+
+- **`/usr/share/consoletrans`**\
+  Screen maps.
+
+- **`/usr/share/unimaps`**\
+  Unicode maps. Debian has its own in `/usr/share/consoletrans`, from where they load by their path.
+
+## Notes
+
+The kernel does not give back a font that is 17 to 24 pixels wide, such as the ones whose names end in x20 and x24, so `-o` and `-O` fail while one is in use, and write no file.
+
+While the console shows graphics, setfont does nothing, and exits 0.
+
+A console has no place for a character over U+FFFF or for a sequence of characters, so those of a font's table are left out.
+
+When position 32 of the font is not blank, setfont warns, because the console clears the screen with that glyph.
+
+Some things differ from kbd's setfont on purpose:
+
+- `-R` works. The other one gives the kernel a font's name from memory it did not set, prints the kernel's error, and exits 0.
+- `-d` with `-hN` doubles that height too. The other one's request is refused.
+- `-hN` cuts a font over 32 rows off at row *N*. The other one shows parts of the wrong glyphs.
+- The other one maps a character over U+FFFF as if its number had no more than 16 bits.
+- The other one takes a file called default in the current folder for the default font.
+- A font may come through a pipe, and a compressed file is known by what is in it and not by its name.
+
+## Exit status
+
+0 on success, and
+
+- **`1`**\
+  when there is no console, it refuses a map, or a line of a screen map is wrong,
+
+- **`64`**\
+  for a wrong command line, and for a code page file without the size to load,
+
+- **`65`**\
+  when a font or a Unicode map is damaged, fonts do not go together, a screen map is not there, or a map cannot be saved,
+
+- **`66`**\
+  when a font or a Unicode map is not there,
+
+- **`71`**\
+  when the console refuses a font, and
+
+- **`73`**\
+  when a font cannot be saved.
 
 ## Related
 
-[fbset(1)](fbset.md), [stty(1)](stty.md)
+[loadunimap(8)](loadunimap.md), [mapscrn(8)](mapscrn.md), [psfgettable(1)](psfgettable.md), [showconsolefont(8)](showconsolefont.md)
 
 [Manual page](../../userland/man/pages/man8/setfont.8) · [All commands](README.md)

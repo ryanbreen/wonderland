@@ -6,15 +6,26 @@ Load the console's screen map.
 
 Compared with **kbd 2.7.1**, the version in Debian 13, in all of its [6 test cases](../../userland/mapscrn/suite).
 
+## Examples
+
+Load the map for ISO 8859-15, keeping the one in use, and go back.
+
+```sh
+mapscrn -o before.map 8859-15
+mapscrn before.map
+```
+
 ## Usage
 
 ```
 mapscrn [-o file] [-C device] [map-file]
 ```
 
-The screen map turns each byte a program writes to the console into the character the console shows. mapscrn loads it from *map-file*.
+The screen map turns each byte a program writes to the console into the character the console shows. mapscrn loads it from *map-file*. Programs that write UTF-8 do not go through it.
 
-A *map-file* of exactly 256 bytes is a direct map: byte *n* of the file is what byte *n* shows. One of exactly 512 bytes maps the 256 bytes to Unicode values, 16 bits each, least significant byte first. Any other file is text: each line names a byte and what it shows, in two columns separated by white space. A column is a number (decimal, octal with a leading 0, or hexadecimal with 0x), a quoted character such as 'A', or a Unicode value written U+XXXX. Columns after the second are ignored, a line with fewer than two is skipped, and # starts a comment. A byte the file does not name shows itself. When any value is written U+ or is over 255, the map is loaded as Unicode.
+*map-file* is a file, or the name of one in `/usr/share/consoletrans`, such as iso15 or cp437. The endings `.trans`, `_to_uni.trans`, and `.acm`, and those of gzip, bzip2, xz, and zstd files, may be left out of such a name, and of a path. A file by the name itself comes first, also one in the current folder. A map may be compressed.
+
+A *map-file* of exactly 256 bytes is a direct map: byte *n* of the file is what byte *n* shows. One of exactly 512 bytes maps the 256 bytes to Unicode values, 16 bits each, least significant byte first. Any other file is text: each line names a byte and what it shows, in two columns separated by white space. A column is a number (decimal, octal with a leading 0, or hexadecimal with 0x), a quoted character such as 'A', or a Unicode value written U+XXXX. Columns after the second are ignored, a line with fewer than two is skipped, and # starts a comment. A byte the file does not name shows itself. When any value is over 255, or U+ is anywhere in the file, also in a comment, the map is loaded as Unicode: then 0x41 is the character U+0041, and not the glyph at position 65 of the font.
 
 mapscrn looks up the console before it reads the file.
 
@@ -40,7 +51,9 @@ kbd's mapscrn lists `-v` in its usage but refuses it; mapscrn here refuses it to
 
 ## Notes
 
-mapscrn uses the `GIO_SCRNMAP`, `PIO_SCRNMAP`, `GIO_UNISCRNMAP`, and `PIO_UNISCRNMAP` requests of ioctl\_kd(2); loading a map needs root.
+mapscrn uses the `GIO_SCRNMAP`, `PIO_SCRNMAP`, `GIO_UNISCRNMAP`, and `PIO_UNISCRNMAP` requests of ioctl\_kd(2); loading a map needs root. A console shows a loaded map once ESC ( K selects it, which `setfont -m` does too.
+
+kbd's mapscrn refuses a line whose second column is '#' or a comment alone, and so two of the maps that come with it, ISIRI-3342 and cp857. mapscrn here loads them.
 
 Breenix serves the direct map (`GIO_SCRNMAP` and `PIO_SCRNMAP`) but not yet the Unicode map. It stores the direct map and returns it to `GIO_SCRNMAP`, but its console is UTF-8 only and does not use the map, so loading one there does not change what the screen shows. There, a Unicode map file reports `"Breenix does not provide PIO_UNISCRNMAP yet"` and exits 1, and `-o` reports that `GIO_UNISCRNMAP` is not provided and saves the direct map.
 

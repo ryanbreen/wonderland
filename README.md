@@ -358,7 +358,8 @@ either, it isn't here.
 | [`stdbuf`](docs/commands/stdbuf.md) | yes | only for Wonderland's commands | only for Wonderland's commands | yes |
 | [`loadkeys`](docs/commands/loadkeys.md) | yes | only checks and converts keymaps | only checks and converts keymaps | yes |
 | [`dumpkeys`](docs/commands/dumpkeys.md) | yes | no | no | yes |
-| [`setfont`](docs/commands/setfont.md), [`setkeycodes`](docs/commands/setkeycodes.md) | no | no | no | yes |
+| [`setfont`](docs/commands/setfont.md) | yes | no | no | yes |
+| [`setkeycodes`](docs/commands/setkeycodes.md) | no | no | no | yes |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
 accounts and passwords in `master.passwd`, which none of these commands reads or changes.
