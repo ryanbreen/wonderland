@@ -527,8 +527,8 @@ impl Paragraph {
     fn breaks(&mut self, opts: &Options, part: bool) -> usize {
         const LATER: i64 = 9;
         let n = self.words.len();
-        // This is most of the work of the program. No sum in it can be too large: a paragraph
-        // has at most BYTES in its words, and WORDS of them.
+        // This is most of the work of the program. Only an indentation of millions of columns
+        // makes a sum too large. Then the lines break somewhere else.
         let square = |a: usize, b: usize| (a as i64).wrapping_sub(b as i64).wrapping_pow(2);
         let (goal, width) = (opts.goal, opts.width);
         let mut lines = std::mem::take(&mut self.best);
@@ -551,7 +551,8 @@ impl Paragraph {
                 // No other line needs these costs any more.
                 for after in &mut lines[1..] {
                     let col = after.end.wrapping_add(shift);
-                    after.cost += 50 * square(col, previous);
+                    let first = square(col, previous).wrapping_mul(50);
+                    after.cost = after.cost.wrapping_add(first);
                 }
             }
             let cost = |after: &Line| {
@@ -584,8 +585,8 @@ impl Paragraph {
             let after = &lines[next];
             lines[i] = Line {
                 end: lines[i].end,
-                cost: best + before,
-                own: best - after.cost,
+                cost: best.wrapping_add(before),
+                own: best.wrapping_sub(after.cost),
                 next,
                 length: after.end.wrapping_add(shift),
                 before,
@@ -596,11 +597,11 @@ impl Paragraph {
         if part {
             let (mut start, mut best) = (lines[0].next, i64::MAX);
             while start < n {
-                let cost = lines[start].own + lines[start].before;
+                let cost = lines[start].own.wrapping_add(lines[start].before);
                 if cost <= best {
                     (best, end) = (cost, start);
                 }
-                best += LATER;
+                best = best.wrapping_add(LATER);
                 start = lines[start].next;
             }
         }
@@ -706,7 +707,8 @@ impl Paragraph {
 }
 
 impl Options<'_> {
-    fn fill(&self, mut input: impl BufRead, out: &mut impl Write) -> io::Result<()> {
+    fn fill(&self, input: impl BufRead, out: &mut impl Write) -> io::Result<()> {
+        let mut input = bu_io::ToEnd::new(input);
         let mut p = Paragraph::default();
         loop {
             let bytes = input.fill_buf()?;

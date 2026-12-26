@@ -96,9 +96,10 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
         for file in files {
-            let Some(mut input) = diag.input_result(file, bu_io::input(file), &mut failed) else {
+            let Some(input) = diag.input_result(file, bu_io::input(file), &mut failed) else {
                 continue;
             };
+            let mut input = bu_io::ToEnd::new(input);
 
             let mut line = Vec::new();
             loop {
@@ -168,7 +169,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                                         None => break,
                                     }
                                 }
-                                let near = others.len().min(more + stop - col);
+                                let near = others.len().min(more + (stop - col));
                                 let spaces = others[more..near].iter();
                                 let spaces = spaces.take_while(|&&b| b == b' ').count();
                                 more += spaces;

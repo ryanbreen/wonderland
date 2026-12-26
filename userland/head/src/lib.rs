@@ -193,6 +193,16 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 }
             };
             let mut last = Last::new(count, (!bytes).then_some(delimiter));
+            // Without its last part, a file is read up to the end that it has now, so that one
+            // to which the output goes does not grow without end.
+            let mut limit = u64::MAX;
+            if special {
+                let meta = input.metadata()?;
+                if meta.is_file() && meta.len() != 0 {
+                    limit = meta.len().saturating_sub(input.stream_position()?);
+                }
+            }
+            let mut text = (&*input).take(limit);
             let mut left = count;
             let mut unused = 0;
             // Often the first lines of a file are all that is asked for.
@@ -205,7 +215,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     false => size,
                 };
                 buf.resize(want, 0);
-                let block = match input.read(&mut buf) {
+                let block = match text.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => n,
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -220,6 +230,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                 if special {
                     buf.truncate(block);
                     buf = last.add(std::mem::take(&mut buf), out)?;
+                    // The next lines of a pipe can wait until someone has seen these.
+                    out.flush()?;
                     continue;
                 }
                 let text = &buf[..block];
@@ -267,6 +279,8 @@ struct Last {
     delimiter: Option<u8>,
     /// Blocks, with the number of units that end in each, and in all of them.
     blocks: VecDeque<(Vec<u8>, usize)>,
+    /// How much of the first block is written. Its units no longer count.
+    shown: usize,
     total: usize,
 }
 impl Last {
@@ -275,10 +289,11 @@ impl Last {
             count,
             delimiter,
             blocks: VecDeque::new(),
+            shown: 0,
             total: 0,
         }
     }
-    /// Hold a block, and write those that enough follows. Give a block to use again.
+    /// Hold a block, and write each unit that enough others follow. Give a block to use again.
     fn add(&mut self, block: Vec<u8>, out: &mut impl Write) -> io::Result<Vec<u8>> {
         let units = match self.delimiter {
             Some(b) => bu_bytes::count_byte(&block, b),
@@ -301,9 +316,21 @@ impl Last {
             }
             self.total -= first;
             if let Some((block, _)) = self.blocks.pop_front() {
-                out.write_all(&block)?;
+                out.write_all(&block[std::mem::take(&mut self.shown)..])?;
                 spare = block;
             }
+        }
+        if let Some((block, units)) = self.blocks.front_mut().filter(|_| self.total > self.count) {
+            let rest = &block[self.shown..];
+            let show = self.total - self.count;
+            let end = match self.delimiter {
+                None => show,
+                Some(b) => bu_bytes::nth_byte(rest, b, show).map_or(rest.len(), |at| at + 1),
+            };
+            out.write_all(&rest[..end])?;
+            self.shown += end;
+            *units -= show;
+            self.total = self.count;
         }
         Ok(spare)
     }
@@ -313,7 +340,9 @@ impl Last {
         let open = last.is_some_and(|&last| self.delimiter.is_some_and(|b| b != last));
         let mut show = (self.total + usize::from(open)).saturating_sub(self.count);
         let mut left = 0;
+        let mut shown = self.shown;
         for (block, units) in &self.blocks {
+            let block = &block[std::mem::take(&mut shown)..];
             let end = match self.delimiter {
                 _ if show == 0 => 0,
                 None => show.min(block.len()),

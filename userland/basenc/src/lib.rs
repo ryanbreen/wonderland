@@ -232,6 +232,10 @@ fn encode_z85(mut input: impl Read, lines: &mut Lines<impl Write>) -> io::Result
             text.extend_from_slice(&digits);
         }
         lines.put(&text)?;
+        // The input has ended. A terminal would wait for more.
+        if piece.len() < PIECE {
+            return Ok(());
+        }
     }
 }
 
@@ -639,4 +643,26 @@ pub fn run_with_args(
         }),
         0,
     )
+}
+
+/// A terminal gives more after the end that was typed.
+#[cfg(test)]
+struct Typed(Vec<&'static [u8]>);
+#[cfg(test)]
+impl Read for Typed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.pop().expect("the end was read").read(buf)
+    }
+}
+#[test]
+fn the_end_of_an_input_is_read_once() {
+    let mut out = Vec::new();
+    let mut lines = Lines {
+        out: &mut out,
+        wrap: 0,
+        column: 0,
+        block: Vec::new(),
+    };
+    encode_z85(Typed(vec![b"", b"abc\n"]), &mut lines).unwrap();
+    assert_eq!(out.len(), 5);
 }

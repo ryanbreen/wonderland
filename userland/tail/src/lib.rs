@@ -312,6 +312,9 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             // What is before the place where the output starts is passed over in a file.
             let mut placed = false;
             let mut small = false;
+            // A file is read up to the end that it has now, so that one to which the output
+            // goes does not grow without end. What is added later is for -f.
+            let mut limit = u64::MAX;
             if let Some(f) = file.as_mut() {
                 let meta = f.metadata()?;
                 small = meta.len() < meta.blksize();
@@ -320,13 +323,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         bytes && seek_bytes(f, meta.len(), skip)?
                     } else {
                         seek_suffix(f, meta.len(), count, bytes, delimiter)?
-                    }
+                    };
+                    limit = meta.len().saturating_sub(f.stream_position()?);
                 }
             }
             let input: &mut dyn Read = match &mut file {
                 Some(f) => f,
                 None => &mut io::stdin().lock(),
             };
+            let input = &mut input.take(limit);
             let unit = if bytes {
                 Unit::Byte
             } else {
@@ -555,19 +560,17 @@ fn copy_last(
     let mut blocks: VecDeque<(Vec<u8>, usize)> = VecDeque::new();
     let mut total = 0usize;
     let mut spare = Vec::new();
-    loop {
+    // A terminal can give more after its end, so that is met once.
+    let mut ended = false;
+    while !ended {
         let mut block = std::mem::take(&mut spare);
         block.resize(bu_io::PIECE, 0);
         // A pipe can give little at a time, and memory goes by the block.
         let mut n = 0;
-        while n < block.len() {
-            match piece(input, &mut block[n..])? {
-                0 => break,
-                more => n += more,
-            }
-        }
-        if n == 0 {
-            break;
+        while n < block.len() && !ended {
+            let more = piece(input, &mut block[n..])?;
+            ended = more == 0;
+            n += more;
         }
         block.truncate(n);
         let units = unit.count(&block);
@@ -687,4 +690,22 @@ fn header(out: &mut impl Write, path: &OsStr, separator: bool) -> io::Result<()>
         path.as_encoded_bytes()
     })?;
     out.write_all(b" <==\n")
+}
+
+/// A terminal gives more after the end that was typed.
+#[cfg(test)]
+struct Typed(Vec<&'static [u8]>);
+#[cfg(test)]
+impl Read for Typed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.pop().expect("the end was read").read(buf)
+    }
+}
+#[test]
+fn the_end_of_an_input_is_read_once() {
+    let mut out = Vec::new();
+    let mut typed = Typed(vec![b"", b"b\n", b"a\n"]);
+    let done = copy_last(&mut typed, 1, Unit::End(b'\n'), &mut out);
+    assert!(done.is_ok());
+    assert_eq!(out, b"b\n");
 }

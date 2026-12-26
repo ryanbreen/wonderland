@@ -115,10 +115,14 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     Ok(f) => {
                         out.flush()?;
                         // Linux copies from file to file by itself. What it cannot do, and
-                        // each error, comes up again below.
-                        if cfg!(target_os = "linux") && !changes && output.is_some() {
-                            let to = io::stdout().as_fd().try_clone_to_owned()?;
-                            let _ = io::copy(&mut &f, &mut File::from(to));
+                        // each error, comes up again below, where the file goes on.
+                        if cfg!(target_os = "linux")
+                            && !changes
+                            && output.is_some()
+                            && identity(&f).is_some()
+                        {
+                            let to = io::stdout();
+                            while matches!(copy_part(&f, to.as_fd()), Ok(1..)) {}
                         }
                         Box::new(f)
                     }
@@ -160,6 +164,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     diag.finish(result, failed.into())
 }
+use bu_sys::storage::copy_part;
 use show::{Show, Shown};
 use std::{
     ffi::OsStr,

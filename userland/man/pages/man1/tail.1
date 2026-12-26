@@ -12,6 +12,9 @@ selects standard input.
 Count lines or bytes. A leading + starts at position N counting from one. The last number
 counts, and once one had a +, those after it are positions too, as in the original.
 With a number of 0 nothing is read, unless \-f follows the file.
+A file is read up to the end that it has when tail opens it, so a log can get its own last
+lines. The original does that only for the last lines or bytes: with a + such a log can
+grow until the disk is full.
 Use -z for NUL-delimited records.
 .TP
 .B \-f, \-\-follow[=descriptor|name]

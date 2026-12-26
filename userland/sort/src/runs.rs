@@ -96,6 +96,8 @@ pub struct Reader {
     held: Held,
     /// Whether a row is held. The input ended otherwise.
     live: bool,
+    /// A terminal gives more after its end, so that is met once.
+    ended: bool,
 }
 impl Reader {
     fn new(stream: Box<dyn BufRead>) -> Self {
@@ -105,6 +107,7 @@ impl Reader {
             name: None,
             held: Held::default(),
             live: false,
+            ended: false,
         }
     }
     /// Read a row. This takes no memory for one that is no longer than those
@@ -112,7 +115,7 @@ impl Reader {
     fn next(&mut self, end: u8, order: &Order) -> io::Result<()> {
         let held = &mut self.held;
         self.live = false;
-        loop {
+        while !self.ended {
             let ready = match self.stream.fill_buf() {
                 Ok(ready) => ready,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -124,6 +127,7 @@ impl Reader {
                 }
             };
             if ready.is_empty() {
+                self.ended = true;
                 break;
             }
             let found = find(ready, end);

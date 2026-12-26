@@ -16,6 +16,43 @@ pub fn input(path: impl AsRef<std::path::Path>) -> io::Result<Box<dyn io::BufRea
     }
 }
 
+/// An input that is over when it has ended once. Without this, a terminal waits for more text
+/// after the end that was typed, and gives it.
+pub struct ToEnd<R> {
+    input: R,
+    ended: bool,
+}
+impl<R: BufRead> ToEnd<R> {
+    pub fn new(input: R) -> Self {
+        Self {
+            input,
+            ended: false,
+        }
+    }
+}
+impl<R: BufRead> BufRead for ToEnd<R> {
+    #[inline]
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        if self.ended {
+            return Ok(&[]);
+        }
+        let ready = self.input.fill_buf()?;
+        self.ended = ready.is_empty();
+        Ok(ready)
+    }
+    #[inline]
+    fn consume(&mut self, count: usize) {
+        self.input.consume(count)
+    }
+}
+impl<R: BufRead> Read for ToEnd<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let count = self.fill_buf()?.read(buf)?;
+        self.consume(count);
+        Ok(count)
+    }
+}
+
 /// Add the text up to an end, and the end, to a line, as `BufRead::read_until` does. This is
 /// quicker for short lines.
 #[inline]
@@ -139,4 +176,21 @@ fn byte_operand_opens_the_named_file() {
     name.extend_from_slice(b"\xff");
     assert!(input(&name).is_err());
     assert_eq!(name.as_os_str().as_bytes().last(), Some(&0xff));
+}
+
+#[test]
+fn an_input_ends_once() {
+    /// What is typed at a terminal: some text, the end, and more.
+    struct Typed(Vec<&'static [u8]>);
+    impl Read for Typed {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.0.pop().unwrap_or_default().read(buf)
+        }
+    }
+    let typed = Typed(vec![b"more\n", b"", b"abc"]);
+    let mut input = ToEnd::new(io::BufReader::new(typed));
+    let mut line = Vec::new();
+    assert_eq!(read_until(&mut input, b'\n', &mut line).unwrap(), 3);
+    assert_eq!(read_until(&mut input, b'\n', &mut line).unwrap(), 0);
+    assert_eq!(line, b"abc");
 }

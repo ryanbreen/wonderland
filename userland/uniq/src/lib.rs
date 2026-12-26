@@ -384,7 +384,7 @@ impl Job {
         // The first line of the run, or the last one with -D and -u together.
         let mut prev = Line::default();
         let mut text = Text {
-            input,
+            input: bu_io::ToEnd::new(input),
             held: Vec::new(),
             next: 0,
         };
