@@ -85,28 +85,6 @@ pub(crate) struct StatFs {
 pub(crate) type Mode = u32;
 pub(crate) type Device = u64;
 
-/// lseek(2) reports ENXIO when no more data follows the requested offset.
-pub fn seek_extent(file: &std::fs::File, start: u64, hole: bool) -> io::Result<Option<u64>> {
-    use std::os::fd::AsRawFd;
-    extern "C" {
-        fn lseek(fd: i32, offset: i64, whence: i32) -> i64;
-    }
-    let offset = i64::try_from(start).map_err(|_| io::ErrorKind::InvalidInput)?;
-    let whence = if hole { SEEK_HOLE } else { SEEK_DATA };
-    // SAFETY: lseek(2) takes the number of a live descriptor and two
-    // integers. Std cannot seek to data or a hole.
-    let position = unsafe { lseek(file.as_raw_fd(), offset, whence) };
-    if position >= 0 {
-        return Ok(Some(position as u64));
-    }
-    let error = io::Error::last_os_error();
-    if !hole && error.raw_os_error() == Some(ENXIO) {
-        Ok(None)
-    } else {
-        Err(error)
-    }
-}
-
 // uname(2), getpwuid(3), and getaddrinfo(3). ARM64 Linux 7.0.14.
 // system_names found field starts 0, 65, 130, 195, 260, and 325.
 // accounts found the home pointer at byte 32. resolver found the canonical

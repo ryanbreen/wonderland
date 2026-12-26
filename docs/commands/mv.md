@@ -56,6 +56,8 @@ With several sources DEST must be a directory. Across filesystems the move copie
 
 ## Limits
 
+UFS, the usual file system of FreeBSD, cannot give two files each other's names in one step. There `--exchange` fails, says that the operation is not supported, and changes nothing.
+
 A move to another file system copies extended attributes and access control lists. On FreeBSD it does not copy the lists, and only the extended attributes of the user namespace go along. File flags, chflags(1), are not copied on any system. Where the other one keeps no extended attributes, mv says that they are lost and goes on; the original says nothing. When one cannot be copied for another reason, such as a full file system or a directory that refuses attributes, mv fails and the source stays; the original gives a message and removes it. Only an attribute that the system keeps for itself, such as a capability when you are not root, is left out with a message. Where it keeps no access control lists, mv says so, and gives the file's group only what the list allowed it. The original gives it all that the list's mask allows. Where the group cannot go along, the new group and others get only the permissions that both had, and the original gives the new group all that the first one had. A backup that would replace a file that the same command just moved is refused; the original replaces it. Combining `--backup` with `--no-clobber` fails. Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
 
 ## Related

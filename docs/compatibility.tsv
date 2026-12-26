@@ -88,7 +88,7 @@ cut	GNU Coreutils	9.7	coreutils 9.7-3	24	https://ftp.gnu.org/gnu/coreutils/	unkn
 cxxfilt	GNU Binutils	2.44	binutils 2.44-3	6	https://ftp.gnu.org/gnu/binutils/	unknown	0	none	2.44	binutils 2.44-3	same
 date	GNU Coreutils	9.7	coreutils 9.7-3	54	https://ftp.gnu.org/gnu/coreutils/	unknown	0	macos 1 (unknown)	9.7	coreutils 9.7-3	same
 dc	GNU bc	1.07.1	dc 1.07.1-4+b1	40	https://ftp.gnu.org/gnu/bc/	unknown	0	none	1.07.1	dc 1.07.1-4+b1	same
-dd	GNU Coreutils	9.7	coreutils 9.7-3	62	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
+dd	GNU Coreutils	9.7	coreutils 9.7-3	63	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 deallocvt	kbd	2.7.1	kbd 2.7.1-2	1	https://www.kernel.org/pub/linux/utils/kbd/	unknown	4	none	2.7.1	kbd 2.7.1-2	same
 debugfs	e2fsprogs	1.47.2	e2fsprogs 1.47.2-3+b12	28	https://www.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/	unknown	0	none	1.47.2	e2fsprogs 1.47.2-3+b12	same
 delgroup	adduser	3.152	adduser 3.152	4	https://tracker.debian.org/pkg/adduser	unknown	0	none	3.152	adduser 3.152	same

@@ -20,7 +20,7 @@ chgrp --reference=source copy
 chgrp [OPTION]... GROUP FILE...
 ```
 
-Give a group name or numeric ID. A number that is also a name means that name, unless a plus sign stands before it. The file owner stays the same. An empty GROUP changes nothing, but on Linux the kernel still clears the set-user-ID and set-group-ID bits of a program then.
+Give a group name or numeric ID. A number that is also a name means that name, unless a plus sign stands before it. The file owner stays the same. An empty GROUP changes nothing, but on Linux and FreeBSD even that clears the set-user-ID and set-group-ID bits of a program.
 
 ## Options
 
@@ -45,6 +45,8 @@ Give a group name or numeric ID. A number that is also a name means that name, u
 ## Notes
 
 With `-R`, chgrp looks each file up in its open directory, and enters a directory only if it is still the one that it looked at. So when somebody puts a link in the place of a directory meanwhile, chgrp says that it cannot read the directory, and changes nothing behind the link. That does not hold for `-L`, which follows every link, and for the links that `-H` lets it change. Do not use `-L` or `-H` on directories that others can change.
+
+FreeBSD itself leaves those two bits when root changes the group. There chgrp clears them in a second step, right after the change. On macOS they stay as the system leaves them.
 
 ## Related
 

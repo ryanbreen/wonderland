@@ -8,8 +8,8 @@ use crate::calls::{call, number};
 use crate::Entry;
 use std::{fs::File, io, os::unix::fs::MetadataExt};
 
-/// Linux and Breenix hold a file of any kind, also one that the user cannot read. The
-/// others have no handle for that, so each call looks the name up again there. It is still
+/// Linux, Breenix, and FreeBSD hold a file of any kind, also one that the user cannot read.
+/// macOS has no handle for that, so each call looks the name up again there. It is still
 /// the name in the open directory, and a link there is followed only on request.
 pub struct Found<'a>(Handle<'a>);
 
@@ -17,7 +17,9 @@ enum Handle<'a> {
     Open(&'a File),
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
     Pin(File, Entry<'a>, bool),
-    #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+    #[cfg(target_os = "freebsd")]
+    Held(File),
+    #[cfg(target_os = "macos")]
     Name(Entry<'a>, bool),
 }
 
@@ -116,7 +118,7 @@ impl<'a> Found<'a> {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "breenix"))]
+#[cfg(not(target_os = "macos"))]
 impl Entry<'_> {
     /// Give the entry, which may be a link, the user and the group that `choose` has
     /// for what it finds. `u32::MAX` leaves one as it is. What is looked at is what
@@ -237,7 +239,45 @@ fn named_owner(
     unsafe { call(number::FCHOWNAT, [dir, name.as_ptr() as usize, uid, gid, flags, 0]) }.map(drop)
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+/// open(2), chmod(2), and chown(2) of FreeBSD: O_PATH, and AT_EMPTY_PATH with its descriptor.
+#[cfg(target_os = "freebsd")]
+impl<'a> Found<'a> {
+    pub fn open(at: Entry<'a>, follow: bool) -> io::Result<Self> {
+        Ok(Self(Handle::Held(at.hold(follow)?)))
+    }
+
+    fn file(&self) -> &File {
+        match &self.0 {
+            Handle::Open(file) => file,
+            Handle::Held(file) => file,
+        }
+    }
+
+    pub fn look(&self) -> io::Result<Look> {
+        self.file().metadata().map(Look::from)
+    }
+
+    /// Linux clears the set-ID bits of anything but a directory in every call. FreeBSD
+    /// leaves them when root calls, so a program would run with the rights of its new
+    /// owner, and when nothing changes. Here they are cleared right after.
+    pub fn chown(&self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
+        crate::own_held(self.file(), id(uid), id(gid))?;
+        let look = self.look()?;
+        // Without the right to execute, the group's bit has another meaning.
+        let group = if look.mode & 0o010 == 0 { 0 } else { 0o2000 };
+        match look.mode & (0o4000 | group) {
+            bits if bits == 0 || look.is_dir() || look.is_symlink() => Ok(()),
+            bits => self.set_mode(look.mode & !bits),
+        }
+    }
+
+    /// The file is not a link.
+    pub fn set_mode(&self, mode: u32) -> io::Result<()> {
+        crate::mode_held(self.file(), mode & 0o7777)
+    }
+}
+
+#[cfg(target_os = "macos")]
 impl<'a> Found<'a> {
     /// A name that is not there fails in the call that uses it.
     pub fn open(at: Entry<'a>, follow: bool) -> io::Result<Self> {
@@ -312,9 +352,10 @@ fn a_change_reaches_what_was_found() -> io::Result<()> {
         symlink("other", root.join("file"))?;
         let _ = found.set_mode(0o644);
         assert_eq!(mode("other")?, 0o600);
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(mode("moved")?, 0o644);
         #[cfg(any(target_os = "linux", target_os = "breenix"))]
         {
-            assert_eq!(mode("moved")?, 0o644);
             let Handle::Pin(file, ..) = &found.0 else {
                 unreachable!()
             };

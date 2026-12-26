@@ -7,9 +7,9 @@ use std::{
 };
 
 /// The status flags that some systems lack. dd refuses the words for them there.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub const DIRECT: Option<i32> = Some(OpenFlags::DIRECT as i32);
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
 pub const DIRECT: Option<i32> = None;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 const NOATIME: Option<i32> = Some(OpenFlags::NOATIME as i32);

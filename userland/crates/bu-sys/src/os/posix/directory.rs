@@ -50,6 +50,29 @@ extern "C" {
     fn mknodat(dir: i32, path: *const c_char, mode: abi::Mode, device: abi::Device) -> i32;
 }
 
+// open(2) and chmod(2) of FreeBSD. a_change_reaches_what_was_found exercises them.
+#[cfg(target_os = "freebsd")]
+const O_PATH: u32 = 0x40_0000;
+#[cfg(target_os = "freebsd")]
+const AT_EMPTY_PATH: i32 = 0x4000;
+
+/// chown(2) for what `Entry::hold` holds.
+#[cfg(target_os = "freebsd")]
+pub(crate) fn own_held(file: &File, uid: u32, gid: u32) -> io::Result<()> {
+    let fd = file.as_raw_fd();
+    // SAFETY: with AT_EMPTY_PATH, fchownat(2) acts on the open descriptor and only reads
+    // the terminated empty name. Std's fchown refuses O_PATH.
+    checked(unsafe { fchownat(fd, c"".as_ptr(), uid, gid, AT_EMPTY_PATH) })
+}
+
+/// chmod(2) for the same.
+#[cfg(target_os = "freebsd")]
+pub(crate) fn mode_held(file: &File, mode: u32) -> io::Result<()> {
+    let fd = file.as_raw_fd();
+    // SAFETY: as in own_held, for fchmodat(2).
+    checked(unsafe { fchmodat(fd, c"".as_ptr(), mode as abi::Mode, AT_EMPTY_PATH) })
+}
+
 /// A path relative to an open directory, or to the current one. No call
 /// except `is_writable`, `pin_directory`, `open_write`, `open_read(true, _)`,
 /// `pin(true, _)`, and `open_component(true)` follows a final symbolic link.
@@ -215,15 +238,21 @@ impl Entry<'_> {
         checked(unsafe { fchownat(dir, name.as_ptr(), uid, gid, abi::AT_SYMLINK_NOFOLLOW) })
     }
 
-    /// The same, and a final link is followed on request.
-    #[cfg(not(target_os = "linux"))]
+    /// `pin` for FreeBSD.
+    #[cfg(target_os = "freebsd")]
+    pub(crate) fn hold(&self, follow: bool) -> io::Result<File> {
+        self.open(O_PATH | Self::lookup(follow, false), 0)
+    }
+
+    /// The same as set_owner_nofollow, and a final link is followed on request.
+    #[cfg(target_os = "macos")]
     pub(crate) fn set_owner(&self, uid: u32, gid: u32, follow: bool) -> io::Result<()> {
         let (dir, name) = self.parts()?;
         // SAFETY: as in set_owner_nofollow.
         checked(unsafe { fchownat(dir, name.as_ptr(), uid, gid, Self::flags(follow)) })
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     pub(crate) fn set_mode(&self, mode: u32, follow: bool) -> io::Result<()> {
         let (dir, name) = self.parts()?;
         // SAFETY: fchmodat(2) only reads the terminated name, which outlives
@@ -231,7 +260,7 @@ impl Entry<'_> {
         checked(unsafe { fchmodat(dir, name.as_ptr(), mode as abi::Mode, Self::flags(follow)) })
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     fn flags(follow: bool) -> i32 {
         if follow {
             0
@@ -244,7 +273,7 @@ impl Entry<'_> {
     /// for what it finds. `u32::MAX` leaves one as it is. What is looked at is what
     /// changes only for a regular file, because the other kinds cannot be opened
     /// without an effect.
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     pub fn give(&self, choose: impl FnOnce(u32, u32) -> (u32, u32)) -> io::Result<()> {
         use std::os::unix::fs::MetadataExt;
         const KEEP: (u32, u32) = (u32::MAX, u32::MAX);
