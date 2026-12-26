@@ -1,423 +1,170 @@
 use super::*;
+use crate::{
+    access,
+    config::{line, Fault, Number, Target},
+    discipline::Clock,
+    packet::{Packet, CLIENT, SERVER},
+    peer::{flash, Event, Peer},
+    stamp::Stamp,
+};
+use std::net::{IpAddr, SocketAddr};
+
+/// A folder of its own for a test, with these files.
+pub(super) struct Folder(pub PathBuf);
+impl Folder {
+    pub fn new(name: &str, files: &[(&str, &str)]) -> Self {
+        let dir = std::env::temp_dir().join(format!("ntpd-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, text) in files {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        Self(dir)
+    }
+    fn load(&self, name: &str) -> (io::Result<Vec<Line>>, Vec<String>) {
+        self.load_named(name, true)
+    }
+    fn load_named(&self, name: &str, named: bool) -> (io::Result<Vec<Line>>, Vec<String>) {
+        let mut said = Vec::new();
+        let result = config::load(&self.0.join(name), named, &mut |text| said.push(text));
+        (result, said)
+    }
+}
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+fn hosts(lines: &[Line]) -> Vec<String> {
+    let host = |line: &Line| match line {
+        Line::Source(source) => Some(String::from_utf8_lossy(&source.host).into_owned()),
+        _ => None,
+    };
+    lines.iter().filter_map(host).collect()
+}
 
 #[test]
-fn isolated_spike() {
-    let start = Instant::now();
-    let mut spike = None;
-    let mut applied = Vec::new();
-    for (seconds, offset) in [
-        (0, NS / 1000),
-        (64, 500 * NS),
-        (128, NS / 1000),
-        // A second bad reply after 900 seconds of silence is still a spike.
-        (1024, 500 * NS),
-        (1924, 500 * NS),
-        (1988, NS / 1000),
+fn the_file_that_debian_ships() {
+    let folder = Folder::new(
+        "debian",
+        &[(
+            "ntp.conf",
+            "# comment\n\ndriftfile /var/lib/ntpsec/ntp.drift\ntos maxclock 11\n\
+             tos minclock 4 minsane 3\npool 0.debian.pool.ntp.org iburst\n\
+             restrict default kod nomodify noquery limited\nrestrict 127.0.0.1\nrestrict ::1\n",
+        )],
+    );
+    let (lines, said) = folder.load("ntp.conf");
+    let lines = lines.unwrap();
+    assert_eq!(said, [""; 0]);
+    assert_eq!(hosts(&lines), ["0.debian.pool.ntp.org"]);
+    assert!(lines.contains(&Line::Set(Number::MaxClock, 11.0)));
+    assert!(lines.contains(&Line::Set(Number::MinSane, 3.0)));
+    let any: IpAddr = "0.0.0.0".parse().unwrap();
+    let flags = access::KOD | access::NOMODIFY | access::NOQUERY | access::LIMITED;
+    assert!(lines.contains(&Line::Restrict(Target::Net(any, any), flags)));
+}
+
+#[test]
+fn faults_of_a_line() {
+    // What does not exist is a syntax error, and the line is skipped.
+    for (text, column) in [
+        ("drfitfile /x", 1),
+        ("server 127.0.0.1 perfer", 18),
+        ("server 127.0.0.1 minpoll 18", 26),
+        ("tos minsane x", 13),
+        ("driftfile /a b", 14),
+        ("server", 7),
     ] {
-        adjust(
-            0,
-            offset,
-            &mut false,
-            seconds == 0,
-            &mut spike,
-            start + Duration::from_secs(seconds),
-            |c| {
-                applied.push(c);
-                Ok(())
-            },
-        )
-        .unwrap();
-    }
-    // The first update steps; the later small ones slew.
-    let ms = bu_sys::Timespec {
-        tv_sec: 0,
-        tv_nsec: 1_000_000,
-    };
-    assert_eq!(
-        applied,
-        [
-            Correction::Step(ms),
-            Correction::Slew(1_000_000),
-            Correction::Slew(1_000_000)
-        ]
-    );
-}
-
-#[test]
-fn offsets_within_the_step_threshold_slew_after_the_first() {
-    let mut applied = Vec::new();
-    for (first, offset) in [(true, 5), (false, -STEPT), (false, STEPT + 1)] {
-        adjust(
-            NS,
-            offset,
-            &mut false,
-            first,
-            &mut None,
-            Instant::now(),
-            |c| {
-                applied.push(c);
-                Ok(())
-            },
-        )
-        .unwrap();
-    }
-    // A step beyond the threshold waits for WATCH; the first one does not.
-    assert_eq!(
-        applied,
-        [
-            Correction::Step(bu_sys::Timespec {
-                tv_sec: 1,
-                tv_nsec: 5
-            }),
-            Correction::Slew(-128_000_000)
-        ]
-    );
-}
-
-#[test]
-fn dhcp_offers_servers_only_when_the_file_names_none() {
-    let dir = std::env::temp_dir().join(format!("ntpd-dhcp-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let pnp = dir.join("pnp");
-    std::fs::write(
-        &pnp,
-        b"#PROTO: DHCP\ndomain example\nnameserver 10.0.0.1\nntpserver 10.0.0.2\n\
-          ntpserver 10.0.0.2\nntpserver 224.0.0.1\nntpserver \xff\nntpserver 10.0.0.3\n",
-    )
-    .unwrap();
-    let hosts: Vec<_> = config::dhcp(&pnp)
-        .iter()
-        .map(|p| p.address.to_string())
-        .collect();
-    let absent = config::dhcp(&dir.join("absent"));
-    std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(hosts, ["10.0.0.2:123", "10.0.0.3:123"]);
-    assert!(absent.is_empty());
-    let (empty, _) = configure("empty", b"driftfile /x\n");
-    let empty = empty.unwrap();
-    assert!(empty.dhcp && empty.peers.is_empty());
-    let (named, _) = configure("named", b"server 127.0.0.1\n");
-    assert!(!named.unwrap().dhcp);
-}
-
-#[test]
-fn every_lease_change_reaches_the_servers() {
-    let dir = std::env::temp_dir().join(format!("ntpd-lease-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let pnp = dir.join("pnp");
-    let hosts = |peers: &[config::Association]| -> Vec<String> {
-        peers.iter().map(|p| p.address.to_string()).collect()
-    };
-    let mut peers = Vec::new();
-    std::fs::write(&pnp, b"ntpserver 10.0.0.2\n").unwrap();
-    config::lease(&mut peers, &pnp);
-    let first = hosts(&peers);
-    // A renewed lease that adds a server: the kept one keeps its schedule.
-    peers[0].poll = 7;
-    peers[0].skip = 1;
-    std::fs::write(&pnp, b"ntpserver 10.0.0.2\nntpserver 10.0.0.4\n").unwrap();
-    config::lease(&mut peers, &pnp);
-    let added = hosts(&peers);
-    let kept = (peers[0].poll, peers[0].skip);
-    // An unchanged lease leaves every server as it was.
-    config::lease(&mut peers, &pnp);
-    let same = (hosts(&peers), peers[0].poll, peers[0].skip);
-    // A lease naming other servers replaces them all.
-    std::fs::write(&pnp, b"ntpserver 10.0.0.5\n").unwrap();
-    config::lease(&mut peers, &pnp);
-    let replaced = hosts(&peers);
-    std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(first, ["10.0.0.2:123"]);
-    assert_eq!(added, ["10.0.0.2:123", "10.0.0.4:123"]);
-    assert_eq!(kept, (7, 1));
-    assert_eq!(same, (added, 7, 1));
-    assert_eq!(replaced, ["10.0.0.5:123"]);
-}
-
-/// Polls at intervals of `step` seconds for a day with a clock that is 10 s
-/// wrong.
-/// Returns when the clock was corrected.
-fn corrected(step: u64, lost: impl Fn(u64) -> bool) -> Option<u64> {
-    let start = Instant::now();
-    let mut clock = Clock {
-        gate: false,
-        synchronized: true,
-        spike: None,
-    };
-    for n in 1..=86_400 / step {
-        let result = if lost(n) {
-            Err(io::Error::other("no time server replied"))
-        } else {
-            Ok(Some(10 * NS))
-        };
-        let mut set = false;
-        let at = start + Duration::from_secs(n * step);
-        clock
-            .poll(&result, 0, at, |_| {
-                set = true;
-                Ok(())
-            })
-            .unwrap();
-        if set {
-            return Some(n * step);
+        match line(text.as_bytes()) {
+            Err(Fault::Syntax(at, _)) => assert_eq!(at, column, "{text}"),
+            other => panic!("{text}: {other:?}"),
         }
     }
-    None
-}
-
-#[test]
-fn lost_polls_do_not_restart_the_wait() {
-    assert_eq!(corrected(64, |_| false), Some(1024));
-    for every in [20, 15, 10] {
-        let at = corrected(64, |n| n % every == 0).unwrap();
-        assert!((1024..=1088).contains(&at), "1 in {every}: {at}");
-    }
-    // One server is dead, and the other asked for half of the polls.
-    assert!(corrected(64, |n| n % 2 == 0).unwrap() <= 1088);
-    // A server that asked for the longest interval still sets the clock.
-    assert_eq!(corrected(1024, |_| false), Some(5 * 1024));
-    // Silence is not agreement.
-    assert_eq!(corrected(64, |n| (2..1000).contains(&n)), Some(1011 * 64));
-}
-
-fn configure(name: &str, text: &[u8]) -> (io::Result<Config>, Vec<String>) {
-    let path = std::env::temp_dir().join(format!("ntpd-{name}-{}", std::process::id()));
-    std::fs::write(&path, text).unwrap();
-    let mut warnings = Vec::new();
-    let result = config::load(path.as_os_str(), &mut |w| warnings.push(w));
-    std::fs::remove_file(path).unwrap();
-    (result, warnings)
-}
-
-#[test]
-fn server_configuration_starts_with_warnings() {
-    let (config, warnings) = configure(
-        "full",
-        b"# comment\n\ndriftfile /var/lib/ntp.drift\nleapfile /usr/share/leap\n\
-          tos maxclock 11\ntos minclock 4 minsane 3\n\
-          server 127.0.0.1 prefer minpoll 4\nserver 127.0.0.2 iburst noselect\n\
-          server 127.127.1.0\nfudge 127.127.1.0 stratum 10\npeer 127.0.0.3\n\
-          keys /etc/ntp/\xff\ndisable monitor\n\
-          restrict default kod nomodify noquery limited\nrestrict -6 ::1\n\
-          restrict 127.0.0.0 mask 255.0.0.0 nopeer\n",
-    );
-    let config = config.unwrap();
-    let hosts: Vec<_> = config
-        .peers
-        .iter()
-        .map(|p| p.address.ip().to_string())
-        .collect();
-    assert_eq!(hosts, ["127.0.0.1", "127.0.0.3"]);
-    assert_eq!(config.minsane, 3);
-    let words = |line: &str| -> Vec<&str> {
-        warnings
-            .iter()
-            .filter_map(|w| w.strip_prefix(line)?.strip_prefix(": "))
-            .map(|w| w.split([' ', ',']).next().unwrap())
-            .collect()
-    };
-    assert_eq!(words("line 3"), ["driftfile"]);
-    assert_eq!(words("line 6"), ["minclock"]);
-    assert_eq!(words("line 7"), ["prefer", "minpoll"]);
-    assert_eq!(words("line 8"), ["noselect"]);
-    assert_eq!(words("line 9"), ["reference"]);
-    assert_eq!(words("line 13"), ["monitor"]);
-    assert_eq!(warnings.len(), 14);
-}
-
-#[test]
-fn lost_protection_and_unknown_words_stop_the_client() {
-    for (line, word) in [
-        ("server 127.0.0.1 key 1", "key"),
-        ("server 127.0.0.1 nts", "nts"),
-        ("nts ca /etc/ca", "nts"),
-        ("crypto pw x", "crypto"),
-        ("restrict default ignore", "ignore"),
-        ("restrict default noserve", "noserve"),
-        ("restrict source notrust", "notrust"),
-        ("disable ntp", "disable ntp"),
-        ("drfitfile /x", "drfitfile"),
-        ("server 127.0.0.1 perfer", "perfer"),
-        ("restrict default nomodfy", "nomodfy"),
-        ("server 127.0.0.1 minpoll 18", "exponent"),
-        ("tos minsane x", "minsane"),
+    for text in [
+        "refclock shm",
+        "server 127.127.1.0",
+        "server x nts",
+        "server x flag1 1 iburst",
+        "server x path /dev/x",
+        "tinker huffpuff 7200",
+        "tinker step 0 tick 0.001 panic 0",
     ] {
-        let (result, _) = configure("bad", format!("server 127.0.0.9\n{line}\n").as_bytes());
-        let error = result.err().expect(line).to_string();
-        assert!(error.starts_with("line 2: "), "{error}");
-        assert!(error.contains(word), "{error}");
+        assert!(matches!(line(text.as_bytes()), Err(Fault::Lacking(_))), "{text}");
     }
-}
-
-#[test]
-fn includes_are_relative_to_their_file() {
-    let dir = std::env::temp_dir().join(format!("ntpd-include-{}", std::process::id()));
-    std::fs::create_dir(&dir).unwrap();
-    std::fs::write(dir.join("a"), "includefile b\nserver 127.0.0.1\n").unwrap();
-    std::fs::write(dir.join("b"), "server 127.0.0.2\n").unwrap();
-    std::fs::write(dir.join("loop"), "includefile loop\n").unwrap();
-    let load = |name| config::load(dir.join(name).as_os_str(), &mut |_| {});
-    let (both, endless) = (load("a"), load("loop"));
-    std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(both.unwrap().peers.len(), 2);
-    assert!(endless.is_err());
-}
-
-#[test]
-fn include_reads_the_conf_files_of_a_directory() {
-    let dir = std::env::temp_dir().join(format!("ntpd-directory-{}", std::process::id()));
-    let parts = dir.join("conf.d");
-    std::fs::create_dir_all(parts.join("old.conf")).unwrap();
-    for (name, text) in [
-        ("b.conf", "server 127.0.0.2\n"),
-        ("a.conf", "includefile more\n"),
-        ("more", "server 127.0.0.1\n"),
-        ("c.conf~", "server 127.0.0.9\n"),
-    ] {
-        std::fs::write(parts.join(name), text).unwrap();
+    // A host that a broken line would leave open stops the start.
+    for text in
+        ["restrict default nomodfy", "restrict 10.0.0.0 mask x", "server x key 0", "trustedkey 1...4",
+            "interface lisen eth0", "interface listen 192.0.2.1/33", "interface listen"]
+    {
+        assert!(matches!(line(text.as_bytes()), Err(Fault::Unsafe(_))), "{text}");
     }
-    let main = dir.join("ntp.conf");
-    std::fs::write(&main, "includefile conf.d\nserver 127.0.0.3\n").unwrap();
-    let load = || config::load(main.as_os_str(), &mut |_| {});
-    let all = load();
-    // The files share one budget of 64 KiB.
-    for name in ["d.conf", "e.conf"] {
-        std::fs::write(parts.join(name), "#".repeat(40 * 1024)).unwrap();
-    }
-    let large = load();
-    std::fs::remove_dir_all(&dir).unwrap();
-    let peers = all.unwrap().peers;
-    let hosts: Vec<_> = peers.iter().map(|p| p.address.ip().to_string()).collect();
-    assert_eq!(hosts, ["127.0.0.1", "127.0.0.2", "127.0.0.3"]);
-    assert!(large.err().unwrap().to_string().contains("64 KiB"));
-}
-
-#[test]
-fn minsane_needs_enough_replies() {
-    let reading = || Sample {
-        offset: 5,
-        distance: 10,
-    };
-    assert!(combine(&[reading(), reading()], 3).is_err());
-    assert_eq!(combine(&[reading(), reading()], 2).unwrap(), Some(5));
-    assert_eq!(combine(&[], 3).unwrap(), None);
-}
-use wire::{sample, stamp};
-
-#[test]
-fn four_timestamps_straddle_era_boundary() {
-    // T1 = rollover - .5, T2 = rollover + .25, T3 = rollover + .5,
-    // and T4 = rollover + .25. The server is half a second ahead.
-    let sent = 2_085_978_495_500_000_000;
-    let origin = stamp(sent);
-    assert_eq!(origin, 0xffff_ffff_8000_0000);
-    let mut reply = [0; 48];
-    reply[0] = 0x24;
-    reply[1] = 2;
-    reply[16..24].copy_from_slice(&origin.to_be_bytes());
-    reply[24..32].copy_from_slice(&origin.to_be_bytes());
-    reply[32..40].copy_from_slice(&0x4000_0000_u64.to_be_bytes());
-    reply[40..].copy_from_slice(&0x8000_0000_u64.to_be_bytes());
-    let decode = |packet: &[u8]| sample(packet, origin, origin, 750_000_000);
-    assert_eq!(decode(&reply).unwrap().offset, 500_000_000);
-    for (at, value) in [
-        (0, 0xe4),
-        (0, 0x23),
-        (1, 0),
-        (1, 16),
-        (24, 0),
-        (40, 1),
-        (8, 8),
-    ] {
-        let mut bad = reply;
-        bad[at] = value;
-        assert!(decode(&bad).is_err(), "accepted byte {value} at {at}");
-    }
-    assert!(decode(&reply[..47]).is_err());
-}
-
-#[test]
-fn first_adjustment_consumes_panicgate() {
-    let mut gate = true;
-    let now = 3000 * NS + NS / 4;
-    let mut applied = Vec::new();
-    let mut set = |t| {
-        applied.push(t);
-        Ok(())
-    };
-    adjust(
-        now,
-        -1500 * NS - NS / 2,
-        &mut gate,
-        true,
-        &mut None,
-        Instant::now(),
-        &mut set,
-    )
-    .unwrap();
-    assert!(adjust(
-        now,
-        1001 * NS,
-        &mut gate,
-        false,
-        &mut None,
-        Instant::now(),
-        &mut set
-    )
-    .is_err());
+    let trusted = line(b"trustedkey 1 (5 ... 9) # comment").unwrap();
+    assert_eq!(trusted, [Line::Trust(1, 1), Line::Trust(5, 9)]);
     assert_eq!(
-        applied,
-        [Correction::Step(bu_sys::Timespec {
-            tv_sec: 1499,
-            tv_nsec: 750_000_000
-        })]
+        line(b"tinker step 0.5 stepout 300").unwrap(),
+        [
+            Line::Set(Number::StepForward, 0.5),
+            Line::Set(Number::StepBack, 0.5),
+            Line::Set(Number::Stepout, 300.0)
+        ]
     );
+    let value = Line::Variable("place".into(), "in a rack".into(), true);
+    assert_eq!(line(b"setvar place = \"in a rack\" default").unwrap(), [value]);
 }
 
 #[test]
-fn require_a_majority_of_overlapping_intervals() {
-    let reading = |offset| Sample {
-        offset,
-        distance: 10,
-    };
-    assert!(select(&[reading(42), reading(-50)]).is_err());
-    let chosen = select(&[reading(42), reading(-50), reading(39)]).unwrap();
-    assert!((39..=42).contains(&chosen));
-}
-
-#[test]
-fn kiss_codes() -> io::Result<()> {
-    use std::net::{Ipv4Addr, UdpSocket};
-    let server = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
-    for (code, expected) in [
-        (b"INIT", io::ErrorKind::Other),
-        (b"RATE", io::ErrorKind::WouldBlock),
-        (b"DENY", io::ErrorKind::ConnectionRefused),
-        (b"RSTR", io::ErrorKind::ConnectionRefused),
-    ] {
-        let query = Query::send(server.local_addr()?)?;
-        let mut packet = [0; 48];
-        let (_, addr) = server.recv_from(&mut packet)?;
-        packet[0] = 0x24;
-        packet.copy_within(40..48, 24);
-        packet[12..16].copy_from_slice(code);
-        server.send_to(&packet, addr)?;
-        assert_eq!(query.receive().err().unwrap().kind(), expected);
+fn includes_start_at_their_file() {
+    let large = "#".repeat(40 * 1024);
+    let folder = Folder::new(
+        "include",
+        &[
+            ("a", "includefile b\nserver 127.0.0.1\nfoo\nserver 127.0.0.4\n"),
+            ("b", "server 127.0.0.2\n"),
+            ("loop", "includefile loop\n"),
+            ("gone", "server 127.0.0.1\nincludefile none\n"),
+            ("main", "includefile conf.d\nserver 127.0.0.3\n"),
+            ("sub/main", "server 127.0.0.1\n"),
+            ("sub/ntp.d/b.conf", "server 127.0.0.3\n"),
+            ("sub/ntp.d/a.conf", "server 127.0.0.2\n"),
+            ("sub/ntp.d/README", "server 127.0.0.4\n"),
+            ("conf.d/b.conf", "server 127.0.0.2\n"),
+            ("conf.d/a.conf", "includefile more\n"),
+            ("conf.d/more", "server 127.0.0.1\n"),
+            ("conf.d/c.conf~", "server 127.0.0.9\n"),
+            ("conf.d/old.conf/x", ""),
+            ("big/d.conf", &large),
+            ("big/e.conf", &large),
+        ],
+    );
+    let (lines, said) = folder.load("a");
+    assert_eq!(hosts(&lines.unwrap()), ["127.0.0.2", "127.0.0.1", "127.0.0.4"]);
+    assert!(said[0].contains("line 3: column 1 syntax error") && said.len() == 1, "{said:?}");
+    assert!(folder.load("loop").0.is_err());
+    // What a file asks for is not known without it. Only the usual one may be
+    // missing.
+    for name in ["gone", "none", "sub/none"] {
+        let why = folder.load(name).0.unwrap_err().to_string();
+        assert!(why.starts_with("cannot read ") && why.contains("none"), "{why}");
     }
-    Ok(())
+    assert_eq!(hosts(&folder.load("main").0.unwrap()), ["127.0.0.1", "127.0.0.2", "127.0.0.3"]);
+    // The folder ntp.d belongs to the file next to it, also without that file.
+    let (lines, said) = folder.load("sub/main");
+    assert_eq!((hosts(&lines.unwrap()).len(), said.len()), (3, 0));
+    let (lines, said) = folder.load_named("sub/none", false);
+    assert_eq!((hosts(&lines.unwrap()), said.len()), (vec!["127.0.0.2".into(), "127.0.0.3".into()], 1));
+    assert!(folder.load("big").0.unwrap_err().to_string().contains("64 KiB"));
 }
 
 #[test]
-fn rate_pause_is_not_a_failed_poll() {
-    let mut peers = [Association {
-        address: (std::net::Ipv4Addr::LOCALHOST, 123).into(),
-        iburst: false,
-        disabled: false,
-        poll: 7,
-        skip: 1,
-    }];
-    assert!(collect(&mut peers, false).is_ok_and(|samples| samples.is_empty()));
-    assert_eq!(peers[0].skip, 0);
+fn dhcp_offers_servers() {
+    let text = "#PROTO: DHCP\nnameserver 10.0.0.1\nntpserver 10.0.0.2\nntpserver 10.0.0.2\n\
+                ntpserver 224.0.0.1\nntpserver x\nntpserver 10.0.0.3\n";
+    let folder = Folder::new("dhcp", &[("pnp", text)]);
+    let found: Vec<_> = config::dhcp(&folder.0.join("pnp")).iter().map(IpAddr::to_string).collect();
+    assert_eq!(found, ["10.0.0.2", "10.0.0.3"]);
+    assert!(config::dhcp(&folder.0.join("absent")).is_empty());
 }
 
 #[test]
@@ -425,24 +172,222 @@ fn debians_configuration_file_comes_first() {
     let [debian, plain] = FILES;
     assert_eq!(default_file(|_| true), debian);
     assert_eq!(default_file(|file| file == plain), plain);
-    // With neither file, the error names the first.
     assert_eq!(default_file(|_| false), debian);
-    let missing = std::env::temp_dir().join(format!("ntpd-none-{}", std::process::id()));
-    // A folder that is shut does not hide the file in it: the file counts as
-    // there, and the reading says what is wrong.
-    use std::os::unix::fs::PermissionsExt;
-    let file = missing.join("ntp.conf");
-    std::fs::create_dir(&missing).unwrap();
-    std::fs::write(&file, "").unwrap();
-    std::fs::set_permissions(&missing, PermissionsExt::from_mode(0)).unwrap();
-    let there = present(file.to_str().unwrap());
-    std::fs::set_permissions(&missing, PermissionsExt::from_mode(0o700)).unwrap();
-    std::fs::remove_file(&file).unwrap();
-    assert!(there && !present(file.to_str().unwrap()));
-    std::fs::remove_dir(&missing).unwrap();
-    let error = config::load(missing.as_os_str(), &mut |_| {})
-        .err()
-        .unwrap();
-    let expected = format!("{}: No such file or directory", missing.display());
-    assert_eq!(error.to_string(), expected);
+}
+
+/// The answer of a server that is `ahead` seconds before this host.
+pub(super) fn reply(request: &Packet, ahead: f64) -> Packet {
+    let there = Stamp::now().plus(ahead);
+    Packet {
+        version: 4,
+        mode: SERVER,
+        stratum: 1,
+        precision: -20,
+        refid: *b"GPS\0",
+        origin: request.transmit,
+        // Its clock was never set by another one.
+        reference: Stamp(0),
+        receive: there,
+        transmit: there,
+        ..Packet::default()
+    }
+}
+
+#[test]
+fn only_the_answer_to_the_last_request_counts() {
+    let source = Source { iburst: true, ..Source::new(b"192.0.2.1", false) };
+    let mut peer = Peer::new(1, source, true, 0.0);
+    let mut now = 0.0;
+    for cookie in 1..=6 {
+        assert_eq!(peer.next, now);
+        let request = peer.poll(now, 6, Stamp(cookie), 0.0).unwrap();
+        // The request tells nobody what time it is here.
+        assert_eq!((request.transmit, request.mode), (Stamp(cookie), CLIENT));
+        let good = reply(&request, 2.0 + 1e-5 * cookie as f64);
+        for bad in [
+            Packet { origin: Stamp(99), ..good },
+            Packet { mode: 5, ..good },
+            Packet { version: 3, ..good },
+        ] {
+            assert!(!peer.answer(&bad, true, now, 1e-6));
+            assert_eq!(peer.flash, flash::BOGUS);
+        }
+        peer.answer(&good, true, now, 1e-6);
+        assert_eq!(peer.flash, 0);
+        assert!(!peer.answer(&good, true, now, 1e-6));
+        assert_eq!(peer.flash, flash::DUPLICATE);
+        now += 2.0;
+    }
+    assert!((peer.offset - 2.0).abs() < 0.01, "{}", peer.offset);
+    assert_eq!((peer.reach, peer.next), (1, 74.0));
+    // What a server said is not used any more once it is unreachable.
+    for _ in 0..8 {
+        assert!(peer.offset > 1.0);
+        peer.poll(peer.next, 6, Stamp(9), 0.0);
+    }
+    assert_eq!((peer.reach, peer.offset, peer.news.pop()), (0, 0.0, Some(Event::Unreachable)));
+    // 48 bytes in, 48 bytes out.
+    let packet = reply(&Packet::default(), -7.0);
+    assert_eq!(Packet::read(&packet.bytes()), Some(packet));
+}
+
+#[test]
+fn a_silent_server_is_given_up_at_any_interval() {
+    for (minpoll, end) in [(0, 2.0), (1, 2.0), (6, 2.0)] {
+        let source = Source { minpoll, maxpoll: minpoll, ..Source::new(b"192.0.2.1", false) };
+        let mut peer = Peer::new(1, source, true, 0.0);
+        let mut now = 0.0;
+        while !peer.exhausted(now) && now < 60.0 {
+            if peer.next <= now {
+                peer.poll(now, 6, Stamp(1), 0.0);
+            }
+            now += 0.25;
+        }
+        assert_eq!(now, end, "{minpoll}");
+    }
+}
+
+#[test]
+fn a_server_can_ask_for_fewer_questions_or_none() {
+    let kiss = |code: &[u8; 4], poll| {
+        let mut peer = Peer::new(1, Source::new(b"192.0.2.1", false), true, 0.0);
+        let request = peer.poll(0.0, 6, Stamp(7), 0.0).unwrap();
+        let packet = Packet { leap: 3, stratum: 0, refid: *code, poll, ..reply(&request, 0.0) };
+        // One that somebody made up has no effect.
+        peer.answer(&Packet { origin: Stamp(8), ..packet }, true, 0.1, 1e-6);
+        assert!(!peer.denied && peer.next == 64.0);
+        peer.answer(&packet, true, 0.1, 1e-6);
+        peer
+    };
+    let rate = kiss(b"RATE", 9);
+    assert_eq!((rate.hpoll, rate.next.round(), rate.denied), (9, 512.0, false));
+    let mut deny = kiss(b"DENY", 6);
+    assert!(deny.denied && deny.news.contains(&Event::AccessDenied));
+    assert_eq!(deny.poll(1000.0, 6, Stamp(9), 0.0), None);
+}
+
+pub(super) struct NoClock;
+impl Clock for NoClock {
+    fn step(&mut self, _: f64) -> io::Result<()> {
+        unreachable!()
+    }
+    fn slew(&mut self, _: f64, _: f64) -> io::Result<()> {
+        unreachable!()
+    }
+    fn rate(&mut self, _: f64) -> io::Result<()> {
+        Ok(())
+    }
+    fn tell(&mut self, _: f64, _: f64, _: u8, _: i32) -> io::Result<()> {
+        Ok(())
+    }
+}
+pub(super) fn daemon(text: &str) -> Daemon<NoClock> {
+    let mut daemon = Daemon::new(NoClock, Log::new(true, 0)).unwrap();
+    daemon.log.mask = 0;
+    for command in text.lines().flat_map(|l| line(l.as_bytes()).unwrap()) {
+        daemon.apply(command).unwrap();
+    }
+    daemon
+}
+const ASKER: &str = "192.0.2.9:4000";
+/// The status word or the error of an answer, and its data.
+fn ask(daemon: &mut Daemon<NoClock>, operation: u8, id: u16, data: &str) -> Option<(u16, String)> {
+    let mut packet = vec![0x16, operation, 0, 5, 0, 0];
+    packet.extend(id.to_be_bytes());
+    packet.extend([0, 0]);
+    packet.extend((data.len() as u16).to_be_bytes());
+    packet.extend(data.as_bytes());
+    packet.resize(packet.len().next_multiple_of(4), 0);
+    let answers = daemon.query(ASKER.parse().unwrap(), &packet, 0);
+    let mut text = Vec::new();
+    for (index, answer) in answers.iter().enumerate() {
+        let field = |at: usize| usize::from(u16::from_be_bytes([answer[at], answer[at + 1]]));
+        assert_eq!(answer[1] & 0x20 != 0, index + 1 < answers.len());
+        assert_eq!((field(2), field(8)), (5, text.len()));
+        assert!(answer.len() <= 480);
+        text.extend(&answer[12..12 + field(10)]);
+    }
+    let status = u16::from_be_bytes([answers.first()?[4], answers[0][5]]);
+    Some((status, String::from_utf8_lossy(&text).into_owned()))
+}
+
+#[test]
+fn ntpq_reads_the_state() {
+    let mut daemon = daemon("server 192.0.2.1\nserver 192.0.2.2 key 4\nsetvar place=attic default");
+    let read = |daemon: &mut _, id, data: &str| ask(daemon, 2, id, data).unwrap();
+    assert_eq!(read(&mut daemon, 0, "leap, refid,place").1, "leap=3, refid=INIT, place=attic\r\n");
+    assert_eq!(read(&mut daemon, 1, "srcadr,reach").1, "srcadr=192.0.2.1, reach=0x0\r\n");
+    let all = read(&mut daemon, 0, "").1;
+    assert!(all.starts_with("leap=3, stratum=16,") && all.ends_with("place=attic\r\n"), "{all}");
+    assert!(all.lines().all(|l| l.len() < 80), "{all}");
+    assert!(read(&mut daemon, 1, "").1.contains("filtdisp= 16000.00"));
+    // Unknown names, servers, and operations, and what needs a key.
+    assert_eq!(read(&mut daemon, 0, "leap,nothing"), (0x0500, String::new()));
+    assert_eq!(read(&mut daemon, 9, "").0, 0x0400);
+    for (operation, code) in [(3, 0x0300), (8, 0x0100), (11, 0x0100), (4, 0x0400), (31, 0x0300)] {
+        assert_eq!(ask(&mut daemon, operation, 0, "x").unwrap().0, code, "{operation}");
+    }
+    // A response is not a request, so two daemons cannot keep on talking.
+    let from: SocketAddr = ASKER.parse().unwrap();
+    assert!(daemon.query(from, &[0x16, 0x82, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0], 0).is_empty());
+    assert!(daemon.query(from, &[0x16, 2, 0, 5], 0).is_empty());
+}
+
+#[test]
+fn the_list_of_hosts_needs_a_nonce() {
+    let mut daemon = daemon("");
+    for host in 1..=40u8 {
+        let local = [127, 0, 0, if host == 7 { 1 } else { 2 }].into();
+        daemon.recent.note(([192, 0, 2, host].into(), 123), local, 0x23, 0, 0.0);
+    }
+    assert_eq!(ask(&mut daemon, 10, 0, "limit=9"), None);
+    let forged = "nonce=eed9a7f7d8e0f883178fc8a4";
+    assert_eq!(ask(&mut daemon, 10, 0, forged), None);
+    let nonce = ask(&mut daemon, 12, 0, "").unwrap().1;
+    let nonce = nonce.trim_end();
+    let first = ask(&mut daemon, 10, 0, &format!("{nonce}, limit=25")).unwrap().1;
+    assert!(first.contains("addr.24=192.0.2.25:123") && !first.contains("last.newest"));
+    // The rest comes for who names the last one.
+    let flat = first.replace("\r\n", " ");
+    let last = flat.split(", ").map(str::trim).find_map(|i| i.strip_prefix("last.24=")).unwrap();
+    let more = format!("{nonce}, addr.0=192.0.2.25:123, last.0={last}");
+    let rest = ask(&mut daemon, 10, 0, &more).unwrap().1;
+    assert!(rest.contains("addr.0=192.0.2.26:123") && rest.contains("last.newest"), "{rest}");
+    assert_eq!(rest.matches("ct.").count(), 15);
+    // Those that came to one address of this host. Another host's is no choice.
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let here = "127.0.0.1:123".parse().unwrap();
+    daemon.net.add("lo".into(), here, socket, (false, true), false, 0.0, &mut daemon.log);
+    for (address, count) in [("127.0.0.1", 1), ("127.0.0.1:9", 1), ("[::1]", 40)] {
+        let some = ask(&mut daemon, 10, 0, &format!("{nonce}, laddr={address}")).unwrap().1;
+        assert_eq!(some.matches("ct.").count(), count, "{some}");
+    }
+    assert_eq!(ask(&mut daemon, 10, 0, &format!("{nonce}, laddr=x")).unwrap().0, 0x0500);
+}
+
+#[test]
+fn only_the_control_key_changes_the_daemon() {
+    let mut daemon = daemon("trustedkey 1 2\ncontrolkey 2");
+    daemon.keys.load(b"1 MD5 one\n2 SHA1 two\n", &mut |_| {});
+    let text = b"server 192.0.2.7 iburst";
+    let request = |daemon: &mut Daemon<NoClock>, key| {
+        let mut packet = vec![0x16, 8, 0, 5, 0, 0, 0, 0, 0, 0, 0, text.len() as u8];
+        packet.extend(text);
+        packet.push(0);
+        daemon.keys.sign(key, &mut packet);
+        packet
+    };
+    let from = ASKER.parse().unwrap();
+    let mut broken = request(&mut daemon, 2);
+    *broken.last_mut().unwrap() ^= 1;
+    for packet in [request(&mut daemon, 1), broken] {
+        assert_eq!(daemon.query(from, &packet, 0)[0][4], 1);
+    }
+    let good = request(&mut daemon, 2);
+    assert_eq!(daemon.query(from, &good, access::NOMODIFY)[0][4], 1);
+    assert!(daemon.peers.is_empty());
+    let answer = &daemon.query(from, &good, 0)[0];
+    assert_eq!(&answer[12..30], b"Config Succeeded\r\n");
+    assert_eq!(daemon.keys.check(answer, answer.len() - 24), Some(2));
+    assert_eq!(daemon.peers.len(), 1);
 }

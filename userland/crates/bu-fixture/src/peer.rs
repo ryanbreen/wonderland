@@ -98,7 +98,7 @@ pub fn port(program: &str, id: &str) -> Option<u16> {
         ("sendmail", "keep" | "envelope") => 29367,
         ("sendmail", "stop") => 29368,
         ("sendmail", "cron" | "cron-quiet") => 29455,
-        ("ntpd", "clock" | "panic" | "ignored" | "minsane" | "foreground") => 29369,
+        ("ntpd", "clock" | "panic" | "ignored" | "minsane" | "foreground" | "options") => 29369,
         ("wget", "chunk") => 29401,
         ("wget", "spider") => 29402,
         ("wget", "resume") => 29403,

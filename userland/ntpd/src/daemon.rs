@@ -1,0 +1,1606 @@
+//! The daemon: it asks its servers, keeps the clock, and answers others.
+use crate::{
+    access::{self, Access, Rate, Recent},
+    config::{self, Command, Counters, Number, Source, Statistic, Switch, Target},
+    discipline::{Action, Clock, Limits, Loop, State},
+    keys::Keys,
+    leap::{self, Leaps},
+    log::Log,
+    net::{Arrival, Net},
+    packet::{refid, Packet, CONTROL, HEADER, SERVER},
+    peer::{flash, Event, Peer, PHI},
+    stamp::{exp2, Stamp},
+    stats::Statistics,
+    system::{self, Rules},
+};
+use bu_sys::signal;
+use std::{
+    io,
+    net::{IpAddr, SocketAddr},
+    path::{Path, PathBuf},
+    sync::mpsc,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+/// The events of the system, as RFC 9327 numbers them.
+#[derive(Clone, Copy)]
+pub(super) enum Happening {
+    FrequencySet = 2,
+    Spike = 3,
+    FrequencyMode = 4,
+    ClockSync = 5,
+    Restart = 6,
+    PanicStop = 7,
+    NoPeer = 8,
+    LeapArmed = 9,
+    LeapDisarmed = 10,
+    ClockStep = 12,
+    Tai = 14,
+}
+impl Happening {
+    fn name(self) -> &'static str {
+        match self {
+            Self::FrequencySet => "freq_set",
+            Self::Spike => "spike_detect",
+            Self::FrequencyMode => "freq_mode",
+            Self::ClockSync => "clock_sync",
+            Self::Restart => "restart",
+            Self::PanicStop => "panic_stop",
+            Self::NoPeer => "no_sys_peer",
+            Self::LeapArmed => "leap_armed",
+            Self::LeapDisarmed => "leap_disarmed",
+            Self::ClockStep => "clock_step",
+            Self::Tai => "TAI",
+        }
+    }
+}
+
+/// What this host tells others about its time.
+pub(super) struct System {
+    pub leap: u8,
+    pub stratum: u8,
+    pub root_delay: f64,
+    root_dispersion: f64,
+    pub refid: [u8; 4],
+    pub reference: Stamp,
+    /// The server that is followed.
+    pub peer: Option<u16>,
+    pub offset: f64,
+    pub jitter: f64,
+    updated: f64,
+    /// The time of the last sample that moved the clock.
+    used: f64,
+    pub event: u8,
+    pub events: u8,
+}
+impl System {
+    fn new() -> Self {
+        Self {
+            leap: 3,
+            stratum: 16,
+            root_delay: 0.0,
+            root_dispersion: 0.0,
+            refid: *b"INIT",
+            reference: Stamp(0),
+            peer: None,
+            offset: 0.0,
+            jitter: 0.0,
+            updated: f64::NEG_INFINITY,
+            used: f64::NEG_INFINITY,
+            event: 0,
+            events: 0,
+        }
+    }
+    pub fn dispersion(&self, now: f64) -> f64 {
+        match self.reference.is_zero() {
+            true => 0.0,
+            false => self.root_dispersion + PHI * (now - self.updated),
+        }
+    }
+}
+
+/// The counters of `ntpq -c sysstats`.
+#[derive(Clone, Default)]
+pub(super) struct Served {
+    pub received: u64,
+    pub current: u64,
+    pub older: u64,
+    pub first: u64,
+    pub first_client: u64,
+    pub first_zero: u64,
+    pub first_symmetric: u64,
+    pub malformed: u64,
+    pub bad_auth: u64,
+    pub declined: u64,
+    pub restricted: u64,
+    pub limited: u64,
+    pub kisses: u64,
+    pub processed: u64,
+}
+
+/// The files that the daemon keeps.
+#[derive(Default)]
+pub(super) struct Files {
+    pub drift: Option<PathBuf>,
+    leap: Option<PathBuf>,
+    pub pid: Option<PathBuf>,
+}
+
+/// An answer of the name servers for the source with this number.
+type Found = (u16, io::Result<Vec<SocketAddr>>);
+
+pub(super) struct Daemon<C> {
+    pub clock: C,
+    pub log: Log,
+    pub keys: Keys,
+    pub access: Access,
+    pub recent: Recent,
+    pub net: Net,
+    pub stats: Statistics,
+    pub leaps: Leaps,
+    pub rules: Rules,
+    pub control: Loop,
+    pub peers: Vec<Peer>,
+    pub system: System,
+    pub files: Files,
+    /// The variables of setvar lines, and whether they are always listed.
+    pub variables: Vec<(String, String, bool)>,
+    /// `enable monitor`, and `disable ntp`, which leaves the clock alone.
+    pub monitor: bool,
+    discipline: bool,
+    /// Options chose the interfaces, so the lines of the file do not.
+    pub interfaces_set: bool,
+    /// Set the clock once and end.
+    pub quit: bool,
+    /// No server is named, so those of the DHCP lease are used.
+    pub dhcp: bool,
+    /// The clock cannot be set. The number is the offset that stays.
+    refused: Option<f64>,
+    pub precision: i8,
+    started: Instant,
+    seed: [u8; 32],
+    drawn: u64,
+    next_id: u16,
+    pub served: Served,
+    pub earlier: Served,
+    pub control_requests: u64,
+    pub resets: [f64; 6],
+    pub ticks: u64,
+    sender: mpsc::Sender<Found>,
+    found: mpsc::Receiver<Found>,
+    waiting: usize,
+    last_tick: f64,
+    /// When these are due: the hour, the leap file, the lease, the
+    /// interfaces, and the battery clock.
+    hour: f64,
+    day: f64,
+    lease: f64,
+    scan: f64,
+    battery: f64,
+    /// The frequency that the drift file has, and the change that is worth a
+    /// write.
+    written: Option<f64>,
+    pub nonvolatile: f64,
+    threshold: f64,
+    rate: Option<f64>,
+    /// When the last server was lost.
+    alone: f64,
+    tai: i32,
+    /// Called once, when the clock is first right.
+    pub synchronized: Option<Box<dyn FnOnce()>>,
+}
+
+const HOUR: f64 = 3600.0;
+/// Between two looks at the addresses of this host.
+const SCAN: f64 = 5.0;
+/// Linux's interval for copying a good clock to the battery clock.
+const BATTERY: f64 = 660.0;
+/// The seconds between two looks at the DHCP lease.
+const LEASE: f64 = 64.0;
+/// How often a name is asked for before -q gives up on it.
+const TRIES: u32 = 3;
+/// The battery clock that each step updates.
+const RTC: &str = "/dev/rtc0";
+
+impl<C: Clock> Daemon<C> {
+    pub fn new(clock: C, log: Log) -> io::Result<Self> {
+        let mut seed = [0; 32];
+        bu_sys::random_bytes(&mut seed)?;
+        let (sender, found) = mpsc::channel();
+        Ok(Self {
+            clock,
+            log,
+            keys: Keys::default(),
+            access: Access::default(),
+            recent: Recent::default(),
+            net: Net::new(),
+            stats: Statistics::new(),
+            leaps: Leaps::default(),
+            rules: Rules::default(),
+            control: Loop::new(Limits::default()),
+            peers: Vec::new(),
+            system: System::new(),
+            files: Files::default(),
+            variables: Vec::new(),
+            monitor: true,
+            discipline: true,
+            interfaces_set: false,
+            quit: false,
+            dhcp: false,
+            refused: None,
+            precision: precision(),
+            started: Instant::now(),
+            seed,
+            drawn: 0,
+            next_id: 1,
+            served: Served::default(),
+            earlier: Served::default(),
+            control_requests: 0,
+            resets: [0.0; 6],
+            ticks: 0,
+            sender,
+            found,
+            waiting: 0,
+            last_tick: 0.0,
+            hour: HOUR,
+            day: 24.0 * HOUR,
+            lease: 0.0,
+            scan: 0.0,
+            battery: 0.0,
+            written: None,
+            nonvolatile: 1e-7,
+            threshold: 1e-7,
+            rate: None,
+            alone: 0.0,
+            tai: 0,
+            synchronized: None,
+        })
+    }
+    pub fn now(&self) -> f64 {
+        self.at(Instant::now())
+    }
+    fn at(&self, time: Instant) -> f64 {
+        time.duration_since(self.started).as_secs_f64()
+    }
+    /// A number that nobody can guess, made from a secret and a counter.
+    pub fn draw(&mut self) -> u64 {
+        self.drawn += 1;
+        let number = bu_mac::digest("sha256", &[&self.seed, &self.drawn.to_be_bytes()]);
+        u64::from_be_bytes(number[..8].try_into().unwrap())
+    }
+    /// The same for some bytes: who has it was told it.
+    pub fn sealed(&self, text: &[u8]) -> Vec<u8> {
+        bu_mac::digest("sha256", &[&self.seed, b"seal", text])
+    }
+
+    /// Carry out one line of the configuration. An error leaves all as it is.
+    pub fn apply(&mut self, command: Command) -> Result<(), String> {
+        match command {
+            Command::Source(source) => return self.mobilize(source, None, true),
+            Command::Unpeer(host) => {
+                let id = std::str::from_utf8(&host).ok().and_then(|h| h.parse::<u16>().ok());
+                let address = bu_inet::parse_ip(&host);
+                // One name can stand for several servers. Like the original,
+                // each line removes the one that came last, and those that a
+                // pool gave stay without it.
+                let index = self.peers.iter().rposition(|p| {
+                    Some(p.id) == id
+                        || p.configured && p.source.host == host
+                        || address.is_some() && p.address.map(|a| a.ip()) == address
+                });
+                let Some(index) = index else {
+                    return Err(format!("no server {}", String::from_utf8_lossy(&host)));
+                };
+                self.demobilize(index);
+                self.log.say("CONFIG", &format!("unpeered {}", String::from_utf8_lossy(&host)));
+            }
+            Command::Restrict(Target::Source, flags) => {
+                self.access.source = Some(self.access.source.unwrap_or(0) | flags);
+                for ip in self.peers.iter().filter_map(|p| p.address).map(|a| a.ip()) {
+                    self.access.admit(ip);
+                }
+            }
+            Command::Restrict(Target::Net(ip, mask), flags) => self.access.add(ip, mask, flags),
+            Command::Unrestrict(Target::Source, flags) => {
+                self.access.source = match self.access.source {
+                    Some(old) if flags != 0 => Some(old & !flags),
+                    _ => None,
+                };
+            }
+            Command::Unrestrict(Target::Net(ip, mask), flags) => self.access.relax(ip, mask, flags),
+            Command::Set(number, value) => self.set(number, value),
+            Command::Keys(path) => {
+                let name = bu_quote::locale(path.as_os_str());
+                match std::fs::read(&path) {
+                    Ok(text) => {
+                        self.log.say("AUTH", &format!("reading keys from {name}"));
+                        let log = &mut self.log;
+                        self.keys.load(&text, &mut |text| log.say("AUTH", &text));
+                    }
+                    Err(e) => {
+                        let reason = bu_diag::file_error(&e);
+                        self.log.say("AUTH", &format!("cannot read keys: {name}: {reason}"));
+                    }
+                }
+            }
+            Command::Trust(first, last) => self.keys.trust(first, last),
+            Command::Control(key) => self.keys.control = Some(key),
+            Command::Drift(path) => self.files.drift = path,
+            Command::Leap(path) => {
+                self.files.leap = Some(path);
+                self.load_leaps();
+            }
+            Command::Log(path) => {
+                let name = bu_quote::locale(path.as_os_str());
+                self.log.say("LOG", &format!("switching logging to file {name}"));
+                if let Err(e) = self.log.open(&path) {
+                    let reason = bu_diag::file_error(&e);
+                    self.log.error(&format!("cannot open log file {name}: {reason}"));
+                }
+            }
+            Command::Pid(path) => self.files.pid = Some(path),
+            Command::StatsDir(path) => self.stats.directory = path,
+            Command::Statistics(kind) => self.stats.enable(kind),
+            Command::Generation(kind, change) => self.stats.change(kind, change),
+            Command::Interface(action, which) => {
+                if !self.interfaces_set {
+                    self.net.rules.push((action, which));
+                    self.scan = 0.0;
+                }
+            }
+            Command::Variable(name, value, default) => {
+                self.variables.retain(|(old, ..)| *old != name);
+                self.variables.push((name, value, default));
+            }
+            Command::Switch(switch, on) => match switch {
+                Switch::Monitor => self.monitor = on,
+                Switch::Ntp => self.discipline = on,
+                Switch::Stats => self.stats.on = on,
+                // Here no server comes unasked, and the discipline is never
+                // in the kernel.
+                Switch::Auth | Switch::Kernel => {}
+            },
+            Command::LogConfig(sign, bits) => {
+                self.log.mask = match sign {
+                    '+' => self.log.mask | bits,
+                    '-' => self.log.mask & !bits,
+                    _ => bits,
+                }
+            }
+            Command::Reset(what) => self.reset(what),
+            Command::Note(text) => self.log.say("CONFIG", &text),
+        }
+        Ok(())
+    }
+
+    fn set(&mut self, number: Number, value: f64) {
+        let whole = value as usize;
+        match number {
+            Number::MinSane => self.rules.minsane = whole,
+            Number::MinClock => self.rules.minclock = whole,
+            Number::MaxClock => self.rules.maxclock = whole,
+            Number::Floor => self.rules.floor = value as u8,
+            Number::Ceiling => self.rules.ceiling = value as u8,
+            Number::MaxDistance => self.rules.max_distance = value,
+            Number::MinDistance => self.rules.min_distance = value,
+            Number::Orphan => self.rules.orphan = value as u8,
+            Number::OrphanWait => self.rules.orphan_wait = value,
+            Number::Allan => self.control.limits.allan = value as i8,
+            Number::Frequency => self.control.know(value / 1e6),
+            Number::Panic => self.control.limits.panic = value,
+            Number::StepBack => self.control.limits.step_back = value,
+            Number::StepForward => self.control.limits.step_forward = value,
+            Number::Stepout => self.control.limits.stepout = value,
+            Number::LimitAverage => self.recent.limit.average = value,
+            Number::LimitBurst => self.recent.limit.burst = value,
+            Number::LimitKod => self.recent.limit.kod = value,
+            Number::MruMost => self.recent.room.most = whole,
+            Number::MruMemory => self.recent.room.most = (whole * 1024 / access::ENTRY).max(1),
+            Number::MruLeast => self.recent.room.least = whole,
+            Number::MruOldest => self.recent.room.oldest = value,
+            Number::MruYoungest => self.recent.room.youngest = value,
+            Number::Nonvolatile => (self.nonvolatile, self.threshold) = (value, value),
+            Number::Dscp => self.net.dscp = value as i32,
+            Number::Files => {
+                use bu_sys::shell::{limit, set_limit, Limit};
+                let value = value as u64;
+                let hard = limit(Limit::Files).ok().and_then(|[_, hard]| hard);
+                let hard = hard.map(|hard| hard.max(value));
+                if let Err(e) = set_limit(Limit::Files, [Some(value), hard]) {
+                    let reason = bu_diag::file_error(&e);
+                    self.log.error(&format!("rlimit filenum {value}: {reason}"));
+                }
+            }
+        }
+    }
+
+    fn reset(&mut self, what: Counters) {
+        let now = self.now();
+        match what {
+            Counters::Peers => {
+                self.peers.iter_mut().for_each(|p| p.counts = crate::peer::Counts::default());
+            }
+            Counters::Keys => self.keys.counts = crate::keys::Counts::default(),
+            Counters::Control => self.control_requests = 0,
+            Counters::Io => {
+                self.net.counts = crate::net::Counts::default();
+                for port in &mut self.net.ports {
+                    (port.sent, port.received, port.failed) = (0, 0, 0);
+                }
+            }
+            Counters::System => {
+                add(&mut self.earlier, &std::mem::take(&mut self.served));
+            }
+            Counters::Timer => self.ticks = 0,
+        }
+        self.resets[what as usize] = now;
+    }
+
+    /// A new association. Those that have an address are asked at once, and a
+    /// name is looked up first.
+    fn mobilize(
+        &mut self,
+        source: Source,
+        address: Option<SocketAddr>,
+        configured: bool,
+    ) -> Result<(), String> {
+        let name = String::from_utf8_lossy(&source.host).into_owned();
+        let numeric = bu_inet::parse_ip(&source.host).filter(|_| !source.pool);
+        let address = address.or(numeric.map(|ip| SocketAddr::new(ip, source.port)));
+        // One name can be asked for both kinds of address, or at two ports.
+        let line = |s: &Source| (s.host.clone(), s.port);
+        let same = |p: &Peer| {
+            address.is_some() && p.address == address
+                || configured
+                    && p.configured
+                    && line(&p.source) == line(&source)
+                    && (p.source.v4 == source.v4 || p.source.v4.is_none() || source.v4.is_none())
+        };
+        if let Some(index) = self.peers.iter().position(same) {
+            if !configured || !self.peers[index].leased {
+                return Err(format!("{name}: duplicate, ignored"));
+            }
+            // The user's own line stays when the lease no longer has it.
+            self.demobilize(index);
+        }
+        if let Some(address) = address {
+            if !config::unicast(address.ip()) {
+                return Err(format!("{name}: not an address of one host, ignored"));
+            }
+            self.access.admit(address.ip());
+        }
+        let key = source.key;
+        if key != 0 && !self.keys.usable(key) {
+            let what = if self.keys.has(key) { "not trusted" } else { "not found" };
+            self.log.error(&format!("key {key} is {what}, so {name} cannot be used"));
+        }
+        while self.next_id == 0 || self.peers.iter().any(|p| p.id == self.next_id) {
+            self.next_id = self.next_id.wrapping_add(1);
+        }
+        let mut peer = Peer::new(self.next_id, source, configured, self.now());
+        self.next_id = self.next_id.wrapping_add(1);
+        peer.source.iburst |= self.quit;
+        peer.address = address;
+        peer.note(Event::Mobilize);
+        self.peers.push(peer);
+        self.report(self.peers.len() - 1);
+        Ok(())
+    }
+    fn demobilize(&mut self, index: usize) {
+        self.peers[index].note(Event::Demobilize);
+        self.report(index);
+        let peer = self.peers.remove(index);
+        let ip = peer.address.map(|a| a.ip());
+        if let Some(ip) = ip.filter(|_| self.peers.iter().all(|p| p.address.map(|a| a.ip()) != ip)) {
+            self.access.dismiss(ip);
+        }
+        if self.system.peer == Some(peer.id) {
+            self.system.peer = None;
+            self.alone = self.now();
+        }
+    }
+
+    /// Tell what happened to a server.
+    fn report(&mut self, index: usize) {
+        let peer = &mut self.peers[index];
+        let news = std::mem::take(&mut peer.news);
+        let (name, id, status) = (name_of(peer), peer.id, peer.status());
+        for event in news {
+            let detail = match event {
+                Event::Mobilize | Event::Demobilize => format!(" assoc {id}"),
+                _ => String::new(),
+            };
+            let text =
+                format!("{name} {status:04x} {:02x} {}{detail}", 0x80 | event as u8, event.name());
+            self.log.kind(config::PEER_EVENTS, "PROTO", &text);
+            self.write(Statistic::Protocol, &text);
+        }
+    }
+    /// The state of RFC 9327: the leap bits, the kind of the source, the
+    /// number of events, and the last one.
+    pub fn status(&self) -> u16 {
+        u16::from(self.system.leap) << 14
+            | u16::from(self.system.events) << 4
+            | u16::from(self.system.event)
+    }
+    pub fn event(&mut self, event: Happening, detail: &str) {
+        let system = &mut self.system;
+        let code = event as u8;
+        system.events = if system.event == code { (system.events + 1).min(15) } else { 1 };
+        system.event = code;
+        let blank = if detail.is_empty() { "" } else { " " };
+        let text =
+            format!("0.0.0.0 {:04x} {code:02x} {}{blank}{detail}", self.status(), event.name());
+        self.log.kind(config::SYSTEM_EVENTS, "PROTO", &text);
+        self.write(Statistic::Protocol, &text);
+    }
+    pub fn write(&mut self, kind: Statistic, text: &str) {
+        if let Err(e) = self.stats.write(kind, text) {
+            // A full disk is told once, and the clock is still kept.
+            self.stats.on = false;
+            let reason = bu_diag::file_error(&e);
+            self.log.error(&format!("cannot write statistics, and stops them: {reason}"));
+        }
+    }
+
+    /// The last steps before the daemon runs, which need its files and ports.
+    pub fn start(&mut self) -> io::Result<()> {
+        let tick = exp2(self.precision) * 1e6;
+        self.log.say("INIT", &format!("precision = {tick:.3} usec ({})", self.precision));
+        if let Some(path) = self.files.drift.clone().filter(|_| self.control.state == State::Unset) {
+            self.read_drift(&path);
+        }
+        if self.keys.trusted() > 0 {
+            self.log.say("INIT", &format!("Found {} trusted keys.", self.keys.trusted()));
+        }
+        let now = self.now();
+        self.net.open(now, &mut self.log)?;
+        self.access.own(self.net.own());
+        self.scan = now + SCAN;
+        if self.dhcp {
+            self.lease = now + LEASE;
+            self.follow_lease(Path::new(config::PNP));
+        }
+        if let Some(path) = &self.files.pid {
+            use std::io::Write;
+            let mut options = std::fs::OpenOptions::new();
+            let file = crate::log::open(path, options.write(true).truncate(true), self.log.guarded);
+            let id = std::process::id().to_string();
+            if let Err(e) = file.and_then(|mut file| file.write_all(id.as_bytes())) {
+                let name = bu_quote::locale(path.as_os_str());
+                self.log.say("LOG", &format!("pid file {name}: {}", bu_diag::file_error(&e)));
+            }
+        }
+        // Whatever ran before this daemon may have left the clock fast.
+        self.keep_rate();
+        let ppm = self.control.frequency * 1e6;
+        self.event(Happening::FrequencySet, &format!("{ppm:.6} PPM"));
+        self.event(Happening::Restart, "");
+        Ok(())
+    }
+    fn read_drift(&mut self, path: &Path) {
+        let name = bu_quote::locale(path.as_os_str());
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                let word = text.split_whitespace().next().and_then(|w| w.parse::<f64>().ok());
+                match word.filter(|w| w.is_finite()) {
+                    Some(ppm) => {
+                        self.control.know(ppm / 1e6);
+                        self.written = Some(self.control.frequency);
+                    }
+                    None => self.log.error(&format!("format error in frequency file {name}")),
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                let reason = bu_diag::file_error(&e);
+                self.log.error(&format!("cannot read frequency file {name}: {reason}"));
+            }
+        }
+    }
+
+    /// Run until a signal or, with -q, until the clock is set.
+    pub fn run(&mut self) -> io::Result<()> {
+        use signal::{sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+        let ends = [(SIGTERM, "Terminated"), (SIGINT, "Interrupt"), (SIGQUIT, "Quit")];
+        for sig in ends.iter().map(|(sig, _)| *sig).chain([SIGHUP]) {
+            sigaction(sig, Some(&Sigaction::counted()), None)?;
+        }
+        let mut hangups = 0;
+        loop {
+            for (sig, name) in ends {
+                if bu_sys::handlers::caught(sig) != 0 {
+                    self.save_drift(true);
+                    self.log.error(&format!("ntpd exiting on signal {sig} ({name})"));
+                    return Ok(());
+                }
+            }
+            if bu_sys::handlers::caught(SIGHUP) != hangups {
+                hangups = bu_sys::handlers::caught(SIGHUP);
+                self.log.reopen();
+                self.stats.close();
+                self.load_leaps();
+            }
+            while let Ok((id, result)) = self.found.try_recv() {
+                self.waiting -= 1;
+                self.resolved(id, result);
+            }
+            if self.now() - self.last_tick >= 1.0 {
+                self.tick();
+            }
+            for id in self.peers.iter().map(|p| p.id).collect::<Vec<_>>() {
+                let due = |p: &Peer| p.id == id && p.next <= self.now();
+                if let Some(index) = self.peers.iter().position(due) {
+                    if self.ask(index)? {
+                        return Ok(());
+                    }
+                }
+            }
+            if self.quit && self.peers.iter().all(|p| p.exhausted(self.now())) {
+                // The answers that are here may still give a time.
+                if self.consider()? {
+                    return Ok(());
+                }
+                self.log.tell("SYNC", "no servers found");
+                return Ok(());
+            }
+            let now = self.now();
+            let next = self.peers.iter().map(|p| p.next).fold(self.last_tick + 1.0, f64::min);
+            // The name servers answer a thread, which cannot end this wait.
+            let most = if self.waiting > 0 { 0.05 } else { 1.0 };
+            let wait = Duration::from_secs_f64((next - now).clamp(0.0, most));
+            for arrival in self.net.receive(wait)? {
+                if self.arrived(&arrival)? {
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    /// Send one request, or look a name up. True ends the daemon.
+    fn ask(&mut self, index: usize) -> io::Result<bool> {
+        let Some(address) = self.peers[index].address else {
+            self.look_up(index);
+            return Ok(false);
+        };
+        let route = self.net.route(address);
+        self.peers[index].local = route.map(|(_, local)| local);
+        let (cookie, spread) = (Stamp(self.draw()), self.draw());
+        let spread = spread as f64 / 2f64.powi(64);
+        let constant = self.control.constant;
+        let now = self.now();
+        let peer = &mut self.peers[index];
+        if let Some(packet) = peer.poll(now, constant, cookie, spread) {
+            if let Some((port, _)) = route {
+                let mut bytes = packet.bytes();
+                if peer.source.key != 0 {
+                    self.keys.sign(peer.source.key, &mut bytes);
+                }
+                self.net.send(port, address, &bytes);
+            }
+        }
+        self.report(index);
+        // The servers of a pool give way when they are of no use.
+        let peer = &self.peers[index];
+        let lost = peer.reach == 0 && self.system.peer == Some(peer.id);
+        if !peer.configured && !self.quit && (peer.denied || peer.unreach > 8) {
+            self.demobilize(index);
+        }
+        // Nothing comes from a silent server that would make another take
+        // its place.
+        if lost {
+            return self.consider();
+        }
+        Ok(false)
+    }
+
+    /// Whether as many servers are asked as `tos maxclock` allows. A pool line
+    /// is none itself.
+    fn full(&self) -> bool {
+        self.peers.iter().filter(|p| !p.source.pool).count() >= self.rules.maxclock
+    }
+    fn look_up(&mut self, index: usize) {
+        let now = self.now();
+        let full = self.full();
+        let peer = &mut self.peers[index];
+        peer.next = now + exp2(peer.hpoll);
+        if peer.source.pool && full {
+            peer.tried = true;
+            return;
+        }
+        let (id, source, sender) = (peer.id, peer.source.clone(), self.sender.clone());
+        self.waiting += 1;
+        std::thread::spawn(move || {
+            let found =
+                bu_inet::endpoints_of(&source.host, source.port, config::family(source.v4));
+            let _ = sender.send((id, found));
+        });
+    }
+    fn resolved(&mut self, id: u16, result: io::Result<Vec<SocketAddr>>) {
+        let Some(index) = self.peers.iter().position(|p| p.id == id) else { return };
+        let now = self.now();
+        let only = self.net.only;
+        let usable = |a: &SocketAddr| {
+            config::unicast(a.ip()) && only.is_none_or(|v4| v4 == a.is_ipv4())
+        };
+        let found = result.map(|all| all.into_iter().filter(usable).collect::<Vec<_>>());
+        let addresses = match found {
+            Ok(addresses) if !addresses.is_empty() => addresses,
+            other => {
+                let reason = match other {
+                    Err(e) => bu_diag::file_error(&e),
+                    Ok(_) => "no usable address".into(),
+                };
+                let peer = &mut self.peers[index];
+                peer.unreach += 1;
+                peer.tried = peer.unreach >= TRIES;
+                peer.next = now + exp2(peer.unreach.min(10) as i8);
+                if peer.unreach == 1 {
+                    let name = String::from_utf8_lossy(&peer.source.host).into_owned();
+                    self.log.say("DNS", &format!("{name}: {reason}, will try again"));
+                }
+                return;
+            }
+        };
+        let source = self.peers[index].source.clone();
+        self.peers[index].unreach = 0;
+        if source.pool {
+            self.peers[index].tried = true;
+            for address in addresses {
+                if self.full() {
+                    break;
+                }
+                // The other names of the pool can give the same servers.
+                let _ = self.mobilize(Source { pool: false, ..source.clone() }, Some(address), false);
+            }
+            return;
+        }
+        // With a choice, take one that no other line has, one that this host
+        // can reach, and one that is not asked yet. Only without that does a
+        // server of the lease give way to the line.
+        let free = |a: &&SocketAddr| self.peers.iter().all(|p| p.leased || p.address != Some(**a));
+        let mut free: Vec<_> = addresses.iter().filter(free).copied().collect();
+        let asked = |a: &SocketAddr| self.peers.iter().any(|p| p.address == Some(*a));
+        free.sort_by_key(|a| (self.net.route(*a).is_none(), asked(a)));
+        let Some(address) = free.first().copied() else {
+            let name = String::from_utf8_lossy(&source.host).into_owned();
+            self.log.say("CONFIG", &format!("{name}: duplicate, ignored"));
+            return self.demobilize(index);
+        };
+        self.peers[index].address = Some(address);
+        self.peers[index].next = now;
+        if let Some(old) = self.peers.iter().position(|p| p.leased && p.address == Some(address)) {
+            self.demobilize(old);
+        }
+        self.access.admit(address.ip());
+    }
+
+    /// Follow the servers of the DHCP lease.
+    fn follow_lease(&mut self, pnp: &Path) {
+        let offered = config::dhcp(pnp);
+        let gone = |p: &Peer| p.leased && p.address.is_some_and(|a| !offered.contains(&a.ip()));
+        while let Some(index) = self.peers.iter().position(gone) {
+            self.demobilize(index);
+        }
+        for ip in offered {
+            let source = Source { iburst: true, ..Source::new(ip.to_string().as_bytes(), false) };
+            if self.mobilize(source, None, false).is_ok() {
+                self.peers.last_mut().expect("the new server").leased = true;
+            }
+        }
+    }
+
+    /// Handle one packet. True when -q has set the clock.
+    fn arrived(&mut self, arrival: &Arrival) -> io::Result<bool> {
+        let now = self.at(arrival.when);
+        let bytes = &arrival.bytes;
+        let from = arrival.from;
+        self.served.received += 1;
+        let first = bytes.first().copied().unwrap_or(0);
+        let (mode, version) = (first & 7, first >> 3 & 7);
+        let flags = self.access.flags(from.ip(), from.port());
+        if flags & access::IGNORE != 0 {
+            self.served.restricted += 1;
+            return Ok(false);
+        }
+        if flags & access::FLAKE != 0 && self.draw() % 10 == 0 {
+            self.served.limited += 1;
+            return Ok(false);
+        }
+        let rate = if self.monitor || flags & access::LIMITED != 0 {
+            let local = self.net.ports.get(arrival.port).map_or(NOWHERE, |p| p.address.ip());
+            self.recent.note((from.ip(), from.port()), local, first & 0x3f, flags, now)
+        } else {
+            Rate::Within
+        };
+        if mode == CONTROL {
+            if flags & access::NOQUERY != 0 {
+                self.served.restricted += 1;
+                return Ok(false);
+            }
+            self.control_requests += 1;
+            for answer in self.query(from, bytes, flags) {
+                self.net.send(arrival.port, from, &answer);
+            }
+            return Ok(false);
+        }
+        let Some(packet) = Packet::read(bytes) else {
+            self.served.malformed += 1;
+            return Ok(false);
+        };
+        match version {
+            4 => self.served.current += 1,
+            2 | 3 => self.served.older += 1,
+            1 => {
+                self.served.first += 1;
+                match mode {
+                    0 => self.served.first_zero += 1,
+                    1 => self.served.first_symmetric += 1,
+                    _ => self.served.first_client += 1,
+                }
+            }
+            _ => {
+                self.served.malformed += 1;
+                return Ok(false);
+            }
+        }
+        if flags & access::VERSION != 0 && version != 4 {
+            self.served.restricted += 1;
+            return Ok(false);
+        }
+        if mode == SERVER {
+            return self.answered(arrival, &packet, flags, now);
+        }
+        if mode == crate::packet::CLIENT || mode == 0 && version == 1 {
+            self.serve(arrival, &packet, flags, rate);
+        } else {
+            self.served.declined += 1;
+        }
+        Ok(false)
+    }
+
+    /// Give the time to a host that asks for it.
+    fn serve(&mut self, arrival: &Arrival, request: &Packet, flags: u16, rate: Rate) {
+        let bytes = &arrival.bytes;
+        let key = match bytes.len() {
+            HEADER => None,
+            // What follows the header has to be a code that is right.
+            _ => match self.keys.check(bytes, HEADER) {
+                Some(key) => Some(key),
+                None => {
+                    self.served.bad_auth += 1;
+                    return;
+                }
+            },
+        };
+        if flags & access::NOSERVE != 0 || flags & access::NOTRUST != 0 && key.is_none() {
+            self.served.restricted += 1;
+            return;
+        }
+        if rate == Rate::Over {
+            self.served.limited += 1;
+            return;
+        }
+        let now = self.now();
+        let mut answer = Packet {
+            leap: self.system.leap,
+            version: request.version,
+            mode: SERVER,
+            stratum: self.system.stratum % 16,
+            poll: request.poll,
+            precision: self.precision,
+            root_delay: self.system.root_delay,
+            root_dispersion: self.system.dispersion(now).min(16.0),
+            refid: self.system.refid,
+            reference: self.system.reference,
+            origin: request.transmit,
+            receive: arrival.at,
+            transmit: Stamp(0),
+        };
+        if rate == Rate::Kiss {
+            self.served.limited += 1;
+            self.served.kisses += 1;
+            answer = Packet {
+                leap: 3,
+                stratum: 0,
+                refid: *b"RATE",
+                poll: request.poll.max(6),
+                root_delay: 0.0,
+                root_dispersion: 0.0,
+                reference: Stamp(0),
+                // It holds no time, and nobody can take it for one.
+                receive: request.transmit,
+                transmit: request.transmit,
+                ..answer
+            };
+        } else {
+            answer.transmit = Stamp::now();
+        }
+        self.served.processed += 1;
+        let mut out = answer.bytes();
+        if let Some(key) = key {
+            self.keys.sign(key, &mut out);
+        }
+        self.net.send(arrival.port, arrival.from, &out);
+    }
+
+    /// Take the answer of a server.
+    fn answered(
+        &mut self,
+        arrival: &Arrival,
+        packet: &Packet,
+        flags: u16,
+        now: f64,
+    ) -> io::Result<bool> {
+        let from = arrival.from;
+        let index = self.peers.iter().position(|p| {
+            p.address.is_some_and(|a| a.ip() == from.ip() && a.port() == from.port())
+        });
+        let Some(index) = index else {
+            self.served.declined += 1;
+            return Ok(false);
+        };
+        // The line of the server can ask for a key, and so can a rule.
+        let key = self.peers[index].source.key;
+        let trusted = match key != 0 || flags & access::NOTRUST != 0 {
+            true => self.keys.check(&arrival.bytes, HEADER).is_some_and(|k| key == 0 || k == key),
+            false => true,
+        };
+        let precision = exp2(self.precision);
+        let fresh = self.peers[index].answer(packet, trusted, now, precision);
+        // What nobody asked for could be anyone's, and fill the disk.
+        let forged = flash::DUPLICATE | flash::BOGUS | flash::AUTH;
+        if self.stats.wants(Statistic::Raw) && self.peers[index].flash & forged == 0 {
+            self.write_raw(index, arrival, packet);
+        }
+        self.report(index);
+        self.served.processed += 1;
+        let peer = &self.peers[index];
+        self.log.debug(1, || {
+            format!(
+                "receive: {from} stratum {} offset {:.6} delay {:.6} dispersion {:.6} flash {:#x}",
+                peer.last.stratum, peer.offset, peer.delay, peer.dispersion, peer.flash
+            )
+        });
+        if peer.flash != 0 {
+            return Ok(false);
+        }
+        if !fresh {
+            // The certainty of a server grows with each answer.
+            return self.consider();
+        }
+        let text = format!(
+            "{} {:04x} {:.9} {:.9} {:.9} {:.9}",
+            name_of(peer),
+            peer.status(),
+            peer.offset,
+            peer.delay,
+            peer.dispersion,
+            peer.jitter
+        );
+        self.write(Statistic::Peer, &text);
+        self.consider()
+    }
+    fn write_raw(&mut self, index: usize, arrival: &Arrival, packet: &Packet) {
+        let peer = &self.peers[index];
+        let local = peer.local.map(|a| a.ip().to_string()).unwrap_or_default();
+        // The request had a number that says nothing in the place of the time.
+        let sent = if packet.origin.is_zero() { Stamp(0) } else { peer.sent };
+        let text = format!(
+            "{} {local} {} {} {} {} {} {} {} {} {} {} {:.6} {:.6} {} 0 0 0",
+            arrival.from.ip(),
+            sent.decimal(),
+            packet.receive.decimal(),
+            packet.transmit.decimal(),
+            arrival.at.decimal(),
+            packet.leap,
+            packet.version,
+            packet.mode,
+            packet.stratum,
+            packet.poll,
+            packet.precision,
+            packet.root_delay,
+            packet.root_dispersion,
+            refid(packet.refid, packet.stratum),
+        );
+        self.write(Statistic::Raw, &text);
+    }
+
+    /// Choose among the servers and correct the clock. True when -q has done
+    /// what it was for.
+    fn consider(&mut self) -> io::Result<bool> {
+        let now = self.now();
+        let old = self.peers.iter().position(|p| Some(p.id) == self.system.peer);
+        let choice = system::select(&mut self.peers, old, &self.rules, now);
+        let Some(choice) = choice else {
+            if self.system.peer.take().is_some() {
+                self.alone = now;
+                self.event(Happening::NoPeer, "");
+            }
+            return Ok(false);
+        };
+        // The first correction can be a big one. Let the servers that have
+        // answered finish their burst before it, so that one with a wrong
+        // time is not alone.
+        let busy = |p: &Peer| {
+            p.heard.is_some() && p.selection == system::place::REJECT && !p.source.noselect
+                && p.last.leap != 3 && !p.exhausted(now)
+        };
+        if self.system.reference.is_zero() && self.peers.iter().any(busy) {
+            return Ok(false);
+        }
+        let peer = &mut self.peers[choice.peer];
+        if self.system.peer != Some(peer.id) {
+            self.system.peer = Some(peer.id);
+            peer.note(Event::SystemPeer);
+            self.report(choice.peer);
+        }
+        let peer = &self.peers[choice.peer];
+        if peer.updated <= self.system.used {
+            // An older sample is still the best, and is worth more now.
+            if !self.system.reference.is_zero() {
+                self.stand_on(choice.peer, now);
+            }
+            return Ok(false);
+        }
+        self.system.used = peer.updated;
+        let (least, most) = (peer.source.minpoll, peer.source.maxpoll);
+        (self.system.offset, self.system.jitter) = (choice.offset, choice.jitter);
+        if self.discipline {
+            let before = self.control.state;
+            match self.control.update(choice.offset, now, least, most) {
+                Action::Panic => {
+                    self.event(Happening::PanicStop, "");
+                    let text = format!("Panic: offset too big: {:.3}", choice.offset);
+                    self.log.say("CLOCK", &text);
+                    return Err(io::Error::other(text));
+                }
+                Action::Wait => {
+                    if before == State::Synchronized && self.control.state == State::Spike {
+                        self.event(Happening::Spike, &format!("{:+.6} s", choice.offset));
+                    }
+                    return Ok(false);
+                }
+                Action::Step(by) => {
+                    if self.quit {
+                        return self.set_once(by, true);
+                    }
+                    self.step(by, now);
+                }
+                Action::Slew if self.quit => return self.set_once(choice.offset, false),
+                Action::Slew => {}
+            }
+            self.changed(before);
+        } else if self.quit {
+            return Ok(true);
+        }
+        // After a step the servers are measured again before this host gives
+        // the time to others.
+        if self.system.peer.is_none() {
+            return Ok(false);
+        }
+        self.follow(choice.peer, choice.leap, now);
+        Ok(false)
+    }
+
+    /// Take over what the server that is followed says about itself.
+    fn stand_on(&mut self, index: usize, now: f64) {
+        let peer = &self.peers[index];
+        let address = peer.address.map_or([127, 0, 0, 1].into(), |a| a.ip());
+        self.system.stratum = (peer.last.stratum + 1).min(16);
+        self.system.refid = system::identifier(address);
+        self.system.root_delay = peer.last.root_delay + peer.delay;
+        let age = PHI * (now - peer.updated).max(0.0);
+        let own = (peer.dispersion + age + self.system.offset.abs() + self.system.jitter)
+            .max(self.rules.min_distance);
+        self.system.root_dispersion = peer.last.root_dispersion + own;
+        self.system.reference = peer.received;
+        self.system.updated = now;
+    }
+    /// The same after a correction, and tell the kernel and others of it.
+    fn follow(&mut self, index: usize, leap: u8, now: f64) {
+        self.stand_on(index, now);
+        let leap = self.leap_today(leap);
+        self.arm(leap);
+        // Where the clock cannot be set and is wrong, this host has no time
+        // to give.
+        let wrong = self.refused.is_some_and(|by| by.abs() > self.control.limits.step_forward);
+        if wrong {
+            self.system.leap = 3;
+        }
+        self.tell(now);
+        let text = format!(
+            "{:.9} {:.6} {:.9} {:.6} {}",
+            self.system.offset,
+            self.control.frequency * 1e6,
+            self.control.jitter,
+            self.control.wander * 1e6,
+            self.control.constant
+        );
+        self.write(Statistic::Loop, &text);
+        if !wrong {
+            if let Some(tell) = self.synchronized.take() {
+                tell();
+            }
+        }
+    }
+    /// Report a new state of the loop.
+    fn changed(&mut self, before: State) {
+        if before == self.control.state {
+            return;
+        }
+        match self.control.state {
+            State::Measuring => self.event(Happening::FrequencyMode, ""),
+            State::Synchronized if before != State::Spike => {
+                let ppm = self.control.frequency * 1e6;
+                if before == State::Measuring {
+                    self.event(Happening::FrequencySet, &format!("{ppm:.6} PPM"));
+                }
+                self.event(Happening::ClockSync, "");
+            }
+            _ => {}
+        }
+        self.keep_rate();
+    }
+
+    /// Set the clock. All that was measured before is worth nothing then.
+    fn step(&mut self, by: f64, now: f64) {
+        if let Err(e) = self.clock.step(by) {
+            self.refuse(by, &e);
+            return;
+        }
+        self.refused = None;
+        self.event(Happening::ClockStep, &format!("{by:+.6} s"));
+        self.log.kind(config::CLOCK, "CLOCK", &format!("time stepped by {by:.6}"));
+        for index in 0..self.peers.len() {
+            if self.peers[index].address.is_some() && !self.peers[index].denied {
+                let why = if self.peers[index].heard.is_some() { b"STEP" } else { b"INIT" };
+                self.peers[index].restart(now, why);
+            }
+        }
+        self.system = System {
+            refid: *b"STEP",
+            event: self.system.event,
+            events: self.system.events,
+            offset: self.system.offset,
+            ..System::new()
+        };
+        self.alone = now;
+        self.battery = 0.0;
+        self.save_battery(now);
+    }
+    /// -q: the one correction. It may be refused; the original ends well then
+    /// too.
+    fn set_once(&mut self, by: f64, step: bool) -> io::Result<bool> {
+        let done = if step { self.clock.step(by) } else { self.clock.slew(by, 0.0) };
+        if let Err(e) = done {
+            self.log.error(&e.to_string());
+            self.log.tell("CLOCK", &format!("the time was not set. It is off by {by:+.6} s"));
+            return Ok(true);
+        }
+        let what = if step { "set" } else { "slew" };
+        self.log.kind(config::CLOCK, "CLOCK", &format!("time {what} {by:+.6} s"));
+        if let Err(e) = crate::rtc::write(Path::new(RTC)) {
+            self.log.error(&format!("{RTC}: {}", bu_diag::file_error(&e)));
+        }
+        // Whoever ran the command wants to see this, wherever the log is.
+        use io::Write;
+        writeln!(bu_sys::stdout(), "ntpd: time {what} {by:+.6}s")?;
+        Ok(true)
+    }
+    fn refuse(&mut self, by: f64, e: &io::Error) {
+        if self.refused.is_none() {
+            self.log.error(&format!("{e}: the clock is not kept"));
+        }
+        self.refused = Some(by);
+    }
+
+    /// The work of each second.
+    fn tick(&mut self) {
+        let now = self.now();
+        let passed = now - std::mem::replace(&mut self.last_tick, now);
+        self.ticks += 1;
+        self.stats.age = now as u64;
+        if self.discipline && !self.quit && self.control.state != State::Unset {
+            let part = self.control.tick(now, passed);
+            match self.clock.slew(part, passed) {
+                Ok(()) => self.refused = None,
+                Err(e) => self.refuse(self.system.offset, &e),
+            }
+            self.keep_rate();
+        }
+        if self.dhcp && now >= self.lease {
+            self.lease = now + LEASE;
+            self.follow_lease(Path::new(config::PNP));
+        }
+        if now >= self.scan {
+            self.scan = now + SCAN;
+            if self.net.scan(now, &mut self.log) {
+                self.access.own(self.net.own());
+            }
+        }
+        self.orphan(now);
+        if self.system.leap != 3 {
+            let leap = self.leap_today(self.system.leap);
+            if self.arm(leap) {
+                self.tell(now);
+            }
+            self.save_battery(now);
+        }
+        if now >= self.hour {
+            self.hour = now + HOUR;
+            self.save_drift(false);
+            self.write_system(now);
+        }
+        if now >= self.day {
+            self.day = now + 24.0 * HOUR;
+            self.load_leaps();
+        }
+    }
+    fn keep_rate(&mut self) {
+        if self.quit && self.control.state == State::Unset || !self.discipline {
+            return;
+        }
+        let rate = self.control.frequency;
+        if self.rate != Some(rate) {
+            match self.clock.rate(rate) {
+                Ok(()) => self.rate = Some(rate),
+                Err(e) => self.refuse(self.system.offset, &e),
+            }
+        }
+    }
+    fn tell(&mut self, now: f64) {
+        let error = self.system.root_delay / 2.0 + self.system.dispersion(now);
+        // The kernel moves the clock at midnight of the day on which it hears
+        // of a leap second, and those end June or December.
+        let leap = match self.system.leap {
+            1 | 2 if !leap_day(unix()) => 0,
+            leap => leap,
+        };
+        if self.discipline {
+            if let Err(e) = self.clock.tell(error, self.system.jitter, leap, self.tai) {
+                self.refuse(self.system.offset, &e);
+            }
+        }
+    }
+    /// tos orphan: a host that has had no server for some time gives its own
+    /// time, so that those around it stay together.
+    fn orphan(&mut self, now: f64) {
+        let ready = self.rules.orphan < 16
+            && self.system.peer.is_none()
+            && now - self.alone >= self.rules.orphan_wait;
+        if ready && self.system.refid != [127, 0, 0, 1] {
+            self.system = System {
+                leap: 0,
+                stratum: self.rules.orphan.max(1),
+                refid: [127, 0, 0, 1],
+                event: self.system.event,
+                events: self.system.events,
+                ..System::new()
+            };
+        }
+    }
+
+    /// Whether today ends with a leap second: 1 for one more and 2 for one
+    /// less. The file knows it, and without one the servers.
+    fn leap_today(&self, servers: u8) -> u8 {
+        let now = unix();
+        if self.leaps.table.is_empty() || now >= self.leaps.expires {
+            return servers;
+        }
+        match self.leaps.next(now) {
+            Some((at, change)) if at - now <= 86400 => {
+                if change > 0 { 1 } else { 2 }
+            }
+            _ => 0,
+        }
+    }
+    /// True when the leap bits or the offset of TAI changed.
+    fn arm(&mut self, leap: u8) -> bool {
+        let tai = self.leaps.tai(unix());
+        let changed = std::mem::replace(&mut self.tai, tai) != tai;
+        let before = std::mem::replace(&mut self.system.leap, leap);
+        match (before, leap) {
+            (0 | 3, 1 | 2) => self.event(Happening::LeapArmed, ""),
+            (1 | 2, 0) => self.event(Happening::LeapDisarmed, ""),
+            _ => {}
+        }
+        changed || before != leap
+    }
+    fn load_leaps(&mut self) {
+        let Some(path) = &self.files.leap else { return };
+        let name = bu_quote::locale(path.as_os_str());
+        let read = std::fs::read_to_string(path);
+        let leaps = match read.and_then(|text| Leaps::parse(&text)) {
+            Ok(leaps) if leaps == self.leaps => return,
+            Ok(leaps) => leaps,
+            // The table that is in use stays.
+            Err(e) => {
+                let reason = bu_diag::file_error(&e);
+                return self.log.error(&format!("leapsecond file {name}: {reason}"));
+            }
+        };
+        let signature = if leaps.signed { "good hash signature" } else { "no hash signature" };
+        self.log.say("CLOCK", &format!("leapsecond file {name}: {signature}"));
+        let (last, offset) = leaps.last();
+        let (expire, last) = (leap::date(leaps.expires), leap::date(last));
+        self.log.say(
+            "CLOCK",
+            &format!("leapsecond file {name}: loaded, expire={expire} last={last} ofs={offset}"),
+        );
+        let late = unix() - leaps.expires;
+        if late >= 0 {
+            let days = late / 86400;
+            self.log.error(&format!("leapsecond file {name}: expired {days} days ago"));
+        }
+        self.leaps = leaps;
+        let tai = self.leaps.tai(unix());
+        self.event(Happening::Tai, &format!("{tai} leap {last} expire {expire}"));
+    }
+
+    /// Write the frequency when it changed by more than the threshold, which
+    /// falls until it does.
+    fn save_drift(&mut self, end: bool) {
+        let Some(path) = self.files.drift.clone().filter(|_| self.control.learned()) else {
+            return;
+        };
+        let frequency = self.control.frequency;
+        if self.written.is_some_and(|old| (old - frequency).abs() <= self.threshold) {
+            if !end {
+                self.threshold /= 2.0;
+            }
+            return;
+        }
+        let text = format!("{:.6}\n", frequency * 1e6);
+        let mut temporary = path.clone().into_os_string();
+        temporary.push(".TEMP");
+        let temporary = PathBuf::from(temporary);
+        let done = std::fs::write(&temporary, &text).and_then(|()| std::fs::rename(&temporary, &path));
+        match done {
+            Ok(()) => (self.written, self.threshold) = (Some(frequency), self.nonvolatile),
+            Err(e) => {
+                let _ = std::fs::remove_file(&temporary);
+                let name = bu_quote::locale(path.as_os_str());
+                let reason = bu_diag::file_error(&e);
+                self.log.error(&format!("cannot write frequency file {name}: {reason}"));
+            }
+        }
+    }
+    /// The battery clock is written on a thread: it waits for a full second.
+    fn save_battery(&mut self, now: f64) {
+        if self.refused.is_some() || !self.discipline || self.battery.is_infinite() {
+            return;
+        }
+        if now >= self.battery {
+            self.battery = now + BATTERY;
+            // An account that may not open it leaves this to the kernel.
+            if std::fs::OpenOptions::new().write(true).open(RTC).is_err() {
+                self.battery = f64::INFINITY;
+                return;
+            }
+            std::thread::spawn(|| crate::rtc::write(Path::new(RTC)));
+        }
+    }
+    fn write_system(&mut self, now: f64) {
+        let s = &self.served;
+        let text = format!(
+            "{} {} {} {} {} {} {} {} {} {} {} {}",
+            (now - self.resets[Counters::System as usize]) as u64,
+            s.received,
+            s.processed,
+            s.current,
+            s.older,
+            s.restricted,
+            s.malformed,
+            s.bad_auth,
+            s.declined,
+            s.limited,
+            s.kisses,
+            s.first,
+        );
+        self.write(Statistic::System, &text);
+    }
+}
+
+fn add(sum: &mut Served, part: &Served) {
+    sum.received += part.received;
+    sum.current += part.current;
+    sum.older += part.older;
+    sum.first += part.first;
+    sum.first_client += part.first_client;
+    sum.first_zero += part.first_zero;
+    sum.first_symmetric += part.first_symmetric;
+    sum.malformed += part.malformed;
+    sum.bad_auth += part.bad_auth;
+    sum.declined += part.declined;
+    sum.restricted += part.restricted;
+    sum.limited += part.limited;
+    sum.kisses += part.kisses;
+    sum.processed += part.processed;
+}
+
+/// A server's address, or its name until that is known.
+pub(super) fn name_of(peer: &Peer) -> String {
+    match peer.address {
+        Some(address) => address.ip().to_string(),
+        None => String::from_utf8_lossy(&peer.source.host).into_owned(),
+    }
+}
+/// The system clock in seconds since 1970.
+pub(super) fn unix() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+fn leap_day(now: i64) -> bool {
+    let time = bu_time::Timestamp::new(now, 0).ok();
+    let day = time.and_then(|t| bu_time::Zone::utc().format(t, "%m%d").ok());
+    matches!(day.as_deref(), Some("0630" | "1231"))
+}
+/// The least change that two readings of the clock show, as a power of two.
+fn precision() -> i8 {
+    let mut least = 1.0f64;
+    let mut last = Stamp::now();
+    for _ in 0..1000 {
+        let next = Stamp::now();
+        let passed = next.since(last);
+        if passed > 0.0 {
+            least = least.min(passed);
+        }
+        last = next;
+    }
+    (least.log2().round() as i8).max(-30)
+}
+/// The address of this host that a server without one is shown with.
+pub(super) const NOWHERE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{daemon, reply, Folder};
+
+    fn hosts<C>(daemon: &Daemon<C>) -> Vec<String> {
+        daemon.peers.iter().map(|p| format!("{}:{}", name_of(p), p.source.port)).collect()
+    }
+
+    #[test]
+    fn a_pool_line_takes_no_place_of_its_own() {
+        for most in [1, 3] {
+            let mut daemon = daemon(&format!("pool time.example\ntos maxclock {most}"));
+            let found = (1..=5).map(|i| SocketAddr::from(([192, 0, 2, i], 123))).collect();
+            daemon.resolved(1, Ok(found));
+            assert_eq!(daemon.peers.len(), 1 + most);
+        }
+    }
+
+    #[test]
+    fn one_name_for_two_kinds_of_address_or_two_ports() {
+        let mut daemon = daemon(
+            "server -4 time.example\nserver -6 time.example\nserver time.example port 1123",
+        );
+        for text in ["server -4 time.example", "server time.example", "server -6 time.example"] {
+            let command = config::line(text.as_bytes()).unwrap().remove(0);
+            assert!(daemon.apply(command).unwrap_err().contains("duplicate"), "{text}");
+        }
+    }
+
+    #[test]
+    fn unpeer_removes_the_last_server_of_a_name() {
+        let mut daemon =
+            daemon("server -4 time.example\nserver -6 time.example\npool pool.example");
+        daemon.resolved(3, Ok(vec![([192, 0, 2, 1], 123).into()]));
+        let mut unpeer = |text: &str| {
+            let done = daemon.apply(config::line(text.as_bytes()).unwrap().remove(0));
+            (done.is_ok(), daemon.peers.iter().map(|p| p.id).collect::<Vec<_>>())
+        };
+        // As Debian's ntpd does it, whatever kind of address the line names.
+        assert_eq!(unpeer("unpeer -4 time.example"), (true, vec![1, 3, 4]));
+        assert_eq!(unpeer("unpeer time.example"), (true, vec![3, 4]));
+        assert_eq!(unpeer("unpeer pool.example"), (true, vec![4]));
+        assert_eq!(unpeer("unpeer pool.example"), (false, vec![4]));
+        assert_eq!(unpeer("unpeer 192.0.2.1"), (true, vec![]));
+    }
+
+    #[test]
+    fn a_name_takes_an_address_that_the_lease_does_not_have() {
+        let folder = Folder::new("both", &[("pnp", "ntpserver 192.0.2.1\n")]);
+        let mut daemon = daemon("");
+        daemon.follow_lease(&folder.0.join("pnp"));
+        daemon.apply(config::line(b"server time.example").unwrap().remove(0)).unwrap();
+        let id = daemon.peers.last().unwrap().id;
+        let both = vec![([192, 0, 2, 1], 123).into(), ([192, 0, 2, 2], 123).into()];
+        daemon.resolved(id, Ok(both));
+        assert_eq!(hosts(&daemon), ["192.0.2.1:123", "192.0.2.2:123"]);
+    }
+
+    #[test]
+    fn statistics_take_only_answers_that_were_asked_for() {
+        let folder = Folder::new("raw", &[]);
+        let mut daemon = daemon(&format!(
+            "server 192.0.2.1\nstatsdir {}/\nstatistics rawstats\nfilegen rawstats type none",
+            folder.0.display()
+        ));
+        let request = daemon.peers[0].poll(0.0, 6, Stamp(7), 0.0).unwrap();
+        let good = reply(&request, 0.0);
+        let from = ([192, 0, 2, 1], 123).into();
+        for (packet, lines) in [(Packet { origin: Stamp(8), ..good }, 0), (good, 1), (good, 1)] {
+            let (at, when) = (Stamp::now(), Instant::now());
+            daemon.arrived(&Arrival { port: 0, from, bytes: packet.bytes(), at, when }).unwrap();
+            let text = std::fs::read_to_string(folder.0.join("rawstats")).unwrap_or_default();
+            assert_eq!(text.lines().count(), lines, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_guarded_file_is_not_reached_by_a_link() {
+        let folder = Folder::new("link", &[("theirs", "theirs"), ("own", "")]);
+        let mut daemon = daemon(&format!(
+            "statsdir {}/\nstatistics protostats\nfilegen protostats type none",
+            folder.0.display()
+        ));
+        let link = folder.0.join("protostats");
+        std::os::unix::fs::symlink(folder.0.join("theirs"), &link).unwrap();
+        (daemon.log.guarded, daemon.stats.guarded) = (true, true);
+        assert!(daemon.stats.write(Statistic::Protocol, "x").is_err());
+        assert!(daemon.log.open(&link).is_err());
+        assert!(daemon.log.open(&folder.0.join("own")).is_ok());
+        assert_eq!(std::fs::read(folder.0.join("theirs")).unwrap(), b"theirs");
+        // Without -u, a link is the choice of whoever runs the daemon.
+        (daemon.log.guarded, daemon.stats.guarded) = (false, false);
+        daemon.stats.write(Statistic::Protocol, "x").unwrap();
+        assert!(std::fs::read(&link).unwrap().ends_with(b" x\n"));
+    }
+
+    #[test]
+    fn only_the_servers_of_the_lease_go_with_it() {
+        let folder = Folder::new("lease", &[("pnp", "ntpserver 192.0.2.1\nntpserver 192.0.2.2\n")]);
+        let pnp = folder.0.join("pnp");
+        let mut daemon = daemon("");
+        daemon.follow_lease(&pnp);
+        assert_eq!(hosts(&daemon), ["192.0.2.1:123", "192.0.2.2:123"]);
+        // One of the lease, one that is not in it, and a name of another one.
+        for text in ["server 192.0.2.1", "server 192.0.2.3", "server time.example"] {
+            daemon.apply(config::line(text.as_bytes()).unwrap().remove(0)).unwrap();
+        }
+        let id = daemon.peers.last().unwrap().id;
+        daemon.resolved(id, Ok(vec![([192, 0, 2, 2], 123).into()]));
+        daemon.follow_lease(&pnp);
+        std::fs::write(&pnp, "ntpserver 192.0.2.4\n").unwrap();
+        daemon.follow_lease(&pnp);
+        assert_eq!(
+            hosts(&daemon),
+            ["192.0.2.1:123", "192.0.2.3:123", "192.0.2.2:123", "192.0.2.4:123"]
+        );
+    }
+
+    #[test]
+    fn orphan_mode_waits_after_the_last_server_was_removed() {
+        let mut daemon = daemon("server 192.0.2.1\ntos orphan 5 orphanwait 100");
+        daemon.alone = -1000.0;
+        daemon.system.peer = Some(1);
+        daemon.demobilize(0);
+        let now = daemon.now();
+        daemon.orphan(now + 99.0);
+        assert_eq!(daemon.system.stratum, 16);
+        daemon.orphan(now + 101.0);
+        assert_eq!(daemon.system.stratum, 5);
+    }
+
+    #[test]
+    fn notrust_is_for_the_answers_of_servers_too() {
+        for (flags, reach) in [("", 1), (" notrust", 0)] {
+            let mut daemon =
+                daemon(&format!("server 192.0.2.1\nrestrict 192.0.2.0/24{flags}\ntrustedkey 1"));
+            daemon.keys.load(b"1 MD5 apple\n2 MD5 pear\n", &mut |_| {});
+            for (key, reach) in [(None, reach), (Some(2), reach), (Some(1), 1)] {
+                let request = daemon.peers[0].poll(0.0, 6, Stamp(7), 0.0).unwrap();
+                let mut bytes = reply(&request, 0.0).bytes();
+                if let Some(key) = key {
+                    daemon.keys.sign(key, &mut bytes);
+                }
+                let from = ([192, 0, 2, 1], 123).into();
+                let (at, when) = (Stamp::now(), Instant::now());
+                daemon.arrived(&Arrival { port: 0, from, bytes, at, when }).unwrap();
+                assert_eq!(daemon.peers[0].reach & 1, reach, "{flags} {key:?}");
+            }
+        }
+    }
+}

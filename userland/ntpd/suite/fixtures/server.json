@@ -2,8 +2,10 @@
   "entries": [
     {
       "kind": "file",
-      "path": {"hex":"6e74702eff"},
-      "hex":"736572766572203132372e302e302e3120706f72742032393336390a"
+      "path": {
+        "hex": "6e74702eff"
+      },
+      "text": "logfile log\nserver 127.0.0.1 port 29369\n"
     }
   ]
 }

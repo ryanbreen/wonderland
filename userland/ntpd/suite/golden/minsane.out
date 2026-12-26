@@ -1,0 +1,4 @@
+{time}-{time}-{time}T{time}:{time}:{time} ntpd[{time}]: INIT: ntpd (Wonderland) {version:ntpd}: Starting
+{time}-{time}-{time}T{time}:{time}:{time} ntpd[{time}]: INIT: Command line: ntpd -q -c sane.conf
+{time}-{time}-{time}T{time}:{time}:{time} ntpd[{time}]: CONFIG: reading ‘sane.conf’
+{time}-{time}-{time}T{time}:{time}:{time} ntpd[{time}]: LOG: switching logging to file ‘log’

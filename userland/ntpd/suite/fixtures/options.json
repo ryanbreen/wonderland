@@ -1,0 +1,14 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "o.conf",
+      "text": "server 127.0.0.1 port 29369\n"
+    },
+    {
+      "kind": "file",
+      "path": "keys",
+      "text": "3 SHA1 attic\n"
+    }
+  ]
+}

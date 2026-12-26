@@ -1,1 +1,1 @@
-{prog}: clock_settime: operation not permitted
+{prog}: the time was not set. It is off by +{time} s
