@@ -166,7 +166,8 @@ fn reply(request: &Packet, ahead: f64) -> Packet {
         precision: -20,
         refid: *b"GPS\0",
         origin: request.transmit,
-        reference: there,
+        // Its clock was never set by another one.
+        reference: Stamp(0),
         receive: there,
         transmit: there,
         ..Packet::default()
@@ -200,6 +201,12 @@ fn only_the_answer_to_the_last_request_counts() {
     }
     assert!((peer.offset - 2.0).abs() < 0.01, "{}", peer.offset);
     assert_eq!((peer.reach, peer.next), (1, 74.0));
+    // What a server said is not used any more once it is unreachable.
+    for _ in 0..8 {
+        assert!(peer.offset > 1.0);
+        peer.poll(peer.next, 6, Stamp(9), 0.0);
+    }
+    assert_eq!((peer.reach, peer.offset, peer.news.pop()), (0, 0.0, Some(Event::Unreachable)));
     // 48 bytes in, 48 bytes out.
     let packet = reply(&Packet::default(), -7.0);
     assert_eq!(Packet::read(&packet.bytes()), Some(packet));

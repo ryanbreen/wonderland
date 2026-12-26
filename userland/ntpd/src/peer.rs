@@ -193,16 +193,20 @@ impl Peer {
     /// Forget what was measured: the clock was set, or the server was silent.
     pub fn restart(&mut self, now: f64, why: &[u8; 4]) {
         self.last = Packet { leap: 3, stratum: 16, refid: *why, ..Packet::default() };
-        self.filter = [DUMMY; STAGES];
-        (self.offset, self.delay, self.jitter) = (0.0, 0.0, 0.0);
-        self.dispersion = MAX_DISPERSION;
-        self.updated = f64::NEG_INFINITY;
+        self.unmeasure();
         self.request = None;
         (self.reach, self.unreach, self.burst, self.selection) = (0, 0, 0, 0);
         self.hpoll = self.least;
         self.started = false;
         self.next = now;
         self.note(Event::Restart);
+    }
+
+    fn unmeasure(&mut self) {
+        self.filter = [DUMMY; STAGES];
+        (self.offset, self.delay, self.jitter) = (0.0, 0.0, 0.0);
+        self.dispersion = MAX_DISPERSION;
+        self.updated = f64::NEG_INFINITY;
     }
 
     /// The state of RFC 9327: configured, keys in use, authentic, reachable,
@@ -247,6 +251,7 @@ impl Peer {
                 self.reached = now;
                 self.note(Event::Unreachable);
                 self.authentic = false;
+                self.unmeasure();
             }
             if self.reach == 0 {
                 self.unreach += 1;
@@ -331,11 +336,14 @@ impl Peer {
         }
         let distance = packet.root_delay / 2.0 + packet.root_dispersion;
         let held = packet.transmit.since(packet.receive);
+        // A server that goes by its own clock alone names no time at which
+        // that was set.
+        let set = packet.reference;
         if packet.receive.is_zero()
             || packet.transmit.is_zero()
             || held < 0.0
             || distance >= MAX_DISPERSION
-            || packet.transmit.since(packet.reference) < 0.0
+            || !set.is_zero() && packet.transmit.since(set) < 0.0
         {
             self.flash |= flash::HEADER;
         }

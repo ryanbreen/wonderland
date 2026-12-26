@@ -152,8 +152,6 @@ pub(super) struct Daemon<C> {
     pub interfaces_set: bool,
     /// Set the clock once and end.
     pub quit: bool,
-    /// Seconds between two looks at the addresses of this host, or 0.
-    pub scan_every: f64,
     /// No server is named, so those of the DHCP lease are used.
     pub dhcp: bool,
     /// The clock cannot be set. The number is the offset that stays.
@@ -193,6 +191,8 @@ pub(super) struct Daemon<C> {
 }
 
 const HOUR: f64 = 3600.0;
+/// Between two looks at the addresses of this host.
+const SCAN: f64 = 5.0;
 /// Linux's interval for copying a good clock to the battery clock.
 const BATTERY: f64 = 660.0;
 /// The seconds between two looks at the DHCP lease.
@@ -226,7 +226,6 @@ impl<C: Clock> Daemon<C> {
             discipline: true,
             interfaces_set: false,
             quit: false,
-            scan_every: 300.0,
             dhcp: false,
             refused: None,
             precision: precision(),
@@ -543,7 +542,7 @@ impl<C: Clock> Daemon<C> {
         let now = self.now();
         self.net.open(now, &mut self.log)?;
         self.access.own(self.net.own());
-        self.scan = if self.scan_every > 0.0 { now + self.scan_every } else { f64::INFINITY };
+        self.scan = now + SCAN;
         if self.dhcp {
             self.lease = now + LEASE;
             self.follow_lease(Path::new(config::PNP));
@@ -615,7 +614,9 @@ impl<C: Clock> Daemon<C> {
             for id in self.peers.iter().map(|p| p.id).collect::<Vec<_>>() {
                 let due = |p: &Peer| p.id == id && p.next <= self.now();
                 if let Some(index) = self.peers.iter().position(due) {
-                    self.ask(index);
+                    if self.ask(index)? {
+                        return Ok(());
+                    }
                 }
             }
             if self.quit && self.peers.iter().all(|p| p.exhausted(self.now())) {
@@ -639,10 +640,11 @@ impl<C: Clock> Daemon<C> {
         }
     }
 
-    /// Send one request, or look a name up.
-    fn ask(&mut self, index: usize) {
+    /// Send one request, or look a name up. True ends the daemon.
+    fn ask(&mut self, index: usize) -> io::Result<bool> {
         let Some(address) = self.peers[index].address else {
-            return self.look_up(index);
+            self.look_up(index);
+            return Ok(false);
         };
         let route = self.net.route(address);
         self.peers[index].local = route.map(|(_, local)| local);
@@ -663,9 +665,16 @@ impl<C: Clock> Daemon<C> {
         self.report(index);
         // The servers of a pool give way when they are of no use.
         let peer = &self.peers[index];
+        let lost = peer.reach == 0 && self.system.peer == Some(peer.id);
         if !peer.configured && !self.quit && (peer.denied || peer.unreach > 8) {
             self.demobilize(index);
         }
+        // Nothing comes from a silent server that would make another take
+        // its place.
+        if lost {
+            return self.consider();
+        }
+        Ok(false)
     }
 
     fn look_up(&mut self, index: usize) {
@@ -1157,8 +1166,8 @@ impl<C: Clock> Daemon<C> {
             self.lease = now + LEASE;
             self.follow_lease(Path::new(config::PNP));
         }
-        if now >= self.scan && (self.scan_every > 0.0 || self.scan == 0.0) {
-            self.scan = now + if self.scan_every > 0.0 { self.scan_every } else { f64::INFINITY };
+        if now >= self.scan {
+            self.scan = now + SCAN;
             if self.net.scan(now, &mut self.log) {
                 self.access.own(self.net.own());
             }

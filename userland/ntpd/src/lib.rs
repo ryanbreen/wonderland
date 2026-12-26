@@ -62,7 +62,7 @@ Keep the system clock right with NTP servers, and give the time to others.
   -s, --statsdir=DIR         write statistics files to DIR
   -t, --trustedkey=KEY       trust this key; can be repeated
   -u, --user=USER[:GROUP]    run as this user, who can still set the clock
-  -U, --updateinterval=SEC   look for new addresses this often, or never for 0
+  -U, --updateinterval=SEC   no effect: new addresses are found in 5 seconds
   -w, --wait-sync=SEC        exit once the clock is right, or fail after SEC
   -x, --slew                 step only if the clock is over 600 seconds off
   -z, --var=NAME=VALUE       add a variable for ntpq
@@ -145,7 +145,6 @@ struct Choices {
     hurry: Option<Option<i32>>,
     quit: bool,
     user: Option<OsString>,
-    scan: Option<f64>,
     wait: Option<u64>,
     /// Options that say the same as a line of the file. The file comes after
     /// them, so its lines win.
@@ -215,9 +214,10 @@ impl Choices {
                     found.lines.push(Line::Trust(key, key));
                 }
                 "user" => found.user = Some(value.into()),
+                // New addresses are found sooner than any interval that this
+                // can ask for, as they are where the kernel tells of them.
                 "updateinterval" => {
-                    let seconds = f64::from(number(u32::MAX)?);
-                    found.scan = Some(if seconds == 0.0 { 0.0 } else { seconds.max(60.0) });
+                    number(u32::MAX)?;
                 }
                 "wait-sync" => found.wait = Some(number(i32::MAX as u32)?.into()),
                 "slew" => found.slew = true,
@@ -311,9 +311,6 @@ fn prepare(
     daemon.net.plain = choices.plain;
     daemon.interfaces_set = choices.plain || !choices.interfaces.is_empty();
     daemon.net.rules = choices.interfaces;
-    if let Some(seconds) = choices.scan {
-        daemon.scan_every = seconds;
-    }
     if let Some(priority) = choices.hurry {
         if let Err(e) = account::hurry(priority) {
             daemon.log.error(&format!("cannot run at that priority: {}", bu_diag::file_error(&e)));
