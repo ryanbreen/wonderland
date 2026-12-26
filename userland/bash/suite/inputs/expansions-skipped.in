@@ -1,0 +1,63 @@
+# Which patterns, texts, and numbers are expanded when there is nothing to change.
+# Each one sets X or Y when it is expanded.
+BASH_ARGV0=shell
+show() { printf '%d' $#; printf ' <%s>' "$@"; }
+try() {
+  (eval "$1"; printf ' X=%s Y=%s\n' "${X-}" "${Y-}") 2>&1
+}
+row() {
+  local value name op
+  for op in '#${X:=b}' '%%${X:=b}' '/${X:=b}/${Y:=q}' '^^${X:=b}' ':X=0:Y=1' ':X=9:Y=1'; do
+    printf '%s; %s: ' "$1" "\${$2$op}"
+    try "$1; ${3/E/"\${$2$op}"}"
+  done
+}
+for place in 'show E' 'show "E"' 'r=E; show "$r"' 'r="E"; show "$r"' 'read -r r <<<E; show "$r"' $'read -r r <<!\nE\n!\nshow "$r"'; do
+  echo "== $place"
+  row 'unset v' v "$place"
+  row 'v=' v "$place"
+  row 'a=()' 'a[@]' "$place"
+  row 'a=("")' 'a[@]' "$place"
+  row 'a=("" ab)' 'a[@]' "$place"
+  row 'set --' '@' "$place"
+  row 'set -- ""' '@' "$place"
+  row 'set -- ""' '*' "$place"
+done
+echo '== other places'
+a=("")
+E='${a[@]#${X:=b}}'
+for line in "[[ $E ]]" "[[ x == \"$E\" ]]" "case $E in x) ;; esac" "for i in $E; do :; done" "q=($E)" "q=([1]=$E)" "q[1]=$E" \
+  "declare r=$E" "declare -A q=([k]=$E)" ": \${u:-$E}" "r=\${u:-$E}" ": \${u:=$E}" ": \$(($E+0))" "q[$E+0]=1"; do
+  printf '%s: ' "$line"
+  try "$line"
+done
+echo '== required'
+try 'paths=(""); unset prefix; result=${paths[@]#${prefix:?missing prefix}}; echo continued'
+try 'paths=(""); unset prefix; echo ${paths[@]#${prefix:?missing prefix}} continued'
+echo '== the arrays themselves'
+for value in 'a=()' 'declare -A a=()' 'declare -a a' 'declare -A a' 'declare -i a' 'unset a' 'a=' 'a=xy' 'a=(x "")'; do
+  for op in A a K k Q U P; do
+    printf '%s @%s: ' "$value" "$op"
+    try "unset a; $value; show \${a[@]@$op} / \"\${a[@]@$op}\" / \"\${a[*]@$op}\" / \"\${a@$op}\""
+  done
+done
+try 'set -- x; show "${1@A}" "${?@A}" "${1@Q}"'
+try 'a=(x); declare -n n=a[@]; show "${n@A}" "${n@a}" "${n@Q}"'
+echo '== text with [@]'
+for op in :1 :3 :4 :-1 ': -3:1' :0:-1 :2:-2; do
+  try "v=abc; show \"\${v[@]$op}\" \${v[*]$op}"
+done
+echo '== names in messages'
+try 'v=abc n=-9; show ${v:0:n}'
+try 'v=abc n=-9; show ${v:0:$n-1}'
+try 'a=(1); show ${a[@]:0:-1}'
+try 'v=abc r=v; show ${!r:1/0}'
+try 'v=abc r=v; show ${!r@Z}'
+try 'set --; r=@; show ${!r:X=0}'
+echo '== patterns of quotes'
+v=abc u=
+unset pat n
+for p in '$u' '""' '"$u"' '$u""' '${pat:-""}' "\${pat:-''}" '${pat:-"$u"}' '${pat:-$u}' '${pat:-${n:-""}}' '${v:+""}' '${n:=""}' '$(echo "")' '"$@"' '"$*"'; do
+  printf '%s: ' "$p"
+  eval "echo \${v^^$p} \"\${v^$p}\" \${v^^\${pat:-$p}}"
+done

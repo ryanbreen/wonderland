@@ -675,7 +675,6 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let source = std::mem::replace(&mut shell.source, file.clone());
     let line = shell.line;
-    let fixed = shell.fixed_line.take();
     let before = std::mem::take(&mut shell.lines_before);
     if shell.bash {
         shell.calls.push(Call {
@@ -689,7 +688,13 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     } else {
         &args[1..2]
     };
-    let counted = shell.count_arguments(given);
+    let counted = if shell.bash && args.len() == 2 {
+        // For BASH_ARGV, a file without arguments has its own name as one.
+        shell.arguments.push(given.to_vec());
+        true
+    } else {
+        shell.count_arguments(given)
+    };
     shell.returns += 1;
     shell.scripts.push(script);
     let mut input = Input::script();
@@ -703,7 +708,6 @@ fn dot(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     if shell.bash {
         shell.calls.pop();
     }
-    shell.fixed_line = fixed;
     shell.lines_before = before;
     shell.line = line;
     shell.source = source;
@@ -1219,9 +1223,10 @@ fn describe(
         } else {
             shell.value(b"PATH").unwrap_or_default()
         };
-        let mut found = shell.search_path(name, &path);
+        let path_variable = path;
+        let mut found = shell.search_path(name, &path_variable);
         // Here a file that cannot run counts when no other is there.
-        let counts = shell.bash && !shell.option(Opt::Posix) && !path.is_empty();
+        let counts = shell.bash && !shell.option(Opt::Posix) && !path_variable.is_empty();
         let denied = matches!(found, Found::Denied(_)) && counts;
         if let (Found::Denied(path), true) = (&found, denied) {
             found = Found::Path(path.clone());
@@ -1235,7 +1240,9 @@ fn describe(
                 // gives in POSIX mode only, and for -V without a slash always.
                 let given = name.contains(&b'/');
                 let whole = verbose && command == b"command" && !given;
-                let explicit = command == b"type" && given || shell.lenient() && !whole;
+                let empty = shell.bash && path_variable.is_empty();
+                let explicit =
+                    command == b"type" && given || shell.lenient() && !whole && (given || !empty);
                 if !explicit && !path.starts_with(b"/") {
                     let pwd = match directory::logical(shell) {
                         Ok(pwd) => pwd,

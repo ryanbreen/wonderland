@@ -789,6 +789,15 @@ impl Shell {
         let path = self.value(b"PATH").unwrap_or_default();
         if !name.is_empty() {
             let mut found = self.commands_in(name, &path);
+            if path.is_empty() {
+                // The one here, with its folder. `-a` looks only into `PATH`.
+                found.retain(|_| !all);
+                let here = crate::directory::logical(self);
+                if let (Some(path), Ok(here)) = (found.first_mut(), here) {
+                    let slash: &[u8] = if here.ends_with(b"/") { b"" } else { b"/" };
+                    *path = [&here[..], slash, name].concat();
+                }
+            }
             // Without `-a`, a file that cannot run counts when none can.
             if found.is_empty() && !path.is_empty() && !all && !self.option(Opt::Posix) {
                 if let exec::Found::Denied(path) = self.search_path(name, &path) {
@@ -876,7 +885,7 @@ pub fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             return Ok(1);
         }
         if shell.hashed.is_empty() {
-            if shell.option(Opt::Posix) {
+            if shell.option(Opt::Posix) || has(b'l') && !shell.acts_as(50) {
                 return Ok(0);
             }
             return write_out(shell, b"hash", b"hash: hash table empty\n");
@@ -922,10 +931,11 @@ pub fn hash(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             && !shell.functions.contains_key(name)
         {
             shell.hashed.remove(name);
-            if !matches!(shell.look_up(name), crate::exec::Found::Path(_)) {
+            if let crate::exec::Found::Path(path) = shell.look_up(name) {
+                // Without a `PATH` only this remembers one.
+                shell.hashed.entry(name.clone()).or_insert((path, 0)).1 = 0;
+            } else {
                 status = missing(shell);
-            } else if let Some((_, uses)) = shell.hashed.get_mut(name) {
-                *uses = 0;
             }
         }
     }

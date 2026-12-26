@@ -26,6 +26,8 @@ pub enum Part {
     },
     Arith(Vec<Part>),
     Double(Vec<Part>),
+    /// The same where the mode or the compatibility level can change it.
+    Varying(Rc<Varying>),
     /// `{a,b}` or `{1..5}`, which makes several words of its word.
     Brace(Brace),
     /// `<(...)` or `>(...)`, whose value is the name of a file.
@@ -36,6 +38,24 @@ pub enum Part {
     },
     /// The source of a word. Only a parser that prints commands makes it.
     Raw(Bytes),
+}
+
+/// Text in double quotes, or a here-document, whose single quotes or
+/// replacements have another meaning at some levels. The function that has it
+/// can run at another one than it was read at.
+#[derive(Debug)]
+pub struct Varying {
+    /// The text with its quotes, and its line.
+    pub source: Bytes,
+    pub line: usize,
+    pub here: bool,
+    /// Whether single quotes hid a brace where it was read.
+    pub hiding: bool,
+    /// Whether it has such quotes.
+    pub hides: bool,
+    /// Whether it has a `${x/pattern/text}` whose quotes can stay.
+    pub replaces: bool,
+    pub parts: Vec<Part>,
 }
 
 #[derive(Clone, Debug)]
@@ -118,8 +138,10 @@ pub enum Op {
     Keys,
     /// `${!prefix@}`, the names that begin with the name.
     Names(u8),
-    /// The text between the braces, reported when it is expanded.
+    /// The text of one with no meaning, reported when it is expanded.
     Bad(Bytes),
+    /// The message of an expansion whose end is hidden or not there.
+    Failed(Bytes),
 }
 
 /// Where `${x/pattern/text}` replaces.
@@ -389,6 +411,7 @@ impl Redirect {
             parts.iter().all(|part| match part {
                 Part::Lit(_) | Part::Quoted(_) | Part::Tilde(_) => true,
                 Part::Double(parts) => plain(parts),
+                Part::Varying(_) => false,
                 Part::Param(_) | Part::Command(_) | Part::Arith(_) => false,
                 Part::Brace(_) | Part::Process { .. } | Part::Raw(_) | Part::Unparsed { .. } => {
                     false

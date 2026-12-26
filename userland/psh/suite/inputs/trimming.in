@@ -8,3 +8,6 @@ y=a/b/c
 show "${y%/"c"}" ${y#"a/"} ${y%%"/"*} ${y#nope} "${y#?}" "${y%[a-c]}" "${y##*[!/]}".
 z='x y  '; show "${z%% *}" "${z%${z##*[! ]}}" "${z#x }"
 show "${nope#a}" "${nope%%*}"
+unset u; v=abc e=
+echo ${u#$(echo not here >&2)} "${u%%$(echo not here >&2)}" ${v#$(echo a >&2; echo a)}
+echo "${v:-${v}}}" "${u-"${u-"\a\$"}"}" "${u:-$(echo '}')}" ${u:-"`echo '}'`"}

@@ -1,0 +1,412 @@
+== show E
+unset v; ${v#${X:=b}}: 0 <> X= Y=
+unset v; ${v%%${X:=b}}: 0 <> X= Y=
+unset v; ${v/${X:=b}/${Y:=q}}: 0 <> X= Y=
+unset v; ${v^^${X:=b}}: 0 <> X= Y=
+unset v; ${v:X=0:Y=1}: 0 <> X= Y=
+unset v; ${v:X=9:Y=1}: 0 <> X= Y=
+v=; ${v#${X:=b}}: 0 <> X= Y=
+v=; ${v%%${X:=b}}: 0 <> X= Y=
+v=; ${v/${X:=b}/${Y:=q}}: 0 <> X=b Y=q
+v=; ${v^^${X:=b}}: 0 <> X=b Y=
+v=; ${v:X=0:Y=1}: 0 <> X=0 Y=1
+v=; ${v:X=9:Y=1}: 0 <> X=9 Y=
+a=(); ${a[@]#${X:=b}}: 0 <> X= Y=
+a=(); ${a[@]%%${X:=b}}: 0 <> X= Y=
+a=(); ${a[@]/${X:=b}/${Y:=q}}: 0 <> X= Y=
+a=(); ${a[@]^^${X:=b}}: 0 <> X= Y=
+a=(); ${a[@]:X=0:Y=1}: 0 <> X= Y=
+a=(); ${a[@]:X=9:Y=1}: 0 <> X= Y=
+a=(""); ${a[@]#${X:=b}}: 0 <> X= Y=
+a=(""); ${a[@]%%${X:=b}}: 0 <> X= Y=
+a=(""); ${a[@]/${X:=b}/${Y:=q}}: 0 <> X=b Y=q
+a=(""); ${a[@]^^${X:=b}}: 0 <> X=b Y=
+a=(""); ${a[@]:X=0:Y=1}: 0 <> X=0 Y=1
+a=(""); ${a[@]:X=9:Y=1}: 0 <> X=9 Y=
+a=("" ab); ${a[@]#${X:=b}}: 1 <ab> X=b Y=
+a=("" ab); ${a[@]%%${X:=b}}: 1 <a> X=b Y=
+a=("" ab); ${a[@]/${X:=b}/${Y:=q}}: 1 <aq> X=b Y=q
+a=("" ab); ${a[@]^^${X:=b}}: 1 <aB> X=b Y=
+a=("" ab); ${a[@]:X=0:Y=1}: 0 <> X=0 Y=1
+a=("" ab); ${a[@]:X=9:Y=1}: 0 <> X=9 Y=
+set --; ${@#${X:=b}}: 0 <> X= Y=
+set --; ${@%%${X:=b}}: 0 <> X= Y=
+set --; ${@/${X:=b}/${Y:=q}}: 0 <> X= Y=
+set --; ${@^^${X:=b}}: 0 <> X= Y=
+set --; ${@:X=0:Y=1}: 1 <shell> X=0 Y=1
+set --; ${@:X=9:Y=1}: 0 <> X=9 Y=
+set -- ""; ${@#${X:=b}}: 0 <> X= Y=
+set -- ""; ${@%%${X:=b}}: 0 <> X= Y=
+set -- ""; ${@/${X:=b}/${Y:=q}}: 0 <> X=b Y=q
+set -- ""; ${@^^${X:=b}}: 0 <> X=b Y=
+set -- ""; ${@:X=0:Y=1}: 1 <shell> X=0 Y=1
+set -- ""; ${@:X=9:Y=1}: 0 <> X=9 Y=
+set -- ""; ${*#${X:=b}}: 0 <> X= Y=
+set -- ""; ${*%%${X:=b}}: 0 <> X= Y=
+set -- ""; ${*/${X:=b}/${Y:=q}}: 0 <> X=b Y=q
+set -- ""; ${*^^${X:=b}}: 0 <> X=b Y=
+set -- ""; ${*:X=0:Y=1}: 1 <shell> X=0 Y=1
+set -- ""; ${*:X=9:Y=1}: 0 <> X=9 Y=
+== show "E"
+unset v; ${v#${X:=b}}: 1 <> X= Y=
+unset v; ${v%%${X:=b}}: 1 <> X= Y=
+unset v; ${v/${X:=b}/${Y:=q}}: 1 <> X= Y=
+unset v; ${v^^${X:=b}}: 1 <> X= Y=
+unset v; ${v:X=0:Y=1}: 1 <> X= Y=
+unset v; ${v:X=9:Y=1}: 1 <> X= Y=
+v=; ${v#${X:=b}}: 1 <> X= Y=
+v=; ${v%%${X:=b}}: 1 <> X= Y=
+v=; ${v/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+v=; ${v^^${X:=b}}: 1 <> X=b Y=
+v=; ${v:X=0:Y=1}: 1 <> X=0 Y=1
+v=; ${v:X=9:Y=1}: 1 <> X=9 Y=
+a=(); ${a[@]#${X:=b}}: 0 <> X= Y=
+a=(); ${a[@]%%${X:=b}}: 0 <> X= Y=
+a=(); ${a[@]/${X:=b}/${Y:=q}}: 0 <> X= Y=
+a=(); ${a[@]^^${X:=b}}: 0 <> X= Y=
+a=(); ${a[@]:X=0:Y=1}: 0 <> X= Y=
+a=(); ${a[@]:X=9:Y=1}: 0 <> X= Y=
+a=(""); ${a[@]#${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]%%${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+a=(""); ${a[@]^^${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]:X=0:Y=1}: 1 <> X=0 Y=1
+a=(""); ${a[@]:X=9:Y=1}: 0 <> X=9 Y=
+a=("" ab); ${a[@]#${X:=b}}: 2 <> <ab> X=b Y=
+a=("" ab); ${a[@]%%${X:=b}}: 2 <> <a> X=b Y=
+a=("" ab); ${a[@]/${X:=b}/${Y:=q}}: 2 <> <aq> X=b Y=q
+a=("" ab); ${a[@]^^${X:=b}}: 2 <> <aB> X=b Y=
+a=("" ab); ${a[@]:X=0:Y=1}: 1 <> X=0 Y=1
+a=("" ab); ${a[@]:X=9:Y=1}: 0 <> X=9 Y=
+set --; ${@#${X:=b}}: 0 <> X= Y=
+set --; ${@%%${X:=b}}: 0 <> X= Y=
+set --; ${@/${X:=b}/${Y:=q}}: 0 <> X= Y=
+set --; ${@^^${X:=b}}: 0 <> X= Y=
+set --; ${@:X=0:Y=1}: 1 <shell> X=0 Y=1
+set --; ${@:X=9:Y=1}: 0 <> X=9 Y=
+set -- ""; ${@#${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@%%${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+set -- ""; ${@^^${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@:X=0:Y=1}: 1 <shell> X=0 Y=1
+set -- ""; ${@:X=9:Y=1}: 0 <> X=9 Y=
+set -- ""; ${*#${X:=b}}: 1 <> X=b Y=
+set -- ""; ${*%%${X:=b}}: 1 <> X=b Y=
+set -- ""; ${*/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+set -- ""; ${*^^${X:=b}}: 1 <> X=b Y=
+set -- ""; ${*:X=0:Y=1}: 1 <shell> X=0 Y=1
+set -- ""; ${*:X=9:Y=1}: 1 <> X=9 Y=
+== r=E; show "$r"
+unset v; ${v#${X:=b}}: 1 <> X= Y=
+unset v; ${v%%${X:=b}}: 1 <> X= Y=
+unset v; ${v/${X:=b}/${Y:=q}}: 1 <> X= Y=
+unset v; ${v^^${X:=b}}: 1 <> X= Y=
+unset v; ${v:X=0:Y=1}: 1 <> X= Y=
+unset v; ${v:X=9:Y=1}: 1 <> X= Y=
+v=; ${v#${X:=b}}: 1 <> X= Y=
+v=; ${v%%${X:=b}}: 1 <> X= Y=
+v=; ${v/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+v=; ${v^^${X:=b}}: 1 <> X=b Y=
+v=; ${v:X=0:Y=1}: 1 <> X=0 Y=1
+v=; ${v:X=9:Y=1}: 1 <> X=9 Y=
+a=(); ${a[@]#${X:=b}}: 1 <> X= Y=
+a=(); ${a[@]%%${X:=b}}: 1 <> X= Y=
+a=(); ${a[@]/${X:=b}/${Y:=q}}: 1 <> X= Y=
+a=(); ${a[@]^^${X:=b}}: 1 <> X= Y=
+a=(); ${a[@]:X=0:Y=1}: 1 <> X= Y=
+a=(); ${a[@]:X=9:Y=1}: 1 <> X= Y=
+a=(""); ${a[@]#${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]%%${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+a=(""); ${a[@]^^${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]:X=0:Y=1}: 1 <> X=0 Y=1
+a=(""); ${a[@]:X=9:Y=1}: 1 <> X=9 Y=
+a=("" ab); ${a[@]#${X:=b}}: 1 < ab> X=b Y=
+a=("" ab); ${a[@]%%${X:=b}}: 1 < a> X=b Y=
+a=("" ab); ${a[@]/${X:=b}/${Y:=q}}: 1 < aq> X=b Y=q
+a=("" ab); ${a[@]^^${X:=b}}: 1 < aB> X=b Y=
+a=("" ab); ${a[@]:X=0:Y=1}: 1 <> X=0 Y=1
+a=("" ab); ${a[@]:X=9:Y=1}: 1 <> X=9 Y=
+set --; ${@#${X:=b}}: 1 <> X= Y=
+set --; ${@%%${X:=b}}: 1 <> X= Y=
+set --; ${@/${X:=b}/${Y:=q}}: 1 <> X= Y=
+set --; ${@^^${X:=b}}: 1 <> X= Y=
+set --; ${@:X=0:Y=1}: 1 <shell> X=0 Y=1
+set --; ${@:X=9:Y=1}: 1 <> X=9 Y=
+set -- ""; ${@#${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@%%${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+set -- ""; ${@^^${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@:X=0:Y=1}: 1 <shell> X=0 Y=1
+set -- ""; ${@:X=9:Y=1}: 1 <> X=9 Y=
+set -- ""; ${*#${X:=b}}: 1 <> X=b Y=
+set -- ""; ${*%%${X:=b}}: 1 <> X=b Y=
+set -- ""; ${*/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+set -- ""; ${*^^${X:=b}}: 1 <> X=b Y=
+set -- ""; ${*:X=0:Y=1}: 1 <shell> X=0 Y=1
+set -- ""; ${*:X=9:Y=1}: 1 <> X=9 Y=
+== r="E"; show "$r"
+unset v; ${v#${X:=b}}: 1 <> X= Y=
+unset v; ${v%%${X:=b}}: 1 <> X= Y=
+unset v; ${v/${X:=b}/${Y:=q}}: 1 <> X= Y=
+unset v; ${v^^${X:=b}}: 1 <> X= Y=
+unset v; ${v:X=0:Y=1}: 1 <> X= Y=
+unset v; ${v:X=9:Y=1}: 1 <> X= Y=
+v=; ${v#${X:=b}}: 1 <> X= Y=
+v=; ${v%%${X:=b}}: 1 <> X= Y=
+v=; ${v/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+v=; ${v^^${X:=b}}: 1 <> X=b Y=
+v=; ${v:X=0:Y=1}: 1 <> X=0 Y=1
+v=; ${v:X=9:Y=1}: 1 <> X=9 Y=
+a=(); ${a[@]#${X:=b}}: 1 <> X= Y=
+a=(); ${a[@]%%${X:=b}}: 1 <> X= Y=
+a=(); ${a[@]/${X:=b}/${Y:=q}}: 1 <> X= Y=
+a=(); ${a[@]^^${X:=b}}: 1 <> X= Y=
+a=(); ${a[@]:X=0:Y=1}: 1 <> X= Y=
+a=(); ${a[@]:X=9:Y=1}: 1 <> X= Y=
+a=(""); ${a[@]#${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]%%${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+a=(""); ${a[@]^^${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]:X=0:Y=1}: 1 <> X=0 Y=1
+a=(""); ${a[@]:X=9:Y=1}: 1 <> X=9 Y=
+a=("" ab); ${a[@]#${X:=b}}: 1 < ab> X=b Y=
+a=("" ab); ${a[@]%%${X:=b}}: 1 < a> X=b Y=
+a=("" ab); ${a[@]/${X:=b}/${Y:=q}}: 1 < aq> X=b Y=q
+a=("" ab); ${a[@]^^${X:=b}}: 1 < aB> X=b Y=
+a=("" ab); ${a[@]:X=0:Y=1}: 1 <> X=0 Y=1
+a=("" ab); ${a[@]:X=9:Y=1}: 1 <> X=9 Y=
+set --; ${@#${X:=b}}: 1 <> X= Y=
+set --; ${@%%${X:=b}}: 1 <> X= Y=
+set --; ${@/${X:=b}/${Y:=q}}: 1 <> X= Y=
+set --; ${@^^${X:=b}}: 1 <> X= Y=
+set --; ${@:X=0:Y=1}: 1 <shell> X=0 Y=1
+set --; ${@:X=9:Y=1}: 1 <> X=9 Y=
+set -- ""; ${@#${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@%%${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+set -- ""; ${@^^${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@:X=0:Y=1}: 1 <shell> X=0 Y=1
+set -- ""; ${@:X=9:Y=1}: 1 <> X=9 Y=
+set -- ""; ${*#${X:=b}}: 1 <> X=b Y=
+set -- ""; ${*%%${X:=b}}: 1 <> X=b Y=
+set -- ""; ${*/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+set -- ""; ${*^^${X:=b}}: 1 <> X=b Y=
+set -- ""; ${*:X=0:Y=1}: 1 <shell> X=0 Y=1
+set -- ""; ${*:X=9:Y=1}: 1 <> X=9 Y=
+== read -r r <<<E; show "$r"
+unset v; ${v#${X:=b}}: 1 <> X= Y=
+unset v; ${v%%${X:=b}}: 1 <> X= Y=
+unset v; ${v/${X:=b}/${Y:=q}}: 1 <> X= Y=
+unset v; ${v^^${X:=b}}: 1 <> X= Y=
+unset v; ${v:X=0:Y=1}: 1 <> X= Y=
+unset v; ${v:X=9:Y=1}: 1 <> X= Y=
+v=; ${v#${X:=b}}: 1 <> X= Y=
+v=; ${v%%${X:=b}}: 1 <> X= Y=
+v=; ${v/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+v=; ${v^^${X:=b}}: 1 <> X=b Y=
+v=; ${v:X=0:Y=1}: 1 <> X=0 Y=1
+v=; ${v:X=9:Y=1}: 1 <> X=9 Y=
+a=(); ${a[@]#${X:=b}}: 1 <> X= Y=
+a=(); ${a[@]%%${X:=b}}: 1 <> X= Y=
+a=(); ${a[@]/${X:=b}/${Y:=q}}: 1 <> X= Y=
+a=(); ${a[@]^^${X:=b}}: 1 <> X= Y=
+a=(); ${a[@]:X=0:Y=1}: 1 <> X= Y=
+a=(); ${a[@]:X=9:Y=1}: 1 <> X= Y=
+a=(""); ${a[@]#${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]%%${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+a=(""); ${a[@]^^${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]:X=0:Y=1}: 1 <> X=0 Y=1
+a=(""); ${a[@]:X=9:Y=1}: 1 <> X=9 Y=
+a=("" ab); ${a[@]#${X:=b}}: 1 <ab> X=b Y=
+a=("" ab); ${a[@]%%${X:=b}}: 1 <a> X=b Y=
+a=("" ab); ${a[@]/${X:=b}/${Y:=q}}: 1 <aq> X=b Y=q
+a=("" ab); ${a[@]^^${X:=b}}: 1 <aB> X=b Y=
+a=("" ab); ${a[@]:X=0:Y=1}: 1 <> X=0 Y=1
+a=("" ab); ${a[@]:X=9:Y=1}: 1 <> X=9 Y=
+set --; ${@#${X:=b}}: 1 <> X= Y=
+set --; ${@%%${X:=b}}: 1 <> X= Y=
+set --; ${@/${X:=b}/${Y:=q}}: 1 <> X= Y=
+set --; ${@^^${X:=b}}: 1 <> X= Y=
+set --; ${@:X=0:Y=1}: 1 <shell> X=0 Y=1
+set --; ${@:X=9:Y=1}: 1 <> X=9 Y=
+set -- ""; ${@#${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@%%${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+set -- ""; ${@^^${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@:X=0:Y=1}: 1 <shell> X=0 Y=1
+set -- ""; ${@:X=9:Y=1}: 1 <> X=9 Y=
+set -- ""; ${*#${X:=b}}: 1 <> X=b Y=
+set -- ""; ${*%%${X:=b}}: 1 <> X=b Y=
+set -- ""; ${*/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+set -- ""; ${*^^${X:=b}}: 1 <> X=b Y=
+set -- ""; ${*:X=0:Y=1}: 1 <shell> X=0 Y=1
+set -- ""; ${*:X=9:Y=1}: 1 <> X=9 Y=
+== read -r r <<!
+E
+!
+show "$r"
+unset v; ${v#${X:=b}}: 1 <> X= Y=
+unset v; ${v%%${X:=b}}: 1 <> X= Y=
+unset v; ${v/${X:=b}/${Y:=q}}: 1 <> X= Y=
+unset v; ${v^^${X:=b}}: 1 <> X= Y=
+unset v; ${v:X=0:Y=1}: 1 <> X= Y=
+unset v; ${v:X=9:Y=1}: 1 <> X= Y=
+v=; ${v#${X:=b}}: 1 <> X= Y=
+v=; ${v%%${X:=b}}: 1 <> X= Y=
+v=; ${v/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+v=; ${v^^${X:=b}}: 1 <> X=b Y=
+v=; ${v:X=0:Y=1}: 1 <> X=0 Y=1
+v=; ${v:X=9:Y=1}: 1 <> X=9 Y=
+a=(); ${a[@]#${X:=b}}: 1 <> X= Y=
+a=(); ${a[@]%%${X:=b}}: 1 <> X= Y=
+a=(); ${a[@]/${X:=b}/${Y:=q}}: 1 <> X= Y=
+a=(); ${a[@]^^${X:=b}}: 1 <> X= Y=
+a=(); ${a[@]:X=0:Y=1}: 1 <> X= Y=
+a=(); ${a[@]:X=9:Y=1}: 1 <> X= Y=
+a=(""); ${a[@]#${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]%%${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+a=(""); ${a[@]^^${X:=b}}: 1 <> X=b Y=
+a=(""); ${a[@]:X=0:Y=1}: 1 <> X=0 Y=1
+a=(""); ${a[@]:X=9:Y=1}: 1 <> X=9 Y=
+a=("" ab); ${a[@]#${X:=b}}: 1 <ab> X=b Y=
+a=("" ab); ${a[@]%%${X:=b}}: 1 <a> X=b Y=
+a=("" ab); ${a[@]/${X:=b}/${Y:=q}}: 1 <aq> X=b Y=q
+a=("" ab); ${a[@]^^${X:=b}}: 1 <aB> X=b Y=
+a=("" ab); ${a[@]:X=0:Y=1}: 1 <> X=0 Y=1
+a=("" ab); ${a[@]:X=9:Y=1}: 1 <> X=9 Y=
+set --; ${@#${X:=b}}: 1 <> X= Y=
+set --; ${@%%${X:=b}}: 1 <> X= Y=
+set --; ${@/${X:=b}/${Y:=q}}: 1 <> X= Y=
+set --; ${@^^${X:=b}}: 1 <> X= Y=
+set --; ${@:X=0:Y=1}: 1 <shell> X=0 Y=1
+set --; ${@:X=9:Y=1}: 1 <> X=9 Y=
+set -- ""; ${@#${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@%%${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+set -- ""; ${@^^${X:=b}}: 1 <> X=b Y=
+set -- ""; ${@:X=0:Y=1}: 1 <shell> X=0 Y=1
+set -- ""; ${@:X=9:Y=1}: 1 <> X=9 Y=
+set -- ""; ${*#${X:=b}}: 1 <> X= Y=
+set -- ""; ${*%%${X:=b}}: 1 <> X= Y=
+set -- ""; ${*/${X:=b}/${Y:=q}}: 1 <> X=b Y=q
+set -- ""; ${*^^${X:=b}}: 1 <> X=b Y=
+set -- ""; ${*:X=0:Y=1}: 1 <shell> X=0 Y=1
+set -- ""; ${*:X=9:Y=1}: 1 <> X=9 Y=
+== other places
+[[ ${a[@]#${X:=b}} ]]:  X= Y=
+[[ x == "${a[@]#${X:=b}}" ]]:  X=b Y=
+case ${a[@]#${X:=b}} in x) ;; esac:  X= Y=
+for i in ${a[@]#${X:=b}}; do :; done:  X= Y=
+q=(${a[@]#${X:=b}}):  X= Y=
+q=([1]=${a[@]#${X:=b}}):  X= Y=
+q[1]=${a[@]#${X:=b}}:  X=b Y=
+declare r=${a[@]#${X:=b}}:  X=b Y=
+declare -A q=([k]=${a[@]#${X:=b}}):  X=b Y=
+: ${u:-${a[@]#${X:=b}}}:  X= Y=
+r=${u:-${a[@]#${X:=b}}}:  X=b Y=
+: ${u:=${a[@]#${X:=b}}}:  X=b Y=
+: $((${a[@]#${X:=b}}+0)):  X=b Y=
+q[${a[@]#${X:=b}}+0]=1:  X=b Y=
+== required
+main: line 6: prefix: missing prefix
+continued
+ X= Y=
+== the arrays themselves
+a=() @A: 11 <declare> <-a> <a=()> </> <declare> <-a> <a=()> </> <declare -a a=()> </> <declare -a a> X= Y=
+a=() @a: 5 </> </> <> </> <a> X= Y=
+a=() @K: 5 </> </> <> </> <> X= Y=
+a=() @k: 5 </> </> <> </> <> X= Y=
+a=() @Q: 5 </> </> <> </> <> X= Y=
+a=() @U: 5 </> </> <> </> <> X= Y=
+a=() @P: 5 </> </> <> </> <> X= Y=
+declare -A a=() @A: 11 <declare> <-A> <a=()> </> <declare> <-A> <a=()> </> <declare -A a=()> </> <declare -A a> X= Y=
+declare -A a=() @a: 5 </> </> <> </> <A> X= Y=
+declare -A a=() @K: 5 </> </> <> </> <> X= Y=
+declare -A a=() @k: 5 </> </> <> </> <> X= Y=
+declare -A a=() @Q: 5 </> </> <> </> <> X= Y=
+declare -A a=() @U: 5 </> </> <> </> <> X= Y=
+declare -A a=() @P: 5 </> </> <> </> <> X= Y=
+declare -a a @A: 11 <declare> <-a> <a> </> <declare> <-a> <a> </> <declare -a a> </> <declare -a a> X= Y=
+declare -a a @a: 7 <a> </> <a> </> <a> </> <a> X= Y=
+declare -a a @K: 5 </> </> <> </> <> X= Y=
+declare -a a @k: 5 </> </> <> </> <> X= Y=
+declare -a a @Q: 5 </> </> <> </> <> X= Y=
+declare -a a @U: 5 </> </> <> </> <> X= Y=
+declare -a a @P: 5 </> </> <> </> <> X= Y=
+declare -A a @A: 11 <declare> <-A> <a> </> <declare> <-A> <a> </> <declare -A a> </> <declare -A a> X= Y=
+declare -A a @a: 7 <A> </> <A> </> <A> </> <A> X= Y=
+declare -A a @K: 5 </> </> <> </> <> X= Y=
+declare -A a @k: 5 </> </> <> </> <> X= Y=
+declare -A a @Q: 5 </> </> <> </> <> X= Y=
+declare -A a @U: 5 </> </> <> </> <> X= Y=
+declare -A a @P: 5 </> </> <> </> <> X= Y=
+declare -i a @A: 9 <declare> <-i> <a> </> <declare -i a> </> <declare -i a> </> <declare -i a> X= Y=
+declare -i a @a: 7 <i> </> <i> </> <i> </> <i> X= Y=
+declare -i a @K: 5 </> </> <> </> <> X= Y=
+declare -i a @k: 5 </> </> <> </> <> X= Y=
+declare -i a @Q: 5 </> </> <> </> <> X= Y=
+declare -i a @U: 5 </> </> <> </> <> X= Y=
+declare -i a @P: 5 </> </> <> </> <> X= Y=
+unset a @A: 5 </> </> <> </> <> X= Y=
+unset a @a: 5 </> </> <> </> <> X= Y=
+unset a @K: 5 </> </> <> </> <> X= Y=
+unset a @k: 5 </> </> <> </> <> X= Y=
+unset a @Q: 5 </> </> <> </> <> X= Y=
+unset a @U: 5 </> </> <> </> <> X= Y=
+unset a @P: 5 </> </> <> </> <> X= Y=
+a= @A: 7 <a=''> </> <a=''> </> <a=''> </> <a=''> X= Y=
+a= @a: 5 </> </> <> </> <> X= Y=
+a= @K: 7 <''> </> <''> </> <''> </> <''> X= Y=
+a= @k: 7 <''> </> <''> </> <''> </> <''> X= Y=
+a= @Q: 7 <''> </> <''> </> <''> </> <''> X= Y=
+a= @U: 6 </> <> </> <> </> <> X= Y=
+a= @P: 5 </> </> <> </> <> X= Y=
+a=xy @A: 7 <a='xy'> </> <a='xy'> </> <a='xy'> </> <a='xy'> X= Y=
+a=xy @a: 5 </> </> <> </> <> X= Y=
+a=xy @K: 7 <'xy'> </> <'xy'> </> <'xy'> </> <'xy'> X= Y=
+a=xy @k: 7 <'xy'> </> <'xy'> </> <'xy'> </> <'xy'> X= Y=
+a=xy @Q: 7 <'xy'> </> <'xy'> </> <'xy'> </> <'xy'> X= Y=
+a=xy @U: 7 <XY> </> <XY> </> <XY> </> <XY> X= Y=
+a=xy @P: 7 <xy> </> <xy> </> <xy> </> <xy> X= Y=
+a=(x "") @A: 12 <declare> <-a> <a=([0]="x"> <[1]="")> </> <declare> <-a> <a=([0]="x" [1]="")> </> <declare -a a=([0]="x" [1]="")> </> <declare -a a='x'> X= Y=
+a=(x "") @a: 9 <a> <a> </> <a> <a> </> <a a> </> <a> X= Y=
+a=(x "") @K: 10 <0> <"x"> <1> <""> </> <0 "x" 1 ""> </> <0 "x" 1 ""> </> <'x'> X= Y=
+a=(x "") @k: 12 <0> <x> <1> </> <0> <x> <1> <> </> <0 x 1 > </> <'x'> X= Y=
+a=(x "") @Q: 9 <'x'> <''> </> <'x'> <''> </> <'x' ''> </> <'x'> X= Y=
+a=(x "") @U: 8 <X> </> <X> <> </> <X > </> <X> X= Y=
+a=(x "") @P: 8 <x> </> <x> <> </> <x > </> <x> X= Y=
+3 <> <> <'x'> X= Y=
+3 <> <> <'x'> X= Y=
+== text with [@]
+2 <bc> <bc> X= Y=
+1 <> X= Y=
+0 <> X= Y=
+2 <abc> <abc> X= Y=
+2 <a> <a> X= Y=
+2 <ab> <ab> X= Y=
+main: line 6: -2: substring expression < 0
+== names in messages
+main: line 6: n: substring expression < 0
+main: line 6: $n-1: substring expression < 0
+main: line 6: -1: substring expression < 0
+main: line 6: !r: 1/0: division by 0 (error token is "0")
+main: line 6: ${!r@Z}: bad substitution
+0 <> X= Y=
+== patterns of quotes
+$u: ABC Abc ABC
+"": abc abc abc
+"$u": abc abc abc
+$u"": abc abc abc
+${pat:-""}: abc abc abc
+${pat:-''}: abc abc abc
+${pat:-"$u"}: abc abc abc
+${pat:-$u}: ABC Abc ABC
+${pat:-${n:-""}}: abc abc abc
+${v:+""}: abc abc abc
+${n:=""}: ABC Abc ABC
+$(echo ""): ABC Abc ABC
+"$@": ABC Abc ABC
+"$*": abc abc abc

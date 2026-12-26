@@ -7,7 +7,7 @@
     {"path": "d/f", "kind": "directory"},
     {"path": "lib", "kind": "directory"},
     {"path": "args.sh", "kind": "file", "text": "echo \"args $# $1\"\n", "mode": "0644"},
-    {"path": "bad.sh", "kind": "file", "text": "echo in\nnope_cmd\nif true\nfi\n", "mode": "0644"},
+    {"path": "bad.sh", "kind": "file", "text": "echo in\ncd nope_dir\nif true\nfi\n", "mode": "0644"},
     {"path": "bin1/plain", "kind": "file", "text": "echo no\n", "mode": "0644"},
     {"path": "bin1/zz", "kind": "file", "text": "echo one\n", "mode": "0755"},
     {"path": "bin2/second", "kind": "file", "text": "echo second; exit 6\n", "mode": "0755"},

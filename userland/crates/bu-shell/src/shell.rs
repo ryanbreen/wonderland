@@ -15,7 +15,7 @@ use crate::{
     quote,
     scope::{Given, Layer},
     script::Script,
-    toggles::{Toggle, Toggles},
+    toggles::{Toggle, Toggles, LEVEL},
     traps::Traps,
     variables::Item,
     Program,
@@ -271,6 +271,8 @@ pub struct Shell {
     pub place: Option<Bytes>,
     /// The settings of `shopt`.
     pub toggles: Toggles,
+    /// The compatibility level, such as 42 for that of bash 4.2.
+    pub level: u8,
     /// The statuses of the last pipeline, for `PIPESTATUS`.
     pub statuses: Vec<i32>,
     /// Whether the last command stopped or was `exit`, which leaves `PIPESTATUS`
@@ -334,8 +336,10 @@ pub struct Shell {
     /// What a message names: the script, or the file that `.` reads.
     pub source: Bytes,
     pub line: usize,
-    /// The line that the action of a trap such as ERR is for.
-    pub fixed_line: Option<usize>,
+    /// The line of the command that failed, while the action for ERR runs. In
+    /// `BASH_LINENO` it is that of each call there, so a function that writes
+    /// messages can name it from any depth.
+    pub failed_line: Option<usize>,
     /// The lines before the function that runs, which bash does not count for
     /// one that a command typed at a prompt calls.
     pub lines_before: usize,
@@ -512,6 +516,7 @@ impl Shell {
             bash: program.bash,
             place: None,
             toggles: Toggles::default(),
+            level: LEVEL,
             statuses: Vec::new(),
             halted: false,
             random: Cell::new(first_random(pid)),
@@ -546,7 +551,7 @@ impl Shell {
             source: name.clone(),
             name,
             line: 0,
-            fixed_line: None,
+            failed_line: None,
             lines_before: 0,
             typed_lines: 0,
             parameters,
@@ -708,6 +713,9 @@ impl Shell {
         let first = if self.frames.is_empty() {
             let all = || self.parameters.iter().rev().cloned().collect();
             Some(self.first_arguments.get_or_init(all))
+        } else if self.acts_as(44) {
+            // A function that asks first finds a script without arguments.
+            Some(self.first_arguments.get_or_init(Vec::new))
         } else {
             self.first_arguments.get()
         };
@@ -1026,6 +1034,24 @@ impl Shell {
         unwind
     }
 
+    /// An error of an expansion that ends the line in POSIX mode as well.
+    pub fn fail_line(&mut self) -> Unwind {
+        match self.abort() {
+            Unwind::Abort if self.bash && !self.watched() => Unwind::Discard,
+            unwind => unwind,
+        }
+    }
+
+    /// The error of an expansion that has no meaning.
+    pub fn fail_substitution(&mut self) -> Unwind {
+        // Up to bash 4.3 it ended no script in POSIX mode either.
+        if self.acts_as(43) {
+            self.fail_line()
+        } else {
+            self.abort()
+        }
+    }
+
     /// Write a message to standard error, naming the script and line.
     pub fn error(&self, message: &[u8]) {
         self.error_text(&self.located(message));
@@ -1231,12 +1257,20 @@ impl Shell {
         self.terminal = Terminal::default();
         self.jobs.inherited = true;
         (self.jobs.ends, self.jobs.only) = (0, None);
-        self.loops = 0;
+        self.forget_loops();
         self.trapped = None;
         self.redirected = 0;
         self.substitutes = false;
         self.subshells += usize::from(!std::mem::take(&mut self.outside));
         self.random.set(first_random(std::process::id()));
+    }
+
+    /// Leave the loops around a subshell out of what `break` can end.
+    pub fn forget_loops(&mut self) {
+        // Up to bash 4.4 it ended the subshell.
+        if !self.acts_as(44) {
+            self.loops = 0;
+        }
     }
 
     /// Close the ends of pipes to process substitutions that came since.
@@ -1407,7 +1441,10 @@ impl Host for Shell {
             literal: self.toggles.is(Toggle::NoExpandTranslation),
             lists: self.strings.is_some(),
             no_comments: self.bash && self.interactive && !self.option(Opt::Comments),
-            time_command: !self.lenient(),
+            time_command: !self.lenient() && !self.acts_as(41),
+            // At 42 these two count only when the text is expanded.
+            hiding: self.lenient() || self.acts_as(41),
+            kept_quotes: false,
             charset: self.charset(),
         }
     }

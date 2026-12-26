@@ -5,16 +5,16 @@ use crate::{
     ast::*,
     braces,
     condition::MATCHES,
-    input::Input,
+    input::{Host, Input},
     operations,
-    parser::{is_name, Parser},
+    parser::{is_name, Dialect, Parser},
     pattern::{self, Charset, Paths, Pattern, Ranges, Rules},
     prompt::unprotected,
     quote,
     shell::{Flow, Opt, Shell, Value, Variable},
     toggles::Toggle,
     variables::Own,
-    variables::{split_reference, Key},
+    variables::{split_reference, Key, BAD_SUBSCRIPT},
 };
 use bu_bytes::ByteSlice;
 use std::borrow::Cow;
@@ -89,21 +89,35 @@ impl Text {
     }
 }
 
+/// What a word is for.
+#[derive(Clone, Copy, PartialEq)]
+enum Role {
+    /// It makes any number of fields.
+    Fields,
+    /// It stays one field, as after `case`, in `[[ ]]`, and in a pattern.
+    Single,
+    /// The value of an assignment, a here-string, or an expression.
+    Value,
+    HereDocument,
+}
+
 /// The fields of one word so far.
 struct Output {
     fields: Vec<Text>,
     text: Text,
-    /// False where a word stays one field, as in an assignment.
-    splits: bool,
+    role: Role,
 }
 
 impl Output {
-    fn new(splits: bool) -> Self {
+    fn new(role: Role) -> Self {
         Self {
             fields: Vec::new(),
             text: Text::default(),
-            splits,
+            role,
         }
+    }
+    fn splits(&self) -> bool {
+        self.role == Role::Fields
     }
     fn next_field(&mut self) {
         self.fields.push(std::mem::take(&mut self.text));
@@ -245,7 +259,7 @@ impl arith::Variables for Shell {
         result.map_err(|_| Vec::new())
     }
     fn deep(&self) -> bool {
-        crate::input::Host::deep(self)
+        Host::deep(self)
     }
 }
 
@@ -311,7 +325,7 @@ impl Shell {
 
     /// Expand the parts of a word without braces.
     fn word_fields(&mut self, parts: &[&Part], fields: &mut Vec<Bytes>, files: bool) -> Flow {
-        let mut out = Output::new(true);
+        let mut out = Output::new(Role::Fields);
         for part in parts {
             self.part(part, 0, &mut out)?;
         }
@@ -338,7 +352,7 @@ impl Shell {
                 }
                 if self.toggles.is(Toggle::FailGlob) {
                     self.error(&[b"no match: ", field.bytes()].concat());
-                    return Err(self.abort());
+                    return Err(self.fail_line());
                 }
                 if self.toggles.is(Toggle::NullGlob) {
                     continue;
@@ -389,9 +403,18 @@ impl Shell {
         found
     }
 
-    /// Expand a word that stays one field.
+    /// Expand a word that stays one field, as the value of an assignment.
     pub fn expand_text(&mut self, word: &Word) -> Flow<Bytes> {
+        Ok(self.expand_at(Role::Value, &word.0, 0)?.bytes)
+    }
+
+    /// The same for a word that is no value, as after `case`.
+    pub fn expand_single(&mut self, word: &Word) -> Flow<Bytes> {
         Ok(self.expand_one(&word.0, 0)?.bytes)
+    }
+
+    pub fn expand_document(&mut self, word: &Word) -> Flow<Bytes> {
+        Ok(self.expand_at(Role::HereDocument, &word.0, 0)?.bytes)
     }
 
     /// Expand a word that can be a pathname pattern.
@@ -407,24 +430,48 @@ impl Shell {
     /// The same for the expansions where case always matters.
     fn expand_exact(&mut self, word: &Word) -> Flow<Pattern> {
         let text = self.expand_one(&word.0, 0)?;
+        Ok(self.exact(&text))
+    }
+
+    fn exact(&self, text: &Text) -> Pattern {
         let rules = Rules {
             folds: false,
             ..self.rules()
         };
-        Ok(Pattern::new(&text, rules, &|| self.collation()))
+        Pattern::new(text, rules, &|| self.collation())
     }
 
-    /// Expand a subscript, which is an expression or the key of a map.
+    /// Expand a subscript in a list, which is an expression or the key of a
+    /// map.
     pub fn expand_subscript(&mut self, parts: &[Part]) -> Flow<Bytes> {
         Ok(self.expand_one(parts, 0)?.bytes)
     }
 
+    /// The same after the name of its array.
+    pub fn expand_subscript_of(&mut self, name: &[u8], parts: &[Part]) -> Flow<Bytes> {
+        let role = match self.is_map(name) {
+            true => Role::Single,
+            false => Role::Value,
+        };
+        Ok(self.expand_at(role, parts, 0)?.bytes)
+    }
+
     fn expand_one(&mut self, parts: &[Part], flags: u8) -> Flow<Text> {
-        let mut out = Output::new(false);
+        self.expand_at(Role::Single, parts, flags)
+    }
+
+    fn expand_at(&mut self, role: Role, parts: &[Part], flags: u8) -> Flow<Text> {
+        Ok(self.expand_marked(role, parts, flags)?.without_marks())
+    }
+
+    /// Expand a word that stays one field, with a mark for each quoted empty
+    /// string.
+    fn expand_marked(&mut self, role: Role, parts: &[Part], flags: u8) -> Flow<Text> {
+        let mut out = Output::new(role);
         for part in parts {
             self.part(part, flags, &mut out)?;
         }
-        Ok(out.text.without_marks())
+        Ok(out.text)
     }
 
     /// Expand the text of a prompt as if in a here-document.
@@ -435,7 +482,7 @@ impl Shell {
         // In bash, the commands inside have lines of their own.
         let line = if self.bash { 1 } else { self.line };
         let mut input = Input::fragment(text.clone(), line);
-        match Parser::new(&mut input, self).here_text() {
+        match Parser::new(&mut input, self).prompt_text() {
             Ok(word) => {
                 // A command in the prompt must not change `$?`.
                 let (status, substituted) = (self.status, self.substituted);
@@ -500,18 +547,29 @@ impl Shell {
                 }
                 out.text.extend(rest, flags);
             }
-            Part::Double(parts) => {
-                let before = (out.fields.len(), out.text.bytes.len());
-                let mut none = false;
-                for part in parts {
-                    none |= self.part(part, QUOTED, out)? == Produced::NoParameters;
-                }
-                if before == (out.fields.len(), out.text.bytes.len()) {
-                    if none {
-                        return Ok(Produced::NoParameters);
+            Part::Double(parts) => return self.double(parts, out),
+            Part::Varying(text) => {
+                let hiding = self.lenient() || self.acts_as(42);
+                let changes = text.hides && hiding != text.hiding;
+                if changes || text.replaces && self.acts_as(42) {
+                    let dialect = Dialect {
+                        hiding,
+                        kept_quotes: self.acts_as(42),
+                        lists: false,
+                        ..self.dialect()
+                    };
+                    let mut input = Input::fragment(text.source.clone(), text.line);
+                    let parts = Parser::speaking(&mut input, self, dialect).again(text.here);
+                    if text.here {
+                        return self.double(&parts, out);
                     }
-                    out.text.mark_empty();
+                    let mut result = Produced::Something;
+                    for part in &parts {
+                        result = self.part(part, flags, out)?;
+                    }
+                    return Ok(result);
                 }
+                return self.double(&text.parts, out);
             }
             Part::Command(list) => {
                 let text = self.substitute(list)?;
@@ -538,6 +596,22 @@ impl Shell {
         Ok(Produced::Something)
     }
 
+    /// Expand text in double quotes.
+    fn double(&mut self, parts: &[Part], out: &mut Output) -> Flow<Produced> {
+        let before = (out.fields.len(), out.text.bytes.len());
+        let mut none = false;
+        for part in parts {
+            none |= self.part(part, QUOTED, out)? == Produced::NoParameters;
+        }
+        if before == (out.fields.len(), out.text.bytes.len()) {
+            if none {
+                return Ok(Produced::NoParameters);
+            }
+            out.text.mark_empty();
+        }
+        Ok(Produced::Something)
+    }
+
     /// Expand an arithmetic expression and evaluate it.
     pub fn calculate(&mut self, parts: &[Part]) -> Flow<i64> {
         self.calculate_for(parts)?
@@ -556,7 +630,7 @@ impl Shell {
         if let [Part::Lit(text)] = parts {
             return Ok((text.into(), Vec::new()));
         }
-        let text = self.expand_one(parts, 0)?;
+        let text = self.expand_at(Role::Value, parts, 0)?;
         let made = text.flags.iter().map(|&f| f == SPLIT).collect();
         Ok((text.bytes.into(), made))
     }
@@ -564,27 +638,42 @@ impl Shell {
     /// Evaluate a subscript to read an element. One that is out of range
     /// writes a message and has no key.
     pub fn read_key(&mut self, name: &[u8], subscript: &[u8]) -> Flow<Option<Key>> {
-        if self.is_map(name) && subscript.is_empty() {
-            self.error_about(name, "bad array subscript");
+        let key = self.find_key(name, subscript)?;
+        if key.is_none() && self.bash {
+            self.error_about(name, BAD_SUBSCRIPT);
             self.pass_error()?;
+        }
+        Ok(key)
+    }
+
+    fn find_key(&mut self, name: &[u8], subscript: &[u8]) -> Flow<Option<Key>> {
+        if self.is_map(name) && subscript.is_empty() {
             return Ok(None);
         }
         if self.is_map(name) || !self.bash && subscript.trim_ascii().is_empty() {
             return self.key(name, subscript).map(Some);
         }
         let index = self.evaluate_text(subscript, b"")?;
-        let key = self.index(name, index).map(Key::Index);
-        if key.is_none() && self.bash {
-            self.error_about(name, "bad array subscript");
-            self.pass_error()?;
-        }
-        Ok(key)
+        Ok(self.index(name, index).map(Key::Index))
+    }
+
+    /// The element for `${#name[subscript]}`, where a subscript that is out of
+    /// range ends the command.
+    fn element_to_count(&mut self, name: &[u8], subscript: &[Part]) -> Flow<Option<Bytes>> {
+        let name = self.follow(name).0;
+        let text = self.expand_subscript_of(&name, subscript)?;
+        let Some(key) = self.find_key(&name, &text)? else {
+            let shown = [&written_all(subscript)[..], b"]"].concat();
+            self.error_about(&shown, BAD_SUBSCRIPT);
+            return Err(self.fail_line());
+        };
+        Ok(self.element(&name, &key))
     }
 
     /// The value of an element for `${name[subscript]}`.
     fn read_element(&mut self, name: &[u8], subscript: &[Part]) -> Flow<Option<Bytes>> {
         let name = self.follow(name).0;
-        let subscript = self.expand_subscript(subscript)?;
+        let subscript = self.expand_subscript_of(&name, subscript)?;
         let key = self.read_key(&name, &subscript)?;
         Ok(key.and_then(|key| self.element(&name, &key)))
     }
@@ -613,13 +702,17 @@ impl Shell {
     fn param(&mut self, param: &Param, flags: u8, out: &mut Output) -> Flow<Produced> {
         match &param.op {
             Op::Bad(text) => {
-                self.error(&[b"${", &text[..], b": bad substitution"].concat());
-                return Err(self.abort());
+                self.error_about(text, "bad substitution");
+                return Err(self.fail_substitution());
+            }
+            Op::Failed(message) => {
+                self.error(message);
+                return Err(self.fail_line());
             }
             _ if matches!(&param.name, Name::Element(_, parts) if parts.is_empty() && self.bash) => {
                 let name = [b"${", &spelled(&param.name)[..], b"}"].concat();
                 self.error_about(&name, "bad substitution");
-                return Err(self.abort());
+                return Err(self.fail_substitution());
             }
             Op::Keys => {
                 let Name::Elements(name, every) = &param.name else {
@@ -685,7 +778,7 @@ impl Shell {
             }
             if !known || matches!(param.op, Op::Test { action: b'=', .. }) {
                 self.error_about(&text, "invalid indirect expansion");
-                return Err(self.abort());
+                return Err(self.fail_line());
             }
             if matches!(param.op, Op::Test { .. }) {
                 return self.operate(param, &Name::Var(Vec::new()), flags, out);
@@ -698,7 +791,7 @@ impl Shell {
         };
         let Some(name) = self.named(&value)? else {
             self.error_about(&value, "invalid variable name");
-            return Err(self.abort());
+            return Err(self.fail_line());
         };
         self.operate(param, &name, flags, out)
     }
@@ -796,7 +889,18 @@ impl Shell {
             out.text.extend(count.as_bytes(), result);
             return Ok(Produced::Something);
         }
-        let values = self.values(name, op)?;
+        let values = match (op, name) {
+            (Op::Length, Name::Element(name, subscript)) if self.bash => {
+                Values::One(self.element_to_count(name, subscript)?)
+            }
+            // There not even the name of the shell comes first.
+            (Op::Slice { .. }, Name::Special(b @ (b'@' | b'*')))
+                if param.indirect && self.parameters.is_empty() =>
+            {
+                Values::Every(*b, Vec::new())
+            }
+            _ => self.values(name, op)?,
+        };
         if let Op::Test {
             colon,
             action,
@@ -824,7 +928,7 @@ impl Shell {
                     let place = match name {
                         Name::Var(name) if !name.is_empty() => Some(self.place(name, None)?),
                         Name::Element(name, subscript) => {
-                            let subscript = self.expand_subscript(subscript)?;
+                            let subscript = self.expand_subscript_of(name, subscript)?;
                             Some(self.place(name, Some(&subscript))?)
                         }
                         _ => None,
@@ -834,9 +938,12 @@ impl Shell {
                         self.error_about(&name, "cannot assign in this way");
                         return Err(self.abort());
                     };
-                    let value = self.expand_one(&word.0, flags & QUOTED)?.bytes;
+                    let value = self.expand_at(Role::Value, &word.0, flags & QUOTED)?;
+                    let value = value.bytes;
+                    let before = self.acts_as(51).then(|| value.clone());
                     self.put(&place, value, false)?;
-                    let value = self.place_value(&place).unwrap_or_default();
+                    let after = || self.place_value(&place).unwrap_or_default();
+                    let value = before.unwrap_or_else(after);
                     out.text.extend(&value, result);
                     return Ok(Produced::Something);
                 }
@@ -879,16 +986,19 @@ impl Shell {
                     self.error_about(&text, "unbound variable");
                     return Err(self.fail_expansion());
                 }
+                // Nothing is expanded for a change to nothing.
+                let changes = match (&value, op) {
+                    (None, Op::Length) => true,
+                    (Some(value), Op::Trim { .. }) if self.bash => !value.is_empty(),
+                    _ => value.is_some(),
+                };
                 let value = match op {
-                    Op::Transform(letter) => self.transform_one(name, value, *letter)?,
-                    // The numbers do not count without a value.
-                    Op::Slice { .. } if self.bash && value.is_none() => None,
+                    Op::Transform(letter) => self.transform_one(param, name, value, *letter)?,
+                    _ if !changes => value,
                     _ => {
-                        // Nothing is not even a place for a replacement.
-                        let kept = value.is_some() || !matches!(op, Op::Replace { .. });
                         let mut value = vec![value.unwrap_or_default()];
-                        self.change(name, op, &mut value)?;
-                        value.pop().filter(|_| kept)
+                        self.change(&shown(param, name), op, &mut value)?;
+                        value.pop()
                     }
                 };
                 out.text.extend(&value.unwrap_or_default(), result);
@@ -899,15 +1009,33 @@ impl Shell {
                 Ok(Produced::Something)
             }
             Values::Every(every, mut list) => {
+                // What an operation on no value or on one without text expands
+                // depends on the place. The case `expansions-skipped` shows it.
+                let skips = match op {
+                    // These describe the array itself.
+                    Op::Transform(b'A' | b'a') => false,
+                    _ if list.is_empty() => true,
+                    Op::Trim { .. } if matches!(&list[..], [only] if only.is_empty()) => {
+                        match out.role {
+                            Role::HereDocument => matches!(name, Name::Special(b'*')),
+                            Role::Value => !quoted && self.is_text(name),
+                            Role::Fields | Role::Single => !quoted,
+                        }
+                    }
+                    _ => false,
+                };
                 match op {
+                    _ if self.bash && skips => {}
                     Op::Transform(letter) => {
                         let words = every == b'@' && flags & QUOTED != 0;
-                        list = self.transform_every(name, list, *letter, words)?;
+                        list = self.transform_every(param, name, list, *letter, words)?;
                     }
                     Op::Slice { offset, length } => {
-                        list = self.slice_list(name, list, offset, length.as_deref())?;
+                        let length = length.as_deref();
+                        let shown = shown(param, name);
+                        list = self.slice_list(&shown, name, list, offset, length)?;
                     }
-                    _ => self.change(name, op, &mut list)?,
+                    _ => self.change(&shown(param, name), op, &mut list)?,
                 }
                 self.emit(every, list, flags, out)
             }
@@ -925,7 +1053,7 @@ impl Shell {
         let quoted = flags & QUOTED != 0;
         let result = if quoted { QUOTED } else { SPLIT };
         if values.is_empty() {
-            return Ok(if every == b'@' && out.splits {
+            return Ok(if every == b'@' {
                 Produced::NoParameters
             } else {
                 Produced::Something
@@ -936,9 +1064,9 @@ impl Shell {
         // Between unquoted values a separator that is not white space is part
         // of the text to split, where it also ends an empty field.
         let blank = matches!(first, b"" | b" " | b"\t" | b"\n");
-        let separate = out.splits && if quoted { every == b'@' } else { blank };
+        let separate = out.splits() && if quoted { every == b'@' } else { blank };
         let joint = match every {
-            b'@' if !out.splits => b" ",
+            b'@' if !out.splits() => b" ",
             _ => first,
         };
         for (i, value) in values.iter().enumerate() {
@@ -955,8 +1083,14 @@ impl Shell {
         Ok(Produced::Something)
     }
 
-    /// Apply an operation to each value.
-    fn change(&mut self, name: &Name, op: &Op, values: &mut [Bytes]) -> Flow {
+    /// Whether the name with `[@]` or `[*]` is that of a variable with text.
+    fn is_text(&self, name: &Name) -> bool {
+        let text = |v: &Variable| matches!(v.value, Value::Text(_));
+        matches!(name, Name::Elements(name, _) if self.with_variable(name, text) == Some(true))
+    }
+
+    /// Apply an operation to each value. An error shows the parameter.
+    fn change(&mut self, shown: &[u8], op: &Op, values: &mut [Bytes]) -> Flow {
         match op {
             Op::Length => {
                 for value in values {
@@ -975,13 +1109,9 @@ impl Shell {
                 }
             }
             Op::Slice { offset, length } => {
-                let [offset, length] = self.bounds(name, offset, length.as_deref())?;
-                let offset = offset.unwrap_or(0);
                 for value in values {
-                    match operations::slice(value, offset, length, self.charset()) {
-                        Ok(part) => *value = part,
-                        Err(length) => return Err(self.negative_length(length)),
-                    }
+                    let part = self.slice(shown, value, offset, length.as_deref())?;
+                    *value = part.unwrap_or_default();
                 }
             }
             Op::Replace {
@@ -1001,10 +1131,11 @@ impl Shell {
                 all,
                 pattern,
             } => {
-                let pattern = match &pattern.0[..] {
-                    [] => None,
-                    _ => Some(self.expand_exact(pattern)?),
-                };
+                // A pattern of only quotes matches nothing, and none at all
+                // matches every character.
+                let text = self.expand_marked(Role::Single, &pattern.0, 0)?;
+                let every = text.bytes.is_empty();
+                let pattern = (!every).then(|| self.exact(&text.without_marks()));
                 let charset = self.charset();
                 for value in values {
                     *value =
@@ -1016,47 +1147,69 @@ impl Shell {
         Ok(())
     }
 
-    fn negative_length(&mut self, length: i64) -> crate::shell::Unwind {
-        self.error_about(length.to_string().as_bytes(), "substring expression < 0");
-        self.discard()
+    fn negative_length(&mut self, length: Option<&[Part]>) -> crate::shell::Unwind {
+        let written = written_all(length.unwrap_or_default());
+        self.error_about(&written, "substring expression < 0");
+        self.status = 1;
+        crate::shell::Unwind::Discard
     }
 
-    /// The two numbers of `${name:offset:length}`. An error names the
-    /// parameter.
+    /// The two numbers of `${name:offset:length}`. The second does not count
+    /// after an offset that does not fit. An error shows the parameter.
     fn bounds(
         &mut self,
-        name: &Name,
+        shown: &[u8],
         offset: &[Part],
         length: Option<&[Part]>,
-    ) -> Flow<[Option<i64>; 2]> {
-        let mut bounds = [None; 2];
-        for (bound, parts) in bounds.iter_mut().zip([Some(offset), length]) {
-            let Some(parts) = parts else { continue };
-            match self.calculate_for(parts)? {
-                Ok(number) => *bound = Some(number),
-                Err(message) => return Err(self.arithmetic_error(&message, &spelled(name))),
-            }
+        fits: impl Fn(i64) -> bool,
+    ) -> Flow<Option<(i64, Option<i64>)>> {
+        let mut number = |parts: &[Part]| {
+            let number = self.calculate_for(parts)?;
+            number.map_err(|message| self.arithmetic_error(&message, shown))
+        };
+        let offset = number(offset)?;
+        if !fits(offset) {
+            return Ok(None);
         }
-        Ok(bounds)
+        Ok(Some((offset, length.map(number).transpose()?)))
+    }
+
+    /// `${name:offset:length}`, or none if the offset does not fit.
+    fn slice(
+        &mut self,
+        shown: &[u8],
+        value: &[u8],
+        offset: &[Part],
+        length: Option<&[Part]>,
+    ) -> Flow<Option<Bytes>> {
+        let size = operations::count(value, self.charset()) as i64;
+        let fits = |offset: i64| (-size..=size).contains(&offset);
+        let Some((offset, count)) = self.bounds(shown, offset, length, fits)? else {
+            return Ok(None);
+        };
+        let part = operations::slice(value, offset, count, self.charset());
+        part.map(Some).map_err(|_| self.negative_length(length))
     }
 
     /// `${array[@]:offset:length}` and `${@:offset:length}`. The offset is a
-    /// subscript, and the length counts elements.
+    /// subscript, and the length counts elements. A variable that is no array
+    /// has its characters.
     fn slice_list(
         &mut self,
+        shown: &[u8],
         name: &Name,
         list: Vec<Bytes>,
         offset: &[Part],
         length: Option<&[Part]>,
     ) -> Flow<Vec<Bytes>> {
-        let [offset, length] = self.bounds(name, offset, length)?;
-        let offset = offset.unwrap_or(0);
-        if let Some(length) = length.filter(|length| *length < 0) {
-            return Err(self.negative_length(length));
+        if self.is_text(name) {
+            let value = list.concat();
+            let part = self.slice(shown, &value, offset, length)?;
+            return Ok(part.into_iter().collect());
         }
-        let count = length.map_or(usize::MAX, |length| length as usize);
+        let array = matches!(name, Name::Elements(name, _) if !self.is_map(name));
         let indexes = match name {
-            Name::Elements(name, _) if !self.is_map(name) => {
+            Name::Elements(name, _) if array => {
                 let elements = self.elements(name).into_iter();
                 let indexes = elements.map(|(key, _)| match key {
                     Key::Index(index) => index,
@@ -1064,15 +1217,29 @@ impl Shell {
                 });
                 indexes.collect()
             }
+            // Those of a map count from 1.
+            Name::Elements(..) => (1..=list.len() as u64).collect(),
             _ => (0..list.len() as u64).collect::<Vec<_>>(),
         };
         // Wider, because the last index can be the greatest number.
         let end = indexes.last().map_or(0, |last| i128::from(*last) + 1);
-        let offset = i128::from(offset);
-        let start = if offset < 0 { offset + end } else { offset };
-        if start < 0 {
+        let start = |offset: i64| match i128::from(offset) {
+            offset @ 0.. => offset,
+            offset => offset + end,
+        };
+        let elements = matches!(name, Name::Elements(..));
+        let fits = |offset| match start(offset) {
+            0 => true,
+            start => start > 0 && (start < end || !elements && start == end),
+        };
+        let Some((offset, count)) = self.bounds(shown, offset, length, fits)? else {
             return Ok(Vec::new());
+        };
+        if count.is_some_and(|count| count < 0) {
+            return Err(self.negative_length(length));
         }
+        let start = start(offset);
+        let count = count.map_or(usize::MAX, |count| count as usize);
         let kept = indexes.into_iter().zip(list);
         let kept = kept.filter(|(index, _)| i128::from(*index) >= start);
         Ok(kept.map(|(_, value)| value).take(count).collect())
@@ -1127,17 +1294,29 @@ impl Shell {
     /// `${name@letter}` for one value.
     fn transform_one(
         &mut self,
+        param: &Param,
         name: &Name,
         value: Option<Bytes>,
         letter: u8,
     ) -> Flow<Option<Bytes>> {
         let charset = self.charset();
+        // A reference to no variable or to a whole array describes nothing.
+        let vague = |name: &Bytes| {
+            let (target, subscript) = self.follow(name);
+            match &subscript {
+                Some(subscript) => matches!(subscript[..], [b'@' | b'*']),
+                None => self.is_reference(&target),
+            }
+        };
+        if b"Aa".contains(&letter) && matches!(name, Name::Var(name) if vague(name)) {
+            return Ok(None);
+        }
         if letter == b'a' {
             return Ok(self.attributes(name).map(Into::into));
         }
         if letter == b'A' {
             let Some(own) = self.variable_name(name) else {
-                return Ok(value.map(|value| quote::always(&value, charset)));
+                return Ok(None);
             };
             let attributes = self.attributes(name).unwrap_or_default();
             if value.is_none() && attributes.is_empty() {
@@ -1154,17 +1333,19 @@ impl Shell {
             return Ok(Some(text));
         }
         match value {
-            Some(_) if !b"UuLQEPKk".contains(&letter) => Err(self.no_transform(name, letter)),
+            Some(_) if !b"UuLQEPKk".contains(&letter) => {
+                Err(self.no_transform(param, name, letter))
+            }
             Some(value) => self.transform(value, letter).map(Some),
             None => Ok(None),
         }
     }
 
     /// Report a letter that is no operator. That ends a script.
-    fn no_transform(&mut self, name: &Name, letter: u8) -> crate::shell::Unwind {
+    fn no_transform(&mut self, param: &Param, name: &Name, letter: u8) -> crate::shell::Unwind {
         let text = [
             b"${",
-            &spelled(name)[..],
+            &shown(param, name)[..],
             b"@",
             &[letter],
             b"}: bad substitution",
@@ -1206,6 +1387,7 @@ impl Shell {
     /// several words if `words` says so.
     fn transform_every(
         &mut self,
+        param: &Param,
         name: &Name,
         list: Vec<Bytes>,
         letter: u8,
@@ -1224,6 +1406,7 @@ impl Shell {
             Name::Elements(name, _) => Some(self.follow(name).0),
             _ => None,
         };
+        let text = self.is_text(name);
         match (letter, array) {
             (b'A', None) if list.is_empty() => Ok(list),
             (b'A', None) => {
@@ -1234,17 +1417,25 @@ impl Shell {
             (b'A', Some(array)) => {
                 if self.with_variable(&array, |v| v.is_array()) == Some(false) {
                     let value = list.into_iter().next();
-                    let text = self.transform_one(name, value, letter)?;
+                    let text = self.transform_one(param, name, value, letter)?;
                     return Ok(text.into_iter().collect());
                 }
                 let text = self.with_variable(&array, |v| v.declaration(&array, charset));
                 Ok(text.map_or(Vec::new(), split))
             }
-            (b'a', _) => {
+            (b'a', array) => {
                 let attributes = self.attributes(name).unwrap_or_default();
-                Ok(list.iter().map(|_| attributes.clone().into()).collect())
+                let unset = |v: &Variable| v.bare || matches!(v.value, Value::Unset);
+                let unset =
+                    array.is_some_and(|name| self.with_variable(&name, unset) == Some(true));
+                let count = match text || unset {
+                    true => usize::from(!attributes.is_empty()),
+                    false => list.len(),
+                };
+                Ok(vec![attributes.into(); count])
             }
-            (b'K' | b'k', Some(array)) => {
+            (b'P', _) if text && list.concat().is_empty() => Ok(Vec::new()),
+            (b'K' | b'k', Some(array)) if !text => {
                 let is_map = self.is_map(&array);
                 let elements = self.elements(&array);
                 if letter == b'k' {
@@ -1271,7 +1462,7 @@ impl Shell {
                 Ok(vec![text])
             }
             _ if !list.is_empty() && !b"UuLQEPKk".contains(&letter) => {
-                Err(self.no_transform(name, letter))
+                Err(self.no_transform(param, name, letter))
             }
             _ => {
                 let values = list.into_iter();
@@ -1345,6 +1536,14 @@ impl Shell {
     }
 }
 
+/// The parameter that `param` works on, for a message.
+fn shown(param: &Param, name: &Name) -> Bytes {
+    match param.indirect {
+        true => [&b"!"[..], &spelled(&param.name)].concat(),
+        false => spelled(name),
+    }
+}
+
 fn spelled(name: &Name) -> Bytes {
     match name {
         Name::Var(name) => name.clone(),
@@ -1365,6 +1564,7 @@ fn written(part: &Part) -> Bytes {
         Part::Lit(text) | Part::Quoted(text) | Part::Raw(text) => text.clone(),
         Part::Tilde(user) => [b"~", &user[..]].concat(),
         Part::Double(parts) => [&b"\""[..], &written_all(parts), b"\""].concat(),
+        Part::Varying(text) => [&b"\""[..], &written_all(&text.parts), b"\""].concat(),
         Part::Param(param) if param.bare => [&b"$"[..], &spelled(&param.name)].concat(),
         Part::Param(param) => {
             let length = matches!(param.op, Op::Length);
@@ -1446,7 +1646,7 @@ fn written_operation(op: &Op) -> Bytes {
         }
         Op::Transform(letter) => vec![b'@', *letter],
         Op::Names(every) => vec![*every],
-        Op::Bad(text) => text.clone(),
+        Op::Bad(text) | Op::Failed(text) => text.clone(),
     }
 }
 

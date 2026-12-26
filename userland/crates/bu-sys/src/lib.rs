@@ -39,6 +39,7 @@ mod file_status;
 pub use file_status::{birth_time, known, Known};
 pub mod handlers;
 pub mod heap;
+pub mod hoard;
 #[cfg(feature = "measure")]
 pub mod measure;
 pub mod icmp;

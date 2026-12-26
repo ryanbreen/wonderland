@@ -11,3 +11,7 @@ ERR 4 13 ( exit 4 )
 E ( exit 2 )
 E true
 E true
+a 24 30 30
+b 25 30
+c 30
+31

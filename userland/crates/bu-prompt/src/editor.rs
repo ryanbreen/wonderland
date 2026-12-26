@@ -209,7 +209,7 @@ pub(crate) const MOST_KILLS: usize = 10;
 /// The longest text that a count can put.
 const MOST_PUT: usize = 1 << 20;
 /// The highest count. The digits after a higher one are text again.
-const MOST_COUNT: i64 = 1_000_000;
+pub(crate) const MOST_COUNT: i64 = 1_000_000;
 /// How many characters in a row one undo takes back.
 const TOGETHER: usize = 20;
 
@@ -244,7 +244,7 @@ pub struct Editor {
     pub count: Option<i64>,
     negative: bool,
     /// Whether the count has digits that the user typed.
-    typed: bool,
+    pub(crate) typed: bool,
     pub(crate) pending: Pending,
     /// The keys of a sequence so far.
     keys: Vec<u8>,

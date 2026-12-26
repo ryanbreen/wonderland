@@ -4,7 +4,7 @@
 
 Run shell commands from a script, a string, or a terminal.
 
-Compared with **GNU Bash 5.2.37** in 169 and with **util-linux 2.41.5** in 1 of its [233 test cases](../../userland/psh/suite).
+Compared with **GNU Bash 5.2.37** in 169 and with **util-linux 2.41.5** in 1 of its [234 test cases](../../userland/psh/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Settings](#settings) · [Built-in commands](#built-in-commands) · [Conditions](#conditions) · [History](#history) · [Jobs and traps](#jobs-and-traps) · [Environment](#environment) · [Exit status](#exit-status) · [Related](#related)
 
@@ -178,7 +178,7 @@ An interactive shell numbers its commands and remembers them.
 
 ## Exit status
 
-The status of the last command, or of `exit`. A syntax error or a wrong option gives 2. A command that was not found gives 127, and one that cannot run gives 126. A command that a signal ended gives 128 plus the number of the signal. 128 itself means that psh could not read its commands.
+The status of the last command, or of `exit`. A syntax error or a wrong option gives 2. A command that was not found gives 127, with a message such as *psh: line 1: git: not found*, and one that cannot run gives 126. A command that a signal ended gives 128 plus the number of the signal. 128 itself means that psh could not read its commands.
 
 ## Related
 

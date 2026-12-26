@@ -2,3 +2,4 @@ echo newest
 echo oldest
 echo newest
 echo newest
+fc -l 999

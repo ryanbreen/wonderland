@@ -1,1 +1,20 @@
 declare -A m=([one]=1 [two]=2); echo ${m[one]} ${#m[@]}; m[three]=3; m+=([four]=4); echo ${m[four]}; unset 'm[one]'; for k in two three four; do echo $k=${m[$k]}; done; k=two; echo ${m[$k]} ${m["two"]} ${m['two']}; [[ -v m[two] ]] && echo set; [[ -v m[none] ]] || echo unset; [[ -v a[5] ]] && echo set5; m[a b]=c; echo "${m[a b]}"; m=(k1 v1 k2 v2); echo ${m[k1]} ${m[k2]}; m=(k1 v1 k2); echo "[${m[k2]}]"
+declare -A m=(['/users/{id}']=h [{a}]=1); k=a
+echo "${m[/users/{id}]}" ${m[/users/{id}]} "${#m[{a}]}" "${m[{b}]:-none}" "${m[{$k}]/1/2}" $(( ${m[{a}]} + 1 ))
+cat <<E
+${m[/users/{id}]} ${m[{a}]}
+E
+(echo "${m[x}"; echo not here); echo $?
+m[}]=brace m["it's"]=its v=abc e=
+echo "${m[/users/{id}]:-"{}"}" "${m[/users/{no}]:-"{}"}" "${v:-${m[/users/{id}]}}" "${e:-${m[/users/{id}]:-"{}"}}" "${e:-"${m[/users/{id}]:+"}"}"}"
+echo ${e:-x${m[/users/{id}]}} "${m["it's"]} ${m[it\'s]}" "${v/b/${m[/users/{id}]}}" "${v#${m[}]:-a}}" "${m[/users/$(echo {id})]}" "${m[/users/`echo {id}`]}"
+cat <<E
+${m[/users/{id}]:-"{}"} ${v:-${m[}]}} ${e:-"${m[/users/{no}]:-"}"}"} ${m[}]/b/"}"}
+E
+(echo "${e:-${m[{no}]:-1}}"; echo not here); echo $?
+(cat <<E
+${v/b/${m[/users/{id}]}}
+E
+echo $?)
+echo $(echo ${#m[$e]}; echo not here) after
+declare -A one=([k]=v); echo "${one[@]:0}" "${one[@]:1}" "${one[*]:1:1}" "[${one[@]:2}]" "${one[@]: -1}"
