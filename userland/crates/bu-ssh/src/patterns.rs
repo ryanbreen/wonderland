@@ -99,6 +99,15 @@ pub fn networks(list: &[u8], address: IpAddr) -> bool {
     })
 }
 
+/// Whether each entry is a network or an address.
+pub fn are_networks(list: &[u8]) -> bool {
+    list.split(|b| *b == b',')
+        .all(|entry| match network(entry) {
+            Some(found) => found.is_ok(),
+            None => single(entry).is_some(),
+        })
+}
+
 /// ADDRESS/BITS, or an error when the bits do not fit the address or leave a
 /// part of it over. None for an entry without a slash.
 fn network(entry: &[u8]) -> Option<Result<(IpAddr, u32), ()>> {

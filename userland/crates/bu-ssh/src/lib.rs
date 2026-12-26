@@ -23,9 +23,11 @@ mod host;
 mod kex;
 pub mod key;
 pub mod known;
+mod line;
 mod link;
 mod login;
 pub mod patterns;
+mod pulse;
 pub mod revoked;
 pub mod scp;
 pub mod serve;
@@ -37,12 +39,14 @@ pub mod wire;
 
 pub use agent::Agent;
 pub use channel::Session;
-pub use host::{kind, rsa_bits, Kind};
+pub use host::{is_signed, kind, rsa_bits, Kind};
 pub use key::{Key, Shut};
 pub use known::{Known, Verdict};
+pub use line::Line;
 pub use link::{number, Link, Stream};
 pub use login::{Asked, Login, Method};
-pub use transport::{Agreed, Offer, Unproven};
+pub use pulse::{Beat, Pulse};
+pub use transport::{Agreed, Greeted, Offer, Unproven};
 
 use std::{fmt, io};
 

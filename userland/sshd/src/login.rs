@@ -6,7 +6,6 @@ use crate::{
     file::{group_names, Config, Connection},
     grant::Grant,
     keys::{fingerprint, kind},
-    line::Line,
     note, server,
 };
 use bu_accounts::{Account, Database};
@@ -17,7 +16,7 @@ use bu_ssh::{
     number::{DISCONNECT, SERVICE_ACCEPT, SERVICE_REQUEST},
     serve::{self, Server},
     wire::{Fields, Put},
-    Error,
+    Error, Line,
 };
 use std::{fs, net::SocketAddr, path::Path, time::Instant};
 

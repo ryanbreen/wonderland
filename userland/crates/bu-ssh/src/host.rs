@@ -66,6 +66,11 @@ pub fn rsa_bits(key: &[u8]) -> Option<usize> {
     Some(8 * n.len() - n.first()?.leading_zeros() as usize)
 }
 
+/// Whether a signature of any algorithm for this key is good.
+pub fn is_signed(key: &[u8], message: &[u8], signature: &[u8]) -> bool {
+    let algorithm = Fields(signature).string();
+    algorithm.is_ok_and(|algorithm| check(key, algorithm, message, signature).is_ok())
+}
 /// Check the signature that a host or a user made with this public key.
 pub(crate) fn check(key: &[u8], algorithm: &[u8], message: &[u8], signature: &[u8]) -> Result<()> {
     let kind = kind(key).ok_or(Error::Wrong("a key of an unknown kind"))?;

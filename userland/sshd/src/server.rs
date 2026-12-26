@@ -24,7 +24,6 @@ use crate::{
     door::{Door, Event, Limits},
     file::Config,
     keys::{self, Loaded},
-    line::Line,
     log,
     login::{Ends, Failed, Gate, Login},
     note,
@@ -36,7 +35,7 @@ use crate::{
 use bu_ssh::{
     certificate,
     serve::{self, Server, Terms, EXCHANGES, MACS},
-    Error, Key,
+    Error, Key, Line,
 };
 use bu_sys::{
     shell::{fork, Fork},
@@ -313,7 +312,7 @@ fn serve_client(
         client.local_addr()
     };
     let ends = set().map(|local| Ends { peer, local });
-    let line = ends.and_then(|ends| Ok((ends, Line::new(client, end)?)));
+    let line = ends.and_then(|ends| Ok((ends, Line::new(client.into(), end)?)));
     let (ends, line) = match line {
         Ok(ready) => ready,
         Err(error) => {

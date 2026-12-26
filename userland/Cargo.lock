@@ -6577,6 +6577,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ssh"
+version = "0.1.0"
+dependencies = [
+ "bu-cipher",
+ "bu-diag",
+ "bu-inet",
+ "bu-ssh",
+ "bu-sys",
+]
+
+[[package]]
 name = "sshd"
 version = "0.1.2"
 dependencies = [

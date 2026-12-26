@@ -2,11 +2,9 @@
 //! program or a socket at this end, and one loop that waits for all of them.
 use crate::{
     forward::{self, error_text, prohibited, Dial, Ear, No, Reached},
-    line::Line,
     patterns,
     session::{self, Asked, Setting, Visit},
     terminal::{self, Terminal},
-    visit::{Beat, Pulse},
 };
 use bu_ssh::{
     number::{
@@ -15,7 +13,7 @@ use bu_ssh::{
     },
     serve::Server,
     wire::{Fields, Put},
-    Error, Result,
+    Beat, Error, Line, Pulse, Result,
 };
 use bu_sys::{
     accounts::session::{wait_ready, Ready},

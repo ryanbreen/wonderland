@@ -39,8 +39,6 @@ mod grant;
 mod keys;
 mod keywords;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
-mod line;
-#[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod login;
 #[cfg(any(target_os = "breenix", test))]
 mod peer;

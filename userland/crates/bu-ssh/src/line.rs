@@ -1,34 +1,41 @@
-//! The socket of a connection. It waits only where SSH has to: until the login, and while both
-//! sides agree on new keys.
+//! The socket of a connection, or what stands for one. It waits only where SSH has to: until the
+//! login, and while both sides agree on new keys.
 use bu_sys::accounts::session::{wait_ready, Ready};
 use std::{
     cell::Cell,
+    fs::File,
     io::{self, ErrorKind, Read, Write},
-    net::TcpStream,
-    os::fd::{AsFd, BorrowedFd},
+    os::fd::{AsFd, BorrowedFd, OwnedFd},
     time::{Duration, Instant},
 };
 
 pub struct Line {
-    socket: TcpStream,
+    socket: File,
     /// When it is too late for anything, and how long nothing may come or go in one wait.
     end: Cell<Option<Instant>>,
     patience: Cell<Option<Duration>>,
+    /// How many bytes went out and came in.
+    moved: [u64; 2],
 }
 impl Line {
-    pub fn new(socket: TcpStream, end: Option<Instant>) -> io::Result<Self> {
-        socket.set_nonblocking(true)?;
+    pub fn new(socket: OwnedFd, end: Option<Instant>) -> io::Result<Self> {
+        bu_sys::nonblocking(socket.as_fd())?;
         Ok(Self {
-            socket,
+            socket: socket.into(),
             end: Cell::new(end),
             patience: Cell::new(None),
+            moved: [0; 2],
         })
     }
-    /// The user is logged in: the time for that has no meaning any more, but a client that does
+    /// The user is logged in: the time for that has no meaning any more, but a peer that does
     /// not go on in an exchange of keys can still take too long.
     pub fn be_patient(&self, patience: Option<Duration>) {
         self.end.set(None);
         self.patience.set(patience);
+    }
+    /// How many bytes went out, and how many came in.
+    pub fn moved(&self) -> (u64, u64) {
+        (self.moved[0], self.moved[1])
     }
     fn wait(&self, read: bool) -> io::Result<()> {
         let mut ready = [Ready::new(self.socket.as_fd(), read, !read)];
@@ -58,7 +65,7 @@ impl Line {
             }
         }
     }
-    /// Go on with `call` until it has done something. A client that always has more is no reason
+    /// Go on with `call` until it has done something. A peer that always has more is no reason
     /// to go on after the end.
     fn insist(&self, read: bool, mut call: impl FnMut() -> io::Result<usize>) -> io::Result<usize> {
         loop {
@@ -80,22 +87,30 @@ impl AsFd for Line {
 }
 impl Read for Line {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.insist(true, || (&self.socket).read(bytes))
+        let count = self.insist(true, || (&self.socket).read(bytes))?;
+        self.moved[1] += count as u64;
+        Ok(count)
     }
 }
 impl Write for Line {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.insist(false, || (&self.socket).write(bytes))
+        let count = self.insist(false, || (&self.socket).write(bytes))?;
+        self.moved[0] += count as u64;
+        Ok(count)
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
 }
-impl bu_ssh::Stream for Line {
+impl crate::Stream for Line {
     fn read_now(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.socket.read(bytes)
+        let count = self.socket.read(bytes)?;
+        self.moved[1] += count as u64;
+        Ok(count)
     }
     fn write_now(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.socket.write(bytes)
+        let count = self.socket.write(bytes)?;
+        self.moved[0] += count as u64;
+        Ok(count)
     }
 }

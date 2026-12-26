@@ -158,19 +158,37 @@ pub(crate) struct Transport<S> {
     pub(crate) rounds: u32,
 }
 
+/// A server that said its name.
+pub struct Greeted<S>(Transport<S>);
+impl<S: Read + Write> Greeted<S> {
+    /// Begin a session over a stream.
+    pub fn open(stream: S, offer: Offer) -> Result<Self> {
+        let mut this = Transport::new(stream, offer);
+        this.greet()?;
+        Ok(Self(this))
+    }
+    /// The name that the server gave itself.
+    pub fn server(&self) -> &[u8] {
+        self.0.peer()
+    }
+    /// Agree on keys.
+    pub fn agree(self) -> Result<Unproven<S>> {
+        let mut this = self.0;
+        this.exchange(None)?;
+        if this.informed {
+            this.inform(RETOLD, b"0")?;
+        }
+        Ok(Unproven(this))
+    }
+}
+
 /// A server that has a key, and signed the exchange with it. Whether that key is
 /// the right one is for the caller to say.
 pub struct Unproven<S>(Transport<S>);
 impl<S: Read + Write> Unproven<S> {
     /// Begin a session over a stream, and agree on keys.
     pub fn open(stream: S, offer: Offer) -> Result<Self> {
-        let mut this = Transport::new(stream, offer);
-        this.greet()?;
-        this.exchange(None)?;
-        if this.informed {
-            this.inform(RETOLD, b"0")?;
-        }
-        Ok(Self(this))
+        Greeted::open(stream, offer)?.agree()
     }
     /// The public key of the host, in the form of SSH.
     pub fn key(&self) -> &[u8] {
@@ -179,10 +197,6 @@ impl<S: Read + Write> Unproven<S> {
     /// What both sides chose.
     pub fn agreed(&self) -> Option<&Agreed> {
         self.0.agreed.as_ref()
-    }
-    /// The name that the server gave itself.
-    pub fn server(&self) -> &[u8] {
-        self.0.peer()
     }
     /// The key is the right one.
     pub fn accept(self) -> super::Login<S> {
