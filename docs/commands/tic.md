@@ -4,7 +4,7 @@
 
 Compile terminal descriptions.
 
-Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [9 test cases](../../userland/tic/suite).
+Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in 9 of its [10 test cases](../../userland/tic/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -92,7 +92,7 @@ Mistakes in the source are reported on standard error with their line, column, a
   Leave out the comments of the source.
 
 - **`-Q[n]`**\
-  Print each entry in compiled form, in hexadecimal.
+  With terminfo output, print each entry in its compiled form instead: in hexadecimal for 1, in base64 for 2, and in both for 3. TERMINFO may hold either. An entry with use= is printed whole. Termcap output stays as it is.
 
 - **`-R system`**\
   Only the capabilities that an older system had: SVr1, Ultrix, HP, AIX, or BSD. Any other name leaves out nothing.
@@ -136,6 +136,10 @@ A map of line characters is not made from the capabilities that XENIX and AIX ha
 The number of parameters in a string is not compared with what its capability takes, and a name that two entries have is not reported.
 
 As root, descriptions also go into the home directory by default, not into `/etc/terminfo`.
+
+A capability that no table names and that is canceled (foo@) leaves no mark in the compiled entry.
+
+With `-Q` and several entries, each is printed once; the reference prints the earlier ones again before each of them, and puts the names of use= after the compiled text.
 
 ## Related
 

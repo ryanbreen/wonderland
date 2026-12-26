@@ -82,8 +82,11 @@ Mistakes in the source are reported on standard error with their line, column, a
 - **`-q`**\
   Leave out the comments of the source.
 
-- **`-o directory,-Q[n],-s`**\
+- **`-o directory,-s`**\
   Taken, but these only change what [tic(1)](tic.md) does when it installs entries.
+
+- **`-Q[n]`**\
+  With terminfo output, print each entry in its compiled form instead: in hexadecimal for 1, in base64 for 2, and in both for 3. TERMINFO may hold either. An entry with use= is printed whole. Termcap output stays as it is.
 
 - **`-R system`**\
   Only the capabilities that an older system had: SVr1, Ultrix, HP, AIX, or BSD. Any other name leaves out nothing.
@@ -122,6 +125,8 @@ A description that the reference misreads is read by its own rules here. A cance
 A map of line characters is not made from the capabilities that XENIX and AIX had for them (box1, G1, and others).
 
 A description in TERMCAP itself is not read, only a file named there.
+
+With `-Q` and several entries, each is printed once; the reference prints the earlier ones again before each of them, and puts the names of use= after the compiled text.
 
 ## Related
 

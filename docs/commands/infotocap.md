@@ -35,6 +35,12 @@ Read a long terminfo string.
 infocmp xterm | infotocap -I -f -1 -
 ```
 
+Take a description along to a machine that lacks it.
+
+```
+export TERMINFO=$(infocmp -x | infotocap -I -x -q -0 -Q2 -)
+```
+
 ## Usage
 
 ```
@@ -96,8 +102,11 @@ Mistakes in the source are reported on standard error with their line, column, a
 - **`-q`**\
   Leave out the comments of the source.
 
-- **`-o directory,-Q[n],-s`**\
+- **`-o directory,-s`**\
   Taken, but these only change what [tic(1)](tic.md) does when it installs entries.
+
+- **`-Q[n]`**\
+  With terminfo output, print each entry in its compiled form instead: in hexadecimal for 1, in base64 for 2, and in both for 3. TERMINFO may hold either. An entry with use= is printed whole. Termcap output stays as it is.
 
 - **`-R system`**\
   Only the capabilities that an older system had: SVr1, Ultrix, HP, AIX, or BSD. Any other name leaves out nothing.
@@ -140,6 +149,8 @@ With `-R HP` the strings meml and memu are printed under their names with their 
 The checks that compare each string in the two forms, which the reference makes with `-cv`, are not made.
 
 The `-D` list names every directory that would be looked in, also those that do not exist.
+
+With `-Q` and several entries, each is printed once; the reference prints the earlier ones again before each of them, and puts the names of use= after the compiled text.
 
 ## Related
 

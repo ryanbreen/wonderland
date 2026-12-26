@@ -2529,7 +2529,7 @@ dependencies = [
 
 [[package]]
 name = "captoinfo"
-version = "0.1.2"
+version = "0.1.1"
 dependencies = [
  "bu-terminfo",
 ]
@@ -4043,7 +4043,7 @@ dependencies = [
 
 [[package]]
 name = "hugetop"
-version = "0.1.1"
+version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-opt",
@@ -4155,14 +4155,14 @@ dependencies = [
 
 [[package]]
 name = "infocmp"
-version = "0.1.2"
+version = "0.1.1"
 dependencies = [
  "bu-terminfo",
 ]
 
 [[package]]
 name = "infotocap"
-version = "0.1.2"
+version = "0.1.1"
 dependencies = [
  "bu-terminfo",
 ]
@@ -4770,7 +4770,7 @@ dependencies = [
 
 [[package]]
 name = "lsusb"
-version = "0.2.0"
+version = "0.1.5"
 dependencies = [
  "bu-diag",
  "bu-opt",
@@ -6008,7 +6008,7 @@ dependencies = [
 
 [[package]]
 name = "runcon"
-version = "0.1.1"
+version = "0.1.0"
 dependencies = [
  "bu-diag",
  "bu-opt",
@@ -6836,7 +6836,7 @@ dependencies = [
 
 [[package]]
 name = "tic"
-version = "0.1.2"
+version = "0.1.1"
 dependencies = [
  "bu-terminfo",
 ]
@@ -6872,7 +6872,7 @@ dependencies = [
 
 [[package]]
 name = "toe"
-version = "0.1.2"
+version = "0.1.1"
 dependencies = [
  "bu-terminfo",
 ]

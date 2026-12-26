@@ -61,10 +61,13 @@ Leave out what a termcap entry takes for granted, such as a bell and a carriage 
 .B \-q
 Leave out the comments of the source.
 .TP
-.BI \-o " directory" \fR,\fP \-Q [ n ]\fR,\fP \-s
+.BI \-o " directory" \fR,\fP \-s
 Taken, but these only change what
 .BR tic (1)
 does when it installs entries.
+.TP
+.BI \-Q [ n ]
+With terminfo output, print each entry in its compiled form instead: in hexadecimal for 1, in base64 for 2, and in both for 3. TERMINFO may hold either. An entry with use= is printed whole. Termcap output stays as it is.
 .TP
 .BI \-R " system"
 Only the capabilities that an older system had: SVr1, Ultrix, HP, AIX, or BSD. Any other name leaves out nothing.
@@ -116,6 +119,10 @@ a backslash is printed twice, as in the source; the reference prints one, which 
 A map of line characters is not made from the capabilities that XENIX and AIX had for them (box1, G1, and others).
 .PP
 A description in TERMCAP itself is not read, only a file named there.
+.PP
+With
+.B \-Q
+and several entries, each is printed once; the reference prints the earlier ones again before each of them, and puts the names of use= after the compiled text.
 .SH SEE ALSO
 .BR infotocap (1),
 .BR infocmp (1),

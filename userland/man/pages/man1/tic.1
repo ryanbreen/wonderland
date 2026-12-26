@@ -75,7 +75,7 @@ Leave out what a termcap entry takes for granted, such as a bell and a carriage 
 Leave out the comments of the source.
 .TP
 .BI \-Q [ n ]
-Print each entry in compiled form, in hexadecimal.
+With terminfo output, print each entry in its compiled form instead: in hexadecimal for 1, in base64 for 2, and in both for 3. TERMINFO may hold either. An entry with use= is printed whole. Termcap output stays as it is.
 .TP
 .BI \-R " system"
 Only the capabilities that an older system had: SVr1, Ultrix, HP, AIX, or BSD. Any other name leaves out nothing.
@@ -137,6 +137,12 @@ A map of line characters is not made from the capabilities that XENIX and AIX ha
 The number of parameters in a string is not compared with what its capability takes, and a name that two entries have is not reported.
 .PP
 As root, descriptions also go into the home directory by default, not into /etc/terminfo.
+.PP
+A capability that no table names and that is canceled (foo@) leaves no mark in the compiled entry.
+.PP
+With
+.B \-Q
+and several entries, each is printed once; the reference prints the earlier ones again before each of them, and puts the names of use= after the compiled text.
 .SH SEE ALSO
 .BR captoinfo (1),
 .BR infocmp (1),

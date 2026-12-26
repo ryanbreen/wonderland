@@ -38,38 +38,31 @@ fn synopsis(name: &str) -> String {
 }
 /// What the three names of the compiler take.
 const OPTIONS: &str = "
-Options:
-  -0         format translation output all capabilities on one line
-  -1         format translation output one capability per line
-  -a         retain commented-out capabilities (sets -x also)
-  -C         translate entries to termcap source form
-  -D         print list of tic's database locations (first must be writable)
-  -c         check only, validate input without compiling or translating
-  -e<names>  translate/compile only entries named by comma-separated list
-  -f         format complex strings for readability
-  -G         format %{number} to %'char'
-  -g         format %'char' to %{number}
-  -I         translate entries to terminfo source form
-  -K         translate entries to termcap source form with BSD syntax
-  -L         translate entries to full terminfo source form
-  -N         disable smart defaults for source translation
-  -o<dir>    set output directory for compiled entry writes
-  -Q[n]      dump compiled description
-  -q    brief listing, removes headers
-  -R<name>   restrict translation to given terminfo/termcap version
-  -r         force resolution of all use entries in source translation
-  -s         print summary statistics
-  -T         remove size-restrictions on compiled description
-  -t         suppress commented-out capabilities
-  -U         suppress post-processing of entries
-  -V         print version
-  -W         wrap long strings according to -w[n] option
-  -v[n]      set verbosity level
-  -w[n]      set format width for translation output
-  -x         treat unknown capabilities as user-defined
-
-Parameters:
-  <file>     file to translate or compile";
+What to print:
+  -C, -K       termcap, or termcap that BSD reads
+  -I, -L       terminfo, or terminfo with the long names
+  -c           only what is wrong with the source
+  -e NAMES     only the entries with these names, with commas between them
+  -r           each entry whole, with what its use= or tc= names put in
+  -R SYSTEM    only what SVr1, Ultrix, HP, AIX, or BSD had
+  -a, -t       with the capabilities that are commented out, or without them
+  -x           also capabilities that no table names
+  -N, -U       without the defaults of termcap, left out or not filled in
+  -T           at any length
+How to print it:
+  -0, -1       on one line, or one capability on each
+  -w[N], -W    N columns wide, and break strings that are longer
+  -f           show the conditions of a string by indenting
+  -g, -G       constants as numbers, or as characters
+  -q           no comments
+  -Q[N]        the compiled entry, in hexadecimal (1), base64 (2), or both (3)
+What to install:
+  -o DIR       put the compiled entries in DIR
+  -s           say how many entries were written
+About the program:
+  -D           list the directories of compiled entries
+  -v[N]        tell more
+  -V           print the version";
 /// An error that was already told.
 pub(super) fn reported() -> io::Error {
     message(&[], false, false)
@@ -78,6 +71,8 @@ pub(super) fn reported() -> io::Error {
 pub(super) struct Options {
     flags: Vec<u8>,
     pub width: usize,
+    /// The forms of a compiled entry to print (-Q): 1 for hexadecimal, and 2 for base64.
+    dump: usize,
     pub sort: u8,
     /// The older system to keep to (-R), by its first letter.
     pub subset: Option<u8>,
@@ -100,6 +95,7 @@ impl Options {
                 _ => vec![],
             },
             width: 60,
+            dump: 0,
             sort: b'i',
             subset: None,
             uses: if name == "infotocap" { b"tc=" } else { b"use=" },
@@ -146,6 +142,8 @@ impl Options {
                     rest = &rest[n..];
                     if f == b'w' {
                         o.width = digits.parse().unwrap_or(0);
+                    } else if f == b'Q' {
+                        o.dump = digits.parse::<usize>().unwrap_or(0) & 3;
                     } else {
                         o.flags.push(f);
                     }
@@ -450,14 +448,18 @@ fn run(name: &str, version: &str, o: Options, out: &mut dyn Write) -> io::Result
         let usage = match name {
             "toe" => "[-ahs] [directory ...] or toe -u|-U source",
             "infocmp" => "[-1CIx] [-A dir] [-B dir] [term ...]",
-            _ => "[-1cCIx] [-e names] [-o directory] source",
+            _ => "[option]... source",
         };
         let purpose = match name {
             "toe" => "List terminal names or show dependencies in either direction.",
             "infocmp" => "Display a description or compare terminal capabilities.",
             _ => "Check, translate, or compile terminal descriptions.",
         };
-        return writeln!(out, "Usage: {name} {usage}\n{purpose}");
+        writeln!(out, "Usage: {name} {usage}\n{purpose}")?;
+        if !matches!(name, "toe" | "infocmp") {
+            writeln!(out, "{OPTIONS}")?;
+        }
+        return Ok(());
     }
     if o.has(b'V') {
         return writeln!(out, "{}", bu_diag::version_line(name, version));
@@ -562,7 +564,8 @@ fn compile(name: &str, o: &Options, out: &mut dyn Write) -> io::Result<()> {
         );
         tell(name, &text)
     };
-    let mut whole = o.has(b'r') || check || !show;
+    let dump = show && !termcap && !check && o.dump != 0;
+    let mut whole = o.has(b'r') || check || !show || dump;
     let mut resolved = Vec::new();
     if whole {
         for e in all {
@@ -630,11 +633,13 @@ fn compile(name: &str, o: &Options, out: &mut dyn Write) -> io::Result<()> {
                     out.flush()?;
                     length("", e, n)?;
                 }
+            } else if dump {
+                print_compiled(item, o, out)?
             } else {
                 render(item, o, out)?
             }
         } else {
-            install(root.as_deref().ok_or_else(bad)?, item)?
+            install(root.as_deref().ok_or_else(bad)?, &without_obsolete(item, o))?
         }
         count += 1
     }
@@ -647,6 +652,63 @@ fn compile(name: &str, o: &Options, out: &mut dyn Write) -> io::Result<()> {
         bu_sys::eprintln!("{count} entries written to {}", place.display())
     }
     Ok(())
+}
+/// What a compiled entry holds: the capabilities that terminfo no longer has
+/// stay out of it without -x.
+fn without_obsolete(e: &Entry, o: &Options) -> Entry {
+    let mut e = e.clone();
+    if !o.has(b'x') {
+        let kept =
+            |name: &[u8]| !name.starts_with(b"OT") && !matches!(name, b"meml" | b"memu" | b"box1");
+        e.caps.retain(|name, _| kept(name));
+        e.cancel.retain(|name| kept(name));
+    }
+    e
+}
+/// Print a compiled entry as text, which TERMINFO may hold (-Q).
+fn print_compiled(e: &Entry, o: &Options, out: &mut dyn Write) -> io::Result<()> {
+    let mut e = without_obsolete(e, o);
+    e.caps
+        .retain(|name, _| name[0] != b'.' && (o.has(b'x') || find(name).is_some()));
+    let data = e.encode()?;
+    // A line ends before the first piece that does not fit. The end of the
+    // hexadecimal form is a piece too, and base64 comes in pieces of one, one,
+    // and two characters (tic -I -Q3 -w0 to -w60).
+    let mut pieces: Vec<Vec<u8>> = Vec::new();
+    if o.dump & 1 != 0 {
+        pieces.push(b"hex:".to_vec());
+        pieces.extend(data.iter().map(|b| format!("{b:02X}").into_bytes()));
+    }
+    if o.dump == 3 {
+        pieces.push(b"\n".to_vec());
+    }
+    if o.dump & 2 != 0 {
+        const DIGITS: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        pieces.push(b"b64:".to_vec());
+        for group in data.chunks(3) {
+            let byte = |i: usize| usize::from(group.get(i).copied().unwrap_or(0));
+            let n = byte(0) << 16 | byte(1) << 8 | byte(2);
+            let mut text = [18, 12, 6, 0].map(|shift| DIGITS[n >> shift & 63]);
+            text[group.len() + 1..].fill(b'=');
+            pieces.extend([vec![text[0]], vec![text[1]]]);
+            if group.len() == 2 {
+                pieces.extend([vec![text[2]], vec![text[3]]]);
+            } else {
+                pieces.push(text[2..].to_vec());
+            }
+        }
+    }
+    let mut column = 0;
+    for piece in pieces {
+        if column > 0 && column + piece.len() > o.width {
+            out.write_all(b"\n")?;
+            column = 0;
+        }
+        out.write_all(&piece)?;
+        column += piece.len();
+    }
+    writeln!(out)
 }
 /// Write a diagnostic.
 fn tell(name: &str, e: &io::Error) -> io::Result<()> {

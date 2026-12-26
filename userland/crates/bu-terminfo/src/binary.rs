@@ -140,6 +140,17 @@ impl Entry {
                 counts[kind] = counts[kind].max(idx + 1);
                 items.push((kind, idx, key, v));
             }
+            // A canceled number or string keeps its place, as -2.
+            let canceled: Vec<_> = self
+                .cancel
+                .iter()
+                .filter(|key| !ext && !self.caps.contains_key(*key))
+                .filter_map(|key| find(key))
+                .filter(|k| k.kind > 0)
+                .collect();
+            for k in &canceled {
+                counts[k.kind] = counts[k.kind].max(k.index + 1);
+            }
             if ext && items.is_empty() {
                 break;
             }
@@ -148,6 +159,13 @@ impl Entry {
             let width = if wide { 4 } else { 2 };
             let mut nums = vec![255; counts[1] * width];
             let mut offsets = vec![255; counts[2] * 2];
+            for k in canceled {
+                if k.kind == 1 {
+                    nums[k.index * width] = 254;
+                } else {
+                    offsets[k.index * 2] = 254;
+                }
+            }
             let mut table = Vec::new();
             let mut names = Vec::new();
             for (_, i, k, v) in items {

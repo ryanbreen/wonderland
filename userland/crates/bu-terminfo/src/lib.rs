@@ -109,11 +109,63 @@ fn safe(n: &[u8]) -> io::Result<()> {
 fn unknown() -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, "unknown terminal type")
 }
+/// TERMINFO may hold a compiled entry itself, as `tic -I -Q` prints it.
+fn holds_entry(value: &[u8]) -> bool {
+    value.starts_with(b"hex:") || value.starts_with(b"b64:")
+}
+/// The entry in such a value: in hexadecimal, or in base64 with either of its
+/// alphabets and with its padding. White space may stand anywhere.
+fn entry_in(value: &[u8]) -> Option<Entry> {
+    let (form, text) = value.split_at_checked(4)?;
+    let text: Vec<u8> = text
+        .iter()
+        .copied()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    let mut data = Vec::new();
+    if form == b"hex:" {
+        for pair in text.chunks(2) {
+            let digit = |i: usize| char::from(*pair.get(i)?).to_digit(16);
+            data.push((digit(0)? << 4 | digit(1)?) as u8);
+        }
+    } else {
+        for group in text.chunks(4) {
+            let padding = group.iter().rev().take_while(|&&c| c == b'=').count();
+            if group.len() < 4 || padding > 2 {
+                return None;
+            }
+            let mut n = 0u32;
+            for &c in &group[..4 - padding] {
+                let digit = match c {
+                    b'A'..=b'Z' => c - b'A',
+                    b'a'..=b'z' => c - b'a' + 26,
+                    b'0'..=b'9' => c - b'0' + 52,
+                    b'+' | b'-' => 62,
+                    b'/' | b'_' => 63,
+                    _ => return None,
+                };
+                n = n << 6 | u32::from(digit);
+            }
+            n <<= 6 * padding;
+            data.extend(&n.to_be_bytes()[1..4 - padding]);
+        }
+    }
+    Entry::decode(&data).ok()
+}
 /// A name that cannot be a database file (empty, hidden, or with a slash)
 /// names no terminal, so it is reported as unknown like any other.
 fn lookup(n: &[u8], root: Option<&Path>) -> io::Result<(Entry, PathBuf)> {
     safe(n).map_err(|_| unknown())?;
+    let held = env::var_os("TERMINFO").filter(|v| root.is_none() && holds_entry(v.as_bytes()));
+    if let Some(e) = held.as_ref().and_then(|v| entry_in(v.as_bytes())) {
+        if e.names.split(|&c| c == b'|').any(|name| name == n) {
+            return Ok((e, "$TERMINFO".into()));
+        }
+    }
     for base in root.map_or_else(roots, |p| vec![p.to_owned()]) {
+        if held.as_deref() == Some(base.as_os_str()) {
+            continue;
+        }
         for dir in [
             OsStr::from_bytes(&n[..1]).to_owned(),
             format!("{:02x}", n[0]).into(),
@@ -126,7 +178,11 @@ fn lookup(n: &[u8], root: Option<&Path>) -> io::Result<(Entry, PathBuf)> {
                 // directory explicitly with -A or -B.
                 Err(e)
                     if e.kind() == io::ErrorKind::NotFound
-                        || (root.is_none() && e.kind() == io::ErrorKind::PermissionDenied) =>
+                        || (root.is_none()
+                            && matches!(
+                                e.kind(),
+                                io::ErrorKind::PermissionDenied | io::ErrorKind::InvalidFilename
+                            )) =>
                 {
                     continue;
                 }
