@@ -469,16 +469,28 @@ impl Weights {
         }
     }
 
-    /// Give all that the order of a text depends on.
+    /// Give all that the order of a text depends on. With the system's table these are the
+    /// bytes of strxfrm(3) and its NUL: a 1 stands between two levels, but not before a
+    /// last one that is empty.
     pub fn each(&self, mut text: impl Iterator<Item = u8> + Clone, mut give: impl FnMut(u8)) {
         loop {
-            for level in 0..self.levels {
-                let mut level = Level::new(self, level, text.clone());
-                while let Some(b) = level.next() {
-                    give(b);
+            let levels = match text.clone().next() {
+                None | Some(0) => 0,
+                Some(_) => self.levels,
+            };
+            for number in 0..levels {
+                let mut level = Level::new(self, number, text.clone());
+                level.is_whole = true;
+                let mut next = level.next();
+                if number > 0 && (next.is_some() || number + 1 < self.levels) {
+                    give(1);
                 }
-                give(0);
+                while let Some(b) = next {
+                    give(b);
+                    next = level.next();
+                }
             }
+            give(0);
             if let Source::Own(_) = self.source {
                 text.clone().take_while(|&b| b != 0).for_each(&mut give);
                 give(0);
@@ -518,6 +530,8 @@ struct Level<'a, I> {
     /// just before.
     empty: usize,
     follows: bool,
+    /// Whether a run is all given, as strxfrm(3) does and strcoll(3) does not.
+    is_whole: bool,
     held: [u32; HELD],
     ready: usize,
     /// In a long run, places before the elements that are held.
@@ -545,6 +559,7 @@ impl<'a, I: Iterator<Item = u8> + Clone> Level<'a, I> {
             left: 0,
             empty: 0,
             follows: false,
+            is_whole: false,
             held: [0; HELD],
             ready: 0,
             kept: None,
@@ -588,7 +603,10 @@ impl<'a, I: Iterator<Item = u8> + Clone> Level<'a, I> {
             // each element without a weight before the run, but for one that
             // itself follows a run. In many locales digits, marks, and accents
             // are such runs, so this puts `11a` before `1=1a`.
-            let skipped = usize::from(next.is_some()).saturating_add(self.empty);
+            let skipped = match self.is_whole {
+                true => 0,
+                false => usize::from(next.is_some()).saturating_add(self.empty),
+            };
             self.empty = 0;
             self.follows = true;
             self.run = Some(start);
@@ -673,16 +691,23 @@ impl<'a, I: Iterator<Item = u8> + Clone> Level<'a, I> {
     }
 }
 
-/// A number as bytes that compare as it does, the last first, and how many.
+/// A number and one more as bytes that compare as it does, the last first, and how many.
+/// They are those of a character with that number in UTF-8, as strxfrm(3) has them.
 fn number(n: u32) -> ([u8; 6], usize) {
+    let mut left = n.saturating_add(1).min(0x7fff_ffff);
     let mut bytes = [0; 6];
-    if n < 0x80 {
-        bytes[0] = n as u8;
+    if left < 0x80 {
+        bytes[0] = left as u8;
         return (bytes, 1);
     }
-    bytes[..4].copy_from_slice(&n.to_le_bytes());
-    bytes[4] = 0xff;
-    (bytes, 5)
+    let mut len = 0;
+    while left >= 0x40 >> len {
+        bytes[len] = 0x80 | (left & 0x3f) as u8;
+        left >>= 6;
+        len += 1;
+    }
+    bytes[len] = (0xff00_u32 >> (len + 1)) as u8 | left as u8;
+    (bytes, len + 1)
 }
 
 /// How texts are ordered: by the weights of a locale, or by their bytes.
@@ -810,6 +835,28 @@ mod tests {
         // Bytes that are no text have an order too.
         let order = collation.compare(b"a\xff", b"a\xfe\xff");
         assert_eq!(collation.compare(b"a\xfe\xff", b"a\xff"), order.reverse());
+    }
+
+    /// What strxfrm(3) of Debian 13 gives for this locale, with its NUL.
+    #[test]
+    fn all_that_the_order_depends_on_is_as_strxfrm_gives_it() {
+        let scratch = Scratch::new("each");
+        let collation = scratch.load(&compiled());
+        let each = |text: &str| {
+            let mut key = Vec::new();
+            let give = |b| key.push(b);
+            collation.weights().unwrap().each(text.bytes(), give);
+            key
+        };
+        assert_eq!(each("a"), [6, 1, 2, 1, 2, 0]);
+        assert_eq!(each("-"), [1, 1, 1, 1, 3, 0]);
+        let both = [6, 7, 1, 2, 2, 1, 2, 2, 1, 2, 3, 0];
+        assert_eq!(each("a-b"), both);
+        assert_eq!(each("--a"), [6, 1, 2, 1, 2, 1, 1, 3, 1, 3, 0]);
+        assert_eq!(each("a-b\0\0-"), [&both[..], &[0, 1, 1, 1, 1, 3, 0]].concat());
+        // The count of what has no weight is a character.
+        let long = each(&("a".repeat(2047) + "-"));
+        assert!(long.ends_with(&[1, 0xe0, 0xa0, 0x80, 3, 0]), "{long:?}");
     }
 
     #[test]

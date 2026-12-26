@@ -26,6 +26,24 @@
 use libbreenix::syscall::{nr, raw};
 use std::{fs::File, io, marker::PhantomData, os::fd::AsRawFd, path::Path};
 
+/// Let the kernel copy a part of a regular file to another one, each from the place where it
+/// stands, and return the length of that part. This is copy_file_range(2), or sendfile(2)
+/// where that cannot do it, as between two file systems. Both take each file past what they
+/// copied and no farther, so after an error nothing is lost.
+pub fn copy_part(from: &File, to: std::os::fd::BorrowedFd<'_>) -> io::Result<usize> {
+    use crate::calls::{call, number};
+    /// The most that one call copies, as sendfile(2) has it.
+    const MOST: usize = 0x7fff_f000;
+    let (from, to) = (from.as_raw_fd() as usize, to.as_raw_fd() as usize);
+    // SAFETY: both descriptors are live. The zeros are null pointers, for which the kernel
+    // uses the places of the files, so it reads and writes none of our memory. Std's copy does
+    // the same, but where the kernel cannot, it reads what a failed write then loses.
+    unsafe {
+        call(number::COPY_FILE_RANGE, [from, 0, to, 0, MOST, 0])
+            .or_else(|_| call(number::SENDFILE, [to, from, 0, MOST, 0, 0]))
+    }
+}
+
 /// ioctl_iflags(2)'s flags, as the ext4 inode layout (kernel documentation,
 /// "ext4 Data Structures and Algorithms", the inode's i_flags table) gives
 /// their values. NOCOW and DAX are not in that table; their bits were

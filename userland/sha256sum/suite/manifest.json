@@ -82,6 +82,8 @@
     },
     {"id": "paths-ok", "argv": ["-c"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "paths"},
     {"id": "paths-bad", "argv": ["-c"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "paths"},
-    {"id": "capitals", "argv": ["-c"], "source": "gnu", "fixture": "sample"}
+    {"id": "capitals", "argv": ["-c"], "source": "gnu", "fixture": "sample"},
+    {"id": "quiet-then-warn", "argv": ["-c", "--quiet", "-w"], "source": "gnu", "fixture": "sample"},
+    {"id": "warn-outside-check", "argv": ["--strict", "-w", "empty"], "source": "gnu", "fixture": "sample"}
   ]
 }

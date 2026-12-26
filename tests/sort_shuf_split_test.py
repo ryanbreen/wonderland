@@ -135,12 +135,12 @@ class StreamTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual((root / "data").read_bytes(), data)
 
-    def test_missing_compressor_uses_plain_runs(self):
+    def test_missing_compressor_is_an_error(self):
         with tempfile.TemporaryDirectory() as directory:
             result = subprocess.run([binary / "sort", "-S1b", "-T.", "--compress-program=./missing"],
                                     cwd=directory, input=b"b\na\n", capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout, b"a\nb\n")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(result.stdout, b"")
             self.assertIn(b"missing", result.stderr)
             self.assertEqual(list(Path(directory).iterdir()), [])
 

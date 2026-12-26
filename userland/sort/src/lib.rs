@@ -50,6 +50,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("temporary-directory", Some('T'), Arg::Required),
     Spec::new("parallel", None, Arg::Required),
     Spec::new("unique", Some('u'), Arg::Flag),
+    Spec::short_optional("y", 'y'),
     Spec::new("zero-terminated", Some('z'), Arg::Flag),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
@@ -109,8 +110,17 @@ fn traditional_keys(args: &mut Vec<std::ffi::OsString>) {
                 continue;
             }
         }
+        // The old -y takes the next word only where that is a number, or empty.
+        let is_y = match word.as_encoded_bytes() {
+            [b'-', flags @ .., b'y'] => !flags.iter().any(|b| b"-koStTy".contains(b)),
+            _ => false,
+        };
+        let is_number = |w: &OsString| w.as_encoded_bytes().iter().all(u8::is_ascii_digit);
+        if is_y && args.get(i + 1).is_some_and(is_number) {
+            args.remove(i + 1);
+        }
         // Do not interpret a separator, output path, or other required value as a key.
-        let takes_next = match word.as_encoded_bytes() {
+        let takes_next = match args[i].as_encoded_bytes() {
             [b'-', b'-', long @ ..] => {
                 !long.contains(&b'=')
                     && matches!(bu_opt::long_option(OPTIONS, long), Ok((_, Arg::Required)))
@@ -442,7 +452,14 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
                     )));
                 }
             }
-            "compress-program" => store.compressor = o.value.map(OsString::from),
+            "compress-program" => {
+                let old = store.compressor.replace(o.value.unwrap().into());
+                if old.is_some() && old != store.compressor {
+                    return Err(io::Error::other("multiple compress programs specified"));
+                }
+            }
+            // Once a size of memory. It has no effect.
+            "y" => {}
             "random-source" => source = o.value,
             "debug" => order.debug = true,
             "sort" => order.flags.set(match s {

@@ -78,6 +78,9 @@ opt-level = 3
 [profile.release.package.bu-shell]
 opt-level = 3
 
+[profile.release.package.cat]
+opt-level = 3
+
 [profile.release.package.cmp]
 opt-level = 3
 
@@ -96,7 +99,13 @@ opt-level = 3
 [profile.release.package.fgrep]
 opt-level = 3
 
+[profile.release.package.fmt]
+opt-level = 3
+
 [profile.release.package.fold]
+opt-level = 3
+
+[profile.release.package.head]
 opt-level = 3
 
 [profile.release.package.join]
@@ -121,6 +130,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.release.package.sort]
+opt-level = 3
+
+[profile.release.package.tail]
 opt-level = 3
 
 [profile.release.package.tr]

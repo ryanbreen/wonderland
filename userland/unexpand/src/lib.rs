@@ -17,40 +17,26 @@ const OPTIONS: &[Spec] = &[
     Spec::new("first-only", None, Arg::Flag),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
+    // The digits and commas of -LIST, which can stand in several words.
+    Spec::short_only("0", '0'),
+    Spec::short_only("1", '1'),
+    Spec::short_only("2", '2'),
+    Spec::short_only("3", '3'),
+    Spec::short_only("4", '4'),
+    Spec::short_only("5", '5'),
+    Spec::short_only("6", '6'),
+    Spec::short_only("7", '7'),
+    Spec::short_only("8", '8'),
+    Spec::short_only("9", '9'),
+    Spec::short_only(",", ','),
 ];
-use std::io::BufRead;
+
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("unexpand");
     if let Err(e) = bu_sys::default_sigpipe() {
         return diag.error(e, 1);
     }
-    let mut args: Vec<_> = argv.skip(1).collect();
-    let mut implicit_all = false;
-    let mut value = false;
-    for arg in &mut args {
-        if value {
-            value = false;
-            continue;
-        }
-        if arg == "--" {
-            break;
-        }
-        let Some(s) = arg.to_str() else { continue };
-        if let Some(t) = s
-            .strip_prefix('-')
-            .filter(|t| t.starts_with(|c: char| c.is_ascii_digit()))
-        {
-            *arg = format!("-t{t}").into();
-        } else if s
-            .strip_prefix("--")
-            .is_some_and(|w| matches!(bu_opt::long_option(OPTIONS, w.as_bytes()), Ok(("tabs", _))))
-            || s.strip_prefix('-')
-                .is_some_and(|w| w.trim_start_matches('a').starts_with('t'))
-        {
-            implicit_all = true;
-            value = s.ends_with('t') || (s.starts_with("--") && !s.contains('='));
-        }
-    }
+    let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_long(OPTIONS, &args) {
         Ok(p) => p,
         Err(e) => return diag.usage(e, 1),
@@ -68,22 +54,35 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
 
     let mut tabs = Vec::new();
+    // The number of -LIST so far. It is a stop of its own at a comma and at the end.
+    let mut number = None;
     let mut first_only = false;
-    let mut all = implicit_all;
+    let mut all = false;
     for o in parsed.options {
         match o.name {
-            "tabs" => tabs.push(o.value.unwrap().as_encoded_bytes()),
+            "tabs" => {
+                all = true;
+                tabs.push(o.value.unwrap_or_default().as_encoded_bytes().to_vec());
+            }
             "all" => all = true,
             "first-only" => first_only = true,
-            _ => {}
+            "," => tabs.extend(number.take().map(|n: u64| n.to_string().into_bytes())),
+            digit => {
+                let more = |n: u64| n.checked_mul(10)?.checked_add(digit.parse().ok()?);
+                number = more(number.unwrap_or(0));
+                if number.is_none() {
+                    return diag.error("tab stop value is too large", 1);
+                }
+            }
         }
     }
+    tabs.extend(number.map(|n| n.to_string().into_bytes()));
     let initial = !all || first_only;
     let quote = |text: &[u8]| {
         String::from_utf8(bu_quote::Style::Locale.quote_bytes(text))
             .expect("locale quoting escapes malformed bytes")
     };
-    let stops = match bu_fmt::tabs::Stops::parse(tabs, quote) {
+    let stops = match bu_fmt::tabs::Stops::parse(tabs.iter().map(Vec::as_slice), quote) {
         Ok(v) => v,
         Err(errors) => {
             for e in errors {
@@ -97,21 +96,28 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
         for file in files {
-            let Some(mut input) = diag.input_result(file, bu_io::input(file), &mut failed) else {
+            let Some(input) = diag.input_result(file, bu_io::input(file), &mut failed) else {
                 continue;
             };
+            let mut input = bu_io::ToEnd::new(input);
 
             let mut line = Vec::new();
             loop {
                 line.clear();
-                let Some(1..) =
-                    diag.input_result(file, input.read_until(b'\n', &mut line), &mut failed)
-                else {
+                let read = bu_io::read_until(&mut input, b'\n', &mut line);
+                let Some(1..) = diag.input_result(file, read, &mut failed) else {
                     break;
                 };
                 let graphic = |b: &u8| matches!(b, b'!'..=b'~');
                 let mut rest = line.as_slice();
-                while !rest.is_empty() {
+                while let Some(first) = rest.first() {
+                    // After the blanks at its start, such a line stays as it is.
+                    if initial && (!leading || graphic(first)) {
+                        out.write_all(rest)?;
+                        leading = rest.last() == Some(&b'\n');
+                        col = 0;
+                        break;
+                    }
                     // Graphic ASCII takes one column each and stays as it
                     // is, and so does a single space between two words.
                     let mut end = 0;
@@ -128,12 +134,16 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     col += run.len();
                     leading &= run.is_empty();
                     let end = after.iter().position(graphic);
-                    let (others, after) = after.split_at(end.unwrap_or(after.len()));
+                    let (mut others, after) = after.split_at(end.unwrap_or(after.len()));
                     rest = after;
-                    let mut chars = bu_locale::units(others).peekable();
-                    while let Some((c, bytes)) = chars.next() {
+                    while let Some((c, bytes)) = match others {
+                        [b, ..] if b.is_ascii() => Some((char::from(*b), &others[..1])),
+                        // A character has at most four bytes.
+                        _ => bu_locale::units(&others[..others.len().min(4)]).next(),
+                    } {
+                        others = &others[bytes.len()..];
                         if c == '\n' {
-                            writeln!(out)?;
+                            out.write_all(b"\n")?;
                             col = 0;
                             leading = true;
                             continue;
@@ -143,30 +153,38 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             continue;
                         }
                         if matches!(c, ' ' | '\t') {
-                            if stops.next(col).is_none() {
+                            let Some(mut stop) = stops.next(col) else {
                                 out.write_all(bytes)?;
                                 col += 1;
                                 continue;
-                            }
+                            };
                             let start = col;
-                            let mut blank = c;
-                            let mut count = 0;
+                            col = if c == '\t' { stop } else { col + 1 };
+                            // Take the blanks that follow, up to the last stop.
+                            let mut more = 0;
                             loop {
-                                count += 1;
-                                col = if blank == '\t' {
-                                    stops.next(col).unwrap_or(col + 1)
-                                } else {
-                                    col + 1
-                                };
-                                if stops.next(col).is_none()
-                                    || !matches!(chars.peek(), Some((' ' | '\t', _)))
-                                {
-                                    break;
+                                if col == stop {
+                                    match stops.next(col) {
+                                        Some(next) => stop = next,
+                                        None => break,
+                                    }
                                 }
-                                blank = chars.next().unwrap().0
+                                let near = others.len().min(more + (stop - col));
+                                let spaces = others[more..near].iter();
+                                let spaces = spaces.take_while(|&&b| b == b' ').count();
+                                more += spaces;
+                                col += spaces;
+                                if spaces == 0 {
+                                    if others.get(more) != Some(&b'\t') {
+                                        break;
+                                    }
+                                    more += 1;
+                                    col = stop;
+                                }
                             }
+                            others = &others[more..];
                             let mut pos = start;
-                            if leading || count > 1 || c == '\t' {
+                            if leading || more > 0 || c == '\t' {
                                 while let Some(next) = stops.next(pos).filter(|&n| n <= col) {
                                     out.write_all(b"\t")?;
                                     pos = next
@@ -176,11 +194,12 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             continue;
                         }
                         leading = false;
-                        if c == '\x08' {
-                            col = col.saturating_sub(1)
-                        } else {
-                            col += bu_locale::wcwidth(c).max(0) as usize
-                        }
+                        col = match c {
+                            '\x08' => col.saturating_sub(1),
+                            // As in the original, though a terminal shows none of them.
+                            _ if c.is_control() => col + 1,
+                            _ => col + bu_locale::wcwidth(c).max(0) as usize,
+                        };
                         out.write_all(bytes)?
                     }
                 }

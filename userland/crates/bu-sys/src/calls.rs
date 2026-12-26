@@ -13,6 +13,7 @@ use std::io;
 #[cfg(all(any(target_os = "linux", target_os = "breenix"), target_arch = "x86_64"))]
 pub(crate) mod number {
     pub const IOCTL: usize = 16;
+    pub const SENDFILE: usize = 40;
     pub const SOCKET: usize = 41;
     #[cfg(target_os = "linux")]
     pub const CLONE: usize = 56;
@@ -38,6 +39,7 @@ pub(crate) mod number {
     pub const SECCOMP: usize = 317;
     pub const GETRANDOM: usize = 318;
     pub const EXECVEAT: usize = 322;
+    pub const COPY_FILE_RANGE: usize = 326;
 }
 
 /// aarch64's numbers. The architectures this crate does not run on, which
@@ -50,6 +52,7 @@ pub(crate) mod number {
     pub const FCHMODAT: usize = 53;
     #[cfg(any(target_os = "linux", target_os = "breenix"))]
     pub const FCHOWNAT: usize = 54;
+    pub const SENDFILE: usize = 71;
     pub const CAPGET: usize = 90;
     pub const CAPSET: usize = 91;
     pub const UNSHARE: usize = 97;
@@ -75,6 +78,7 @@ pub(crate) mod number {
     pub const SECCOMP: usize = 277;
     pub const GETRANDOM: usize = 278;
     pub const EXECVEAT: usize = 281;
+    pub const COPY_FILE_RANGE: usize = 285;
 }
 
 /// The calls added since both architectures share one table.

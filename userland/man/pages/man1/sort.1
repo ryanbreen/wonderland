@@ -24,7 +24,8 @@ Compare decimals, floating point values, scaled sizes, months or versions.
 .B \-r, \-s, \-u, \-R
 Reverse the order, preserve tied input order, emit one record per key or
 randomize key order. The first 16 bytes of --random-source=FILE decide the order
-when it is given: the same bytes and the same keys give the same order.
+when it is given: the same bytes and the same keys give the same order, which is that of
+the original. With the order of a language, that is so on Linux only.
 .TP
 .B \-c, \-C, \-\-debug
 Report the first disorder, check silently or annotate key positions.
@@ -38,13 +39,18 @@ replace it.
 .TP
 .B \-S SIZE, \-T DIR, \-\-batch\-size=N
 Set the buffer budget, temporary directory, and number of runs per merge.
---compress-program=PROG packs temporary runs. The budget counts the text, the
+--compress-program=PROG packs temporary runs, and with -d unpacks them. If it cannot run,
+sort stops with status two. The budget counts the text, the
 keys of -V and of keys with -d, -f, or -i, the weights of text in the order of a
 language, and 44 bytes for each record. Records
 beyond it go to temporary runs. Without -S, the budget is 12% of the memory of
 the machine for regular files, which limit it by their size, and 8 MiB when an
 input is anything else. With less memory than that, sort writes temporary runs
 sooner.
+.TP
+.B \-y[N]
+Accepted for old scripts, and without effect. It once was a size of memory. The next word
+belongs to it only if that is a number.
 .TP
 .B \-\-parallel=N
 Sort in up to N threads. The default is the number of processors that sort can

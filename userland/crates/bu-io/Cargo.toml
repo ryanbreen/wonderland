@@ -6,10 +6,8 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
-bu-sys = { path = "../bu-sys" }
-
-[dev-dependencies]
 bu-bytes = { path = "../bu-bytes" }
+bu-sys = { path = "../bu-sys" }
 
 [lints]
 workspace = true
