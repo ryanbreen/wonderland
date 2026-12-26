@@ -2619,6 +2619,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "certbot"
+version = "0.1.1"
+dependencies = [
+ "bu-cipher",
+ "bu-diag",
+ "bu-hash",
+ "bu-http",
+ "bu-inet",
+ "bu-json",
+ "bu-sys",
+ "bu-time",
+ "bu-tls",
+]
+
+[[package]]
 name = "cfdisk"
 version = "0.1.1"
 dependencies = [
