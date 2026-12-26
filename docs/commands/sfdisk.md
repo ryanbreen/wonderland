@@ -83,7 +83,7 @@ A disk may hold a file system or something else of its own beside its table, and
   Before a change, take an exclusive flock(2) on the disk, so that udev and others that take it wait. yes, the default, also written as 1, waits for whoever has it; nonblock ends then with status 1; and no is also written as 0. Without `--lock`, the variable `LOCK_BLOCK_DEVICE` can hold the mode
 
 - **`--move-data[=LOG]`**\
-  With `--partno`, carry what the partition holds to its new start, before the table is written. The places may overlap. Each step is noted in the file LOG-PARTITION.move, or in `~/sfdisk-PARTITION.move` for `@default`. This moves the first partition up by 100 MiB: `echo +100M, | sfdisk --move-data -N 1 /dev/sdb`. If it is interrupted where the places overlap, the data is lost, so make a copy first
+  With `--partno`, carry what the partition holds to its new start, before the table is written. The places may overlap. Each step is noted in the file LOG-PARTITION.move, or in `~/sfdisk-PARTITION.move` for `@default`. This moves the first partition up by 100 MiB: `echo +100M, | sfdisk --move-data -N 1 /dev/sdb`. If it is interrupted where the places overlap, the data is lost, so make a copy first. A log that can't be begun stops the command before anything changes, and one that fails later is given up with a warning while the move goes on. When the disk fails, sfdisk puts back what has moved, says so, and leaves the table as it was
 
 - **`-N`**, **`--partno N`**\
   Change this partition alone, keeping the fields that the script omits. A size of + extends it to the next partition or to the end of the disk. A start or a size with a sign changes the old one by so much: ", +1G" makes the partition 1 GiB larger, and `"-1M,"` moves its start back by 1 MiB. The data stays where it is without `--move-data`. `-N` wins over `--append`, and a disk without a table is refused
@@ -136,7 +136,7 @@ A disk may hold a file system or something else of its own beside its table, and
   Print a reusable script
 
 - **`--discard-free DISK`**\
-  Tell the disk that no one needs the areas between its partitions, as a solid-state disk likes to know. What they held is gone. A disk that is mounted as a whole is refused, and so is one where the kernel still knows a partition that the table has not. With `--no-act`, the areas are listed and nothing is discarded, where the reference discards them all the same
+  Tell the disk that no one needs the areas between its partitions, as a solid-state disk likes to know. What they held is gone. The boot records of logical partitions are left out, also one that holds only a link to the next. A disk whose table may not tell all of what is there is refused, see [Limits](#limits). With `--no-act`, the areas are listed and nothing is discarded, where the reference discards them all the same
 
 - **`-F`**, **`--list-free DISK...`**\
   Show the unpartitioned areas
@@ -194,7 +194,9 @@ A GPT can have up to 131072 entries of 128 bytes each. When one of its copies is
 
 When a partition reaches past the end of the disk, nothing else changes before it is deleted or made smaller; the reference makes such changes.
 
-`--move-data` changes nothing, not even the table, when the partition gets smaller or is in use, when a boot record of a logical partition is where the data would go, or when the log can't be written. The reference writes the table then, and leaves the data behind. It takes an extended partition too, which is refused here. It shows no progress.
+`--move-data` changes nothing, not even the table, when the partition gets smaller, also with the start that it had, when a boot record of a logical partition is where the data would go, or when the log can't be begun. The same is so when the old or the new place is in use, by whatever name DISK is given, also through a loop device over an image file, and when the system does not tell, as without `/sys`. The reference writes the table then, and leaves the data behind. It takes an extended partition too, which is refused here. It shows no progress.
+
+`--discard-free` refuses a disk that is in use as a whole, an image file behind a loop device, a disk with a signature of its own beside the table, such as a FAT file system without partitions, whose boot sector looks like a DOS table, a DOS table without partitions, a table with errors, and sectors of other than 512 bytes. It also refuses a disk where the kernel knows a partition that the table has not, or does not tell which it knows. The reference takes such a FAT file system and such an empty table for free space and discards them, and it supports other sectors.
 
 A partition with data in its first sector does not become an extended one, whose boot record goes there. Delete it first.
 

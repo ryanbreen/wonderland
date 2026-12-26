@@ -276,11 +276,13 @@ fn matches_mount(source: &[u8], target: &[u8], dev: u64, mounts: &[bu_mount::Mou
 
 /// Trim each candidate whose device is the one mounted at its target,
 /// through the descriptor that check was made on. A filesystem mounted at
-/// more than one place, or named twice, is trimmed once.
-fn many(entries: Vec<Candidate>, types: Option<&[u8]>, s: &Settings) -> ExitCode {
+/// more than one place, or named twice, is trimmed once: the first entry that can
+/// be trimmed counts. BACKWARD trims the last one first, as the reference does
+/// with a table.
+fn many(entries: Vec<Candidate>, types: Option<&[u8]>, backward: bool, s: &Settings) -> ExitCode {
     use std::os::unix::fs::MetadataExt;
     let mut seen: Vec<u64> = Vec::new();
-    let (mut good, mut bad) = (0, 0);
+    let mut ready = Vec::new();
     for Candidate { entry, kind: mounted_kind } in entries {
         if passed_over(&entry, &mounted_kind, types) {
             continue;
@@ -299,6 +301,13 @@ fn many(entries: Vec<Candidate>, types: Option<&[u8]>, s: &Settings) -> ExitCode
             _ => continue,
         }
         seen.push(meta.dev());
+        ready.push((entry, handle));
+    }
+    if backward {
+        ready.reverse();
+    }
+    let (mut good, mut bad) = (0, 0);
+    for (entry, handle) in ready {
         match trim(&handle, s) {
             Outcome::Trimmed(n) => {
                 good += 1;
@@ -397,7 +406,7 @@ fn chosen(entries: Vec<Entry>, types: Option<&[u8]>, s: &Settings) -> ExitCode {
     // Without a mount table (a host with no /proc), a target is mounted when
     // it is a directory on another device than its parent, or the root.
     let mounted = std::fs::read("/proc/mounts").ok().map(|d| table(&d));
-    let mut chosen: Vec<_> = entries
+    let chosen = entries
         .into_iter()
         .filter_map(|mut e| {
             let kind = match &mounted {
@@ -414,18 +423,7 @@ fn chosen(entries: Vec<Entry>, types: Option<&[u8]>, s: &Settings) -> ExitCode {
             Some(Candidate { entry: e, kind })
         })
         .collect();
-    // Of two lines for one filesystem the first counts, and the last line is trimmed
-    // first, as in the reference.
-    let mut seen = Vec::new();
-    chosen.retain(|c| {
-        use std::os::unix::fs::MetadataExt;
-        let device = std::fs::metadata(OsStr::from_bytes(&c.entry.target)).map(|m| m.dev()).ok();
-        let again = device.is_some_and(|device| seen.contains(&device));
-        seen.extend(device);
-        !again || passed_over(&c.entry, &c.kind, types)
-    });
-    chosen.reverse();
-    many(chosen, types, s)
+    many(chosen, types, true, s)
 }
 
 /// The device tags a table's source may carry, and their /dev/disk links.
@@ -532,7 +530,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             .into_iter()
             .map(|e| Candidate { kind: e.kind.clone(), entry: e })
             .collect();
-        return many(entries, types, &settings);
+        return many(entries, types, false, &settings);
     }
     single(&diag, parsed.operands[0], &settings)
 }

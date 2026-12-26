@@ -217,6 +217,52 @@ pub fn image_in_use(file: &File) -> io::Result<Option<Use>> {
     Ok(behind_loop(&meta).filter(|_| meta.is_file()))
 }
 
+/// The range of a disk that is in use as a whole.
+pub const WHOLE: [u64; 2] = [0, u64::MAX];
+
+/// The parts of the disk at PATH that are in use, each from its first byte to its end: the
+/// partitions that the kernel has of it, or `WHOLE`. FILE is the same disk, open, and
+/// nobody here may have claimed it. `None` means that the system does not tell. An image
+/// behind a loop device in use counts as a whole.
+pub fn held(path: &Path, file: &File) -> Option<Vec<[u64; 2]>> {
+    let Some(used) = in_use(path).ok()? else {
+        return Some(Vec::new());
+    };
+    let meta = file.metadata().ok()?;
+    if meta.is_file() || used == Use::Mounted {
+        return Some(vec![WHOLE]);
+    }
+    let (major, minor) = bu_mount::device(meta.rdev());
+    let mut found = Vec::new();
+    for entry in fs::read_dir(crate::entry::sysfs(Path::new("/"), major, minor)).ok()? {
+        let dir = entry.ok()?.path();
+        if !dir.join("partition").exists() {
+            continue;
+        }
+        let device = number(&dir)?;
+        let node = Path::new("/dev").join(dir.file_name()?);
+        // Without its node nobody can ask, so it counts.
+        let known = fs::metadata(&node).is_ok_and(|m| {
+            m.file_type().is_block_device() && bu_mount::device(m.rdev()) == device
+        });
+        if !known || mounted(device) || swapped(device) || claimed(&node) {
+            let bytes = |name| Some(crate::entry::number(&dir, name)? * 512);
+            let start = bytes("start")?;
+            found.push([start, start + bytes("size")?]);
+        }
+    }
+    if found.is_empty() {
+        found.push(WHOLE);
+    }
+    Some(found)
+}
+
+/// Whether this open file is behind a loop device, in use or not.
+pub fn is_behind_loop(file: &File) -> io::Result<bool> {
+    let meta = file.metadata()?;
+    Ok(meta.is_file() && !loops_over(&meta).is_empty())
+}
+
 /// Whether the kernel refuses a claim on this device.
 fn claimed(path: &Path) -> bool {
     OpenOptions::new()

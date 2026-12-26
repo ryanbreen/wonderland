@@ -20,13 +20,15 @@ partx [-a|-d|-l|-P|-r|-s|-u] [OPTION] ... PARTITION
 
 Read the MBR or GPT partition table on DISK and list it, or change the kernel's list of DISK's partitions to agree with it. partx never writes the disk. A PARTITION operand alone names its disk; given with DISK, it selects that partition, as `--nr` does. PARTITION must be a partition of DISK, judged by the names with links resolved and, where the kernel lists both devices in `/proc/partitions`, by the kernel's names for their device numbers. A node that is another disk's partition under a misleading name (a bind mount, say) is refused with "partition and disk name do not match", where util-linux's partx accepts it. With PARTITION, `-a`, `-d`, and `-u` act only once `/proc/partitions` lists both devices, and refuse when it cannot be read.
 
+A control character or a malformed byte in the name of a partition is shown as \\x and two digits, so that a name cannot steer the terminal.
+
 ## Options
 
 - **`-a`**, **`--add`**\
-  Add the table's partitions to the kernel's list. For an image file, partx attaches a loop device first and adds them there; losetup `-j` names it, and losetup `-d` detaches it.
+  Add the table's partitions to the kernel's list. For an image file, partx attaches a loop device first and adds them there; losetup `-j` names it, and losetup `-d` detaches it. If the range is wrong or the partitions cannot be added, partx detaches it again, where util-linux's partx leaves it.
 
 - **`-d`**, **`--delete`**\
-  Remove partitions from the kernel's list. Removing one that is not there is not an error, and neither is `-d` on a disk the kernel lists with no partitions left. A reversed `--nr` range is still refused.
+  Remove partitions from the kernel's list. With `--nr`, one that is not there is not an error. Without it, a disk that has no partitions in the kernel's list is one, as with util-linux's partx, so a second `-d` ends with status 1. A reversed `--nr` range is refused.
 
 - **`-u`**, **`--update`**\
   Bring the kernel's list in line with the table.

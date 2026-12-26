@@ -15,7 +15,9 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [19
 wipefs [OPTIONS] DEVICE...
 ```
 
-List the file system, swap, and partition table signatures on each DEVICE, which is a block device or an image file. With `-a` or `-o`, erase them. Erasure changes only the identifying bytes, so the backup that `-b` makes can undo it. A device or an image file that is mounted, used for swapping, or claimed by another program is refused before anything is written, unless `-f` is given. An image file is in use while a loop device over it is, whatever its name is by then. The reference does not look at the loop devices, and erases such a file. After a partition table is erased from a disk, the kernel reads the disk again, once every DEVICE is done, so that `wipefs -a /dev/sdb /dev/sdb1` finds the partition.
+List the file system, swap, and partition table signatures on each DEVICE, which is a block device or an image file. With `-a` or `-o`, erase them. Erasure changes only the identifying bytes, so the backup that `-b` makes can undo it. A device or an image file that is mounted, used for swapping, or claimed by another program is refused before anything is written, unless `-f` is given. An image file is in use while a loop device over it is, whatever its name is by then. The reference does not look at the loop devices, and erases such a file. After a partition table is erased from a disk, the kernel reads the disk again, once every DEVICE is done, so that `wipefs -a /dev/sdb /dev/sdb1` finds the partition. It does so when another DEVICE failed, too, where the reference leaves the kernel with the old partitions.
+
+A control character or a malformed byte in a label is shown as \\x and two digits, and with `-p` a space and a backslash are too, so a label cannot steer the terminal or add a line.
 
 ## Options
 

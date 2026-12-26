@@ -156,6 +156,11 @@ impl Found {
         self.disk.iter().filter(move |s| !inside(s) && !kept(s))
     }
 
+    /// What the disk itself holds besides its table and its partitions.
+    pub fn first(&self) -> Option<&'static str> {
+        self.own(false).next().map(|s| s.kind)
+    }
+
     /// Tell what the disk holds besides its table and its partitions, of which a table that
     /// is `replaced` has none. A new table can also be of another kind than the one that was
     /// there. The result is the number of warnings.

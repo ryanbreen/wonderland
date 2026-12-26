@@ -1113,11 +1113,22 @@ pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
 fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     let mut mode = change::Mode::default();
     let (mut append, mut one, mut label) = (false, None, None);
+    let held;
     let mut action = "";
     let mut view = View::default();
     let color = p.options.iter().rev().find(|o| o.name == "color");
     paint::choose(color.map(|o| o.value))?;
     for o in &p.options {
+        if o.name == "relocate" {
+            mode.mini = match o.value.map(OsStr::as_bytes) {
+                Some(b"gpt-bak-std") => false,
+                Some(b"gpt-bak-mini") => true,
+                _ => {
+                    report(name, &[b"unsupported relocation operation"])?;
+                    return Ok(1);
+                }
+            }
+        }
         match o.name {
             "color" => {}
             "lock" => mode.lock = Some(o.value),
@@ -1169,14 +1180,6 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
                         return Ok(1);
                     }
                 }
-            }
-            "relocate" if o.value.is_some_and(|v| v == "gpt-bak-mini") => {
-                mode.mini = true;
-                action = "relocate"
-            }
-            "relocate" if o.value.is_none_or(|v| v != "gpt-bak-std") => {
-                report(name, &[b"unsupported relocation operation"])?;
-                return Ok(1);
             }
             other if action.is_empty() || action == other => action = other,
             _ => return Err(Error::other("only one command may be given")),
@@ -1256,9 +1259,8 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
                 return Ok(1);
             }
             // The disk itself is about to be held here, and its partitions with it.
-            let node = node(path.as_bytes(), n);
-            let node = Path::new(OsStr::from_bytes(&node));
-            mode.held = matches!(bu_probe::in_use(node), Ok(Some(_)));
+            held = bu_probe::held(Path::new(path), &f);
+            mode.held = held.as_deref();
         }
         if !change::copied(name, path, mode, out)? {
             return Ok(1);

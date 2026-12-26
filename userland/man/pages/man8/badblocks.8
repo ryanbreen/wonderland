@@ -49,7 +49,7 @@ A dash stands for standard input.
 .TP
 .B \-o LIST
 Write the numbers of the bad blocks to the file LIST, and not to standard output.
-LIST cannot be a disk or the image that is tested.
+LIST cannot be a disk, the image that is tested, or an image file behind any loop device.
 .TP
 .B \-e COUNT
 End a pass after COUNT bad blocks. Zero, the default, is no limit.
@@ -102,8 +102,10 @@ image longer.
 The test ran, whether or not it found bad blocks.
 .TP
 .B 1
-An argument was wrong, the device was in use or could not be opened, or data
-could not be put back on blocks that passed the test.
+An argument was wrong, the device was in use or could not be opened, data
+could not be put back on blocks that passed the test, or the system could not write
+all of a pattern to the disk, so that the list, which is still printed, may lack
+bad blocks.
 .SH EXAMPLES
 .nf
 badblocks \-sv /dev/sdb
@@ -119,7 +121,11 @@ Its
 .B \-w
 makes an image longer when LAST is past the end, and its
 .B \-o
-accepts the image that is tested, and empties it.
+accepts the image that is tested, also behind its loop device, and empties it.
+.IP \(bu
+It refuses a device with more than 4294967295 blocks, and such numbers in a list for
+.BR \-i .
+Here both have 64 bits.
 .IP \(bu
 It takes a negative number for a very large one, and an empty LAST for zero.
 Both are errors here.

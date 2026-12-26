@@ -89,6 +89,8 @@ pub struct Scan {
     pub found: usize,
     pub faults: [usize; 3],
     pub progress: bool,
+    /// Why a pattern did not reach the disk, although each write of it seemed to.
+    pub unwritten: Option<Error>,
 }
 
 /// Part of `buffer` that begins where direct transfers need it.
@@ -253,7 +255,7 @@ impl Scan {
 
     /// No signal ends the program while the disk holds a pattern in place of its data.
     fn restore(
-        &self,
+        &mut self,
         start: u64,
         saved: &mut [u8],
         data: &mut [u8],
@@ -272,8 +274,8 @@ impl Scan {
         }
         let previous = signals.block()?;
         self.write(start, want, bad);
-        // What the disk did not keep shows in the comparison.
-        let _ = self.disk.write_back();
+        let written = self.disk.write_back();
+        self.unwritten = self.unwritten.take().or(written.err());
         self.disk
             .forget(start.saturating_mul(self.size as u64), want.len() as u64);
         self.read(start, data, want, bad);

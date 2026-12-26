@@ -11,8 +11,8 @@ use bu_uuid::Uuid;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 pub use lock::lock;
 pub use target::{
-    image, image_file, image_in_use, image_shared, in_use, is_divided, mount_point, need_devices,
-    refuse_in_use, reread, sector, size, update, Refused, Use,
+    held, image, image_file, image_in_use, image_shared, in_use, is_behind_loop, is_divided,
+    mount_point, need_devices, refuse_in_use, reread, sector, size, update, Refused, Use, WHOLE,
 };
 pub use window::Window;
 #[derive(Clone, Debug)]

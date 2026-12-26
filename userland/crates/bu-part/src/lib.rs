@@ -243,6 +243,7 @@ impl Table {
             return Err(invalid());
         }
         let wrong = |i: usize, what: &str| Err(Error::other(format!("partition {i} {what}")));
+        let clash = || Err(Error::other("overlapping partitions or duplicate UUID"));
         for (i, p) in self.parts() {
             if p.size == 0 {
                 return wrong(i, "has no sectors");
@@ -266,16 +267,26 @@ impl Table {
             {
                 return Err(invalid());
             }
+            if self.gpt {
+                continue;
+            }
             for (j, q) in self.parts().take_while(|(j, _)| *j < i) {
                 // A logical partition lies in the extended one.
-                let inside = !self.gpt && i > 4 && j <= 4 && q.extended();
-                if (!self.gpt && p.extended() && q.extended())
-                    || (self.gpt && p.uuid == q.uuid)
+                let inside = i > 4 && j <= 4 && q.extended();
+                if p.extended() && q.extended()
                     || (!inside && q.start < p.start + p.size && p.start < q.start + q.size)
                 {
-                    return Err(Error::other("overlapping partitions or duplicate UUID"));
+                    return clash();
                 }
             }
+        }
+        // A GPT can have so many that comparing each with each takes half a minute.
+        let (mut places, mut ids): (Vec<_>, Vec<_>) =
+            self.parts().filter(|_| self.gpt).map(|(_, p)| ((p.start, p.size), p.uuid.0)).unzip();
+        places.sort_unstable();
+        ids.sort_unstable();
+        if places.windows(2).any(|w| w[0].0 + w[0].1 > w[1].0) || ids.windows(2).any(|w| w[0] == w[1]) {
+            return clash();
         }
         dos::validate(self)
     }

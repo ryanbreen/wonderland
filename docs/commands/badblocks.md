@@ -54,7 +54,7 @@ Transfers go past the page cache where the system allows that, so a comparison i
   Leave out the blocks that the file LIST names, for example from an earlier run. A dash stands for standard input.
 
 - **`-o LIST`**\
-  Write the numbers of the bad blocks to the file LIST, and not to standard output. LIST cannot be a disk or the image that is tested.
+  Write the numbers of the bad blocks to the file LIST, and not to standard output. LIST cannot be a disk, the image that is tested, or an image file behind any loop device.
 
 - **`-e COUNT`**\
   End a pass after COUNT bad blocks. Zero, the default, is no limit.
@@ -89,7 +89,8 @@ Numbers are decimal, octal after 0, or hexadecimal after 0x.
 
 e2fsprogs differs from this program in these points:
 
-- Its `-w` makes an image longer when LAST is past the end, and its `-o` accepts the image that is tested, and empties it.
+- Its `-w` makes an image longer when LAST is past the end, and its `-o` accepts the image that is tested, also behind its loop device, and empties it.
+- It refuses a device with more than 4294967295 blocks, and such numbers in a list for `-i`. Here both have 64 bits.
 - It takes a negative number for a very large one, and an empty LAST for zero. Both are errors here.
 - It says why a transfer failed. Here only the number of the block is printed.
 - It has no `-S`.
@@ -104,7 +105,7 @@ Keep a backup before a write test. Even with `-n`, a loss of power, or a disk th
   The test ran, whether or not it found bad blocks.
 
 - **`1`**\
-  An argument was wrong, the device was in use or could not be opened, or data could not be put back on blocks that passed the test.
+  An argument was wrong, the device was in use or could not be opened, data could not be put back on blocks that passed the test, or the system could not write all of a pattern to the disk, so that the list, which is still printed, may lack bad blocks.
 
 ## Related
 

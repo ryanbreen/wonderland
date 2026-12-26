@@ -112,12 +112,21 @@ fn back_up(
         .map_err(|e| (path.into_os_string(), e))
 }
 
+/// A value for -p: what is not printable ASCII, a space, or a backslash becomes `\xNN`.
+fn raw(value: &[u8]) -> Vec<u8> {
+    let one = |&b: &u8| match b {
+        b'!'..=b'~' if b != b'\\' => vec![b],
+        _ => format!("\\x{b:02x}").into_bytes(),
+    };
+    value.iter().flat_map(one).collect()
+}
+
 fn text(out: &mut impl Write, value: &[u8]) -> io::Result<()> {
     write!(out, "\"")?;
     for c in String::from_utf8_lossy(value).chars() {
         match c {
             '"' | '\\' => write!(out, "\\{c}")?,
-            c if c < ' ' => write!(out, "\\u{:04x}", c as u32)?,
+            c if c.is_control() => write!(out, "\\u{:04x}", c as u32)?,
             c => write!(out, "{c}")?,
         }
     }
@@ -193,7 +202,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     // Read again once all is erased: `wipefs -a sdb sdb1` names a partition that is gone
     // as soon as the kernel looks at sdb.
     let mut changed = Vec::new();
-    for name in &p.operands {
+    let mut visit = |name: &OsStr| -> io::Result<u8> {
         let path = Path::new(name);
         let opened = match write && has("force") {
             true => bu_probe::image_shared(path),
@@ -223,7 +232,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             bu_probe::lock(&file, "wipefs", name, option.map(|o| o.value))?;
         }
         let nested = erase && !has("force") && !whole_disk(&file)?;
-        let (mut seen, mut spared, mut reread) = (Vec::new(), false, false);
+        let (mut seen, mut spared) = (Vec::new(), false);
         loop {
             let signatures = bu_probe::probe(&mut file)?;
             let mut removed = false;
@@ -271,7 +280,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
                         return complain(&[name.as_bytes(), what.as_bytes(), why.as_bytes()]);
                     }
                     removed = true;
-                    reread |= sig.partition;
+                    if sig.partition && !changed.contains(&name.to_owned()) {
+                        changed.push(name.to_owned());
+                    }
                 }
                 if !has("quiet") {
                     let count = sig.bytes.len();
@@ -303,20 +314,34 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         if write {
             file.sync_all()?;
         }
-        if reread {
-            changed.push(name);
+        Ok(0)
+    };
+    // The first operand that fails is the last one.
+    let mut done = Ok(0);
+    for name in &p.operands {
+        done = visit(name);
+        if !matches!(done, Ok(0)) {
+            break;
         }
     }
+    // Also then, the kernel must not keep the partitions of a table that is gone.
     for name in changed {
-        if let Some(result) = bu_probe::reread(&File::open(name)?)? {
-            if !has("quiet") {
-                out.write_all(name.as_bytes())?;
-                let text = result
-                    .as_ref()
-                    .map_or_else(bu_diag::file_error, |_| "Success".into());
-                writeln!(out, ": calling ioctl to re-read partition table: {text}")?;
-            }
+        let result = match File::open(&name).and_then(|file| bu_probe::reread(&file)) {
+            Ok(None) => continue,
+            Ok(Some(result)) => result,
+            Err(e) => Err(e),
+        };
+        if !has("quiet") {
+            out.write_all(name.as_bytes())?;
+            let text = result
+                .as_ref()
+                .map_or_else(bu_diag::file_error, |_| "Success".into());
+            writeln!(out, ": calling ioctl to re-read partition table: {text}")?;
         }
+    }
+    match done? {
+        0 => {}
+        status => return Ok(status),
     }
     if erase || rows.is_empty() && !has("json") {
         return Ok(0);
@@ -359,7 +384,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     }
     if has("parsable") {
         for (device, sig) in &rows {
-            let line = ["OFFSET", "UUID", "LABEL", "TYPE"].map(|c| cell(device, sig, c));
+            let line = ["OFFSET", "UUID", "LABEL", "TYPE"].map(|c| raw(&cell(device, sig, c)));
             out.write_all(&line.join(&b','))?;
             writeln!(out)?
         }
@@ -370,16 +395,18 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         table.push(columns.iter().map(|c| c.as_bytes().to_vec()).collect())
     }
     for (device, sig) in &rows {
-        table.push(columns.iter().map(|c| cell(device, sig, c)).collect())
+        let cell = |c: &&str| bu_table::escape(&cell(device, sig, c), b"");
+        table.push(columns.iter().map(cell).collect())
     }
+    let width = |cell: &[u8]| String::from_utf8_lossy(cell).chars().count();
     let widths: Vec<_> = (0..columns.len())
-        .map(|i| table.iter().map(|row| row[i].len()).max().unwrap_or(0))
+        .map(|i| table.iter().map(|row| width(&row[i])).max().unwrap_or(0))
         .collect();
     for row in table {
         for (i, value) in row.iter().enumerate() {
             out.write_all(value)?;
             if i + 1 < row.len() {
-                write!(out, "{:1$}", "", widths[i] + 1 - value.len())?
+                write!(out, "{:1$}", "", widths[i] + 1 - width(value))?
             }
         }
         writeln!(out)?

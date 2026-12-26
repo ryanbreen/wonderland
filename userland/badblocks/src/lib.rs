@@ -150,6 +150,11 @@ fn output(path: &OsStr, disk: &File) -> Result<File> {
             "the list of bad blocks cannot go to the image that is tested",
         ));
     }
+    if bu_probe::is_behind_loop(&file)? {
+        return Err(Error::other(
+            "the list of bad blocks cannot go to the image behind a loop device",
+        ));
+    }
     if list.is_file() {
         file.set_len(0)?;
     }
@@ -172,7 +177,7 @@ fn listed(path: &OsStr) -> Result<BTreeSet<u64>> {
     let number = |word: &[u8]| {
         let digits = word.iter().all(u8::is_ascii_digit);
         let word = std::str::from_utf8(word).ok().filter(|_| digits)?;
-        word.parse::<u32>().ok().map(u64::from)
+        word.parse::<u64>().ok()
     };
     words
         .map(|word| number(word).ok_or_else(|| Error::other("input file - bad format")))
@@ -399,6 +404,7 @@ fn run(args: &[OsString], stdout: &mut impl Write) -> Result<()> {
         found: 0,
         faults: [0; 3],
         progress: asked.progress,
+        unwritten: None,
     };
     let out: &mut dyn Write = match &mut list {
         Some(file) => file,
@@ -463,8 +469,10 @@ fn pass(scan: &mut Scan, asked: &Asked<'_>, out: &mut dyn Write) -> Result<()> {
                     }
                     let whole = scan.walk(step, Some(pattern), out)?;
                     if step == Step::Write {
-                        // What the disk did not keep shows in the comparison.
-                        let _ = scan.disk.settle();
+                        // The comparison shows most of what did not get there, but the
+                        // cache can still have the rest.
+                        let settled = scan.disk.settle();
+                        scan.unwritten = scan.unwritten.take().or(settled.err());
                     }
                     if shown {
                         writeln!(err, "{done}")?;
@@ -520,7 +528,16 @@ fn pass(scan: &mut Scan, asked: &Asked<'_>, out: &mut dyn Write) -> Result<()> {
             "Pass completed, {found} bad blocks found. ({r}/{w}/{c} errors)"
         )?;
     }
-    Ok(())
+    match scan.unwritten.take() {
+        None => Ok(()),
+        Some(e) => {
+            out.flush()?;
+            let text = bu_diag::file_error(&e);
+            Err(Error::other(format!(
+                "the system could not write all of the pattern, so more blocks may be bad: {text}"
+            )))
+        }
+    }
 }
 
 #[cfg(test)]

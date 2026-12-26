@@ -276,6 +276,7 @@ dependencies = [
  "bu-opt",
  "bu-probe",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -5530,6 +5531,7 @@ dependencies = [
  "bu-opt",
  "bu-part",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]
@@ -7630,6 +7632,7 @@ dependencies = [
  "bu-opt",
  "bu-probe",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]

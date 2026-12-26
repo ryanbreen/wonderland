@@ -18,7 +18,10 @@ use std::{
     ffi::OsStr,
     fs::File,
     io::{self, Error, IsTerminal, Read, Result, Write},
-    os::{fd::AsFd, unix::ffi::OsStrExt},
+    os::{
+        fd::AsFd,
+        unix::{ffi::OsStrExt, fs::FileTypeExt},
+    },
 };
 
 struct Console(Option<bu_sys::Termios>);
@@ -985,7 +988,9 @@ impl<'a, W: Write> Editor<'a, W> {
             false => bu_probe::reread(self.file)?,
         };
         let refused = |e: &Error| e.kind() == io::ErrorKind::ResourceBusy;
-        if self.busy || matches!(&result, Some(Err(e)) if refused(e)) {
+        // The kernel has no partitions of an image file, but of a loop device over it.
+        let device = self.file.metadata()?.file_type().is_block_device();
+        if self.busy && device || matches!(&result, Some(Err(e)) if refused(e)) {
             // With a partition in use, only the others can change, but for its size.
             let refused = self.table.inform(self.file)?;
             for (how, n, e) in &refused {

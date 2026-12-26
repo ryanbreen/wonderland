@@ -22,7 +22,7 @@ pub(super) fn width(entries: usize) -> usize {
     entries.div_ceil(4)
 }
 
-/// More entries than this are not read. The usual number is 128.
+/// More entries than this are neither read nor made. The usual number is 128.
 const MOST: usize = 1 << 17;
 
 /// The header in sector AT and its entries, unless they are damaged. They follow the
@@ -164,7 +164,7 @@ impl Table {
 
     /// Give a table without partitions room for this many.
     pub fn reserve(&mut self, entries: usize) -> Result<()> {
-        if self.sectors < 2 * width(entries) + 4 {
+        if entries > MOST || self.sectors < 2 * width(entries) + 4 {
             return Err(Error::other(CROWDED));
         }
         self.slots = vec![None; entries];
@@ -216,5 +216,7 @@ mod tests {
         t.grow(65536);
         assert_eq!((t.last, t.displaced), (65502, false));
         assert!(t.reserve(200_000).is_err());
+        let mut large = Table::new(1 << 22, true).unwrap();
+        assert!(large.reserve(MOST).is_ok() && large.reserve(MOST + 1).is_err());
     }
 }

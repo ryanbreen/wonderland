@@ -28,7 +28,7 @@ Ask the filesystem mounted at DIRECTORY to discard the blocks it is not using, w
   The filesystems `/etc/fstab` names, and the root filesystem the kernel command line names when `/etc/fstab` leaves it out.
 
 - **`-I`**, **`--listed-in FILES`**\
-  The first of these colon-separated tables that has entries, and only the filesystems it lists. A filesystem that several entries name is trimmed once, and the last entry goes first.
+  The first of these colon-separated tables that has entries, and only the filesystems it lists. A filesystem that several entries name is trimmed once, by the first of them that can be: an entry that is read-only, not mounted, or of another type takes nothing from the others. The last filesystem goes first.
 
 - **`-t`**, **`--types LIST`**\
   With `-a`, `-A`, or `-I`, only these filesystem types; a leading no excludes them instead.

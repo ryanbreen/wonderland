@@ -19,7 +19,7 @@ use bu_sys::{
     disk::Block,
     storage::{self, Partition},
 };
-use bu_loop::Refused;
+use bu_loop::{Kernel, Refused};
 use bu_sys::loopdev::Setup;
 use std::{
     ffi::{OsStr, OsString},
@@ -219,15 +219,15 @@ pub enum Style {
 
 /// A value for -r or -P: each byte outside printable ASCII as `\xNN`, as the
 /// reference prints even in a UTF-8 locale (so `é` is `\xc3\xa9`). -r also
-/// escapes spaces; -P keeps them inside its quotes but escapes the quote and
-/// the backslash.
+/// escapes spaces and backslashes; -P keeps spaces inside its quotes, and escapes
+/// what a shell would not keep there.
 pub fn escape(v: &str, pairs: bool) -> String {
     let mut out = String::with_capacity(v.len());
     for b in v.bytes() {
         let plain = if pairs {
-            (b' '..0x7f).contains(&b) && b != b'"' && b != b'\\'
+            (b' '..0x7f).contains(&b) && !b"\"\\$\x60".contains(&b)
         } else {
-            (b'!'..0x7f).contains(&b)
+            (b'!'..0x7f).contains(&b) && b != b'\\'
         };
         if plain {
             out.push(b as char);
@@ -267,6 +267,13 @@ pub fn render(rows: &[Vec<String>], cols: &[Column], style: Style, headings: boo
             }
         }
         Style::Table => {
+            // A name comes from the disk, and must not change the terminal.
+            let clean = |v: &String| {
+                let bytes = bu_table::escape(v.as_bytes(), b"");
+                String::from_utf8_lossy(&bytes).into_owned()
+            };
+            let rows: Vec<Vec<String>> =
+                rows.iter().map(|row| row.iter().map(clean).collect()).collect();
             let widths: Vec<usize> = cols
                 .iter()
                 .enumerate()
@@ -301,7 +308,7 @@ pub fn render(rows: &[Vec<String>], cols: &[Column], style: Style, headings: boo
             if headings {
                 out.push_str(&line(cols.iter().map(|c| c.name()).collect()));
             }
-            for row in rows {
+            for row in &rows {
                 out.push_str(&line(row.iter().map(String::as_str).collect()));
             }
         }
@@ -597,20 +604,33 @@ fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Reque
     if regular && r.mode == Mode::Delete {
         return fail(diag, disk, "cannot delete partitions");
     }
-    let mut loop_device = None;
-    if regular && r.mode == Mode::Add {
-        // An image without a table gets no loop device.
-        if let Err(e) = File::open(disk).and_then(|mut f| table(&mut f, false, r)) {
-            let why = bu_diag::file_error(&e);
-            return fail(diag, disk, why);
-        }
-        match attached(diag, disk, r.verbose) {
-            Ok(device) => loop_device = Some(device),
-            Err(code) => return code,
+    if !regular || r.mode != Mode::Add {
+        return tell(diag, disk, !regular, given, r);
+    }
+    // An image without a table, or without the partitions asked for, gets no loop device.
+    let last = match File::open(disk).and_then(|mut f| table(&mut f, false, r)) {
+        Ok((l, _)) => l.entries.iter().map(|e| e.number).max().unwrap_or(0),
+        Err(e) => return fail(diag, disk, bu_diag::file_error(&e)),
+    };
+    if let Err(why) = selection(given, last.into(), true) {
+        return diag.error(why, 1);
+    }
+    let device = match attached(diag, disk, r.verbose) {
+        Ok(device) => device,
+        Err(code) => return code,
+    };
+    let code = tell(diag, &device, true, given, r);
+    if code != ExitCode::SUCCESS {
+        // Nobody would know of it, and the next try takes another one.
+        if let Err(e) = bu_loop::System.detach(Path::new(&device)) {
+            let _ = fail(diag, &device, format_args!("detach failed: {}", bu_diag::file_error(&e)));
         }
     }
-    let regular = regular && loop_device.is_none();
-    let disk = loop_device.as_deref().unwrap_or(disk);
+    code
+}
+
+/// Change what the kernel has of DISK, a BLOCK device or an image file.
+fn tell(diag: &Diagnostics, disk: &OsStr, block: bool, given: (i64, i64), r: &Request) -> ExitCode {
     let name = disk.as_bytes();
     let mut f = match File::open(disk) {
         Ok(f) => f,
@@ -626,7 +646,7 @@ fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Reque
     let listing = if r.mode == Mode::Delete {
         None
     } else {
-        match table(&mut f, !regular, r) {
+        match table(&mut f, block, r) {
             Ok(t) => {
                 if r.verbose {
                     verbose_type(disk, t.0.scheme);
@@ -1025,7 +1045,7 @@ mod tests {
 
     #[test]
     fn selections() {
-        // -d on a disk with nothing left to remove succeeds with nothing to do.
+        // -d on a disk with nothing left to remove fails, as with the reference.
         assert!(selection((0, 0), 0, true).is_err());
         assert!(selection((0, 0), 0, false).is_err());
         assert_eq!(selection((0, 0), 3, true), Ok((1, 3)));

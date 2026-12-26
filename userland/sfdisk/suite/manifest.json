@@ -1220,6 +1220,7 @@
       "tree": [
         "disk"
       ]
-    }
+    },
+    {"id":"table-length-late","argv":["disk"],"source":"gnu","fixture":"small-blank","tree":["disk"]}
   ]
 }
