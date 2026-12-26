@@ -7,9 +7,9 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
 - **590 commands.** 589 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **789,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **796,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 14,800 test cases.** For more than 13,600 of them, the expected output was
+- **More than 14,900 test cases.** For more than 13,700 of them, the expected output was
   recorded by running the real tool.
 
 There's no release yet, and [plenty is unfinished](#status).
@@ -165,7 +165,8 @@ their own right:
   `~/.inputrc`, edits lines with the keys of Emacs or vi, keeps `~/.bash_history` and
   expands `!`, and completes words by the rules of `complete`.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input,
-  arithmetic of any precision, profiles, editing in place, and a sandbox mode.
+  arithmetic of any precision, profiles, editing in place, a sandbox mode, and warnings
+  about likely mistakes (`--lint`). `--posix` and `--traditional` turn its extensions off.
 - **`tar`** handles incremental backups, multi-volume archives, sparse files, extended
   attributes, access control lists, and SELinux contexts.
 - **`curl`** and **`wget`** share a TLS 1.2 and 1.3 client written here, ciphers and
@@ -213,8 +214,9 @@ their own right:
 - **`fdisk`** and **`sfdisk`** edit DOS and GPT partition tables, logical partitions
   included, on disks and in image files. While the extended partition has logical ones in it,
   they refuse to move it, to make it an ordinary one, or to cut off a logical one. When one
-  copy of a GPT is damaged, they use the other. On Linux, `mount` mounts a disk image through
-  a loop device that it sets up itself.
+  copy of a GPT is damaged, they use the other. `sfdisk` can move a partition together with
+  its data. On Linux, `mount` mounts a disk image through a loop device that it sets up
+  itself.
 - **`mke2fs`** makes ext2, ext3, and ext4 file systems by `/etc/mke2fs.conf`, and fills them
   from a folder. **`tune2fs`** changes their settings. **`resize2fs`** makes them larger or
   smaller. **`dumpe2fs`** and **`debugfs`** read them, checksums and extents included.
@@ -285,8 +287,8 @@ stand:
   only with Debian stable's version, 20 with a different version in some or all cases, and
   6 with no original yet. The last one is `psh`, which has no original.
   [The details](docs/compatibility.md) are per command.
-- **Options.** We've [listed 8,866 options and modes](tools/breplay/options.tsv), and
-  5,374 of them (60.6%) are used in at least one test. For the ones people use every day,
+- **Options.** We've [listed 8,878 options and modes](tools/breplay/options.tsv), and
+  5,391 of them (60.7%) are used in at least one test. For the ones people use every day,
   it's 91%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
@@ -310,9 +312,10 @@ either, it isn't here.
 | [`hexedit`](docs/commands/hexedit.md) | Marking, copying, and pasting bytes, colors, and the help screen. |
 | [`less`](docs/commands/less.md) | The keys that open links. |
 | [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
+| [`info`](docs/commands/info.md) | More than one window, searching as you type, repeat counts, and settings files. |
 | [`iconv`](docs/commands/iconv.md) | Some character sets, such as ISO-2022-CN, IBM930, and ARMSCII-8. |
 | [`file`](docs/commands/file.md) | Some formats, such as Zoo archives, which are only `data`. |
-| [`awk`](docs/commands/awk.md) | The debugger, tracing with `-I`, and network connections through `/inet`. |
+| [`awk`](docs/commands/awk.md) | The debugger, tracing with `-I`, network connections through `/inet`, and some of the loadable libraries, such as `rwarray` and `fork`. |
 | [`column`](docs/commands/column.md) | Trees, the properties of columns, wrapping and cutting, and `-m`. |
 | [`dos2unix`](docs/commands/dos2unix.md), [`unix2dos`](docs/commands/unix2dos.md) | UTF-16, except on standard input. Code pages, and the report of `-i`. |
 | **Network** | |
@@ -331,6 +334,7 @@ either, it isn't here.
 | [`getent`](docs/commands/getent.md) | Accounts on a directory server. Of the sources in `/etc/nsswitch.conf` it asks `files`, `dns`, and `compat`, and passes over the others. |
 | **Disks and file systems** | |
 | [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, quotas, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
+| [`mke2fs`](docs/commands/mke2fs.md) | Clusters (`bigalloc`), inline data, and journals on another device. |
 | [`tune2fs`](docs/commands/tune2fs.md) | Adding or removing features and journals, and changing a mounted disk. |
 | [`blkid`](docs/commands/blkid.md) | Some file systems, such as ZFS, UDF, HFS+, and APFS, which it does not recognize. |
 | [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. |
@@ -338,6 +342,7 @@ either, it isn't here.
 | [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. 32-bit and big-endian files. |
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
 | [`ldd`](docs/commands/ldd.md) | The loader's cache, so a library that only the cache names is not found. |
+| [`cal`](docs/commands/cal.md) | Marking today, month names in other languages, and the options `-A`, `-B`, and `-d` of Debian's `cal`. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
 | [`infocmp`](docs/commands/infocmp.md) | Descriptions as C source (`-e`, `-E`), comparing files (`-F`), and 17 other options. |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |

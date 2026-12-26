@@ -7,7 +7,7 @@ Process records with the Wonderland awk interpreter.
 Compared with **GNU Awk 5.2.1**, the version in Debian 13, in all of its [20 test cases](../../userland/awk/suite).
 
 > [!NOTE]
-> **What's missing:** The debugger, tracing with `-I`, and network connections through `/inet`. [Limits](#limits) has more.
+> **What's missing:** The debugger, tracing with `-I`, network connections through `/inet`, and some of the loadable libraries, such as `rwarray` and `fork`. [Limits](#limits) has more.
 
 ## Examples
 
