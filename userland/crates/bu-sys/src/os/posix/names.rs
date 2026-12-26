@@ -42,6 +42,12 @@ struct Interface {
     data: *const c_void,
 }
 
+/// The length of a buffer for getnameinfo(3).
+#[cfg(target_os = "freebsd")]
+type Capacity = usize;
+#[cfg(not(target_os = "freebsd"))]
+type Capacity = u32;
+
 type Fields = [[u8; abi::UTS_WIDTH]; abi::UTS_COUNT];
 
 extern "C" {
@@ -65,9 +71,9 @@ extern "C" {
         addr: *const c_void,
         len: u32,
         host: *mut u8,
-        size: u32,
+        size: Capacity,
         service: *mut c_char,
-        capacity: u32,
+        capacity: Capacity,
         flags: i32,
     ) -> i32;
 }
@@ -195,7 +201,7 @@ unsafe fn written(socket: *const c_void, len: u32) -> io::Result<String> {
             socket,
             len,
             buf.as_mut_ptr(),
-            buf.len() as u32,
+            buf.len() as Capacity,
             ptr::null_mut(),
             0,
             abi::NI_NUMERICHOST,

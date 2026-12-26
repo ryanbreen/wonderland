@@ -4,3 +4,7 @@ b 'exec 9>t; set -x; BASH_XTRACEFD=9 eval "echo in"; echo out; set +x; cat t'
 b 'exec 9>t; set -x; BASH_XTRACEFD=9; echo out; unset BASH_XTRACEFD; set +x; cat t'
 b 'exec 9>t; export BASH_XTRACEFD=9; bash -xc "echo q"; echo hi >&9; cat t'
 b 'BASH_XTRACEFD=77; echo $?'
+# One that is only read, and the number where a shell reads its script.
+b 'exec 8</dev/null; BASH_XTRACEFD=8; echo $?'
+printf '%s\n' 'BASH_XTRACEFD=255; unset BASH_XTRACEFD' 'echo on' > s
+b 'bash s'

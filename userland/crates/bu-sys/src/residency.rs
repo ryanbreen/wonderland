@@ -39,7 +39,10 @@ pub fn page_size() -> io::Result<u64> {
 
 /// Count the resident pages of a file with mincore(2), without touching its
 /// contents. Use bounded, page-aligned windows even on sparse files.
-pub fn resident_pages(file: &File, len: u64, page: u64) -> io::Result<u64> {
+pub fn resident_pages(file: &File, len: u64) -> io::Result<u64> {
+    // The size that the kernel counts by. With a larger one, mincore(2) would
+    // write past the vector.
+    let page = page_size()?;
     let mut count = 0;
     let mut offset = 0;
     while offset < len {

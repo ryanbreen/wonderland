@@ -561,6 +561,9 @@ pub fn times() -> io::Result<[f64; 4]> {
     struct Record {
         times: [Time; 2],
         rest: [i64; 14],
+        /// What musl's header adds to the record.
+        #[cfg(target_env = "musl")]
+        reserved: [i64; 16],
     }
     const RUSAGE_SELF: i32 = 0;
     const RUSAGE_CHILDREN: i32 = -1;
@@ -571,8 +574,8 @@ pub fn times() -> io::Result<[f64; 4]> {
     {
         let mut record = Record::default();
         #[cfg(not(target_os = "breenix"))]
-        // SAFETY: getrusage(2) writes one 144-byte record to the exclusive
-        // local. Std does not report CPU time.
+        // SAFETY: getrusage(2) writes one record to the exclusive local. Std
+        // does not report CPU time.
         check(unsafe { getrusage(who, &mut record) })?;
         // Our C library defines getrusage(2) only for the hosted toolchain.
         #[cfg(target_os = "breenix")]
