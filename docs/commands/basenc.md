@@ -6,6 +6,9 @@ Encode binary data using a selected alphabet.
 
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [18 test cases](../../userland/basenc/suite).
 
+> [!NOTE]
+> **Limits:** The basenc of GNU Coreutils 9.7 has no `--base58`, so nothing of it was compared with Debian's.
+
 ## Examples
 
 Write a file as hexadecimal digits.
@@ -27,8 +30,14 @@ Select an alphabet explicitly. Input defaults to the standard stream. An input t
 - **`--base64`**, **`--base64url`**, **`--base32`**, **`--base32hex`**\
   Choose standard or URL-safe base64, or ordinary or extended hexadecimal base32.
 
-- **`--base16`**, **`--base58`**, **`--z85`**\
-  Use hex digits, base58 or groups of four bytes encoded as five Z85 characters. The length of the input must be a multiple of four. If it is not, the text stops at a multiple of 30 KiB, and an error follows.
+- **`--base16`**\
+  Use hexadecimal digits.
+
+- **`--base58`**\
+  Write the input as one number in base 58. The time grows with the square of its length: 100 KB take a fraction of a second, and 1 MB many seconds.
+
+- **`--z85`**\
+  Encode each group of four bytes as five Z85 characters. The length of the input must be a multiple of four. If it is not, the last part of the input, which starts at a multiple of 30 KiB, is not encoded, and an error follows.
 
 - **`--base2msbf`**, **`--base2lsbf`**\
   Print bit digits starting with the high or low bit of each byte.

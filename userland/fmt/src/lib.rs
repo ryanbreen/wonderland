@@ -65,7 +65,20 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     }
     let mut parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => return diag.usage_os(&e, 1),
+        Err(e) => {
+            return match e.as_bytes().strip_prefix(b"invalid option -- '") {
+                // -NUM is a width only where the arguments start.
+                Some(&[digit @ b'0'..=b'9', ..]) => diag.usage(
+                    format!(
+                        "invalid option -- {}; -WIDTH is recognized only when it is the first\n\
+                         option; use -w N instead",
+                        char::from(digit)
+                    ),
+                    1,
+                ),
+                _ => diag.usage_os(&e, 1),
+            };
+        }
     };
     let mut opts = Options::default();
     let (mut width, mut goal) = (None, None);

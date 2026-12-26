@@ -15,8 +15,8 @@ Change the width or measure in bytes or characters.
 Prefer breaking after a blank when one fits.
 .SH LIMITS
 In every locale fold counts the columns that UTF\-8 text takes on a terminal, or
-characters with \-c, and never divides a character unless \-b asks for bytes.
-The fold of GNU Coreutils 9.7 has no \-c and counts each byte as a column, so it
+characters with \-c, and divides a character only with \-b, which counts bytes.
+The fold of GNU Coreutils 9.7 has no \-c and always counts each byte as a column, so it
 breaks lines with accented or East Asian text earlier, sometimes inside a
 character.
 .SH EXAMPLE

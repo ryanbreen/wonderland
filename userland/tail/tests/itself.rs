@@ -21,3 +21,26 @@ fn a_file_can_get_its_own_last_lines() {
     }
     std::fs::remove_file(&log).unwrap();
 }
+
+/// GNU tail 9.7 goes on until the disk is full.
+#[test]
+fn a_file_can_get_all_its_lines_by_standard_input() {
+    let log = std::env::temp_dir().join(format!("tail-input-{}", std::process::id()));
+    let text = "1234567\n".repeat(20_000);
+    for (args, more) in [("-n +2", text.len() - 8), ("-c +3", text.len() - 2)] {
+        std::fs::write(&log, &text).unwrap();
+        let status = Command::new("sh")
+            .args([
+                "-c",
+                &format!("ulimit -f 4096; \"$0\" {args} < \"$1\" >> \"$1\""),
+            ])
+            .arg(env!("CARGO_BIN_EXE_tail"))
+            .arg(&log)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{args}: {status}");
+        let size = std::fs::metadata(&log).unwrap().len();
+        assert_eq!(size as usize, text.len() + more, "{args}");
+    }
+    std::fs::remove_file(&log).unwrap();
+}

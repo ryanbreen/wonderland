@@ -25,7 +25,7 @@ Print the last ten lines of each input by default. A dash or no file selects sta
 ## Options
 
 - **`-n N`**, **`-c N`**, **`-z`**\
-  Count lines or bytes. A leading + starts at position N counting from one. The last number counts, and once one had a +, those after it are positions too, as in the original. With a number of 0 nothing is read, unless `-f` follows the file. A file is read up to the end that it has when tail opens it, so a log can get its own last lines. The original does that only for the last lines or bytes: with a + such a log can grow until the disk is full. Use `-z` for NUL-delimited records.
+  Count lines or bytes. A leading + starts at position N counting from one. The last number counts, and once one had a +, those after it are positions too, as in the original. With a number of 0 nothing is read, unless `-f` follows the file. A file is read up to the end that it has when tail opens it, also as the standard input, so a log can get its own last lines. The original does that only for the last lines or bytes: with a + such a log can grow until the disk is full. Use `-z` for NUL-delimited records.
 
 - **`-f`**, **`--follow[=descriptor|name]`**\
   Keep reading the open file or track its name through replacement. `-F` follows the name with `--retry` so a missing file can reappear, also after a folder had its name. Without `--retry` such a name is given up. A warning says when `--retry` has no effect.

@@ -4,7 +4,7 @@
 
 Fill lines of prose.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [34 test cases](../../userland/fmt/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [35 test cases](../../userland/fmt/suite).
 
 ## Examples
 
@@ -27,7 +27,7 @@ Line breaks are chosen for up to 998 words, or 5000 bytes of them, at a time. Of
 ## Options
 
 - **`-w N`**, **`--width=N`**\
-  Set the line limit. The default is 75. An initial `-N` also sets the width.
+  Set the line limit. The default is 75. `-N` alone also sets the width, but only as the first argument.
 
 - **`-g N`**, **`--goal=N`**\
   Aim for N columns. With only a goal, allow ten more columns for the width.

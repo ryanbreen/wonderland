@@ -266,7 +266,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
             let mut file = if stdin {
                 let own = bu_sys::stdin_file().and_then(|f| Ok((f.metadata()?.is_file(), f)));
                 match own {
-                    Ok((regular, f)) => (regular && (follow || !special)).then_some(f),
+                    Ok((regular, f)) => regular.then_some(f),
                     Err(e) => {
                         if headers {
                             header(out, path, last.is_some())?;
@@ -571,6 +571,10 @@ fn copy_last(
             let more = piece(input, &mut block[n..])?;
             ended = more == 0;
             n += more;
+        }
+        // An input whose last block was full ends here. An empty one would hide its last byte.
+        if n == 0 {
+            break;
         }
         block.truncate(n);
         let units = unit.count(&block);

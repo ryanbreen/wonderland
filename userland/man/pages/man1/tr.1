@@ -9,6 +9,9 @@ same position in the second. Quote ranges, character classes and
 repetitions such as [x*] to keep the shell from expanding them.
 A standard input that is closed or cannot be read is an error.
 .SH OPTIONS
+Options come before the arrays. What follows the first array is another one, also when it
+starts with a dash.
+.PP
 .TP
 .B \-c, \-C
 Use bytes outside the first array. If that has a character class, all of them must become the
@@ -31,6 +34,11 @@ tr '[:lower:]' '[:upper:]'
 Take the carriage returns out of a file from Windows.
 .EX
 tr \-d '\er' < report.txt > report
+.EE
+.PP
+Join the words of names with dashes in place of underscores.
+.EX
+tr _ \- < names
 .EE
 .SH SEE ALSO
 cut(1), sed(1)

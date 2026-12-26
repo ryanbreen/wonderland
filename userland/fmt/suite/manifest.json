@@ -89,6 +89,7 @@
     {"id": "tagged-part", "argv": ["-t", "-w", "40"], "source": "gnu"},
     {"id": "tab-after-seven", "argv": [], "source": "gnu"},
     {"id": "prefix-lead", "argv": ["-p", " # "], "source": "gnu"},
-    {"id": "prefix-spaces", "argv": ["-p", "  "], "source": "gnu"}
+    {"id": "prefix-spaces", "argv": ["-p", "  "], "source": "gnu"},
+    {"id": "late-width", "argv": ["-u", "-40"], "source": "gnu"}
   ]
 }

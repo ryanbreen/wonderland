@@ -1,11 +1,12 @@
 //! Text with what the options show in it: numbers, ends of lines, and control bytes.
-use bu_bytes::find_byte;
 use std::io::{self, Write};
 
 /// How much text is changed at a time.
 const PIECE: usize = 1024;
 /// The most that comes out of a byte: the number of its line and its four characters.
 const MOST: usize = 32;
+/// How many bytes are looked at together.
+const WIDE: usize = 32;
 /// How much is gathered before it is written.
 const FULL: usize = 1 << 16;
 
@@ -60,8 +61,8 @@ pub struct Show {
 
 pub struct Shown {
     how: Show,
-    /// What each byte becomes, and how much of that counts. Nothing if all stay as they are.
-    table: Option<[([u8; 4], u8); 256]>,
+    /// What each byte becomes, and how much of that counts.
+    table: [([u8; 4], u8); 256],
     /// A carriage return shows only before the end of a line.
     waits: bool,
     number: Number,
@@ -72,6 +73,16 @@ pub struct Shown {
     cr: bool,
     made: Vec<u8>,
     at: usize,
+}
+
+/// The bytes, each of them 0 or 1, as the bits of a number, with the first one lowest.
+fn bits(bytes: &[u8; WIDE]) -> u32 {
+    // The highest byte of the product has a bit from each byte.
+    const GATHER: u64 = 0x0102_0408_1020_4080;
+    let words = bytes.as_chunks::<8>().0.iter().rev();
+    words.fold(0, |bits, word| {
+        bits << 8 | (u64::from_le_bytes(*word).wrapping_mul(GATHER) >> 56) as u32
+    })
 }
 
 impl Shown {
@@ -104,11 +115,10 @@ impl Shown {
             }
             (text, len)
         });
-        let changes = how.visible || how.ends || how.tabs;
         Self {
             waits: how.ends && !how.visible,
             how,
-            table: changes.then_some(table),
+            table,
             number: Number::new(),
             start: true,
             blank: false,
@@ -118,121 +128,130 @@ impl Shown {
         }
     }
 
-    fn put(&mut self, text: &[u8]) {
-        self.put_first(text, text.len());
+    /// Put what a byte becomes at `at`. Return where that ends.
+    #[inline(always)]
+    fn put(&mut self, at: usize, b: u8) -> usize {
+        let (shown, len) = &self.table[usize::from(b)];
+        self.made[at..at + 4].copy_from_slice(shown);
+        at + usize::from(*len)
     }
 
-    /// Put the first bytes of a text. A few of them are copied with what follows them, since a
-    /// copy whose length is known takes no call. What is too much is written over.
-    #[inline]
-    fn put_first(&mut self, text: &[u8], len: usize) {
-        const FEW: usize = 16;
-        let made = &mut self.made[self.at..];
-        match (made.first_chunk_mut::<FEW>(), text.first_chunk::<FEW>()) {
-            (Some(made), Some(text)) if len <= FEW => *made = *text,
-            _ => made[..len].copy_from_slice(&text[..len]),
+    /// Start a line at `at`, which is empty or not. Return where its text goes, or nothing for
+    /// an empty line that is left out.
+    #[inline(always)]
+    fn line(&mut self, at: usize, blank: bool) -> Option<usize> {
+        if blank && self.how.squeeze && self.blank {
+            return None;
         }
-        self.at += len;
+        self.start = false;
+        self.blank = blank;
+        if !self.how.number || self.how.nonblank && blank {
+            return Some(at);
+        }
+        let (number, len) = self.number.next();
+        self.made[at..at + Number::WIDTH].copy_from_slice(&number[..Number::WIDTH]);
+        Some(at + len)
     }
 
-    /// Put text that is not at the start of a line, or not where that matters.
-    fn text(&mut self, mut text: &[u8]) {
-        let Some(table) = &self.table else {
-            return self.put(text);
+    /// Put a piece of the text. `LINES` says whether something happens where a line starts.
+    fn text<const LINES: bool>(&mut self, text: &[u8]) {
+        let Show {
+            visible,
+            ends,
+            tabs,
+            ..
+        } = self.how;
+        let (waits, ends) = (self.waits, ends | LINES);
+        // A one for each byte that may change. Without a branch, a processor looks at many
+        // at once.
+        let changes = |b: u8| {
+            let other = (b.wrapping_sub(b' ') >= 95) & (b != b'\n') & (b != b'\t');
+            let known = (b == b'\n') & ends | (b == b'\t') & tabs | (b == b'\r') & waits;
+            u8::from(other & visible | known)
         };
-        if self.waits && (self.cr || text.contains(&b'\r')) {
-            for &b in text {
-                if std::mem::take(&mut self.cr) {
-                    self.put(if b == b'\n' { b"^M" } else { b"\r" });
-                }
-                match b {
-                    b'\r' => self.cr = true,
-                    b'\n' => self.put(b"$\n"),
-                    b'\t' if self.how.tabs => self.put(b"^I"),
-                    _ => self.put(&[b]),
-                }
+        let returned = |next: Option<&u8>| {
+            if next == Some(&b'\n') {
+                *b"^M"
+            } else {
+                *b"\r\0"
             }
-            return;
-        }
-        if self.waits && !self.how.tabs {
-            while let Some(end) = find_byte(text, b'\n') {
-                self.put_first(text, end);
-                self.made[self.at..self.at + 2].copy_from_slice(b"$\n");
-                self.at += 2;
-                text = &text[end + 1..];
-            }
-            return self.put(text);
-        }
-        const ONES: u64 = u64::MAX / 255;
-        const HIGH: u64 = ONES << 7;
+        };
         let mut at = self.at;
-        while let Some(bytes) = text.first_chunk::<8>() {
-            let word = u64::from_le_bytes(*bytes);
-            // The high bit of each byte that is no printable character of ASCII. Only
-            // such a one can change.
-            let other = (!((word | HIGH) - ONES * 32) | ((word & !HIGH) + ONES) | word) & HIGH;
-            if other.count_ones() > 2 {
-                for b in bytes {
-                    let (shown, len) = &table[usize::from(*b)];
-                    self.made[at..at + 4].copy_from_slice(shown);
-                    at += usize::from(*len);
+        if std::mem::take(&mut self.cr) {
+            let shown = returned(text.first());
+            self.made[at..at + 2].copy_from_slice(&shown);
+            at += 1 + usize::from(shown[1] != 0);
+        }
+        let mut last = [0; 2 * WIDE];
+        let mut start = 0;
+        while start < text.len() {
+            let bytes = text[start..].first_chunk().unwrap_or_else(|| {
+                last[..text.len() - start].copy_from_slice(&text[start..]);
+                &last
+            });
+            let count = WIDE.min(text.len() - start);
+            start += count;
+            let mut found = [0; WIDE];
+            for (found, &b) in found.iter_mut().zip(bytes) {
+                *found = changes(b)
+            }
+            let mut found = bits(&found) & (u32::MAX >> (WIDE - count));
+            if visible && !LINES && found.count_ones() > WIDE as u32 / 4 {
+                for &b in &bytes[..count] {
+                    at = self.put(at, b)
                 }
-                text = &text[8..];
                 continue;
             }
-            self.made[at..at + 8].copy_from_slice(bytes);
-            let same = other.trailing_zeros() as usize / 8;
-            at += same;
-            text = &text[same..];
-            if same < 8 {
-                let (shown, len) = &table[usize::from(text[0])];
-                self.made[at..at + 4].copy_from_slice(shown);
-                at += usize::from(*len);
-                text = &text[1..];
-            }
-        }
-        for &b in text {
-            let (shown, len) = &table[usize::from(b)];
-            self.made[at..at + 4].copy_from_slice(shown);
-            at += usize::from(*len);
-        }
-        self.at = at;
-    }
-
-    fn lines(&mut self, mut text: &[u8]) {
-        while let Some(&first) = text.first() {
-            if self.start {
-                let blank = first == b'\n';
-                if blank && self.how.squeeze && self.blank {
-                    text = &text[1..];
+            // What stays the same is copied with what follows it, so that every copy has the
+            // same length and takes no call.
+            let mut from = 0;
+            while found != 0 {
+                let next = found.trailing_zeros() as usize;
+                found &= found - 1;
+                let b = bytes[next];
+                if LINES && self.start {
+                    let Some(line) = self.line(at, b == b'\n' && next == from) else {
+                        from = next + 1;
+                        continue;
+                    };
+                    at = line
+                }
+                self.made[at..at + WIDE].copy_from_slice(&bytes[from..from + WIDE]);
+                at += next - from;
+                from = next + 1;
+                if waits && b == b'\r' {
+                    let after = text.get(start - count + from);
+                    self.cr = after.is_none();
+                    if !self.cr {
+                        let shown = returned(after);
+                        self.made[at..at + 2].copy_from_slice(&shown);
+                        at += 1 + usize::from(shown[1] != 0);
+                    }
                     continue;
                 }
-                self.blank = blank;
-                if self.how.number && !(self.how.nonblank && blank) {
-                    let (number, len) = self.number.next();
-                    let made = &mut self.made[self.at..self.at + Number::WIDTH];
-                    made.copy_from_slice(&number[..Number::WIDTH]);
-                    self.at += len;
+                at = self.put(at, b);
+                if LINES {
+                    self.start = b == b'\n'
                 }
             }
-            let end = find_byte(text, b'\n');
-            self.start = end.is_some();
-            let end = end.map_or(text.len(), |end| end + 1);
-            if self.table.is_none() {
-                self.put_first(text, end);
-            } else {
-                self.text(&text[..end]);
+            if from == count {
+                continue;
             }
-            text = &text[end..];
+            if LINES && self.start {
+                at = self.line(at, false).unwrap_or(at)
+            }
+            self.made[at..at + WIDE].copy_from_slice(&bytes[from..from + WIDE]);
+            at += count - from;
         }
+        self.at = at;
     }
 
     pub fn show(&mut self, text: &[u8], out: &mut impl Write) -> io::Result<()> {
         for piece in text.chunks(PIECE) {
             if self.how.number || self.how.squeeze {
-                self.lines(piece);
+                self.text::<true>(piece);
             } else {
-                self.text(piece);
+                self.text::<false>(piece);
             }
             if self.at >= FULL {
                 self.write(out)?;
@@ -251,5 +270,59 @@ impl Shown {
             out.write_all(b"\r")?
         }
         Ok(())
+    }
+}
+
+/// Many bytes are looked at together. This does the same with one after the other.
+#[test]
+fn each_byte_is_shown_as_it_is_alone() {
+    // Lines of each length up to some blocks, plain ones and others, and every byte.
+    let mut text: Vec<u8> = (0..=255).collect();
+    for len in 0..100 {
+        text.extend((0..len).map(|i| if i % 37 == 5 { 150 + i } else { b'a' + i % 26 }));
+        text.extend(if len % 9 == 4 { "\t\r\n" } else { "\n" }.bytes());
+    }
+    for visible in [false, true] {
+        for ends in [false, true] {
+            for (tabs, number) in [(false, false), (true, false), (false, true), (true, true)] {
+                let mut lines = 0;
+                let mut expected = Vec::new();
+                for line in text.split_inclusive(|&b| b == b'\n') {
+                    lines += 1;
+                    if number {
+                        expected.extend(format!("{lines:6}\t").bytes());
+                    }
+                    for (at, &b) in line.iter().enumerate() {
+                        let low = b & 127;
+                        match b {
+                            b'\n' if ends => expected.extend(b"$\n"),
+                            b'\t' if tabs => expected.extend(b"^I"),
+                            b'\r' if ends && line[at + 1..] == *b"\n" => expected.extend(b"^M"),
+                            b'\n' | b'\t' => expected.push(b),
+                            _ if visible => {
+                                expected.extend(if b < 128 { "" } else { "M-" }.bytes());
+                                match low {
+                                    0..=31 | 127 => expected.extend([b'^', low ^ 64]),
+                                    _ => expected.push(low),
+                                }
+                            }
+                            _ => expected.push(b),
+                        }
+                    }
+                }
+                let mut out = Vec::new();
+                let mut shown = Shown::new(Show {
+                    number,
+                    nonblank: false,
+                    squeeze: false,
+                    visible,
+                    ends,
+                    tabs,
+                });
+                shown.show(&text, &mut out).unwrap();
+                shown.end(&mut out).unwrap();
+                assert!(out == expected, "{visible} {ends} {tabs} {number}");
+            }
+        }
     }
 }

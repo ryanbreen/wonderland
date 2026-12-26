@@ -115,6 +115,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         }
                         let (ch, n) = {
                             let n = match rest[pos] {
+                                _ if mode == "bytes" => 1,
                                 0xc2..=0xdf => 2,
                                 0xe0..=0xef => 3,
                                 0xf0..=0xf4 => 4,
@@ -130,7 +131,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             break;
                         }
                         col = if mode == "bytes" {
-                            col + n
+                            col + 1
                         } else {
                             match ch {
                                 '\t' => col + 8 - col % 8,

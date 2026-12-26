@@ -4,7 +4,7 @@
 
 Compute or verify SHA-256 file digests.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 12 of its [14 test cases](../../userland/sha256sum/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [14 test cases](../../userland/sha256sum/suite).
 
 > [!NOTE]
 > **Limits:** Verification refuses `-z`, `-b`, `-t` and `--tag`. The `--tag` and `--text` options conflict. For `--raw`, `--untagged` or an algorithm choice with `-a` use cksum.

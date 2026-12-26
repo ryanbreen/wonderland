@@ -39,7 +39,8 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     }
     let args: Vec<_> = argv.skip(1).collect();
 
-    let parsed = match bu_opt::getopt_long(OPTIONS, &args) {
+    // Options end at the first array, so that the second one can start with a dash.
+    let parsed = match bu_opt::parse(OPTIONS, &args, true) {
         Ok(p) => p,
         Err(e) => return diag.usage(e, 1),
     };

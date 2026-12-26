@@ -4,7 +4,7 @@
 
 Replace tabs with spaces at tab stops.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 13 of its [14 test cases](../../userland/expand/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [14 test cases](../../userland/expand/suite).
 
 > [!NOTE]
 > **Limits:** In every locale expand counts the columns that UTF-8 text takes on a terminal, so that the text after a tab lines up. The expand of GNU Coreutils 9.7 counts each byte as a column, and puts in fewer spaces after accented or East Asian text.

@@ -4,7 +4,7 @@
 
 Encode bytes as base32 or decode base32 text.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 8 of its [9 test cases](../../userland/base32/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [9 test cases](../../userland/base32/suite).
 
 > [!NOTE]
 > **Limits:** The encoding is fixed. Use basenc to select a different alphabet such as `--base16` or `--z85`.

@@ -72,6 +72,8 @@
     {"id": "class-complement-one", "argv": ["-c", "[:alpha:]", "[x*]"], "source": "gnu"},
     {"id": "class-escaped", "argv": ["-d", "[:\\144igit:]"], "source": "gnu"},
     {"id": "class-empty", "argv": ["[::]", "x"], "source": "gnu"},
-    {"id": "class-same", "argv": ["a-z[:lower:]", "A-Z[:lower:]"], "source": "gnu"}
+    {"id": "class-same", "argv": ["a-z[:lower:]", "A-Z[:lower:]"], "source": "gnu"},
+    {"id": "dash-array", "argv": ["_", "-x"], "source": "gnu"},
+    {"id": "late-option", "argv": ["a", "b", "-s"], "source": "gnu"}
   ]
 }

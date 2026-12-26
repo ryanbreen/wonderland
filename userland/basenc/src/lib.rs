@@ -239,6 +239,138 @@ fn encode_z85(mut input: impl Read, lines: &mut Lines<impl Write>) -> io::Result
     }
 }
 
+/// Ten digits of base 58, which is as many as 64 bits hold.
+const TEN: u64 = 58u64.pow(10);
+
+/// Divide a number, given as its high and low half, by [`TEN`]. The high half is less than that,
+/// so the quotient fits. A processor has no quick way to divide 128 bits, so this multiplies by
+/// the inverse: algorithm 4 of Möller and Granlund, "Improved division by invariant integers"
+/// (IEEE Transactions on Computers, 2011).
+#[inline(always)]
+fn by_ten(high: u64, low: u64) -> (u64, u64) {
+    const SHIFT: u32 = TEN.leading_zeros();
+    const DIVISOR: u64 = TEN << SHIFT;
+    const INVERSE: u64 = (u128::MAX / DIVISOR as u128 - (1 << 64)) as u64;
+    let (high, low) = (high << SHIFT | low >> (64 - SHIFT), low << SHIFT);
+    let value = u128::from(high) << 64 | u128::from(low);
+    let guess = u128::from(INVERSE) * u128::from(high) + value;
+    let mut quotient = ((guess >> 64) as u64).wrapping_add(1);
+    let mut rest = low.wrapping_sub(quotient.wrapping_mul(DIVISOR));
+    if rest > guess as u64 {
+        quotient = quotient.wrapping_sub(1);
+        rest = rest.wrapping_add(DIVISOR);
+    }
+    if rest >= DIVISOR {
+        quotient = quotient.wrapping_add(1);
+        rest -= DIVISOR;
+    }
+    (quotient, rest >> SHIFT)
+}
+
+/// The number that a text in base 58, or the bytes that become one, stand for. The base has no
+/// groups that can be converted alone, so the time grows with the square of the length.
+struct Number {
+    /// Whether bytes come out, and not digits of base 58.
+    decode: bool,
+    /// Eight bytes or ten digits in each, with the last ones first.
+    parts: Vec<u64>,
+    /// Ten digits or eight bytes in each, which came in and are not in the parts yet. One
+    /// pass over the parts takes all of them, and most of its work is done side by side.
+    groups: [u64; 4],
+    full: usize,
+    /// The start of the next group, and by how much it moves the parts up.
+    group: u64,
+    scale: u128,
+}
+impl Number {
+    fn new(decode: bool) -> Self {
+        Self {
+            decode,
+            parts: Vec::new(),
+            groups: [0; 4],
+            full: 0,
+            group: 0,
+            scale: 1,
+        }
+    }
+    fn is_zero(&self) -> bool {
+        self.parts.is_empty() && self.full == 0 && self.group == 0
+    }
+    fn push(&mut self, digit: u8) {
+        let (base, full) = match self.decode {
+            true => (58, u128::from(TEN)),
+            false => (256, 1 << 64),
+        };
+        self.group = self.group * base + u64::from(digit);
+        self.scale *= u128::from(base);
+        if self.scale == full {
+            self.groups[self.full] = std::mem::take(&mut self.group);
+            self.scale = 1;
+            self.full += 1;
+            if self.full == self.groups.len() {
+                self.gather()
+            }
+        }
+    }
+    /// Move the full groups into the parts.
+    fn gather(&mut self) {
+        let carries = &mut self.groups[..std::mem::take(&mut self.full)];
+        if self.decode {
+            carry(&mut self.parts, carries, |part, low| {
+                let value = u128::from(part) * u128::from(TEN) + u128::from(low);
+                ((value >> 64) as u64, value as u64)
+            })
+        } else {
+            carry(&mut self.parts, carries, by_ten)
+        }
+    }
+    /// The digits in the other base, without zeros before them.
+    fn digits(mut self) -> Vec<u8> {
+        self.gather();
+        let whole = if self.decode {
+            1 << 64
+        } else {
+            u128::from(TEN)
+        };
+        carry(&mut self.parts, &mut [self.group], |part, low| {
+            let value = u128::from(part) * self.scale + u128::from(low);
+            ((value / whole) as u64, (value % whole) as u64)
+        });
+        let (base, count) = if self.decode { (256, 8) } else { (58, 10) };
+        let mut digits = Vec::with_capacity(self.parts.len() * count);
+        for mut part in self.parts {
+            for _ in 0..count {
+                digits.push((part % base) as u8);
+                part /= base
+            }
+        }
+        while digits.last() == Some(&0) {
+            digits.pop();
+        }
+        digits.reverse();
+        digits
+    }
+}
+
+/// Put each group below the parts in turn. A step takes a part and what is carried to it, and
+/// gives what is carried on and the new part.
+#[inline(always)]
+fn carry(parts: &mut Vec<u64>, groups: &mut [u64], step: impl Fn(u64, u64) -> (u64, u64)) {
+    let pass = |part: &mut u64, groups: &mut [u64]| {
+        for group in groups {
+            (*group, *part) = step(*part, *group)
+        }
+    };
+    for part in &mut *parts {
+        pass(part, groups)
+    }
+    while groups.iter().any(|&group| group != 0) {
+        let mut part = 0;
+        pass(&mut part, groups);
+        parts.push(part)
+    }
+}
+
 /// Take the ends of lines out of a text. Return its length without them.
 fn join_lines(text: &mut [u8]) -> usize {
     let mut end = find_byte(text, b'\n').unwrap_or(text.len());
@@ -302,8 +434,7 @@ impl Codec<'_> {
             _ => 1,
         };
         let lsb = self.name == "base2lsbf";
-        // Base58 has no independently decodable groups. Store little-endian digits.
-        let mut digits = Vec::<u8>::new();
+        let mut number = Number::new(self.decode);
         // Whole groups take a short path. The loop below does the rest:
         // line breaks, padding, damage, groups cut by a read, and other bases.
         let mut block = Vec::new();
@@ -410,21 +541,11 @@ impl Codec<'_> {
             count += 1;
             match self.name {
                 "base58" => {
-                    let (from, to) = if self.decode { (58, 256) } else { (256, 58) };
-                    if b == 0 && digits.is_empty() {
+                    if b == 0 && number.is_zero() {
                         lines.put(&[if self.decode { 0 } else { alphabet[0] }])?;
                         continue;
                     }
-                    let mut carry = u32::from(b);
-                    for d in &mut digits {
-                        carry += u32::from(*d) * from;
-                        *d = (carry % to) as u8;
-                        carry /= to;
-                    }
-                    while carry != 0 {
-                        digits.push((carry % to) as u8);
-                        carry /= to;
-                    }
+                    number.push(b);
                 }
                 "z85" => {
                     acc = acc * 85 + u64::from(b);
@@ -475,9 +596,13 @@ impl Codec<'_> {
         }
         match self.name {
             "base58" => {
-                for &d in digits.iter().rev() {
-                    lines.put(&[if self.decode { d } else { alphabet[d as usize] }])?
+                let mut digits = number.digits();
+                if !self.decode {
+                    for digit in &mut digits {
+                        *digit = alphabet[usize::from(*digit)]
+                    }
                 }
+                lines.put(&digits)?
             }
             "z85" if count != 0 => return Err(invalid()),
             _ if self.decode => {
@@ -665,4 +790,52 @@ fn the_end_of_an_input_is_read_once() {
     };
     encode_z85(Typed(vec![b"", b"abc\n"]), &mut lines).unwrap();
     assert_eq!(out.len(), 5);
+}
+
+/// Base 58 is worked out in groups. This does the same by single digits.
+#[test]
+fn base58_is_the_number_that_the_bytes_make() {
+    let convert = |text: &[u8], decode| {
+        let mut out = Vec::new();
+        let codec = Codec {
+            name: "base58",
+            decode,
+            ..BASE64
+        };
+        codec.convert(text, &mut out).unwrap();
+        out
+    };
+    let alphabet = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    // The largest digits, and others. 32 bytes, and 40 digits, are worked out in one pass.
+    for size in (0..70).chain([500]) {
+        for start in [0, 1, 255] {
+            let bytes: Vec<u8> = (0..size)
+                .map(|i| {
+                    if start == 255 {
+                        255
+                    } else {
+                        (i * i * 7) as u8 * start
+                    }
+                })
+                .collect();
+            let zeros = bytes.iter().take_while(|b| **b == 0).count();
+            let mut digits = Vec::new();
+            for &b in &bytes[zeros..] {
+                let mut carry = u32::from(b);
+                for digit in &mut digits {
+                    carry += *digit * 256;
+                    *digit = carry % 58;
+                    carry /= 58;
+                }
+                while carry != 0 {
+                    digits.push(carry % 58);
+                    carry /= 58;
+                }
+            }
+            digits.extend(std::iter::repeat_n(0, zeros));
+            let text: Vec<u8> = digits.iter().rev().map(|&d| alphabet[d as usize]).collect();
+            assert_eq!(convert(&bytes, false), text, "{size} bytes");
+            assert_eq!(convert(&text, true), bytes, "{size} bytes");
+        }
+    }
 }

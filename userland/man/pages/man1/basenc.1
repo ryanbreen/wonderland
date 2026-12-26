@@ -12,10 +12,17 @@ An input that is closed or cannot be read is an error.
 Choose standard or URL-safe base64, or ordinary or extended hexadecimal
 base32.
 .TP
-.B \-\-base16, \-\-base58, \-\-z85
-Use hex digits, base58 or groups of four bytes encoded as five Z85
-characters. The length of the input must be a multiple of four. If it is not, the text
-stops at a multiple of 30 KiB, and an error follows.
+.B \-\-base16
+Use hexadecimal digits.
+.TP
+.B \-\-base58
+Write the input as one number in base 58. The time grows with the square of its length:
+100 KB take a fraction of a second, and 1 MB many seconds.
+.TP
+.B \-\-z85
+Encode each group of four bytes as five Z85 characters. The length of the input must be a
+multiple of four. If it is not, the last part of the input, which starts at a multiple of 30
+KiB, is not encoded, and an error follows.
 .TP
 .B \-\-base2msbf, \-\-base2lsbf
 Print bit digits starting with the high or low bit of each byte.
@@ -32,6 +39,8 @@ Discard bytes outside the alphabet when decoding. An = is never discarded.
 .B \-w N, \-\-wrap=N
 Break encoded lines at N columns instead of 76. Use zero for a continuous
 string. A number too large for this machine means the same.
+.SH LIMITS
+The basenc of GNU Coreutils 9.7 has no \-\-base58, so nothing of it was compared with Debian's.
 .SH EXAMPLE
 Write a file as hexadecimal digits.
 .EX

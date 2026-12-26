@@ -49,7 +49,7 @@ Read blocks and prefix rows with their offsets. Repeated rows normally collapse 
   Read four-byte floats with `-f` or eight-byte floats with `-F` or `-e`. Use `-h` for two-byte hex and `-H` or `-X` for four-byte hex.
 
 - **`--traditional`**\
-  Accept a trailing +OFFSET, and after it a +LABEL for the first address. They are octal, or decimal with a final dot, or hexadecimal after 0x. A final b multiplies by 512, and B by 1024. Without this option, an offset is known as one after the options that are a single letter, as in od `-c` +20, and after `--endian`.
+  Accept a trailing +OFFSET, and after it a +LABEL for the first address. They are octal, or decimal with a final dot, or hexadecimal after 0x. A final b multiplies by 512, and B by 1024. Without this option, an offset is known as one after `--endian` and the options that choose a type by one letter, as in od `-c` +20. After any other, such as `-v`, `-N`, or `-t`, it is the name of a file.
 
 - **`-t fSIZE`**\
   A floating value has 2, 4, 8, or 16 bytes: fH and f2 are half precision, fB is bfloat16, fF and f4 are single precision, fD and f8 are double precision, and fL and f16 are the long double of 64-bit ARM, which is IEEE 754 quadruple precision.

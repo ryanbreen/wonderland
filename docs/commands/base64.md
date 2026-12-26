@@ -4,7 +4,7 @@
 
 Encode bytes as base64 or decode base64 text.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 13 of its [14 test cases](../../userland/base64/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [14 test cases](../../userland/base64/suite).
 
 > [!NOTE]
 > **Limits:** The encoding is fixed. Use basenc to select a different alphabet such as `--base16` or `--z85`.
