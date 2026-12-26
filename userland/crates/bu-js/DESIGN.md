@@ -73,7 +73,22 @@ it.
 
 What the engine needs from the system comes through the trait `Host`: the time, a clock, a
 random number to start from, the time zone, and the text of a module. It opens no files, reads
-no environment, and prints nothing.
+no environment, and prints nothing. It asks `Host::interrupted` now and then, which ends an
+endless loop when the user presses Ctrl-C.
+
+`Vm::start` is for a shell. A script that it runs may use `await` outside its functions, which
+otherwise only a module may. Its frame then moves to the heap at each `await`, as that of an async
+function does, and a promise gets the value of the last statement. For a line of a prompt, `let`,
+`const`, and `class` may declare a name again, and code from before sees the new variable.
+`Vm::check` tells a text that is not finished from one that is wrong, by where the parser stopped.
+
+A host whose promises stand for something that runs can ask with `Vm::on_drop` which of them a
+program lets go: the value of an expression statement, or what a function gave to `forEach`. The
+compiler adds an instruction for that only when a host asks.
+
+`Vm::show` (`show.rs`) writes a value for a person. It runs no code of the program: it names a
+getter, shows the target of a proxy, and lists what an iterator still has without taking it.
+`Vm::peek`, `Vm::property_names`, and `Vm::variable_names` tell a prompt what it can complete.
 
 ## Limits
 

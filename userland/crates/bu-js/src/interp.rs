@@ -594,6 +594,11 @@ impl Vm {
                                 place => *place = q!(r),
                             }
                         }
+                        Op::Dropped(r) => {
+                            if q!(r).is_object() {
+                                break;
+                            }
+                        }
                         Op::Live(r, _) => {
                             if q!(r).is_empty() {
                                 break;
@@ -1574,6 +1579,7 @@ impl Vm {
                     }
                     Op::Throw(r) => {
                         self.pc = pc;
+                        self.thrown = Some((code.clone(), code.pos(pc.saturating_sub(1))));
                         tri!(Err::<(), _>(r!(r)));
                     }
                     Op::ThrowNew(kind, k) => {
@@ -1726,6 +1732,10 @@ impl Vm {
                         tri!(self.delegate_result(base + usize::from(it)));
                     }
                     Op::Debugger => {}
+                    Op::Dropped(r) => {
+                        self.pc = pc;
+                        tri!(self.drop_value(r!(r)));
+                    }
                 }
             }
         }

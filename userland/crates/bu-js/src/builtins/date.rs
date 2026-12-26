@@ -439,6 +439,10 @@ fn to_iso_string(vm: &mut Vm, c: &Call) -> Res {
     if t.is_nan() {
         return vm.range_error("the time is not valid");
     }
+    Ok(vm.text(iso(t)))
+}
+/// A time in the format of the standard.
+pub fn iso(t: f64) -> String {
     let p = split(t);
     let year = match p.year {
         0.0..=9999.0 => format!("{:04}", p.year),
@@ -450,7 +454,7 @@ fn to_iso_string(vm: &mut Vm, c: &Call) -> Res {
         "{:02}:{:02}:{:02}.{:03}Z",
         p.hours, p.minutes, p.seconds, p.ms
     );
-    Ok(vm.text(format!("{day}T{time}")))
+    format!("{day}T{time}")
 }
 fn to_json(vm: &mut Vm, c: &Call) -> Res {
     let o = Value::Obj(vm.to_object(c.this)?);

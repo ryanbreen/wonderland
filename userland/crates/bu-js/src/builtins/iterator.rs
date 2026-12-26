@@ -750,8 +750,12 @@ fn find(vm: &mut Vm, c: &Call) -> Res {
     Ok(r.unwrap_or(Value::Undefined))
 }
 fn for_each(vm: &mut Vm, c: &Call) -> Res {
-    go_through(vm, c, |_, _, _| None)?;
-    Ok(Value::Undefined)
+    let mut failed = Ok(());
+    go_through(vm, c, |vm, _, r| {
+        failed = vm.drop_value(r);
+        failed.is_err().then_some(Value::Undefined)
+    })?;
+    failed.map(|()| Value::Undefined)
 }
 fn reduce(vm: &mut Vm, c: &Call) -> Res {
     let (i, f) = function_arg(vm, c)?;

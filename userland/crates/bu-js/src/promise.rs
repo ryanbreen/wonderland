@@ -70,6 +70,12 @@ impl Vm {
             Err(e) => self.reject_promise(promise, e),
         }
     }
+    /// Say that the host looks after what a promise is rejected with.
+    pub fn handle_promise(&mut self, promise: ObjId) {
+        if let Kind::Promise(p) = &mut self.heap.m(promise).kind {
+            p.handled = true;
+        }
+    }
     /// The state of a promise: None while it is pending.
     pub fn promise_result(&self, promise: ObjId) -> Option<Res> {
         let Kind::Promise(p) = &self.heap.o(promise).kind else {
@@ -224,6 +230,10 @@ impl Vm {
     }
     pub(crate) fn reject_promise(&mut self, p: ObjId, e: Value) {
         self.settle_with(p, Err(e))
+    }
+    /// Settle it with a value as it is, though that has a `then` of its own.
+    pub(crate) fn fulfill_promise(&mut self, p: ObjId, v: Value) {
+        self.settle_with(p, Ok(v))
     }
     /// What the function `resolve` of a promise does, the first time.
     pub(crate) fn resolve_promise(&mut self, p: ObjId, v: Value) {

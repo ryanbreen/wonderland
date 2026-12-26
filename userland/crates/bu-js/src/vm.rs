@@ -124,7 +124,12 @@ pub struct Vm {
     pub(crate) random: u64,
     /// Rejected promises that nothing handles yet.
     pub(crate) unhandled: Vec<Value>,
+    /// What the host does with a promise that a statement leaves alone.
+    pub(crate) dropped: Option<Rc<DropFn>>,
+    /// Where the last value was thrown by a statement of the program.
+    pub(crate) thrown: Option<(Rc<Code>, u32)>,
 }
+type DropFn = dyn Fn(&mut Vm, ObjId) -> Res<()>;
 
 /// A value that the collector leaves alone until the host lets it go.
 #[derive(Debug, PartialEq, Eq)]
@@ -168,6 +173,8 @@ impl Vm {
             ticks: TICKS,
             random: seed | 1,
             unhandled: vec![],
+            dropped: None,
+            thrown: None,
         };
         vm.new_realm();
         vm.restart_clock();
@@ -326,6 +333,12 @@ impl Vm {
         let text = self.text(text);
         self.heap.add_prop(o, Key::Str(names::stack), text, WC);
     }
+    /// Where the program last threw something with `throw`, as name, line, and column.
+    pub fn thrown_at(&self) -> Option<String> {
+        let (code, pos) = self.thrown.as_ref()?;
+        let (line, column) = code.source.place(*pos);
+        Some(format!("{}:{line}:{column}", code.source.name))
+    }
     /// What a thrown value says, for a person to read. It runs no code of the script.
     pub fn describe(&mut self, e: Value) -> String {
         if let Value::Obj(o) = e {
@@ -369,6 +382,7 @@ impl Vm {
         m.values(&self.kept);
         m.values(&self.handles);
         m.values(&self.unhandled);
+        self.thrown.iter().for_each(|t| m.code(&t.0));
     }
     pub fn collect(&mut self) {
         // What was handled since it was rejected is no longer of interest.
@@ -463,6 +477,9 @@ impl Vm {
     /// Whether there is time left.
     #[cold]
     pub(crate) fn look_at_clock(&mut self) -> Res<()> {
+        if self.host.interrupted() {
+            return self.end();
+        }
         let Some(deadline) = self.deadline else {
             return Ok(());
         };
@@ -599,6 +616,35 @@ impl Vm {
         let f = self.host_function(name, len, f);
         let global = self.global();
         self.define(global, name, Value::Obj(f));
+    }
+    /// Give an object of the host a property that a function computes when someone asks.
+    pub fn define_getter(
+        &mut self,
+        o: ObjId,
+        name: &str,
+        f: impl Fn(&mut Vm, &Call) -> Res + 'static,
+    ) {
+        let key = self.heap.key(name);
+        let get = self.host_function(name, 0, f);
+        let desc = crate::object::Desc {
+            get: Some(Value::Obj(get)),
+            enumerable: Some(true),
+            configurable: Some(true),
+            ..Default::default()
+        };
+        let _ = self.define_own(o, key, &desc);
+    }
+    /// Say what to do with a promise that an expression statement gives and nothing takes, or
+    /// that a function gave to `forEach`. It holds for texts that are compiled from then on.
+    pub fn on_drop(&mut self, f: impl Fn(&mut Vm, ObjId) -> Res<()> + 'static) {
+        self.dropped = Some(Rc::new(f));
+    }
+    pub(crate) fn drop_value(&mut self, v: Value) -> Res<()> {
+        if let (Some(f), Some(p)) = (self.dropped.clone(), self.is_promise(v)) {
+            self.heap.temps.push(v);
+            f(self, p)?;
+        }
+        Ok(())
     }
     /// Give an object of the host a property.
     pub fn define(&mut self, o: ObjId, name: &str, value: Value) {

@@ -65,7 +65,10 @@ impl Compiler<'_> {
                 self.emit(Op::Debugger);
             }
             St::Expr(e) => match self.f.completion {
-                Some(d) => self.expr(e, d)?,
+                Some(d) => {
+                    self.expr(e, d)?;
+                    self.dropped(e, d);
+                }
                 None => self.effect(e)?,
             },
             St::Decl(kind, list) => {

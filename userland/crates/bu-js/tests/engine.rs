@@ -1,5 +1,5 @@
 //! The engine as a host sees it. test262 covers the language itself, and does not run here.
-use bu_js::{Host, Limits, Module, Value, Vm};
+use bu_js::{Host, Limits, Module, Ran, Value, Vm};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 /// A host with a clock that goes one millisecond on at each look, and modules from a list.
@@ -432,4 +432,168 @@ fn lines_share_their_variables() {
     assert!(run_in(&mut vm, &log, "let n = 3").starts_with("SyntaxError: "));
     let v = vm.run_script("line", "if (n) { n * 2 }");
     assert_eq!(v, Ok(Value::Num(4.0)));
+}
+
+/// Run a line of a prompt, and show its value or its error.
+fn line(vm: &mut Vm, text: &str) -> String {
+    let r = match vm.start("line", text, true) {
+        Ok(Ran::Done(v)) => Ok(v),
+        Ok(Ran::Waits(p)) => {
+            vm.run_jobs().unwrap();
+            vm.handle_promise(p);
+            vm.promise_result(p).unwrap_or(Ok(Value::Null))
+        }
+        Err(e) => Err(e),
+    };
+    vm.forget_unset();
+    match r {
+        Ok(v) => vm.show(v),
+        Err(e) => vm.describe(e),
+    }
+}
+/// At a prompt a name may be declared again, and code that was there before sees the new one.
+#[test]
+fn a_line_declares_again_what_another_declared() {
+    let (mut vm, _) = vm();
+    let mut line = |text| line(&mut vm, text);
+    line("let n = 1; const f = () => n; class C {}; var v = 1; function g() { return n }");
+    assert_eq!(line("f()"), "1");
+    assert_eq!(line("const n = 5; f() + g()"), "10");
+    assert!(line("n = 6").starts_with("TypeError: n is constant"));
+    assert_eq!(line("var n = 7; f() + globalThis.n"), "14");
+    assert_eq!(line("let v = 8, C = 9; v + C"), "17");
+    assert_eq!(line("function v() {}; typeof v"), "'function'");
+    assert!(line("let a = 1; let a = 2").starts_with("SyntaxError: "));
+    // A line that fails leaves no name behind that nobody can use.
+    assert!(line("let later = nothing()").starts_with("ReferenceError: nothing"));
+    assert!(line("later").starts_with("ReferenceError: later is not defined"));
+    assert!(line("let undefined = 1").starts_with("SyntaxError: "));
+}
+#[test]
+fn a_script_awaits() {
+    let (mut vm, log) = vm();
+    let mut line = |text| line(&mut vm, text);
+    assert_eq!(line("let x = await Promise.resolve(4); x * 2"), "8");
+    assert_eq!(line("for await (const y of [1, 2]) log(y); x"), "4");
+    assert_eq!(line("await 1; Promise.resolve(3)"), "Promise { 3 }");
+    let failed = line("await 1;\n  await Promise.reject(new Error('no'))");
+    assert_eq!(failed, "Error: no\n    at line:2:24");
+    assert_eq!(line("await 1; this === globalThis"), "true");
+    assert_eq!(line("const f = async () => await 5; await f()"), "5");
+    assert_eq!(line("var await = 3; await + 1"), "4");
+    assert_eq!(line("await new Promise(() => {})"), "null");
+    assert_eq!(log.take(), ["1", "2"]);
+}
+#[test]
+fn a_text_that_stops_too_early_is_not_wrong_yet() {
+    let (mut vm, _) = vm();
+    let early = [
+        "f(1,",
+        "{",
+        "if (x) {\n",
+        "`a",
+        "/* note",
+        "a = ",
+        "for (const x of y)",
+        "[1, 2",
+        "x => ",
+        "class A {",
+        "a ? b :",
+        "(1 + 2 // note",
+        "function f",
+    ];
+    for text in early {
+        assert!(vm.check(text).is_err_and(|e| e.unfinished), "{text}");
+    }
+    for text in ["1 +* 2", "'a", ")", "let let", "a b", "/x", "f(1))", "{]"] {
+        assert!(vm.check(text).is_err_and(|e| !e.unfinished), "{text}");
+    }
+    for text in ["", "f(1)", "await f()", "a\nb", "for (;;) {}", "// note"] {
+        assert!(vm.check(text).is_ok(), "{text}");
+    }
+    let e = vm.check("let a;\n  a b").unwrap_err();
+    assert_eq!((e.line, e.column), (2, 5));
+}
+#[test]
+fn values_are_shown() {
+    let (mut vm, log) = vm();
+    let table = [
+        ("[2, 4, 6]", "[2, 4, 6]"),
+        ("'it\\'s\\n' + '\\udc80'", "\"it's\\n\\udc80\""),
+        ("({a: 1, 'b-c': [null, undefined], [Symbol('s')]: -0})", "{ a: 1, 'b-c': [null, undefined], [Symbol(s)]: -0 }"),
+        ("new Map([['a', {b: 1n}]])", "Map(1) { 'a' => { b: 1n } }"),
+        ("new Set([1, 'x']).values()", "Set Iterator { 1, 'x' }"),
+        ("let i = [5, 6, 7].entries(); i.next(); i", "Array Iterator { [1, 6], [2, 7] }"),
+        ("i.next().value", "[1, 6]"),
+        ("'héé'[Symbol.iterator]()", "String Iterator { 'h', 'é', 'é' }"),
+        ("(function* walk() { yield 1 })()", "Generator { <not done: [...it] has the rest> }"),
+        ("[1, , , 4]", "[1, <2 empty>, 4]"),
+        ("let o = {name: 'o'}; o.self = o; o", "{ name: 'o', self: [Circular] }"),
+        ("({get a() { log('ran'); }, set b(x) {}})", "{ a: [Getter], b: [Setter] }"),
+        ("new Proxy([1], {get() { log('ran') }})", "Proxy [1]"),
+        ("class A {}; class B extends A { x = 1 }; new B", "B { x: 1 }"),
+        ("B", "[class B extends A]"),
+        ("Object.assign(() => 1, {k: 2})", "[Function] { k: 2 }"),
+        ("Math.max", "[Function: max]"),
+        ("Math", "Math {}"),
+        ("[new Date(0), /a\\/b/gi, Symbol.iterator]", "[1970-01-01T00:00:00.000Z, /a\\/b/gi, Symbol(Symbol.iterator)]"),
+        ("new Uint8Array([1, 255])", "Uint8Array(2) [1, 255]"),
+        ("Promise.reject(1)", "Promise { <rejected> 1 }"),
+        ("Object.create(null)", "[no prototype] {}"),
+        ("({a: {b: {c: {d: {e: 1}}}}})", "{ a: { b: { c: { d: [Object] } } } }"),
+        ("Array.from({length: 40}, (_, i) => 1000 + i)", "[\n  1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011,\n  1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022, 1023,\n  1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035,\n  1036, 1037, 1038, 1039\n]"),
+        ("({first: 'x'.repeat(40), second: ['y'.repeat(40)]})", "{\n  first: 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',\n  second: ['yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy']\n}"),
+        ("new Error('no', {cause: 'why'})", "Error: no\n    at line:1:1\n  cause: 'why'"),
+    ];
+    for (text, shown) in table {
+        assert_eq!(line(&mut vm, text), shown, "{text}");
+    }
+    assert!(line(&mut vm, "new Array(2 ** 32 - 1)").contains("empty"));
+    assert!(log.take().is_empty());
+}
+/// A host learns which promise nobody took, and where a value that is no error was thrown.
+#[test]
+fn a_host_hears_of_what_a_statement_drops() {
+    let (mut vm, log) = vm();
+    let to = log.clone();
+    vm.on_drop(move |vm, p| {
+        let n = vm.peek(Value::Obj(p), "n").unwrap_or(Value::Null);
+        let text = vm.show(n);
+        to.borrow_mut().push(format!("dropped {text}"));
+        Ok(())
+    });
+    line(
+        &mut vm,
+        "function p(n) { return Object.assign(new Promise(() => {}), {n}) }",
+    );
+    line(
+        &mut vm,
+        "p(1); let kept = p(2); void p(3); if (kept) { p(4) } kept && p(5); await 0",
+    );
+    line(
+        &mut vm,
+        "(() => { p(6); return p(7) })(); [8, 9].forEach(p); [10].map(p); 0",
+    );
+    assert_eq!(
+        log.take(),
+        ["1", "4", "5", "6", "7", "8", "9"].map(|n| format!("dropped {n}"))
+    );
+    line(&mut vm, "0;\n throw 3");
+    assert_eq!(vm.thrown_at().as_deref(), Some("line:2:2"));
+}
+#[test]
+fn a_getter_and_bytes_of_the_host() {
+    let (mut vm, _) = vm();
+    let o = vm.new_object();
+    let global = vm.global();
+    vm.define(global, "made", Value::Obj(o));
+    vm.define_getter(o, "size", |_, _| Ok(Value::Num(3.0)));
+    let bytes = vm.new_bytes(vec![1, 200]);
+    vm.define(o, "bytes", Value::Obj(bytes));
+    assert_eq!(line(&mut vm, "made.size + made.bytes[1]"), "203");
+    assert_eq!(vm.bytes_of(Value::Obj(bytes)), Some(vec![1, 200]));
+    let known = vm.variable("made").unwrap();
+    let names = vm.property_names(known);
+    assert!(names.contains(&"size".into()) && names.contains(&"hasOwnProperty".into()));
+    assert!(vm.variable_names().contains(&"made".into()) && vm.variable("not").is_none());
 }

@@ -101,8 +101,20 @@ impl Vm {
     }
     /// The code of a module, which has not begun to run.
     pub(crate) fn start_module(&mut self, code: &std::rc::Rc<Code>, promise: Value) -> ObjId {
+        self.start_text(code, promise, GenKind::Module)
+    }
+    /// The same for a script that awaits.
+    pub(crate) fn start_script(&mut self, code: &std::rc::Rc<Code>, promise: Value) -> ObjId {
+        let gen = self.start_text(code, promise, GenKind::Script);
+        let this = Value::Obj(self.global());
+        if let Some(saved) = self.generator(gen).and_then(|g| g.saved.as_mut()) {
+            saved.regs[1] = this;
+        }
+        gen
+    }
+    fn start_text(&mut self, code: &std::rc::Rc<Code>, promise: Value, kind: GenKind) -> ObjId {
         let proto = self.proto(P::Object);
-        let gen = self.new_generator(proto, GenKind::Module, promise);
+        let gen = self.new_generator(proto, kind, promise);
         let saved = Saved {
             frame: Frame {
                 code: code.clone(),
@@ -275,6 +287,12 @@ impl Vm {
                 self.drain(gen);
                 Value::Undefined
             }
+            GenKind::Script => {
+                if let Value::Obj(p) = promise {
+                    self.fulfill_promise(p, v);
+                }
+                Value::Undefined
+            }
             GenKind::Function | GenKind::Module => {
                 if let Value::Obj(p) = promise {
                     self.resolve_promise(p, v);
@@ -304,7 +322,7 @@ impl Vm {
                 self.drain(gen);
                 Some(Value::Undefined)
             }
-            GenKind::Function | GenKind::Module => {
+            GenKind::Function | GenKind::Module | GenKind::Script => {
                 let p = promise.obj()?;
                 self.reject_promise(p, e);
                 Some(if first { promise } else { Value::Undefined })

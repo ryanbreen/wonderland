@@ -1520,7 +1520,7 @@ impl<'h> Parser<'h> {
         if self.ctx.params {
             return fail("parameters cannot await", self.tok.start);
         }
-        if self.ctx.module && !self.ctx.returns {
+        if self.ctx.awaits && !self.ctx.returns {
             self.is_async = true;
         }
         Ok(())

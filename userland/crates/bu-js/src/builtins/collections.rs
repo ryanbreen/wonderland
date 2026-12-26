@@ -191,7 +191,8 @@ fn this(vm: &mut Vm, c: &Call, pick: Pick, name: &str) -> Res<ObjId> {
 /// Make one, and fill it through its method `add` or `set`, which a program can change.
 fn make(vm: &mut Vm, c: &Call, p: P, kind: Kind, pick: Pick) -> Res {
     if !c.is_new() {
-        return vm.type_error(format_args!("{} needs new", p.name()));
+        let name = p.name();
+        return vm.type_error(format_args!("{name}() needs new: write new {name}()"));
     }
     let proto = vm.proto_for(c, p)?;
     let o = vm.alloc_with(proto, kind);
@@ -315,7 +316,8 @@ fn for_each(vm: &mut Vm, c: &Call, pick: Pick, name: &str) -> Res {
     let mark = vm.mark();
     let mut seq = 0;
     while let Some((k, v, next)) = vm.table(o, pick).and_then(|t| t.from(seq)) {
-        vm.call(f, that, &[v, k, Value::Obj(o)])?;
+        let r = vm.call(f, that, &[v, k, Value::Obj(o)])?;
+        vm.drop_value(r)?;
         vm.sweep_to(mark);
         seq = next;
     }

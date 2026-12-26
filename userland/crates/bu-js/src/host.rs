@@ -16,6 +16,11 @@ pub trait Host {
     fn zone(&self, _utc: f64) -> String {
         "UTC".into()
     }
+    /// Whether the person at the keyboard asked to end what runs now. The engine asks now and
+    /// then, and ends the script with an error that it cannot catch.
+    fn interrupted(&self) -> bool {
+        false
+    }
     /// Find a module: its specifier, the name of the module that asks, and the type that it
     /// has to have. The result is a name that is the same for the same module, and the text.
     fn module(&self, specifier: &str, _from: &str, _kind: Option<&str>) -> Result<Module, String> {
