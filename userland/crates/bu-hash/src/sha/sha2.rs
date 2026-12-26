@@ -55,7 +55,7 @@ macro_rules! functions {
                     }
                 },
             );
-            bu_sys::wipe(w.as_flattened_mut());
+            bu_sys::wipe(w.as_chunks_mut::<8>().0);
         }
 
         /// The schedule of a block, with the constants of the rounds added.

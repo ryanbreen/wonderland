@@ -22,7 +22,7 @@ pub(super) struct Sha {
 
 impl Drop for Sha {
     fn drop(&mut self) {
-        bu_sys::wipe(&mut self.block);
+        bu_sys::wipe(self.block.as_chunks_mut::<16>().0);
         match &mut self.state {
             State::One(h) => bu_sys::wipe(h),
             State::Narrow(h) => bu_sys::wipe(h),
