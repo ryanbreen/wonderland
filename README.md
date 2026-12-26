@@ -361,6 +361,7 @@ either, it isn't here.
 | [`setfont`](docs/commands/setfont.md), [`loadunimap`](docs/commands/loadunimap.md), [`setkeycodes`](docs/commands/setkeycodes.md) | yes | no | no | yes |
 | [`mapscrn`](docs/commands/mapscrn.md) | yes | no | no | keeps the map, but does not use it |
 | [`fbset`](docs/commands/fbset.md) | yes | no | no | only whole modes |
+| [`resizecons`](docs/commands/resizecons.md) | yes, except in a PC's text mode | no | no | yes |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
 accounts and passwords in `master.passwd`, which none of these commands reads or changes.

@@ -738,14 +738,9 @@ pub fn set_unicode_screen_map(fd: &File, map: &[u16; SCREEN_MAP]) -> Result<()> 
     request(fd, PIO_UNISCRNMAP, Arg::Record(&mut record)).map(drop)
 }
 
-/// Whether VT_RESIZE alone resizes what the consoles show. Breenix draws its
-/// text consoles on a frame buffer itself, so its VT_RESIZE lays them out
-/// again; elsewhere VT_RESIZE changes only the kernel's idea of the size, and
-/// the video card has to be programmed to match first (resizecons(8)).
-pub const RESIZE_REDRAWS: bool = cfg!(target_os = "breenix");
-
 /// VT_RESIZE: set the consoles' rows and columns (struct vt_sizes, whose
-/// third field is no longer used).
+/// third field is no longer used). Consoles on a frame buffer are laid out
+/// again. The text mode of a PC's video card stays as it is.
 pub fn resize(fd: &File, rows: u16, columns: u16) -> Result<()> {
     let mut record = [0u8; 6];
     record[..2].copy_from_slice(&rows.to_ne_bytes());
