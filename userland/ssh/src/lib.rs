@@ -15,6 +15,7 @@ mod login;
 mod options;
 mod place;
 mod reach;
+mod share;
 mod show;
 mod terminal;
 #[cfg(test)]
@@ -26,6 +27,7 @@ use bu_ssh::{config::shown, Error, Greeted, Offer};
 use client::Client;
 use options::{Exit, Plan, Request};
 use reach::{Peer, Reached};
+use share::{Joined, Road};
 use std::{
     ffi::OsString,
     io::{ErrorKind, Write},
@@ -72,6 +74,17 @@ fn run(argv: impl Iterator<Item = OsString>) -> Result<u8, Exit> {
 /// Reach the host, make sure that it is the right one, log in, and do what is wanted there.
 fn connect(plan: &Plan) -> Result<u8, Exit> {
     let settings = &plan.settings;
+    if let Some(order) = &plan.order {
+        return share::order(plan, order);
+    }
+    match share::join(plan)? {
+        Joined::Alone => {}
+        Joined::Road(pipe) => {
+            if let Some(status) = Client::shared(plan, pipe) {
+                return Ok(status);
+            }
+        }
+    }
     let book = Book::read(plan);
     let Reached { line, mut from } = reach::connect(plan)?;
     let mut offer = Offer::default();
@@ -139,7 +152,8 @@ fn connect(plan: &Plan) -> Result<u8, Exit> {
             }
         }
     }
-    Ok(Client::new(plan, book, trusted, &mut from, line).run())
+    let status = Client::new(plan, book, trusted, &mut from, Road::Own(line)).run();
+    status.ok_or(Exit(255))
 }
 /// Why there is not even the greeting of a server.
 fn foreign(from: &Peer, error: &Error) -> Exit {

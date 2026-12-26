@@ -17,6 +17,7 @@ ssh \- log in on another computer, and run commands there
 .RB [ \-l " USER" ]
 .RB [ \-m " MACS" ]
 .RB [ \-o " KEYWORD=VALUE" ]
+.RB [ \-O " REQUEST" ]
 .RB [ \-P " TAG" ]
 .RB [ \-p " PORT" ]
 .RB [ \-R " FORWARD" ]
@@ -93,6 +94,17 @@ List these keys.
 .TP
 .B ~~
 Send one ~.
+.SS Shared connections
+Several runs of ssh can share one connection. Only the first one logs in, and the others begin at once. \-M makes ssh a master, which
+listens at the socket of \-S or ControlPath. Another ssh with the same path uses its connection, and makes one of its own when no
+master is there. With ControlMaster auto in ssh_config(5), each ssh does what is right by itself, and with ControlPersist the
+connection stays in the background after the first session.
+.PP
+Whoever can use the socket can act as you on the server, without a login. Only you can connect to it. Put it in a folder that nobody
+else can write to, with %C in its name, so that each server and user has one of its own.
+.PP
+A master goes on until the last session that shares its connection has ended. The agent that programs on the server can reach is the one of the
+master. In a shared session, ~. ends that session alone, and ~C, ~v, ~V, ~&, and ~^Z do nothing.
 .SS Forwarding
 \-L, \-R, and \-D let programs reach places through the connection. A FORWARD names where to listen, and then the place
 to connect to:
@@ -172,6 +184,10 @@ Listen here, and connect from the server.
 .BI \-l " USER"
 Log in as USER.
 .TP
+.B \-M
+Let others share this connection, by the socket of \-S or ControlPath. With \-MM, the program of SSH_ASKPASS asks you about each
+session, and about each request of \-O that changes something.
+.TP
 .BI \-m " MACS"
 The message authentication codes to offer, with commas between them.
 .TP
@@ -180,6 +196,26 @@ Run no command. This is for \-L, \-R, and \-D.
 .TP
 .B \-n
 Read nothing from the standard input. ssh in the background needs it. \-W reads it all the same.
+.TP
+.BI \-O " REQUEST"
+Ask something of the master at the socket, and end:
+.RS
+.TP
+.B check
+Is it there? ssh shows its process ID.
+.TP
+.B forward
+Forward what \-L, \-R, and \-D say from now on. The port that a server picks for \-R goes to the standard output.
+.TP
+.B cancel
+End the forwardings that \-L, \-R, and \-D say.
+.TP
+.B stop
+Let no more sessions share the connection, and end after the last one.
+.TP
+.B exit
+End the connection and all of its sessions.
+.RE
 .TP
 .BI \-o " KEYWORD=VALUE"
 Set what a line of the configuration file sets. It counts before the files.
@@ -202,7 +238,7 @@ Listen on the server, and connect from here. With port 0 the server picks one, a
 alone, programs there can connect to any place with SOCKS.
 .TP
 .BI \-S " PATH"
-Like ControlPath. As connections are not shared, it does nothing while nobody listens at PATH.
+The socket of a shared connection, like ControlPath. none shares nothing.
 .TP
 .B \-s
 COMMAND is the name of a subsystem of the server, such as sftp.
@@ -291,10 +327,18 @@ Pack a folder there and unpack it here.
 .EX
 ssh web.example.com 'tar cz logs' | tar xz
 .EE
+.PP
+Log in once, run two commands over the same connection, and end it.
+.EX
+ssh \-M \-S ~/.ssh/%C \-f \-N web.example.com
+ssh \-S ~/.ssh/%C web.example.com uptime
+ssh \-S ~/.ssh/%C web.example.com 'df \-h /'
+ssh \-S ~/.ssh/%C \-O exit web.example.com
+.EE
 .SH LIMITS
 This is missing. Each of these options ends ssh with an error that says so.
 .IP \(bu 2
-Shared connections: \-M and \-O, and a ControlPath at which another ssh listens. Each ssh makes a connection of its own.
+\-O proxy
 .IP \(bu 2
 \-X and \-Y, when DISPLAY has a value. Without a display they do nothing, as with the original.
 .IP \(bu 2
@@ -320,6 +364,14 @@ The keywords that ssh_config(5) names under LIMITS.
 It differs from the original here:
 .IP \(bu 2
 A key in OpenSSH's format whose passphrase counts for more than 10000 rounds (ssh\-keygen \-a) is refused. The usual number is 24.
+.IP \(bu 2
+This ssh and the one of OpenSSH cannot share a connection with each other. When the other one listens at the socket, ssh says so and
+makes a connection of its own.
+.IP \(bu 2
+With ControlMaster auto, the original deletes a file that is where the socket should be, whatever it is. ssh deletes only a socket
+at which nobody listens.
+.IP \(bu 2
+A session on a shared connection gets the variables of SendEnv and SetEnv, which it lacks with the original.
 .IP \(bu 2
 \-v shows fewer lines, and ~# fewer facts about each connection.
 .IP \(bu 2

@@ -1,5 +1,7 @@
 //! What happens once the user is logged in (RFC 4254): the session, the forwarded connections
 //! beside it, and one loop that waits for all of them.
+mod master;
+
 use crate::{
     ahead::{Ahead, ENDS},
     ask::ask,
@@ -13,9 +15,10 @@ use crate::{
     keywords::key_of,
     log::{self, Level},
     login,
-    options::Plan,
+    options::{Exit, Plan},
     place::{Forward, Place, Way},
     reach::Peer,
+    share::{allocated, Door, Pipe, Road},
     terminal::Terminal,
     trust::{print, Book, News, Trusted},
 };
@@ -29,7 +32,7 @@ use bu_ssh::{
     },
     patterns,
     wire::{Fields, Put},
-    Beat, Error, Line, Link, Pulse,
+    Beat, Error, Pulse,
 };
 use bu_sys::{
     accounts::session::{wait_ready, Ready},
@@ -75,6 +78,10 @@ enum Stop {
     Leave,
     /// Another process goes on with the connection.
     Parent,
+    /// The same, and it shares the connection with this one.
+    Share(Pipe),
+    /// The server gives this process no session on the connection of another one.
+    Alone,
     /// The connection is gone.
     Lost(Error),
     /// The server says nothing any more.
@@ -100,6 +107,28 @@ struct Far {
     name: Vec<u8>,
     port: u32,
     up: bool,
+    /// Which of the processes that share the connection wants to know.
+    share: Option<u32>,
+}
+/// Another process that shares the connection.
+struct Share {
+    pipe: Pipe,
+    greeted: bool,
+    /// The user lets it open channels.
+    allowed: bool,
+}
+/// A channel between the server and such a process.
+struct Relay {
+    /// Nothing once the process is gone.
+    share: Option<u32>,
+    /// The numbers that the process and the server have for it.
+    number: u32,
+    theirs: Option<u32>,
+    /// What ~# calls it.
+    name: String,
+    /// Whether the process closed it, and whether the server did.
+    closed: bool,
+    left_alone: bool,
 }
 /// What the next answer to a request about the whole connection is for. They come in the order of
 /// the requests.
@@ -108,6 +137,8 @@ enum Wanted {
     Alive,
     Far(Place),
     Nothing,
+    /// Text for the user, from the master.
+    Text,
     /// Whether the server has these keys too.
     Proof(News),
 }
@@ -124,12 +155,21 @@ pub struct Client<'a> {
     book: Book,
     trusted: Trusted,
     peer: &'a mut Peer,
-    line: Link<Line>,
+    line: Road,
     /// What is typed while the connection waits for new keys.
     ahead: Rc<Ahead>,
     channels: BTreeMap<u32, Channel>,
     /// Sockets that listen here have numbers beside those of the channels.
     ears: BTreeMap<u32, Ear>,
+    /// Those of other processes that share the connection have such numbers too.
+    relays: BTreeMap<u32, Relay>,
+    shares: BTreeMap<u32, Share>,
+    door: Option<Door>,
+    /// How long the connection stays without any channel, and since when it has none.
+    unused: Option<Duration>,
+    idle: Option<Instant>,
+    /// No process can share the connection any more, and it ends with those that do.
+    last_call: bool,
     far: Vec<Far>,
     wanted: VecDeque<Wanted>,
     /// What the session asked for and has no answer to yet.
@@ -189,7 +229,7 @@ impl<'a> Client<'a> {
         book: Book,
         trusted: Trusted,
         peer: &'a mut Peer,
-        line: Link<Line>,
+        line: Road,
     ) -> Self {
         let settings = &plan.settings;
         let now = Instant::now();
@@ -213,6 +253,12 @@ impl<'a> Client<'a> {
             ahead: Rc::default(),
             channels: BTreeMap::new(),
             ears: BTreeMap::new(),
+            relays: BTreeMap::new(),
+            shares: BTreeMap::new(),
+            door: None,
+            unused: None,
+            idle: None,
+            last_call: false,
             far: Vec::new(),
             wanted: VecDeque::new(),
             asked: VecDeque::new(),
@@ -255,9 +301,16 @@ impl<'a> Client<'a> {
         found.and_then(|(_, time)| seconds(time))
     }
 
-    /// Do all of it. What comes back is the status for the program.
-    pub fn run(mut self) -> u8 {
+    /// Do all of it. What comes back is the status for the program, or nothing if a connection of
+    /// its own can still do what the shared one did not.
+    pub fn run(mut self) -> Option<u8> {
         let mut stop = match self.go() {
+            Err(Stop::Share(pipe)) => {
+                let plan = self.plan;
+                drop(self);
+                return Self::shared(plan, pipe);
+            }
+            Err(Stop::Alone) => return None,
             Err(stop) => stop,
             Ok(never) => match never {},
         };
@@ -269,7 +322,7 @@ impl<'a> Client<'a> {
                 Ok(()) => stop,
             };
         }
-        self.finish(stop)
+        Some(self.finish(stop))
     }
     fn go(&mut self) -> Result<std::convert::Infallible> {
         for signal in ENDS {
@@ -281,19 +334,44 @@ impl<'a> Client<'a> {
             }
         }
         sigaction(SIGWINCH, Some(&Sigaction::counted()), None)?;
-        self.forwards()?;
         let settings = &self.plan.settings;
-        if settings.yes("forkafterauthentication") {
+        let forks = settings.yes("forkafterauthentication");
+        if self.line.is_shared() {
+            self.begin()?;
+            // Without a session here, this process needs its terminal for a login.
+            while forks && self.channels.values().any(|channel| !channel.answered) {
+                self.turn()?;
+            }
+            if forks && self.fork()? {
+                return Err(Stop::Parent);
+            }
+            loop {
+                self.turn()?;
+            }
+        }
+        self.forwards()?;
+        self.door = Door::open(self.plan).map_err(|Exit(status)| {
+            self.typed = false;
+            Stop::Exit(status)
+        })?;
+        let stays = self.door.is_some() && settings.word("controlpersist") != b"no";
+        if stays || forks {
             let strict = settings.yes("exitonforwardfailure");
             while strict && !self.wanted.is_empty() {
                 self.turn()?;
             }
             self.line.flush()?;
+        }
+        if stays {
+            self.stay()?;
+        } else if forks {
             if self.fork()? {
                 return Err(Stop::Parent);
             }
         }
-        self.begin()?;
+        if !stays {
+            self.begin()?;
+        }
         loop {
             self.turn()?;
         }
@@ -304,6 +382,9 @@ impl<'a> Client<'a> {
         // Nothing here has more than one thread.
         if let Fork::Parent(_) = bu_sys::shell::fork()? {
             self.peer.forget();
+            if let Some(door) = &mut self.door {
+                door.forget();
+            }
             return Ok(true);
         }
         let _ = bu_sys::process::setsid();
@@ -329,12 +410,18 @@ impl<'a> Client<'a> {
         self.time(all)?;
         // New keys can bring messages with them, which must not lie there during the wait.
         self.messages()?;
+        self.requests()?;
         self.signals()?;
         self.settle()?;
         self.line.push()?;
-        if self.main == Main::Over && self.channels.values().all(|channel| channel.expired) {
+        let shared = self.is_shared();
+        if self.main == Main::Over
+            && !shared
+            && self.channels.values().all(|channel| channel.expired)
+        {
             return Err(Stop::Exit(self.status.unwrap_or(255)));
         }
+        self.unused(shared)?;
         if !self.line.due() {
             self.wait()?;
         }
@@ -369,7 +456,12 @@ impl<'a> Client<'a> {
         let host = self.plan.settings.text("hostname").into_owned();
         let closed = || log::info(&format!("Connection to {host} closed."));
         let mut status = 255;
+        if self.line.is_shared() {
+            return self.finish_shared(stop, &host);
+        }
         match stop {
+            // `run` goes on after these.
+            Stop::Share(_) | Stop::Alone => {}
             Stop::Parent => {
                 self.terminal.leave();
                 return 0;
@@ -488,6 +580,7 @@ impl<'a> Client<'a> {
             name,
             port,
             up: false,
+            share: None,
         });
         Ok(())
     }
@@ -496,22 +589,19 @@ impl<'a> Client<'a> {
         let Some(at) = self.far.iter().position(|far| !far.up && far.from == *from) else {
             return Ok(());
         };
+        let share = self.far[at].share.take();
         if done {
             let far = &mut self.far[at];
             far.up = true;
-            if far.port == 0 && matches!(far.from, Place::Port(..)) {
+            let chosen = far.port == 0 && matches!(far.from, Place::Port(..));
+            if chosen {
                 far.port = fields.number()?;
-                let to = match &far.to {
-                    Some(Place::Port(host, port)) => {
-                        format!("{}:{port}", shown(host.as_deref().unwrap_or_default()))
-                    }
-                    Some(Place::Path(path)) => shown(path),
-                    None => "socks:0".into(),
-                };
-                log::info(&format!(
-                    "Allocated port {} for remote forward to {to}",
-                    far.port
-                ));
+            }
+            let (to, port) = (far.to.as_ref(), chosen.then_some(far.port));
+            match (share, port) {
+                (Some(share), port) => self.answer_far(share, Ok(port)),
+                (None, Some(port)) => log::info(&allocated(to, port)),
+                _ => {}
             }
             return Ok(());
         }
@@ -521,6 +611,10 @@ impl<'a> Client<'a> {
             Place::Port(_, port) => format!("port {port}"),
         };
         let line = format!("remote port forwarding failed for listen {what}");
+        if let Some(share) = share {
+            self.answer_far(share, Err(&line));
+            return Ok(());
+        }
         if self.plan.settings.yes("exitonforwardfailure") {
             log::error(&format!("Error: {line}"));
             self.typed = false;
@@ -576,6 +670,9 @@ impl<'a> Client<'a> {
             channel.limit = limit;
         }
         self.main = Main::Open(own);
+        if self.line.is_shared() || self.door.is_some() {
+            return Ok(());
+        }
         // Nobody else gets a session on this connection, so the server need not wait for one.
         let mut message = vec![GLOBAL];
         message.string(b"no-more-sessions@openssh.com");
@@ -594,7 +691,7 @@ impl<'a> Client<'a> {
             message.push(wanted.into());
             message
         };
-        if self.agent.is_some() {
+        if self.agent.is_some() || self.line.has_agent() {
             log::debug("Requesting authentication agent forwarding.");
             self.line.say(&ask("auth-agent-req@openssh.com", false))?;
         }
@@ -653,7 +750,11 @@ impl<'a> Client<'a> {
 
     /// The lowest number that is free.
     fn free(&self) -> u32 {
-        let used = |own: &u32| self.channels.contains_key(own) || self.ears.contains_key(own);
+        let used = |own: &u32| {
+            self.channels.contains_key(own)
+                || self.ears.contains_key(own)
+                || self.relays.contains_key(own)
+        };
         (0..).find(|own| !used(own)).unwrap_or(0)
     }
     /// Keep a channel, and ask the server to open it.
@@ -700,6 +801,10 @@ impl<'a> Client<'a> {
                     Some(Wanted::Far(from)) => self.far_answered(&from, done, fields),
                     Some(Wanted::Proof(news)) => self.proved(&news, done, fields),
                     Some(Wanted::Alive | Wanted::Nothing) => Ok(()),
+                    Some(Wanted::Text) => {
+                        tell(&String::from_utf8_lossy(fields.0));
+                        Ok(())
+                    }
                     None => Err(Error::Wrong("an answer that nobody asked for").into()),
                 };
             }
@@ -708,6 +813,9 @@ impl<'a> Client<'a> {
             _ => return Ok(self.line.unknown()?),
         }
         let own = fields.number()?;
+        if self.relays.contains_key(&own) {
+            return self.relayed(own, message);
+        }
         let channel = self.channels.get_mut(&own).ok_or(WRONG)?;
         let is_main = self.main == Main::Open(own);
         match message[0] {
@@ -740,10 +848,20 @@ impl<'a> Client<'a> {
                 };
                 let why = shown(fields.string()?);
                 let end = if why.is_empty() { "" } else { ": " };
-                log::error(&format!("channel {own}: open failed: {reason}{end}{why}"));
+                let shared = self.line.is_shared();
+                log::at(
+                    if shared { Level::Debug } else { Level::Error },
+                    &format!("channel {own}: open failed: {reason}{end}{why}"),
+                );
                 self.channels.remove(&own);
                 if is_main {
-                    if self.plan.straight.is_some() {
+                    const REFUSED: &str = "request failed: Session open refused by peer";
+                    if shared && self.plan.straight.is_none() {
+                        log::error(&format!("mux_client_request_session: session {REFUSED}"));
+                        return Err(Stop::Alone);
+                    } else if shared {
+                        log::error(&format!("Stdio forwarding {REFUSED}"));
+                    } else if self.plan.straight.is_some() {
                         log::error("stdio forwarding failed");
                     }
                     self.typed = false;
@@ -1268,7 +1386,7 @@ impl<'a> Client<'a> {
             return Ok(());
         };
         let channel = self.channels.get(&own).ok_or(WRONG)?;
-        if !self.typed || !channel.is_open() {
+        if !self.typed || !channel.is_open() || channel.closed {
             return Ok(());
         }
         let mut message = channel.message(ASK);
@@ -1349,6 +1467,7 @@ impl<'a> Client<'a> {
             limit.map(|limit| (since + limit).saturating_duration_since(now))
         };
         let mut all = vec![after(self.keyed, self.renew), self.pulse.left(now)];
+        all.push(self.idle.and_then(|since| after(since, self.unused)));
         all.push(self.last().and_then(|last| after(last, self.limit)));
         let open = self.channels.values().filter(|channel| channel.is_open());
         all.extend(open.map(|channel| after(channel.at, channel.limit)));
@@ -1362,6 +1481,8 @@ impl<'a> Client<'a> {
         enum Token {
             Line,
             Ear(u32),
+            Door,
+            Share(u32),
             Dial(u32),
             Sink(u32, usize),
             Source(u32),
@@ -1386,6 +1507,14 @@ impl<'a> Client<'a> {
             add(Ready::new(ear.as_fd(), true, false), Token::Ear(*own));
         }
         let room = self.line.waiting() < CROWDED;
+        if let Some(door) = &self.door {
+            add(Ready::new(door.as_fd(), true, false), Token::Door);
+        }
+        for (id, share) in &self.shares {
+            let pipe = &share.pipe;
+            let entry = Ready::new(pipe.as_fd(), room, pipe.waiting() > 0);
+            add(entry, Token::Share(*id));
+        }
         for (own, channel) in &self.channels {
             if let State::Dialing(Some(dial)) = &channel.state {
                 let socket = dial.socket.as_fd();
@@ -1420,6 +1549,8 @@ impl<'a> Client<'a> {
                     }
                 }
                 Token::Ear(own) => self.accept(own)?,
+                Token::Door => self.admit(),
+                Token::Share(id) => self.hear(id, room)?,
                 Token::Dial(own) => {
                     let Some(channel) = self.channels.get_mut(&own) else {
                         continue;
@@ -1569,7 +1700,20 @@ impl<'a> Client<'a> {
         let line = settings.yes("enableescapecommandline");
         let key = key_of(settings.word("escapechar")).unwrap_or(b'~');
         let name = format!("{}{}", escape::shown(key), escape::shown(letter));
+        let shared = self.line.is_shared();
         match letter {
+            b'C' | b'V' | b'v' | b'&' | 26 if shared => tell(&format!(
+                "{name} escape not available to multiplexed sessions\r\n"
+            )),
+            b'R' if shared => {
+                self.line.renew()?;
+                self.wanted.push_back(Wanted::Nothing);
+            }
+            b'#' if shared => {
+                self.line.say(&crate::share::request("list", &[]))?;
+                self.wanted.push_back(Wanted::Text);
+                tell(&format!("{name}\r\n"));
+            }
             b'.' => return Err(Stop::Leave),
             b'B' => {
                 tell(&format!("{name}\r\n"));
@@ -1595,12 +1739,7 @@ impl<'a> Client<'a> {
                 self.resize()?;
             }
             b'#' => {
-                tell(&format!(
-                    "{name}\r\nThe following connections are open:\r\n"
-                ));
-                for (own, channel) in &self.channels {
-                    tell(&format!("  #{own} {}\r\n", channel.name));
-                }
+                tell(&format!("{name}\r\n{}", self.list()));
             }
             b'&' => {
                 tell(&format!("{name} [backgrounded]\r\n"));
@@ -1631,7 +1770,7 @@ impl<'a> Client<'a> {
                 self.terminal.enter();
                 done?;
             }
-            _ => tell(&format!("{name}\r\n{}", escape::help(key, line))),
+            _ => tell(&format!("{name}\r\n{}", escape::help(key, line, shared))),
         }
         Ok(())
     }
@@ -1659,7 +1798,7 @@ impl<'a> Client<'a> {
                     log::write("Bad forwarding close specification.");
                     return Ok(());
                 };
-                log::write(match self.cancel(way, &place.from)? {
+                log::write(match self.cancel(way, &place.from, None)? {
                     true => "Canceled forwarding.",
                     false => "Unknown port forwarding.",
                 });
@@ -1689,23 +1828,27 @@ impl<'a> Client<'a> {
         }
         Ok(())
     }
-    /// Listen no more. The connections that are there stay.
-    fn cancel(&mut self, way: Way, from: &Place) -> Result<bool> {
+    /// Listen no more. The connections that are there stay. `to` is where they have to go, if
+    /// that counts.
+    fn cancel(&mut self, way: Way, from: &Place, to: Option<&Option<Place>>) -> Result<bool> {
+        let there = |own: &Option<Place>| to.is_none_or(|to| to == own);
         if way != Way::Remote {
             let before = self.ears.len();
             let dynamic = way == Way::Dynamic;
-            self.ears
-                .retain(|_, ear| ear.from != *from || ear.to.is_none() != dynamic);
+            self.ears.retain(|_, ear| {
+                ear.from != *from || ear.to.is_none() != dynamic || !there(&ear.to)
+            });
             return Ok(self.ears.len() < before);
         }
         // The port can be one that the server chose.
         let same = |far: &Far| match (&far.from, from) {
-            (Place::Port(own, _), Place::Port(host, port)) => {
-                own == host && far.port == u32::from(*port)
+            (Place::Port(own, named), Place::Port(host, port)) => {
+                own == host && (far.port == u32::from(*port) || named == port)
             }
             (own, from) => own == from,
         };
-        let Some(at) = self.far.iter().position(|far| far.up && same(far)) else {
+        let mut all = self.far.iter();
+        let Some(at) = all.position(|far| far.up && same(far) && there(&far.to)) else {
             return Ok(false);
         };
         let far = self.far.remove(at);

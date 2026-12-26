@@ -39,8 +39,14 @@ fn program(path: &[PathBuf]) -> Result<PathBuf, String> {
             continue;
         }
         // It can be a link to a file elsewhere.
-        let whole = [fs::canonicalize(folder).map(|own| own.join(NAME)), fs::canonicalize(&file)];
-        if whole.iter().all(|one| one.as_ref().is_ok_and(|one| safe(one))) {
+        let whole = [
+            fs::canonicalize(folder).map(|own| own.join(NAME)),
+            fs::canonicalize(&file),
+        ];
+        if whole
+            .iter()
+            .all(|one| one.as_ref().is_ok_and(|one| safe(one)))
+        {
             return Ok(file);
         }
         open.get_or_insert(file);
@@ -79,7 +85,12 @@ impl<'a> Maker<'a> {
         let (salt, rounds, size) = self.sealed.wants();
         // Without room, the passphrase would stay where the request was before.
         let mut request = Vec::with_capacity(16 + password.len() + salt.len());
-        for number in [rounds, size as u32, password.len() as u32, salt.len() as u32] {
+        for number in [
+            rounds,
+            size as u32,
+            password.len() as u32,
+            salt.len() as u32,
+        ] {
             request.number(number);
         }
         request.extend(password);
@@ -162,7 +173,8 @@ fn only_a_program_that_nobody_else_can_change() {
     }
     mode(&open, 0o777).unwrap();
     std::os::unix::fs::symlink(open.join(NAME), linked.join(NAME)).unwrap();
-    let find = |path: &[&PathBuf]| program(&path.iter().map(|one| (*one).clone()).collect::<Vec<_>>());
+    let find =
+        |path: &[&PathBuf]| program(&path.iter().map(|one| (*one).clone()).collect::<Vec<_>>());
     let own = Ok(good.join(NAME));
     assert_eq!(find(&[&good]), own);
     assert_eq!(find(&[&open, &linked, &good]), own);
