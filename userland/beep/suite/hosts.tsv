@@ -1,0 +1,3 @@
+none	macos-unsupported	host lacks the facility
+none	freebsd-unsupported	host lacks the facility
+repeat	linux-unsupported	host lacks the facility

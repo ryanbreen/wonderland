@@ -88,9 +88,9 @@ fn fake(refuse: bool) -> Fake {
 }
 
 #[test]
-fn breenix_resizes_without_a_videomode_file() {
+fn a_frame_buffer_needs_no_videomode_file() {
     let console = fake(false);
-    let never = |_: &str| -> bool { panic!("no videomode file on Breenix") };
+    let never = |_: &str| -> bool { panic!("no videomode file") };
     assert_eq!(
         resize(Some(132), 43, true, never, || Ok(&console)),
         (0, String::new())
@@ -122,7 +122,7 @@ fn breenix_resizes_without_a_videomode_file() {
 }
 
 #[test]
-fn elsewhere_the_videomode_file_is_needed_and_nothing_changes() {
+fn a_video_card_needs_the_file_and_nothing_changes() {
     let console = fake(false);
     let none = |_: &str| false;
     assert_eq!(

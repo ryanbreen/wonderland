@@ -2,7 +2,7 @@
 //! of its own, and a request that goes back to that.
 use crate::{
     common::{self, wanted, Work, NOT_SAVED, REFUSED},
-    format::{encode, load, refusal},
+    format::{choose_map, encode, load, refusal},
 };
 use bu_confont::{screen, unimap, Report};
 use bu_keyboard::front::Front;
@@ -108,9 +108,7 @@ fn run(work: &Work, report: &mut Report<'_>) -> Result<(), u8> {
     let Some(mut next) = next else {
         return pairs.map_or(Ok(()), |pairs| unimap::set(&fd, &pairs, report));
     };
-    if work.unicode_map.is_some() {
-        next.map = pairs.unwrap_or_default();
-    }
+    choose_map(&mut next, work, pairs);
     next.install(&fd).map_err(|e| {
         report.say(format_args!("console: {}", bu_diag::file_error(&e)));
         // PIO_FONTX can succeed before PIO_UNIMAP fails.
