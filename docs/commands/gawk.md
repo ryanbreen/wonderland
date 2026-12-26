@@ -170,7 +170,7 @@ Under `-M`, a whole number has at most 2^30 bits, about 323 million digits. A lo
 
 Under `-M`, text is read as a number at each use, with the PREC and ROUNDMODE of that moment. The original keeps what the first use of a field or a string made of it.
 
-Every comparison with NaN except != is false. In the original, under `-M`, a field or a variable that was never set is less than NaN, and an empty string is equal to it. No number is less than int("+inf") there. The sign of a NaN from an operation can differ. With ROUNDMODE U or A, %.0a of the original raises a digit that is exact already, or prints none.
+Every comparison with NaN except != is false. In the original, under `-M`, a field or a variable that was never set is less than NaN, an infinity and NaN are like empty text beside a string, and no number is less than int("+inf"). The sign of a NaN from an operation can differ, and the warning about `log(-inf)` and `sqrt(-inf)` has no number there. With ROUNDMODE U or A, %.0a of the original raises a digit that is exact already, or prints none.
 
 With `--posix` and `--traditional`, \\w, \\\<, and their kind are still operators, `match()` takes a third argument, and `split()` a fourth. The original takes the letter for itself, with a warning, and refuses the arguments.
 
