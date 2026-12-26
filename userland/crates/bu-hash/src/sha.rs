@@ -1,6 +1,7 @@
 //! FIPS 180-4 §§5–6. SHA-224 and SHA-384 use distinct initial states
 //! with the SHA-256 and SHA-512 compression functions respectively.
 mod sha1;
+mod sha2;
 mod sha256;
 mod sha512;
 
@@ -198,24 +199,44 @@ fn a_hidden_end() {
     }
 }
 
-/// The instructions and the portable code give the same states.
+/// The ways that need a certain processor, the one that `compress` takes on this one, and the plain
+/// code all give the same states.
 #[cfg(test)]
-fn both_ways<S: Copy + PartialEq + std::fmt::Debug>(
-    one: fn(&mut S, &[u8]),
-    other: fn(&mut S, &[u8]),
+fn all_ways<S: Copy + PartialEq + std::fmt::Debug>(
+    special: [fn(&mut S, &[u8]) -> bool; 2],
+    compress: fn(&mut S, &[u8]),
+    portable: fn(&mut S, &[u8]),
     initial: S,
+    width: usize,
 ) {
     let mut x = 1u32;
-    let text: Vec<u8> = std::iter::repeat_with(|| {
+    let random: Vec<u8> = std::iter::repeat_with(|| {
         x = x.wrapping_mul(1664525).wrapping_add(1013904223);
         (x >> 24) as u8
     })
-    .take(1280)
+    .take(36 * width)
     .collect();
-    for blocks in [0, 1, 2, 5, 10] {
-        let (mut a, mut b) = (initial, initial);
-        one(&mut a, &text[..128 * blocks]);
-        other(&mut b, &text[..128 * blocks]);
-        assert_eq!(a, b, "{blocks}");
+    for text in [random, vec![0; 36 * width], vec![0xff; 36 * width]] {
+        // None, some, one group of eight, and several, with more after them or not.
+        for blocks in 0..=35 {
+            // At every distance from a line of the cache, one after another.
+            let text = &text[7 * blocks % 64..][..width * blocks];
+            let mut right = initial;
+            portable(&mut right, text);
+            let mut state = initial;
+            compress(&mut state, text);
+            assert_eq!(state, right, "{blocks} blocks");
+            for (way, run) in special.iter().enumerate() {
+                let mut state = initial;
+                if run(&mut state, text) {
+                    assert_eq!(state, right, "way {way}, {blocks} blocks");
+                } else {
+                    assert_eq!(
+                        state, initial,
+                        "way {way} did nothing, and changed the state"
+                    );
+                }
+            }
+        }
     }
 }

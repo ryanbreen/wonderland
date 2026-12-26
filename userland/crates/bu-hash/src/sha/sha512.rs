@@ -97,80 +97,14 @@ pub(crate) const H_INIT: [u64; 8] = [
     0x5be0cd19137e2179,
 ];
 
-// --- Helper functions (FIPS 180-4 section 4.1.3) ---
-
-#[inline(always)]
-fn ch(x: u64, y: u64, z: u64) -> u64 {
-    (x & y) ^ (!x & z)
-}
-
-#[inline(always)]
-fn maj(x: u64, y: u64, z: u64) -> u64 {
-    (x & y) ^ (x & z) ^ (y & z)
-}
-
-#[inline(always)]
-fn big_sigma0(x: u64) -> u64 {
-    x.rotate_right(28) ^ x.rotate_right(34) ^ x.rotate_right(39)
-}
-
-#[inline(always)]
-fn big_sigma1(x: u64) -> u64 {
-    x.rotate_right(14) ^ x.rotate_right(18) ^ x.rotate_right(41)
-}
-
-#[inline(always)]
-fn small_sigma0(x: u64) -> u64 {
-    x.rotate_right(1) ^ x.rotate_right(8) ^ (x >> 7)
-}
-
-#[inline(always)]
-fn small_sigma1(x: u64) -> u64 {
-    x.rotate_right(19) ^ x.rotate_right(61) ^ (x >> 6)
-}
-
-pub(super) fn compress(state: &mut [u64; 8], blocks: &[u8]) {
-    if !bu_sys::sha::sha512(state, &K, blocks) {
-        portable(state, blocks);
-    }
-}
-
-fn portable(state: &mut [u64; 8], blocks: &[u8]) {
-    // The last sixteen words of the message schedule.
-    let mut w = [0u64; 16];
-    for block in blocks.chunks_exact(128) {
-        for (word, chunk) in w.iter_mut().zip(block.as_chunks().0) {
-            *word = u64::from_be_bytes(*chunk);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
-        for (part, k) in K.as_chunks::<16>().0.iter().enumerate() {
-            if part > 0 {
-                for t in 0..16 {
-                    w[t] = small_sigma1(w[(t + 14) % 16])
-                        .wrapping_add(w[(t + 9) % 16])
-                        .wrapping_add(small_sigma0(w[(t + 1) % 16]))
-                        .wrapping_add(w[t]);
-                }
-            }
-            for (k, w) in k.iter().zip(&w) {
-                let t1 = h
-                    .wrapping_add(big_sigma1(e))
-                    .wrapping_add(ch(e, f, g))
-                    .wrapping_add(*k)
-                    .wrapping_add(*w);
-                let t2 = big_sigma0(a).wrapping_add(maj(a, b, c));
-                (h, g, f, e) = (g, f, e, d.wrapping_add(t1));
-                (d, c, b, a) = (c, b, a, t1.wrapping_add(t2));
-            }
-        }
-        for (sum, value) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
-            *sum = sum.wrapping_add(value);
-        }
-    }
-    bu_sys::wipe(&mut w);
-}
-
-#[test]
-fn both_ways_agree() {
-    super::both_ways(compress, portable, H_INIT);
-}
+super::sha2::functions!(
+    u64,
+    128,
+    80,
+    [28, 34, 39],
+    [14, 18, 41],
+    [1, 8, 7],
+    [19, 61, 6],
+    bu_sys::sha::sha512,
+    bu_sys::sha::sha512_together
+);
