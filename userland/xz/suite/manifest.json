@@ -533,6 +533,7 @@
     {"id": "robot-refused", "argv": ["--robot", "b"], "source": "gnu", "fixture": "packed"},
     {"id": "memlimit-decompress", "argv": ["--memlimit-decompress=1000", "-dc", "b.xz"], "source": "gnu", "fixture": "packed"},
     {"id": "memlimit-joined", "argv": ["-M1MiB", "-t", "two.xz"], "source": "gnu", "fixture": "checks"},
+    {"id": "memlimit-delta", "argv": ["-M80KiB", "-t"], "source": "gnu"},
     {"id": "list-checks", "argv": ["--robot", "-l", "two.xz"], "source": "gnu", "fixture": "checks"},
     {"id": "memlimit-mt", "argv": ["--memlimit-mt-decompress=1KiB", "-T4", "-dc", "b.xz"], "source": "gnu", "fixture": "packed"},
     {"id": "memlimit-short", "argv": ["-M", "1ki", "-t", "b.xz"], "source": "gnu", "fixture": "packed"},

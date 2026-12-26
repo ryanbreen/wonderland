@@ -146,6 +146,8 @@ fn stored(name: &[u8], whole: bool) -> Option<PathBuf> {
     Some(OsStr::from_bytes(kept).into())
 }
 
+const LATER: &str = "a later member is damaged; nothing restored";
+
 impl Run {
     fn error(&mut self, name: &[u8], reason: &str) {
         self.status = Status::Failure;
@@ -485,6 +487,31 @@ impl Run {
         }
     }
 
+    /// Check the member whose header was just read, and all that follow it.
+    fn passes(&mut self, reader: &mut Reader<impl Read>, source: &Source) -> bool {
+        loop {
+            let member = self.member(reader, None);
+            match member.and_then(|()| Ok(reader.after()?)) {
+                Ok(After::Member(_)) => {}
+                Ok(After::End) => return true,
+                Ok(After::Garbage { .. }) => {
+                    self.garbage(source);
+                    self.error(source.name(), LATER);
+                    return false;
+                }
+                Err(e) => {
+                    self.failure(source.name(), b"", &e);
+                    return false;
+                }
+            }
+        }
+    }
+
+    fn garbage(&mut self, source: &Source) {
+        self.warning(source.name(), b"ignoring trailing garbage in lzop file");
+        self.leftover = true;
+    }
+
     /// Decompress or test the members of one input.
     fn decompress(
         &mut self,
@@ -516,10 +543,13 @@ impl Run {
         let mut waiting = Vec::new();
         loop {
             if to_files && !first && stored(&header.name, naming.names == Names::Path).is_none() {
-                // Only the first member can be named after the input. It is whole, and stays.
+                // Only the first member can be named after the input. The ones before this one
+                // still wait until the rest has passed, as they can replace files.
                 let reason = "multipart archive, but no filename stored (use option '-o')";
                 self.error(source.name(), reason);
-                self.publish(waiting);
+                if good && self.passes(&mut reader, source) {
+                    self.publish(waiting);
+                }
                 return false;
             }
             let (path, origin) = self.name(source, &header, first, &mut naming);
@@ -585,12 +615,11 @@ impl Run {
                 // A member that failed keeps the others from their names.
                 Ok(After::End) => return good && self.publish(waiting),
                 Ok(After::Garbage { cut }) => {
-                    self.warning(source.name(), b"ignoring trailing garbage in lzop file");
-                    self.leftover = true;
+                    self.garbage(source);
                     let saves =
                         to_files || single.as_ref().is_some_and(|output| !output.is_stdout());
                     if saves && (cut || several) {
-                        self.error(source.name(), "a later member is damaged; nothing restored");
+                        self.error(source.name(), LATER);
                         return false;
                     }
                     return good && self.publish(waiting);

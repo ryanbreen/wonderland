@@ -35,9 +35,11 @@ pub fn newer_of<A, R>(args: A, work: impl FnOnce(A) -> R) -> R {
     work(args)
 }
 
-/// One bit for each of up to 64 bytes, which is set where the byte has the same `bits` as `byte`.
+/// One bit for each of 16, 32, 48, or 64 bytes, which is set where the byte has the same `bits` as
+/// `byte`.
 #[inline(always)]
 pub fn alike<const N: usize>(bytes: &[u8; N], byte: u8, bits: u8) -> u64 {
+    const { assert!(N <= 64 && N.is_multiple_of(16)) }
     #[cfg(target_arch = "x86_64")]
     {
         use std::arch::x86_64::{

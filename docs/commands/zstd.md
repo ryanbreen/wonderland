@@ -4,7 +4,7 @@
 
 Compress or restore Zstandard files.
 
-Compared with **Zstandard 1.5.7**, the version in Debian 13, in 74 of its [77 test cases](../../userland/zstd/suite).
+Compared with **Zstandard 1.5.7**, the version in Debian 13, in 75 of its [77 test cases](../../userland/zstd/suite).
 
 > [!NOTE]
 > **Limits:** Results differ in size from those of other encoders. Every Zstandard reader takes them. The three ways to train share one method, and choose other dictionaries than those of other programs. As in the original, the older format that lz4 `-l` writes is not read, and lz4 files are made and read without the dictionary of `-D`.

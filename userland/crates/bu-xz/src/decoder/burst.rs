@@ -215,7 +215,7 @@ impl<W: Write> Window<'_, W> {
         // Where the declared size ends. A longer match is damage.
         let whole = first.saturating_add(usize::try_from(*left).unwrap_or(usize::MAX));
         let stop = (self.history.len().saturating_sub(ROOM))
-            .min(self.done + FLUSH)
+            .min(self.done + self.piece)
             .min(whole);
         let most = (stop.saturating_sub(first) + MAX_LEN + data.len()) as u64;
         if first >= stop

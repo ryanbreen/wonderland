@@ -7,6 +7,9 @@ mod burst;
 // that the part being written and the copies past a match stay clear of
 // the bytes a distance can reach.
 const FLUSH: usize = 1 << 16;
+// The same where a limit leaves less than a MiB beside the dictionary. Then the ring, the copy
+// for the filters, the tables, and the buffers fit into what `decoder_memory` counts.
+const TIGHT: usize = 4096;
 
 struct Input<'a, R> {
     r: BufReader<R>,
@@ -158,8 +161,10 @@ impl Check {
 // before the integrity check.
 struct Window<'a, W> {
     out: &'a mut W,
-    // A ring that doubles up to size + FLUSH before it first wraps.
+    // A ring that doubles up to size + piece before it first wraps.
     history: Vec<u8>,
+    // Bytes between writes, FLUSH or TIGHT.
+    piece: usize,
     // What a block may come to, if the history is no ring but all of it.
     whole: Option<usize>,
     size: usize,
@@ -192,6 +197,7 @@ impl<'a, W: Write> Window<'a, W> {
         Ok(Self {
             out,
             history: vec![],
+            piece: if limit - size < MIB { TIGHT } else { FLUSH },
             whole: None,
             size,
             pos: 0,
@@ -230,6 +236,8 @@ impl<'a, W: Write> Window<'a, W> {
             raw
         } else {
             self.filtered.clear();
+            // No more than that, with room for what each filter held back.
+            self.filtered.reserve_exact(raw.len() + 64);
             self.filtered.extend_from_slice(raw);
             for stage in &mut self.stages {
                 stage.run(&mut self.filtered, 0, end);
@@ -246,7 +254,7 @@ impl<'a, W: Write> Window<'a, W> {
         self.pos += n;
         self.total += n as u64;
         self.at += n;
-        if self.at - self.done >= FLUSH {
+        if self.at - self.done >= self.piece {
             self.flush()?;
         }
         Ok(())
@@ -263,7 +271,7 @@ impl<'a, W: Write> Window<'a, W> {
     #[cold]
     fn grow(&mut self, n: usize) -> Result<()> {
         let old = self.history.len();
-        let len = (2 * old).max(old + n).max(4096).min(self.size + FLUSH);
+        let len = (2 * old).max(old + n).max(4096).min(self.size + self.piece);
         self.history
             .try_reserve_exact(len - old)
             .map_err(|_| error("Memory allocation failed"))?;
@@ -355,7 +363,7 @@ impl<'a, W: Write> Window<'a, W> {
             if input.is_empty() {
                 return Err(error(EOF));
             }
-            let wanted = left.min(input.len());
+            let wanted = left.min(input.len()).min(self.piece);
             self.reserve(wanted)?;
             let len = wanted.min(self.history.len() - self.at);
             self.history[self.at..][..len].copy_from_slice(&input[..len]);
@@ -404,6 +412,8 @@ impl<'a, W: Write> Window<'a, W> {
                 prop = Some(i.byte()?)
             }
             if control >= 160 {
+                // The next one takes the memory of the last.
+                drop(model.take());
                 model = Some(Model::new(prop.ok_or_else(|| error(BAD))?, true)?);
                 state = State::default()
             }
@@ -492,7 +502,7 @@ fn payload(
     window.history = std::mem::take(kept);
     window.whole = whole;
     if whole.is_none() {
-        shorten(&mut window.history, desc.dict + FLUSH);
+        shorten(&mut window.history, desc.dict + window.piece);
     }
     let data = i.pos;
     let result = window.chunks(i);
@@ -940,10 +950,9 @@ pub fn check_format(r: impl Read, opt: Options) -> Result<()> {
 struct Gathered<'a> {
     out: &'a mut dyn Write,
     held: Vec<u8>,
+    most: usize,
 }
 impl Gathered<'_> {
-    const MOST: usize = 32 << 10;
-
     fn send(&mut self) -> Result<()> {
         if self.held.is_empty() {
             return Ok(());
@@ -964,10 +973,10 @@ impl<R: Read> Read for Ahead<'_, '_, R> {
 impl Write for Shared<'_, '_> {
     fn write(&mut self, data: &[u8]) -> Result<usize> {
         let mut to = self.0.borrow_mut();
-        if to.held.len() + data.len() > Gathered::MOST {
+        if to.held.len() + data.len() > to.most {
             to.send()?;
         }
-        if data.len() > Gathered::MOST {
+        if data.len() > to.most {
             return to.out.write(data);
         }
         to.held.extend_from_slice(data);
@@ -1004,8 +1013,14 @@ pub(super) fn read(
         meter.charge(prefix.len().max(1))?;
         return Err(error(FORMAT));
     };
+    // Without a limit, the memory is no matter.
+    let most = if opt.memory == usize::MAX {
+        32 << 10
+    } else {
+        TIGHT
+    };
     let held = Vec::new();
-    let out = &RefCell::new(Gathered { out, held });
+    let out = &RefCell::new(Gathered { out, held, most });
     let mut i = Input {
         r: BufReader::new(Ahead(source, Shared(out))),
         meter,
@@ -1026,6 +1041,10 @@ fn formats(
     opt: Options,
     format: Format,
 ) -> Result<()> {
+    if format != Format::Xz {
+        // Their windows are new, so what a block of another file left would come on top.
+        KEPT.take();
+    }
     if format == Format::Raw {
         return raw(i, out, opt);
     }
@@ -1114,6 +1133,69 @@ fn what_blocks_leave_behind_stays_in_the_budget() {
         assert!(kept > 0 && kept <= opt.memory, "{kept}");
     });
     assert!(out == data);
+}
+// What the decoder holds is no more than the limit that it accepts.
+#[test]
+fn a_limit_holds_what_is_taken() {
+    let mut x = 1u32;
+    let data: Vec<u8> = (0..300_000usize)
+        .map(|i| {
+            x = x.wrapping_mul(0x0019_660d).wrapping_add(0x3c6e_f35f);
+            // Stretches that are stored, and stretches of short and long matches.
+            match i >> 14 & 3 {
+                0 => (x >> 24) as u8,
+                1 => (i % 700 / 3) as u8,
+                _ => (x >> 24) as u8 & 3,
+            }
+        })
+        .collect();
+    let chains = [
+        [None; 3],
+        [Some(Filter::Delta(1)), None, None],
+        [
+            Some(Filter::Branch(Branch::X86, 0)),
+            Some(Filter::Branch(Branch::Ia64, 0)),
+            Some(Filter::Delta(3)),
+        ],
+    ];
+    for (filters, dict) in chains.into_iter().flat_map(|f| [(f, 4096), (f, 70_000)]) {
+        let mut opt = Options {
+            format: Format::Raw,
+            threads: 1,
+            prop: 2 * 45 + 4,
+            filters,
+            ..Options::default()
+        };
+        opt.search.dict = dict;
+        let mut frame = vec![];
+        encode(data.as_slice(), &mut frame, opt).unwrap();
+        let filters: Vec<_> = filters.into_iter().rev().flatten().collect();
+        let limit = decoder_memory(dict, &filters);
+        opt.memory = limit;
+        let mut out = vec![];
+        decode(frame.as_slice(), &mut out, opt, &mut Meter::default()).unwrap();
+        assert!(out == data);
+
+        out.clear();
+        let mut input = Input {
+            r: BufReader::new(frame.as_slice()),
+            meter: &mut Meter::default(),
+            pos: 0,
+            end: usize::MAX,
+        };
+        let mut window = Window::new(&mut out, dict, limit, 0, filters.clone()).unwrap();
+        window.chunks(&mut input).unwrap();
+        window.finish().unwrap();
+        let tables = size_of::<Model>() + (16 * size_of::<[u16; 768]>());
+        // What is gathered can take up to twice its size.
+        let buffers = input.r.capacity() + 2 * TIGHT;
+        let used = window.history.capacity() + window.filtered.capacity() + tables + buffers;
+        assert!(used <= limit, "{used} of {limit}");
+        assert!(Window::new(&mut vec![], dict, limit - 1, 0, filters).is_err());
+    }
+    // The tables of an old file can be large. They are not kept for the next one.
+    drop(Model::new(4 * 9 + 8, false).unwrap());
+    assert_eq!(Model::new(0, true).unwrap().lit.capacity(), 1);
 }
 #[test]
 fn odd_range_partition() {

@@ -151,13 +151,15 @@ pub struct Model {
     pub(super) align: [u16; 16],
 }
 thread_local! {
-    // The largest table, for the next model. Many small streams would spend much of their
-    // time on new memory.
+    // The table, for the next model. Many small streams would spend much of their time on new
+    // memory. One that is larger than any of LZMA2 would not be in the budget of what follows.
     static KEPT: Cell<Vec<[u16; 768]>> = const { Cell::new(Vec::new()) };
 }
 impl Drop for Model {
     fn drop(&mut self) {
-        KEPT.set(std::mem::take(&mut self.lit));
+        if self.lit.capacity() <= 16 {
+            KEPT.set(std::mem::take(&mut self.lit));
+        }
     }
 }
 impl Model {
