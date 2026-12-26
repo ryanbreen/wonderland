@@ -471,11 +471,21 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     };
     let (mut found, mut printed) = (false, false);
     for path in paths {
-        let Ok(file) = bu_probe::image(Path::new(path), false) else {
-            if fs::metadata(path).is_ok_and(|meta| meta.file_type().is_block_device()) {
-                bu_probe::need_devices()?;
+        let file = match bu_probe::image(Path::new(path), false) {
+            Ok(file) => file,
+            Err(e) => {
+                if fs::metadata(path).is_ok_and(|meta| meta.file_type().is_block_device()) {
+                    bu_probe::need_devices()?;
+                }
+                // What is not there, or is no disk, is passed over.
+                if low && !matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidInput) {
+                    out.flush()?;
+                    let e = bu_diag::file_error(&e);
+                    return complain(&[b"error: ", path.as_bytes(), b": ", e.to_string().as_bytes()])
+                        .map(|_| 2);
+                }
+                continue;
             }
-            continue;
         };
         if mode == b"list" && !printed {
             if low {

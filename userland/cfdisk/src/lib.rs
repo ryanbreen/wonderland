@@ -146,6 +146,9 @@ fn dump(table: &Table, path: &OsStr) -> Result<()> {
             "first-lba: {}\nlast-lba: {}",
             table.first, table.last
         )?;
+        if table.slots.len() != 128 {
+            writeln!(script, "table-length: {}", table.slots.len())?;
+        }
     }
     for (index, part) in table.parts() {
         write!(

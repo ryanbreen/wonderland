@@ -140,7 +140,7 @@ On Breenix, an smb mount and the default automatic pass over `/etc/shares` run `
   Request writable access. Without this option, a source that takes no writes, or that is mounted read-only already, is mounted read-only with a warning.
 
 - **`-T`**, **`--fstab FILE`**\
-  Read this configuration instead. A directory stands for the files in it whose names end in `.fstab` and do not start with a dot, in the order of their versions. The option can be given again for more files. `LIBMOUNT_FSTAB` names a file when the option does not.
+  Read this configuration instead. A directory stands for the files in it whose names end in `.fstab` and do not start with a dot, in the order of their versions. The option can be given again for more files. Anything else, such as a device or a pipe, is refused. `LIBMOUNT_FSTAB` names a file when the option does not.
 
 - **`--options-mode HOW`**\
   Say how fstab's options and those given here combine. ignore leaves fstab's out, append puts them after, prepend puts them before (the default, so that those given here win), and replace uses fstab's alone. Of loop, offset, and sizelimit, the first of each wins instead.

@@ -125,7 +125,7 @@ is mounted read-only already, is mounted read-only with a warning.
 .B \-T, \-\-fstab FILE
 Read this configuration instead. A directory stands for the files in it whose names end
 in .fstab and do not start with a dot, in the order of their versions. The option can be
-given again for more files. LIBMOUNT_FSTAB names a file when the option does not.
+given again for more files. Anything else, such as a device or a pipe, is refused. LIBMOUNT_FSTAB names a file when the option does not.
 .TP
 .B \-\-options\-mode HOW
 Say how fstab's options and those given here combine. ignore leaves fstab's out,

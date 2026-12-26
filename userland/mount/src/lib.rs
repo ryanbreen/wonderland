@@ -685,10 +685,14 @@ fn kept(m: &Mount) -> OsString {
     OsStr::from_bytes(&options).to_owned()
 }
 
-/// The files that an fstab stands for: itself, or those of a directory.
+/// The files that an fstab stands for: itself, or those of a directory. Nothing else is one,
+/// so that a disk after -T is not read as a list of what to mount.
 fn tables_below(path: &OsStr) -> io::Result<Vec<PathBuf>> {
     let path = Path::new(path);
     if !path.is_dir() {
+        if std::fs::metadata(path).is_ok_and(|m| !m.is_file()) {
+            return Err(io::Error::other("not a regular file"));
+        }
         return Ok(vec![path.into()]);
     }
     let names = bu_mount::order::tables(path)?;
@@ -711,6 +715,11 @@ fn is_missing(source: &OsStr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_is_no_fstab() {
+        assert!(tables_below(OsStr::new("/dev/null")).is_err());
+    }
 
     #[test]
     fn help_lists_every_option() {

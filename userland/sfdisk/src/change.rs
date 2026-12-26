@@ -922,9 +922,10 @@ pub fn action(
             };
             let before = t.id.clone();
             if t.set_id(value.to_str().unwrap_or_default()).is_err() {
-                if t.gpt {
-                    paint::warn("Failed to parse your UUID.")?;
-                }
+                paint::warn(match t.gpt {
+                    true => "Failed to parse your UUID.",
+                    false => "Incorrect value.",
+                })?;
                 return refuse(&[b"failed to set disklabel ID"]);
             }
             say(

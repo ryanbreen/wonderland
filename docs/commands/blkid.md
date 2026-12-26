@@ -4,7 +4,7 @@
 
 Identify file systems on block devices and in image files.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [34 test cases](../../userland/blkid/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 34 of its [40 test cases](../../userland/blkid/suite).
 
 > [!NOTE]
 > **What's missing:** Some file systems, such as ZFS, UDF, HFS+, and APFS, which it does not recognize. [Limits](#limits) has more.
@@ -56,7 +56,7 @@ Print the type, label, UUID, and other tags of the file system, swap area, or pa
   Accepted, and without effect: there is no cache
 
 - **`-p`**, **`--probe`**\
-  Show every detail of each DEVICE. The first one without a result ends the command. `-t`, `-l`, and `-o` list are for the other mode.
+  Show every detail of each DEVICE. The first one without a result ends the command. `-t`, `-l`, and `-o` list are for the other mode. A disk that is there but cannot be read ends this with status 2, as it does with `-i`
 
 - **`-D`**, **`--no-part-details`**\
   With `-p`, leave out the partition's table entry

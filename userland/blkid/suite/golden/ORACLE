@@ -32,3 +32,9 @@ empty-token	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5
 offset-ignored	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blkid	util-linux 2.41.5-0+deb13u1
 token-equals	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blkid	util-linux 2.41.5-0+deb13u1
 token-quoted-empty	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blkid	util-linux 2.41.5-0+deb13u1
+odd-label	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blkid	util-linux 2.41.5-0+deb13u1
+odd-label-export	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blkid	util-linux 2.41.5-0+deb13u1
+no-encoding	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blkid	util-linux 2.41.5-0+deb13u1
+no-encoding-export	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blkid	util-linux 2.41.5-0+deb13u1
+low-size	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blkid	util-linux 2.41.5-0+deb13u1
+low-first-fails	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 blkid	util-linux 2.41.5-0+deb13u1
