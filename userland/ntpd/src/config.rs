@@ -1,269 +1,776 @@
-//! Client associations from ntp.conf: its explicit unicast sources, or the
-//! servers DHCP offered when the file names no source.
+//! ntp.conf(5): each line becomes commands, which the daemon carries out at
+//! its start, or later when ntpq sends one.
 //!
-//! A configuration written for a full NTP server still starts this client.
-//! Three kinds of words are kept apart:
-//! - one without an effect here gets a warning,
-//! - one that limits or authenticates time sources in a way this client
-//!   cannot is an error, since the user would have less protection than the
-//!   file asks for, and
-//! - an unknown word is an error.
+//! A line that makes no sense is skipped with a message, as the original
+//! does, so that the clock is still kept. Two kinds of lines stop the start
+//! instead, since the user would have less than the file asks for: one with a
+//! word that this program knows and does not have, and a broken line about
+//! access or keys.
+use crate::access;
 use std::{
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     fs::File,
     io::{self, Read},
-    net::{IpAddr, SocketAddr},
-    path::Path,
+    net::IpAddr,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
 };
 
 const LIMIT: u64 = 64 * 1024;
-const MAX_PEERS: usize = 16;
 /// ntp.conf(5) allows five levels of includefile.
 const MAX_DEPTH: usize = 5;
 
-pub(super) struct Association {
-    pub address: SocketAddr,
+/// A server, peer, or pool line.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Source {
+    pub host: Vec<u8>,
+    /// Ask name servers for this kind of address alone.
+    pub v4: Option<bool>,
+    pub port: u16,
+    pub pool: bool,
     pub iburst: bool,
-    pub disabled: bool,
-    pub poll: u8,
-    pub skip: u8,
+    pub burst: bool,
+    pub prefer: bool,
+    pub noselect: bool,
+    pub truth: bool,
+    pub version: u8,
+    pub minpoll: i8,
+    pub maxpoll: i8,
+    pub key: u16,
+    pub bias: f64,
 }
-
-pub(super) struct Config {
-    pub peers: Vec<Association>,
-    /// `tos minsane`: fewer replies than this leave the clock alone.
-    pub minsane: usize,
-    /// The file named no time sources, so the servers come from DHCP.
-    pub dhcp: bool,
-}
-
-/// Where the kernel's DHCP client lists the NTP servers of option 42, one
-/// `ntpserver ADDRESS` line each.
-pub(super) const PNP: &str = "/proc/net/pnp";
-
-/// The unicast servers DHCP offered, at the NTP port, up to 16. A list
-/// that is missing or cannot be read offers none, and `lease` reads it again at
-/// the next poll.
-pub(super) fn dhcp(pnp: &Path) -> Vec<Association> {
-    let text = std::fs::read(pnp).unwrap_or_default();
-    let mut peers = Vec::new();
-    for line in text.split(|&b| b == b'\n') {
-        let Some(host) = line.strip_prefix(b"ntpserver ") else {
-            continue;
-        };
-        let Some(ip) = bu_inet::parse_ip(host.trim_ascii()) else {
-            continue;
-        };
-        if ip.is_unspecified()
-            || ip.is_multicast()
-            || matches!(ip, IpAddr::V4(v) if v.is_broadcast())
-        {
-            continue;
-        }
-        let peer = Association {
-            address: SocketAddr::new(ip, 123),
-            iburst: true,
-            disabled: false,
-            poll: 6,
-            skip: 0,
-        };
-        if peers.len() < MAX_PEERS && !known(&peers, &peer) {
-            peers.push(peer);
+impl Source {
+    pub fn new(host: &[u8], pool: bool) -> Self {
+        Self {
+            host: host.to_vec(),
+            v4: None,
+            port: 123,
+            pool,
+            iburst: false,
+            burst: false,
+            prefer: false,
+            noselect: false,
+            truth: false,
+            version: 4,
+            minpoll: 6,
+            maxpoll: 10,
+            key: 0,
+            bias: 0.0,
         }
     }
-    peers
 }
 
-/// Takes the servers DHCP offers at `pnp` this poll. A renewed lease that
-/// names other servers replaces the list; a server it keeps keeps its state.
-pub(super) fn lease(peers: &mut Vec<Association>, pnp: &Path) {
-    let offered = dhcp(pnp);
-    if offered
-        .iter()
-        .map(|p| p.address)
-        .eq(peers.iter().map(|p| p.address))
-    {
-        return;
+/// Whom a restrict line is about.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Target {
+    Net(IpAddr, IpAddr),
+    Source,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Interfaces {
+    All,
+    V4,
+    V6,
+    Wildcard,
+    Name(OsString),
+    Net(IpAddr, u8),
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Listen {
+    Listen,
+    Ignore,
+    Drop,
+}
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Statistic {
+    Loop,
+    Peer,
+    Raw,
+    System,
+    Protocol,
+    /// Of reference clocks, so nothing here writes to it.
+    Clock,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum Span {
+    None,
+    Pid,
+    #[default]
+    Day,
+    Week,
+    Month,
+    Year,
+    Age,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Generation {
+    pub file: Option<OsString>,
+    pub span: Option<Span>,
+    pub link: Option<bool>,
+    pub enable: Option<bool>,
+}
+/// Numbers that a line sets by name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Number {
+    MinSane,
+    MinClock,
+    MaxClock,
+    Floor,
+    Ceiling,
+    MaxDistance,
+    MinDistance,
+    Orphan,
+    OrphanWait,
+    Allan,
+    Frequency,
+    Panic,
+    StepBack,
+    StepForward,
+    Stepout,
+    LimitAverage,
+    LimitBurst,
+    LimitKod,
+    MruMost,
+    MruMemory,
+    MruLeast,
+    MruOldest,
+    MruYoungest,
+    Nonvolatile,
+    Dscp,
+    Files,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Switch {
+    Auth,
+    Kernel,
+    Monitor,
+    Ntp,
+    Stats,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Counters {
+    Peers,
+    Keys,
+    Control,
+    Io,
+    System,
+    Timer,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Command {
+    Source(Source),
+    Unpeer(Vec<u8>),
+    Restrict(Target, u16),
+    Unrestrict(Target, u16),
+    Set(Number, f64),
+    Keys(PathBuf),
+    Trust(u16, u16),
+    Control(u16),
+    Drift(Option<PathBuf>),
+    Leap(PathBuf),
+    Log(PathBuf),
+    Pid(PathBuf),
+    StatsDir(OsString),
+    Statistics(Statistic),
+    Generation(Statistic, Generation),
+    Interface(Listen, Interfaces),
+    Variable(String, String, bool),
+    Switch(Switch, bool),
+    LogConfig(char, u16),
+    Reset(Counters),
+    /// Something to say, which changes nothing.
+    Note(String),
+}
+
+/// What is wrong with a line.
+#[derive(Debug, PartialEq)]
+pub(super) enum Fault {
+    /// Where the reader stopped, and at which word.
+    Syntax(usize, String),
+    /// The line asks for something that this program does not have.
+    Lacking(String),
+    /// The line is about access or keys and cannot be carried out.
+    Unsafe(String),
+}
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Syntax(column, word) if word.is_empty() => {
+                write!(f, "column {column} syntax error, a word is missing")
+            }
+            Self::Syntax(column, word) => {
+                write!(f, "column {column} syntax error at {}", bu_quote::locale(OsStr::new(word)))
+            }
+            Self::Lacking(text) | Self::Unsafe(text) => f.write_str(text),
+        }
     }
-    let mut old = std::mem::take(peers);
-    *peers = offered
-        .into_iter()
-        .map(
-            |new| match old.iter().position(|p| p.address == new.address) {
-                Some(i) => old.swap_remove(i),
-                None => new,
+}
+
+/// The classes of messages, and the kinds in each, of a logconfig line.
+const CLASSES: [&str; 4] = ["clock", "peer", "sys", "sync"];
+const KINDS: [&str; 4] = ["info", "events", "statistics", "status"];
+pub(super) const PEER_EVENTS: u16 = 1 << 5;
+pub(super) const SYSTEM_EVENTS: u16 = 1 << 9;
+pub(super) const CLOCK: u16 = 0xf;
+fn messages(word: &str) -> Option<u16> {
+    if word == "allall" {
+        return Some(u16::MAX);
+    }
+    let kinds = |rest: &str| match rest {
+        "all" => Some(0xf),
+        _ => KINDS.iter().position(|k| *k == rest).map(|i| 1 << i),
+    };
+    if let Some(rest) = word.strip_prefix("all") {
+        return match rest {
+            "" => Some(u16::MAX),
+            _ => kinds(rest).map(|bits| bits * 0x1111),
+        };
+    }
+    let index = CLASSES.iter().position(|c| word.starts_with(c))?;
+    kinds(&word[CLASSES[index].len()..]).map(|bits| bits << (index * 4))
+}
+
+struct Line<'a> {
+    words: Vec<(usize, &'a [u8])>,
+    at: usize,
+    end: usize,
+}
+impl<'a> Line<'a> {
+    /// Words end at blanks. Those in double quotes keep their blanks, and a
+    /// parenthesis or an equals sign is a word of its own outside a path.
+    fn new(text: &'a [u8]) -> Self {
+        let mut words = Vec::new();
+        let mut at = 0;
+        while at < text.len() {
+            let start = at;
+            match text[at] {
+                b'#' => break,
+                b' ' | b'\t' | b'\r' => at += 1,
+                b'"' => {
+                    let rest = &text[at + 1..];
+                    let len = rest.iter().position(|b| *b == b'"').unwrap_or(rest.len());
+                    words.push((start + 1, &rest[..len]));
+                    at += len + 2;
+                }
+                b'(' | b')' => {
+                    at += 1;
+                    words.push((start + 1, &text[start..at]));
+                }
+                _ => {
+                    let blank = |b: &u8| matches!(b, b' ' | b'\t' | b'\r' | b'#' | b')');
+                    let len = text[at..].iter().position(blank).unwrap_or(text.len() - at);
+                    at += len;
+                    words.push((start + 1, &text[start..at]));
+                }
+            }
+        }
+        Self { words, at: 0, end: text.len() + 1 }
+    }
+    fn next(&mut self) -> Option<&'a [u8]> {
+        let word = self.words.get(self.at)?.1;
+        self.at += 1;
+        Some(word)
+    }
+    fn text(&mut self) -> Option<&'a str> {
+        // Words that mean something are ASCII, so others match none of them.
+        self.next().map(|w| std::str::from_utf8(w).unwrap_or("\u{fffd}"))
+    }
+    /// The last word that was read is wrong, or the one after it is missing.
+    fn wrong(&self) -> Fault {
+        match self.words.get(self.at.wrapping_sub(1)) {
+            Some((column, word)) => Fault::Syntax(*column, String::from_utf8_lossy(word).into()),
+            None => self.missing(),
+        }
+    }
+    fn missing(&self) -> Fault {
+        Fault::Syntax(self.end, String::new())
+    }
+    fn need(&mut self) -> Result<&'a [u8], Fault> {
+        let missing = self.missing();
+        self.next().ok_or(missing)
+    }
+    fn number(&mut self) -> Result<f64, Fault> {
+        self.need()?;
+        self.at -= 1;
+        let value = self.text().and_then(|w| w.parse::<f64>().ok());
+        value.filter(|v| v.is_finite()).ok_or_else(|| self.wrong())
+    }
+    fn whole(&mut self, least: i64, most: i64) -> Result<i64, Fault> {
+        self.need()?;
+        self.at -= 1;
+        let value = self.text().and_then(|w| w.parse::<i64>().ok());
+        value.filter(|v| (least..=most).contains(v)).ok_or_else(|| self.wrong())
+    }
+    fn path(&mut self) -> Result<PathBuf, Fault> {
+        self.need().map(|w| PathBuf::from(OsStr::from_bytes(w)))
+    }
+    fn done(&mut self) -> Result<(), Fault> {
+        match self.next() {
+            None => Ok(()),
+            Some(_) => Err(self.wrong()),
+        }
+    }
+}
+
+fn lacking(what: &str) -> Fault {
+    Fault::Lacking(format!("{what} is not supported"))
+}
+
+/// The commands of one line. `includefile` is for the reader of files.
+pub(super) fn line(text: &[u8]) -> Result<Vec<Command>, Fault> {
+    let mut line = Line::new(text);
+    let mut out = Vec::new();
+    let Some(kind) = line.text() else {
+        return Ok(out);
+    };
+    match kind {
+        "server" | "pool" | "peer" => out = vec![Command::Source(source(&mut line, kind)?)],
+        "unpeer" => {
+            let host = line.need()?;
+            if host == b"clock" {
+                return Err(lacking("a reference clock"));
+            }
+            out.push(Command::Unpeer(host.to_vec()));
+        }
+        "restrict" | "unrestrict" => return restrict(&mut line, kind == "restrict"),
+        "tos" | "tinker" | "limit" | "mru" => {
+            loop {
+                let Some(word) = line.text() else { break };
+                if (kind, word) == ("tinker", "step") {
+                    let both = parameter(kind, "stepfwd", &mut line)?;
+                    let value = both.map_or(0.0, |(_, value)| value);
+                    out.extend([Number::StepForward, Number::StepBack].map(|n| Command::Set(n, value)));
+                    continue;
+                }
+                out.extend(parameter(kind, word, &mut line)?.map(|(n, v)| Command::Set(n, v)));
+            }
+            if out.is_empty() && line.words.len() == 1 {
+                return Err(line.missing());
+            }
+        }
+        "nonvolatile" => out.push(Command::Set(Number::Nonvolatile, line.number()?)),
+        "dscp" => out.push(Command::Set(Number::Dscp, line.whole(0, 63)? as f64)),
+        "rlimit" => {
+            while let Some(word) = line.text() {
+                match word {
+                    "filenum" => {
+                        out.push(Command::Set(Number::Files, line.whole(1, 1 << 30)? as f64));
+                    }
+                    // This program does not lock its memory, so there is no
+                    // stack to set aside for that either.
+                    "memlock" | "stacksize" => {
+                        line.number()?;
+                        out.push(Command::Note(format!("rlimit {word} ignored")));
+                    }
+                    _ => return Err(line.wrong()),
+                }
+            }
+        }
+        "keys" => {
+            let file = line.path().map_err(|_| Fault::Unsafe("keys needs a file".into()))?;
+            out.push(Command::Keys(file));
+        }
+        "trustedkey" => return trusted(&mut line),
+        "controlkey" => {
+            let key = line.whole(1, 65535);
+            let key = key.map_err(|_| Fault::Unsafe("controlkey needs one from 1 to 65535".into()))?;
+            out.push(Command::Control(key as u16));
+        }
+        "requestkey" => {
+            line.need()?;
+            out.push(Command::Note("requestkey has no effect: it was for ntpdc".into()));
+        }
+        "driftfile" => out.push(Command::Drift(line.path().ok())),
+        "leapfile" => out.push(Command::Leap(line.path()?)),
+        "logfile" => out.push(Command::Log(line.path()?)),
+        "pidfile" => out.push(Command::Pid(line.path()?)),
+        "statsdir" => out.push(Command::StatsDir(line.path()?.into())),
+        "statistics" => {
+            while let Some(word) = line.text() {
+                out.push(Command::Statistics(statistic(word, &line)?));
+            }
+        }
+        "filegen" => {
+            let missing = line.missing();
+            let word = line.text().ok_or(missing)?;
+            let statistic = statistic(word, &line)?;
+            out.push(Command::Generation(statistic, generation(&mut line)?));
+        }
+        "interface" | "nic" => {
+            let missing = line.missing();
+            let action = match line.text().ok_or(missing)? {
+                "listen" => Listen::Listen,
+                "ignore" => Listen::Ignore,
+                "drop" => Listen::Drop,
+                _ => return Err(line.wrong()),
+            };
+            let which = interfaces(line.need()?).ok_or_else(|| line.wrong())?;
+            out.push(Command::Interface(action, which));
+        }
+        "setvar" => {
+            let rest = &text[line.words.get(1).ok_or_else(|| line.missing())?.0 - 1..];
+            let rest = String::from_utf8_lossy(rest.split(|b| *b == b'#').next().unwrap_or_default());
+            let rest = rest.trim();
+            let (rest, default) = match rest.strip_suffix("default") {
+                Some(start) if start.ends_with([' ', '\t']) => (start, true),
+                _ => (rest, false),
+            };
+            let Some((name, value)) = variable(rest) else {
+                line.at = 2;
+                return Err(line.wrong());
+            };
+            out.push(Command::Variable(name, value, default));
+            return Ok(out);
+        }
+        "enable" | "disable" => {
+            while let Some(word) = line.text() {
+                let switch = match word {
+                    "auth" => Switch::Auth,
+                    "kernel" => Switch::Kernel,
+                    "monitor" => Switch::Monitor,
+                    "ntp" => Switch::Ntp,
+                    "stats" => Switch::Stats,
+                    "calibrate" if kind == "disable" => continue,
+                    "bclient" => {
+                        out.push(Command::Note("bclient has no effect".into()));
+                        continue;
+                    }
+                    "calibrate" => return Err(lacking("enable calibrate, of reference clocks,")),
+                    _ => return Err(line.wrong()),
+                };
+                out.push(Command::Switch(switch, kind == "enable"));
+            }
+        }
+        "logconfig" => {
+            while let Some(word) = line.text() {
+                let sign = word.chars().next().filter(|c| "=+-".contains(*c));
+                let name = word.trim_start_matches(['=', '+', '-']);
+                let bits = messages(name).ok_or_else(|| line.wrong())?;
+                out.push(Command::LogConfig(sign.unwrap_or('='), bits));
+            }
+        }
+        "reset" => {
+            while let Some(word) = line.text() {
+                out.push(Command::Reset(match word {
+                    "allpeers" => Counters::Peers,
+                    "auth" => Counters::Keys,
+                    "ctl" => Counters::Control,
+                    "io" => Counters::Io,
+                    "mem" => continue,
+                    "sys" => Counters::System,
+                    "timer" => Counters::Timer,
+                    _ => return Err(line.wrong()),
+                }));
+            }
+        }
+        // Debian's ntpd is built without mDNS and has nothing to try.
+        "mdnstries" => {
+            line.number()?;
+        }
+        // The original takes these from older files, and does nothing.
+        "broadcastclient" | "broadcastdelay" | "calldelay" | "discard" | "manycastserver" | "ttl"
+        | "crypto" | "autokey" => {
+            return Ok(vec![Command::Note(format!("{kind} has no effect"))]);
+        }
+        "refclock" | "fudge" | "phone" => return Err(lacking("a reference clock")),
+        "nts" => match line.text() {
+            Some("disable") => {}
+            _ => return Err(lacking("Network Time Security (NTS)")),
+        },
+        "leapsmearinterval" => return Err(lacking("a smeared leap second")),
+        _ => return Err(line.wrong()),
+    }
+    line.done()?;
+    Ok(out)
+}
+
+/// NAME=VALUE, with blanks around the sign allowed.
+pub(super) fn variable(text: &str) -> Option<(String, String)> {
+    let (name, value) = text.split_once('=')?;
+    let (name, value) = (name.trim(), value.trim());
+    let good = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-');
+    let value = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or(value);
+    // Of what a value holds, a comma or a new line would end it for ntpq.
+    let safe = value.bytes().all(|b| (0x20..0x7f).contains(&b) && !matches!(b, b',' | b'"'));
+    (!name.is_empty() && name.bytes().all(good) && safe).then(|| (name.into(), value.into()))
+}
+
+fn statistic(word: &str, line: &Line<'_>) -> Result<Statistic, Fault> {
+    Ok(match word {
+        "loopstats" => Statistic::Loop,
+        "peerstats" => Statistic::Peer,
+        "rawstats" => Statistic::Raw,
+        "sysstats" => Statistic::System,
+        "protostats" => Statistic::Protocol,
+        "clockstats" => Statistic::Clock,
+        "usestats" | "ntsstats" | "ntskestats" => return Err(lacking(word)),
+        _ => return Err(line.wrong()),
+    })
+}
+
+fn generation(line: &mut Line<'_>) -> Result<Generation, Fault> {
+    let mut found = Generation::default();
+    while let Some(word) = line.text() {
+        match word {
+            "file" => found.file = Some(line.path()?.into()),
+            "type" => {
+                let missing = line.missing();
+                found.span = Some(match line.text().ok_or(missing)? {
+                    "none" => Span::None,
+                    "pid" => Span::Pid,
+                    "day" => Span::Day,
+                    "week" => Span::Week,
+                    "month" => Span::Month,
+                    "year" => Span::Year,
+                    "age" => Span::Age,
+                    _ => return Err(line.wrong()),
+                });
+            }
+            "link" | "nolink" => found.link = Some(word == "link"),
+            "enable" | "disable" => found.enable = Some(word == "enable"),
+            _ => return Err(line.wrong()),
+        }
+    }
+    Ok(found)
+}
+
+pub(super) fn interfaces(word: &[u8]) -> Option<Interfaces> {
+    Some(match word {
+        b"all" => Interfaces::All,
+        b"ipv4" => Interfaces::V4,
+        b"ipv6" => Interfaces::V6,
+        b"wildcard" => Interfaces::Wildcard,
+        _ => match address(word) {
+            Some(ip) => Interfaces::Net(ip, if ip.is_ipv4() { 32 } else { 128 }),
+            None => match bu_inet::Cidr::parse(word) {
+                Some(net) => Interfaces::Net(net.address(), net.prefix_len()),
+                None if word.contains(&b'/') => return None,
+                None => Interfaces::Name(OsStr::from_bytes(word).into()),
             },
-        )
-        .collect();
+        },
+    })
 }
 
-/// Directives for serving time, monitoring, reference clocks, and parts of
-/// the clock discipline that this client does not have.
-const IGNORED: &[&str] = &[
-    "broadcast",
-    "broadcastclient",
-    "broadcastdelay",
-    "calldelay",
-    "controlkey",
-    "discard",
-    "driftfile",
-    "dscp",
-    "extra",
-    "filegen",
-    "fudge",
-    "interface",
-    "keys",
-    "leapfile",
-    "leapsmearinterval",
-    "limit",
-    "logconfig",
-    "logfile",
-    "manycastclient",
-    "manycastserver",
-    "mdnstries",
-    "mru",
-    "multicastclient",
-    "nic",
-    "nonvolatile",
-    "phone",
-    "pidfile",
-    "refclock",
-    "requestkey",
-    "reset",
-    "rlimit",
-    "saveconfigdir",
-    "setvar",
-    "statistics",
-    "statsdir",
-    "tinker",
-    "trap",
-    "trustedkey",
-    "ttl",
-    "unrestrict",
-];
-const FACILITIES: &[&str] = &[
-    "auth",
-    "bclient",
-    "calibrate",
-    "kernel",
-    "mode7",
-    "monitor",
-    "ntp",
-    "stats",
-];
-const SELECTION: &[&str] = &[
-    "beacon",
-    "ceiling",
-    "cohort",
-    "floor",
-    "maxclock",
-    "maxdist",
-    "minclock",
-    "mindist",
-    "orphan",
-    "orphanwait",
-];
-/// Restrictions on requests. This client does not answer requests.
-const REQUESTS: &[&str] = &[
-    "epeer",
-    "flake",
-    "kod",
-    "limited",
-    "lowpriotrap",
-    "mssntp",
-    "noepeer",
-    "nomodify",
-    "nomrulist",
-    "non-ntpport",
-    "nopeer",
-    "noquery",
-    "notrap",
-    "ntpport",
-    "version",
-];
-/// Restrictions that also cover the replies of time servers.
-const REPLIES: &[&str] = &["ignore", "noserve", "notrust"];
-const AUTHENTICATION: &[&str] = &[
-    "aead", "ask", "autokey", "ca", "cert", "key", "noval", "nts", "require",
-];
-
-fn find(table: &[&'static str], word: &[u8]) -> Option<&'static str> {
-    table.iter().copied().find(|name| name.as_bytes() == word)
+/// An address in numbers, where an IPv6 one can be in brackets.
+fn address(word: &[u8]) -> Option<IpAddr> {
+    let inner = word.strip_prefix(b"[").and_then(|w| w.strip_suffix(b"]"));
+    bu_inet::parse_ip(inner.unwrap_or(word))
 }
-fn number(word: Option<&[u8]>, range: std::ops::RangeInclusive<usize>) -> Option<usize> {
-    let value = std::str::from_utf8(word?).ok()?.parse().ok()?;
-    range.contains(&value).then_some(value)
+
+/// One name and value of the four lines that hold several. A value that the
+/// program has no use for gives nothing.
+fn parameter(kind: &str, word: &str, line: &mut Line<'_>) -> Result<Option<(Number, f64)>, Fault> {
+    use Number::*;
+    let sixteen = |line: &mut Line<'_>| line.whole(0, 16).map(|v| v as f64);
+    let positive = |line: &mut Line<'_>| {
+        let value = line.number()?;
+        if value < 0.0 {
+            return Err(line.wrong());
+        }
+        Ok(value)
+    };
+    let one = match (kind, word) {
+        ("tos", "minsane") => (MinSane, line.whole(0, 1000)? as f64),
+        ("tos", "minclock") => (MinClock, line.whole(1, 1000)? as f64),
+        ("tos", "maxclock") => (MaxClock, line.whole(1, 1000)? as f64),
+        ("tos", "floor") => (Floor, sixteen(line)?),
+        ("tos", "ceiling") => (Ceiling, sixteen(line)?),
+        ("tos", "orphan") => (Orphan, sixteen(line)?),
+        ("tos", "orphanwait") => (OrphanWait, positive(line)?),
+        ("tos", "maxdist") => (MaxDistance, positive(line)?),
+        ("tos", "mindist") => (MinDistance, positive(line)?),
+        ("tinker", "allan") => (Allan, line.whole(3, 17)? as f64),
+        ("tinker", "freq") => (Frequency, line.number()?),
+        ("tinker", "panic") => (Panic, positive(line)?),
+        ("tinker", "stepback") => (StepBack, positive(line)?),
+        ("tinker", "stepfwd") => (StepForward, positive(line)?),
+        ("tinker", "stepout") => (Stepout, positive(line)?),
+        ("tinker", "huffpuff" | "dispersion") => {
+            return Err(lacking(&format!("tinker {word}")));
+        }
+        ("limit", "average") => (LimitAverage, positive(line)?),
+        ("limit", "burst") => (LimitBurst, line.whole(1, 1 << 20)? as f64),
+        ("limit", "kod") => (LimitKod, positive(line)?),
+        ("mru", "maxdepth") => (MruMost, line.whole(1, 1 << 24)? as f64),
+        ("mru", "maxmem") => (MruMemory, line.whole(1, 1 << 21)? as f64),
+        ("mru", "mindepth") => (MruLeast, line.whole(0, 1 << 24)? as f64),
+        ("mru", "maxage") => (MruOldest, positive(line)?),
+        ("mru", "minage") => (MruYoungest, positive(line)?),
+        // How the memory grows is up to the allocator.
+        ("mru", "initalloc" | "initmem" | "incalloc" | "incmem") => {
+            line.number()?;
+            return Ok(None);
+        }
+        _ => return Err(line.wrong()),
+    };
+    Ok(Some(one))
+}
+
+/// Numbers of keys and ranges of them: 1 2 (5 ... 9).
+fn trusted(line: &mut Line<'_>) -> Result<Vec<Command>, Fault> {
+    let bad = |_| Fault::Unsafe("trustedkey needs keys from 1 to 65535, or (FIRST ... LAST)".into());
+    let mut out = Vec::new();
+    while let Some(word) = line.next() {
+        if word != b"(" {
+            line.at -= 1;
+            let key = line.whole(1, 65535).map_err(bad)? as u16;
+            out.push(Command::Trust(key, key));
+            continue;
+        }
+        let first = line.whole(1, 65535).map_err(bad)?;
+        let dots = line.next() == Some(b"...");
+        let last = line.whole(first, 65535).map_err(bad)?;
+        if !dots || line.next() != Some(b")") {
+            return Err(bad(line.missing()));
+        }
+        out.push(Command::Trust(first as u16, last as u16));
+    }
+    match out.is_empty() {
+        true => Err(bad(line.missing())),
+        false => Ok(out),
+    }
+}
+
+fn restrict(line: &mut Line<'_>, on: bool) -> Result<Vec<Command>, Fault> {
+    let bad = |line: &Line<'_>| Fault::Unsafe(format!("restrict: {}", line.wrong()));
+    let mut v4 = None;
+    let mut word = line.next();
+    while let Some(b"-4" | b"-6") = word {
+        v4 = Some(word == Some(b"-4"));
+        word = line.next();
+    }
+    let host = word.ok_or_else(|| Fault::Unsafe("restrict needs an address".into()))?;
+    let mut notes = Vec::new();
+    let mut mask = None;
+    let mut flags = 0;
+    while let Some(word) = line.text() {
+        match word {
+            "mask" => mask = Some(line.next().and_then(address).ok_or_else(|| bad(line))?),
+            "nopeer" | "notrap" => notes.push(Command::Note(format!(
+                "restrict {word} has no effect: no host can become a peer or set a trap"
+            ))),
+            "mssntp" => return Err(lacking("restrict mssntp, with keys from Active Directory,")),
+            _ => {
+                let flag = access::FLAGS.iter().find(|(name, bit)| {
+                    *name == word && bit & (access::SOURCE | access::INTERFACE) == 0
+                });
+                flags |= flag.ok_or_else(|| bad(line))?.1;
+            }
+        }
+    }
+    if on && flags & access::KOD != 0 && flags & access::LIMITED == 0 {
+        notes.push(Command::Note("restrict kod does nothing without limited".into()));
+    }
+    let any = |v4: bool| -> IpAddr {
+        if v4 { std::net::Ipv4Addr::UNSPECIFIED.into() } else { std::net::Ipv6Addr::UNSPECIFIED.into() }
+    };
+    let targets = if host == b"source" {
+        vec![Target::Source]
+    } else if host == b"default" {
+        // Without -4 or -6 this is about both kinds.
+        let all = [true, false].into_iter().filter(|kind| v4.is_none_or(|v4| v4 == *kind));
+        all.map(|kind| Target::Net(any(kind), any(kind))).collect()
+    } else if let Some(net) = bu_inet::Cidr::parse(host) {
+        vec![Target::Net(net.address(), net.netmask())]
+    } else {
+        let addresses = match address(host) {
+            Some(ip) => vec![ip],
+            None => bu_inet::endpoints_of(host, 123, family(v4))
+                .map_err(|e| {
+                    let host = bu_quote::locale(OsStr::from_bytes(host));
+                    Fault::Unsafe(format!("restrict: {host}: {}", bu_diag::file_error(&e)))
+                })?
+                .iter()
+                .map(|a| a.ip())
+                .collect(),
+        };
+        let one = |ip| Target::Net(ip, mask.unwrap_or(access::host_mask(ip)));
+        addresses.into_iter().map(one).collect()
+    };
+    if let Some(Target::Net(ip, mask)) = targets.first() {
+        if ip.is_ipv4() != mask.is_ipv4() {
+            return Err(Fault::Unsafe("restrict: the mask is not of the address's kind".into()));
+        }
+    }
+    let command = if on { Command::Restrict } else { Command::Unrestrict };
+    notes.extend(targets.into_iter().map(|target| command(target, flags)));
+    Ok(notes)
+}
+
+pub(super) fn family(v4: Option<bool>) -> bu_inet::Family {
+    match v4 {
+        None => bu_inet::Family::Any,
+        Some(true) => bu_inet::Family::V4,
+        Some(false) => bu_inet::Family::V6,
+    }
+}
+
+fn source(line: &mut Line<'_>, kind: &str) -> Result<Source, Fault> {
+    let mut v4 = None;
+    let mut host = line.need()?;
+    while matches!(host, b"-4" | b"--ipv4" | b"-6" | b"--ipv6") {
+        v4 = Some(host.ends_with(b"4"));
+        host = line.need()?;
+    }
+    if host == b"clock" {
+        return Err(lacking("a reference clock"));
+    }
+    // Addresses of the form 127.127.t.u name reference clock drivers.
+    if matches!(address(host), Some(IpAddr::V4(ip)) if ip.octets()[..2] == [127, 127]) {
+        return Err(lacking("a reference clock (127.127.TYPE.UNIT)"));
+    }
+    let inner = host.strip_prefix(b"[").and_then(|h| h.strip_suffix(b"]"));
+    let mut found = Source { v4, ..Source::new(inner.unwrap_or(host), kind == "pool") };
+    while let Some(word) = line.text() {
+        match word {
+            "iburst" => found.iburst = true,
+            "burst" => found.burst = true,
+            "prefer" => found.prefer = true,
+            "noselect" => found.noselect = true,
+            "true" => found.truth = true,
+            // What a pool's servers are anyway.
+            "preempt" if found.pool => {}
+            "minpoll" => found.minpoll = line.whole(0, 17)? as i8,
+            "maxpoll" => found.maxpoll = line.whole(0, 17)? as i8,
+            "version" => found.version = line.whole(1, 4)? as u8,
+            "bias" => found.bias = line.number()?,
+            "port" => found.port = line.whole(1, 65535)? as u16,
+            "key" => {
+                let key = line.whole(1, 65535);
+                let key = key.map_err(|_| Fault::Unsafe("key needs one from 1 to 65535".into()))?;
+                found.key = key as u16;
+            }
+            "nts" | "ca" | "aead" | "noval" => {
+                return Err(lacking("Network Time Security (NTS)"));
+            }
+            "mode" => return Err(lacking("mode, of reference clocks,")),
+            _ => return Err(line.wrong()),
+        }
+    }
+    found.maxpoll = found.maxpoll.max(found.minpoll);
+    Ok(found)
+}
+
+/// The commands of a file and of those that it includes, and then of the
+/// folder ntp.d next to it. An error stops the start; `say` hears what does
+/// not.
+pub(super) fn load(path: &Path, say: &mut dyn FnMut(String)) -> io::Result<Vec<Command>> {
+    let mut reader = Reader { say, budget: LIMIT, out: Vec::new() };
+    reader.include(path, 0)?;
+    let folder = path.with_file_name("ntp.d");
+    if folder.is_dir() && folder != path {
+        reader.include(&folder, 0)?;
+    }
+    Ok(reader.out)
 }
 
 struct Reader<'a> {
-    warn: &'a mut dyn FnMut(String),
-    /// Where the current line is, for messages.
-    place: String,
+    say: &'a mut dyn FnMut(String),
     budget: u64,
-    sources: usize,
-    servers: Vec<Association>,
-    pools: Vec<Association>,
-    minsane: usize,
-    last: io::Error,
+    out: Vec<Command>,
 }
-
-/// Read a configuration and pass on a warning for each word it ignores.
-pub(super) fn load(path: &OsStr, warn: &mut dyn FnMut(String)) -> io::Result<Config> {
-    let mut reader = Reader {
-        warn,
-        place: String::new(),
-        budget: LIMIT,
-        sources: 0,
-        servers: Vec::new(),
-        pools: Vec::new(),
-        minsane: 1,
-        last: io::Error::other("no time servers configured"),
-    };
-    reader.file(Path::new(path), 0)?;
-    // A pool offers any number of addresses. Servers named one by one come
-    // first, and the pools fill the places that remain.
-    let mut peers = reader.servers;
-    if peers.len() > MAX_PEERS {
-        return Err(io::Error::other("more than 16 time server addresses"));
-    }
-    for peer in reader.pools {
-        if peers.len() < MAX_PEERS && !known(&peers, &peer) {
-            peers.push(peer);
-        }
-    }
-    let dhcp = reader.sources == 0;
-    if peers.is_empty() && !dhcp {
-        return Err(reader.last);
-    }
-    Ok(Config {
-        peers,
-        minsane: reader.minsane,
-        dhcp,
-    })
-}
-fn known(peers: &[Association], peer: &Association) -> bool {
-    peers.iter().any(|p| p.address.ip() == peer.address.ip())
-}
-
 impl Reader<'_> {
-    fn invalid(&self, reason: &str) -> io::Error {
-        io::Error::other(format!("{}: {reason}", self.place))
-    }
-    fn unknown(&self, word: &[u8]) -> io::Error {
-        use std::os::unix::ffi::OsStrExt;
-        let word = bu_quote::locale(OsStr::from_bytes(word));
-        self.invalid(&format!("invalid or misplaced word {word}"))
-    }
-    fn ignore(&mut self, word: &str) {
-        (self.warn)(format!(
-            "{}: {word} has no effect here, ignored",
-            self.place
-        ));
-    }
-    fn refuse(&self, word: &str, reason: &str) -> io::Error {
-        self.invalid(&format!("{word} {reason}"))
-    }
-
     /// ntp.conf(5): a directory stands for its files with the extension .conf.
     /// Read them in the order of their names.
     fn include(&mut self, path: &Path, depth: usize) -> io::Result<()> {
@@ -282,226 +789,72 @@ impl Reader<'_> {
     }
 
     fn file(&mut self, path: &Path, depth: usize) -> io::Result<()> {
+        let name = bu_quote::locale(path.as_os_str());
         let mut bytes = Vec::new();
-        File::open(path)
-            .and_then(|file| file.take(self.budget + 1).read_to_end(&mut bytes))
-            .map_err(|e| {
-                let mut words = path.as_os_str().to_owned();
-                words.push(": ");
-                words.push(bu_diag::file_error(&e));
-                io::Error::new(e.kind(), words.to_string_lossy())
-            })?;
+        let read = File::open(path)
+            .and_then(|file| file.take(self.budget + 1).read_to_end(&mut bytes));
+        if let Err(e) = read {
+            (self.say)(format!("cannot read {name}: {}", bu_diag::file_error(&e)));
+            return Ok(());
+        }
         self.budget = self
             .budget
             .checked_sub(bytes.len() as u64)
             .ok_or_else(|| io::Error::other("configuration exceeds 64 KiB"))?;
-        for (line, body) in bytes.split(|&b| b == b'\n').enumerate() {
-            self.place = format!("line {}", line + 1);
-            if depth > 0 {
-                let name = bu_quote::locale(path.as_os_str());
-                self.place = format!("{name} line {}", line + 1);
+        for (index, body) in bytes.split(|&b| b == b'\n').enumerate() {
+            let place = format!("{name} line {}", index + 1);
+            let mut words = Line::new(body);
+            if words.next() == Some(b"includefile") {
+                let Ok(file) = words.path() else {
+                    (self.say)(format!("{place}: {}", words.missing()));
+                    continue;
+                };
+                if depth == MAX_DEPTH {
+                    return Err(io::Error::other(format!("{place}: too many nested files")));
+                }
+                // A relative name starts at the including file's directory.
+                let file = path.parent().unwrap_or(Path::new("")).join(file);
+                self.include(&file, depth + 1)?;
+                continue;
             }
-            let mut fields = bu_inet::fields(body);
-            let Some(kind) = fields.next() else { continue };
-            match kind {
-                b"server" | b"peer" => self.source(&mut fields, false)?,
-                b"pool" => self.source(&mut fields, true)?,
-                b"restrict" => self.restrict(&mut fields)?,
-                b"tos" => self.selection(&mut fields)?,
-                b"enable" | b"disable" => {
-                    for word in fields {
-                        let name = find(FACILITIES, word).ok_or_else(|| self.unknown(word))?;
-                        if (kind, name) == (b"disable", "ntp") {
-                            return Err(self.refuse(
-                                "disable ntp",
-                                "asks to leave the clock alone, and this client only sets it",
-                            ));
+            match line(body) {
+                Ok(commands) => {
+                    for command in commands {
+                        match command {
+                            Command::Note(text) => (self.say)(format!("{place}: {text}")),
+                            command => self.out.push(command),
                         }
-                        self.ignore(name);
                     }
                 }
-                b"includefile" => {
-                    use std::os::unix::ffi::OsStrExt;
-                    let name = fields
-                        .next()
-                        .ok_or_else(|| self.invalid("missing file name"))?;
-                    if depth == MAX_DEPTH {
-                        return Err(self.invalid("too many nested files"));
-                    }
-                    // A relative name starts at the including file's directory.
-                    let name = path
-                        .parent()
-                        .unwrap_or(Path::new(""))
-                        .join(OsStr::from_bytes(name));
-                    let place = self.place.clone();
-                    self.include(&name, depth + 1).map_err(|e| {
-                        io::Error::new(e.kind(), format!("{place}: {}", bu_diag::file_error(&e)))
-                    })?;
-                }
-                b"nts" | b"crypto" => return Err(self.unauthenticated(kind)),
-                _ => match find(IGNORED, kind) {
-                    Some(word) => self.ignore(word),
-                    None => return Err(self.unknown(kind)),
-                },
+                Err(fault @ Fault::Syntax(..)) => (self.say)(format!("{place}: {fault}, line skipped")),
+                Err(fault) => return Err(io::Error::other(format!("{place}: {fault}"))),
             }
         }
         Ok(())
     }
+}
 
-    fn unauthenticated(&self, word: &[u8]) -> io::Error {
-        self.refuse(
-            &String::from_utf8_lossy(word),
-            "asks for authenticated time, which this client does not support",
-        )
-    }
+/// Where the kernel's DHCP client lists the NTP servers of option 42, one
+/// `ntpserver ADDRESS` line each.
+pub(super) const PNP: &str = "/proc/net/pnp";
+/// The most servers that an offer is taken for.
+const MOST: usize = 16;
 
-    fn restrict(&mut self, fields: &mut dyn Iterator<Item = &[u8]>) -> io::Result<()> {
-        let mut address = fields.next();
-        if matches!(address, Some(b"-4" | b"-6")) {
-            address = fields.next();
-        }
-        if address.is_none() {
-            return Err(self.invalid("missing address"));
-        }
-        while let Some(word) = fields.next() {
-            if word == b"mask" || word == b"ippeerlimit" {
-                fields.next().ok_or_else(|| self.invalid("missing value"))?;
-            } else if let Some(word) = find(REPLIES, word) {
-                return Err(self.refuse(
-                    word,
-                    "limits which time servers to accept, which this client does not support",
-                ));
-            } else if find(REQUESTS, word).is_none() {
-                return Err(self.unknown(word));
+/// The unicast servers DHCP offered. A list that is missing or cannot be read
+/// offers none.
+pub(super) fn dhcp(pnp: &Path) -> Vec<IpAddr> {
+    let text = std::fs::read(pnp).unwrap_or_default();
+    let mut found = Vec::new();
+    for line in text.split(|&b| b == b'\n') {
+        let host = line.strip_prefix(b"ntpserver ").and_then(|h| bu_inet::parse_ip(h.trim_ascii()));
+        if let Some(ip) = host.filter(|ip| unicast(*ip)) {
+            if found.len() < MOST && !found.contains(&ip) {
+                found.push(ip);
             }
         }
-        self.ignore("restrict");
-        Ok(())
     }
-
-    fn selection(&mut self, fields: &mut dyn Iterator<Item = &[u8]>) -> io::Result<()> {
-        while let Some(word) = fields.next() {
-            let value = fields.next();
-            if word == b"minsane" {
-                self.minsane = number(value, 0..=MAX_PEERS)
-                    .ok_or_else(|| self.invalid("minsane needs a count up to 16"))?;
-                continue;
-            }
-            let name = find(SELECTION, word).ok_or_else(|| self.unknown(word))?;
-            if value.is_none() {
-                return Err(self.invalid("missing value"));
-            }
-            self.ignore(name);
-        }
-        Ok(())
-    }
-
-    fn source(&mut self, fields: &mut dyn Iterator<Item = &[u8]>, pool: bool) -> io::Result<()> {
-        self.sources += 1;
-        if self.sources > MAX_PEERS {
-            return Err(io::Error::other("more than 16 time sources"));
-        }
-        let mut host = fields.next();
-        let mut family = None;
-        if let Some(word @ (b"-4" | b"-6")) = host {
-            family = Some(word == b"-4");
-            host = fields.next();
-        }
-        let host = host.ok_or_else(|| self.invalid("missing address"))?;
-        let mut port = 123;
-        let mut iburst = false;
-        let mut selected = true;
-        while let Some(option) = fields.next() {
-            match option {
-                b"port" => {
-                    port = number(fields.next(), 1..=65535)
-                        .ok_or_else(|| self.invalid("port needs a number from 1 to 65535"))?
-                        as u16;
-                }
-                b"iburst" => iburst = true,
-                b"burst" => self.ignore("burst"),
-                b"prefer" => self.ignore("prefer"),
-                b"preempt" => self.ignore("preempt"),
-                b"true" => self.ignore("true"),
-                b"xleave" => self.ignore("xleave"),
-                // The poll interval is 64 seconds, or longer at a server's
-                // request. RFC 5905 section 7.2 ends at 17, ntp.conf(5) at 0.
-                b"minpoll" | b"maxpoll" => {
-                    number(fields.next(), 0..=17)
-                        .ok_or_else(|| self.invalid("a poll exponent is from 0 to 17"))?;
-                    self.ignore(if option == b"minpoll" {
-                        "minpoll"
-                    } else {
-                        "maxpoll"
-                    });
-                }
-                b"version" => {
-                    number(fields.next(), 1..=4)
-                        .ok_or_else(|| self.invalid("version is from 1 to 4"))?;
-                    self.ignore("version");
-                }
-                b"bias" | b"mode" | b"ttl" => {
-                    fields.next().ok_or_else(|| self.invalid("missing value"))?;
-                    self.ignore(match option {
-                        b"bias" => "bias",
-                        b"mode" => "mode",
-                        _ => "ttl",
-                    });
-                }
-                // Watched for display only, so leave its time out.
-                b"noselect" => selected = false,
-                _ if find(AUTHENTICATION, option).is_some() => {
-                    return Err(self.unauthenticated(option))
-                }
-                _ => return Err(self.unknown(option)),
-            }
-        }
-        if !selected {
-            (self.warn)(format!("{}: noselect, server not used", self.place));
-            return Ok(());
-        }
-        // Addresses of the form 127.127.t.u name reference clock drivers.
-        if matches!(bu_inet::parse_ip(host), Some(IpAddr::V4(ip)) if ip.octets()[..2] == [127, 127])
-        {
-            (self.warn)(format!("{}: reference clock not used", self.place));
-            return Ok(());
-        }
-        let addresses = match bu_inet::endpoints(host, port) {
-            Ok(addresses) => addresses,
-            Err(error) => {
-                self.last = error;
-                return Ok(());
-            }
-        };
-        for address in addresses {
-            if family.is_some_and(|v4| v4 != address.is_ipv4()) {
-                continue;
-            }
-            if address.ip().is_unspecified()
-                || address.ip().is_multicast()
-                || matches!(address.ip(), IpAddr::V4(ip) if ip.is_broadcast())
-            {
-                return Err(self.invalid("not a unicast address"));
-            }
-            let peer = Association {
-                address,
-                iburst,
-                disabled: false,
-                poll: 6,
-                skip: 0,
-            };
-            let peers = if pool {
-                &mut self.pools
-            } else {
-                &mut self.servers
-            };
-            if !known(peers, &peer) {
-                peers.push(peer);
-            }
-            if !pool {
-                break;
-            }
-        }
-        Ok(())
-    }
+    found
+}
+pub(super) fn unicast(ip: IpAddr) -> bool {
+    !(ip.is_unspecified() || ip.is_multicast() || matches!(ip, IpAddr::V4(v) if v.is_broadcast()))
 }

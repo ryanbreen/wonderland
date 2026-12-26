@@ -1,0 +1,3 @@
+{time}-{time}-{time}T{time}:{time}:{time} ntpd[{time}]: INIT: ntpd (Wonderland) {version:ntpd}: Starting
+{time}-{time}-{time}T{time}:{time}:{time} ntpd[{time}]: INIT: Command line: ntpd -qgx4L -c o.conf -f drift -k keys -t 3 -l log -p pid -s . -U 0 -z place=attic -Z shelf=2
+{time}-{time}-{time}T{time}:{time}:{time} ntpd[{time}]: LOG: switching logging to file ‘log’

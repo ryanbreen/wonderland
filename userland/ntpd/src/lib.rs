@@ -1,357 +1,252 @@
-//! NTPv4 unicast client (RFC 5905, sections 7, 8, 11, and 13).
+//! The Network Time Protocol daemon (RFC 5905): it follows time servers,
+//! keeps the clock, gives the time to others, and answers ntpq (RFC 9327).
 #![forbid(unsafe_code)]
 
+mod access;
+mod account;
+mod clock;
 mod config;
+mod control;
+mod daemon;
+mod discipline;
+mod keys;
+mod leap;
+mod log;
+mod net;
+mod packet;
+mod peer;
 mod rtc;
+mod stamp;
+mod stats;
+mod system;
 #[cfg(test)]
 mod tests;
-mod wire;
+
 use bu_opt::{Arg, Spec};
-use config::{Association, Config};
+use config::{Command as Line, Listen, Source};
+use daemon::Daemon;
+use log::Log;
 use std::{
     ffi::{OsStr, OsString},
-    io::{self, Write},
+    io::{self, Read, Write},
     os::fd::AsFd,
-    os::unix::process::CommandExt,
+    os::unix::{ffi::OsStrExt, process::CommandExt},
+    path::PathBuf,
     process::{Command, ExitCode, Stdio},
     time::{Duration, Instant},
 };
-use wire::{now, Query, Sample, NS};
 
-const HELP: &str = "Usage: ntpd [-qgn] [-c FILE]
-Set the system clock from configured unicast NTPv4 servers.
-  -q, --quit          synchronize once and exit
-  -g, --panicgate     permit an offset over 1000 seconds on the first update
-  -n, --nofork        run in the foreground
-  -c, --configfile    read FILE instead of /etc/ntpsec/ntp.conf
-  -h, --help          show this usage
-  -V, --version       show the version
-Use server ADDRESS or pool NAME, optionally followed by iburst or port NUMBER.
-Other ntp.conf words that have no effect here give a warning.
-Use trusted sources only. Replies are unauthenticated.";
+const HELP: &str = "Usage: ntpd [OPTION]... [SERVER]...
+Keep the system clock right with NTP servers, and give the time to others.
 
-// Collect independent samples under one deadline. No packet from one
-// association may stand in for an absent reply on another.
-fn collect(peers: &mut [Association], first: bool) -> io::Result<Vec<Sample>> {
-    let mut best: Vec<Option<Sample>> = peers.iter().map(|_| None).collect();
-    let mut attempted = false;
-    let mut last = io::Error::other("no time server replied");
-    let burst = first && peers.iter().any(|p| p.iburst);
-    let count = if burst { 6 } else { 1 };
-    for round in 0..count {
-        let mut pending = Vec::new();
-        let start = Instant::now();
-        for (index, peer) in peers.iter_mut().enumerate() {
-            if peer.disabled || round != 0 && (!peer.iburst || best[index].is_none()) {
-                continue;
-            }
-            if round == 0 {
-                if peer.skip > 0 {
-                    peer.skip -= 1;
-                    continue;
-                }
-                peer.skip = (1 << (peer.poll - 6)) - 1;
-            }
-            attempted = true;
-            match Query::send(peer.address) {
-                Ok(query) => pending.push((index, query)),
-                Err(e) => last = e,
-            }
-        }
-        let end = start + Duration::from_secs(if burst { 2 } else { 3 });
-        while !pending.is_empty() && Instant::now() < end {
-            let fds = pending
-                .iter()
-                .map(|(_, q)| q.socket.as_fd())
-                .collect::<Vec<_>>();
-            let timeout = end.saturating_duration_since(Instant::now());
-            let ready = bu_sys::terminal::poll_inputs(&fds, timeout.as_millis() as i32)?;
-            if !ready.contains(&true) {
-                break;
-            }
-            for (i, active) in ready.into_iter().enumerate().rev() {
-                if !active {
-                    continue;
-                }
-                let (index, query) = pending.swap_remove(i);
-                match query.receive() {
-                    Ok(sample) => {
-                        if best[index]
-                            .as_ref()
-                            .is_none_or(|s| s.distance > sample.distance)
-                        {
-                            best[index] = Some(sample);
-                        }
-                    }
-                    Err(e) => {
-                        if e.kind() == io::ErrorKind::ConnectionRefused {
-                            peers[index].disabled = true;
-                            best[index] = None;
-                        } else if e.kind() == io::ErrorKind::WouldBlock {
-                            // Increase the peer's interval up to 1024 s without delaying other servers.
-                            let peer = &mut peers[index];
-                            peer.poll = (peer.poll + 1).min(10);
-                            peer.skip = (1 << (peer.poll - 6)) - 1;
-                            best[index] = None;
-                        }
-                        last = e;
-                    }
-                }
-            }
-        }
-        if round + 1 < count
-            && peers
-                .iter()
-                .zip(&best)
-                .any(|(p, s)| p.iburst && s.is_some())
-        {
-            bu_sys::screen::poll_input(None, end.saturating_duration_since(Instant::now()))?;
-        } else {
-            break;
-        }
-    }
-    let samples: Vec<_> = best.into_iter().flatten().collect();
-    if attempted && samples.is_empty() {
-        Err(last)
-    } else {
-        Ok(samples)
-    }
-}
+  -4, --ipv4                 use IPv4 alone
+  -6, --ipv6                 use IPv6 alone
+  -c, --configfile=FILE      read FILE instead of /etc/ntpsec/ntp.conf
+  -d, --debug-level          show more of what happens; can be repeated
+  -D, --set-debug-level=N    show as much as with -d N times
+  -f, --driftfile=FILE       keep the frequency of the clock in FILE
+  -g, --panicgate            let the first correction be over 1000 seconds
+  -G                         make the first correction a step
+  -i, --jaildir=DIR          make DIR the root directory
+  -I, --interface=IFACE      listen on this interface or address alone, and on
+                             localhost; can be repeated
+  -k, --keyfile=FILE         read symmetric keys from FILE
+  -l, --logfile=FILE         write messages to FILE and not to the system log
+  -L, --novirtualips         leave out interfaces with a colon in their names
+  -m, --mdns                 no effect, as in Debian
+  -n, --nofork               stay in the foreground
+  -N, --nice                 run at the highest priority
+  -p, --pidfile=FILE         write the process ID to FILE
+  -P, --priority=N           run at this real-time priority
+  -q, --quit                 set the clock once and exit
+  -s, --statsdir=DIR         write statistics files to DIR
+  -t, --trustedkey=KEY       trust this key; can be repeated
+  -u, --user=USER[:GROUP]    run as this user, who can still set the clock
+  -U, --updateinterval=SEC   look for new addresses this often, or never for 0
+  -w, --wait-sync=SEC        exit once the clock is right, or fail after SEC
+  -x, --slew                 step only if the clock is over 600 seconds off
+  -z, --var=NAME=VALUE       add a variable for ntpq
+  -Z, --dvar=NAME=VALUE      the same, and list it with the others
+  -h, --help                 show this help
+  -V, --version              show the version
 
-// RFC 5905 section 11.1. Seek the largest set of intersecting correctness
-// intervals. The input bound of 16 allows checking every left endpoint.
-fn select(samples: &[Sample]) -> io::Result<i128> {
-    let mut survivors = Vec::new();
-    for sample in samples {
-        let x = sample.offset - sample.distance;
-        let cluster: Vec<_> = samples
-            .iter()
-            .filter(|s| (s.offset - x).abs() <= s.distance)
-            .collect();
-        if cluster.len() > survivors.len() {
-            survivors = cluster;
-        }
-    }
-    if survivors.len() * 2 <= samples.len() {
-        return Err(io::Error::other("time servers disagree"));
-    }
-    // Weight by reciprocal synchronization distance in fixed point.
-    let mut weighted = 0;
-    let mut weights = 0;
-    for s in survivors {
-        let w = (NS * NS) / s.distance;
-        weighted += w * s.offset;
-        weights += w;
-    }
-    Ok(weighted / weights)
-}
-
-/// How long offsets over the step threshold have lasted (SPIK in RFC 5905
-/// Figure 28), and when the last one arrived.
-struct Spike {
-    last: Instant,
-    agreed: Duration,
-}
-/// The stepout threshold, WATCH.
-const STEPOUT: Duration = Duration::from_secs(900);
-/// The most that one interval between replies adds to the wait. Lost polls
-/// only lengthen it, and one reply after a long silence does not end it.
-const INTERVAL: Duration = Duration::from_secs(256);
-
-/// The step threshold, STEPT: after the first update, smaller offsets slew.
-const STEPT: i128 = 128_000_000;
-
-/// How one update moves the clock.
-#[derive(Debug, PartialEq)]
-enum Correction {
-    /// Set the clock to this time.
-    Step(bu_sys::Timespec),
-    /// Gradually move the clock by this many nanoseconds.
-    Slew(i64),
-}
-
-fn adjust(
-    now: i128,
-    offset: i128,
-    gate: &mut bool,
-    first: bool,
-    spike: &mut Option<Spike>,
-    at: Instant,
-    set: impl FnOnce(Correction) -> io::Result<()>,
-) -> io::Result<()> {
-    if offset.abs() > 1000 * NS && !*gate {
-        let message = "clock offset exceeds 1000 seconds";
-        let _ = bu_syslog::local(99, b"ntpd", message.as_bytes());
-        return Err(io::Error::other(message));
-    }
-    // RFC 5905 Figure 28. The first update steps; later ones within the step
-    // threshold slew, which keeps the time scale monotonic.
-    if !first && offset.abs() <= STEPT {
-        *spike = None;
-        set(Correction::Slew(offset as i64))?;
-        *gate = false;
-        return Ok(());
-    }
-    // After synchronization, suppress a large correction until it persists
-    // for WATCH on the monotonic clock.
-    if !first {
-        let wait = spike.get_or_insert(Spike {
-            last: at,
-            agreed: Duration::ZERO,
-        });
-        wait.agreed += at.duration_since(wait.last).min(INTERVAL);
-        wait.last = at;
-        if wait.agreed < STEPOUT {
-            return Ok(());
-        }
-    }
-    *spike = None;
-    let target = now + offset;
-    set(Correction::Step(bu_sys::Timespec {
-        tv_sec: i64::try_from(target.div_euclid(NS)).map_err(io::Error::other)?,
-        tv_nsec: target.rem_euclid(NS) as i64,
-    }))?;
-    *gate = false;
-    Ok(())
-}
-
-struct Clock {
-    /// Permit one correction over the panic threshold.
-    gate: bool,
-    synchronized: bool,
-    spike: Option<Spike>,
-}
-impl Clock {
-    /// Act on one poll. Only an offset within the step threshold or the end
-    /// of the wait leaves the SPIK state (RFC 5905 appendix A.5.5.6). A poll
-    /// without a usable reply is neither, so the state stays.
-    fn poll(
-        &mut self,
-        result: &io::Result<Option<i128>>,
-        now: i128,
-        at: Instant,
-        set: impl FnOnce(Correction) -> io::Result<()>,
-    ) -> io::Result<()> {
-        if let Ok(Some(offset)) = *result {
-            adjust(
-                now,
-                offset,
-                &mut self.gate,
-                !self.synchronized,
-                &mut self.spike,
-                at,
-                set,
-            )?;
-            self.synchronized = true;
-        }
-        Ok(())
-    }
-}
-
-fn combine(samples: &[Sample], minsane: usize) -> io::Result<Option<i128>> {
-    match samples.len() {
-        // The live peers are backing off, so this was not a poll.
-        0 => Ok(None),
-        n if n < minsane => Err(io::Error::other("fewer time servers replied than minsane")),
-        _ => select(samples).map(Some),
-    }
-}
-
-/// The battery clock that each step updates.
-const RTC: &str = "/dev/rtc0";
-/// Linux's eleven-minute interval for copying a disciplined clock to the RTC.
-const RTC_INTERVAL: Duration = Duration::from_secs(660);
-
-fn denied(call: &str, e: io::Error) -> io::Error {
-    if e.raw_os_error() == Some(bu_sys::errno::EPERM) {
-        io::Error::other(format!("{call}: operation not permitted"))
-    } else {
-        io::Error::other(format!("{call}: {}", bu_diag::file_error(&e)))
-    }
-}
-
-fn correct(c: Correction, saved: &mut Option<Instant>) -> io::Result<()> {
-    let step = matches!(c, Correction::Step(_));
-    match c {
-        Correction::Step(t) => {
-            bu_sys::set_clock_time(0, &t).map_err(|e| denied("clock_settime", e))?
-        }
-        Correction::Slew(ns) => bu_sys::klog::slew(ns).map_err(|e| denied("adjtimex", e))?,
-    }
-    // Each step reaches the RTC; while slewing, it is written once in eleven minutes.
-    if step || saved.is_none_or(|at| at.elapsed() >= RTC_INTERVAL) {
-        if let Err(e) = rtc::write(std::path::Path::new(RTC)) {
-            let _ = writeln!(io::stderr(), "ntpd: {RTC}: {}", bu_diag::file_error(&e));
-        }
-        *saved = Some(Instant::now());
-    }
-    Ok(())
-}
-
-fn synchronize(config: Config, quit: bool, gate: bool) -> io::Result<()> {
-    let Config {
-        mut peers,
-        minsane,
-        dhcp,
-    } = config;
-    let mut first = true;
-    let mut clock = Clock {
-        gate,
-        synchronized: false,
-        spike: None,
-    };
-    let mut saved = None;
-    loop {
-        let next = Instant::now() + Duration::from_secs(64);
-        if dhcp {
-            config::lease(&mut peers, std::path::Path::new(config::PNP));
-        }
-        // Until DHCP offers a server, the daemon waits for one.
-        let result = if peers.is_empty() {
-            Err(io::Error::other("no time servers configured"))
-        } else {
-            collect(&mut peers, first).and_then(|samples| combine(&samples, minsane))
-        };
-        clock.poll(&result, now()?, Instant::now(), |c| correct(c, &mut saved))?;
-        match result {
-            Ok(Some(_)) if quit => return Ok(()),
-            Ok(_) => {}
-            Err(e) if quit || !dhcp && peers.iter().all(|p| p.disabled) => return Err(e),
-            Err(e) => {
-                // Servers that refused service give way to DHCP's next offer.
-                if dhcp && peers.iter().all(|p| p.disabled) {
-                    peers.clear();
-                }
-                let _ = bu_syslog::local(100, b"ntpd", bu_diag::file_error(&e).as_bytes());
-            }
-        }
-        // An iburst goes to the first servers polled.
-        first = first && peers.is_empty();
-        bu_sys::screen::poll_input(None, next.saturating_duration_since(Instant::now()))?;
-    }
-}
+Each SERVER is asked as with a server line of the file and iburst.";
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args = argv.skip(1).collect::<Vec<_>>();
-    let options = bu_opt::getopt_native(
-        &[
-            Spec::new("configfile", Some('c'), Arg::Required),
-            Spec::new("quit", Some('q'), Arg::Flag),
-            Spec::new("panicgate", Some('g'), Arg::Flag),
-            Spec::new("nofork", Some('n'), Arg::Flag),
-            Spec::new("help", Some('h'), Arg::Flag),
-            Spec::new("version", Some('V'), Arg::Flag),
-        ],
-        &args,
-    );
-    match options {
-        Ok(options) => bu_sys::finish("ntpd", run(&args, options)),
+    let table = [
+        Spec::new("ipv4", Some('4'), Arg::Flag),
+        Spec::new("ipv6", Some('6'), Arg::Flag),
+        Spec::new("assert", Some('a'), Arg::Flag),
+        Spec::new("configfile", Some('c'), Arg::Required),
+        Spec::new("debug-level", Some('d'), Arg::Flag),
+        Spec::new("set-debug-level", Some('D'), Arg::Required),
+        Spec::new("driftfile", Some('f'), Arg::Required),
+        Spec::new("panicgate", Some('g'), Arg::Flag),
+        Spec::new("", Some('G'), Arg::Flag),
+        Spec::new("help", Some('h'), Arg::Flag),
+        Spec::new("jaildir", Some('i'), Arg::Required),
+        Spec::new("interface", Some('I'), Arg::Required),
+        Spec::new("keyfile", Some('k'), Arg::Required),
+        Spec::new("logfile", Some('l'), Arg::Required),
+        Spec::new("novirtualips", Some('L'), Arg::Flag),
+        Spec::new("mdns", Some('m'), Arg::Flag),
+        Spec::new("nofork", Some('n'), Arg::Flag),
+        Spec::new("nice", Some('N'), Arg::Flag),
+        Spec::new("pidfile", Some('p'), Arg::Required),
+        Spec::new("priority", Some('P'), Arg::Required),
+        Spec::new("quit", Some('q'), Arg::Flag),
+        Spec::new("statsdir", Some('s'), Arg::Required),
+        Spec::new("trustedkey", Some('t'), Arg::Required),
+        Spec::new("user", Some('u'), Arg::Required),
+        Spec::new("updateinterval", Some('U'), Arg::Required),
+        Spec::new("version", Some('V'), Arg::Flag),
+        Spec::new("wait-sync", Some('w'), Arg::Required),
+        Spec::new("slew", Some('x'), Arg::Flag),
+        Spec::new("var", Some('z'), Arg::Required),
+        Spec::new("dvar", Some('Z'), Arg::Required),
+    ];
+    let options = match bu_opt::getopt_native(&table, &args) {
+        Ok(options) => options,
         Err(message) => {
-            let _ =
-                io::stderr().write_all(&[b"ntpd: ", message.as_encoded_bytes(), b"\n"].concat());
-            ExitCode::FAILURE
+            let line = [b"ntpd: ", message.as_encoded_bytes(), b"\n"].concat();
+            let _ = io::stderr().write_all(&line);
+            return ExitCode::FAILURE;
         }
+    };
+    let choices = match Choices::read(&options) {
+        Ok(Some(choices)) => choices,
+        Ok(None) => return ExitCode::SUCCESS,
+        Err(e) => return bu_sys::finish("ntpd", Err(e)),
+    };
+    // A service outlives whoever reads its messages.
+    let _ = bu_sys::ignore_sigpipe();
+    let child = std::env::var_os(CHILD).is_some();
+    if choices.quit || choices.foreground || child {
+        return run(choices, &args, child);
+    }
+    detach(&choices, &args).unwrap_or_else(|e| bu_sys::finish("ntpd", Err(e)))
+}
+
+/// What the command line asks for.
+#[derive(Default)]
+struct Choices {
+    file: PathBuf,
+    only: Option<bool>,
+    debug: u32,
+    gate: bool,
+    leap: bool,
+    slew: bool,
+    jail: Option<OsString>,
+    interfaces: Vec<(Listen, config::Interfaces)>,
+    plain: bool,
+    foreground: bool,
+    hurry: Option<Option<i32>>,
+    quit: bool,
+    user: Option<OsString>,
+    scan: Option<f64>,
+    wait: Option<u64>,
+    /// Options that say the same as a line of the file. The file comes after
+    /// them, so its lines win.
+    lines: Vec<Line>,
+}
+
+impl Choices {
+    /// None is the answer to an option that shows something and ends.
+    fn read(options: &bu_opt::Parsed<'_>) -> io::Result<Option<Self>> {
+        let bad = |name: &str, value: &OsStr| {
+            io::Error::other(format!("invalid argument {} for --{name}", bu_quote::locale(value)))
+        };
+        let mut found = Self::default();
+        let mut file = None;
+        for option in &options.options {
+            let value = option.value.unwrap_or_default();
+            let path = || PathBuf::from(value);
+            let number = |most: u32| {
+                let number = value.to_str().and_then(|v| v.parse::<u32>().ok());
+                number.filter(|n| *n <= most).ok_or_else(|| bad(option.name, value))
+            };
+            match option.name {
+                "ipv4" => found.only = Some(true),
+                "ipv6" => found.only = Some(false),
+                "assert" => return Err(io::Error::other("--assert is not supported")),
+                "configfile" => file = Some(value),
+                "debug-level" => found.debug += 1,
+                "set-debug-level" => found.debug = number(100)?,
+                "driftfile" => found.lines.push(Line::Drift(Some(path()))),
+                "panicgate" => found.gate = true,
+                "" => found.leap = true,
+                "help" => return writeln!(bu_sys::stdout(), "{HELP}").map(|()| None),
+                "version" => {
+                    return bu_diag::print_version("ntpd", env!("CARGO_PKG_VERSION")).map(|()| None)
+                }
+                "jaildir" => found.jail = Some(value.into()),
+                "interface" => {
+                    let which = config::interfaces(value.as_bytes());
+                    let which = which.ok_or_else(|| bad(option.name, value))?;
+                    found.interfaces.push((Listen::Listen, which));
+                }
+                "keyfile" => found.lines.push(Line::Keys(path())),
+                "logfile" => found.lines.push(Line::Log(path())),
+                "novirtualips" => found.plain = true,
+                // Debian's ntpd is built without what this needs, and does
+                // nothing either.
+                "mdns" => {}
+                "nofork" => found.foreground = true,
+                "nice" => found.hurry = Some(None),
+                "pidfile" => found.lines.push(Line::Pid(path())),
+                "priority" => found.hurry = Some(Some(number(99)? as i32)),
+                "quit" => found.quit = true,
+                "statsdir" => {
+                    // The name is that of a directory, with or without a
+                    // slash at its end.
+                    let mut directory = value.to_owned();
+                    if !value.as_bytes().ends_with(b"/") {
+                        directory.push("/");
+                    }
+                    found.lines.push(Line::StatsDir(directory));
+                }
+                "trustedkey" => {
+                    let key = number(65535)? as u16;
+                    if key == 0 {
+                        return Err(bad(option.name, value));
+                    }
+                    found.lines.push(Line::Trust(key, key));
+                }
+                "user" => found.user = Some(value.into()),
+                "updateinterval" => {
+                    let seconds = f64::from(number(u32::MAX)?);
+                    found.scan = Some(if seconds == 0.0 { 0.0 } else { seconds.max(60.0) });
+                }
+                "wait-sync" => found.wait = Some(number(i32::MAX as u32)?.into()),
+                "slew" => found.slew = true,
+                "var" | "dvar" => {
+                    let pair = value.to_str().and_then(config::variable);
+                    let (name, text) = pair.ok_or_else(|| bad(option.name, value))?;
+                    found.lines.push(Line::Variable(name, text, option.name == "dvar"));
+                }
+                _ => unreachable!(),
+            }
+        }
+        if !account::CONFINES && (found.user.is_some() || found.jail.is_some()) {
+            return Err(io::Error::other(
+                "--user and --jaildir are not supported here: only the superuser can set the clock of this system",
+            ));
+        }
+        if found.wait.is_some() && (found.quit || found.foreground) {
+            return Err(io::Error::other("--wait-sync cannot be used with --nofork or --quit"));
+        }
+        for host in &options.operands {
+            let source = Source {
+                iburst: true,
+                v4: found.only,
+                ..Source::new(host.as_bytes(), false)
+            };
+            found.lines.push(Line::Source(source));
+        }
+        found.file = file.unwrap_or_else(|| default_file(present)).into();
+        Ok(Some(found))
     }
 }
 
@@ -373,42 +268,144 @@ fn present(file: &str) -> bool {
     }
 }
 
-fn run(args: &[OsString], options: bu_opt::Parsed<'_>) -> io::Result<()> {
-    let mut path = None;
-    let mut gate = false;
-    let mut quit = false;
-    let mut foreground = false;
-    for opt in options.options {
-        match opt.name {
-            "help" => return writeln!(bu_sys::stdout(), "{HELP}"),
-            "version" => return bu_diag::print_version("ntpd", env!("CARGO_PKG_VERSION")),
-            "configfile" => path = opt.value,
-            "quit" => quit = true,
-            "panicgate" => gate = true,
-            "nofork" => foreground = true,
-            _ => unreachable!(),
+fn run(choices: Choices, args: &[OsString], child: bool) -> ExitCode {
+    let mut log = Log::new(!child, choices.debug);
+    // Errors go where the messages go, and to whoever started the command
+    // when that is not here.
+    let result = Daemon::new(clock::Kernel::default(), Log::new(!child, choices.debug));
+    let mut daemon = match result {
+        Ok(daemon) => daemon,
+        Err(e) => {
+            log.error(&bu_diag::file_error(&e));
+            return ExitCode::FAILURE;
+        }
+    };
+    let done = prepare(&mut daemon, choices, args, child).and_then(|()| daemon.run());
+    let Err(e) = done else { return ExitCode::SUCCESS };
+    daemon.log.error(&format!("{}; EXITING", bu_diag::file_error(&e)));
+    match daemon.log.foreground && daemon.log.is_file() {
+        true => bu_sys::finish("ntpd", Err(e)),
+        false => ExitCode::FAILURE,
+    }
+}
+
+fn prepare(
+    daemon: &mut Daemon<clock::Kernel>,
+    choices: Choices,
+    args: &[OsString],
+    child: bool,
+) -> io::Result<()> {
+    let args: Vec<_> = args.iter().map(|a| a.to_string_lossy()).collect();
+    let started = [
+        format!("ntpd (Wonderland) {}: Starting", env!("CARGO_PKG_VERSION")),
+        format!("Command line: ntpd {}", args.join(" ")),
+    ];
+    for line in &started {
+        daemon.log.say("INIT", line);
+    }
+    let account = choices.user.as_deref().map(account::find).transpose()?;
+    daemon.quit = choices.quit;
+    daemon.control.gate = choices.gate;
+    daemon.control.leap = choices.leap;
+    daemon.net.only = choices.only;
+    daemon.net.plain = choices.plain;
+    daemon.interfaces_set = choices.plain || !choices.interfaces.is_empty();
+    daemon.net.rules = choices.interfaces;
+    if let Some(seconds) = choices.scan {
+        daemon.scan_every = seconds;
+    }
+    if let Some(priority) = choices.hurry {
+        if let Err(e) = account::hurry(priority) {
+            daemon.log.error(&format!("cannot run at that priority: {}", bu_diag::file_error(&e)));
         }
     }
-    if !options.operands.is_empty() {
-        return Err(io::Error::other("unexpected operand"));
+    // The messages go to the file of -l from the start.
+    let (logs, given): (Vec<_>, Vec<_>) =
+        choices.lines.into_iter().partition(|l| matches!(l, Line::Log(_)));
+    for line in logs {
+        // A log file starts with what has been said so far.
+        if let Err(why) = daemon.apply(line) {
+            daemon.log.say("CONFIG", &why);
+        }
+        started.iter().for_each(|line| daemon.log.say("INIT", line));
     }
-    // A service outlives whoever reads its messages.
-    bu_sys::ignore_sigpipe()?;
-    let path = path.unwrap_or_else(|| default_file(present));
-    let config = config::load(path, &mut |warning| {
-        let _ = writeln!(io::stderr(), "ntpd: {warning}");
+    let name = bu_quote::locale(choices.file.as_os_str());
+    daemon.log.say("CONFIG", &format!("reading {name}"));
+    let log = &mut daemon.log;
+    let lines = config::load(&choices.file, &mut |text| log.say("CONFIG", &text))?;
+    if choices.slew {
+        // The file can still choose others.
+        (daemon.control.limits.step_forward, daemon.control.limits.step_back) = (600.0, 600.0);
+    }
+    // The servers come last, when the keys and the rules for them are known.
+    let all = given.into_iter().chain(lines);
+    let (sources, others): (Vec<_>, Vec<_>) = all.partition(|l| matches!(l, Line::Source(_)));
+    for line in others {
+        let moved = matches!(line, Line::Log(_));
+        if let Err(why) = daemon.apply(line) {
+            daemon.log.say("CONFIG", &why);
+        }
+        if moved {
+            started.iter().for_each(|line| daemon.log.say("INIT", line));
+        }
+    }
+    daemon.dhcp = sources.is_empty();
+    for line in sources {
+        if let Err(why) = daemon.apply(line) {
+            daemon.log.say("CONFIG", &why);
+        }
+    }
+    daemon.start()?;
+    account::confine(choices.jail.as_deref(), account.as_ref())?;
+    if child {
+        daemon.synchronized = Some(Box::new(|| {
+            // -w: the command that waits reads this.
+            let _ = io::stdout().write_all(b"\n").and_then(|()| io::stdout().flush());
+        }));
+    }
+    Ok(())
+}
+
+/// Set for the process that is the daemon, so that it knows that nobody
+/// reads its messages.
+const CHILD: &str = "WONDERLAND_NTPD_CHILD";
+
+/// Start the daemon as a session of its own. With -w, wait until its clock is
+/// right.
+fn detach(choices: &Choices, args: &[OsString]) -> io::Result<ExitCode> {
+    // Say here what is wrong with the user and the file, while someone can
+    // read it.
+    choices.user.as_deref().map(account::find).transpose()?;
+    config::load(&choices.file, &mut |text| {
+        let _ = writeln!(io::stderr(), "ntpd: {text}");
     })?;
-    if quit || foreground {
-        return synchronize(config, quit, gate);
-    }
     let mut child = Command::new(std::env::current_exe()?);
-    child
-        .arg0("ntpd")
-        .arg("-n")
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    let output = if choices.wait.is_some() { Stdio::piped() } else { Stdio::null() };
+    child.arg0("ntpd").args(args).env(CHILD, "1");
+    child.stdin(Stdio::null()).stdout(output).stderr(Stdio::null());
     bu_sys::launch::new_session(&mut child, false);
-    child.spawn().map(|_| ())
+    let mut child = child.spawn()?;
+    let (Some(seconds), Some(mut output)) = (choices.wait, child.stdout.take()) else {
+        return Ok(ExitCode::SUCCESS);
+    };
+    let end = Instant::now() + Duration::from_secs(seconds);
+    loop {
+        let left = end.saturating_duration_since(Instant::now());
+        match bu_sys::screen::poll_input(Some(output.as_fd()), left) {
+            Ok(true) => break,
+            Ok(false) if left.is_zero() => {
+                writeln!(io::stderr(), "ntpd: -w/--wait-sync {seconds} timed out.")?;
+                // ETIMEDOUT, as the manual page has it.
+                let status = if cfg!(any(target_os = "linux", target_os = "breenix")) { 110 } else { 60 };
+                return Ok(ExitCode::from(status));
+            }
+            Ok(false) => {}
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    match output.read(&mut [0])? {
+        0 => Err(io::Error::other("the daemon ended. The system log says why")),
+        _ => Ok(ExitCode::SUCCESS),
+    }
 }

@@ -5381,12 +5381,16 @@ dependencies = [
 name = "ntpd"
 version = "0.1.1"
 dependencies = [
+ "bu-cipher",
  "bu-diag",
  "bu-inet",
+ "bu-mac",
  "bu-opt",
+ "bu-privilege",
  "bu-quote",
  "bu-sys",
  "bu-syslog",
+ "bu-time",
 ]
 
 [[package]]
