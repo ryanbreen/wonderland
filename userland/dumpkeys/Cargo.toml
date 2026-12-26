@@ -6,7 +6,10 @@ license = "MIT OR Apache-2.0"
 publish.workspace = true
 
 [dependencies]
+bu-diag = { path = "../crates/bu-diag" }
 bu-keyboard = { path = "../crates/bu-keyboard" }
+bu-keymap = { path = "../crates/bu-keymap" }
+bu-opt = { path = "../crates/bu-opt" }
 bu-sys = { path = "../crates/bu-sys" }
 
 [lints]

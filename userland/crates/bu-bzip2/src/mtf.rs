@@ -1,6 +1,6 @@
-// Store consecutive ranks in the low-to-high bytes of each word.
-// Only ranks below the alphabet length are used. Any padding follows
-// the real occurrence of a byte, even when the alphabet includes zero.
+/// The bytes of the alphabet by rank, for the encoder: from the low byte of a word to its high
+/// one. Any padding follows the real occurrence of a byte, even when the alphabet includes zero.
+/// (The decoder uses bu_sys::front. Vectors do not make this side faster by more than 4%.)
 pub(super) struct Dictionary([u64; 32]);
 
 impl Dictionary {
@@ -12,16 +12,8 @@ impl Dictionary {
         Self(words)
     }
 
-    pub(super) fn front(&self) -> u8 {
-        self.0[0] as u8
-    }
-
-    // Insert carry at the bottom and eject the byte at shift.
-    fn insert(word: u64, carry: u64, shift: u32) -> u64 {
-        let keep = 0xffff_ffff_ffff_ff00 << shift;
-        (word & keep) | (((word << 8) | carry) & !keep)
-    }
-
+    /// Move a byte to the front, and return the rank that it had.
+    #[inline(always)]
     pub(super) fn encode(&mut self, byte: u8) -> usize {
         const ONES: u64 = 0x0101_0101_0101_0101;
         let needle = u64::from(byte) * ONES;
@@ -31,31 +23,17 @@ impl Dictionary {
             // borrow may mark later lanes, but the first match is exact.
             let diff = *word ^ needle;
             let matches = diff.wrapping_sub(ONES) & !diff & (ONES << 7);
+            let moved = (*word << 8) | carry;
             if matches != 0 {
                 let lane = matches.trailing_zeros() / 8;
-                *word = Self::insert(*word, carry, lane * 8);
+                let keep = 0xffff_ffff_ffff_ff00 << (lane * 8);
+                *word = (*word & keep) | (moved & !keep);
                 return i * 8 + lane as usize;
             }
-            let next = *word >> 56;
-            *word = (*word << 8) | carry;
-            carry = next;
+            carry = *word >> 56;
+            *word = moved;
         }
         unreachable!("the alphabet contains every block byte")
-    }
-
-    #[inline(always)]
-    pub(super) fn decode(&mut self, rank: usize) -> u8 {
-        let (prefix, rest) = self.0.split_at_mut(rank / 8);
-        let shift = (rank % 8 * 8) as u32;
-        let byte = (rest[0] >> shift) as u8;
-        let mut carry = u64::from(byte);
-        for word in prefix {
-            let next = *word >> 56;
-            *word = (*word << 8) | carry;
-            carry = next;
-        }
-        rest[0] = Self::insert(rest[0], carry, shift);
-        byte
     }
 }
 
@@ -68,14 +46,10 @@ mod tests {
         for len in [7, 9, 255, 256] {
             let mut bytes: Vec<_> = (0..len).map(|i| i as u8).collect();
             let mut encoder = Dictionary::new(&bytes);
-            let mut decoder = Dictionary::new(&bytes);
             for rank in (0..len).rev().chain(0..len) {
-                let byte = bytes[rank];
-                assert_eq!(encoder.encode(byte), rank);
-                assert_eq!(decoder.decode(rank), byte);
+                assert_eq!(encoder.encode(bytes[rank]), rank);
                 bytes[..=rank].rotate_right(1);
                 assert_eq!(encoder.0, Dictionary::new(&bytes).0);
-                assert_eq!(decoder.0, encoder.0);
             }
         }
     }

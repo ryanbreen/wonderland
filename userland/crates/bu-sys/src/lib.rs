@@ -76,6 +76,10 @@ pub use file_status::Mount;
 pub use file_status::{fstatfs, statfs};
 #[cfg(target_os = "linux")]
 mod memfile;
+mod newer;
+#[cfg(target_arch = "x86_64")]
+pub use newer::fetch;
+pub use newer::newer;
 #[cfg(target_os = "linux")]
 pub mod power;
 #[cfg(target_os = "linux")]
@@ -92,6 +96,7 @@ pub mod udp;
 pub type Mode = os::abi::Mode;
 mod children;
 pub use children::{children, Child};
+pub mod front;
 mod found;
 pub use found::{Found, Look};
 mod listed;

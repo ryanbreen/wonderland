@@ -7,9 +7,9 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
 - **590 commands.** 589 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **749,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **759,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 14,500 test cases.** For more than 13,300 of them, the expected output was
+- **More than 14,500 test cases.** For more than 13,400 of them, the expected output was
   recorded by running the real tool.
 
 There's no release yet, and [plenty is unfinished](#status).
@@ -281,8 +281,8 @@ stand:
   only with Debian stable's version, 19 with a different version in some or all cases, and
   7 with no original yet. The last one is `psh`, which has no original.
   [The details](docs/compatibility.md) are per command.
-- **Options.** We've [listed 8,827 options and modes](tools/breplay/options.tsv), and
-  5,323 of them (60.3%) are used in at least one test. For the ones people use every day,
+- **Options.** We've [listed 8,837 options and modes](tools/breplay/options.tsv), and
+  5,337 of them (60.4%) are used in at least one test. For the ones people use every day,
   it's 91%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
@@ -336,6 +336,7 @@ either, it isn't here.
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
 | [`ldd`](docs/commands/ldd.md) | The loader's cache, so a library that only the cache names is not found. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
+| [`infocmp`](docs/commands/infocmp.md) | Descriptions as C source (`-e`, `-E`), comparing files (`-F`), and 17 other options. |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
 | [`watchdog`](docs/commands/watchdog.md) | Every health check, such as load, memory, and `ping`. It only feeds the device. |
@@ -356,7 +357,9 @@ either, it isn't here.
 | [`lsusb`](docs/commands/lsusb.md) | yes | no | no | yes |
 | [`ftpd`](docs/commands/ftpd.md) | yes | only anonymous clients | only anonymous clients | yes |
 | [`stdbuf`](docs/commands/stdbuf.md) | yes | only for Wonderland's commands | only for Wonderland's commands | yes |
-| [`loadkeys`](docs/commands/loadkeys.md), [`dumpkeys`](docs/commands/dumpkeys.md), [`setfont`](docs/commands/setfont.md), [`setkeycodes`](docs/commands/setkeycodes.md) | no | no | no | yes |
+| [`loadkeys`](docs/commands/loadkeys.md) | yes | only checks and converts keymaps | only checks and converts keymaps | yes |
+| [`dumpkeys`](docs/commands/dumpkeys.md) | yes | no | no | yes |
+| [`setfont`](docs/commands/setfont.md), [`setkeycodes`](docs/commands/setkeycodes.md) | no | no | no | yes |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
 accounts and passwords in `master.passwd`, which none of these commands reads or changes.
@@ -570,13 +573,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,595 cases. bcapture records the 13,526 marked
-`"source":"gnu"`, and the 1,069 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,058 rows, for 580 commands: 13,926 name a pinned reference
-program (453 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 14,594 cases. bcapture records the 13,527 marked
+`"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,057 rows, for 580 commands: 13,925 name a pinned reference
+program (451 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,595
-cases have no ORACLE row (574 of the 1,069 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 574 of 14,594
+cases have no ORACLE row (574 of the 1,067 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

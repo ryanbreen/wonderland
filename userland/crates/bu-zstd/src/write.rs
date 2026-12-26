@@ -44,13 +44,16 @@ impl<'a> Bits<'a> {
         let runs = u32::from(EXTRA_LL[usize::from(run) & 63]);
         // From code 32 on, the lengths start 3 above a multiple of 2^n.
         let lens = u32::from(EXTRA_ML[usize::from(len) & 63]);
-        // 7 bits and three states of 9 can be held already.
-        if runs + lens > 24 {
+        // 7 bits and three states of 9 can be held already, and nearly always the rest fits too.
+        let much = runs.wrapping_add(lens).wrapping_add(offset.into()) > 29;
+        if much {
             self.flush();
         }
         self.put(mask(s.run, runs), runs);
         self.put(mask(s.len.wrapping_sub(3), lens), lens);
-        self.flush();
+        if much {
+            self.flush();
+        }
         self.put(mask(s.offset, offset.into()), offset.into());
         self.flush();
     }
@@ -134,7 +137,7 @@ impl Coding {
         let first = next;
         for (i, cell) in table.cells().iter().enumerate() {
             let at = &mut next[usize::from(cell.symbol)];
-            c.cells[usize::from(*at)] = i as u16;
+            c.cells[usize::from(*at)] = (i + table.cells().len()) as u16;
             *at += 1;
         }
         for (first, start) in c.first.iter_mut().zip(first) {
@@ -150,7 +153,7 @@ impl Coding {
     }
     /// The state to end on for a symbol with no successor.
     fn last(&self, symbol: u8) -> u32 {
-        u32::from(self.first[usize::from(symbol)]) + (1 << self.log)
+        self.first[usize::from(symbol)].into()
     }
     /// The state before `state` that yields `symbol`. Writes the bits that
     /// select `state`.
@@ -161,7 +164,7 @@ impl Coding {
         bits.put(state & !(u32::MAX.wrapping_shl(n)), n);
         let rank = state.wrapping_shr(n) as i16;
         let at = self.start[symbol].wrapping_add(rank);
-        u32::from(self.cells[at as usize & 511]) + (1 << (self.log & 15))
+        self.cells[at as usize & 511].into()
     }
     /// The size of symbols with these counts, in 256ths of a bit.
     fn cost(&self, counts: &[u32]) -> Option<u64> {
@@ -838,13 +841,15 @@ impl Packer {
         let share = size / most;
         let mut goal = if most > 1 { share } else { usize::MAX };
         for (s, these) in list.iter().zip(&mut self.codes) {
-            *these = [
+            let all = [
                 run_code(s.run),
                 31 - s.offset.leading_zeros() as u8,
                 len_code(s.len),
                 0,
             ];
-            for (counts, code) in codes.iter_mut().zip(*these) {
+            // In one piece, so that it can be read in one piece soon.
+            *these = u32::from_le_bytes(all).to_le_bytes();
+            for (counts, code) in codes.iter_mut().zip(all) {
                 let n = &mut counts[usize::from(code) & 63];
                 *n = n.wrapping_add(1);
             }

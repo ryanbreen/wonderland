@@ -1,0 +1,18 @@
+# The lines that a keymap of Debian's is made of.
+charset "iso-8859-15"
+keymaps 0-2,4,8,12
+alt_is_meta
+strings as usual
+keycode 2 = one exclam currency
+keycode 16 = q
+	altgr keycode 16 = U+0040
+keycode 26 = dead_diaeresis udiaeresis +0xdc
+	control keycode 26 = 0x001b
+keycode 30 = +a
+keycode 58 = Caps_Lock
+keycode 59 = F1 F13 \
+	Console_13
+	control	alt keycode 59 = Console_1
+keycode 100 = AltGr
+string F1 = "\033[[A"
+compose '"' 'u' to udiaeresis
