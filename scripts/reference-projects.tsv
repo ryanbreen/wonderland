@@ -177,7 +177,7 @@ absent	last	Debian 12. Debian 13's `last`, in `wtmpdb`, is another program.
 absent	lastb mesg utmpdump write	Debian 12. Debian 13's util-linux packages do not have it.
 absent	faillog groupmems lastlog	Debian 12. Debian 13's shadow-utils packages do not have it.
 absent	klogd	Alpine Linux 3.20. Debian 13 has no sysklogd package, and its `klogd` is BusyBox's.
-absent	logoutd	Debian 13's shadow-utils packages do not have it.
+absent	logoutd	NixOS 23.05's shadow 4.13. Debian 13's shadow-utils packages do not have it.
 absent	setpgid	Debian 13's util-linux packages do not have it.
 capture	tset	ncurses-bin 6.5+20250216-2	1
 capture	utmpdump	util-linux 2.38.1-5+deb12u3	1

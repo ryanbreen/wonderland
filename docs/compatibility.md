@@ -303,7 +303,7 @@ version. Their cases were written by hand.
 | Program | Project | Debian 13 | Cases | Note |
 |---|---|---|---|---|
 | `beep` | [beep](https://github.com/spkr-beep/beep/releases) | 1.4.9 | 2 | Debian 13's needs a sound device to do anything but show its usage text, and a container has none. |
-| `logoutd` | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | no package | 1 | Debian 13's shadow-utils packages do not have it. |
+| `logoutd` | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | no package | 1 | NixOS 23.05's shadow 4.13. Debian 13's shadow-utils packages do not have it. |
 | `openvt` | [kbd](https://www.kernel.org/pub/linux/utils/kbd/) | 2.7.1 | 6 |  |
 | `sa1` | [sysstat](https://github.com/sysstat/sysstat/tags) | 12.7.5 | 3 |  |
 | `setpgid` | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | no package | 2 | Debian 13's util-linux packages do not have it. |

@@ -571,7 +571,7 @@ Accounts, groups, and passwords.
 - [`grpconv`](grpconv.md): Move password fields into gshadow
 - [`grpunconv`](grpunconv.md): Restore password fields to group
 - [`lastlog`](lastlog.md): Report the most recent login per account
-- [`logoutd`](logoutd.md): Enforce terminal login hours
+- [`logoutd`](logoutd.md): Log off those who may not be here at this time
 - [`newgidmap`](newgidmap.md): Set the group ID map of a user namespace
 - [`newuidmap`](newuidmap.md): Set the user ID map of a user namespace
 - [`newusers`](newusers.md): Create or update accounts in a batch
