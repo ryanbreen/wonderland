@@ -14,20 +14,22 @@ word, so a line can break before it.
 Line breaks are chosen for up to 998 words, or 5000 bytes of them, at a time. Of a
 longer paragraph, the first lines are printed when that much is read, and the breaks of
 the others are chosen again with the text that follows. A word of more than 5000 bytes
-stays in one piece. In a long paragraph, \-c and \-t keep the indentation of the second
-line, where GNU fmt changes it. With \-p, a line
+stays in one piece. When \-c or \-t meets such a paragraph, the lines printed first are
+indented to the end of the word where the reading stopped, and what follows is a new
+paragraph, as in the original. With \-p, a line
 with more than 8 MiB of leading blanks is copied unchanged.
 .SH OPTIONS
 .TP
 .BR \-w " N, " \-\-width= N
-Set the line limit. The default is 75. An initial \-N also sets the width.
+Set the line limit. The default is 75. \-N alone also sets the width, but only as the first argument.
 .TP
 .BR \-g " N, " \-\-goal= N
 Aim for N columns. With only a goal, allow ten more columns for the width.
 .TP
 .BR \-p " TEXT, " \-\-prefix= TEXT
 Reflow lines that have TEXT following any initial blanks.
-Restore the prefix on each output line. Other lines keep their breaks and their text,
+Restore the prefix on each output line. Spaces before TEXT are the least indentation of
+such a line, and spaces after it the least room before the first word. Other lines keep their breaks and their text,
 and the blanks before it become tabs once the file has shown a tab.
 .TP
 .BR \-u ", " \-\-uniform\-spacing

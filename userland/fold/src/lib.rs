@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
-use std::{io::Write, process::ExitCode};
+use std::{ffi::OsString, io::Write, process::ExitCode};
 const HELP: &str = r#"Usage: fold [OPTION]... [FILE]...
 Wrap lines at 80 screen columns.
   -b, --bytes  Count bytes    -c, --characters  Count characters
@@ -15,35 +15,27 @@ const OPTIONS: &[Spec] = &[
     Spec::new("width", Some('w'), Arg::Required),
     Spec::new("help", None, Arg::Flag),
     Spec::new("version", None, Arg::Flag),
+    // A width right after the dash.
+    Spec::short_optional("0", '0'),
+    Spec::short_optional("1", '1'),
+    Spec::short_optional("2", '2'),
+    Spec::short_optional("3", '3'),
+    Spec::short_optional("4", '4'),
+    Spec::short_optional("5", '5'),
+    Spec::short_optional("6", '6'),
+    Spec::short_optional("7", '7'),
+    Spec::short_optional("8", '8'),
+    Spec::short_optional("9", '9'),
 ];
+/// The original adds the width of a tab to a width without a check.
+const WIDEST: usize = usize::MAX - 9;
 use std::io::BufRead;
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     let diag = Diagnostics("fold");
     if let Err(e) = bu_sys::default_sigpipe() {
         return diag.error(e, 1);
     }
-    let mut args: Vec<_> = argv.skip(1).collect();
-    let mut value = false;
-    for arg in args.iter_mut().take_while(|a| *a != "--") {
-        if std::mem::replace(&mut value, arg == "-w" || arg == "--width") {
-            continue;
-        }
-        if let Some(s) = arg.to_str().and_then(|s| s.strip_prefix('-')) {
-            let flags = s.trim_end_matches(|c: char| c.is_ascii_digit());
-            if !flags.is_empty() && flags.len() < s.len() && flags.chars().all(|c| "bs".contains(c))
-            {
-                *arg = format!("-{flags}w{}", &s[flags.len()..]).into();
-                continue;
-            }
-        }
-        if let Some(t) = arg
-            .to_str()
-            .and_then(|s| s.strip_prefix('-'))
-            .filter(|t| t.starts_with(|c: char| c.is_ascii_digit()))
-        {
-            *arg = format!("-w{t}").into()
-        }
-    }
+    let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_long(OPTIONS, &args) {
         Ok(p) => p,
         Err(e) => return diag.usage(e, 1),
@@ -67,18 +59,20 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
         match o.name {
             "bytes" | "characters" => mode = o.name,
             "spaces" => spaces = true,
-            "width" => {
-                let s = o.value.unwrap().to_str().unwrap_or_default();
+            name => {
+                let mut value = OsString::from(if name == "width" { "" } else { name });
+                value.push(o.value.unwrap_or_default());
+                let s = value.to_str().unwrap_or_default();
                 let s = s.trim_start_matches(|c: char| c.is_ascii_whitespace());
                 width = match s.parse::<usize>() {
-                    Ok(n) if n > 0 => n,
+                    Ok(n @ 1..=WIDEST) => n,
                     _ => {
                         let digits = !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
                         let range = ": Numerical result out of range";
                         return diag.error(
                             format!(
                                 "invalid number of columns: ‘{}’{}",
-                                bu_diag::option_value(o.value.unwrap()),
+                                bu_diag::option_value(&value),
                                 if digits { range } else { "" }
                             ),
                             1,
@@ -86,15 +80,15 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                     }
                 }
             }
-            _ => {}
         }
     }
     let mut failed = false;
     let result = bu_diag::stdout(|out| {
         for file in files {
-            let Some(mut input) = diag.input_result(file, bu_io::input(file), &mut failed) else {
+            let Some(input) = diag.input_result(file, bu_io::input(file), &mut failed) else {
                 continue;
             };
+            let mut input = bu_io::ToEnd::new(input);
             let mut buf = Vec::new();
             while let Some(1..) =
                 diag.input_result(file, input.read_until(b'\n', &mut buf), &mut failed)
@@ -121,6 +115,7 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                         }
                         let (ch, n) = {
                             let n = match rest[pos] {
+                                _ if mode == "bytes" => 1,
                                 0xc2..=0xdf => 2,
                                 0xe0..=0xef => 3,
                                 0xf0..=0xf4 => 4,
@@ -136,13 +131,13 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
                             break;
                         }
                         col = if mode == "bytes" {
-                            col + n
+                            col + 1
                         } else {
                             match ch {
                                 '\t' => col + 8 - col % 8,
                                 '\r' => 0,
                                 '\x08' => col.saturating_sub(1),
-                                _ if mode == "characters" => col + 1,
+                                _ if mode == "characters" || ch.is_control() => col + 1,
                                 _ => col + bu_locale::wcwidth(ch).max(0) as usize,
                             }
                         };

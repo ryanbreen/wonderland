@@ -4,10 +4,10 @@
 
 Compute checksums or verify saved digests.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [57 test cases](../../userland/cksum/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [59 test cases](../../userland/cksum/suite).
 
 > [!NOTE]
-> **Limits:** SM3 is refused. Verification excludes bsd, sysv, crc, crc32b and NUL records. Do not use `--tag`, `-b` or `-t` with `-c`. `--raw` and `--base64` conflict. Use `--untagged` for text mode.
+> **Limits:** Verification excludes bsd, sysv, crc, crc32b and NUL records. Do not use `--tag`, `-b` or `-t` with `-c`. `--raw` and `--base64` conflict. Use `--untagged` for text mode.
 
 ## Examples
 
@@ -28,7 +28,7 @@ With no algorithm print a CRC and byte count. A dash or no files selects standar
 ## Options
 
 - **`-a NAME`**, **`-l BITS`**\
-  Choose bsd, sysv, crc, crc32b, md5, sha1, sha224, sha256, sha384, sha512, sha2, sha3 or blake2b. For sha2 and sha3 choose 224, 256, 384 or 512 bits. BLAKE2b accepts whole bytes through 512 bits.
+  Choose bsd, sysv, crc, crc32b, md5, sha1, sha224, sha256, sha384, sha512, sm3, sha2, sha3, or blake2b. For sha2 and sha3 choose 224, 256, 384, or 512 bits. BLAKE2b accepts whole bytes through 512 bits.
 
 - **`--base64`**, **`--raw`**, **`--untagged`**, **`--debug`**\
   Encode a digest in base64, emit bytes for one input, put the digest first, or name on standard error the processor instruction that computes the default CRC.
@@ -40,7 +40,7 @@ With no algorithm print a CRC and byte count. A dash or no files selects standar
   Read a checksum list, recompute the named files and report mismatches. Use `--ignore-missing` to skip absent files.
 
 - **`--quiet`**, **`--status`**, **`--strict`**, **`-w`**\
-  Hide successful checks, rely on exit status alone, fail on malformed records or warn with their line numbers.
+  Hide successful checks, rely on exit status alone, fail on malformed records or warn with their line numbers. The last of `--quiet`, `--status`, and `-w` decides.
 
 ## Related
 

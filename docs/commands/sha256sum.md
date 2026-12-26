@@ -4,7 +4,7 @@
 
 Compute or verify SHA-256 file digests.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [12 test cases](../../userland/sha256sum/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [14 test cases](../../userland/sha256sum/suite).
 
 > [!NOTE]
 > **Limits:** Verification refuses `-z`, `-b`, `-t` and `--tag`. The `--tag` and `--text` options conflict. For `--raw`, `--untagged` or an algorithm choice with `-a` use cksum.
@@ -34,7 +34,7 @@ Read each file as bytes and print its SHA-256 digest with its name. A dash or no
   Read a checksum list, recompute the named files and report mismatches. Use `--ignore-missing` to skip absent files.
 
 - **`--quiet`**, **`--status`**, **`--strict`**, **`-w`**\
-  Hide successful checks, rely on exit status alone, fail on malformed records or warn with their line numbers.
+  Hide successful checks, rely on exit status alone, fail on malformed records or warn with their line numbers. The last of `--quiet`, `--status`, and `-w` decides.
 
 ## Related
 
