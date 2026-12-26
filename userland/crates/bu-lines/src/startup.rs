@@ -3,7 +3,9 @@
 //! the lines after it still run.
 use super::{
     commands::{trimmed, Later},
-    recovery, seen, Editor, Input, Result, REFUSED, WRITE,
+    recovery,
+    redirect::Written,
+    seen, Editor, Input, Result, REFUSED, WRITE,
 };
 use std::{
     env,
@@ -12,6 +14,7 @@ use std::{
     io::{self, Write},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 const UNSAFE: &str = "Not read, because another user can write to it or it cannot be opened";
@@ -62,6 +65,8 @@ fn is(line: &[u8], names: &[&str]) -> bool {
 struct Output<'a> {
     kept: String,
     out: &'a mut dyn Write,
+    /// :redir has it already.
+    written: Rc<Written>,
 }
 
 impl Output<'_> {
@@ -78,7 +83,7 @@ impl Write for Output<'_> {
     fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
         let kept = std::mem::take(&mut self.kept);
         if !kept.is_empty() {
-            writeln!(self.out, "{kept}")?;
+            self.written.again(|| writeln!(self.out, "{kept}"))?;
         }
         self.out.write_all(bytes)
     }
@@ -156,14 +161,27 @@ impl Editor {
     /// Run the startup files. `visual` keeps what is wrong with them for the screen, which
     /// has it in one line and in :messages.
     pub fn initialize(&mut self, visual: bool, out: &mut dyn Write) -> Result<()> {
-        let bare = self.options.script || self.options.startup.is_some();
+        let chosen = self.options.startup.as_deref();
+        let bare = match chosen {
+            Some(file) => file != "DEFAULTS",
+            None => self.options.script,
+        };
         self.compatible = bare && !self.options.usual;
-        if !self.options.ex || self.options.script {
+        let before = std::mem::take(&mut self.options.before);
+        // A script reads only the file that it names.
+        let reads = !self.options.script || chosen.is_some();
+        if !self.options.ex || !(reads || !before.is_empty()) {
             return Ok(());
         }
         let mut wrong = Vec::new();
         self.starting = true;
-        let result = self.startup_files(&mut wrong, out);
+        let mut result = Ok(());
+        for command in &before {
+            result = result.and_then(|()| self.run_file(BEFORE, command, &mut wrong, out));
+        }
+        if reads && !self.done() {
+            result = result.and_then(|()| self.startup_files(&mut wrong, out));
+        }
         self.starting = false;
         self.sources.clear();
         self.buffer.forget_changes();
@@ -192,7 +210,9 @@ impl Editor {
 
     fn startup_files(&mut self, wrong: &mut Vec<Vec<u8>>, out: &mut dyn Write) -> Result<()> {
         if let Some(file) = self.options.startup.take() {
-            if file != "NONE" {
+            if file == "DEFAULTS" {
+                self.defaults(wrong, out)?;
+            } else if file != "NONE" && file != "NORC" {
                 let text = fs::read(&file).map_err(|_| self.blame(file.as_bytes(), NO_FILE))?;
                 self.run_file(file.as_bytes(), &text, wrong, out)?;
             }
@@ -235,10 +255,7 @@ impl Editor {
             found = found || self.startup_file(&home.join(".exrc"), "~/.exrc", wrong, out)?;
         }
         if !found {
-            // Vim starts a user who has no file of his own with these.
-            let defaults = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd wildmenu history=200\nnoremap Q gq\ninoremap <C-U> <C-G>u<C-U>";
-            self.run_file(b"", defaults, wrong, out)?;
-            self.explains = true;
+            self.defaults(wrong, out)?;
         }
         if !self.done() && self.flag("exrc") {
             let here = fs::metadata(".").map_err(|_| "Cannot read the current directory")?;
@@ -249,6 +266,14 @@ impl Editor {
                 self.local_file(Path::new(".exrc"), wrong, out)?;
             }
         }
+        Ok(())
+    }
+
+    /// Vim starts a user who has no file of his own with these.
+    fn defaults(&mut self, wrong: &mut Vec<Vec<u8>>, out: &mut dyn Write) -> Result<()> {
+        let text = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd wildmenu history=200\nnoremap Q gq\ninoremap <C-U> <C-G>u<C-U>";
+        self.run_file(b"", text, wrong, out)?;
+        self.explains = true;
         Ok(())
     }
 
@@ -315,17 +340,35 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
+        let out = &mut Output {
+            kept: String::new(),
+            out,
+            written: self.written.clone(),
+        };
+        self.sources.push((name.to_vec(), 0));
+        let result = self.run_from(name, text, first, wrong, input, out);
+        // However it ended, what comes next is not in this file.
+        self.sources.pop();
+        if let Some(next) = result? {
+            self.wait(Later::Script(name.to_vec(), text.to_vec(), next));
+        }
+        out.release()
+    }
+    /// The same inside the file. Returns the line where it goes on after an answer.
+    fn run_from(
+        &mut self,
+        name: &[u8],
+        text: &[u8],
+        first: usize,
+        wrong: &mut Vec<Vec<u8>>,
+        input: &mut Input<'_>,
+        out: &mut Output<'_>,
+    ) -> Result<Option<usize>> {
         let mut joined = !self.compatible;
         let mut lines = logical_lines(text, first, joined);
         let mut at = 0;
         // Whether a command said something. How many lines came or went is only said first.
         let mut told = false;
-        let out = &mut Output {
-            kept: String::new(),
-            out,
-        };
-        self.sources.push((name.to_vec(), 0));
-        let mut rest_from = None;
         while at < lines.len() && !self.done() {
             if joined == self.compatible {
                 // :set nocompatible counts from the next line on.
@@ -360,11 +403,17 @@ impl Editor {
                         self.report(error, out)?;
                     }
                 }
-                Ok(()) if !self.starting && !self.options.script => {
+                Ok(()) if !self.starting => {
                     // Measured: what is said of a file takes the place of what the last
                     // command said of one.
                     let note = self.take_note();
-                    if self.ask && (note.starts_with('"') || note.ends_with(" yanked")) {
+                    if self.keeping && !note.is_empty() {
+                        // :redir gets each as it comes.
+                        self.keep_message(note.as_bytes());
+                    }
+                    if self.options.script {
+                        // Nobody sees it.
+                    } else if self.ask && (note.starts_with('"') || note.ends_with(" yanked")) {
                         if note.contains("\" ") && note.contains(" --") {
                             // What :f says takes the place of nothing.
                             out.release()?;
@@ -376,7 +425,8 @@ impl Editor {
                         out.release()?;
                         told = true;
                     } else if !note.is_empty() && !(self.ask && told) {
-                        writeln!(out, "{note}").map_err(|_| WRITE)?;
+                        let shown = self.written.clone().again(|| writeln!(out, "{note}"));
+                        shown.map_err(|_| WRITE)?;
                         told = true;
                     }
                 }
@@ -384,21 +434,21 @@ impl Editor {
             }
             at += count;
             if self.waits() {
-                rest_from = lines.get(at).map(|(next, _)| *next);
-                break;
+                return Ok(lines.get(at).map(|(next, _)| *next));
             }
         }
-        self.sources.pop();
-        if let Some(next) = rest_from {
-            self.wait(Later::Script(name.to_vec(), text.to_vec(), next));
-        }
-        out.release()
+        Ok(None)
     }
 
     /// Say what is wrong with a command that others come after, and where it is in a file
     /// whose commands run.
     pub(crate) fn report(&mut self, error: &'static str, out: &mut dyn Write) -> Result<()> {
         if !self.ask || error == REFUSED {
+            if error != REFUSED && self.redirect.is_some() && !self.sources.is_empty() {
+                for line in self.place_of_error() {
+                    self.keep_message(&line);
+                }
+            }
             return self.diagnose(error, out);
         }
         let error = self.explain(error);
@@ -408,6 +458,23 @@ impl Editor {
             text.push(b'\n');
             return out.write_all(&text).map_err(|_| WRITE);
         }
+        let mut lines = self.place_of_error();
+        lines.push(error);
+        for line in lines {
+            if !self.keeping {
+                self.keep_message(&line);
+            }
+            let mut text = seen(&line).into_owned();
+            self.messages.push(line);
+            text.push(b'\n');
+            out.write_all(&text).map_err(|_| WRITE)?;
+        }
+        Ok(())
+    }
+
+    /// Where the error is that a command of a file has, in lines above it. Those that the last
+    /// error had are not said again.
+    fn place_of_error(&mut self) -> Vec<Vec<u8>> {
         let line = self.sources.last().map_or(0, |source| source.1);
         let mut place = Vec::new();
         for (i, (name, line)) in self.sources.iter().enumerate() {
@@ -437,15 +504,8 @@ impl Editor {
         if known.is_none_or(|(_, old)| *old != line) {
             lines.push(format!("line {line:4}:").into_bytes());
         }
-        lines.push(error);
         self.reported = Some((place, line));
-        for line in lines {
-            let mut text = seen(&line).into_owned();
-            self.messages.push(line);
-            text.push(b'\n');
-            out.write_all(&text).map_err(|_| WRITE)?;
-        }
-        Ok(())
+        lines
     }
 
     /// The file that a :source command names.
@@ -484,6 +544,8 @@ impl Editor {
 }
 
 const NO_FILE: &str = "Cannot open command file";
+/// Where the commands of the option --cmd are, for their errors.
+const BEFORE: &[u8] = b"--cmd argument";
 
 #[cfg(test)]
 mod tests {
