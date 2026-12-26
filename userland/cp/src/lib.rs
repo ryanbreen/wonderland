@@ -560,20 +560,10 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
                 1,
             );
         }
-        let mut status = ExitCode::SUCCESS;
-        for f in files {
-            if let Err((f, e)) = install.mkdir(Path::new(f), verbose) {
-                let refused = ownership(&e);
-                let what = if NAMES_OWNERSHIP && refused.is_some() {
-                    "change owner and permissions of"
-                } else {
-                    "create directory"
-                };
-                let reason = file_error(refused.unwrap_or(&e));
-                status = d.error(format!("cannot {what} {}: {reason}", quote(f)), 1)
-            }
+        // -T allows two names here, as it does for a copy.
+        if let Some(extra) = files.get(2).filter(|_| literal) {
+            return d.usage(format!("extra operand {}", quote(Path::new(extra))), 1);
         }
-        return status;
     }
     if installing {
         if opts.compare && opts.preserve.timestamps {
@@ -614,6 +604,32 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
             Ok(b) => b,
             Err(e) => return d.usage(e, 1),
         };
+    }
+    let ignored = opts.compare && install.bits() & 0o7000 != 0;
+    opts.compare &= !ignored;
+    let ignore = || {
+        let text =
+            "the --compare (-C) option is ignored when you specify a mode with non-permission bits";
+        if ignored {
+            d.error(text, 0);
+        }
+    };
+    if install.directory {
+        ignore();
+        let mut status = ExitCode::SUCCESS;
+        for f in files {
+            if let Err((f, e)) = install.mkdir(Path::new(f), verbose) {
+                let refused = ownership(&e);
+                let what = if NAMES_OWNERSHIP && refused.is_some() {
+                    "change owner and permissions of"
+                } else {
+                    "create directory"
+                };
+                let reason = file_error(refused.unwrap_or(&e));
+                status = d.error(format!("cannot {what} {}: {reason}", quote(f)), 1)
+            }
+        }
+        return status;
     }
     if verbose {
         opts.report = Some(report)
@@ -665,6 +681,7 @@ fn execute(name: &str, version: &str, argv: impl Iterator<Item = std::ffi::OsStr
         let reason = file_error(&reason);
         return d.error(format!("{what} {}: {reason}", quote(dest)), 1);
     }
+    ignore();
     if !directory && parents {
         return d.usage("with --parents, the destination must be a directory", 1);
     }

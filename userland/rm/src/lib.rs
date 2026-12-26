@@ -449,7 +449,9 @@ impl Remover<'_> {
                 return Err(format!("cannot remove {q}: Is a directory"));
             }
             // The system is not asked to remove a directory that stays, so see if it is empty.
-            if self.recursive || stays {
+            // Nor is there a question about one that it would not remove.
+            let asks = self.ask == "always" || self.guard;
+            if self.recursive || stays || asks {
                 let dir = match at.open_directory() {
                     Ok(dir) => dir,
                     Err(e)

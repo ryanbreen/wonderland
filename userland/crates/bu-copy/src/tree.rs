@@ -365,6 +365,14 @@ impl Engine {
                 Err(e) => return Err(self.cannot_create(src, dst, m, e)),
             }
         }
+        // Find it before a copy that can take long, and not at the rename.
+        if m.is_dir() && fs::read_dir(dst).is_ok_and(|mut names| names.next().is_some()) {
+            let (from, to) = (bu_quote::diagnostic(src), self.shown(dst));
+            let e = io::Error::from(io::ErrorKind::DirectoryNotEmpty);
+            return Err(failed(e, || {
+                format!("inter-device move failed: {from} to {to}; unable to remove target")
+            }));
+        }
         let stage = parent(dst).join(format!(".bu-copy-{}", std::process::id()));
         self.private(&stage)
             .map_err(|e| self.cannot_create(src, dst, m, e))?;
@@ -382,7 +390,7 @@ impl Engine {
         let copied = if m.is_dir() {
             copier.tree(src, &payload, None)
         } else {
-            copier.leaf(src, &payload, m, None, first)
+            copier.leaf(src, &payload, m, None, first, None)
         };
         let published = copied.and_then(|()| fs::rename(&payload, dst).map_err(moved));
         self.links = copier.links;

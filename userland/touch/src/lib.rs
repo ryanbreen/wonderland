@@ -56,11 +56,16 @@ fn update(
     match bu_sys::set_file_times(path, a, m, link) {
         Ok(()) => return Ok(()),
         Err(e) if e.kind() == io::ErrorKind::NotFound && no_create => return Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::NotADirectory && !no_create && !link => {
-            return Err(("cannot touch", e))
-        }
         Err(e) if e.kind() != io::ErrorKind::NotFound || link => {
-            return Err(("setting times of", e))
+            // The original opens a file for writing first, and says why that failed. A
+            // directory is not opened.
+            let name = path.as_os_str().as_encoded_bytes();
+            let opens = !no_create && !link && !name.ends_with(b"/") && !path.is_dir();
+            let refused = opens.then(|| bu_sys::check_access(name, bu_sys::Access::WRITE));
+            return Err(match refused {
+                Some(Err(reason)) => ("cannot touch", reason),
+                _ => ("setting times of", e),
+            });
         }
         Err(_) => (),
     }

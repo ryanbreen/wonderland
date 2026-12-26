@@ -956,6 +956,7 @@
     {"id": "gone-xtype", "argv": ["e", "-name", "1", "-delete", "-xtype", "l", "-print"], "source": "gnu", "fixture": "gone"},
     {"id": "range-below", "argv": ["names/a", "names/B", "names/d", "-name", "[a-c]"], "source": "gnu", "fixture": "collate", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_COLLATE": "xx_YY", "LC_CTYPE": "C.UTF-8"}},
     {"id": "execdir-changes-next", "argv": ["e/1", "e/2", "-name", "1", "-execdir", "find", "1", "-fprintf", "2", "more", "-samefile", "{}", "+", "-o", "-printf", "%p %s\n"], "source": "manual", "fixture": "gone"},
-    {"id": "regex-emacs-newline", "argv": [".", "-regex", "./a.b", "-printf", "%f\\n"], "fixture": "regex-emacs-newline", "source": "gnu"}
+    {"id": "regex-emacs-newline", "argv": [".", "-regex", "./a.b", "-printf", "%f\\n"], "fixture": "regex-emacs-newline", "source": "gnu"},
+    {"id": "id-after-blanks", "argv": ["/", "-maxdepth", "0", "-user", " 0", "-group", "\t+0"], "source": "gnu"}
   ]
 }

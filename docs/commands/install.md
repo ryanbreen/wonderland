@@ -4,7 +4,7 @@
 
 Copy files with selected permissions and ownership.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 32 of its [34 test cases](../../userland/install/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 32 of its [36 test cases](../../userland/install/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -31,10 +31,10 @@ Install a file with mode 755 unless another mode is given. In directory mode eve
   Create directories with `-d`. For file copies use `-D` to make missing parent directories.
 
 - **`-m MODE`**, **`-o OWNER`**, **`-g GROUP`**\
-  Set permissions, owner and group on the result.
+  Set permissions, owner, and group on the result.
 
 - **`-C`**, **`-p`**, **`-c`**\
-  Skip equivalent files with `-C` or retain source times with `-p`. Lowercase `-c` accepts the usual copy behavior.
+  Skip equivalent files with `-C` or retain source times with `-p`. Lowercase `-c` accepts the usual copy behavior. With a MODE that has set-ID or sticky bits, `-C` has no effect, and install warns of that.
 
 - **`-s`**, **`--strip`**, **`--strip-program=PROGRAM`**\
   Run [strip(1)](strip.md) on each new file, or PROGRAM instead, with the file's name as its one argument. Install fails, and removes the new file, when the program does.
@@ -46,7 +46,7 @@ Install a file with mode 755 unless another mode is given. In directory mode eve
   Save replaced entries. Choose simple or numbered backups. A `-b` or `--backup` without CONTROL keeps the kind that an earlier one chose. Set the simple suffix with `-S`.
 
 - **`-v`**, **`--verbose`**\
-  Report each completed operation.
+  Name each file when its copy begins, and each directory that is made.
 
 - **`--debug`**\
   Report each operation as `-v` does, and add how the contents were copied. This install copies with plain reads and writes, so that line always says no.

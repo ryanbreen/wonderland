@@ -639,7 +639,12 @@ impl Engine {
             Err(e) => {
                 let e = match dst.as_os_str().is_empty() {
                     true => io::ErrorKind::NotFound.into(),
-                    false => e,
+                    false => {
+                        if !moving {
+                            self.begin(src, dst, None)
+                        }
+                        e
+                    }
                 };
                 return Err(self.cannot_create(src, dst, &meta, e));
             }
@@ -991,7 +996,7 @@ impl Engine {
             self.move_file(src, dst, m, cross, first.as_deref())
         } else {
             let existing = old.as_ref().filter(|_| backup.is_none());
-            self.leaf(src, dst, m, existing, first.as_deref())
+            self.leaf(src, dst, m, existing, first.as_deref(), backup.as_deref())
                 .map(|()| false)
         };
         let remove_source = result.or_else(|e| {
@@ -1052,20 +1057,18 @@ impl Engine {
         let crossing = remove_source || self.stage.is_some();
         let is_named = crossing && first.is_some();
         if let Some(report) = self.options.report.filter(|_| !is_named) {
-            report(
-                src,
-                &self.name(dst),
-                backup.as_deref().map(|path| self.name(path)).as_deref(),
-                if crossing {
-                    Action::CrossDevice
-                } else if self.options.exchange {
-                    Action::Exchange
-                } else if moving {
-                    Action::Rename
-                } else {
-                    Action::Copy
-                },
-            );
+            let action = if crossing {
+                Some(Action::CrossDevice)
+            } else if self.options.exchange {
+                Some(Action::Exchange)
+            } else {
+                moving.then_some(Action::Rename)
+            };
+            // A copy was told of when it began.
+            if let Some(action) = action {
+                let saved = backup.as_deref().map(|path| self.name(path));
+                report(src, &self.name(dst), saved.as_deref(), action);
+            }
             let copied = remove_source
                 || matches!(
                     self.options.operation,
@@ -1101,6 +1104,14 @@ impl Engine {
         Ok(())
     }
 
+    /// Say with -v that a copy begins, which can take long or fail.
+    fn begin(&self, src: &Path, dst: &Path, backup: Option<&Path>) {
+        if let Some(report) = self.options.report.filter(|_| self.stage.is_none()) {
+            let saved = backup.map(|path| self.name(path));
+            report(src, &self.name(dst), saved.as_deref(), Action::Copy);
+        }
+    }
+
     fn leaf(
         &self,
         src: &Path,
@@ -1108,7 +1119,9 @@ impl Engine {
         m: &Metadata,
         existing: Option<&Metadata>,
         first: Option<&Path>,
+        backup: Option<&Path>,
     ) -> io::Result<()> {
+        let begin = || self.begin(src, dst, backup);
         let exists = existing.is_some();
         let operation = self.options.operation;
         let refused = |e| self.cannot_create(src, dst, m, e);
@@ -1126,6 +1139,7 @@ impl Engine {
                     self.unlink(dst)?
                 }
             }
+            begin();
             return if let Some(path) = first {
                 self.link(path, dst)
             } else if operation == Operation::SymbolicLink {
@@ -1152,6 +1166,7 @@ impl Engine {
             if exists && self.options.remove_destination {
                 self.clear(dst)?
             }
+            begin();
             if !exists || self.options.remove_destination {
                 let (to, made) = self.new_file(src, dst, m).map_err(refused)?;
                 return self.finish(src, &to, m, made);
@@ -1181,6 +1196,7 @@ impl Engine {
             if exists {
                 self.clear(dst)?
             }
+            begin();
             return self.link(path, dst).map_err(|e| {
                 let (to, from) = (self.shown(dst), self.shown(path));
                 failed(e, || format!("cannot create hard link {to} to {from}"))
@@ -1191,12 +1207,14 @@ impl Engine {
             if exists {
                 self.clear(dst)?
             }
+            begin();
             self.at(dst).symlink(link.as_os_str()).map_err(refused)?;
             (Target::link(self.at(dst), dst), None)
         } else if self.options.recursive && !self.options.copy_contents && !m.is_file() {
             if exists {
                 self.clear(dst)?;
             }
+            begin();
             let (permissions, made) = self.new_mode(src, dst, m);
             let kind = m.mode() & bu_sys::S_IFMT;
             let node = self.at(dst).make_node(kind | permissions, m.rdev());
@@ -1211,6 +1229,10 @@ impl Engine {
             if !m.is_file() && !stream(m) {
                 return Err(io::ErrorKind::Unsupported.into());
             }
+            let replace = exists && replace;
+            if !replace {
+                begin()
+            }
             let mut input = open(src)?;
             // Where links are not followed, one can still have come in between.
             if m.is_file() && self.options.follow == Follow::Physical {
@@ -1221,8 +1243,9 @@ impl Engine {
                     return Err(said(io::ErrorKind::Other, text));
                 }
             }
-            if exists && replace {
-                self.clear(dst)?
+            if replace {
+                self.clear(dst)?;
+                begin()
             }
             let create = || self.new_file(src, dst, m).map_err(refused);
             let transfer = |input: &mut File, output: &File, holes| {
