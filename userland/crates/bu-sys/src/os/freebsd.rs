@@ -86,19 +86,23 @@ pub(crate) struct StatFs {
 pub(crate) type Mode = u16;
 pub(crate) type Device = u64;
 
-// makedev(3), device_numbers and high_device_numbers against stat(1).
-// %Hr and %Lr widen signed int results. Bits 32..40 are unused.
+// makedev(3), device_numbers and high_device_numbers against its macros.
+// They return signed ints. Bits 32..40 hold bits 8..16 of the minor number.
 pub mod device {
     pub const MAX_MAJOR: u64 = 0xffff_ffff;
-    pub const MAX_MINOR: u64 = 0xffff00ff;
+    pub const MAX_MINOR: u64 = 0xffff_ffff;
+    const LOW_MINOR: u64 = 0xffff_00ff;
     pub fn major(dev: u64) -> u64 {
         (((dev >> 8) & 0xff) | ((dev >> 32) & 0xffff_ff00)) as i32 as u64
     }
     pub fn minor(dev: u64) -> u64 {
-        (dev & MAX_MINOR) as i32 as u64
+        ((dev & LOW_MINOR) | ((dev >> 24) & 0xff00)) as i32 as u64
     }
     pub fn encode(major: u64, minor: u64) -> u64 {
-        ((major & 0xff) << 8) | ((major & 0xffff_ff00) << 32) | (minor & MAX_MINOR)
+        ((major & 0xff) << 8)
+            | ((major & 0xffff_ff00) << 32)
+            | (minor & LOW_MINOR)
+            | ((minor & 0xff00) << 24)
     }
 }
 
@@ -113,6 +117,10 @@ table! {
     "open(2)" => shell_opens {
         O_TRUNC: u32 = 0x400;
         O_APPEND: u32 = 8;
+    }
+    "lseek(2)" => data_and_holes {
+        SEEK_DATA: i32 = 3;
+        SEEK_HOLE: i32 = 4;
     }
     "stat(2)" => archive_output { S_IFSOCK: u32 = 0o140000; }
     "signal(3)" => archive_signals {

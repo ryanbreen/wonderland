@@ -121,7 +121,7 @@ With `-e`, the status of the program, or 128 and the number of the signal that e
 
 ## Where it works
 
-A report that the system has no counters for is an error. On macOS and FreeBSD those are `-d`, `-s`, `-w`, `-R`, and `-T` CHILD. There the time that a task waited for a processor, and the processor that it ran on, are a `-` in the report of `-u`.
+A report that the system has no counters for is an error. On macOS and FreeBSD those are `-d`, `-s`, `-w`, and `-T` CHILD, and on macOS `-R` too. FreeBSD tells the policy of a process, and not that of the kernel, process 0, or of one thread, which have a `-` there. On both systems, the time that a task waited for a processor, and the processor that it ran on, are a `-` in the report of `-u`.
 
 ## Related
 

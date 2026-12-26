@@ -1,1 +1,2 @@
 device	macos-unsupported	host lacks the facility
+device	freebsd-unsupported	host lacks the facility

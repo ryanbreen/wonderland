@@ -272,7 +272,13 @@ impl Shell {
                     Some(pipe) => {
                         let mut end = OpenOptions::new();
                         let end = end.read(!read).write(read).open(pipe.path());
-                        end.map_or_else(|_| std::process::exit(1), OwnedFd::from)
+                        match end {
+                            Ok(end) => end.into(),
+                            // The command ended first, and the name with it. These commands
+                            // run all the same, with nobody at the other end.
+                            Err(error) if error.kind() == io::ErrorKind::NotFound => other,
+                            Err(_) => std::process::exit(1),
+                        }
                     }
                     None => other,
                 };

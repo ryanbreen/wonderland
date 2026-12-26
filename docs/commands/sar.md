@@ -192,7 +192,7 @@ A report that a system has no counters for is an error that names the report. If
 
 On macOS there are `-u`, `-r`, `-S`, `-q`, and `-F`. macOS does not count buffers, committed, dirty, slab, stack, and page table memory, tasks in the queue's list, or tasks that are blocked.
 
-FreeBSD also has `-B`, `-b`, `-d`, `-W`, `-w`, and the sum of `-I`. It does not count merged requests, and of `-B` it has only what was read and written.
+FreeBSD also has `-B`, `-b`, `-d`, `-W`, `-w`, the sum of `-I`, and DEV and EDEV of `-n`. Of an interface it does not count compressed packets, lost carriers, or the errors of frames and queues, nor does it tell how much of its speed is used. It does not count merged requests, and of `-B` it has only what was read and written.
 
 Breenix has the reports of Linux but `-v`, `-y`, the pressure reports of `-q`, the sensors, batteries, and USB devices of `-m`, and NFS, NFSD, SOCK, SOCK6, FC, SOFT, and those of IPv6 of `-n`.
 

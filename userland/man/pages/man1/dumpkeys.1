@@ -1,36 +1,161 @@
 .TH DUMPKEYS 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-dumpkeys \- inspect the text console keyboard map
+dumpkeys \- write the keyboard map of the text console
 .SH SYNOPSIS
-.B dumpkeys [\-C DEVICE] [\-ilnf] [\-k | \-t | \-d]
+.B dumpkeys
+.RB [ \-1fnv ]
+.RB [ \-S
+.IR N ]
+.RB [ \-c
+.IR NAME ]
+.RB [ \-k | \-t | \-d ]
+.RB [ \-C
+.IR DEVICE ]
+.br
+.B dumpkeys
+.RB { \-i | \-l }
+.RB [ \-C
+.IR DEVICE ]
 .SH DESCRIPTION
-Write the current key assignments to standard output. A key can
-have different meanings with Shift, Control or other modifiers held.
-.TP
-.B \-l
-List the symbols and actions available for writing a map.
-.TP
-.B \-i
-Summarize the keyboard tables.
-.TP
-.B \-n
-Show numeric action codes. Breenix assigns these numbers locally.
-Use the symbolic names when sharing a map.
-.TP
+Write what each key of the text console does, the function key strings, and the
+compose table, in the form of keymaps(5), which loadkeys(1) reads. A key without
+an action has no line, except with
+.BR \-f ,
+and neither has an empty string, so loading the text leaves what such a key does
+by then. To go back to exactly these tables, use
 .B \-f
-Expand the table to include the modifier combinations.
+here and
+.B "loadkeys \-c \-s"
+there. The characters are the ones of the mode that the keyboard is in, UTF-8
+or 8-bit; see kbd_mode(1). A desktop has a keyboard layout of its own, which is
+not in here.
+.SH OPTIONS
 .TP
-.B \-k
-Write only the key assignments.
+.BR \-1 ", " \-\-separate\-lines
+Write one line for each key in each map.
 .TP
-.B \-t
-Write only the function strings.
+.BR \-c ", " \-\-charset= \fINAME\fR
+Name the characters from 128 to 255 by this 8-bit character set, such as
+iso-8859-15 or koi8-r, and start with a
+.B charset
+line. The default is iso-8859-1.
 .TP
-.B \-d
-Write only the compose entries.
+.BR \-C ", " \-\-console= \fIDEVICE\fR
+Read this console.
+.TP
+.BR \-d ", " \-\-compose\-only
+Write only the compose table.
+.TP
+.BR \-f ", " \-\-full\-table
+Write one line for each key, with a column for each map.
+.TP
+.BR \-i ", " \-\-short\-info
+Write what the keyboard driver holds: how many maps, strings, and compose
+lines, and which numbers of actions it takes. Linux answers the last of these
+only for root, so another user gets no numbers there.
+.TP
+.BR \-k ", " \-\-keys\-only
+Write only the keys.
+.TP
+.BR \-l ", " \-s ", " \-\-long\-info
+Write the same, and the name and number of each action, the other names that
+loadkeys reads, and the weights of the modifiers.
+.TP
+.BR \-n ", " \-\-numeric
+Write the actions of the keys as numbers.
+.TP
+.BR \-S ", " \-\-shape= \fIN\fR
+Write the lines in this form: 2 for the default, 4 for the one of
+.BR \-f ,
+or 8 for the one of
+.BR \-1 .
+Any other number is the default.
+.TP
+.BR \-t ", " \-\-funcs\-only
+Write only the function key strings.
+.TP
+.BR \-v ", " \-\-verbose
+Accepted, and changes nothing.
+.TP
+.BR \-h ", " \-\-help
+Show the options.
+.TP
+.BR \-V ", " \-\-version
+Show the version.
+.PP
+The last one of
+.BR \-1 ,
+.BR \-f ,
+and
+.B \-S
+wins.
+.SH LIMITS
+.IP \(bu 2
+dumpkeys does not work on macOS and FreeBSD.
+.IP \(bu 2
+In UTF-8 mode, an 8-bit action from 0x80 to 0xff, as
+.B "loadkeys \-a"
+loads it, comes back as the Unicode action of the same character.
+.IP \(bu 2
+Breenix's consoles have actions with numbers of their own. Use the names when
+you share a map. There dumpkeys has
+.BR \-C ,
+.BR \-i ,
+.BR \-l ,
+.BR \-n ,
+.BR \-f ,
+.BR \-k ,
+.BR \-t ,
+and
+.BR \-d ,
+and refuses the others.
 .SH NOTES
-The keymap tables hold Breenix's own action codes, so dumpkeys reads and writes them on Breenix only; on Linux it reports the request as unsupported, and macOS has no console. When no console can be found it prints "Couldn't get a file descriptor referring to the console." and exits 1; a \-C device that is not a console is named instead, as "Couldn't open" followed by the device.
+Some things differ from kbd's dumpkeys on purpose:
+.IP \(bu 2
+Where its short lines would read back to another table, as with a key that does
+something different under Alt than its Meta form, this one writes more lines.
+.IP \(bu 2
+With
+.BR \-1 ,
+it lists the maps that a console does not have as VoidSymbol, and its own
+loadkeys refuses them. This one leaves them out.
+.IP \(bu 2
+Its
+.B \-t
+writes nothing, and its
+.B \-k
+writes the strings too. This one does what each option says.
+.IP \(bu 2
+Where a character's name would read back as another one, this one writes its
+number. Without
+.BR \-c ,
+that is the Greek letter mu, U+03bc, since mu is the micro sign.
+.IP \(bu 2
+In UTF-8 mode, an accent over 127 in a compose line is written as U+00b0, not
+as one byte.
+.PP
+When no console can be found, dumpkeys prints "Couldn't get a file descriptor
+referring to the console." and exits 1. A
+.B \-C
+device that is not a console is named, as "Couldn't open" and the device.
+.SH EXAMPLE
+Keep the keymap in a file, try another, and go back.
+.PP
+.EX
+dumpkeys -f > before.map
+loadkeys de
+loadkeys -c -s before.map
+.EE
+.PP
+See what the A key does in each map.
+.PP
+.EX
+dumpkeys -f | grep 'keycode  30 ='
+.EE
 .SH EXIT STATUS
-0 on success, 1 when a request failed, and 64 when an option or an argument is wrong.
+0 on success, 1 when a request failed, and 64 when an option or an argument is
+wrong.
 .SH SEE ALSO
-.BR loadkeys (1), " " kbd_mode (1)
+.BR kbd_mode (1),
+.BR loadkeys (1),
+.BR showkey (1)

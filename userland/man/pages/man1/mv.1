@@ -47,6 +47,10 @@ Report each operation as -v does, and add how the contents were copied. A
 move across filesystems copies with plain reads and writes, so that line always says no.
 A directory that moves is one operation, without that line.
 .SH LIMITS
+UFS, the usual file system of FreeBSD, cannot give two files each other's names in one step. There
+.B \-\-exchange
+fails, says that the operation is not supported, and changes nothing.
+.PP
 A move to another file system copies extended attributes and access control lists. On
 FreeBSD it does not copy the lists, and only the extended attributes of the user
 namespace go along. File flags, chflags(1), are not copied on any system.

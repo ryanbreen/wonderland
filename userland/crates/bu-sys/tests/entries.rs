@@ -370,8 +370,8 @@ fn node_mode() -> io::Result<()> {
     Ok(())
 }
 
-// stat(1) %Hr and %Lr with synthetic stat(2) records. Real devfs nodes
-// on the release VM exercise only the low byte. See freebsd-vm.md.
+// makedev(3), and stat(1) %Hr with synthetic stat(2) records. Real devfs
+// nodes on the release VM exercise only the low byte. See freebsd-vm.md.
 #[cfg(target_os = "freebsd")]
 #[test]
 fn high_device_numbers() {
@@ -379,12 +379,14 @@ fn high_device_numbers() {
     for (raw, hi, lo) in [
         (256, 1, 0),
         (65536, 0, 65536),
+        (4294967296, 0, 256),
+        (4294969132, 7, 300),
         (1099511627776, 256, 0),
         (281474976710656, 65536, 0),
         (72057594037927936, 16777216, 0),
-        (u64::MAX, u64::MAX, 18446744073709486335),
+        (u64::MAX, u64::MAX, u64::MAX),
     ] {
         assert_eq!((major(raw), minor(raw)), (hi, lo));
-        assert_eq!(encode(hi, lo), raw & 0xffff_ff00_ffff_ffff);
+        assert_eq!(encode(hi, lo), raw);
     }
 }

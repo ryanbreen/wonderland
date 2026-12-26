@@ -246,9 +246,6 @@ pub fn command(
             }
             let short;
             let flags = if let Some(long) = bytes.strip_prefix(b"--") {
-                if name == "loadkeys" && long.starts_with(b"xkb-") {
-                    return Err(error("XKB conversion requires libxkbcommon"));
-                }
                 let (opt, attached) = long
                     .iter()
                     .position(|b| *b == b'=')
@@ -314,9 +311,6 @@ pub fn command(
                         args.timeout = Some(seconds(value.as_bytes())?);
                         break;
                     }
-                    b'b' if name == "loadkeys" => {
-                        return Err(error("BusyBox binary keymaps are unsupported"))
-                    }
                     _ if options.iter().any(|(_, b)| *b == flag) => args.flags.push(flag),
                     _ => {
                         let option = flag.escape_ascii();
@@ -325,7 +319,7 @@ pub fn command(
                 }
             }
         }
-        if !matches!(name, "loadkeys" | "setkeycodes") && !args.operands.is_empty() {
+        if name != "setkeycodes" && !args.operands.is_empty() {
             return Err(usage("unexpected argument"));
         }
         run(args)

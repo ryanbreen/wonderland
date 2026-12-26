@@ -754,7 +754,10 @@ impl Interval<'_> {
             // An interface that went and came back counts from zero.
             let old = old.filter(|(_, old)| !restarted(now, old, &NET_PAIRS));
             let before = |n: usize| old.and_then(|(_, old)| old.get(n)).copied().unwrap_or(0);
-            let rate = |n: usize| now[n].saturating_sub(before(n)) as f64 / self.dt;
+            let rate = |n: usize| match now[n] {
+                UNCOUNTED => f64::NAN,
+                now => now.saturating_sub(before(n)) as f64 / self.dt,
+            };
             let row = Row::new(name, values(&rate));
             if !self.choice.busy || row.values.iter().any(|&n| n > 0.) {
                 rows.push(row);
@@ -892,11 +895,16 @@ fn whole_counters(record: &Record, source: &'static str) -> Vec<(Vec<u8>, Vec<u6
     }
     table
 }
+/// A counter that the system does not have, which is a - in its table.
+const UNCOUNTED: u64 = u64::MAX;
 /// A line of an interface with its counters, a name being all before the last colon.
 fn interface(line: &[u8]) -> Option<(Vec<u8>, Vec<u64>)> {
     let end = line.iter().rposition(|&b| b == b':')?;
     let values: Vec<_> = words(&line[end + 1..])
-        .map_while(|n| parse(n).ok())
+        .map_while(|n| match n {
+            b"-" => Some(UNCOUNTED),
+            n => parse(n).ok(),
+        })
         .collect();
     (values.len() >= 16).then(|| (line[..end].trim_ascii().to_vec(), values))
 }
@@ -935,6 +943,8 @@ fn interfaces(i: &Interval) -> Vec<Row> {
                 };
                 bytes * 8. / (speed * 1e6) * 100.
             }
+            // A system that does not count all of these does not tell the speeds either.
+            _ if row.values[4].is_nan() => f64::NAN,
             _ => 0.,
         };
         (row.values[2], row.values[3]) = (received / 1024., sent / 1024.);

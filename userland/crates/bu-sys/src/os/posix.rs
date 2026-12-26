@@ -24,6 +24,8 @@ pub(crate) mod usage;
 #[cfg(not(target_os = "linux"))]
 pub use abi::device;
 pub use directory::{directory_names, visit_directory, Directory, Entry};
+#[cfg(target_os = "freebsd")]
+pub(crate) use directory::{mode_held, own_held};
 pub use filesystem::{fstatfs, statfs};
 #[cfg(not(target_os = "linux"))]
 pub use filesystem::{mount_target, mounts};
@@ -76,6 +78,8 @@ use crate::configuration;
 pub mod identity;
 pub use identity::{find_group, find_owner, group_name, owner_name};
 mod names;
+#[cfg(target_os = "freebsd")]
+pub use names::interface_traffic;
 pub use names::{
     interface_addresses, network_interfaces, networks, resolve_family, resolve_host, set_hostname,
     system_fields,
@@ -390,6 +394,30 @@ pub fn wait_interval(ns: u64) -> io::Result<()> {
 }
 pub fn process_gone(pid: i32) -> bool {
     kill(pid, 0).is_err_and(|e| e.raw_os_error() == Some(abi::ESRCH))
+}
+
+/// Where the next data or the next hole begins. lseek(2) reports ENXIO when no more data
+/// follows the requested offset.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub fn seek_extent(file: &std::fs::File, start: u64, hole: bool) -> io::Result<Option<u64>> {
+    use std::os::fd::AsRawFd;
+    extern "C" {
+        fn lseek(fd: i32, offset: i64, whence: i32) -> i64;
+    }
+    let offset = i64::try_from(start).map_err(|_| io::ErrorKind::InvalidInput)?;
+    let whence = if hole { abi::SEEK_HOLE } else { abi::SEEK_DATA };
+    // SAFETY: lseek(2) takes the number of a live descriptor and two
+    // integers. Std cannot seek to data or a hole.
+    let position = unsafe { lseek(file.as_raw_fd(), offset, whence) };
+    if position >= 0 {
+        return Ok(Some(position as u64));
+    }
+    let error = io::Error::last_os_error();
+    if !hole && error.raw_os_error() == Some(abi::ENXIO) {
+        Ok(None)
+    } else {
+        Err(error)
+    }
 }
 
 pub fn change_directory(dir: BorrowedFd<'_>) -> io::Result<()> {

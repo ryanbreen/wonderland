@@ -10,11 +10,13 @@
 //! Breenix and Linux take the same numbers for the console switching and
 //! routing requests, the keyboard mode, and the screen query, and for the
 //! lights, repeat, colour map, screen map, resize, and blanking requests, and
-//! for reading the scancode table and reading and loading the Unicode map. The
-//! keymap, function string, compose, and font tables, and the keycodes
-//! setkeycodes assigns, hold Breenix's own encodings, so other hosts refuse
-//! those as unsupported. macOS has no virtual consoles and no frame buffer
-//! device, so no descriptor there takes any of these requests.
+//! for the keymap, the function strings, and the 8-bit compose table, for
+//! reading the scancode table, and for reading and loading the Unicode map,
+//! though an action's number means another thing on each. The font tables of
+//! GIO_FONTX and PIO_FONTX and the keycodes setkeycodes assigns hold Breenix's
+//! own encodings, so other hosts refuse those as unsupported. macOS has no
+//! virtual consoles and no frame buffer device, so no descriptor there takes
+//! any of these requests.
 
 #[cfg(target_os = "breenix")]
 mod breenix;
@@ -66,6 +68,11 @@ const KDGKBSENT: u64 = 0x4b48;
 const KDSKBSENT: u64 = 0x4b49;
 const KDGKBDIACR: u64 = 0x4b4a;
 const KDSKBDIACR: u64 = 0x4b4b;
+/// The compose table with characters over 0xff. ioctl_console(2) leaves these
+/// two requests out. Their numbers and record come from tracing the system
+/// calls of kbd's dumpkeys and loadkeys.
+const KDGKBDIACRUC: u64 = 0x4bfa;
+const KDSKBDIACRUC: u64 = 0x4bfb;
 const KDGETKEYCODE: u64 = 0x4b4c;
 const KDSETKEYCODE: u64 = 0x4b4d;
 const GIO_UNIMAP: u64 = 0x4b66;
@@ -109,18 +116,7 @@ const FBIOGET_VSCREENINFO: u64 = 0x4600;
 const SCREENINFO: usize = 160;
 
 /// Requests whose records hold Breenix's own encodings.
-const BREENIX_TABLES: [u64; 10] = [
-    KDGKBENT,
-    KDSKBENT,
-    KDGKBSENT,
-    KDSKBSENT,
-    KDGKBDIACR,
-    KDSKBDIACR,
-    KDSETKEYCODE,
-    GIO_FONTX,
-    PIO_FONTX,
-    VT_FONTRESET,
-];
+const BREENIX_TABLES: [u64; 4] = [KDSETKEYCODE, GIO_FONTX, PIO_FONTX, VT_FONTRESET];
 
 /// Requests Breenix's kernel does not serve yet. A VT refuses a request it
 /// does not know with ENOTTY, as any other descriptor does, so a refusal on
@@ -347,6 +343,34 @@ pub fn set_accents(fd: &File, items: &[[u8; 3]]) -> Result<()> {
         slot.copy_from_slice(item);
     }
     request(fd, KDSKBDIACR, Arg::Record(&mut record)).map(drop)
+}
+
+/// KDGKBDIACRUC: the compose table, as (accent, base, result) characters.
+pub fn unicode_accents(fd: &File) -> Result<Vec<[u32; 3]>> {
+    let mut record = vec![0u8; 4 + 12 * ACCENTS_MAX];
+    request(fd, KDGKBDIACRUC, Arg::Record(&mut record))?;
+    let field = |bytes: &[u8]| u32::from_ne_bytes(bytes.try_into().unwrap());
+    Ok(record[4..]
+        .chunks_exact(12)
+        .take((field(&record[..4]) as usize).min(ACCENTS_MAX))
+        .map(|t| [field(&t[..4]), field(&t[4..8]), field(&t[8..])])
+        .collect())
+}
+
+/// KDSKBDIACRUC: replace the compose table.
+pub fn set_unicode_accents(fd: &File, items: &[[u32; 3]]) -> Result<()> {
+    if items.len() > ACCENTS_MAX {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let mut record = vec![0u8; 4 + 12 * ACCENTS_MAX];
+    record[..4].copy_from_slice(&(items.len() as u32).to_ne_bytes());
+    for (slot, character) in record[4..]
+        .chunks_exact_mut(4)
+        .zip(items.iter().flatten())
+    {
+        slot.copy_from_slice(&character.to_ne_bytes());
+    }
+    request(fd, KDSKBDIACRUC, Arg::Record(&mut record)).map(drop)
 }
 
 fn keycode_record(scan: u32, code: u32) -> [u8; 8] {
@@ -729,6 +753,8 @@ mod tests {
         assert_eq!(unicode_map(&null).unwrap_err().raw_os_error(), enotty);
         let e = set_unicode_map(&null, &[[0x41, 1]]).unwrap_err();
         assert_eq!(e.raw_os_error(), enotty);
+        assert_eq!(key(&null, 0, 30).unwrap_err().raw_os_error(), enotty);
+        assert_eq!(unicode_accents(&null).unwrap_err().raw_os_error(), enotty);
         let e = blank(&null, Blank::Query).unwrap_err();
         assert_eq!(e.raw_os_error(), enotty);
     }
@@ -747,7 +773,7 @@ mod tests {
     fn breenix_tables_stay_on_breenix() {
         let null = open(Path::new("/dev/null"), Access::ReadWrite, false).unwrap();
         assert_eq!(
-            key(&null, 0, 30).unwrap_err().kind(),
+            set_keycode(&null, 1, 2).unwrap_err().kind(),
             ErrorKind::Unsupported
         );
         assert_eq!(font(&null).unwrap_err().kind(), ErrorKind::Unsupported);
