@@ -293,7 +293,7 @@ Those of [psh(1)](psh.md), and `bind`, `builtin`, `caller`, `compgen`, `complete
 A script for an older version of bash can ask for what that version did. The variable `BASH_COMPAT` has the level, as 42 or 4.2, from 31 to 52, which is the level without it. The options `compat31`, `compat32`, `compat40`, `compat41`, `compat42`, `compat43`, and `compat44` of `shopt` set it too, and one of them at most is on. The lines that come after the change follow it. At each level the points of the higher ones hold as well.
 
 - **`51`**\
-  `unset 'NAME[@]'` removes the whole variable, `[[ -v NAME[@] ]]` looks for the subscript @ of an associative array, and `${NAME:=WORD}` gives WORD as it was before the attributes of the variable changed it.
+  `unset 'NAME[@]'` removes the whole variable, `[[ -v NAME[@] ]]` is true for an associative array that has any element, and not only for one with the subscript @, and `${NAME:=WORD}` gives WORD as it was before the attributes of the variable changed it.
 
 - **`50`**\
   `hash -l` says that the table is empty.
@@ -551,7 +551,7 @@ Different from bash:
 - At level 51 and below, the original expands a subscript in an arithmetic expression twice, so that a command in the text of a variable runs. Here it does not.
 - An associative array lists its subscripts in the order in which they came.
 - In the expression after =\~, an equivalence class such as \[\[=a=]] has its one character alone. After an empty last round of a repeated group, `BASH_REMATCH` has the text of the round before: \[\[ one,two,two =\~ ((\[^,]\*)\*,){2} ]] gives two for the second group, and the original gives an empty text.
-- `declare -f` and `--pretty-print` show a command substitution as it was written.
+- `declare -f` and `--pretty-print` show a command substitution as it was written. What they write does the same as the commands when it runs. The original writes 1\<>FILE as \<>FILE, and text that is not valid after the here-document of a command with &.
 - `set +B` counts from the next line.
 - Function calls that nest too deeply end with a message, after about 16,000 levels on Linux. The original has no limit of its own, and crashes when its stack is full.
 - A trap for CHLD does not run for the children of its own action. A child of the shell that ends while the action runs has its turn after it.

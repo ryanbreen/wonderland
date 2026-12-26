@@ -21,3 +21,29 @@ bash --pretty-print script; echo $?
 [[ $(bash --pretty-print < script) == "$(bash --pretty-print script)" ]]; echo $?
 printf 'echo a\n\n\nfi\necho b\n' > wrong; bash --pretty-print wrong; echo $?
 printf 'echo a' | bash --pretty-print -s arg; bash --pretty-print -c 'echo b;echo c'; bash --pretty-print nosuch; echo $?
+cat > script <<'END'
+exec {fd}<>file {a}>x
+cat <<A & cat <<B
+a
+A
+b
+B
+( cat <<A & )
+a
+A
+f() { cat <<A & }
+a
+A
+case x in x) cat <<A & ;; esac
+a
+A
+if a & then b; fi
+cat <<A &
+a
+A
+END
+bash --pretty-print script; echo $?
+bash --pretty-print < .; echo $?
+echo 'echo a' > script; echo 'trap "echo trap \$?" EXIT' > env
+BASH_ENV=./env bash --pretty-print script; echo $?; BASH_ENV=./env bash --pretty-print wrong 2>&1; echo $?
+echo '(exit 5)' > env; BASH_ENV=./env bash --pretty-print script; echo $?

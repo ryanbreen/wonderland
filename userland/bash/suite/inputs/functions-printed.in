@@ -6,3 +6,5 @@ F
 declare -f f
 type f
 p() { printf '%s\n' $'a\tit\'s' $"b" "$'c' ${x:-$'d'} $(echo $'e' "$'f'")" ${x#$'g'} a$$'h'; x=$'i' y=([$'j']=$'k'); for ((i = 0;;)); do [[ $'l' == *$'m' ]]; done; }; declare -f p
+f() { exec {v}<>/dev/null {w}>&2; echo $((v > 9)); a <>b 0<>c 3<>d; }; declare -f f; eval "$(declare -f f)"; f 2>/dev/null
+f() { if a & then b & fi; while a & do b; done; until a; do b & done; }; declare -f f

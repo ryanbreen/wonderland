@@ -34,6 +34,11 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   reference the order has no meaning.
 - `declare -f` and `--pretty-print` show a command substitution as it was written. The
   reference writes it again in its own layout.
+- What they write means the same as the original commands. The reference writes `1<> file` as
+  `<> file`, which opens it as the standard input. After the here-document of a command
+  with `&` it puts a semicolon or the `&` on a line of its own, which is an error when
+  the text is read again.
+- `--pretty-print` that cannot write its output says so and gives 1. The reference gives 0.
 - `set +B` counts from the next line, since a line is read before it runs.
 - Several coprocesses can run at once without a warning. The variables and the unread
   output of one stay until `wait` or the next coprocess.
@@ -117,8 +122,9 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   need `extglob` at every level.
 - At 44 and below, a subshell that `break` ends in a loop runs its action for EXIT. The
   reference skips it.
-- When a line has two words such as `"${u:-it's}"`, the quotes of the two do not pair up with
-  each other, and the message can come when the line is read.
+- The message for `"${a[x}"` shows the text up to the brace, and the one for a `$(` that starts
+  between two single quotes in `"${u:-word}"` and has no end there has another line number. A
+  `$"text"` between two such quotes is the text, which the reference drops.
 - `umask` accepts `u=g` and `u+s`, and `kill -SIGTERM` works with `--posix`.
 - In `{a..C}`, the backslash between the letters of the two cases stands for itself, and in
   `{$,x}i` the `$` does. The reference drops the one, and expands `$i` for the other.

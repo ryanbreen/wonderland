@@ -762,8 +762,9 @@ At each level the points of the higher ones hold as well.
 .B "unset 'NAME[@]'"
 removes the whole variable,
 .B "[[ \-v NAME[@] ]]"
-looks for the subscript @ of an associative array, and ${NAME:=WORD} gives WORD as it was
-before the attributes of the variable changed it.
+is true for an associative array that has any element, and not only for one with the
+subscript @, and ${NAME:=WORD} gives WORD as it was before the attributes of the variable
+changed it.
 .TP
 .B 50
 .B "hash \-l"
@@ -1262,6 +1263,8 @@ group, and the original gives an empty text.
 and
 .B \-\-pretty\-print
 show a command substitution as it was written.
+What they write does the same as the commands when it runs. The original writes 1<>FILE as
+<>FILE, and text that is not valid after the here-document of a command with &.
 .IP \(bu 2
 .B "set +B"
 counts from the next line.

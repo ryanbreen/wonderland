@@ -98,3 +98,18 @@ declare -a a=()
 ab AB
 52:
 AB AB
+ahic aac a}c aqc a$(echo x)c
+a'hi'c a"g"c a\}c a'q'c a'x'c
+ahic aac a}c aqc a$(echo x)c
+a'hi'c a"b"c a\}c a'q'c a'x'c
+ahic acc a}c aqc a$(echo x)c
+'a}b'
+'a}b' ahc
+'ab'}
+'ab'} ahc
+'a}b'
+'a}b' a'h'c
+'ab'} it's
+'a}b'
+'a}b' ahc
+1

@@ -325,8 +325,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         let text = b": warning: pretty-printing mode ignored in interactive shells\n";
         shell.error_text(&[&name[..], text].concat());
     } else if pretty && ready.is_continue() {
-        shell.print_commands(&mut input);
-        return shell.status;
+        return shell.pretty_print(&mut input);
     }
     if ready.is_continue() {
         read_commands(shell, input, label);

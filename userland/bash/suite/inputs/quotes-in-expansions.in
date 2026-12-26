@@ -12,3 +12,11 @@ echo "${u:-'a}b'}" "${json:-'{}'}" "${u:-'{}'}" "${u:-'"$json"'}" "${u:-'$json'}
 bash -c 'echo "${u:-it'\''s}"; echo after'; echo $?
 bash -c 'a=(1); echo ${a[}; echo next
 echo after'; echo $?
+f() { echo "${1:+--name '$(printf '%s' "$1")'}"; }; f a
+echo "${u:-'$(echo 'x y')'}" "${u:-'${v:-'d'}'}" "${u:-'`echo 'z'`'}" "${u:-'$(echo ')')}'}" "${u:-'$x$'}"
+echo 'do not run $(echo RAN >&2)' "a'}"
+echo "${json/a/'$(echo 'b')'}" "${u:-'q'"${u:-'r'}" $'s}'}"
+cat <<Z
+${u:-'$(echo 'x y')'} ${u:-'$(case x in x) echo "}";; esac)}'}
+Z
+(echo "${u:-'${v:-'}'}'}"; echo not here); echo $?

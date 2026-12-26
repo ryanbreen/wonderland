@@ -115,6 +115,8 @@ pub struct Input {
     /// Whether each `$((` of this command, by its place in the source, starts
     /// an arithmetic expansion.
     pub arithmetic: HashMap<usize, bool>,
+    /// The same for each brace in a subscript that is text of it.
+    pub subscripts: HashMap<usize, bool>,
     /// The strings for `bash -D` that were found, each with its line, and
     /// where the last one ends.
     pub strings: Vec<(usize, Bytes)>,
@@ -147,6 +149,7 @@ impl Input {
             changes: 0,
             taken: 0,
             arithmetic: HashMap::new(),
+            subscripts: HashMap::new(),
             strings: Vec::new(),
             listed: 0,
         }
@@ -197,6 +200,7 @@ impl Input {
         self.next_alias = None;
         self.taken = self.buf.len();
         self.arithmetic.clear();
+        self.subscripts.clear();
         self.listed = 0;
     }
 
@@ -247,6 +251,12 @@ impl Input {
     pub fn place(&self) -> Option<usize> {
         let aliased = self.aliases.iter().any(|alias| alias.end > self.pos);
         (!aliased).then(|| self.taken - (self.buf.len() - self.pos))
+    }
+
+    /// How much text this command has taken from the source, and how much of
+    /// it is still to be read.
+    pub fn rest(&self) -> (usize, usize) {
+        (self.taken, self.buf.len() - self.pos)
     }
 
     /// Whether the text read so far is the last.

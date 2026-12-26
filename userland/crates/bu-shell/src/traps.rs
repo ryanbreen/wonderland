@@ -18,7 +18,7 @@ use bu_sys::{
 use std::{borrow::Cow, collections::BTreeMap, ops::RangeInclusive};
 
 /// The condition `EXIT` in the place of a signal number.
-const EXIT: i32 = 0;
+pub const EXIT: i32 = 0;
 const SIGNALS: RangeInclusive<i32> = 1..=64;
 /// The conditions that only bash has.
 pub const DEBUG: i32 = 65;

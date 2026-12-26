@@ -5,9 +5,9 @@ use crate::{
     ast::*,
     braces,
     condition::MATCHES,
-    input::Input,
+    input::{Host, Input},
     operations,
-    parser::{is_name, Parser},
+    parser::{is_name, Dialect, Parser},
     pattern::{self, Charset, Paths, Pattern, Ranges, Rules},
     prompt::unprotected,
     quote,
@@ -245,7 +245,7 @@ impl arith::Variables for Shell {
         result.map_err(|_| Vec::new())
     }
     fn deep(&self) -> bool {
-        crate::input::Host::deep(self)
+        Host::deep(self)
     }
 }
 
@@ -500,18 +500,22 @@ impl Shell {
                 }
                 out.text.extend(rest, flags);
             }
-            Part::Double(parts) => {
-                let before = (out.fields.len(), out.text.bytes.len());
-                let mut none = false;
-                for part in parts {
-                    none |= self.part(part, QUOTED, out)? == Produced::NoParameters;
+            Part::Double(parts) => return self.double(parts, out),
+            Part::Varying(text) => {
+                let hiding = self.lenient() || self.acts_as(42);
+                let changes = text.hides && hiding != text.hiding;
+                if changes || text.replaces && self.acts_as(42) {
+                    let dialect = Dialect {
+                        hiding,
+                        kept_quotes: self.acts_as(42),
+                        lists: false,
+                        ..self.dialect()
+                    };
+                    let mut input = Input::fragment(text.source.clone(), text.line);
+                    let parts = Parser::speaking(&mut input, self, dialect).again(text.here);
+                    return self.double(&parts, out);
                 }
-                if before == (out.fields.len(), out.text.bytes.len()) {
-                    if none {
-                        return Ok(Produced::NoParameters);
-                    }
-                    out.text.mark_empty();
-                }
+                return self.double(&text.parts, out);
             }
             Part::Command(list) => {
                 let text = self.substitute(list)?;
@@ -534,6 +538,22 @@ impl Shell {
             }
             // Only a word that makes several has these.
             Part::Brace(_) | Part::Raw(_) => out.text.extend(&written(part), flags),
+        }
+        Ok(Produced::Something)
+    }
+
+    /// Expand text in double quotes.
+    fn double(&mut self, parts: &[Part], out: &mut Output) -> Flow<Produced> {
+        let before = (out.fields.len(), out.text.bytes.len());
+        let mut none = false;
+        for part in parts {
+            none |= self.part(part, QUOTED, out)? == Produced::NoParameters;
+        }
+        if before == (out.fields.len(), out.text.bytes.len()) {
+            if none {
+                return Ok(Produced::NoParameters);
+            }
+            out.text.mark_empty();
         }
         Ok(Produced::Something)
     }
@@ -616,9 +636,8 @@ impl Shell {
                 self.error(&[b"${", &text[..], b": bad substitution"].concat());
                 return Err(self.fail_substitution());
             }
-            Op::Open(text) => {
-                let start = b"bad substitution: no closing `}' in ";
-                self.error(&[start, &text[..]].concat());
+            Op::Failed(message) => {
+                self.error(message);
                 return Err(self.fail_substitution());
             }
             _ if matches!(&param.name, Name::Element(_, parts) if parts.is_empty() && self.bash) => {
@@ -1373,6 +1392,7 @@ fn written(part: &Part) -> Bytes {
         Part::Lit(text) | Part::Quoted(text) | Part::Raw(text) => text.clone(),
         Part::Tilde(user) => [b"~", &user[..]].concat(),
         Part::Double(parts) => [&b"\""[..], &written_all(parts), b"\""].concat(),
+        Part::Varying(text) => [&b"\""[..], &written_all(&text.parts), b"\""].concat(),
         Part::Param(param) if param.bare => [&b"$"[..], &spelled(&param.name)].concat(),
         Part::Param(param) => {
             let length = matches!(param.op, Op::Length);
@@ -1454,7 +1474,7 @@ fn written_operation(op: &Op) -> Bytes {
         }
         Op::Transform(letter) => vec![b'@', *letter],
         Op::Names(every) => vec![*every],
-        Op::Bad(text) | Op::Open(text) => text.clone(),
+        Op::Bad(text) | Op::Failed(text) => text.clone(),
     }
 }
 

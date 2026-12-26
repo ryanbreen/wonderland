@@ -50,6 +50,7 @@ fn names_element(parts: &[Part]) -> bool {
             Part::Lit(text) => text.contains(&b'[').then_some(true),
             Part::Quoted(text) => text.contains(&b'[').then_some(false),
             Part::Double(parts) => bracket(parts),
+            Part::Varying(text) => bracket(&text.parts),
             _ => None,
         })
     }

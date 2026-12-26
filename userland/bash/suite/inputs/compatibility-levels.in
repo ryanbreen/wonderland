@@ -24,3 +24,12 @@ probe 'for i in 1 2; do x=$(break; echo in); echo "$i <$x>"; done'
 probe 'hash -l; hash'
 probe 'a=(1 2 3); unset "a[@]"; declare -p a; declare -A m=([k]=1); [[ -v m[@] ]]; echo $?'
 probe 'declare -u x; echo ${x:=ab} $x'
+v=abc
+f() { echo "${v/b/'hi'}" "${v/b/"$1"}" "${v/b/\}}" "${v/b/$'q'}" "$(echo "${v/b/'$(echo 'x')'}")"; }
+g() { local BASH_COMPAT=42; f g; }; f a; g; f a; (BASH_COMPAT=42; f b; BASH_COMPAT=50; f c)
+h() { echo "${u:-'a}b'}"; cat <<E
+${u:-'a}b'} ${v/b/'h'}
+E
+}; h; set -o posix; h; (BASH_COMPAT=42; h)
+i() { echo "${u:-'a}b'} ${u:-it's}"; }; i; set +o posix; h
+(i; echo not here); echo $?

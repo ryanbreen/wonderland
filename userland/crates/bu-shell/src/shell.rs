@@ -1442,9 +1442,9 @@ impl Host for Shell {
             lists: self.strings.is_some(),
             no_comments: self.bash && self.interactive && !self.option(Opt::Comments),
             time_command: !self.lenient() && !self.acts_as(41),
-            hiding: self.lenient() || self.acts_as(42),
-            pairs: self.lenient() || self.acts_as(41),
-            kept_quotes: self.acts_as(42),
+            // At 42 these two count only when the text is expanded.
+            hiding: self.lenient() || self.acts_as(41),
+            kept_quotes: false,
             charset: self.charset(),
         }
     }

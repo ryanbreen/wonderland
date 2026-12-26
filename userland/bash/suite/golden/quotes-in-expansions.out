@@ -13,3 +13,9 @@ extquote       	off
 2
 after
 0
+--name 'a'
+'x y' ''d'' 'z' ')}' '1$'
+do not run $(echo RAN >&2) a'}
+{"$(echo b)": 1} 'q''r' $'s}'
+'x y' '}}'
+1

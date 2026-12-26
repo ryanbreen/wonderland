@@ -51,3 +51,53 @@ echo a
 b
 c
 127
+exec {fd}<> file {a}> x
+cat <<A &
+a
+A
+  cat <<B
+b
+B
+
+( cat <<A &
+a
+A
+  )
+f () 
+{ 
+    cat <<A &
+a
+A
+ 
+}
+case x in 
+    x)
+        cat <<A &
+a
+A
+ 
+    ;;
+esac
+if a & then
+    b;
+fi
+cat <<A &
+a
+A
+ 
+
+0
+2
+echo a
+
+trap 0
+0
+echo a
+
+wrong: line 4: syntax error near unexpected token `fi'
+wrong: line 4: `fi'
+trap 2
+2
+echo a
+
+0

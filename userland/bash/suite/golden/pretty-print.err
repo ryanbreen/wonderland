@@ -1,3 +1,4 @@
 wrong: line 4: syntax error near unexpected token `fi'
 wrong: line 4: `fi'
 {prog}: nosuch: No such file or directory
+{prog}: error reading input file: Is a directory
