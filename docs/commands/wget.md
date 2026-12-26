@@ -178,7 +178,7 @@ The name of a host can have letters outside ASCII, in UTF-8. It becomes the name
   Send the login with Basic at once. Use it for a server that hides its challenge.
 
 - **`--header=NAME: VALUE`**\
-  Send this field with each HTTP request, in place of an earlier or a usual one of that name. An empty argument forgets the earlier ones. Another server does not get a Host, Authorization, Proxy-Authorization, or Cookie field, but the same host over HTTPS does when a redirect from HTTP leads there.
+  Send this field with each HTTP request, in place of an earlier or a usual one of that name. An empty argument forgets the earlier ones. A Content-Length never replaces the size of a body, where GNU wget would send only as many bytes as it says. Another server does not get a Host, Authorization, Proxy-Authorization, or Cookie field, but the same host over HTTPS does when a redirect from HTTP leads there.
 
 - **`-U`**, **`--user-agent=NAME`**, **`--referer=URL`**\
   Set these fields. An empty NAME sends no User-Agent, and the usual one is Wget with the version of this program. A file that a page links to gets the URL of that page as its Referer in any case.
