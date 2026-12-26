@@ -161,6 +161,11 @@
     {"id": "output-is-input", "argv": ["-f", "UTF-8", "-t", "UTF-16LE", "a", "b", "-o", "b"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "output-is-input", "tree": ["b"]},
     {"id": "output-without-an-input", "argv": ["-f", "UTF-8", "-t", "LATIN1", "a", "missing", "-o", "out"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "output-kept", "tree": ["out"]},
     {"id": "output-is-cut-input", "argv": ["-f", "UTF-8", "-t", "LATIN1", "a", "cut", "-o", "cut"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "output-kept", "tree": ["cut"]},
-    {"id": "output-is-cut-input-dropped", "argv": ["-c", "-f", "UTF-8", "-t", "LATIN1", "a", "cut", "-o", "cut"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "output-kept", "tree": ["cut"]}
+    {"id": "output-is-cut-input-dropped", "argv": ["-c", "-f", "UTF-8", "-t", "LATIN1", "a", "cut", "-o", "cut"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "output-kept", "tree": ["cut"]},
+    {"id": "from-accent-first", "argv": ["-c", "-f", "T.61", "-t", "UTF-8"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "to-accent-first", "argv": ["-c", "-f", "UTF-8", "-t", "ISO_6937-2"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "to-estonian", "argv": ["-f", "UTF-8", "-t", "CP922"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "locale-replaced", "argv": ["-f", "UTF-8", "-t", "//TRANSLIT"], "source": "gnu", "env": {"LC_ALL": "C"}},
+    {"id": "verbose-skip", "argv": ["-c", "--verbose", "-s", "-f", "UTF-8", "-t", "ASCII", "a", "cut"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "output-kept"}
   ]
 }

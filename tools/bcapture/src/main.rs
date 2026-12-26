@@ -82,7 +82,6 @@ fn debian_image(name: &str) -> &'static str {
     match name {
         // The optional column image adds bsdextrautils to bookworm-slim.
         "column" => option_env!("BCAPTURE_COLUMN_IMAGE").unwrap_or(DEBIAN),
-        "cal" => "breenix-p2c-util",
         "patch" => "breenix-w2f-patch",
         "hexdump" | "hd" | "xxd" | "dos2unix" | "unix2dos" | "strings" | "getopt" => {
             "breenix-p2c-oracle"
