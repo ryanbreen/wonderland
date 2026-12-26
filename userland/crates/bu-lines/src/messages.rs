@@ -58,6 +58,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     (ADDRESS, "E16: Invalid range", true),
+    (
+        super::RESTRICTED,
+        "E145: Shell commands and some functionality not allowed in rvim",
+        false,
+    ),
     ("Backwards range given", "E493: Backwards range given", true),
     (
         "Another window has this text",
@@ -436,6 +441,7 @@ impl Editor {
             "Cannot open for writing" => {
                 [b"E190: Cannot open \"", detail, b"\" for writing"].concat()
             }
+            super::NO_COPY => [b"E305: No swap file found for ", detail].concat(),
             "No such argument" => [b"E480: No match: ", detail].concat(),
             "More files" => [b"E173: ", detail].concat(),
             "No such mark" => [b"E283: No marks matching \"", detail, b"\""].concat(),

@@ -1563,6 +1563,7 @@ impl Editor {
                 writeln!(out, "Wonderland ex {}", self.options.version).map_err(|_| WRITE)?
             }
             b'H' if ex => {
+                self.unrestricted()?;
                 self.expect_changes();
                 out.flush().map_err(|_| WRITE)?;
                 std::process::Command::new(OsStr::from_bytes(self.value("shell")))
@@ -1570,6 +1571,7 @@ impl Editor {
                     .map_err(|_| "Cannot execute shell")?;
             }
             b'K' if ex => {
+                self.unrestricted()?;
                 if self.flag("autowrite") && self.buffer.modified() && !force {
                     self.file_command(b'w', None, b"", false, out)?;
                 }

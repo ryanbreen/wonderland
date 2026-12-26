@@ -3,7 +3,7 @@
 ex \- edit text with line commands
 .SH SYNOPSIS
 .B ex
-[\-nNR] [\-s | \- | \-v] [\-u VIMRC] [\-c COMMAND | +COMMAND] [\-t TAG] [\-w ROWS] [\-w FILE | \-W FILE] [FILE ...]
+[\-nNRZ] [\-s | \- | \-v] [\-\-clean | \-u VIMRC] [\-\-cmd COMMAND] [\-c COMMAND | +COMMAND] [\-t TAG] [\-w ROWS] [\-w FILE | \-W FILE] [FILE ...]
 .br
 .B ex \-r
 [FILE]
@@ -23,14 +23,17 @@ Run COMMAND once the first file is open. +LINE goes to that line, and + alone to
 Several of them run in the order in which they are given. One can have several lines, and the text for append comes from
 those, never from the input.
 .TP
+.BI \-\-cmd " COMMAND"
+Run COMMAND before the startup files are read, also with \-s.
+.TP
 .B \-b, \-m, \-M
 Read and write files as they are, write no file, or neither write a file nor change text. The options binary, write, and
 modifiable do so too.
 .TP
-.B \-r
+.B \-r, \-L
 Recover the edits of FILE that were not saved when the editor or the system stopped, from the copy that
 .BR vi (1)
-describes under FILES. Without FILE, list the edits that can be recovered. On a terminal, ex adds each line that you type
+describes under FILES. Without FILE, list the edits that can be recovered. A FILE without a copy gives status 2. On a terminal, ex adds each line that you type
 to the copy, also one for append before its end. The line goes to the disk at once if the last one did so more than a
 second before, or updatecount characters were typed since. With \-s, ex keeps no copy.
 .TP
@@ -42,7 +45,7 @@ Leave out prompts and notices, for a script. A lone \- does so too. Input that i
 p, l, #, nu, z, set, and !COMMAND write something. What =, args, ls, reg, marks, f, messages, pwd, map, ver, and
 w !COMMAND would show is left out.
 .TP
-.B \-n, \-N, \-e, \-X, \-i NONE
+.B \-n, \-N, \-e, \-E, \-f, \-h, \-U, \-X, \-Z, \-i NONE, \-\-clean, \-\-literal, \-\-nofork, \-\-noplugin, \-\-not\-a\-term, \-\-ttyfail
 What they do in
 .BR vi (1).
 .TP
@@ -52,7 +55,7 @@ Open the file that defines TAG, and go to the definition.
 .BI \-u " VIMRC"
 Read the settings in the file VIMRC instead of the files that
 .BR vi (1)
-names. NONE reads none.
+names. NONE and NORC read none. With \-s this is the only one that is read.
 .TP
 .B \-v
 Start in vi.
@@ -232,7 +235,7 @@ All punctuation is special after \ev, and only the backslash after \eV. \ec igno
 \eZ and \ez( are refused, and a pattern with \e1 that takes too long stops with an error. Ctrl-C ends a search.
 .SH EXIT STATUS
 0 if all went well, and 1 if a command failed or left a text without lines, or if the input ended with a change that was
-not saved. 2 if a file for \-s, \-w, or \-W cannot be opened. cq gives 1, and 3cq or cq 3 gives 3.
+not saved. 2 if a file for \-s, \-w, or \-W cannot be opened, or one for \-r has no copy. cq gives 1, and 3cq or cq 3 gives 3.
 .SH LIMITS
 Vim's commands beyond these are missing, among them command, execute, and all that need scripts. The commands for
 windows and tab pages, history, and the options \-o, \-O, and \-p, are refused until visual starts vi. A range that goes

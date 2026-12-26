@@ -4,7 +4,7 @@ use super::{
     format::{Form, Format},
     journal::{self, Kept, Source},
     openers::{is_alive, Marker},
-    seen, Editor, Result, MODIFIED, WRITE,
+    seen, Editor, Result, MODIFIED, NO_COPY, WRITE,
 };
 use std::{
     ffi::OsStr,
@@ -680,6 +680,7 @@ impl Editor {
         }
     }
 
+    /// Take up the edits of a file that were not saved, from their latest copy.
     pub fn recover(&mut self, name: &[u8], force: bool) -> Result<()> {
         self.not_aside()?;
         if !force && self.buffer.modified() {
@@ -696,8 +697,7 @@ impl Editor {
         let target = key(&name)?;
         let mut matches = self.records(&name).filter(|r| r.name == target);
         let Some(first) = matches.next() else {
-            self.remark("No recovery information, editing file");
-            return self.open(&name, &mut io::sink());
+            return Err(self.blame(&name, NO_COPY));
         };
         let mut latest = first;
         let mut previous = false;

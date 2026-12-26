@@ -7,7 +7,8 @@ use super::{
     file,
     format::{strip_crlf, Forced, Form},
     names::{Pattern, Rules},
-    seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, REFUSED, UNOPENED, UNREADABLE, WRITE,
+    seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, REFUSED, RESTRICTED, UNOPENED,
+    UNREADABLE, WRITE,
 };
 use std::{
     ffi::OsStr,
@@ -207,7 +208,7 @@ impl Editor {
         {
             return Err("Control characters 1-31 not allowed in file names");
         }
-        if self.options.restricted {
+        if self.options.restricted && !self.options.ex {
             if name.starts_with(b"!") {
                 return Err("Shell access restricted");
             }
@@ -245,6 +246,13 @@ impl Editor {
     fn count(&self, n: usize, out: &mut dyn Write) -> Result<()> {
         if !self.options.script && !self.options.ex {
             writeln!(out, "{n}").map_err(|_| WRITE)?
+        }
+        Ok(())
+    }
+    /// The option -Z of vi and ex.
+    pub(crate) fn unrestricted(&self) -> Result<()> {
+        if self.options.restricted {
+            return Err(RESTRICTED);
         }
         Ok(())
     }
@@ -333,6 +341,7 @@ impl Editor {
     // Pass filenames through the environment even for quoted placeholders
     // and repeated commands. No byte of a pathname enters the script.
     fn ex_shell(&mut self, cmd: &[u8]) -> Result<Command> {
+        self.unrestricted()?;
         self.expect_changes();
         let mut script = Vec::new();
         // Measured: the last command has the names that it had when it ran.

@@ -80,6 +80,9 @@ type Spot = (usize, Option<usize>);
 pub const ADDRESS: &str = "Invalid address";
 pub const MODIFIED: &str = "Warning: buffer modified";
 pub const FILTER_FAILED: &str = "Filter failed";
+/// There is nothing to recover of a file.
+pub(crate) const NO_COPY: &str = "No unsaved edits of it are kept";
+pub(crate) const RESTRICTED: &str = "Shell commands are not allowed with -Z";
 pub const WRITE: &str = "Write error";
 const UNOPENED: &str = "Cannot open input file";
 const UNREADABLE: &str = "Cannot read input file";
@@ -122,8 +125,10 @@ pub fn without_controls(text: &[u8]) -> Vec<u8> {
 
 #[derive(Default)]
 pub struct Options {
-    /// The startup file to use, or NONE.
+    /// The startup file to use, or NONE, NORC, or DEFAULTS.
     pub startup: Option<std::ffi::OsString>,
+    /// Commands to run before any startup file.
+    pub before: Vec<Vec<u8>>,
     /// That file can have what Vim has and vi has not, from its first line on.
     pub usual: bool,
     /// The command's release, for the ex version command.
@@ -137,6 +142,7 @@ pub struct Options {
     pub quiet: bool,
     pub loose: bool,
     pub script: bool,
+    /// No command of the shell runs, and ed keeps to files of its own folder.
     pub restricted: bool,
     pub strip_cr: bool,
     pub unsafe_names: bool,

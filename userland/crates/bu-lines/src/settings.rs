@@ -960,6 +960,20 @@ impl Editor {
     }
 
     pub(crate) fn set(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
+        if !self.silent() || blanks(args).is_empty() {
+            return self.set_each(args, out);
+        }
+        // Measured: with -s the values that one command shows are on one line.
+        let mut shown = Vec::new();
+        let result = self.set_each(args, &mut shown);
+        if !shown.is_empty() {
+            shown.push(b'\n');
+            out.write_all(&shown).map_err(|_| WRITE)?;
+        }
+        result
+    }
+
+    fn set_each(&mut self, args: &[u8], out: &mut dyn Write) -> Result<()> {
         let mut s = blanks(args);
         if s.is_empty() {
             self.table = true;
@@ -970,7 +984,15 @@ impl Editor {
         while !s.is_empty() && s[0] != b'"' {
             let end = s.iter().take_while(|b| !blank(b)).count();
             let start = s;
-            let result = self.set_one(&mut s, out);
+            let result = if self.silent() {
+                let mut shown = Vec::new();
+                let result = self.set_one(&mut s, &mut shown);
+                shown.pop_if(|b| *b == b'\n');
+                out.write_all(&shown).map_err(|_| WRITE)?;
+                result
+            } else {
+                self.set_one(&mut s, out)
+            };
             if result.is_err() && result != Err(NO_ENCODING) {
                 self.detail = start[..end].to_vec();
             }

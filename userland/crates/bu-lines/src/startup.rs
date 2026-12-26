@@ -156,14 +156,27 @@ impl Editor {
     /// Run the startup files. `visual` keeps what is wrong with them for the screen, which
     /// has it in one line and in :messages.
     pub fn initialize(&mut self, visual: bool, out: &mut dyn Write) -> Result<()> {
-        let bare = self.options.script || self.options.startup.is_some();
+        let chosen = self.options.startup.as_deref();
+        let bare = match chosen {
+            Some(file) => file != "DEFAULTS",
+            None => self.options.script,
+        };
         self.compatible = bare && !self.options.usual;
-        if !self.options.ex || self.options.script {
+        let before = std::mem::take(&mut self.options.before);
+        // A script reads only the file that it names.
+        let reads = !self.options.script || chosen.is_some();
+        if !self.options.ex || !(reads || !before.is_empty()) {
             return Ok(());
         }
         let mut wrong = Vec::new();
         self.starting = true;
-        let result = self.startup_files(&mut wrong, out);
+        let mut result = Ok(());
+        for command in &before {
+            result = result.and_then(|()| self.run_file(BEFORE, command, &mut wrong, out));
+        }
+        if reads && !self.done() {
+            result = result.and_then(|()| self.startup_files(&mut wrong, out));
+        }
         self.starting = false;
         self.sources.clear();
         self.buffer.forget_changes();
@@ -192,7 +205,9 @@ impl Editor {
 
     fn startup_files(&mut self, wrong: &mut Vec<Vec<u8>>, out: &mut dyn Write) -> Result<()> {
         if let Some(file) = self.options.startup.take() {
-            if file != "NONE" {
+            if file == "DEFAULTS" {
+                self.defaults(wrong, out)?;
+            } else if file != "NONE" && file != "NORC" {
                 let text = fs::read(&file).map_err(|_| self.blame(file.as_bytes(), NO_FILE))?;
                 self.run_file(file.as_bytes(), &text, wrong, out)?;
             }
@@ -235,10 +250,7 @@ impl Editor {
             found = found || self.startup_file(&home.join(".exrc"), "~/.exrc", wrong, out)?;
         }
         if !found {
-            // Vim starts a user who has no file of his own with these.
-            let defaults = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd wildmenu history=200\nnoremap Q gq\ninoremap <C-U> <C-G>u<C-U>";
-            self.run_file(b"", defaults, wrong, out)?;
-            self.explains = true;
+            self.defaults(wrong, out)?;
         }
         if !self.done() && self.flag("exrc") {
             let here = fs::metadata(".").map_err(|_| "Cannot read the current directory")?;
@@ -249,6 +261,14 @@ impl Editor {
                 self.local_file(Path::new(".exrc"), wrong, out)?;
             }
         }
+        Ok(())
+    }
+
+    /// Vim starts a user who has no file of his own with these.
+    fn defaults(&mut self, wrong: &mut Vec<Vec<u8>>, out: &mut dyn Write) -> Result<()> {
+        let text = b"set display=truncate incsearch nrformats=bin,hex scrolloff=5 showcmd wildmenu history=200\nnoremap Q gq\ninoremap <C-U> <C-G>u<C-U>";
+        self.run_file(b"", text, wrong, out)?;
+        self.explains = true;
         Ok(())
     }
 
@@ -496,6 +516,8 @@ impl Editor {
 }
 
 const NO_FILE: &str = "Cannot open command file";
+/// Where the commands of the option --cmd are, for their errors.
+const BEFORE: &[u8] = b"--cmd argument";
 
 #[cfg(test)]
 mod tests {

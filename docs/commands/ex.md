@@ -4,7 +4,7 @@
 
 Edit text with line commands.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [48 test cases](../../userland/ex/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 48 of its [51 test cases](../../userland/ex/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -22,8 +22,8 @@ printf '%s\n' '%s/one/ONE/g' 'g/two/d' wq | ex notes
 ## Usage
 
 ```
-ex [-nNR] [-s | - | -v] [-u VIMRC] [-c COMMAND | +COMMAND] [-t TAG] [-w ROWS]
-   [-w FILE | -W FILE] [FILE ...]
+ex [-nNRZ] [-s | - | -v] [--clean | -u VIMRC] [--cmd COMMAND] [-c COMMAND | +COMMAND]
+   [-t TAG] [-w ROWS] [-w FILE | -W FILE] [FILE ...]
 ex -r [FILE]
 ```
 
@@ -36,11 +36,14 @@ A file starts at its last line. A range without a command prints its lines, and 
 - **`-c COMMAND`**, **`+COMMAND`**\
   Run COMMAND once the first file is open. +LINE goes to that line, and + alone to the last one. Several of them run in the order in which they are given. One can have several lines, and the text for append comes from those, never from the input.
 
+- **`--cmd COMMAND`**\
+  Run COMMAND before the startup files are read, also with `-s`.
+
 - **`-b`**, **`-m`**, **`-M`**\
   Read and write files as they are, write no file, or neither write a file nor change text. The options binary, write, and modifiable do so too.
 
-- **`-r`**\
-  Recover the edits of FILE that were not saved when the editor or the system stopped, from the copy that [vi(1)](vi.md) describes under FILES. Without FILE, list the edits that can be recovered. On a terminal, ex adds each line that you type to the copy, also one for append before its end. The line goes to the disk at once if the last one did so more than a second before, or updatecount characters were typed since. With `-s`, ex keeps no copy.
+- **`-r`**, **`-L`**\
+  Recover the edits of FILE that were not saved when the editor or the system stopped, from the copy that [vi(1)](vi.md) describes under FILES. Without FILE, list the edits that can be recovered. A FILE without a copy gives status 2. On a terminal, ex adds each line that you type to the copy, also one for append before its end. The line goes to the disk at once if the last one did so more than a second before, or updatecount characters were typed since. With `-s`, ex keeps no copy.
 
 - **`-R`**\
   Start read-only. Only w! writes the file.
@@ -48,14 +51,14 @@ A file starts at its last line. A range without a command prints its lines, and 
 - **`-s`**, **`-`**\
   Leave out prompts and notices, for a script. A lone `-` does so too. Input that is not a terminal does the same. Then only p, l, #, nu, z, set, and !COMMAND write something. What =, args, ls, reg, marks, f, messages, pwd, map, ver, and w !COMMAND would show is left out.
 
-- **`-n`**, **`-N`**, **`-e`**, **`-X`**, **`-i NONE`**\
+- **`-n`**, **`-N`**, **`-e`**, **`-E`**, **`-f`**, **`-h`**, **`-U`**, **`-X`**, **`-Z`**, **`-i NONE`**, **`--clean`**, **`--literal`**, **`--nofork`**, **`--noplugin`**, **`--not-a-term`**, **`--ttyfail`**\
   What they do in [vi(1)](vi.md).
 
 - **`-t TAG`**\
   Open the file that defines TAG, and go to the definition.
 
 - **`-u VIMRC`**\
-  Read the settings in the file VIMRC instead of the files that [vi(1)](vi.md) names. NONE reads none.
+  Read the settings in the file VIMRC instead of the files that [vi(1)](vi.md) names. NONE and NORC read none. With `-s` this is the only one that is read.
 
 - **`-v`**\
   Start in vi.
@@ -193,7 +196,7 @@ A pattern is a basic regular expression, as in [grep(1)](grep.md), with Vim's ad
 
 ## Exit status
 
-0 if all went well, and 1 if a command failed or left a text without lines, or if the input ended with a change that was not saved. 2 if a file for `-s`, `-w`, or `-W` cannot be opened. cq gives 1, and 3cq or cq 3 gives 3.
+0 if all went well, and 1 if a command failed or left a text without lines, or if the input ended with a change that was not saved. 2 if a file for `-s`, `-w`, or `-W` cannot be opened, or one for `-r` has no copy. cq gives 1, and 3cq or cq 3 gives 3.
 
 ## Limits
 

@@ -3,7 +3,7 @@
 vi \- edit text on a terminal screen
 .SH SYNOPSIS
 .B vi
-[\-R] [\-u VIMRC] [\-c COMMAND | +COMMAND] [\-t TAG] [\-o[N] | \-O[N] | \-p[N]] [\-w ROWS] [\-s SCRIPT]
+[\-RZ] [\-\-clean | \-u VIMRC] [\-\-cmd COMMAND] [\-c COMMAND | +COMMAND] [\-t TAG] [\-o[N] | \-O[N] | \-p[N]] [\-w ROWS] [\-s SCRIPT]
 [\-w FILE | \-W FILE] [FILE ... | \-]
 .br
 .B vi \-r
@@ -23,6 +23,13 @@ asks for a \fB!\fR until it is saved with \fB:w FILE\fR. The keys come from the 
 Run COMMAND as if typed after a colon once the first file is open. \fB+LINE\fR goes to that
 line, \fB+\fR alone goes to the last line, and \fB+/PATTERN\fR goes to the first match.
 .TP
+.BI \-\-cmd " COMMAND"
+Run COMMAND before the files that FILES lists, so that they can still change what it sets. Several run in the order in
+which they are given.
+.TP
+.B \-\-clean
+Read none of the files that FILES lists, and start as for a user who has none. \fB\-u DEFAULTS\fR does the same.
+.TP
 .BI \-o\fR[ N \fR]\fP, " " \-O\fR[ N \fR]\fP, " " \-p\fR[ N \fR]
 Open a window for each FILE, one above the other, side by side with \-O, or each on a tab page of its own with \-p.
 N is how many to open. \-o and \-O open as many as there is room for, and \-p opens 10 at most.
@@ -30,7 +37,7 @@ N is how many to open. \-o and \-O open as many as there is room for, and \-p op
 .B \-b
 Turn the option \fBbinary\fR on for every file, as LINE ENDS explains.
 .TP
-.B \-e
+.B \-e, \-E
 Start in
 .BR ex (1).
 A \-s that comes after it is that of ex, as in
@@ -48,9 +55,9 @@ Keep no copy of the edits for \-r, as with \fB:set noswapfile\fR.
 .B \-N
 A line of the file of \-u that starts with \fB\e\fR continues the one before from the start, as in the other startup files.
 .TP
-.B \-r
+.B \-r, \-L
 Recover the edits of FILE that were not saved when the editor or the system stopped, from the copy that FILES
-describes. Without FILE, list the edits that can be recovered.
+describes. Without FILE, list the edits that can be recovered. A FILE without a copy is an error.
 .TP
 .B \-R
 Start read-only. Only :w! writes the file.
@@ -63,7 +70,7 @@ Open the file that defines TAG, and go to the definition. The option \fBtags\fR 
 that list them.
 .TP
 .BI \-u " VIMRC"
-Read the settings in the file VIMRC, and none of the files that FILES lists. NONE reads none.
+Read the settings in the file VIMRC, and none of the files that FILES lists. NONE and NORC read none.
 .TP
 .BI \-w " ROWS"
 Set the option \fBwindow\fR to a number of rows.
@@ -74,10 +81,18 @@ Append each key that is typed to FILE, for a value that is not a number.
 .BI \-W " FILE"
 Write each key that is typed to FILE, replacing what it had.
 .TP
-.B \-X
-Make no connection to an X server, which vi never does.
+.B \-Z
+Run no command of the shell: \fB:!\fR, \fB:sh\fR, \fB:r !\fR, \fB:w !\fR, filters, and \fBK\fR are refused, and so is \fB:st\fR. Ctrl-Z
+does nothing. Any file can still be read and written.
 .TP
-.B \-\-help, \-\-version
+.B \-\-ttyfail
+End with an error if the input or the output is no terminal.
+.TP
+.B \-f, \-\-nofork, \-\-literal, \-\-noplugin, \-\-not\-a\-term, \-U FILE, \-X
+Change nothing. What they ask for is always so: vi stays in the foreground, takes names as they are, has no plug-ins, does not
+warn about what is no terminal, and has no part of a window system.
+.TP
+.B \-h, \-?, \-\-help, \-\-version
 Show a summary, or the version.
 .SH MOVING
 .TP
@@ -830,6 +845,9 @@ These commands of Vim are missing too, and a line fails at one: :sandbox, :arglo
 :mkvimrc, :behave, :iput, :intro, :language, :syncbind, :winpos and :winsize, \fB:*\fR, maps for the modes that are not here, such as
 :smap and :tmap, and the l of :sort.
 .IP \(bu 2
+Of the options of Debian's vi, \-C, \-d, \-i with a file, \-l, \-T, \-V, \-y, \-\-log, and \-\-startuptime are refused. What it
+refuses itself, such as \-q, \-x, \-g, and \-\-remote, is refused too.
+.IP \(bu 2
 Debian's vi is a small Vim, and what that refuses is not here either: folds, the lists of errors of :make, :grep, and
 :vimgrep, :diffthis and all others that compare texts, :mksession and :mkview, :goto, :terminal, spelling, signs, and help
 with the names of tags. Debian has them in a larger package, vim.
@@ -938,6 +956,11 @@ A line that starts with U+FEFF keeps it when it passes through a command. Vim dr
 .IP \(bu 2
 With smartindent, text from a register is not indented again.
 .SH EXAMPLES
+Open a file without your own settings, to see whether they are what is in the way.
+.EX
+vi \-\-clean notes
+.EE
+.PP
 Replace a word on all lines, look at the result, and save.
 .EX
 :%s/red/blue/g

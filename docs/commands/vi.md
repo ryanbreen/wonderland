@@ -4,7 +4,7 @@
 
 Edit text on a terminal screen.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in 75 of its [80 test cases](../../userland/vi/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in 75 of its [81 test cases](../../userland/vi/suite).
 
 > [!NOTE]
 > **What's missing:** Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. [Limits](#limits) has more.
@@ -12,6 +12,12 @@ Compared with **Vim 9.1.1230**, the version in Debian 13, in 75 of its [80 test 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Moving](#moving) · [Changing text](#changing-text) · [Windows and buffers](#windows-and-buffers) · [Command line](#command-line) · [Line ends](#line-ends) · [Encodings](#encodings) · [Settings](#settings) · [Status line](#status-line) · [Files](#files) · [Files that are open elsewhere](#files-that-are-open-elsewhere) · [Limits](#limits) · [Related](#related)
 
 ## Examples
+
+Open a file without your own settings, to see whether they are what is in the way.
+
+```sh
+vi --clean notes
+```
 
 Replace a word on all lines, look at the result, and save.
 
@@ -38,8 +44,8 @@ echo 'set number ignorecase smartcase' >>~/.vimrc
 ## Usage
 
 ```
-vi [-R] [-u VIMRC] [-c COMMAND | +COMMAND] [-t TAG] [-o[N] | -O[N] | -p[N]] [-w ROWS]
-   [-s SCRIPT] [-w FILE | -W FILE] [FILE ... | -]
+vi [-RZ] [--clean | -u VIMRC] [--cmd COMMAND] [-c COMMAND | +COMMAND] [-t TAG]
+   [-o[N] | -O[N] | -p[N]] [-w ROWS] [-s SCRIPT] [-w FILE | -W FILE] [FILE ... | -]
 vi -r [FILE]
 ```
 
@@ -52,13 +58,19 @@ In place of a file, `-` is the text that comes through a pipe or from a file, as
 - **`-c COMMAND`**, **`+COMMAND`**\
   Run COMMAND as if typed after a colon once the first file is open. `+LINE` goes to that line, `+` alone goes to the last line, and `+/PATTERN` goes to the first match.
 
+- **`--cmd COMMAND`**\
+  Run COMMAND before the files that [Files](#files) lists, so that they can still change what it sets. Several run in the order in which they are given.
+
+- **`--clean`**\
+  Read none of the files that [Files](#files) lists, and start as for a user who has none. `-u DEFAULTS` does the same.
+
 - **`-o[N]`**, **`-O[N]`**, **`-p[N]`**\
   Open a window for each FILE, one above the other, side by side with `-O`, or each on a tab page of its own with `-p`. N is how many to open. `-o` and `-O` open as many as there is room for, and `-p` opens 10 at most.
 
 - **`-b`**\
   Turn the option `binary` on for every file, as [Line ends](#line-ends) explains.
 
-- **`-e`**\
+- **`-e`**, **`-E`**\
   Start in [ex(1)](ex.md). A `-s` that comes after it is that of ex, as in `vi -es`.
 
 - **`-i NONE`**\
@@ -73,8 +85,8 @@ In place of a file, `-` is the text that comes through a pipe or from a file, as
 - **`-N`**\
   A line of the file of `-u` that starts with `\` continues the one before from the start, as in the other startup files.
 
-- **`-r`**\
-  Recover the edits of FILE that were not saved when the editor or the system stopped, from the copy that [Files](#files) describes. Without FILE, list the edits that can be recovered.
+- **`-r`**, **`-L`**\
+  Recover the edits of FILE that were not saved when the editor or the system stopped, from the copy that [Files](#files) describes. Without FILE, list the edits that can be recovered. A FILE without a copy is an error.
 
 - **`-R`**\
   Start read-only. Only `:w!` writes the file.
@@ -86,7 +98,7 @@ In place of a file, `-` is the text that comes through a pipe or from a file, as
   Open the file that defines TAG, and go to the definition. The option `tags` names the files that list them.
 
 - **`-u VIMRC`**\
-  Read the settings in the file VIMRC, and none of the files that [Files](#files) lists. NONE reads none.
+  Read the settings in the file VIMRC, and none of the files that [Files](#files) lists. NONE and NORC read none.
 
 - **`-w ROWS`**\
   Set the option `window` to a number of rows.
@@ -97,10 +109,16 @@ In place of a file, `-` is the text that comes through a pipe or from a file, as
 - **`-W FILE`**\
   Write each key that is typed to FILE, replacing what it had.
 
-- **`-X`**\
-  Make no connection to an X server, which vi never does.
+- **`-Z`**\
+  Run no command of the shell: `:!`, `:sh`, `:r !`, `:w !`, filters, and `K` are refused, and so is `:st`. `Ctrl-Z` does nothing. Any file can still be read and written.
 
-- **`--help`**, **`--version`**\
+- **`--ttyfail`**\
+  End with an error if the input or the output is no terminal.
+
+- **`-f`**, **`--nofork`**, **`--literal`**, **`--noplugin`**, **`--not-a-term`**, **`-U FILE`**, **`-X`**\
+  Change nothing. What they ask for is always so: vi stays in the foreground, takes names as they are, has no plug-ins, does not warn about what is no terminal, and has no part of a window system.
+
+- **`-h`**, **`-?`**, **`--help`**, **`--version`**\
   Show a summary, or the version.
 
 ## Moving
@@ -649,6 +667,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 
 - The script language is refused: autocmd, call, command, echo, execute, function, if, and let, except for let mapleader, and with it \<expr> in a mapping, \\= in a replacement, `:put` =, the register =, and `Ctrl-R` = in text. So are plug-ins and file types, syntax colors, highlight, and colorscheme, and the reference manual, `:help`.
 - These commands of Vim are missing too, and a line fails at one: `:sandbox`, `:arglocal` and `:argglobal`, `:undojoin`, `:mkexrc` and `:mkvimrc`, `:behave`, `:iput`, `:intro`, `:language`, `:syncbind`, `:winpos` and `:winsize`, `:*`, maps for the modes that are not here, such as `:smap` and `:tmap`, and the l of `:sort`.
+- Of the options of Debian's vi, `-C`, `-d`, `-i` with a file, `-l`, `-T`, `-V`, `-y`, `--log`, and `--startuptime` are refused. What it refuses itself, such as `-q`, `-x`, `-g`, and `--remote`, is refused too.
 - Debian's vi is a small Vim, and what that refuses is not here either: folds, the lists of errors of `:make`, `:grep`, and `:vimgrep`, `:diffthis` and all others that compare texts, `:mksession` and `:mkview`, `:goto`, `:terminal`, spelling, signs, and help with the names of tags. Debian has them in a larger package, vim.
 - There is no mouse. The commands with z that fold are refused. So are the keys after `Ctrl-W` that are not named above. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
 - winminheight and winminwidth are 1. statusline, rulerformat, and tabline refuse `%{EXPRESSION}` and %!, which need the script language, and %#NAME# and %1\*, which are colors. %y, %h, %w, %q, and %k show nothing, because there are no file types, help files, previews, lists of errors, or keymaps. The line of the pages follows the cursor, where Vim draws it again only now and then.

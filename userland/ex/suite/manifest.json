@@ -138,6 +138,9 @@
     {"id": "name-changes", "argv": ["-s", "sub/deep.c"], "source": "gnu", "fixture": "names", "tree": ["your file"]},
     {"id": "options-of-vim", "argv": ["-es", "-n", "-N", "-i", "NONE", "doc"], "source": "gnu", "fixture": "lines", "tree": ["doc"]},
     {"id": "dash", "argv": ["-", "doc"], "source": "gnu", "fixture": "lines", "tree": ["doc"]},
-    {"id": "empty-text", "argv": ["-s", "doc"], "source": "gnu", "fixture": "empty", "tree": ["doc", "sub", "all", "keys", "twice", "part", "none"]}
+    {"id": "empty-text", "argv": ["-s", "doc"], "source": "gnu", "fixture": "empty", "tree": ["doc", "sub", "all", "keys", "twice", "part", "none"]},
+    {"id": "restricted", "argv": ["-E", "-s", "-Z", "--clean", "--cmd", "set sw=2 so=3", "-c", "set sw? so?", "-c", "r !echo hi", "-c", "!echo hi", "-c", "1d|wq", "doc"], "source": "gnu", "fixture": "stage", "tree": ["doc"]},
+    {"id": "read-only-start", "argv": ["-R", "-s", "doc"], "source": "gnu", "fixture": "stage", "tree": ["doc"]},
+    {"id": "recover-none", "argv": ["-r", "-s", "absent"], "source": "gnu", "fixture": "stage"}
   ]
 }

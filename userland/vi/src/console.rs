@@ -27,6 +27,7 @@ pub(crate) struct Parts {
     pub title: Title,
     /// What ends the program, though a question was open.
     pub signal: Option<i32>,
+    restricted: bool,
 }
 
 /// How long an Escape waits where nothing says how long.
@@ -85,6 +86,8 @@ pub(crate) struct Console {
     record: Option<File>,
     /// The next command leaves the text on the screen.
     pub stays: Cell<bool>,
+    /// The editor never stops for the shell.
+    pub restricted: bool,
 }
 
 fn enter() -> io::Result<Display> {
@@ -94,12 +97,13 @@ fn enter() -> io::Result<Display> {
 }
 
 impl Console {
-    pub fn new(keys: Vec<u8>, record: Option<File>) -> Self {
+    pub fn new(keys: Vec<u8>, record: Option<File>, restricted: bool) -> Self {
         Self {
             parts: RefCell::default(),
             keys: keys.into(),
             record,
             stays: Cell::new(false),
+            restricted,
         }
     }
 
@@ -120,6 +124,7 @@ impl Console {
                     title: Title::default(),
                     decoder,
                     signal: None,
+                    restricted: self.restricted,
                 }
             }
         };
@@ -389,6 +394,9 @@ impl Parts {
     }
 
     pub fn suspend(&mut self) -> io::Result<()> {
+        if self.restricted {
+            return self.tty.raw();
+        }
         match self.screen.as_mut().or(self.held.as_mut()) {
             Some(active) => active.suspend(&self.tty, true),
             None => self.tty.suspend(),
