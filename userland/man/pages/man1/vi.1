@@ -842,14 +842,14 @@ in text. So are plug-ins and file types,
 syntax colors, highlight, and colorscheme, and the reference manual, :help.
 .IP \(bu 2
 These commands of Vim are missing too, and a line fails at one: :sandbox, :arglocal and :argglobal, :undojoin, :mkexrc and
-:mkvimrc, :behave, :iput, :intro, :language, :syncbind, :winpos and :winsize, \fB:*\fR, maps for the modes that are not here, such as
-:smap and :tmap, and the l of :sort.
+:mkvimrc, :balt, :behave, :fixdel, :horizontal, :iput, :intro, :language, :syncbind, :winpos and :winsize, \fB:*\fR, maps for the modes that are not here, such as
+:smap, :tmap, and :lmap, and the l of :sort.
 .IP \(bu 2
 Of the options of Debian's vi, \-C, \-d, \-i with a file, \-l, \-T, \-V, \-y, \-\-log, and \-\-startuptime are refused. What it
 refuses itself, such as \-q, \-x, \-g, and \-\-remote, is refused too.
 .IP \(bu 2
 Debian's vi is a small Vim, and what that refuses is not here either: folds, the lists of errors of :make, :grep, and
-:vimgrep, :diffthis and all others that compare texts, :mksession and :mkview, :goto, :terminal, spelling, signs, and help
+:vimgrep, which :cdo and :ldo use, :diffthis and all others that compare texts, :mksession and :mkview, :goto, :terminal, spelling, signs, and help
 with the names of tags. Debian has them in a larger package, vim.
 .IP \(bu 2
 There is no mouse. The commands with z that fold are refused. So are the keys after Ctrl-W that are not named
