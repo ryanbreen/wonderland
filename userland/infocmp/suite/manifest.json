@@ -69,6 +69,10 @@
     {"id": "c-source", "argv": ["-e", "-E", "-x", "-A", ".", "alpha"], "source": "gnu", "fixture": "pair"},
     {"id": "compiled", "argv": ["-Q", "3", "-A", ".", "alpha"], "source": "gnu", "fixture": "pair"},
     {"id": "relative-to-canceled", "argv": ["-u", "-x", "-A", ".", "-B", ".", "kid", "one", "two"], "source": "gnu", "fixture": "canceled"},
-    {"id": "relative-canceled-already", "argv": ["-u", "-x", "-A", ".", "-B", ".", "non", "one", "two"], "source": "gnu", "fixture": "canceled"}
+    {"id": "relative-canceled-already", "argv": ["-u", "-x", "-A", ".", "-B", ".", "non", "one", "two"], "source": "gnu", "fixture": "canceled"},
+    {"id": "compare-three", "argv": ["-d", "-q", "-A", ".", "-B", ".", "a", "b", "c"], "source": "gnu", "fixture": "three"},
+    {"id": "common-three", "argv": ["-c", "-x", "-A", ".", "-B", ".", "a", "b", "c"], "source": "gnu", "fixture": "three"},
+    {"id": "neither-three", "argv": ["-n", "-q", "-A", ".", "-B", ".", "a", "b", "c"], "source": "gnu", "fixture": "three"},
+    {"id": "wrapped-blanks", "argv": ["-W", "-w", "20", "-A", ".", "v1"], "source": "gnu", "fixture": "three"}
   ]
 }

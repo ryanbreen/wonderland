@@ -12,3 +12,4 @@ grouped	sha256:858f19de7ba66cbfe72ef9e3bec20416ec394a537e4e6c96276529de747850ec 
 grouped-help	none colcrt manual: Breenix only; no reference golden: the pinned colcrt (sha256:858f19de7ba66cbfe72ef9e3bec20416ec394a537e4e6c96276529de747850ec) reads 'colcrt -2h' as -2 and -h, prints its own usage text on stdout and exits 0; this golden has this colcrt's help text, which is written fresh (GNU plan rule 1)	none
 layout	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 colcrt	bsdextrautils 2.41.5-0+deb13u1
 layout-plain	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 colcrt	bsdextrautils 2.41.5-0+deb13u1
+full-last-line	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 colcrt	bsdextrautils 2.41.5-0+deb13u1

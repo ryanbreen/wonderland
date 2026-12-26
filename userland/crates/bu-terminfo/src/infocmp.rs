@@ -54,9 +54,9 @@ pub(super) fn describe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
         };
     }
     if compare {
-        let [(a, _), (b, _)] = entries.as_slice() else {
+        if entries.len() > 2 && !b"cdn".iter().any(|f| o.has(*f)) {
             return Err(message(&[b"too many names to compare"], true, false));
-        };
+        }
         if verbose {
             let what = if o.has(b'c') {
                 "common capabilities"
@@ -65,9 +65,11 @@ pub(super) fn describe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
             };
             bu_sys::eprintln!("infocmp: dumping {what}");
         }
-        let ids = [names[0].as_bytes(), names[1].as_bytes()];
-        out.write_all(&[b"comparing ", ids[0], b" to ", ids[1], b".\n"].concat())?;
-        return differences(a, b, o, out);
+        let others: Vec<_> = names[1..].iter().map(|n| n.as_bytes()).collect();
+        let others = others.join(b", ".as_slice());
+        out.write_all(&[b"comparing ", names[0].as_bytes(), b" to ", &others, b".\n"].concat())?;
+        let others: Vec<_> = entries[1..].iter().map(|(b, _)| b).collect();
+        return differences(e, &others, o, out);
     }
     if o.has(b'u') && o.dump != 0 {
         let text = b"-Q prints a whole entry, and -u only what differs";
@@ -147,9 +149,10 @@ fn canceled(e: &Entry, name: &[u8]) -> bool {
     e.cancel.iter().any(|c| c == name)
 }
 
-/// The capabilities that differ (-d), that both have with one value (-c), or
-/// that neither has (-n).
-fn differences(a: &Entry, b: &Entry, o: &Options, out: &mut dyn Write) -> io::Result<()> {
+/// The capabilities that the first of the others has with another value (-d), that
+/// all have with one value (-c), or that none has (-n).
+fn differences(a: &Entry, others: &[&Entry], o: &Options, out: &mut dyn Write) -> io::Result<()> {
+    let b = others[0];
     let brief = o.has(b'q');
     let long = o.has(b'L') || o.has(b'C');
     let order = if o.has(b'C') {
@@ -194,21 +197,26 @@ fn differences(a: &Entry, b: &Entry, o: &Options, out: &mut dyn Write) -> io::Re
             keys.push((place(order, k.short, Some(k)), k.short, name));
         }
         if o.extended() {
-            for (_, k) in own(a).chain(own(b)).filter(|(n, _)| *n == kind) {
+            let theirs = others.iter().flat_map(|e| own(e));
+            for (_, k) in own(a).chain(theirs).filter(|(n, _)| *n == kind) {
                 keys.push((place(order, k, None), k, k));
             }
         }
         keys.sort();
         keys.dedup();
         for (_, key, name) in keys {
-            let (x, y) = (a.caps.get(key), b.caps.get(key));
-            let same = match (x, y) {
+            let x = a.caps.get(key);
+            let same = |e: &Entry| match (x, e.caps.get(key)) {
                 (Some(Value::Text(x)), Some(Value::Text(y))) if o.has(b'p') => {
                     unpadded(x) == unpadded(y)
                 }
-                _ => x == y,
+                (x, y) => x == y,
             };
-            let value = |e: &Entry, v: Option<&Value>| match v {
+            // What a terminal cancels is something else than what it does not name,
+            // where the output can tell them apart.
+            let alike = |e: &Entry| same(e) && canceled(a, key) == canceled(e, key);
+            let absent = |e: &Entry| !e.caps.contains_key(key) && !canceled(e, key);
+            let value = |e: &Entry| match e.caps.get(key) {
                 Some(Value::Flag) => b"T".to_vec(),
                 Some(Value::Number(n)) => n.to_string().into_bytes(),
                 Some(Value::Text(t)) => [b"'", quoted(t).as_slice(), b"'"].concat(),
@@ -217,21 +225,24 @@ fn differences(a: &Entry, b: &Entry, o: &Options, out: &mut dyn Write) -> io::Re
                 None if brief => b"-".to_vec(),
                 None => b"NULL".to_vec(),
             };
+            let equal = if brief { alike(b) } else { same(b) };
             let line = if o.has(b'c') {
-                if !same || x.is_none() && kind > 0 {
+                if !others.iter().all(|e| alike(e)) || absent(a) && kind > 0 {
                     continue;
                 }
-                [name, b"= ", &value(a, x)].concat()
+                let empty = x.is_none() && kind == 2;
+                let shown = if empty { b"''".to_vec() } else { value(a) };
+                [name, b"= ", &shown].concat()
             } else if o.has(b'n') {
-                if x.is_some() || y.is_some() || kind == 0 {
+                if kind == 0 || !absent(a) || !others.iter().all(|e| absent(e)) {
                     continue;
                 }
                 [b"!", name].concat()
-            } else if same {
+            } else if equal {
                 continue;
             } else {
                 let between: &[u8] = if kind == 0 && !brief { b":" } else { b", " };
-                [name, b": ", &value(a, x), between, &value(b, y)].concat()
+                [name, b": ", &value(a), between, &value(b)].concat()
             };
             out.write_all(&[b"\t", line.as_slice(), b".\n"].concat())?;
         }

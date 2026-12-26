@@ -3,6 +3,9 @@
 use super::*;
 use std::io::Read;
 
+/// The most bytes that a compiled entry may have.
+pub(super) const LARGEST: usize = 32768;
+
 fn word(r: &mut &[u8]) -> io::Result<i16> {
     let mut b = [0; 2];
     r.read_exact(&mut b)?;
@@ -22,7 +25,7 @@ fn string(data: &[u8], i: usize) -> io::Result<&[u8]> {
 }
 impl Entry {
     pub fn decode(mut r: &[u8]) -> io::Result<Self> {
-        if r.len() > 32768 {
+        if r.len() > LARGEST {
             return Err(bad());
         }
         let wide = match word(&mut r)? {
@@ -78,7 +81,11 @@ impl Entry {
             for (kind, count) in counts.into_iter().enumerate() {
                 for i in 0..count {
                     let key = if ext {
-                        string(&table[start..], size(&mut names)?)?
+                        let name = string(&table[start..], size(&mut names)?)?;
+                        if name.is_empty() {
+                            return Err(bad());
+                        }
+                        name
                     } else if let Some(k) =
                         catalog().iter().find(|k| k.kind == kind && k.index == i)
                     {
@@ -208,7 +215,7 @@ impl Entry {
             out.extend(offsets);
             out.extend(table);
         }
-        if out.len() > 32768 {
+        if out.len() > LARGEST {
             return Err(bad());
         }
         Ok(out)
@@ -249,6 +256,22 @@ mod tests {
         let mut data = entry.encode().unwrap();
         assert_eq!(Entry::decode(&data).unwrap(), entry);
         data.pop();
+        assert!(Entry::decode(&data).is_err());
+    }
+
+    /// Everything after decode takes the first byte of a name.
+    #[test]
+    fn a_capability_has_a_name() {
+        let mut entry = Entry {
+            names: b"demo|Sample".to_vec(),
+            ..Entry::default()
+        };
+        entry.caps.insert(b"A".to_vec(), Value::Flag);
+        let mut data = entry.encode().unwrap();
+        assert!(Entry::decode(&data).is_ok());
+        let at = data.len() - 2;
+        assert_eq!(data[at..], *b"A\0");
+        data[at] = 0;
         assert!(Entry::decode(&data).is_err());
     }
 }

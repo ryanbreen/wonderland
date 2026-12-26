@@ -46,6 +46,7 @@
     {"id": "grouped", "argv": ["-22"], "source": "gnu"},
     {"id": "grouped-help", "argv": ["-2h"], "source": "manual"},
     {"id": "layout", "argv": [], "source": "gnu"},
-    {"id": "layout-plain", "argv": ["-"], "source": "gnu"}
+    {"id": "layout-plain", "argv": ["-"], "source": "gnu"},
+    {"id": "full-last-line", "argv": [], "source": "gnu"}
   ]
 }

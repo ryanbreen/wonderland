@@ -49,16 +49,16 @@ Other programs that play at the same time are heard too. The device takes root, 
 ## Options
 
 - **`-p`**, **`--pitch=HZ`**\
-  The pitch of the note, from 1 to 20000 Hertz, also with a fraction. 440 without it.
+  The pitch of the note, from 1 to 20000 Hertz, also with a fraction. Without any `-p` the scale plays, and a note before the first `-p` has 440.
 
 - **`-l`**, **`--length=MS`**\
-  Its length in milliseconds, 1000 without it.
+  Its length in milliseconds, 1000 without it. The notes of the scale take 280 without it, and the last one 600.
 
 - **`-L`**, **`--loudness=PERCENT`**\
   How loud it is, from 0 to 100, also with a fraction. 25 without it. A note of 0 is a rest.
 
 - **`-n`**, **`--new`**\
-  Start another note. It has the pitch, the length, and the loudness of the one before, until an option after `-n` says otherwise.
+  Start another note. It has the pitch, the length, and the loudness of the one before, until an option after `-n` says otherwise. A line with `-n` needs a `-p`, because the scale has no other notes.
 
 - **`-t`**, **`--time`**\
   At the end, print when the first sample was written, in nanoseconds since the start of 1970. With a recording, this shows how late the first note was heard. Nothing is printed if every note has a length of 0.

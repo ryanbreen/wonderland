@@ -137,7 +137,7 @@ With `-L` or `-N`, a backslash is printed twice, as in the source; the reference
 
 What only XENIX and AIX had is not translated: no map of line characters is made from box1, G1, and others, and PS is not taken for pf.
 
-With `-R HP`, the strings meml and memu keep their escapes, which the reference drops, and stand in another place.
+With `-R HP`, the escape characters in meml and memu are printed as \\E; the reference prints the characters themselves.
 
 With `-a`, a capability behind two dots stays commented out; the reference takes it as if it had none. A termcap string that no table names has its parameters translated, as others have; the reference leaves them.
 

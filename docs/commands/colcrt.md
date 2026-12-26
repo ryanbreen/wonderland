@@ -4,7 +4,7 @@
 
 Show underlines and half-line motion on a terminal.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 11 of its [14 test cases](../../userland/colcrt/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 12 of its [15 test cases](../../userland/colcrt/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -51,11 +51,11 @@ A row between two lines is printed only when something is on it, and blank lines
 
 ## Limits
 
-A line holds 132 columns, and what is beyond them is left out. A character takes one column, however wide the terminal draws it.
+A line holds 132 columns, and what is beyond them is left out. A last line without a newline gets none, unless it has 132 columns or more. A character takes one column, however wide the terminal draws it.
 
 A tab at a tab stop stays where it is, so a tab at the start of a line does not indent it. Carriage returns and backspaces do not move back, and no other control character is printed, so a letter that was struck twice to make it bold shows twice. The original does the same.
 
-Where the original drops the rest of a line, colcrt keeps it: after ESC 9 and after any other escape sequence, on the line after one of more than 132 columns, and in input that is not valid text, where the original stops with an error. An escape character is left out together with the character after it. The original takes ESC 7 for one column back, and ESC 8 for nothing.
+Where the original drops the rest of a line, colcrt keeps it: after ESC 9 and after any other escape sequence, and in input that is not valid text, where the original stops with an error. From a pipe, the original can also lose the lines after one of more than 132 columns. An escape character is left out together with the character after it. The original takes ESC 7 for one column back, and ESC 8 for nothing.
 
 At most 128 lines up are kept for ESC 7 and ESC 8.
 

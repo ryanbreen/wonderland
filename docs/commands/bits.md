@@ -4,7 +4,7 @@
 
 Combine bit lists and masks.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 5 of its [7 test cases](../../userland/bits/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 7 of its [8 test cases](../../userland/bits/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -59,6 +59,8 @@ Of two forms, the last one counts.
 ## Limits
 
 A set that is not wholly a list or a mask is an error. The reference takes what stands before the mistake, and leaves out the rest without a word: of "1 2" on a line it reads only the 1, and of ff or the backward range 10-1 nothing.
+
+Blanks before and after a set have no meaning here. The reference reads nothing of a set with a blank before it, such as "  3" on a line.
 
 A number too large for any width is left out; the reference takes 4294967296 for 0. A width of 0 is refused, where the reference does not end.
 

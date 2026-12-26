@@ -4,7 +4,7 @@
 
 Find scheduled job times.
 
-Compared with **cronie 1.7.2**, the version in Debian 13, in 19 of its [20 test cases](../../userland/cronnext/suite).
+Compared with **cronie 1.7.2**, the version in Debian 13, in all of its [20 test cases](../../userland/cronnext/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -75,11 +75,11 @@ Two forms of cronie's tables are read besides those of [crontab(1)](crontab.md).
 
 ## Limits
 
-The entries of a listing have the forms of cronie 1.7.2: the user, the command as its line gives it, which fields start with an asterisk, a delay that is always 0, and the time as a number and as a date. Installed tables are listed in the order of their names.
+The entries of a listing have the forms of cronie 1.7.2: the user, the command as its line gives it, which fields start with an asterisk, a delay that is always 0, and the time as a number and as a date. Installed tables are listed in the order of their names. On a terminal, a control character in a table is shown as an escape such as \\033, so that nobody's table can send commands to the terminal of root. In a file or a pipe it stays as it is.
 
 Searches stop after eight years without a match.
 
-Three answers differ from cronie's, whose cronnext does not follow the daemon there. A `CRON_TZ` assignment sets the time zone of the entries below it. When a day field is a step after an asterisk, such as \*/2, both day fields must match. After a change of the clock, a job of a later month is not an hour late.
+Four answers differ from cronie's, whose cronnext does not follow the daemon in the first three. A `CRON_TZ` assignment sets the time zone of the entries below it. When a day field is a step after an asterisk, such as \*/2, both day fields must match. After a change of the clock, a job of a later month is not an hour late. And a job whose command starts with a minus sign, such as `"5 4 * * * -b"` or `"@hourly -c"`, counts, while cronie's takes the line for a mistake.
 
 crond and [crontab(1)](crontab.md) refuse a table with A\~B or a minus sign before a line, and crond reads only the files in `/etc/cron.d` whose names have no period.
 

@@ -5,3 +5,4 @@ group	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bi
 expand	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bits	util-linux-extra 2.41.5-0+deb13u1
 steps	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bits	util-linux-extra 2.41.5-0+deb13u1
 no-bits	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 bits	util-linux-extra 2.41.5-0+deb13u1
+bytes	none bits manual: Breenix only; no reference golden: the pinned bits (sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835) reads the 1 before the byte that is no digit, prints 0x2 and exits 0; this golden refuses the set and shows the byte as \377	none

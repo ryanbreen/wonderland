@@ -4,7 +4,7 @@
 
 Signal processes selected by name and attributes.
 
-Compared with **procps 4.0.4**, the version in Debian 13, in 12 of its [15 test cases](../../userland/pkill/suite).
+Compared with **procps 4.0.4**, the version in Debian 13, in 13 of its [14 test cases](../../userland/pkill/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -63,7 +63,7 @@ A LIST has commas between its words. The last of an option that is given twice c
   With `-e`, name each process by its whole command line. Without `-e` this has no effect.
 
 - **`--lightweight`**\
-  Select individual threads. The signal goes to the process of each, so a process gets it once for every thread that is selected.
+  Select individual threads. The signal goes to the process of each, so a process gets it once for every thread that is selected. With `--inverse`, one thread that does not match is enough: when worker has a thread named helper, pkill `--lightweight` `--inverse` worker signals worker too, as the original does.
 
 - **`--list-name`**, **`--delimiter TEXT`**\
   Taken without effect, as by the original. They are for the list of pgrep.
@@ -71,6 +71,8 @@ A LIST has commas between its words. The last of an option that is given twice c
 ## Limits
 
 `-m` (`--mrelease`) is refused. Debian's pkill, of procps 4.0.4, does not have it either, nor `-p` and `--env`. In both, `--pid` is short for `--pidfile`.
+
+`-q` refuses an empty value, a word, and a number that is too large, with status 2. The original takes them, and sends 0 or the lower half of the number.
 
 Without a pattern, the original's `-e` leaves out the name: " killed (pid 42)".
 

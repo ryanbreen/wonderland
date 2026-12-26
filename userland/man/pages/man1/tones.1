@@ -25,10 +25,15 @@ who is logged in at the screen.
 .SH OPTIONS
 .TP
 .BR \-p ", " \-\-pitch= \fIHZ\fR
-The pitch of the note, from 1 to 20000 Hertz, also with a fraction. 440 without it.
+The pitch of the note, from 1 to 20000 Hertz, also with a fraction. Without any
+.B \-p
+the scale plays, and a note before the first
+.B \-p
+has 440.
 .TP
 .BR \-l ", " \-\-length= \fIMS\fR
-Its length in milliseconds, 1000 without it.
+Its length in milliseconds, 1000 without it. The notes of the scale take 280 without it, and the
+last one 600.
 .TP
 .BR \-L ", " \-\-loudness= \fIPERCENT\fR
 How loud it is, from 0 to 100, also with a fraction. 25 without it. A note of 0 is a rest.
@@ -37,7 +42,11 @@ How loud it is, from 0 to 100, also with a fraction. 25 without it. A note of 0 
 Start another note. It has the pitch, the length, and the loudness of the one before, until an
 option after
 .B \-n
-says otherwise.
+says otherwise. A line with
+.B \-n
+needs a
+.BR \-p ,
+because the scale has no other notes.
 .TP
 .BR \-t ", " \-\-time
 At the end, print when the first sample was written, in nanoseconds since the start of 1970. With

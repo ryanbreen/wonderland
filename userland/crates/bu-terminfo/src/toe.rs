@@ -1,5 +1,7 @@
 //! What toe lists: the entries of the databases, and what a source builds on.
 use super::*;
+use binary::LARGEST;
+use std::io::Read;
 use tools::{message, path, Options};
 
 pub(super) fn toe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
@@ -30,7 +32,7 @@ pub(super) fn toe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
             };
             for item in items {
                 let item = item?;
-                let Ok(data) = fs::read(item.path()) else {
+                let Some(data) = held(&item.path()) else {
                     continue;
                 };
                 let Ok(e) = Entry::decode(&data) else {
@@ -75,6 +77,17 @@ pub(super) fn toe(o: &Options, out: &mut dyn Write) -> io::Result<()> {
         row(&same[0].1, out)?;
     }
     Ok(())
+}
+
+/// What a regular file holds, up to one byte more than an entry may have.
+fn held(path: &Path) -> Option<Vec<u8>> {
+    if !fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut data = Vec::new();
+    let file = fs::File::open(path).ok()?;
+    file.take(LARGEST as u64 + 1).read_to_end(&mut data).ok()?;
+    Some(data)
 }
 
 fn row(e: &Entry, out: &mut dyn Write) -> io::Result<()> {
@@ -141,4 +154,16 @@ fn marks_say_which_places_have_an_entry() {
                 *-*-:\tsecond    \tSecond entry\n\
                 --*-:\tsolo      \t(No description)\n";
     assert!(text.ends_with(&format!("/b\n{rows}")), "{text}");
+}
+
+#[test]
+fn only_the_start_of_a_regular_file_is_read() {
+    let root = env::temp_dir().join(format!("bu-toe-held-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let (large, device) = (root.join("large"), root.join("device"));
+    fs::write(&large, vec![0; 2 * LARGEST]).unwrap();
+    std::os::unix::fs::symlink("/dev/null", &device).unwrap();
+    let sizes = [&large, &device].map(|p| held(p).map(|data| data.len()));
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(sizes, [Some(LARGEST + 1), None]);
 }

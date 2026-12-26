@@ -18,7 +18,7 @@ says that only the second has a flag, and
 .B NULL
 stands for a number or a string that is not there. One name with
 .BR \-c ", " \-d ", " \-n ", or " \-u
-is compared to the terminal in TERM.
+is compared to the terminal in TERM. These options take more than two names too.
 .PP
 Descriptions are looked for in TERMINFO, .terminfo in the home directory, the places in TERMINFO_DIRS, /etc/terminfo, /lib/terminfo, and /usr/share/terminfo.
 TERMINFO names a directory to look in first, or holds a compiled entry itself: hex: or b64: with the entry in hexadecimal or base64, as
@@ -28,13 +28,13 @@ prints it. Each place in TERMINFO_DIRS, with colons between them, may do the sam
 .SS What to print
 .TP
 .B \-d
-What differs between two terminals.
+What differs between two terminals. Of more than two, the first is compared with the second alone, as with the reference.
 .TP
 .B \-c
-What both have with the same value. A flag that neither has counts too.
+What all have with the same value. A flag that none has counts too.
 .TP
 .B \-n
-The numbers and strings that neither has.
+The numbers and strings that none has.
 .TP
 .B \-u
 The first terminal as a source that builds on the others: what it changes, what it cancels, and a use= for each of them.
@@ -165,7 +165,19 @@ and
 .B HP
 or
 .BR AIX ,
-bs is left out, which those systems did not have.
+bs is left out, which those systems did not have. With
+.BR "\-R AIX" ,
+box1 has the characters of the terminal, while the reference writes a wrong one for mach-gnu and mach-gnu-color.
+.PP
+With
+.B \-x
+and more than two terminals, the reference mixes up the capabilities that no table names, or crashes. Here each is compared as the others are.
+.PP
+With
+.B \-C
+and
+.BR \-W ,
+the length that a warning tells can be some bytes less than the reference's.
 .PP
 A quotation mark or a backslash in a terminal's names is written as an escape by
 .BR \-E ,

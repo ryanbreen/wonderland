@@ -134,6 +134,8 @@ impl Options {
             flags: match name {
                 "captoinfo" => vec![b'I'],
                 "infotocap" => vec![b'C'],
+                // It lists no capability, and so has nothing to say about their names.
+                "toe" => vec![b'x'],
                 _ => vec![],
             },
             width: 60,

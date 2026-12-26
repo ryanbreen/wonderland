@@ -3,7 +3,7 @@ use bu_cron::spool;
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
     ffi::{OsStr, OsString},
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
     process::ExitCode,
 };
 use std::{
@@ -59,8 +59,33 @@ struct Run {
     command: Vec<u8>,
     stars: u8,
 }
+/// Text of a table, or its name. A user's own control characters must not reach the
+/// terminal of whoever lists the tables.
+fn put(out: &mut impl Write, text: &[u8], terminal: bool) -> io::Result<()> {
+    if !terminal {
+        return out.write_all(text);
+    }
+    let octal = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("\\{b:03o}")).collect() };
+    let mut shown = String::new();
+    for chunk in text.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            match c.is_control() {
+                true => shown += &octal(c.encode_utf8(&mut [0; 4]).as_bytes()),
+                false => shown.push(c),
+            }
+        }
+        shown += &octal(chunk.invalid());
+    }
+    out.write_all(shown.as_bytes())
+}
 impl Run {
-    fn list(&self, out: &mut impl Write, indent: &str, zone: &bu_time::Zone) -> io::Result<()> {
+    fn list(
+        &self,
+        out: &mut impl Write,
+        indent: &str,
+        zone: &bu_time::Zone,
+        terminal: bool,
+    ) -> io::Result<()> {
         let date = bu_time::Timestamp::new(self.time, 0)
             .and_then(|t| zone.format(t, "%a %b %e %H:%M:%S %Y"))
             .map_err(|_| io::Error::other("invalid date"))?;
@@ -76,9 +101,9 @@ impl Run {
         .map(|(_, name)| name)
         .collect();
         write!(out, "{indent}- user: ")?;
-        out.write_all(&self.user)?;
+        put(out, &self.user, terminal)?;
         write!(out, "\n{indent}  cmd: \"")?;
-        out.write_all(&self.command)?;
+        put(out, &self.command, terminal)?;
         write!(
             out,
             "\"\n{indent}  flags: 0x{:02X}\n{indent}  flagnames:",
@@ -187,6 +212,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
     let zone = bu_time::Zone::load(std::env::var("TZ").ok().as_deref())
         .map_err(|_| io::Error::other("invalid time zone"))?;
     let mut out = bu_sys::stdout();
+    let terminal = io::stdout().is_terminal();
     if has("c") {
         writeln!(out, "spool: {}\ncrontabs:", spool::ROOT)?;
     }
@@ -234,7 +260,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
                 ("\"\n    crontab: ", path.as_os_str()),
             ] {
                 out.write_all(key.as_bytes())?;
-                out.write_all(text.as_encoded_bytes())?;
+                put(&mut out, text.as_encoded_bytes(), terminal)?;
             }
             writeln!(out, "\n    system: {}\n    entries:", u8::from(system))?;
         }
@@ -273,7 +299,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
                     stars: job.stars,
                 };
                 if has("c") {
-                    run.list(&mut out, "      ", &zone)?;
+                    run.list(&mut out, "      ", &zone, terminal)?;
                 }
                 if after < start {
                     match nearest.first().map_or(time, |r| r.time) {
@@ -285,7 +311,10 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
                 if !has("f") {
                     break;
                 }
-                runs.push(run);
+                // -c has printed them, and there can be one for each minute of years.
+                if !has("c") {
+                    runs.push(run);
+                }
                 after = time;
             }
         }
@@ -293,7 +322,7 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
     if has("f") && !has("c") {
         writeln!(out, "jobs:")?;
         for run in &runs {
-            run.list(&mut out, "  ", &zone)?;
+            run.list(&mut out, "  ", &zone, terminal)?;
         }
     }
     let Some(first) = nearest.first() else {
@@ -303,8 +332,21 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
     if has("l") {
         writeln!(out, "nextjobs:")?;
         for run in &nearest {
-            run.list(&mut out, "  ", &zone)?;
+            run.list(&mut out, "  ", &zone, terminal)?;
         }
     }
     Ok(0)
+}
+
+#[test]
+fn a_table_sends_no_control_characters_to_a_terminal() {
+    let text = b"echo caf\xc3\xa9\x1b]0;x\x07\xc2\x9b\x9b\t%";
+    let shown = |terminal| {
+        let mut out = Vec::new();
+        put(&mut out, text, terminal).unwrap();
+        out
+    };
+    assert_eq!(shown(false), text);
+    let escaped = r"echo café\033]0;x\007\302\233\233\011%";
+    assert_eq!(shown(true), escaped.as_bytes());
 }

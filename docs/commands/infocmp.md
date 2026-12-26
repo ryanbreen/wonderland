@@ -4,7 +4,7 @@
 
 Print or compare terminal descriptions.
 
-Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [21 test cases](../../userland/infocmp/suite).
+Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [25 test cases](../../userland/infocmp/suite).
 
 > [!NOTE]
 > **What's missing:** Comparing two sources (`-F`), and explaining the strings that start and reset a terminal (`-i`). [Limits](#limits) has more.
@@ -31,7 +31,7 @@ infocmp [option ...] [-A directory] [-B directory] [terminal ...]
 
 Print the compiled description of a terminal as terminfo source. Without a name, take the terminal in TERM.
 
-With two names, print how they differ: `F:T` says that only the second has a flag, and `NULL` stands for a number or a string that is not there. One name with `-c`, `-d`, `-n`, or `-u` is compared to the terminal in TERM.
+With two names, print how they differ: `F:T` says that only the second has a flag, and `NULL` stands for a number or a string that is not there. One name with `-c`, `-d`, `-n`, or `-u` is compared to the terminal in TERM. These options take more than two names too.
 
 Descriptions are looked for in TERMINFO, `.terminfo` in the home directory, the places in `TERMINFO_DIRS`, `/etc/terminfo`, `/lib/terminfo`, and `/usr/share/terminfo`. TERMINFO names a directory to look in first, or holds a compiled entry itself: hex: or b64: with the entry in hexadecimal or base64, as `-Q` prints it. Each place in `TERMINFO_DIRS`, with colons between them, may do the same.
 
@@ -40,13 +40,13 @@ Descriptions are looked for in TERMINFO, `.terminfo` in the home directory, the 
 ### What to print
 
 - **`-d`**\
-  What differs between two terminals.
+  What differs between two terminals. Of more than two, the first is compared with the second alone, as with the reference.
 
 - **`-c`**\
-  What both have with the same value. A flag that neither has counts too.
+  What all have with the same value. A flag that none has counts too.
 
 - **`-n`**\
-  The numbers and strings that neither has.
+  The numbers and strings that none has.
 
 - **`-u`**\
   The first terminal as a source that builds on the others: what it changes, what it cancels, and a use= for each of them.
@@ -144,7 +144,11 @@ Descriptions are looked for in TERMINFO, `.terminfo` in the home directory, the 
 
 With `-L`, a backslash is printed twice, as in the source; the reference prints one, which reads back as something else.
 
-With `-R HP`, the escape characters in meml and memu are printed as \\E, and not as they are. With `-C` and `HP` or `AIX`, bs is left out, which those systems did not have.
+With `-R HP`, the escape characters in meml and memu are printed as \\E, and not as they are. With `-C` and `HP` or `AIX`, bs is left out, which those systems did not have. With `-R AIX`, box1 has the characters of the terminal, while the reference writes a wrong one for mach-gnu and mach-gnu-color.
+
+With `-x` and more than two terminals, the reference mixes up the capabilities that no table names, or crashes. Here each is compared as the others are.
+
+With `-C` and `-W`, the length that a warning tells can be some bytes less than the reference's.
 
 A quotation mark or a backslash in a terminal's names is written as an escape by `-E`, so that a compiler takes it. For the same reason the names in C of a terminal such as 3b1 start with an underscore, and the numbers are of type int where a short would cut one. The reference does neither.
 

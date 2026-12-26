@@ -155,7 +155,8 @@ fn filter(mut reader: impl Read, all: bool, hide: bool, out: &mut dyn Write) -> 
         input.copy_within(i..len, 0);
         kept = len - i;
     }
-    // A last line without a newline is on the page too, and gets none.
+    // A last line without a newline is on the page too. It gets none, unless
+    // it reaches the last column.
     let end = if ended { y } else { y + 2 };
     while page.rows.len() > end && page.rows.last().is_some_and(|r| r.cells.is_empty()) {
         page.rows.pop();
@@ -163,7 +164,7 @@ fn filter(mut reader: impl Read, all: bool, hide: bool, out: &mut dyn Write) -> 
     if page.rows.len() < end {
         page.row(end - 1);
     }
-    let open = (!ended && !motion).then_some(y);
+    let open = (!ended && !motion && x < COLUMNS).then_some(y);
     page.emit(page.rows.len(), open, out)
 }
 fn run(argv: impl Iterator<Item = OsString>) -> io::Result<()> {
@@ -277,6 +278,23 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// As colcrt of util-linux 2.41.5 ends the last line of a file without a newline.
+#[test]
+fn a_last_line_that_is_full_gets_a_newline() {
+    let last = |text: &str| {
+        let mut out = Vec::new();
+        filter(text.as_bytes(), false, false, &mut out).unwrap();
+        out.ends_with(b"\n")
+    };
+    let full = "x".repeat(COLUMNS);
+    assert!(!last(&full[1..]));
+    assert!(!last(&format!("{full}y\nabc")));
+    for more in ["", "y", " ", "\t", "\r"] {
+        assert!(last(&format!("{full}{more}")), "{more:?}");
+    }
+    assert!(last(&format!("{}\t", &full[1..])));
 }
 
 #[test]

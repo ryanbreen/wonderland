@@ -317,20 +317,26 @@ pub(super) fn render(e: &Entry, o: &tools::Options, out: &mut dyn Write) -> io::
     text.push(b'\n');
     out.write_all(&text)
 }
+/// The width counts the text of the capabilities alone, and leaves room for the tab stop
+/// and what stands between them.
+fn spare(tc: bool) -> usize {
+    if tc {
+        9
+    } else {
+        10
+    }
+}
 /// Put the fields of each kind on lines of their own, up to the width.
 pub(super) fn lay_out(kinds: &[Vec<Vec<u8>>; 4], o: &tools::Options, tc: bool, out: &mut Vec<u8>) {
     let line = o.has(b'0');
     let mut col = if line { out.len() } else { 0 };
-    // The width counts the text of the capabilities alone, and leaves room for
-    // the tab stop and what stands between them.
-    let spare = if tc { 9 } else { 10 };
     for (kind, items) in kinds.iter().enumerate() {
         // The other descriptions follow on the line of the last capability.
         if !line && kind < 3 && !items.is_empty() {
             col = 0;
         }
         for item in items {
-            let full = col + item.len() + spare > o.width;
+            let full = col + item.len() + spare(tc) > o.width;
             if !line && col == 0 || full {
                 out.extend(if tc { b"\\\n\t:".as_slice() } else { b"\n\t" });
                 col = 0;
@@ -352,8 +358,11 @@ fn no_spaces(t: &[u8]) -> Vec<u8> {
 /// operator with what belongs to it. Termcap ends each line but the last with
 /// a backslash.
 pub(super) fn wrapped(item: &[u8], start: usize, width: usize, tc: bool) -> Vec<u8> {
-    let width = width.max(32);
     let (mut out, text) = (item[..start].to_vec(), no_spaces(&item[start..]));
+    if item.len() + spare(tc) <= width {
+        return item.to_vec();
+    }
+    let width = width.max(32);
     let indent = start.min(8);
     let mut left = width.saturating_sub(start);
     let mut at = 0;
@@ -392,9 +401,10 @@ pub(super) fn wrapped(item: &[u8], start: usize, width: usize, tc: bool) -> Vec<
         left = left.saturating_sub(n);
         at += n;
     }
-    let long = start + text.len() > width || escape_last && item.len() > width - 10;
-    if lines == 1 || !long {
-        return item.to_vec();
+    // One that is not broken after all has its blanks as escapes too.
+    let whole = start + text.len();
+    if whole <= width && !(escape_last && whole > width - 10) {
+        return [&item[..start], text.as_slice()].concat();
     }
     out
 }

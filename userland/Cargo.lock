@@ -250,6 +250,7 @@ dependencies = [
 name = "bits"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-opt",
  "bu-run",

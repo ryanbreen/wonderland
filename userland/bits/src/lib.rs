@@ -1,5 +1,6 @@
 //! bits(1).
 #![forbid(unsafe_code)]
+use bu_bytes::ByteSlice;
 use bu_opt::{Arg::*, Spec};
 use std::{
     collections::BTreeSet,
@@ -86,7 +87,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         };
         let group = group.unwrap_or_else(|| {
             let what = if mask { "mask" } else { "list" };
-            fail(format!("error: invalid bit {what}: {s}"))
+            fail(format!("error: invalid bit {what}: {}", input.diagnostic()))
         });
         match op {
             Some(b'&') => result.retain(|n| group.contains(n)),

@@ -4,7 +4,7 @@
 
 List the terminals that have a description.
 
-Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [10 test cases](../../userland/toe/suite).
+Compared with **GNU ncurses 6.5+20250216**, the version in Debian 13, in all of its [11 test cases](../../userland/toe/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
