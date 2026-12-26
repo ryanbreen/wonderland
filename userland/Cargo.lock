@@ -197,6 +197,7 @@ dependencies = [
 name = "basenc"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-opt",
  "bu-quote",
@@ -1022,6 +1023,7 @@ dependencies = [
 name = "bu-collate"
 version = "0.1.0"
 dependencies = [
+ "bu-bytes",
  "bu-nls",
 ]
 
@@ -2577,6 +2579,7 @@ dependencies = [
 name = "cat"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-io",
  "bu-opt",
@@ -3386,6 +3389,7 @@ dependencies = [
 name = "expand"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-fmt",
  "bu-io",
@@ -3610,6 +3614,7 @@ dependencies = [
 name = "fmt"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-io",
  "bu-opt",
@@ -4025,6 +4030,7 @@ dependencies = [
 name = "head"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-fmt",
  "bu-opt",
@@ -6789,9 +6795,11 @@ dependencies = [
 name = "tail"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-choice",
  "bu-diag",
  "bu-fmt",
+ "bu-io",
  "bu-nls",
  "bu-opt",
  "bu-quote",
@@ -6980,6 +6988,7 @@ dependencies = [
  "bu-diag",
  "bu-locale",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
 ]
 
@@ -7493,6 +7502,7 @@ dependencies = [
 name = "wc"
 version = "0.1.5"
 dependencies = [
+ "bu-choice",
  "bu-diag",
  "bu-locale",
  "bu-opt",

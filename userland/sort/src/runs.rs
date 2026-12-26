@@ -2,10 +2,11 @@ use super::{
     failure,
     key::{Lead, Line, Order},
 };
+use bu_bytes::{copy, replace};
 use bu_collate::find;
 use bu_sys::ScratchFile;
 use std::cmp::Ordering;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::ops::Range;
@@ -39,6 +40,13 @@ pub fn exhausted() -> io::Error {
 fn buffer(size: usize) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     bytes.try_reserve_exact(size).map_err(|_| exhausted())?;
+    Ok(bytes)
+}
+
+/// The same, with a use for all of it from the start.
+fn room(size: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = buffer(size)?;
+    bytes.resize(size, 0);
     Ok(bytes)
 }
 
@@ -88,6 +96,8 @@ pub struct Reader {
     held: Held,
     /// Whether a row is held. The input ended otherwise.
     live: bool,
+    /// A terminal gives more after its end, so that is met once.
+    ended: bool,
 }
 impl Reader {
     fn new(stream: Box<dyn BufRead>) -> Self {
@@ -97,15 +107,15 @@ impl Reader {
             name: None,
             held: Held::default(),
             live: false,
+            ended: false,
         }
     }
     /// Read a row. This takes no memory for one that is no longer than those
     /// that the reader has room for.
     fn next(&mut self, end: u8, order: &Order) -> io::Result<()> {
         let held = &mut self.held;
-        held.line.clear();
         self.live = false;
-        loop {
+        while !self.ended {
             let ready = match self.stream.fill_buf() {
                 Ok(ready) => ready,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -113,17 +123,23 @@ impl Reader {
                     return Err(match &self.name {
                         Some(name) => failure("read", name, e),
                         None => temporary("cannot read", e),
-                    })
+                    });
                 }
             };
             if ready.is_empty() {
+                self.ended = true;
                 break;
             }
-            self.live = true;
             let found = find(ready, end);
             let part = &ready[..found.unwrap_or(ready.len())];
-            held.line.try_reserve(part.len()).map_err(|_| exhausted())?;
-            held.line.extend_from_slice(part);
+            if !std::mem::replace(&mut self.live, true) {
+                let more = part.len().saturating_sub(held.line.len());
+                held.line.try_reserve(more).map_err(|_| exhausted())?;
+                replace(&mut held.line, part);
+            } else {
+                held.line.try_reserve(part.len()).map_err(|_| exhausted())?;
+                held.line.extend_from_slice(part);
+            }
             let used = part.len() + usize::from(found.is_some());
             self.stream.consume(used);
             if found.is_some() {
@@ -158,6 +174,12 @@ fn temporary(problem: &str, e: io::Error) -> io::Error {
     }
     let reason = bu_diag::file_error(&e);
     io::Error::other(format!("{problem} temporary file: {reason}"))
+}
+fn cannot_run(program: &OsStr, e: &io::Error) -> io::Error {
+    let (program, reason) = (bu_quote::diagnostic(program), bu_diag::file_error(e));
+    io::Error::other(format!(
+        "couldn't execute compress program {program}: {reason}"
+    ))
 }
 fn finish(mut child: Child) -> io::Result<()> {
     if !child.wait()?.success() {
@@ -194,7 +216,8 @@ impl Storage {
                 .arg("-d")
                 .stdin(file)
                 .stdout(Stdio::piped())
-                .spawn()?;
+                .spawn()
+                .map_err(|e| cannot_run(cmd, &e))?;
             let stdout = child.stdout.take().unwrap();
             let mut reader = Reader::new(Box::new(BufReader::new(stdout)));
             reader.child = Some(child);
@@ -230,25 +253,11 @@ impl Storage {
     ) -> io::Result<ScratchFile> {
         let (run, f) = self.scratch()?;
         if let Some(cmd) = &self.compressor {
-            let mut child = match Command::new(cmd)
+            let mut child = Command::new(cmd)
                 .stdin(Stdio::piped())
                 .stdout(f.try_clone()?)
                 .spawn()
-            {
-                Ok(child) => child,
-                Err(e) if e.kind() == io::ErrorKind::NotFound && self.serial == 1 => {
-                    bu_sys::eprintln!(
-                        "sort: warning: cannot run {}: {}",
-                        bu_quote::diagnostic(cmd),
-                        bu_diag::file_error(&e)
-                    );
-                    self.compressor = None;
-                    let written = bu_io::buffered(f, |w| write(w));
-                    written.map_err(|e| temporary("cannot write", e))?;
-                    return Ok(run);
-                }
-                Err(e) => return Err(e),
-            };
+                .map_err(|e| cannot_run(cmd, &e))?;
             bu_sys::ignore_sigpipe()?;
             let result = bu_io::buffered(child.stdin.take().unwrap(), |w| write(w));
             let status = finish(child);
@@ -394,25 +403,29 @@ fn longest(runs: &[Run]) -> Longest {
 const BLOCK: usize = 1 << 16;
 /// Lines on their way out.
 struct Block<'a> {
-    bytes: Vec<u8>,
+    /// The room for lines, and how much of it is taken.
+    room: Vec<u8>,
+    len: usize,
     out: &'a mut dyn Write,
 }
 impl Block<'_> {
     fn flush(&mut self) -> io::Result<()> {
-        self.out.write_all(&self.bytes)?;
-        self.bytes.clear();
+        self.out.write_all(&self.room[..self.len])?;
+        self.len = 0;
         Ok(())
     }
     fn line(&mut self, line: &[u8], end: u8) -> io::Result<()> {
-        if self.bytes.capacity() - self.bytes.len() <= line.len() {
+        if self.room.len() - self.len <= line.len() {
             self.flush()?;
-            if self.bytes.capacity() <= line.len() {
+            if self.room.len() <= line.len() {
                 self.out.write_all(line)?;
                 return self.out.write_all(&[end]);
             }
         }
-        self.bytes.extend_from_slice(line);
-        self.bytes.push(end);
+        let after = self.len + line.len();
+        copy(&mut self.room[self.len..after], line);
+        self.room[after] = end;
+        self.len = after + 1;
         Ok(())
     }
 }
@@ -467,7 +480,7 @@ struct Merge<'a> {
     /// The last row that was written, for -u.
     last: Held,
     any: bool,
-    bytes: Vec<u8>,
+    room: Vec<u8>,
     end: u8,
     order: &'a Order,
 }
@@ -480,7 +493,7 @@ impl<'a> Merge<'a> {
                 Longest::default()
             })?,
             any: false,
-            bytes: buffer(BLOCK)?,
+            room: room(BLOCK)?,
             readers,
             end,
             order,
@@ -490,7 +503,8 @@ impl<'a> Merge<'a> {
         let (order, end) = (self.order, self.end);
         let stored = order.stored();
         let mut out = Block {
-            bytes: self.bytes,
+            room: self.room,
+            len: 0,
             out,
         };
         // Inputs with equal rows go in the order of the inputs.
@@ -764,7 +778,7 @@ impl Rows {
         presorted: bool,
         final_pass: bool,
     ) -> io::Result<impl FnOnce(&mut dyn Write) -> io::Result<()> + 'a> {
-        let bytes = buffer(BLOCK)?;
+        let room = room(BLOCK)?;
         let sorter = Sorter::new(&self.text, &self.keys, order);
         let count = self.rows.len();
         let threads = self.threads.min(count / SHARE).min(MOST);
@@ -785,7 +799,7 @@ impl Rows {
             }
         }
         Ok(move |out: &mut dyn Write| {
-            let mut out = Block { bytes, out };
+            let mut out = Block { room, len: 0, out };
             let mut put = |row: &Row| {
                 let line = &self.text[row.line.clone()];
                 if final_pass && order.debug {

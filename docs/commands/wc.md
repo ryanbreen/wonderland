@@ -4,7 +4,7 @@
 
 Count lines, words, characters and bytes.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [22 test cases](../../userland/wc/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [23 test cases](../../userland/wc/suite).
 
 ## Examples
 
@@ -31,7 +31,7 @@ Read files or standard input. With no selectors print newline, word and byte cou
   Take NUL-delimited input names from FILE.
 
 - **`--total=WHEN`**, **`--debug`**\
-  Use auto, always, only or never for the totals row. `--debug` reports how counts are computed.
+  Use auto, always, only or never for the totals row, or the start of one of these words. `--debug` reports how counts are computed.
 
 ## Related
 

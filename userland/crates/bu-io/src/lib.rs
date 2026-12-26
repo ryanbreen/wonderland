@@ -2,7 +2,7 @@
 //! error (including EPIPE) reaches the command before it chooses its status.
 #![forbid(unsafe_code)]
 mod streams;
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufRead, BufWriter, Read, Write};
 use std::os::fd::AsFd;
 pub use streams::{standard_output, stderr, stdin, stdout, Output};
 
@@ -13,6 +13,65 @@ pub fn input(path: impl AsRef<std::path::Path>) -> io::Result<Box<dyn io::BufRea
         stdin()
     } else {
         Ok(Box::new(io::BufReader::new(std::fs::File::open(path)?)))
+    }
+}
+
+/// An input that is over when it has ended once. Without this, a terminal waits for more text
+/// after the end that was typed, and gives it.
+pub struct ToEnd<R> {
+    input: R,
+    ended: bool,
+}
+impl<R: BufRead> ToEnd<R> {
+    pub fn new(input: R) -> Self {
+        Self {
+            input,
+            ended: false,
+        }
+    }
+}
+impl<R: BufRead> BufRead for ToEnd<R> {
+    #[inline]
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        if self.ended {
+            return Ok(&[]);
+        }
+        let ready = self.input.fill_buf()?;
+        self.ended = ready.is_empty();
+        Ok(ready)
+    }
+    #[inline]
+    fn consume(&mut self, count: usize) {
+        self.input.consume(count)
+    }
+}
+impl<R: BufRead> Read for ToEnd<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let count = self.fill_buf()?.read(buf)?;
+        self.consume(count);
+        Ok(count)
+    }
+}
+
+/// Add the text up to an end, and the end, to a line, as `BufRead::read_until` does. This is
+/// quicker for short lines.
+#[inline]
+pub fn read_until(input: &mut impl BufRead, end: u8, line: &mut Vec<u8>) -> io::Result<usize> {
+    let mut count = 0;
+    loop {
+        let ready = match input.fill_buf() {
+            Ok(ready) => ready,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        let found = bu_bytes::find_byte(ready, end);
+        let used = found.map_or(ready.len(), |at| at + 1);
+        line.extend_from_slice(&ready[..used]);
+        input.consume(used);
+        count += used;
+        if found.is_some() || used == 0 {
+            return Ok(count);
+        }
     }
 }
 
@@ -48,6 +107,9 @@ pub const PIECE: usize = 1 << 16;
 
 /// Write padding without the format machinery's 16-bit width limit.
 pub fn pad(out: &mut impl Write, byte: u8, mut count: usize) -> io::Result<()> {
+    if count <= 8 {
+        return out.write_all(&[byte; 8][..count]);
+    }
     let block = [byte; 256];
     while count != 0 {
         let n = count.min(block.len());
@@ -114,4 +176,21 @@ fn byte_operand_opens_the_named_file() {
     name.extend_from_slice(b"\xff");
     assert!(input(&name).is_err());
     assert_eq!(name.as_os_str().as_bytes().last(), Some(&0xff));
+}
+
+#[test]
+fn an_input_ends_once() {
+    /// What is typed at a terminal: some text, the end, and more.
+    struct Typed(Vec<&'static [u8]>);
+    impl Read for Typed {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.0.pop().unwrap_or_default().read(buf)
+        }
+    }
+    let typed = Typed(vec![b"more\n", b"", b"abc"]);
+    let mut input = ToEnd::new(io::BufReader::new(typed));
+    let mut line = Vec::new();
+    assert_eq!(read_until(&mut input, b'\n', &mut line).unwrap(), 3);
+    assert_eq!(read_until(&mut input, b'\n', &mut line).unwrap(), 0);
+    assert_eq!(line, b"abc");
 }

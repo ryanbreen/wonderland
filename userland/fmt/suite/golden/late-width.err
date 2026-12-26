@@ -1,0 +1,3 @@
+{prog}: invalid option -- 4; -WIDTH is recognized only when it is the first
+option; use -w N instead
+Try '{prog} --help' for more information.

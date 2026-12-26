@@ -509,6 +509,8 @@
         "-t"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "sm3", "argv": ["-a", "sm3"], "source": "gnu"},
+    {"id": "sm3-check", "argv": ["-a", "sm3", "-c"], "source": "gnu", "fixture": "sample"}
   ]
 }

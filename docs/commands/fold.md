@@ -4,10 +4,10 @@
 
 Wrap long input lines at a width.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [11 test cases](../../userland/fold/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [13 test cases](../../userland/fold/suite).
 
 > [!NOTE]
-> **Limits:** In every locale fold counts the columns that UTF-8 text takes on a terminal, or characters with `-c`, and never divides a character unless `-b` asks for bytes. The fold of GNU Coreutils 9.7 has no `-c` and counts each byte as a column, so it breaks lines with accented or East Asian text earlier, sometimes inside a character.
+> **Limits:** In every locale fold counts the columns that UTF-8 text takes on a terminal, or characters with `-c`, and divides a character only with `-b`, which counts bytes. The fold of GNU Coreutils 9.7 has no `-c` and always counts each byte as a column, so it breaks lines with accented or East Asian text earlier, sometimes inside a character.
 
 ## Examples
 
