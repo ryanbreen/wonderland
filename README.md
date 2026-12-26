@@ -1,8 +1,9 @@
 # Wonderland
 
-Wonderland is a portable, clean-room, GNU-compatible userland written in Rust: the
-commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`,
-`nano`, and `sudo`, written again from scratch.
+Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep` to
+`tar`, `awk`, `curl`, `nano`, and `sudo`, all written again from scratch in Rust. It aims
+to match the GNU versions and the other originals. The rule is that nobody reads their
+source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
 - **590 commands.** 589 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
@@ -11,7 +12,7 @@ commands you type at a Unix prompt, from `ls` and `grep` to `tar`, `awk`, `curl`
 - **More than 14,500 test cases.** For more than 13,300 of them, the expected output was
   recorded by running the real tool.
 
-It is pre-release: there is no release yet, and [plenty is unfinished](#status).
+There's no release yet, and [plenty is unfinished](#status).
 
 ## Where it came from
 
@@ -149,7 +150,8 @@ the project's test tools and shared libraries.
 
 ## A closer look
 
-Some of these names are large programs in their own right:
+I wanted to see how far the rabbit hole goes. Some of these commands are big programs in
+their own right:
 
 - **`psh`** is a POSIX shell with functions, arithmetic, here-documents, job control, and
   vi-style line editing. In the last recorded run on Linux it passed 164 of the 186 cases
@@ -246,61 +248,54 @@ Some of these names are large programs in their own right:
   another root directory. `sudoedit` runs your editor without the other user's rights, and
   `sudoreplay` plays the sessions that the policy has `sudo` log.
 
-And some facts about the whole:
+And some things about the whole pile:
 
-- **The commands keep unsafe code in one crate.** The workspace sets
-  `unsafe_code = "forbid"`, and every package inherits it except `userland/crates/bu-sys`,
-  which talks to the operating system. There, each unsafe block carries a comment that says
-  why it is sound. Where that needs a rule that the compiler cannot check, such as to fork
-  only while the program has one thread, the function's documentation states the rule.
-- **Sometimes matching the reference is the wrong answer.** In
-  [15 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 11 CVEs, Wonderland
-  deliberately does something safer than the version it was compared with. For example,
-  `tar`, `cpio`, and `unzip` refuse an archive member that would be written through an
-  existing symbolic link.
-- **The commands are tested together, too.** Eight
-  [shell batteries](userland/batteries/README.md) run 1,141 steps that pass data between
-  116 commands. After each step, the output, the exit status, and the changed files are
-  compared with what the real tools did.
-- **Other people's scripts are a test, too.** The
-  [real-world scripts](userland/batteries/real-world/README.md) are 100 scripts, from 100
-  projects, that use `curl` or `wget`. In the latest
-  [recorded run](userland/batteries/real-world/results.tsv), all of them gave the same output,
-  files, and requests as with the original programs, and none of the 69 that were long
-  enough to time took more than 1.2 times as long. In the first run, a day earlier, none of
-  the 100 matched.
-- **It is portable.** The code is written for Linux, macOS, and FreeBSD, as well as
-  Breenix.
+- **The commands' unsafe code lives in one place.** The compiler refuses `unsafe` in every
+  command and every crate they share, except `userland/crates/bu-sys`, the one that talks
+  to the operating system. Every unsafe block in there has to say why it's okay.
+- **Sometimes we don't match on purpose.** In
+  [15 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 11 CVEs, the version
+  we compared against does something risky, so we do something safer. For example, `tar`,
+  `cpio`, and `unzip` won't write an archive member through an existing symbolic link.
+- **We test the commands together.** Eight [shell batteries](userland/batteries/README.md)
+  push data through 116 commands in 1,141 steps, and check the output, the exit status,
+  and the files after each one.
+- **We run other people's scripts.** We took
+  [100 scripts from 100 projects](userland/batteries/real-world/README.md) that use `curl`
+  or `wget`. The first time through, none of them matched. A day later, all 100 did. Of
+  the 69 that run long enough to time, none took more than 1.2 times as long as with the
+  originals.
+- **It's portable.** It's written for Linux, macOS, FreeBSD, and Breenix. Not every
+  command works everywhere, mostly because some of this ecosystem is very Linux-specific,
+  and there's no sensible macOS or FreeBSD equivalent. Those commands should do the right
+  thing on Linux, and the right nothing on macOS and FreeBSD.
+  [This table](#where-a-command-works) says what works where.
 
 ## Status
 
-Wonderland is pre-release, and being on the list does not mean that every option works.
+A command being on the list doesn't mean every option works. Here's where things really
+stand:
 
-- **Versions.** The goal is for every command to match the version in the current Debian
-  stable, which is Debian 13 (trixie) today, and to follow it as it updates.
-  [docs/compatibility.md](docs/compatibility.md) says what each command was really compared
-  with. Of the 607 names, second spellings included, 580 were compared with Debian stable's
-  version in every recorded case, 19 with another in some cases or all, and 7 with no original
-  yet. The other is `psh`.
-- **Options.** [`tools/breplay/options.tsv`](tools/breplay/options.tsv) lists 8,819 options
-  and modes for these commands. 5,322 of them, or 60.3%, are used by at least one test case.
-  Of the 2,236 marked as being in daily use, 2,034 are, or 91%. `tar`, `find`, `grep`,
-  `sed`, `sort`, `ls`, `cp`, `dd`, and `wget` have a case for every option listed, `dig` has
-  one for 73 of 76, and `curl` for 260 of 269. But `e2fsck` has one for only 10 of 22, and
-  `fdisk` for 8 of 20. An option without a case may work, may be missing, or may be wrong.
-- **Limits.** Some commands do much less than their namesakes: see [What's missing](#whats-missing).
-- **Hosts.** Many commands deal with the Linux kernel, and do little or nothing on macOS or
-  FreeBSD. [Where a command works](#where-a-command-works) has the main differences. The
-  committed [FreeBSD 15.2 record](docs/portable/freebsd-15.2/runtime.tsv), made before this
-  repository existed, covers 161 commands: 2,464 cases passed, and 31 could not run there. For
-  macOS, `docs/portable` holds only the shell's results, and for Linux it holds no results of
-  the suites. [Run them yourself](#run-the-tests) to see what passes.
+- **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
+  (trixie) today, and we'll follow it as it moves. Of 607 names, 580 have been compared
+  only with Debian stable's version, 19 with a different version in some or all cases, and
+  7 with no original yet. The last one is `psh`, which has no original.
+  [The details](docs/compatibility.md) are per command.
+- **Options.** We've [listed 8,827 options and modes](tools/breplay/options.tsv), and
+  5,323 of them (60.3%) are used in at least one test. For the ones people use every day,
+  it's 91%. Without a test, an option may work, may be missing, or may be wrong.
+- **Limits.** Some commands do a lot less than the originals.
+  [What's missing](#whats-missing) names names.
+- **Hosts.** Linux gets the most, for [the reason above](#a-closer-look). The saved
+  [FreeBSD record](docs/portable/freebsd-15.2/runtime.tsv) covers 161 commands and is
+  older than this repository. For macOS and Linux we've saved only the shell's results, so
+  [run the tests yourself](#run-the-tests).
 
 ## What's missing
 
-This is the short list: the largest gaps of the commands that are furthest from their
-namesakes, or that people use most. Each command links to its page, and most of those pages
-have the rest, under Limits. A limit that the original has too is not here.
+These are the biggest gaps, in the commands that are furthest behind or that people use
+most. Most commands' own pages list the rest, under Limits. If the original can't do it
+either, it isn't here.
 
 | Command | What it does not have |
 |---|---|
@@ -364,9 +359,9 @@ accounts and passwords in `master.passwd`, which none of these commands reads or
 
 ## How it was built and tested
 
-Run the real program, record its output, its errors, and its exit status, write Rust that
-does the same, and compare. The real program is a black box throughout:
-[CLEAN-ROOM.md](CLEAN-ROOM.md) gives the rule.
+The method is unapologetically brute force. Run the real program, write down everything it
+does, write Rust that does the same, compare, and go around again until they match. The
+real program is a black box, and [CLEAN-ROOM.md](CLEAN-ROOM.md) has the rules.
 
 - A command keeps its cases in `userland/COMMAND/suite/manifest.json` and the expected
   output of each case, its golden, in `userland/COMMAND/suite/golden/`.
@@ -383,9 +378,9 @@ reference's output.
 
 ## Build
 
-> **Wonderland has had no outside audit.** Do not install any of it set-user-ID, and do
-> not put it in place of your system's own tools. Its TLS and SSH code is new too, so do
-> not rely on it to protect secrets.
+> **Nobody outside this project has audited Wonderland.** Don't install any of it
+> set-user-ID, and don't replace your system's own tools with it. The TLS and SSH code is
+> brand new too, so don't trust it with your secrets.
 
 Install [rustup](https://rustup.rs). It reads the compiler version from
 `rust-toolchain.toml`. On Linux, also install a C compiler, whose linker Rust uses:
@@ -523,30 +518,26 @@ The Rust tests of a command or a crate run with
 
 ## Provenance and the clean room
 
-Development happened in the Breenix repository, https://github.com/ryanbreen/breenix,
-up to commit `e06739edccea6a7ce45b5af9dfafafaf80095038`, made on 2026-12-21. This
-repository's first commit, with no earlier history, is that commit's tree at the
-Wonderland paths except for `userland/Cargo.toml`, which keeps only Wonderland's
-workspace members and tables: Breenix's eight members and its overlay tables stay in
-Breenix.
+Wonderland grew up inside [Breenix](https://github.com/ryanbreen/breenix) and moved here
+on December 21, 2026. This repository starts with a copy of the code as it stood that day,
+at Breenix commit `e06739edccea6a7ce45b5af9dfafafaf80095038`. The earlier history is all
+still over there, in public.
 
-[PROVENANCE.md](PROVENANCE.md) gives that comparison, which its script makes file by
-file, and lists for each command and crate the Breenix commits and pull requests that
-changed it. [CLEAN-ROOM.md](CLEAN-ROOM.md) gives the clean-room rule Breenix publishes,
-with a link to it; work here follows it too.
+[PROVENANCE.md](PROVENANCE.md) traces each command and crate that came from Breenix back
+to the changes that made it there. [CLEAN-ROOM.md](CLEAN-ROOM.md) has the rules we work
+by.
 
 ## Roadmap
 
-The goal is for Wonderland to build itself with its own tools. It cannot yet:
-[ROADMAP.md](ROADMAP.md) says what exists, what is missing, and how anyone will be able
-to check the result.
+I want Wonderland to be able to build itself with its own tools. It can't yet.
+[ROADMAP.md](ROADMAP.md) says what's there, what's missing, and how you'll be able to
+check that we really did it.
 
 ## Breenix
 
-Breenix builds its commands from a Wonderland checkout and supplies the real
-`libs/libbreenix`. The copy here is a placeholder: `scripts/check.py` requires each
-dependency on it to be gated to `target_os = "breenix"`, so builds for other hosts do not
-compile it. Its `Cargo.toml` names the oldest Breenix commit that the commands need.
+Breenix gets its commands from here. `libs/libbreenix` is only a stand-in for the real one
+in Breenix, so builds for other systems never touch it. Its `Cargo.toml` names the oldest
+Breenix that these commands need.
 
 ## Contributing
 
