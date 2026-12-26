@@ -401,6 +401,7 @@ fn exponents_that_hide_nothing() {
         (&[2], false),
         (&[3], true),
         (&[1, 0, 0], false),
+        (&[1, 0, 0, 0, 0, 0, 1], true),
     ] {
         let public = tlv(48, &[&modulus, &tlv(2, &[exponent])]);
         let chain = [certificate(&public, false, &[0])];

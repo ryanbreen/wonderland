@@ -912,7 +912,7 @@ Keyboard, fonts, and virtual consoles.
 - [`psfgettable`](psfgettable.md): Write out a console font's Unicode table
 - [`psfstriptable`](psfstriptable.md): Remove a console font's Unicode table
 - [`psfxtable`](psfxtable.md): Add, read out, or remove a console font's Unicode table
-- [`resizecons`](resizecons.md): Change the size of the virtual consoles
+- [`resizecons`](resizecons.md): Change the size of the text consoles
 - [`setfont`](setfont.md): Load a bitmap font for the text console
 - [`setkeycodes`](setkeycodes.md): Associate a keyboard scan code with a key code
 - [`setleds`](setleds.md): Report or change the console's NumLock, CapsLock, and ScrollLock
@@ -930,11 +930,11 @@ Console locking.
 
 ### fbset
 
-- [`fbset`](fbset.md): Inspect or select a console display mode
+- [`fbset`](fbset.md): Show and change the settings of a frame buffer device
 
 ### beep
 
-- [`beep`](beep.md): Ring the terminal bell
+- [`beep`](beep.md): Play tones on the PC speaker
 
 ### xterm
 

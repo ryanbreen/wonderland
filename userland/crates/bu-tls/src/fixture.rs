@@ -964,6 +964,7 @@ mod tests {
                     protocols: &[b"three", b"two"],
                     identity: rsa_key.then_some(&rsa),
                     login: Some(LOGIN),
+                    ccm: true,
                     ..Settings::default()
                 };
                 let (got, protocol, _, known) = fetch(site, settings).unwrap();

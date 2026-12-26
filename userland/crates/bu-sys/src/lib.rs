@@ -80,6 +80,8 @@ mod newer;
 #[cfg(target_arch = "x86_64")]
 pub use newer::fetch;
 pub use newer::newer;
+mod settled;
+pub use settled::Settled;
 #[cfg(target_os = "linux")]
 pub mod power;
 #[cfg(target_os = "linux")]
@@ -97,6 +99,8 @@ pub type Mode = os::abi::Mode;
 mod children;
 pub use children::{children, Child};
 pub mod front;
+mod conceal;
+pub use conceal::conceal;
 mod found;
 pub use found::{Found, Look};
 mod listed;

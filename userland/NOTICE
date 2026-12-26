@@ -141,6 +141,16 @@ HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABI
 TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+Public suffix list
+------------------
+
+crates/bu-http/data/public_suffix_list.dat is the public suffix list
+(https://publicsuffix.org/), unchanged, from Debian's package publicsuffix
+20250328.1952-0.1. curl(1) and wget(1) contain it, so that no site can set a cookie
+for a domain that others share. It is under the Mozilla Public License, Version 2.0,
+and not under the terms of this repository. LICENSE-MPL-2.0.txt beside it has the
+license, and the file itself is the source form of what the programs contain.
+
 Hyphenation patterns
 --------------------
 

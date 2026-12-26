@@ -4,19 +4,24 @@
 use super::record::{By, Kind, Suite, MODERN, OLDER};
 use super::{exchange, Version};
 
-pub const SUITES: [(&str, Version, u16); 34] = [
+pub const SUITES: [(&str, Version, u16); 41] = [
     ("TLS_AES_128_GCM_SHA256", Version::Tls13, 0x1301),
     ("TLS_AES_256_GCM_SHA384", Version::Tls13, 0x1302),
     ("TLS_CHACHA20_POLY1305_SHA256", Version::Tls13, 0x1303),
+    ("TLS_AES_128_CCM_SHA256", Version::Tls13, 0x1304),
     ("ECDHE-ECDSA-AES256-GCM-SHA384", Version::Tls12, 0xc02c),
     ("ECDHE-RSA-AES256-GCM-SHA384", Version::Tls12, 0xc030),
     ("DHE-RSA-AES256-GCM-SHA384", Version::Tls12, 0x009f),
     ("ECDHE-ECDSA-CHACHA20-POLY1305", Version::Tls12, 0xcca9),
     ("ECDHE-RSA-CHACHA20-POLY1305", Version::Tls12, 0xcca8),
     ("DHE-RSA-CHACHA20-POLY1305", Version::Tls12, 0xccaa),
+    ("ECDHE-ECDSA-AES256-CCM", Version::Tls12, 0xc0ad),
+    ("DHE-RSA-AES256-CCM", Version::Tls12, 0xc09f),
     ("ECDHE-ECDSA-AES128-GCM-SHA256", Version::Tls12, 0xc02b),
     ("ECDHE-RSA-AES128-GCM-SHA256", Version::Tls12, 0xc02f),
     ("DHE-RSA-AES128-GCM-SHA256", Version::Tls12, 0x009e),
+    ("ECDHE-ECDSA-AES128-CCM", Version::Tls12, 0xc0ac),
+    ("DHE-RSA-AES128-CCM", Version::Tls12, 0xc09e),
     ("ECDHE-ECDSA-AES256-SHA384", Version::Tls12, 0xc024),
     ("ECDHE-RSA-AES256-SHA384", Version::Tls12, 0xc028),
     ("DHE-RSA-AES256-SHA256", Version::Tls12, 0x006b),
@@ -30,7 +35,9 @@ pub const SUITES: [(&str, Version, u16); 34] = [
     ("ECDHE-RSA-AES128-SHA", Version::Tls12, 0xc013),
     ("DHE-RSA-AES128-SHA", Version::Tls12, 0x0033),
     ("AES256-GCM-SHA384", Version::Tls12, 0x009d),
+    ("AES256-CCM", Version::Tls12, 0xc09d),
     ("AES128-GCM-SHA256", Version::Tls12, 0x009c),
+    ("AES128-CCM", Version::Tls12, 0xc09c),
     ("AES256-SHA256", Version::Tls12, 0x003d),
     ("AES128-SHA256", Version::Tls12, 0x003c),
     ("SRP-RSA-AES-256-CBC-SHA", Version::Tls12, 0xc021),
@@ -217,10 +224,13 @@ fn standard(suite: &Suite) -> String {
         _ => "RSA",
     };
     let cipher = match suite.kind {
-        Kind::Aes128 => "AES_128",
-        Kind::Aes256 => "AES_256",
+        Kind::Aes128 | Kind::Ccm128 => "AES_128",
+        Kind::Aes256 | Kind::Ccm256 => "AES_256",
         Kind::ChaCha => "CHACHA20",
     };
+    if suite.kind.ccm() {
+        return format!("TLS_{by}_WITH_{cipher}_CCM");
+    }
     let mode = match (suite.kind, suite.mac) {
         (Kind::ChaCha, _) => "POLY1305",
         (_, 0) => "GCM",
@@ -255,9 +265,10 @@ fn covers(word: &str, suite: &Suite, name: &str) -> bool {
                 "aRSA" => !matches!(suite.by, By::Ecdsa | By::Password),
                 "ECDSA" | "aECDSA" => suite.by == By::Ecdsa,
                 "AES" => suite.kind != Kind::ChaCha,
-                "AESGCM" => suite.kind != Kind::ChaCha && aead,
-                "AES128" => suite.kind == Kind::Aes128,
-                "AES256" => suite.kind == Kind::Aes256,
+                "AESGCM" => suite.kind != Kind::ChaCha && aead && !suite.kind.ccm(),
+                "AESCCM" => suite.kind.ccm(),
+                "AES128" => suite.kind.key() == 16,
+                "AES256" => suite.kind != Kind::ChaCha && suite.kind.key() == 32,
                 "CHACHA20" => suite.kind == Kind::ChaCha,
                 "SHA1" | "SHA" => suite.mac == 160,
                 "SHA256" => suite.mac == 256,
@@ -285,12 +296,13 @@ pub fn older_suites(list: &[u8]) -> Option<(Vec<u16>, bool)> {
     let mut short = false;
     if let Some(more) = list.strip_prefix("DEFAULT") {
         found.extend(all.iter().map(|(_, suite)| *suite));
+        found.retain(|suite| !suite.kind.ccm());
         rest = more;
     }
     let rest = rest.replace('@', ":@");
     for word in rest.split([':', ',', ';', ' ']) {
         if word == "@STRENGTH" {
-            found.sort_by_key(|suite| suite.kind == Kind::Aes128);
+            found.sort_by_key(|suite| suite.kind.key() == 16);
             continue;
         }
         if let Some(level) = word.strip_prefix("@SECLEVEL=") {
@@ -330,7 +342,13 @@ pub fn usual(version: Version) -> Vec<u16> {
         Version::Tls13 => &MODERN,
         Version::Tls12 => &OLDER,
     };
-    own.iter().map(|suite| suite.id).collect()
+    let own = own.iter().map(|suite| suite.id);
+    own.filter(|id| common(*id)).collect()
+}
+/// Whether a suite goes out without a list. Those with AES-CCM do only on request.
+pub(super) fn common(id: u16) -> bool {
+    let mut own = MODERN.iter().chain(&OLDER);
+    own.all(|suite| suite.id != id || !suite.kind.ccm())
 }
 /// The TLS 1.3 suites of a list. None when it names none of them.
 pub fn modern_suites(list: &[u8]) -> Option<Vec<u16>> {
@@ -355,13 +373,13 @@ pub fn codes(table: &[(&str, u16)], list: &[u8]) -> Option<Vec<u16>> {
 
 #[test]
 fn lists() {
-    for (list, short) in [
-        ("DEFAULT", false),
-        ("DEFAULT@SECLEVEL=1", true),
-        ("ALL:@SECLEVEL=0:@SECLEVEL=2", false),
+    for (list, count, short) in [
+        ("DEFAULT", 31, false),
+        ("DEFAULT@SECLEVEL=1", 31, true),
+        ("ALL:@SECLEVEL=0:@SECLEVEL=2", OLDER.len(), false),
     ] {
         let (all, own) = older_suites(list.as_bytes()).unwrap();
-        assert_eq!((all.len(), own), (OLDER.len(), short));
+        assert_eq!((all.len(), own), (count, short));
     }
     // What the pinned curl offers for each with a login, without the suites that
     // are not here.
@@ -377,16 +395,17 @@ fn lists() {
             &[0xc00a, 0xc014, 0x39, 0xc021, 0xc020, 0x35],
         ),
         ("aSRP:AES256+SRP", &[0xc020, 0xc01d, 0xc021]),
+        ("AESCCM+AES128", &[0xc0ac, 0xc09e, 0xc09c]),
         ("SRP+aRSA", &[0xc021, 0xc01e]),
         ("SRP:!aRSA", &[0xc020, 0xc01d]),
         ("ECDHE+AESGCM:!aRSA", &[0xc02c, 0xc02b]),
         (
             "kRSA:+AES128:@STRENGTH",
-            &[0x9d, 0x3d, 0x35, 0x9c, 0x3c, 0x2f],
+            &[0x9d, 0xc09d, 0x3d, 0x35, 0x9c, 0xc09c, 0x3c, 0x2f],
         ),
         (
             "kRSA+AES128:-SHA:AES128+SHA+aRSA",
-            &[0x9c, 0x3c, 0xc013, 0x33, 0xc01e, 0x2f],
+            &[0x9c, 0xc09c, 0x3c, 0xc013, 0x33, 0xc01e, 0x2f],
         ),
         (
             "ECDHE+SHA384;SSLv3+AES128 TLSv1@STRENGTH",

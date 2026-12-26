@@ -68,3 +68,48 @@ fn truncated_sha512() {
         "53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23"
     );
 }
+
+/// However the input is cut, and wherever it lies in memory, the hash is the same. A single byte at a
+/// time takes the way of one block, and a whole input that of many.
+#[test]
+fn any_pieces() {
+    let mut seed = 926u32;
+    let mut random = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 16) as usize
+    };
+    let data: Vec<u8> = std::iter::repeat_with(|| random() as u8)
+        .take(5000)
+        .collect();
+    let around = |n: usize| [n - 1, n, n + 1];
+    let sizes = [0, 1].into_iter().chain(
+        [55, 63, 111, 127, 256, 512, 1024, 1152, 2048, 4096]
+            .into_iter()
+            .flat_map(around),
+    );
+    for size in sizes {
+        for name in [
+            "bsd", "sysv", "crc", "crc32b", "md5", "sha1", "sha224", "sha256", "sha384", "sha512",
+            "blake2b",
+        ] {
+            let start = random() % 64;
+            let text = &data[start..start + size];
+            let mut bytes = new(name, None).unwrap();
+            text.chunks(1).for_each(|byte| bytes.update(byte));
+            let right = bytes.finish();
+            let mut whole = new(name, None).unwrap();
+            whole.update(text);
+            assert_eq!(whole.finish(), right, "{name}, {size} bytes at {start}");
+            for _ in 0..4 {
+                let mut hash = new(name, None).unwrap();
+                let mut rest = text;
+                while !rest.is_empty() {
+                    let (piece, more) = rest.split_at((random() % 1500).min(rest.len()));
+                    hash.update(piece);
+                    rest = more;
+                }
+                assert_eq!(hash.finish(), right, "{name}, {size} bytes in pieces");
+            }
+        }
+    }
+}

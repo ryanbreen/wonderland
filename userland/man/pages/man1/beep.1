@@ -1,18 +1,163 @@
 .TH BEEP 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-beep \- ring the terminal bell
+beep \- play tones on the PC speaker
 .SH SYNOPSIS
-.B beep [\-f HZ] [\-l MS] [\-r COUNT] [\-d MS | \-D MS]
+.B beep
+.RB [ \-e
+.IR DEVICE ]
+.RB [ \-\-verbose ]
+.RI [ TONE ]
+.RB [ \-n
+.IR TONE ]...
 .SH DESCRIPTION
-Write BEL, the bell character, to standard output for each repetition. The
-terminal decides how it sounds, if it sounds at all.
+Play one or more tones on the speaker inside a PC, to say that something is done or went
+wrong. Each
+.I TONE
+is any of
+.BR \-f ", " \-l ", " \-r ", " \-d ", " \-D ", " \-s ", and " \-c ,
+and what it does not name has the usual value. The last use of an option counts.
 .PP
-Set the length of each repetition in milliseconds with \-l.
-Use \-r for the repetition count. Each bell occupies the requested time
-slot. Use \-d for the gap between slots, or \-D to include a final gap.
-Defaults are 200 milliseconds, one repetition, and a 100 millisecond gap.
+On Linux, beep uses the first of these that it can open and that plays tones:
+.IP \(bu 2
+/dev/input/by-path/platform-pcspkr-event-spkr, which is there while the kernel's pcspkr
+module is loaded. Its permissions decide who may beep.
+.IP \(bu 2
+/dev/tty0 and /dev/vc/0, the console that is shown. It takes root, or a login on it.
+.PP
+If there is none, beep says "Could not open any device", and exits 1. That is what
+happens on a machine without a speaker, and without pcspkr, unless you are root.
+.PP
+Breenix, macOS, and FreeBSD have no such device. There beep rings the terminal's bell, and
+the terminal decides how it sounds, if it sounds at all. With
+.B \-e
+it rings nothing, and fails.
+.SH OPTIONS
+.SS For one tone
+.TP
+.BI \-f " HZ"
+The pitch in Hertz, up to 20000. Without it, or with 0, it is 440. A fraction is rounded.
+.TP
+.BI \-l " MS"
+The length in milliseconds, 200 without it.
+.TP
+.BI \-r " COUNT"
+How many times the tone plays, 1 without it.
+.TP
+.BI \-d " MS"
+The pause between two of them in milliseconds, 100 without it.
+.TP
+.BI \-D " MS"
+The same, and a pause after the last one too.
+.TP
+.B \-s
+Copy standard input to standard output, and play the tone after each line.
+.TP
+.B \-c
+The same, and play it after each character, as soon as it comes. One that takes several
+bytes counts as several.
+.PP
+Lengths, pauses, and counts go up to 300000.
+.SS For all tones
+.TP
+.BR \-n ", " \-\-new
+Start another tone. What came before
+.B \-n
+does not count for it.
+.TP
+.BR \-e ", " \-\-device= \fIDEVICE\fR
+Use this event device or console, and look for no other. Only Linux has one that plays,
+so on Breenix, macOS, and FreeBSD this is an error, with status 1.
+.TP
+.BR \-\-verbose ", " \-\-debug
+Say which device plays, and what, on standard output.
+.TP
+.BR \-h ", " \-\-help
+Show the options.
+.TP
+.BR \-V ", " \-v ", " \-\-version
+Show the version.
+.SH ENVIRONMENT
+.TP
+.B BEEP_LOG_LEVEL
+A number from 1 to 999 does what
+.B \-\-verbose
+does.
+.SH "EXIT STATUS"
+0 if everything was played. Otherwise, 1.
+.SH EXAMPLES
+Say that a long job is done.
+.EX
+make; beep
+.EE
+.PP
+Play three short, high tones.
+.EX
+beep -f 2000 -l 50 -r 3
+.EE
+.PP
+Play a melody.
+.EX
+beep -f 523 -l 150 -n -f 659 -l 150 -n -f 784 -l 300
+.EE
+.PP
+Beep for each failed login that arrives in a log.
+.EX
+tail -f /var/log/auth.log | grep --line-buffered Failed | beep -f 1000 -r 2 -s
+.EE
 .SH LIMITS
-The command does not drive a speaker. The frequency of \-f is checked, and
-nothing else is done with it: the pitch is the terminal's.
-.SH SEE ALSO
-console_ioctl(2)
+.IP \(bu 2
+The terminal's bell has a pitch of its own, so on Breenix, macOS, and FreeBSD beep checks
+.BR \-f ,
+and does nothing else with it.
+.IP \(bu 2
+A console plays no tone under 19 Hertz, and takes a lower one for 18.
+.IP \(bu 2
+Two beeps at once share one speaker, and the one that ends first silences it.
+.IP \(bu 2
+A tone plays on if
+.B "kill \-KILL"
+or
+.B "kill \-STOP"
+hits beep during it, because no program can act on those. Another
+.B beep
+silences it.
+.SH NOTES
+On Linux, beep does not run with root's rights through
+.BR sudo ,
+or as a setuid program, as the original does not. Give yourself access to the device
+instead.
+.PP
+The errors about devices go to standard output, as the original's do. With
+.B \-s
+and
+.BR \-c ,
+the bell goes to standard error, so that the copy is exact.
+.PP
+Some things differ from the original beep on purpose:
+.IP \(bu 2
+A line may have any length and any bytes. The original drops the rest of a line after a
+null byte, and plays the tone twice for a line over 4095 bytes.
+.IP \(bu 2
+If standard input cannot be read, or standard output not written, beep says so and exits
+1. The original exits 0.
+.IP \(bu 2
+Ctrl+C ends beep at once, also while
+.B \-s
+waits for a line.
+.IP \(bu 2
+Ctrl+Z, Ctrl+\e, a hangup, and other signals that stop or end beep silence the speaker
+first. The original leaves its tone playing. After Ctrl+Z,
+.B fg
+plays the rest of it.
+.IP \(bu 2
+Input is copied as it comes. The original waits for the end of a line, also with
+.BR \-c .
+.IP \(bu 2
+.B \-h
+and
+.B \-V
+also work with sudo, and what
+.B \-\-verbose
+says has other words.
+.SH "SEE ALSO"
+.BR wall (1)

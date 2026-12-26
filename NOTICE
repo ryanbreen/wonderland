@@ -100,6 +100,16 @@ userland/setfont/fonts/generate.py. The DejaVu fonts license, which includes
 the Bitstream Vera and Arev fonts terms, is in
 userland/setfont/fonts/LICENSE-DejaVu and applies to those two files.
 
+Public suffix list
+------------------
+
+userland/crates/bu-http/data/public_suffix_list.dat is the public suffix list
+(https://publicsuffix.org/), unchanged, from Debian's package publicsuffix
+20250328.1952-0.1. curl(1) and wget(1) contain it, so that no site can set a cookie
+for a domain that others share. It is under the Mozilla Public License, Version 2.0,
+and not under the terms of this repository. LICENSE-MPL-2.0.txt beside it has the
+license, and the file itself is the source form of what the programs contain.
+
 Real-world test scripts
 -----------------------
 

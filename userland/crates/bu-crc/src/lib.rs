@@ -106,14 +106,13 @@ fn crc32_tables(mut state: u32, bytes: &[u8]) -> u32 {
     state
 }
 
-/// Most significant bit first, for bzip2 block checks.
+/// Most significant bit first, for bzip2 block checks and cksum.
 pub fn crc32_bzip2(previous: u32, bytes: &[u8]) -> u32 {
-    let (previous, bytes) = if bytes.len() < 256 {
-        (previous, bytes)
-    } else {
-        turned(previous, bytes)
-    };
-    let mut state = !previous;
+    let state = !previous;
+    !fold::high(state, bytes).unwrap_or_else(|| high_tables(state, bytes))
+}
+
+fn high_tables(mut state: u32, bytes: &[u8]) -> u32 {
     let mut chunks = bytes.chunks_exact(8);
     for chunk in &mut chunks {
         let word = u64::from_be_bytes(chunk.try_into().unwrap()) ^ (u64::from(state) << 32);
@@ -122,23 +121,7 @@ pub fn crc32_bzip2(previous: u32, bytes: &[u8]) -> u32 {
     for &byte in chunks.remainder() {
         state = state << 8 ^ BZIP[0][((state >> 24) as u8 ^ byte) as usize];
     }
-    !state
-}
-
-/// With the bits of each byte in the other order this is the reflected CRC,
-/// which has the faster path. Fewer than eight bytes are left over.
-fn turned(mut previous: u32, bytes: &[u8]) -> (u32, &[u8]) {
-    let mut buffer = [0; 4096];
-    let words = bytes.chunks_exact(8);
-    let rest = words.remainder();
-    for part in bytes[..bytes.len() - rest.len()].chunks(buffer.len()) {
-        for (out, word) in buffer.chunks_exact_mut(8).zip(part.chunks_exact(8)) {
-            let word = u64::from_be_bytes(word.try_into().unwrap());
-            out.copy_from_slice(&word.reverse_bits().to_le_bytes());
-        }
-        previous = crc32(previous.reverse_bits(), &buffer[..part.len()]).reverse_bits();
-    }
-    (previous, rest)
+    state
 }
 
 /// Reflected CRC-64/XZ.

@@ -48,6 +48,25 @@ fn breenix_takes_the_two_letter_options() {
 }
 
 #[test]
+fn a_font_keeps_its_table_when_the_map_is_empty() {
+    let map = |words: &str, pairs| {
+        let words: Vec<_> = words.split(' ').map(Into::into).collect();
+        let mut font = Font {
+            map: vec![[65, 1]],
+            ..Font::default()
+        };
+        choose_map(&mut font, &common::parse(&words).unwrap(), pairs);
+        font.map
+    };
+    // bu_confont::unimap::read gives None for a map that is not to be loaded.
+    assert_eq!(map("a -u empty", None), [[65, 1]]);
+    assert_eq!(map("a", None), [[65, 1]]);
+    assert_eq!(map("a -u empty -f", Some(vec![])), [[0; 2]; 0]);
+    assert_eq!(map("a -u none", None), [[0; 2]; 0]);
+    assert_eq!(map("a -u map", Some(vec![[66, 2]])), [[66, 2]]);
+}
+
+#[test]
 fn breenix_finds_fonts_by_name() {
     let folder = std::env::temp_dir().join(format!("setfont-{}", std::process::id()));
     std::fs::create_dir(&folder).unwrap();

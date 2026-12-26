@@ -58,7 +58,7 @@ impl Offer<'_> {
         // Without instructions for AES, ChaCha20 is many times as fast.
         let swift = bu_sys::aes::ready();
         let mut modern = MODERN.to_vec();
-        modern.retain(|_| self.modern);
+        modern.retain(|suite| self.modern && self.settings.takes(suite.id));
         let mut older: Vec<Suite> = self.settings.older().copied().collect();
         older.retain(|_| self.older);
         for list in [&mut modern, &mut older] {

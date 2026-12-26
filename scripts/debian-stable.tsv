@@ -1,7 +1,7 @@
 # Debian stable's packages, written by `python3 scripts/reference-versions.py stable`.
 # release, its version, its codename, and the day that its package index was read
 # package, its project, its name, its version, and which of our commands it has
-release	13.8	trixie	2026-12-23
+release	13.8	trixie	2026-12-26
 package	GNU Accounting Utilities	acct	6.6.4-8	ac accton dump-acct dump-utmp lastcomm sa
 package	acl	acl	2.3.2-2+b1	chacl getfacl setfacl
 package	adduser	adduser	3.152	addgroup adduser delgroup deluser
@@ -84,6 +84,7 @@ package	GNU patch	patch	2.8-2+deb13u1	patch
 package	pciutils	pciutils	1:3.13.0-2	lspci
 package	procps	procps	2:4.0.4-9	free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch
 package	psmisc	psmisc	23.7-2	fuser killall peekfd prtstat pslog pstree
+package	Public Suffix List	publicsuffix	20250328.1952-0.1	
 package	pv	pv	1.9.31-1	pv
 package	rdate	rdate	1:1.11-3+b1	rdate
 package	GNU sed	sed	4.9-2+deb13u1	sed
