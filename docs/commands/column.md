@@ -7,8 +7,6 @@ Arrange lines in columns, or line up their fields as a table.
 Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [49 test cases](../../userland/column/suite).
 
 > [!NOTE]
-> **What's missing:** Trees, the properties of columns, wrapping and cutting, and `-m`.
->
 > **Limits:** A tree of more than 192 levels is printed as a list.
 
 ## Examples
@@ -128,7 +126,7 @@ A table can be wider than the output, unless one of these options says which col
 
 The original takes width= and strictwidth in PROPERTIES too, but they do nothing there, and other properties of that column are lost with `width=`. Here, they are passed over alone.
 
-Where the original wraps a cell of a tree, it leaves out some of its text, which this one does not. With `json=number`, the original prints any text without quotation marks, and this one only numbers.
+Where the original wraps a cell of a tree, it leaves out some of its text, which this one does not. A color ends with a cell that is cut, and with each line of one that is wrapped. The original prints the sequence of the color as text there. With `json=number`, the original prints any text without quotation marks, and this one only numbers.
 
 ## Related
 

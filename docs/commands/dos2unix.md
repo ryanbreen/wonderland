@@ -4,7 +4,7 @@
 
 Convert CRLF endings to newlines.
 
-Compared with **dos2unix 7.5.2**, the version in Debian 13, in all of its [27 test cases](../../userland/dos2unix/suite).
+Compared with **dos2unix 7.5.2**, the version in Debian 13, in 27 of its [30 test cases](../../userland/dos2unix/suite).
 
 ## Examples
 
@@ -140,10 +140,12 @@ A converted file is written beside the old one, and takes its place when it is w
 
 This differs from dos2unix 7.5.2:
 
-- UTF-16 that ends in the middle of a character is an error, and its file stays as it was. The original drops the rest without a word.
+- UTF-16 that ends in the middle of a character is an error, and its file stays as it was. The original drops the rest without a word. With `-u`, both keep half of a pair of surrogates.
+- With `-i` nothing is written, with `-n` too. The original converts such a pair, and replaces the second file.
 - With `-n` the last name without a partner is an error, and a folder or a device is no new file. The original does nothing in the first case, and leaves a temporary file in the second.
 - A new file never gets the set-user-ID and set-group-ID bits of its input.
 - Text that cannot be written to standard output is an error.
+- A file that cannot be read or converted is an error with `-q` too, and text on standard output that ends at a binary symbol is one always. The original exits with 0 for most of these.
 - Bad UTF-16 on standard input ends with status 1, not 0.
 - UTF-16 becomes UTF-8 in every locale. The original writes the character set of the locale, and fails where that lacks a character.
 - One-letter options may be joined, as in `-kq`.

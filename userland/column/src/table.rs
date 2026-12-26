@@ -44,8 +44,8 @@ pub struct Table<'a> {
     pub tree: Option<Tree>,
 }
 
-/// The parts of a text that a terminal shows as one, with their width. A sequence that sets
-/// colors has none.
+/// The parts of a text that a terminal takes as one, with their width. A sequence that sets
+/// colors has none. One that names a link has that of its letters, as in the original.
 fn parts(text: &str) -> impl Iterator<Item = (usize, &str)> {
     let mut rest = text;
     std::iter::from_fn(move || {
@@ -55,6 +55,15 @@ fn parts(text: &str) -> impl Iterator<Item = (usize, &str)> {
         if let Some(sequence) = rest.strip_prefix("\x1b[") {
             if let Some(end) = sequence.find(|c| ('@'..='~').contains(&c)) {
                 (len, width) = (end + 3, 0);
+            }
+        } else if let Some(sequence) = rest.strip_prefix("\x1b]") {
+            if let Some(end) = sequence.find(['\x07', '\x1b']) {
+                let is_bell = sequence[end..].starts_with('\x07');
+                if is_bell || sequence[end..].starts_with("\x1b\\") {
+                    len = 2 + end + if is_bell { 1 } else { 2 };
+                    let widths = rest[..len].chars().map(bu_locale::wcwidth);
+                    width = widths.map(|width| width.max(0) as usize).sum();
+                }
             }
         }
         let (part, tail) = rest.split_at(len);
@@ -80,22 +89,51 @@ fn split(text: &str, room: usize) -> (&str, &str) {
     text.split_at(fits.map(|(_, part)| part.len()).sum())
 }
 
-/// A text in lines of `room`. A character that is wider has a line of its own.
-fn wrapped(mut text: &str, room: usize) -> Vec<&str> {
+/// What a text that was cut off holds for the terminal, such as the end of a color, which
+/// would go on in all that follows.
+fn sequences(text: &str) -> impl Iterator<Item = &str> {
+    let parts = parts(text).map(|(_, part)| part);
+    parts.filter(|part| part.len() > 1 && part.starts_with('\x1b'))
+}
+
+/// A text in lines of `room`. A character that is wider has a line of its own. A color ends
+/// with each line, and starts again on the next.
+fn wrapped(mut text: &str, room: usize) -> Vec<String> {
     let mut lines = Vec::new();
-    while width(text) > room {
+    let mut colors: Vec<&str> = Vec::new();
+    loop {
         let (mut line, mut rest) = split(text, room);
         if line.is_empty() {
             let len = parts(text).next().map_or(0, |(_, part)| part.len());
             (line, rest) = text.split_at(len);
         }
-        lines.push(line);
+        let mut whole = colors.concat() + line;
+        for color in sequences(line) {
+            let Some(codes) = color
+                .strip_prefix("\x1b[")
+                .and_then(|c| c.strip_suffix('m'))
+            else {
+                continue;
+            };
+            let (first, more) = codes.split_once(';').unwrap_or((codes, ""));
+            if first.bytes().all(|b| b == b'0') {
+                colors.clear();
+                if more.is_empty() {
+                    continue;
+                }
+            }
+            colors.retain(|earlier| *earlier != color);
+            colors.push(color);
+        }
+        if !colors.is_empty() && !rest.is_empty() {
+            whole.push_str("\x1b[0m");
+        }
+        lines.push(whole);
         text = rest;
+        if text.is_empty() {
+            return lines;
+        }
     }
-    if !text.is_empty() || lines.is_empty() {
-        lines.push(text);
-    }
-    lines
 }
 
 /// Hang each row from the last one with the ID that it names, unless that hangs from the
@@ -229,7 +267,7 @@ impl Table<'_> {
             _ => "",
         };
         // The cells that go on below, with the lines of each.
-        let mut lines: Vec<(usize, Vec<&str>)> = Vec::new();
+        let mut lines: Vec<(usize, Vec<String>)> = Vec::new();
         for &i in self
             .shown
             .iter()
@@ -253,7 +291,7 @@ impl Table<'_> {
                     out.write_all(self.glue)?;
                 }
                 let mut text = match lines.iter().find(|(column, _)| *column == i) {
-                    Some((_, lines)) => lines.get(n).copied().unwrap_or(""),
+                    Some((_, lines)) => lines.get(n).map_or("", |line| line),
                     None if n == 0 => row.get(i).copied().unwrap_or(""),
                     None => "",
                 };
@@ -263,8 +301,9 @@ impl Table<'_> {
                     break;
                 }
                 let before = width(art);
+                let mut rest = "";
                 if self.fields[i].cut {
-                    text = split(text, widths[i].saturating_sub(before)).0;
+                    (text, rest) = split(text, widths[i].saturating_sub(before));
                 }
                 let used = before + width(text);
                 let pad = widths[i].saturating_sub(used);
@@ -273,6 +312,7 @@ impl Table<'_> {
                     bu_io::pad(out, b' ', pad)?;
                 }
                 write!(out, "{art}{text}")?;
+                sequences(rest).try_for_each(|part| out.write_all(part.as_bytes()))?;
                 if used > widths[i] && !last {
                     // The rest of the row starts below, where its column does.
                     writeln!(out)?;
@@ -415,6 +455,37 @@ mod tests {
         assert_eq!(wrapped("a日本b", 2), ["a", "日", "本", "b"]);
         assert_eq!(wrapped("a日本b", 1), ["a", "日", "本", "b"]);
         assert_eq!(wrapped("", 1), [""]);
+    }
+
+    #[test]
+    fn a_color_stays_in_its_cell() {
+        let text = "\x1b[1mab\x1b[31mcd\x1b[0mef";
+        let lines = ["\x1b[1mab\x1b[31m\x1b[0m", "\x1b[1m\x1b[31mcd\x1b[0m", "ef"];
+        assert_eq!(wrapped(text, 2), lines);
+        let link = "\x1b]8;;x\x1b\\name\x1b]8;;\x07";
+        let (shown, rest) = split(link, 8);
+        assert_eq!(shown, "\x1b]8;;x\x1b\\na");
+        assert_eq!(sequences(rest).collect::<String>(), "\x1b]8;;\x07");
+        let table = Table {
+            fields: vec![
+                Field {
+                    cut: true,
+                    ..Field::default()
+                },
+                Field::default(),
+            ],
+            rows: vec![vec!["\x1b[31mlong red\x1b[0m", "z"]],
+            shown: vec![0, 1],
+            glue: b" ",
+            headings: false,
+            room: Some(6),
+            fill: false,
+            page: None,
+            tree: None,
+        };
+        let mut out = Vec::new();
+        table.print(&mut out).unwrap();
+        assert_eq!(out, b"\x1b[31mlong\x1b[0m z\n");
     }
 
     #[test]

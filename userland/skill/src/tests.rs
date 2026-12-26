@@ -46,4 +46,6 @@ fn rows_have_the_columns_of_the_original() {
     );
     let long = row("pts/1", b"longusername", 1234567, b"abcdefghijklmno");
     assert_eq!(long, b"pts/1    longusername 1234567 abcdefghijklmno    ");
+    let unsafe_name = row("?", b"root", 328, b"a\x1b[2J\rb");
+    assert_eq!(unsafe_name, b"?        root       328 a.[2J.b            ");
 }

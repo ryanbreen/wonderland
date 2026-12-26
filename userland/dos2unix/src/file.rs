@@ -5,10 +5,11 @@ use crate::{
     info::Columns,
     Job, Level, Links, Mode,
 };
+use bu_sys::OpenFlags;
 use std::{
     ffi::OsStr,
     fmt::Display,
-    fs::{self, File, OpenOptions, Permissions},
+    fs::{self, File, FileTimes, OpenOptions, Permissions},
     io::{self, Read, Write},
     os::unix::{
         ffi::OsStrExt,
@@ -21,6 +22,8 @@ use std::{
 enum Failure {
     /// A file that was left alone, which is no error.
     Skipped,
+    /// There is no such file, which is no error when quiet.
+    Missing(u8),
     Status(u8),
     /// The reason, which a line about the file that it kept from its end follows.
     Problem(String, u8),
@@ -78,8 +81,7 @@ impl<'a> Session<'a> {
             }
             return self.print(columns, mode, &found, None);
         }
-        let mut out = io::stdout().lock();
-        let (report, result) = convert(&mode.how, input, &mut out);
+        let (report, result) = convert(&mode.how, input, &mut bu_sys::Stdout);
         let name = OsStr::new("stdin");
         match result {
             Ok(()) => {
@@ -92,8 +94,9 @@ impl<'a> Session<'a> {
             }
             Err(Stop::Write(e)) => self.unwritable(&e),
             Err(stop) => {
+                // Quiet or not, the text on standard output is not all of it.
                 self.say_stop(mode, name, &report, &stop);
-                u8::from(mode.level != Level::Quiet || matches!(stop, Stop::Wide(..)))
+                1
             }
         }
     }
@@ -119,9 +122,10 @@ impl<'a> Session<'a> {
 
     pub(crate) fn run(&mut self, job: &Job) {
         let mode = &job.mode;
-        let status = match self.job(job) {
+        self.status = match self.job(job) {
             Ok(()) | Err(Failure::Skipped) => return,
-            Err(Failure::Status(status)) => status,
+            Err(Failure::Missing(_)) if mode.level == Level::Quiet => return,
+            Err(Failure::Missing(status) | Failure::Status(status)) => status,
             Err(Failure::Problem(reason, status)) => {
                 self.say(mode, &[reason.as_bytes()]);
                 let name = job.from.as_os_str().as_bytes();
@@ -136,20 +140,15 @@ impl<'a> Session<'a> {
                 status
             }
         };
-        // Quiet has always meant that a file left alone is no failure either.
-        if mode.level != Level::Quiet || status == WIDE {
-            self.status = if status == WIDE { 1 } else { status };
-        }
     }
 
     fn job(&mut self, job: &Job) -> Result<(), Failure> {
         let mode = &job.mode;
         let name = job.from.as_os_str();
         let bytes = name.as_bytes();
-        let info = mode.info.filter(|_| job.to.is_none());
         let is_link = job.from.is_symlink();
         let reads_through =
-            info.is_some() || job.to.is_some() || mode.to_stdout || mode.links != Links::Skip;
+            mode.info.is_some() || job.to.is_some() || mode.to_stdout || mode.links != Links::Skip;
         if is_link && !reads_through {
             self.say(mode, &[b"Skipping symbolic link ", bytes, b"."]);
             return Err(Failure::Skipped);
@@ -171,15 +170,31 @@ impl<'a> Session<'a> {
             Err(e) => {
                 missing(self, &e);
                 skipped(self);
-                return Err(Failure::Status(errno(&e)));
+                return Err(Failure::Missing(errno(&e)));
             }
         };
         if !meta.is_file() {
             skipped(self);
             return Err(Failure::Skipped);
         }
-        if let Some(columns) = info {
-            let input = File::open(job.from).map_err(|e| {
+        // The name may lead to another file by now, so all that the result gets from its
+        // file, such as the owner, is asked of the open one.
+        let open = || {
+            let link = if reads_through {
+                0
+            } else {
+                OpenFlags::NOFOLLOW
+            };
+            let input = OpenOptions::new()
+                .read(true)
+                .custom_flags((OpenFlags::NONBLOCK | link) as i32)
+                .open(job.from)?;
+            let meta = input.metadata()?;
+            Ok((input, meta))
+        };
+        // With -n too, no file is written here.
+        if let Some(columns) = mode.info {
+            let (input, _) = open().map_err(|e| {
                 missing(self, &e);
                 Failure::Status(errno(&e))
             })?;
@@ -198,9 +213,13 @@ impl<'a> Session<'a> {
         } else {
             Some(self.place(job)?)
         };
-        let input = File::open(job.from).map_err(|e| problem(bu_diag::option_value(name), &e))?;
+        let (input, meta) = open().map_err(|e| problem(bu_diag::option_value(name), &e))?;
+        if !meta.is_file() {
+            skipped(self);
+            return Err(Failure::Skipped);
+        }
         let (report, result) = match &place {
-            None => convert(&mode.how, input, &mut io::stdout().lock()),
+            None => convert(&mode.how, input, &mut bu_sys::Stdout),
             Some(to) => self.replace(job, &meta, input, to)?,
         };
         match result {
@@ -217,9 +236,11 @@ impl<'a> Session<'a> {
             Err(Stop::Write(e)) => Err(problem("can not write to output file", &e)),
             Err(stop) => {
                 self.say_stop(mode, name, &report, &stop);
-                Err(match stop {
-                    Stop::Wide(..) => Failure::Status(WIDE),
-                    _ => Failure::Skipped,
+                let is_partial = place.is_none() || matches!(stop, Stop::Wide(..));
+                Err(if is_partial {
+                    Failure::Status(1)
+                } else {
+                    Failure::Skipped
                 })
             }
         }
@@ -237,9 +258,25 @@ impl<'a> Session<'a> {
                 self.say(mode, &[b"Skipping ", from, b", output file ", to, end]);
                 return Err(Failure::Skipped);
             }
-            return target
+            let found = target
                 .canonicalize()
-                .map_err(|e| problem(bu_diag::option_value(target.as_os_str()), &e));
+                .and_then(|to| Ok((fs::metadata(&to)?.is_file(), to)));
+            let status = match found {
+                Ok((true, to)) => return Ok(to),
+                Ok((false, _)) => 1,
+                Err(e) => {
+                    let reason = bu_diag::file_error(&e).to_string();
+                    let name = target.as_os_str().as_bytes();
+                    self.say(mode, &[name, b": ", reason.as_bytes()]);
+                    errno(&e)
+                }
+            };
+            let from = job.from.as_os_str().as_bytes();
+            let to = target.as_os_str().as_bytes();
+            let start = b", target of symbolic link ";
+            let end = b" is not a regular file.";
+            self.say(mode, &[b"Skipping ", from, start, to, end]);
+            return Err(Failure::Status(status));
         }
         // To rename over a device or a folder would take it away or fail at the end.
         if job.to.is_some()
@@ -308,13 +345,11 @@ impl<'a> Session<'a> {
                 .set_permissions(Permissions::from_mode(permissions))
                 .map_err(|e| problem("Failed to set the permissions of the file", &e))?;
             if mode.keep_date {
-                bu_sys::set_file_times(
-                    &temporary,
-                    (meta.atime(), meta.atime_nsec()),
-                    (meta.mtime(), meta.mtime_nsec()),
-                    false,
-                )
-                .map_err(|e| problem("Failed to keep the times of the file", &e))?;
+                let times = || {
+                    let times = FileTimes::new().set_accessed(meta.accessed()?);
+                    output.set_times(times.set_modified(meta.modified()?))
+                };
+                times().map_err(|e| problem("Failed to keep the times of the file", &e))?;
             }
             fs::rename(&temporary, to).map_err(|e| {
                 let to = bu_diag::option_value(to.as_os_str());
@@ -439,9 +474,6 @@ impl<'a> Session<'a> {
         self.say(mode, &[&line]);
     }
 }
-
-/// No system error has this number, which stands for text that is not UTF-16.
-const WIDE: u8 = 255;
 
 /// Count what a file has, whatever is in it.
 fn inspect(how: &How, input: impl Read) -> (Report, io::Result<()>) {

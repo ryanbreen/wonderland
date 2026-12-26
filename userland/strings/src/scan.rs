@@ -160,13 +160,17 @@ impl Search<'_> {
             if byte < 0x80 {
                 return self.graphic[byte as usize].then_some(1);
             }
-            let len = match byte {
-                0xc0..0xe0 => 2,
-                0xe0..0xf0 => 3,
-                0xf0..0xf8 => 4,
+            // The well-formed sequences, from table 3-7 of the Unicode Standard. The others
+            // are longer than they need to be, surrogates, or above U+10FFFF.
+            let len = match (byte, *data.get(1)?) {
+                (0xc2..=0xdf, 0x80..=0xbf) => 2,
+                (0xe0, 0xa0..=0xbf)
+                | (0xe1..=0xec | 0xee..=0xef, 0x80..=0xbf)
+                | (0xed, 0x80..=0x9f) => 3,
+                (0xf0, 0x90..=0xbf) | (0xf1..=0xf3, 0x80..=0xbf) | (0xf4, 0x80..=0x8f) => 4,
                 _ => return None,
             };
-            let rest = data.get(1..len)?;
+            let rest = data.get(2..len)?;
             return rest.iter().all(|b| b & 0xc0 == 0x80).then_some(len);
         };
         let code = match (width, little) {
@@ -270,6 +274,39 @@ mod tests {
             buf[..len].copy_from_slice(&self.0[..len]);
             self.0 = &self.0[len..];
             Ok(len)
+        }
+    }
+
+    #[test]
+    fn a_character_is_well_formed() {
+        let search = Search {
+            min: 1,
+            radix: None,
+            unit: Unit::Unicode(Unicode::Escape),
+            filename: false,
+            end: b"",
+            graphic: [true; 256],
+        };
+        for c in [
+            '\u{80}', '\u{7ff}', '\u{800}', '\u{d7ff}', '\u{e000}', '\u{ffff}',
+        ] {
+            let text = c.to_string();
+            assert_eq!(search.char(text.as_bytes()), Some(text.len()), "{c:?}");
+        }
+        for c in ['\u{10000}', '\u{10ffff}'] {
+            assert_eq!(search.char(c.to_string().as_bytes()), Some(4), "{c:?}");
+        }
+        for bad in [
+            &b"\xc0\x80"[..],
+            b"\xc1\xbf",
+            b"\xe0\x9f\xbf",
+            b"\xed\xa0\x80",
+            b"\xf0\x8f\xbf\xbf",
+            b"\xf4\x90\x80\x80",
+            b"\xf5\x80\x80\x80",
+            b"\xe2\x82A",
+        ] {
+            assert_eq!(search.char(bad), None, "{bad:x?}");
         }
     }
 

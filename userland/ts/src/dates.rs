@@ -53,6 +53,8 @@ const ZONES: [(&[u8; 3], i64); 43] = [
     (b"WST", 480),
 ];
 
+const DAYS: [&[u8]; 7] = [b"sun", b"mon", b"tue", b"wed", b"thu", b"fri", b"sat"];
+
 fn is_word(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
@@ -97,6 +99,12 @@ impl<'a> Reader<'a> {
         self.at += 3;
         let is_whole = word.iter().all(|&b| is_word(b)) && self.is_end();
         is_whole.then_some(word)
+    }
+    /// The name of a day of the week. Another word, such as ERR, is no part of a date.
+    fn weekday(&mut self) -> Option<()> {
+        let word = self.word()?;
+        let is_day = DAYS.iter().any(|day| day.eq_ignore_ascii_case(word));
+        is_day.then_some(())
     }
     /// The number of a month from its name.
     fn month(&mut self) -> Option<i64> {
@@ -225,7 +233,7 @@ fn syslog(r: &mut Reader) -> Option<Written> {
 /// year, and the zone may be missing.
 fn mail(r: &mut Reader, now_year: i64) -> Option<Written> {
     if r.text[r.at].is_ascii_alphabetic() {
-        r.word()?;
+        r.weekday()?;
         let _ = r.skip(b',');
         r.spaces()?;
     }
@@ -298,7 +306,7 @@ fn web(r: &mut Reader) -> Option<Written> {
 
 /// `Sat Dec 26 10:00`, as last(1) has it.
 fn last(r: &mut Reader) -> Option<Written> {
-    r.word()?;
+    r.weekday()?;
     r.spaces()?;
     let month = r.month()?;
     r.spaces()?;

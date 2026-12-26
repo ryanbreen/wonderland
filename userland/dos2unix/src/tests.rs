@@ -74,4 +74,13 @@ fn a_cut_character_is_no_text() {
             assert!(matches!(result, Err(Stop::Wide(_, at)) if at == line));
         }
     }
+    let keep = How {
+        keep_wide: true,
+        ..DOS2UNIX
+    };
+    for size in [1, 100] {
+        let input = Pieces(b"\xff\xfea\0\r\0\n\0b", size);
+        let (_, result) = convert(&keep, input, &mut Vec::new());
+        assert!(matches!(result, Err(Stop::Wide(_, 2))));
+    }
 }

@@ -156,13 +156,15 @@ fn pid(word: &[u8]) -> Option<u32> {
     )
 }
 
-/// `TTY USER PID COMMAND`, up to where the outcome goes.
+/// `TTY USER PID COMMAND`, up to where the outcome goes. The name is anyone's choice, so
+/// a period stands for each control character, as in the original.
 fn row(tty: &str, user: &[u8], pid: u32, comm: &[u8]) -> Vec<u8> {
     let mut line = format!("{tty:<8} ").into_bytes();
     line.extend(user);
     line.resize(line.len() + 8usize.saturating_sub(user.len()), b' ');
     line.extend(format!(" {pid:>5} ").bytes());
-    line.extend(&comm[..comm.len().min(16)]);
+    let shown = |&b: &u8| if b.is_ascii_control() { b'.' } else { b };
+    line.extend(comm.iter().take(16).map(shown));
     line.resize(line.len() + 16usize.saturating_sub(comm.len()) + 3, b' ');
     line
 }
@@ -175,7 +177,12 @@ fn run(nice: bool, version: &str, mut args: Vec<OsString>) -> Result<(), Stop> {
         signal(&mut args).unwrap_or(SIGTERM)
     };
     let table: Vec<Spec> = OPTIONS.into_iter().chain([VERSION]).collect();
-    let (parsed, end) = bu_opt::getopt_partial(&table, &args);
+    // With POSIXLY_CORRECT too, an option after the first word is one. As the name of a
+    // command, it would add processes to those of the others.
+    let (parsed, end) = match bu_opt::parse_native(&table, &args, false, |_| false) {
+        Ok(parsed) => (parsed, Ok(())),
+        Err(reason) => (bu_opt::getopt_partial(&table, &args).0, Err(reason)),
+    };
     let p = Proc::new("/");
     let mut selected = Selection::default();
     let (mut dry, mut verbose, mut interactive, mut fast) = (false, false, false, false);

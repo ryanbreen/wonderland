@@ -4,7 +4,7 @@
 
 Send a signal to chosen processes.
 
-Compared with **procps 4.0.4**, the version in Debian 13, in 10 of its [13 test cases](../../userland/skill/suite).
+Compared with **procps 4.0.4**, the version in Debian 13, in 10 of its [14 test cases](../../userland/skill/suite).
 
 ## Examples
 
@@ -101,11 +101,12 @@ Each EXPRESSION is one of these. An option may come more than once, and then any
 
 ## Notes
 
-Three things are stricter than in the original, which would signal processes that were not meant:
+Four things are stricter than in the original, which would signal processes that were not meant:
 
 - A user or a terminal that does not exist matches nothing. The original drops that expression, and goes by the others.
 - `--ns` without `--nslist` compares all six namespaces. The original compares none, and takes every process.
 - A name in `--nslist` that is no namespace is an error. The original passes over it.
+- An option after the first word is an option, also with `POSIXLY_CORRECT` in the environment. The original then takes it for the name of a command, so `skill firefox -n` ends firefox.
 
 The original knows a user only by name, and a terminal only without `/dev/`.
 

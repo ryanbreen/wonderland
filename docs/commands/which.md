@@ -67,6 +67,8 @@ The number of names that were not found, or 255 when no name was given.
 
 Of an alias, the first command and those after | and & are looked for, and not those after a semicolon. The original does the same. It stops reading aliases at the first function, and misses the end of a function that ends with a redirection.
 
+As in the original, a COMMAND that is an alias counts as not found with `-a` if there is no file with its name. Without `--read-functions`, the first line of a function is taken for an alias.
+
 ## Related
 
 [env(1)](env.md)

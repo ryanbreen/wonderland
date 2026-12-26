@@ -122,7 +122,9 @@ there, and other properties of that column are lost with width=.
 Here, they are passed over alone.
 .PP
 Where the original wraps a cell of a tree, it leaves out some of its text, which
-this one does not. With json=number, the original prints any text without
+this one does not. A color ends with a cell that is cut, and with each line of
+one that is wrapped. The original prints the sequence of the color as text there.
+With json=number, the original prints any text without
 quotation marks, and this one only numbers.
 .SH SEE ALSO
 paste(1)

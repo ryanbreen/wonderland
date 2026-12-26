@@ -59,6 +59,7 @@
     {"id": "unknown-user", "argv": ["-u", "nosuchuser"], "source": "gnu"},
     {"id": "word-is-a-command", "argv": ["-9", "{name}", "{pid}"], "env": {"BTEST_PROCESS": "9"}, "source": "manual"},
     {"id": "word-is-no-user", "argv": ["-n", "root"], "source": "manual"},
-    {"id": "unknown-user-matches-nothing", "argv": ["-9", "-u", "nosuchuser", "-p", "{pid}"], "env": {"BTEST_PROCESS": "alive"}, "source": "manual"}
+    {"id": "unknown-user-matches-nothing", "argv": ["-9", "-u", "nosuchuser", "-p", "{pid}"], "env": {"BTEST_PROCESS": "alive"}, "source": "manual"},
+    {"id": "posix-order", "argv": ["nosuchname", "--nslist", "x"], "env": {"POSIXLY_CORRECT": "1"}, "source": "manual"}
   ]
 }

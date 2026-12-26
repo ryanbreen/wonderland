@@ -411,9 +411,7 @@ fn stream(
                 breaks.finish(&mut units);
             }
             utf16.bytes(&units, &mut converted);
-            if is_last {
-                converted.extend(utf16.odd);
-            }
+            bad = utf16.odd.filter(|_| is_last).map(|_| CUT);
         } else {
             utf16.units(piece);
             utf8.clear();

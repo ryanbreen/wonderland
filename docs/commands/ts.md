@@ -4,7 +4,7 @@
 
 Prefix each input line with a timestamp.
 
-Compared with **moreutils 0.69**, the version in Debian 13, in all of its [5 test cases](../../userland/ts/suite).
+Compared with **moreutils 0.69**, the version in Debian 13, in 5 of its [6 test cases](../../userland/ts/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -80,7 +80,7 @@ A letter outside ASCII in a name of a day or month is written as the locale has 
 
 %% is a percent sign wherever it stands. The original puts microseconds into %%.S.
 
-These differ from the `-r` of the original. A date that is none, such as Feb 30, stays, where the original writes the start of 1970. The minutes of +01:30 belong to the offset, and it leaves them in the line. A word of three letters after a date is left unless it is a zone in capital letters. %.S, %.T, and %.s work.
+These differ from the `-r` of the original. A date that is none, such as Feb 30, stays, where the original writes the start of 1970. The minutes of +01:30 belong to the offset, and it leaves them in the line. A word of three letters after a date is left unless it is a zone in capital letters, and one before it, such as ERR, unless it is a day of the week. %.S, %.T, and %.s work.
 
 ## Related
 
