@@ -124,7 +124,7 @@ elfedit	GNU Binutils	2.44	binutils 2.44-3	8	https://ftp.gnu.org/gnu/binutils/	un
 enosys	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	26	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 env	GNU Coreutils	9.7	coreutils 9.7-3	13	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 envsubst	GNU gettext	0.23.1	gettext-base 0.23.1-2	14	https://ftp.gnu.org/gnu/gettext/	unknown	0	none	0.23.1	gettext-base 0.23.1-2	same
-ex	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	47	https://github.com/vim/vim/tags	unknown	0	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
+ex	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	48	https://github.com/vim/vim/tags	unknown	0	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
 exch	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	9	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 expand	GNU Coreutils	9.7	coreutils 9.7-3	14	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 expiry	shadow-utils	4.17.5	passwd 1:4.17.5-0+deb13u1	3	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	same
@@ -546,7 +546,7 @@ uuencode	GNU Sharutils	4.15.2	sharutils 1:4.15.2-12	7	https://ftp.gnu.org/gnu/sh
 uuidgen	util-linux	2.41.5	uuid-runtime 2.41.5-0+deb13u1	6	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	uuid-runtime 2.41.5-0+deb13u1	same
 uuidparse	util-linux	2.41.5	uuid-runtime 2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	uuid-runtime 2.41.5-0+deb13u1	same
 vdir	GNU Coreutils	9.7	coreutils 9.7-3	9	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
-vi	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	67	https://github.com/vim/vim/tags	unknown	5	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
+vi	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	72	https://github.com/vim/vim/tags	unknown	5	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
 view	Vim	9.1.1230	vim 2:9.1.1230-2+deb13u2	4	https://github.com/vim/vim/tags	unknown	0	none	9.1.1230	vim 2:9.1.1230-2+deb13u2	same
 vigr	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	not compared
 vipw	shadow-utils	none	none	0	https://github.com/shadow-maint/shadow/releases	unknown	0	none	4.17.5	passwd 1:4.17.5-0+deb13u1	not compared

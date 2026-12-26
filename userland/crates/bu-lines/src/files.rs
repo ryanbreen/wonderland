@@ -2,7 +2,9 @@ use super::{
     buffer,
     buffers::Leaving,
     commands::words,
-    diagnostic, file,
+    diagnostic,
+    encoding::Encoding,
+    file,
     format::{strip_crlf, Forced, Form},
     names::{Pattern, Rules},
     seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, UNOPENED, UNREADABLE, WRITE,
@@ -17,7 +19,7 @@ use std::{
         process::CommandExt,
     },
     path::Path,
-    process::{Command, Stdio},
+    process::{Command, ExitStatus, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
 };
 
@@ -69,6 +71,7 @@ fn can_write(name: &[u8]) -> bool {
 /// Why a file is not written: another program wrote it.
 pub(crate) const CHANGED: &str = "The file changed since it was read";
 const EXISTS: &str = "File exists";
+pub(crate) const IS_FOLDER: &str = "The output file is a folder";
 /// Why ed does not write a file: its text would be lost.
 const NOT_READ: &str = "The file was not read";
 
@@ -110,6 +113,11 @@ impl Disk {
             _ => Self::Refused,
         }
     }
+    /// Whether a name leads to this file, whatever it has now.
+    pub(crate) fn is_at(self, path: &Path) -> bool {
+        let same = |m: fs::Metadata| matches!(self, Self::File([dev, ino, _], _) if (dev, ino) == (m.dev(), m.ino()));
+        fs::metadata(path).is_ok_and(same)
+    }
     /// Why the text cannot take the place of what is there now, if it cannot.
     fn refusal(self, now: Self) -> Option<&'static str> {
         match self {
@@ -148,6 +156,12 @@ fn variable(rest: &mut &[u8]) -> Option<Vec<u8>> {
     let value = std::env::var_os(OsStr::from_bytes(&rest[..length]))?;
     *rest = &rest[length..];
     Some(value.as_bytes().to_vec())
+}
+
+/// Say how a command ended, below what it printed.
+fn tell_status(status: ExitStatus, out: &mut dyn Write) -> Result<()> {
+    let code = status.code().unwrap_or(-1);
+    writeln!(out, "\nshell returned {code}").map_err(|_| WRITE)
 }
 
 impl Editor {
@@ -421,7 +435,9 @@ impl Editor {
     }
     pub fn filter(&mut self, lo: usize, hi: usize, cmd: &[u8], out: &mut dyn Write) -> Result<()> {
         self.buffer.check(lo, hi)?;
-        let input = Self::staged(&self.for_command(lo, hi))?;
+        let text = self.for_command(lo, hi);
+        let marked = Encoding::marked(&text).is_some();
+        let input = Self::staged(&text)?;
         // POSIX ex Escape merges the streams in write order. Drain the
         // shared pipe before waiting, and reap the child even on read error.
         let (mut reader, writer) = io::pipe().map_err(|_| "Cannot open filter pipe")?;
@@ -440,12 +456,12 @@ impl Editor {
         drop(reader);
         let status = child.wait().map_err(|_| "Cannot wait for filter")?;
         read.map_err(|_| "Cannot read filter output")?;
-        self.decode_output(&mut data);
+        self.decode_output(&mut data, marked);
         if !status.success() {
             out.write_all(&data).map_err(|_| WRITE)?;
             return Err(FILTER_FAILED);
         }
-        self.rework(lo, hi, buffer::split(&data));
+        self.rework(lo, hi, buffer::split(&data).collect());
         self.buffer.focus(lo);
         Ok(())
     }
@@ -456,7 +472,7 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         if let Some((lo, hi)) = range.filter(|_| self.options.ex) {
-            let (lo, hi) = match self.has_own_line() {
+            let (lo, hi) = match self.buffer.is_empty() {
                 true => (1, 1),
                 false => (lo, hi),
             };
@@ -475,8 +491,7 @@ impl Editor {
             .status()
             .map_err(|_| "Cannot execute shell")?;
         if self.options.ex && !self.options.script && !status.success() {
-            let code = status.code().unwrap_or(-1);
-            writeln!(out, "\nshell returned {code}").map_err(|_| WRITE)?;
+            tell_status(status, out)?;
         } else if !self.options.script {
             writeln!(out, "!").map_err(|_| WRITE)?;
         }
@@ -602,14 +617,14 @@ impl Editor {
         let read = reader.read_to_end(&mut data);
         let status = child.wait().map_err(|_| PIPE)?;
         read.map_err(|_| "Cannot read filter output")?;
-        self.decode_output(&mut data);
+        self.decode_output(&mut data, false);
         if !status.success() {
             self.note = format!("shell returned {}", status.code().unwrap_or(-1));
         }
         Ok(data)
     }
     /// The form of what the command that runs writes.
-    fn form_to_write(&self) -> Form {
+    pub(crate) fn form_to_write(&self) -> Form {
         let mut form = self.buffer.form;
         form.open &= self.forced.binary.unwrap_or(self.buffer.keeps_end);
         if self.binary() {
@@ -622,14 +637,6 @@ impl Editor {
         form.ends = self.forced.ends.unwrap_or(form.ends);
         form.encoding = self.forced.encoding.unwrap_or(form.encoding);
         form
-    }
-    /// Give an empty text the one empty line that it has in ex. Returns whether it did.
-    pub(crate) fn has_own_line(&mut self) -> bool {
-        let empty = self.options.ex && self.buffer.is_empty();
-        if empty {
-            self.buffer.replace(0, 0, buffer::split(b"\n"));
-        }
-        empty
     }
     pub(crate) fn load(&mut self, name: &[u8], data: &[u8], form: Form) {
         self.toggle = false;
@@ -645,6 +652,10 @@ impl Editor {
         if self.options.ex {
             self.buffer.form = form;
             self.buffer.keep_form();
+            if !self.buffer.is_empty() {
+                // Measured: '' is there from the start, and moves with the first line.
+                let _ = self.buffer.mark(b'\'', 1, 0);
+            }
             self.fasten();
         } else if !name.starts_with(b"!") {
             self.name = name.to_vec()
@@ -862,7 +873,10 @@ impl Editor {
                     force,
                     ..Default::default()
                 };
-                self.visit(&name, how, out)?;
+                self.by_number |= arg.starts_with(b"#");
+                let result = self.visit(&name, how, out);
+                self.by_number = false;
+                result?;
             }
             b'e' | b'E' => {
                 // ed accepts a repeated command as confirmation.
@@ -897,14 +911,14 @@ impl Editor {
                 if self.disk == Disk::Refused && self.name == name {
                     self.disk = Disk::Unread;
                 }
-                let lines = buffer::split(&reading.data);
+                let lines: Vec<_> = buffer::split(&reading.data).collect();
                 if let Some(flags) = reading.flags {
                     self.tell_file(&name, &flags, (lines.len(), reading.size), " read");
                 }
                 let count = lines.len();
                 // Measured: ex takes a file into an empty text without the empty line.
-                let below = count > 0 && (pipe || self.ask) && self.has_own_line();
-                let at = usize::from(below && range.is_none()).max(at);
+                let instead = self.options.ex && self.buffer.is_empty() && !pipe && !self.ask;
+                let at = if instead { 0 } else { at };
                 if self.ask {
                     // Measured: undoing it goes to the line above it, or for a file to where
                     // the cursor was, if that is there.
@@ -912,7 +926,8 @@ impl Editor {
                     let place = if pipe { (at, 0) } else { (row, col) };
                     self.buffer.place(place.0, place.1);
                 }
-                self.buffer.replace(at, 0, lines);
+                let gone = usize::from(instead && count > 0);
+                self.buffer.replace(at, gone, lines);
                 self.warn_read_only();
                 self.count(reading.size, out)?;
                 if self.ask && self.buffer.len() > at {
@@ -932,6 +947,8 @@ impl Editor {
                 if self.options.ex && !pipe && !self.flag("write") {
                     return Err(UNWRITTEN);
                 }
+                // Measured: the line that an empty text has for addresses is not written.
+                let range = range.filter(|_| !self.options.ex || !self.buffer.is_empty());
                 let (lo, hi) = range.unwrap_or((1, self.buffer.len()));
                 if range.is_some() {
                     self.buffer.check(lo, hi)?
@@ -951,6 +968,10 @@ impl Editor {
                     }
                     let exists = path.try_exists().map_err(|_| "Cannot check output file")?;
                     if exists && !adds {
+                        if path.is_dir() {
+                            let whole = fs::canonicalize(path).unwrap_or(path.into());
+                            return Err(self.blame(whole.as_os_str().as_bytes(), IS_FOLDER));
+                        }
                         let refusal = match current {
                             true => self.disk.refusal(Disk::now(&name)),
                             false => Some(EXISTS),
@@ -992,6 +1013,9 @@ impl Editor {
                 };
                 let is_new = self.options.ex && !pipe && !path.exists();
                 if pipe {
+                    if let Some(asker) = &self.asker {
+                        asker.stay();
+                    }
                     let mut command = self.shell(&name[1..], out)?;
                     if self.silent() {
                         // Measured: what the command writes is a message here.
@@ -1011,10 +1035,15 @@ impl Editor {
                     });
                     let status = child.wait().map_err(|_| WRITE)?;
                     // diff returns 1 for different files even after a successful write.
-                    if sent.is_err() || self.options.ex && !status.success() {
+                    let failed = self.options.ex && !status.success();
+                    if sent.is_err() || failed && self.options.script {
                         return Err(WRITE);
                     }
+                    if failed && !self.silent() {
+                        tell_status(status, out)?;
+                    }
                 } else {
+                    self.keep_text_of(path);
                     let result = if cmd == b'W' {
                         fs::OpenOptions::new()
                             // Vim's reference manual, :w_a: the file has to be there.
@@ -1034,7 +1063,7 @@ impl Editor {
                             return "No space left on device";
                         }
                         self.io_error(&name, e);
-                        self.blame(&name, "Cannot open output file")
+                        self.blame(&name, super::messages::UNWRITABLE)
                     })?;
                     if full && (!self.options.ex || !adds && (current || self.name.is_empty())) {
                         self.buffer.written();
@@ -1077,6 +1106,7 @@ impl Editor {
                         // What it holds is still not in the text.
                     } else if full && !adds && (adopts || current) {
                         self.disk = Disk::now(&name);
+                        self.is_in_file(&name, form);
                         if force && current && !self.compatible {
                             self.options.readonly = false;
                         }

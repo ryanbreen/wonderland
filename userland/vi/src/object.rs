@@ -76,9 +76,9 @@ impl Visual {
                     b't' => self.find_object(from, around, k, outer)?,
                     _ => {
                         let pair = pair_of(k).ok_or(NONE)?;
-                        let mut open = self.unmatched(from, pair.0, true, outer);
+                        let mut open = self.unmatched(from, pair.0, true, outer, false);
                         if open.is_none() {
-                            open = self.unmatched(from, pair.0, false, 1);
+                            open = self.unmatched(from, pair.0, false, 1, false);
                             last = true;
                         }
                         self.inside(open.ok_or(NONE)?, around, pair)?
@@ -451,8 +451,8 @@ impl Visual {
         if left > 0 {
             // Outside a pair, the object is the next one.
             open = self
-                .unmatched(p, pair.0, true, left)
-                .or_else(|| self.unmatched(p, pair.0, false, n))
+                .unmatched(p, pair.0, true, left, false)
+                .or_else(|| self.unmatched(p, pair.0, false, n, false))
                 .ok_or(NONE)?;
         }
         self.inside(open, around, pair)
@@ -460,7 +460,7 @@ impl Visual {
 
     /// The pair that starts here, or what is inside it.
     fn inside(&self, open: Pos, around: bool, pair: (u8, u8)) -> Result<Span> {
-        let close = self.unmatched(open, pair.1, false, 1).ok_or(NONE)?;
+        let close = self.unmatched(open, pair.1, false, 1, true).ok_or(NONE)?;
         let after = Pos::new(close.row, close.col + 1);
         if around {
             return Ok(Span::text(open, after));

@@ -325,6 +325,7 @@ impl Editor {
             out,
         };
         self.sources.push((name.to_vec(), 0));
+        let mut rest_from = None;
         while at < lines.len() && !self.done() {
             if joined == self.compatible {
                 // :set nocompatible counts from the next line on.
@@ -383,14 +384,14 @@ impl Editor {
             }
             at += count;
             if self.waits() {
-                if let Some((next, _)) = lines.get(at) {
-                    let rest = Later::Script(text.to_vec(), *next, self.sources.clone());
-                    self.later.push_back(rest);
-                }
+                rest_from = lines.get(at).map(|(next, _)| *next);
                 break;
             }
         }
         self.sources.pop();
+        if let Some(next) = rest_from {
+            self.wait(Later::Script(name.to_vec(), text.to_vec(), next));
+        }
         out.release()
     }
 
@@ -418,7 +419,7 @@ impl Editor {
         let mut lines = Vec::new();
         let known = self.reported.as_ref().filter(|(old, _)| *old == place);
         if known.is_none() {
-            let start = if self.caller {
+            let start = if self.caller.is_some() {
                 "command line..script "
             } else {
                 ""

@@ -377,6 +377,49 @@ fn a_sourced_file_is_one_change_also_when_it_asks() {
     std::fs::remove_file(path).unwrap();
 }
 
+#[test]
+fn what_waits_for_an_answer_keeps_its_place() {
+    // From Vim: only the line that has the error ends, in a file of commands and in -c.
+    let path = std::env::temp_dir().join(format!("vi-place-{}", std::process::id()));
+    std::fs::write(&path, "1s/foo/bar/c|2,1d|3s/$/?/\n3s/$/!/\n").unwrap();
+    let mut vi = edit(b"foo\nbar\nbaz", b"");
+    press(&mut vi, format!(":so {}\ry", path.display()).as_bytes());
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(vi.editor.buffer.bytes(), b"bar\nbar\nbaz!\n");
+    let mut vi = edit(b"foo\nbar\nbaz", b"");
+    let commands = ["1s/foo/bar/c|zzz|3s/$/?/", "2,1d", "3s/$/!/"];
+    let commands = commands.map(|line| line.as_bytes().to_vec());
+    vi.start(Vec::new(), commands.to_vec(), true);
+    press(&mut vi, b"y");
+    assert_eq!(vi.editor.buffer.bytes(), b"bar\nbar\nbaz!\n");
+}
+
+#[test]
+fn an_empty_text_has_its_line_until_all_of_a_command_is_done() {
+    // From Vim: the text, and whether it has a change.
+    let path = std::env::temp_dir().join(format!("vi-empty-{}", std::process::id()));
+    let write = format!(":g/^$/w {}\r", path.display());
+    for (keys, text, changed) in [
+        (":%s/$/x/c\ra", "x\n", true),
+        (":%s/$/x\\rx/gc\ra", "x\nx\n", true),
+        (":%s/$/x/c|%s/$/y/c\rna", "y\n", true),
+        (":%s/$/x/c\rn", "", false),
+        (":%s/$/x/c|2,1d\rq", "", false),
+        (&write, "", false),
+    ] {
+        std::fs::write(&path, "").unwrap();
+        let mut vi = edit(b"", b"");
+        press(
+            &mut vi,
+            format!(":e! {}\r{keys}", path.display()).as_bytes(),
+        );
+        assert_eq!(vi.editor.buffer.bytes(), text.as_bytes(), "{keys:?}");
+        assert_eq!(vi.editor.buffer.modified(), changed, "{keys:?}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"", "{keys:?}");
+        std::fs::remove_file(&path).unwrap();
+    }
+}
+
 fn press(vi: &mut Visual, keys: &[u8]) {
     for &b in keys {
         let key = match b {
@@ -438,6 +481,9 @@ fn a_command_for_each_file_waits_for_the_answers() {
 struct Always(bu_lines::Answer);
 
 impl bu_lines::Asks for Always {
+    fn agree(&self, _: &str) -> (bool, String) {
+        (false, String::new())
+    }
     fn ask(&self, _: &[u8], _: &bu_lines::Opener) -> bu_lines::Answer {
         self.0
     }
@@ -865,6 +911,46 @@ fn nothing_changes_text_that_is_not_modifiable() {
     assert_eq!(vi.editor.buffer.bytes(), b"abc\n");
     press(&mut vi, b"yfc:set ma\rP");
     assert_eq!(vi.editor.buffer.bytes(), b"abcabc\n");
+    // The option can change in the middle of an insertion.
+    for keys in [
+        "\x12\"",
+        "\x12\x12\"",
+        "x",
+        "\x08",
+        "\x17",
+        "\x14",
+        "\r",
+        "\x16x",
+        "\x0be:",
+        "\x0e",
+    ] {
+        let mut vi = edit(b"abc", b"yfcA\x0f:set noma\r");
+        press(&mut vi, keys.as_bytes());
+        vi.key(Key::Paste(b"x".to_vec()), &mut Vec::new());
+        press(&mut vi, b"\x1b");
+        assert_eq!(vi.editor.buffer.bytes(), b"abc\n", "{keys:?}");
+    }
+}
+
+/// Measured: an arrow after Ctrl-G U leaves the cursor at text that gR did not write.
+#[test]
+fn backspace_over_cells_takes_whole_characters() {
+    for (keys, wanted) in [
+        ("x\x07U>\x08", "x\u{65e5}\u{672c}\n"),
+        ("\u{e9}\x07U>\x07U>\x08", "\u{e9} \u{65e5}\n"),
+    ] {
+        let mut vi = edit("\u{65e5}\u{672c}".as_bytes(), b"gR");
+        for &b in keys.as_bytes() {
+            let key = match b {
+                b'>' => Key::Right,
+                8 => Key::Backspace,
+                _ => Key::Byte(b),
+            };
+            vi.key(key, &mut Vec::new());
+        }
+        let bytes = vi.editor.buffer.bytes();
+        assert_eq!(String::from_utf8(bytes).as_deref(), Ok(wanted), "{keys}");
+    }
 }
 
 /// The name of a stranger's file must not reach the terminal as it is.
@@ -882,4 +968,14 @@ fn the_ruler_shows_a_name_without_its_control_characters() {
     let (rows, ..) = vi.frame(24, 80);
     let last = rows.last().unwrap();
     assert!(last.ends_with(b"/a^[]2;b^G"), "{}", last.escape_ascii());
+}
+
+/// The commands of Ex mode start at the cursor's line.
+#[test]
+fn ex_mode_goes_on_at_the_cursor() {
+    for keys in [&b"jQ"[..], b"jgQ"] {
+        let vi = edit(b"a\nb\nc\n", keys);
+        assert!(vi.line_mode);
+        assert_eq!(vi.editor.buffer.current(), 2);
+    }
 }

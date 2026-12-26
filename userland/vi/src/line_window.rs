@@ -66,7 +66,7 @@ impl Visual {
         self.editor.buffer.focus(self.pos.row);
         if self.editor.explains {
             self.say(NOTICE);
-        } else if !line.is_empty() {
+        } else {
             self.say([&[kind], line].concat());
         }
         Ok(())
@@ -125,8 +125,10 @@ impl Visual {
             self.unsay();
             self.asking = Some(kind);
             self.prompt.start(line, col);
-        } else if !line.is_empty() {
-            self.prompt.remember(kind, &line);
+        } else if !line.is_empty() || kind != b':' {
+            if !line.is_empty() {
+                self.prompt.remember(kind, &line);
+            }
             let before = std::mem::take(&mut self.message);
             let result = self.run_line(kind, line.clone(), out);
             let command = &line[line.iter().take_while(|&&b| b == b':').count()..];

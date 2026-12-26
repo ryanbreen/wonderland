@@ -426,7 +426,7 @@ impl Editor {
                         return Err("Positive count required");
                     }
                     lo = hi;
-                    hi = lo.saturating_add(n - 1).min(self.buffer.len());
+                    hi = lo.saturating_add(n - 1).min(self.buffer.rows());
                     continue;
                 }
                 b' ' | b'\t' => {}
@@ -451,8 +451,7 @@ impl Editor {
             self.substituted = (0, 0);
         }
         if sub.confirm && self.ask && !count_only {
-            let id = |row| self.buffer.line_id(row).unwrap_or_default();
-            let asking = Asking::new(re, &sub, sub.global, (id(lo), id(hi)));
+            let asking = Asking::new(re, &sub, sub.global, &self.buffer, (lo, hi));
             self.asking = Some(asking);
             let found = self.ask_next()?;
             self.jumped |= found;
@@ -473,7 +472,7 @@ impl Editor {
         let joins = sub.pattern == b"\\n" && sub.replacement.is_empty();
         if joins && !sub.confirm && !count_only {
             // Vim does this as a join, and goes to where the last line begins.
-            let to = (hi + 1).min(self.buffer.len());
+            let to = (hi + 1).min(self.buffer.rows());
             let (text, at) = self.joined(lo, to, true);
             if to > lo {
                 self.buffer
