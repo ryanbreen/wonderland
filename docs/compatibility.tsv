@@ -582,7 +582,7 @@ xzfgrep	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	12	https://github.com/tukaani-pr
 xzgrep	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	45	https://github.com/tukaani-project/xz/releases	5.8.1	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
 xzless	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	11	https://github.com/tukaani-project/xz/releases	5.8.1	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
 xzmore	XZ Utils	5.8.1	xz-utils 5.8.1-1+deb13u2	9	https://github.com/tukaani-project/xz/releases	5.8.1	0	none	5.8.1	xz-utils 5.8.1-1+deb13u2	same
-yes	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
+yes	GNU Coreutils	9.7	coreutils 9.7-3	7	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 ypdomainname	hostname	3.25	hostname 3.25	4	https://tracker.debian.org/pkg/hostname	unknown	0	none	3.25	hostname 3.25	same
 zcat	GNU Gzip	1.13	gzip 1.13-1+deb13u1	6	https://ftp.gnu.org/gnu/gzip/	unknown	0	none	1.13	gzip 1.13-1+deb13u1	same
 zcmp	GNU Gzip	1.13	gzip 1.13-1+deb13u1	6	https://ftp.gnu.org/gnu/gzip/	unknown	0	none	1.13	gzip 1.13-1+deb13u1	same

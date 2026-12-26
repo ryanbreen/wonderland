@@ -706,3 +706,45 @@ fn shell_limits() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn a_group_is_killed_and_no_other() -> io::Result<()> {
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
+    for number in [0, 1, 1 << 31, u32::MAX] {
+        let error = bu_sys::kill_process_group(number).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+    // The shell waits for a child of its own, which has the output open too.
+    let mut leader = Command::new("sh")
+        .args(["-c", "sleep 100 & echo; wait"])
+        .process_group(0)
+        .stdout(std::process::Stdio::piped())
+        .spawn()?;
+    let mut output = leader.stdout.take().unwrap();
+    io::Read::read_exact(&mut output, &mut [0])?;
+    bu_sys::kill_process_group(leader.id())?;
+    assert_eq!(leader.wait()?.signal(), Some(bu_sys::signal::SIGKILL));
+    assert_eq!(io::Read::read(&mut output, &mut [0])?, 0);
+    while !bu_sys::process_gone(-(leader.id() as i32)) {
+        std::thread::yield_now();
+    }
+    bu_sys::kill_process_group(leader.id())
+}
+
+#[test]
+fn a_number_is_read_and_written_once() -> io::Result<()> {
+    use bu_sys::shell::{read, write};
+    use std::os::fd::AsRawFd;
+    let (reader, writer) = io::pipe()?;
+    assert_eq!(write(writer.as_raw_fd(), b"abc")?, 3);
+    let mut bytes = [0; 8];
+    assert_eq!(read(reader.as_raw_fd(), &mut bytes[..2])?, 2);
+    assert_eq!(read(reader.as_raw_fd(), &mut bytes[2..])?, 1);
+    assert_eq!(&bytes, b"abc\0\0\0\0\0");
+    drop(writer);
+    assert_eq!(read(reader.as_raw_fd(), &mut bytes)?, 0);
+    for closed in [read(-1, &mut bytes), write(-1, b"x")] {
+        assert_eq!(closed.unwrap_err().raw_os_error(), Some(bu_sys::errno::EBADF));
+    }
+    Ok(())
+}

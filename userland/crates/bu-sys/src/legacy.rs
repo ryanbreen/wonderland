@@ -177,20 +177,37 @@ pub fn process_gone(pid: i32) -> bool {
 }
 
 #[cfg(target_os = "breenix")]
-/// Breenix resource IDs for limits inherited by children.
-#[repr(i32)]
+extern "C" {
+    fn setsid() -> i32;
+}
+
+/// What `prepare_case_child` caps, each by the name that getrlimit(2) gives it.
+#[cfg(target_os = "breenix")]
 #[derive(Clone, Copy)]
 pub enum Resource {
-    CpuSeconds = 0,
-    FileSize = 1,
-    ProcessCount = 6,
-    AddressSpace = 9,
+    /// RLIMIT_CPU
+    CpuSeconds,
+    /// RLIMIT_FSIZE, in bytes
+    FileSize,
+    /// RLIMIT_NPROC
+    ProcessCount,
+    /// RLIMIT_AS, in bytes
+    AddressSpace,
 }
 
 #[cfg(target_os = "breenix")]
-extern "C" {
-    fn setsid() -> i32;
-    fn prlimit(pid: i32, resource: i32, new: *const [u64; 2], old: *mut [u64; 2]) -> i32;
+impl Resource {
+    /// Lower the soft and the hard limit of this process to `cap`, where they are higher.
+    fn lower(self, cap: u64) -> io::Result<()> {
+        let which = match self {
+            Self::CpuSeconds => shell::Limit::Cpu,
+            Self::FileSize => shell::Limit::FileSize,
+            Self::ProcessCount => shell::Limit::Processes,
+            Self::AddressSpace => shell::Limit::AddressSpace,
+        };
+        let lower = |now: Option<u64>| Some(now.map_or(cap, |now| now.min(cap)));
+        shell::set_limit(which, shell::limit(which)?.map(lower))
+    }
 }
 
 /// Start a detached session and cap both limits before exec, preserving stricter limits.
@@ -198,7 +215,6 @@ extern "C" {
 #[cfg(target_os = "breenix")]
 pub fn prepare_case_child(command: &mut std::process::Command, caps: &[(Resource, u64)]) {
     use std::os::unix::process::CommandExt;
-    use std::ptr::{null, null_mut};
 
     // Copy dynamic case limits in the parent, before fork.
     let caps = caps.to_vec();
@@ -209,21 +225,7 @@ pub fn prepare_case_child(command: &mut std::process::Command, caps: &[(Resource
         if unsafe { setsid() } < 0 {
             return Err(io::Error::last_os_error());
         }
-        for &(resource, cap) in &caps {
-            let mut inherited = [0; 2];
-            // SAFETY: prlimit(2) writes two 64-bit words to the exclusive
-            // array, and null leaves the limit alone. Std has no limits.
-            if unsafe { prlimit(0, resource as i32, null(), &mut inherited) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let capped = inherited.map(|limit| limit.min(cap));
-            // SAFETY: prlimit(2) only reads two live 64-bit words, and null
-            // discards the old limit. Std has no limits.
-            if unsafe { prlimit(0, resource as i32, &capped, null_mut()) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
-        }
-        Ok(())
+        caps.iter().try_for_each(|&(resource, cap)| resource.lower(cap))
     };
     // SAFETY: the callback owns a copy of the limits and only makes system
     // calls on its stack, so it neither allocates nor takes a lock after the

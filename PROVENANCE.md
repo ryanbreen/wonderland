@@ -624,28 +624,43 @@ What the record says of each piece's sources is one of three things:
 | Piece | Older lines today | First commit | Sources |
 |---|---|---|---|
 | Terminal library, November work: `libs/libvt` | about 865 of 1,059 in `src/lib.rs`, and 381 of 469 in its tests | `a2d0d78b4889` 2026-11-09 (#2832) | None outside |
-| Terminal library, the first grid and parser | about 60 of 1,059 in `src/lib.rs` | `acf1f022a0d4` 2026-02-13 (#211) | The record does not say |
+| Terminal library, the first grid and parser | none: written again on 2026-12-25 | `acf1f022a0d4` 2026-02-13 (#211) | The record does not say |
 | Terminal library, the first color palette | none: replaced on 2026-12-20 | `acf1f022a0d4` 2026-02-13 (#211) | The record does not say. Eight colors matched the VS Code terminal's |
-| SSH server: `userland/sshd/src/server.rs` | 88 of 533, of which 62 are blank or braces | `30b054f059cb` 2026-03-15 (#270) | None outside |
-| SSH server's address check and one test: `userland/sshd/src/peer.rs` and `suite/consecutive_exec.py` | 41 of 47, and 55 of 57 | `42df32747fa1` 2026-11-21 (#3101), and `ec37313710cf` 2026-11-27 (#3231) | The record does not say |
+| SSH server: `userland/sshd/src/server.rs` | 88 of 533, of which 62 are blank or braces, counted before the calls of the address check were written again on 2026-12-25 | `30b054f059cb` 2026-03-15 (#270) | None outside |
+| SSH server's address check and one test: `userland/sshd/src/peer.rs` and `suite/consecutive_exec.py` | none: written again on 2026-12-25 | `42df32747fa1` 2026-11-21 (#3101), and `ec37313710cf` 2026-11-27 (#3231) | The record does not say |
 | SFTP server: `userland/sshd/src/sftp.rs`, `sftp/codec.rs`, `sftp/host_tests.rs`, and `userland/crates/bu-sys/src/server.rs` | 362 of 663, 317 of 417, 378 of 526, and 38 of 139 | `c2d156c789c3` 2026-11-26 (#3190) | None outside |
 | SFTP server, OpenSSH's order for SYMLINK's operands | none: written again on 2026-12-25 | `c2d156c789c3` 2026-11-26 (#3190) | The record does not say |
 | Accounts and login sessions: `userland/crates/bu-accounts`, `bu-login/src/session.rs`, and parts of `bu-sys` | 356 of 866 in `store.rs`, 173 of 442 in `session.rs`, 124 of 301 in `parse.rs`, and 119 in two smaller files | `b5be44d583c6` 2026-10-21 (#2247) | None outside |
-| getty: `userland/crates/bu-login/src/getty.rs` | 17 of 999 | `427362742503` 2026-10-17 (#1752) | The record does not say |
+| getty: `userland/crates/bu-login/src/getty.rs` | none: written again on 2026-12-25 | `427362742503` 2026-10-17 (#1752) | The record does not say |
 | Regular expressions: `userland/crates/bu-regex/src/compile.rs` | 310 of 783 | `460f2a208ff8` 2026-10-13 (#1554) | None outside |
 | AES, ChaCha20, and Poly1305: `userland/crates/bu-cipher/src` | 314 of 518, 70 of 218, and 7 of 254 | `85024554da21` 2026-02-14 (#214) | None outside |
 | MD5, SHA-256, SHA-512, SHA-3, and BLAKE2b: `userland/crates/bu-hash/src` | 70 of 124, 52 of 97, 44 of 176, 15 of 170, and 13 of 108 | `85024554da21` 2026-02-14 (#214) | None outside |
 | X25519, the first version | none: written again on 2026-12-24 | `85024554da21` 2026-02-14 (#214) | Another project's |
 | Service-log cursor, November work: `userland/klogd/src/cursor.rs` | about 105 of 791 | `1ae8e8865506` 2026-11-10 (#2839) | None outside |
-| Service-log cursor, October work, in the same file | about 45 of 791 | `f0601b12d35f` 2026-10-21 (#2258) | The record does not say |
-| Test-suite format and its JSON reader: `userland/crates/bu-case` | 783, with 259 of 260 in `json.rs` | `3f03474d512f` 2026-11-27 (#3225) | The record does not say |
-| `yes`, the workspace, and the start of `bu-sys` | 72 in `userland/yes`, 26 of 204 in `userland/Cargo.toml`, 93 of 391 in `lib.rs`, and 30 of 313 in `legacy.rs` | `091e761557c8` 2026-11-27 (#3221) | The record does not say |
-| System-call structures and constants: `types.rs`, `terminal.rs`, and `shell.rs` in `userland/crates/bu-sys/src` | 65 of 220, 18 of 120, and 31 of 565 | `4da5a2cb113b` 2025-11-27 | The record does not say |
-| Test data of `diff`: 2 functions with their comments, in 4 of the 600 pairs in `userland/crates/bu-diff/tests/data/history.tar.xz` | none: taken out on 2026-12-25 | `75dfa337531c` 2026-10-06 (#1151) | Another project's |
-| Test data of `diff`: the rest of the 600 pairs | 412,198 of 564,483 lines in the whole archive, counted before those functions left | from 2025 | The record does not say, for the archive as a whole |
-| Day number to date: `userland/ntpd/src/rtc.rs` | 8 of 73 | `39ac41ac9e1f` 2026-10-09 (#1259) | The record does not say |
+| Service-log cursor, October work, in the same file | none: written again on 2026-12-25 | `f0601b12d35f` 2026-10-21 (#2258) | The record does not say |
+| Test-suite format and its JSON reader: `userland/crates/bu-case` | none: written again on 2026-12-25 | `3f03474d512f` 2026-11-27 (#3225) | The record does not say |
+| `yes`, the workspace, and the start of `bu-sys` | none: written again on 2026-12-25 | `091e761557c8` 2026-11-27 (#3221) | The record does not say |
+| System-call structures and constants: `types.rs`, `terminal.rs`, and `shell.rs` in `userland/crates/bu-sys/src` | none: written again on 2026-12-25 | `4da5a2cb113b` 2025-11-27 | The record does not say |
+| Test data of `diff`: 2 functions with their comments, in 4 of the 600 pairs in `userland/crates/bu-diff/tests/data/history.tar.xz` | none: the archive was made again on 2026-12-25 from files that began here | `75dfa337531c` 2026-10-06 (#1151) | Another project's |
+| Test data of `diff`: the rest of the 600 pairs | none: the archive was made again on 2026-12-25 from files that began here | from 2025 | The record does not say, for the archive as a whole |
+| Day number to date: `userland/ntpd/src/rtc.rs` | none: written again on 2026-12-25 | `39ac41ac9e1f` 2026-10-09 (#1259) | The record does not say |
 
-What the records name:
+The pieces whose sources the record does not say were taken out on 2026-12-25 and written
+again, and so were the six lines of `userland/crates/bu-http/src/auth.rs` that read base64.
+The agents that wrote them had not seen the old text. They worked from the callers, the
+tests, a description of what each piece has to do, and public documents, which the messages
+of these commits name: `328770f485a0`, `26db568a5348`, `4cd797477196`, `d3459abcef4e`,
+`4190132d09ae`, `a86abd8b265d`, and `427a56945b82`. A run of Debian's sftp and sftp-server
+showed OpenSSH's order for SYMLINK's operands. Another agent then compared the new text with
+the old. It found places in getty, the service-log cursor, the suite format, `yes`, and
+`bu-sys` that read the same or still were the old ones, and those were written once more:
+`8d27e35d10e3`, `bc7a6d082cbd`, `f187d8a6762d`, `2963176be10a`, and `fdd5405bcd23`. Their
+writer had not seen the old text either, but knew from the comparison which of the new lines
+were like it. Of the old lines in those places, only blank
+lines, braces, imports, and declarations that callers or manual pages dictate are left. The
+old text is still in the history of this repository and of Breenix.
+
+What the records name of the old text:
 
 - **Terminal library.** The November commits name xterm's control-sequence documentation
   and say that no implementation was copied. The February and March commits name no
@@ -656,8 +671,8 @@ What the records name:
   left in today's file. The commits of the address check and of the test name no source.
 - **SFTP server.** #3190 names RFC 4254 and version 3 of the protocol draft. That draft
   has the other order for SYMLINK's operands, and neither the commit nor the pull request
-  says how OpenSSH's was learned. Today's code, from `66eef5f8`, uses the order of
-  OpenSSH's servers, and does not say where that came from.
+  says how OpenSSH's was learned. Neither did the next version, from `66eef5f8`. The
+  comment in today's code gives the bytes that were seen.
 - **Accounts and login sessions.** The design of the day before (`52d928ae909f`) names
   POSIX.1-2024, FHS 3.0, the SHA-crypt specification, two RFCs, and manual pages, and says
   that no other system's source is read.
@@ -673,14 +688,14 @@ What the records name:
   `46254c9bfdc4` removed it. `e906574ea7f0` wrote it again from RFC 7748, and says that
   the old text was not opened for it. The old text is still in the history.
 - **Service-log cursor.** #2839 names POSIX and first principles.
-- **Test data of `diff`.** These are files of Breenix as they were before and after a
-  commit. Nothing here compiles or runs them. In pairs 439, 442, 443, and 509, one comment
+- **Test data of `diff`.** The old pairs were files of Breenix as they were before and after a
+  commit. Nothing here compiled or ran them. In pairs 439, 442, 443, and 509, one comment
   described `nice()` "as glibc implements it", and another {ARG_MAX} as "musl's
   sysconf(_SC_ARG_MAX)". The commit does not say whether that was read in source, read in
-  documentation, or measured, and nothing shows that code was copied. The two comments and
-  the functions under them are now numbered lines of filler, in all 8 files. The old lines
-  are still in the history. A search of the other pairs' comments and messages found no
-  other implementation named as a source. Most of their commits say nothing.
+  documentation, or measured, and nothing shows that code was copied. Filler took the place of
+  the two comments and the functions under them, and then the new archive took the place of
+  the old one. The old lines are still in the history. A search of the other old pairs'
+  comments and messages found no other implementation named as a source. Most of their commits say nothing.
 - **The other pieces.** Their commits and pull requests describe the work, and name no
   source for the code.
 
