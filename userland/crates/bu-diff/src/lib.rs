@@ -422,9 +422,10 @@ fn bisect(
     let (n, m) = (a.len(), b.len());
     // The frontiers take time that grows with the square of their depth, and `pairs` finds
     // the same split in time that hardly grows with it. So the frontiers only do the small
-    // searches, for which they are faster. This is the 99th percentile of the depth that 600
-    // changes of source files need. Between 60 and 250 the depth changed no choice of lines
-    // in 750 pairs of real files and in 192 with moved blocks. Up to the square root of the
+    // searches, for which they are faster. About 99 of 100 changes of source files
+    // need no more: the 99th percentile was 155 for the 600 that this was first measured on,
+    // and is 158 for those of tests/data. Between 60 and 250 the depth changes no choice of
+    // lines in these 600, and changed none in 192 pairs with moved blocks. Up to the square root of the
     // rows, the time is linear too.
     const DEPTH: usize = 155;
     let limit = (n + m).div_ceil(2);

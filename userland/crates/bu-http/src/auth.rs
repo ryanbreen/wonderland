@@ -339,31 +339,34 @@ pub fn base64(input: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The bytes behind base64 (RFC 4648 section 4), or None for other text.
+/// The number that a character of that encoding stands for.
+fn base64_value(character: u8) -> Option<u32> {
+    let value = match character {
+        b'A'..=b'Z' => character - b'A',
+        b'a'..=b'z' => character - b'a' + 26,
+        b'0'..=b'9' => character - b'0' + 52,
+        b'+' => 62,
+        b'/' => 63,
+        _ => return None,
+    };
+    Some(value.into())
+}
+/// What `base64` made this text from: groups of four characters, of which the last can end
+/// in one or two `=`. There is no answer for any other text, or for none.
 pub fn unbase64(text: &[u8]) -> Option<Vec<u8>> {
     if text.is_empty() || text.len() % 4 != 0 {
         return None;
     }
-    let digits = text.strip_suffix(b"=").unwrap_or(text);
-    let digits = digits.strip_suffix(b"=").unwrap_or(digits);
-    let mut out = Vec::new();
-    let (mut bits, mut held) = (0_u32, 0);
-    for &byte in digits {
-        let value = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        bits = bits << 6 | u32::from(value);
-        held += 6;
-        if held >= 8 {
-            held -= 8;
-            out.push((bits >> held) as u8);
-            bits &= (1 << held) - 1;
+    let padded = text.strip_suffix(b"==").or(text.strip_suffix(b"="));
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    for group in padded.unwrap_or(text).chunks(4) {
+        let mut bits = 0;
+        for &character in group {
+            bits = bits << 6 | base64_value(character)?;
         }
+        let bits: u32 = bits << (6 * (4 - group.len()));
+        // Four characters are three bytes, three are two, and two are one.
+        out.extend_from_slice(&bits.to_be_bytes()[1..group.len()]);
     }
     Some(out)
 }
@@ -543,7 +546,11 @@ mod tests {
         for text in ["f", "fo", "foo", "foob", "fooba", "foobar"] {
             assert_eq!(unbase64(&base64(text.as_bytes())).unwrap(), text.as_bytes());
         }
-        for text in ["", "Zg", "====", "Z===", "Zg=a", "Zm9*"] {
+        let every: Vec<u8> = (0..=255).collect();
+        assert_eq!(unbase64(&base64(&every)).unwrap(), every);
+        for text in [
+            "", "Zg", "====", "Z===", "Zg=a", "Zm9*", "Zg==Zg==", "Zm9v\n", "Zm 9", "Zm-_", "=", "Zm9vZg=",
+        ] {
             assert!(unbase64(text.as_bytes()).is_none(), "{text}");
         }
     }

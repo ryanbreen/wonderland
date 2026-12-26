@@ -129,6 +129,21 @@ impl Door {
     pub fn count(&mut self, pipe: PipeReader, peer: SocketAddr, pid: i32) {
         self.guests.push(Guest { pipe, peer, pid });
     }
+    /// Stop listening. The connections go on, and another server can have the addresses.
+    #[cfg(any(test, target_os = "breenix"))]
+    pub fn close(&mut self) {
+        self.listeners.clear();
+    }
+    #[cfg(any(test, target_os = "breenix"))]
+    pub fn closed(&self) -> bool {
+        self.listeners.is_empty()
+    }
+    /// The processes of all connections that have not ended.
+    #[cfg(target_os = "breenix")]
+    pub fn processes(&self) -> impl Iterator<Item = i32> + '_ {
+        let guests = self.guests.iter().map(|guest| guest.pid);
+        guests.chain(self.users.keys().copied())
+    }
     /// Look which users have gone.
     fn look(&mut self) {
         self.seen = caught(SIGCHLD);
@@ -177,6 +192,11 @@ impl Door {
             let pipes = self.guests.iter().map(|guest| guest.pipe.as_fd());
             let sockets = self.listeners.iter().map(AsFd::as_fd);
             let all: Vec<_> = pipes.chain(sockets).collect();
+            if let (true, Ok(time)) = (all.is_empty(), u64::try_from(timeout)) {
+                // After `close`, with only users left, whose ends the next call sees.
+                sleep(Duration::from_millis(time));
+                return Ok(Event::Quiet);
+            }
             let ready =
                 match bu_sys::terminal::poll_inputs(&all, if looks { LATER } else { timeout }) {
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -314,6 +334,38 @@ mod tests {
         }
         assert!(matches!(door.next(0).unwrap(), Event::Quiet));
         assert!(Door::open(&[busy], false, Limits::default()).is_none());
+    }
+
+    #[test]
+    fn a_closed_door_leaves_its_address_and_keeps_its_connections() {
+        let mut door = Door::open(&[FREE], false, Limits::default()).unwrap();
+        let to = door.addresses().next().unwrap();
+        let (_stream, own) = dial(to);
+        assert_eq!(client(&mut door), own);
+        let (pipe, mut login) = io::pipe().unwrap();
+        let (input, stay) = io::pipe().unwrap();
+        let mut child = std::process::Command::new("cat");
+        let child = child.stdin(input).spawn().unwrap();
+        door.count(pipe, own, child.id() as i32);
+        assert!(!door.closed());
+        door.close();
+        assert!(door.closed());
+        assert!(TcpStream::connect(to).is_err());
+        let next = Door::open(&[to], false, Limits::default());
+        assert!(next.is_some());
+        // With a pipe to wait for, and then with nothing.
+        assert!(matches!(door.next(1).unwrap(), Event::Quiet));
+        login.write_all(&[1]).unwrap();
+        for _ in 0..2 {
+            assert!(matches!(door.next(1).unwrap(), Event::Quiet));
+        }
+        assert_eq!(door.users.len(), 1);
+        drop(stay);
+        while door.ended.is_empty() {
+            sleep(Duration::from_millis(1));
+            door.look();
+        }
+        assert!(matches!(door.next(1).unwrap(), Event::Over(end) if end.known));
     }
 
     #[test]

@@ -1,8 +1,8 @@
 """Run from the checkout root with a scratch directory and bcapture.
 
-The revisions are the fixture data/history.tar.xz beside this file: 600 Rust file
-pairs, each the contents before and after one modifying commit, as members
-NNN/before and NNN/after (see the crate's README).
+The revisions are in data/history.tar.xz beside this file: 600 pairs of a Rust file of
+this repository before and after one commit, as members NNN/before and NNN/after.
+make_history.py made them (see the crate's README).
 """
 import json
 import os
@@ -107,7 +107,7 @@ def calibrate(pairs):
         common.append(depth([r for r in a if r in y], [r for r in b if r in x]))
     budgets = sorted(raw)[len(raw) * 99 // 100 - 1], max(common)
     print('p99 raw, max common', budgets)
-    assert budgets == (155, 51)
+    assert budgets == (158, 114)
 
 
 def check(tool):
