@@ -34,7 +34,7 @@ const DEVICES: &[&str] = if cfg!(target_os = "breenix") {
 const HAS_BELL: bool = !cfg!(target_os = "linux");
 
 /// Whether some program may open a device here for whoever runs it.
-pub const PLAYS: bool = !DEVICES.is_empty();
+pub const PLAYS: bool = cfg!(any(target_os = "breenix", target_os = "linux"));
 /// The signals after which beep ends with status 1.
 const ENDS: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
 /// The others that would leave a tone playing. They do what they do elsewhere,

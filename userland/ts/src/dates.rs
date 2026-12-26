@@ -314,6 +314,8 @@ fn last(r: &mut Reader) -> Option<Written> {
     })
 }
 
+type Form<'f> = dyn Fn(&mut Reader) -> Option<Written> + 'f;
+
 pub(crate) struct Dates<'a> {
     pub zone: &'a Zone,
     pub now: Timestamp,
@@ -360,8 +362,7 @@ impl<'a> Dates<'a> {
     /// The date that starts at `at`, and where it ends.
     fn date(&self, text: &[u8], at: usize) -> Option<(Timestamp, usize)> {
         let now_year = self.today.0;
-        let forms: [&dyn Fn(&mut Reader) -> Option<Written>; 5] =
-            [&iso, &syslog, &|r| mail(r, now_year), &web, &last];
+        let forms: [&Form; 5] = [&iso, &syslog, &|r| mail(r, now_year), &web, &last];
         forms.iter().find_map(|form| {
             let mut reader = Reader { text, at };
             let written = form(&mut reader)?;
