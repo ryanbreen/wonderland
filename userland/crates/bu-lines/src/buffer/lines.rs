@@ -1,6 +1,6 @@
 //! The lines of a text, in blocks, so that a line that comes or goes moves only those of its
 //! block, and not all the lines after it.
-use super::Line;
+use super::{hunks::Hunks, Line};
 use std::{cell::Cell, ops};
 
 /// How many lines a block has when it is made, and the most that it can have.
@@ -20,6 +20,9 @@ pub(crate) struct Lines {
     len: usize,
     /// The block that was looked at last, where most looks go.
     last: Cell<usize>,
+    /// What is another text than in the file, and than in the copy for -r.
+    pub since_file: Hunks,
+    pub since_copy: Hunks,
 }
 
 impl Lines {
@@ -84,6 +87,7 @@ impl Lines {
     pub fn splice(&mut self, rows: ops::Range<usize>, insert: Vec<Line>) -> Vec<Line> {
         assert!(rows.start <= rows.end && rows.end <= self.len);
         let (gone, new) = (rows.len(), insert.len());
+        self.note(rows.start, gone, new);
         let (first, at) = self.find(rows.start);
         self.len = self.len - gone + new;
         if let Some(block) = self.blocks.get_mut(first) {
@@ -122,6 +126,10 @@ impl Lines {
         // There was no line at all.
         self.put(0..0, insert);
         old
+    }
+    fn note(&mut self, at: usize, gone: usize, new: usize) {
+        self.since_file.note(at, gone, new);
+        self.since_copy.note(at, gone, new);
     }
     /// Put lines in the place of some blocks.
     fn put(&mut self, blocks: ops::Range<usize>, lines: Vec<Line>) {
@@ -193,6 +201,7 @@ impl ops::Index<usize> for Lines {
 }
 impl ops::IndexMut<usize> for Lines {
     fn index_mut(&mut self, row: usize) -> &mut Line {
+        self.note(row, 1, 1);
         let (block, at) = self.find(row);
         &mut self.blocks[block][at]
     }
@@ -221,6 +230,8 @@ mod tests {
         let start = fresh(3000);
         let mut list = start.clone();
         let mut lines: Lines = start.into_iter().collect();
+        lines.since_copy.restart();
+        let mut copy = list.clone();
         let mut seed = 7_usize;
         let mut random = |most: usize| {
             seed = seed.wrapping_mul(6_364_136_223_846_793_005) + 1;
@@ -244,6 +255,15 @@ mod tests {
                 ids(&mut lines.range(row..end)),
                 ids(&mut list[row..end].iter())
             );
+            // What is known to be another than in a copy makes the text out of the copy.
+            if step % 200 < 10 {
+                for hunk in lines.since_copy.get().unwrap() {
+                    let new = lines.range(hunk.rows()).cloned();
+                    copy.splice(hunk.at..hunk.at + hunk.old, new);
+                }
+                assert_eq!(ids(&mut copy.iter()), ids(&mut list.iter()));
+                lines.since_copy.restart();
+            }
         }
         assert_eq!(ids(&mut lines.iter()), ids(&mut list.iter()));
         lines.splice(0..list.len(), Vec::new());

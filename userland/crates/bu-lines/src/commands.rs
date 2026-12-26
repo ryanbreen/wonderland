@@ -1,11 +1,13 @@
 use super::{
-    address::{number, take},
+    address::{number, take, BACKWARDS},
     buffer::Text,
     buffers::Each,
     columns::Columns,
     command_line,
     maps::WindowCommand,
-    more, read_line, seen,
+    more,
+    more::More,
+    read_line, seen,
     settings::{ListChars, Scope},
     substitute::replacement_field,
     Editor, Input, Result, ADDRESS, EMPTY, MODIFIED, UNKNOWN, WRITE,
@@ -583,7 +585,7 @@ impl Editor {
         how: u8,
         out: &mut dyn Write,
     ) -> Result<()> {
-        if self.options.ex && self.buffer.is_empty() {
+        if self.options.ex && (self.buffer.is_empty() || self.buffer.is_lent()) {
             return Err(EMPTY);
         }
         self.buffer.check(lo, hi)?;
@@ -980,6 +982,27 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
+        let mut lent = false;
+        self.detail.clear();
+        let result = self.single_with(line, next, &mut lent, input, out);
+        if lent {
+            self.buffer.end_loan();
+        }
+        if let Err(ADDRESS | BACKWARDS | more::NO_RANGE | "Argument required") = result {
+            // Measured: a file of commands gets the rest of the line with these errors.
+            let rest = if self.sources.is_empty() { b"" } else { line };
+            self.detail = rest.to_vec();
+        }
+        result
+    }
+    fn single_with<'a>(
+        &mut self,
+        line: &'a [u8],
+        next: &mut Option<&'a [u8]>,
+        lent: &mut bool,
+        input: &mut Input<'_>,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         let ex = self.options.ex;
         let mut s = line.trim_ascii_start();
         if ex {
@@ -1034,6 +1057,9 @@ impl Editor {
             let end = what.end(self, s);
             *next = end.map(|end| &s[end + 1..]);
             let args = &s[..end.unwrap_or(s.len())];
+            if matches!(what, More::Align(_)) {
+                *lent = self.buffer.lend();
+            }
             if what.only_tells() && self.silent() {
                 return self.more(what, bang, range, args, input, &mut io::sink());
             }
@@ -1070,6 +1096,14 @@ impl Editor {
         }
         if exit_if_clean {
             cmd = if self.buffer.modified() { b'X' } else { b'q' }
+        }
+        if ex && b"dyskgvm<>t&~x".contains(&cmd) {
+            // Measured: these take an empty text for one empty line.
+            *lent = self.buffer.lend();
+        }
+        let len = self.buffer.len();
+        if *lent && range.is_none() {
+            (lo, hi) = (1, 1);
         }
         // These act on the whole buffer or on none of it.
         if !ex && range.is_some() && b"!EHPQefhqu".contains(&cmd) {
@@ -1183,6 +1217,8 @@ impl Editor {
                     print = self.print_suffix(s)?;
                 }
                 let (at, remove) = match cmd {
+                    // Measured: the empty line of an empty text goes when others come.
+                    _ if ex && len == 0 => (0, 0),
                     b'c' => {
                         self.buffer.check(lo, hi)?;
                         (lo - 1, hi - lo + 1)
@@ -1203,6 +1239,13 @@ impl Editor {
                     vec![]
                 };
                 let mut data = Vec::new();
+                // What a person types goes into the text line by line, so that the copy has it.
+                let typed = ex
+                    && !self.options.script
+                    && !self.ask
+                    && !self.in_global
+                    && self.sources.is_empty();
+                let mut below = 0;
                 loop {
                     let line = match first.take() {
                         None => read_line(input.text()),
@@ -1221,7 +1264,15 @@ impl Editor {
                                     .take_while(|b| matches!(b, b' ' | b'\t'))
                                     .collect();
                             }
+                            let size = text.len() + 1;
                             data.push(Text::from(text));
+                            if typed {
+                                let remove = if below == 0 { remove } else { 0 };
+                                self.buffer
+                                    .replace(at + below, remove, std::mem::take(&mut data));
+                                below += 1;
+                                self.keep_line(size, out)?;
+                            }
                         }
                         Ok(_) => break,
                         Err(err) => {
@@ -1234,8 +1285,10 @@ impl Editor {
                         }
                     }
                 }
-                let empty = data.is_empty();
-                self.buffer.replace(at, remove, data);
+                let empty = data.is_empty() && below == 0;
+                if below == 0 {
+                    self.buffer.replace(at, remove, data);
+                }
                 if ex && empty {
                     self.buffer.focus(at);
                 }
@@ -1243,6 +1296,10 @@ impl Editor {
             b'd' | b'y' => {
                 print = self.print_suffix(s)?.or(flag);
                 self.buffer.check(lo, hi)?;
+                if cmd == b'd' && self.buffer.is_lent() {
+                    // Measured: there is nothing to delete, and no register gets anything.
+                    return Ok(());
+                }
                 if cmd == b'y' || self.options.ed_compat || ex {
                     self.buffer.yank(lo, hi, reg, ex && cmd == b'd')
                 }

@@ -34,6 +34,19 @@ impl Form {
         })
     }
 
+    /// Turn what a file has into text, where the form of the file is known.
+    pub(crate) fn text(self, mut data: Vec<u8>) -> Option<Vec<u8>> {
+        if self.mark {
+            let mark = self.encoding.mark().len();
+            data.drain(..mark.min(data.len()));
+        }
+        if self.encoding.converts() {
+            data = self.encoding.decode(&data)?;
+        }
+        self.ends.decode(&mut data);
+        Some(data)
+    }
+
     /// The form as a line, for a copy that keeps the text.
     pub(crate) fn line(self) -> String {
         let (end, mark) = (["eol", "noeol"], ["nobomb", "bomb"]);

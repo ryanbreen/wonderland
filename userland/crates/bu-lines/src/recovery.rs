@@ -1,13 +1,15 @@
 //! POSIX.1-2024 ex, Preserve, Recover and -r.
 use super::{
+    files::Disk,
     format::{Form, Format},
+    journal::{self, Kept, Source},
     openers::Marker,
     seen, Editor, Result, MODIFIED, WRITE,
 };
 use std::{
     ffi::OsStr,
     fs::{self, File, Metadata, OpenOptions},
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write},
     os::unix::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
@@ -18,11 +20,11 @@ use std::{
 
 const SAVE: &str = "Cannot preserve edit buffer";
 const READ: &str = "Cannot read recovery data";
-// Private format v3: signature, Unix nanoseconds (u128 LE), length of what comes
+// Earlier builds wrote format v3: signature, Unix nanoseconds (u128 LE), length of what comes
 // after the name (u64 LE), absolute pathname terminated by NUL, a line for the
 // form of the file, then the text with a newline after each line.
-const MAGIC: &[u8] = b"Wonderland ex recovery 3\n";
-// Earlier builds wrote the first letter of the file's format instead of the line, and before
+const FORM: &[u8] = b"Wonderland ex recovery 3\n";
+// Before that they wrote the first letter of the file's format instead of the line, and before
 // that the bytes of the file.
 const LETTER: &[u8] = b"Wonderland ex recovery 2\n";
 const EARLIER: [&[u8]; 2] = [b"Wonderland ex recovery 1\n", b"Breenix ex recovery 1\n"];
@@ -79,12 +81,25 @@ pub(crate) fn startup(path: &Path) -> io::Result<Vec<u8>> {
     Ok(text)
 }
 
+/// Up to this size a copy has all of the text, because that takes no time that anybody could
+/// feel. The copy of a longer one only names the file, and has what is another.
+const SMALL: u64 = 1 << 20;
+/// Changes of more bytes than this are not written after each key.
+const MUCH: usize = 1 << 13;
+
 #[derive(Default)]
 pub(crate) struct Recovery {
     automatic: Option<Snapshot>,
     /// Whether the last copy could not be written.
     failed: bool,
-    expired: bool,
+    /// Whether the last change that was written was a long one.
+    slow: bool,
+    /// How many keys were typed since the copy was last on the disk.
+    typed: usize,
+    /// Whether some of the copy is not on the disk yet, or not even written.
+    owes: bool,
+    /// When ex last had a copy written to the disk.
+    settled: Option<Instant>,
     /// The name that other editors were told, and the file that tells them.
     pub(crate) marked: Vec<u8>,
     pub(crate) marker: Option<Marker>,
@@ -95,8 +110,43 @@ struct Snapshot {
     file: File,
     path: PathBuf,
     name: Vec<u8>,
-    created: Instant,
+    /// The file that has the rest of the text, if the copy has not all of it.
+    source: Option<Source>,
+    form: Form,
+    /// The size of what the copy started with, and of all of it.
+    first: u64,
+    size: u64,
+    /// How much of it is on the disk for sure.
+    synced: u64,
     retain: bool,
+}
+
+impl Snapshot {
+    /// Add a part. If there is no room for it, the copy stays as it was.
+    fn add(&mut self, part: &[u8]) -> io::Result<()> {
+        self.file.seek(SeekFrom::Start(self.size))?;
+        if let Err(error) = self.file.write_all(part) {
+            let _ = self.file.set_len(self.size);
+            return Err(error);
+        }
+        self.size += part.len() as u64;
+        Ok(())
+    }
+    fn sync(&mut self) -> Result<()> {
+        if self.synced != self.size {
+            self.file.sync_all().map_err(|_| SAVE)?;
+            self.synced = self.size;
+        }
+        Ok(())
+    }
+    /// Whether what was added is much more than a new copy would have.
+    fn is_long(&self) -> bool {
+        self.size - self.first > self.first.max(SMALL)
+    }
+    fn is_there(&self) -> bool {
+        self.file.metadata().is_ok_and(|data| data.nlink() > 0)
+            && self.source.as_ref().is_none_or(Source::is_there)
+    }
 }
 
 impl Drop for Snapshot {
@@ -104,13 +154,6 @@ impl Drop for Snapshot {
         if !self.retain {
             remove_own(&self.file, &self.path);
         }
-    }
-}
-
-impl Recovery {
-    /// Make a copy at the next chance, however new the last one is.
-    pub(crate) fn expire(&mut self) {
-        self.expired = true;
     }
 }
 
@@ -129,25 +172,40 @@ pub(crate) struct Record {
 fn read_record(path: &Path) -> io::Result<Record> {
     let meta = fs::symlink_metadata(path)?;
     let mut reader = BufReader::new(checked_file(path, &meta, true)?);
-    let mut signature = Vec::new();
-    let longest = MAGIC.len() as u64;
-    (&mut reader)
-        .take(longest)
-        .read_until(b'\n', &mut signature)?;
-    if ![MAGIC, LETTER].contains(&&signature[..]) && !EARLIER.contains(&&signature[..]) {
+    let mut kind = Vec::new();
+    let longest = journal::MAGIC.len() as u64;
+    (&mut reader).take(longest).read_until(b'\n', &mut kind)?;
+    let known = [journal::MAGIC, FORM, LETTER, EARLIER[0], EARLIER[1]];
+    if !known.contains(&&kind[..]) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut time = [0; size_of::<u128>()];
-    let mut size = [0; size_of::<u64>()];
     reader.read_exact(&mut time)?;
-    reader.read_exact(&mut size)?;
-    let header = (signature.len() + time.len() + size.len()) as u64;
-    let size = u64::from_le_bytes(size);
+    let mut time = u128::from_le_bytes(time);
     let mut name = Vec::new();
-    reader.read_until(0, &mut name)?;
-    // A crash while writing leaves a short record. Prefer
-    // the previous completed checkpoint.
-    if meta.len().checked_sub(header + name.len() as u64) != Some(size) || name.pop() != Some(0) {
+    let size;
+    if kind == journal::MAGIC {
+        reader.read_until(0, &mut name)?;
+        let mut head = [0; journal::HEAD];
+        reader.read_exact(&mut head)?;
+        size = journal::first_part(head).unwrap_or(u64::MAX);
+        reader.seek_relative(-(journal::HEAD as i64))?;
+        // It is as new as the last change that it got.
+        let written = meta.modified()?.duration_since(UNIX_EPOCH);
+        time = written.map_or(time, |written| time.max(written.as_nanos()));
+    } else {
+        let mut length = [0; size_of::<u64>()];
+        reader.read_exact(&mut length)?;
+        size = u64::from_le_bytes(length);
+        reader.read_until(0, &mut name)?;
+    }
+    // A crash while writing leaves a short record. Prefer the previous completed one.
+    let left = meta.len().checked_sub(reader.stream_position()?);
+    let complete = match kind == journal::MAGIC {
+        true => left >= Some(size),
+        false => left == Some(size),
+    };
+    if !complete || name.pop() != Some(0) {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let file = path.file_name().and_then(OsStr::to_str);
@@ -156,41 +214,48 @@ fn read_record(path: &Path) -> io::Result<Record> {
         path: path.to_path_buf(),
         process: process.and_then(|process| process.parse().ok()),
         reader,
-        time: u128::from_le_bytes(time),
+        time,
         name,
         size,
-        kind: signature,
+        kind,
     })
 }
 
 impl Record {
     /// The text, and the form of the file if the copy says it.
-    pub(crate) fn text(mut self) -> io::Result<(Vec<u8>, Option<Form>)> {
+    pub(crate) fn text(mut self) -> io::Result<(Kept, bool)> {
         let mut data = Vec::new();
         self.reader.read_to_end(&mut data)?;
+        if self.kind == journal::MAGIC {
+            return Ok((journal::read(&data)?, true));
+        }
         let wrong = || io::Error::from(io::ErrorKind::InvalidData);
         if data.len() as u64 != self.size {
             return Err(wrong());
         }
-        let (form, head) = if self.kind == MAGIC {
+        let (form, head, known) = if self.kind == FORM {
             let end = data.iter().position(|&b| b == b'\n').ok_or_else(wrong)?;
-            (Form::from_line(&data[..end]).ok_or_else(wrong)?, end + 1)
+            let form = Form::from_line(&data[..end]).ok_or_else(wrong)?;
+            (form, end + 1, true)
         } else if self.kind == LETTER {
             let known = [Format::Unix, Format::Dos, Format::Mac];
             let named = |ends: &Format| Some(&ends.name().as_bytes()[0]) == data.first();
             let ends = known.into_iter().find(named).ok_or_else(wrong)?;
-            (
-                Form {
-                    ends,
-                    ..Form::default()
-                },
-                1,
-            )
+            let form = Form {
+                ends,
+                ..Form::default()
+            };
+            (form, 1, true)
         } else {
-            return Ok((data, None));
+            (Form::default(), 0, false)
         };
         data.drain(..head);
-        Ok((data, Some(form)))
+        let kept = Kept {
+            text: data,
+            form,
+            changed: false,
+        };
+        Ok((kept, known))
     }
 }
 
@@ -269,13 +334,34 @@ impl Editor {
         safe
     }
 
-    fn snapshot(&self) -> Result<Snapshot> {
+    /// Start a new copy, which has all of the text, or without `whole` names the file that has
+    /// most of it if the text is a long one. With `sync` it is on the disk then.
+    fn snapshot(&mut self, whole: bool, sync: bool) -> Result<Snapshot> {
+        let long =
+            |source: &&Source| matches!(source.disk, Disk::File([.., size], _) if size > SMALL);
+        let source = self.buffer.source.as_ref().filter(long);
+        let source = source.filter(|source| !whole && source.is_there()).cloned();
+        let named = source.as_ref().and_then(journal::from_file);
+        let text = match (named, self.buffer.lines.since_file.get()) {
+            (Some(mut parts), Some(hunks)) => {
+                parts.extend(journal::edits(&self.buffer, hunks));
+                parts
+            }
+            _ => journal::whole(&self.buffer),
+        };
         let folders = self.recovery_folders(&self.name);
-        let copy = folders.iter().find_map(|dir| self.snapshot_in(dir).ok());
-        copy.ok_or(SAVE)
+        let copy = folders
+            .iter()
+            .find_map(|dir| self.snapshot_in(dir, &text, source.clone()).ok());
+        let mut copy = copy.ok_or(SAVE)?;
+        if sync {
+            copy.sync()?;
+        }
+        self.buffer.lines.since_copy.restart();
+        Ok(copy)
     }
 
-    fn snapshot_in(&self, dir: &Path) -> Result<Snapshot> {
+    fn snapshot_in(&self, dir: &Path, text: &[u8], source: Option<Source>) -> Result<Snapshot> {
         let time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| SAVE)?
@@ -299,71 +385,202 @@ impl Editor {
             .mode(0o600)
             .open(&path)
             .map_err(|_| SAVE)?;
-        let mut snap = Snapshot {
+        let mut copy = Snapshot {
             file,
             path,
             name,
-            created: Instant::now(),
+            source,
+            form: self.buffer.form,
+            first: 0,
+            size: 0,
+            synced: 0,
             retain: false,
         };
-        // The form could not be told from the text, so it goes with it.
-        let form = self.buffer.form.line();
-        let data = [form.as_bytes(), &self.buffer.bytes()].concat();
-        let f = &mut snap.file;
-        for part in [
-            MAGIC,
-            &time.to_le_bytes(),
-            &(data.len() as u64).to_le_bytes(),
-            &snap.name,
-            &[0],
-            &data,
-        ] {
-            f.write_all(part).map_err(|_| SAVE)?;
-        }
-        f.sync_all().map_err(|_| SAVE)?;
-        Ok(snap)
+        let head = [journal::MAGIC, &time.to_le_bytes(), &copy.name, &[0]].concat();
+        copy.add(&head).map_err(|_| SAVE)?;
+        copy.add(text).map_err(|_| SAVE)?;
+        copy.first = copy.size;
+        Ok(copy)
     }
 
     pub fn preserve(&mut self) -> Result<()> {
         // Even if the final write fails on hangup, retain the last good copy.
-        let mut snap = self.snapshot().inspect_err(|_| {
+        let mut copy = self.snapshot(true, true).inspect_err(|_| {
             if let Some(old) = &mut self.recovery.automatic {
                 old.retain = true;
             }
         })?;
-        snap.retain = true;
+        copy.retain = true;
         self.recovery.automatic = None;
         // POSIX ex Asynchronous Events defines preserve as a complete write.
         self.buffer.saved();
         Ok(())
     }
 
-    fn checkpoint_recovery(&mut self) -> Result<()> {
-        if !self.options.ex || !self.buffer.modified() || !self.flag("swapfile") {
+    /// Write what changed to the copy, and with `now` make sure that it is on the disk.
+    fn checkpoint_recovery(&mut self, now: bool) -> Result<()> {
+        if !self.options.ex
+            || !self.buffer.modified()
+            || !self.flag("swapfile")
+            || self.num("updatecount") == 0
+        {
             self.recovery.automatic = None;
+            (self.recovery.typed, self.recovery.owes) = (0, false);
+            let source = self.buffer.source.as_ref();
+            if source.is_some_and(|source| source.version == self.buffer.revision()) {
+                // An undo went back to what the file has.
+                self.buffer.lines.since_file.restart();
+            }
             return Ok(());
         }
-        // POSIX -r leaves the interval unspecified. Save the first change,
-        // then coalesce edits for one second to limit sync traffic.
-        let expired = std::mem::take(&mut self.recovery.expired);
-        if let Some(old) = &self.recovery.automatic {
-            if old.created.elapsed() < Duration::from_secs(1)
-                && !expired
-                && (self.name.is_empty() || old.name == key(&self.name)?)
-            {
-                return Ok(());
+        let now = now || self.recovery.typed >= self.num("updatecount");
+        let long = self.recovery.failed || self.recovery.slow && self.has_much_to_keep();
+        if long && !now {
+            self.recovery.owes = true;
+            return Ok(());
+        }
+        // This is the last try until more is typed.
+        self.recovery.owes = false;
+        if now {
+            self.recovery.typed = 0;
+        }
+        let name = match self.name.is_empty() {
+            true => None,
+            false => Some(key(&self.name)?),
+        };
+        let mut copy = self.recovery.automatic.take();
+        let fits = |copy: &Snapshot| copy.is_there() && name.is_none_or(|name| name == copy.name);
+        let added = match copy.as_mut().filter(|copy| fits(copy)) {
+            Some(copy) => self.add_changes(copy),
+            None => false,
+        };
+        let syncs = self.syncs();
+        if !added || copy.as_ref().is_some_and(Snapshot::is_long) {
+            // The old copy goes away, so the new one has to be on the disk first.
+            match self.snapshot(false, syncs && copy.is_some()) {
+                Ok(new) => copy = Some(new),
+                Err(_) if added => {}
+                Err(error) => {
+                    // An old copy is better than none.
+                    self.recovery.automatic = copy;
+                    return Err(error);
+                }
             }
         }
-        self.recovery.automatic = Some(self.snapshot()?);
+        let copy = self.recovery.automatic.insert(copy.ok_or(SAVE)?);
+        if now && syncs {
+            copy.sync()?;
+        }
+        self.recovery.owes = syncs && copy.synced != copy.size;
         Ok(())
     }
 
-    /// Keep a copy of the unsaved text. Returns why that failed, the first time that it does.
-    pub fn keep_copy(&mut self) -> Option<&'static str> {
+    /// Vim's reference manual, swapsync.
+    fn syncs(&self) -> bool {
+        !self.value("swapsync").is_empty()
+    }
+
+    /// Whether the changes that are not in the copy yet are many bytes.
+    fn has_much_to_keep(&self) -> bool {
+        let lines = &self.buffer.lines;
+        let mut size = 0;
+        let mut rows = lines.since_copy.get().unwrap_or_default().iter();
+        rows.any(|hunk| {
+            lines.range(hunk.rows()).any(|line| {
+                size += line.text.len();
+                size > MUCH
+            })
+        })
+    }
+
+    /// Add to the copy what changed since it was last written. Returns whether that is in it.
+    fn add_changes(&mut self, copy: &mut Snapshot) -> bool {
+        let Some(hunks) = self.buffer.lines.since_copy.get() else {
+            return false;
+        };
+        if hunks.is_empty() && copy.form == self.buffer.form {
+            return true;
+        }
+        let part = journal::edits(&self.buffer, hunks);
+        self.recovery.slow = part.len() > MUCH;
+        if copy.add(&part).is_err() {
+            return false;
+        }
+        copy.form = self.buffer.form;
+        self.buffer.lines.since_copy.restart();
+        true
+    }
+
+    /// Keep a copy of the unsaved text, after so many typed characters. Returns why that failed,
+    /// the first time that it does.
+    pub fn keep_copy(&mut self, typed: usize) -> Option<&'static str> {
+        self.recovery.typed = self.recovery.typed.saturating_add(typed);
+        self.keep(false)
+    }
+    /// The same because nothing was typed for a while: what the copy has is on the disk then.
+    pub fn settle_copy(&mut self) -> Option<&'static str> {
+        self.keep(true)
+    }
+    /// The same for a line that was typed at ex. It has nothing that runs while it waits for the
+    /// next one, so the copy goes to the disk at once, if it did not just do so.
+    pub(crate) fn keep_line(&mut self, typed: usize, out: &mut dyn Write) -> Result<()> {
+        let settled = self.recovery.settled;
+        let error = if settled.is_none_or(|time| time.elapsed() >= Duration::from_secs(1)) {
+            let error = self.settle_copy();
+            self.recovery.settled = Some(Instant::now());
+            error
+        } else {
+            self.keep_copy(typed)
+        };
+        match error {
+            // The edit goes on without a copy, and says so once.
+            Some(error) => writeln!(out, "{error}").map_err(|_| WRITE),
+            None => Ok(()),
+        }
+    }
+    fn keep(&mut self, now: bool) -> Option<&'static str> {
         self.mark_open();
-        let copied = self.checkpoint_recovery();
+        let copied = self.checkpoint_recovery(now);
         let known = std::mem::replace(&mut self.recovery.failed, copied.is_err());
         copied.err().filter(|_| !known)
+    }
+    /// How long nothing has to be typed until `settle_copy` has something to do: Vim's
+    /// reference manual, updatetime.
+    pub fn copy_waits(&self) -> Option<Duration> {
+        let time = Duration::from_millis(self.num("updatetime") as u64);
+        self.recovery.owes.then_some(time)
+    }
+
+    /// The text is what the file of a name has, whose form is known.
+    pub(crate) fn is_in_file(&mut self, name: &[u8], form: Form) {
+        self.buffer.source = None;
+        let last = self.buffer.line(self.buffer.len()).unwrap_or_default();
+        // Some texts are other ones after they were written and read: one without an end after
+        // an empty line, and one with a Ctrl-Z at its end that is no text there.
+        let apart =
+            form.open && last.is_empty() || form.ends == Format::Dos && last.ends_with(&[26]);
+        let Ok(path) = key(name) else { return };
+        if matches!(self.disk, Disk::File(..)) && self.options.ex && !apart {
+            let (disk, version) = (self.disk, self.buffer.revision());
+            self.buffer.is_in(Source {
+                path,
+                disk,
+                form,
+                version,
+            });
+        }
+    }
+
+    /// A file is written next. If the copy needs what is in it, the copy gets all of the text
+    /// first, because the writing can end halfway.
+    pub(crate) fn keep_text_of(&mut self, path: &Path) {
+        let copy = self.recovery.automatic.as_ref();
+        let source = copy.and_then(|copy| copy.source.as_ref());
+        if source.is_some_and(|source| source.disk.is_at(path)) {
+            if let Ok(copy) = self.snapshot(true, self.syncs()) {
+                self.recovery.automatic = Some(copy);
+            }
+        }
     }
 
     /// The copies in the folders for a file, those of other files too.
@@ -427,12 +644,15 @@ impl Editor {
         if previous {
             self.remark("Previous versions are available for recovery");
         }
-        let (mut data, form) = latest.text().map_err(|_| READ)?;
+        let (kept, known) = latest.text().map_err(|_| READ)?;
+        if kept.changed {
+            self.remark("The file changed after these edits. Look at the places of all of them");
+        }
+        let (mut data, mut form) = (kept.text, kept.form);
         let number = self.number_of(&name).unwrap_or(0);
-        let form = match form {
-            Some(form) => form,
-            None => self.decode(&mut data, true).0,
-        };
+        if !known {
+            form = self.decode(&mut data, true).0;
+        }
         self.make_room(number, &name, false);
         self.load(&name, &data, form);
         self.disk = super::files::Disk::now(&name);

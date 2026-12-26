@@ -965,11 +965,13 @@ impl Editor {
                 let name = self.filename(args)?;
                 self.not_loaded(&name)?;
                 let own = self.name.clone();
+                let form = self.form_to_write();
                 self.file_command(b'X', None, args, bang, out)?;
                 if name != self.name || own.is_empty() {
-                    self.rename(name, true)?;
+                    self.rename(name.clone(), true)?;
                     self.buffer.saved();
-                    self.disk = files::Disk::now(&self.name);
+                    self.disk = files::Disk::now(&name);
+                    self.is_in_file(&name, form);
                 }
             }
             More::New => {
@@ -1285,7 +1287,7 @@ impl Editor {
         if keys.is_empty() {
             return Err("Argument required");
         }
-        if let Some((lo, hi)) = range {
+        if let Some((lo, hi)) = range.filter(|_| !self.buffer.is_empty()) {
             self.buffer.check(lo, hi)?;
         }
         let mut typist = self.typist.take().ok_or("Recursive use of :normal")?;

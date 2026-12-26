@@ -113,6 +113,11 @@ impl Disk {
             _ => Self::Refused,
         }
     }
+    /// Whether a name leads to this file, whatever it has now.
+    pub(crate) fn is_at(self, path: &Path) -> bool {
+        let same = |m: fs::Metadata| matches!(self, Self::File([dev, ino, _], _) if (dev, ino) == (m.dev(), m.ino()));
+        fs::metadata(path).is_ok_and(same)
+    }
     /// Why the text cannot take the place of what is there now, if it cannot.
     fn refusal(self, now: Self) -> Option<&'static str> {
         match self {
@@ -619,7 +624,7 @@ impl Editor {
         Ok(data)
     }
     /// The form of what the command that runs writes.
-    fn form_to_write(&self) -> Form {
+    pub(crate) fn form_to_write(&self) -> Form {
         let mut form = self.buffer.form;
         form.open &= self.forced.binary.unwrap_or(self.buffer.keeps_end);
         if self.binary() {
@@ -922,6 +927,7 @@ impl Editor {
                 // Measured: ex takes a file into an empty text without the empty line.
                 let below = count > 0 && (pipe || self.ask) && self.has_own_line();
                 let at = usize::from(below && range.is_none()).max(at);
+                let at = at.min(self.buffer.len());
                 if self.ask {
                     // Measured: undoing it goes to the line above it, or for a file to where
                     // the cursor was, if that is there.
@@ -949,6 +955,8 @@ impl Editor {
                 if self.options.ex && !pipe && !self.flag("write") {
                     return Err(UNWRITTEN);
                 }
+                // Measured: the line that an empty text has for addresses is not written.
+                let range = range.filter(|_| !self.options.ex || !self.buffer.is_empty());
                 let (lo, hi) = range.unwrap_or((1, self.buffer.len()));
                 if range.is_some() {
                     self.buffer.check(lo, hi)?
@@ -1043,6 +1051,7 @@ impl Editor {
                         tell_status(status, out)?;
                     }
                 } else {
+                    self.keep_text_of(path);
                     let result = if cmd == b'W' {
                         fs::OpenOptions::new()
                             // Vim's reference manual, :w_a: the file has to be there.
@@ -1105,6 +1114,7 @@ impl Editor {
                         // What it holds is still not in the text.
                     } else if full && !adds && (adopts || current) {
                         self.disk = Disk::now(&name);
+                        self.is_in_file(&name, form);
                         if force && current && !self.compatible {
                             self.options.readonly = false;
                         }

@@ -4,12 +4,12 @@
 
 Edit text with line commands.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [47 test cases](../../userland/ex/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [48 test cases](../../userland/ex/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Lines](#lines) · [Commands](#commands) · [File names](#file-names) · [Patterns](#patterns) · [Exit status](#exit-status) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Lines](#lines) · [Commands](#commands) · [File names](#file-names) · [Patterns](#patterns) · [Exit status](#exit-status) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -40,7 +40,7 @@ A file starts at its last line. A range without a command prints its lines, and 
   Read and write files as they are, write no file, or neither write a file nor change text. The options binary, write, and modifiable do so too.
 
 - **`-r`**\
-  Recover the edits of FILE that were saved when the editor or the system stopped. Without FILE, list the edits that can be recovered.
+  Recover the edits of FILE that were not saved when the editor or the system stopped, from the copy that [vi(1)](vi.md) describes under FILES. Without FILE, list the edits that can be recovered. On a terminal, ex adds each line that you type to the copy, also one for append before its end. The line goes to the disk at once if the last one did so more than a second before, or updatecount characters were typed since. With `-s`, ex keeps no copy.
 
 - **`-R`**\
   Start read-only. Only w! writes the file.
@@ -68,10 +68,6 @@ A file starts at its last line. A range without a command prints its lines, and 
 
 - **`--help`**, **`--version`**\
   Show a summary, or the version.
-
-## Limits
-
-Vim's commands beyond these are missing, among them command, execute, and all that need scripts. The commands for windows and tab pages, history, and the options `-o`, `-O`, and `-p`, are refused until visual starts vi. A range that goes backwards is refused, as Vim does where it cannot ask, and silent swaps its lines. sort takes no l. In a file name {a,b} is plain text. There is one argument list for all windows, without arglocal and argglobal. There is no line editing on a terminal. The option confirm and the command of this name ask nothing here: what would need an answer fails as without them. The [Limits](#limits) of [vi(1)](vi.md) apply too. On a terminal, ex shows U+0080 to U+009F and bytes that are not UTF-8 as codes such as \<9b>, where Vim sends them as they are. To a file or a pipe it writes them unchanged.
 
 ## Lines
 
@@ -138,8 +134,8 @@ Names can be shortened to the letters before the brackets.
 - **`reg[isters]`**, **`marks`**, **`delm[arks]`**, **`mes[sages]`**, **`pw[d]`**\
   List the registers, the marks, and the messages, delete marks, and show the directory.
 
-- **`wa[ll]`**, **`qa[ll]`**, **`wqa[ll]`**, **`xa[ll]`**, **`up[date]`**, **`sav[eas]`**, **`ene[w]`**\
-  Save, leave, do both, save if something changed, save under a new name, and start an empty text.
+- **`wa[ll]`**, **`qa[ll]`**, **`cq[uit]`**, **`wqa[ll]`**, **`xa[ll]`**, **`up[date]`**, **`sav[eas]`**, **`ene[w]`**\
+  Save, leave, leave without saving with status 1 or with the number that comes before or after cq, save and leave, save if something changed, save under a new name, and start an empty text.
 
 - **`sil[ent] COMMAND`**\
   Run a command without what it prints, and with ! without its errors too, after which the rest goes on.
@@ -188,7 +184,11 @@ A pattern is a basic regular expression, as in [grep(1)](grep.md), with Vim's ad
 
 ## Exit status
 
-0 if all went well, and 1 if a command failed or left a text without lines. 2 if a file for `-s`, `-w`, or `-W` cannot be opened.
+0 if all went well, and 1 if a command failed or left a text without lines, or if the input ended with a change that was not saved. 2 if a file for `-s`, `-w`, or `-W` cannot be opened. cq gives 1, and 3cq or cq 3 gives 3.
+
+## Limits
+
+Vim's commands beyond these are missing, among them command, execute, and all that need scripts. The commands for windows and tab pages, history, and the options `-o`, `-O`, and `-p`, are refused until visual starts vi. A range that goes backwards is refused, as Vim does where it cannot ask, and silent swaps its lines. sort takes no l. Input that ends with a change that was not saved gives status 1, and Vim gives 0. In a file name {a,b} is plain text. There is one argument list for all windows, without arglocal and argglobal. There is no line editing on a terminal. The option confirm and the command of this name ask nothing here: what would need an answer fails as without them. The [Limits](#limits) of [vi(1)](vi.md) apply too. On a terminal, ex shows U+0080 to U+009F and bytes that are not UTF-8 as codes such as \<9b>, where Vim sends them as they are. To a file or a pipe it writes them unchanged.
 
 ## Related
 

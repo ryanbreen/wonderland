@@ -229,7 +229,7 @@ impl Editor {
         }
         let last = copies.into_iter().max_by_key(|copy| copy.time)?;
         let (process, path) = (last.process?, last.path.clone());
-        let (copy, _) = last.text().ok()?;
+        let copy = last.text().ok()?.0.text;
         // A copy has a newline after each line.
         let newline: &[u8] = match text.last() {
             None | Some(b'\n') => b"",

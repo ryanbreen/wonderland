@@ -21,6 +21,7 @@ mod files;
 mod find;
 mod format;
 mod interrupt;
+mod journal;
 mod maps;
 mod messages;
 mod more;
@@ -720,10 +721,7 @@ impl Editor {
                 let filtered = note.ends_with("filtered");
                 if previous != self.buffer.revision() && self.buffer.modified() {
                     // The edit goes on without a copy, and says so once.
-                    if let Some(error) = self.keep_copy() {
-                        let text = [error.as_bytes(), b"\n"].concat();
-                        out.write_all(&text).map_err(|_| WRITE)?;
-                    }
+                    self.keep_line(line.len() + 1, out)?;
                     let row = self.buffer.current();
                     // What was done to a file that was left says more than another's line.
                     let left = file != self.number && !note.is_empty();

@@ -140,6 +140,7 @@ const OPTIONS: &[Entry] = &[
         ),
     ),
     ("swapfile", "swf", Flag(true)),
+    ("swapsync", "sws", Text(b"fsync")),
     ("t_vb", "", Text(b"\x1b[?5h\x1b[?5l")),
     ("tabline", "tal", Text(b"")),
     ("tabpagemax", "tpm", Number(10)),
@@ -158,6 +159,7 @@ const OPTIONS: &[Entry] = &[
     ("ttyfast", "tf", Flag(true)),
     ("undolevels", "ul", Number(1000)),
     ("undoreload", "ur", Number(10_000)),
+    ("updatecount", "uc", Number(200)),
     ("updatetime", "ut", Number(4000)),
     ("visualbell", "vb", Flag(false)),
     ("warn", "", Flag(true)),
@@ -296,10 +298,10 @@ const LACKING: &str = "\
     scrollopt sbo sessionoptions ssop shellcmdflag shcf shellpipe sp shellquote shq shellredir \
     srr shelltemp stmp shellxescape sxe shellxquote sxq showcmdloc sloc showfulltag sft \
     smoothscroll sms spellcapcheck spc spellfile spf spelllang spl spelloptions spo \
-    spellsuggest sps suffixesadd sua swapsync sws switchbuf swb tabclose tcl tagcase tc \
+    spellsuggest sps suffixesadd sua switchbuf swb tabclose tcl tagcase tc \
     termbidi tbidi termwinkey twk termwinscroll twsl termwinsize tws textauto ta textmode tx \
     titlelen titleold ttybuiltin tbi ttymouse ttym ttyscroll tsl ttytype tty undodir udir \
-    updatecount uc varsofttabstop vsts vartabstop vts verbosefile vfile viewdir vdir \
+    varsofttabstop vsts vartabstop vts verbosefile vfile viewdir vdir \
     viewoptions vop viminfofile vif weirdinvert wiv winfixbuf wfb writedelay wd xtermcodes";
 
 /// Options that Vim takes for other systems and for windows of a desktop, and that do nothing

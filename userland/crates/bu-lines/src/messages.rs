@@ -57,18 +57,14 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         "E37: No write since last change",
         false,
     ),
-    (ADDRESS, "E16: Invalid range", false),
-    (
-        "Backwards range given",
-        "E493: Backwards range given",
-        false,
-    ),
+    (ADDRESS, "E16: Invalid range", true),
+    ("Backwards range given", "E493: Backwards range given", true),
     (
         "Another window has this text",
         "E444: Cannot close last window",
         false,
     ),
-    ("Argument required", "E471: Argument required", false),
+    ("Argument required", "E471: Argument required", true),
     (
         super::settings::UNMODIFIABLE,
         "E21: Cannot make changes, 'modifiable' is off",
@@ -88,7 +84,7 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         "E513: Write error, conversion failed (make 'fenc' empty to override)",
         false,
     ),
-    ("No range allowed", "E481: No range allowed", false),
+    ("No range allowed", "E481: No range allowed", true),
     ("Not enough room", "E36: Not enough room", false),
     (
         "Cannot rotate when another window is split",

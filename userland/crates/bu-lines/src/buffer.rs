@@ -1,14 +1,15 @@
 //! POSIX ed numbers lines from 1 and uses address 0 for insertion at the start.
 //! Marks and global selections follow line identities as offsets change.
-use super::{format::Form, Result, ADDRESS};
+use super::{format::Form, journal::Source, Result, ADDRESS};
 use history::{Change, Edit, History};
-use lines::Lines;
+pub(crate) use lines::Lines;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     rc::Rc,
 };
 
 pub(crate) mod history;
+pub(crate) mod hunks;
 mod lines;
 
 pub(crate) type Text = Rc<[u8]>;
@@ -30,6 +31,13 @@ pub enum RegisterShape {
 pub(crate) struct Line {
     pub id: u64,
     pub text: Text,
+}
+
+struct Lent {
+    text: Text,
+    /// Where the edit that put it in is among those of the change.
+    edit: usize,
+    version: u64,
 }
 
 #[derive(Default)]
@@ -66,6 +74,10 @@ pub struct Buffer {
     partial: bool,
     /// Some bytes of the file are not in the text, because ++bad= said so when it was read.
     pub(crate) lossy: bool,
+    /// The file that `lines.since_file` compares the text with.
+    pub(crate) source: Option<Source>,
+    /// The empty line that an empty text has while a command runs.
+    lent: Option<Lent>,
     pending: Change,
     /// What the command that runs changed, put in, or copied, for the marks [ and ].
     span: Option<[(usize, usize); 2]>,
@@ -127,6 +139,46 @@ impl Buffer {
     pub(crate) fn saved(&mut self) {
         self.saved = self.version;
         self.keep_form();
+    }
+    /// The text is what a file has.
+    pub(crate) fn is_in(&mut self, source: Source) {
+        self.source = Some(source);
+        self.lines.since_file.restart();
+    }
+    /// Take an empty text for one empty line, as Vim does, while a command runs. Returns
+    /// whether it was empty.
+    pub(crate) fn lend(&mut self) -> bool {
+        if !self.is_empty() {
+            return false;
+        }
+        let version = self.version;
+        let text = Text::from(&b""[..]);
+        self.replace(0, 0, vec![text.clone()]);
+        self.lent = Some(Lent {
+            text,
+            edit: self.pending.edits.len() - 1,
+            version,
+        });
+        true
+    }
+    /// Whether the text is still only the line that it was lent.
+    pub(crate) fn is_lent(&self) -> bool {
+        let own = self.lent.as_ref().zip(self.shared_line(1));
+        self.len() == 1 && own.is_some_and(|(lent, line)| Rc::ptr_eq(&lent.text, line))
+    }
+    /// The command is done. If nothing came of it, the text is empty again, and is the one that
+    /// it was.
+    pub(crate) fn end_loan(&mut self) {
+        let same = self.is_lent();
+        let Some(lent) = self.lent.take() else { return };
+        let edit = self.pending.edits.get(lent.edit);
+        let own = edit.is_some_and(|e| (e.at, e.remove, e.insert.len()) == (0, 1, 0));
+        if !own || !same && !self.is_empty() {
+            return;
+        }
+        self.pending.edits.truncate(lent.edit);
+        self.lines.splice(0..self.lines.len(), Vec::new());
+        (self.dot, self.version) = (0, lent.version);
     }
     /// The form is the one of the file.
     pub(crate) fn keep_form(&mut self) {

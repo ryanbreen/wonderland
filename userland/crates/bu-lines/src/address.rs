@@ -6,6 +6,8 @@ use super::{
 use bu_regex::{Options, Regex};
 use std::{io::Write, rc::Rc};
 
+pub(crate) const BACKWARDS: &str = "Backwards range given";
+
 pub(crate) fn take(s: &mut &[u8]) -> Result<u8> {
     let (&b, tail) = s.split_first().ok_or("Unexpected end of command")?;
     *s = tail;
@@ -221,12 +223,12 @@ impl Editor {
 
     pub(crate) fn address(&mut self, s: &mut &[u8]) -> Result<Option<usize>> {
         *s = s.trim_ascii_start();
-        let len = self.buffer.len();
+        let len = self.last_row();
         let mut n = match s.first() {
             Some(b'0'..=b'9') => number(s)?.ok_or(ADDRESS)?,
             Some(b'.') => {
                 take(s)?;
-                self.buffer.dot
+                self.row_here()
             }
             Some(b'$') => {
                 take(s)?;
@@ -262,7 +264,7 @@ impl Editor {
                 };
                 self.search_lines(&pattern, self.buffer.dot, kind != b'?')?
             }
-            Some(b'+' | b'-' | b'^') => self.buffer.dot,
+            Some(b'+' | b'-' | b'^') => self.row_here(),
             _ => return Ok(None),
         };
         loop {
@@ -305,8 +307,7 @@ impl Editor {
         command: &[u8],
         out: &mut dyn Write,
     ) -> Result<(usize, usize)> {
-        // All lines of an empty text are none, and not a range the wrong way around.
-        if low <= high || !self.options.ex || self.buffer.is_empty() {
+        if low <= high || !self.options.ex {
             return Ok((low, high));
         }
         if self.hushing {
@@ -315,8 +316,17 @@ impl Editor {
         if self.in_global {
             return Err(ADDRESS);
         }
-        let asker = self.asker.clone().filter(|_| self.ask && !self.caller);
-        let asker = asker.ok_or("Backwards range given")?;
+        // Measured: a file of commands never asks, wherever :source was typed.
+        let sourced = !self.sources.is_empty();
+        if self.ask && sourced && command.is_empty() {
+            return Ok((high, high));
+        }
+        if self.ask && sourced && command.starts_with(b"|") {
+            return Err(ADDRESS);
+        }
+        let alone = self.ask && !self.caller && !sourced;
+        let asker = self.asker.clone().filter(|_| alone);
+        let asker = asker.ok_or(BACKWARDS)?;
         if command.is_empty() || command.starts_with(b"|") {
             // Without a command the cursor goes to the second line.
             return Ok((high, high));
@@ -356,6 +366,14 @@ impl Editor {
     /// The next line after a line, or the one before it, that a pattern matches.
     fn search_lines(&mut self, pattern: &[u8], from: usize, forward: bool) -> Result<usize> {
         let re = self.matcher(pattern)?;
+        if self.options.ex && self.buffer.lend() {
+            let found = re.matches(&self.buffer, 1);
+            self.buffer.end_loan();
+            return match found? {
+                true => Ok(1),
+                false => Err(NO_MATCH),
+            };
+        }
         let len = self.buffer.len();
         let mut row = from;
         let visits = if !self.options.ex || self.flag("wrapscan") {
@@ -392,8 +410,20 @@ impl Editor {
         })
     }
 
+    /// The number of the last line. Measured: in ex an empty text has one, which is empty.
+    pub(crate) fn last_row(&self) -> usize {
+        self.buffer.len().max(usize::from(self.options.ex))
+    }
+    /// The number of the current line, which is that line in an empty text.
+    fn row_here(&self) -> usize {
+        match self.buffer.is_empty() {
+            true => self.last_row(),
+            false => self.buffer.dot,
+        }
+    }
+
     pub(crate) fn addresses(&mut self, s: &mut &[u8]) -> Result<Option<(usize, usize)>> {
-        let len = self.buffer.len();
+        let len = self.last_row();
         let ex = self.options.ex;
         if let Some(rest) = s.strip_prefix(b"%").filter(|_| ex) {
             *s = rest;
@@ -405,18 +435,18 @@ impl Editor {
         while matches!(s.first(), Some(b',' | b';')) || !ex && s.first() == Some(&b'%') {
             let semi = take(s)? == b';';
             let start = last.unwrap_or(if semi || self.options.ex {
-                self.buffer.dot
+                self.row_here()
             } else {
                 1
             });
             if semi {
-                self.buffer.dot = start
+                self.buffer.dot = start.min(self.buffer.len())
             }
             first = Some(start);
             // In ed only a bare separator extends to the end. In ex
             // either omitted address denotes dot (updated by ';').
             let default_end = if self.options.ex {
-                self.buffer.dot
+                self.row_here()
             } else {
                 last.unwrap_or(len)
             };

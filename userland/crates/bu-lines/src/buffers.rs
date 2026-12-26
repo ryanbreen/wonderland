@@ -575,6 +575,9 @@ impl Editor {
             self.buffer.follow(past, self.place);
         }
         self.disk = disk;
+        if let Some(reading) = reading.as_ref().filter(|reading| !reading.lossy) {
+            self.is_in_file(name, reading.form);
+        }
         self.follow_folder();
         let name = &self.name.clone()[..];
         if let Some(Reading {
@@ -640,8 +643,7 @@ impl Editor {
         }
         if keep && self.buffer.modified() {
             // The copy has everything, though no key makes a new one while it is hidden.
-            self.recovery.expire();
-            let _ = self.keep_copy();
+            let _ = self.settle_copy();
         }
         let next = match known {
             Some(at) => self.others.remove(at),

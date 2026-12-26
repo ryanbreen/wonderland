@@ -513,7 +513,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
     let mut previous = Vec::<Vec<u8>>::new();
     let mut ring = false;
     vi.line_mode = false;
-    vi.editor.keep_copy();
+    vi.editor.keep_copy(0);
     while !vi.editor.done() && !vi.line_mode {
         let mut own = console.parts()?;
         let parts = &mut *own;
@@ -556,7 +556,18 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
             parts.drawn = lines;
             parts.title.set(vi.title())?;
         }
-        match console.input(parts, vi.patience(), vi.key_patience())? {
+        let patience = vi.patience();
+        let pause = vi.editor.copy_waits().filter(|pause| *pause < patience);
+        let mut input = console.input(parts, pause.unwrap_or(patience), vi.key_patience())?;
+        if let (Input::Timeout, Some(pause)) = (&input, pause) {
+            // Nobody types, so this is the time to get the copy on the disk.
+            if let Some(e) = vi.editor.settle_copy() {
+                vi.say(e);
+                continue;
+            }
+            input = console.input(parts, patience - pause, vi.key_patience())?;
+        }
+        match input {
             // A mapping that could have been longer runs without another key.
             input @ (Input::Key(_) | Input::Timeout) => {
                 let key = match input {
@@ -619,7 +630,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     parts.tty.raw()?;
                 }
                 // What the command said counts more, such as why it did not write the file.
-                if let Some(e) = vi.editor.keep_copy().filter(|_| !vi.said) {
+                if let Some(e) = vi.editor.keep_copy(1).filter(|_| !vi.said) {
                     vi.say(e);
                 }
                 if vi.redraw || vi.editor.flag("redraw") {
