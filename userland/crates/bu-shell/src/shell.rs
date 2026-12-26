@@ -462,6 +462,8 @@ pub struct Shell {
     /// Whether this is a command substitution, which does not say how its
     /// commands died.
     pub captured: bool,
+    /// What a built-in writes in a substitution that needs no process.
+    pub sink: RefCell<Option<Bytes>>,
     /// Whether the innermost subshell is a command or process substitution.
     pub substitutes: bool,
     /// How many turns of loops and commands of scripts there were.
@@ -615,6 +617,7 @@ impl Shell {
             levels: 0,
             trace_file: None,
             captured: false,
+            sink: RefCell::new(None),
             substitutes: false,
             turns: 0,
             regex: None,
@@ -1591,6 +1594,11 @@ impl Shell {
         sys::set_limit(which, next)?;
         self.stack.most.set(stack_room(soft));
         Ok(())
+    }
+
+    /// Whether the limit of the stack is not the one that the shell was given.
+    pub fn is_stack_wide(&self) -> bool {
+        self.stack.given.get().is_some()
     }
 
     /// Go back to the limit of the stack that the shell was given, for a

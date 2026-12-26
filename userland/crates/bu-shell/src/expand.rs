@@ -8,7 +8,7 @@ use crate::{
     input::{Host, Input},
     operations,
     parser::{is_name, Dialect, Parser},
-    pattern::{self, Charset, Paths, Pattern, Ranges, Rules},
+    pattern::{self, Charset, Paths, Pattern, Quick, Ranges, Rules},
     prompt::unprotected,
     quote,
     shell::{Flow, Opt, Shell, Value, Variable},
@@ -17,10 +17,10 @@ use crate::{
     variables::{split_reference, Key, BAD_SUBSCRIPT},
 };
 use bu_bytes::ByteSlice;
-use std::{borrow::Cow, rc::Rc};
+use std::{borrow::Cow, ops::Range, rc::Rc};
 
 /// The byte is literal in a pattern.
-const QUOTED: u8 = 1;
+pub const QUOTED: u8 = 1;
 /// The byte came from an unquoted expansion, so it can separate fields.
 const SPLIT: u8 = 2;
 /// Not a byte of the result, but a quoted empty string, which keeps its field.
@@ -35,6 +35,9 @@ pub struct Text {
 impl Text {
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
+    }
+    pub fn flags(&self) -> &[u8] {
+        &self.flags
     }
     pub fn is_quoted(&self, index: usize) -> bool {
         self.flags[index] & QUOTED != 0
@@ -81,10 +84,10 @@ impl Text {
         }
         self
     }
-    pub fn range(&self, start: usize, end: usize) -> Self {
+    pub fn range(&self, range: Range<usize>) -> Self {
         Self {
-            bytes: self.bytes[start..end].to_vec(),
-            flags: self.flags[start..end].to_vec(),
+            bytes: self.bytes[range.clone()].to_vec(),
+            flags: self.flags[range].to_vec(),
         }
     }
 }
@@ -134,8 +137,13 @@ struct Separators {
 }
 
 impl Separators {
-    fn new(ifs: Option<&[u8]>, charset: Charset) -> Self {
+    fn new(ifs: Option<&[u8]>, charset: impl Fn() -> Charset) -> Self {
         let ifs = ifs.unwrap_or(b" \t\n");
+        let charset = if ifs.is_ascii() {
+            Charset::Bytes
+        } else {
+            charset()
+        };
         let mut own = Self {
             blank: Vec::new(),
             other: Vec::new(),
@@ -168,7 +176,7 @@ impl Separators {
         whole.then_some(found.len())
     }
 
-    fn split(&self, text: &Text, fields: &mut Vec<Text>) {
+    fn split(&self, text: &Text, mut field: impl FnMut(Range<usize>)) {
         let skip = |mut i| {
             while self.is_blank(text, i) {
                 i += 1;
@@ -183,7 +191,7 @@ impl Separators {
             while i < len && !(self.starts[usize::from(text.bytes[i])] && ends(i)) {
                 i += 1;
             }
-            fields.push(text.range(start, i));
+            field(start..i);
             i = skip(i);
             if let Some(width) = self.other(text, i) {
                 i = skip(i + width);
@@ -313,53 +321,85 @@ impl Shell {
                 return Ok(());
             }
         }
+        if let [Part::Param(param)] = &word.0[..] {
+            // Most values are one field that names no files.
+            let value = self.direct_value(param).filter(|value| {
+                !value.is_empty()
+                    && value
+                        .iter()
+                        .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(b))
+            });
+            if let Some(value) = value.filter(|value| self.keeps_whole(value)) {
+                fields.push(value.clone());
+                return Ok(());
+            }
+        }
         if self.is_one_field(word) {
             fields.push(self.expand_text(word)?);
             return Ok(());
         }
         if word.0.iter().any(|part| matches!(part, Part::Brace(_))) {
-            return braces::expand(word, |parts| self.word_fields(parts, fields, files));
+            return braces::expand(word, |parts| {
+                self.word_fields(parts.iter().copied(), fields, files)
+            });
         }
-        self.word_fields(&word.0.iter().collect::<Vec<_>>(), fields, files)
+        self.word_fields(word.0.iter(), fields, files)
     }
 
     /// Expand the parts of a word without braces.
-    fn word_fields(&mut self, parts: &[&Part], fields: &mut Vec<Bytes>, files: bool) -> Flow {
+    fn word_fields<'a>(
+        &mut self,
+        parts: impl Iterator<Item = &'a Part>,
+        fields: &mut Vec<Bytes>,
+        files: bool,
+    ) -> Flow {
         let mut out = Output::new(Role::Fields);
         for part in parts {
             self.part(part, 0, &mut out)?;
         }
-        out.next_field();
-        let mut split = Vec::new();
-        if out.fields.iter().any(|field| field.flags.contains(&SPLIT)) {
-            let ifs = self.value(b"IFS");
-            let separators = Separators::new(ifs.as_deref(), self.charset());
-            for field in &out.fields {
-                separators.split(field, &mut split);
-            }
-        } else {
-            split = out.fields;
-            split.retain(|field| !field.bytes.is_empty());
-        }
-        for field in split {
-            let field = field.without_marks();
-            let groups = self.toggles.is(Toggle::ExtGlob);
-            if files && !self.option(Opt::NoGlob) && pattern::is_active(&field, groups) {
-                let found = self.found_paths(&field);
-                if !found.is_empty() {
-                    fields.extend(found);
-                    continue;
-                }
-                if self.toggles.is(Toggle::FailGlob) {
-                    self.error(&[b"no match: ", field.bytes()].concat());
-                    return Err(self.fail_line());
-                }
-                if self.toggles.is(Toggle::NullGlob) {
-                    continue;
+        let files = files && !self.option(Opt::NoGlob);
+        let is_split = |field: &Text| field.flags.contains(&SPLIT);
+        if !out.fields.iter().any(is_split) && !is_split(&out.text) {
+            for field in out.fields.into_iter().chain([out.text]) {
+                if !field.bytes.is_empty() {
+                    self.field(field, fields, files)?;
                 }
             }
-            fields.push(field.bytes);
+            return Ok(());
         }
+        let ifs = self.value(b"IFS");
+        let separators = Separators::new(ifs.as_deref(), || self.charset());
+        for text in out.fields.iter().chain([&out.text]) {
+            let mut result = Ok(());
+            separators.split(text, |range| {
+                if result.is_ok() {
+                    result = self.field(text.range(range), fields, files);
+                }
+            });
+            result?;
+        }
+        Ok(())
+    }
+
+    /// Add a field after quote removal, or the names of the files that it matches.
+    fn field(&mut self, field: Text, fields: &mut Vec<Bytes>, files: bool) -> Flow {
+        let field = field.without_marks();
+        let groups = self.toggles.is(Toggle::ExtGlob);
+        if files && pattern::is_active(&field.bytes, &field.flags, groups) {
+            let found = self.found_paths(&field);
+            if !found.is_empty() {
+                fields.extend(found);
+                return Ok(());
+            }
+            if self.toggles.is(Toggle::FailGlob) {
+                self.error(&[b"no match: ", field.bytes()].concat());
+                return Err(self.fail_line());
+            }
+            if self.toggles.is(Toggle::NullGlob) {
+                return Ok(());
+            }
+        }
+        fields.push(field.bytes);
         Ok(())
     }
 
@@ -403,9 +443,65 @@ impl Shell {
         found
     }
 
+    /// Whether no character of `IFS` is in a text of plain characters.
+    fn keeps_whole(&self, text: &[u8]) -> bool {
+        match self.variables.get(&b"IFS"[..]) {
+            None => true,
+            Some(ifs) if ifs.reference || ifs.own.is_some() => false,
+            Some(ifs) => ifs.text().is_none_or(|ifs| {
+                ifs.is_ascii() && (ifs == b" \t\n" || !text.iter().any(|b| ifs.contains(b)))
+            }),
+        }
+    }
+
     /// Expand a word that stays one field, as the value of an assignment.
     pub fn expand_text(&mut self, word: &Word) -> Flow<Bytes> {
-        Ok(self.expand_at(Role::Value, &word.0, 0)?.bytes)
+        fn is_simple(part: &Part) -> bool {
+            match part {
+                Part::Lit(_) | Part::Quoted(_) | Part::Arith(_) => true,
+                Part::Param(param) => {
+                    let direct = matches!(param.name, Name::Var(_) | Name::Positional(_));
+                    direct && matches!(param.op, Op::Value) && !param.indirect
+                }
+                _ => false,
+            }
+        }
+        // Marks for each byte only matter where something else is.
+        let simple = |part: &Part| match part {
+            Part::Double(parts) => parts.iter().all(is_simple),
+            part => is_simple(part),
+        };
+        if !word.0.iter().all(simple) {
+            return Ok(self.expand_at(Role::Value, &word.0, 0)?.bytes);
+        }
+        let mut text = Vec::new();
+        for part in &word.0 {
+            match part {
+                Part::Double(parts) => {
+                    for part in parts {
+                        self.simple_part(part, QUOTED, &mut text)?;
+                    }
+                }
+                part => self.simple_part(part, 0, &mut text)?,
+            }
+        }
+        Ok(text)
+    }
+
+    fn simple_part(&mut self, part: &Part, flags: u8, text: &mut Bytes) -> Flow {
+        match part {
+            Part::Lit(own) | Part::Quoted(own) => text.extend_from_slice(own),
+            Part::Param(param) if self.direct_value(param).is_some() => {
+                text.extend_from_slice(self.direct_value(param).map_or(&[], Vec::as_slice));
+            }
+            Part::Arith(parts) => write_number(text, self.calculate(parts)?),
+            part => {
+                let mut out = Output::new(Role::Value);
+                self.part(part, flags, &mut out)?;
+                text.extend(out.text.without_marks().bytes);
+            }
+        }
+        Ok(())
     }
 
     /// The same for a word that is no value, as after `case`.
@@ -427,10 +523,30 @@ impl Shell {
         Ok(Pattern::new(&text, self.rules(), &|| self.collation()))
     }
 
-    /// The same for the expansions where case always matters.
-    fn expand_exact(&mut self, word: &Word) -> Flow<Pattern> {
-        let text = self.expand_one(&word.0, 0)?;
-        Ok(self.exact(&text))
+    /// Whether a text matches the pattern that a word expands to.
+    pub fn matches(&mut self, word: &Word, text: &[u8]) -> Flow<bool> {
+        let folds = self.toggles.is(Toggle::NoCaseMatch);
+        if let ([Part::Lit(own)], false) = (&word.0[..], folds) {
+            if let Some(quick) = Quick::new(own, &[], text) {
+                return Ok(quick.matches());
+            }
+        }
+        let pattern = self.expand_one(&word.0, 0)?;
+        Ok(self.matches_pattern(&pattern, self.toggles.is(Toggle::ExtGlob), text))
+    }
+
+    /// Whether a text matches an expanded pattern, which can have `groups`.
+    pub fn matches_pattern(&self, pattern: &Text, groups: bool, text: &[u8]) -> bool {
+        if !self.toggles.is(Toggle::NoCaseMatch) {
+            if let Some(quick) = Quick::new(&pattern.bytes, &pattern.flags, text) {
+                return quick.matches();
+            }
+        }
+        let rules = Rules {
+            groups,
+            ..self.rules()
+        };
+        Pattern::new(pattern, rules, &|| self.collation()).matches(text)
     }
 
     fn exact(&self, text: &Text) -> Pattern {
@@ -591,8 +707,9 @@ impl Shell {
                 out.text.extend(&text, result);
             }
             Part::Arith(parts) => {
-                let value = self.calculate(parts)?;
-                out.text.extend(value.to_string().as_bytes(), result);
+                let mut number = Vec::new();
+                write_number(&mut number, self.calculate(parts)?);
+                out.text.extend(&number, result);
             }
             Part::Param(param) => return self.param(param, flags, out),
             Part::Process { list, read } => {
@@ -708,7 +825,42 @@ impl Shell {
         })
     }
 
+    /// The text of a variable or a positional parameter that needs nothing
+    /// else to be read.
+    fn plain_value(&self, name: &Name) -> Option<&Bytes> {
+        match name {
+            Name::Var(name) => {
+                let variable = self.variables.get(name)?;
+                let plain = !variable.reference && variable.own.is_none();
+                variable.text().filter(|_| plain)
+            }
+            Name::Positional(n) => self.parameters.get(n.checked_sub(1)?),
+            _ => None,
+        }
+    }
+
+    /// The same for `$name` and `${name}`, and for no operation.
+    fn direct_value(&self, param: &Param) -> Option<&Bytes> {
+        let direct = matches!(param.op, Op::Value) && !param.indirect;
+        self.plain_value(&param.name).filter(|_| direct)
+    }
+
+    /// Whether the expansion of these parts cannot fail or change the shell.
+    pub fn is_settled(&self, parts: &[Part]) -> bool {
+        parts.iter().all(|part| match part {
+            Part::Lit(_) | Part::Quoted(_) => true,
+            Part::Double(parts) => self.is_settled(parts),
+            Part::Param(param) => self.direct_value(param).is_some(),
+            _ => false,
+        })
+    }
+
     fn param(&mut self, param: &Param, flags: u8, out: &mut Output) -> Flow<Produced> {
+        if let Some(value) = self.direct_value(param) {
+            let quoted = flags & QUOTED != 0;
+            out.text.extend(value, if quoted { QUOTED } else { SPLIT });
+            return Ok(Produced::Something);
+        }
         match &param.op {
             Op::Bad(text) => {
                 self.error_about(text, "bad substitution");
@@ -1118,9 +1270,23 @@ impl Shell {
                 longest,
                 pattern,
             } => {
-                let pattern = self.expand_exact(pattern)?;
+                let text = self.expand_one(&pattern.0, 0)?;
+                let mut pattern = None;
                 for value in values {
-                    *value = pattern.trim(value, *suffix, *longest).to_vec();
+                    let quick = Quick::new(&text.bytes, &text.flags, value);
+                    let len = match quick {
+                        Some(quick) => quick.part(*suffix, *longest),
+                        None => {
+                            let pattern = pattern.get_or_insert_with(|| self.exact(&text));
+                            pattern.part(value, *suffix, *longest)
+                        }
+                    };
+                    let len = len.unwrap_or(0);
+                    if *suffix {
+                        value.truncate(value.len() - len);
+                    } else {
+                        value.drain(..len);
+                    }
                 }
             }
             Op::Slice { offset, length } => {
@@ -1511,7 +1677,7 @@ impl Shell {
     /// keeps the separators inside it. `escaped` marks literal bytes.
     pub fn split_line(&self, line: &[u8], escaped: &[bool], count: usize) -> Vec<Bytes> {
         let ifs = self.value(b"IFS");
-        let separators = Separators::new(ifs.as_deref(), self.charset());
+        let separators = Separators::new(ifs.as_deref(), || self.charset());
         let flags = escaped.iter().map(|&e| if e { QUOTED } else { SPLIT });
         let text = Text {
             bytes: line.to_vec(),
@@ -1545,14 +1711,34 @@ impl Shell {
             }
             // One field with a final separator drops it, as splitting does.
             let mut rest = Vec::new();
-            separators.split(&text.range(i, end), &mut rest);
+            separators.split(&text.range(i..end), |range| rest.push(range));
             if let [only] = &rest[..] {
-                end = i + only.bytes.len();
+                end = i + only.len();
             }
             fields.push(line[i..end].to_vec());
         }
         fields
     }
+}
+
+/// Add a number in decimal digits.
+fn write_number(text: &mut Bytes, value: i64) {
+    let mut digits = [0; 20];
+    let mut from = digits.len();
+    let mut rest = value.unsigned_abs();
+    loop {
+        from -= 1;
+        digits[from] = b'0' + (rest % 10) as u8;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    if value < 0 {
+        from -= 1;
+        digits[from] = b'-';
+    }
+    text.extend_from_slice(&digits[from..]);
 }
 
 /// The operator of `${name@...}`, or 0 for text that is none.

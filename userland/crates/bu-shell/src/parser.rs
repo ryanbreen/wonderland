@@ -449,7 +449,14 @@ impl<'a> Parser<'a> {
     }
 
     /// Skip blanks and a comment.
+    #[inline]
     fn skip_blank(&mut self) {
+        if let None | Some(b' ' | b'\t' | b'\\' | b'#') = self.input.peek() {
+            self.skip_blanks();
+        }
+    }
+
+    fn skip_blanks(&mut self) {
         let blanks = self.input.run(0, |b| matches!(b, b' ' | b'\t'));
         if blanks > 0 {
             self.skip(blanks);
@@ -475,7 +482,7 @@ impl<'a> Parser<'a> {
             ">", "(", ")",
         ];
         let first = self.at(0)?;
-        if !ends_word(first) {
+        if !matches!(first, b';' | b'&' | b'|' | b'<' | b'>' | b'(' | b')') {
             return None;
         }
         let skipped = if self.dialect.bash { 0 } else { 5 };
@@ -496,6 +503,7 @@ impl<'a> Parser<'a> {
     }
 
     /// The reserved word at the current position.
+    #[inline]
     fn keyword(&mut self) -> Option<&'static str> {
         self.skip_blank();
         self.at(0)?;
@@ -513,6 +521,12 @@ impl<'a> Parser<'a> {
     fn find_keyword(&mut self) -> Option<&'static str> {
         // The last of these is `time`, which `pipeline` looks for.
         let own = if self.dialect.bash { 4 } else { 0 };
+        if let Some(b) = self.at(0).filter(|&b| b != b'\\') {
+            // No other one starts a reserved word.
+            if !b"![]{}cdefistuw".contains(&b) {
+                return None;
+            }
+        }
         let mut words = KEYWORDS[..COMMON + own].iter().copied();
         let len = self.input.run(0, |b| b != b'\\' && !ends_word(b));
         if self.raw(len) == Some(b'\\') {
@@ -2351,8 +2365,7 @@ impl<'a> Parser<'a> {
                         let part = if self.dialect.late_groups {
                             self.late_substitution()
                         } else {
-                            self.substitution()
-                                .map(|list| Part::Command(Rc::new(list)))
+                            self.substitution().map(|list| Part::Command(Rc::new(list)))
                         };
                         let ends = endless.is_none() && self.at(0).is_none();
                         let endless = if ends && begins { Some(line) } else { endless };
@@ -2591,7 +2604,9 @@ impl<'a> Parser<'a> {
         // last one, but `${!}` and `${!-x}` are about `$!`.
         let indirect = bash
             && self.at(0) == Some(b'!')
-            && self.at(1).is_some_and(|b| name_byte(b) || b"#@*?".contains(&b));
+            && self
+                .at(1)
+                .is_some_and(|b| name_byte(b) || b"#@*?".contains(&b));
         let param = |name, op| {
             Ok(Part::Param(Box::new(Param {
                 name,
@@ -2817,7 +2832,11 @@ impl<'a> Parser<'a> {
                 let all = next == Some(action);
                 self.skip(all.into());
                 let outer = self.empties;
-                self.empties = if quoted { Empties::Outer } else { Empties::Stay };
+                self.empties = if quoted {
+                    Empties::Outer
+                } else {
+                    Empties::Stay
+                };
                 let pattern = self.word(Mode::Brace);
                 self.empties = outer;
                 Op::Case {

@@ -22,7 +22,7 @@ use crate::{
 use bu_diag::{file_error, CANNOT_EXECUTE, FAILURE, NOT_FOUND, TROUBLE};
 use bu_sys::{
     shell::{self as sys, Fork},
-    signal::SIGINT,
+    signal::{SIGCHLD, SIGINT},
 };
 use std::{
     borrow::Cow,
@@ -730,10 +730,103 @@ impl Shell {
             self.substituted = Some(0);
             return Ok(Vec::new());
         }
+        if let Some(text) = self.capture_directly(list)? {
+            return Ok(text);
+        }
         self.capture(list.ends_in_program(), |shell| match list.only_reads() {
             Some(redirects) => shell.copy_file(redirects),
             None => shell.list(list, true),
         })
+    }
+
+    /// Run a substitution that is one simple command and cannot change the shell
+    /// without a copy of the shell: `echo` and `printf` in the shell, and a program
+    /// from it. This gives nothing where the copy is needed.
+    fn capture_directly(&mut self, list: &List) -> Flow<Option<Bytes>> {
+        let Some((command, words)) = list.only_command() else {
+            return Ok(None);
+        };
+        let redirects = &command.redirects[..];
+        let settled = words.iter().all(|word| match word {
+            Argument::Word(word) => self.is_settled(&word.0),
+            Argument::Assignment(_) => false,
+        });
+        // An action or a trace would run in the copy, and an error end it.
+        let quiet = !self.option(Opt::XTrace)
+            && !self.option(Opt::Keyword)
+            && !self.toggles.is(Toggle::FailGlob)
+            && !self.traps.pseudo;
+        if !settled || !quiet || self.restricted || !self.starts_directly(0, redirects) {
+            return Ok(None);
+        }
+        let mut fields = Vec::new();
+        for word in words {
+            if let Argument::Word(word) = word {
+                self.expand_fields(word, &mut fields)?;
+            }
+        }
+        let Some(name) = fields.first() else {
+            return Ok(None);
+        };
+        if self.functions.contains_key(name) {
+            return Ok(None);
+        }
+        if let Some(builtin) = builtins::known(name, self) {
+            // The end of a copy is a signal that can have an action.
+            let ends = self.traps.has(SIGCHLD);
+            if ends || !redirects.is_empty() || !builtins::only_writes(&fields) {
+                return Ok(None);
+            }
+            let outer = self.sink.replace(Some(Vec::new()));
+            let line = self.line;
+            self.line = self.line_of(command.line);
+            let status = (builtin.run)(self, &fields);
+            self.line = line;
+            let text = self.sink.replace(outer).unwrap_or_default();
+            let status = status? & 0xff;
+            self.end_capture(status);
+            return Ok(Some(self.captured_text(text)));
+        }
+        // What a subshell finds is not remembered.
+        let path = match self.hashed.get(name) {
+            Some((path, _)) if self.option(Opt::HashAll) && is_executable(path) => path.clone(),
+            _ => match self.search_path(name, &self.value(b"PATH").unwrap_or_default()) {
+                Found::Path(path) => path,
+                _ => return Ok(None),
+            },
+        };
+        let (reader, writer) = self.pipe()?;
+        let scope = self.saved.len();
+        let ready = self
+            .save(1)
+            .and_then(|()| sys::replace(writer.as_raw_fd(), 1));
+        drop(writer);
+        let opened = match ready {
+            Ok(()) => self.redirect(redirects),
+            Err(_) => Ok(true),
+        };
+        let pid = if ready.is_ok() && matches!(opened, Ok(true)) {
+            self.start(&fields, &path)
+        } else {
+            None
+        };
+        self.restore(scope);
+        if !opened? {
+            self.end_capture(FAILURE.into());
+            return Ok(Some(Vec::new()));
+        }
+        let Some(pid) = pid else {
+            // The copy says why.
+            return Ok(None);
+        };
+        // In bash, a program with redirections has a process in that of the subshell,
+        // which does not say how it died.
+        let whole = list.ends_in_program();
+        let captured = self.captured;
+        self.captured |= self.bash && !whole;
+        let text = self.finish_capture(reader, pid, whole);
+        self.captured = captured;
+        text.map(Some)
     }
 
     /// Run something in a subshell, and give what it writes. `whole` is that
@@ -761,16 +854,16 @@ impl Shell {
             Fork::Parent(pid) => pid,
         };
         drop(writer);
+        self.finish_capture(reader, pid, whole)
+    }
+
+    /// Read what a process writes for a substitution, and wait for it.
+    fn finish_capture(&mut self, reader: OwnedFd, pid: i32, whole: bool) -> Flow<Bytes> {
         let mut text = Vec::new();
         // This fails if the text does not fit in memory, too.
         let result = fs::File::from(reader).read_to_end(&mut text);
-        // `$?` keeps the status of the last command of this shell, except
-        // in bash.
         let status = self.wait_child(pid, whole)?;
-        self.substituted = Some(status);
-        if self.bash {
-            self.status = status;
-        }
+        self.end_capture(status);
         if self.interactive && self.traps.interrupting().is_some() {
             self.run_traps()?;
             self.substituted = Some(status);
@@ -779,6 +872,19 @@ impl Shell {
             self.error_about(b"command substitution", &file_error(&error));
             return Err(self.abort());
         }
+        Ok(self.captured_text(text))
+    }
+
+    /// `$?` keeps the status of the last command of this shell, except in bash.
+    fn end_capture(&mut self, status: i32) {
+        self.substituted = Some(status);
+        if self.bash {
+            self.status = status;
+        }
+    }
+
+    /// The text that a substitution stands for.
+    fn captured_text(&self, mut text: Bytes) -> Bytes {
         while text.last() == Some(&b'\n') {
             text.pop();
         }
@@ -788,7 +894,7 @@ impl Shell {
                 self.error(b"warning: command substitution: ignored null byte in input");
             }
         }
-        Ok(text)
+        text
     }
 
     /// The substitution `$(<file)`, which is the text of the file.
@@ -968,7 +1074,7 @@ impl Shell {
                 for arm in arms {
                     let mut matched = std::mem::take(&mut falls);
                     for pattern in &arm.patterns {
-                        matched = matched || self.expand_pattern(pattern)?.matches(&text);
+                        matched = matched || self.matches(pattern, &text)?;
                     }
                     if matched {
                         any = true;
@@ -2249,6 +2355,30 @@ impl Shell {
     ) -> Flow {
         let stays = !tail || self.stays();
         let outside = std::mem::take(&mut self.outside);
+        if let (true, Found::Path(path)) = (stays, &found) {
+            if self.starts_directly(command, redirects) {
+                let scope = self.saved.len();
+                let started = match self.redirect(redirects) {
+                    Ok(true) => Ok(self.start(words, path)),
+                    Ok(false) => Err(Ok(())),
+                    Err(unwind) => Err(Err(unwind)),
+                };
+                self.restore(scope);
+                match started {
+                    Ok(Some(pid)) => {
+                        let mut job = self.new_job(self.text.clone());
+                        job.join(pid);
+                        return self.finish_foreground(job).map(|_| ());
+                    }
+                    // A copy of the shell says why, or runs the commands of the file.
+                    Ok(None) => {}
+                    Err(result) => {
+                        self.status = FAILURE.into();
+                        return result;
+                    }
+                }
+            }
+        }
         if stays {
             let mut job = self.new_job(self.text.clone());
             let result = self.spawn(Some((&mut job, true)));
@@ -2291,6 +2421,54 @@ impl Shell {
             }
             shell.execute(words, found)
         })
+    }
+
+    /// Whether a program needs nothing of its process before it starts but the
+    /// redirections, which cannot change the shell.
+    fn starts_directly(&self, command: u64, redirects: &[Redirect]) -> bool {
+        let settled = |redirect: &Redirect| {
+            let word = match &redirect.target {
+                Target::Read(word)
+                | Target::Write { word, .. }
+                | Target::Append(word)
+                | Target::Both { word, .. }
+                | Target::Duplicate { word, .. } => word,
+                _ => return false,
+            };
+            redirect.variable.is_none() && self.is_settled(&word.0)
+        };
+        let plain = redirects.is_empty()
+            || command == 0
+                && !self.traps.handles_any()
+                && !self.toggles.is(Toggle::FailGlob)
+                && redirects.iter().all(settled);
+        !self.interactive
+            && !self.control
+            && !self.traps.passes
+            && !self.is_stack_wide()
+            && self.ends.is_empty()
+            && plain
+    }
+
+    /// Start a program in a process of its own. This gives nothing if the system
+    /// refuses it.
+    fn start(&mut self, words: &[Bytes], path: &Bytes) -> Option<i32> {
+        let defaults = self.traps.defaults()?;
+        let strings: Result<Vec<_>, _> = words.iter().cloned().map(CString::new).collect();
+        let (arguments, own_path) = (strings.ok()?, CString::new(path.clone()).ok()?);
+        let environment = if self.bash {
+            let old = self.variables.insert(b"_".to_vec(), named_program(path));
+            let environment = self.environment();
+            match old {
+                Some(old) => self.variables.insert(b"_".to_vec(), old),
+                None => self.variables.remove(&b"_"[..]),
+            };
+            environment
+        } else {
+            self.environment()
+        };
+        self.poll_before_start();
+        sys::start(&own_path, &arguments, &environment, defaults).ok()
     }
 
     /// Find a command and, with `set -h`, remember where it was.
@@ -2357,12 +2535,7 @@ impl Shell {
     /// not.
     pub fn execute(&mut self, words: &[Bytes], found: Found) -> Flow {
         if let (Found::Path(path), true) = (&found, self.bash) {
-            // The program finds its own name in `_`.
-            let own = Variable {
-                export: true,
-                ..Variable::new(path.clone())
-            };
-            self.variables.insert(b"_".to_vec(), own);
+            self.variables.insert(b"_".to_vec(), named_program(path));
         }
         let environment = self.environment();
         self.execute_with(words, found, &environment)
@@ -2607,6 +2780,14 @@ pub fn is_binary(text: &[u8]) -> bool {
     }
     let first = text.iter().position(|&b| b == b'\n' || b == 0);
     first.is_some_and(|i| text[i] == 0)
+}
+
+/// The variable `_` that a program of bash gets, with its own path.
+fn named_program(path: &Bytes) -> Variable {
+    Variable {
+        export: true,
+        ..Variable::new(path.clone())
+    }
 }
 
 pub fn is_executable(path: &[u8]) -> bool {

@@ -197,6 +197,25 @@ impl List {
         !last.bang && (replaces || command.redirects.is_empty())
     }
 
+    /// The command and its words, of a list that is one simple command without
+    /// assignments.
+    pub fn only_command(&self) -> Option<(&Command, &[Argument])> {
+        let [item] = &self.0[..] else { return None };
+        let first = &item.and_or.first;
+        let ([command], true) = (&first.commands[..], item.and_or.rest.is_empty()) else {
+            return None;
+        };
+        let Kind::Simple(simple) = &command.kind else {
+            return None;
+        };
+        let plain = !item.background
+            && !first.bang
+            && first.timed.is_none()
+            && simple.assignments.is_empty()
+            && !simple.words.is_empty();
+        plain.then_some((command, &simple.words))
+    }
+
     /// The redirection of a list that is no more than `<file`.
     pub fn only_reads(&self) -> Option<&[Redirect]> {
         let [item] = &self.0[..] else { return None };

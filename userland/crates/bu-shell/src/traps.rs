@@ -268,6 +268,25 @@ impl Traps {
         !self.numbers.is_empty()
     }
 
+    /// The signals that only the shell itself ignores, or nothing if a program that it
+    /// starts must find another one in another way than execve(2) leaves it.
+    pub fn defaults(&mut self) -> Option<SignalSet> {
+        let mut set = SignalSet::default();
+        for number in SIGNALS {
+            let state = self.states[number as usize];
+            let ignored = |own: &Bytes| own.is_empty();
+            match state.now {
+                None | Some(Action::Default) => {}
+                Some(_) if state.muted || self.starts_ignored(number) => return None,
+                Some(_) if number == SIGCHLD && self.actions.contains_key(&number) => return None,
+                Some(Action::Ignore) if self.actions.get(&number).is_some_and(ignored) => {}
+                Some(Action::Ignore) => set.insert(Signal::from_number(number)?),
+                Some(Action::Catch) => {}
+            }
+        }
+        Some(set)
+    }
+
     fn starts_ignored(&mut self, number: i32) -> bool {
         let state = &mut self.states[number as usize];
         *state.ignored.get_or_insert_with(|| {

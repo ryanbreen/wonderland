@@ -1,0 +1,12 @@
+{prog}: line 4: printf: x: invalid number
+{prog}: line 6: nope: unbound variable
+{prog}: line 7: no match: ./nope*
+{prog}: line 8: none: No such file or directory
+{prog}: line 8: none: No such file or directory
+{prog}: line 11: ./s: Permission denied
+{prog}: line 11: nosuch: command not found
+{prog}: line 12: f: cannot overwrite existing file
+++ echo 1
++ x=1
+++ cat s
++ x='echo script $1 $y'

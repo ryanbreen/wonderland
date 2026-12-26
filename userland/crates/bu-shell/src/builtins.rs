@@ -76,11 +76,9 @@ const fn regular(name: &'static str, run: fn(&mut Shell, &[Bytes]) -> Flow<i32>)
 static BUILTINS: [Builtin; 40] = [
     special(".", dot),
     special(":", |_, _| Ok(0)),
-    regular("[", |shell, args| {
-        let version = shell.program.version;
-        utility(shell, args, |_, argv| {
-            test_expr::builtin(true, version, argv)
-        })
+    regular("[", |shell, args| match args.split_last() {
+        Some((last, words)) if last == b"]" => test(shell, args, &words[1..]),
+        _ => test_utility(shell, args),
     }),
     regular("alias", alias),
     regular("bg", jobs::bg),
@@ -105,17 +103,7 @@ static BUILTINS: [Builtin; 40] = [
     regular("jobs", jobs::jobs),
     regular("kill", jobs::kill),
     regular("local", local),
-    regular("printf", |shell, args| {
-        utility(shell, args, |shell, argv| {
-            let own = printf::Shell {
-                charset: shell.charset(),
-                numbers: shell.numbers(),
-                double: true,
-                bash: None,
-            };
-            printf::builtin(argv, &own)
-        })
-    }),
+    regular("printf", posix_printf),
     regular("pwd", directory::pwd),
     regular("read", read),
     special("readonly", |shell, args| attribute(shell, args, true)),
@@ -123,13 +111,7 @@ static BUILTINS: [Builtin; 40] = [
     special("set", options::set),
     special("shift", shift),
     special("source", dot),
-    regular("test", |shell, args| {
-        // As a built-in, the utility has no options of its own.
-        let version = shell.program.version;
-        utility(shell, args, |_, argv| {
-            test_expr::builtin(false, version, argv)
-        })
-    }),
+    regular("test", |shell, args| test(shell, args, &args[1..])),
     special("times", times),
     special("trap", traps::trap),
     regular("true", |_, _| Ok(0)),
@@ -200,6 +182,15 @@ pub fn find(name: &[u8]) -> Option<&'static Builtin> {
     BY_NAME[1].get(name).copied()
 }
 
+/// Whether a built-in with these arguments only writes, through `write_out`.
+pub fn only_writes(words: &[Bytes]) -> bool {
+    match &words[0][..] {
+        b"echo" => true,
+        b"printf" => words.get(1).is_some_and(|format| !format.starts_with(b"-")),
+        _ => false,
+    }
+}
+
 /// A built-in of this shell.
 pub fn known(name: &[u8], shell: &Shell) -> Option<&'static Builtin> {
     if !shell.disabled.is_empty() && shell.disabled.contains(name) {
@@ -235,6 +226,10 @@ fn all_valid(shell: &mut Shell, valid: bool) -> Flow<i32> {
 }
 
 pub fn write_out(shell: &Shell, name: &[u8], text: &[u8]) -> Flow<i32> {
+    if let Some(sink) = &mut *shell.sink.borrow_mut() {
+        sink.extend_from_slice(text);
+        return Ok(0);
+    }
     if let Err(error) = write_all(1, text) {
         if shell.traps.ending() == Some(SIGPIPE) {
             // The signal ends the shell, which is silent then.
@@ -288,6 +283,43 @@ pub fn letters<'a>(
         rest = &rest[1..];
     }
     Ok((found, rest))
+}
+
+/// `test` and `[` of `psh`, for the words of the expression.
+fn test(shell: &mut Shell, args: &[Bytes], words: &[Bytes]) -> Flow<i32> {
+    let words: Vec<_> = words.iter().map(Vec::as_slice).collect();
+    match test_expr::decide(&words, &mut |_, _| None) {
+        Ok(value) => Ok((!value).into()),
+        // The utility says what is wrong.
+        Err(_) => test_utility(shell, args),
+    }
+}
+
+fn test_utility(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    let version = shell.program.version;
+    let bracket = args[0] == b"[";
+    utility(shell, args, |_, argv| {
+        test_expr::builtin(bracket, version, argv)
+    })
+}
+
+/// `printf` of `psh`, which has no options.
+fn posix_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    let own = printf::Shell {
+        charset: shell.charset(),
+        numbers: shell.numbers(),
+        double: true,
+        bash: None,
+    };
+    if args.get(1).is_none_or(|format| format.starts_with(b"-")) {
+        return utility(shell, args, |_, argv| printf::builtin(argv, &own));
+    }
+    let mut words = args[1..].iter().cloned().map(OsString::from_vec);
+    let format = words.next().unwrap_or_default();
+    let values: Vec<_> = words.collect();
+    let mut text = Vec::new();
+    let valid = printf::text(&mut text, &format, &values, &own);
+    Ok(write_out(shell, b"printf", &text)?.max((!valid).into()))
 }
 
 /// Run a command of ours inside the shell.

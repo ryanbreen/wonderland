@@ -520,7 +520,7 @@ impl Shell {
     }
 
     /// Copy a descriptor before it changes.
-    fn save(&mut self, fd: i32) -> io::Result<()> {
+    pub fn save(&mut self, fd: i32) -> io::Result<()> {
         // A script can name a number that the shell uses itself.
         if let Some(file) = &mut self.terminal.file {
             if file.as_raw_fd() == fd {
