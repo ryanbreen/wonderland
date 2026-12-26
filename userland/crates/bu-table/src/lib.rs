@@ -129,14 +129,20 @@ fn plain(text: &[u8]) -> bool {
     text.iter().all(|b| matches!(b, b' '..=b'~'))
 }
 
-/// Replace what could move the cursor with `\xHH`. The raw forms name their
-/// separators in `special`, and keep only ASCII.
+/// Replace what could move the cursor with `\xHH`, and the backslash of a text that looks
+/// like that. The raw forms name their separators in `special`, and keep only ASCII.
 pub fn escape(text: &[u8], special: &[u8]) -> Vec<u8> {
-    if plain(text) && !text.iter().any(|b| special.contains(b)) {
+    if plain(text) && !text.iter().any(|b| *b == b'\\' || special.contains(b)) {
         return text.to_vec();
     }
     let mut out = Vec::with_capacity(text.len());
+    let mut at = 0;
     for (c, bytes) in units(text) {
+        at += bytes.len();
+        if c == '\\' && text.get(at) == Some(&b'x') {
+            out.extend(b"\\x5c");
+            continue;
+        }
         let malformed = c == char::REPLACEMENT_CHARACTER && bytes.len() == 1;
         let raw = !special.is_empty() && (!c.is_ascii() || special.contains(&bytes[0]));
         if malformed || c.is_control() || raw {
@@ -635,6 +641,11 @@ mod tests {
     fn a_size_is_rounded_to_a_tenth() {
         let sizes = [0, 1023, 1024, 1280, 1048524, 1048575, 5000000, u64::MAX];
         assert_eq!(sizes.map(size), ["0B", "1023B", "1K", "1.3K", "1023.9K", "1024K", "4.8M", "16E"]);
+    }
+
+    #[test]
+    fn a_text_cannot_look_like_an_escaped_one() {
+        assert_eq!(escape(b"a\\x41 \\y", b""), b"a\\x5cx41 \\y");
     }
 
     #[test]

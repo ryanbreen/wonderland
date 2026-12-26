@@ -4772,9 +4772,12 @@ name = "lslocks"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-intarg",
+ "bu-mount",
  "bu-opt",
  "bu-proc",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]

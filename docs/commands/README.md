@@ -441,7 +441,7 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`lsfd`](lsfd.md): List the files that processes have open or mapped
 - [`lsipc`](lsipc.md): List IPC objects and the limits on them
 - [`lsirq`](lsirq.md): List interrupt counts
-- [`lslocks`](lslocks.md): List local file locks
+- [`lslocks`](lslocks.md): List the locks that processes have on files
 - [`lslogins`](lslogins.md): List accounts and login activity
 - [`lsmem`](lsmem.md): List the ranges of memory blocks and whether each is online
 - [`lsns`](lsns.md): List namespaces
