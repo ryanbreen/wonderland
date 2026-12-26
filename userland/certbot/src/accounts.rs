@@ -290,13 +290,9 @@ impl Account {
     pub fn delete(&self) -> Result<(), Failure> {
         std::fs::remove_dir_all(&self.folder)
             .map_err(|error| Failure::io(&shown(&self.folder), &error))?;
-        // The folders of the server too, if no other account is in them.
-        let mut above = self.folder.parent();
-        while let Some(path) = above.filter(|path| !path.ends_with("accounts")) {
-            if std::fs::remove_dir(path).is_err() {
-                break;
-            }
-            above = path.parent();
+        // The folder of the server's address too, if no other account is in it.
+        if let Some(above) = self.folder.parent() {
+            let _ = std::fs::remove_dir(above);
         }
         Ok(())
     }
@@ -316,7 +312,7 @@ pub fn enter(run: &Run, acme: &mut Acme) -> Result<Account, Failure> {
 /// `certbot register`
 pub fn make(run: &Run) -> Result<(), Failure> {
     if !all(run)?.is_empty() {
-        return Err(Failure::Plain(
+        return Err(Failure::Clear(
             "There is an existing account; registration of a duplicate account with this command \
              is currently unsupported."
                 .into(),
@@ -327,7 +323,7 @@ pub fn make(run: &Run) -> Result<(), Failure> {
 }
 fn existing(run: &Run, article: &str) -> Result<Account, Failure> {
     if all(run)?.is_empty() {
-        return Err(Failure::Plain(format!(
+        return Err(Failure::Clear(format!(
             "Could not find {article}existing account for server {}.",
             run.server
         )));

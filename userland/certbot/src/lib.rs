@@ -41,6 +41,8 @@ pub enum Failure {
     /// Something that no option is to blame for.
     Unexpected(String),
     Plain(String),
+    /// A plain one that needs no log and no help.
+    Clear(String),
     /// The user knows already.
     Told,
     /// A signal came.
@@ -57,7 +59,7 @@ impl Failure {
     fn text(&self) -> String {
         match self {
             Self::Server(problem) => problem.text(),
-            Self::Unexpected(text) | Self::Plain(text) => text.clone(),
+            Self::Unexpected(text) | Self::Plain(text) | Self::Clear(text) => text.clone(),
             Self::Told => "certbot gave up".into(),
             Self::Stopped => "Exiting due to user request.".into(),
         }
@@ -180,7 +182,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         if let Some(text) = text {
             talk.error(&text);
         }
-        if !matches!(failure, Failure::Stopped) {
+        if !matches!(failure, Failure::Stopped | Failure::Clear(_)) {
             let log = talk.log_path().map(|path| {
                 format!(
                     " See the logfile {} or re-run Certbot with -v for more details.",
@@ -221,9 +223,10 @@ fn start(options: &Options, talk: &Talk) -> Result<(), Failure> {
     if let Some(reason) = hopeless {
         return Err(Failure::Plain(reason.into()));
     }
-    if matches!(verb, "certonly" | "renew" | "reconfigure") {
-        hooks::validate(options)?;
-    }
+    let hooks = match verb {
+        "certonly" | "renew" | "reconfigure" => hooks::validate(options)?,
+        _ => hooks::Hooks::default(),
+    };
     let folders = files::Folders::new(options).map_err(|error| Failure::io("folder", &error))?;
     folders.make(options.on("strict_permissions"))?;
     // The log belongs to the run that has the lock.
@@ -240,7 +243,6 @@ fn start(options: &Options, talk: &Talk) -> Result<(), Failure> {
         // Someone may look at certificates who cannot make this.
         let _ = files::make(&path, 0o755);
     }
-    let hooks = hooks::Hooks::default();
     let run = Run {
         options,
         typed: options,

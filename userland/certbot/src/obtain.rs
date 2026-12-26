@@ -368,7 +368,7 @@ fn issue(
 fn split(text: &str) -> Result<Vec<Certificate>, Failure> {
     let chain = Certificate::all(text.as_bytes()).unwrap_or_default();
     if chain.len() < 2 {
-        return Err(Failure::Unexpected(
+        return Err(Failure::Plain(
             "failed to parse fullchain into cert and chain: less than 2 certificates in chain"
                 .into(),
         ));

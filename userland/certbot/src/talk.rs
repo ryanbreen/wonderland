@@ -174,6 +174,17 @@ impl Talk {
             "Missing command line flag or config entry for this setting:\n{question}{hint}"
         ))
     }
+    /// The same for a choice of one certificate, or of several.
+    pub fn unnamed(&self, question: &str, names: &[String], one: bool) -> Failure {
+        let names = if one {
+            let names: Vec<_> = names.iter().map(|name| format!("'{name}'")).collect();
+            format!("Choices: [{}]", names.join(", "))
+        } else {
+            let names: Vec<_> = names.iter().map(|name| format!("{name}?")).collect();
+            names.join(" ")
+        };
+        self.missing(&format!("{question}\n{names}"), "--cert-name")
+    }
     /// Whether to take the usual answer, as nobody can be asked.
     pub fn alone(&self) -> bool {
         if self.absent {

@@ -11,7 +11,7 @@ use crate::{clock, talk::shown, talk::Talk, Failure};
 use bu_cipher::private::Private;
 use std::io;
 use std::os::unix::fs::{fchown, symlink, MetadataExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 pub const KINDS: [&str; 4] = ["cert", "privkey", "chain", "fullchain"];
 const README: &str = "README";
@@ -93,7 +93,7 @@ impl Lineage {
                 .get(&[], key)
                 .and_then(|item| item.text())
                 .map(PathBuf::from);
-            own.filter(|path| path.is_absolute()).ok_or_else(|| {
+            own.filter(|path| path.parent().is_some()).ok_or_else(|| {
                 format!(
                     "renewal config file {} is missing a required file reference",
                     shown(path)
@@ -102,12 +102,18 @@ impl Lineage {
         };
         let mut folders = Vec::new();
         for kind in KINDS {
-            let link = place(kind)?;
-            let own = std::fs::symlink_metadata(&link);
+            folders.push((place(kind)?, kind));
+        }
+        for (link, _) in &folders {
+            let own = std::fs::symlink_metadata(link);
             if !own.is_ok_and(|own| own.is_symlink()) {
-                return Err(format!("expected {} to be a symlink", shown(&link)));
+                return Err(format!("expected {} to be a symlink", shown(link)));
             }
-            folders.push((link, kind));
+            if !link.exists() {
+                let to = target(link).map(|to| plain(&to)).unwrap_or_default();
+                let (to, link) = (shown(&to), shown(link));
+                return Err(format!("target {to} of symlink {link} does not exist"));
+            }
         }
         let live = folders[0]
             .0
@@ -307,7 +313,7 @@ impl Lineage {
         for kind in KINDS {
             let new = self.live.join(format!(".{kind}.pem.new"));
             let _ = std::fs::remove_file(&new);
-            symlink(
+            link(
                 relative(&from, &to).join(format!("{kind}{number}.pem")),
                 &new,
             )?;
@@ -325,9 +331,9 @@ impl Lineage {
         old: &std::fs::Metadata,
     ) -> io::Result<()> {
         for kind in KINDS {
-            symlink(
+            link(
                 relative(from, to).join(format!("{kind}{number}.pem")),
-                new.join(format!("{kind}.pem")),
+                &new.join(format!("{kind}.pem")),
             )?;
         }
         let readme = self.live.join(README);
@@ -450,7 +456,7 @@ impl Lineage {
         files::make(&self.live, 0o755)?;
         let to = PathBuf::from("../../archive").join(&self.name);
         for kind in KINDS {
-            symlink(to.join(format!("{kind}1.pem")), self.link(kind))?;
+            link(to.join(format!("{kind}1.pem")), &self.link(kind))?;
         }
         files::write_new(&self.live.join(README), ABOUT_FILES.as_bytes(), 0o644)?;
         files::sync(&self.live)?;
@@ -505,8 +511,33 @@ fn target(link: &Path) -> Option<PathBuf> {
     let to = std::fs::read_link(link).ok()?;
     Some(link.parent()?.join(to))
 }
+/// Make a link. On systems that give links a mode, it is that of every link on the others.
+fn link(to: PathBuf, path: &Path) -> io::Result<()> {
+    let mask = bu_sys::replace_umask(0);
+    let made = symlink(to, path);
+    bu_sys::replace_umask(mask);
+    made
+}
+/// A path from the root, without its parts "..".
+fn plain(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in std::path::absolute(path)
+        .as_deref()
+        .unwrap_or(path)
+        .components()
+    {
+        match part {
+            Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    out
+}
 /// The way from one folder to another.
 fn relative(from: &Path, to: &Path) -> PathBuf {
+    let (from, to) = (&plain(from), &plain(to));
     let same = from
         .components()
         .zip(to.components())

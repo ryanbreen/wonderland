@@ -1,0 +1,13 @@
+Requesting a certificate for site.test and www.site.test
+
+Certbot failed to authenticate some domains (authenticator: webroot). The Certificate Authority reported these problems:
+  Domain: site.test
+  Type:   connection
+  Detail: Nobody answered the challenge
+
+  Domain: www.site.test
+  Type:   connection
+  Detail: Nobody answered the challenge
+
+Hint: The Certificate Authority failed to download the temporary challenge files created by Certbot. Ensure that the listed domains serve their content from the provided --webroot-path/-w and that files created there can be downloaded from the internet.
+

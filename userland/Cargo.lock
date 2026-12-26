@@ -350,6 +350,7 @@ dependencies = [
  "captoinfo",
  "cat",
  "catman",
+ "certbot",
  "cfdisk",
  "chacl",
  "chage",
@@ -1213,9 +1214,11 @@ dependencies = [
 name = "bu-fixture"
 version = "0.1.0"
 dependencies = [
+ "bu-cipher",
  "bu-hash",
  "bu-http",
  "bu-http3",
+ "bu-json",
  "bu-krb5",
  "bu-mac",
  "bu-ntlm",
@@ -1908,6 +1911,7 @@ dependencies = [
  "captoinfo",
  "cat",
  "catman",
+ "certbot",
  "cfdisk",
  "chacl",
  "chage",
@@ -2630,6 +2634,7 @@ version = "0.1.1"
 dependencies = [
  "bu-cipher",
  "bu-diag",
+ "bu-fixture",
  "bu-hash",
  "bu-http",
  "bu-inet",

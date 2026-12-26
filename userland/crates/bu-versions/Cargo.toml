@@ -60,6 +60,7 @@ cal = { path = "../../cal" }
 captoinfo = { path = "../../captoinfo" }
 cat = { path = "../../cat" }
 catman = { path = "../../catman" }
+certbot = { path = "../../certbot" }
 cfdisk = { path = "../../cfdisk" }
 chacl = { path = "../../chacl" }
 chage = { path = "../../chage" }

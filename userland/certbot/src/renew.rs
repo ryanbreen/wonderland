@@ -359,10 +359,7 @@ pub fn reconfigure(run: &Run) -> Result<(), Failure> {
             let names = crate::manage::names(run)?;
             let question = "Which certificate would you like to reconfigure?";
             if run.talk.alone() {
-                return Err(Failure::Plain(format!(
-                    "Missing command line flag or config entry for this setting:\n{question}\n\n(You \
-                     can set this with the --cert-name flag)"
-                )));
+                return Err(run.talk.unnamed(question, &names, true));
             }
             let chosen = run.talk.menu(question, &names)?;
             let chosen = chosen.ok_or_else(|| Failure::Plain("User ended interaction.".into()))?;

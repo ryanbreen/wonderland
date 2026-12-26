@@ -16,5 +16,8 @@ bu-sys = { path = "../crates/bu-sys" }
 bu-time = { path = "../crates/bu-time" }
 bu-tls = { path = "../crates/bu-tls" }
 
+[dev-dependencies]
+bu-fixture = { path = "../crates/bu-fixture" }
+
 [lints]
 workspace = true

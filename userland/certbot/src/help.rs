@@ -125,7 +125,8 @@ fn group(out: &mut String, name: &str) {
         .filter(|spec| spec.group == name && !spec.help.is_empty())
     {
         let names = spec.names.join(", ");
-        let _ = writeln!(out, "  {} {}", names, spec.value);
+        let names = format!("  {names} {}", spec.value);
+        let _ = writeln!(out, "{}", names.trim_end());
         for line in crate::talk::wrap(spec.help).lines() {
             let _ = writeln!(out, "        {line}");
         }

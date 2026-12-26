@@ -504,7 +504,9 @@ fn usual() -> Vec<PathBuf> {
         .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")));
     let own = own.map(|dir| dir.join("letsencrypt/cli.ini"));
     let files = [own, Some("/etc/letsencrypt/cli.ini".into())];
-    files.into_iter().flatten().collect()
+    // Those that this user cannot see count as absent. One that is there has to be readable.
+    let there = |path: &PathBuf| std::fs::metadata(path).is_ok();
+    files.into_iter().flatten().filter(there).collect()
 }
 
 pub fn read(args: impl Iterator<Item = OsString>) -> Result<Options, Wrong> {
@@ -525,19 +527,16 @@ pub fn read(args: impl Iterator<Item = OsString>) -> Result<Options, Wrong> {
     if !known.contains("help") && !known.contains("version") {
         let named = found.iter().rfind(|found| found.spec.key == "config");
         let named = named.and_then(|found| found.value.clone());
-        let named = named.map(|path| (PathBuf::from(path), true));
-        let usual = usual().into_iter().map(|path| (path, false));
-        for (path, needed) in named.into_iter().chain(usual) {
+        for path in named.map(PathBuf::from).into_iter().chain(usual()) {
             let shown = path.display().to_string();
             match std::fs::read_to_string(&path) {
                 Ok(text) => all.extend(settings(&shown, &text, &mut known)?),
-                Err(error) if needed || error.kind() != std::io::ErrorKind::NotFound => {
+                Err(error) => {
                     let reason = bu_sys::errno::reason(&error);
                     return usage(format!(
                         "Unable to open config file: {shown}. Error: {reason}"
                     ));
                 }
-                Err(_) => {}
             }
         }
     }
