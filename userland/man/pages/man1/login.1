@@ -66,8 +66,10 @@ The sessions that are open, and their history.
 .I /var/log/btmp
 Refused attempts. Only root can read this file.
 .TP
-.I /etc/default/locale
-Variables for each session, such as LANG=en_US.UTF\-8, a line for each. They count for more than the caller's.
+.IR /etc/environment ", " /etc/default/locale
+Variables for each session, such as LANG=en_US.UTF\-8, a line for each, as su(1) reads them. They count for more than the caller's and than what login itself sets, except MAIL.
+.SH LIMITS
+The limits of /etc/security/limits.conf do not take effect, nor do the other settings below /etc/security. A session has the limits of its caller.
 .SH HOSTS
 On macOS login refuses at the start with status 1. Passwords and sessions belong to
 Apple's own login system there. Use Apple's login(1).

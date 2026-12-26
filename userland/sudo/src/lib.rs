@@ -255,8 +255,10 @@ fn group(word: &OsStr) -> Result<Group, u8> {
 struct Found {
     /// The root directory in which the paths start.
     root: PathBuf,
-    /// The path as named or as found in the search path, which -l prints.
+    /// The whole path as named or as found in the search path.
     shown: PathBuf,
+    /// The same as it was typed, which -l and a refusal print.
+    named: PathBuf,
     /// The resolved path: the rules judge it, and it is what runs.
     real: PathBuf,
     /// Whether the search path has it through an entry for the current
@@ -298,6 +300,7 @@ fn resolve(word: &OsStr, search: &OsStr, base: &Path) -> Option<Found> {
         let real = dir.join(path.file_name()?);
         Some(Found {
             root: base.to_owned(),
+            named: path.clone(),
             shown: path,
             real,
             here: false,
@@ -313,6 +316,7 @@ fn resolve(word: &OsStr, search: &OsStr, base: &Path) -> Option<Found> {
                 } else {
                     found.real.clone()
                 },
+                named: word.into(),
                 ..found
             }),
             None => program(word.into()).filter(|_| Path::new(word).is_absolute()),
@@ -663,7 +667,14 @@ impl Call<'_> {
             let done = self.policy.command_defaults(&mut defaults, task);
             done.map_err(|e| self.unanswered(e))?;
         }
+        if self.exempt(&defaults) {
+            defaults.secure_path = None;
+        }
         Ok(defaults)
+    }
+    fn exempt(&self, defaults: &Defaults) -> bool {
+        let group = defaults.exempt_group.as_ref();
+        group.is_some_and(|name| self.caller.person.groups.contains(name))
     }
     /// Take these settings, and refuse what they refuse to everyone. They also
     /// say whose password counts and what is remembered, so those for a command
@@ -708,16 +719,19 @@ impl Call<'_> {
                 &[b"you are not permitted to use the -C option"],
             ));
         }
-        let runs = !matches!(self.request.mode, Mode::List | Mode::Validate);
-        if runs && self.request.timeout.is_some() && !self.defaults.user_command_timeouts {
-            return Err(self.refuse_as(
-                "command-timeout",
-                Matter::Other,
-                b"user not allowed to set a command timeout",
-                &[b"sorry, you are not allowed set a command timeout"],
-            ));
-        }
         Ok(())
+    }
+    /// Refuse a -T that the policy does not leave to the caller.
+    fn check_timeout(&self) -> Result<(), u8> {
+        if self.request.timeout.is_none() || self.defaults.user_command_timeouts {
+            return Ok(());
+        }
+        Err(self.refuse_as(
+            "command-timeout",
+            Matter::Other,
+            b"user not allowed to set a command timeout",
+            &[b"sorry, you are not allowed set a command timeout"],
+        ))
     }
     /// `runas_check_shell`: refuse a target without a login shell.
     fn check_shell(&self, target: &Account) -> Result<(), u8> {
@@ -804,6 +818,7 @@ impl Call<'_> {
             }
         }
         self.flag_admin();
+        self.check_timeout()?;
         let mut out = Vec::new();
         if request.command.is_empty() {
             let usual = self.defaults.runchroot.clone();
@@ -857,7 +872,7 @@ impl Call<'_> {
                 out.extend(list::rule(&grant, &self.defaults.runas_default));
                 out.extend(b"    Matched: ");
             }
-            out.extend(found.shown.as_os_str().as_bytes());
+            out.extend(found.named.as_os_str().as_bytes());
             for arg in args {
                 out.push(b' ');
                 out.extend(arg.as_bytes());
@@ -1036,9 +1051,7 @@ impl Call<'_> {
         target: &Known,
         group: Option<&Group>,
     ) -> Result<Choice, u8> {
-        let settings = self
-            .policy
-            .defaults(Some((&self.caller.person, &target.person)));
+        let settings = self.settings(&target.person, None)?;
         let words = self.words(target);
         let find = |value: Option<&[u8]>| {
             let base = self.base(db, &target.account, value)?;
@@ -1171,18 +1184,23 @@ impl Call<'_> {
             }
         };
         let path = found.real.clone();
-        let command = [&[path.clone().into()], &choice.words.args[..]].concat();
-        self.record(&target, group.as_ref(), command);
         let base = choice.root(request.chroot.as_deref());
-        if let Some(event) = &mut self.event {
-            event.root = base.map(<[u8]>::to_vec);
-        }
+        let named = found.named.as_os_str();
+        let record = |call: &mut Self, path: &OsStr| {
+            let command = [&[path.into()], &choice.words.args[..]].concat();
+            call.record(&target, group.as_ref(), command);
+            if let Some(event) = &mut call.event {
+                event.root = base.map(<[u8]>::to_vec);
+            }
+        };
+        record(self, named);
         let permit = self.permit(db, &target, group.as_ref(), task, None)?;
+        record(self, path.as_os_str());
         self.check_shell(&target.account)?;
-        self.check_root(choice.value(), path.as_os_str().as_bytes())?;
+        self.check_root(choice.value(), named.as_bytes())?;
         let value = permit.root.as_ref().or(self.defaults.runchroot.as_ref());
         self.check_single(&choice, value.map(Vec::as_slice))?;
-        let directory = self.directory(db, &target.account, &permit, &path)?;
+        let directory = self.directory(db, &target.account, &permit, named)?;
         if let (Some(event), Some(directory)) = (&mut self.event, &directory) {
             event.dir = directory.as_bytes().to_vec();
         }
@@ -1320,7 +1338,7 @@ impl Call<'_> {
         db: &Database,
         target: &Account,
         permit: &Permit,
-        command: &Path,
+        command: &OsStr,
     ) -> Result<Option<OsString>, u8> {
         let own = permit.directory.as_deref();
         let asked = self.request.directory.as_deref().map(OsStr::as_bytes);
@@ -1328,12 +1346,11 @@ impl Call<'_> {
             (Some(b"*"), asked) => asked,
             (own, None) => own,
             (_, Some(asked)) => {
-                let command = command.as_os_str().as_bytes();
                 return Err(self.refuse_as(
                     "directory",
                     Matter::Other,
                     &[b"user not allowed to change directory to ", asked].concat(),
-                    &[b"you are not permitted to use the -D option with ", command],
+                    &[b"you are not permitted to use the -D option with ", command.as_bytes()],
                 ));
             }
         };
@@ -1465,6 +1482,7 @@ impl Call<'_> {
         self.authenticate(asks, same)?;
         if let Some(grant) = grant {
             self.flag_admin();
+            self.check_timeout()?;
             return Ok(Permit {
                 setenv: grant.setenv(&self.defaults),
                 noexec: grant.noexec(&self.defaults),
@@ -1561,8 +1579,7 @@ impl Call<'_> {
     /// Make sure the caller is the account's owner, unless `needed` is false.
     /// The answer is whether a password showed it, now or on record.
     fn authenticate(&self, needed: bool, same: bool) -> Result<bool, u8> {
-        let exempt = |name: &Vec<u8>| self.caller.person.groups.contains(name);
-        let exempt = self.defaults.exempt_group.as_ref().is_some_and(exempt);
+        let exempt = self.exempt(&self.defaults);
         let good = |name: &str| {
             let own = session::inspect(root(), name).ok();
             own.filter(|own| !own.expired).map(|own| own.age).filter(|age| *age != PasswordAge::Inactive)

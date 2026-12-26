@@ -10,6 +10,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 1 of its [2 te
 
 > [!NOTE]
 > **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
+>
+> **Limits:** The limits of `/etc/security/limits.conf` do not take effect, nor do the other settings below `/etc/security`. A session has the limits of its caller.
 
 ## Usage
 
@@ -83,8 +85,8 @@ These items in `/etc/login.defs` change what login does.
 - **`/var/log/btmp`**\
   Refused attempts. Only root can read this file.
 
-- **`/etc/default/locale`**\
-  Variables for each session, such as `LANG=en_US.UTF-8`, a line for each. They count for more than the caller's.
+- **`/etc/environment`**, **`/etc/default/locale`**\
+  Variables for each session, such as `LANG=en_US.UTF-8`, a line for each, as [su(1)](su.md) reads them. They count for more than the caller's and than what login itself sets, except MAIL.
 
 ## Where it works
 

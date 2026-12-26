@@ -37,7 +37,7 @@ Serving connections needs Linux or Breenix, and root. On other systems sshd read
 
 The server names itself `OpenSSH_compatible_Wonderland` to its clients. Some clients use a part of the protocol only with a server whose name begins with OpenSSH: ssh(1) then says when nobody reads the output of a command any more, so that ssh HOST yes | head `-1` ends.
 
-A session has `SSH_CLIENT` and `SSH_CONNECTION` in its environment, which name the client's address and port and the server's, and with a terminal `SSH_TTY`. With the client's agent it has `SSH_AUTH_SOCK`, a socket in a directory of the account's own below `/tmp`, which lasts as long as the connection. The variables in `/etc/default/locale`, such as `LANG=en_US.UTF-8`, are in it too, and count for more than those that the client sends.
+A session has `SSH_CLIENT` and `SSH_CONNECTION` in its environment, which name the client's address and port and the server's, and with a terminal `SSH_TTY`. With the client's agent it has `SSH_AUTH_SOCK`, a socket in a directory of the account's own below `/tmp`, which lasts as long as the connection. The variables in `/etc/environment` and `/etc/default/locale`, such as `LANG=en_US.UTF-8`, are in it too, and count for more than those that the client sends. [su(1)](su.md) says how these files are read.
 
 ### SFTP
 
@@ -149,7 +149,7 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 
 ## Files
 
-`/etc/ssh/sshd_config`, `/etc/ssh/ssh_host_ed25519_key`, `/etc/ssh/ssh_host_ecdsa_key`, `/etc/ssh/ssh_host_rsa_key`, `~/.ssh/authorized_keys`, `/etc/nologin`, `/etc/shells`, `/etc/default/locale`, `/var/log/auth.log`
+`/etc/ssh/sshd_config`, `/etc/ssh/ssh_host_ed25519_key`, `/etc/ssh/ssh_host_ecdsa_key`, `/etc/ssh/ssh_host_rsa_key`, `~/.ssh/authorized_keys`, `/etc/nologin`, `/etc/shells`, `/etc/environment`, `/etc/default/locale`, `/var/log/auth.log`
 
 ## Related
 

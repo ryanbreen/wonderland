@@ -10,6 +10,8 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in 18 of its [19 
 
 > [!NOTE]
 > **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
+>
+> **Limits:** The limits of `/etc/security/limits.conf` do not take effect, nor do the other settings below `/etc/security`. A session has the limits of its caller.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
@@ -112,8 +114,8 @@ The status of the shell or command, 128 plus the signal number if a signal ended
 - **`/var/log/auth.log`**\
   One record for each session and each refusal. A missing file is created with mode 0640. A session whose record cannot be written does not start.
 
-- **`/etc/default/locale`**\
-  Variables that su gives the shell or command, such as `LANG=en_US.UTF-8`, a line for each. They count for more than the caller's. runuser does not read this file.
+- **`/etc/environment`**, **`/etc/default/locale`**\
+  Variables that su gives the shell or command, such as `LANG=en_US.UTF-8`, a line for each. The second file counts for more than the first, and both for more than the caller and than what su itself sets, PATH and HOME too, but not MAIL. A # starts a comment, and a backslash at the end of a line joins it with the next. Blanks at the end of a line do not count, which the original keeps. runuser does not read these files.
 
 ## Where it works
 

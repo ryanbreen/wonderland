@@ -187,7 +187,10 @@ pub fn build(
     let mut refused: Vec<Vec<u8>> = Vec::new();
     let mut own_path = false;
     for (name, value) in named.chain(request.set.iter().cloned()) {
-        if !free && !keeps(&name, &value) {
+        // The caller may set what would get through, but not the PATH of the policy.
+        let fixed = name == b"PATH" && defaults.secure_path.is_some();
+        let own = passes(&name, &value) && !listed([&b"LD_*"[..]], &name, b"");
+        if !free && (fixed || !own) {
             refused.push(name);
             continue;
         }

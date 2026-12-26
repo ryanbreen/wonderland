@@ -149,7 +149,7 @@ Set HOME to the target's home directory, as \-H does: for every command, or with
 Set LOGNAME and USER to the target's name. On by default. Off, they are the caller's, except with \-i.
 .TP
 .B secure_path
-Directories separated by colons. sudo looks for commands there, and gives commands this PATH.
+Directories separated by colons. sudo looks for commands there, and gives commands this PATH. It has no effect for the members of exempt_group. While it is set, a caller without SETENV cannot name PATH on the command line.
 .TP
 .B ignore_dot
 Do not run a command that only the current directory in PATH has. Off by default.
@@ -341,7 +341,7 @@ Which later calls of sudo a password is remembered for: tty, those in the same t
 Ask for the password of root, of the user that runas_default names, or of the target, in place of the caller's. If more than one is on, the first in this order counts. What is remembered is remembered for that password only. \-l always asks for the caller's own. All are off by default.
 .TP
 .B exempt_group
-A group whose members sudo asks for no password. None by default.
+A group whose members sudo asks for no password, and who keep their own PATH. None by default.
 .TP
 .B passwd_tries
 The tries that a caller has to give the password. The default is 3.

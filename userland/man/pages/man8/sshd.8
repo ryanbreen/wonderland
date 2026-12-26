@@ -61,9 +61,9 @@ that ssh HOST yes | head \-1 ends.
 A session has SSH_CLIENT and SSH_CONNECTION in its environment, which name the
 client's address and port and the server's, and with a terminal SSH_TTY. With the
 client's agent it has SSH_AUTH_SOCK, a socket in a directory of the account's own
-below /tmp, which lasts as long as the connection. The variables in /etc/default/locale,
-such as LANG=en_US.UTF\-8, are in it too, and count for more than those that the client
-sends.
+below /tmp, which lasts as long as the connection. The variables in /etc/environment and
+/etc/default/locale, such as LANG=en_US.UTF\-8, are in it too, and count for more than those
+that the client sends. su(1) says how these files are read.
 .SS SFTP
 The SFTP server is part of sshd, and serves version 3 of the protocol. Of the
 extensions that sftp(1) and scp(1) of OpenSSH use, it has posix\-rename, which
@@ -212,7 +212,7 @@ detaching server's listeners are ready; 1 for an option or host key error;
 255 for an error in the configuration, or when sshd can listen nowhere.
 .SH FILES
 /etc/ssh/sshd_config, /etc/ssh/ssh_host_ed25519_key, /etc/ssh/ssh_host_ecdsa_key,
-/etc/ssh/ssh_host_rsa_key, ~/.ssh/authorized_keys, /etc/nologin, /etc/shells, /etc/default/locale,
+/etc/ssh/ssh_host_rsa_key, ~/.ssh/authorized_keys, /etc/nologin, /etc/shells, /etc/environment, /etc/default/locale,
 /var/log/auth.log
 .SH SECURITY
 This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
