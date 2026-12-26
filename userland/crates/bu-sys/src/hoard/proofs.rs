@@ -1,4 +1,4 @@
-//! What docs/unsafe-claims.toml calls proved. Kani tries every value of each `any`, within the
+//! What docs/UNSAFE.md calls proved. Kani tries every value of each `any`, within the
 //! bounds that a harness assumes: `cargo kani -p bu-sys --harness NAME`. No program has this code.
 use super::*;
 
@@ -22,7 +22,7 @@ fn a_block_is_cut_from_a_piece() {
     let steps: usize = kani::any();
     kani::assume(steps <= SIZES);
     let left = steps * STEP;
-    // SAFETY: [local] the size is not 0, and `left` is at most the size.
+    // SAFETY: the size is not 0, and `left` is at most the size.
     let rest = unsafe {
         let piece = System.alloc(Layout::from_size_align(FIRST, STEP).unwrap());
         kani::assume(!piece.is_null());
@@ -42,7 +42,7 @@ fn a_block_is_cut_from_a_piece() {
     }
     let bytes = layout(size).size();
     assert!(block.align_offset(STEP) == 0);
-    // SAFETY: [local] this is the question: Kani fails where a byte is not in a live allocation.
+    // SAFETY: this is the question: Kani fails where a byte is not in a live allocation.
     unsafe {
         block.write(1);
         block.add(bytes - 1).write(1);
@@ -50,7 +50,7 @@ fn a_block_is_cut_from_a_piece() {
     if left < bytes && left > 0 {
         let old = blocks.take(steps - 1);
         assert!(old == rest);
-        // SAFETY: [local] the same question for the rest of the last piece.
+        // SAFETY: the same question for the rest of the last piece.
         unsafe { old.add(left - 1).write(1) };
     }
     kani::cover!(left < bytes && left > 0);

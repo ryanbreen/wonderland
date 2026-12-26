@@ -36,8 +36,8 @@ pub fn personality(persona: u32) -> io::Result<u32> {
     const PERSONALITY: u64 = 135;
     #[cfg(target_arch = "aarch64")]
     const PERSONALITY: u64 = 92;
-    // SAFETY: [A2] the call takes an integer by value and touches no memory of ours. libbreenix has
-    // no wrapper for it.
+    // SAFETY: the call takes an integer by value and touches no memory of
+    // ours. libbreenix has no wrapper for it.
     let ret = unsafe { raw::syscall1(PERSONALITY, persona.into()) } as i64;
     if ret < 0 {
         return Err(io::Error::from_raw_os_error(-ret as i32));
@@ -57,6 +57,6 @@ const FITHAW: usize = 0xc004_5878;
 pub fn freeze(directory: &File, freeze: bool) -> io::Result<()> {
     let request = if freeze { FIFREEZE } else { FITHAW };
     let mut ignored: i32 = 0;
-    // SAFETY: [A41] both requests take the address of an int, which is live and exclusive.
+    // SAFETY: both requests take the address of an int, which is live and exclusive.
     unsafe { crate::calls::ioctl(directory.as_fd(), request, &raw mut ignored as usize) }.map(drop)
 }

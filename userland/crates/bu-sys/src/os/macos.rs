@@ -106,12 +106,12 @@ pub(crate) fn is_pipe(fd: i32) -> bool {
         fn fstat(fd: i32, out: *mut Stat) -> i32;
     }
     let mut stat = std::mem::MaybeUninit::<Stat>::zeroed();
-    // SAFETY: [A1 A7] fstat(2) checks the number and writes one record no larger than Stat to the
+    // SAFETY: fstat(2) checks the number and writes one record no larger than Stat to the
     // private buffer.
     if unsafe { fstat(fd, stat.as_mut_ptr()) } != 0 {
         return false;
     }
-    // SAFETY: [local] Stat holds only integers, so the zeroed record was valid before the call
+    // SAFETY: Stat holds only integers, so the zeroed record was valid before the call
     // filled it.
     let stat = unsafe { stat.assume_init() };
     u32::from(stat.mode) & S_IFMT == S_IFIFO

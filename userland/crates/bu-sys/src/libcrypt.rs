@@ -81,23 +81,23 @@ mod imp {
         const NAMES: [&CStr; 2] = [c"libcrypt.so.2", c"libcrypt.so.1"];
         static LIBRARY: OnceLock<Option<CryptR>> = OnceLock::new();
         let load = || {
-            // SAFETY: [A38] getauxval only reads the process's auxiliary vector.
+            // SAFETY: getauxval only reads the process's auxiliary vector.
             let secure = unsafe { getauxval(AT_SECURE) } != 0;
             if !secure && std::env::var_os("LD_LIBRARY_PATH").is_some() {
                 return None;
             }
             let handle = NAMES.into_iter().find_map(|name| {
-                // SAFETY: [A22] The name is a C string, and the library stays loaded.
+                // SAFETY: The name is a C string, and the library stays loaded.
                 let handle = unsafe { dlopen(name.as_ptr(), RTLD_NOW) };
                 (!handle.is_null()).then_some(handle)
             })?;
-            // SAFETY: [A22] The handle is open, and the name is a C string.
+            // SAFETY: The handle is open, and the name is a C string.
             let found = unsafe { dlsym(handle, c"crypt_r".as_ptr()) };
             if found.is_null() {
                 return None;
             }
-            // SAFETY: [A22] crypt(3) declares crypt_r with this signature. A pointer to a structure
-            // is passed as any other pointer is.
+            // SAFETY: crypt(3) declares crypt_r with this signature. A pointer
+            // to a structure is passed as any other pointer is.
             Some(unsafe { std::mem::transmute::<*mut c_void, CryptR>(found) })
         };
         *LIBRARY.get_or_init(load)
@@ -121,8 +121,8 @@ mod imp {
         let crypt_r = library().ok_or(Refusal::Setting)?;
         let phrase = c_string(phrase).ok_or(Refusal::Phrase)?;
         let mut area = Area::new();
-        // SAFETY: [A22] Both strings end in a NUL, and the area is zeroed and larger than the
-        // structure. All three outlive the call.
+        // SAFETY: Both strings end in a NUL, and the area is zeroed and larger
+        // than the structure. All three outlive the call.
         let made = unsafe {
             crypt_r(
                 phrase.0.as_ptr().cast(),
@@ -137,8 +137,8 @@ mod imp {
         if made.is_null() {
             return Err(failure);
         }
-        // SAFETY: [A22] A result that is not null is a C string, in the area or in the library's
-        // own memory, and nothing changes it before the copy.
+        // SAFETY: A result that is not null is a C string, in the area or in
+        // the library's own memory, and nothing changes it before the copy.
         let made = unsafe { CStr::from_ptr(made) }.to_bytes();
         // An invalid hash, which starts with an asterisk, reports a failure.
         if made.is_empty() || made.starts_with(b"*") {

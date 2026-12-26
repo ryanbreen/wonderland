@@ -63,8 +63,11 @@ fn show(args: &[std::ffi::OsString], index: usize, size: usize) -> std::io::Resu
     {
         return Err(std::io::ErrorKind::ResourceBusy.into());
     }
-    // SAFETY: [A40 I7] argv has a string for each argument that std counted. This one has `length`
-    // bytes, and the last `size` are written. By the check above, no other thread reads them.
+    // SAFETY: crt_externs.h declares it, and it returns the address of main's argv, which has
+    // a string for each argument that std counted. ISO C 5.1.2.2.1 says that a program may
+    // change those strings, which last as long as it runs. This one has `length` bytes, of
+    // which the last `size` are written. By the check above, no other thread reads them. Std
+    // only copies them.
     unsafe {
         let argument = *(*_NSGetArgv()).add(index);
         argument
@@ -93,7 +96,7 @@ fn show(args: &[std::ffi::OsString], index: usize, size: usize) -> std::io::Resu
     let length = list[index].len();
     list[index][length - size..].fill(b'*');
     let title = CString::new(list.join(&b' '))?;
-    // SAFETY: [A35] both are strings with a NUL at their end, the format takes one string, and the
+    // SAFETY: both are strings with a NUL at their end, the format takes one string, and the
     // call copies them. Its dash keeps the name of the program from the title.
     unsafe { setproctitle(c"-%s".as_ptr(), title.as_ptr()) };
     Ok(())

@@ -1,69 +1,59 @@
-# What the unsafe code rests on
+# What the unsafe code relies on
 
-Wonderland's commands are Rust, and the compiler refuses `unsafe` in every crate but one,
-[`userland/crates/bu-sys`](../userland/crates/bu-sys). That crate talks to the operating
-system, holds two allocators, and has the vector code of a few hot loops. This page is for a
-reader who takes none of it on trust. It lists what has to be true for that code to be sound,
-says how each statement is backed, and shows how to check it.
+This page is a record of an audit of
+[`userland/crates/bu-sys`](../userland/crates/bu-sys) at commit
+`3b302b6df0e1ae4d9f44c2d35339a9905604ab40`, and not a promise that the code is safe. Four of the
+crate's public functions, `fork`, `replace`, `close`, and `close_from`, are safe functions with
+rules for their callers, which the compiler does not enforce.
 
-## What is claimed
+Wonderland's commands are Rust, and the compiler refuses `unsafe` in every crate but `bu-sys`.
+That crate talks to the operating system, holds two allocators, and has the vector code of a few
+hot loops. The page lists what has to be true for that code to be sound on each system, and says
+what was tested, what was proved, and what was only argued. Nothing keeps it in step with the
+source, so code that changed after that commit may rely on something else.
 
-Each use of `unsafe` begins its comment with the claims that it rests on:
-
-```rust
-// SAFETY: [A5] the call writes at most the length of the exclusive buffer.
-```
+## How to read it
 
 - An **axiom** (A) is about the world outside our code: a system call, a C library, a
   processor, or Rust itself. It names the document that says so.
 - A **promise** (P) is an axiom about Breenix, the operating system that is developed beside
   Wonderland. It names the places in Breenix's source that keep it.
-- An **invariant** (I) is something that our own code keeps true. It names the one place that
-  owns the state, and every place that could break it, safe code included.
-- `[local]` means that the reason is a few lines away and rests on nothing in the list, and
-  `[caller]` that a function's own `# Safety` section asks for it.
+- An **invariant** (I) is something that our own code keeps true. It names who keeps it, and
+  what could break it.
 
-Each claim is backed in one of three ways:
+The numbers only serve the references within this page. Each statement is backed in one of three
+ways:
 
-- **proved**: a tool tried every case within the bounds that the claim gives;
-- **tested**: the test that the claim names fails when the claim is false for what the test
-  does;
+- **proved**: a tool tried every case within the bounds that the statement gives;
+- **tested**: the test that it names fails when the statement is false for what the test does;
 - **argued**: somebody read the document and our code, and nothing more.
+
+A test on one system says nothing about the others.
 
 A call can also write to memory that none of its arguments names: `errno`, what the C library
 keeps for itself, and what a signal's handler writes, because a signal can come during any call.
-The claims do not repeat that for each call. Rust gives a program no reference to `errno` or to
-the C library's own memory. A handler of ours is safe Rust that writes atomic numbers, or its
-unsafe code names its own claims.
+The list does not repeat that for each call. Rust gives a program no reference to `errno` or to
+the C library's own memory. A handler of ours is safe Rust that writes atomic numbers, or has
+unsafe code with reasons of its own.
 
-A use counts by its weakest claim. One that compiles for four systems counts four times,
-because a call can keep its word on one system and break it on another. A test on one system
-says nothing about the others.
+## What is not known
 
-## What is not claimed
-
-- Nobody has shown that this code is safe. A tag shows that the bookkeeping is complete. It
-  does not show that the claim is true, or that it is the right one.
-- Four public functions are safe to the compiler, and ask something of their callers all the
-  same: `fork`, `replace`, and `close` in `shell.rs`, and `close_from` in `accounts/session.rs`.
-  The other crates may not write `unsafe`, so these cannot be `unsafe fn`. A program that breaks
-  their rules compiles, closes a file that another part of it still uses, or goes on after a
-  `fork` with a lock that nobody will release. In Rust's own terms, that makes this interface
-  unsound. The rules are claims I16, I17, and I18, about the programs in this repository and no
-  others. The check keeps the lists of callers complete, and somebody read each caller. No test
-  or type keeps the rules.
-- Most uses rest on at least one claim that is only argued. For most calls, that is the manual:
-  we did not read the source of any system but Breenix.
+- The other crates may not write `unsafe`, so the four functions above cannot be `unsafe fn`. A
+  program that breaks their rules compiles, closes a file that another part of it still uses, or
+  goes on after a `fork` with a lock that nobody will release. In Rust's own terms, that makes
+  this interface unsound. The rules are I16, I17, and I18, and the documentation of each function
+  states its own. Somebody read each caller in this repository at that commit. No test or type
+  keeps the rules.
+- Most of the unsafe code relies on at least one statement that is only argued. For most calls,
+  that is the manual: we did not read the source of any system but Breenix.
 - Silence is the weakest promise. No manual says that a call keeps none of the addresses that it
   was given, for example. We take it that a call which did would say so.
 - FreeBSD's headers were compared, and the code compiles for it. No test of this page ran on it.
 - Breenix's promises were read in its source. Its tests are its own, and this repository does
   not run them.
-- The checks know the calls that a use makes by their names. A call through a pointer, or a
-  wrong length in the right call, is for a reader to find.
 - Vector code is proved nowhere. Miri runs it for x86-64 without AVX2. The ARM64 code and the
   wide loops only have ordinary tests.
-- A constant under a name of our own that the header check does not know is not compared.
+- A constant under a name of our own that the header test does not know is not compared.
 
 ## The versions
 
@@ -81,56 +71,29 @@ again.
 
 ## How to check it
 
-`docs/unsafe-claims.toml` holds the claims, with each call that an axiom speaks of: what it
-reads, what it writes, what it returns, and the page that says so. The list below is written
-from that file and the source.
-
-- `python3 scripts/check.py policy` reads the source as each of the four systems compiles it,
-  on both processors, whichever machine this is. It fails when a use has no claim, when a claim
-  says nothing about a system that compiles the use, when a C function belongs to no claim, when
-  a use calls a function and does not name its claim, when nothing uses a claim, when a test or
-  a place that a claim names is gone, when a file calls `fork`, `replace`, `close`, or
-  `close_from` and its claim does not name that file, and when this page is out of date.
-- `python3 tests/unsafe_headers_test.py` compares the functions, records, and constants with this
+- `python3 tests/bu_sys_headers_test.py` compares the functions, records, and constants with this
   machine's headers, and says at its top how to compare them with those of another system. For
   macOS it also compares the symbols, since some have an older record behind the plain name.
 - `cargo test -p bu-sys --test guard`, in `userland`, makes the calls themselves. Each buffer has
   guard bytes after it, or ends where a closed page begins, and the edge sizes and refused calls
   are among them.
-- `cargo kani -p bu-sys --harness NAME` runs the proofs in `src/hoard/proofs.rs`, each in less
-  than a minute.
+- `cargo kani -p bu-sys --harness NAME`, in `userland`, runs a proof of `src/hoard/proofs.rs` in
+  less than a minute. The two names are `a_size_covers_what_was_asked` and
+  `a_block_is_cut_from_a_piece`. [Kani](https://model-checking.github.io/kani/) is a tool of its
+  own, which `cargo install --locked kani-verifier` and then `cargo kani setup` install.
 - `cargo +nightly miri test -p bu-sys --lib blocks_stay_apart`, with
   `MIRIFLAGS=-Zmiri-ignore-leaks`, runs the allocators' tests in Miri in four minutes. One of the
   two allocators gives nothing back, on purpose. `--test vectors` does it for the vector code, with
   `RUSTFLAGS="-Ctarget-feature=+aes,+pclmulqdq,+ssse3,+sha,+sse4.1"` for x86-64.
 
-To change the unsafe code, give a new use the claims that it rests on, or write a new claim. A
-number is never used again. Then run `python3 scripts/check.py unsafe --write`.
-
-## The claims
-
-<!-- claims: written by `python3 scripts/check.py unsafe --write` -->
-
-| | macOS | Linux | FreeBSD | Breenix |
-|---|---:|---:|---:|---:|
-| Uses of unsafe | 479 | 464 | 431 | 332 |
-| of these, only in tests and proofs | 68 | 61 | 66 | 25 |
-| Uses with a local reason only | 75 | 68 | 66 | 44 |
-| Uses whose claims are all tested | 101 | 89 | 29 | 13 |
-| Uses whose claims are all tested, and one at least proved | 4 | 4 | 4 | 4 |
-| Uses with a claim that is only argued | 299 | 303 | 332 | 271 |
-| Axioms used | 46 | 42 | 41 | 33 |
-| Invariants used | 19 | 18 | 17 | 14 |
-| Functions that ask something of their callers | 25 | 23 | 23 | 17 |
-
-### Axioms
+## Axioms
 
 **A1.** Each C function and record that bu-sys declares has the types, sizes, and offsets that
 the system's headers give it, and a constant has the value of the header's constant of that
 name.
 
-- macOS, Linux, and FreeBSD: the headers that tests/unsafe_headers_test.py names. *Tested:
-  tests/unsafe_headers_test.py.*
+- macOS, Linux, and FreeBSD: the headers that tests/bu_sys_headers_test.py names. *Tested:
+  tests/bu_sys_headers_test.py.*
 - Breenix: see P1.
 
 **A2.** A call whose arguments are only numbers, or null, writes only to errno and to what the
@@ -466,13 +429,13 @@ defined.
 
 - Breenix: core::sync::atomic, Atomic accesses to read-only memory. *Argued.*
 
-### Promises that Breenix must keep
+## Promises that Breenix must keep
 
 **P1.** libbreenix-libc defines each C function that bu-sys declares for Breenix with the same
 arguments, results, and records, which are those of Linux.
 
 - Kept in `libs/libbreenix-libc/src/lib.rs` and `libs/libbreenix-libc/include`.
-- *Tested: tests/unsafe_headers_test.py, for what its headers have.*
+- *Tested: tests/bu_sys_headers_test.py, for what its headers have.*
 
 **P2.** A system call whose arguments are only numbers, or null, writes nothing to the memory
 of the process that makes it, but the frame of a handler when a signal comes.
@@ -552,7 +515,7 @@ __breenix_preinit_array_start, once, before main and before a second thread.
 - Kept in `libs/libbreenix-libc/src/crt.rs::run_main`.
 - *Argued.*
 
-### Invariants
+## Invariants
 
 **I1.** On macOS and FreeBSD, `call` and `calls::ioctl` make no system call and touch no
 argument.
@@ -667,11 +630,6 @@ bytes, or belongs to an option in PLAIN.
 whose descriptor that closed, and drops none once another file has the number.
 
 - Kept by callers of accounts/session.rs::close_from. State: `the descriptors from lowest up`.
-- What could break it: `userland/crates/bu-holds/src/patience.rs`,
-  `userland/crates/bu-shell/src/redirect.rs`, `userland/logsave/src/lib.rs`,
-  `userland/lsfd/src/lib.rs`, `userland/lsof/src/lib.rs`, `userland/sshd/src/command.rs`,
-  `userland/sshd/src/session.rs`, `userland/sudo/src/askpass.rs`, `userland/sudo/src/lib.rs`,
-  and `userland/sudo/src/notice.rs`. The check finds these callers itself.
 - *Argued.*
 
 **I17.** The number that a program gives to `close` belongs to no value that uses it or closes
@@ -680,11 +638,6 @@ its owner asked for the change.
 
 - Kept by callers of shell.rs::close and shell.rs::replace. State: `the descriptors by their
   numbers`.
-- What could break it: `os/posix.rs::redirect`, `userland/crates/bu-shell/src/bash.rs`,
-  `userland/crates/bu-shell/src/exec.rs`, `userland/crates/bu-shell/src/redirect.rs`,
-  `userland/crates/bu-shell/src/script.rs`, `userland/crates/bu-shell/src/shell.rs`,
-  `handlers.rs`, `stdio.rs`, `userland/lsfd/src/waits.rs`, `userland/socat/src/channel.rs`, and
-  `userland/socat/src/program.rs`. The check finds these callers itself.
 - *Argued.*
 
 **I18.** A program that calls `fork` has one thread, or its child only makes calls that are
@@ -692,19 +645,6 @@ async-signal-safe until it calls exec or ends. In the tests of bu-sys the harnes
 thread, which only waits.
 
 - Kept by callers of shell.rs::fork. State: `the threads of the process`.
-- What could break it: `userland/crates/bu-holds/src/patience.rs`,
-  `userland/crates/bu-login/src/job.rs`, `userland/crates/bu-login/src/launch.rs`,
-  `userland/crates/bu-shadow/src/cleanup.rs`,
-  `userland/crates/bu-shadow/src/commands/porttime.rs`, `userland/crates/bu-shell/src/jobs.rs`,
-  `privilege.rs`, `userland/ftpd/src/login.rs`, `userland/logsave/src/lib.rs`,
-  `userland/lsfd/src/waits.rs`, `userland/nsenter/src/lib.rs`, `userland/socat/src/lib.rs`,
-  `userland/socat/src/program.rs`, `userland/sshd/src/command.rs`,
-  `userland/sshd/src/forward.rs`, `userland/sshd/src/server.rs`,
-  `userland/sshd/src/session.rs`, `userland/start-stop-daemon/src/start.rs`,
-  `userland/sudo/src/askpass.rs`, `userland/sudo/src/lib.rs`, `userland/sudo/src/notice.rs`,
-  `userland/sudo/src/wait.rs`, `userland/unshare/src/lib.rs`, `userland/updatedb/src/scan.rs`,
-  `userland/watchdog/src/lib.rs`, and `userland/wget/src/lib.rs`. The check finds these callers
-  itself.
 - *Argued.*
 
 **I19.** The tag that openlog holds lives until the next openlog has replaced it.
@@ -715,14 +655,14 @@ thread, which only waits.
 
 **I20.** While `LISTING` is held, nobody else in the process calls a function of the family of
 getpwent or getgrent, and each record is copied before the next call. bu-sys calls no other
-function of the two: this check refuses a C function that no claim has.
+function of the two.
 
 - Kept by os/posix/identity.rs. State: `LISTING`.
 - What could break it: `os/posix/identity.rs::all_users` and
   `os/posix/identity.rs::all_groups`.
 - *Argued.*
 
-**I22.** While `LOCK` is held, nobody else in the process calls a function of the family of
+**I21.** While `LOCK` is held, nobody else in the process calls a function of the family of
 getutxent, and each record is copied before the next call. bu-sys calls that family nowhere
 else.
 
@@ -730,10 +670,9 @@ else.
 - What could break it: `utmpx.rs`.
 - *Argued.*
 
-**I23.** The function that runs before main only makes calls that need nothing of Rust's
+**I22.** The function that runs before main only makes calls that need nothing of Rust's
 runtime, and writes only atomic numbers.
 
 - Kept by stdio.rs. State: `PIPE_ACTION` and `CLOSED`.
 - What could break it: `stdio.rs::snapshot`.
 - *Tested: process_and_descriptors.*
-<!-- claims: end -->

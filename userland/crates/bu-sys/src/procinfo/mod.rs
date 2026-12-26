@@ -64,7 +64,7 @@ fn query_lock<L>(fd: BorrowedFd<'_>, command: i32, lock: &mut L) -> io::Result<(
     extern "C" {
         fn fcntl(fd: i32, command: i32, ...) -> i32;
     }
-    // SAFETY: [A8 I14] the descriptor is borrowed for the call, and F_GETLK reads and rewrites the
+    // SAFETY: the descriptor is borrowed for the call, and F_GETLK reads and rewrites the
     // struct flock behind the exclusive borrow.
     if unsafe { fcntl(fd.as_raw_fd(), command, lock as *mut L) } < 0 {
         return Err(io::Error::last_os_error());

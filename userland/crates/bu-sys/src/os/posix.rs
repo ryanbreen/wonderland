@@ -120,7 +120,7 @@ pub fn random_bytes(buf: &mut [u8]) -> io::Result<usize> {
 
 pub fn check_access(path: impl AsRef<[u8]>, mode: u32) -> io::Result<()> {
     let path = CString::new(path.as_ref())?;
-    // SAFETY: [A3] access(2) only reads the terminated path, which outlives the call.
+    // SAFETY: access(2) only reads the terminated path, which outlives the call.
     checked(unsafe { path_access(path.as_ptr(), mode as i32) })
 }
 
@@ -141,12 +141,12 @@ pub fn make_node(path: &Path, mode: u32, device: u64) -> io::Result<()> {
     #[cfg(not(target_os = "linux"))]
     if mode & abi::S_IFMT == abi::S_IFIFO {
         // macOS reserves mknod for privileged callers even for a pipe.
-        // SAFETY: [A3] mkfifo(2) only reads the terminated path, which outlives the call.
+        // SAFETY: mkfifo(2) only reads the terminated path, which outlives the call.
         return checked(unsafe { mkfifo(path.as_ptr(), (mode & 0o7777) as abi::Mode) });
     }
     #[cfg(target_os = "macos")]
     let device = native_device(device)?;
-    // SAFETY: [A3] mknod(2) only reads the terminated path, which outlives the call.
+    // SAFETY: mknod(2) only reads the terminated path, which outlives the call.
     checked(unsafe { mknod(path.as_ptr(), mode as abi::Mode, device) })
 }
 
@@ -174,7 +174,7 @@ fn set_times(dir: i32, path: &CStr, values: [abi::Time; 2], no_follow: bool) -> 
     } else {
         0
     };
-    // SAFETY: [A1 A4] utimensat(2) only reads the terminated name and two native timestamps, which
+    // SAFETY: utimensat(2) only reads the terminated name and two native timestamps, which
     // outlive the call.
     checked(unsafe { utimensat(dir, path.as_ptr(), values.as_ptr(), flags) })
 }
@@ -225,7 +225,7 @@ pub fn sync_file(file: &std::fs::File, data: bool) -> io::Result<()> {
         if !kind.is_block_device() && !kind.is_char_device() {
             return Ok(());
         }
-        // SAFETY: [A2] this request takes no third argument.
+        // SAFETY: this request takes no third argument.
         let flushed = checked(unsafe { ioctl(file.as_raw_fd(), DKIOCSYNCHRONIZECACHE) });
         return match flushed.as_ref().err().and_then(io::Error::raw_os_error) {
             // A disk without a cache has nothing to flush, and only a
@@ -261,8 +261,9 @@ pub fn system_log(priority: u8, tag: &[u8], body: &[u8]) {
     };
     let (tag, body) = (text(tag), text(body));
     let mut kept = LOG.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: [A34 I19] tag and body are live, and LOG keeps this tag until the next one has taken
-    // its place.
+    // SAFETY: openlog(3) keeps the tag, and LOG keeps it live until the next
+    // one has taken its place. syslog(3) reads the terminated format, and its
+    // %s the terminated body.
     unsafe {
         openlog(tag.as_ptr(), 0, 8);
         syslog(priority.into(), c"%s".as_ptr(), body.as_ptr());
@@ -303,7 +304,7 @@ pub fn set_clock_time(clock: u32, stamp: &Timespec) -> io::Result<()> {
         sec: stamp.tv_sec,
         nsec: stamp.tv_nsec,
     };
-    // SAFETY: [A1 A4] clock_settime(2) only reads the live native timestamp.
+    // SAFETY: clock_settime(2) only reads the live native timestamp.
     checked(unsafe { clock_settime(abi::CLOCK_REALTIME, &time) })
 }
 
@@ -323,7 +324,7 @@ pub mod datetime {
             fn clock_getres(id: i32, time: *mut abi::Time) -> i32;
         }
         let mut time = abi::Time { sec: 0, nsec: 0 };
-        // SAFETY: [A1 A6] clock_getres(2) writes one native timestamp to the exclusive record.
+        // SAFETY: clock_getres(2) writes one native timestamp to the exclusive record.
         checked(unsafe { clock_getres(abi::CLOCK_REALTIME, &mut time) })?;
         Ok(Timespec {
             tv_sec: time.sec,
@@ -333,7 +334,7 @@ pub mod datetime {
 
     pub fn set_fd_times(fd: i32, accessed: (i64, i64), modified: (i64, i64)) -> io::Result<()> {
         let values = times([accessed, modified]);
-        // SAFETY: [A1 A4] futimens(2) checks the number and only reads two live native timestamps.
+        // SAFETY: futimens(2) checks the number and only reads two live native timestamps.
         checked(unsafe { futimens(fd, values.as_ptr()) })
     }
 }
@@ -352,7 +353,7 @@ pub fn load_averages() -> io::Result<[f64; 3]> {
         fn getloadavg(load: *mut f64, count: i32) -> i32;
     }
     let mut load = [0.; 3];
-    // SAFETY: [A5] getloadavg(3) writes at most count doubles into this array.
+    // SAFETY: getloadavg(3) writes at most count doubles into this array.
     if unsafe { getloadavg(load.as_mut_ptr(), 3) } == 3 {
         Ok(load)
     } else {
@@ -392,7 +393,7 @@ pub fn change_directory(dir: BorrowedFd<'_>) -> io::Result<()> {
     checked(numbers::fchdir(dir.as_raw_fd()))
 }
 pub fn child_directory(cmd: &mut Command, dir: File) {
-    // SAFETY: [A29] the callback owns the open directory and calls only fchdir(2), which is
+    // SAFETY: the callback owns the open directory and calls only fchdir(2), which is
     // async-signal-safe.
     unsafe { cmd.pre_exec(move || change_directory(dir.as_fd())) };
 }
@@ -434,7 +435,7 @@ pub mod process {
             ) -> i32;
         }
         let (mut master, mut slave) = (-1, -1);
-        // SAFETY: [A11] openpty(3) writes two numbers to separate locals, and the null pointers
+        // SAFETY: openpty(3) writes two numbers to separate locals, and the null pointers
         // omit the optional arguments.
         checked(unsafe {
             openpty(
@@ -445,7 +446,7 @@ pub mod process {
                 std::ptr::null(),
             )
         })?;
-        // SAFETY: [A25] the call succeeded, so both are new descriptors with no other owner.
+        // SAFETY: the call succeeded, so both are new descriptors with no other owner.
         let (master, slave) = unsafe { (File::from_raw_fd(master), File::from_raw_fd(slave)) };
         // Return close-on-exec duplicates.
         Ok((master.try_clone()?, slave.try_clone()?))
@@ -472,7 +473,7 @@ pub mod launch {
         if to > 2 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        // SAFETY: [A2 I17] dup2(2) takes a live descriptor and a standard stream, which std never
+        // SAFETY: dup2(2) takes a live descriptor and a standard stream, which std never
         // closes.
         checked(unsafe { dup2(from.as_fd().as_raw_fd(), to as i32) })?;
         crate::stdio::opened(to);
@@ -510,7 +511,7 @@ pub mod launch {
         Ok(())
     }
     pub fn new_session(cmd: &mut Command, ctty: bool) {
-        // SAFETY: [A29] the callback owns a bool and makes only the setsid and ioctl system calls,
+        // SAFETY: the callback owns a bool and makes only the setsid and ioctl system calls,
         // so it neither allocates nor takes a lock after the fork.
         unsafe { cmd.pre_exec(move || session(ctty)) };
     }
@@ -519,7 +520,7 @@ pub mod launch {
     /// tree. Set the working directory with `Command::current_dir`, which std
     /// applies first. Needs a privileged parent.
     pub fn root_at_working_dir(cmd: &mut Command) {
-        // SAFETY: [A29] the callback captures nothing and makes one chroot(2) with a path of one
+        // SAFETY: the callback captures nothing and makes one chroot(2) with a path of one
         // byte, for which std needs no memory.
         unsafe { cmd.pre_exec(|| super::credentials::chroot(c".")) };
     }
@@ -529,7 +530,7 @@ pub mod launch {
     pub use super::notifications::wait_signal;
     #[cfg(not(target_os = "linux"))]
     pub fn controlling_stdout(cmd: &mut Command) {
-        // SAFETY: [A29] the callback captures no state and makes one ioctl system call, so it
+        // SAFETY: the callback captures no state and makes one ioctl system call, so it
         // neither allocates nor takes a lock after the fork.
         unsafe { cmd.pre_exec(|| terminal::controlling(1)) };
     }

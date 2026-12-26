@@ -35,7 +35,7 @@ pub fn copy_part(from: &File, to: std::os::fd::BorrowedFd<'_>) -> io::Result<usi
     /// The most that one call copies, as sendfile(2) has it.
     const MOST: usize = 0x7fff_f000;
     let (from, to) = (from.as_raw_fd() as usize, to.as_raw_fd() as usize);
-    // SAFETY: [A2] both descriptors are live. The zeros are null pointers, for which the kernel
+    // SAFETY: both descriptors are live. The zeros are null pointers, for which the kernel
     // uses the places of the files, so it reads and writes none of our memory.
     unsafe {
         call(number::COPY_FILE_RANGE, [from, 0, to, 0, MOST, 0])
@@ -105,8 +105,8 @@ const BLKPG: Request<BlkpgArg> = Request::new(0x1269);
 fn control<T>(file: &File, request: Request<T>, object: &mut T) -> io::Result<()> {
     use std::os::fd::AsFd;
     let arg: *mut T = object;
-    // SAFETY: [A41 I13] the pointer is to a live, exclusive object of the type that the request has
-    // in the list above, so the kernel stays inside it.
+    // SAFETY: the pointer is to a live, exclusive object of the type that
+    // the request has in the list above, so the kernel stays inside it.
     unsafe { crate::calls::ioctl(file.as_fd(), request.0 as usize, arg as usize) }.map(drop)
 }
 
@@ -200,7 +200,7 @@ pub fn set_flags(file: &File, flags: u32) -> io::Result<()> {
     if flags & flag::APPEND == 0 {
         st &= !bsd::SF_APPEND;
     }
-    // SAFETY: [A2] fchflags(2) takes a descriptor and a word; it reads no memory.
+    // SAFETY: fchflags(2) takes a descriptor and a word; it reads no memory.
     if unsafe { bsd::fchflags(file.as_raw_fd(), st) } < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -467,7 +467,7 @@ pub fn exchange(old: &Path, new: &Path) -> io::Result<()> {
 fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
     const AT_FDCWD: u64 = -100i64 as u64;
     const RENAME_EXCHANGE: u64 = 2;
-    // SAFETY: [A3] both terminated names outlive the call, which only reads them.
+    // SAFETY: both terminated names outlive the call, which only reads them.
     let ret = unsafe {
         raw::syscall5(
             nr::RENAMEAT2,
@@ -505,7 +505,7 @@ pub(crate) fn rename_as(
     #[cfg(target_arch = "aarch64")]
     const SYS_RENAMEAT2: i64 = 276;
     const AT_FDCWD: i64 = -100;
-    // SAFETY: [A3] both terminated names outlive the call, which only reads them.
+    // SAFETY: both terminated names outlive the call, which only reads them.
     let ret = unsafe {
         syscall(
             SYS_RENAMEAT2,
@@ -529,7 +529,7 @@ fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
             -> i32;
     }
     const RENAME_SWAP: u32 = 2;
-    // SAFETY: [A3] both terminated names outlive the call, which only reads them.
+    // SAFETY: both terminated names outlive the call, which only reads them.
     if unsafe { renamex_np(old.as_ptr(), new.as_ptr(), RENAME_SWAP) } < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -551,7 +551,7 @@ fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
     }
     const AT_FDCWD: i32 = -100;
     const AT_RENAME_EXCHANGE: u32 = 2;
-    // SAFETY: [A3] both terminated names outlive the call, which only reads them.
+    // SAFETY: both terminated names outlive the call, which only reads them.
     let ret = unsafe {
         renameat2(
             AT_FDCWD,

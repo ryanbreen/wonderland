@@ -27,8 +27,8 @@ pub fn newer_of<A, R>(args: A, work: impl FnOnce(A) -> R) -> R {
             work(args)
         }
         if is_newer() {
-            // SAFETY: [A47] the processor has all features that `compiled` asks for, by the test
-            // above. Beyond that, it is an ordinary safe function.
+            // SAFETY: the processor has all features that `compiled` asks for, by the test above.
+            // Beyond that, it is an ordinary safe function.
             return unsafe { compiled(args, work) };
         }
     }
@@ -47,7 +47,7 @@ pub fn alike<const N: usize>(bytes: &[u8; N], byte: u8, bits: u8) -> u64 {
         };
         let mut mask = 0;
         for (i, some) in bytes.as_chunks::<16>().0.iter().enumerate() {
-            // SAFETY: [A48] `some` is 16 bytes, all of which the load reads, at any address. Every
+            // SAFETY: `some` is 16 bytes, all of which the load reads, at any address. Every
             // x86-64 processor has these instructions.
             let same = unsafe {
                 let some = _mm_loadu_si128(some.as_ptr().cast());
@@ -83,8 +83,9 @@ fn alike_plain<const N: usize>(bytes: &[u8; N], byte: u8, bits: u8) -> u64 {
 #[inline(always)]
 pub fn fetch<T>(items: &[T], at: usize) {
     use std::arch::x86_64::{_mm_prefetch, _MM_HINT_T0};
-    // SAFETY: [A49] `wrapping_add` makes the address without a claim that it is inside of `items`.
-    // Every x86-64 processor has the instruction.
+    // SAFETY: the instruction is a hint. It gives the program nothing that it read, and never
+    // faults, whatever the address is. `wrapping_add` makes that address without a claim that it
+    // is inside of `items`. Every x86-64 processor has the instruction.
     unsafe { _mm_prefetch::<_MM_HINT_T0>(items.as_ptr().wrapping_add(at).cast()) }
 }
 

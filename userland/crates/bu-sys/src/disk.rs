@@ -47,7 +47,7 @@ pub fn attach(
         if kind == "ufs" && !ptr.is_null() {
             return Err(io::Error::other("ufs requires a filesystem daemon"));
         }
-        // SAFETY: [A3] all C strings and the optional string data live across the call.
+        // SAFETY: all C strings and the optional string data live across the call.
         result(unsafe {
             raw::syscall5(
                 nr::MOUNT,
@@ -71,7 +71,7 @@ pub fn attach(
                 d: *const c_char,
             ) -> i32;
         }
-        // SAFETY: [A3] mount borrows the terminated strings only for the duration of the call.
+        // SAFETY: mount borrows the terminated strings only for the duration of the call.
         if unsafe { mount(s.as_ptr(), t.as_ptr(), k.as_ptr(), flags, ptr) } < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -128,7 +128,7 @@ impl Block {
             Self::SetReadAhead | Self::SetFileReadAhead => value as u32 as usize,
             _ => &raw mut word as usize,
         };
-        // SAFETY: [A41] only the fixed requests above can be sent. Each takes a plain number, or
+        // SAFETY: only the fixed requests above can be sent. Each takes a plain number, or
         // the address of the live, aligned word, which holds the longest transfer.
         unsafe { crate::calls::ioctl(file, self as usize, arg) }?;
         Ok(match self {
@@ -148,6 +148,6 @@ pub fn grow_ext4(_: BorrowedFd<'_>, _: u64) -> io::Result<()> {
 pub fn grow_ext4(file: BorrowedFd<'_>, blocks: u64) -> io::Result<()> {
     // _IOW('f', 16, __u64)
     const RESIZE_FS: usize = 0x4008_6610;
-    // SAFETY: [A41] the request reads the live, aligned number that it gets the address of.
+    // SAFETY: the request reads the live, aligned number that it gets the address of.
     unsafe { crate::calls::ioctl(file, RESIZE_FS, &raw const blocks as usize) }.map(drop)
 }

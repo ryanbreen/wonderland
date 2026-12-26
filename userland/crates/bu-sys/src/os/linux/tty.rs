@@ -73,7 +73,7 @@ extern "C" {
 
 pub fn terminal_attributes(fd: BorrowedFd<'_>) -> io::Result<Termios> {
     let mut t = Attributes::default();
-    // SAFETY: [A1 A11] tcgetattr(3) writes one record of the host's layout to the exclusive local.
+    // SAFETY: tcgetattr(3) writes one record of the host's layout to the exclusive local.
     checked(unsafe { get(fd.as_raw_fd(), &mut t) })?;
     Ok(t.into())
 }
@@ -83,21 +83,21 @@ pub fn set_terminal_attributes(fd: BorrowedFd<'_>, action: i32, attrs: &Termios)
 }
 
 pub(crate) fn set_number(fd: i32, action: i32, attrs: &Termios) -> io::Result<()> {
-    // SAFETY: [A1 A4] tcsetattr(3) only reads the converted record, which lives until the end of
+    // SAFETY: tcsetattr(3) only reads the converted record, which lives until the end of
     // the statement.
     checked(unsafe { set(fd, action, &attrs.into()) })
 }
 
 pub fn cfmakeraw(t: &mut Termios) {
     let mut attrs = Attributes::from(&*t);
-    // SAFETY: [A1 A11] cfmakeraw(3) updates one initialized record of the host's layout.
+    // SAFETY: cfmakeraw(3) updates one initialized record of the host's layout.
     unsafe { raw(&mut attrs) };
     *t = attrs.into();
 }
 
 pub fn window_size(fd: BorrowedFd<'_>) -> io::Result<Winsize> {
     let mut size: Size = [0; 4];
-    // SAFETY: [A1 A11] TIOCGWINSZ writes four 16-bit words to the exclusive array.
+    // SAFETY: TIOCGWINSZ writes four 16-bit words to the exclusive array.
     checked(unsafe { ioctl(fd.as_raw_fd(), TIOCGWINSZ, &mut size as *mut Size) })?;
     let [ws_row, ws_col, ws_xpixel, ws_ypixel] = size;
     Ok(Winsize {
@@ -109,13 +109,13 @@ pub fn window_size(fd: BorrowedFd<'_>) -> io::Result<Winsize> {
 }
 pub fn set_window_size(fd: BorrowedFd<'_>, w: &Winsize) -> io::Result<()> {
     let size = [w.ws_row, w.ws_col, w.ws_xpixel, w.ws_ypixel];
-    // SAFETY: [A1 A11] TIOCSWINSZ only reads four 16-bit words of the live array.
+    // SAFETY: TIOCSWINSZ only reads four 16-bit words of the live array.
     checked(unsafe { ioctl(fd.as_raw_fd(), TIOCSWINSZ, &size as *const Size) })
 }
 
 pub fn terminal_pair() -> io::Result<(File, File)> {
     let (mut master, mut slave) = (-1, -1);
-    // SAFETY: [A1 A11] openpty(3) writes two numbers to separate locals and reads one live size.
+    // SAFETY: openpty(3) writes two numbers to separate locals and reads one live size.
     // The null pointers omit the name and the modes.
     checked(unsafe {
         openpty(
@@ -126,7 +126,7 @@ pub fn terminal_pair() -> io::Result<(File, File)> {
             &[24, 80, 0, 0],
         )
     })?;
-    // SAFETY: [A25] the call succeeded, so both are new descriptors with no other owner.
+    // SAFETY: the call succeeded, so both are new descriptors with no other owner.
     let pair = unsafe { (File::from_raw_fd(master), File::from_raw_fd(slave)) };
     inherit(master, true)?;
     inherit(slave, true)?;
@@ -140,7 +140,7 @@ pub fn start_session() -> io::Result<u64> {
 }
 
 fn controlling(fd: i32, takeover: bool) -> io::Result<()> {
-    // SAFETY: [A2] TIOCSCTTY(2const) takes an integer, not a pointer.
+    // SAFETY: TIOCSCTTY(2const) takes an integer, not a pointer.
     checked(unsafe { ioctl(fd, TIOCSCTTY, i32::from(takeover)) })
 }
 pub fn session(ctty: bool) -> io::Result<()> {
@@ -151,7 +151,7 @@ pub fn session(ctty: bool) -> io::Result<()> {
     Ok(())
 }
 pub fn controlling_stdout(cmd: &mut Command) {
-    // SAFETY: [A29] the callback captures no state and makes one ioctl system call, so it neither
+    // SAFETY: the callback captures no state and makes one ioctl system call, so it neither
     // allocates nor takes a lock after the fork.
     unsafe { cmd.pre_exec(|| controlling(1, false)) };
 }
@@ -254,7 +254,7 @@ fn wait_ready(fds: &mut [PollFd], timeout: i32) -> io::Result<()> {
     extern "C" {
         fn poll(fds: *mut PollFd, count: usize, timeout: i32) -> i32;
     }
-    // SAFETY: [A1 A10] poll(2) reads and updates fds.len() records of the exclusive slice, and a
+    // SAFETY: poll(2) reads and updates fds.len() records of the exclusive slice, and a
     // signal handler cannot reach them.
     checked(unsafe { poll(fds.as_mut_ptr(), fds.len(), timeout) })
 }

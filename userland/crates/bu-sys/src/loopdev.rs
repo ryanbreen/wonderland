@@ -91,7 +91,7 @@ pub struct Status {
 /// file gets ENXIO.
 pub fn status(device: &File) -> io::Result<Status> {
     let mut record = EMPTY;
-    // SAFETY: [A1 A41] the request writes one struct loop_info64 to the live record.
+    // SAFETY: the request writes one struct loop_info64 to the live record.
     unsafe { ioctl(device.as_fd(), LOOP_GET_STATUS64, &mut record as *mut Record as usize) }?;
     let end = record.file_name.iter().position(|&b| b == 0).unwrap_or(record.file_name.len());
     Ok(Status {
@@ -141,45 +141,45 @@ pub fn attach(device: &File, backing: &File, setup: &Setup) -> io::Result<()> {
         info,
         reserved: [0; 8],
     };
-    // SAFETY: [A1 A41] the request reads one live struct loop_config. The kernel takes its own
-    // reference to the backing file.
+    // SAFETY: the request reads one live struct loop_config. The kernel takes
+    // its own reference to the backing file.
     unsafe { ioctl(device.as_fd(), LOOP_CONFIGURE, &config as *const Config as usize) }.map(drop)
 }
 
 /// Detach the backing file: LOOP_CLR_FD. A device in use detaches when its
 /// last user closes it.
 pub fn detach(device: &File) -> io::Result<()> {
-    // SAFETY: [A2] the request takes no argument.
+    // SAFETY: the request takes no argument.
     unsafe { ioctl(device.as_fd(), LOOP_CLR_FD, 0) }.map(drop)
 }
 
 /// Read the size of the backing file again: LOOP_SET_CAPACITY.
 pub fn refresh_size(device: &File) -> io::Result<()> {
-    // SAFETY: [A2] the request takes no argument.
+    // SAFETY: the request takes no argument.
     unsafe { ioctl(device.as_fd(), LOOP_SET_CAPACITY, 0) }.map(drop)
 }
 
 pub fn set_direct_io(device: &File, on: bool) -> io::Result<()> {
-    // SAFETY: [A2] the request takes an integer.
+    // SAFETY: the request takes an integer.
     unsafe { ioctl(device.as_fd(), LOOP_SET_DIRECT_IO, on.into()) }.map(drop)
 }
 
 pub fn set_sector_size(device: &File, bytes: u64) -> io::Result<()> {
-    // SAFETY: [A2] the request takes an integer, which the kernel checks.
+    // SAFETY: the request takes an integer, which the kernel checks.
     unsafe { ioctl(device.as_fd(), LOOP_SET_BLOCK_SIZE, bytes as usize) }.map(drop)
 }
 
 /// The number of an unused loop device, which the kernel makes if there is
 /// none: LOOP_CTL_GET_FREE on /dev/loop-control.
 pub fn free_device(control: &File) -> io::Result<u32> {
-    // SAFETY: [A2] the request takes no argument and returns an integer.
+    // SAFETY: the request takes no argument and returns an integer.
     unsafe { ioctl(control.as_fd(), LOOP_CTL_GET_FREE, 0) }.map(|number| number as u32)
 }
 
 /// Make the loop device with this number: LOOP_CTL_ADD. One that exists gets
 /// EEXIST.
 pub fn add_device(control: &File, number: u32) -> io::Result<()> {
-    // SAFETY: [A2] the request takes an integer.
+    // SAFETY: the request takes an integer.
     unsafe { ioctl(control.as_fd(), LOOP_CTL_ADD, number as usize) }.map(drop)
 }
 

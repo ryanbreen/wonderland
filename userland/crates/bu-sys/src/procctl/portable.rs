@@ -24,7 +24,7 @@ fn checked(value: i64) -> Result<i64> {
 
 pub fn acct(path: Option<&CStr>) -> Result<()> {
     let pointer: *const c_char = path.map_or(std::ptr::null(), CStr::as_ptr);
-    // SAFETY: [A3] acct(2) reads a NUL-terminated path that outlives the call, or takes NULL to
+    // SAFETY: acct(2) reads a NUL-terminated path that outlives the call, or takes NULL to
     // turn accounting off.
     checked(unsafe { c::acct(pointer) }.into()).map(drop)
 }
@@ -67,13 +67,13 @@ mod linux {
             Some(bytes) => (fcntl::F_SETPIPE_SZ, bytes),
             None => (fcntl::F_GETPIPE_SZ, 0),
         };
-        // SAFETY: [A2] both pipe-size commands take an int argument, not a pointer.
+        // SAFETY: both pipe-size commands take an int argument, not a pointer.
         checked(unsafe { fcntl(fd, command, value) }.into()).map(|n| n as i32)
     }
 
     pub fn unread(fd: i32) -> Result<i32> {
         let mut count = 0i32;
-        // SAFETY: [A41] FIONREAD writes one int to the live local.
+        // SAFETY: FIONREAD writes one int to the live local.
         checked(unsafe { ioctl(fd, fcntl::FIONREAD as usize, &mut count as *mut i32) }.into())?;
         Ok(count)
     }
@@ -81,9 +81,9 @@ mod linux {
     pub struct Handle(OwnedFd);
 
     pub fn open(pid: i32) -> Result<Handle> {
-        // SAFETY: [A2] pidfd_open(2) takes a PID and a flag word, no pointers.
+        // SAFETY: pidfd_open(2) takes a PID and a flag word, no pointers.
         let fd = checked(unsafe { syscall(SYS_PIDFD_OPEN, pid, 0u32) })?;
-        // SAFETY: [A25] the call returned a new descriptor that nothing else owns.
+        // SAFETY: the call returned a new descriptor that nothing else owns.
         Ok(Handle(unsafe { OwnedFd::from_raw_fd(fd as i32) }))
     }
 
@@ -104,7 +104,7 @@ mod linux {
             // Round up, so a short remainder does not spin at zero.
             i32::try_from(t.as_micros().div_ceil(1000)).unwrap_or(i32::MAX)
         });
-        // SAFETY: [A1 A10] poll(2) reads and writes fds.len() live records.
+        // SAFETY: poll(2) reads and writes fds.len() live records.
         checked(unsafe { poll(fds.as_mut_ptr(), fds.len(), ms) }.into())?;
         Ok(fds
             .iter()
@@ -116,7 +116,7 @@ mod linux {
 
     pub fn ctrl_alt_del(hard: bool) -> Result<()> {
         let command = if hard { reboot::CAD_ON } else { reboot::CAD_OFF };
-        // SAFETY: [A2] the Ctrl-Alt-Del commands take two magic numbers and a command word; the
+        // SAFETY: the Ctrl-Alt-Del commands take two magic numbers and a command word; the
         // argument pointer is unused and NULL.
         checked(unsafe {
             syscall(

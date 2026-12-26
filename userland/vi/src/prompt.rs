@@ -3,7 +3,7 @@
 use crate::{
     digraph::{Pair, Taken},
     display::{cut_middle, one_row, with_carets, PLAIN},
-    edit::{control, word, Visual, TEXT},
+    edit::{control, word, Visual, LEAVE, TEXT},
     insert::{plain_key, Quote},
     motion::{next, prev},
 };
@@ -53,6 +53,8 @@ enum Wait {
     Pair(Pair),
     /// Ctrl-R: it names a register.
     Register,
+    /// Ctrl-\: Ctrl-N and Ctrl-G leave the line.
+    Leave,
 }
 
 /// The names that Tab goes through.
@@ -106,13 +108,17 @@ impl Prompt {
     pub(crate) fn quoting(&self) -> bool {
         self.wait.is_some()
     }
+    /// Whether a key is the one after Ctrl-\ that leaves the line.
+    pub(crate) fn leaves(&self, key: &Key) -> bool {
+        matches!(self.wait, Some(Wait::Leave)) && matches!(key, Key::Byte(14 | 7))
+    }
     /// The sign of the key that the next one belongs to.
     pub(crate) fn waiting(&self) -> &[u8] {
         match &self.wait {
             Some(Wait::Character(_)) => b"^",
             Some(Wait::Pair(pair)) => pair.sign(),
             Some(Wait::Register) => b"\"",
-            None => b"",
+            Some(Wait::Leave) | None => b"",
         }
     }
     pub(crate) fn insert(&mut self, text: &[u8]) {
@@ -417,6 +423,12 @@ impl Visual {
                     self.prompt_register(kind, &key);
                     None
                 }
+                Wait::Leave => {
+                    // Any other key is text, and so is the Ctrl-\ before it.
+                    let text = plain_key(&key, character).unwrap_or_default();
+                    self.prompt.insert(&[&[LEAVE], text].concat());
+                    None
+                }
             };
         }
         self.prompt.forget(self.editor.num("history"));
@@ -473,6 +485,9 @@ impl Visual {
             self.prompt.recalled = None;
         }
         if self.prompt.edit(&key) {
+            if self.prompt.line.is_empty() {
+                self.search_start = None;
+            }
             return None;
         }
         match key {
@@ -488,8 +503,9 @@ impl Visual {
                 self.complete_line(true);
             }
             Key::Byte(b @ (1 | 4 | 12)) if kind == b':' => self.put_endings(b),
-            // Ctrl-G, Ctrl-L, Ctrl-T, Ctrl-\, Ctrl-], and Ctrl-^
-            Key::Byte(7 | 12 | 20 | 28 | 29 | 30) => {}
+            Key::Byte(LEAVE) => self.prompt.wait = Some(Wait::Leave),
+            // Ctrl-] and Ctrl-^
+            Key::Byte(29 | 30) => {}
             Key::Byte(_) => self.prompt.insert(character),
             Key::Paste(data) => {
                 // A carriage return stands for the end of a line in the text.
@@ -543,7 +559,19 @@ impl Visual {
                 self.prompt.wait = Some(Wait::Register);
                 return;
             }
-            1 | 6 | 12 | 16 | 23 => {
+            // The file that gf goes to.
+            16 => {
+                let name = self.under_cursor(name);
+                let found = self.editor.found_in_path(&name).unwrap_or_default();
+                match found.into_iter().next() {
+                    Some(found) => found,
+                    None => {
+                        self.alert = self.editor.flag("errorbells");
+                        return;
+                    }
+                }
+            }
+            1 | 6 | 12 | 23 => {
                 let mut text = self.under_cursor(name);
                 let before = self.prompt.before_cursor();
                 let typed = before.len() - before.iter().rev().take_while(|&&b| word(b)).count();

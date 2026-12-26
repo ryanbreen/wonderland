@@ -124,7 +124,7 @@ fn set_times_at(
     } else {
         0
     };
-    // SAFETY: [A1 A4] utimensat(2) only reads the terminated path and two native timestamps, which
+    // SAFETY: utimensat(2) only reads the terminated path and two native timestamps, which
     // outlive the call.
     if unsafe { utimensat(dir, path.as_ptr(), times.as_ptr(), flags) } == -1 {
         return Err(io::Error::last_os_error());
@@ -140,7 +140,7 @@ pub fn make_node(path: &std::path::Path, mode: u32, device: u64) -> io::Result<(
         fn mknod(path: *const std::ffi::c_char, mode: u32, device: u64) -> i32;
     }
     let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
-    // SAFETY: [A3] mknod(2) only reads the terminated path, which outlives the call.
+    // SAFETY: mknod(2) only reads the terminated path, which outlives the call.
     if unsafe { mknod(path.as_ptr(), mode, device) } == -1 {
         return Err(io::Error::last_os_error());
     }
@@ -233,7 +233,7 @@ pub fn prepare_case_child(command: &mut std::process::Command, caps: &[(Resource
         }
         caps.iter().try_for_each(|&(resource, cap)| resource.lower(cap))
     };
-    // SAFETY: [A29] the callback owns a copy of the limits and only makes system calls on its
+    // SAFETY: the callback owns a copy of the limits and only makes system calls on its
     // stack, so it neither allocates nor takes a lock after the fork.
     unsafe { command.pre_exec(prepare) };
 }
@@ -281,7 +281,7 @@ pub fn wait_for_child<T>(mut scan: impl FnMut() -> io::Result<Option<T>>) -> io:
         #[cfg(target_os = "breenix")]
         let waited = {
             use libbreenix::syscall::{nr, raw};
-            // SAFETY: [A4] rt_sigtimedwait(2) only reads the live mask, whose size is the last
+            // SAFETY: rt_sigtimedwait(2) only reads the live mask, whose size is the last
             // argument. The null record and timeout are skipped.
             let ret =
                 unsafe { raw::syscall4(nr::SIGTIMEDWAIT, &mask.0 as *const u64 as u64, 0, 0, 8) };
@@ -303,7 +303,7 @@ pub fn wait_for_child<T>(mut scan: impl FnMut() -> io::Result<Option<T>>) -> io:
 #[cfg(target_os = "breenix")]
 pub fn child_directory(cmd: &mut std::process::Command, dir: std::fs::File) {
     use std::os::{fd::AsFd, unix::process::CommandExt};
-    // SAFETY: [A29] the callback owns the open directory and makes one fchdir system call, so it
+    // SAFETY: the callback owns the open directory and makes one fchdir system call, so it
     // neither allocates nor takes a lock after the fork.
     unsafe {
         cmd.pre_exec(move || {

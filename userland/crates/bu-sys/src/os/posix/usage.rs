@@ -61,7 +61,7 @@ pub fn getitimer(which: i32, current: &mut Itimerval) -> io::Result<()> {
         fn getitimer(which: i32, current: *mut Timer) -> i32;
     }
     let mut timer = Timer::default();
-    // SAFETY: [A1 A6] getitimer(2) writes one Timer to the exclusive record, which has the host's
+    // SAFETY: getitimer(2) writes one Timer to the exclusive record, which has the host's
     // layout.
     checked(unsafe { getitimer(which, &mut timer) })?;
     *current = timer.into();
@@ -76,7 +76,7 @@ pub fn setitimer(which: i32, t: &Itimerval, old: Option<&mut Itimerval>) -> io::
         value: t.it_value.try_into()?,
     };
     let mut previous = Timer::default();
-    // SAFETY: [A1 A6] setitimer(2) reads next and writes previous. Both have the host's layout and
+    // SAFETY: setitimer(2) reads next and writes previous. Both have the host's layout and
     // are separate locals.
     checked(unsafe { setitimer(which, &next, &mut previous) })?;
     if let Some(out) = old {
@@ -86,8 +86,8 @@ pub fn setitimer(which: i32, t: &Itimerval, old: Option<&mut Itimerval>) -> io::
 }
 
 pub fn reap(child: Child) -> io::Result<(ExitStatus, Usage)> {
-    #[derive(Default)]
     #[repr(C)]
+    #[derive(Default)]
     struct Record {
         usage: Usage<NativeTime>,
         /// What musl's header adds to the record.
@@ -100,8 +100,9 @@ pub fn reap(child: Child) -> io::Result<(ExitStatus, Usage)> {
     let mut status = 0;
     let mut record = Record::default();
     loop {
-        // SAFETY: [A1 A8] wait4(2) writes one i32 and one record with the host's rusage layout to
-        // separate locals. Owning the Child keeps its PID from being reused.
+        // SAFETY: wait4(2) writes one i32 and one record with the host's
+        // rusage layout to separate locals. Owning the Child keeps its PID
+        // from being reused. Std's wait does not report usage.
         if unsafe { wait4(child.id() as i32, &mut status, 0, &mut record) } > 0 {
             break;
         }

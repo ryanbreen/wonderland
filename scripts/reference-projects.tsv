@@ -57,6 +57,7 @@ project	man-db	https://download.savannah.nongnu.org/releases/man-db/	man-db
 project	GNU groff	https://ftp.gnu.org/gnu/groff/	groff-base
 project	GNU Texinfo	https://ftp.gnu.org/gnu/texinfo/	info
 project	util-linux	https://www.kernel.org/pub/linux/utils/util-linux/	util-linux util-linux-extra bsdutils bsdextrautils mount fdisk uuid-runtime login+really
+project	ncal	https://tracker.debian.org/pkg/bsdmainutils	ncal
 project	procps	https://gitlab.com/procps-ng/procps/-/tags	procps
 project	psmisc	https://gitlab.com/psmisc/psmisc/-/tags	psmisc
 project	lsof	https://github.com/lsof-org/lsof/releases	lsof
@@ -110,7 +111,6 @@ project	fbset	https://tracker.debian.org/pkg/fbset	fbset
 project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
 project	Public Suffix List	https://publicsuffix.org/list/	publicsuffix
-image	breenix-p2c-util	cal	util-linux 2.41.6-1.fc43
 image	sha256:74d3f23045ce	umockdev-run	usbutils 1:018-2
 image	sha256:e4bb3f8a239a	umockdev-run	usbutils 1:018-2
 program	beep	beep
@@ -173,7 +173,6 @@ own	top	help geometry once keys
 own	uptime	operand
 own	watchdog	stop
 absent	addpart delpart	Fedora 43. Debian 13's util-linux packages do not have it.
-absent	cal	Fedora 43. Debian 13's `cal`, in `ncal`, is a BSD one, not util-linux's.
 absent	irqtop	Fedora Rawhide. Debian 13's util-linux packages do not have it, and its `irqtop` package is another program.
 absent	getino	Debian testing (forky). It is new in util-linux 2.42.
 absent	lsclocks	Debian unstable. Debian 13's util-linux packages do not have it.

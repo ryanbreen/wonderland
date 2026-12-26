@@ -18,7 +18,7 @@ fn nofollow_updates_the_link_only() -> io::Result<()> {
     let link = root.join("link");
     symlink("file", &link)?;
     let before = SystemTime::now();
-    // SAFETY: [A3 A4] utimensat(2) only reads the static terminated name. A null pointer requests
+    // SAFETY: utimensat(2) only reads the static terminated name. A null pointer requests
     // the current time.
     let rc = unsafe {
         utimensat(

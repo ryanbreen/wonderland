@@ -10,7 +10,7 @@ use crate::{
 };
 use bu_bytes::{ByteSlice, Unit};
 use bu_lines::status::parse;
-use bu_lines::{Editor, Local, Size, Trail, WindowCommand};
+use bu_lines::{Editor, Folder, Local, Size, Trail, WindowCommand};
 use std::{collections::BTreeMap, io};
 
 mod tabs;
@@ -50,6 +50,7 @@ pub(crate) struct Window {
     alternate: Option<usize>,
     left_at: BTreeMap<usize, usize>,
     options: Local,
+    folder: Folder,
     /// Which file of the argument list it has.
     argument: usize,
 }
@@ -144,6 +145,7 @@ impl Visual {
             alternate: self.editor.alternate(),
             left_at: self.editor.left_at.clone(),
             options: self.editor.window_options(),
+            folder: self.editor.folder.clone(),
             argument: self.editor.index,
         }
     }
@@ -151,6 +153,7 @@ impl Visual {
     /// Take the place of a window whose file is here.
     pub(crate) fn take_place(&mut self, window: &Window) {
         self.editor.set_window_options(&window.options);
+        self.editor.folder.clone_from(&window.folder);
         self.editor.set_alternate(window.alternate);
         self.editor.left_at = window.left_at.clone();
         self.editor.index = window.argument;
@@ -343,6 +346,7 @@ impl Visual {
             self.start_text();
         }
         self.take_place(next);
+        self.editor.settle_folder();
         // Where Ctrl-F or Ctrl-E left the text counts only while the cursor stays there.
         (self.scrolled, self.settled) = (None, None);
         (self.aim.row, self.aim.resized) = (self.cursor_cell().0, false);
@@ -463,6 +467,14 @@ impl Visual {
                 self.editor.table = true;
                 out.write_all(&text).map_err(|_| bu_lines::WRITE)?;
             }
+            WindowCommand::Shows(file) => {
+                let others = &self.windows.others;
+                return Ok(others.values().any(|window| window.file == file));
+            }
+            WindowCommand::Keep(files) => return self.keep_windows(&files, out),
+            WindowCommand::Line { files, across, top } => {
+                self.line_windows(&files, across, top, out)?;
+            }
             WindowCommand::Go(number) => {
                 let ids = self.layout().ids();
                 let Some(&id) = number.checked_sub(1).and_then(|at| ids.get(at)) else {
@@ -487,6 +499,67 @@ impl Visual {
             }
         }
         Ok(true)
+    }
+
+    /// The windows of the page in their order, with their files.
+    fn shown_files(&mut self) -> Vec<(usize, usize)> {
+        let own = self.editor.number();
+        let ids = self.layout().ids().into_iter();
+        ids.map(|id| {
+            let window = self.windows.others.get(&id);
+            (id, window.map_or(own, |window| window.file))
+        })
+        .collect()
+    }
+
+    fn keep_windows(&mut self, files: &[usize], out: &mut dyn io::Write) -> Result<bool> {
+        let (mut seen, mut kept, mut closing) = (Vec::new(), Vec::new(), Vec::new());
+        for (id, file) in self.shown_files() {
+            let shown = self.editor.elsewhere.iter().filter(|&&n| n == file).count();
+            let twice = shown > usize::from(file != self.editor.number());
+            let lost = !twice && self.editor.is_unsaved(file) && !self.editor.flag("hidden");
+            if lost || files.contains(&file) && !seen.contains(&file) {
+                seen.push(file);
+                kept.push(id);
+            } else {
+                closing.push((id, file));
+            }
+        }
+        let stays = kept.contains(&self.windows.current);
+        if let Some(&first) = kept.first().filter(|_| !stays) {
+            self.enter(first, Leave::Open, out)?;
+        }
+        for (id, file) in closing {
+            if id != self.windows.current {
+                self.close_other(id);
+                self.editor.release(file);
+            }
+        }
+        Ok(!kept.is_empty())
+    }
+
+    fn line_windows(
+        &mut self,
+        files: &[usize],
+        across: bool,
+        top: bool,
+        out: &mut dyn io::Write,
+    ) -> Result<()> {
+        let mut windows = self.shown_files();
+        let place = |file| files.iter().position(|&n| n == file);
+        windows.sort_by_key(|&(_, file)| place(file).map_or(0, |at| at + 1));
+        let wanted = windows.iter().find(|window| top || window.1 == files[0]);
+        let to = wanted.map_or(self.windows.current, |window| window.0);
+        if windows.len() > 1 {
+            let (rows, cols) = self.room();
+            let ids: Vec<_> = windows.iter().map(|window| window.0).collect();
+            let least = self.least();
+            let mut layout = Layout::line(&ids, across, rows, cols);
+            // Measured: the window that was made last has the row that is left over.
+            layout.equalize(self.windows.current, None, least);
+            self.windows.layout = Some(layout);
+        }
+        self.enter(to, Leave::Open, out)
     }
 
     fn resize(&mut self, across: bool, size: Size) {

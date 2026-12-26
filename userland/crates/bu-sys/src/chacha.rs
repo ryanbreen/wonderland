@@ -280,7 +280,7 @@ pub fn groups(
         all(target_arch = "x86_64", target_feature = "sse2")
     ))]
     {
-        // SAFETY: [A47] own::groups is safe code whose one requirement is a feature that the whole
+        // SAFETY: own::groups is safe code whose one requirement is a feature that the whole
         // program is compiled for, as the conditions here say.
         unsafe { own::groups(input, data, order, &mut each) };
         true

@@ -316,11 +316,7 @@ its portable prefix cases into capture in a temporary manifest.
 image has the editor that ed scripts need.
 
 `dump.Dockerfile` made the older captures of the dump, conversion, and getopt
-suites, which `--linux` makes now. For the calendar, build a local image from this
-directory before using --debian. It has Fedora's util-linux package, because
-Debian's cal has a different interface.
-
-    docker build -t breenix-p2c-util -f cal.Dockerfile .
+suites, which `--linux` makes now.
 
 kbd builds resizecons for x86 only, so its reference runs in an amd64 image
 of Debian trixie with the same kbd release as the Linux image. Build it, then

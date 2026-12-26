@@ -1,9 +1,29 @@
-leap	breenix-p2c-util cal	cal from util-linux 2.41.6
-span	breenix-p2c-util cal	cal from util-linux 2.41.6
-year	breenix-p2c-util cal	cal from util-linux 2.41.6
-raw-argument	breenix-p2c-util cal	cal from util-linux 2.41.6
-raw-name	breenix-p2c-util cal	cal from util-linux 2.41.6
-raw-input	breenix-p2c-util cal	cal from util-linux 2.41.6
-three-months	breenix-p2c-util cal	cal from util-linux 2.41.6
-iso-date	breenix-p2c-util cal	cal from util-linux 2.41.6
-year-start	breenix-p2c-util cal	cal from util-linux 2.41.6
+leap	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+span	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+year	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+raw-argument	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+raw-name	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+raw-input	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+three-months	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+month-next	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+month-last	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+month-name	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+reform	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+reform-days	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+around	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+fewer	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+two-years	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+date	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+last-range	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+locale	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+range-without-month	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+no-month	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+year-zero	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 cal	ncal 12.1.8+b1
+iso-date	none cal manual: Breenix only; no reference golden: Debian's cal refuses a date for its operand	none
+date-name	none cal manual: Breenix only; no reference golden: Debian's cal refuses a name for its operand, and prints this for -m March 2024	none
+year-start	none cal manual: Breenix only; no reference golden: Debian's cal refuses -Y, which util-linux's has	none
+weeks	none cal manual: Breenix only; no reference golden: Debian's cal refuses -w and -M	none
+weeks-sunday	none cal manual: Breenix only; no reference golden: Debian's cal refuses -w	none
+middle	none cal manual: Breenix only; no reference golden: Debian's cal refuses -S, -n, -t, and -c, which util-linux's has	none
+reform-rule	none cal manual: Breenix only; no reference golden: Debian's cal refuses --reform, which util-linux's has	none
+iso	none cal manual: Breenix only; no reference golden: Debian's cal refuses --iso, which util-linux's has	none

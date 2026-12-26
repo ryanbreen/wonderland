@@ -11,15 +11,14 @@
 pub fn sha1(state: &mut [u32; 5], k: &[u32; 4], blocks: &[u8]) -> bool {
     #[cfg(target_arch = "aarch64")]
     if std::arch::is_aarch64_feature_detected!("sha2") {
-        // SAFETY: [A47] arm::sha1 is safe code whose one requirement is the feature detected above,
+        // SAFETY: arm::sha1 is safe code whose one requirement is the feature detected above,
         // which covers SHA-1 too.
         unsafe { arm::sha1(state, k, blocks) };
         return true;
     }
     #[cfg(target_arch = "x86_64")]
     if is_x86_feature_detected!("sha") && is_x86_feature_detected!("sse4.1") {
-        // SAFETY: [A47] x86::sha1 is safe code whose one requirement is the features detected
-        // above.
+        // SAFETY: x86::sha1 is safe code whose one requirement is the features detected above.
         unsafe { x86::sha1(state, blocks) };
         return true;
     }
@@ -32,14 +31,13 @@ pub fn sha1(state: &mut [u32; 5], k: &[u32; 4], blocks: &[u8]) -> bool {
 pub fn sha256(state: &mut [u32; 8], k: &[u32; 64], blocks: &[u8]) -> bool {
     #[cfg(target_arch = "aarch64")]
     if std::arch::is_aarch64_feature_detected!("sha2") {
-        // SAFETY: [A47] as in sha1.
+        // SAFETY: as in sha1.
         unsafe { arm::sha256(state, k, blocks) };
         return true;
     }
     #[cfg(target_arch = "x86_64")]
     if is_x86_feature_detected!("sha") && is_x86_feature_detected!("sse4.1") {
-        // SAFETY: [A47] x86::sha256 is safe code whose one requirement is the features detected
-        // above.
+        // SAFETY: x86::sha256 is safe code whose one requirement is the features detected above.
         unsafe { x86::sha256(state, k, blocks) };
         return true;
     }
@@ -52,8 +50,8 @@ pub fn sha256(state: &mut [u32; 8], k: &[u32; 64], blocks: &[u8]) -> bool {
 pub fn sha512(state: &mut [u64; 8], k: &[u64; 80], blocks: &[u8]) -> bool {
     #[cfg(target_arch = "aarch64")]
     if std::arch::is_aarch64_feature_detected!("sha3") {
-        // SAFETY: [A47] arm::sha512 is safe code whose one requirement is the feature detected
-        // above. Rust's name for it covers SHA-512 too.
+        // SAFETY: arm::sha512 is safe code whose one requirement is the
+        // feature detected above. Rust's name for it covers SHA-512 too.
         unsafe { arm::sha512(state, k, blocks) };
         return true;
     }
@@ -80,7 +78,7 @@ macro_rules! together {
         ) -> bool {
             #[cfg(target_arch = "x86_64")]
             if crate::newer::is_newer() {
-                // SAFETY: [A47] the function is safe code whose one requirement is the features
+                // SAFETY: the function is safe code whose one requirement is the features
                 // detected above.
                 unsafe { x86::$name(state, k, groups, rounds) };
                 return true;
@@ -108,13 +106,13 @@ mod x86 {
             impl Words for $array {
                 #[inline(always)]
                 fn load(&self) -> __m256i {
-                    // SAFETY: [A48 I8] it reads the 32 bytes of the array, at any alignment. Only
-                    // the functions below use it, which need a processor with AVX2.
+                    // SAFETY: it reads the 32 bytes of the array, at any alignment. Only the
+                    // functions below use it, which need a processor with AVX2.
                     unsafe { _mm256_loadu_si256(self.as_ptr().cast()) }
                 }
                 #[inline(always)]
                 fn store(&mut self, v: __m256i) {
-                    // SAFETY: [A48 I8] as in load, and it writes them.
+                    // SAFETY: as in load, and it writes them.
                     unsafe { _mm256_storeu_si256(self.as_mut_ptr().cast(), v) }
                 }
             }
@@ -498,7 +496,7 @@ mod arm {
     #[inline]
     #[target_feature(enable = "neon")]
     fn pair(words: &[u64; 2]) -> uint64x2_t {
-        // SAFETY: [A48] it reads the two words of the array.
+        // SAFETY: it reads the two words of the array.
         unsafe { vld1q_u64(words.as_ptr()) }
     }
 
@@ -507,7 +505,7 @@ mod arm {
     #[target_feature(enable = "neon")]
     fn load(block: &[u8], part: usize) -> uint8x16_t {
         let bytes: &[u8; 16] = &block.as_chunks().0[part];
-        // SAFETY: [A48] it reads the 16 bytes of the array, at any alignment.
+        // SAFETY: it reads the 16 bytes of the array, at any alignment.
         unsafe { vld1q_u8(bytes.as_ptr()) }
     }
 

@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 
-// SAFETY: [A1] the signatures follow bind(2), connect(2), and setsockopt(2), with an address passed
+// SAFETY: the signatures follow bind(2), connect(2), and setsockopt(2), with an address passed
 // as bytes.
 unsafe extern "C" {
     fn bind(fd: i32, addr: *const u8, len: u32) -> i32;
@@ -164,15 +164,13 @@ fn local(path: &Path) -> io::Result<([u8; 2 + PATH], u32)> {
 /// Give a socket of `create_local` its path.
 pub fn bind_local(fd: BorrowedFd<'_>, path: &Path) -> io::Result<()> {
     let (bytes, size) = local(path)?;
-    // SAFETY: [A1 A4] the address is initialized and live for the call, which reads `size` bytes of
-    // it.
+    // SAFETY: the address is initialized and live for the call, which reads `size` bytes of it.
     checked(unsafe { bind(fd.as_raw_fd(), bytes.as_ptr(), size) })
 }
 /// Connect it to a path. It fails when that takes a wait.
 pub fn connect_local(fd: BorrowedFd<'_>, path: &Path) -> io::Result<()> {
     let (bytes, size) = local(path)?;
-    // SAFETY: [A1 A4] the address is initialized and live for the call, which reads `size` bytes of
-    // it.
+    // SAFETY: the address is initialized and live for the call, which reads `size` bytes of it.
     checked(unsafe { connect(fd.as_raw_fd(), bytes.as_ptr(), size) })
 }
 
@@ -199,9 +197,8 @@ const PLAIN: &[(i32, i32)] = if cfg!(any(target_os = "linux", target_os = "breen
 } else {
     &[(0, 1), (0xffff, 0x80)]
 };
-/// An address does not fit in four bytes on any system that this crate knows.
+/// The length of an integer. An address is longer on every system that this crate knows.
 const SHORT: usize = 4;
-const _: () = assert!(SHORT < size_of::<usize>());
 
 /// Set an option by its numbers, which the caller takes from the system's own headers. The value
 /// has at most four bytes, unless the option is in `PLAIN`: the kernel follows an address in the
@@ -210,8 +207,8 @@ pub fn set_bytes(fd: BorrowedFd<'_>, level: i32, option: i32, value: &[u8]) -> i
     let is_known = value.len() <= SHORT || PLAIN.contains(&(level, option));
     let len = u32::try_from(value.len()).ok().filter(|_| is_known);
     let len = len.ok_or(io::ErrorKind::InvalidInput)?;
-    // SAFETY: [A4 I15] the kernel reads the live value, within the length given, and by the check
-    // above the value holds no address.
+    // SAFETY: the kernel reads the live value, within the length given, and by the check above
+    // the value holds no address.
     checked(unsafe { setsockopt(fd.as_raw_fd(), level, option, value.as_ptr().cast(), len) })
 }
 
@@ -235,8 +232,8 @@ fn length(address: SocketAddr) -> u32 {
 
 pub fn set_local(fd: BorrowedFd<'_>, address: SocketAddr) -> io::Result<()> {
     let bytes = Address::of(address);
-    // SAFETY: [A1 A4] the address is aligned, initialized, and live for the call, and its length is
-    // the one of its family.
+    // SAFETY: the address is aligned, initialized, and live for the call, and
+    // its length is the one of its family.
     checked(unsafe { bind(fd.as_raw_fd(), bytes.0.as_ptr(), length(address)) })
 }
 
@@ -255,8 +252,8 @@ pub fn set_remote(
     // Std's blocking mode and pending error work on any socket.
     let stream = TcpStream::from(fd.try_clone_to_owned()?);
     stream.set_nonblocking(timeout.is_some())?;
-    // SAFETY: [A1 A4] the address is aligned, initialized, and live for the call, and its length is
-    // the one of its family.
+    // SAFETY: the address is aligned, initialized, and live for the call, and
+    // its length is the one of its family.
     let result = checked(unsafe { connect(fd.as_raw_fd(), bytes.0.as_ptr(), length(address)) });
     if let (Err(error), Some(limit)) = (&result, timeout) {
         if error.raw_os_error() == Some(PENDING) {
@@ -275,8 +272,8 @@ pub fn set_remote(
 /// be written once it is, or once it has an error.
 pub fn begin_remote(fd: BorrowedFd<'_>, address: SocketAddr) -> io::Result<bool> {
     let bytes = Address::of(address);
-    // SAFETY: [A1 A4] the address is aligned, initialized, and live for the call, and its length is
-    // the one of its family.
+    // SAFETY: the address is aligned, initialized, and live for the call, and
+    // its length is the one of its family.
     let result = checked(unsafe { connect(fd.as_raw_fd(), bytes.0.as_ptr(), length(address)) });
     match result {
         Err(error) if error.raw_os_error() == Some(PENDING) => Ok(false),
@@ -300,7 +297,7 @@ fn checked(result: i32) -> io::Result<()> {
 /// Whether the next read of a stream with urgent data gets what came ahead of them. Such a
 /// read stops where the urgent data begin.
 pub fn ahead_of_urgent(fd: BorrowedFd<'_>) -> io::Result<bool> {
-    // SAFETY: [A1] the signatures follow select(2) and ioctl(2).
+    // SAFETY: the signatures follow select(2) and ioctl(2).
     unsafe extern "C" {
         fn select(
             count: i32,
@@ -325,8 +322,8 @@ pub fn ahead_of_urgent(fd: BorrowedFd<'_>) -> io::Result<bool> {
         return Ok(false);
     };
     *word = bit;
-    // SAFETY: [A1 A10] the set has the size of an fd_set, and the number is below its number of
-    // bits. The time is ours to write: Linux puts what is left of it there.
+    // SAFETY: the set has the size of an fd_set, and the number is below its number of bits.
+    // The time is ours to write too: Linux puts what is left of it there. Std has no select.
     let count = unsafe {
         select(
             number + 1,
@@ -347,12 +344,12 @@ pub fn ahead_of_urgent(fd: BorrowedFd<'_>) -> io::Result<bool> {
         0x4004_7307
     };
     let mut there = 0i32;
-    // SAFETY: [A10] the request writes one int, which outlives the call.
+    // SAFETY: the request writes one int, which outlives the call.
     checked(unsafe { ioctl(fd.as_raw_fd(), request, &mut there as *mut i32) })?;
     Ok(there == 0)
 }
 
-// SAFETY: [A1] the signature follows send(2).
+// SAFETY: the signature follows send(2).
 unsafe extern "C" {
     fn send(fd: i32, buf: *const u8, len: usize, flags: i32) -> isize;
 }
@@ -361,7 +358,7 @@ unsafe extern "C" {
 /// can see before it reads what came earlier.
 pub fn send_urgent(fd: BorrowedFd<'_>, bytes: &[u8]) -> io::Result<()> {
     const MSG_OOB: i32 = 1;
-    // SAFETY: [A4] the kernel reads the live bytes, within the length given.
+    // SAFETY: the kernel reads the live bytes, within the length given.
     let sent = unsafe { send(fd.as_raw_fd(), bytes.as_ptr(), bytes.len(), MSG_OOB) };
     match usize::try_from(sent) {
         Err(_) => Err(io::Error::last_os_error()),

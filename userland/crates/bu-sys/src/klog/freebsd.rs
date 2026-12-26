@@ -63,13 +63,13 @@ pub fn sched_getscheduler(pid: u32) -> Result<u32> {
 
 pub fn sched_getparam(pid: u32) -> Result<i32> {
     let mut priority = 0;
-    // SAFETY: [A8] the call writes one int to the private value.
+    // SAFETY: the call writes one int to the private value.
     checked(unsafe { c::sched_getparam(pid as i32, &mut priority) })?;
     Ok(priority)
 }
 
 pub fn sched_setparam(pid: u32, priority: i32) -> Result<()> {
-    // SAFETY: [A4] the call reads one int, which outlives it.
+    // SAFETY: the call reads one int, which outlives it.
     checked(unsafe { c::sched_setparam(pid as i32, &priority) }).map(drop)
 }
 
@@ -80,7 +80,7 @@ pub fn sched_setscheduler(pid: u32, policy: u32, priority: i32) -> Result<()> {
         return Ok(());
     }
     let policy = native(policy)?;
-    // SAFETY: [A4] the call reads one int, which outlives it.
+    // SAFETY: the call reads one int, which outlives it.
     checked(unsafe { c::sched_setscheduler(pid as i32, policy, &priority) }).map(drop)
 }
 
@@ -94,7 +94,7 @@ pub fn sched_priority_range(policy: u32) -> Result<(i32, i32)> {
 
 pub fn sched_rr_get_interval(pid: u32) -> Result<Timespec> {
     let mut time = [0i64; 2];
-    // SAFETY: [A1 A6] the call writes one struct timespec, two 64-bit integers.
+    // SAFETY: the call writes one struct timespec, two 64-bit integers.
     checked(unsafe { c::sched_rr_get_interval(pid as i32, time.as_mut_ptr()) })?;
     Ok(Timespec {
         tv_sec: time[0],
@@ -125,7 +125,7 @@ fn object(id: u32) -> (i32, i64) {
 fn affinity(level: i32, id: u32) -> Result<Set> {
     let mut set = Mask([0; 128]);
     let (which, id) = object(id);
-    // SAFETY: [A1 A5] the call writes at most the size of the private set.
+    // SAFETY: the call writes at most the size of the private set.
     checked(unsafe { c::cpuset_getaffinity(level, which, id, 128, set.0.as_mut_ptr()) })?;
     Ok(set.0)
 }
@@ -157,7 +157,7 @@ pub fn sched_setaffinity(pid: u32, mask: &[u8]) -> Result<()> {
     }
     let (which, id) = object(pid);
     let set = Mask(set);
-    // SAFETY: [A1 A4] the call reads the whole set, which outlives it.
+    // SAFETY: the call reads the whole set, which outlives it.
     checked(unsafe { c::cpuset_setaffinity(WHICH, which, id, 128, set.0.as_ptr()) }).map(drop)
 }
 
@@ -173,7 +173,7 @@ mod tests {
             fn pthread_getthreadid_np() -> i32;
         }
         std::thread::spawn(|| {
-            // SAFETY: [A2] the call takes nothing and returns the caller's ID.
+            // SAFETY: the call takes nothing and returns the caller's ID.
             let id = unsafe { pthread_getthreadid_np() } as u32;
             let mut all = [0; 128];
             assert_eq!(sched_getaffinity(id, &mut all).unwrap(), 128);

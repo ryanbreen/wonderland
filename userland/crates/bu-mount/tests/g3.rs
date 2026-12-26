@@ -11,7 +11,7 @@ fn mount_options_preserve_native_fields_and_obey_both_read_only_bits() {
     assert_eq!(m.propagation, "shared,slave");
 }
 
-/// getmntinfo(3) names no root within the mounted file system, so the
+/// getfsstat(2) names no root within the mounted file system, so the
 /// macOS and FreeBSD rows leave it unknown instead of claiming "/".
 #[cfg(not(any(target_os = "breenix", target_os = "linux")))]
 #[test]

@@ -1,28 +1,84 @@
 .TH PMAP 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-pmap \- inspect the memory mappings of processes
+pmap \- list the memory mappings of processes
 .SH SYNOPSIS
-.B pmap [OPTION]... PID...
+.B pmap
+[\-x | \-d | \-X | \-XX | \-c | \-C FILE] [\-kpq] [\-A LOW[,HIGH]] PID...
+.br
+.B pmap
+\-n | \-N FILE
 .SH DESCRIPTION
-Read each process map and list address ranges. Detailed modes need access
-to the corresponding memory counters. On macOS, \-X and \-XX list the
-available region fields. The \-x view requires resident and dirty counts
-that are unavailable for individual regions there. The same holds on FreeBSD.
+For each PID, print the command line, and then a line for each mapping with its address, size,
+access, and name, and the total size. PID can also be written as /proc/PID. The name of a mapping
+is the last part of the name of its file, [ anon ] for memory without a file, [ stack ], or
+[ shmid=ID ] for a segment of shared memory. Memory counts are in units of 1024 bytes.
 .SH OPTIONS
 .TP
-.B \-x, \-X, \-XX, \-d
-Show resident and dirty pages, extended counters, all fields or offsets
-and devices.
+.B \-x, \-\-extended
+Show how much of each mapping is resident, and how much of that is dirty.
 .TP
-.B \-A LOW[,HIGH]
-Restrict the view to a hexadecimal address range.
+.B \-d, \-\-device
+Show the offset in the file, and the device number of the file system it is on.
 .TP
-.B \-q, \-p, \-k
-Hide headings and totals, retain complete paths or use kernel labels.
+.B \-X
+Show the counters of each mapping in /proc/PID/smaps, except its page sizes, the shared and
+private memory, AnonHugePages, and the flags. The fields are those that the kernel has.
+.TP
+.B \-XX
+Show every field.
+.TP
+.B \-c, \-\-read\-rc
+Show the fields that ~/.pmaprc names.
+.TP
+.B \-C FILE, \-\-read\-rc\-from=FILE
+Show the fields that FILE names. See CONFIGURATION.
+.TP
+.B \-n, \-\-create\-rc
+Write a ~/.pmaprc that names every field in a comment. A file that is there stays, and the exit
+status is 1.
+.TP
+.B \-N FILE, \-\-create\-rc\-to=FILE
+Write such a FILE.
+.TP
+.B \-A LOW[,HIGH], \-\-range=LOW[,HIGH]
+Show only the mappings that have an address from LOW to HIGH, in hexadecimal. Without the
+comma, HIGH is LOW. Without LOW or HIGH beside a comma, that end is open.
+.TP
+.B \-p, \-\-show\-path
+Show the whole path of each file.
+.TP
+.B \-q, \-\-quiet
+Print no headings and no totals.
+.TP
+.B \-k, \-\-use\-kernel\-name
+Show names such as [heap] and [vdso] as the kernel gives them. \-X and \-XX always do.
+.TP
+.B \-h, \-\-help, \-V, \-\-version
+Show the options or the version.
+.PP
+Only one of \-c, \-C, \-d, \-n, \-N, \-x, and \-X can be given.
+.SH CONFIGURATION
+A file for \-c and \-C has two sections. Below [Fields Display] is one field on each line, as Rss or
+VmFlags, by its name in /proc/PID/smaps or as Perm, Offset, Device, Inode, or Mapping. The
+address is always shown, and the order is that of \-XX. Below [Mapping] the word ShowPath asks
+for whole paths. A # starts a comment. A field that the kernel does not have is passed over. At
+a line with an error, pmap names it, and goes on with what came before it.
+.SH EXIT STATUS
+Zero is success. 1 is an error, among them a process of another user. 42 means that a process
+was not there.
 .SH EXAMPLE
 Show the memory of process 1, piece by piece.
 .EX
-pmap -x 1
+pmap \-x 1
 .EE
+.SH DIFFERENCES
+The pmap of procps has no \-k. It ignores \-A with \-X and \-XX, and with \-x, its totals of
+resident and dirty memory are those of all mappings. A process of another user
+ends in status 1 without a message there. In a UTF\-8 locale, it writes question marks for
+accented letters in the name of a file.
+.SH HOSTS
+On macOS and FreeBSD, \-x is refused, because these systems do not tell how much
+of a mapping is resident. There \-X, \-XX, \-c, and \-C have only the address, access, offset,
+device, inode number, and name.
 .SH SEE ALSO
 ps(1), top(1)

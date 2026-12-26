@@ -46,14 +46,14 @@ pub fn session(ctty: bool) -> io::Result<()> {
         };
         // Request takeover for setsid -c, leaving permission and ownership
         // checks to the kernel.
-        // SAFETY: [A2] TIOCSCTTY takes an integer, not a pointer.
+        // SAFETY: TIOCSCTTY takes an integer, not a pointer.
         let result = unsafe { raw::syscall3(nr::IOCTL, 0, super::os::tty::request::TIOCSCTTY, 1) };
         Error::from_syscall(result as i64).map_err(os_error)?;
     }
     Ok(())
 }
 pub fn new_session(cmd: &mut Command, ctty: bool) {
-    // SAFETY: [A29] the callback owns a bool and makes only the setsid and ioctl system calls, so
+    // SAFETY: the callback owns a bool and makes only the setsid and ioctl system calls, so
     // it neither allocates nor takes a lock after the fork.
     unsafe { cmd.pre_exec(move || session(ctty)) };
 }
@@ -63,7 +63,7 @@ pub fn new_session(cmd: &mut Command, ctty: bool) {
 /// first. Needs a privileged parent.
 #[cfg(target_os = "breenix")]
 pub fn root_at_working_dir(cmd: &mut Command) {
-    // SAFETY: [A29] the callback captures no state and makes one chroot system call on a static
+    // SAFETY: the callback captures no state and makes one chroot system call on a static
     // path, so it neither allocates nor takes a lock after the fork.
     unsafe { cmd.pre_exec(|| process::chroot(c".")) };
 }
@@ -106,7 +106,7 @@ pub fn monitor(cmd: &mut Command, mask: u64, foreground: bool) -> io::Result<imp
             sigaction(signal, Some(&Sigaction::default()), None)?;
         }
     }
-    // SAFETY: [A2 A29] the callback owns integers and makes only process, terminal, and signal-mask
+    // SAFETY: the callback owns integers and makes only process, terminal, and signal-mask
     // system calls, so it neither allocates nor takes a lock after the fork.
     unsafe {
         cmd.pre_exec(move || {
@@ -134,7 +134,7 @@ pub fn wait_signal(mask: u64, remaining: Option<Duration>) -> io::Result<Option<
         tv_nsec: d.subsec_nanos().into(),
     });
     let ptr = ts.as_ref().map_or(0, |t| t as *const _ as u64);
-    // SAFETY: [A1 A4] rt_sigtimedwait(2) only reads the live mask, whose size is the last argument,
+    // SAFETY: rt_sigtimedwait(2) only reads the live mask, whose size is the last argument,
     // and a live timespec or null. The null record is skipped.
     let r = unsafe { raw::syscall4(nr::SIGTIMEDWAIT, &mask as *const _ as u64, 0, ptr, 8) };
     match Error::from_syscall(r as i64).map_err(os_error) {
@@ -148,7 +148,7 @@ pub fn wait_signal(mask: u64, remaining: Option<Duration>) -> io::Result<Option<
 /// when stdin is a pipe. TIOCSCTTY does not request a takeover.
 #[cfg(target_os = "breenix")]
 pub fn controlling_stdout(cmd: &mut Command) {
-    // SAFETY: [A29] the callback captures no state and makes one ioctl system call, so it neither
+    // SAFETY: the callback captures no state and makes one ioctl system call, so it neither
     // allocates nor takes a lock after the fork.
     unsafe {
         cmd.pre_exec(|| super::os::tty::set_controlling_terminal(Fd::STDOUT).map_err(os_error));

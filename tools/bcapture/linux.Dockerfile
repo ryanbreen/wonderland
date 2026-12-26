@@ -121,3 +121,8 @@ RUN apt-get update && cd /tmp && apt-get download sysvinit-core cronie \
         || exit 1; \
     done \
     && rm -rf /tmp/*.deb /var/lib/apt/lists/*
+
+# ncal, whose cal is the one that Debian 13 has.
+RUN apt-get update && apt-get install -y --no-install-recommends ncal \
+    && dpkg-query -W -f='${Package}\t${Version}\n' ncal >> /usr/share/bcapture-versions \
+    && rm -rf /var/lib/apt/lists/*

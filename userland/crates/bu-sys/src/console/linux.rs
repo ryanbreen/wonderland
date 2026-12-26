@@ -15,9 +15,11 @@ extern "C" {
 pub fn ioctl(fd: &File, request: u64, arg: Arg<'_>) -> Result<i32> {
     let fd = fd.as_raw_fd();
     let rc = match arg {
-        // SAFETY: [A2] the request takes a scalar, not a pointer.
+        // SAFETY: the request takes a scalar, not a pointer.
         Arg::Value(n) => unsafe { c_ioctl(fd, request as usize, n as usize) },
-        // SAFETY: [A43 I9] the record is exclusive and outlives this call.
+        // SAFETY: the record is exclusive and writable, at least as large as
+        // the request's structure, and outlives this synchronous call. Any
+        // pointer inside it names a buffer that mod.rs keeps alive too.
         Arg::Record(record) => unsafe { c_ioctl(fd, request as usize, record.as_mut_ptr()) },
     };
     if rc < 0 {

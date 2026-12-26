@@ -9,7 +9,7 @@ pub fn unmount(path: &OsStr, flags: u32) -> io::Result<()> {
     #[cfg(target_os = "breenix")]
     {
         use libbreenix::syscall::{nr, raw};
-        // SAFETY: [A3] the pathname stays alive and terminated through the syscall.
+        // SAFETY: the pathname stays alive and terminated through the syscall.
         let result =
             unsafe { raw::syscall2(nr::UMOUNT2, name.as_ptr() as u64, u64::from(flags)) } as i64;
         if result < 0 {
@@ -21,7 +21,7 @@ pub fn unmount(path: &OsStr, flags: u32) -> io::Result<()> {
         extern "C" {
             fn umount2(path: *const std::ffi::c_char, flags: i32) -> i32;
         }
-        // SAFETY: [A3] umount2 borrows the terminated name only during this call.
+        // SAFETY: umount2 borrows the terminated name only during this call.
         if unsafe { umount2(name.as_ptr(), flags as i32) } < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -36,7 +36,7 @@ pub fn unmount(path: &OsStr, flags: u32) -> io::Result<()> {
         extern "C" {
             fn unmount(path: *const std::ffi::c_char, flags: i32) -> i32;
         }
-        // SAFETY: [A3] unmount borrows the terminated name only during this call.
+        // SAFETY: unmount borrows the terminated name only during this call.
         if unsafe { unmount(name.as_ptr(), 0) } < 0 {
             return Err(io::Error::last_os_error());
         }

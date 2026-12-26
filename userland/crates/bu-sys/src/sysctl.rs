@@ -18,8 +18,9 @@ extern "C" {
 pub(crate) fn read(mib: &[i32]) -> io::Result<Vec<u8>> {
     const ENOMEM: i32 = 12;
     let ask = |old: *mut u8, len: &mut usize| {
-        // SAFETY: [A5] sysctl(3) reads mib.len() integers and writes at most `len` bytes at `old`,
-        // which is null or a private buffer of that size. A null new value changes nothing.
+        // SAFETY: sysctl(3) reads mib.len() integers and writes at most `len`
+        // bytes at `old`, which is null or a private buffer of that size. A
+        // null new value changes nothing.
         let status = unsafe {
             sysctl(mib.as_ptr(), mib.len() as u32, old, len, std::ptr::null(), 0)
         };
@@ -49,8 +50,8 @@ pub(crate) fn read(mib: &[i32]) -> io::Result<Vec<u8>> {
 /// The numbers of a name.
 pub(crate) fn mib(name: &CStr) -> io::Result<Vec<i32>> {
     let (mut mib, mut count) = ([0; 24], 24);
-    // SAFETY: [A5] sysctlnametomib(3) reads the terminated name and writes at most `count` integers
-    // to the private array.
+    // SAFETY: sysctlnametomib(3) reads the terminated name and writes at most
+    // `count` integers to the private array.
     if unsafe { sysctlnametomib(name.as_ptr(), mib.as_mut_ptr(), &mut count) } < 0 {
         return Err(io::Error::last_os_error());
     }

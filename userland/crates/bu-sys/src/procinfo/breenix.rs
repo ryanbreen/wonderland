@@ -25,7 +25,7 @@ pub fn sigqueue(pid: i32, signal: i32, value: i32) -> io::Result<()> {
     info[1] = SI_QUEUE as u32 as u64;
     info[2] = u64::from(std::process::id()) | (u64::from(crate::user_ids().0) << 32);
     info[3] = value as u32 as u64;
-    // SAFETY: [A4] the initialized siginfo buffer lives through the synchronous copy.
+    // SAFETY: the initialized siginfo buffer lives through the synchronous copy.
     result(unsafe {
         syscall3(
             RT_SIGQUEUEINFO,
@@ -59,7 +59,7 @@ pub fn record_lock_owner(fd: BorrowedFd<'_>) -> io::Result<Option<i32>> {
         len: 0,
         pid: 0,
     };
-    // SAFETY: [A1 A8] borrowed descriptor, writable struct flock for the entire call.
+    // SAFETY: borrowed descriptor, writable struct flock for the entire call.
     result(unsafe {
         syscall3(
             nr::FCNTL,

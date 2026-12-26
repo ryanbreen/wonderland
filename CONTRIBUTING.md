@@ -39,8 +39,8 @@ Each command follows the conventions checklist:
   writes a diagnostic in another form, the command keeps the reference's bytes, as
   its suite's goldens record them, and the suite's README names the exception (for
   example, getsubids's bare `Error fetching ranges`);
-- unsafe code only in `bu-sys`, each use with a `// SAFETY:` comment that names what it rests
-  on: [the claims](docs/UNSAFE.md);
+- unsafe code only in `bu-sys`, each block with a `// SAFETY:` comment
+  ([an audit](docs/UNSAFE.md) records what that code relied on);
 - `license = "MIT OR Apache-2.0"` in the package's `Cargo.toml`;
 - the portable backend in `bu-sys` for anything the host provides.
 

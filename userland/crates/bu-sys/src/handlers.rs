@@ -33,7 +33,7 @@ const SYSTEM: i32 = -1;
 static SENDERS: [AtomicI32; 65] = [const { AtomicI32::new(SYSTEM) }; 65];
 
 pub(crate) extern "C" fn count_with_sender(sig: i32, info: *const i32, _: *const ()) {
-    // SAFETY: [A33 I5] sigaction(2) gives this handler a live siginfo_t, which is longer than five
+    // SAFETY: sigaction(2) gives this handler a live siginfo_t, which is longer than five
     // integers.
     let field = |at| unsafe { info.add(at).read() };
     // siginfo_t begins with si_signo, si_errno, and si_code. FreeBSD has si_pid
@@ -148,7 +148,7 @@ pub mod time_limit {
         } else {
             (2, 0x80)
         };
-        // SAFETY: [A33 I5] sigaction(2) gives this handler a live siginfo_t, which is longer than
+        // SAFETY: sigaction(2) gives this handler a live siginfo_t, which is longer than
         // these four integers.
         let field = unsafe { info.add(field).read() };
         let other = field != timer || !OWN.load(Relaxed);
@@ -416,7 +416,7 @@ pub mod guard {
         extern "C" {
             fn atexit(f: extern "C" fn()) -> i32;
         }
-        // SAFETY: [A32] atexit(3) keeps the pointer to a function with static lifetime and the
+        // SAFETY: atexit(3) keeps the pointer to a function with static lifetime and the
         // required ABI.
         if *EXIT.get_or_init(|| unsafe { atexit(restore) } == 0) {
             Ok(())

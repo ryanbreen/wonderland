@@ -17,8 +17,8 @@ macro_rules! settled {
                 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
                 {
                     let mut word = self;
-                    // SAFETY: [local] the text is only a comment. The number stays in the register
-                    // that it came in, and nothing else is touched.
+                    // SAFETY: the text is only a comment. The number stays in the register that
+                    // it came in, and nothing else is touched.
                     unsafe {
                         #[cfg(target_arch = "x86_64")]
                         std::arch::asm!($x86, inout(reg) word, options(pure, nomem, nostack, preserves_flags));

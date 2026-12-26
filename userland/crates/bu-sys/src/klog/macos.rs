@@ -45,8 +45,8 @@ pub fn slew(microseconds: i64) -> Result<()> {
         tv_sec: microseconds / 1_000_000,
         tv_usec: (microseconds % 1_000_000) as _,
     };
-    // SAFETY: [A1 A6] `delta` is a live timeval for the call, and a null olddelta asks for no
-    // reply.
+    // SAFETY: `delta` is a live timeval for the call, and a null olddelta
+    // asks for no reply.
     if unsafe { adjtime(&delta, std::ptr::null_mut()) } != 0 {
         return Err(std::io::Error::last_os_error());
     }

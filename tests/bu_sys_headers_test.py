@@ -1,11 +1,11 @@
-"""What bu-sys declares of a system agrees with that system's C headers: axiom A1 of docs/UNSAFE.md.
+"""What bu-sys declares of a system agrees with that system's C headers.
 
 The declarations of C functions, the constants whose names the headers have too, and the records
 marked `repr(C)` go into one C++ file of static assertions, which the compiler checks and nobody
-runs. The test compares this machine's headers. For those of another system or processor, name it
+runs. The test compares this machine's headers, on a Mac for both processors. For those of another system or processor, name it
 and a clang++ command that finds its headers, as in
 
-    python3 tests/unsafe_headers_test.py freebsd-x86_64 clang++ --target=x86_64-unknown-freebsd15.2 \\
+    python3 tests/bu_sys_headers_test.py freebsd-x86_64 clang++ --target=x86_64-unknown-freebsd15.2 \\
         -nostdinc++ --sysroot=/path/to/the/base/system
 
 The names are macos-ARCH, linux-gnu-ARCH, linux-musl-ARCH, freebsd-ARCH, and breenix-ARCH, with
@@ -13,7 +13,6 @@ aarch64 or x86_64. Breenix's headers are libs/libbreenix-libc/include of its rep
 """
 
 import collections
-import importlib.util
 from pathlib import Path
 import platform
 import re
@@ -24,9 +23,16 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("check", ROOT / "scripts/check.py")
-check = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(check)
+SYS = ROOT / "userland/crates/bu-sys"
+# What bu-sys is built for. The source is read with the conditions of each build, so the test sees
+# code that this machine never compiles.
+BUILDS = [(system, {"target_os": system, "target_arch": arch, "target_env": env, "test": test,
+                    "kani": test, "target_vendor": "apple" if system == "macos" else "unknown"})
+          for system, env in (("macos", ""), ("linux", "musl"), ("linux", "gnu"),
+                              ("freebsd", ""), ("breenix", ""))
+          for arch in ("aarch64", "x86_64") for test in (False, True)]
+LITERAL = re.compile(r"""//[^\n]*|/\*.*?\*/|\bb?r(\#*)".*?"\1|"(?:\\.|[^"\\])*"
+                         |'(?:\\(?:x..|u\{[^}]*\}|.)|[^'\\\n])'""", re.S | re.X)
 
 HEADERS = {
     "all": """stddef.h sys/types.h sys/param.h unistd.h stdlib.h stdio.h string.h fcntl.h errno.h signal.h time.h
@@ -55,8 +61,7 @@ HEADERS = {
     "breenix": "",
 }
 
-# Files whose numbers and records are Linux's on every system, because no request leaves the others:
-# invariant I1.
+# Files whose numbers and records are Linux's on every system, because no request leaves the others.
 LINUX_ONLY = {"netcfg/mod.rs", "mounting.rs", "namespace.rs", "privilege.rs", "console/mod.rs",
               "console/speaker.rs", "klog/mod.rs", "calls.rs", "storage.rs", "disk.rs", "loopdev.rs",
               "residency.rs", "sched.rs", "cgroup.rs", "tunnel.rs"}
@@ -76,6 +81,8 @@ NAMES = dict(pair.split() for pair in """
     PhysicalSector BLKPBSZGET, DiscardZeroes BLKDISCARDZEROES, SetBlockSize BLKBSZSET,
     Zone BLKGETZONESZ, BlockSize BLKBSZGET, Size BLKGETSIZE64, Sequence BLKGETDISKSEQ
 """.split(","))
+# Its number on macOS is that of ENOTSUP, as its comment says.
+NAMES["EOPNOTSUPP"] = "ENOTSUP"
 NAMES.update(dict.fromkeys(["RESIZE_FS", "NCCS", "SIG_DFL", "SIG_IGN"]))
 # Differences that were looked at. A result that is written `*const` here and `T *` there needs none.
 KNOWN = {
@@ -284,6 +291,111 @@ template<class R, class... O, class r, class... a> constexpr bool more(r (*)(a..
 """
 
 
+def holds(condition, build):
+    """Whether a cfg condition holds in a build."""
+    name, _, inside = condition.strip().partition("(")
+    if inside:
+        parts, depth = [""], 0
+        for c in inside[:inside.rindex(")")]:
+            depth += (c == "(") - (c == ")")
+            if c == "," and not depth:
+                parts.append("")
+            else:
+                parts[-1] += c
+        found = [holds(part, build) for part in parts if part.strip()]
+        return {"all": all, "any": any, "not": lambda one: not one[0]}[name](found)
+    key, _, value = (part.strip(' "') for part in condition.partition("="))
+    if key == "target_feature":  # Rust links the C library in for musl, and not for glibc.
+        return value in ("sse2", "neon") or value == "crt-static" and build["target_env"] == "musl"
+    return build["test"] if key == "feature" else build.get(key, False) == (value or True)
+
+
+def closing(code, at):
+    """The place after the bracket that closes the one at `at`."""
+    depth = 0
+    for at in range(at, len(code)):
+        depth += (code[at] in "([{") - (code[at] in ")]}")
+        if not depth:
+            break
+    return at + 1
+
+
+def extent(code, at):
+    """Where the item, statement, or argument ends that starts at `at`."""
+    word = re.compile(r"\s*(?:pub\b(?:\([^)]*\))?\s*)?((?:const\s+(?=fn|unsafe))?\w*)").match(code, at)
+    plain = word[1] in ("let", "static", "const", "use", "type")
+    item = plain or re.match(r"const\s|(?:fn|unsafe|extern|impl|struct|enum|mod|trait)$", word[1])
+    while at < len(code):
+        c = code[at]
+        if c in "([{":
+            at = closing(code, at)
+            if c == "{" and not plain and not re.compile(r"\s*(?:else\b|[.?])").match(code, at):
+                return at
+            continue
+        if c in ")]}":
+            return at
+        at += 1
+        if c == ";" or c == "," and not item:
+            return at
+    return at
+
+
+def conditions(text, code):
+    """Each cfg condition, or cfg_attr's, with the part of the file that it governs."""
+    for found in re.finditer(r"#(!?)\[(cfg|cfg_attr|test)\b\(?", code):
+        end = closing(code, found.end() - 1) if found[2] != "test" else found.end()
+        condition = text[found.end():end - 1] if found[2] != "test" else "test"
+        start = code.index("]", end) + 1 if found[2] == "test" else end + 1
+        while more := re.compile(r"\s*#\[").match(code, start):
+            start = closing(code, more.end() - 1)
+        if found[2] == "cfg_attr":
+            first = closing(condition, condition.index("(")) if re.match(r"\s*\w+\(", condition) \
+                else condition.index(",")
+            yield condition[:first], (found.start(), end)
+        else:
+            yield condition, (0, len(code)) if found[1] else (found.start(), extent(code, start))
+
+
+def sources():
+    """Each source file of bu-sys: its text, the text without comments and strings, its conditions
+    as (condition, area), and the ways that lead to it, each a list of conditions."""
+    files = {}
+    todo = [(SYS / "src/lib.rs", SYS / "src", [])]
+    todo += [(path, path.parent, ["test"]) for path in sorted(SYS.glob("tests/*.rs"))]
+    while todo:
+        path, folder, way = todo.pop()
+        if path not in files:
+            text = path.read_text(encoding="utf-8")
+            code = LITERAL.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), text)
+            files[path] = (text, code, list(conditions(text, code)), [])
+        text, code, areas, ways = files[path]
+        ways.append(way)
+        for found in re.finditer(r"include!\(", code):
+            here = way + [c for c, (a, b) in areas if a <= found.start() < b]
+            name = re.compile(r'"([^"]+)"').match(text, found.end())[1]
+            todo.append((path.parent / name, folder, here))
+        for found in re.finditer(r"((?:#\[[^\]]*\]\s*)*)(?:pub\b(?:\([^)]*\))?\s*)?\bmod (\w+);", code):
+            at = found.start(2)
+            here = way + [c for c, (a, b) in areas if a <= at < b]
+            named = re.findall(r'(?:cfg_attr\((.*), )?path = "([^"]+)"', text[found.start():at])
+            for condition, name in named:
+                child = path.parent / name
+                todo.append((child, child.parent, here + ([condition] if condition else [])))
+            if all(condition for condition, _ in named):
+                below = folder / found[2]
+                child = below.with_suffix(".rs")
+                child = child if child.exists() else below / "mod.rs"
+                if child.exists():
+                    todo.append((child, below, here + [f"not({c})" for c, _ in named]))
+    return files
+
+
+def compiled(file, at, build):
+    """Whether a build has what is at a place in a file."""
+    here = [c for c, (a, b) in file[2] if a <= at < b]
+    return any(all(holds(c, build) for c in way + here) for way in file[3])
+
+
 def table():
     """The rows of RECORDS: {name: (mark, C type, {field: names in the headers})}."""
     out = {}
@@ -320,9 +432,9 @@ class Build:
         self.target = target
         self.system, _, rest = target.partition("-")
         self.env, _, self.arch = rest.rpartition("-")
-        self.build = next(b for s, b in check.BUILDS if s == self.system and b["test"]
+        self.build = next(b for s, b in BUILDS if s == self.system and b["test"]
                           and b["target_env"] == self.env and b["target_arch"] == self.arch)
-        self.files = check.sources()
+        self.files = sources()
         self.wrong = []
         self.lines, self.says, self.records, self.counts = [], {}, {}, collections.Counter()
         self.kinds = {}
@@ -339,11 +451,11 @@ class Build:
     def items(self, pattern, flags=0):
         for path, file in self.files.items():
             for found in re.finditer(pattern, file[1], flags):
-                if check.compiled(file, found.end() - 1, self.build):
+                if compiled(file, found.end() - 1, self.build):
                     yield path, found
 
     def where(self, path, at):
-        return f"{path.relative_to(check.SYS)}:{self.files[path][1].count(chr(10), 0, at) + 1}"
+        return f"{path.relative_to(SYS)}:{self.files[path][1].count(chr(10), 0, at) + 1}"
 
     def claim(self, says, condition):
         self.lines.append(f"static_assert({condition});")
@@ -384,20 +496,20 @@ class Build:
     def functions(self):
         for path, block in self.items(r"\bextern\s+\{"):
             text, code = self.files[path][:2]
-            end = check.closing(code, block.end() - 1)
+            end = closing(code, block.end() - 1)
             for found in re.compile(r"\bfn (\w+)\s*\(").finditer(code, block.end(), end):
-                if not check.compiled(self.files[path], found.start(), self.build):
+                if not compiled(self.files[path], found.start(), self.build):
                     continue
                 before = text[max(code.rfind(";", 0, found.start()) + 1, block.end()):found.start()]
                 links = re.findall(r'(?:cfg_attr\((.*?),\s*)?link_name = "([\w$]+)', before, re.S)
                 symbol = ([link for condition, link in links
-                           if not condition or check.holds(condition, self.build)] or [found[1]])[0]
+                           if not condition or holds(condition, self.build)] or [found[1]])[0]
                 name = symbol.partition("$")[0]
-                close = check.closing(code, found.end() - 1)
+                close = closing(code, found.end() - 1)
                 result = re.compile(r"\s*(?:->([^;]+))?;").match(code, close)[1] or "()"
                 parts = [part.partition(":")[2] or part.strip()
                          for at, part in split(code[found.end():close - 1])
-                         if check.compiled(self.files[path], found.end() + at + len(part) - 1, self.build)]
+                         if compiled(self.files[path], found.end() + at + len(part) - 1, self.build)]
                 kinds = [self.kind(path, part) for part in [result] + parts if part != "..."]
                 self.counts["functions"] += 1
                 if {(self.env, name), (self.system, name)} & set(KNOWN):
@@ -416,7 +528,7 @@ class Build:
     def numbers(self):
         variants = [found for found in self.items(r"\b([A-Z][a-z]\w*) = (0x\w+),") if found[1][1] in NAMES]
         for path, found in [*self.items(CONSTANT), *variants]:
-            inside = str(path.relative_to(check.SYS / "src")) if check.SYS / "src" in path.parents else ""
+            inside = str(path.relative_to(SYS / "src")) if SYS / "src" in path.parents else ""
             name = NAMES.get(found[1], found[1])
             if not name or self.system in ("macos", "freebsd") and inside in LINUX_ONLY:
                 continue
@@ -434,7 +546,7 @@ class Build:
 
     def body(self, path, found):
         code = self.files[path][1]
-        return code[found.end():check.closing(code, found.end() - 1) - 1]
+        return code[found.end():closing(code, found.end() - 1) - 1]
 
     def layouts(self):
         rows = table()
@@ -444,12 +556,12 @@ class Build:
             # A record comes after those that it holds.
             _, path, found = todo.pop(next((n for n, (_, path, found) in enumerate(todo) if not any(
                 re.search(rf"\b{name}\b", self.body(path, found)) for name, where, one in todo
-                if where in (path, check.SYS / "src/types.rs") and one is not found)), 0))
+                if where in (path, SYS / "src/types.rs") and one is not found)), 0))
             code, plain = self.files[path][1], found[4] == "("
             inside = self.body(path, found)
             fields = []
             for at, part in split(inside):
-                if check.compiled(self.files[path], found.end() + at + len(part) - 1, self.build):
+                if compiled(self.files[path], found.end() + at + len(part) - 1, self.build):
                     part = re.sub(r"#\[[^\]]*\]|\bpub\b(?:\([^)]*\))?", "", part).strip()
                     fields.append((f"f{len(fields)}", part) if plain else part.split(":", 1))
             if found[3]:
@@ -463,9 +575,9 @@ class Build:
             self.lines.append(f"struct {f'alignas({found[1]}) ' if found[1] else ''}{ours} {{ "
                               + " ".join(f"{kind} {name.strip()}_;" for kind, (name, _) in zip(kinds, fields)) + " };")
             self.records[path, found[2]] = ours
-            if check.SYS / "src" not in path.parents:
+            if SYS / "src" not in path.parents:
                 continue
-            name = str(path.relative_to(check.SYS / "src"))
+            name = str(path.relative_to(SYS / "src"))
             if self.system in ("macos", "freebsd") and name in LINUX_ONLY:
                 continue
             title = found[2] + "()" * plain
@@ -554,13 +666,19 @@ class Headers(unittest.TestCase):
             self.skipTest("this needs clang++ and a system that bu-sys names")
         env = {"linux": "gnu" if platform.libc_ver()[0] else "musl"}.get(system)
         arch = "x86_64" if platform.machine() in ("x86_64", "amd64") else "aarch64"
-        target = "-".join(filter(None, [system, env, arch]))
         # The driver of Linux finds C's headers without those of C++, which are not always there.
-        wrong, counts = compare(target, ["clang++", *(["-nostdinc++"] if system == "linux" else [])])
-        self.assertEqual(wrong, [])
-        # Without these, a scanner that finds nothing would pass.
-        for what, least in (("functions", 100), ("constants", 100), ("records", 10)):
-            self.assertGreater(counts[what], least, what)
+        compiler = ["clang++", *(["-nostdinc++"] if system == "linux" else [])]
+        targets = {"-".join(filter(None, [system, env, arch])): compiler}
+        if system == "macos":
+            targets = {f"macos-{ours}": [*compiler, "-arch", theirs]
+                       for ours, theirs in (("aarch64", "arm64"), ("x86_64", "x86_64"))}
+        for target, compiler in targets.items():
+            with self.subTest(target):
+                wrong, counts = compare(target, compiler)
+                self.assertEqual(wrong, [])
+                # Without these, a scanner that finds nothing would pass.
+                for what, least in (("functions", 100), ("constants", 100), ("records", 10)):
+                    self.assertGreater(counts[what], least, what)
 
 
 if __name__ == "__main__":

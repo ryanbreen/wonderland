@@ -55,8 +55,9 @@ pub fn trouble(socket: &UdpSocket) -> io::Result<Trouble> {
         control_len: size_of_val(&control),
         flags: 0,
     };
-    // SAFETY: [A1 A10] the name, the vector, the data, and the control buffer are distinct live
-    // buffers of the lengths given. The flags are MSG_ERRQUEUE and MSG_DONTWAIT.
+    // SAFETY: the name, the vector, the data, and the control buffer are
+    // distinct live buffers of the lengths given. The flags are MSG_ERRQUEUE
+    // and MSG_DONTWAIT.
     if unsafe { recvmsg(socket.as_raw_fd(), &mut header, 0x2040) } < 0 {
         return Err(io::Error::last_os_error());
     }

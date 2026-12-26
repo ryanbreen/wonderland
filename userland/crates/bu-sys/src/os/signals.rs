@@ -49,7 +49,7 @@ extern "C" {
 /// sigsetops(3) excludes signals reserved by the threading runtime.
 pub fn signal_mask() -> io::Result<u64> {
     let mut set = Set::default();
-    // SAFETY: [A1 A9] sigfillset(3) writes one sigset_t to the exclusive Set, which is at least as
+    // SAFETY: sigfillset(3) writes one sigset_t to the exclusive Set, which is at least as
     // large.
     checked(unsafe { sigfillset(&mut set) })?;
     set.bits()
@@ -58,11 +58,11 @@ pub fn signal_mask() -> io::Result<u64> {
 impl Set {
     fn from_bits(bits: u64) -> io::Result<Self> {
         let mut set = Self::default();
-        // SAFETY: [A1 A9] sigemptyset(3) writes one sigset_t to the exclusive Set, which is at
+        // SAFETY: sigemptyset(3) writes one sigset_t to the exclusive Set, which is at
         // least as large.
         checked(unsafe { sigemptyset(&mut set) })?;
         for n in (1..=64).filter(|&n| bits & sigmask(n) != 0) {
-            // SAFETY: [A1 A9] the set was initialized above, and sigaddset(3) checks the number.
+            // SAFETY: the set was initialized above, and sigaddset(3) checks the number.
             checked(unsafe { sigaddset(&mut set, n) })?;
         }
         Ok(set)
@@ -70,7 +70,7 @@ impl Set {
     fn bits(&self) -> io::Result<u64> {
         let mut bits = 0;
         for n in 1..=64 {
-            // SAFETY: [A1 A9] a Set is filled by the system or by from_bits before it is read, and
+            // SAFETY: a Set is filled by the system or by from_bits before it is read, and
             // sigismember(3) checks the number.
             let member = unsafe { sigismember(self, n) };
             checked(member)?;
@@ -87,7 +87,7 @@ pub fn sigprocmask(how: i32, set: Option<&u64>, old: Option<&mut u64>) -> io::Re
     let mut saved = Set::default();
     // pthread_sigmask(3) returns the error number itself, including in
     // multithreaded callers.
-    // SAFETY: [A1 A9] the call reads an initialized set or null and writes one sigset_t to a
+    // SAFETY: the call reads an initialized set or null and writes one sigset_t to a
     // separate local.
     let rc = unsafe {
         pthread_sigmask(
@@ -107,7 +107,7 @@ pub fn sigprocmask(how: i32, set: Option<&u64>, old: Option<&mut u64>) -> io::Re
 
 pub(crate) fn suspend(bits: u64) -> io::Result<()> {
     let set = Set::from_bits(bits)?;
-    // SAFETY: [A1 A4] sigsuspend(2) only reads the initialized set, which outlives the wait.
+    // SAFETY: sigsuspend(2) only reads the initialized set, which outlives the wait.
     checked(unsafe { sigsuspend(&set) })
 }
 
@@ -117,7 +117,7 @@ pub fn wait_signal(bits: u64, remaining: Option<Duration>) -> io::Result<Option<
         sec: i64::try_from(d.as_secs()).unwrap_or(i64::MAX),
         nsec: d.subsec_nanos().into(),
     });
-    // SAFETY: [A1 A9] sigtimedwait(2) reads the initialized set and a live timeout or null. A null
+    // SAFETY: sigtimedwait(2) reads the initialized set and a live timeout or null. A null
     // info pointer requests no record.
     let n = unsafe {
         sigtimedwait(
@@ -149,8 +149,10 @@ pub fn sigaction(sig: i32, new: Option<&Sigaction>, old: Option<&mut Sigaction>)
         None => None,
     };
     let mut saved = Action::default();
-    // SAFETY: [A1 A9 I6] next and saved are separate locals, or null, and a Handler supplies the
-    // flag for its arguments.
+    // SAFETY: the call reads next or null and writes one record to saved unless
+    // that is null. The records are separate locals with the host's layout. A
+    // Handler names live code and supplies the flag for its arguments. Std has
+    // no signal actions.
     checked(unsafe {
         action(
             sig,

@@ -50,24 +50,24 @@ pub enum Scope {
 #[cfg(target_os = "breenix")]
 pub fn getpriority(scope: Scope, id: u32) -> Result<i32> {
     // The raw result is 20 minus niceness.
-    // SAFETY: [A2] getpriority(2) takes two integers.
+    // SAFETY: getpriority(2) takes two integers.
     let n = result(unsafe { syscall2(GETPRIORITY, scope as u64, id.into()) })?;
     Ok(20 - n as i32)
 }
 #[cfg(target_os = "breenix")]
 pub fn setpriority(scope: Scope, id: u32, nice: i32) -> Result<()> {
-    // SAFETY: [A2] setpriority(2) takes three integers.
+    // SAFETY: setpriority(2) takes three integers.
     result(unsafe { syscall3(SETPRIORITY, scope as u64, id.into(), nice as u64) })?;
     Ok(())
 }
 #[cfg(target_os = "breenix")]
 pub fn setsid() -> Result<u64> {
-    // SAFETY: [A2] setsid(2) takes no arguments.
+    // SAFETY: setsid(2) takes no arguments.
     result(unsafe { syscall0(nr::SETSID) })
 }
 #[cfg(target_os = "breenix")]
 pub fn flock(fd: BorrowedFd<'_>, operation: i32) -> Result<()> {
-    // SAFETY: [A2] flock(2) takes the number of a live descriptor and an integer.
+    // SAFETY: flock(2) takes the number of a live descriptor and an integer.
     result(unsafe { syscall2(nr::FLOCK, fd.as_raw_fd() as u64, operation as u64) })?;
     Ok(())
 }
@@ -77,37 +77,37 @@ pub fn kill(pid: i32, signal: i32) -> Result<()> {
 
 #[cfg(target_os = "breenix")]
 pub fn chroot(path: &std::ffi::CStr) -> Result<()> {
-    // SAFETY: [A3] chroot(2) only reads the terminated path, which outlives the call.
+    // SAFETY: chroot(2) only reads the terminated path, which outlives the call.
     result(unsafe { syscall1(CHROOT, path.as_ptr() as u64) })?;
     Ok(())
 }
 #[cfg(target_os = "breenix")]
 pub fn setgroups(groups: &[u32]) -> Result<()> {
-    // SAFETY: [A4] setgroups(2) only reads groups.len() 32-bit IDs of the live slice.
+    // SAFETY: setgroups(2) only reads groups.len() 32-bit IDs of the live slice.
     result(unsafe { syscall2(nr::SETGROUPS, groups.len() as u64, groups.as_ptr() as u64) })?;
     Ok(())
 }
 #[cfg(target_os = "breenix")]
 pub fn setuid(id: u32) -> Result<()> {
-    // SAFETY: [A2] setuid(2) takes one integer.
+    // SAFETY: setuid(2) takes one integer.
     result(unsafe { syscall1(nr::SETUID, id.into()) })?;
     Ok(())
 }
 #[cfg(target_os = "breenix")]
 pub fn setresuid(real: u32, effective: u32, saved: u32) -> Result<()> {
-    // SAFETY: [A2] setresuid(2) takes three integers.
+    // SAFETY: setresuid(2) takes three integers.
     result(unsafe { syscall3(nr::SETRESUID, real.into(), effective.into(), saved.into()) })?;
     Ok(())
 }
 #[cfg(target_os = "breenix")]
 pub fn setgid(id: u32) -> Result<()> {
-    // SAFETY: [A2] setgid(2) takes one integer.
+    // SAFETY: setgid(2) takes one integer.
     result(unsafe { syscall1(SETGID, id.into()) })?;
     Ok(())
 }
 #[cfg(target_os = "breenix")]
 pub fn setresgid(real: u32, effective: u32, saved: u32) -> Result<()> {
-    // SAFETY: [A2] setresgid(2) takes three integers.
+    // SAFETY: setresgid(2) takes three integers.
     result(unsafe { syscall3(nr::SETRESGID, real.into(), effective.into(), saved.into()) })?;
     Ok(())
 }
@@ -135,7 +135,7 @@ pub fn reap(child: std::process::Child) -> Result<(std::process::ExitStatus, Usa
     let mut usage = Usage::default();
     let mut status = 0;
     loop {
-        // SAFETY: [A1 A8] wait4(2) writes one i32 and one LP64 rusage to separate locals. Owning
+        // SAFETY: wait4(2) writes one i32 and one LP64 rusage to separate locals. Owning
         // the Child keeps its PID from being reused.
         if unsafe { wait4(child.id() as i32, &mut status, 0, &mut usage) } > 0 {
             return Ok((std::process::ExitStatus::from_raw(status), usage));
@@ -158,7 +158,7 @@ pub fn terminal_pair() -> Result<(File, File)> {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
     let fd =
         pty::posix_openpt(pty::O_RDWR | pty::O_NOCTTY | pty::O_CLOEXEC).map_err(super::os_error)?;
-    // SAFETY: [A25] posix_openpt(3) succeeded, so fd is a new descriptor with no other owner.
+    // SAFETY: posix_openpt(3) succeeded, so fd is a new descriptor with no other owner.
     let master = unsafe { File::from_raw_fd(fd.raw() as i32) };
     pty::grantpt(fd).map_err(super::os_error)?;
     pty::unlockpt(fd).map_err(super::os_error)?;

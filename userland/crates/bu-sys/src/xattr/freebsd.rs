@@ -43,7 +43,7 @@ fn count(n: isize) -> io::Result<usize> {
 
 fn user() -> io::Result<i32> {
     let mut ns = 0;
-    // SAFETY: [A5] the call reads a static NUL-terminated name and writes one i32 to ns.
+    // SAFETY: the call reads a static NUL-terminated name and writes one i32 to ns.
     count(unsafe { extattr_string_to_namespace(c"user".as_ptr(), &mut ns) } as isize)?;
     Ok(ns)
 }
@@ -57,7 +57,7 @@ fn local(name: &[u8]) -> io::Result<CString> {
 
 /// Write the names into `names` and return their total length.
 pub fn list(file: &File, names: &mut [u8]) -> io::Result<usize> {
-    // SAFETY: [A5] the call writes at most buf.len() bytes to that exclusive slice.
+    // SAFETY: the call writes at most buf.len() bytes to that exclusive slice.
     list_by(names, |ns, buf| unsafe {
         extattr_list_fd(file.as_raw_fd(), ns, buf.as_mut_ptr(), buf.len())
     })
@@ -84,7 +84,7 @@ fn list_by(names: &mut [u8], read: impl Fn(i32, &mut [u8]) -> isize) -> io::Resu
 
 /// Read one value into `value` and return its length.
 pub fn get(file: &File, name: &[u8], value: &mut [u8]) -> io::Result<usize> {
-    // SAFETY: [A5] name is NUL-terminated and outlives the call, which writes at most buf.len()
+    // SAFETY: name is NUL-terminated and outlives the call, which writes at most buf.len()
     // bytes to that exclusive slice.
     get_by(name, value, |ns, name, buf| unsafe {
         extattr_get_fd(
@@ -115,7 +115,7 @@ fn get_by(
 pub fn set(file: &File, name: &[u8], value: &[u8]) -> io::Result<()> {
     let name = local(name)?;
     let ns = user()?;
-    // SAFETY: [A4] name is NUL-terminated, and the call only reads it and value.len() bytes of
+    // SAFETY: name is NUL-terminated, and the call only reads it and value.len() bytes of
     // value.
     let n = count(unsafe {
         extattr_set_fd(
@@ -135,7 +135,7 @@ pub fn set(file: &File, name: &[u8], value: &[u8]) -> io::Result<()> {
 pub fn remove(file: &File, name: &[u8]) -> io::Result<()> {
     let name = local(name)?;
     let ns = user()?;
-    // SAFETY: [A3] the call only reads the NUL-terminated name, which outlives it.
+    // SAFETY: the call only reads the NUL-terminated name, which outlives it.
     count(unsafe { extattr_delete_fd(file.as_raw_fd(), ns, name.as_ptr()) } as isize)?;
     Ok(())
 }
@@ -164,7 +164,7 @@ pub mod path {
         } else {
             super::extattr_get_file
         };
-        // SAFETY: [A5] both terminated strings outlive the call, which writes at most buf.len()
+        // SAFETY: both terminated strings outlive the call, which writes at most buf.len()
         // bytes to that exclusive slice.
         super::get_by(name, buf, |ns, name, buf| unsafe {
             read(path.as_ptr(), ns, name.as_ptr(), buf.as_mut_ptr(), buf.len())
@@ -177,7 +177,7 @@ pub mod path {
         } else {
             super::extattr_list_file
         };
-        // SAFETY: [A5] the terminated path outlives the call, which writes at most buf.len() bytes
+        // SAFETY: the terminated path outlives the call, which writes at most buf.len() bytes
         // to that exclusive slice.
         super::list_by(buf, |ns, buf| unsafe {
             read(path.as_ptr(), ns, buf.as_mut_ptr(), buf.len())

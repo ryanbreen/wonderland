@@ -61,6 +61,18 @@ pub enum WindowCommand {
     Go(usize),
     /// Go to the first window that shows a file. Fails if there is none.
     Find(usize),
+    /// Whether a window of this page shows a file.
+    Shows(usize),
+    /// Close the windows of this page but one for each of some files, and those whose text
+    /// would be lost. Fails if there is none to stay, which leaves the current one.
+    Keep(Vec<usize>),
+    /// Put the windows of the page in one line, those of some files last and in this order,
+    /// and go to the first window, or to the one with the first of the files.
+    Line {
+        files: Vec<usize>,
+        across: bool,
+        top: bool,
+    },
     Tab(TabCommand),
     /// Print the lines that were typed, from one number to another.
     History {
@@ -657,12 +669,21 @@ impl Editor {
         start: &[u8],
         out: &mut dyn Write,
     ) -> Result<()> {
+        let shows = |line: &[u8]| self.sifts(line);
         let mut found = false;
         if let Some(tables) = self.maps.own.get(&self.number) {
-            found = show_tables(how, tables.of(how.short), b'@', places, start, out)?;
+            found = show_tables(how, tables.of(how.short), b'@', places, start, &shows, out)?;
         }
         if !own {
-            found |= show_tables(how, self.maps.all.of(how.short), b' ', places, start, out)?;
+            found |= show_tables(
+                how,
+                self.maps.all.of(how.short),
+                b' ',
+                places,
+                start,
+                &shows,
+                out,
+            )?;
         }
         if found {
             return Ok(());
@@ -734,6 +755,7 @@ fn show_tables(
     mark: u8,
     places: &[usize],
     start: &[u8],
+    shows: &dyn Fn(&[u8]) -> bool,
     out: &mut dyn Write,
 ) -> Result<bool> {
     let names = if how.short { &b"ic"[..] } else { MODES };
@@ -766,7 +788,9 @@ fn show_tables(
         line.extend([if again { b' ' } else { b'*' }, mark]);
         line.extend(to);
         line.push(b'\n');
-        out.write_all(&seen(&line)).map_err(|_| WRITE)?;
+        if shows(&line) {
+            out.write_all(&seen(&line)).map_err(|_| WRITE)?;
+        }
     }
     Ok(any)
 }

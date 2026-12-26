@@ -82,8 +82,8 @@ fn whole_file(lock: bool) -> Flock {
 fn set_lock(fd: i32, lock: bool) -> io::Result<()> {
     use libbreenix::syscall::{nr, raw::syscall3};
     let mut record = whole_file(lock);
-    // SAFETY: [A1 A8] the descriptor is borrowed by the caller for the call, and F_SETLKW reads the
-    // struct flock, which outlives the system call.
+    // SAFETY: the descriptor is borrowed by the caller for the call, and
+    // F_SETLKW reads the struct flock, which outlives the system call.
     let ret = unsafe {
         syscall3(
             nr::FCNTL,
@@ -104,7 +104,7 @@ fn set_lock(fd: i32, lock: bool) -> io::Result<()> {
         fn fcntl(fd: i32, command: i32, ...) -> i32;
     }
     let mut record = whole_file(lock);
-    // SAFETY: [A1 A8] the descriptor is borrowed by the caller for the call, and F_SETLKW reads the
+    // SAFETY: the descriptor is borrowed by the caller for the call, and F_SETLKW reads the
     // host's struct flock behind the exclusive borrow.
     if unsafe { fcntl(fd, SETLKW, &mut record as *mut Flock) } < 0 {
         return Err(io::Error::last_os_error());

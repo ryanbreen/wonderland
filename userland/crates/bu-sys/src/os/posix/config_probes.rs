@@ -12,8 +12,8 @@ fn realtime_bounds() {
     }
     let mut stamp = abi::Time { sec: 0, nsec: 0 };
     let before = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    // SAFETY: [A1 A6] clock_gettime(2) writes one timestamp to the exclusive record. Std's clock
-    // hides which clock ID it reads.
+    // SAFETY: clock_gettime(2) writes one timestamp to the exclusive record.
+    // Std's clock hides which clock ID it reads.
     assert_eq!(unsafe { clock_gettime(abi::CLOCK_REALTIME, &mut stamp) }, 0);
     let after = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     assert!((0..1_000_000_000).contains(&stamp.nsec));

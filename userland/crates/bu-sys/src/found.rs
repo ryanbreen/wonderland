@@ -91,8 +91,8 @@ impl<'a> Found<'a> {
             id(gid) as usize,
         );
         let name = c"".as_ptr() as usize;
-        // SAFETY: [A3] with AT_EMPTY_PATH, fchownat(2) acts on the open descriptor and only reads
-        // the terminated empty name. Std's fchown refuses O_PATH.
+        // SAFETY: with AT_EMPTY_PATH, fchownat(2) acts on the open descriptor and only
+        // reads the terminated empty name. Std's fchown refuses O_PATH.
         let held = unsafe { call(number::FCHOWNAT, [fd, name, own, group, AT_EMPTY_PATH, 0]) };
         match (held, &self.0) {
             // Breenix's kernel refuses every O_PATH descriptor until December 25, 2026.
@@ -151,7 +151,7 @@ fn held_mode(file: &File, mode: u32) -> Option<io::Result<()>> {
     use std::os::fd::AsRawFd;
     let (fd, name) = (file.as_raw_fd(), c"".as_ptr() as usize);
     let args = [fd as usize, name, mode as usize, AT_EMPTY_PATH, 0, 0];
-    // SAFETY: [A3] fchmodat2(2) only reads the terminated empty name. Std's fchmod refuses O_PATH.
+    // SAFETY: fchmodat2(2) only reads the terminated empty name. Std's fchmod refuses O_PATH.
     match unsafe { call(crate::calls::shared::FCHMODAT2, args) } {
         Err(e) if matches!(e.raw_os_error(), Some(38 | crate::errno::EPERM)) => {}
         result => return Some(result.map(drop)),
@@ -210,7 +210,7 @@ fn named_mode(file: &File, at: Entry, follow: bool, mode: u32) -> io::Result<()>
         Way::Name(dir, name) => (dir, name),
     };
     let args = [dir, name.as_ptr() as usize, mode as usize, 0, 0, 0];
-    // SAFETY: [A3] fchmodat(2) only reads the terminated name, which outlives the call.
+    // SAFETY: fchmodat(2) only reads the terminated name, which outlives the call.
     unsafe { call(number::FCHMODAT, args) }.map(drop)
 }
 
@@ -233,7 +233,7 @@ fn named_owner(
         false => AT_SYMLINK_NOFOLLOW,
     };
     let (uid, gid) = (id(uid) as usize, id(gid) as usize);
-    // SAFETY: [A3] fchownat(2) only reads the terminated name, which outlives the call.
+    // SAFETY: fchownat(2) only reads the terminated name, which outlives the call.
     unsafe { call(number::FCHOWNAT, [dir, name.as_ptr() as usize, uid, gid, flags, 0]) }.map(drop)
 }
 

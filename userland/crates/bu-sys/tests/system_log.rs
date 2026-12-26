@@ -9,26 +9,26 @@ const TAG: [u8; 1237] = [b't'; 1237];
 static FREED: AtomicUsize = AtomicUsize::new(0);
 
 struct Watch;
-// SAFETY: [A46] each call goes to the system's allocator unchanged.
+// SAFETY: each call goes to the system's allocator unchanged.
 unsafe impl GlobalAlloc for Watch {
     /// # Safety
     /// What GlobalAlloc asks for.
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: [caller] the same layout.
+        // SAFETY: the caller gave the same layout.
         unsafe { System.alloc(layout) }
     }
     /// # Safety
     /// What GlobalAlloc asks for.
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
         if layout.size() == TAG.len() + 1 {
-            // SAFETY: [caller] the block is live, and has size bytes.
+            // SAFETY: the caller says that the block is live, and it has size bytes.
             let bytes = unsafe { std::slice::from_raw_parts(block, layout.size()) };
             // CString clears its first byte when it goes.
             if bytes[1..TAG.len()] == TAG[1..] {
                 FREED.fetch_add(1, Ordering::Relaxed);
             }
         }
-        // SAFETY: [caller] the same block and layout.
+        // SAFETY: the caller gave the same block and layout.
         unsafe { System.dealloc(block, layout) }
     }
 }

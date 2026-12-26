@@ -242,7 +242,7 @@ pub(crate) fn clear() {
         #[cfg_attr(any(target_os = "macos", target_os = "freebsd"), link_name = "__error")]
         fn slot() -> *mut i32;
     }
-    // SAFETY: [A39] the C library returns the calling thread's own aligned errno, which lives as
+    // SAFETY: the C library returns the calling thread's own aligned errno, which lives as
     // long as the thread and which no reference covers.
     unsafe { *slot() = 0 }
 }

@@ -465,7 +465,7 @@ pub fn make_resident(buffer: &mut [u8]) {
         .step_by(PAGE)
         .chain(buffer.len().checked_sub(1))
     {
-        // SAFETY: [local] offset is below buffer.len(), inside the exclusive slice.
+        // SAFETY: offset is below buffer.len(), inside the exclusive slice.
         unsafe { base.add(offset).write_volatile(0) };
     }
 }

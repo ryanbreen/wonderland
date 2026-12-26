@@ -142,7 +142,7 @@ mod bsd {
         assert_eq!(readback.mask, action.mask);
         assert_eq!(readback.handler, action.handler);
         // This thread blocks and catches the signal.
-        // SAFETY: [A2] raise(3) takes one integer.
+        // SAFETY: raise(3) takes one integer.
         assert_eq!(unsafe { raise(SIGUSR1) }, 0);
         assert_eq!(
             launch::wait_signal(sigmask(SIGUSR1), Some(Duration::ZERO))?,
@@ -154,7 +154,7 @@ mod bsd {
         );
         assert_eq!(caught(SIGUSR1), 0);
         // Deliver the second notification through sigsuspend.
-        // SAFETY: [A2] raise(3) takes one integer.
+        // SAFETY: raise(3) takes one integer.
         assert_eq!(unsafe { raise(SIGUSR1) }, 0);
         assert_eq!(
             current.suspend_without(set).unwrap_err().kind(),

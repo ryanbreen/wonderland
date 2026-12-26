@@ -40,8 +40,9 @@ pub fn control_read(fd: BorrowedFd<'_>, setup: Setup, answer: &mut [u8]) -> io::
     };
     // USBDEVFS_CONTROL, _IOWR('U', 0, struct usbdevfs_ctrltransfer)
     let request = 0xc000_5500 | std::mem::size_of::<Transfer>() << 16;
-    // SAFETY: [A1 A41] the data pointer is good for `length` bytes, which is at most the length of
-    // `answer`.
+    // SAFETY: the structure has the layout of usbdevfs_ctrltransfer. Its data
+    // pointer is live and writable for `length` bytes, which is at most the
+    // length of `answer`, and the call ends before either borrow does.
     unsafe { crate::calls::ioctl(fd, request, &raw mut transfer as usize) }
 }
 
@@ -52,7 +53,7 @@ pub fn claim_interface(fd: BorrowedFd<'_>, interface: u8, claim: bool) -> io::Re
     let number = u32::from(interface);
     // USBDEVFS_CLAIMINTERFACE and USBDEVFS_RELEASEINTERFACE
     let request = if claim { 0x8004_550f } else { 0x8004_5510 };
-    // SAFETY: [A41] both requests read one unsigned int, live during the call.
+    // SAFETY: both requests read one unsigned int, live during the call.
     unsafe { crate::calls::ioctl(fd, request, &raw const number as usize) }.map(drop)
 }
 

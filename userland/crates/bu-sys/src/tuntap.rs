@@ -46,13 +46,13 @@ impl Device {
         let mut request = [0u8; crate::netcfg::IFREQ];
         request[..name.len()].copy_from_slice(name);
         request[16..18].copy_from_slice(&flags.to_ne_bytes());
-        // SAFETY: [A1 A44] TUNSETIFF reads and writes one struct ifreq, which is the 40 bytes of
-        // this live array.
+        // SAFETY: TUNSETIFF reads and writes one struct ifreq, which is the
+        // 40 bytes of this live array.
         unsafe { ioctl(self.0.as_fd(), SET_INTERFACE, request.as_mut_ptr() as usize) }?;
         Ok(())
     }
     fn number(&self, request: usize, value: u32) -> io::Result<()> {
-        // SAFETY: [A2] these requests take a number and no pointer.
+        // SAFETY: these requests take a number and no pointer.
         unsafe { ioctl(self.0.as_fd(), request, value as usize) }?;
         Ok(())
     }

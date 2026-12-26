@@ -392,15 +392,15 @@ pub fn prepare_case_child(command: &mut Command, caps: &[(Resource, u64)]) {
     let cap_limits = move || {
         for &(resource, cap) in &caps {
             let mut limits = [0; 2];
-            // SAFETY: [A1 A8] getrlimit(2) writes two 64-bit words to the exclusive array.
+            // SAFETY: getrlimit(2) writes two 64-bit words to the exclusive array.
             checked(unsafe { getrlimit(resource as i32, &mut limits) })?;
             let limits = limits.map(|limit| limit.min(cap));
-            // SAFETY: [A1 A4] setrlimit(2) only reads two live 64-bit words.
+            // SAFETY: setrlimit(2) only reads two live 64-bit words.
             checked(unsafe { setrlimit(resource as i32, &limits) })?;
         }
         Ok(())
     };
-    // SAFETY: [A29] the callback owns a copy of the limits and only makes system calls on its
+    // SAFETY: the callback owns a copy of the limits and only makes system calls on its
     // stack, so it neither allocates nor takes a lock after the fork.
     unsafe { command.pre_exec(cap_limits) };
 }

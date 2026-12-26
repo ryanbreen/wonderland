@@ -3,8 +3,7 @@
 //!
 //! A command that uses `fork`, `replace`, or `close` keeps a rule that neither
 //! the compiler nor these functions check: a program that breaks it compiles.
-//! The documentation of each one states the rule, and docs/UNSAFE.md lists the
-//! files that call them, as claims I17 and I18.
+//! The documentation of each one states the rule.
 #[cfg(not(target_os = "breenix"))]
 use super::os;
 use super::{flag_word, numbers, FlagWord, Signal, SignalSet};
@@ -94,7 +93,7 @@ pub fn read(fd: i32, bytes: &mut [u8]) -> io::Result<usize> {
         fn read(fd: i32, bytes: *mut u8, count: usize) -> isize;
     }
     let count = bytes.len().min(LONGEST);
-    // SAFETY: [A5] read(2) writes at most `count` bytes to the exclusive slice, and checks the
+    // SAFETY: read(2) writes at most `count` bytes to the exclusive slice, and checks the
     // number.
     let done = unsafe { read(fd, bytes.as_mut_ptr(), count) };
     usize::try_from(done).map_err(|_| io::Error::last_os_error())
@@ -107,7 +106,7 @@ pub fn write(fd: i32, bytes: &[u8]) -> io::Result<usize> {
         fn write(fd: i32, bytes: *const u8, count: usize) -> isize;
     }
     let count = bytes.len().min(LONGEST);
-    // SAFETY: [A4] write(2) only reads `count` bytes of the live slice, and checks the number.
+    // SAFETY: write(2) only reads `count` bytes of the live slice, and checks the number.
     let done = unsafe { write(fd, bytes.as_ptr(), count) };
     usize::try_from(done).map_err(|_| io::Error::last_os_error())
 }
@@ -132,7 +131,7 @@ pub fn fork() -> io::Result<Fork> {
     extern "C" {
         fn fork() -> i32;
     }
-    // SAFETY: [A27 A29 I18] fork(2) takes no arguments. Every caller keeps the rule above: with one
+    // SAFETY: fork(2) takes no arguments. Every caller keeps the rule above: with one
     // thread, the child can go on with all of its memory and locks, and with more, it only makes
     // calls that are async-signal-safe.
     Ok(match check(unsafe { fork() })? {
@@ -189,8 +188,11 @@ pub fn start(
     let mut set = Record([0; 512]);
     set.0[..8].copy_from_slice(&defaults.0.to_le_bytes());
     let mut pid = 0;
-    // SAFETY: [A31] each record is larger than that of any C library here, init fills the
-    // attributes first, and the path and both lists outlive the call.
+    // SAFETY: the records are larger than those of each C library, and init
+    // fills the attributes before another call reads them. posix_spawn(3) reads
+    // them, the terminated path, and two null-terminated arrays of terminated
+    // strings, which all outlive the call, and writes one number. The attributes
+    // are destroyed once, after their last use.
     unsafe {
         result(posix_spawnattr_init(&mut attributes))?;
         posix_spawnattr_setsigdefault(&mut attributes, &set);
@@ -242,7 +244,7 @@ fn replace_program(path: &CStr, args: &Strings, env: &Strings) -> io::Error {
             env: *const *const c_char,
         ) -> i32;
     }
-    // SAFETY: [A30] execve(2) only reads the terminated path and two null-terminated arrays of
+    // SAFETY: execve(2) only reads the terminated path and two null-terminated arrays of
     // terminated strings, which outlive the call.
     unsafe { execve(path.as_ptr(), args.pointers.as_ptr(), env.pointers.as_ptr()) };
     io::Error::last_os_error()
@@ -345,7 +347,7 @@ pub fn wait(pid: i32, hang: bool, changes: bool) -> io::Result<Option<(i32, Exit
     let hang = if hang { 0 } else { WNOHANG };
     let changes = if changes { WUNTRACED | WCONTINUED } else { 0 };
     let mut status = 0;
-    // SAFETY: [A8] waitpid(2) writes one i32 to the exclusive local.
+    // SAFETY: waitpid(2) writes one i32 to the exclusive local.
     let pid = check(unsafe { waitpid(pid, &mut status, hang | changes) })?;
     Ok((pid != 0).then(|| (pid, ExitStatus::from_raw(status))))
 }
@@ -409,10 +411,10 @@ pub fn open(path: &CStr, flags: u32) -> io::Result<OwnedFd> {
     }
     const MODE: u32 = 0o666;
     let flags = (flags | O_CLOEXEC) as i32;
-    // SAFETY: [A3 A25] open(2) only reads the terminated path, and takes the mode as an integer.
-    // Std retries an interrupted call.
+    // SAFETY: open(2) only reads the terminated path, and takes the mode as an
+    // integer. Std retries an interrupted call.
     let fd = check(unsafe { open(path.as_ptr(), flags, MODE) })?;
-    // SAFETY: [A25] the call above returned this new descriptor, so this is its only owner.
+    // SAFETY: the call above returned this new descriptor, so this is its only owner.
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
@@ -430,7 +432,7 @@ pub fn replace(from: i32, to: i32) -> io::Result<()> {
         // dup2(2) would leave the flag as it is.
         return crate::launch::inherit(from, false);
     }
-    // SAFETY: [A2 I17] dup2(2) takes two integers and checks both. Every caller keeps the rule
+    // SAFETY: dup2(2) takes two integers and checks both. Every caller keeps the rule
     // above, so no handle gets a file that its owner did not ask for.
     check(unsafe { dup2(from, to) }).map(|_| ())
 }
@@ -444,7 +446,7 @@ pub fn duplicate(fd: i32, least: i32) -> io::Result<i32> {
     // Our own C library reads the argument as a 64-bit word.
     #[cfg(target_os = "breenix")]
     let least = least as u64;
-    // SAFETY: [A2] the command takes an integer, not a pointer, and fcntl(2) checks both numbers.
+    // SAFETY: the command takes an integer, not a pointer, and fcntl(2) checks both numbers.
     check(unsafe { fcntl(fd, F_DUPFD_CLOEXEC, least) })
 }
 
@@ -455,7 +457,7 @@ pub const FIRST_COPY: i32 = 10;
 /// Duplicate a descriptor for the shell itself, out of the way of scripts.
 pub fn duplicate_owned(fd: BorrowedFd<'_>) -> io::Result<OwnedFd> {
     let copy = duplicate(fd.as_raw_fd(), FIRST_COPY)?;
-    // SAFETY: [A25] the call above returned this new descriptor, so this is its only owner.
+    // SAFETY: the call above returned this new descriptor, so this is its only owner.
     Ok(unsafe { OwnedFd::from_raw_fd(copy) })
 }
 
@@ -463,7 +465,7 @@ pub fn duplicate_owned(fd: BorrowedFd<'_>) -> io::Result<OwnedFd> {
 /// be open.
 pub fn duplicate_number(fd: i32) -> io::Result<OwnedFd> {
     let copy = duplicate(fd, 3)?;
-    // SAFETY: [A25] the call above returned this new descriptor, so this is its only owner.
+    // SAFETY: the call above returned this new descriptor, so this is its only owner.
     Ok(unsafe { OwnedFd::from_raw_fd(copy) })
 }
 
@@ -476,7 +478,7 @@ pub fn close(fd: i32) {
     extern "C" {
         fn close(fd: i32) -> i32;
     }
-    // SAFETY: [A2 I17] close(2) takes one integer and checks it. Every caller keeps the rule above,
+    // SAFETY: close(2) takes one integer and checks it. Every caller keeps the rule above,
     // so no handle has the number.
     unsafe { close(fd) };
 }
@@ -534,14 +536,15 @@ pub fn times() -> io::Result<[f64; 4]> {
     {
         let mut record = Record::default();
         #[cfg(not(target_os = "breenix"))]
-        // SAFETY: [A1 A8] getrusage(2) writes one record to the exclusive local.
+        // SAFETY: getrusage(2) writes one record to the exclusive local. Std
+        // does not report CPU time.
         check(unsafe { getrusage(who, &mut record) })?;
         // Our C library defines getrusage(2) only for the hosted toolchain.
         #[cfg(target_os = "breenix")]
         {
             use libbreenix::{raw, syscall::nr};
             let usage: *mut Record = &mut record;
-            // SAFETY: [A1 A8] as above, with the arguments in the kernel's registers.
+            // SAFETY: as above, with the arguments in the kernel's registers.
             let status = unsafe { raw::syscall2(nr::GETRUSAGE, who as u64, usage as u64) } as i64;
             if status < 0 {
                 return Err(io::Error::from_raw_os_error(-status as i32));
@@ -589,7 +592,7 @@ pub fn limit(which: Limit) -> io::Result<[Option<u64>; 2]> {
         fn getrlimit(which: i32, limits: *mut [u64; 2]) -> i32;
     }
     let mut values = [0; 2];
-    // SAFETY: [A1 A8] getrlimit(2) writes two 64-bit words to the exclusive array.
+    // SAFETY: getrlimit(2) writes two 64-bit words to the exclusive array.
     check(unsafe { getrlimit(which as i32, &mut values) })?;
     Ok(values.map(|v| (v < limits::RLIM_INFINITY).then_some(v)))
 }
@@ -599,7 +602,7 @@ pub fn set_limit(which: Limit, values: [Option<u64>; 2]) -> io::Result<()> {
         fn setrlimit(which: i32, limits: *const [u64; 2]) -> i32;
     }
     let values = values.map(|v| v.unwrap_or(limits::RLIM_INFINITY));
-    // SAFETY: [A1 A4] setrlimit(2) only reads two 64-bit words of the live array.
+    // SAFETY: setrlimit(2) only reads two 64-bit words of the live array.
     check(unsafe { setrlimit(which as i32, &values) }).map(|_| ())
 }
 

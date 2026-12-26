@@ -27,6 +27,7 @@ pub(crate) struct Parts {
     pub title: Title,
     /// What ends the program, though a question was open.
     pub signal: Option<i32>,
+    restricted: bool,
 }
 
 /// How long an Escape waits where nothing says how long.
@@ -85,6 +86,8 @@ pub(crate) struct Console {
     record: Option<File>,
     /// The next command leaves the text on the screen.
     pub stays: Cell<bool>,
+    /// The editor never stops for the shell.
+    pub restricted: bool,
 }
 
 fn enter() -> io::Result<Display> {
@@ -94,12 +97,13 @@ fn enter() -> io::Result<Display> {
 }
 
 impl Console {
-    pub fn new(keys: Vec<u8>, record: Option<File>) -> Self {
+    pub fn new(keys: Vec<u8>, record: Option<File>, restricted: bool) -> Self {
         Self {
             parts: RefCell::default(),
             keys: keys.into(),
             record,
             stays: Cell::new(false),
+            restricted,
         }
     }
 
@@ -120,6 +124,7 @@ impl Console {
                     title: Title::default(),
                     decoder,
                     signal: None,
+                    restricted: self.restricted,
                 }
             }
         };
@@ -205,11 +210,54 @@ impl Console {
         }
     }
 
-    /// Ask something with yes or no at the bottom of the screen, again until one is typed.
-    /// `asked` gets the questions that another key was typed at, with that key.
-    fn demand(&self, question: &str, asked: &mut Vec<Vec<u8>>) -> io::Result<bool> {
+    /// Ask something below the output of a shell command, while that is on the terminal.
+    fn alarm(&self, text: &[u8], keys: &str, letters: &[u8]) -> io::Result<Option<u8>> {
         let mut parts = self.parts()?;
         parts.tty.raw()?;
+        parts.tty.discard_input()?;
+        let mut stdout = io::stdout().lock();
+        for line in text.split_inclusive(|&b| b == b'\n') {
+            stdout.write_all(line.trim_ascii_end())?;
+            stdout.write_all(b"\r\n")?;
+        }
+        stdout.write_all(keys.as_bytes())?;
+        stdout.flush()?;
+        let answer = loop {
+            match self.input(&mut parts, Duration::MAX, ESCAPE)? {
+                Input::Key(Key::Escape | Key::Byte(3)) | Input::Eof => break None,
+                Input::Key(Key::Enter) => break letters.first().copied(),
+                Input::Key(Key::Byte(b)) if letters.contains(&b.to_ascii_lowercase()) => {
+                    break Some(b.to_ascii_lowercase());
+                }
+                Input::Signal(SIGINT | SIGQUIT) => {
+                    parts.tty.raw()?;
+                    break None;
+                }
+                Input::Signal(signal) => {
+                    parts.signal = Some(signal);
+                    break None;
+                }
+                Input::Suspend => parts.suspend()?,
+                _ => {}
+            }
+        };
+        // What was said of it stays there.
+        stdout.write_all(b"\r\x1b[K")?;
+        stdout.flush()?;
+        Ok(answer)
+    }
+
+    /// Ask something with yes or no at the bottom of the screen, again until one is typed.
+    /// `asked` gets the questions that another key was typed at, with that key.
+    fn demand(
+        &self,
+        above: &[Vec<u8>],
+        question: &str,
+        asked: &mut Vec<Vec<u8>>,
+    ) -> io::Result<bool> {
+        let mut parts = self.parts()?;
+        parts.tty.raw()?;
+        parts.tty.discard_input()?;
         loop {
             parts.resume()?;
             let (rows, cols) = parts.tty.size();
@@ -217,7 +265,8 @@ impl Console {
             lines.truncate(rows.saturating_sub(1));
             lines.resize(rows.saturating_sub(1), Vec::new());
             asked.push(question.as_bytes().to_vec());
-            lines.extend(asked.iter().map(|line| one_row(line, 0, cols)));
+            let below = above.iter().chain(asked.iter());
+            lines.extend(below.map(|line| one_row(line, 0, cols)));
             lines.drain(..lines.len() - rows);
             let col = (question.len() + 1).min(cols);
             if let Some(screen) = &mut parts.screen {
@@ -297,9 +346,31 @@ impl Asks for Console {
     fn choose(&self, question: &[u8], keys: &str, letters: &[u8]) -> Option<u8> {
         bu_lines::rest(|_| self.pick(question, keys, letters)).unwrap_or(None)
     }
-    fn agree(&self, question: &str) -> (bool, String) {
+    fn warn(&self, text: &[u8], keys: &str, letters: &[u8]) -> (Option<u8>, bool) {
+        let below = self.parts().is_ok_and(|parts| parts.screen.is_none());
+        let answer = bu_lines::rest(|_| match below {
+            true => self.alarm(text, keys, letters),
+            false => {
+                // Measured: a line that fills its row has an empty one below it.
+                let cols = self.parts()?.tty.size().1;
+                let text = text.strip_suffix(b"\n").unwrap_or(text);
+                let lines = text.split(|&b| b == b'\n');
+                let full = |line: &[u8]| cols > 0 && line.len() == cols;
+                let lines = lines.map(|line| [line, if full(line) { b"\n" } else { b"" }].concat());
+                self.pick(&lines.collect::<Vec<_>>().join(&b'\n'), keys, letters)
+            }
+        });
+        (answer.unwrap_or(None), below)
+    }
+    fn agree(&self, above: &[u8], question: &str) -> (bool, String) {
         let mut asked = Vec::new();
-        let agreed = bu_lines::rest(|_| self.demand(question, &mut asked)).unwrap_or(false);
+        let above: Vec<_> = above.split_inclusive(|&b| b == b'\n').collect();
+        let above: Vec<_> = above
+            .iter()
+            .map(|line| line.trim_ascii_end().to_vec())
+            .collect();
+        let ask = |_| self.demand(&above, question, &mut asked);
+        let agreed = bu_lines::rest(ask).unwrap_or(false);
         let lines = asked.iter().map(|line| String::from_utf8_lossy(line));
         (agreed, lines.map(|line| line + "\n").collect())
     }
@@ -324,6 +395,9 @@ impl Parts {
     }
 
     pub fn suspend(&mut self) -> io::Result<()> {
+        if self.restricted {
+            return self.tty.raw();
+        }
         match self.screen.as_mut().or(self.held.as_mut()) {
             Some(active) => active.suspend(&self.tty, true),
             None => self.tty.suspend(),

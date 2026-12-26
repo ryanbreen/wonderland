@@ -37,7 +37,7 @@ extern "C" fn snapshot() {
 // the weak bounds consumed by libbreenix-libc's crt::run_main directly.
 // It walks this array before calling the compiler-generated C main, which
 // enters Rust's runtime. Both Breenix targets use 64-bit function pointers.
-// SAFETY: [A45 I23] the array holds one function of the type that the start code calls.
+// SAFETY: the array holds one function of the type that the start code calls.
 #[cfg(target_os = "breenix")]
 core::arch::global_asm!(
     ".pushsection .rodata.bu_stdio,\"a\"",
@@ -53,7 +53,7 @@ core::arch::global_asm!(
 // The static ARM64 musl probe with a callback in each ELF section ran
 // only .init_array. Use its early constructor slot before Rust starts.
 // tests/posix.rs checks the inherited EBADF across exec.
-// SAFETY: [A45 I23] each section is a list of such functions, and this adds one to it.
+// SAFETY: each section is a list of such functions, and this adds one to it.
 #[cfg(not(target_os = "breenix"))]
 #[used]
 #[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
@@ -248,8 +248,10 @@ macro_rules! print {
 /// resets SIGPIPE before running the child's pre_exec callbacks.
 pub fn preserve_sigpipe(command: &mut Command) -> &mut Command {
     let ignored = pipe_ignored().map_err(|error| error.kind());
-    // SAFETY: [A29] the callback reads captured numbers and an atomic, and calls close(2),
-    // sigaction(2), and sigsetops(3).
+    // SAFETY: the callback reads captured scalars and an atomic, and calls only
+    // close(2), sigaction(2), and sigsetops(3), which are async-signal-safe, so
+    // it cannot meet a lock held at the fork. After exec nothing here uses the
+    // numbers it closes. Std has no safe hook between fork and exec.
     unsafe {
         command.pre_exec(move || {
             close_missing();

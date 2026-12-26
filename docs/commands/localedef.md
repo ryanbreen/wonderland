@@ -137,6 +137,8 @@ A NAME that is a symbolic link, or a directory whose `LC_MESSAGES` is one, is re
 
 A locale without `LC_COLLATE` has no character set in that category, as with the GNU localedef. So neither the C library nor [locale(1)](locale.md) accepts it for `LC_ALL` under a name with a character set, such as `xx_YY.UTF-8`. A section with only the line `codepoint_collation` is enough.
 
+In the `ISO_6937` that is built in, a letter with an accent has two bytes. The map file of that name in Debian doesn't give that length, so with it both programs report those letters as too long, and make a locale without them.
+
 As in the GNU localedef, the weights of UNDEFINED and the value of `coll_weight_max` are read and change nothing.
 
 ## Related

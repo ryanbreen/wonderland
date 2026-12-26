@@ -1,4 +1,4 @@
-//! What docs/UNSAFE.md claims of the system's calls, tried out on the system that runs the
+//! What docs/UNSAFE.md says of the system's calls, tried out on the system that runs the
 //! tests. A buffer that a call fills lies between bytes that must not change, and one that a
 //! call only reads ends at a page that nobody may read. A test shows this for the calls that it
 //! makes, on this system and this C library, and for nothing else.
@@ -47,7 +47,7 @@ impl Edge {
     fn new(bytes: &[u8]) -> Self {
         let page = page();
         let room = bytes.len().div_ceil(page).max(1) * page;
-        // SAFETY: [local] new pages from mmap, of which the last one is closed. The bytes fit
+        // SAFETY: new pages from mmap, of which the last one is closed. The bytes fit
         // before it.
         unsafe {
             let start = mmap(ptr::null_mut(), room + page, 3, if LINUX { 0x22 } else { 0x1002 }, -1, 0);
@@ -59,7 +59,7 @@ impl Edge {
         }
     }
     fn of<T: Copy>(values: &[T]) -> Self {
-        // SAFETY: [local] the slice's own bytes; every type given here has no padding.
+        // SAFETY: the slice's own bytes; every type given here has no padding.
         Self::new(unsafe { std::slice::from_raw_parts(values.as_ptr().cast(), size_of_val(values)) })
     }
     fn text(text: &CStr) -> Self {
@@ -71,12 +71,12 @@ impl Edge {
 }
 impl Drop for Edge {
     fn drop(&mut self) {
-        // SAFETY: [local] the pages of new, which nobody uses after this.
+        // SAFETY: the pages of new, which nobody uses after this.
         unsafe { munmap(self.1 as *mut u8, self.2) };
     }
 }
 
-// SAFETY: [A1] each line has the types that the system's headers give the function.
+// SAFETY: each line has the types that the system's headers give the function.
 unsafe extern "C" {
     fn mmap(addr: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, offset: i64) -> *mut u8;
     fn mprotect(addr: *mut u8, len: usize, prot: i32) -> i32;
@@ -156,51 +156,51 @@ fn fill() {
     for len in [0, 5, 12, 32] {
         let (got, _, written) = filled(len, |p| {
             (&file).rewind().unwrap();
-            // SAFETY: [local] len bytes are at the pointer.
+            // SAFETY: len bytes are at the pointer.
             unsafe { read(fd, p, len) }
         });
         assert_eq!((got as usize, written), (len.min(12), len.min(12)));
     }
     let link = CString::new([name.as_bytes(), b"-link"].concat()).unwrap();
-    // SAFETY: [local] two terminated names.
+    // SAFETY: two terminated names.
     assert_eq!(unsafe { symlinkat(c"to/somewhere".as_ptr(), AT_FDCWD, link.as_ptr()) }, 0);
     for len in [1, 12, 40] {
-        // SAFETY: [local] len bytes are at the pointer.
+        // SAFETY: len bytes are at the pointer.
         let (got, bytes, written) = filled(len, |p| unsafe { readlinkat(AT_FDCWD, link.as_ptr(), p, len) });
         assert_eq!((got as usize, written), (len.min(12), len.min(12)));
         assert_eq!(bytes[..written], b"to/somewhere"[..written]);
     }
     // _CS_PATH is 1 on macOS and FreeBSD, and 0 in the C libraries of Linux.
     let path = i32::from(!LINUX);
-    // SAFETY: [local] len bytes are at the pointer.
+    // SAFETY: len bytes are at the pointer.
     let whole = filled(0, |p| unsafe { confstr(path, p, 0) }).0;
     for len in [1, 4, whole, whole + 9] {
-        // SAFETY: [local] len bytes are at the pointer.
+        // SAFETY: len bytes are at the pointer.
         let (got, bytes, _) = filled(len, |p| unsafe { confstr(path, p, len) });
         assert_eq!(got, whole);
         assert_eq!(bytes[len.min(whole) - 1], 0, "the text is cut, and ends in a NUL");
     }
-    // SAFETY: [local] room for 1024 numbers.
+    // SAFETY: room for 1024 numbers.
     let (count, _, written) = filled(4096, |p| unsafe { getgroups(1024, p.cast()) });
     assert!(count >= 0 && written <= 4 * count as usize);
     if count > 1 {
-        // SAFETY: [local] room for one number.
+        // SAFETY: room for one number.
         assert_eq!(filled(4, |p| unsafe { getgroups(1, p.cast()) }).0, -1);
     }
-    // SAFETY: [local] room for three numbers.
+    // SAFETY: room for three numbers.
     let (count, _, written) = filled(24, |p| unsafe { getloadavg(p.cast(), 3) });
     assert!(count >= -1 && written <= 24);
     if let Ok(pair) = terminal_pair() {
-        // SAFETY: [local] len bytes are at the pointer.
+        // SAFETY: len bytes are at the pointer.
         let long = filled(256, |p| unsafe { ttyname_r(pair.1.as_raw_fd(), p, 256) });
         assert_eq!(long.0, 0);
         assert!(CStr::from_bytes_until_nul(&long.1).unwrap().to_bytes().starts_with(b"/dev/"));
         for len in [0, 1, 5] {
-            // SAFETY: [local] len bytes are at the pointer.
+            // SAFETY: len bytes are at the pointer.
             assert_ne!(filled(len, |p| unsafe { ttyname_r(pair.1.as_raw_fd(), p, len) }).0, 0);
         }
     }
-    // SAFETY: [local] two terminated names.
+    // SAFETY: two terminated names.
     unsafe { assert_eq!((unlink(link.as_ptr()), unlink(name.as_ptr())), (0, 0)) };
 }
 
@@ -210,7 +210,7 @@ fn names() {
     let (_file, name) = file();
     let other = CString::new([name.as_bytes(), b"-other"].concat()).unwrap();
     let (from, to) = (Edge::text(&name), Edge::text(&other));
-    // SAFETY: [local] terminated names, and two times that end with their page.
+    // SAFETY: terminated names, and two times that end with their page.
     unsafe {
         assert_eq!(truncate(from.at(), 3), 0);
         assert_eq!(rename(from.at(), to.at()), 0);
@@ -228,7 +228,7 @@ fn names() {
 fn input() {
     let (mut file, name) = file();
     let text = Edge::new(b"at the edge");
-    // SAFETY: [local] each length is that of the bytes at the pointer.
+    // SAFETY: each length is that of the bytes at the pointer.
     unsafe {
         assert_eq!(write(file.as_raw_fd(), text.at(), 11), 11);
         assert_eq!(write(file.as_raw_fd(), ptr::null(), 0), 0);
@@ -282,7 +282,7 @@ fn whole(len: usize, call: impl Fn(*mut u8) -> i32) -> Vec<u8> {
 #[test]
 fn records() {
     let clock = if MACOS { 6 } else if LINUX { 1 } else { 4 };
-    // SAFETY: [A1] each size is that of the record in the system's headers.
+    // SAFETY: each size is that of the record in the system's headers.
     unsafe {
         for clock in [0, clock] {
             assert_eq!(whole(16, |p| clock_gettime(clock, p)).len(), 16);
@@ -320,7 +320,7 @@ fn records() {
         (if cfg!(target_arch = "aarch64") { 128 } else { 144 }, 120)
     };
     let edge = Edge::text(&name);
-    // SAFETY: [A1] each size is that of the record in the system's headers.
+    // SAFETY: each size is that of the record in the system's headers.
     unsafe {
         let (result, _, written) = filled(status, |p| fstatat(AT_FDCWD, edge.at(), p, 0));
         assert!(result == 0 && written <= status);
@@ -341,7 +341,7 @@ fn waits() {
     (&one).write_all(b"x").unwrap();
     let fd = two.as_raw_fd();
     let pollfd = [fd.to_ne_bytes(), [1, 0, 0, 0]].concat();
-    // SAFETY: [A1] each size is that of the record in the system's headers.
+    // SAFETY: each size is that of the record in the system's headers.
     unsafe {
         let (result, bytes, written) = filled(8, |p| {
             ptr::copy_nonoverlapping(pollfd.as_ptr(), p, 8);
@@ -388,7 +388,7 @@ fn accounts() {
             let mut found = ptr::null_mut();
             let slot = &raw mut found;
             filled(size, |record| {
-                // SAFETY: [A1] the record's size is that of the headers, and len bytes follow.
+                // SAFETY: the record's size is that of the headers, and len bytes follow.
                 let (result, _, _) = filled(len, |text| unsafe {
                     let lookup = if is_group { getgrgid_r } else { getpwuid_r };
                     let result = lookup(0, record, text, len, slot);
@@ -425,7 +425,7 @@ fn accounts() {
 fn volumes() {
     let record = if MACOS { 2168 } else { 2344 };
     let nowait = 2;
-    // SAFETY: [A1] each size is that of the buffer.
+    // SAFETY: each size is that of the buffer.
     unsafe {
         let all = getfsstat(ptr::null_mut(), 0, nowait) as usize;
         assert!(all > 1);
@@ -445,7 +445,7 @@ fn residency() {
     let pages = Edge::new(&vec![1; 5 * page]);
     for len in [1, page, page + 1, 5 * page] {
         let count = len.div_ceil(page);
-        // SAFETY: [local] a byte for each page of the range, which is mapped.
+        // SAFETY: a byte for each page of the range, which is mapped.
         let (result, _, written) = filled(count, |p| unsafe { mincore(pages.at::<u8>().cast_mut(), len, p) });
         assert_eq!((result, written), (0, count));
     }
@@ -455,7 +455,7 @@ fn residency() {
 #[test]
 fn queues() {
     let len = if LINUX { 120 } else if MACOS { 116 } else { 120 };
-    // SAFETY: [A1] the size is that of msqid_ds in the system's headers.
+    // SAFETY: the size is that of msqid_ds in the system's headers.
     unsafe {
         let id = msgget(0, 0o1600);
         if id < 0 {
@@ -487,7 +487,7 @@ fn urgent_data() {
 #[cfg(target_os = "linux")]
 #[test]
 fn linux() {
-    // SAFETY: [A1] each line has the types that the system's headers give the function.
+    // SAFETY: each line has the types that the system's headers give the function.
     unsafe extern "C" {
         fn syscall(number: i64, ...) -> i64;
         fn prctl(operation: i32, ...) -> i32;
@@ -505,7 +505,7 @@ fn linux() {
     let [sched_get, sched_attr, capget, statx, random] = [204, 315, 125, 332, 318];
     let (file, name) = file();
     let fd = file.as_raw_fd();
-    // SAFETY: [A1] each size is that of the record in the system's headers, or is given with it.
+    // SAFETY: each size is that of the record in the system's headers, or is given with it.
     unsafe {
         let (got, _, written) = filled(128, |p| syscall(sched_get, 0, 128usize, p));
         assert!(got > 0 && got as usize == written, "{got} {written}");
@@ -553,7 +553,7 @@ fn linux() {
 #[cfg(target_os = "macos")]
 #[test]
 fn macos() {
-    // SAFETY: [A1] each line has the types that the system's headers give the function.
+    // SAFETY: each line has the types that the system's headers give the function.
     unsafe extern "C" {
         fn proc_listallpids(pids: *mut u8, len: i32) -> i32;
         fn proc_pidinfo(pid: i32, flavor: i32, arg: u64, record: *mut u8, len: i32) -> i32;
@@ -572,7 +572,7 @@ fn macos() {
     }
     let (file, name) = file();
     let (fd, me) = (file.as_raw_fd(), std::process::id() as i32);
-    // SAFETY: [A1] each size is that of the record in the system's headers, or is given with it.
+    // SAFETY: each size is that of the record in the system's headers, or is given with it.
     unsafe {
         for len in [4, 4096, 1 << 16] {
             let (_, _, written) = filled(len, |p| proc_listallpids(p, len as i32));

@@ -141,11 +141,12 @@ fn request(device: &str, tunnel: &Tunnel, request: usize) -> io::Result<Tunnel> 
     let name = interface(device)?;
     let mut record = tunnel.encode()?;
     // AF_INET, SOCK_DGRAM, and SOCK_CLOEXEC of the libc crate.
-    // SAFETY: [A2 A25] socket(2) takes three integers, and returns a new descriptor.
+    // SAFETY: socket(2) takes three integers, and returns a new descriptor.
     let socket = unsafe { descriptor(call(number::SOCKET, [2, 2 | 0x80000, 0, 0, 0, 0])) }?;
     let mut ifreq = Request { name, data: &mut record, rest: [0; 2] };
-    // SAFETY: [A1 A44 I11] the 40 bytes of the ifreq and the 52 bytes that it points to are live
-    // and exclusive.
+    // SAFETY: a tunnel driver reads and writes the 52-byte record that the
+    // live ifreq points to, and the kernel writes at most the 40 bytes of the
+    // ifreq. The numbers are among the four above.
     unsafe { ioctl(socket.as_fd(), request, &mut ifreq as *mut Request as usize) }?;
     Ok(Tunnel::decode(&record))
 }

@@ -273,7 +273,7 @@ fn failure() -> io::Error {
 /// short record means the flavor or the process is unavailable.
 fn info<T>(pid: u32, flavor: i32, arg: u64) -> io::Result<Box<T>> {
     let mut value = Box::<T>::new_uninit();
-    // SAFETY: [A1 A5] the buffer is size_of::<T>() writable bytes, the size passed.
+    // SAFETY: the buffer is size_of::<T>() writable bytes, the size passed.
     let n = unsafe {
         proc_pidinfo(
             pid as i32,
@@ -289,17 +289,17 @@ fn info<T>(pid: u32, flavor: i32, arg: u64) -> io::Result<Box<T>> {
     if n as usize != size_of::<T>() {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    // SAFETY: [local] the kernel wrote the size_of::<T>() bytes, and the fields of these plain
-    // records are integers and byte arrays.
+    // SAFETY: the kernel wrote the size_of::<T>() bytes, and the fields of
+    // these plain records are integers and byte arrays.
     Ok(unsafe { value.assume_init() })
 }
 
 fn fd_info<T>(pid: u32, fd: i32, flavor: i32) -> io::Result<Box<T>> {
     let mut value = Box::<T>::new_uninit();
-    // SAFETY: [local] clear the size_of::<T>() bytes the box owns before the call fills part of
-    // them.
+    // SAFETY: clear the size_of::<T>() bytes the box owns before the call
+    // fills part of them.
     unsafe { ptr::write_bytes(value.as_mut_ptr(), 0, 1) };
-    // SAFETY: [A1 A5] the buffer is size_of::<T>() writable bytes, the size passed.
+    // SAFETY: the buffer is size_of::<T>() writable bytes, the size passed.
     let n = unsafe {
         proc_pidfdinfo(
             pid as i32,
@@ -312,8 +312,8 @@ fn fd_info<T>(pid: u32, fd: i32, flavor: i32) -> io::Result<Box<T>> {
     if n <= 0 {
         return Err(failure());
     }
-    // SAFETY: [local] cleared, then partly overwritten by the kernel. The fields are integers and
-    // byte arrays.
+    // SAFETY: cleared, then partly overwritten by the kernel. The fields
+    // are integers and byte arrays.
     Ok(unsafe { value.assume_init() })
 }
 
@@ -325,14 +325,14 @@ fn text(bytes: &[u8]) -> Vec<u8> {
 /// The PIDs of the process table, ascending.
 pub fn pids() -> io::Result<Vec<u32>> {
     loop {
-        // SAFETY: [A5] a null buffer asks only for the current count.
+        // SAFETY: a null buffer asks only for the current count.
         let count = unsafe { proc_listallpids(ptr::null_mut(), 0) };
         if count < 0 {
             return Err(io::Error::last_os_error());
         }
         let room = count as usize + 64;
         let mut list = vec![0i32; room];
-        // SAFETY: [A5] the buffer holds room integers, and the size is in bytes.
+        // SAFETY: the buffer holds room integers, and the size is in bytes.
         let n =
             unsafe { proc_listallpids(list.as_mut_ptr().cast(), (room * size_of::<i32>()) as i32) };
         if n < 0 {
@@ -353,7 +353,7 @@ pub fn pids() -> io::Result<Vec<u32>> {
 /// in these units.
 fn nanoseconds(ticks: u64) -> u64 {
     let mut base = [0u32; 2];
-    // SAFETY: [A6] mach_timebase_info(3) writes the numerator and denominator.
+    // SAFETY: mach_timebase_info(3) writes the numerator and denominator.
     if unsafe { mach_timebase_info(&mut base) } != 0 || base[1] == 0 {
         return ticks;
     }
@@ -491,7 +491,7 @@ pub fn thread_ids(pid: u32) -> io::Result<Vec<u64>> {
     loop {
         let mut list = vec![0u64; room];
         let bytes = (room * size_of::<u64>()) as i32;
-        // SAFETY: [A5] the buffer holds room IDs, and the size is in bytes.
+        // SAFETY: the buffer holds room IDs, and the size is in bytes.
         let n = unsafe {
             proc_pidinfo(
                 pid as i32,
@@ -537,7 +537,7 @@ pub fn thread(pid: u32, id: u64) -> io::Result<Thread> {
 fn sysctl_bytes(mib: &[i32], room: usize) -> io::Result<Vec<u8>> {
     let mut data = vec![0u8; room];
     let mut length = room;
-    // SAFETY: [A5] the name has mib.len() integers and the buffer length bytes. A null new value
+    // SAFETY: the name has mib.len() integers and the buffer length bytes. A null new value
     // makes the call a read.
     let r = unsafe {
         sysctl(
@@ -559,7 +559,7 @@ fn sysctl_bytes(mib: &[i32], room: usize) -> io::Result<Vec<u8>> {
 fn sysctl_value<T: Copy>(name: &[u8]) -> io::Result<T> {
     let mut value = MaybeUninit::<T>::zeroed();
     let mut length = size_of::<T>();
-    // SAFETY: [A5] the name is terminated and the buffer holds length bytes. A null new value makes
+    // SAFETY: the name is terminated and the buffer holds length bytes. A null new value makes
     // the call a read.
     let r = unsafe {
         sysctlbyname(
@@ -573,7 +573,7 @@ fn sysctl_value<T: Copy>(name: &[u8]) -> io::Result<T> {
     if r < 0 {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: [local] zeroed, then written by the kernel. T is a plain integer record.
+    // SAFETY: zeroed, then written by the kernel. T is a plain integer record.
     Ok(unsafe { value.assume_init() })
 }
 
@@ -609,7 +609,7 @@ pub fn environment(pid: u32) -> io::Result<Strings> {
 
 pub fn executable(pid: u32) -> io::Result<Vec<u8>> {
     let mut path = vec![0u8; 4 * MAXPATHLEN];
-    // SAFETY: [A5] the buffer holds path.len() bytes, the size passed.
+    // SAFETY: the buffer holds path.len() bytes, the size passed.
     let n = unsafe { proc_pidpath(pid as i32, path.as_mut_ptr().cast(), path.len() as u32) };
     if n <= 0 {
         return Err(failure());
@@ -653,14 +653,14 @@ pub fn identity(pid: u32, used: Used) -> io::Result<(u64, u64)> {
 }
 
 fn listing(pid: u32) -> io::Result<Vec<FdInfo>> {
-    // SAFETY: [A5] a null buffer asks only for the size the list needs.
+    // SAFETY: a null buffer asks only for the size the list needs.
     let size = unsafe { proc_pidinfo(pid as i32, PROC_PIDLISTFDS, 0, ptr::null_mut(), 0) };
     if size <= 0 {
         return Err(failure());
     }
     let room = size as usize / size_of::<FdInfo>() + 16;
     let mut list = vec![FdInfo { fd: 0, kind: 0 }; room];
-    // SAFETY: [A1 A5] the buffer holds room records, and the size is in bytes.
+    // SAFETY: the buffer holds room records, and the size is in bytes.
     let n = unsafe {
         proc_pidinfo(
             pid as i32,
@@ -821,12 +821,12 @@ pub fn memory() -> io::Result<Memory> {
     // mach/vm_statistics.h vm_statistics64, read as 32-bit words.
     let mut words = [0u32; 64];
     let mut count = words.len() as u32;
-    // SAFETY: [A24] mach_host_self(3) returns a send right that is released below.
+    // SAFETY: mach_host_self(3) returns a send right that is released below.
     let host = unsafe { mach_host_self() };
-    // SAFETY: [A1 A24] the buffer holds count integers, and the call lowers count to the words it
-    // wrote.
+    // SAFETY: the buffer holds count integers, and the call lowers count to
+    // the words it wrote.
     let r = unsafe { host_statistics64(host, HOST_VM_INFO64, words.as_mut_ptr(), &mut count) };
-    // SAFETY: [A24] release the host port right obtained above.
+    // SAFETY: release the host port right obtained above.
     unsafe { mach_port_deallocate(mach_task_self_, host) };
     if r != 0 || count < 36 {
         return Err(io::Error::other("host memory statistics unavailable"));
@@ -858,10 +858,10 @@ pub fn processor_ticks() -> io::Result<Vec<[u64; 5]>> {
     let mut processors = 0u32;
     let mut info: *mut i32 = ptr::null_mut();
     let mut count = 0u32;
-    // SAFETY: [A24] mach_host_self(3) returns a send right that is released below.
+    // SAFETY: mach_host_self(3) returns a send right that is released below.
     let host = unsafe { mach_host_self() };
-    // SAFETY: [A24] the call stores a buffer it allocated in our task, with its processor and word
-    // counts, in the three out parameters.
+    // SAFETY: the call stores a buffer it allocated in our task, with its
+    // processor and word counts, in the three out parameters.
     let r = unsafe {
         host_processor_info(
             host,
@@ -871,19 +871,19 @@ pub fn processor_ticks() -> io::Result<Vec<[u64; 5]>> {
             &mut count,
         )
     };
-    // SAFETY: [A24] release the host port right obtained above.
+    // SAFETY: release the host port right obtained above.
     unsafe { mach_port_deallocate(mach_task_self_, host) };
     if r != 0 || info.is_null() {
         return Err(io::Error::other("processor load unavailable"));
     }
-    // SAFETY: [A24] the kernel wrote count words at info.
+    // SAFETY: the kernel wrote count words at info.
     let words = unsafe { std::slice::from_raw_parts(info, count as usize) };
     let ticks = words
         .chunks_exact(4)
         .take(processors as usize)
         .map(|w| [w[0], w[1], w[2], w[3], 0].map(|t| u64::from(t as u32)))
         .collect();
-    // SAFETY: [A24] return the buffer the call allocated, with its byte size.
+    // SAFETY: return the buffer the call allocated, with its byte size.
     unsafe {
         vm_deallocate(
             mach_task_self_,
@@ -1072,7 +1072,7 @@ mod tests {
             fn pthread_threadid_np(thread: *mut u8, id: *mut u64) -> i32;
         }
         let mut id = 0;
-        // SAFETY: [A1 A6] a null thread names the caller, and id is writable.
+        // SAFETY: a null thread names the caller, and id is writable.
         assert_eq!(unsafe { pthread_threadid_np(std::ptr::null_mut(), &mut id) }, 0);
         let me = std::process::id();
         assert!(thread_ids(me).unwrap().contains(&id));

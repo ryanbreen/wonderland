@@ -182,7 +182,7 @@ mod extended {
     pub struct List(*mut c_void);
     impl Drop for List {
         fn drop(&mut self) {
-            // SAFETY: [A21] a List owns what one of the calls below allocated.
+            // SAFETY: a List owns what one of the calls below allocated.
             unsafe { acl_free(self.0) };
         }
     }
@@ -202,20 +202,20 @@ mod extended {
     impl List {
         pub fn of_path(path: &Path) -> io::Result<Option<List>> {
             let path = CString::new(path.as_os_str().as_bytes())?;
-            // SAFETY: [A21] the call reads one terminated name, and returns null or a list for
-            // acl_free.
+            // SAFETY: the call reads one terminated name, and returns null or a
+            // list for acl_free.
             found(unsafe { acl_get_file(path.as_ptr(), EXTENDED) })
         }
 
         pub fn of(file: &File) -> io::Result<Option<List>> {
-            // SAFETY: [A21] the descriptor is open, and the call returns null or a list for
-            // acl_free.
+            // SAFETY: the descriptor is open, and the call returns null or a
+            // list for acl_free.
             found(unsafe { acl_get_fd_np(file.as_raw_fd(), EXTENDED) })
         }
 
         /// A list with no entries, which takes the list of a file away.
         pub fn empty() -> io::Result<List> {
-            // SAFETY: [A21] the call returns null or a list for acl_free.
+            // SAFETY: the call returns null or a list for acl_free.
             let acl = unsafe { acl_init(0) };
             match acl.is_null() {
                 true => Err(io::Error::last_os_error()),
@@ -224,17 +224,17 @@ mod extended {
         }
 
         pub fn give(&self, file: &File) -> io::Result<()> {
-            // SAFETY: [A21] the descriptor is open, and the call only reads the list.
+            // SAFETY: the descriptor is open, and the call only reads the list.
             crate::os::posix::checked(unsafe { acl_set_fd_np(file.as_raw_fd(), self.0, EXTENDED) })
         }
 
         /// The external form, which is the same for two lists that are.
         pub fn bytes(&self) -> io::Result<Vec<u8>> {
             let error = |_| io::Error::last_os_error();
-            // SAFETY: [A21] the list is alive.
+            // SAFETY: the list is alive.
             let size = unsafe { acl_size(self.0) };
             let mut bytes = vec![0; usize::try_from(size).map_err(error)?];
-            // SAFETY: [A21] the call writes at most size bytes, which bytes has.
+            // SAFETY: the call writes at most size bytes, which bytes has.
             let written = unsafe { acl_copy_ext_native(bytes.as_mut_ptr(), self.0, size) };
             bytes.truncate(usize::try_from(written).map_err(error)?);
             Ok(bytes)
@@ -245,16 +245,16 @@ mod extended {
             let mut index = 0;
             loop {
                 let (mut entry, mut tag) = (std::ptr::null_mut(), 0);
-                // SAFETY: [A21] the list is alive and nothing else uses it. The call writes one
-                // pointer, and fails after the last entry.
+                // SAFETY: the list is alive and nothing else uses it. The call
+                // writes one pointer, and fails after the last entry.
                 if unsafe { acl_get_entry(self.0, index, &mut entry) } != 0 {
                     return Ok(());
                 }
-                // SAFETY: [A21] the entry is one of the list, and the call writes one integer, the
-                // size of the C enumeration.
+                // SAFETY: the entry is one of the list, and the call writes one
+                // integer, the size of the C enumeration.
                 crate::os::posix::checked(unsafe { acl_get_tag_type(entry, &mut tag) })?;
                 if tag == ALLOW {
-                    // SAFETY: [A21] as above. The entry is not used after this.
+                    // SAFETY: as above. The entry is not used after this.
                     crate::os::posix::checked(unsafe { acl_delete_entry(self.0, entry) })?;
                 } else {
                     index += 1;

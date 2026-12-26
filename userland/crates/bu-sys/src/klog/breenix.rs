@@ -36,8 +36,8 @@ pub fn syslog(action: i32, buf: &mut [u8], len: usize) -> Result<usize> {
     if matches!(action, 2..=4) && len > buf.len() {
         return Err(ErrorKind::InvalidInput.into());
     }
-    // SAFETY: [A5] a read action writes at most len bytes, which the check above keeps within the
-    // exclusive slice; other actions ignore the pointer.
+    // SAFETY: a read action writes at most len bytes, which the check above
+    // keeps within the exclusive slice; other actions ignore the pointer.
     result(unsafe { syscall3(SYSLOG, action as u64, buf.as_mut_ptr() as u64, len as u64) })
         .map(|n| n as usize)
 }
@@ -49,12 +49,12 @@ pub fn seek(fd: BorrowedFd<'_>, whence: i32) -> Result<()> {
 }
 
 pub fn adjtimex(tx: &mut [i64; 26]) -> Result<i32> {
-    // SAFETY: [A1 A6] tx is the whole writable native timex for the duration of the call.
+    // SAFETY: tx is the whole writable native timex for the duration of the call.
     result(unsafe { syscall1(ADJTIMEX, tx.as_mut_ptr() as u64) }).map(|state| state as i32)
 }
 
 pub fn ioprio(which: u32, who: u32, priority: Option<u32>) -> Result<u32> {
-    // SAFETY: [A2] both calls take only scalar arguments.
+    // SAFETY: both calls take only scalar arguments.
     let raw = unsafe {
         match priority {
             Some(value) => syscall3(nr::IOPRIO_SET, which.into(), who.into(), value.into()),
@@ -65,13 +65,13 @@ pub fn ioprio(which: u32, who: u32, priority: Option<u32>) -> Result<u32> {
 }
 
 pub fn sched_getscheduler(pid: u32) -> Result<u32> {
-    // SAFETY: [A2] a scalar pid.
+    // SAFETY: a scalar pid.
     result(unsafe { syscall1(nr::SCHED_GETSCHEDULER, pid.into()) }).map(|v| v as u32)
 }
 
 pub fn sched_getparam(pid: u32) -> Result<i32> {
     let mut priority = 0i32;
-    // SAFETY: [A8] struct sched_param is one writable int, live until return.
+    // SAFETY: struct sched_param is one writable int, live until return.
     result(unsafe {
         syscall2(
             nr::SCHED_GETPARAM,
@@ -83,7 +83,7 @@ pub fn sched_getparam(pid: u32) -> Result<i32> {
 }
 
 pub fn sched_setparam(pid: u32, priority: i32) -> Result<()> {
-    // SAFETY: [A4] the kernel reads the one live sched_param int.
+    // SAFETY: the kernel reads the one live sched_param int.
     result(unsafe {
         syscall2(
             nr::SCHED_SETPARAM,
@@ -95,7 +95,7 @@ pub fn sched_setparam(pid: u32, priority: i32) -> Result<()> {
 }
 
 pub fn sched_setscheduler(pid: u32, policy: u32, priority: i32) -> Result<()> {
-    // SAFETY: [A4] the kernel reads the one live sched_param int.
+    // SAFETY: the kernel reads the one live sched_param int.
     result(unsafe {
         syscall3(
             nr::SCHED_SETSCHEDULER,
@@ -108,7 +108,7 @@ pub fn sched_setscheduler(pid: u32, policy: u32, priority: i32) -> Result<()> {
 }
 
 pub fn sched_priority_range(policy: u32) -> Result<(i32, i32)> {
-    // SAFETY: [A2] both queries take only the policy number.
+    // SAFETY: both queries take only the policy number.
     unsafe {
         Ok((
             result(syscall1(nr::SCHED_GET_PRIORITY_MIN, policy.into()))? as i32,
@@ -122,7 +122,7 @@ pub fn sched_rr_get_interval(pid: u32) -> Result<Timespec> {
         tv_sec: 0,
         tv_nsec: 0,
     };
-    // SAFETY: [A1 A6] the kernel writes one C-layout timespec into the live local.
+    // SAFETY: the kernel writes one C-layout timespec into the live local.
     result(unsafe {
         syscall2(
             nr::SCHED_RR_GET_INTERVAL,
@@ -137,7 +137,7 @@ pub fn sched_rr_get_interval(pid: u32) -> Result<Timespec> {
 }
 
 pub fn sched_getaffinity(pid: u32, mask: &mut [u8]) -> Result<usize> {
-    // SAFETY: [A5] the kernel writes at most mask.len() bytes into the slice.
+    // SAFETY: the kernel writes at most mask.len() bytes into the slice.
     result(unsafe {
         syscall3(
             GETAFFINITY,
@@ -150,7 +150,7 @@ pub fn sched_getaffinity(pid: u32, mask: &mut [u8]) -> Result<usize> {
 }
 
 pub fn sched_setaffinity(pid: u32, mask: &[u8]) -> Result<()> {
-    // SAFETY: [A4] the kernel reads exactly mask.len() bytes from the slice.
+    // SAFETY: the kernel reads exactly mask.len() bytes from the slice.
     result(unsafe {
         syscall3(
             SETAFFINITY,
@@ -164,7 +164,7 @@ pub fn sched_setaffinity(pid: u32, mask: &[u8]) -> Result<()> {
 
 /// RTC_RD_TIME writes, and RTC_SET_TIME reads, the nine ints of `t`.
 pub fn rtc(fd: BorrowedFd<'_>, request: u64, t: &mut [i32; 9]) -> Result<()> {
-    // SAFETY: [A42] both requests touch exactly one struct rtc_time, the exclusive array.
+    // SAFETY: both requests touch exactly one struct rtc_time, the exclusive array.
     result(unsafe {
         syscall3(
             nr::IOCTL,
@@ -178,7 +178,7 @@ pub fn rtc(fd: BorrowedFd<'_>, request: u64, t: &mut [i32; 9]) -> Result<()> {
 
 /// RTC_WKALM_RD writes, and RTC_WKALM_SET reads, the ten ints of `a`.
 pub fn rtc_alarm(fd: BorrowedFd<'_>, request: u64, a: &mut [i32; 10]) -> Result<()> {
-    // SAFETY: [A42] both requests touch exactly one struct rtc_wkalrm, the exclusive array.
+    // SAFETY: both requests touch exactly one struct rtc_wkalrm, the exclusive array.
     result(unsafe {
         syscall3(
             nr::IOCTL,
@@ -192,7 +192,7 @@ pub fn rtc_alarm(fd: BorrowedFd<'_>, request: u64, a: &mut [i32; 10]) -> Result<
 
 /// A request that reads or writes at most the 24 bytes of `words`, or takes no argument.
 pub fn rtc_request(fd: BorrowedFd<'_>, request: u64, words: &mut [u64; 3]) -> Result<()> {
-    // SAFETY: [A42] mod.rs passes requests of at most one struct rtc_param, the exclusive array.
+    // SAFETY: mod.rs passes requests of at most one struct rtc_param, the exclusive array.
     result(unsafe {
         syscall3(
             nr::IOCTL,
@@ -216,13 +216,13 @@ pub fn published_rate() -> Result<i64> {
     extern "C" {
         fn getauxval(kind: u64) -> u64;
     }
-    // SAFETY: [A38] getauxval reads the process's own auxiliary vector.
+    // SAFETY: getauxval reads the process's own auxiliary vector.
     let address = unsafe { getauxval(libbreenix::auxv::AT_BREENIX_CLOCK) };
     if address == 0 {
         return Err(Error::other("no shared clock page"));
     }
-    // SAFETY: [A52 P12] the kernel maps AT_BREENIX_CLOCK read-only for the process lifetime; the
-    // rate is its eighth aligned word (libbreenix clock_page.rs).
+    // SAFETY: the kernel maps AT_BREENIX_CLOCK read-only for the process
+    // lifetime; the rate is its eighth aligned word (libbreenix clock_page.rs).
     let rate = unsafe { &*(address as *const AtomicI64).add(7) };
     // Only a Relaxed load may read memory that this process cannot write.
     let rate = rate.load(Ordering::Relaxed);

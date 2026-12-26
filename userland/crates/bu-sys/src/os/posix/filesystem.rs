@@ -66,7 +66,7 @@ impl Location<'_> {
             .find(|row| row.0 == "NAME_MAX")
             .and_then(|row| row.2)
             .expect("macOS NAME_MAX selector");
-        // SAFETY: [A2 A3] pathconf(2) only reads the terminated path, which self keeps alive, and
+        // SAFETY: pathconf(2) only reads the terminated path, which self keeps alive, and
         // fpathconf(2) takes two integers.
         let limit = unsafe {
             match self {
@@ -83,7 +83,7 @@ impl Location<'_> {
 
     fn native(&self) -> io::Result<abi::StatFs> {
         let mut buf = MaybeUninit::zeroed();
-        // SAFETY: [A1 A7] the call reads the terminated path or a borrowed descriptor and writes
+        // SAFETY: the call reads the terminated path or a borrowed descriptor and writes
         // one record of the host's layout to the private buffer.
         checked(unsafe {
             match self {
@@ -91,7 +91,7 @@ impl Location<'_> {
                 Self::Fd(fd) => fd_status(fd.as_raw_fd(), buf.as_mut_ptr()),
             }
         })?;
-        // SAFETY: [local] StatFs holds only integers and byte arrays, so the zeroed record was
+        // SAFETY: StatFs holds only integers and byte arrays, so the zeroed record was
         // valid before the call filled it.
         Ok(unsafe { buf.assume_init() })
     }
@@ -101,7 +101,7 @@ impl Location<'_> {
         #[cfg(not(target_os = "freebsd"))]
         let sizes = {
             let mut buf = MaybeUninit::zeroed();
-            // SAFETY: [A1 A7] the call reads the terminated path or a borrowed descriptor and
+            // SAFETY: the call reads the terminated path or a borrowed descriptor and
             // writes one record of the host's layout to the private buffer.
             checked(unsafe {
                 match self {
@@ -109,7 +109,7 @@ impl Location<'_> {
                     Self::Fd(fd) => fstatvfs(fd.as_raw_fd(), buf.as_mut_ptr()),
                 }
             })?;
-            // SAFETY: [local] Vfs holds only integers, so the zeroed record was valid before the
+            // SAFETY: Vfs holds only integers, so the zeroed record was valid before the
             // call filled it.
             let sizes: abi::Vfs = unsafe { buf.assume_init() };
             sizes
@@ -179,7 +179,8 @@ impl FsStatus {
 #[cfg(not(target_os = "linux"))]
 pub fn mounts() -> io::Result<Vec<crate::Mount>> {
     // getfsstat(2), mounted_volumes. The list is this call's own: getmntinfo(3) keeps one for the
-    // whole process on FreeBSD.
+    // whole process on FreeBSD. On a Mac with an x86-64 processor, a call without the suffix
+    // writes an older and shorter record.
     #[cfg(target_os = "macos")]
     type Size = i32;
     #[cfg(target_os = "freebsd")]
@@ -192,17 +193,17 @@ pub fn mounts() -> io::Result<Vec<crate::Mount>> {
         fn getfsstat(records: *mut abi::StatFs, size: Size, flags: i32) -> i32;
     }
     let count = |found: i32| usize::try_from(found).map_err(|_| io::Error::last_os_error());
-    // SAFETY: [A1 A17] without room for a record, the call only counts.
+    // SAFETY: without room for a record, the call only counts. Std does not list mounts.
     let mut room = count(unsafe { getfsstat(std::ptr::null_mut(), 0, abi::MNT_NOWAIT) })? + 4;
     let records = loop {
         let mut records = Vec::<abi::StatFs>::with_capacity(room);
         let size = Size::try_from(room * size_of::<abi::StatFs>()).map_err(io::Error::other)?;
-        // SAFETY: [A1 A17] the call writes whole records, as many as the size has room for, to the
-        // memory that the list has reserved.
+        // SAFETY: the call writes whole records, as many as the size has room for, to the memory
+        // that the list has reserved.
         let found = count(unsafe { getfsstat(records.as_mut_ptr(), size, abi::MNT_NOWAIT) })?;
         // A full list may lack a volume that was mounted since.
         if found < room {
-            // SAFETY: [A17] the call wrote as many records as it says, which is less than `room`.
+            // SAFETY: the call wrote as many records as it says, which is less than `room`.
             unsafe { records.set_len(found) };
             break records;
         }

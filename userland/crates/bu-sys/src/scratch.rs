@@ -65,26 +65,26 @@ impl Held {
     /// replaced ours.
     fn withdraw(&self) -> io::Result<()> {
         let (path, aside) = (self.path.as_ptr(), self.aside.as_ptr());
-        // SAFETY: [A3] rename(2), and link(2) and unlink(2) below, only read the terminated strings
+        // SAFETY: rename(2), and link(2) and unlink(2) below, only read the terminated strings
         // that self owns.
         checked(unsafe { rename(path, aside) })?;
         if self.is_at(&self.aside) {
-            // SAFETY: [A3] as above.
+            // SAFETY: as above.
             return checked(unsafe { unlink(aside) });
         }
         // Do not replace what came to the path since. link(2) can follow a symbolic
         // link, and some file systems have no hard links.
         let plain = crate::Entry::status_of(&self.aside).is_ok_and(|now| now.is_file());
         if plain {
-            // SAFETY: [A3] as above.
+            // SAFETY: as above.
             match checked(unsafe { link(aside, path) }) {
-                // SAFETY: [A3] as above.
+                // SAFETY: as above.
                 Ok(()) => return checked(unsafe { unlink(aside) }),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(e),
                 Err(_) => {}
             }
         }
-        // SAFETY: [A3] as above.
+        // SAFETY: as above.
         checked(unsafe { rename(aside, path) })
     }
 }
@@ -102,7 +102,7 @@ fn identity(file: &File) -> io::Result<(u64, u64)> {
 }
 
 struct Paths(UnsafeCell<Vec<Held>>);
-// SAFETY: [I4] writers serialize with INSTALLED and hold EDITING throughout mutation. Only the
+// SAFETY: writers serialize with INSTALLED and hold EDITING throughout mutation. Only the
 // handler that takes IDLE can read the vector, so no access overlaps a write.
 unsafe impl Sync for Paths {}
 static PATHS: Paths = Paths(UnsafeCell::new(Vec::new()));
@@ -114,8 +114,9 @@ extern "C" fn terminate(sig: i32) {
     // A compressor between fork and exec inherits the handler, but must not
     // remove its parent's runs.
     if std::process::id() == OWNER.load(Ordering::Relaxed) {
-        // SAFETY: [I4] taking IDLE excludes an active editor. While STATE is positive, edit returns
-        // Interrupted before touching PATHS. A std lock is not documented as async-signal-safe.
+        // SAFETY: taking IDLE excludes an active editor. While STATE is
+        // positive, edit returns Interrupted before touching PATHS.
+        // A std lock is not documented as async-signal-safe.
         for held in unsafe { &*PATHS.0.get() } {
             let _ = held.remove();
         }
@@ -158,8 +159,9 @@ fn edit<T>(action: impl FnOnce(&mut Vec<Held>) -> io::Result<T>) -> io::Result<T
         .compare_exchange(IDLE, EDITING, Ordering::AcqRel, Ordering::Acquire)
         .map_err(|_| io::Error::from(io::ErrorKind::Interrupted))?;
     let _edit = Edit;
-    // SAFETY: [I4] the INSTALLED guard excludes other writers, and EDITING keeps a handler from
-    // reading PATHS until Edit drops. A std lock is not documented as async-signal-safe.
+    // SAFETY: the INSTALLED guard excludes other writers, and EDITING keeps
+    // a handler from reading PATHS until Edit drops. A std lock is not
+    // documented as async-signal-safe.
     action(unsafe { &mut *PATHS.0.get() })
 }
 
