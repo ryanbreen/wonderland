@@ -51,6 +51,7 @@ pub use interrupt::{begin_work, end_work, interrupted, rest};
 pub use maps::{
     shown as shown_keys, Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL,
 };
+pub use messages::{CANNOT_OPEN, UNWRITABLE};
 pub use names::absolute;
 pub use openers::{Answer, Asks, Opener, REFUSED};
 pub use pattern::Pattern;
@@ -185,6 +186,9 @@ pub struct Editor {
     shape: (Side, bool),
     /// Where the cursor goes when the text is there, and what else waits for the text.
     place: Option<(usize, usize)>,
+    back: buffers::Back,
+    /// The name of a file came from its number, or from the argument list.
+    by_number: bool,
     left: buffers::Left,
     /// Where jumps in the window came from, and with its tags those of the other windows by
     /// their names.
@@ -253,6 +257,10 @@ pub struct Editor {
     /// What a command says about the form of the file that it reads or writes.
     forced: format::Forced,
     last_pattern: Vec<u8>,
+    /// The last pattern that a command named since the screen looked, for its search history.
+    pub sought: Option<Vec<u8>>,
+    /// What to say because the search for a line went around the end of the text.
+    pub around: Option<&'static str>,
     /// The last pattern in the form that searches, with what it was made from.
     compiled: Option<(Made, Rc<Pattern>)>,
     /// A screen editor's column, and the text that it has selected.
@@ -268,6 +276,8 @@ pub struct Editor {
     /// whether the last answer ends all that runs.
     pub asker: Option<Rc<dyn openers::Asks>>,
     pub asked: usize,
+    /// :silent runs a command.
+    hushing: bool,
     pub aborted: bool,
     /// What comes after a substitution that asks, and runs when it has its answers.
     later: VecDeque<commands::Later>,
@@ -306,6 +316,8 @@ pub struct Editor {
     warned: bool,
     depth: usize,
     quit: bool,
+    /// The exit status that :cquit gave.
+    pub exit: Option<u8>,
     visual: bool,
     failed: bool,
     /// Vim's script output: the input bytes as the session consumes them.
@@ -559,7 +571,7 @@ impl Editor {
         if self.note.is_empty() && !quiet && changed > self.num("report") {
             self.tell_lines(before);
         }
-        if result.is_err() && self.ask {
+        if result.is_err() && result != Err(REFUSED) && self.ask {
             // The commands before the one that failed have something to say too.
             self.ahead = std::mem::take(&mut self.note);
         }
@@ -941,6 +953,9 @@ impl Editor {
         }
         if out.flush().is_err() {
             return 1;
+        }
+        if let Some(status) = self.exit {
+            return status;
         }
         if self.script_lines.is_some() && self.options.loose {
             return 0;

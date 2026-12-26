@@ -588,6 +588,8 @@ impl Editor {
         }
         self.buffer.check(lo, hi)?;
         self.warn_read_only();
+        // Measured: what is printed takes the place of what the search for it said.
+        self.around = None;
         let list = matches!(how, b'l' | NUMBERED_LIST) || self.options.ex && self.flag("list");
         let chars = ListChars::parse(self.value("listchars")).filter(|_| list);
         for i in lo..=hi {
@@ -832,6 +834,7 @@ impl Editor {
                 };
                 hint = row;
                 self.buffer.dot = row;
+                self.buffer.place_global(row);
                 let mut list = s;
                 if kind.is_ascii_uppercase() {
                     self.print(row, row, how.unwrap_or(b'p'), out)?;
@@ -992,7 +995,10 @@ impl Editor {
         let counted = if ex { self.counted(&mut s)? } else { None };
         let range = match counted {
             Some(range) => Some(range),
-            None => self.addresses(&mut s)?,
+            None => match self.addresses(&mut s)? {
+                Some(range) => Some(self.turned(range, s.trim_ascii_start(), out)?),
+                None => None,
+            },
         };
         // Whether the range has two addresses.
         let two = start[..start.len() - s.len()].contains(&b',');
@@ -1042,6 +1048,10 @@ impl Editor {
         if cmd == b'#' && !ex {
             return Ok(());
         }
+        if cmd == b'V' && self.ask {
+            // Measured: on the screen :visual is :edit.
+            cmd = b'e'
+        }
         if b"aicdxjmtrs&~<>uR".contains(&cmd) || cmd == b'!' && range.is_some() {
             self.modifiable()?;
         }
@@ -1074,6 +1084,7 @@ impl Editor {
                 b'w' | b'X'
                     | b'q'
                     | b'e'
+                    | b'V'
                     | b'j'
                     | b'g'
                     | b'I'
@@ -1257,6 +1268,9 @@ impl Editor {
                     hi = hi.saturating_sub(1);
                 }
                 let data = self.lines_of(reg.unwrap_or(b'"'));
+                if ex && data.is_err() && hi > 0 {
+                    self.buffer.focus(hi);
+                }
                 let data = data.map_err(|error| self.blame(&[reg.unwrap_or(b'"')], error))?;
                 if self.has_own_line() && range.is_none() && !force {
                     hi = 1;
@@ -1316,13 +1330,14 @@ impl Editor {
                     return Err("Invalid destination");
                 }
                 print = self.print_suffix(s)?;
-                if cmd == b'm' {
-                    let block = self.buffer.lines.range(lo - 1..hi).cloned().collect();
-                    self.buffer.splice(lo - 1, hi - lo + 1, vec![]);
+                if ex && cmd == b'm' && (dest + 1 == lo || dest == hi) {
+                    // Measured: the lines are there already, and that is no change.
+                    self.buffer.focus(hi);
+                } else if cmd == b'm' {
                     if dest >= hi {
                         dest -= hi - lo + 1
                     }
-                    self.buffer.splice(dest, 0, block);
+                    self.buffer.relocate(lo - 1, hi - lo + 1, dest);
                     self.note(hi - lo + 1, "moved");
                 } else {
                     let block = self.buffer.lines.range(lo - 1..hi);
@@ -1359,7 +1374,19 @@ impl Editor {
             // The last substitution, with the last pattern of any command.
             b'~' if ex => print = self.substitute(lo, hi, &[b"r", s].concat(), input, out)?,
             b'V' | b'O' if ex && !self.options.script && !self.in_global => {
-                if !s.trim_ascii().is_empty() {
+                let mut s = trimmed(s);
+                if cmd == b'V' && !s.is_empty() {
+                    // Measured: with a file, :visual goes there, and then to the screen.
+                    let first = first_command(&mut s)?;
+                    if range.is_some() {
+                        return Err(more::NO_RANGE);
+                    }
+                    self.file_command(b'e', None, s, force, out)?;
+                    self.buffer.focus(1);
+                    self.visual = true;
+                    return self.run_first(first, input, out);
+                }
+                if !s.is_empty() {
                     return Err("Invalid visual command");
                 }
                 self.buffer.dot = hi;

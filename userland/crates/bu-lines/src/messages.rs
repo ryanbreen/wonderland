@@ -9,6 +9,10 @@ use super::{
 use bu_time::{Timestamp, Zone};
 use std::{ffi::OsStr, io::Write, os::unix::ffi::OsStrExt, path::Path};
 
+/// A file could not be written, and how Vim says that after its name.
+pub const UNWRITABLE: &str = "Cannot open output file";
+pub const CANNOT_OPEN: &[u8] = b" E212: Can't open file for writing";
+
 /// An error of the editor, Vim's message for it, and whether what the error is about comes
 /// after the message.
 const MESSAGES: &[(&str, &str, bool)] = &[
@@ -54,6 +58,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     (ADDRESS, "E16: Invalid range", false),
+    (
+        "Backwards range given",
+        "E493: Backwards range given",
+        false,
+    ),
     (
         "Another window has this text",
         "E444: Cannot close last window",
@@ -206,6 +215,12 @@ const MESSAGES: &[(&str, &str, bool)] = &[
         false,
     ),
     ("Invalid argument", "E474: Invalid argument", true),
+    (super::more::BAD_SORT, "E475: Invalid argument", true),
+    (
+        super::more::OPEN_SORT,
+        "E654: Missing delimiter after search pattern",
+        true,
+    ),
     ("Invalid time", "E475: Invalid argument", true),
     (super::tabs::BAD_NUMBER, "E475: Invalid argument", true),
     (
@@ -266,6 +281,11 @@ const MESSAGES: &[(&str, &str, bool)] = &[
     (
         "No previous command line",
         "E30: No previous command line",
+        false,
+    ),
+    (
+        "Only a search goes after ;",
+        "E386: Expected '?' or '/'  after ';'",
         false,
     ),
     ("Nothing in the register", "E353: Nothing in register", true),
@@ -394,8 +414,11 @@ impl Editor {
             let end = b"\" E510: Can't make backup file (add ! to write anyway)";
             return [b"\"", &detail[..], end].concat();
         }
-        if error == "Cannot open output file" {
-            return [b"\"", &detail[..], b"\" E212: Can't open file for writing"].concat();
+        if error == super::files::IS_FOLDER {
+            return [b"E17: \"", &detail[..], b"\" is a directory"].concat();
+        }
+        if error == UNWRITABLE {
+            return [b"\"", &detail[..], b"\"", CANNOT_OPEN].concat();
         }
         let (text, named) = MESSAGES
             .iter()

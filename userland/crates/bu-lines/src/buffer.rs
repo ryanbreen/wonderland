@@ -299,12 +299,22 @@ impl Buffer {
             at,
             remove: count,
             insert: old,
+            moves: false,
         });
         self.dot = if count == 0 {
             (at + 1).min(self.len())
         } else {
             at + count
         };
+    }
+    /// Take some lines out, and put them in after `to` of the others.
+    pub(crate) fn relocate(&mut self, at: usize, count: usize, to: usize) {
+        let block = self.lines.range(at..at + count).cloned().collect();
+        self.splice(at, count, vec![]);
+        self.splice(to, 0, block);
+        for edit in self.pending.edits.iter_mut().rev().take(2) {
+            edit.moves = true;
+        }
     }
     /// Watch which lines go away from now on, or stop that. A line that is searched for and is
     /// gone would cost a look at every other one.
@@ -379,6 +389,7 @@ impl Buffer {
             at,
             remove: count,
             insert: old,
+            moves: false,
         });
         self.dot = (at + count + 1).min(self.len());
     }
@@ -499,6 +510,14 @@ impl Buffer {
     /// reaches or the one below them.
     pub fn return_to(&mut self, row: usize, col: usize) {
         (self.place, self.exact) = (Some((row, col)), true);
+    }
+    /// For the change that starts next the cursor is at the start of the line that :g is at.
+    pub(crate) fn place_global(&mut self, row: usize) {
+        match self.place {
+            Some(_) if self.exact => self.place = Some((row, 0)),
+            Some((0, _)) => self.place = Some((0, 0)),
+            _ => (),
+        }
     }
     /// Put the mark . where the command that runs next makes its first change, and not where
     /// it makes its last one.

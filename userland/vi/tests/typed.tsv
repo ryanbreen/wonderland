@@ -1100,3 +1100,27 @@ ab cd\n	3ia\x07ub\x1bu
 ab cd\nef\n	A x\x07uy\x1bj.
 \ta\tb\n	l:set et|ret\rx
 a\nb\na\nb\nc\na\nc\n	:g/a/d _\rp:g/b/d\ruP
+a /* b\nc */ d /* e */\n	f/%d%
+a /* b\nc */ d /* e */\n	jf/%iX\x1b
+// /* a\nb\nc /* d /* e */ f\n	G$[*iX\x1b
+a\n/* b */\nc /* d */\n	2]/d2[/
+#if a\nb\n# elif c\n#  ifdef d\n#  endif\n#else\ne\n#endif\nf\n	%iX\x1b%iX\x1b
+#if a\nb\n# elif c\n#  ifdef d\n#  endif\n#else\ne\n#endif\nf\n	G%k%iX\x1bjd[#
+#if a\nb\n# elif c\n#  ifdef d\n#  endif\n#else\ne\n#endif\nf\n	jd]#jd2]#
+#if (a)\nb\n#endif\n	$%xgg0d%
+f(")", \'(\', "a (b)") + "\\")" (\n	f(%iX\x1b
+f(")", \'(\', "a (b)") + "\\")" (\n	fb%iX\x1b0f+%iX\x1b
+it\'s "a (b\nc) d", (e) x\n	f(%iX\x1b
+\\( a ) b \\)\n	f(%iX\x1b
+f(")", a) b\n	fa[(iX\x1bfad])
+f("(", a) b\n	fadi(x
+if (x) { y = "}" z }\n	fyci{b\x1b
+a\n b\nc\nd\ne\nf\ng\nh\n	5G:2,4m0\ruiX\x1b
+a\n b\nc\nd\ne\nf\ng\nh\n	5G:2,3m6\ru\x12iX\x1b
+a\nb\na\nb\na\nb\n	4G:g/b/m0\ruiX\x1b
+a\n   b\n  c\nd\n	jl2Sx\x1buiX\x1b
+a\n   b\n  c\nd\n	jlcjx\x1bu\x12iX\x1b
+abcd\nefgh\n	xjxkxxuxU
+a\nb\nc\nb\n	:s/a/x/\r:s/b/y/e\rn.
+if a\n   \nb\n	jA#b\x1bo # x\x1b	si
+abc def ghi\nj\n	wrXjxg;iY\x1b

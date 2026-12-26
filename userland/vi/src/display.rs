@@ -147,6 +147,7 @@ fn render(
     line: &[u8],
     from: usize,
     most: usize,
+    hidden: usize,
     mark: impl Fn(usize, usize, usize) -> Mark,
 ) -> Vec<Painted> {
     let mut paint = Painter {
@@ -156,7 +157,7 @@ fn render(
         col: from,
         edge: from,
         shown: Mark::None,
-        hidden: if rows.wrap && from > 0 { from + 3 } else { 0 },
+        hidden: from + hidden,
     };
     paint.begin();
     let list = list.map(|chars| {
@@ -273,7 +274,7 @@ fn render(
 /// Text that is on one row, such as a message, from a column on.
 pub(crate) fn one_row(text: &[u8], from: usize, width: usize) -> Vec<u8> {
     let rows = Rows::plain(width);
-    let mut painted = render(&rows, None, text, from, 1, |_, _, _| Mark::None);
+    let mut painted = render(&rows, None, text, from, 1, 0, |_, _, _| Mark::None);
     painted.pop().unwrap_or_default().text
 }
 
@@ -534,7 +535,19 @@ impl Visual {
             } else {
                 self.left
             };
-            let mut painted = render(&rows, list, text, from, room, |i, col, cells| {
+            let signs = self.sign_width();
+            // Text above the screen shows as <<<, from the first column on. Measured: the number
+            // of the cursor's line stays in front of it where the others are relative.
+            let kept = match relative && numbered && signs == 0 && row == self.pos.row {
+                true => row.to_string().len(),
+                false => 0,
+            };
+            let above = if rows.wrap && from > 0 { 3 } else { 0 };
+            let aside = match rows.marked {
+                0 => above.min(signs + number - kept.min(number)),
+                _ => 0,
+            };
+            let mark = |i: usize, col: usize, cells: usize| {
                 if selected(i, col, cells) {
                     Mark::Selected
                 } else if matched.iter().any(|&(from, to)| (from..to).contains(&i)) {
@@ -546,7 +559,8 @@ impl Visual {
                 } else {
                     Mark::None
                 }
-            });
+            };
+            let mut painted = render(&rows, list, text, from, room, above - aside, mark);
             if text.is_empty() && selected(0, 0, 1) && list.is_none_or(|l| l.eol.is_none()) {
                 painted[0].text.extend_from_slice(b"\x1b[7m \x1b[27m");
                 painted[0].cells += 1;
@@ -560,7 +574,7 @@ impl Visual {
                 };
                 for (i, line) in painted.iter_mut().enumerate() {
                     let blank = vec![b' '; number];
-                    let num = match i + skip {
+                    let num = match i + if kept > 0 { 0 } else { skip } {
                         0 => &num.as_bytes()[num.len() - number..],
                         _ => &blank,
                     };
@@ -568,10 +582,12 @@ impl Visual {
                     line.cells += number;
                 }
             }
-            let signs = self.sign_width();
             for line in painted.iter_mut().filter(|_| signs > 0) {
                 line.text.splice(0..0, vec![b' '; signs]);
                 line.cells += signs;
+            }
+            if aside > 0 {
+                painted[0].text[kept..kept + aside].fill(b'<');
             }
             if let Some(sign) = self.line_sign() {
                 for line in &mut painted {

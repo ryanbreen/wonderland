@@ -19,7 +19,7 @@ use std::{
         process::CommandExt,
     },
     path::Path,
-    process::{Command, Stdio},
+    process::{Command, ExitStatus, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
 };
 
@@ -71,6 +71,7 @@ fn can_write(name: &[u8]) -> bool {
 /// Why a file is not written: another program wrote it.
 pub(crate) const CHANGED: &str = "The file changed since it was read";
 const EXISTS: &str = "File exists";
+pub(crate) const IS_FOLDER: &str = "The output file is a folder";
 /// Why ed does not write a file: its text would be lost.
 const NOT_READ: &str = "The file was not read";
 
@@ -150,6 +151,12 @@ fn variable(rest: &mut &[u8]) -> Option<Vec<u8>> {
     let value = std::env::var_os(OsStr::from_bytes(&rest[..length]))?;
     *rest = &rest[length..];
     Some(value.as_bytes().to_vec())
+}
+
+/// Say how a command ended, below what it printed.
+fn tell_status(status: ExitStatus, out: &mut dyn Write) -> Result<()> {
+    let code = status.code().unwrap_or(-1);
+    writeln!(out, "\nshell returned {code}").map_err(|_| WRITE)
 }
 
 impl Editor {
@@ -479,8 +486,7 @@ impl Editor {
             .status()
             .map_err(|_| "Cannot execute shell")?;
         if self.options.ex && !self.options.script && !status.success() {
-            let code = status.code().unwrap_or(-1);
-            writeln!(out, "\nshell returned {code}").map_err(|_| WRITE)?;
+            tell_status(status, out)?;
         } else if !self.options.script {
             writeln!(out, "!").map_err(|_| WRITE)?;
         }
@@ -649,6 +655,10 @@ impl Editor {
         if self.options.ex {
             self.buffer.form = form;
             self.buffer.keep_form();
+            if !self.buffer.is_empty() {
+                // Measured: '' is there from the start, and moves with the first line.
+                let _ = self.buffer.mark(b'\'', 1, 0);
+            }
             self.fasten();
         } else if !name.starts_with(b"!") {
             self.name = name.to_vec()
@@ -866,7 +876,10 @@ impl Editor {
                     force,
                     ..Default::default()
                 };
-                self.visit(&name, how, out)?;
+                self.by_number |= arg.starts_with(b"#");
+                let result = self.visit(&name, how, out);
+                self.by_number = false;
+                result?;
             }
             b'e' | b'E' => {
                 // ed accepts a repeated command as confirmation.
@@ -955,6 +968,10 @@ impl Editor {
                     }
                     let exists = path.try_exists().map_err(|_| "Cannot check output file")?;
                     if exists && !adds {
+                        if path.is_dir() {
+                            let whole = fs::canonicalize(path).unwrap_or(path.into());
+                            return Err(self.blame(whole.as_os_str().as_bytes(), IS_FOLDER));
+                        }
                         let refusal = match current {
                             true => self.disk.refusal(Disk::now(&name)),
                             false => Some(EXISTS),
@@ -996,6 +1013,9 @@ impl Editor {
                 };
                 let is_new = self.options.ex && !pipe && !path.exists();
                 if pipe {
+                    if let Some(asker) = &self.asker {
+                        asker.stay();
+                    }
                     let mut command = self.shell(&name[1..], out)?;
                     if self.silent() {
                         // Measured: what the command writes is a message here.
@@ -1015,8 +1035,12 @@ impl Editor {
                     });
                     let status = child.wait().map_err(|_| WRITE)?;
                     // diff returns 1 for different files even after a successful write.
-                    if sent.is_err() || self.options.ex && !status.success() {
+                    let failed = self.options.ex && !status.success();
+                    if sent.is_err() || failed && self.options.script {
                         return Err(WRITE);
+                    }
+                    if failed && !self.silent() {
+                        tell_status(status, out)?;
                     }
                 } else {
                     let result = if cmd == b'W' {
@@ -1038,7 +1062,7 @@ impl Editor {
                             return "No space left on device";
                         }
                         self.io_error(&name, e);
-                        self.blame(&name, "Cannot open output file")
+                        self.blame(&name, super::messages::UNWRITABLE)
                     })?;
                     if full && (!self.options.ex || !adds && (current || self.name.is_empty())) {
                         self.buffer.written();

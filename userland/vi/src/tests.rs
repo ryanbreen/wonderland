@@ -438,6 +438,9 @@ fn a_command_for_each_file_waits_for_the_answers() {
 struct Always(bu_lines::Answer);
 
 impl bu_lines::Asks for Always {
+    fn agree(&self, _: &str) -> (bool, String) {
+        (false, String::new())
+    }
     fn ask(&self, _: &[u8], _: &bu_lines::Opener) -> bu_lines::Answer {
         self.0
     }
@@ -922,4 +925,14 @@ fn the_ruler_shows_a_name_without_its_control_characters() {
     let (rows, ..) = vi.frame(24, 80);
     let last = rows.last().unwrap();
     assert!(last.ends_with(b"/a^[]2;b^G"), "{}", last.escape_ascii());
+}
+
+/// The commands of Ex mode start at the cursor's line.
+#[test]
+fn ex_mode_goes_on_at_the_cursor() {
+    for keys in [&b"jQ"[..], b"jgQ"] {
+        let vi = edit(b"a\nb\nc\n", keys);
+        assert!(vi.line_mode);
+        assert_eq!(vi.editor.buffer.current(), 2);
+    }
 }

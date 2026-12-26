@@ -1103,6 +1103,10 @@ struct Script {
 }
 
 impl Asks for Script {
+    fn agree(&self, question: &str) -> (bool, String) {
+        self.asked.borrow_mut().extend(question.bytes());
+        (self.answers.borrow_mut().remove(0) == b'y', String::new())
+    }
     fn ask(&self, _: &[u8], _: &Opener) -> Answer {
         Answer::Edit
     }

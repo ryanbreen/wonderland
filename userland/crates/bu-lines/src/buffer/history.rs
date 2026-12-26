@@ -12,6 +12,8 @@ pub(super) struct Change {
     pub place: Option<(usize, usize)>,
     /// Undoing it goes there if it reaches that line, and not only to its first line.
     pub exact: bool,
+    /// The first text of the line that undoing it went to.
+    text: Option<usize>,
     pub edits: Vec<Edit>,
     pub version: u64,
     pub partial: bool,
@@ -31,6 +33,8 @@ pub(super) struct Edit {
     pub at: usize,
     pub remove: usize,
     pub insert: Vec<Line>,
+    /// It is one of the two steps that move lines.
+    pub moves: bool,
 }
 /// Changes that were undone, with the one to do again first at the end.
 struct Branch {
@@ -273,6 +277,67 @@ impl History {
     }
 }
 
+impl Change {
+    /// Where to go once the change is turned around, when the cursor's place before it counts
+    /// for each step. Measured: the first step goes to its first line, and a later one to a
+    /// line that is further up, if it brought lines back. A step that reaches that place, or a
+    /// line next to it, goes there.
+    fn reached(&self, (line, col): (usize, usize)) -> (usize, Option<usize>) {
+        // Each step has a first line and how many lines it brought. Lines that move come in
+        // before they go.
+        let mut steps: Vec<_> = Vec::with_capacity(self.edits.len());
+        for edit in &self.edits {
+            let (at, count) = (edit.at, edit.remove);
+            match steps.last_mut() {
+                Some(last @ &mut (from, 0)) if edit.moves && count > 0 => {
+                    let (at, from) = match at <= from {
+                        true => (at, from + count),
+                        false => (at + count, from),
+                    };
+                    *last = (at, count);
+                    steps.push((from, 0));
+                }
+                _ => steps.push((at, count)),
+            }
+        }
+        let mut to = None;
+        for (at, count) in steps {
+            let row = at + 1;
+            if to.is_some_and(|(to, _)| to <= row) {
+                continue;
+            }
+            if row <= line + 1 && line <= row + count {
+                to = Some((line, Some(col)));
+            } else if to.is_none() || count > 0 {
+                to = Some((row, None));
+            }
+        }
+        to.unwrap_or((1, None))
+    }
+    /// How many lines came back, once the change is turned around. In a change of a few steps
+    /// a line that came back and went again with a later step does not count.
+    fn came_back(&self) -> usize {
+        if !(2..=64).contains(&self.edits.len()) {
+            return self.edits.iter().map(|edit| edit.remove).sum();
+        }
+        // Where the lines that came back are now, each with how many they are.
+        let mut back: Vec<(usize, usize)> = Vec::new();
+        for edit in &self.edits {
+            let end = edit.at + edit.insert.len();
+            let mut kept = vec![(edit.at, edit.remove)];
+            for (at, count) in back {
+                kept.push((at, count.min(edit.at.saturating_sub(at))));
+                let past = end.saturating_sub(at).min(count);
+                let after = (at + past + edit.remove).saturating_sub(edit.insert.len());
+                kept.push((after, count - past));
+            }
+            back = kept;
+            back.retain(|part| part.1 > 0);
+        }
+        back.iter().map(|part| part.1).sum()
+    }
+}
+
 impl Buffer {
     pub(super) fn close(&mut self) {
         let change = std::mem::take(&mut self.pending);
@@ -315,6 +380,7 @@ impl Buffer {
             edits: vec![Edit {
                 at: 0,
                 remove: self.len(),
+                moves: false,
                 insert: past.text,
             }],
             ..Change::default()
@@ -370,6 +436,7 @@ impl Buffer {
                 edits: vec![Edit {
                     at: 0,
                     remove: self.len(),
+                    moves: false,
                     insert: side.text.iter().cloned().collect(),
                 }],
                 ..Change::default()
@@ -519,7 +586,7 @@ impl Buffer {
             return false;
         };
         // The lines that moved count once, and not again where they were.
-        let removed: usize = change.edits.iter().map(|edit| edit.remove).sum();
+        let removed = change.came_back();
         *done = Some(Travel {
             place,
             lines: done.as_ref().map_or(0, |done| done.lines) + removed.max(1),
@@ -578,6 +645,9 @@ impl Buffer {
     /// it, if that is the first line that it reached or the one above, and otherwise to
     /// that first line.
     fn first_changed(change: &Change) -> (usize, Option<usize>) {
+        if let Some(place) = change.place.filter(|_| change.exact) {
+            return change.reached(place);
+        }
         let row = change.edits.iter().map(|e| e.at + 1).min().unwrap_or(1);
         match change.place {
             Some((0, col)) => (row, Some(col)),
@@ -595,17 +665,13 @@ impl Buffer {
     }
     fn back(&mut self) -> Result<(usize, Option<usize>)> {
         let change = self.history.undo.pop().ok_or(OLDEST)?;
-        let inverse = self.reverse(change);
-        let reached = |row: usize| {
-            let first = inverse.edits.iter().map(|e| e.at + 1).min();
-            let last = inverse.edits.iter().map(|e| e.at + e.remove + 1).max();
-            first.is_some_and(|first| first <= row) && last.is_some_and(|last| row <= last)
-        };
-        let exact = |place: &(usize, usize)| inverse.exact && reached(place.0);
-        let place = match inverse.place.filter(exact) {
-            Some((row, col)) => (row, Some(col)),
-            None => Self::first_changed(&inverse),
-        };
+        let mut inverse = self.reverse(change);
+        let place = Self::first_changed(&inverse);
+        inverse.text = inverse.place.is_none().then(|| {
+            let line = self.line(place.0.min(self.len()));
+            let text = line.into_iter().flatten();
+            text.take_while(|b| matches!(b, b' ' | b'\t')).count()
+        });
         if inverse.saved != 0 {
             self.history.write = inverse.saved - 1;
         }
@@ -623,7 +689,8 @@ impl Buffer {
     fn forward(&mut self) -> Result<(usize, Option<usize>)> {
         let change = self.history.redo.pop().ok_or(NEWEST)?;
         let inverse = self.reverse(change);
-        let place = Self::first_changed(&inverse);
+        let (row, col) = Self::first_changed(&inverse);
+        let place = (row, col.or(inverse.text));
         if inverse.saved != 0 {
             self.history.write = inverse.saved;
         }

@@ -126,8 +126,10 @@ impl Editor {
         };
         // What is said about the file has its new number in the list.
         let before = std::mem::replace(&mut self.index, index);
-        self.visit(file, how, out)
-            .inspect_err(|_| self.index = before)?;
+        self.by_number = true;
+        let result = self.visit(file, how, out);
+        self.by_number = false;
+        result.inspect_err(|_| self.index = before)?;
         // Measured: unlike :edit, the commands of the list leave a jump where they arrive.
         self.leave_jump(self.buffer.dot, self.cursor);
         Ok(())

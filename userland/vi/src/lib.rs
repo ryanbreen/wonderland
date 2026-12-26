@@ -17,6 +17,7 @@ mod notice;
 mod object;
 mod operate;
 mod pager;
+mod pairs;
 mod places;
 mod prompt;
 mod reindent;
@@ -478,6 +479,7 @@ pub fn run_with_args(
             }
             vi.editor.ask = true;
             vi.sync();
+            vi.unsay();
         }
         let result = screen(&mut vi, &console);
         console.close();
@@ -495,7 +497,7 @@ pub fn run_with_args(
             Err(e) => return diag.error(e, 1),
         }
     }
-    ExitCode::SUCCESS
+    vi.editor.exit.unwrap_or(0).into()
 }
 
 /// What Vim asks for after output that covers the text.
@@ -569,6 +571,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     // A command that ran in the terminal is done, and so is what it said.
                     parts.resume()?;
                     vi.unsay();
+                    vi.returns = key == Some(Key::Byte(b':'));
                     if matches!(
                         key,
                         Some(Key::Enter | Key::Escape | Key::Byte(b' ' | 10 | 3))
@@ -603,6 +606,7 @@ fn screen(vi: &mut Visual, console: &Console) -> io::Result<Option<i32>> {
                     text: Vec::new(),
                     console,
                 };
+                console.stays.set(false);
                 bu_lines::begin_work();
                 match key {
                     Some(key) => vi.key(key, &mut out),

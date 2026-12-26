@@ -48,6 +48,11 @@ pub trait Asks {
     /// Ask something whose answers are letters, the first of them for Enter. None is for
     /// Escape.
     fn choose(&self, question: &[u8], keys: &str, letters: &[u8]) -> Option<u8>;
+    /// Ask something whose answer is y or n, and nothing else. Also returns the lines that the
+    /// question left on the screen, one for each other key.
+    fn agree(&self, question: &str) -> (bool, String);
+    /// The command that starts next writes below the text, which stays on the screen.
+    fn stay(&self) {}
 }
 
 /// A file was not opened because the user said so. Nothing has to be said about it.

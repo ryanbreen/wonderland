@@ -41,6 +41,8 @@ pub(crate) enum More {
     WriteAll,
     WriteQuitAll,
     QuitAll,
+    /// End with an exit status of its own, and without saving anything.
+    Fail,
     Update,
     SaveAs,
     New,
@@ -145,6 +147,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("hide", 3, More::Hide),
     ("bufdo", 5, More::Each(List::Buffers)),
     ("argdo", 5, More::Each(List::Arguments)),
+    ("cquit", 2, More::Fail),
     ("argument", 4, More::Arguments(Arguments::Go)),
     ("argadd", 4, More::Arguments(Arguments::Add)),
     ("argedit", 4, More::Arguments(Arguments::Edit)),
@@ -551,6 +554,7 @@ impl More {
             | More::Placed(_)
             | More::Beside
             | More::Resize
+            | More::Fail
             | More::WindowKey => Some(Unit::Count),
             _ => None,
         }
@@ -670,6 +674,9 @@ impl More {
         None
     }
 }
+
+pub(crate) const BAD_SORT: &str = "Invalid argument for sort";
+pub(crate) const OPEN_SORT: &str = "Missing delimiter after a pattern for sort";
 
 /// A line's part that :sort compares.
 enum Key {
@@ -880,7 +887,12 @@ impl Editor {
                 return self.map_command(how, &args, out);
             }
             More::Normal => return self.normal(range, args, bang, out),
-            More::Sort => return self.sort(range.unwrap_or(all), args, bang),
+            More::Sort => {
+                let result = self.sort(range.unwrap_or(all), args, bang);
+                // Measured: its pattern is the last one, but not one of the search history.
+                self.sought = None;
+                return result;
+            }
             More::Align(side) => {
                 let row = self.buffer.dot;
                 self.align(range.unwrap_or(here), side, args)?;
@@ -929,6 +941,16 @@ impl Editor {
                 if !bang {
                     self.check_others(out)?;
                 }
+                self.quit = true;
+            }
+            More::Fail => {
+                let mut rest = args;
+                let given = number(&mut rest)?.or(range.map(|r| r.1));
+                if !rest.trim_ascii().is_empty() {
+                    return Err(self.blame(rest, "Trailing characters"));
+                }
+                // The system keeps the lowest byte of a status.
+                self.exit = Some(given.unwrap_or(1) as u8);
                 self.quit = true;
             }
             More::Update => {
@@ -1018,7 +1040,9 @@ impl Editor {
             }
             More::Split { across, view } => {
                 let from = self.number;
+                let by_number = args.starts_with(b"#");
                 let (first, args) = self.make_window(across, range, args, out)?;
+                self.by_number = by_number;
                 let own =
                     !args.is_empty() && self.number_of(&self.filename(&args)?) == Some(self.number);
                 let result = match &args[..] {
@@ -1029,9 +1053,9 @@ impl Editor {
                         self.note = self.describe();
                         Ok(())
                     }
-                    _ if view => self.more(More::View, false, None, &args, input, out),
                     _ => self.file_command(b'e', None, &args, false, out),
                 };
+                self.by_number = false;
                 if view && result.is_ok() {
                     self.set_flag("readonly", true);
                 }
@@ -1039,6 +1063,7 @@ impl Editor {
             }
             More::SplitNew { across } => {
                 let from = self.number;
+                let by_number = args.starts_with(b"#");
                 let (first, args) = self.make_window(across, range, args, out)?;
                 let how = Leaving {
                     hide: true,
@@ -1046,8 +1071,12 @@ impl Editor {
                 };
                 let result = self.new_buffer(how).and_then(|()| match &args[..] {
                     b"" => Ok(()),
-                    _ => self.file_command(b'e', None, &args, false, out),
+                    _ => {
+                        self.by_number = by_number;
+                        self.file_command(b'e', None, &args, false, out)
+                    }
                 });
+                self.by_number = false;
                 return self.settle_window(from, result, first, input, out);
             }
             More::Tag(what) => return self.tags(what, args, range.map(|r| r.1), bang, out),
@@ -1189,7 +1218,9 @@ impl Editor {
             }
             More::Silent => {
                 let earlier = std::mem::take(&mut self.note);
+                let before = std::mem::replace(&mut self.hushing, true);
                 let result = self.execute(args, input, &mut Hushed(out));
+                self.hushing = before;
                 self.note = earlier;
                 self.quiet = true;
                 self.hushed = result.is_ok() || bang;
@@ -1310,7 +1341,7 @@ impl Editor {
         let (mut kind, mut icase, mut unique, mut on_match) = (0, false, false, false);
         let mut pattern: Option<Rc<Pattern>> = None;
         while let Some((&b, rest)) = s.split_first() {
-            s = rest;
+            let from = std::mem::replace(&mut s, rest);
             match b {
                 b' ' | b'\t' => {}
                 b'i' => icase = true,
@@ -1319,11 +1350,16 @@ impl Editor {
                 b'n' | b'f' | b'x' | b'o' | b'b' if kind == 0 => kind = b,
                 b'l' => return Err("sort l is not available"),
                 b'"' => break,
-                b if !b.is_ascii_alphanumeric() => {
-                    let text = self.pattern_field(&mut s, b)?.0;
+                b if !b.is_ascii_alphabetic() && pattern.is_none() => {
+                    let (text, closed) = self.pattern_field(&mut s, b)?;
+                    if !closed {
+                        return Err(self.blame(&text, OPEN_SORT));
+                    }
                     pattern = Some(self.pattern(&text, None)?);
                 }
-                _ => return Err("Invalid argument"),
+                // Two kinds of numbers.
+                b'n' | b'f' | b'x' | b'o' | b'b' => return Err("Invalid argument"),
+                _ => return Err(self.blame(from, BAD_SORT)),
             }
         }
         if self.buffer.is_empty() {
@@ -1456,7 +1492,8 @@ impl Editor {
                 column = old.width_from(&line[end..next], after);
                 start = next;
             }
-            if out != line {
+            // Measured: a line whose blanks stay as they are is a change too.
+            if spaces || out != line {
                 self.buffer.edit(row - 1, 1, vec![out.into()])?;
             }
         }
