@@ -33,3 +33,7 @@ E
 }; h; set -o posix; h; (BASH_COMPAT=42; h)
 i() { echo "${u:-'a}b'} ${u:-it's}"; }; i; set +o posix; h
 (i; echo not here); echo $?
+v=abc
+bash -c 'v=abc; BASH_COMPAT=42; echo "${v/b/'"'hi'"'} $(BASH_COMPAT=52; echo "${v/b/'"'hi'"'}")"'
+f() { echo "${v/b/'hi'} $(BASH_COMPAT=52; echo "${v/b/'hi'} $(BASH_COMPAT=42; echo "${v/b/'hi'}")") `BASH_COMPAT=52; echo "${v/b/'hi'}"`"; }
+f; (BASH_COMPAT=42; f); (BASH_COMPAT=42; set -o posix; f)

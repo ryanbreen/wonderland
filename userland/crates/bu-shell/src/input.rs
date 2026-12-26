@@ -80,6 +80,8 @@ pub struct Input {
     /// Whether a backslash that ends the text has no meaning, which is so in
     /// a script and the standard input of bash.
     pub lone_ends: bool,
+    /// Whether these are the commands that the shell was started for.
+    pub own: bool,
     /// Whether the last line can lack its newline.
     pub exact: bool,
     /// Whether the text ended in such a backslash.
@@ -115,12 +117,14 @@ pub struct Input {
     /// Whether each `$((` of this command, by its place in the source, starts
     /// an arithmetic expansion.
     pub arithmetic: HashMap<usize, bool>,
-    /// The same for each brace in a subscript that is text of it.
-    pub subscripts: HashMap<usize, bool>,
     /// The strings for `bash -D` that were found, each with its line, and
     /// where the last one ends.
     pub strings: Vec<(usize, Bytes)>,
     pub listed: usize,
+    /// How much text at the end is not to be read yet, if some of it is not.
+    held: Option<usize>,
+    /// Where the last here-document without its end was, for its warning.
+    warned: usize,
 }
 
 impl Input {
@@ -134,6 +138,7 @@ impl Input {
             failed: None,
             ran: false,
             lone_ends: false,
+            own: false,
             exact: false,
             cut: false,
             seen: false,
@@ -149,9 +154,10 @@ impl Input {
             changes: 0,
             taken: 0,
             arithmetic: HashMap::new(),
-            subscripts: HashMap::new(),
             strings: Vec::new(),
             listed: 0,
+            held: None,
+            warned: 0,
         }
     }
     pub fn text(data: Bytes, line: usize) -> Self {
@@ -200,8 +206,8 @@ impl Input {
         self.next_alias = None;
         self.taken = self.buf.len();
         self.arithmetic.clear();
-        self.subscripts.clear();
         self.listed = 0;
+        self.warned = 0;
     }
 
     /// Remember this place. `keep` or `rewind` must follow.
@@ -253,10 +259,33 @@ impl Input {
         (!aliased).then(|| self.taken - (self.buf.len() - self.pos))
     }
 
-    /// How much text this command has taken from the source, and how much of
-    /// it is still to be read.
-    pub fn rest(&self) -> (usize, usize) {
-        (self.taken, self.buf.len() - self.pos)
+    /// How much of the text that was read is after this position. That is the
+    /// same for a place when it is read again.
+    pub fn left(&self) -> usize {
+        self.buf.len() - self.pos
+    }
+
+    /// End the text where so much of it is left, or not, and give what was so
+    /// before.
+    pub fn hold(&mut self, left: Option<usize>) -> Option<usize> {
+        std::mem::replace(&mut self.held, left)
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// The text that can be read now.
+    fn open(&self) -> &[u8] {
+        &self.buf[..self.buf.len() - self.held.unwrap_or(0)]
+    }
+
+    /// Whether no warning came here before.
+    pub fn is_new_warning(&mut self) -> bool {
+        let place = self.taken - self.left();
+        let new = place > self.warned;
+        self.warned = self.warned.max(place);
+        new
     }
 
     /// Whether the text read so far is the last.
@@ -390,6 +419,9 @@ impl Input {
 
     /// The byte `n` past the current one, taken as it is.
     pub fn raw(&mut self, host: &mut dyn Host, n: usize) -> Option<u8> {
+        if self.held.is_some() {
+            return self.open().get(self.pos + n).copied();
+        }
         while self.buf.len() <= self.pos + n {
             if !self.refill(host) {
                 return None;
@@ -403,14 +435,14 @@ impl Input {
     #[inline]
     pub fn at(&mut self, host: &mut dyn Host, n: usize) -> Option<u8> {
         match self.buf.get(self.pos) {
-            Some(&b) if n == 0 && b != b'\\' => Some(b),
+            Some(&b) if n == 0 && b != b'\\' && self.held.is_none() => Some(b),
             _ => self.further(host, n),
         }
     }
 
     fn further(&mut self, host: &mut dyn Host, n: usize) -> Option<u8> {
         // Nearly always the text is there and has no continuation.
-        if let Some(&[ref before @ .., last]) = self.buf.get(self.pos..=self.pos + n) {
+        if let Some(&[ref before @ .., last]) = self.open().get(self.pos..=self.pos + n) {
             if last != b'\\' && !before.contains(&b'\\') {
                 return Some(last);
             }
@@ -433,8 +465,13 @@ impl Input {
     /// How many bytes of the text that was read are plain, from `n` past the
     /// current one on.
     pub fn run(&self, n: usize, plain: impl Fn(u8) -> bool) -> usize {
-        let rest = self.buf.get(self.pos + n..).unwrap_or_default();
+        let rest = self.open().get(self.pos + n..).unwrap_or_default();
         rest.iter().take_while(|&&b| plain(b)).count()
+    }
+
+    /// The byte `n` past the current one, if it was read already.
+    pub fn byte_at(&self, n: usize) -> Option<u8> {
+        self.open().get(self.pos + n).copied()
     }
 
     pub fn advance(&mut self, count: usize) {
@@ -455,7 +492,7 @@ impl Input {
     /// Take the rest of the current line, with its newline.
     pub fn take_line(&mut self, host: &mut dyn Host) -> Option<Bytes> {
         self.raw(host, 0)?;
-        let rest = &self.buf[self.pos..];
+        let rest = &self.open()[self.pos..];
         let len = rest
             .iter()
             .position(|&b| b == b'\n')

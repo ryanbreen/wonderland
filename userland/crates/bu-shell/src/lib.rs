@@ -276,6 +276,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     };
     let mut input = input;
     input.lone_ends = shell.bash && label.is_empty();
+    input.own = true;
     shell.parameters = words;
     // `-O extdebug` came before they were there.
     shell.first_arguments.take();
@@ -387,6 +388,7 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
             let word = if login { "logout" } else { "exit" };
             shell.error_text(format!("Use \"{word}\" to leave the shell.\n").as_bytes());
             input = Input::stdin(input.line + 1);
+            input.own = true;
             continue;
         }
         if shell.bash {
@@ -394,6 +396,7 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
         }
         if !shell.may_leave() {
             input = Input::stdin(input.line + 1);
+            input.own = true;
             continue;
         }
         if !shell.bash {

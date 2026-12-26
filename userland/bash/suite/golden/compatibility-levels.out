@@ -113,3 +113,7 @@ ahic acc a}c aqc a$(echo x)c
 'a}b'
 'a}b' ahc
 1
+a'hi'c ahic
+ahic ahic a'hi'c ahic
+a'hi'c ahic a'hi'c ahic
+a'hi'c ahic a'hi'c ahic

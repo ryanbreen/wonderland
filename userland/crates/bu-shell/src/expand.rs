@@ -14,7 +14,7 @@ use crate::{
     shell::{Flow, Opt, Shell, Value, Variable},
     toggles::Toggle,
     variables::Own,
-    variables::{split_reference, Key},
+    variables::{split_reference, Key, BAD_SUBSCRIPT},
 };
 use bu_bytes::ByteSlice;
 use std::borrow::Cow;
@@ -407,11 +407,15 @@ impl Shell {
     /// The same for the expansions where case always matters.
     fn expand_exact(&mut self, word: &Word) -> Flow<Pattern> {
         let text = self.expand_one(&word.0, 0)?;
+        Ok(self.exact(&text))
+    }
+
+    fn exact(&self, text: &Text) -> Pattern {
         let rules = Rules {
             folds: false,
             ..self.rules()
         };
-        Ok(Pattern::new(&text, rules, &|| self.collation()))
+        Pattern::new(text, rules, &|| self.collation())
     }
 
     /// Expand a subscript, which is an expression or the key of a map.
@@ -435,7 +439,7 @@ impl Shell {
         // In bash, the commands inside have lines of their own.
         let line = if self.bash { 1 } else { self.line };
         let mut input = Input::fragment(text.clone(), line);
-        match Parser::new(&mut input, self).here_text() {
+        match Parser::new(&mut input, self).prompt_text() {
             Ok(word) => {
                 // A command in the prompt must not change `$?`.
                 let (status, substituted) = (self.status, self.substituted);
@@ -513,7 +517,14 @@ impl Shell {
                     };
                     let mut input = Input::fragment(text.source.clone(), text.line);
                     let parts = Parser::speaking(&mut input, self, dialect).again(text.here);
-                    return self.double(&parts, out);
+                    if text.here {
+                        return self.double(&parts, out);
+                    }
+                    let mut result = Produced::Something;
+                    for part in &parts {
+                        result = self.part(part, flags, out)?;
+                    }
+                    return Ok(result);
                 }
                 return self.double(&text.parts, out);
             }
@@ -584,21 +595,36 @@ impl Shell {
     /// Evaluate a subscript to read an element. One that is out of range
     /// writes a message and has no key.
     pub fn read_key(&mut self, name: &[u8], subscript: &[u8]) -> Flow<Option<Key>> {
-        if self.is_map(name) && subscript.is_empty() {
-            self.error_about(name, "bad array subscript");
+        let key = self.find_key(name, subscript)?;
+        if key.is_none() && self.bash {
+            self.error_about(name, BAD_SUBSCRIPT);
             self.pass_error()?;
+        }
+        Ok(key)
+    }
+
+    fn find_key(&mut self, name: &[u8], subscript: &[u8]) -> Flow<Option<Key>> {
+        if self.is_map(name) && subscript.is_empty() {
             return Ok(None);
         }
         if self.is_map(name) || !self.bash && subscript.trim_ascii().is_empty() {
             return self.key(name, subscript).map(Some);
         }
         let index = self.evaluate_text(subscript, b"")?;
-        let key = self.index(name, index).map(Key::Index);
-        if key.is_none() && self.bash {
-            self.error_about(name, "bad array subscript");
-            self.pass_error()?;
-        }
-        Ok(key)
+        Ok(self.index(name, index).map(Key::Index))
+    }
+
+    /// The element for `${#name[subscript]}`, where a subscript that is out of
+    /// range ends the command.
+    fn element_to_count(&mut self, name: &[u8], subscript: &[Part]) -> Flow<Option<Bytes>> {
+        let name = self.follow(name).0;
+        let text = self.expand_subscript(subscript)?;
+        let Some(key) = self.find_key(&name, &text)? else {
+            let shown = [&written_all(subscript)[..], b"]"].concat();
+            self.error_about(&shown, BAD_SUBSCRIPT);
+            return Err(self.fail_line());
+        };
+        Ok(self.element(&name, &key))
     }
 
     /// The value of an element for `${name[subscript]}`.
@@ -633,12 +659,12 @@ impl Shell {
     fn param(&mut self, param: &Param, flags: u8, out: &mut Output) -> Flow<Produced> {
         match &param.op {
             Op::Bad(text) => {
-                self.error(&[b"${", &text[..], b": bad substitution"].concat());
+                self.error_about(text, "bad substitution");
                 return Err(self.fail_substitution());
             }
             Op::Failed(message) => {
                 self.error(message);
-                return Err(self.fail_substitution());
+                return Err(self.fail_line());
             }
             _ if matches!(&param.name, Name::Element(_, parts) if parts.is_empty() && self.bash) => {
                 let name = [b"${", &spelled(&param.name)[..], b"}"].concat();
@@ -820,7 +846,12 @@ impl Shell {
             out.text.extend(count.as_bytes(), result);
             return Ok(Produced::Something);
         }
-        let values = self.values(name, op)?;
+        let values = match (op, name) {
+            (Op::Length, Name::Element(name, subscript)) if self.bash => {
+                Values::One(self.element_to_count(name, subscript)?)
+            }
+            _ => self.values(name, op)?,
+        };
         if let Op::Test {
             colon,
             action,
@@ -905,16 +936,19 @@ impl Shell {
                     self.error_about(&text, "unbound variable");
                     return Err(self.fail_expansion());
                 }
+                // Nothing is expanded for a change to nothing.
+                let changes = match (&value, op) {
+                    (None, Op::Length) => true,
+                    (Some(value), Op::Trim { .. }) if self.bash => !value.is_empty(),
+                    _ => value.is_some(),
+                };
                 let value = match op {
                     Op::Transform(letter) => self.transform_one(name, value, *letter)?,
-                    // The numbers do not count without a value.
-                    Op::Slice { .. } if self.bash && value.is_none() => None,
+                    _ if !changes => value,
                     _ => {
-                        // Nothing is not even a place for a replacement.
-                        let kept = value.is_some() || !matches!(op, Op::Replace { .. });
                         let mut value = vec![value.unwrap_or_default()];
                         self.change(name, op, &mut value)?;
-                        value.pop().filter(|_| kept)
+                        value.pop()
                     }
                 };
                 out.text.extend(&value.unwrap_or_default(), result);
@@ -925,7 +959,10 @@ impl Shell {
                 Ok(Produced::Something)
             }
             Values::Every(every, mut list) => {
+                let trims = matches!(op, Op::Trim { .. });
+                let blank = trims && !quoted && matches!(&list[..], [only] if only.is_empty());
                 match op {
+                    _ if self.bash && (list.is_empty() || blank) => {}
                     Op::Transform(letter) => {
                         let words = every == b'@' && flags & QUOTED != 0;
                         list = self.transform_every(name, list, *letter, words)?;
@@ -1001,8 +1038,17 @@ impl Shell {
                 }
             }
             Op::Slice { offset, length } => {
-                let [offset, length] = self.bounds(name, offset, length.as_deref())?;
-                let offset = offset.unwrap_or(0);
+                let charset = self.charset();
+                let size = values.first().map_or(0, |v| operations::count(v, charset));
+                let fits = |offset: i64| match offset {
+                    0.. => offset <= size as i64,
+                    _ => offset >= -(size as i64),
+                };
+                let Some((offset, length)) = self.bounds(name, offset, length.as_deref(), fits)?
+                else {
+                    values.iter_mut().for_each(Vec::clear);
+                    return Ok(());
+                };
                 for value in values {
                     match operations::slice(value, offset, length, self.charset()) {
                         Ok(part) => *value = part,
@@ -1027,10 +1073,15 @@ impl Shell {
                 all,
                 pattern,
             } => {
-                let pattern = match &pattern.0[..] {
-                    [] => None,
-                    _ => Some(self.expand_exact(pattern)?),
+                // Quotes make a pattern of no text, which matches nothing.
+                let quoted = |part: &Part| {
+                    matches!(part, Part::Quoted(_) | Part::Double(_) | Part::Varying(_))
                 };
+                let word = &pattern.0;
+                let blank = !word.iter().any(quoted);
+                let text = self.expand_one(word, 0)?;
+                let every = blank && text.bytes.is_empty();
+                let pattern = (!every).then(|| self.exact(&text));
                 let charset = self.charset();
                 for value in values {
                     *value =
@@ -1048,23 +1099,24 @@ impl Shell {
         crate::shell::Unwind::Discard
     }
 
-    /// The two numbers of `${name:offset:length}`. An error names the
-    /// parameter.
+    /// The two numbers of `${name:offset:length}`. The second does not count
+    /// after an offset that does not fit. An error names the parameter.
     fn bounds(
         &mut self,
         name: &Name,
         offset: &[Part],
         length: Option<&[Part]>,
-    ) -> Flow<[Option<i64>; 2]> {
-        let mut bounds = [None; 2];
-        for (bound, parts) in bounds.iter_mut().zip([Some(offset), length]) {
-            let Some(parts) = parts else { continue };
-            match self.calculate_for(parts)? {
-                Ok(number) => *bound = Some(number),
-                Err(message) => return Err(self.arithmetic_error(&message, &spelled(name))),
-            }
+        fits: impl Fn(i64) -> bool,
+    ) -> Flow<Option<(i64, Option<i64>)>> {
+        let mut number = |parts: &[Part]| {
+            let number = self.calculate_for(parts)?;
+            number.map_err(|message| self.arithmetic_error(&message, &spelled(name)))
+        };
+        let offset = number(offset)?;
+        if !fits(offset) {
+            return Ok(None);
         }
-        Ok(bounds)
+        Ok(Some((offset, length.map(number).transpose()?)))
     }
 
     /// `${array[@]:offset:length}` and `${@:offset:length}`. The offset is a
@@ -1076,14 +1128,9 @@ impl Shell {
         offset: &[Part],
         length: Option<&[Part]>,
     ) -> Flow<Vec<Bytes>> {
-        let [offset, length] = self.bounds(name, offset, length)?;
-        let offset = offset.unwrap_or(0);
-        if let Some(length) = length.filter(|length| *length < 0) {
-            return Err(self.negative_length(length));
-        }
-        let count = length.map_or(usize::MAX, |length| length as usize);
+        let array = matches!(name, Name::Elements(name, _) if !self.is_map(name));
         let indexes = match name {
-            Name::Elements(name, _) if !self.is_map(name) => {
+            Name::Elements(name, _) if array => {
                 let elements = self.elements(name).into_iter();
                 let indexes = elements.map(|(key, _)| match key {
                     Key::Index(index) => index,
@@ -1091,15 +1138,29 @@ impl Shell {
                 });
                 indexes.collect()
             }
+            // Those of a map count from 1.
+            Name::Elements(..) => (1..=list.len() as u64).collect(),
             _ => (0..list.len() as u64).collect::<Vec<_>>(),
         };
         // Wider, because the last index can be the greatest number.
         let end = indexes.last().map_or(0, |last| i128::from(*last) + 1);
-        let offset = i128::from(offset);
-        let start = if offset < 0 { offset + end } else { offset };
-        if start < 0 {
+        let start = |offset: i64| match i128::from(offset) {
+            offset @ 0.. => offset,
+            offset => offset + end,
+        };
+        let elements = matches!(name, Name::Elements(..));
+        let fits = |offset| match start(offset) {
+            0 => true,
+            start => start > 0 && (start < end || !elements && start == end),
+        };
+        let Some((offset, length)) = self.bounds(name, offset, length, fits)? else {
             return Ok(Vec::new());
+        };
+        if let Some(length) = length.filter(|length| *length < 0) {
+            return Err(self.negative_length(length));
         }
+        let start = start(offset);
+        let count = length.map_or(usize::MAX, |length| length as usize);
         let kept = indexes.into_iter().zip(list);
         let kept = kept.filter(|(index, _)| i128::from(*index) >= start);
         Ok(kept.map(|(_, value)| value).take(count).collect())

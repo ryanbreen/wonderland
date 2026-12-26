@@ -229,7 +229,7 @@ impl Shell {
     /// The same for text without quotes. One that would run a command stays.
     pub fn quiet_text(&mut self, text: &[u8]) -> Bytes {
         let mut input = Input::fragment(text.to_vec(), self.line);
-        let word = Parser::new(&mut input, self).here_text().ok();
+        let word = Parser::new(&mut input, self).prompt_text().ok();
         let word = word.filter(|word| self.is_quiet(&word.0));
         let value = word.and_then(|word| self.expand_text(&word).ok());
         value.unwrap_or_else(|| text.to_vec())

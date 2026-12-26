@@ -5,3 +5,16 @@ cat <<E
 ${m[/users/{id}]} ${m[{a}]}
 E
 (echo "${m[x}"; echo not here); echo $?
+m[}]=brace m["it's"]=its v=abc e=
+echo "${m[/users/{id}]:-"{}"}" "${m[/users/{no}]:-"{}"}" "${v:-${m[/users/{id}]}}" "${e:-${m[/users/{id}]:-"{}"}}" "${e:-"${m[/users/{id}]:+"}"}"}"
+echo ${e:-x${m[/users/{id}]}} "${m["it's"]} ${m[it\'s]}" "${v/b/${m[/users/{id}]}}" "${v#${m[}]:-a}}" "${m[/users/$(echo {id})]}" "${m[/users/`echo {id}`]}"
+cat <<E
+${m[/users/{id}]:-"{}"} ${v:-${m[}]}} ${e:-"${m[/users/{no}]:-"}"}"} ${m[}]/b/"}"}
+E
+(echo "${e:-${m[{no}]:-1}}"; echo not here); echo $?
+(cat <<E
+${v/b/${m[/users/{id}]}}
+E
+echo $?)
+echo $(echo ${#m[$e]}; echo not here) after
+declare -A one=([k]=v); echo "${one[@]:0}" "${one[@]:1}" "${one[*]:1:1}" "[${one[@]:2}]" "${one[@]: -1}"

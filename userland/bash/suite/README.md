@@ -37,7 +37,13 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - What they write means the same as the original commands. The reference writes `1<> file` as
   `<> file`, which opens it as the standard input. After the here-document of a command
   with `&` it puts a semicolon or the `&` on a line of its own, which is an error when
-  the text is read again.
+  the text is read again. With `--pretty-print` it leaves out the first semicolon after a
+  here-document that other commands follow, as in
+  `while read -r x <<E && [ "$x" ]; do echo "$x"; break; done`, where `echo "$x" break`
+  then loops forever. The test `printed` prints every script of this suite, prints that
+  again, and runs both.
+- The trap for EXIT also runs when the shell cannot read its commands, with and without
+  `--pretty-print`. The reference leaves it out.
 - `--pretty-print` that cannot write its output says so and gives 1. The reference gives 0.
 - `set +B` counts from the next line, since a line is read before it runs.
 - Several coprocesses can run at once without a warning. The variables and the unread
@@ -122,9 +128,14 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   need `extglob` at every level.
 - At 44 and below, a subshell that `break` ends in a loop runs its action for EXIT. The
   reference skips it.
-- The message for `"${a[x}"` shows the text up to the brace, and the one for a `$(` that starts
-  between two single quotes in `"${u:-word}"` and has no end there has another line number. A
-  `$"text"` between two such quotes is the text, which the reference drops.
+- The message for a `$(` that starts between two single quotes in `"${u:-word}"` and has no end
+  there has another line number. A `$"text"` between two such quotes is the text, which the
+  reference drops.
+- `<(` inside a string is text, also in a string inside an expansion, as in `"${u:-"<("}"`,
+  where the reference looks for its end. It also fails at a quote or bracket that `$'...'`
+  makes inside such an expansion, as in `"${m[$'x]y']}"` and `"$(echo ${u:-$'a\'b'})"`. In
+  POSIX mode, `"${u:-${v/b/'}'}}"` and `"$(echo ${u:-${m['{id}']#"b"}})"` work, which are
+  errors there.
 - `umask` accepts `u=g` and `u+s`, and `kill -SIGTERM` works with `--posix`.
 - In `{a..C}`, the backslash between the letters of the two cases stands for itself, and in
   `{$,x}i` the `$` does. The reference drops the one, and expands `$i` for the other.

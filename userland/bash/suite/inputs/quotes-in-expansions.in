@@ -20,3 +20,12 @@ cat <<Z
 ${u:-'$(echo 'x y')'} ${u:-'$(case x in x) echo "}";; esac)}'}
 Z
 (echo "${u:-'${v:-'}'}'}"; echo not here); echo $?
+v=abc
+echo "${u-"\a\ \/\$\"\`\\"}" "${u-"${u-"\a"}\b"}" "${v/b/"\a"}" "${u-"$(echo "\a")"}" "${v+"it's \} {"}" "${v+'"' "}"}"
+echo "${u-"`echo '\a'`"}" "${u-"`echo '\\\\a'`"}" "${u-"`echo \"a  b\"`"}" "${u-`printf 'a\nb'`}"
+echo "${v:-${v!}${v}}" "${@-${v:-}}}" "${u:-<(echo })}" "${v:-$(echo '}')}" "${u:-$((1<(2)))}"
+cat <<E
+${u-"\*"} "${u-"\a"}" ${v/b/"\a"} ${v/b/\a} ${v/b/"}"} ${v/'b'/'}'} "${u:-"${v/b/"}"}"}"
+E
+for e in "" x; do echo ${e#$(echo trimmed >&2)} ${v^^$e} "${v^^""}" ${e:$(echo cut >&2)} ${v:9:$(echo no >&2)}; done 2>&1
+(echo "${v:1:)}"; echo not here); echo $?

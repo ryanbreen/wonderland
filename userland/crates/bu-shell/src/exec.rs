@@ -147,8 +147,13 @@ impl Shell {
                 }
                 // What was read with the failure does not run either.
                 self.line = input.line;
-                self.error_about(b"read error", &file_error(error));
-                self.status = READ_ERROR;
+                if self.bash && input.own {
+                    self.say_unread(error);
+                    self.status = TROUBLE.into();
+                } else {
+                    self.error_about(b"read error", &file_error(error));
+                    self.status = READ_ERROR;
+                }
                 return Err(Unwind::Abort);
             }
             if command.is_err() {
@@ -226,10 +231,18 @@ impl Shell {
                 }
             }
         }
-        if !input.ran {
+        // What a startup file left is the status of commands that do nothing.
+        if !(input.ran || input.own && self.bash) {
             self.status = 0;
         }
         Ok(())
+    }
+
+    /// Say that bash cannot read its commands.
+    pub fn say_unread(&self, error: &std::io::Error) {
+        let reason = file_error(error);
+        let text = b": error reading input file: ";
+        self.error_text(&[self.short_name(), text, reason.as_bytes(), b"\n"].concat());
     }
 
     /// When a terminal goes away, reading fails a moment before SIGHUP comes,

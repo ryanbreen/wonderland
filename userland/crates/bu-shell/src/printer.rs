@@ -9,7 +9,7 @@ use crate::{
     toggles::Toggle,
     traps::EXIT,
 };
-use bu_diag::{file_error, TROUBLE};
+use bu_diag::TROUBLE;
 use std::io;
 
 /// A parser's surroundings where there are no aliases and no more input.
@@ -87,8 +87,9 @@ impl Printer {
     /// semicolon.
     fn end(&mut self, separator: &str) {
         if self.bodies.is_empty() {
+            // Without the end of a line, the commands would be one.
             let skips = !separator.is_empty() && std::mem::take(&mut self.skips);
-            return self.put(if skips { "" } else { separator });
+            return self.put(if skips && self.inside { "" } else { separator });
         }
         self.out.push(b'\n');
         for body in std::mem::take(&mut self.bodies) {
@@ -534,13 +535,10 @@ impl Shell {
     /// can have set, gets the status of the last command there, and that is
     /// then the status of the shell too, as in the original.
     pub fn pretty_print(&mut self, input: &mut Input) -> i32 {
-        let printed = self.print_commands(input);
+        let mut printed = self.print_commands(input);
         if let Some(error) = &input.failed {
-            let name = self.short_name();
-            let start = b": error reading input file: ";
-            let reason = file_error(error);
-            self.error_text(&[name, &start[..], reason.as_bytes(), b"\n"].concat());
-            return TROUBLE.into();
+            self.say_unread(error);
+            printed = TROUBLE.into();
         }
         if !self.traps.has(EXIT) {
             return printed;

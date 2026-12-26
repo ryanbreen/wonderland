@@ -4,7 +4,7 @@ use crate::{
     ast::*,
     braces,
     condition::MATCHES,
-    input::{Host, Input},
+    input::{Host, Input, Mark},
 };
 use bu_bytes::Charset;
 use std::{
@@ -12,6 +12,9 @@ use std::{
     ops::Range,
     rc::Rc,
 };
+
+mod ahead;
+use ahead::Cause;
 
 #[derive(Debug)]
 pub struct SyntaxError {
@@ -117,6 +120,8 @@ enum Mode {
     /// The same in a here-document.
     HereBrace,
     Double,
+    /// A string in the word of an expansion that is in double quotes itself.
+    Inner,
     Here,
     /// The operand of `==` in `[[ ]]`, where a group can have any text.
     Pattern,
@@ -217,18 +222,30 @@ pub struct Parser<'a> {
     respelled: Vec<(Range<usize>, Bytes)>,
     /// Whether this is the subscript of an expansion in double quotes.
     inside: bool,
-    /// Whether a brace ended the last subscript.
-    unended: bool,
-    /// The last of the words around this one that is no part of an expansion.
-    context: Mode,
+    /// Whether this is in a word, and not at its start.
+    inner: bool,
+    /// Whether that word is a here-document, where `$'` has no meaning.
+    here: bool,
     /// Whether this only looks for the end of a word.
     scanning: bool,
-    /// Whether all of the text is known, so that the expansion fails where a
-    /// quote has no other one, and not the syntax.
-    bounded: bool,
-    /// Set where that is so, or where the end of the word cuts an expansion
-    /// off, with the message if it is not the usual one.
-    broken: Option<Option<Bytes>>,
+    /// Set where the text has two readings, so that its word starts again.
+    unclear: bool,
+    /// Whether each word is read as if it had some.
+    careful: bool,
+    /// Whether the text ends where the input does, as `Input::hold` says, and
+    /// an expansion without its end fails when it runs.
+    exact: bool,
+    /// Whether the rest of an expansion is all of that text, without its brace.
+    closed: bool,
+    /// Whether the text is that of a string for another level.
+    again: bool,
+    /// Whether the text of a prompt has to be right.
+    strict: bool,
+    /// The single quotes of the text that was looked through last, each from
+    /// its second one to its first as `Input::left` has them.
+    quotes: Vec<Range<usize>>,
+    /// Why the last expansion failed.
+    cause: Option<Cause>,
     /// What `Varying` says about the string that is being read.
     hides: bool,
     replaces: bool,
@@ -275,11 +292,17 @@ impl<'a> Parser<'a> {
             header: 0,
             respelled: Vec::new(),
             inside: false,
-            unended: false,
-            context: Mode::Word,
+            inner: false,
+            here: false,
             scanning: false,
-            bounded: false,
-            broken: None,
+            unclear: false,
+            careful: false,
+            exact: false,
+            again: false,
+            strict: false,
+            closed: false,
+            quotes: Vec::new(),
+            cause: None,
             hides: false,
             replaces: false,
         }
@@ -1825,7 +1848,8 @@ impl<'a> Parser<'a> {
                     message.extend(b"')");
                     // A key that interrupts gives the command up.
                     if self.input.failed.is_none() {
-                        if !self.scanning {
+                        // Text that is read twice has its warning once.
+                        if !self.scanning && self.input.is_new_warning() {
                             self.host.warn(last.max(pending.line), &message);
                         }
                         self.input.reopen();
@@ -1861,7 +1885,7 @@ impl<'a> Parser<'a> {
             }
             let part = if self.keeps {
                 Part::Raw(text)
-            } else if pending.quoted {
+            } else if pending.quoted || self.scanning {
                 Part::Quoted(text)
             } else {
                 let mut input = Input::inner(text, first);
@@ -1878,55 +1902,38 @@ impl<'a> Parser<'a> {
 
     /// The remaining text, as in a here-document.
     pub fn here_text(&mut self) -> Parsed<Word> {
-        self.bounded = true;
         let (start, line) = (self.input.pos, self.input.line);
-        let parts = match self.word(Mode::Here) {
-            // Text with single quotes can be right at another level.
-            Err(_) if self.broken.is_some() || self.hides => self.no_end(start, true),
-            parts => parts?,
-        };
+        let parts = self.word(Mode::Here)?;
         self.tell_strings();
         Ok(Word(vec![self.string(start, line, true, parts)]))
     }
 
-    /// Text in double quotes with the quote that ends it, or that of a
-    /// here-document, which is read again for another compatibility level.
+    /// The same, where an expansion without its end is an error now.
+    pub fn prompt_text(&mut self) -> Parsed<Word> {
+        self.strict = true;
+        self.here_text()
+    }
+
+    /// Text in double quotes, with them, or that of a here-document, which is
+    /// read again for another compatibility level.
     pub fn again(&mut self, here: bool) -> Vec<Part> {
-        self.bounded = true;
-        let start = self.input.pos;
-        if here {
-            let parts = self.word(Mode::Here);
-            return parts.unwrap_or_else(|_| self.no_end(start, here));
-        }
-        let mut parts = Vec::new();
-        // A quote that was hidden before can be plain now.
-        while self.at(0).is_some() {
-            let Ok(more) = self.word(Mode::Double) else {
-                return self.no_end(start, here);
-            };
-            parts.extend(more);
-        }
-        parts
+        (self.inner, self.here) = (true, here);
+        (self.careful, self.exact, self.again) = (true, true, true);
+        let mode = if here { Mode::Here } else { Mode::Word };
+        self.word_with(mode, &[]).unwrap_or_default()
     }
 
-    /// The error of text that began at `start` with an expansion that has no
-    /// end.
-    fn no_end(&mut self, start: usize, here: bool) -> Vec<Part> {
-        while self.raw(0).is_some() {
-            self.skip(1);
+    /// The rest of a string in double quotes. One in the word of an expansion
+    /// in such a string is part of that one.
+    fn double(&mut self, inner: bool) -> Parsed<Part> {
+        if inner {
+            return Ok(Part::Double(self.word(Mode::Inner)?));
         }
-        let text = self.input.slice(start);
-        let quote: &[u8] = if here { b"" } else { b"\"" };
-        vec![no_brace(&[quote, text].concat())]
-    }
-
-    /// The rest of a string in double quotes.
-    fn double(&mut self) -> Parsed<Part> {
         let outer = (self.hides, self.replaces);
         (self.hides, self.replaces) = (false, false);
         let (start, line) = (self.input.pos, self.input.line);
         let parts = self.word(Mode::Double);
-        let part = parts.map(|parts| self.string(start, line, false, parts));
+        let part = parts.map(|parts| self.string(start - 1, line, false, parts));
         (self.hides, self.replaces) = outer;
         part
     }
@@ -1935,7 +1942,7 @@ impl<'a> Parser<'a> {
     /// two ways.
     fn string(&self, start: usize, line: usize, here: bool, parts: Vec<Part>) -> Part {
         let varies = self.dialect.bash && (self.hides || self.replaces);
-        if !varies || self.keeps || self.scanning {
+        if !varies || self.keeps || self.scanning || self.again {
             return Part::Double(parts);
         }
         Part::Varying(Rc::new(Varying {
@@ -1979,197 +1986,193 @@ impl<'a> Parser<'a> {
         self.at(0).is_none().then_some(Word(parts))
     }
 
-    /// Read text to the end its mode gives, which stays for `Word` and is
-    /// consumed for the others.
-    fn word(&mut self, mode: Mode) -> Parsed<Vec<Part>> {
-        let outer = self.context;
-        if matches!(
-            mode,
-            Mode::Word
-                | Mode::Double
-                | Mode::Here
-                | Mode::Pattern
-                | Mode::Regex
-                | Mode::Arith
-                | Mode::Count
-        ) {
-            self.context = mode;
+    /// The parts of text up to the end its mode gives, which stays for `Word`
+    /// and is consumed for the others. A text that has its end from a search
+    /// can have such characters too. `quotes` are the pairs of single quotes
+    /// that hide something in it.
+    fn word_with(&mut self, mode: Mode, quotes: &[Range<usize>]) -> Parsed<Vec<Part>> {
+        let begins = self.input.pos;
+        let mut parts = Vec::new();
+        match self.walk(mode, quotes, &mut parts) {
+            Err(error) if self.exact && !mode.is_arithmetic() => {
+                let part = self.failed(&error, begins);
+                parts.push(part);
+            }
+            result => result?,
         }
-        let parts = self.word_with(mode, None);
-        self.context = outer;
-        parts
+        Ok(parts)
     }
 
-    /// The same. With `quotes` the text is the rest of a word that has them,
-    /// each with what comes after its two ends, and nothing else ends it.
-    fn word_with(&mut self, mode: Mode, quotes: Option<&[Range<usize>]>) -> Parsed<Vec<Part>> {
+    fn walk(&mut self, mode: Mode, quotes: &[Range<usize>], parts: &mut Vec<Part>) -> Parsed<()> {
         let opened = self.input.line;
-        let begins = self.input.pos;
         let quoted = mode.is_quoted();
-        let mut parts = Vec::new();
+        let exact = self.exact;
         let mut depth = 0;
         let mut hidden = false;
         // The `?` of `a ? b : c` whose colon is still to come.
         let mut choices = 0;
-        // Whether a brace was text of the subscript.
-        let mut braced = false;
         loop {
             let Some(b) = self.at(0) else {
                 return match mode {
-                    _ if quotes.is_some() => Ok(parts),
+                    _ if exact && (!mode.is_arithmetic() || mode == Mode::Slice) => Ok(()),
                     Mode::Word if depth > 0 => self.unclosed(opened, ')'),
                     Mode::Count => self.unclosed(opened, ')'),
-                    Mode::Word | Mode::Here => Ok(parts),
-                    Mode::Double => self.unclosed(opened, '"'),
-                    Mode::Pattern | Mode::Regex if depth == 0 => Ok(parts),
+                    Mode::Word | Mode::Here => Ok(()),
+                    Mode::Double | Mode::Inner => self.unclosed(opened, '"'),
+                    Mode::Pattern | Mode::Regex if depth == 0 => Ok(()),
                     Mode::Arith | Mode::Pattern | Mode::Regex => self.unclosed(opened, ')'),
                     Mode::Index => self.unclosed(opened, '}'),
                     _ => self.unclosed(opened, '}'),
                 };
             };
-            let within = quotes.map(|quotes| {
-                let rest = self.input.rest().1;
-                quotes.iter().any(|q| q.start < rest && rest < q.end)
-            });
+            let left = self.input.left();
+            let within = quotes.iter().any(|q| q.start < left && left < q.end);
             match (b, mode) {
-                (b'\'', _) if within.is_some() => {
-                    self.skip(1);
-                    push(&mut parts, b);
-                }
-                (b'\'', Mode::Kept) => return self.paired(mode, begins, parts),
-                (b'\'', Mode::QuotedBrace | Mode::HereBrace) => {
+                (b'\'', Mode::QuotedBrace | Mode::HereBrace | Mode::Kept) => {
                     self.hides = true;
-                    if self.dialect.hiding {
-                        return self.paired(mode, begins, parts);
+                    // Up to the second one, most have only plain text.
+                    let clear = |b| !b"'\"\\`$}<>".contains(&b);
+                    let len = 1 + self.input.run(1, clear);
+                    if exact || !self.dialect.hiding {
+                        self.skip(1);
+                        push(parts, b);
+                    } else if self.input.byte_at(len) == Some(b) {
+                        self.skip(len + 1);
+                        let start = self.input.pos - len - 1;
+                        push_all(parts, self.input.slice(start));
+                    } else {
+                        return self.unclear();
                     }
-                    self.skip(1);
-                    push(&mut parts, b);
                 }
                 (b'\\', Mode::QuotedBrace | Mode::HereBrace)
                     if self.dialect.hiding && self.raw(1) == Some(b'\'') =>
                 {
                     self.skip(2);
-                    push_all(&mut parts, b"\\'");
+                    push_all(parts, b"\\'");
                 }
                 // Such a dollar sign is not the start of a string.
-                (b'$', _) if within == Some(true) && self.at(1) == Some(b'\'') => {
+                (b'$', _) if within && self.at(1) == Some(b'\'') => {
                     self.skip(1);
-                    push(&mut parts, b);
+                    push(parts, b);
                 }
-                (b'$', _) if within == Some(true) && self.at(1) == Some(b'"') => self.skip(1),
-                // The word can end before such an expansion does.
-                (b'$', _) if within.is_some() => {
-                    let commands = self.at(1) == Some(b'(');
-                    self.dollar(mode, &mut parts).map_err(|error| {
-                        let start: &[u8] = b"command substitution: ";
-                        self.broken = Some(commands.then(|| [start, &error.message].concat()));
-                        error
-                    })?;
-                }
-                (b'"', Mode::QuotedBrace | Mode::HereBrace) if within == Some(true) => self.skip(1),
-                (b'}', _) | (b'"', Mode::Kept) if within == Some(true) => {
+                (b'$', _) if within && self.at(1) == Some(b'"') => self.skip(1),
+                (b'"', Mode::QuotedBrace | Mode::HereBrace) if within => self.skip(1),
+                (b'"', Mode::Kept) if within => {
                     self.skip(1);
-                    push(&mut parts, b);
+                    push(parts, b);
                 }
                 (b'"', Mode::Kept) => {
                     self.skip(1);
-                    push(&mut parts, b);
+                    push(parts, b);
                     parts.extend(self.word(Mode::Double)?);
-                    push(&mut parts, b);
+                    push(parts, b);
                 }
                 (b'\\', Mode::Kept) if matches!(self.raw(1), Some(b'}' | b'\'')) => {
                     let next = self.raw(1).unwrap_or(b);
                     self.skip(2);
-                    push_all(&mut parts, &[b, next]);
+                    push_all(parts, &[b, next]);
                 }
                 (b'\\', Mode::Kept) if self.raw(1) == Some(b) => {
                     self.skip(2);
-                    push(&mut parts, b);
+                    push(parts, b);
                 }
-                (b'<' | b'>', Mode::Word) if depth == 0 && self.is_process() => {
+                // Its commands can have a brace.
+                (
+                    b'<' | b'>',
+                    Mode::Brace | Mode::Match | Mode::Key | Mode::QuotedBrace | Mode::HereBrace,
+                ) if !exact && self.is_process() => {
+                    return self.unclear();
+                }
+                (b'<' | b'>', Mode::Word | Mode::Brace | Mode::Match)
+                    if depth == 0 && self.is_process() =>
+                {
                     self.nest()?;
                     let list = Rc::new(self.substitution()?);
                     let read = b == b'<';
-                    make_room(&mut parts);
+                    make_room(parts);
                     parts.push(Part::Process { list, read });
                 }
-                (b'(', Mode::Word) if self.dialect.groups && (depth > 0 || opens_group(&parts)) => {
+                (b'(', Mode::Word) if self.dialect.groups && (depth > 0 || opens_group(parts)) => {
                     depth += 1;
                     self.skip(1);
-                    push(&mut parts, b);
+                    push(parts, b);
                 }
                 (b')', Mode::Word) if depth > 0 => {
                     depth -= 1;
                     self.skip(1);
-                    push(&mut parts, b);
+                    push(parts, b);
                 }
-                (_, Mode::Word) if depth == 0 && ends_word(b) => return Ok(parts),
-                (b'}' | b'/', Mode::Match) => return Ok(parts),
-                (b'}', Mode::Slice) if !hidden => return Ok(parts),
+                (_, Mode::Word) if depth == 0 && ends_word(b) && !exact => return Ok(()),
+                (b'}' | b'/', Mode::Match) if !exact => return Ok(()),
+                (b'}', Mode::Slice) if !hidden => return Ok(()),
                 (b':', Mode::Slice) if !hidden && depth == 0 => {
                     if choices == 0 {
-                        return Ok(parts);
+                        return Ok(());
                     }
                     choices -= 1;
                     self.skip(1);
-                    push(&mut parts, b);
+                    push(parts, b);
                 }
-                (b'?', Mode::Slice) => {
+                (b'?', Mode::Slice) if !hidden && depth == 0 => {
                     choices += 1;
                     self.skip(1);
-                    push(&mut parts, b);
+                    push(parts, b);
                 }
-                (b';', Mode::Count) if !hidden && depth == 0 => return Ok(parts),
-                (b')', Mode::Count) if !hidden && depth == 0 => return Ok(parts),
+                (b';', Mode::Count) if !hidden && depth == 0 => return Ok(()),
+                (b')', Mode::Count) if !hidden && depth == 0 => return Ok(()),
                 (b'[', Mode::Index | Mode::Key) => {
                     depth += 1;
                     self.skip(1);
-                    push(&mut parts, b);
+                    push(parts, b);
                 }
                 (b']', Mode::Index | Mode::Key) if depth > 0 => {
                     depth -= 1;
                     self.skip(1);
-                    push(&mut parts, b);
+                    push(parts, b);
                 }
                 (b'(', Mode::Pattern | Mode::Regex)
-                    if depth > 0 || mode == Mode::Regex || opens_group(&parts) =>
+                    if depth > 0 || mode == Mode::Regex || opens_group(parts) =>
                 {
                     depth += 1;
                     self.skip(1);
-                    push(&mut parts, b);
+                    push(parts, b);
                 }
                 (b')', Mode::Pattern | Mode::Regex) if depth > 0 => {
                     depth -= 1;
                     self.skip(1);
-                    push(&mut parts, b);
+                    push(parts, b);
                 }
                 (_, Mode::Pattern | Mode::Regex)
-                    if depth == 0 && ends_word(b) && (b, mode) != (b'|', Mode::Regex) =>
+                    if depth == 0 && ends_word(b) && !exact && (b, mode) != (b'|', Mode::Regex) =>
                 {
-                    return Ok(parts);
+                    return Ok(());
                 }
-                (b'}', Mode::Brace | Mode::QuotedBrace | Mode::HereBrace | Mode::Kept)
-                | (b'"', Mode::Double) => {
+                (b'}', Mode::Brace | Mode::QuotedBrace | Mode::HereBrace)
+                | (b'"', Mode::Double | Mode::Inner)
+                    if !exact =>
+                {
                     self.skip(1);
-                    return Ok(parts);
+                    return Ok(());
                 }
-                (b'}', Mode::Key) if braced || self.is_text(depth) => {
-                    braced = true;
-                    self.skip(1);
-                    push(&mut parts, b);
+                // It is text if the bracket still comes in the same word.
+                (b'}', Mode::Key) if !exact => return self.unclear(),
+                // Here the quote does not hide the end of the word.
+                (b'\'', Mode::Key) if !exact && self.inside && !self.dialect.hiding => {
+                    return self.unclear();
                 }
-                (b'}', Mode::Key) => {
-                    self.unended = true;
-                    return Ok(parts);
-                }
+                (b'"', Mode::Double | Mode::Inner) => self.skip(1),
                 (b']', Mode::Index | Mode::Key) => {
                     self.skip(1);
-                    return Ok(parts);
+                    return Ok(());
                 }
                 (b'(', _) if !hidden && mode.is_arithmetic() => {
                     depth += 1;
                     self.skip(1);
-                    push(&mut parts, b);
+                    push(parts, b);
+                }
+                (b')', Mode::Slice) if depth == 0 => {
+                    self.skip(1);
+                    push(parts, b);
                 }
                 (b')', _) if !hidden && mode.is_arithmetic() => {
                     if depth == 0 {
@@ -2177,19 +2180,19 @@ impl<'a> Parser<'a> {
                             return self.unexpected();
                         }
                         self.skip(2);
-                        return Ok(parts);
+                        return Ok(());
                     }
                     self.skip(1);
                     depth -= 1;
-                    push(&mut parts, b);
+                    push(parts, b);
                 }
                 (b'\\', _)
                     if mode.is_arithmetic() && matches!(self.raw(1), Some(b'(' | b')' | b'\'')) =>
                 {
                     let next = self.raw(1).unwrap_or(b);
                     self.skip(2);
-                    push(&mut parts, b);
-                    push(&mut parts, next);
+                    push(parts, b);
+                    push(parts, next);
                 }
                 // Quotes around a number in an expression have no effect,
                 // but a parenthesis or bracket inside them does not end it.
@@ -2200,23 +2203,35 @@ impl<'a> Parser<'a> {
                 (b'\'', _) if !hidden && mode.is_arithmetic() => {
                     let line = self.input.line;
                     self.skip(1);
-                    push(&mut parts, b);
+                    push(parts, b);
                     loop {
                         let Some(b) = self.raw(0) else {
                             return self.unclosed(line, '\'');
                         };
                         self.skip(1);
-                        push(&mut parts, b);
+                        push(parts, b);
                         if b == b'\'' {
                             break;
                         }
                     }
                 }
                 (b'"', _) if !quoted || matches!(mode, Mode::QuotedBrace | Mode::HereBrace) => {
+                    let mark = exact.then(|| self.input.mark());
                     self.skip(1);
-                    let inner = self.double()?;
-                    make_room(&mut parts);
-                    parts.push(inner);
+                    let string = self.double(quoted);
+                    if let Some(mark) = mark {
+                        // One that is left over is nothing.
+                        if quoted && string.is_err() {
+                            self.cause = None;
+                            self.input.rewind(mark);
+                            self.skip(1);
+                            continue;
+                        }
+                        self.input.keep(mark);
+                    }
+                    let string = string?;
+                    make_room(parts);
+                    parts.push(string);
                 }
                 (b'\'', _) if !quoted => {
                     self.skip(1);
@@ -2228,7 +2243,7 @@ impl<'a> Parser<'a> {
                         }
                         self.skip(1);
                     }
-                    make_room(&mut parts);
+                    make_room(parts);
                     parts.push(Part::Quoted(self.input.slice(start).to_vec()));
                     self.skip(1);
                 }
@@ -2238,34 +2253,32 @@ impl<'a> Parser<'a> {
                         None => false,
                         Some(b'$' | b'`' | b'\\') => true,
                         Some(b'"') => !matches!(mode, Mode::Here) && !mode.is_arithmetic(),
-                        Some(b'}') => {
-                            matches!(mode, Mode::QuotedBrace | Mode::HereBrace) || !quoted
-                        }
-                        Some(_) => !quoted,
+                        Some(b'}') if matches!(mode, Mode::QuotedBrace | Mode::HereBrace) => true,
+                        Some(_) => !quoted || mode == Mode::Inner,
                     };
                     self.skip(1);
                     match next {
                         Some(c) if escapes => {
                             self.skip(1);
-                            make_room(&mut parts);
+                            make_room(parts);
                             parts.push(Part::Quoted(vec![c]));
                         }
-                        _ => push(&mut parts, b),
+                        _ => push(parts, b),
                     }
                 }
-                (b'$', _) => self.dollar(mode, &mut parts)?,
+                (b'$', _) => self.dollar(mode, parts)?,
                 (b'`', _) => {
-                    let part = self.backquote(quoted && mode != Mode::Here)?;
-                    make_room(&mut parts);
+                    let part = self.backquote(mode)?;
+                    make_room(parts);
                     parts.push(part);
                 }
                 _ => {
                     // In double quotes a space is plain as well.
-                    let spaces = matches!(mode, Mode::Double | Mode::Here);
+                    let spaces = matches!(mode, Mode::Double | Mode::Inner | Mode::Here);
                     let plain = |b| is_plain(b) || spaces && b == b' ';
                     let start = self.input.pos;
                     self.skip(self.input.run(0, plain).max(1));
-                    push_all(&mut parts, self.input.slice(start));
+                    push_all(parts, self.input.slice(start));
                 }
             }
         }
@@ -2282,6 +2295,18 @@ impl<'a> Parser<'a> {
             }))
         };
         let part = match self.at(1) {
+            Some(b'{') if self.scanning => {
+                self.skip(2);
+                self.over_expansion(
+                    match mode {
+                        Mode::Here | Mode::HereBrace => Mode::HereBrace,
+                        _ if quoted => Mode::QuotedBrace,
+                        _ => Mode::Brace,
+                    },
+                    None,
+                )?;
+                Part::Quoted(Vec::new())
+            }
             Some(b'{') => {
                 self.skip(2);
                 self.braced(mode)?
@@ -2308,9 +2333,11 @@ impl<'a> Parser<'a> {
                 }
             }
             Some(b'\'')
-                if !quoted
-                    || mode == Mode::QuotedBrace && self.dialect.inner_quotes
-                    || mode == Mode::Kept =>
+                if match mode {
+                    Mode::Index | Mode::Key => !self.here,
+                    Mode::QuotedBrace => self.dialect.inner_quotes && !self.here,
+                    _ => !quoted || mode == Mode::Kept,
+                } =>
             {
                 self.skip(2);
                 let text = self.shown_quoted(mode)?;
@@ -2327,7 +2354,7 @@ impl<'a> Parser<'a> {
                 self.skip(2);
                 let (start, line) = (self.input.pos, self.input.line);
                 self.respell(start - 2, start - 1, Vec::new());
-                let inner = self.double()?;
+                let inner = self.double(quoted)?;
                 let text = self.input.slice(start);
                 let text = text[..text.len() - 1].to_vec();
                 // Text that was read twice has its strings only once.
@@ -2386,17 +2413,29 @@ impl<'a> Parser<'a> {
 
     /// The commands of `$(...)`.
     fn substitution(&mut self) -> Parsed<List> {
-        let outer = (self.bounded, self.hides, self.replaces);
-        self.bounded = false;
+        let flags = (self.inner, self.here, self.exact);
+        let more = (self.again, self.hides, self.replaces, self.dialect);
+        (self.inner, self.here, self.exact) = (false, false, false);
+        if std::mem::take(&mut self.again) {
+            // The level counts for these when they run.
+            self.dialect.kept_quotes = false;
+            self.dialect.hiding = self.host.dialect().hiding;
+        }
+        // A here-document inside belongs to the inner commands.
+        let pending = std::mem::take(&mut self.pending);
         let list = self.substituted();
-        (self.bounded, self.hides, self.replaces) = outer;
-        list
+        self.pending = pending;
+        (self.inner, self.here, self.exact) = flags;
+        (self.again, self.hides, self.replaces, self.dialect) = more;
+        list.inspect_err(|error| {
+            let start = &b"command substitution: "[..];
+            let message = [start, &error.message].concat();
+            self.cause = Some(Cause::Message(message));
+        })
     }
 
     fn substituted(&mut self) -> Parsed<List> {
         self.skip(2);
-        // A here-document inside belongs to the inner commands.
-        let outer = std::mem::take(&mut self.pending);
         let list = self.commands();
         // The end of the text is the end of this first.
         let ends = |error: &SyntaxError| error.message == AT_END;
@@ -2413,7 +2452,6 @@ impl<'a> Parser<'a> {
         if !self.take(")") {
             return self.unexpected();
         }
-        self.pending = outer;
         Ok(list)
     }
 
@@ -2437,12 +2475,18 @@ impl<'a> Parser<'a> {
         self.skip(len);
         let start = self.input.pos;
         let parts = self.word(Mode::Arith).ok();
+        if self.unclear {
+            self.pending = outer;
+            self.input.keep(mark);
+            return self.unclear();
+        }
+        self.cause = None;
         let endless = parts.is_none() && self.at(0).is_none();
         let parts = parts.map(|parts| self.expression(start, parts));
         self.pending = outer;
         // Text inside is read again with its outer command, and must not
         // be tried again each time.
-        if let Some(place) = place {
+        if let Some(place) = place.filter(|_| !self.input.is_held()) {
             self.input.arithmetic.insert(place, parts.is_some());
         }
         match parts {
@@ -2521,10 +2565,6 @@ impl<'a> Parser<'a> {
             if len > 1 && (subscript || self.at(len) == Some(b'}')) {
                 self.skip(1);
                 let name = self.parameter_in(quoted)?;
-                if std::mem::take(&mut self.unended) {
-                    self.skip(1);
-                    return Ok(wrong(Op::Bad(self.input.slice(start).to_vec())));
-                }
                 if let Some(name) = name {
                     if self.at(0) == Some(b'}') {
                         self.skip(1);
@@ -2535,16 +2575,7 @@ impl<'a> Parser<'a> {
             }
         }
         let Some(name) = self.parameter_in(quoted)? else {
-            if !std::mem::take(&mut self.unended) {
-                return self.bad(start, opened);
-            }
-            // The brace that ended the subscript is that of the expansion.
-            self.skip(1);
-            return Ok(if quoted {
-                no_brace(&self.opened(start, mode))
-            } else {
-                wrong(Op::Bad(self.input.slice(start).to_vec()))
-            });
+            return self.bad(start, opened);
         };
         if indirect {
             let names = self.at(0).filter(|b| b"@*".contains(b));
@@ -2564,12 +2595,48 @@ impl<'a> Parser<'a> {
         }
         let colon = self.at(0) == Some(b':');
         let Some(action) = self.at(colon.into()) else {
+            if self.exact && !colon {
+                self.cause = Some(Cause::Bad);
+            }
             return self.unclosed(opened, '}');
         };
+        let operated = Param {
+            name,
+            indirect,
+            bare: false,
+            op: Op::Value,
+        };
+        let operates = match colon {
+            true => !b"}-=?+".contains(&action),
+            false => b"#%/^,~".contains(&action),
+        };
+        if mode != Mode::Here || !self.exact || self.strict || !operates {
+            return self.operation(operated, (action, colon), mode, (start, opened));
+        }
+        let (held, end) = self.hold_first()?;
+        self.closed = true;
+        let part = self.operation(operated, (action, colon), mode, (start, opened));
+        self.closed = false;
+        self.input.hold(held);
+        self.skip(self.input.left().saturating_sub(end));
+        part
+    }
+
+    /// The operation of an expansion after its name, up to the brace.
+    fn operation(
+        &mut self,
+        param: Param,
+        (action, colon): (u8, bool),
+        mode: Mode,
+        (start, opened): (usize, usize),
+    ) -> Parsed<Part> {
+        let quoted = mode.is_quoted();
+        let bash = self.dialect.bash;
+        let param = |op| Ok(Part::Param(Box::new(Param { op, ..param })));
         match action {
             b'}' if !colon => {
                 self.skip(1);
-                param(name, Op::Value)
+                param(Op::Value)
             }
             b'-' | b'=' | b'?' | b'+' => {
                 self.skip(1 + usize::from(colon));
@@ -2587,14 +2654,11 @@ impl<'a> Parser<'a> {
                     mark_tildes(&mut word, false);
                 }
                 let word = Word(word);
-                param(
-                    name,
-                    Op::Test {
-                        colon,
-                        action,
-                        word,
-                    },
-                )
+                param(Op::Test {
+                    colon,
+                    action,
+                    word,
+                })
             }
             b'#' | b'%' if !colon => {
                 let longest = self.at(1) == Some(action);
@@ -2602,17 +2666,14 @@ impl<'a> Parser<'a> {
                 // Quotes in a pattern count even inside double quotes.
                 let mut pattern = self.word(Mode::Brace)?;
                 mark_tildes(&mut pattern, false);
-                param(
-                    name,
-                    Op::Trim {
-                        suffix: action == b'%',
-                        longest,
-                        pattern: Word(pattern),
-                    },
-                )
+                param(Op::Trim {
+                    suffix: action == b'%',
+                    longest,
+                    pattern: Word(pattern),
+                })
             }
             _ if bash => match self.bash_operation(action, colon, quoted)? {
-                Some(op) => param(name, op),
+                Some(op) => param(op),
                 None => self.bad(start, opened),
             },
             _ => self.bad(start, opened),
@@ -2622,18 +2683,26 @@ impl<'a> Parser<'a> {
     /// The operations of `${...}` that only bash has.
     fn bash_operation(&mut self, action: u8, colon: bool, quoted: bool) -> Parsed<Option<Op>> {
         let opened = self.input.line;
+        let closed = self.closed;
         if colon {
+            // Not so for the expansions inside.
+            self.closed = false;
             self.skip(1);
-            if self.at(0) == Some(b'}') {
+            if self.at(0) == Some(b'}') || closed && self.at(0).is_none() {
                 return Ok(None);
             }
+            let held = match self.exact && !closed {
+                true => Some(self.hold_expansion()?),
+                false => None,
+            };
             let offset = self.word(Mode::Slice)?;
             let mut length = None;
             if self.at(0) == Some(b':') {
                 self.skip(1);
                 length = Some(self.word(Mode::Slice)?);
             }
-            if self.at(0) != Some(b'}') {
+            held.map(|held| self.input.hold(held));
+            if !closed && self.at(0) != Some(b'}') {
                 return Ok(None);
             }
             self.skip(1);
@@ -2673,6 +2742,7 @@ impl<'a> Parser<'a> {
                         self.replaces |= quoted && written.iter().any(|b| b"'\"\\~".contains(b));
                     }
                     Some(_) => self.skip(1),
+                    None if closed => {}
                     None => return self.unclosed(opened, '}'),
                 }
                 Op::Replace {
@@ -2732,10 +2802,11 @@ impl<'a> Parser<'a> {
             } else {
                 Mode::Index
             };
-            let subscript = self.word(mode)?;
-            if self.unended {
-                return Ok(None);
+            let subscript = self.word(mode);
+            if subscript.is_err() {
+                self.cause = Some(Cause::Bad);
             }
+            let subscript = subscript?;
             return Ok(Some(Name::Element(name, subscript)));
         }
         if is_special(b) {
@@ -2745,222 +2816,17 @@ impl<'a> Parser<'a> {
         Ok(None)
     }
 
-    /// The text from an expansion on that begins at `start` and has no end.
-    fn opened(&mut self, start: usize, mode: Mode) -> Bytes {
-        let mut text = [b"${", self.input.slice(start)].concat();
-        if matches!(mode, Mode::Here | Mode::HereBrace) {
-            let mut n = 0;
-            while let Some(b) = self.raw(n) {
-                text.push(b);
-                n += 1;
-            }
-        } else {
-            text.insert(0, b'"');
-            text.push(b'"');
-        }
-        text
-    }
-
-    /// The rest of a word that began at `begins` and has `parts` so far, from
-    /// a single quote on. As in bash, the quotes are paired first, whatever is
-    /// between them, and that gives the end of the word. An expansion that
-    /// starts between two quotes can then go on after the second one, but not
-    /// after the word.
-    fn paired(&mut self, mode: Mode, begins: usize, mut parts: Vec<Part>) -> Parsed<Vec<Part>> {
-        let mark = self.input.mark();
-        let outer = std::mem::replace(&mut self.scanning, true);
-        let known = self.input.strings.len();
-        let result = self.pair(mode);
-        self.scanning = outer;
-        if outer || self.keeps || result.is_err() {
-            self.input.keep(mark);
-            result?;
-            self.skip(1);
-            return Ok(parts);
-        }
-        // What follows a place does not change when the text before it is as
-        // it was again.
-        let (taken, after) = self.input.rest();
-        let place = |(then, rest): (usize, usize)| rest + taken - then - after;
-        let quotes = result?.into_iter();
-        let quotes: Vec<_> = quotes.map(|q| place(q.end)..place(q.start)).collect();
-        let (strings, listed) = (self.input.strings.split_off(known), self.input.listed);
-        self.input.rewind(mark);
-        self.input.strings.extend(strings);
-        self.input.listed = listed;
-        let (first, line) = (self.input.pos, self.input.line);
-        self.skip(self.input.rest().1 - after);
-        let mut input = Input::fragment(self.input.slice(first).to_vec(), line);
-        let dialect = Dialect {
-            lists: false,
-            ..self.dialect
-        };
-        let mut inner = Parser::speaking(&mut input, self.host, dialect);
-        inner.context = Mode::Here;
-        inner.inside = self.inside;
-        let more = inner.word_with(mode, Some(&quotes));
-        let broken = inner.broken.take();
-        self.replaces |= inner.replaces;
-        match (more, broken) {
-            (Ok(more), _) => parts.extend(more),
-            (_, Some(Some(message))) => parts = vec![wrong(Op::Failed(message))],
-            (_, Some(None)) => parts = vec![no_brace(self.input.slice(begins))],
-            (Err(error), None) => {
-                self.broken = self.bounded.then_some(None);
-                return Err(error);
-            }
-        }
-        self.skip(1);
-        Ok(parts)
-    }
-
-    /// Go to the brace that ends a word, and give its pairs of single quotes,
-    /// each as `Input::rest` has its ends.
-    fn pair(&mut self, mode: Mode) -> Parsed<Vec<Range<(usize, usize)>>> {
-        let opened = self.input.line;
-        let mut quotes = Vec::new();
-        loop {
-            let Some(b) = self.at(0) else {
-                return self.unclosed(opened, '}');
-            };
-            match b {
-                b'}' => return Ok(quotes),
-                b'\'' => {
-                    let (start, line) = (self.input.rest(), self.input.line);
-                    let mut n = 1;
-                    while self.raw(n) != Some(b) {
-                        if self.raw(n).is_none() {
-                            self.broken = self.bounded.then_some(None);
-                            return self.unclosed(line, '\'');
-                        }
-                        n += 1;
-                    }
-                    self.skip(n);
-                    quotes.push(start..self.input.rest());
-                    self.skip(1);
-                }
-                b'"' => {
-                    self.skip(1);
-                    self.word(Mode::Double)?;
-                }
-                b'\\' => {
-                    let next = self.raw(1).is_some();
-                    self.skip(1 + usize::from(next));
-                }
-                b'$' => self.dollar(mode, &mut Vec::new())?,
-                b'`' => drop(self.backquote(true)?),
-                _ => self.skip(1),
-            }
-        }
-    }
-
-    /// Whether the brace here is text of a subscript with so many open
-    /// brackets. It is if the bracket and the brace that end the expansion
-    /// still come in the same word. Else the brace ends the expansion.
-    fn is_text(&mut self, depth: usize) -> bool {
-        let place = self.input.place();
-        let known = place.and_then(|place| self.input.subscripts.get(&place).copied());
-        if let Some(known) = known {
-            return known;
-        }
-        let mark = self.input.mark();
-        let pending = std::mem::take(&mut self.pending);
-        let flags = (self.scanning, self.hides, self.replaces);
-        self.scanning = true;
-        let found = self.closes(depth).unwrap_or(false);
-        (self.scanning, self.hides, self.replaces) = flags;
-        self.broken = None;
-        self.endless = None;
-        self.unended = false;
-        self.pending = pending;
-        self.input.rewind(mark);
-        // Text inside is read again with its outer expansion.
-        if let Some(place) = place {
-            self.input.subscripts.insert(place, found);
-        }
-        found
-    }
-
-    /// Look for that end from the brace on.
-    fn closes(&mut self, mut depth: usize) -> Parsed<bool> {
-        let string = self.context == Mode::Double;
-        let expression = matches!(self.context, Mode::Arith | Mode::Count);
-        let word = !string && !expression && self.context != Mode::Here;
-        // Whether this is in the double quotes around the expansion, and in
-        // the subscript.
-        let (mut inside, mut subscript) = (string, true);
-        let mut parentheses = 0;
-        self.skip(1);
-        loop {
-            let Some(b) = self.at(0) else {
-                return Ok(false);
-            };
-            match b {
-                b'}' if !subscript => return Ok(inside == string),
-                b'"' if word => {
-                    self.skip(1);
-                    self.word(Mode::Double)?;
-                }
-                b'"' => {
-                    inside = string && !inside;
-                    self.skip(1);
-                }
-                b'\'' => {
-                    let mut n = 1;
-                    while self.raw(n) != Some(b) {
-                        // The string around it ends first.
-                        if self.raw(n).is_none_or(|b| b == b'"' && inside) {
-                            return Ok(false);
-                        }
-                        n += 1;
-                    }
-                    self.skip(n + 1);
-                }
-                b'\\' => {
-                    let next = self.raw(1).is_some();
-                    self.skip(1 + usize::from(next));
-                }
-                b'$' => {
-                    let mode = if word { Mode::Brace } else { Mode::Double };
-                    self.dollar(mode, &mut Vec::new())?;
-                }
-                b'`' => drop(self.backquote(!word)?),
-                b'[' if subscript => {
-                    depth += 1;
-                    self.skip(1);
-                }
-                b']' if subscript && depth > 0 => {
-                    depth -= 1;
-                    self.skip(1);
-                }
-                b']' if subscript => {
-                    self.skip(1);
-                    subscript = false;
-                    if !self.at(0).is_some_and(|b| b"}:-=?+#%/^,~@".contains(&b)) {
-                        return Ok(false);
-                    }
-                }
-                b'(' if expression => {
-                    parentheses += 1;
-                    self.skip(1);
-                }
-                b')' if expression => {
-                    if parentheses == 0 {
-                        return Ok(false);
-                    }
-                    parentheses -= 1;
-                    self.skip(1);
-                }
-                _ if ends_word(b) && (word || string && !inside) => return Ok(false),
-                _ => self.skip(1),
-            }
-        }
-    }
-
     /// Skip an expansion with no meaning, which fails only if it is reached.
     fn bad(&mut self, start: usize, opened: usize) -> Parsed<Part> {
+        if self.exact {
+            self.cause = Some(Cause::Bad);
+            return self.unclosed(opened, '}');
+        }
         self.input.pos = start;
         if let Err(error) = self.word(Mode::Brace) {
+            if self.unclear {
+                return Err(error);
+            }
             // A quote that opens in it is what bash misses.
             let quote = error.message.starts_with(UNCLOSED) && !error.message.ends_with(b"}'");
             if self.dialect.bash && quote {
@@ -2968,16 +2834,25 @@ impl<'a> Parser<'a> {
             }
             return self.unclosed(opened, '}');
         }
-        Ok(wrong(Op::Bad(self.input.slice(start).to_vec())))
+        Ok(wrong(Op::Bad(self.input.slice(start - 2).to_vec())))
     }
 
-    fn backquote(&mut self, in_double: bool) -> Parsed<Part> {
+    fn backquote(&mut self, mode: Mode) -> Parsed<Part> {
+        // A backslash goes before the characters that it quotes around this.
+        let quotes = |c| match mode {
+            Mode::Inner => c != b'"',
+            _ => c == b'"' && mode.is_quoted() && mode != Mode::Here,
+        };
         self.nest()?;
+        let begins = self.input.pos;
         self.skip(1);
         let line = self.input.line;
         let mut text = Vec::new();
         loop {
             let Some(b) = self.raw(0) else {
+                let start = b"bad substitution: no closing \"`\" in ";
+                let text = [start, self.input.slice(begins)].concat();
+                self.cause = Some(Cause::Message(text));
                 return self.unclosed(line, '`');
             };
             self.skip(1);
@@ -2988,9 +2863,9 @@ impl<'a> Parser<'a> {
                         self.skip(1);
                         text.push(c);
                     }
-                    Some(b'"') if in_double => {
+                    Some(c) if quotes(c) => {
                         self.skip(1);
-                        text.push(b'"');
+                        text.push(c);
                     }
                     _ => text.push(b),
                 },

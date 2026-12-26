@@ -45,7 +45,7 @@ pub enum Part {
 /// can run at another one than it was read at.
 #[derive(Debug)]
 pub struct Varying {
-    /// The text with the quote that ends it, and its line.
+    /// The text with its quotes, and its line.
     pub source: Bytes,
     pub line: usize,
     pub here: bool,
@@ -138,7 +138,7 @@ pub enum Op {
     Keys,
     /// `${!prefix@}`, the names that begin with the name.
     Names(u8),
-    /// The text between the braces, reported when it is expanded.
+    /// The text of one with no meaning, reported when it is expanded.
     Bad(Bytes),
     /// The message of an expansion whose end is hidden or not there.
     Failed(Bytes),

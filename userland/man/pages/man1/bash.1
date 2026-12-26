@@ -222,7 +222,8 @@ The shell sets
 and
 .BR UID .
 It uses
-.BR BASH_ENV ", " BASH_XTRACEFD ", " CDPATH ", " COMP_WORDBREAKS ", " DIRSTACK ,
+.BR BASH_COMPAT ", " BASH_ENV ", " BASH_XTRACEFD ", " CDPATH ,
+.BR COMP_WORDBREAKS ", " DIRSTACK ,
 .BR EDITOR ", " EXECIGNORE ", " FCEDIT ", " FIGNORE ", " FUNCNEST ", " GLOBIGNORE ,
 .BR HISTCONTROL ", " HISTFILE ", " HISTFILESIZE ", " HISTIGNORE ", " HISTSIZE ,
 .BR HISTTIMEFORMAT ", " HOME ", " HOSTFILE ", " IFS ", " IGNOREEOF ", " INPUTRC ,
@@ -1201,8 +1202,9 @@ In a pattern such as ${!NAME}, the ! never begins an expansion of the history.
 .IP \(bu 2
 The rest of a paste after Ctrl\-C, Ctrl\-\e, or Ctrl\-Z never runs.
 .IP \(bu 2
-M\-C\-e leaves words in single quotes as they are, and the editor quotes the names that it
-puts in the line, also for M\-& and for the correction of C\-x s.
+M\-C\-e keeps all quotes that a word needs, single and double ones. The original takes them
+out, and makes rm a b of rm "a b". The editor also quotes the names that it puts in the
+line, for M\-& and for the correction of C\-x s too.
 .IP \(bu 2
 Lists of names, \ew, \eW, and the lines about jobs show the control characters of a name as
 ^X or in octal, so that a name cannot send commands to the terminal.
@@ -1251,6 +1253,14 @@ gives other numbers for the same seed, at every compatibility level.
 At level 51 and below, the original expands a subscript in an arithmetic expression twice, so
 that a command in the text of a variable runs. Here it does not.
 .IP \(bu 2
+At level 51 and below, the original accepts an extended pattern such as !(*.c) inside $( )
+also without
+.BR extglob ,
+and it is an error only when the command runs. Here it needs
+.B extglob
+at every level. Without that, the script stops with a syntax error, even if the command
+would never run.
+.IP \(bu 2
 An associative array lists its subscripts in the order in which they came.
 .IP \(bu 2
 In the expression after =~, an equivalence class such as [[=a=]] has its one character alone.
@@ -1264,7 +1274,12 @@ and
 .B \-\-pretty\-print
 show a command substitution as it was written.
 What they write does the same as the commands when it runs. The original writes 1<>FILE as
-<>FILE, and text that is not valid after the here-document of a command with &.
+<>FILE, and text that is not valid after the here-document of a command with &. Of the
+commands behind a here-document,
+.B \-\-pretty\-print
+there makes one command of two, without the semicolon.
+.IP \(bu 2
+A trap for EXIT also runs when the shell cannot read its commands, as in bash < DIRECTORY.
 .IP \(bu 2
 .B "set +B"
 counts from the next line.
