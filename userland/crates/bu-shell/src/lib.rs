@@ -237,6 +237,11 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     shell.interactive = has(b'i') || from_stdin && bu_sys::isatty_fd(0) && bu_sys::isatty_fd(2);
     if shell.interactive {
         shell.toggles.set(Toggle::ExpandAliases, true);
+    } else if shell.bash {
+        // `-o vi` counts only at a prompt, but `set -o vi` in a script too.
+        for option in [Opt::Vi, Opt::Emacs] {
+            shell.set_option(option as usize, false);
+        }
     }
     shell.start_environment();
     let (input, label) = if has(b'c') {
@@ -258,22 +263,16 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     } else {
         let own = std::mem::replace(&mut shell.name, words.remove(0));
         shell.source.clone_from(&shell.name);
-        let script = match open_script(shell) {
-            Ok(script) => script,
-            Err((reason, status, opened)) => {
-                let script = shell.name.clone();
-                // bash is the script by the time that it reads one.
-                if !shell.bash || !opened {
-                    shell.name = own;
-                }
-                complain(shell, &[&script[..], b": ", reason.as_bytes()].concat());
-                return status.into();
-            }
-        };
-        shell.scripts.push(script);
         shell.invoked = Some(own);
         (Input::script(), "")
     };
+    let own = shell.invoked.clone();
+    let mut script = own.map(|own| (shell.name.clone(), own));
+    if !shell.bash {
+        if let Some(Err(status)) = script.take().map(|names| begin_script(shell, names)) {
+            return status;
+        }
+    }
     let mut input = input;
     input.lone_ends = shell.bash && label.is_empty();
     input.own = true;
@@ -304,8 +303,7 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
         }
         shell.set_option(Opt::Monitor as usize, on);
     }
-    let keeps = shell.bash && shell.interactive;
-    if keeps {
+    if shell.interactive {
         shell.start_history(!startup.no_editing, &off);
     }
     shell.starting = true;
@@ -316,6 +314,12 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     }
     if shell.toggles.is(Toggle::Restricted) {
         shell.restrict();
+    }
+    // bash opens it only after the file that BASH_ENV names has run.
+    if let Some(names) = script.filter(|_| ready.is_continue()) {
+        if let Err(status) = begin_script(shell, names) {
+            return status;
+        }
     }
     if shell.bash && shell.option(Opt::History) {
         shell.load_history();
@@ -405,6 +409,28 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
         shell.log_out(Some(shell.status));
         break;
     }
+}
+
+/// Open the script, or say why that fails and give the status for it. The names are
+/// that of the script and that of the shell, as they were given. The file that
+/// BASH_ENV names can have set BASH_ARGV0, which counts only until now.
+fn begin_script(shell: &mut Shell, (script, own): (Vec<u8>, Vec<u8>)) -> Result<(), i32> {
+    shell.name.clone_from(&script);
+    (shell.script, shell.invoked) = (None, Some(own.clone()));
+    let (reason, status, opened) = match open_script(shell) {
+        Ok(script) => {
+            shell.scripts.insert(0, script);
+            return Ok(());
+        }
+        Err(failure) => failure,
+    };
+    // bash is the script by the time that it reads one.
+    if !shell.bash || !opened {
+        shell.name = own;
+        shell.invoked = None;
+    }
+    complain(shell, &[&script[..], b": ", reason.as_bytes()].concat());
+    Err(status.into())
 }
 
 /// Open the script file, trying `PATH` for a name that is not found here.

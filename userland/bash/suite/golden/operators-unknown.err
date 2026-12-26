@@ -1,0 +1,10 @@
+./script: line 2: ${v@}: bad substitution
+./script: line 2: ${v@}: bad substitution
+./script: line 2: ${v@QQ}: bad substitution
+./script: line 2: ${a[@]@}: bad substitution
+./script: line 2: ${v@ }: bad substitution
+./script: line 2: ${e@ZZ}: bad substitution
+./script: line 2: ${?@}: bad substitution
+{prog}: line 9: ${v@}: bad substitution
+{prog}: line 10: ${v@}: bad substitution
+{prog}: line 11: ${v@}: bad substitution

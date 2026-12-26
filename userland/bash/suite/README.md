@@ -124,8 +124,7 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
   reference for the reference.
 - At the compatibility levels up to 51, a subscript in an arithmetic expression expands once, as
   at 52. The reference expands it twice, so that a command in the text of a variable runs. The
-  numbers of `RANDOM` stay as they are at 50 and below, and extended patterns inside `$( )`
-  need `extglob` at every level.
+  numbers of `RANDOM` stay as they are at 50 and below.
 - At 44 and below, a subshell that `break` ends in a loop runs its action for EXIT. The
   reference skips it.
 - The message for a `$(` that starts between two single quotes in `"${u:-word}"` and has no end

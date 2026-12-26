@@ -1,0 +1,8 @@
+# Options whose only sign is a list, a variable, or a start file.
+for o in -b -h +h -k -n -p -B +B -E -H -P -T; do bash $o -c 'echo "$0 $- $SHELLOPTS"' "$o"; done 2>/dev/null
+for o in emacs vi history ignoreeof interactive-comments nolog notify; do bash -o $o -c 'echo "$SHELLOPTS ${IGNOREEOF-none}"; [[ -o $0 ]]; echo $?' $o; done
+set -o emacs; echo $SHELLOPTS; set -o vi; echo $SHELLOPTS; set -o emacs; echo $SHELLOPTS; set +o vi; echo $SHELLOPTS
+IGNOREEOF=2 bash -c 'echo $SHELLOPTS'; IGNOREEOF=3; echo $SHELLOPTS; set +o ignoreeof; echo ${IGNOREEOF-none}
+cd l; echo ${PWD##*/}; cd ..; set -P; cd l; echo ${PWD##*/}; cd ..; set +P
+set +h; hash; echo $?; set -h
+echo 'echo rc' > rc; for o in '--rcfile rc' '--init-file rc' --norc '--noediting --rcfile rc'; do echo "$o: $(HOME=$PWD bash $o -i -c 'echo ${SHELLOPTS/monitor:}' 2>/dev/null)"; done

@@ -139,6 +139,81 @@ pub fn fork() -> io::Result<Fork> {
     })
 }
 
+/// Whether `start` can start a program here.
+pub const STARTS: bool = cfg!(not(target_os = "breenix"));
+
+/// Start a program with the descriptors and the signal mask of this process, and
+/// return its number. Those `defaults` that are ignored here are not ignored there.
+/// Std would also reset the mask and SIGPIPE, and cannot pass an entry that is not
+/// NAME=VALUE. The system does this without a copy of the memory of the caller.
+#[cfg(not(target_os = "breenix"))]
+pub fn start(
+    path: &CStr,
+    args: &[CString],
+    env: &[CString],
+    defaults: SignalSet,
+) -> io::Result<i32> {
+    /// Room for the records of the C library, which are a pointer or have up to 336
+    /// bytes for the attributes and up to 128 for a set of signals.
+    #[repr(C, align(16))]
+    struct Record([u8; 512]);
+    /// posix_spawnattr_setflags(3).
+    const SETSIGDEF: i16 = if cfg!(target_os = "freebsd") {
+        0x10
+    } else {
+        0x04
+    };
+    extern "C" {
+        fn posix_spawnattr_init(attributes: *mut Record) -> i32;
+        fn posix_spawnattr_destroy(attributes: *mut Record) -> i32;
+        fn posix_spawnattr_setflags(attributes: *mut Record, flags: i16) -> i32;
+        fn posix_spawnattr_setsigdefault(attributes: *mut Record, set: *const Record) -> i32;
+        fn posix_spawn(
+            pid: *mut i32,
+            path: *const c_char,
+            actions: *const std::ffi::c_void,
+            attributes: *const Record,
+            args: *const *const c_char,
+            env: *const *const c_char,
+        ) -> i32;
+    }
+    let result = |code: i32| match code {
+        0 => Ok(()),
+        code => Err(io::Error::from_raw_os_error(code)),
+    };
+    let (args, env) = (Strings::new(args.to_vec()), Strings::new(env.to_vec()));
+    let mut attributes = Record([0; 512]);
+    // sigset_t is one bit for each signal, from the first on.
+    let mut set = Record([0; 512]);
+    set.0[..8].copy_from_slice(&defaults.0.to_le_bytes());
+    let mut pid = 0;
+    // SAFETY: the records are larger than those of each C library, and init
+    // fills the attributes before another call reads them. posix_spawn(3) reads
+    // them, the terminated path, and two null-terminated arrays of terminated
+    // strings, which all outlive the call, and writes one number. The attributes
+    // are destroyed once, after their last use.
+    unsafe {
+        result(posix_spawnattr_init(&mut attributes))?;
+        posix_spawnattr_setsigdefault(&mut attributes, &set);
+        posix_spawnattr_setflags(&mut attributes, SETSIGDEF);
+        let code = posix_spawn(
+            &mut pid,
+            path.as_ptr(),
+            ptr::null(),
+            &attributes,
+            args.pointers.as_ptr(),
+            env.pointers.as_ptr(),
+        );
+        posix_spawnattr_destroy(&mut attributes);
+        result(code)?;
+    }
+    Ok(pid)
+}
+#[cfg(target_os = "breenix")]
+pub fn start(_: &CStr, _: &[CString], _: &[CString], _: SignalSet) -> io::Result<i32> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 /// Replace the process. Std's exec would also reset the signal mask and
 /// SIGPIPE. This returns only on failure.
 pub fn execute(path: &CStr, args: &[CString], env: &[CString]) -> io::Error {

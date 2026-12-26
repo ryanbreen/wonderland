@@ -21,11 +21,16 @@ const SHOWS_ITSELF: &[&str] = &[
     "trace-commands",
     "trap-debug",
     "trap-err",
+    "trap-lines",
 ];
 
 /// The meaning of these depends on settings that they change, and which are
 /// not there while they are only read.
-const SETS: &[&str] = &["compatibility-levels", "more-options"];
+const SETS: &[&str] = &[
+    "compatibility-groups-51",
+    "compatibility-levels",
+    "more-options",
+];
 
 /// Commands that wait behind the text of a here-document. Bash 5.2 leaves out
 /// the first semicolon after it, and puts two commands in one.

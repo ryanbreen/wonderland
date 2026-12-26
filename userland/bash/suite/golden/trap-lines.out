@@ -1,0 +1,20 @@
+E 6 false
+E 5 eval 'true
+false'
+E 6 false
+E 6 eval "false"
+E 6 eval 'eval "false"'
+E 7 false
+E 7 command eval 'true; false'
+E 3 false
+E 11 . ./file
+E 12 eval 'false'
+say 17
+say 19
+at 20
+f
+R 22
+R 30
+g
+R 36
+R 39

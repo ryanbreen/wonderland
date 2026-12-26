@@ -2,12 +2,14 @@
 //! locale. Where the pattern or the text is not valid UTF-8, it matches byte
 //! by byte.
 mod program;
-use crate::expand::Text;
+mod quick;
+use crate::expand::{Text, QUOTED};
 pub use bu_bytes::Charset;
 use bu_bytes::Unit;
 use bu_collate::Collation;
 use bu_locale::Class;
 use program::Program;
+pub use quick::Quick;
 use std::{
     borrow::Cow, cell::OnceCell, ffi::OsString, fs, ops::Range, os::unix::ffi::OsStrExt,
     path::Path, rc::Rc,
@@ -439,7 +441,11 @@ impl Pattern {
                 programs: Default::default(),
             };
         }
-        Self::from_chars(marked(text, rules.charset), rules).localized(rules, collation)
+        Self::compiled(text, rules).localized(rules, collation)
+    }
+
+    fn compiled(text: &Text, rules: Rules) -> Self {
+        Self::from_chars(marked(text, rules.charset), rules)
     }
 
     /// The same pattern with the order of the locale where the rules ask for
@@ -746,7 +752,7 @@ impl Pattern {
     }
 
     /// The length of the shortest or longest part that matches at one end.
-    fn part(&self, text: &[u8], suffix: bool, longest: bool) -> Option<usize> {
+    pub fn part(&self, text: &[u8], suffix: bool, longest: bool) -> Option<usize> {
         if let Some(own) = &self.own {
             let matches = match suffix {
                 true => text.ends_with(own),
@@ -770,16 +776,6 @@ impl Pattern {
             !longest || full
         });
         (found, seen)
-    }
-
-    /// Remove the shortest or longest part that matches at one end.
-    pub fn trim<'a>(&self, text: &'a [u8], suffix: bool, longest: bool) -> &'a [u8] {
-        let found = self.part(text, suffix, longest).unwrap_or(0);
-        if suffix {
-            &text[..text.len() - found]
-        } else {
-            &text[found..]
-        }
     }
 
     /// The length of the longest prefix that matches.
@@ -923,12 +919,14 @@ fn find_text(text: &[u8], own: &[u8]) -> Option<usize> {
 }
 
 /// Whether a field can name more than itself.
-pub fn is_active(text: &Text, groups: bool) -> bool {
-    let bytes = text.bytes();
+pub fn is_active(bytes: &[u8], flags: &[u8], groups: bool) -> bool {
+    if !bytes.iter().any(|b| b"*?[+@!".contains(b)) {
+        return false;
+    }
     let mut escaped = false;
     (0..bytes.len()).any(|i| {
         // A backslash in the value of a variable quotes the next character.
-        if std::mem::take(&mut escaped) || text.is_quoted(i) {
+        if std::mem::take(&mut escaped) || flags[i] & QUOTED != 0 {
             return false;
         }
         match bytes[i] {
@@ -1083,8 +1081,9 @@ fn walk(
             end += 3;
         }
         let last = end == bytes.len();
-        let found_before =
-            last && (end > first || is_active(&text.range(0, start), how.rules.groups));
+        let found_before = last
+            && (end > first
+                || is_active(&bytes[..start], &text.flags()[..start], how.rules.groups));
         // At the start of a pattern that names more, bash leaves links out.
         let links = !prefix.is_empty() || bytes[end..].iter().all(|&b| b == b'/');
         return descend(prefix, how, end, [last, found_before, links], paths, found);

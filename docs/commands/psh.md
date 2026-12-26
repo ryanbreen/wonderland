@@ -4,9 +4,9 @@
 
 Run shell commands from a script, a string, or a terminal.
 
-Compared with **GNU Bash 5.2.37** in 169 and with **util-linux 2.41.5** in 1 of its [234 test cases](../../userland/psh/suite).
+Compared with **GNU Bash 5.2.37** in 172 and with **util-linux 2.41.5** in 1 of its [237 test cases](../../userland/psh/suite).
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Settings](#settings) · [Built-in commands](#built-in-commands) · [Conditions](#conditions) · [History](#history) · [Jobs and traps](#jobs-and-traps) · [Environment](#environment) · [Exit status](#exit-status) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Settings](#settings) · [Built-in commands](#built-in-commands) · [Conditions](#conditions) · [Editing the line](#editing-the-line) · [History](#history) · [Jobs and traps](#jobs-and-traps) · [Environment](#environment) · [Exit status](#exit-status) · [Related](#related)
 
 ## Examples
 
@@ -28,7 +28,7 @@ psh [option]... -s [argument]...
 
 The shell language of POSIX.1-2024: quoting, parameter, command, and arithmetic expansion, here-documents, pipelines, lists, compound commands, functions, and aliases. The names sh and ash start the same shell.
 
-With no script and no `-c`, read commands from standard input. Prompt for them when standard input and standard error are terminals. With `-o vi` on a terminal, edit command lines with the commands of [vi(1)](vi.md).
+With no script and no `-c`, read commands from standard input. Prompt for them when standard input and standard error are terminals. On a terminal, edit command lines with the arrow keys and those of [Editing the line](#editing-the-line), or with `-o vi` with the commands of [vi(1)](vi.md).
 
 ## Options
 
@@ -90,6 +90,9 @@ Give these when psh starts, or later with `set`. A plus sign in place of the hyp
 - **`-o pipefail`**\
   Give a pipeline the status of its last command that failed.
 
+- **`-o emacs`**\
+  Edit command lines with the keys of [Editing the line](#editing-the-line). An interactive shell starts with this, unless `-o vi` or `+o emacs` turns it off. Without either editor, or on a terminal that cannot move its cursor, the terminal edits the line.
+
 - **`-o vi`**\
   Edit command lines as POSIX describes for sh. A line starts in insert mode, and Escape goes to command mode. This needs a terminal that can move its cursor.
 
@@ -130,6 +133,26 @@ An assignment before the call of a function is for that call. When the function 
   True when a variable is set, or a setting is on.
 
 The file and text operators of [test(1)](test.md) work here too. Join conditions with ! for not, && for and, || for or, and parentheses.
+
+## Editing the line
+
+```
+Left Right, C-b C-f   back or forward one character
+M-b M-f               back or forward one word
+Home End, C-a C-e     the start or the end of the line
+Up Down, C-p C-n      the command before or after in the history
+C-r                   search back in the history while you type
+Backspace, C-d        delete the character before or at the cursor
+C-w M-d               cut the word before or after the cursor
+C-u C-k               cut to the start or to the end of the line
+C-y                   put back what was cut last
+C-_                   undo
+Tab                   complete the name of a command, a file, or a variable
+Tab Tab               list what fits
+C-x C-e               edit the line with VISUAL, EDITOR, or emacs
+```
+
+C- is the control key, and M- is Alt, or Escape before the key. C-d on an empty line ends the shell. The editor is that of [bash(1)](bash.md), which describes its other keys, and the file that INPUTRC names, or `.inputrc` in the home directory, or `/etc/inputrc`, can change them. A line of that file after `$if psh` is for psh alone. psh has no `bind`, no `complete`, and no ! for commands of the history.
 
 ## History
 

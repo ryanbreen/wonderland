@@ -76,11 +76,9 @@ const fn regular(name: &'static str, run: fn(&mut Shell, &[Bytes]) -> Flow<i32>)
 static BUILTINS: [Builtin; 40] = [
     special(".", dot),
     special(":", |_, _| Ok(0)),
-    regular("[", |shell, args| {
-        let version = shell.program.version;
-        utility(shell, args, |_, argv| {
-            test_expr::builtin(true, version, argv)
-        })
+    regular("[", |shell, args| match args.split_last() {
+        Some((last, words)) if last == b"]" => test(shell, args, &words[1..]),
+        _ => test_utility(shell, args),
     }),
     regular("alias", alias),
     regular("bg", jobs::bg),
@@ -105,17 +103,7 @@ static BUILTINS: [Builtin; 40] = [
     regular("jobs", jobs::jobs),
     regular("kill", jobs::kill),
     regular("local", local),
-    regular("printf", |shell, args| {
-        utility(shell, args, |shell, argv| {
-            let own = printf::Shell {
-                charset: shell.charset(),
-                numbers: shell.numbers(),
-                double: true,
-                bash: None,
-            };
-            printf::builtin(argv, &own)
-        })
-    }),
+    regular("printf", posix_printf),
     regular("pwd", directory::pwd),
     regular("read", read),
     special("readonly", |shell, args| attribute(shell, args, true)),
@@ -123,13 +111,7 @@ static BUILTINS: [Builtin; 40] = [
     special("set", options::set),
     special("shift", shift),
     special("source", dot),
-    regular("test", |shell, args| {
-        // As a built-in, the utility has no options of its own.
-        let version = shell.program.version;
-        utility(shell, args, |_, argv| {
-            test_expr::builtin(false, version, argv)
-        })
-    }),
+    regular("test", |shell, args| test(shell, args, &args[1..])),
     special("times", times),
     special("trap", traps::trap),
     regular("true", |_, _| Ok(0)),
@@ -178,9 +160,10 @@ static BASH: [Builtin; 33] = [
     special("eval", bash_eval),
 ];
 
-/// The names of the built-ins of bash.
-pub fn names() -> impl Iterator<Item = &'static str> {
-    BUILTINS.iter().chain(&BASH).map(|own| own.name)
+/// The names of the built-ins, with those that only bash has or without.
+pub fn names(bash: bool) -> impl Iterator<Item = &'static str> {
+    let own = BASH.iter().filter(move |_| bash);
+    BUILTINS.iter().chain(own).map(|own| own.name)
 }
 
 /// The same in order, each once, with whether POSIX calls it special.
@@ -198,6 +181,36 @@ static BY_NAME: LazyLock<[HashMap<&[u8], &Builtin, BuildHasherDefault<NameHasher
 /// A built-in that every shell of this crate has.
 pub fn find(name: &[u8]) -> Option<&'static Builtin> {
     BY_NAME[1].get(name).copied()
+}
+
+/// Whether a built-in with these arguments only writes, through `write_out`.
+pub fn only_writes(words: &[Bytes]) -> bool {
+    match &words[0][..] {
+        b"echo" => true,
+        b"printf" => words.get(1).is_some_and(|format| !format.starts_with(b"-")),
+        _ => false,
+    }
+}
+
+/// Whether these words are `command` and start a program.
+pub fn command_starts(words: &[Bytes], shell: &Shell) -> bool {
+    let mut words = words.iter();
+    let mut name = words.next();
+    let mut found = false;
+    while name.is_some_and(|name| name == b"command") {
+        found = true;
+        name = words.next();
+        while let Some(option) = name.filter(|word| word.len() > 1 && word[0] == b'-') {
+            if option.iter().any(|b| b"vV".contains(b)) {
+                return false;
+            }
+            name = words.next();
+            if option == b"--" {
+                break;
+            }
+        }
+    }
+    found && name.is_some_and(|name| known(name, shell).is_none())
 }
 
 /// A built-in of this shell.
@@ -235,6 +248,10 @@ fn all_valid(shell: &mut Shell, valid: bool) -> Flow<i32> {
 }
 
 pub fn write_out(shell: &Shell, name: &[u8], text: &[u8]) -> Flow<i32> {
+    if let Some(sink) = &mut *shell.sink.borrow_mut() {
+        sink.extend_from_slice(text);
+        return Ok(0);
+    }
     if let Err(error) = write_all(1, text) {
         if shell.traps.ending() == Some(SIGPIPE) {
             // The signal ends the shell, which is silent then.
@@ -288,6 +305,43 @@ pub fn letters<'a>(
         rest = &rest[1..];
     }
     Ok((found, rest))
+}
+
+/// `test` and `[` of `psh`, for the words of the expression.
+fn test(shell: &mut Shell, args: &[Bytes], words: &[Bytes]) -> Flow<i32> {
+    let words: Vec<_> = words.iter().map(Vec::as_slice).collect();
+    match test_expr::decide(&words, &mut |_, _| None) {
+        Ok(value) => Ok((!value).into()),
+        // The utility says what is wrong.
+        Err(_) => test_utility(shell, args),
+    }
+}
+
+fn test_utility(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    let version = shell.program.version;
+    let bracket = args[0] == b"[";
+    utility(shell, args, |_, argv| {
+        test_expr::builtin(bracket, version, argv)
+    })
+}
+
+/// `printf` of `psh`, which has no options.
+fn posix_printf(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
+    let own = printf::Shell {
+        charset: shell.charset(),
+        numbers: shell.numbers(),
+        double: true,
+        bash: None,
+    };
+    if args.get(1).is_none_or(|format| format.starts_with(b"-")) {
+        return utility(shell, args, |_, argv| printf::builtin(argv, &own));
+    }
+    let mut words = args[1..].iter().cloned().map(OsString::from_vec);
+    let format = words.next().unwrap_or_default();
+    let values: Vec<_> = words.collect();
+    let mut text = Vec::new();
+    let valid = printf::text(&mut text, &format, &values, &own);
+    Ok(write_out(shell, b"printf", &text)?.max((!valid).into()))
 }
 
 /// Run a command of ours inside the shell.
@@ -434,6 +488,7 @@ fn return_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     at_most_one(shell, &args)?;
     shell.before_return = shell.status;
+    shell.returned = Some(shell.line);
     if args.len() > 1 {
         shell.status = match numeric(shell, &args) {
             Some(n) => (n & 0xff) as i32,
@@ -816,7 +871,8 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
         Found::Path(path) | Found::Denied(path) => path.clone(),
         Found::Nothing => command.clone(),
     };
-    if let Found::Nothing = found {
+    let tries = !matches!(found, Found::Nothing);
+    if !tries {
         shell.error_about(&[b"exec: ", &command[..]].concat(), "not found");
         shell.status = NOT_FOUND.into();
     } else {
@@ -857,6 +913,9 @@ fn bash_exec(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     // A subshell ends all the same.
     if shell.interactive || shell.toggles.is(Toggle::ExecFail) && shell.subshells == 0 {
         return Ok(shell.status);
+    }
+    if tries {
+        shell.traps.drop_exit();
     }
     Err(Unwind::Exit)
 }

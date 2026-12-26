@@ -1,0 +1,42 @@
+-b bhBc braceexpand:hashall:interactive-comments:notify
+-h hBc braceexpand:hashall:interactive-comments
++h Bc braceexpand:interactive-comments
+-k hkBc braceexpand:hashall:interactive-comments:keyword
+-p hpBc braceexpand:hashall:interactive-comments:privileged
+-B hBc braceexpand:hashall:interactive-comments
++B hc hashall:interactive-comments
+-E hBEc braceexpand:errtrace:hashall:interactive-comments
+-H hBHc braceexpand:hashall:histexpand:interactive-comments
+-P hBPc braceexpand:hashall:interactive-comments:physical
+-T hBTc braceexpand:functrace:hashall:interactive-comments
+braceexpand:hashall:interactive-comments none
+1
+braceexpand:hashall:interactive-comments none
+1
+braceexpand:hashall:history:interactive-comments none
+0
+braceexpand:hashall:ignoreeof:interactive-comments 10
+0
+braceexpand:hashall:interactive-comments none
+0
+braceexpand:hashall:interactive-comments:nolog none
+0
+braceexpand:hashall:interactive-comments:notify none
+0
+braceexpand:emacs:hashall:interactive-comments
+braceexpand:hashall:interactive-comments:vi
+braceexpand:emacs:hashall:interactive-comments
+braceexpand:emacs:hashall:interactive-comments
+braceexpand:hashall:interactive-comments
+braceexpand:emacs:hashall:ignoreeof:interactive-comments
+none
+l
+d
+1
+--rcfile rc: rc
+braceexpand:emacs:hashall:histexpand:history:interactive-comments
+--init-file rc: rc
+braceexpand:emacs:hashall:histexpand:history:interactive-comments
+--norc: braceexpand:emacs:hashall:histexpand:history:interactive-comments
+--noediting --rcfile rc: rc
+braceexpand:hashall:histexpand:history:interactive-comments

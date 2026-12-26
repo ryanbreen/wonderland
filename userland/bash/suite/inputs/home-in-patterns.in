@@ -1,0 +1,7 @@
+# A tilde is the home directory in ${x/~/y}, and a plain character after # and %.
+HOME=/home/kim
+for path in '~/notes' /home/kim/notes 'back~'; do
+  echo "${path/#~/$HOME}" "${path/%~/!}" "${path/~/H}" "${path//~/H}" "${path/#$HOME/~}" "${path#~}"
+done
+HOME=; path=notes; echo "${path/#~/$PWD}" ${path/%~/x}
+v=abcABC; echo "${v^^${pat:-$''}}" "${v,,${pat:-$''}}" "${v^^$''}" "${v^^${pat:-''}}" ${v^^${pat:-$''}}

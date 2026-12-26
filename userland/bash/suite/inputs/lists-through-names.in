@@ -1,0 +1,13 @@
+# Operators after ${!#} and ${!@}, and + for a list without elements.
+p() { printf '<%s>' "$@"; echo " $#"; }
+file=/tmp/data.txt
+set -- one file; p "${!#}" "${!#%.txt}" "${!#:5}" "${!#-none}" "${!#/data/more}" "${!##*/}"
+set -- file; p "${!@}" "${!@##*/}" "${!*:1:3}" "${!@Q}" "${!1@Q}"
+p "${!#^}"
+set --; p "${!@-none}" "${!*:-none}" "${!@:+some}"
+none=() blank=("")
+p "${@:+$@}"; p "${@+some}"; p "${*+some}"; p "a${@+some}"
+p "${none[@]+"${none[@]}"}"; p "${none[@]:+some}"; p "${none[*]+some}"
+p "${blank[@]+"${blank[@]}"}"; p "${blank[@]:+some}"
+r='none[@]'; p "${!r+some}"; r='blank[@]'; p "${!r:-none}" "${!r:+some}"
+unset r; declare -n r; p "${r[@]@A}" "${r[@]@a}"

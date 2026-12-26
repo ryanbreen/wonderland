@@ -210,6 +210,7 @@ fn helpers(program: &str, case: &Case) -> Vec<&'static str> {
         ("xzless" | "lzless", _) => names.extend(["less", "xz"]),
         ("zmore" | "xzmore" | "lzmore", _) => names.push("more"),
         ("psh", id) if id.starts_with("more-") => names.push("more"),
+        ("psh", "editor" | "completion") => names.push("stty"),
         ("man", "pager") => names.push("head"),
         ("man", id) if id.starts_with("less") => names.push("less"),
         ("flock", "wait") => names.extend(["echo", "sleep"]),
