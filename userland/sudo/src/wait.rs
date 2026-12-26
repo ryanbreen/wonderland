@@ -230,7 +230,11 @@ fn stop(own: i32, (sig, held): (i32, bool), child: i32, mut late: Late) -> io::R
                     }
                     late = press(child, late).unwrap_or(None);
                 }
-                std::process::exit(0)
+                // A thread of the parent may have held a lock when the fork copied it, and an
+                // ordinary exit could wait for it. This one takes none.
+                loop {
+                    let _ = kill(std::process::id() as i32, SIGKILL);
+                }
             }
             Fork::Parent(pid) => Some(pid),
         },
