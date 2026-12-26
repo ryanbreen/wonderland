@@ -33,8 +33,8 @@ pub struct Mode<'a> {
     pub carry: Option<Option<&'a OsStr>>,
     /// Put the second GPT behind the last partition, and not at the end of the disk.
     pub mini: bool,
-    /// The parts of the disk that are in use, in bytes, or `None` where nobody knows.
-    pub held: Option<&'a [[u64; 2]]>,
+    /// The open disk is also a claim on it, as `open_disk` told.
+    pub claimed: bool,
 }
 
 /// Copy the table that is to change, if there is one and --backup asks for it.
@@ -54,25 +54,26 @@ pub fn copied(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) ->
 }
 
 /// Open the disk for writing, and lock it if that is asked for. Without --force or
-/// --no-reread, one that is in use is refused.
+/// --no-reread, one that is in use is refused. The result also tells whether the open file is
+/// a claim, with which the kernel refuses to mount what is on the disk.
 pub fn open_disk(
     name: &str,
     path: &OsStr,
     mode: Mode<'_>,
     checked: bool,
     out: &mut impl Write,
-) -> Result<Option<File>> {
-    let locked = |file: Option<File>| {
+) -> Result<Option<(File, bool)>> {
+    let locked = |file: Option<File>, claimed: bool| {
         if let Some(file) = &file {
             bu_probe::lock(file, name, path, mode.lock)?;
         }
-        Ok(file)
+        Ok(file.map(|file| (file, claimed)))
     };
     if mode.no_act {
-        return locked(open(name, path, false)?);
+        return locked(open(name, path, false)?, false);
     }
     if !checked || mode.unchecked {
-        return locked(open_shared(name, path)?);
+        return locked(open_shared(name, path)?, false);
     }
     let shown = |out: &mut dyn Write, text: &str| {
         if mode.quiet {
@@ -96,9 +97,9 @@ pub fn open_disk(
             report(name, &[b"Use the --force flag to overrule all checks."])?;
             return Ok(None);
         }
-        return locked(open_shared(name, path)?);
+        return locked(open_shared(name, path)?, false);
     }
-    let file = locked(open(name, path, true)?)?;
+    let file = locked(open(name, path, true)?, true)?;
     if file.is_some() {
         shown(out, "OK")?;
     }
@@ -112,24 +113,32 @@ pub fn open_shared(name: &str, path: &OsStr) -> Result<Option<File>> {
 
 /// Write the table, and have the kernel read it if the disk is a device.
 pub fn write(t: &Table, f: &mut File, mode: Mode<'_>, out: &mut impl Write) -> Result<()> {
-    let mut say = |text: &str| {
-        if mode.quiet {
-            return Ok(());
-        }
-        writeln!(out, "{text}")
-    };
-    if mode.no_act {
-        return say("The partition table is unchanged (--no-act).");
+    if !mode.no_act {
+        t.save(f)?;
+        return written(f, mode, out);
     }
-    t.save(f)?;
-    say("\nThe partition table has been altered.")?;
-    if mode.silent {
-        return Ok(());
+    match mode.quiet {
+        true => Ok(()),
+        false => writeln!(out, "The partition table is unchanged (--no-act)."),
     }
-    let Some(result) = bu_probe::reread(f)? else {
-        return Ok(());
+}
+
+/// Have the kernel read the table that was written. That does not depend on whether the
+/// messages about it can be written.
+fn written(f: &File, mode: Mode<'_>, out: &mut impl Write) -> Result<()> {
+    let mut say = |text: &str| match mode.quiet {
+        true => Ok(()),
+        false => writeln!(out, "{text}"),
     };
-    say("Calling ioctl() to re-read partition table.")?;
+    let result = match mode.silent {
+        true => None,
+        false => bu_probe::reread(f).unwrap_or_else(|e| Some(Err(e))),
+    };
+    let said = say("\nThe partition table has been altered.");
+    let Some(result) = result else {
+        return said;
+    };
+    said.and(say("Calling ioctl() to re-read partition table."))?;
     if let Err(e) = result {
         reread_failed(&e)?;
         say(STALE)?;
@@ -263,21 +272,40 @@ pub fn from_script(
         return Ok(0);
     }
     let carry = match (mode.carry, before) {
-        (Some(log), Some((n, old))) => shift::Move::new(path, n, &old, &table, mode.held, log)?,
+        (Some(log), Some((n, old))) => shift::Move::new(path, n, &old, &table, log)?,
         _ => None,
     };
-    if !mode.no_act {
-        // A table that cannot be written costs nothing, nor does a log.
-        table.check(f)?;
-        let log = carry.as_ref().map(shift::Move::log).transpose()?.flatten();
-        found.remove(&table)?;
-        if let Some(carry) = &carry {
+    let held = |f: &File| bu_probe::held(Path::new(OsStr::from_bytes(path)), f, mode.claimed);
+    if let Some(carry) = &carry {
+        if mode.no_act {
+            carry.need_free(held(f))?;
+        } else {
+            // A table that cannot be written costs nothing, nor does a log.
+            table.check(f)?;
+            let log = carry.log()?;
             if !mode.quiet {
                 carry.show(out, false)?;
                 out.flush()?;
             }
-            carry.carry(f, log)?;
+            // From here to the end, only the disk itself can stop this. What nobody uses now
+            // is claimed until the table is written.
+            let _steady = shift::Steady::new()?;
+            let claims = carry.need_free(held(f))?;
+            found.remove(&table)?;
+            let missing = carry.carry(f, log)?;
+            table.save(f).map_err(|e| carry.stranded(&e))?;
+            let whole = claims.whole();
+            let told = written(whole.as_ref().unwrap_or(f), mode, out).and_then(|()| out.flush());
+            if let Some(missing) = missing {
+                let text = format!("--move-data: the data has moved, and the table is written, but {missing}");
+                return paint::warn(&text).and(told).map(|()| 1);
+            }
+            return told.map(|()| 0);
         }
+    }
+    if !mode.no_act {
+        table.check(f)?;
+        found.remove(&table)?;
         // This also removes the boot code of the old table.
         if mode.wipe == Wipe::Always && table.is_new() {
             f.rewind()?;
@@ -805,7 +833,7 @@ pub fn action(
     if modify && !copied(name, path, mode, out)? {
         return Ok(1);
     }
-    let Some(mut f) = (if modify {
+    let Some((mut f, _)) = (if modify {
         open_disk(
             name,
             path,
@@ -817,7 +845,7 @@ pub fn action(
             out,
         )?
     } else {
-        open(name, path, false)?
+        open(name, path, false)?.map(|f| (f, false))
     }) else {
         return Ok(1);
     };
@@ -1137,14 +1165,6 @@ pub fn discard(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) -
         false => open_shared(name, path)?,
     };
     let Some(mut f) = file else { return Ok(1) };
-    // The partitions may be in use, but not the disk as a whole.
-    match bu_probe::held(Path::new(path), &f) {
-        None => return refuse("the system does not tell how the disk is in use"),
-        Some(held) if held.contains(&bu_probe::WHOLE) => {
-            return refuse("the disk itself is in use, and not only its partitions")
-        }
-        _ => {}
-    }
     bu_probe::lock(&f, name, path, mode.lock)?;
     if bu_probe::sector(&f)? != 512 {
         return refuse("only 512-byte sectors are supported");
@@ -1169,6 +1189,21 @@ pub fn discard(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) -
         return refuse("the DOS table has no partitions; blkdiscard(8) discards a whole disk");
     }
     let areas = unused(&t);
+    // The partitions may be in use, but not the disk as a whole. What nobody uses now is
+    // claimed until the end.
+    let Some(held) = bu_probe::held(Path::new(path), &f, false) else {
+        return refuse("the system does not tell how the disk is in use");
+    };
+    if held.parts.contains(&bu_probe::WHOLE) {
+        return refuse("the disk itself is in use, and not only its partitions");
+    }
+    let wanted = |[from, to]: [u64; 2]| {
+        let hit = |&(at, len): &(usize, usize)| from < (at + len) as u64 * 512 && at as u64 * 512 < to;
+        areas.iter().any(hit)
+    };
+    if held.parts.iter().any(|&part| wanted(part)) {
+        return refuse("a part that the table leaves free is in use");
+    }
     // A partition that the table has lost can still be mounted.
     if device {
         let (major, minor) = bu_mount::device(f.metadata()?.rdev());
@@ -1176,8 +1211,7 @@ pub fn discard(name: &str, path: &OsStr, mode: Mode<'_>, out: &mut impl Write) -
             return refuse("the system does not tell which partitions the kernel has of it");
         };
         for (n, [start, size]) in known {
-            let (from, to) = ((start / 512) as usize, ((start + size) / 512) as usize);
-            if areas.iter().any(|&(at, len)| from < at + len && at < to) {
+            if wanted([start, start + size]) {
                 return refuse(&format!("the kernel has a partition {n} where the table has none"));
             }
         }

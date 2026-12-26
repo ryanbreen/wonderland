@@ -1,5 +1,6 @@
 //! Open the image file or block device that a file system or partitioning
 //! command works on, and tell whether it is in use.
+use crate::loops::{Loop, Loops, Under};
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, FileType, Metadata, OpenOptions},
@@ -8,12 +9,12 @@ use std::{
         ffi::OsStrExt,
         fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
     },
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 /// Whether block devices are accepted. Elsewhere the kernel gives no way to
 /// refuse one that is mounted, so only image files are.
-const DEVICES: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
+pub(crate) const DEVICES: bool = cfg!(any(target_os = "linux", target_os = "breenix"));
 
 /// What a command says of a real disk where only image files are accepted.
 const NO_DEVICES: &str = "a real disk cannot be used on this system, only an image file";
@@ -217,50 +218,21 @@ pub fn image_in_use(file: &File) -> io::Result<Option<Use>> {
     Ok(behind_loop(&meta).filter(|_| meta.is_file()))
 }
 
-/// The range of a disk that is in use as a whole.
-pub const WHOLE: [u64; 2] = [0, u64::MAX];
-
-/// The parts of the disk at PATH that are in use, each from its first byte to its end: the
-/// partitions that the kernel has of it, or `WHOLE`. FILE is the same disk, open, and
-/// nobody here may have claimed it. `None` means that the system does not tell. An image
-/// behind a loop device in use counts as a whole.
-pub fn held(path: &Path, file: &File) -> Option<Vec<[u64; 2]>> {
-    let Some(used) = in_use(path).ok()? else {
-        return Some(Vec::new());
-    };
-    let meta = file.metadata().ok()?;
-    if meta.is_file() || used == Use::Mounted {
-        return Some(vec![WHOLE]);
-    }
-    let (major, minor) = bu_mount::device(meta.rdev());
-    let mut found = Vec::new();
-    for entry in fs::read_dir(crate::entry::sysfs(Path::new("/"), major, minor)).ok()? {
-        let dir = entry.ok()?.path();
-        if !dir.join("partition").exists() {
-            continue;
-        }
-        let device = number(&dir)?;
-        let node = Path::new("/dev").join(dir.file_name()?);
-        // Without its node nobody can ask, so it counts.
-        let known = fs::metadata(&node).is_ok_and(|m| {
-            m.file_type().is_block_device() && bu_mount::device(m.rdev()) == device
-        });
-        if !known || mounted(device) || swapped(device) || claimed(&node) {
-            let bytes = |name| Some(crate::entry::number(&dir, name)? * 512);
-            let start = bytes("start")?;
-            found.push([start, start + bytes("size")?]);
-        }
-    }
-    if found.is_empty() {
-        found.push(WHOLE);
-    }
-    Some(found)
-}
-
-/// Whether this open file is behind a loop device, in use or not.
-pub fn is_behind_loop(file: &File) -> io::Result<bool> {
+/// Whether this open file is behind a loop device, in use or not. TESTED is a device that the
+/// caller has open, whatever the name that led to it, so that it can always be asked itself.
+/// `None` means that there is a loop device which nobody can ask, and it could be that one.
+pub fn is_behind_loop(file: &File, tested: &File) -> io::Result<Option<bool>> {
     let meta = file.metadata()?;
-    Ok(meta.is_file() && !loops_over(&meta).is_empty())
+    if !meta.is_file() || bu_sys::is_alone(file) {
+        return Ok(Some(false));
+    }
+    let what = Under::of(&meta);
+    if bu_sys::loopdev::status(tested).is_ok_and(|status| what.is_behind(&status)) {
+        return Ok(Some(true));
+    }
+    let loops = Loops::system();
+    let (over, sure) = loops.over(what, meta.len());
+    Ok((!over.is_empty() || sure).then_some(!over.is_empty()))
 }
 
 /// Whether the kernel refuses a claim on this device.
@@ -297,7 +269,7 @@ pub fn refuse_in_use(prog: Option<&str>, path: &Path, refusal: &str) -> io::Resu
 }
 
 /// A device's major and minor numbers.
-type Number = (u64, u64);
+pub(crate) type Number = (u64, u64);
 
 fn is_same_device(name: &OsStr, dev: Number) -> bool {
     name.as_bytes().starts_with(b"/")
@@ -305,7 +277,7 @@ fn is_same_device(name: &OsStr, dev: Number) -> bool {
             .is_ok_and(|m| m.file_type().is_block_device() && bu_mount::device(m.rdev()) == dev)
 }
 
-fn mounted(dev: Number) -> bool {
+pub(crate) fn mounted(dev: Number) -> bool {
     !mounted_on(dev).is_empty()
 }
 fn mounted_on(dev: Number) -> Vec<OsString> {
@@ -339,15 +311,15 @@ pub fn mount_point(path: &Path) -> Option<(OsString, io::Result<File>)> {
     if is_device(meta.file_type()) {
         return reached(bu_mount::device(meta.rdev()));
     }
-    let over = if meta.is_file() {
-        loops_over(&meta)
-    } else {
-        Vec::new()
-    };
+    if !meta.is_file() {
+        return None;
+    }
+    let loops = Loops::system();
+    let (over, _) = loops.over(Under::of(&meta), meta.len());
     over.into_iter().find_map(|over| reached(over.whole))
 }
 
-fn swapped(dev: Number) -> bool {
+pub(crate) fn swapped(dev: Number) -> bool {
     fs::read("/proc/swaps").is_ok_and(|table| {
         table.split(|&b| b == b'\n').skip(1).any(|row| {
             let name = row
@@ -359,77 +331,26 @@ fn swapped(dev: Number) -> bool {
     })
 }
 
-/// A loop device over a file.
-struct Loop {
-    /// What sysfs has of it.
-    dir: PathBuf,
-    /// The device, if it is there.
-    node: Option<PathBuf>,
-    whole: Number,
-}
-/// The loop devices over a file. sysfs lists every one, and /dev has them where
-/// sysfs is not mounted.
-fn loops_over(file: &Metadata) -> Vec<Loop> {
-    let mut found = Vec::new();
-    if !DEVICES {
-        return found;
-    }
-    let all = fs::read_dir("/sys/block").or_else(|_| fs::read_dir("/dev"));
-    let all = all.into_iter().flatten().flatten();
-    for name in all.map(|entry| entry.file_name()) {
-        if !name.as_bytes().starts_with(b"loop") {
-            continue;
-        }
-        let dir = Path::new("/sys/block").join(&name);
-        let node = Path::new("/dev").join(&name);
-        let known = fs::metadata(&node)
-            .ok()
-            .filter(|m| m.file_type().is_block_device())
-            .map(|m| bu_mount::device(m.rdev()));
-        let Some(whole) = number(&dir).or(known) else {
-            continue;
-        };
-        let known = known == Some(whole);
-        let status = File::open(&node).and_then(|f| bu_sys::loopdev::status(&f));
-        let same = match status.ok().filter(|_| known) {
-            // The device itself knows its file, whatever became of the name.
-            Some(s) => (s.device, s.inode) == (file.dev(), file.ino()),
-            // sysfs tells the name to those who may not open the device.
-            None => fs::read(dir.join("loop/backing_file")).is_ok_and(|name| {
-                let name = name.strip_suffix(b"\n").unwrap_or(&name);
-                fs::metadata(OsStr::from_bytes(name))
-                    .is_ok_and(|m| (m.dev(), m.ino()) == (file.dev(), file.ino()))
-            }),
-        };
-        if same {
-            found.push(Loop {
-                dir,
-                node: known.then_some(node),
-                whole,
-            });
-        }
-    }
-    found
-}
 /// How a loop device over this file is in use, or a partition of one, which sysfs
 /// has below it. Where sysfs is not mounted, a claim on the device covers them.
 fn behind_loop(file: &Metadata) -> Option<Use> {
     let mut busy = None;
-    for Loop { dir, node, whole } in loops_over(file) {
-        let parts = fs::read_dir(&dir)
+    let loops = Loops::system();
+    for Loop { dir, node, whole, .. } in loops.over(Under::of(file), file.len()).0 {
+        let parts = fs::read_dir(dir)
             .into_iter()
             .flatten()
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.join("partition").exists())
             .filter_map(|p| number(&p));
-        if std::iter::once(whole)
+        if std::iter::once(*whole)
             .chain(parts)
             .any(|n| mounted(n) || swapped(n))
         {
             return Some(Use::Mounted);
         }
-        if node.is_some_and(|node| claimed(&node)) {
+        if node.as_ref().is_some_and(|node| claimed(node)) {
             busy = Some(Use::Busy);
         }
     }
@@ -437,7 +358,7 @@ fn behind_loop(file: &Metadata) -> Option<Use> {
 }
 
 /// The number that sysfs gives a device.
-fn number(dir: &Path) -> Option<Number> {
+pub(crate) fn number(dir: &Path) -> Option<Number> {
     let text = fs::read_to_string(dir.join("dev")).ok()?;
     let (major, minor) = text.trim().split_once(':')?;
     Some((major.parse().ok()?, minor.parse().ok()?))

@@ -4,11 +4,14 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 static ON: AtomicBool = AtomicBool::new(false);
 
-/// Take what --color was given, or None without the option. `auto` means at a terminal.
+/// Take what --color was given, or None without the option. `auto` means at a terminal. An
+/// equals sign at the start, as after a short option, is not part of the value.
 pub fn choose(option: Option<Option<&OsStr>>) -> Result<()> {
     let mode = option.flatten().unwrap_or(OsStr::new("auto"));
+    let mode = mode.as_bytes();
+    let mode = mode.strip_prefix(b"=").unwrap_or(mode);
     ON.store(
-        match mode.as_bytes() {
+        match mode {
             b"always" => true,
             b"never" => false,
             b"auto" => {
@@ -16,7 +19,7 @@ pub fn choose(option: Option<Option<&OsStr>>) -> Result<()> {
                 !plain && std::env::var_os("NO_COLOR").is_none() && io::IsTerminal::is_terminal(&io::stdout())
             }
             _ => {
-                let mode = mode.to_string_lossy();
+                let mode = String::from_utf8_lossy(mode);
                 return Err(Error::other(format!("unsupported color mode: '{mode}'")));
             }
         },

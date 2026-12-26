@@ -4,7 +4,7 @@
 
 Find the blocks of a disk that do not keep their data.
 
-Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in all of its [13 test cases](../../userland/badblocks/suite).
+Compared with **e2fsprogs 1.47.2**, the version in Debian 13, in 13 of its [14 test cases](../../userland/badblocks/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -54,10 +54,10 @@ Transfers go past the page cache where the system allows that, so a comparison i
   Leave out the blocks that the file LIST names, for example from an earlier run. A dash stands for standard input.
 
 - **`-o LIST`**\
-  Write the numbers of the bad blocks to the file LIST, and not to standard output. LIST cannot be a disk, the image that is tested, or an image file behind any loop device.
+  Write the numbers of the bad blocks to the file LIST, and not to standard output. LIST cannot be a disk, the image that is tested, or an image file behind any loop device. When the system does not tell whether a file that holds something is one, it is refused too: name a new file.
 
 - **`-e COUNT`**\
-  End a pass after COUNT bad blocks. Zero, the default, is no limit.
+  End a pass after COUNT bad blocks. Zero, the default, is no limit. With a pattern, a pass ends only after the whole transfer in which the last of them was, so the list can be longer.
 
 - **`-p COUNT`**\
   Repeat the test until COUNT passes in a row have found nothing new. The default is one pass.
@@ -92,7 +92,8 @@ e2fsprogs differs from this program in these points:
 - Its `-w` makes an image longer when LAST is past the end, and its `-o` accepts the image that is tested, also behind its loop device, and empties it.
 - It refuses a device with more than 4294967295 blocks, and such numbers in a list for `-i`. Here both have 64 bits.
 - It takes a negative number for a very large one, and an empty LAST for zero. Both are errors here.
-- It says why a transfer failed. Here only the number of the block is printed.
+- On a disk that fails, it also lists blocks beside the bad ones. With errors in the blocks 1000 to 1003, it lists 992 to 1007, and this program those four.
+- It passes over the whole LIST of `-i` when that names block 0.
 - It has no `-S`.
 
 ## Safety

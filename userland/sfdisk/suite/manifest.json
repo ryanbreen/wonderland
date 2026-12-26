@@ -1221,6 +1221,7 @@
         "disk"
       ]
     },
-    {"id":"table-length-late","argv":["disk"],"source":"gnu","fixture":"small-blank","tree":["disk"]}
+    {"id":"table-length-late","argv":["disk"],"source":"gnu","fixture":"small-blank","tree":["disk"]},
+    {"id": "color-equals", "argv": ["--color==never", "-d", "disk"], "source": "gnu", "fixture": "small"}
   ]
 }

@@ -1113,7 +1113,6 @@ pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
 fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
     let mut mode = change::Mode::default();
     let (mut append, mut one, mut label) = (false, None, None);
-    let held;
     let mut action = "";
     let mut view = View::default();
     let color = p.options.iter().rev().find(|o| o.name == "color");
@@ -1258,16 +1257,14 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
             if !change::changeable(name, path, Table::load(&mut f)?.as_ref(), n)? {
                 return Ok(1);
             }
-            // The disk itself is about to be held here, and its partitions with it.
-            held = bu_probe::held(Path::new(path), &f);
-            mode.held = held.as_deref();
         }
         if !change::copied(name, path, mode, out)? {
             return Ok(1);
         }
-        let Some(mut f) = change::open_disk(name, path, mode, true, out)? else {
+        let Some((mut f, claimed)) = change::open_disk(name, path, mode, true, out)? else {
             return Ok(1);
         };
+        mode.claimed = claimed;
         let table = match load_grown(&mut f) {
             // A new table takes the place of one that is damaged too.
             Err(_) if matches!(plan, change::Plan::Replace(_)) => None,

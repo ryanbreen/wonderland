@@ -126,8 +126,12 @@ fn opening(path: &OsStr) -> impl Fn(Error) -> Error + '_ {
 }
 
 /// Open the file for the list of bad blocks. It may be a terminal or another character
-/// device, but not a disk, and never what is tested.
+/// device, but not a disk, and never what is tested, nor another image behind a loop device.
 fn output(path: &OsStr, disk: &File) -> Result<File> {
+    // A new file holds nothing that could be lost.
+    if let Ok(file) = File::create_new(path) {
+        return Ok(file);
+    }
     let refuse = |meta: &fs::Metadata| match meta.file_type().is_block_device() {
         true => Err(Error::other("the list of bad blocks cannot go to a disk")),
         false => Ok(()),
@@ -150,13 +154,16 @@ fn output(path: &OsStr, disk: &File) -> Result<File> {
             "the list of bad blocks cannot go to the image that is tested",
         ));
     }
-    if bu_probe::is_behind_loop(&file)? {
-        return Err(Error::other(
-            "the list of bad blocks cannot go to the image behind a loop device",
-        ));
-    }
-    if list.is_file() {
-        file.set_len(0)?;
+    if list.is_file() && list.len() > 0 {
+        let why = match bu_probe::is_behind_loop(&file, disk)? {
+            Some(false) => return file.set_len(0).map(|()| file),
+            Some(true) => "the list of bad blocks cannot go to the image behind a loop device",
+            None => {
+                "the system does not tell whether the file for the list of bad blocks is the image \
+                 behind a loop device, so name a new file"
+            }
+        };
+        return Err(Error::other(why));
     }
     Ok(file)
 }
@@ -404,6 +411,8 @@ fn run(args: &[OsString], stdout: &mut impl Write) -> Result<()> {
         found: 0,
         faults: [0; 3],
         progress: asked.progress,
+        aloud: asked.verbose || asked.progress,
+        shrinks: asked.step == Step::Read && asked.limit != 0,
         unwritten: None,
     };
     let out: &mut dyn Write = match &mut list {

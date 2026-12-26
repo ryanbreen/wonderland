@@ -198,10 +198,12 @@ With \-\-partno, carry what the partition holds to its new start, before the tab
 written. The places may overlap. Each step is noted in the file LOG\-PARTITION.move, or in
 ~/sfdisk\-PARTITION.move for @default. This moves the first partition up by 100 MiB:
 .BR "echo +100M, | sfdisk \-\-move\-data \-N 1 /dev/sdb" .
-If it is interrupted where the places overlap, the data is lost, so make a copy first. A log
-that can't be begun stops the command before anything changes, and one that fails later is
-given up with a warning while the move goes on. When the disk fails, sfdisk puts back what
-has moved, says so, and leaves the table as it was
+Once it has begun, nothing but the disk ends the move: signals wait, and a message that
+can't be written is an error only at the end. If the power fails or sfdisk is killed where the places overlap, the data
+is lost, so make a copy first. A log that can't be begun stops the command before anything
+changes. One that fails later ends there, which sfdisk reports once the data and the table are
+in place, with status 1. When the disk fails, sfdisk puts back what has moved, waits until the disk has it,
+says so, and leaves the table as it was
 .TP
 .B \-N, \-\-partno N
 Change this partition alone, keeping the fields that the script omits. A size of
@@ -277,16 +279,20 @@ deleted or made smaller; the reference makes such changes.
 .PP
 \-\-move\-data changes nothing, not even the table, when the partition gets smaller, also with the
 start that it had, when a boot record of a logical partition is where the data would go, or when the
-log can't be begun. The same is so when the old or the new place is in use, by whatever name DISK is
-given, also through a loop device over an image file, and when the system does not tell, as without
-/sys. The reference writes the table then, and leaves the data behind. It takes an extended
-partition too, which is refused here. It shows no progress.
+log can't be begun or is not a regular file. The same is so when the old place or any of the new one is
+in use, by whatever name DISK is given, also through a loop device over it, and when the system does not
+tell, as without /sys. This is looked at right before the first write, also with \-\-force, \-\-no\-act, and
+\-\-no\-reread, and nobody can mount either place until the table is written. The reference writes the table
+in these cases, and leaves the data behind. It takes an extended partition too, which is refused
+here. Where the places overlap, each part of the data is on the disk itself before the next one
+goes over it, so a move by a small distance takes longer than with the reference. It shows no progress.
 .PP
 \-\-discard\-free refuses a disk that is in use as a whole, an image file behind a loop device, a disk
 with a signature of its own beside the table, such as a FAT file system without partitions, whose
 boot sector looks like a DOS table, a DOS table without partitions, a table with errors, and sectors
 of other than 512 bytes. It also refuses a disk where the kernel knows a partition that the table has
-not, or does not tell which it knows. The reference takes such a FAT file system and such an empty
+not, or does not tell which it knows, and one where an area that the table leaves free is mounted
+or otherwise in use. It looks right before it discards, and after it has the lock. The reference takes such a FAT file system and such an empty
 table for free space and discards them, and it supports other sectors.
 .PP
 A partition with data in its first sector does not become an extended one, whose
@@ -304,7 +310,8 @@ where the reference makes a partition of one sector, or of type 0. The GPT comma
 The reference also takes a partition number after DISK, and changes the partition
 one above it. That is refused here: use \-\-partno.
 .PP
-These options are not supported: \-\-label\-nested and \-\-sector\-size.
+These options are not supported: \-Y or \-\-label\-nested, \-\-move\-use\-fsync, and \-\-sector\-size.
+In a script, the header grain: can only be 512 or 1M; the reference takes others, such as 4096.
 \-\-list and \-\-show\-size without a DISK leave out RAM disks.
 .SH SEE ALSO
 fdisk(1), lsblk(1), partx(8)

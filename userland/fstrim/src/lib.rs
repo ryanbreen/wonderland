@@ -274,40 +274,65 @@ fn matches_mount(source: &[u8], target: &[u8], dev: u64, mounts: &[bu_mount::Mou
         .is_some_and(|m| resolved(source) == resolved(m.source.as_bytes()))
 }
 
+/// Open the directory of a table's entry, if its device is the one mounted there and takes
+/// writes, and give the number of that too.
+fn mounted_there(entry: &Entry) -> io::Result<Option<(File, u64)>> {
+    use std::os::unix::fs::MetadataExt;
+    let handle = File::open(OsStr::from_bytes(&entry.target))?;
+    let meta = handle.metadata()?;
+    // Read after the open, so a mount that replaced the one the tables
+    // showed is the one these rows describe.
+    let mounts = bu_mount::mounts().unwrap_or_default();
+    if !meta.is_dir() || !matches_mount(&entry.source, &entry.target, meta.dev(), &mounts) {
+        return Ok(None);
+    }
+    let writable = bu_sys::fstatfs(handle.as_fd())?.f_flags & READ_ONLY == 0;
+    Ok(writable.then_some((handle, meta.dev())))
+}
+
 /// Trim each candidate whose device is the one mounted at its target,
-/// through the descriptor that check was made on. A filesystem mounted at
+/// through the descriptor that check was made on. Only one of them is open at
+/// a time, however many there are, and one that does not open is a failure. A filesystem mounted at
 /// more than one place, or named twice, is trimmed once: the first entry that can
 /// be trimmed counts. BACKWARD trims the last one first, as the reference does
 /// with a table.
 fn many(entries: Vec<Candidate>, types: Option<&[u8]>, backward: bool, s: &Settings) -> ExitCode {
-    use std::os::unix::fs::MetadataExt;
-    let mut seen: Vec<u64> = Vec::new();
-    let mut ready = Vec::new();
+    let tell = |entry: &Entry, why: &str| {
+        let mut err = io::stderr().lock();
+        let _ = err.write_all(b"fstrim: ");
+        let _ = err.write_all(&entry.target);
+        let _ = writeln!(err, ": {why}");
+    };
+    let unopened = |entry: &Entry, e: io::Error| tell(entry, &format!("cannot open: {}", bu_diag::file_error(&e)));
+    let (mut good, mut bad) = (0, 0);
+    let mut ready: Vec<(Entry, u64)> = Vec::new();
     for Candidate { entry, kind: mounted_kind } in entries {
         if passed_over(&entry, &mounted_kind, types) {
             continue;
         }
-        let target = OsStr::from_bytes(&entry.target);
-        let Ok(handle) = File::open(target) else { continue };
-        let Ok(meta) = handle.metadata() else { continue };
-        // Read after the open, so a mount that replaced the one the tables
-        // showed is the one these rows describe.
-        let mounts = bu_mount::mounts().unwrap_or_default();
-        if !meta.is_dir() || !matches_mount(&entry.source, &entry.target, meta.dev(), &mounts) {
-            continue;
+        match mounted_there(&entry) {
+            Ok(Some((_, dev))) if ready.iter().all(|r| r.1 != dev) => ready.push((entry, dev)),
+            Ok(_) => {}
+            Err(e) => {
+                bad += 1;
+                unopened(&entry, e);
+            }
         }
-        match bu_sys::fstatfs(handle.as_fd()) {
-            Ok(fs) if fs.f_flags & READ_ONLY == 0 && !seen.contains(&meta.dev()) => {}
-            _ => continue,
-        }
-        seen.push(meta.dev());
-        ready.push((entry, handle));
     }
     if backward {
         ready.reverse();
     }
-    let (mut good, mut bad) = (0, 0);
-    for (entry, handle) in ready {
+    for (entry, dev) in ready {
+        // It can have been unmounted meanwhile, or another one can have come over it.
+        let handle = match mounted_there(&entry) {
+            Ok(Some((handle, now))) if now == dev => handle,
+            Ok(_) => continue,
+            Err(e) => {
+                bad += 1;
+                unopened(&entry, e);
+                continue;
+            }
+        };
         match trim(&handle, s) {
             Outcome::Trimmed(n) => {
                 good += 1;
@@ -322,19 +347,13 @@ fn many(entries: Vec<Candidate>, types: Option<&[u8]>, backward: bool, s: &Setti
             // Reported, but not counted as a failure (observed with -I).
             Outcome::Unsupported => {
                 if !s.quiet {
-                    let mut err = io::stderr().lock();
-                    let _ = err.write_all(b"fstrim: ");
-                    let _ = err.write_all(&entry.target);
-                    let _ = writeln!(err, ": the discard operation is not supported");
+                    tell(&entry, "the discard operation is not supported");
                 }
             }
             Outcome::Failed(_, Some(EROFS | EBADF)) => {}
             Outcome::Failed(why, _) => {
                 bad += 1;
-                let mut err = io::stderr().lock();
-                let _ = err.write_all(b"fstrim: ");
-                let _ = err.write_all(&entry.target);
-                let _ = writeln!(err, ": {why}");
+                tell(&entry, &why);
             }
         }
     }
@@ -649,6 +668,29 @@ mod tests {
         use std::os::unix::fs::MetadataExt;
         let null = std::fs::metadata("/dev/null").unwrap().rdev();
         assert!(!at(b"/dev/null", null, &[]));
+    }
+
+    /// The one that opens is trimmed, or would be, and the status tells of the other.
+    #[test]
+    fn an_entry_that_does_not_open_is_a_failure() {
+        let settings = Settings {
+            range: Range { offset: 0, length: u64::MAX, minimum: 0 },
+            verbose: false,
+            quiet: false,
+            dry: true,
+        };
+        let name = format!("/no-such-directory-{}", std::process::id());
+        let gone = || Candidate {
+            entry: Entry {
+                source: b"/dev/vda1".to_vec(),
+                target: name.clone().into_bytes(),
+                kind: b"ext4".to_vec(),
+                options: b"rw".to_vec(),
+            },
+            kind: b"ext4".to_vec(),
+        };
+        assert_eq!(many(vec![gone()], None, true, &settings), ExitCode::from(32));
+        assert_eq!(many(vec![gone()], Some(b"xfs"), true, &settings), ExitCode::SUCCESS);
     }
 
     // -I trims only what its tables list; the root filesystem from the

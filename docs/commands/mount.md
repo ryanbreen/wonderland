@@ -88,7 +88,7 @@ On Breenix, an smb mount and the default automatic pass over `/etc/shares` run `
   With `-a`, take only entries that have all of these options. no before an option asks that it be absent.
 
 - **`-t`**, **`--types LIST`**\
-  Set the type or filter the table. With several types, each is tried in turn. Without a type, or with types after no, the device is asked what it holds. If it does not say, each type in `/etc/filesystems` is tried, or without that file each in `/proc/filesystems` that is not nodev. A \* line in the first stands for the second. A device with two signatures that contradict each other is refused instead.
+  Set the type or filter the table. With several types, each is tried in turn, and auto among them stands for what the device holds. Without a type, or with types after no, the device is asked what it holds. If it does not say, each type in `/etc/filesystems` is tried, or without that file each in `/proc/filesystems` that is not nodev. A \* line in the first stands for the second. A device with two signatures that contradict each other is refused instead.
 
 - **`--source SOURCE`**, **`--target DIR`**\
   Say which operand is which.
@@ -267,6 +267,8 @@ A number can have a suffix such as K, MiB, or GB. If a loop device shows the sam
 Nothing is recorded in `/run/mount/utab`, so a list does not repeat options that the kernel does not know, such as loop and user, and [umount(1)](umount.md) does not find the uhelper option there. The verity options (verity.hashdevice and the others) go to the filesystem like any other word, and so are refused.
 
 X-mount.subdir stays inside the filesystem: neither .. nor a symbolic link leads out of it. The original can follow one to a directory of the host, and mounts that. A list of options with a quotation mark that is not closed is refused, where the original takes it as it is. A kernel without open\_tree(2) and its companions, or a value of more than 255 bytes, means mount(2), which cannot do subdir, idmap, or recursive, so those are refused then.
+
+With several types, only those are tried. The original mounts what an image file holds even if the list does not name it.
 
 A list and every message show a question mark for each control character in a name, an option, or a label, so that a name cannot change the terminal. The original does so for the mount point alone.
 

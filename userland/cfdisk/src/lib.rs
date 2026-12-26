@@ -76,11 +76,17 @@ fn run(args: &[OsString]) -> Result<ExitCode> {
             "read-only" => read_only = true,
             "lock" => lock = Some(option.value),
             "color" => {
-                color = match value.unwrap_or(b"auto") {
+                let value = value.unwrap_or(b"auto");
+                // The equals sign after a short option is not part of its value.
+                let value = value.strip_prefix(b"=").unwrap_or(value);
+                color = match value {
                     b"auto" => std::env::var_os("NO_COLOR").is_none(),
                     b"always" => true,
                     b"never" => false,
-                    _ => return Err(Error::other("invalid color mode")),
+                    _ => {
+                        let mode = String::from_utf8_lossy(value);
+                        return Err(Error::other(format!("unsupported color mode: '{mode}'")));
+                    }
                 }
             }
             "sector-size" if value != Some(b"512") => {

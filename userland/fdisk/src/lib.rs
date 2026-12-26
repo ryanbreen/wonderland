@@ -107,7 +107,7 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<Option<u8>> {
     };
     let (mut list, mut sizes, mut only, mut lock) = (false, false, None, None);
     let color = p.options.iter().rev().find(|o| o.name == "color");
-    paint::choose(color.map(|o| o.value.map(plain)))?;
+    paint::choose(color.map(|o| o.value))?;
     for o in &p.options {
         let value = o.value.map(|v| plain(v).to_string_lossy());
         let value = value.as_deref().unwrap_or_default();

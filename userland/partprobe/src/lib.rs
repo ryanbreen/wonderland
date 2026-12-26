@@ -3,7 +3,7 @@ use bu_diag::Diagnostics;
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
     ffi::{OsStr, OsString},
-    io::{self, Seek, Write},
+    io::{self, Read, Seek, Write},
     os::unix::ffi::OsStrExt,
     path::Path,
     process::ExitCode,
@@ -54,6 +54,26 @@ use std::{
     fs::File,
     os::{fd::AsFd, unix::fs::FileTypeExt},
 };
+/// The kind of a table that is neither DOS nor GPT, by the bytes that mark it. All but those of
+/// atari, which parted writes itself, are the numbers that the formats have for that.
+fn other_kind(f: &mut File) -> io::Result<Option<&'static str>> {
+    let mut start = Vec::new();
+    f.rewind()?;
+    f.take(16 * 512).read_to_end(&mut start)?;
+    let has = |at: usize, bytes: &[u8]| start.get(at..at + bytes.len()) == Some(bytes);
+    let amiga = (0..16).any(|n| has(n * 512, b"RDSK"));
+    let marks = [
+        ("bsd", has(64, &[0x57, 0x45, 0x56, 0x82])),
+        ("mac", has(0, b"ER") && has(512, b"PM")),
+        ("amiga", amiga),
+        ("sun", has(508, &[0xda, 0xbe])),
+        ("dvh", has(0, &[0x0b, 0xe5, 0xa9, 0x41])),
+        ("atari", has(455, b"PARTEDATARI")),
+        ("pc98", has(4, b"IPL1") && has(510, &[85, 170])),
+    ];
+    Ok(marks.iter().find(|mark| mark.1).map(|mark| mark.0))
+}
+
 /// Whether the kernel took the table.
 fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::Result<bool> {
     let mut f = File::open(path)?;
@@ -75,6 +95,13 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
         true => bu_part::Table::load(&mut f)?,
         false => None,
     };
+    // That of a PC-98 ends as a DOS table does.
+    let other = other_kind(&mut f)?.filter(|kind| table.is_none() || *kind == "pc98");
+    let unread = |kind| {
+        let text = format!("the disk has a partition table of the kind {kind}, which is not supported");
+        io::Error::other(text)
+    };
+    let table = table.filter(|_| other.is_none());
     if let Some(table) = &table {
         table.readable()?;
     }
@@ -112,7 +139,11 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
                         "a disk in use can only be refreshed with sectors of 512 bytes",
                     ))
                 }
-                None => bu_probe::update(&f, &[])?,
+                // Its partitions are not known, and those that the kernel has can be good.
+                None => match other {
+                    Some(kind) => return Err(unread(kind)),
+                    None => bu_probe::update(&f, &[])?,
+                },
             },
             done => done.map(|_| Vec::new())?,
         };
@@ -132,12 +163,15 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     if summary && !small {
         return Err(io::Error::other("the summary needs sectors of 512 bytes"));
     }
+    if let Some(kind) = other.filter(|_| summary) {
+        return Err(unread(kind));
+    }
     if summary {
         out.write_all(std::fs::canonicalize(path)?.as_os_str().as_bytes())?;
         let kind = match &table {
             Some(table) if table.gpt => "gpt",
             // Without a table, a file system is one partition over the whole disk.
-            None if bu_probe::identify(&mut f)?.iter().any(|s| !s.partition) => "loop",
+            None if is_loop(&mut f)? => "loop",
             _ => "msdos",
         };
         write!(out, ": {kind} partitions")?;
@@ -161,6 +195,15 @@ fn inspect(path: &OsStr, summary: bool, dry: bool, out: &mut impl Write) -> io::
     }
     Ok(true)
 }
+/// Whether this disk is one partition as a whole, by the file system on it, or by the text that
+/// parted leaves there.
+fn is_loop(f: &mut File) -> io::Result<bool> {
+    let mut start = Vec::new();
+    f.rewind()?;
+    f.take(22).read_to_end(&mut start)?;
+    Ok(start == b"GNU Parted Loopback 0\0" || bu_probe::identify(f)?.iter().any(|s| !s.partition))
+}
+
 fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let summary = p.options.iter().any(|o| o.name == "summary");
     let dry = p.options.iter().any(|o| o.name == "dry-run");
@@ -210,4 +253,34 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         }
     }
     Ok(u8::from(failed))
+}
+
+/// The marks in tables that parted 3.6 made.
+#[test]
+fn tables_of_other_kinds_have_their_names() {
+    let path = std::env::temp_dir().join(format!("partprobe-kinds-{}", std::process::id()));
+    let with = |marks: &[(usize, &[u8])]| {
+        let mut disk = vec![0; 16384];
+        for (at, bytes) in marks {
+            disk[*at..*at + bytes.len()].copy_from_slice(bytes);
+        }
+        std::fs::write(&path, disk).unwrap();
+        let mut f = File::open(&path).unwrap();
+        (other_kind(&mut f).unwrap(), is_loop(&mut f).unwrap())
+    };
+    let end: (usize, &[u8]) = (510, &[85, 170]);
+    let bsd: (usize, &[u8]) = (64, &[0x57, 0x45, 0x56, 0x82]);
+    assert_eq!(with(&[]), (None, false));
+    assert_eq!(with(&[end]), (None, false));
+    assert_eq!(with(&[(0, b"GNU Parted Loopback 0")]), (None, true));
+    assert_eq!(with(&[bsd]).0, Some("bsd"));
+    assert_eq!(with(&[(0, b"ER"), (512, b"PM")]).0, Some("mac"));
+    assert_eq!(with(&[(0, b"ER")]).0, None);
+    assert_eq!(with(&[(1024, b"RDSK")]).0, Some("amiga"));
+    assert_eq!(with(&[(16 * 512, b"RDSK")]).0, None);
+    assert_eq!(with(&[(508, &[0xda, 0xbe])]).0, Some("sun"));
+    assert_eq!(with(&[(0, &[0x0b, 0xe5, 0xa9, 0x41])]).0, Some("dvh"));
+    assert_eq!(with(&[(455, b"PARTEDATARI")]).0, Some("atari"));
+    assert_eq!(with(&[(4, b"IPL1"), end]).0, Some("pc98"));
+    std::fs::remove_file(&path).unwrap();
 }

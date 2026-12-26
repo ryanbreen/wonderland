@@ -14,8 +14,9 @@ not look at the loop devices, and erases such a file.
 After a partition table is erased from a disk, the kernel reads the disk again, once every
 DEVICE is done, so that
 .B wipefs \-a /dev/sdb /dev/sdb1
-finds the partition. It does so when another DEVICE failed, too, where the reference leaves the
-kernel with the old partitions.
+finds the partition. It does so when another DEVICE failed, or when a message could not be written, too,
+where the reference leaves the kernel with the old partitions. If the kernel could not be asked to
+read a disk again, because its name is gone for example, wipefs says so, also with \-q, and ends with status 1.
 .PP
 A control character or a malformed byte in a label is shown as \ex and two digits, and with \-p
 a space and a backslash are too, so a label cannot steer the terminal or add a line.

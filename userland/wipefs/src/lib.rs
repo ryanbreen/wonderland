@@ -133,6 +133,37 @@ fn text(out: &mut impl Write, value: &[u8]) -> io::Result<()> {
     write!(out, "\"")
 }
 
+/// Have the kernel read the table of each disk again, and tell what it said. A message that
+/// cannot be written waits until the last one has been asked for. The status is 1 when one could
+/// not be asked for at all.
+fn reread<F>(
+    changed: Vec<(OsString, io::Result<F>)>,
+    ask: impl Fn(&F) -> io::Result<Option<io::Result<()>>>,
+    quiet: bool,
+    out: &mut impl Write,
+) -> io::Result<u8> {
+    let (mut told, mut status) = (Ok(()), 0);
+    for (name, disk) in changed {
+        let line = |start: &[u8], text: &str| [start, name.as_bytes(), text.as_bytes(), b"\n"].concat();
+        let done = match disk.and_then(|disk| ask(&disk)) {
+            // An image file, of which the kernel has no partitions.
+            Ok(None) => continue,
+            Ok(Some(_)) if quiet => Ok(()),
+            Ok(Some(answer)) => {
+                let text = answer.map_or_else(|e| bu_diag::file_error(&e), |()| "Success".into());
+                out.write_all(&line(b"", &format!(": calling ioctl to re-read partition table: {text}")))
+            }
+            Err(e) => {
+                status = 1;
+                let text = format!(": the kernel was not asked to read the partition table again: {}", bu_diag::file_error(&e));
+                bu_sys::messages().write_all(&line(b"wipefs: ", &text))
+            }
+        };
+        told = told.and(done);
+    }
+    told.map(|()| status)
+}
+
 fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let has = |n| p.options.iter().any(|o| o.name == n);
     let value = |n| {
@@ -200,8 +231,9 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
     let types = value("types");
     let mut rows = Vec::new();
     // Read again once all is erased: `wipefs -a sdb sdb1` names a partition that is gone
-    // as soon as the kernel looks at sdb.
-    let mut changed = Vec::new();
+    // as soon as the kernel looks at sdb. Each disk stays open for that, since its name can go
+    // away, but without the claim, which would keep a later operand from being opened.
+    let mut changed: Vec<(OsString, io::Result<File>)> = Vec::new();
     let mut visit = |name: &OsStr| -> io::Result<u8> {
         let path = Path::new(name);
         let opened = match write && has("force") {
@@ -232,6 +264,13 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
             bu_probe::lock(&file, "wipefs", name, option.map(|o| o.value))?;
         }
         let nested = erase && !has("force") && !whole_disk(&file)?;
+        let again = |file: &File| {
+            let again = File::open(name)?;
+            match again.metadata()?.rdev() == file.metadata()?.rdev() {
+                true => Ok(again),
+                false => Err(io::Error::other("another device has its name now")),
+            }
+        };
         let (mut seen, mut spared) = (Vec::new(), false);
         loop {
             let signatures = bu_probe::probe(&mut file)?;
@@ -280,8 +319,8 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
                         return complain(&[name.as_bytes(), what.as_bytes(), why.as_bytes()]);
                     }
                     removed = true;
-                    if sig.partition && !changed.contains(&name.to_owned()) {
-                        changed.push(name.to_owned());
+                    if sig.partition && changed.iter().all(|(other, _)| other != name) {
+                        changed.push((name.to_owned(), again(&file)));
                     }
                 }
                 if !has("quiet") {
@@ -325,21 +364,8 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         }
     }
     // Also then, the kernel must not keep the partitions of a table that is gone.
-    for name in changed {
-        let result = match File::open(&name).and_then(|file| bu_probe::reread(&file)) {
-            Ok(None) => continue,
-            Ok(Some(result)) => result,
-            Err(e) => Err(e),
-        };
-        if !has("quiet") {
-            out.write_all(name.as_bytes())?;
-            let text = result
-                .as_ref()
-                .map_or_else(bu_diag::file_error, |_| "Success".into());
-            writeln!(out, ": calling ioctl to re-read partition table: {text}")?;
-        }
-    }
-    match done? {
+    let asked = reread(changed, bu_probe::reread, has("quiet"), out);
+    match done?.max(asked?) {
         0 => {}
         status => return Ok(status),
     }
@@ -412,4 +438,23 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
         writeln!(out)?
     }
     Ok(0)
+}
+
+/// Standard output is full, and the second disk could not be opened again.
+#[test]
+fn every_disk_is_read_again_whatever_fails() {
+    let changed = || {
+        let gone = || Err(io::Error::from_raw_os_error(2));
+        vec![("a".into(), Ok(1)), ("b".into(), gone()), ("c".into(), Ok(3))]
+    };
+    let asked = std::cell::RefCell::new(Vec::new());
+    let ask = |disk: &i32| {
+        asked.borrow_mut().push(*disk);
+        Ok(Some(Ok(())))
+    };
+    let mut full: &mut [u8] = &mut [];
+    assert!(reread(changed(), ask, false, &mut full).is_err());
+    assert_eq!(asked.take(), [1, 3]);
+    assert_eq!(reread(changed(), ask, true, &mut Vec::new()).unwrap(), 1);
+    assert_eq!(asked.take(), [1, 3]);
 }

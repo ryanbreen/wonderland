@@ -4,7 +4,7 @@
 
 Change partition tables from scripts.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [105 test cases](../../userland/sfdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 105 of its [108 test cases](../../userland/sfdisk/suite).
 
 > [!NOTE]
 > **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. [Limits](#limits) has more.
@@ -83,7 +83,7 @@ A disk may hold a file system or something else of its own beside its table, and
   Before a change, take an exclusive flock(2) on the disk, so that udev and others that take it wait. yes, the default, also written as 1, waits for whoever has it; nonblock ends then with status 1; and no is also written as 0. Without `--lock`, the variable `LOCK_BLOCK_DEVICE` can hold the mode
 
 - **`--move-data[=LOG]`**\
-  With `--partno`, carry what the partition holds to its new start, before the table is written. The places may overlap. Each step is noted in the file LOG-PARTITION.move, or in `~/sfdisk-PARTITION.move` for `@default`. This moves the first partition up by 100 MiB: `echo +100M, | sfdisk --move-data -N 1 /dev/sdb`. If it is interrupted where the places overlap, the data is lost, so make a copy first. A log that can't be begun stops the command before anything changes, and one that fails later is given up with a warning while the move goes on. When the disk fails, sfdisk puts back what has moved, says so, and leaves the table as it was
+  With `--partno`, carry what the partition holds to its new start, before the table is written. The places may overlap. Each step is noted in the file LOG-PARTITION.move, or in `~/sfdisk-PARTITION.move` for `@default`. This moves the first partition up by 100 MiB: `echo +100M, | sfdisk --move-data -N 1 /dev/sdb`. Once it has begun, nothing but the disk ends the move: signals wait, and a message that can't be written is an error only at the end. If the power fails or sfdisk is killed where the places overlap, the data is lost, so make a copy first. A log that can't be begun stops the command before anything changes. One that fails later ends there, which sfdisk reports once the data and the table are in place, with status 1. When the disk fails, sfdisk puts back what has moved, waits until the disk has it, says so, and leaves the table as it was
 
 - **`-N`**, **`--partno N`**\
   Change this partition alone, keeping the fields that the script omits. A size of + extends it to the next partition or to the end of the disk. A start or a size with a sign changes the old one by so much: ", +1G" makes the partition 1 GiB larger, and `"-1M,"` moves its start back by 1 MiB. The data stays where it is without `--move-data`. `-N` wins over `--append`, and a disk without a table is refused
@@ -194,9 +194,9 @@ A GPT can have up to 131072 entries of 128 bytes each. When one of its copies is
 
 When a partition reaches past the end of the disk, nothing else changes before it is deleted or made smaller; the reference makes such changes.
 
-`--move-data` changes nothing, not even the table, when the partition gets smaller, also with the start that it had, when a boot record of a logical partition is where the data would go, or when the log can't be begun. The same is so when the old or the new place is in use, by whatever name DISK is given, also through a loop device over an image file, and when the system does not tell, as without `/sys`. The reference writes the table then, and leaves the data behind. It takes an extended partition too, which is refused here. It shows no progress.
+`--move-data` changes nothing, not even the table, when the partition gets smaller, also with the start that it had, when a boot record of a logical partition is where the data would go, or when the log can't be begun or is not a regular file. The same is so when the old place or any of the new one is in use, by whatever name DISK is given, also through a loop device over it, and when the system does not tell, as without `/sys`. This is looked at right before the first write, also with `--force`, `--no-act`, and `--no-reread`, and nobody can mount either place until the table is written. The reference writes the table in these cases, and leaves the data behind. It takes an extended partition too, which is refused here. Where the places overlap, each part of the data is on the disk itself before the next one goes over it, so a move by a small distance takes longer than with the reference. It shows no progress.
 
-`--discard-free` refuses a disk that is in use as a whole, an image file behind a loop device, a disk with a signature of its own beside the table, such as a FAT file system without partitions, whose boot sector looks like a DOS table, a DOS table without partitions, a table with errors, and sectors of other than 512 bytes. It also refuses a disk where the kernel knows a partition that the table has not, or does not tell which it knows. The reference takes such a FAT file system and such an empty table for free space and discards them, and it supports other sectors.
+`--discard-free` refuses a disk that is in use as a whole, an image file behind a loop device, a disk with a signature of its own beside the table, such as a FAT file system without partitions, whose boot sector looks like a DOS table, a DOS table without partitions, a table with errors, and sectors of other than 512 bytes. It also refuses a disk where the kernel knows a partition that the table has not, or does not tell which it knows, and one where an area that the table leaves free is mounted or otherwise in use. It looks right before it discards, and after it has the lock. The reference takes such a FAT file system and such an empty table for free space and discards them, and it supports other sectors.
 
 A partition with data in its first sector does not become an extended one, whose boot record goes there. Delete it first.
 
@@ -206,7 +206,7 @@ Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF-16. A size of
 
 The reference also takes a partition number after DISK, and changes the partition one above it. That is refused here: use `--partno`.
 
-These options are not supported: `--label-nested` and `--sector-size`. `--list` and `--show-size` without a DISK leave out RAM disks.
+These options are not supported: `-Y` or `--label-nested`, `--move-use-fsync`, and `--sector-size`. In a script, the header grain: can only be 512 or 1M; the reference takes others, such as 4096. `--list` and `--show-size` without a DISK leave out RAM disks.
 
 ## Related
 

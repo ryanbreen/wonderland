@@ -26,7 +26,9 @@ as \ex and two digits, so that a name cannot steer the terminal.
 Add the table's partitions to the kernel's list. For an image file, partx
 attaches a loop device first and adds them there; losetup \-j names it, and
 losetup \-d detaches it. If the range is wrong or the partitions cannot be
-added, partx detaches it again, where util-linux's partx leaves it.
+added, partx detaches it again, where util-linux's partx leaves it. A range
+without any partition, or a table that has none, attaches nothing and is not an
+error; util-linux's partx leaves a loop device then too.
 .TP
 .B \-d, \-\-delete
 Remove partitions from the kernel's list. With \-\-nr, one that is not

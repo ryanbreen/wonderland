@@ -97,6 +97,7 @@ impl Kernel for Fake {
         let status = Status {
             device: node.dev(),
             inode: node.ino(),
+            rdevice: 0,
             offset: setup.offset,
             size_limit: setup.size_limit,
             flags: setup.flags,

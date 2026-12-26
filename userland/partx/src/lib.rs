@@ -425,10 +425,11 @@ fn partitions_of(partitions: &[u8], device: u64) -> Option<Vec<u32>> {
 /// and negatives resolved against `last`, the highest number on the disk or
 /// in the kernel's list, and capped there when either list was read
 /// (`known`). A reversed range is refused, as is the default selection of a
-/// disk without partitions.
-fn selection(given: (i64, i64), last: i64, known: bool) -> Result<(i64, i64), String> {
+/// disk without partitions. Only -a (`adds`) takes that, and a range that begins
+/// after the last one, for a selection of nothing.
+fn selection(given: (i64, i64), last: i64, known: bool, adds: bool) -> Result<(i64, i64), String> {
     let (low, high) = resolve(given, last);
-    if low > high {
+    if low > high && !(adds && given.1 == 0) {
         return Err(format!("specified range <{low}:{high}> does not make sense"));
     }
     // No partition is listed past `last`, on the disk or by the kernel. When
@@ -608,12 +609,22 @@ fn change(diag: &Diagnostics, disk: &OsStr, partition: Option<&OsStr>, r: &Reque
         return tell(diag, disk, !regular, given, r);
     }
     // An image without a table, or without the partitions asked for, gets no loop device.
-    let last = match File::open(disk).and_then(|mut f| table(&mut f, false, r)) {
-        Ok((l, _)) => l.entries.iter().map(|e| e.number).max().unwrap_or(0),
+    let listing = match File::open(disk).and_then(|mut f| table(&mut f, false, r)) {
+        Ok((listing, _)) => listing,
         Err(e) => return fail(diag, disk, bu_diag::file_error(&e)),
     };
-    if let Err(why) = selection(given, last.into(), true) {
-        return diag.error(why, 1);
+    let numbers = listing.entries.iter().map(|e| i64::from(e.number));
+    let last = numbers.clone().max().unwrap_or(0);
+    let (low, high) = match selection(given, last, true, true) {
+        Ok(range) => range,
+        Err(why) => return diag.error(why, 1),
+    };
+    if !numbers.clone().any(|n| (low..=high).contains(&n)) {
+        if r.verbose {
+            verbose_type(disk, listing.scheme);
+            verbose_range(given, last);
+        }
+        return ExitCode::SUCCESS;
     }
     let device = match attached(diag, disk, r.verbose) {
         Ok(device) => device,
@@ -665,7 +676,7 @@ fn tell(diag: &Diagnostics, disk: &OsStr, block: bool, given: (i64, i64), r: &Re
     // -v tells of every number that -d was given, also of those that are not there.
     let known = listing.is_some() || kernel.is_some();
     let every = known && r.verbose && r.mode == Mode::Delete;
-    let (low, high) = match selection(given, last, known && !every) {
+    let (low, high) = match selection(given, last, known && !every, r.mode == Mode::Add) {
         // No kernel has this many partitions of a disk.
         Ok((low, high)) if every => (low, high.min(last.max(256))),
         Ok(range) => range,
@@ -1046,14 +1057,20 @@ mod tests {
     #[test]
     fn selections() {
         // -d on a disk with nothing left to remove fails, as with the reference.
-        assert!(selection((0, 0), 0, true).is_err());
-        assert!(selection((0, 0), 0, false).is_err());
-        assert_eq!(selection((0, 0), 3, true), Ok((1, 3)));
-        assert_eq!(selection((2, 0), 3, true), Ok((2, 3)));
-        assert_eq!(selection((1, 9), 3, true), Ok((1, 3)));
-        assert_eq!(selection((1, 9), 0, false), Ok((1, 9)));
-        assert_eq!(selection((3, 1), 5, true), Err("specified range <3:1> does not make sense".into()));
-        assert_eq!(selection((-1, 2), 5, true), Err("specified range <5:2> does not make sense".into()));
+        assert!(selection((0, 0), 0, true, false).is_err());
+        assert!(selection((0, 0), 0, false, false).is_err());
+        assert_eq!(selection((0, 0), 3, true, false), Ok((1, 3)));
+        assert_eq!(selection((2, 0), 3, true, false), Ok((2, 3)));
+        assert_eq!(selection((1, 9), 3, true, false), Ok((1, 3)));
+        assert_eq!(selection((1, 9), 0, false, false), Ok((1, 9)));
+        assert_eq!(selection((3, 1), 5, true, false), Err("specified range <3:1> does not make sense".into()));
+        // For -a, a disk without partitions, and a range after the last one, select nothing.
+        for given in [(0, 0), (5, 0)] {
+            let (low, high) = selection(given, 0, true, true).unwrap();
+            assert!(low > high);
+        }
+        assert!(selection((3, 1), 1, true, true).is_err());
+        assert_eq!(selection((-1, 2), 5, true, false), Err("specified range <5:2> does not make sense".into()));
     }
 
     // An alias such as /dev/disk/by-id/...-part1 names the partition by a

@@ -89,6 +89,12 @@ pub struct Scan {
     pub found: usize,
     pub faults: [usize; 3],
     pub progress: bool,
+    /// Whether to tell that a pass ends early.
+    pub aloud: bool,
+    /// Whether a transfer that a listed block cuts short makes the later ones as short. With
+    /// a limit, the original's read-only test does that, and a comparison ends only after a
+    /// transfer, so its list shows it.
+    pub shrinks: bool,
     /// Why a pattern did not reach the disk, although each write of it seemed to.
     pub unwritten: Option<Error>,
 }
@@ -113,7 +119,7 @@ impl Scan {
         out: &mut dyn Write,
     ) -> Result<bool> {
         let batch = self.batch.min((MOST / self.size).max(1)) as u64;
-        let batch = batch.min(self.last - self.first + 1);
+        let mut batch = batch.min(self.last - self.first + 1);
         let room = batch as usize * self.size;
         let mut data = vec![0; room + 4096];
         let mut want = vec![0; if pattern.is_some() { room + 4096 } else { 0 }];
@@ -146,11 +152,17 @@ impl Scan {
                 continue;
             }
             if self.full() {
-                writeln!(bu_sys::messages(), "Too many bad blocks, aborting test")?;
+                if self.aloud {
+                    writeln!(bu_sys::messages(), "Too many bad blocks, aborting test")?;
+                }
                 return Ok(false);
             }
             let end = start.saturating_add(batch).min(self.last + 1);
-            let end = self.known.range(start..end).next().copied().unwrap_or(end);
+            let cut = self.known.range(start..end).next().copied();
+            let end = cut.unwrap_or(end);
+            if cut.is_some() && self.shrinks {
+                batch = end - start;
+            }
             let count = (end - start) as usize;
             let len = count * self.size;
             let want = match pattern {

@@ -9,7 +9,7 @@ Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [7 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **Bugs:** GPT is read only with 512-byte sectors, so on a disk with 4096-byte logical sectors a GPT partition is not found and nothing is changed.
+> **Bugs:** GPT is read only with 512-byte sectors, so on a disk with 4096-byte logical sectors a GPT partition is not found and nothing is changed. A disk that ends before its GPT does, such as a copy that was cut short, is refused with that reason.
 
 ## Usage
 

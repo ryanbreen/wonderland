@@ -25,5 +25,7 @@ BLKPG.
 .SH BUGS
 GPT is read only with 512-byte sectors, so on a disk with 4096-byte
 logical sectors a GPT partition is not found and nothing is changed.
+A disk that ends before its GPT does, such as a copy that was cut short, is
+refused with that reason.
 .SH SEE ALSO
 addpart(8), delpart(8), partx(8)

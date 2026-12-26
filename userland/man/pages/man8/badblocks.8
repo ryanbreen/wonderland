@@ -49,10 +49,12 @@ A dash stands for standard input.
 .TP
 .B \-o LIST
 Write the numbers of the bad blocks to the file LIST, and not to standard output.
-LIST cannot be a disk, the image that is tested, or an image file behind any loop device.
+LIST cannot be a disk, the image that is tested, or an image file behind any loop device. When
+the system does not tell whether a file that holds something is one, it is refused too: name a new file.
 .TP
 .B \-e COUNT
-End a pass after COUNT bad blocks. Zero, the default, is no limit.
+End a pass after COUNT bad blocks. Zero, the default, is no limit. With a pattern, a pass
+ends only after the whole transfer in which the last of them was, so the list can be longer.
 .TP
 .B \-p COUNT
 Repeat the test until COUNT passes in a row have found nothing new. The default
@@ -130,7 +132,12 @@ Here both have 64 bits.
 It takes a negative number for a very large one, and an empty LAST for zero.
 Both are errors here.
 .IP \(bu
-It says why a transfer failed. Here only the number of the block is printed.
+On a disk that fails, it also lists blocks beside the bad ones. With errors in the blocks 1000 to
+1003, it lists 992 to 1007, and this program those four.
+.IP \(bu
+It passes over the whole LIST of
+.B \-i
+when that names block 0.
 .IP \(bu
 It has no
 .BR \-S .

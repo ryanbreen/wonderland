@@ -324,6 +324,7 @@ impl<'a> Plan<'a> {
                     source,
                     target,
                     kind: self.types.unwrap_or(nothing),
+                    typed: self.types.is_some(),
                     propagation_only: plain
                         && !opts.propagation.is_empty()
                         && self.types.is_none()
@@ -340,6 +341,7 @@ impl<'a> Plan<'a> {
                         source: OsStr::new("none"),
                         target: target.as_deref().or(either).unwrap_or(nothing),
                         kind: nothing,
+                        typed: false,
                         opts,
                         propagation_only: true,
                     };
@@ -464,6 +466,7 @@ impl<'a> Plan<'a> {
                     source: &row.source,
                     target: &row.target,
                     kind: &row.kind,
+                    typed: false,
                     opts: self.options(&row.options),
                     propagation_only: false,
                 };
@@ -482,6 +485,7 @@ impl<'a> Plan<'a> {
                         source: &m.source,
                         target: &m.target,
                         kind: &m.kind,
+                        typed: false,
                         opts: self.options(&kept(m)),
                         propagation_only: false,
                     };
@@ -496,6 +500,7 @@ impl<'a> Plan<'a> {
                     source: OsStr::new("none"),
                     target,
                     kind: OsStr::new(""),
+                    typed: false,
                     opts: self.given(),
                     propagation_only: false,
                 };
@@ -533,6 +538,7 @@ impl<'a> Plan<'a> {
                     source: &m.source,
                     target: &m.target,
                     kind: &m.kind,
+                    typed: false,
                     opts: self.options(&row.map_or_else(|| kept(m), |row| row.options.clone())),
                     propagation_only: false,
                 };
@@ -573,6 +579,7 @@ impl<'a> Plan<'a> {
                 source: &row.source,
                 target: &row.target,
                 kind: &row.kind,
+                typed: false,
                 opts: self.options(&row.options),
                 propagation_only: false,
             };

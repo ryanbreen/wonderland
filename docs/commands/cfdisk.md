@@ -4,7 +4,7 @@
 
 Inspect disk layouts and edit partition tables in images.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 3 of its [7 test cases](../../userland/cfdisk/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 3 of its [9 test cases](../../userland/cfdisk/suite).
 
 > [!NOTE]
 > **What's missing:** Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. [Limits](#limits) has more.

@@ -193,6 +193,7 @@
       "tree": [
         "disk"
       ]
-    }
+    },
+    {"id": "limit-skip", "argv": ["-b", "512", "-c", "8", "-i", "-", "-t", "0x55", "-e", "2", "disk"], "source": "gnu", "fixture": "image"}
   ]
 }

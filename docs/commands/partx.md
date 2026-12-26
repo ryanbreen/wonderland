@@ -4,7 +4,7 @@
 
 List a partition table, or tell the kernel about its partitions.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [45 test cases](../../userland/partx/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 45 of its [48 test cases](../../userland/partx/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
@@ -25,7 +25,7 @@ A control character or a malformed byte in the name of a partition is shown as \
 ## Options
 
 - **`-a`**, **`--add`**\
-  Add the table's partitions to the kernel's list. For an image file, partx attaches a loop device first and adds them there; losetup `-j` names it, and losetup `-d` detaches it. If the range is wrong or the partitions cannot be added, partx detaches it again, where util-linux's partx leaves it.
+  Add the table's partitions to the kernel's list. For an image file, partx attaches a loop device first and adds them there; losetup `-j` names it, and losetup `-d` detaches it. If the range is wrong or the partitions cannot be added, partx detaches it again, where util-linux's partx leaves it. A range without any partition, or a table that has none, attaches nothing and is not an error; util-linux's partx leaves a loop device then too.
 
 - **`-d`**, **`--delete`**\
   Remove partitions from the kernel's list. With `--nr`, one that is not there is not an error. Without it, a disk that has no partitions in the kernel's list is one, as with util-linux's partx, so a second `-d` ends with status 1. A reversed `--nr` range is refused.

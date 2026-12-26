@@ -44,6 +44,7 @@
       ],
       "source": "gnu",
       "fixture": "blank"
-    }
+    },
+    {"id": "other-table", "argv": ["-s", "disk"], "source": "manual", "fixture": "bsd"}
   ]
 }

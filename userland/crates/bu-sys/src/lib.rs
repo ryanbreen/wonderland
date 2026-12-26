@@ -335,6 +335,9 @@ enum FlagWord {
     SetDescriptor = os::abi::F_SETFD as isize,
     GetStatus = os::F_GETFL as isize,
     SetStatus = os::F_SETFL as isize,
+    /// F_SETLEASE of fcntl(2), with the libc crate's number.
+    #[cfg(target_os = "linux")]
+    Lease = 1024,
 }
 
 /// Read or replace a flag word of a descriptor, which may be closed.
@@ -352,6 +355,24 @@ fn flag_word(fd: i32, command: FlagWord, value: i32) -> io::Result<i32> {
         return Err(io::Error::last_os_error());
     }
     Ok(result)
+}
+
+/// Whether the kernel says that nobody else has this regular file open, which counts a loop
+/// device over it. That is when it gives a write lease on the file, which only its owner and
+/// root can ask for, and which goes back at once. `false` proves nothing.
+pub fn is_alone(file: &std::fs::File) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        // F_WRLCK and F_UNLCK, as fcntl(2) names them and the libc crate numbers them.
+        let ask = |kind| flag_word(file.as_raw_fd(), FlagWord::Lease, kind);
+        ask(1).is_ok() && ask(2).is_ok()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = file;
+        false
+    }
 }
 
 /// Set and clear status flags of an open file, such as O_APPEND. The result
