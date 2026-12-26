@@ -72,6 +72,34 @@ pub struct NetworkInterface {
     pub mask: std::net::IpAddr,
 }
 
+/// The interface, the address, and the length of the prefix in a line of
+/// /proc/net/if_inet6 (proc(5)).
+#[cfg(any(test, target_os = "breenix"))]
+pub(crate) fn v6_row(line: &str) -> Option<(&str, std::net::Ipv6Addr, u32)> {
+    let mut words = line.split_ascii_whitespace();
+    let address = u128::from_str_radix(words.next()?, 16).ok()?;
+    let prefix = words.nth(1).and_then(|n| u32::from_str_radix(n, 16).ok())?;
+    let name = words.nth(2)?;
+    (prefix <= 128).then_some((name, address.into(), prefix))
+}
+#[cfg(any(test, target_os = "breenix"))]
+pub(crate) fn v6_mask(prefix: u32) -> u128 {
+    u128::MAX.checked_shl(128 - prefix).unwrap_or(0)
+}
+#[test]
+fn rows_of_the_ipv6_table() {
+    let row = "20010db8000000000000000000000007 02 40 00 80     eth0";
+    let (name, address, prefix) = v6_row(row).unwrap();
+    assert_eq!((name, prefix), ("eth0", 64));
+    assert_eq!(address.to_string(), "2001:db8::7");
+    let masks = [0, 64, 128].map(v6_mask);
+    assert_eq!(masks, [0, u128::MAX << 64, u128::MAX]);
+    let long = row.replace(" 40 ", " 81 ");
+    for bad in ["", "0 0", &row[..40], &row[..45], &long, "g 02 40 00 80 eth0"] {
+        assert_eq!(v6_row(bad), None, "{bad}");
+    }
+}
+
 /// A signal disposition: the default, `SIG_IGN`, or a handler. Safe code
 /// cannot make one from a number, so it cannot install a stray address.
 ///

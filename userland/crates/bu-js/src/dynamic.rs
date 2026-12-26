@@ -1,0 +1,705 @@
+//! Scripts and evals, and names that are looked up while the program runs.
+use crate::{
+    builtins::P,
+    code::*,
+    compile::Compiler,
+    heap::*,
+    kinds::*,
+    lexer::SyntaxError,
+    names,
+    object::Desc,
+    parser::{Ctx, Parser},
+    scope::{Goal, Scopes},
+    string::{Builder, JsStr},
+    value::*,
+    vm::Vm,
+};
+use std::rc::Rc;
+
+/// Where a name was found.
+#[derive(Clone, Copy)]
+enum Found {
+    Slot(EnvId, u32, NameKind),
+    /// An object, and whether `with` put it there.
+    Object(ObjId, bool),
+    /// It is none of these, and may be global.
+    Global,
+}
+fn is_special(name: StrId) -> bool {
+    (names::special_this.0..=names::special_function.0).contains(&name.0)
+}
+
+impl Vm {
+    // Texts to code.
+
+    /// Parse and compile a text.
+    fn compile(
+        &mut self,
+        source: &Rc<Source>,
+        ctx: Ctx,
+        goal: Goal,
+        info: &EvalInfo,
+    ) -> Result<Rc<Code>, SyntaxError> {
+        self.measure_stack();
+        let parser = Parser::new(&mut self.heap, source.text.clone(), ctx)?;
+        let mut program = parser.program()?;
+        let goal = match goal {
+            Goal::Eval { direct, .. } => Goal::Eval {
+                direct,
+                strict: program.strict,
+            },
+            goal => goal,
+        };
+        let scopes = Scopes::program(&mut program, goal, info.privates.clone())?;
+        let info = EvalInfo {
+            strict: program.strict,
+            ..info.clone()
+        };
+        let compiler = Compiler::new(&mut self.heap, scopes, source.clone(), info);
+        let code = compiler.program(&program, goal)?;
+        self.heap.add_code(&code);
+        Ok(code)
+    }
+    pub(crate) fn compile_module(
+        &mut self,
+        source: &Rc<Source>,
+    ) -> Res<(Rc<Code>, crate::ast::Program)> {
+        self.measure_stack();
+        let made = (|| {
+            let ctx = Ctx {
+                strict: true,
+                awaits: true,
+                module: true,
+                ..Ctx::default()
+            };
+            let parser = Parser::new(&mut self.heap, source.text.clone(), ctx)?;
+            let mut program = parser.program()?;
+            let scopes = Scopes::program(&mut program, Goal::Module, vec![])?;
+            let compiler = Compiler::new(&mut self.heap, scopes, source.clone(), outside(true));
+            let code = compiler.program(&program, Goal::Module)?;
+            self.heap.add_code(&code);
+            Ok((code, program))
+        })();
+        made.map_err(|e| self.syntax_error(&e, source))
+    }
+    /// Run a script and give the value of its last statement. The name is for errors. The
+    /// value stays until the host runs something else, and with `Vm::keep` for longer.
+    pub fn run_script(&mut self, name: &str, text: impl Into<JsStr>) -> Res {
+        self.forget_temps(0);
+        self.run_text(name, text)
+    }
+    fn run_text(&mut self, name: &str, text: impl Into<JsStr>) -> Res {
+        let source = Source::new(name, text.into());
+        let mark = self.heap.temps.len();
+        let r = self.run_source(&source);
+        self.heap.temps.truncate(mark);
+        let (Ok(v) | Err(v)) = r;
+        self.heap.temps.push(v);
+        r
+    }
+    /// The function that a text of the engine's own describes.
+    pub(crate) fn internal(&mut self, text: &str) -> Res<ObjId> {
+        match self.run_text("native", text)? {
+            Value::Obj(f) => Ok(f),
+            _ => self.type_error("the text is no function"),
+        }
+    }
+    fn run_source(&mut self, source: &Rc<Source>) -> Res {
+        let code = self
+            .compile(source, Ctx::default(), Goal::Script, &outside(false))
+            .map_err(|e| self.syntax_error(&e, source))?;
+        self.declare_globals(&code)?;
+        let this = Value::Obj(self.global());
+        self.run_code(code, EnvId::NONE, this, ObjId::NONE)
+    }
+    /// What `eval` does when it is called by another name.
+    pub(crate) fn indirect_eval(&mut self, text: Value) -> Res {
+        self.eval(text, EnvId::NONE, false, &outside(false))
+    }
+    pub(crate) fn direct_eval(&mut self, text: Value, env: EnvId, info: &EvalInfo) -> Res {
+        self.eval(text, env, true, info)
+    }
+    fn eval(&mut self, text: Value, env: EnvId, direct: bool, info: &EvalInfo) -> Res {
+        let Value::Str(s) = text else {
+            return Ok(text);
+        };
+        let source = Source::new("eval", self.heap.str(s));
+        let ctx = Ctx {
+            strict: info.strict,
+            super_member: info.super_member,
+            super_call: info.super_call,
+            new_target: info.new_target,
+            no_arguments: info.no_arguments,
+            ..Ctx::default()
+        };
+        let goal = Goal::Eval {
+            direct,
+            strict: info.strict,
+        };
+        let code = self
+            .compile(&source, ctx, goal, info)
+            .map_err(|e| self.syntax_error(&e, &source))?;
+        // The environment of the text itself, which its functions see.
+        let (mut inner, mut pc) = (env, 0);
+        if let Some(Op::PushEnv(k)) = code.ops.first() {
+            let info = &code.envs[*k as usize];
+            inner = self.heap.env(env, info.count as usize, info.names.clone());
+            self.heap.temps.push(Value::Env(inner));
+            pc = 1;
+        }
+        if !code.strict {
+            self.declare_eval(&code, env, inner)?;
+        }
+        let this = Value::Obj(self.global());
+        self.run_code_from(code, inner, this, ObjId::NONE, pc)
+    }
+
+    // Declarations.
+
+    fn repeated<T>(&mut self, name: StrId) -> Res<T> {
+        let name = self.heap.peek(name);
+        self.throw(ErrorKind::Syntax, format_args!("{name} is declared twice"))
+    }
+    fn can_declare_function(&mut self, global: ObjId, key: Key) -> Res<bool> {
+        Ok(match self.get_own(global, key)? {
+            None => self.is_extensible(global)?,
+            Some(p) => p.attrs & C != 0 || !p.is_accessor() && p.attrs & (W | E) == W | E,
+        })
+    }
+    fn can_declare_var(&mut self, global: ObjId, key: Key) -> Res<bool> {
+        Ok(self.get_own(global, key)?.is_some() || self.is_extensible(global)?)
+    }
+    fn cannot_declare<T>(&mut self, key: Key) -> Res<T> {
+        let name = self.key_text(key);
+        self.type_error(format_args!("{name} cannot be declared"))
+    }
+    /// What a script declares (section 16.1.7).
+    fn declare_globals(&mut self, code: &Rc<Code>) -> Res<()> {
+        let d = &code.declared;
+        let global = self.global();
+        for (name, _) in &d.lexical {
+            if self.here().lexical.contains_key(name) {
+                return self.repeated(*name);
+            }
+            let key = self.heap.key_of(*name);
+            if self.get_own(global, key)?.is_some_and(|p| p.attrs & C == 0) {
+                return self.repeated(*name);
+            }
+        }
+        self.declare_global_vars(code, EnvId::NONE, false, |vm| {
+            let realm = &mut vm.realms[vm.realm as usize];
+            for (name, constant) in &d.lexical {
+                realm
+                    .lexical
+                    .insert(*name, (realm.values.len() as u32, *constant));
+                realm.values.push(Value::Empty);
+            }
+            if !d.lexical.is_empty() {
+                // A place that remembers a global property of this name must look again.
+                let global = realm.global;
+                vm.heap.own_shape(global);
+            }
+        })
+    }
+    /// The variables and functions of a script or an eval that are global.
+    fn declare_global_vars(
+        &mut self,
+        code: &Rc<Code>,
+        env: EnvId,
+        deletable: bool,
+        then: impl FnOnce(&mut Vm),
+    ) -> Res<()> {
+        let d = &code.declared;
+        let global = self.global();
+        let attrs = if deletable { C } else { 0 };
+        for name in d.vars.iter().chain(d.functions.iter().map(|f| &f.0)) {
+            if self.here().lexical.contains_key(name) {
+                return self.repeated(*name);
+            }
+        }
+        for (name, _) in d.functions.iter().rev() {
+            let key = self.heap.key_of(*name);
+            if !self.can_declare_function(global, key)? {
+                return self.cannot_declare(key);
+            }
+        }
+        for name in &d.vars {
+            let key = self.heap.key_of(*name);
+            let is_function = d.functions.iter().any(|f| f.0 == *name);
+            if !is_function && !self.can_declare_var(global, key)? {
+                return self.cannot_declare(key);
+            }
+        }
+        let mut vars = vec![];
+        for name in &d.hoisted {
+            let key = self.heap.key_of(*name);
+            if !self.here().lexical.contains_key(name)
+                && !d.lexical.iter().any(|l| l.0 == *name)
+                && self.can_declare_var(global, key)?
+            {
+                vars.push(*name);
+            }
+        }
+        then(self);
+        vars.extend(
+            d.vars
+                .iter()
+                .filter(|v| !d.functions.iter().any(|f| f.0 == **v)),
+        );
+        for (name, at) in &d.functions {
+            let key = self.heap.key_of(*name);
+            let f = Value::Obj(self.new_function(&code.funcs[*at as usize], env));
+            let old = self.get_own(global, key)?;
+            let desc = if old.is_none_or(|p| p.attrs & C != 0) {
+                Desc::data(f, W | E | attrs)
+            } else {
+                Desc {
+                    value: Some(f),
+                    ..Desc::default()
+                }
+            };
+            self.define_or_throw(global, key, &desc)?;
+            self.put(global, key, f)?;
+        }
+        for name in vars {
+            let key = self.heap.key_of(name);
+            if self.get_own(global, key)?.is_none() && self.is_extensible(global)? {
+                let desc = Desc::data(Value::Undefined, W | E | attrs);
+                self.define_or_throw(global, key, &desc)?;
+            }
+        }
+        Ok(())
+    }
+    /// What a sloppy eval declares in the code around it (section 19.2.1.3).
+    fn declare_eval(&mut self, code: &Rc<Code>, env: EnvId, inner: EnvId) -> Res<()> {
+        let d = &code.declared;
+        if d.vars.is_empty() && d.functions.is_empty() && d.hoisted.is_empty() {
+            return Ok(());
+        }
+        let mut hoisted = d.hoisted.clone();
+        let mut at = env;
+        while at != EnvId::NONE {
+            let e = &self.heap.envs[at.at()];
+            if let Some(names) = e.names.clone() {
+                let hides = |name: &StrId| {
+                    names.vars.iter().any(|(n, kind)| {
+                        n == name
+                            && (names.closed
+                                || matches!(
+                                    kind,
+                                    NameKind::Let | NameKind::Const | NameKind::Import
+                                ))
+                    })
+                };
+                let all = d.vars.iter().chain(d.functions.iter().map(|f| &f.0));
+                for name in all {
+                    if hides(name) {
+                        return self.repeated(*name);
+                    }
+                }
+                hoisted.retain(|name| !hides(name));
+                if names.function {
+                    break;
+                }
+            }
+            at = self.heap.envs[at.at()].parent;
+        }
+        if at == EnvId::NONE {
+            if hoisted.len() != d.hoisted.len() {
+                // Something around hides the rest, which stay in their blocks.
+                let hidden = d.hoisted.iter().filter(|h| !hoisted.contains(h)).copied();
+                return self.declare_hidden(code, inner, hidden.collect());
+            }
+            return self.declare_global_vars(code, inner, true, |_| {});
+        }
+        for name in d.vars.iter().chain(&hoisted) {
+            if !self.has_var(at, *name) {
+                self.add_var(at, *name, Value::Undefined);
+            }
+        }
+        for (name, i) in &d.functions {
+            let f = Value::Obj(self.new_function(&code.funcs[*i as usize], inner));
+            if self.has_var(at, *name) {
+                self.set_var(env, *name, f)?;
+            } else {
+                self.add_var(at, *name, f);
+            }
+        }
+        Ok(())
+    }
+    /// Global variables of an eval, but for functions of blocks that something hides.
+    fn declare_hidden(&mut self, code: &Rc<Code>, inner: EnvId, hidden: Vec<StrId>) -> Res<()> {
+        let missing: Vec<StrId> = hidden
+            .into_iter()
+            .filter(|name| {
+                let global = self.global();
+                self.own_raw(global, Key::Str(*name)).is_none()
+            })
+            .collect();
+        self.declare_global_vars(code, inner, true, |_| {})?;
+        let global = self.global();
+        for name in missing {
+            self.delete(global, Key::Str(name))?;
+        }
+        Ok(())
+    }
+    fn has_var(&mut self, env: EnvId, name: StrId) -> bool {
+        let e = &self.heap.envs[env.at()];
+        let named = |n: &(StrId, NameKind)| n.0 == name && n.1 != NameKind::Own;
+        let known = e.names.as_ref().is_some_and(|n| n.vars.iter().any(named));
+        let object = e.object;
+        known || object != ObjId::NONE && self.own_raw(object, Key::Str(name)).is_some()
+    }
+    fn add_var(&mut self, env: EnvId, name: StrId, v: Value) {
+        if self.heap.envs[env.at()].object == ObjId::NONE {
+            let o = self.alloc_with(ObjId::NONE, Kind::Ordinary);
+            self.heap.envs[env.at()].object = o;
+        }
+        let object = self.heap.envs[env.at()].object;
+        let key = self.heap.key_of(name);
+        self.heap.add_prop(object, key, v, WEC);
+    }
+
+    // Lookups.
+
+    fn lookup(&mut self, env: EnvId, name: StrId) -> Res<Found> {
+        let key = self.heap.key_of(name);
+        let mut at = env;
+        while at != EnvId::NONE {
+            let e = &self.heap.envs[at.at()];
+            let object = e.object;
+            match &e.names {
+                Some(names) => {
+                    // Of two with one name, the last one counts.
+                    let slot = names.vars.iter().rposition(|n| n.0 == name);
+                    let kind = slot.map(|i| (i as u32, names.vars[i].1));
+                    if let Some((i, kind)) = kind.filter(|k| k.1 != NameKind::Own) {
+                        return Ok(Found::Slot(at, i, kind));
+                    }
+                    if object != ObjId::NONE && self.own_raw(object, key).is_some() {
+                        return Ok(Found::Object(object, false));
+                    }
+                    if let Some((i, kind)) = kind {
+                        return Ok(Found::Slot(at, i, kind));
+                    }
+                }
+                None if object != ObjId::NONE && !is_special(name) => {
+                    if self.shows(object, key)? {
+                        return Ok(Found::Object(object, true));
+                    }
+                }
+                None => {}
+            }
+            at = self.heap.envs[at.at()].parent;
+        }
+        Ok(Found::Global)
+    }
+    /// Whether `with` finds a name in its object.
+    fn shows(&mut self, o: ObjId, key: Key) -> Res<bool> {
+        if !self.has(o, key)? {
+            return Ok(false);
+        }
+        let hidden = Key::Sym(self.sym(crate::builtins::sym::unscopables));
+        if let Value::Obj(list) = self.get(o, hidden)? {
+            let v = self.get(list, key)?;
+            return Ok(!self.truthy(v));
+        }
+        Ok(true)
+    }
+    fn global_value(&mut self, name: StrId, strict: bool) -> Res<Option<Value>> {
+        match name {
+            names::special_this => return Ok(Some(Value::Obj(self.global()))),
+            _ if is_special(name) => return Ok(Some(Value::Undefined)),
+            _ => {}
+        }
+        let _ = strict;
+        let realm = self.here();
+        if let Some((at, _)) = realm.lexical.get(&name) {
+            let v = realm.values[*at as usize];
+            if v.is_empty() {
+                return self.no_value_yet(name);
+            }
+            return Ok(Some(v));
+        }
+        let global = realm.global;
+        let key = self.heap.key_of(name);
+        if !self.has(global, key)? {
+            return Ok(None);
+        }
+        self.get(global, key).map(Some)
+    }
+    fn found_value(&mut self, found: Found, name: StrId, strict: bool) -> Res<Option<Value>> {
+        match found {
+            Found::Slot(env, i, _) => {
+                let place = self.heap.envs[env.at()].vars[i as usize];
+                if place.is_empty() {
+                    return self.no_value_yet(name);
+                }
+                self.read_ref(place, name).map(Some)
+            }
+            Found::Object(o, _) => {
+                let key = self.heap.key_of(name);
+                if !self.has(o, key)? {
+                    return Ok(if strict { None } else { Some(Value::Undefined) });
+                }
+                self.get(o, key).map(Some)
+            }
+            Found::Global => self.global_value(name, strict),
+        }
+    }
+    /// The value of a name, and the `this` for a call of it.
+    pub(crate) fn get_dynamic(
+        &mut self,
+        env: EnvId,
+        name: StrId,
+        strict: bool,
+    ) -> Res<(Value, Value)> {
+        let found = self.lookup(env, name)?;
+        match self.found_value(found, name, strict)? {
+            Some(v) => {
+                let this = match found {
+                    Found::Object(o, true) => Value::Obj(o),
+                    _ => Value::Undefined,
+                };
+                Ok((v, this))
+            }
+            None => self.not_defined(name),
+        }
+    }
+    pub(crate) fn typeof_dynamic(&mut self, env: EnvId, name: StrId, strict: bool) -> Res {
+        let found = self.lookup(env, name)?;
+        let v = self.found_value(found, name, strict)?;
+        Ok(Value::Str(self.type_of(v.unwrap_or(Value::Undefined))))
+    }
+    /// Where a name is now, for a write that comes later: a variable, an object, undefined
+    /// for the global object, and null for nowhere.
+    pub(crate) fn resolve_dynamic(&mut self, env: EnvId, name: StrId, strict: bool) -> Res {
+        Ok(match self.lookup(env, name)? {
+            Found::Slot(env, i, _) => Value::Ref(env, i),
+            Found::Object(o, _) => Value::Obj(o),
+            Found::Global => {
+                let global = self.global();
+                let key = self.heap.key_of(name);
+                let known =
+                    !strict || self.here().lexical.contains_key(&name) || self.has(global, key)?;
+                if known {
+                    Value::Undefined
+                } else {
+                    Value::Null
+                }
+            }
+        })
+    }
+    fn found_at(&self, place: Value) -> Found {
+        match place {
+            Value::Ref(env, i) => {
+                let names = &self.heap.envs[env.at()].names;
+                let kind = names.as_ref().and_then(|n| n.vars.get(i as usize));
+                Found::Slot(env, i, kind.map_or(NameKind::Var, |n| n.1))
+            }
+            Value::Obj(o) => Found::Object(o, true),
+            _ => Found::Global,
+        }
+    }
+    pub(crate) fn get_resolved(&mut self, place: Value, name: StrId, strict: bool) -> Res {
+        if let Value::Null = place {
+            return self.not_defined(name);
+        }
+        match self.found_value(self.found_at(place), name, strict)? {
+            Some(v) => Ok(v),
+            None => self.not_defined(name),
+        }
+    }
+    pub(crate) fn set_resolved(
+        &mut self,
+        place: Value,
+        name: StrId,
+        v: Value,
+        strict: bool,
+    ) -> Res<()> {
+        if let Value::Null = place {
+            return self.not_defined(name);
+        }
+        match self.found_at(place) {
+            Found::Slot(env, i, kind) => {
+                let old = self.heap.envs[env.at()].vars[i as usize];
+                if old.is_empty() {
+                    return self.no_value_yet(name);
+                }
+                let fixed = match kind {
+                    NameKind::Const | NameKind::Import => true,
+                    NameKind::Own => {
+                        if !strict {
+                            return Ok(());
+                        }
+                        true
+                    }
+                    _ => false,
+                };
+                if fixed {
+                    let name = self.heap.peek(name);
+                    return self.type_error(format_args!("{name} is constant"));
+                }
+                self.heap.envs[env.at()].vars[i as usize] = v;
+                Ok(())
+            }
+            Found::Object(o, _) => {
+                let key = self.heap.key_of(name);
+                if !self.has(o, key)? && strict {
+                    return self.not_defined(name);
+                }
+                self.set_of(Value::Obj(o), key, v, strict)
+            }
+            Found::Global => {
+                let ic = Ic {
+                    key: self.heap.key_of(name),
+                    seen: std::cell::Cell::new(Seen::NOTHING),
+                };
+                self.set_global(&ic, v, strict)
+            }
+        }
+    }
+    pub(crate) fn delete_dynamic(&mut self, env: EnvId, name: StrId) -> Res<bool> {
+        let key = self.heap.key_of(name);
+        match self.lookup(env, name)? {
+            Found::Slot(..) => Ok(false),
+            Found::Object(o, _) => self.delete(o, key),
+            Found::Global => {
+                if self.here().lexical.contains_key(&name) {
+                    return Ok(false);
+                }
+                let global = self.global();
+                self.delete(global, key)
+            }
+        }
+    }
+    /// Write to a variable of `var` of the nearest function, past the blocks around.
+    pub(crate) fn set_var(&mut self, env: EnvId, name: StrId, v: Value) -> Res<()> {
+        let mut at = env;
+        while at != EnvId::NONE {
+            let e = &self.heap.envs[at.at()];
+            if let Some(names) = e.names.as_ref().filter(|n| n.function) {
+                let slot = names
+                    .vars
+                    .iter()
+                    .rposition(|n| n.0 == name && n.1 != NameKind::Own);
+                if let Some(i) = slot {
+                    self.heap.envs[at.at()].vars[i] = v;
+                    return Ok(());
+                }
+                let object = e.object;
+                let key = self.heap.key_of(name);
+                if object != ObjId::NONE && self.own_raw(object, key).is_some() {
+                    return self.put(object, key, v);
+                }
+                return Ok(());
+            }
+            at = e.parent;
+        }
+        let global = self.global();
+        let key = self.heap.key_of(name);
+        // A function of a block that could not become a variable leaves no trace.
+        if self.own_raw(global, key).is_some()
+            || !matches!(self.heap.o(global).kind, Kind::Ordinary)
+        {
+            self.set_of(Value::Obj(global), key, v, false)?;
+        }
+        Ok(())
+    }
+    /// Give `this` its value, from an eval in the constructor of a derived class.
+    pub(crate) fn bind_this(&mut self, env: EnvId, this: Value) -> Res<()> {
+        if let Found::Slot(env, i, _) = self.lookup(env, names::special_this)? {
+            let place = &mut self.heap.envs[env.at()].vars[i as usize];
+            if !place.is_empty() {
+                return self.throw(ErrorKind::Reference, "super() was called twice");
+            }
+            *place = this;
+        }
+        Ok(())
+    }
+
+    // The constructor of functions.
+
+    /// A function from texts (section 20.2.1.1.1).
+    pub(crate) fn function_from(&mut self, c: &Call, is_async: bool, generator: bool) -> Res {
+        let mut params = Builder::new();
+        let count = c.argc.saturating_sub(1);
+        for i in 0..count {
+            if i > 0 {
+                params.text(",");
+            }
+            let text = self.to_str(c.arg(self, i))?;
+            params.push(&text);
+        }
+        let params = params.finish();
+        let body = if c.argc == 0 {
+            JsStr::empty()
+        } else {
+            self.to_str(c.arg(self, count))?
+        };
+        let mut lines = Builder::new();
+        lines.text("\n");
+        lines.push(&body);
+        lines.text("\n");
+        let body = lines.finish();
+        let mut text = Builder::new();
+        text.text(if is_async {
+            "async function"
+        } else {
+            "function"
+        });
+        text.text(if generator {
+            "* anonymous("
+        } else {
+            " anonymous("
+        });
+        text.push(&params);
+        text.text("\n) {");
+        text.push(&body);
+        text.text("}");
+        let source = Source::new("Function", text.finish());
+        self.measure_stack();
+        let made = (|| {
+            let ctx = Ctx {
+                yields: generator,
+                awaits: is_async,
+                returns: true,
+                new_target: true,
+                ..Ctx::default()
+            };
+            Parser::check_parts(&mut self.heap, params, body, ctx)?;
+            let parser = Parser::new(&mut self.heap, source.text.clone(), Ctx::default())?;
+            let mut f = parser.only_function()?;
+            f.expression = false;
+            let scopes = Scopes::function_alone(&mut f)?;
+            let compiler = Compiler::new(&mut self.heap, scopes, source.clone(), outside(false));
+            compiler.function_alone(&f)
+        })();
+        let code = made.map_err(|e| self.syntax_error(&e, &source))?;
+        self.heap.add_code(&code);
+        let p = match (is_async, generator) {
+            (false, false) => P::Function,
+            (true, false) => P::AsyncFunction,
+            (false, true) => P::GeneratorFunction,
+            (true, true) => P::AsyncGeneratorFunction,
+        };
+        let proto = self.proto_for(c, p)?;
+        let f = self.new_function(&code, EnvId::NONE);
+        if self.heap.proto(f) != proto {
+            self.set_proto(f, Some(proto))?;
+        }
+        Ok(Value::Obj(f))
+    }
+}
+
+/// What code outside all functions may do.
+fn outside(strict: bool) -> EvalInfo {
+    EvalInfo {
+        strict,
+        super_member: false,
+        super_call: false,
+        new_target: false,
+        no_arguments: false,
+        privates: vec![],
+    }
+}

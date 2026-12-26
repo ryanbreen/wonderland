@@ -31,6 +31,7 @@ pub(crate) mod number {
     pub const PRCTL: usize = 157;
     pub const SWAPON: usize = 167;
     pub const SWAPOFF: usize = 168;
+    pub const EPOLL_CTL: usize = 233;
     pub const MQ_OPEN: usize = 240;
     pub const MQ_UNLINK: usize = 241;
     pub const MQ_GETSETATTR: usize = 245;
@@ -42,6 +43,8 @@ pub(crate) mod number {
     pub const SECCOMP: usize = 317;
     pub const GETRANDOM: usize = 318;
     pub const EXECVEAT: usize = 322;
+    pub const EPOLL_PWAIT: usize = 281;
+    pub const EPOLL_CREATE1: usize = 291;
     pub const COPY_FILE_RANGE: usize = 326;
 }
 
@@ -49,6 +52,12 @@ pub(crate) mod number {
 /// only `cargo check` reaches, share them.
 #[cfg(not(all(any(target_os = "linux", target_os = "breenix"), target_arch = "x86_64")))]
 pub(crate) mod number {
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    pub const EPOLL_CREATE1: usize = 20;
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    pub const EPOLL_CTL: usize = 21;
+    #[cfg(any(target_os = "linux", target_os = "breenix"))]
+    pub const EPOLL_PWAIT: usize = 22;
     pub const IOCTL: usize = 29;
     pub const FSTATFS: usize = 44;
     #[cfg(any(target_os = "linux", target_os = "breenix"))]

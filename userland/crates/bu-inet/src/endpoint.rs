@@ -102,20 +102,7 @@ pub fn named_endpoints(
         return Ok((own, found.collect()));
     }
     let name = std::str::from_utf8(host).map_err(io::Error::other)?;
-    let mut addresses = Vec::new();
-    #[cfg(target_os = "breenix")]
-    let own = {
-        let answer =
-            libbreenix::dns::resolve_auto(name).map_err(|_| io::Error::other("no address"))?;
-        addresses.push(SocketAddr::new(IpAddr::from(answer.addr), port));
-        host.to_vec()
-    };
-    #[cfg(not(target_os = "breenix"))]
-    let own = {
-        let (own, found) = system(name, port, family)?;
-        addresses.extend(found);
-        own
-    };
+    let (own, mut addresses) = system(name, port, family)?;
     addresses.retain(|address| family.has(address));
     match addresses.is_empty() {
         true => Err(io::Error::other(NO_ADDRESS)),
@@ -140,7 +127,7 @@ pub fn listed(host: &[u8], port: u16, family: Family) -> Option<(Vec<u8>, Vec<So
     canonical.map(|name| (name, addresses))
 }
 /// What the system says about a name that the hosts file does not list.
-#[cfg(all(target_os = "linux", target_env = "musl"))]
+#[cfg(any(target_os = "breenix", all(target_os = "linux", target_env = "musl")))]
 fn system(name: &str, port: u16, family: Family) -> io::Result<(Vec<u8>, Vec<SocketAddr>)> {
     let (own, found) = crate::stub::lookup(name.as_bytes(), family)?;
     let found = found.into_iter().map(|ip| SocketAddr::new(ip, port));
@@ -158,7 +145,7 @@ fn system(name: &str, port: u16, family: Family) -> io::Result<(Vec<u8>, Vec<Soc
 }
 /// The canonical name of a host and its addresses, with the one first that a
 /// connection would use.
-#[cfg(all(target_os = "linux", target_env = "musl"))]
+#[cfg(any(target_os = "breenix", all(target_os = "linux", target_env = "musl")))]
 pub fn host(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     crate::stub::host(name)
 }

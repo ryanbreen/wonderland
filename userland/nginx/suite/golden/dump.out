@@ -1,0 +1,17 @@
+# configuration file ./parts:
+# Two files come from a directory.
+pid n.pid;
+events {}
+http {
+    include parts.d/*.conf;
+    server {
+        listen 127.0.0.1:18099;
+        root "a b";
+    }
+}
+# configuration file ./parts.d/one.conf:
+access_log off; # the last word
+
+# configuration file ./parts.d/two.conf:
+types { text/plain txt; }
+gzip on;

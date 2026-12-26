@@ -1,0 +1,2 @@
+{prog}: [emerg] open() "./absent.part" failed (2: No such file or directory) in ./absent-include:5
+{prog}: configuration file ./absent-include test failed

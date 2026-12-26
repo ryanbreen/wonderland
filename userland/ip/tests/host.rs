@@ -81,6 +81,61 @@ fn the_arp_table_answers_for_ipv4_neighbours_alone() {
 }
 
 #[test]
+fn the_ipv6_tables_answer_for_addresses_and_routes() {
+    const NONE: &str = "00000000000000000000000000000000";
+    const ROUTER: &str = "fe800000000000000000000000000002";
+    const PREFIX: &str = "20010db8000000000000000000000000";
+    const OWN: &str = "20010db8000000000000000000000007";
+    let row = |to: &str, length: &str, via: &str, metric: &str, flags: &str| {
+        format!("{to} {length} {NONE} 00 {via} {metric} 00000001 00000000 {flags}     test0\n")
+    };
+    let routes = [
+        row(PREFIX, "40", NONE, "00000100", "00440001"),
+        row(NONE, "00", ROUTER, "00000400", "00450003"),
+        row(OWN, "80", NONE, "00000000", "80200001"),
+        row("ff000000000000000000000000000000", "08", NONE, "00000100", "00000001"),
+    ]
+    .concat();
+    let addresses = format!("{OWN} 03 40 00 00    test0\nfe80000000000000000000fffe000003 03 40 20 c0    test0\n");
+    let device = "Inter-|\n face |\n test0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
+    let files = [
+        ("proc/net/ipv6_route", &routes[..]),
+        ("proc/net/if_inet6", &addresses),
+        ("proc/net/route", "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"),
+        ("proc/net/dev", device),
+        ("ioctl", "test0 3 43 1 1400 02:00:00:00:00:03 7f000001 ff000000 0\n"),
+    ];
+    let root = Root::new("six", &files);
+    let shown = |args: &str| {
+        let (out, err, status) = ip(&root.0, &args.split(' ').collect::<Vec<_>>());
+        assert_eq!((err.as_str(), status), ("", Some(0)), "{args}");
+        out
+    };
+    // What iproute2 prints of the same routes, without their lifetimes.
+    let main = "2001:db8::/64 dev test0 proto kernel metric 256 pref medium\n\
+                default via fe80::2 dev test0 proto ra metric 1024 pref medium\n";
+    assert_eq!(shown("-6 route"), main);
+    assert_eq!(shown("route"), "");
+    assert_eq!(
+        shown("-6 route show table local"),
+        "local 2001:db8::7 dev test0 proto kernel metric 0 pref medium\n\
+         multicast ff00::/8 dev test0 proto kernel metric 256 pref medium\n"
+    );
+    let addresses = shown("-6 -o addr show dev test0");
+    let lines: Vec<_> = addresses.lines().collect();
+    assert!(lines[0].contains("inet6 2001:db8::7/64 scope global dynamic"), "{addresses}");
+    assert!(!lines[0].contains("forever"), "{addresses}");
+    assert!(lines[1].contains("scope link tentative"), "{addresses}");
+    assert!(lines[1].contains("valid_lft forever"), "{addresses}");
+    // A kernel without IPv6 has neither table.
+    for file in ["proc/net/ipv6_route", "proc/net/if_inet6"] {
+        fs::remove_file(root.0.join(file)).unwrap();
+    }
+    assert_eq!(shown("-6 route"), "");
+    assert_eq!(shown("route show table all"), "");
+}
+
+#[test]
 fn flushing_the_route_cache_deletes_no_route() {
     const FLUSH: &str = "proc/sys/net/ipv4/route/flush";
     // The empty transcript refuses every request to the kernel.

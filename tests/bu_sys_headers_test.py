@@ -102,6 +102,7 @@ KNOWN = {
 # `<` marks a record that ends before the C one, and `>` one that goes on after it.
 RECORDS = """
 PollFd: pollfd fd events revents
+EpollEvent: epoll_event events data
 Flock Lock: flock kind=l_type whence=l_whence start=l_start len=l_len pid=l_pid system=l_sysid
 Time: timespec sec=tv_sec nsec=tv_nsec
 Attributes: termios input=c_iflag output=c_oflag control=c_cflag local=c_lflag line=c_line chars=c_cc

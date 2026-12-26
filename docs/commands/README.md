@@ -691,7 +691,7 @@ Locales, time zones, and system queries.
 
 ## Networking
 
-[curl](#curl) · [GNU Wget](#gnu-wget) · [OpenSSH](#openssh) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail)
+[curl](#curl) · [GNU Wget](#gnu-wget) · [nginx](#nginx) · [OpenSSH](#openssh) · [iproute2](#iproute2) · [net-tools](#net-tools) · [iputils](#iputils) · [GNU Inetutils](#gnu-inetutils) · [BIND 9](#bind-9) · [whois](#whois) · [OpenBSD netcat](#openbsd-netcat) · [socat](#socat) · [tftp-hpa](#tftp-hpa) · [hostname](#hostname) · [ifupdown](#ifupdown) · [ipcalc-ng](#ipcalc-ng) · [NTPsec](#ntpsec) · [rdate](#rdate) · [Sendmail](#sendmail)
 
 ### curl
 
@@ -700,6 +700,10 @@ Locales, time zones, and system queries.
 ### GNU Wget
 
 - [`wget`](wget.md): Retrieve files over HTTP, HTTPS, FTP, and FTPS
+
+### nginx
+
+- [`nginx`](nginx.md): Serve files over HTTP
 
 ### OpenSSH
 
@@ -973,6 +977,7 @@ Commands of our own, with no counterpart package.
 - [`interfaces`](interfaces.5.md): Network interfaces for ifup and ifdown
 - [`magic`](magic.5.md): Pattern files for [file(1)](file.md)
 - [`manpath`](manpath.5.md): Configuration of the manual page path
+- [`nginx.conf`](nginx.conf.5.md): Settings of the web server
 - [`passwd`](passwd.5.md): Account names and login settings
 - [`ssh_config`](ssh_config.5.md): Settings of the SSH client
 - [`sshd_config`](sshd_config.5.md): Settings of the SSH server

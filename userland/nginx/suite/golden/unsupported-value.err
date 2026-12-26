@@ -1,0 +1,2 @@
+{prog}: [emerg] "disable_symlinks" directive is not supported, except as "off" in ./unsupported-value:7
+{prog}: configuration file ./unsupported-value test failed

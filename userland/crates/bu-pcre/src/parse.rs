@@ -118,6 +118,10 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
         let whole = Piece::once(Atom::Group(branches, None));
         branches = vec![vec![edge('A'), whole, edge('z')]];
     }
+    let mut names: Vec<_> = (p.names.iter())
+        .flat_map(|(name, ids)| ids.iter().map(|id| (*id, name.to_string())))
+        .collect();
+    names.sort();
     let special = p.special || p.verbs;
     if p.highest_ref == 0 && !special {
         assign_memo_ids(&mut branches, 0);
@@ -143,6 +147,7 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
         straight,
         branches,
         groups,
+        names,
         required: required
             .filter(|_| !p.verbs)
             .map(|(c, fold, bound)| (Set::new(vec![Part::Literal(c)], false, fold), bound)),

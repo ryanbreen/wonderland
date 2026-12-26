@@ -89,15 +89,15 @@ impl Ip<'_> {
         Ok(())
     }
     pub fn fallback_addresses(&mut self, family: u8) -> Result<Vec<Message>> {
-        const PERMANENT: u8 = 0x80;
+        const PERMANENT: u32 = 0x80;
         let mut list = vec![];
         for row in lines(&self.net.table("dev")?).skip(2) {
             let dev = Device::parse(row)?.dev;
             let l = self.net.link(dev)?;
-            let mut add = |ip, len: u32, scope: u8, broadcast: Option<std::net::Ipv4Addr>| {
+            let mut add = |ip, len: u32, (scope, flags): (u8, u32), broadcast: Option<std::net::Ipv4Addr>| {
                 let bytes = octets(ip);
                 let family = if bytes.len() == 4 { INET } else { INET6 };
-                let mut header = vec![family, len as u8, PERMANENT, scope];
+                let mut header = vec![family, len as u8, flags as u8, scope];
                 header.extend(l.index.to_ne_bytes());
                 let mut r = Request::new(addr::NEW, 0, &header);
                 r.attr(addr::ADDRESS, &bytes);
@@ -107,17 +107,21 @@ impl Ip<'_> {
                 if family == INET {
                     r.name(addr::LABEL, dev);
                 }
-                let forever = [u32::MAX, u32::MAX, 0, 0].map(u32::to_ne_bytes).concat();
-                r.attr(addr::LIFETIMES, &forever);
+                // The table does not tell how long an address of a router's
+                // prefix lasts.
+                if flags & PERMANENT != 0 {
+                    let forever = [u32::MAX, u32::MAX, 0, 0].map(u32::to_ne_bytes).concat();
+                    r.attr(addr::LIFETIMES, &forever);
+                }
                 list.push(r.message())
             };
             if let Some(c) = l.address.filter(|_| family != INET6) {
                 let scope = if l.flags & IFF_LOOPBACK != 0 { 254 } else { 0 };
                 let broadcast = c.broadcast().filter(|_| l.flags & IFF_BROADCAST != 0);
-                add(c.address(), c.prefix_len().into(), scope, broadcast)
+                add(c.address(), c.prefix_len().into(), (scope, PERMANENT), broadcast)
             }
             if family != INET {
-                for (ip, len, scope, _) in self.net.v6(dev)? {
+                for (ip, len, scope, flags) in self.net.v6(dev)? {
                     // The kernel's IPv6 scopes, ipv6 in the rust-lang libc
                     // crate, as the scopes of ip-address(8).
                     let scope = match scope {
@@ -126,13 +130,83 @@ impl Ip<'_> {
                         0x40 => 200,
                         _ => 0,
                     };
-                    add(ip.into(), len, scope, None)
+                    add(ip.into(), len, (scope, flags), None)
                 }
             }
         }
         Ok(list)
     }
-    pub fn fallback_routes(&mut self) -> Result<Vec<Message>> {
+    pub fn fallback_routes(&mut self, family: u8) -> Result<Vec<Message>> {
+        let mut list = vec![];
+        if family != INET6 {
+            list.extend(self.fallback_routes4()?)
+        }
+        if family != INET {
+            list.extend(self.fallback_routes6()?)
+        }
+        Ok(list)
+    }
+    /// The rows of /proc/net/ipv6_route: a destination and a source, each with
+    /// the length of its prefix, the next hop, the metric, two counts, the
+    /// flags, and the interface.
+    fn fallback_routes6(&mut self) -> Result<Vec<Message>> {
+        // The kernel's RTF flags, of the rust-lang libc crate.
+        const REJECT: u32 = 0x200;
+        const DEFAULT: u32 = 0x1_0000;
+        const CACHE: u32 = 0x100_0000;
+        const LOCAL: u32 = 0x8000_0000;
+        let table = match self.net.table("ipv6_route") {
+            // A kernel without IPv6 has no table of its routes.
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+            table => table?,
+        };
+        let mut list = vec![];
+        for row in lines(&table) {
+            let f: Vec<_> = bu_netcfg::fields(row).collect();
+            let [to, length, _, _, via, metric, _, _, flags, dev] = f[..] else {
+                return Err(bu_netcfg::invalid());
+            };
+            let (to, via) = (bu_netcfg::ipv6(to)?, bu_netcfg::ipv6(via)?);
+            let length = u8::try_from(bu_netcfg::hex(length)?).map_err(|_| bu_netcfg::invalid())?;
+            let (metric, flags) = (bu_netcfg::hex(metric)?, bu_netcfg::hex(flags)?);
+            if flags & CACHE != 0 {
+                continue;
+            }
+            let l = self.net.link(dev)?;
+            self.links.insert(l.index, (dev.into(), l.flags));
+            // The kernel keeps what it answers for itself, and the groups, in
+            // the local table: 255, with the types 2 and 5.
+            let (table, kind) = match flags {
+                _ if flags & LOCAL != 0 => (255, 2),
+                _ if to.is_multicast() => (255, 5),
+                _ if flags & REJECT != 0 => (254, 7),
+                _ => (254, 1),
+            };
+            // A router's advertisement made the default route that says so,
+            // and the kernel each one without a next hop.
+            let protocol = match () {
+                _ if flags & DEFAULT != 0 => 9,
+                _ if via.is_unspecified() => 2,
+                _ => 3,
+            };
+            let mut header = vec![INET6, length, 0, 0, table, protocol, 0, kind];
+            header.extend([0; 4]);
+            let mut m = Request::new(route::NEW, 0, &header);
+            if length != 0 {
+                m.attr(route::TO, &to.octets());
+            }
+            if !via.is_unspecified() {
+                m.attr(route::GATEWAY, &via.octets());
+            }
+            m.u32(route::DEVICE, l.index);
+            m.u32(route::METRIC, metric);
+            // Two of the flags are the preference of RFC 4191.
+            m.attr(route::PREFERENCE, &[(flags >> 27 & 3) as u8]);
+            list.push(m.message())
+        }
+        Ok(list)
+    }
+    fn fallback_routes4(&mut self) -> Result<Vec<Message>> {
         const REJECT: u32 = 0x200;
         let mut list = vec![];
         for row in lines(&self.net.table("route")?).skip(1) {

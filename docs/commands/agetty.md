@@ -138,7 +138,7 @@ LINE and BAUD can come in either order. Several speeds are tried in turn when a 
 
 The text is `/etc/issue` with the files in `/etc/issue.d`, or the same below `/run` or `/usr/lib`. A backslash and a letter insert a value: s, n, r, v, and m from uname, l for the line, b for its speed, d and t for the date and time, u and U for the number of users, 4 and 6 for an interface address, o and O for the domain, S for an os-release value, and e for a color. A backslash before any other character is left out.
 
-4{NAME} and 6{NAME} show the first IPv4 or IPv6 address of the interface NAME, and nothing when it has none. Without a name they show the first address of an interface that is up and is not the loopback interface. Breenix has only IPv4 addresses. S{ITEM} names the os-release item, and e{COLOR} the color.
+4{NAME} and 6{NAME} show the first IPv4 or IPv6 address of the interface NAME, and nothing when it has none. Without a name they show the first address of an interface that is up and is not the loopback interface. S{ITEM} names the os-release item, and e{COLOR} the color.
 
 ## Files
 

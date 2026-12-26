@@ -117,7 +117,7 @@ pub(crate) fn capture(dir: &Path) -> Result<()> {
         .args([
             image.as_str(),
             "/opt/battery/battery",
-            "--path=/usr/bin:/bin",
+            "--path=/usr/bin:/usr/sbin:/bin",
             "--sh=/bin/sh",
             "--fixtured=/opt/battery/fixtured",
             "--runs=2",

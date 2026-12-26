@@ -1,0 +1,771 @@
+{
+  "format": 1,
+  "program": "nginx",
+  "binary": "nginx",
+  "cases": [
+    {
+      "id": "check",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "plain"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "check-quietly",
+      "argv": [
+        "-tq",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-cplain"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "dump",
+      "argv": [
+        "-T",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "parts"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "dump-of-a-bad-one",
+      "argv": [
+        "-T",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "no-semicolon"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "absent-config",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "absent"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "directives-of-the-line",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "plain",
+        "-g",
+        "worker_processes 2; daemon off;"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-directive-of-the-line",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "plain",
+        "-g",
+        "daemon perhaps;"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "directive-twice",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "plain",
+        "-g",
+        "pid other.pid;"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-option",
+      "argv": [
+        "-t",
+        "-x"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "operand",
+      "argv": [
+        "plain"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "option-without-its-word",
+      "argv": [
+        "-t",
+        "-c"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "unknown-signal",
+      "argv": [
+        "-s",
+        "stopp"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "signal-without-a-pid-file",
+      "argv": [
+        "-s",
+        "stop",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "plain"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "signal-to-no-number",
+      "argv": [
+        "-s",
+        "reload",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "no-pid"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "no-semicolon",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "no-semicolon"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "no-end",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "no-end"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "one-brace-more",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "one-brace-more"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "open-quote",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "open-quote"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "word-after-a-quote",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "word-after-a-quote"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "no-block",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "no-block"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "unexpected-block",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "unexpected-block"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "error-in-an-included-file",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "error-in-an-included-file"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "absent-include",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "absent-include"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "absent-pattern",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "absent-pattern"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "unknown-directive",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "unknown-directive"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "misplaced-directive",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "misplaced-directive"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "number-of-words",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "number-of-words"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "not-a-flag",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "not-a-flag"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "duplicate-directive",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "duplicate-directive"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "duplicate-location",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "duplicate-location"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "location-outside-its-parent",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "location-outside-its-parent"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "location-in-an-exact-one",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "location-in-an-exact-one"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-pattern",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "bad-pattern"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "root-twice",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "root-twice"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "unknown-variable",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "unknown-variable"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "unknown-variable-of-a-log",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "unknown-variable-of-a-log"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "rewrite-without-group",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "rewrite-without-group"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-condition",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "bad-condition"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "try-files-without-an-end",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "try-files-without-an-end"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-status",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "bad-status"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-return",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "bad-return"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-time",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "bad-time"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-address-rule",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "bad-address-rule"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "bits-below-the-mask",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "bits-below-the-mask"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "bad-listen",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "bad-listen"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "listen-twice",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "listen-twice"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "two-defaults",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "two-defaults"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "name-twice",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "name-twice"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "type-twice",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "type-twice"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "map",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "map"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "map-value-twice",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "map-value-twice"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "format-twice",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "format-twice"
+      ],
+      "source": "gnu",
+      "fixture": "config"
+    },
+    {
+      "id": "unsupported-directive",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "unsupported-directive"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "unsupported-word",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "unsupported-word"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "unsupported-value",
+      "argv": [
+        "-t",
+        "-e",
+        "log",
+        "-p",
+        ".",
+        "-c",
+        "unsupported-value"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    },
+    {
+      "id": "version",
+      "argv": [
+        "-v"
+      ],
+      "source": "manual",
+      "fixture": "config"
+    }
+  ]
+}

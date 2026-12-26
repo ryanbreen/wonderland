@@ -1,0 +1,925 @@
+//! From a request to an answer: the steps of ngx_http_rewrite_module, the choice of a
+//! location, who may have the answer, and which file it is.
+use crate::{
+    access,
+    conf::*,
+    content,
+    listen::Address,
+    log::{failure, report, shown, Clock},
+    pages,
+    request::{decode, encode, Escaped, Length, Request},
+    value::{Part, Value, Var},
+};
+use std::{
+    cell::Cell, collections::VecDeque, fs::File, io, net::SocketAddr, path::Path, rc::Rc,
+    time::Instant,
+};
+
+/// What a request needs to know of its connection.
+pub struct Link {
+    pub number: u64,
+    pub peer: Option<SocketAddr>,
+    pub local: Option<SocketAddr>,
+    /// Where the server listens.
+    pub address: Address,
+    pub started: Instant,
+    pub requests: Cell<usize>,
+    /// Whether the request came along with the one before it.
+    pub pipelined: Cell<bool>,
+}
+impl Link {
+    /// The address of the client, as the logs show it.
+    pub fn client(&self) -> String {
+        match self.peer {
+            Some(peer) => peer.ip().to_canonical().to_string(),
+            None => "unix:".into(),
+        }
+    }
+}
+
+/// What goes out behind the head.
+pub enum Piece {
+    Bytes(Vec<u8>),
+    /// A part of the file, from one offset to another.
+    File(u64, u64),
+}
+#[derive(Default)]
+pub struct Body {
+    pub file: Option<File>,
+    pub pieces: VecDeque<Piece>,
+}
+impl Body {
+    pub fn text(text: Vec<u8>) -> Self {
+        Self {
+            file: None,
+            pieces: [Piece::Bytes(text)].into(),
+        }
+    }
+}
+
+/// An answer, before the fields and filters of the configuration.
+#[derive(Default)]
+pub struct Reply {
+    pub status: u16,
+    pub kind: Option<Vec<u8>>,
+    pub length: Option<u64>,
+    pub modified: Option<i64>,
+    pub etag: Option<String>,
+    /// Whether the body is packed already.
+    pub is_packed: bool,
+    /// Whether a part of the body may go out alone.
+    pub has_ranges: bool,
+    /// Whether the connection ends without any answer.
+    pub is_silent: bool,
+    pub body: Body,
+}
+impl Reply {
+    pub fn text(status: u16, kind: Option<Vec<u8>>, text: Vec<u8>) -> Self {
+        Self {
+            status,
+            kind,
+            length: Some(text.len() as u64),
+            body: Body::text(text),
+            ..Self::default()
+        }
+    }
+}
+
+/// What comes of a step.
+pub enum Outcome {
+    Reply(Reply),
+    /// The answer for a code, by way of error_page.
+    Status(u16),
+    /// Begin again with another URI and other arguments.
+    Uri(Vec<u8>, Option<Vec<u8>>),
+    Named(Vec<u8>),
+}
+/// How the steps of a block end.
+enum Flow {
+    On,
+    Stop,
+    Leave(Outcome),
+}
+
+/// Where a client is sent.
+pub struct Location {
+    pub to: Vec<u8>,
+    /// Whether the head names this server in front of it.
+    pub is_here: bool,
+}
+
+/// One request and its answer.
+pub struct Exchange {
+    pub config: Rc<Config>,
+    pub clock: Rc<Clock>,
+    pub link: Rc<Link>,
+    pub request: Request,
+    pub server: usize,
+    pub node: usize,
+    pub method: Vec<u8>,
+    /// The present URI, which a step can change.
+    pub path: Vec<u8>,
+    pub args: Option<Vec<u8>>,
+    pub own: Vec<Option<Vec<u8>>>,
+    pub groups: Option<(Vec<u8>, bu_pcre::Captures)>,
+    pub started: Instant,
+    pub status: u16,
+    /// The code that an error page has in place of its own.
+    over: Option<u16>,
+    /// Whether an error page is on its way.
+    has_failed: bool,
+    /// Whether the URI is no longer the one of the client.
+    is_internal: bool,
+    /// Whether a rewrite asks for another location.
+    is_moved: bool,
+    turns: usize,
+    pub location: Option<Location>,
+    /// The realm to ask a password for.
+    pub realm: Option<Vec<u8>>,
+    /// limit_rate as set has it.
+    pub rate: Option<u64>,
+    pub id: Option<u128>,
+    /// Whether the connection has to end with this answer.
+    pub closes: bool,
+    /// What went out, for the log: the head, the trailer, and the number of bytes.
+    pub head: Vec<u8>,
+    pub trailer: Vec<u8>,
+    pub sent: u64,
+    /// The size of a packed body before and after.
+    pub packed: Option<(u64, u64)>,
+    /// The bytes of the request.
+    pub length: u64,
+    pub is_complete: bool,
+    /// Whether the log is being written.
+    pub is_over: bool,
+    /// The size of a file that does not have the range that was asked for.
+    pub unsatisfied: Option<u64>,
+    /// Whether another client would get a packed file.
+    pub varies: bool,
+}
+
+/// How many times a request may go to another URI.
+const TURNS: usize = 10;
+
+impl Exchange {
+    pub fn new(
+        config: Rc<Config>,
+        clock: Rc<Clock>,
+        link: Rc<Link>,
+        request: Request,
+        server: usize,
+    ) -> Self {
+        let node = config.servers[server].node;
+        Self {
+            config,
+            clock,
+            link,
+            server,
+            node,
+            method: request.method().into(),
+            path: request.path.clone(),
+            args: request.args.clone(),
+            length: request.size,
+            request,
+            own: Vec::new(),
+            groups: None,
+            started: Instant::now(),
+            status: 0,
+            over: None,
+            has_failed: false,
+            is_internal: false,
+            is_moved: false,
+            turns: TURNS,
+            location: None,
+            realm: None,
+            rate: None,
+            id: None,
+            closes: false,
+            head: Vec::new(),
+            trailer: Vec::new(),
+            sent: 0,
+            packed: None,
+            is_complete: false,
+            is_over: false,
+            unsatisfied: None,
+            varies: false,
+        }
+    }
+    pub fn settings(&self) -> Rc<Settings> {
+        Rc::clone(&self.config.nodes[self.node].settings)
+    }
+    pub fn server_name(&self) -> &[u8] {
+        self.config.servers[self.server].name()
+    }
+    pub fn is_head(&self) -> bool {
+        self.method == b"HEAD"
+    }
+    /// The code that the answer has in the end.
+    pub fn final_status(&self, status: u16) -> u16 {
+        self.over.unwrap_or(status)
+    }
+
+    /// Write a message about this request.
+    pub fn log(&self, level: Level, text: &str) {
+        let logs = &self.config.nodes[self.node].settings.error_log;
+        if !logs.iter().any(|(_, least)| level <= *least) {
+            return;
+        }
+        let mut line = format!(
+            "{text}, client: {}, server: {}",
+            self.link.client(),
+            shown(self.server_name())
+        );
+        for (name, value) in [
+            (
+                "request",
+                Some(self.request.line()).filter(|line| !line.is_empty()),
+            ),
+            ("host", self.request.field("host")),
+            ("referrer", self.request.field("referer")),
+        ] {
+            if let Some(value) = value {
+                line += &format!(", {name}: \"{}\"", shown(value));
+            }
+        }
+        report(
+            &self.config.logs,
+            &self.clock,
+            logs,
+            level,
+            Some(self.link.number),
+            &line,
+        );
+    }
+
+    /// The answer to a request whose head holds.
+    pub fn answer(&mut self) -> Reply {
+        let outcome = self.by_uri();
+        self.finish(outcome)
+    }
+    /// The answer to one whose head does not.
+    pub fn refuse(&mut self, code: u16) -> Reply {
+        self.closes = true;
+        let outcome = self.fail(code);
+        self.finish(outcome)
+    }
+    pub fn finish(&mut self, mut outcome: Outcome) -> Reply {
+        loop {
+            outcome = match outcome {
+                Outcome::Reply(reply) => return reply,
+                Outcome::Status(code) => self.fail(code),
+                Outcome::Uri(path, args) => {
+                    self.is_internal = true;
+                    self.groups = None;
+                    (self.path, self.args) = (path, args);
+                    match self.turn("internally redirecting to") {
+                        true => self.by_uri(),
+                        false => self.fail(500),
+                    }
+                }
+                Outcome::Named(name) => self.by_name(&name),
+            };
+        }
+    }
+    /// Count another URI. False means that there were too many.
+    fn turn(&mut self, doing: &str) -> bool {
+        if self.turns == 0 {
+            let path = shown(&self.path);
+            let text = format!("rewrite or internal redirection cycle while {doing} \"{path}\"");
+            self.log(Level::Error, &text);
+            // An error page would only go on with it.
+            (self.has_failed, self.over) = (true, None);
+            return false;
+        }
+        self.turns -= 1;
+        true
+    }
+
+    fn by_uri(&mut self) -> Outcome {
+        self.node = self.config.servers[self.server].node;
+        if let Flow::Leave(outcome) = self.steps(self.node) {
+            return outcome;
+        }
+        // The look for a location that a rewrite asks for comes now in any case.
+        self.is_moved = false;
+        self.by_location()
+    }
+    fn by_name(&mut self, name: &[u8]) -> Outcome {
+        let server = self.config.servers[self.server].node;
+        let Some(&node) = self.config.nodes[server].named.get(name) else {
+            let name = shown(name);
+            self.log(
+                Level::Error,
+                &format!("could not find named location \"{name}\""),
+            );
+            (self.has_failed, self.over) = (true, None);
+            return Outcome::Status(500);
+        };
+        self.is_internal = true;
+        if !self.turn("redirecting to named location") {
+            return Outcome::Status(500);
+        }
+        self.node = node;
+        self.take_method();
+        self.within()
+    }
+    /// Look for the location of the URI, and go on in it.
+    fn by_location(&mut self) -> Outcome {
+        let config = Rc::clone(&self.config);
+        self.node = config.servers[self.server].node;
+        if let Some((node, _)) = self.find(self.node) {
+            self.node = node;
+        }
+        let is_hidden = config.nodes[self.node].internal && !self.is_internal;
+        self.take_method();
+        if is_hidden {
+            return Outcome::Status(404);
+        }
+        let most = self.settings().client_max_body_size;
+        if let Length::Bytes(length) = self.request.body {
+            if most != 0 && length > most && !self.has_failed {
+                self.log(
+                    Level::Error,
+                    &format!("client intended to send too large body: {length} bytes"),
+                );
+                self.closes = true;
+                return Outcome::Status(413);
+            }
+        }
+        self.within()
+    }
+    /// Go to the block of limit_except, if there is one for the method. It has the settings of the
+    /// location and its own, but not the steps and the files of try_files.
+    fn take_method(&mut self) {
+        if let Some((methods, others)) = &self.config.nodes[self.node].limit {
+            if !methods.contains(&self.method) {
+                self.node = *others;
+            }
+        }
+    }
+    /// The location for the URI within a block, and whether the search ends with it.
+    fn find(&mut self, around: usize) -> Option<(usize, bool)> {
+        let config = Rc::clone(&self.config);
+        let around = &config.nodes[around];
+        if let Some(&node) = around.exact.get(&self.path) {
+            return Some((node, true));
+        }
+        let longest = around
+            .prefixes
+            .iter()
+            .find(|(name, _)| self.path.starts_with(name));
+        let mut found = longest.map(|(_, node)| (*node, false));
+        if let Some((node, _)) = found {
+            if let Some(inner) = self.find(node) {
+                found = Some(inner);
+            }
+            let is_last = matches!(config.nodes[node].kind, Kind::Prefix(_, true));
+            if is_last || found.is_some_and(|(_, is_last)| is_last) {
+                return found.map(|(node, _)| (node, true));
+            }
+        }
+        for &node in &around.patterns {
+            let Kind::Like(pattern) = &config.nodes[node].kind else {
+                continue;
+            };
+            if let Some(groups) = pattern.captures(&self.path) {
+                self.matched(pattern, self.path.clone(), groups);
+                let inner = self.find(node).map_or(node, |(node, _)| node);
+                return Some((inner, true));
+            }
+        }
+        found
+    }
+
+    /// Everything that a location does, or a server for a URI that has none.
+    fn within(&mut self) -> Outcome {
+        // The steps of the server came ahead of the look for a location.
+        let is_server = self.node == self.config.servers[self.server].node;
+        let flow = match is_server {
+            true => Flow::On,
+            false => self.steps(self.node),
+        };
+        match flow {
+            Flow::Leave(outcome) => return outcome,
+            _ if self.is_moved => {
+                self.is_moved = false;
+                return match self.turn("processing") {
+                    true => self.by_location(),
+                    false => Outcome::Status(500),
+                };
+            }
+            _ => (),
+        }
+        if let Err(code) = self.admit() {
+            return Outcome::Status(code);
+        }
+        if let Some(outcome) = self.try_files() {
+            return outcome;
+        }
+        content::find(self)
+    }
+
+    fn steps(&mut self, node: usize) -> Flow {
+        let config = Rc::clone(&self.config);
+        for step in &config.nodes[node].steps {
+            match step {
+                Step::Break => {
+                    self.is_moved = false;
+                    return Flow::Stop;
+                }
+                Step::Set(Var::Own(number), value) => {
+                    let value = self.expand(value);
+                    self.set_own(*number, value);
+                }
+                Step::Set(var, value) => {
+                    let value = self.expand(value);
+                    match var {
+                        Var::Args => self.args = Some(value),
+                        _ => self.rate = crate::units::size(&value),
+                    }
+                }
+                Step::Return(code, value) => {
+                    self.status = self.final_status(*code);
+                    let value = value.as_ref().map(|value| self.expand(value));
+                    return Flow::Leave(self.give(*code, value));
+                }
+                Step::If(condition, inside) => {
+                    if self.holds(condition) {
+                        self.node = *inside;
+                        match self.steps(*inside) {
+                            Flow::On => (),
+                            end => return end,
+                        }
+                    }
+                }
+                Step::Rewrite(rewrite) => match self.rewrite(rewrite) {
+                    Flow::On => (),
+                    end => return end,
+                },
+            }
+        }
+        Flow::On
+    }
+    fn give(&mut self, code: u16, value: Option<Vec<u8>>) -> Outcome {
+        match (code, value) {
+            (301 | 302 | 303 | 307 | 308, value) => {
+                self.location = Some(Location::new(value.unwrap_or_default()));
+                Outcome::Status(code)
+            }
+            (_, Some(text)) if !text.is_empty() => {
+                Outcome::Reply(Reply::text(code, content::kind(self), text))
+            }
+            // The copy of the client is of whatever this would have been.
+            (304, _) => Outcome::Reply(Reply::text(code, content::kind(self), Vec::new())),
+            (300.., _) => Outcome::Status(code),
+            _ => Outcome::Reply(Reply::text(code, content::kind(self), Vec::new())),
+        }
+    }
+    fn holds(&mut self, condition: &Condition) -> bool {
+        match condition {
+            Condition::True(value) => {
+                let value = self.expand(value);
+                !value.is_empty() && value != b"0"
+            }
+            Condition::Equal(value, other, is_not) => {
+                (self.expand(value) == self.expand(other)) != *is_not
+            }
+            Condition::Like(value, pattern, is_not) => {
+                let text = self.expand(value);
+                let groups = pattern.captures(&text);
+                let has_matched = groups.is_some();
+                match groups {
+                    Some(groups) => self.matched(pattern, text, groups),
+                    None => self.groups = None,
+                }
+                has_matched != *is_not
+            }
+            Condition::File(test, path, is_not) => {
+                let path = self.expand(path);
+                let found = std::fs::metadata(as_path(&path));
+                let is_so = found.is_ok_and(|found| match test {
+                    Test::File => found.is_file(),
+                    Test::Directory => found.is_dir(),
+                    Test::Exists => true,
+                    Test::Executable => std::os::unix::fs::MetadataExt::mode(&found) & 0o111 != 0,
+                });
+                is_so != *is_not
+            }
+        }
+    }
+    fn rewrite(&mut self, rewrite: &Rewrite) -> Flow {
+        let logs = self.settings().rewrite_log;
+        let pattern = String::from_utf8_lossy(&rewrite.pattern.text);
+        let Some(groups) = rewrite.pattern.captures(&self.path) else {
+            self.groups = None;
+            if logs {
+                let text = format!("\"{pattern}\" does not match \"{}\"", shown(&self.path));
+                self.log(Level::Notice, &text);
+            }
+            return Flow::On;
+        };
+        if logs {
+            let text = format!("\"{pattern}\" matches \"{}\"", shown(&self.path));
+            self.log(Level::Notice, &text);
+        }
+        self.matched(&rewrite.pattern, self.path.clone(), groups);
+        let is_redirect = matches!(rewrite.then, Then::Redirect(_));
+        let mut path = match is_redirect {
+            true => plain_path(&self.expand_encoded(&rewrite.to)),
+            false => self.expand(&rewrite.to),
+        };
+        let new = rewrite.args.as_ref().map(|args| self.expand_encoded(args));
+        let old = self
+            .args
+            .clone()
+            .filter(|old| rewrite.keeps_args && !old.is_empty());
+        let args = match (new, old) {
+            (Some(mut new), Some(old)) => {
+                if !new.is_empty() {
+                    new.push(b'&');
+                }
+                new.extend(old);
+                Some(new)
+            }
+            (None, None) if rewrite.keeps_args => self.args.clone(),
+            (new, old) => new.or(old),
+        };
+        if let Then::Redirect(code) = rewrite.then {
+            if let Some(args) = args.filter(|args| !args.is_empty()) {
+                path.push(b'?');
+                path.extend(args);
+            }
+            if logs {
+                self.log(
+                    Level::Notice,
+                    &format!("rewritten redirect: \"{}\"", shown(&path)),
+                );
+            }
+            self.status = code;
+            self.location = Some(Location::new(path));
+            return Flow::Leave(Outcome::Status(code));
+        }
+        if logs {
+            let args = shown(args.as_deref().unwrap_or_default());
+            let text = format!("rewritten data: \"{}\", args: \"{args}\"", shown(&path));
+            self.log(Level::Notice, &text);
+        }
+        if path.is_empty() {
+            self.log(Level::Error, "the rewritten URI has a zero length");
+            return Flow::Leave(Outcome::Status(500));
+        }
+        (self.path, self.args) = (path, args);
+        self.is_internal = true;
+        self.is_moved = rewrite.then != Then::Break;
+        match rewrite.then {
+            Then::Next => Flow::On,
+            _ => Flow::Stop,
+        }
+    }
+    /// Fill in a value whose groups become a part of an address.
+    fn expand_encoded(&mut self, value: &Value) -> Vec<u8> {
+        let mut out = Vec::new();
+        for part in value.0.iter() {
+            match part {
+                Part::Group(number) => {
+                    out.extend(encode(
+                        self.group(*number).unwrap_or_default(),
+                        Escaped::Query,
+                    ));
+                }
+                part => out.extend(self.expand(&Value(Rc::new([part.clone()])))),
+            }
+        }
+        out
+    }
+
+    /// The access rules and the password.
+    fn admit(&mut self) -> Result<(), u16> {
+        let settings = self.settings();
+        let verdict = access::verdict(&settings.access, self.link.peer.map(|peer| peer.ip()));
+        if verdict == Some(true) && settings.satisfy_any {
+            return Ok(());
+        }
+        if verdict == Some(false) && !settings.satisfy_any {
+            self.log(Level::Error, "access forbidden by rule");
+            return Err(403);
+        }
+        match self.password(&settings) {
+            Some(result) => result,
+            None if verdict == Some(false) => {
+                self.log(Level::Error, "access forbidden by rule");
+                Err(403)
+            }
+            None => Ok(()),
+        }
+    }
+    /// Whether the password is right, or nothing where none is asked for.
+    fn password(&mut self, settings: &Settings) -> Option<Result<(), u16>> {
+        let (Some(realm), Some(file)) = (&settings.auth_basic, &settings.auth_basic_user_file)
+        else {
+            return None;
+        };
+        let realm = self.expand(realm);
+        if realm == b"off" {
+            return None;
+        }
+        let ask = |this: &mut Self| {
+            this.realm = Some(realm.clone());
+            Some(Err(401))
+        };
+        let field = self.request.field("authorization");
+        let Some((user, password)) = field.and_then(access::credentials) else {
+            self.log(
+                Level::Info,
+                "no user/password was provided for basic authentication",
+            );
+            return ask(self);
+        };
+        let path = self.expand(file);
+        if self.leads_out(&path, file, b"") {
+            self.log_outside(&path);
+            return Some(Err(403));
+        }
+        let bytes = match std::fs::read(as_path(&path)) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                let is_missing = matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+                );
+                let level = if is_missing {
+                    Level::Error
+                } else {
+                    Level::Crit
+                };
+                self.log(level, &failure("open()", &path, &error));
+                return Some(Err(if is_missing { 403 } else { 500 }));
+            }
+        };
+        let name = shown(&user);
+        let Some(stored) = access::stored(&bytes, &user) else {
+            let path = shown(&path);
+            self.log(
+                Level::Error,
+                &format!("user \"{name}\" was not found in \"{path}\""),
+            );
+            return ask(self);
+        };
+        if access::is_right(stored, &password) {
+            return Some(Ok(()));
+        }
+        let why = match access::is_known(stored) {
+            true => "password mismatch",
+            false => bu_crypt::UNCHECKED,
+        };
+        self.log(Level::Error, &format!("user \"{name}\": {why}"));
+        ask(self)
+    }
+
+    fn try_files(&mut self) -> Option<Outcome> {
+        let config = Rc::clone(&self.config);
+        let tries = config.nodes[self.node].tries.as_ref()?;
+        for one in &tries.tries {
+            let (value, wants_directory) = match one {
+                Try::File(value) => (value, false),
+                Try::Directory(value) => (value, true),
+            };
+            let path = self.expand(value);
+            let file = self.file_path(&path);
+            if self.is_outside(&file, &path) {
+                continue;
+            }
+            let found = std::fs::metadata(as_path(&file));
+            if found.is_ok_and(|found| found.is_dir() == wants_directory) {
+                self.path = path;
+                return None;
+            }
+        }
+        Some(match &tries.last {
+            Fallback::Code(code) => Outcome::Status(*code),
+            Fallback::To(value) => self.go(value),
+        })
+    }
+    /// Go to a named location, or to a URI with its arguments.
+    fn go(&mut self, value: &Value) -> Outcome {
+        let to = self.expand(value);
+        if to.starts_with(b"@") {
+            return Outcome::Named(to);
+        }
+        match to.iter().position(|byte| *byte == b'?') {
+            Some(place) => Outcome::Uri(to[..place].into(), Some(to[place + 1..].into())),
+            None => Outcome::Uri(to, Some(Vec::new())),
+        }
+    }
+
+    /// The document root, or what stands for it.
+    pub fn root(&mut self) -> Vec<u8> {
+        let settings = self.settings();
+        let value = &settings.root.value;
+        let root = self.expand(value);
+        // A value that begins with text got the prefix when the configuration was read.
+        let is_whole = root.starts_with(b"/") || matches!(value.0.first(), Some(Part::Text(_)));
+        match is_whole {
+            true => root,
+            false => [&self.config.prefix[..], &root].concat(),
+        }
+    }
+    /// The file for a URI.
+    pub fn file_path(&mut self, path: &[u8]) -> Vec<u8> {
+        let mut file = self.root();
+        file.extend(self.behind_root(path));
+        file
+    }
+    /// The part of a URI that goes behind the root.
+    fn behind_root<'a>(&self, path: &'a [u8]) -> &'a [u8] {
+        match self.config.nodes[self.node].settings.root.strip {
+            Strip::Nothing => path,
+            Strip::Prefix(size) if self.is_below(size, path) => &path[size..],
+            Strip::Prefix(_) => path,
+            Strip::Whole => b"",
+        }
+    }
+    /// Whether the file of a URI lies elsewhere than the configuration says.
+    pub fn is_outside(&mut self, file: &[u8], path: &[u8]) -> bool {
+        let settings = self.settings();
+        let behind = self.behind_root(path);
+        self.leads_out(file, &settings.root.value, behind)
+    }
+    /// Whether FILE, which is VALUE with BEHIND behind it, has a `..` that the configuration does
+    /// not have in its own words. One can also come of two parts, such as a dot of the
+    /// configuration and a dot of the client.
+    pub fn leads_out(&mut self, file: &[u8], value: &Value, behind: &[u8]) -> bool {
+        if !is_unsafe(file) {
+            return false;
+        }
+        let mut is_own = Vec::with_capacity(file.len());
+        for part in value.0.iter() {
+            let mut text = Vec::new();
+            self.part(part, &mut text);
+            is_own.resize(is_own.len() + text.len(), matches!(part, Part::Text(_)));
+        }
+        // What is there more is the prefix.
+        let Some(ahead) = file.len().checked_sub(is_own.len() + behind.len()) else {
+            return true;
+        };
+        is_own.splice(0..0, std::iter::repeat_n(true, ahead));
+        // Every URI begins with a slash.
+        is_own.push(behind.starts_with(b"/"));
+        climbs(file, &is_own)
+    }
+    pub fn log_outside(&self, file: &[u8]) {
+        let shown = shown(file);
+        self.log(
+            Level::Error,
+            &format!("\"{shown}\" leads out of its folder"),
+        );
+    }
+    /// Whether a path begins with the name of the location that has the alias, whose name has
+    /// SIZE bytes. The present block may lie anywhere within it.
+    fn is_below(&self, size: usize, path: &[u8]) -> bool {
+        let nodes = &self.config.nodes;
+        std::iter::successors(Some(self.node), |node| nodes[*node].outer).any(|node| {
+            match &nodes[node].kind {
+                Kind::Exact(name) | Kind::Prefix(name, _) => {
+                    name.len() == size && path.starts_with(name)
+                }
+                _ => false,
+            }
+        })
+    }
+
+    /// What error_page says of a code, or its page.
+    fn fail(&mut self, code: u16) -> Outcome {
+        self.status = code;
+        // Nobody waits for the answer to a request that was never whole.
+        if matches!(code, 408 | 444 | 499) {
+            return Outcome::Reply(Reply {
+                status: code,
+                is_silent: true,
+                ..Reply::default()
+            });
+        }
+        // What comes behind such a request, or from a server in trouble, is not to be trusted.
+        self.closes |= matches!(code, 400 | 413 | 414 | 497 | 500 | 501);
+        let settings = self.settings();
+        if !self.has_failed {
+            let page = settings
+                .error_page
+                .iter()
+                .find(|page| page.codes.contains(&code));
+            if let Some(page) = page {
+                self.has_failed = !settings.recursive_error_pages;
+                self.over = match page.answer {
+                    Answer::Same => Some(code),
+                    Answer::Own => None,
+                    Answer::Code(code) => Some(code),
+                };
+                let to = self.expand(&page.to);
+                if to.starts_with(b"/") || to.starts_with(b"@") {
+                    if to.starts_with(b"/") && !self.is_head() {
+                        self.method = b"GET".to_vec();
+                    }
+                    return self.go(&Value::text(&to));
+                }
+                let status = match self.over {
+                    Some(code @ (301 | 302 | 303 | 307 | 308)) => code,
+                    _ => 302,
+                };
+                (self.over, self.status) = (None, status);
+                self.location = Some(Location { to, is_here: false });
+                return Outcome::Reply(pages::standard(self, status));
+            }
+        }
+        self.over = None;
+        Outcome::Reply(pages::standard(self, code))
+    }
+}
+
+impl Location {
+    /// An address as a configuration has it. A path is one on this server.
+    pub fn new(to: Vec<u8>) -> Self {
+        Self {
+            is_here: to.starts_with(b"/"),
+            to,
+        }
+    }
+}
+
+pub fn as_path(bytes: &[u8]) -> &Path {
+    Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes))
+}
+/// Whether a path has a `..` at all, or a byte that no path can have.
+pub fn is_unsafe(path: &[u8]) -> bool {
+    path.contains(&0) || path.split(|byte| *byte == b'/').any(|part| part == b"..")
+}
+/// Whether a path has a `..` of which a byte, or a slash beside it, is not marked as the
+/// configuration's own. What lies behind the marks is not.
+fn climbs(path: &[u8], is_own: &[bool]) -> bool {
+    let is_own = |at: usize| at >= path.len() || is_own.get(at) == Some(&true);
+    let mut start = 0;
+    path.contains(&0)
+        || path.split(|byte| *byte == b'/').any(|part| {
+            let (from, end) = (start, start + part.len());
+            start = end + 1;
+            part == b".." && !(from.saturating_sub(1)..=end).all(is_own)
+        })
+}
+/// The path of a redirect. What came in from a group is in its encoded form, of which a path
+/// needs only a part.
+fn plain_path(path: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(path.len());
+    let mut at = 0;
+    while let Some(&byte) = path.get(at) {
+        let next = path.get(at..at + 3).filter(|_| byte == b'%').map(decode);
+        match next.as_deref() {
+            Some([plain @ (b'&' | b'+' | b';' | b'<' | b'>')]) => {
+                out.push(*plain);
+                at += 3;
+            }
+            // The arguments keep theirs.
+            Some(b"?") => {
+                out.push(b'?');
+                out.extend(&path[at + 3..]);
+                return out;
+            }
+            _ => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn paths_that_climb() {
+    // Capital letters stand for what a client sent.
+    let of = |shape: &str| {
+        let is_own: Vec<bool> = shape
+            .chars()
+            .map(|letter| !letter.is_ascii_uppercase())
+            .collect();
+        let path = shape
+            .to_ascii_lowercase()
+            .replace('d', ".")
+            .replace('s', "/");
+        climbs(path.as_bytes(), &is_own)
+    };
+    for good in [
+        "/a/../b",
+        "../a/X",
+        "/a/..",
+        "/a/..b/X",
+        "/a/X/../b",
+        "/a/DDX",
+        "/a/D",
+    ] {
+        assert!(!of(good), "{good}");
+    }
+    for bad in [
+        "/a/DDSX", "/a/.D", "/a/D.", "/a/XSDD", "/aS../b", "/a/..Sb", "DDSa", "/a/DD/b",
+    ] {
+        assert!(of(bad), "{bad}");
+    }
+    assert!(climbs(b"/a\0", &[true; 3]) && climbs(b"/a/../b", &[true; 3]));
+}

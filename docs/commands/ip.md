@@ -527,7 +527,7 @@ Where the original program does something else, ip is stricter or says more:
 
 ## Where it works
 
-On Linux ip uses rtnetlink(7). Breenix has no netlink, so there ip reads proc(5) tables and interface requests. It shows addresses, links, neighbours, and IPv4 routes of the main table, sets a link up or down or its MTU, adds and deletes IPv4 routes with via, dev, and metric, and deletes IPv4 neighbours. Any other change, route get, rule, monitor, nexthop, netconf, ntable, mroute, addrlabel, stats, `tcp_metrics`, token, and save fail with "RTNETLINK answers: Operation not supported" and status 2. It has no network namespaces either: netns lists none, and refuses to make one. Those tables don't hold queue disciplines, address lifetimes, or how sure the kernel is of a neighbour, so ip infers them.
+On Linux ip uses rtnetlink(7). Breenix has no netlink, so there ip reads proc(5) tables and interface requests. It shows addresses, links, routes, and IPv4 neighbours, sets a link up or down or its MTU, adds and deletes IPv4 routes with via, dev, and metric, and deletes IPv4 neighbours. Any other change, route get, rule, monitor, nexthop, netconf, ntable, mroute, addrlabel, stats, `tcp_metrics`, token, and save fail with "RTNETLINK answers: Operation not supported" and status 2. It has no network namespaces either: netns lists none, and refuses to make one. Those tables don't hold queue disciplines, how sure the kernel is of a neighbour, or which IPv4 routes it made itself, so ip infers them. They don't hold IPv6 neighbours, or how long an address of a router's prefix lasts, either, and ip leaves those out.
 
 macOS has neither, so a live read or change there fails with "network configuration is not supported on this host".
 

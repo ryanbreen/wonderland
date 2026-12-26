@@ -1,0 +1,2 @@
+{prog}: [emerg] invalid number of arguments in "try_files" directive in ./try-files-without-an-end:7
+{prog}: configuration file ./try-files-without-an-end test failed

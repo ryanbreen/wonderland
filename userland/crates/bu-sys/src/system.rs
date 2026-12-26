@@ -20,7 +20,7 @@ pub fn system_fields() -> io::Result<[std::ffi::OsString; 6]> {
     }))
 }
 
-/// The IPv4 address and the network mask of each interface that is up, but for
+/// The addresses and the network masks of each interface that is up, but for
 /// the loopback interface.
 #[cfg(target_os = "breenix")]
 pub fn networks() -> io::Result<Vec<(std::net::IpAddr, std::net::IpAddr)>> {
@@ -29,7 +29,17 @@ pub fn networks() -> io::Result<Vec<(std::net::IpAddr, std::net::IpAddr)>> {
     Ok(all.map(|entry| (entry.address, entry.mask)).collect())
 }
 
-/// The IPv4 addresses of all interfaces.
+/// The configured addresses without the loopback interface and IPv6 link-local
+/// addresses (hostname(1), -I).
+#[cfg(target_os = "breenix")]
+pub fn interface_addresses() -> io::Result<Vec<std::net::IpAddr>> {
+    use std::net::IpAddr;
+    let near = |ip: &IpAddr| matches!(ip, IpAddr::V6(v6) if v6.is_unicast_link_local());
+    let all = networks()?.into_iter().map(|(address, _)| address);
+    Ok(all.filter(|address| !near(address)).collect())
+}
+
+/// The addresses of all interfaces, the ones of IPv4 first.
 #[cfg(target_os = "breenix")]
 pub fn network_interfaces() -> io::Result<Vec<crate::NetworkInterface>> {
     use libbreenix::{
@@ -59,6 +69,20 @@ pub fn network_interfaces() -> io::Result<Vec<crate::NetworkInterface>> {
             loopback: flags & netdev::IFF_LOOPBACK != 0,
             address: address.into(),
             mask: row.ip().into(),
+        });
+    }
+    // No such file means that IPv6 is off.
+    let table = std::fs::read_to_string("/proc/net/if_inet6").unwrap_or_default();
+    for (name, address, prefix) in table.lines().filter_map(crate::types::v6_row) {
+        let mut row = InterfaceRequest::new(name);
+        netdev::interface(fd, netdev::SIOCGIFFLAGS, &mut row).map_err(os_error)?;
+        let flags = row.half();
+        found.push(crate::NetworkInterface {
+            name: name.into(),
+            up: flags & netdev::IFF_UP != 0,
+            loopback: flags & netdev::IFF_LOOPBACK != 0,
+            address: address.into(),
+            mask: std::net::Ipv6Addr::from_bits(crate::types::v6_mask(prefix)).into(),
         });
     }
     Ok(found)

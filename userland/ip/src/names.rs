@@ -33,6 +33,8 @@ const SETS: [(&str, &[(u32, &str)]); 8] = [
             (2, "kernel"),
             (3, "boot"),
             (4, "static"),
+            // In a file elsewhere, which Breenix has not.
+            (9, "ra"),
         ],
     ),
     (

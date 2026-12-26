@@ -1,0 +1,297 @@
+{
+  "entries": [
+    {
+      "path": "parts.d",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "plain",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server { listen 127.0.0.1:18099; }\n}\n"
+    },
+    {
+      "path": "parts",
+      "kind": "file",
+      "mode": "0644",
+      "text": "# Two files come from a directory.\npid n.pid;\nevents {}\nhttp {\n    include parts.d/*.conf;\n    server {\n        listen 127.0.0.1:18099;\n        root \"a b\";\n    }\n}"
+    },
+    {
+      "path": "parts.d/one.conf",
+      "kind": "file",
+      "mode": "0644",
+      "text": "access_log off; # the last word\n"
+    },
+    {
+      "path": "parts.d/two.conf",
+      "kind": "file",
+      "mode": "0644",
+      "text": "types { text/plain txt; }\ngzip on;"
+    },
+    {
+      "path": "no-pid",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid words;\nevents {}\nhttp {\n    access_log off;\n    server { listen 127.0.0.1:18099; }\n}\n"
+    },
+    {
+      "path": "words",
+      "kind": "file",
+      "mode": "0644",
+      "text": "words\n"
+    },
+    {
+      "path": "no-semicolon",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp { server { listen 18099 }\n}\n"
+    },
+    {
+      "path": "no-end",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    server {\n        listen 18099;\n"
+    },
+    {
+      "path": "one-brace-more",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\n}\n"
+    },
+    {
+      "path": "open-quote",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    root \"a;\n}\n"
+    },
+    {
+      "path": "word-after-a-quote",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    root \"a\"b;\n}\n"
+    },
+    {
+      "path": "no-block",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp;\n"
+    },
+    {
+      "path": "unexpected-block",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp { root a {} }\n"
+    },
+    {
+      "path": "bad.part",
+      "kind": "file",
+      "mode": "0644",
+      "text": "\n# Its third line is wrong.\nfoo on;\n"
+    },
+    {
+      "path": "error-in-an-included-file",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    include bad.part;\n}\n"
+    },
+    {
+      "path": "absent-include",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    include absent.part;\n}\n"
+    },
+    {
+      "path": "absent-pattern",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    include absent.*;\n}\n"
+    },
+    {
+      "path": "unknown-directive",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        rooot a;\n    }\n}\n"
+    },
+    {
+      "path": "misplaced-directive",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    location / {}\n}\n"
+    },
+    {
+      "path": "number-of-words",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        index;\n    }\n}\n"
+    },
+    {
+      "path": "not-a-flag",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        gzip yes;\n    }\n}\n"
+    },
+    {
+      "path": "duplicate-directive",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        etag on;\n        etag on;\n    }\n}\n"
+    },
+    {
+      "path": "duplicate-location",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location /a {}\n        location /a {}\n    }\n}\n"
+    },
+    {
+      "path": "location-outside-its-parent",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location /a { location /b {} }\n    }\n}\n"
+    },
+    {
+      "path": "location-in-an-exact-one",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location = /a { location /a/b {} }\n    }\n}\n"
+    },
+    {
+      "path": "bad-pattern",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location ~ \"a(\" {}\n    }\n}\n"
+    },
+    {
+      "path": "root-twice",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        location / { root a; alias b; }\n    }\n}\n"
+    },
+    {
+      "path": "unknown-variable",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        add_header X $nowhere;\n    }\n}\n"
+    },
+    {
+      "path": "unknown-variable-of-a-log",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        access_log log main;\n    }\n}\n"
+    },
+    {
+      "path": "rewrite-without-group",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        rewrite ^ /$1;\n    }\n}\n"
+    },
+    {
+      "path": "bad-condition",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        if ($uri < 5) {}\n    }\n}\n"
+    },
+    {
+      "path": "try-files-without-an-end",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        try_files $uri;\n    }\n}\n"
+    },
+    {
+      "path": "bad-status",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        error_page 200 /x;\n    }\n}\n"
+    },
+    {
+      "path": "bad-return",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        return 1000;\n    }\n}\n"
+    },
+    {
+      "path": "bad-time",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        expires 5q;\n    }\n}\n"
+    },
+    {
+      "path": "bad-address-rule",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        allow 10.0.0.0/40;\n    }\n}\n"
+    },
+    {
+      "path": "bits-below-the-mask",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        allow 10.0.0.1/8;\n    }\n}\n"
+    },
+    {
+      "path": "bad-listen",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server { listen 127.0.0.1:99999; }\n}\n"
+    },
+    {
+      "path": "listen-twice",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server { listen 18099; listen 18099; }\n}\n"
+    },
+    {
+      "path": "two-defaults",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server { listen 18099 default_server; }\n    server { listen 18099 default_server; }\n}\n"
+    },
+    {
+      "path": "name-twice",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server { listen 18099; server_name a.test; }\n    server { listen 18099; server_name a.test; }\n}\n"
+    },
+    {
+      "path": "type-twice",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    types { a/b x; c/d x; }\n}\n"
+    },
+    {
+      "path": "map",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    map $uri $new {\n        default 0;\n        ~^/a$ 1;\n        *.test 2;\n    }\n    server { listen 127.0.0.1:18099; return 200 $new; }\n}\n"
+    },
+    {
+      "path": "map-value-twice",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    map $uri $new { hostnames; a 1; a 2; }\n}\n"
+    },
+    {
+      "path": "format-twice",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    log_format a '$status';\n    log_format a '$uri';\n}\n"
+    },
+    {
+      "path": "unsupported-directive",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        proxy_pass http://127.0.0.1;\n    }\n}\n"
+    },
+    {
+      "path": "unsupported-word",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server { listen 127.0.0.1:18099 ssl; }\n}\n"
+    },
+    {
+      "path": "unsupported-value",
+      "kind": "file",
+      "mode": "0644",
+      "text": "pid n.pid;\nevents {}\nhttp {\n    access_log off;\n    server {\n        listen 127.0.0.1:18099;\n        disable_symlinks on;\n    }\n}\n"
+    }
+  ]
+}

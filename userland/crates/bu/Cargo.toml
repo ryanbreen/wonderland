@@ -118,6 +118,7 @@ envsubst = { path = "../../envsubst" }
 file = { path = "../../file" }
 gettext = { path = "../../gettext" }
 ngettext = { path = "../../ngettext" }
+nginx = { path = "../../nginx" }
 curl = { path = "../../curl" }
 getent = { path = "../../getent" }
 whois = { path = "../../whois" }

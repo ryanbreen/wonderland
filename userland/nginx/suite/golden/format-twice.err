@@ -1,0 +1,2 @@
+{prog}: [emerg] duplicate "log_format" name "a" in ./format-twice:6
+{prog}: configuration file ./format-twice test failed

@@ -1,0 +1,2 @@
+{prog}: [emerg] "proxy_pass" directive is not supported in ./unsupported-directive:7
+{prog}: configuration file ./unsupported-directive test failed
