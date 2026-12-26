@@ -65,6 +65,9 @@ Sort by IRQ, TOTAL, DELTA, or NAME.
 Quit. So do Escape and Control-D.
 .PP
 Every key also brings a new reading.
+.PP
+With \-b, irqtop reads keys only where standard input is a terminal, which passes them on after
+Enter. Each key brings another table then, and so does Enter. After q comes one last table.
 .SH COLUMNS
 .TP
 .B IRQ
@@ -79,7 +82,8 @@ How often it came since the last reading, on the processors that were on both ti
 .B NAME
 The controller, the trigger, and the drivers of an interrupt, or what a soft interrupt is for.
 .SH EXIT STATUS
-1 if the table could not be read, and for a wrong option.
+1 if the table could not be read, and for a wrong option. Control\-C, and the signals INT, TERM, HUP,
+and QUIT, end irqtop with status 0.
 .SH EXAMPLES
 .TP
 .B irqtop \-s DELTA
@@ -99,7 +103,8 @@ util-linux shows the part of each processor with
 also where it does not fit, and cuts it off. A fraction in \-t is exact: 2.9K is 2969, where
 util-linux makes it 3072.
 .PP
-With \-b, irqtop reads no keys, and Control-C ends it at once, with the status of that signal.
+With \-b, util\-linux also reads keys from a pipe, and fails where standard input is /dev/null, a
+file, or closed. This one leaves such an input alone, and goes on.
 .PP
 Debian 13 has no irqtop of util-linux. This one follows version 2.42.4.
 .SH SEE ALSO

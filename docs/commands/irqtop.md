@@ -79,7 +79,7 @@ A processor that is off has no column in the kernel's table. irqtop shows and ta
 
 util-linux shows the part of each processor with `auto` also where it does not fit, and cuts it off. A fraction in `-t` is exact: 2.9K is 2969, where util-linux makes it 3072.
 
-With `-b`, irqtop reads no keys, and Control-C ends it at once, with the status of that signal.
+With `-b`, util-linux also reads keys from a pipe, and fails where standard input is `/dev/null`, a file, or closed. This one leaves such an input alone, and goes on.
 
 Debian 13 has no irqtop of util-linux. This one follows version 2.42.4.
 
@@ -92,6 +92,8 @@ Debian 13 has no irqtop of util-linux. This one follows version 2.42.4.
   Quit. So do Escape and Control-D.
 
 Every key also brings a new reading.
+
+With `-b`, irqtop reads keys only where standard input is a terminal, which passes them on after Enter. Each key brings another table then, and so does Enter. After q comes one last table.
 
 ## Columns
 
@@ -109,7 +111,7 @@ Every key also brings a new reading.
 
 ## Exit status
 
-1 if the table could not be read, and for a wrong option.
+1 if the table could not be read, and for a wrong option. Control-C, and the signals INT, TERM, HUP, and QUIT, end irqtop with status 0.
 
 ## Related
 

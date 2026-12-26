@@ -2,11 +2,12 @@
 use super::{delay, Choice, Failure, Key, Reading};
 use bu_opt::Parsed;
 use bu_screen::{Event, InputMode, Screen, Terminal};
+use bu_sys::{handlers::guard, screen, shell, signal::*};
 use bu_table::Format;
 use std::{
     io::{self, Write},
     os::{fd::AsFd, unix::ffi::OsStrExt},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -136,13 +137,58 @@ fn title() -> String {
     format!("{} | {}", String::from_utf8_lossy(&host), time.unwrap_or_default())
 }
 
-fn sleep(mut left: Duration) -> io::Result<()> {
-    while !left.is_zero() {
-        let part = left.min(Duration::from_secs(3600));
-        bu_sys::wait_interval(part.as_nanos() as u64)?;
-        left -= part;
+/// The column that a key sorts by.
+fn sorted_by(key: u8) -> Option<Key> {
+    match key {
+        b'i' => Some(Key::Irq),
+        b't' => Some(Key::Total),
+        b'd' => Some(Key::Delta),
+        b'n' => Some(Key::Name),
+        _ => None,
+    }
+}
+
+/// Let the signals that end -b do so in order.
+fn catch_ends() -> io::Result<()> {
+    let action = guard::action(0);
+    for signal in [SIGINT, SIGQUIT, SIGTERM, SIGHUP] {
+        let mut old = Sigaction::default();
+        sigaction(signal, None, Some(&mut old))?;
+        // nohup(1) asks to go on after a hangup.
+        if signal != SIGHUP || old.handler != SIG_IGN {
+            sigaction(signal, Some(&action), None)?;
+        }
     }
     Ok(())
+}
+
+/// Wait for the next table of -b. The terminal keeps its settings, so it gives a whole line.
+fn pause(wait: Duration) -> io::Result<Event> {
+    let start = Instant::now();
+    let input = io::stdin();
+    loop {
+        if let Some(signal) = guard::take_stop() {
+            return Ok(Event::Signal(signal));
+        }
+        // What is typed belongs to the job in the foreground. A pipe or a file has none.
+        let ours = shell::foreground_group(0) == shell::own_group();
+        // A signal can come just before the poll, which does not see it then.
+        let left = wait.saturating_sub(start.elapsed()).min(Duration::from_millis(100));
+        let ready = screen::poll_input(ours.then(|| input.as_fd()), left).and_then(|ready| {
+            let mut key = [0];
+            Ok(match ready {
+                true if screen::read_input(input.as_fd(), &mut key)? == 0 => Some(Event::Eof),
+                true => Some(Event::Key(key[0])),
+                false => None,
+            })
+        });
+        match ready {
+            Ok(Some(event)) => return Ok(event),
+            Ok(None) if start.elapsed() >= wait => return Ok(Event::Timeout),
+            Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
+            _ => {}
+        }
+    }
 }
 
 pub(super) fn run(parsed: &Parsed) -> Result<(), Failure> {
@@ -190,7 +236,9 @@ pub(super) fn run(parsed: &Parsed) -> Result<(), Failure> {
         Page { choice, processors, title: title(), width }.lines(&now, format).map_err(failed)
     };
     if batch {
+        catch_ends().map_err(failed)?;
         let mut out = bu_sys::stdout();
+        let mut over = false;
         loop {
             let width = if bu_sys::isatty(out.as_fd()) { bu_sys::terminal_columns(out.as_fd()) } else { None };
             // A serial line tells of no columns.
@@ -200,15 +248,24 @@ pub(super) fn run(parsed: &Parsed) -> Result<(), Failure> {
             }
             out.flush().map_err(failed)?;
             left = left.map(|left| left - 1);
-            if left == Some(0) {
+            if over || left == Some(0) {
                 return Ok(());
             }
-            sleep(wait).map_err(failed)?;
+            match pause(wait).map_err(failed)? {
+                Event::Signal(_) => return Ok(()),
+                // The original writes one more table then.
+                Event::Key(b'q' | b'Q') => over = true,
+                Event::Key(key) => choice.sort = sorted_by(key).unwrap_or(choice.sort),
+                _ => {}
+            }
         }
     }
     // A table that cannot be read says so before the screen changes.
     choice.read(None)?;
-    let mut terminal = Terminal::open_in(InputMode::Prompt).map_err(failed)?;
+    let mut terminal = Terminal::open_in(InputMode::Prompt).map_err(|e| match e.raw_os_error() {
+        Some(_) => Some(format!("no terminal for the screen and its keys, which -b does without: {}", bu_diag::file_error(&e))),
+        None => failed(e),
+    })?;
     let mut screen = Screen::new(bu_sys::stdout(), false).map_err(failed)?;
     screen.show_cursor(false).map_err(failed)?;
     loop {
@@ -229,10 +286,7 @@ pub(super) fn run(parsed: &Parsed) -> Result<(), Failure> {
         }
         match terminal.wait(wait).map_err(failed)? {
             Event::Key(b'q' | 0x1b | 0x04) | Event::Eof | Event::Signal(_) => return Ok(()),
-            Event::Key(b'i') => choice.sort = Key::Irq,
-            Event::Key(b't') => choice.sort = Key::Total,
-            Event::Key(b'd') => choice.sort = Key::Delta,
-            Event::Key(b'n') => choice.sort = Key::Name,
+            Event::Key(key) => choice.sort = sorted_by(key).unwrap_or(choice.sort),
             Event::Suspend => screen.suspend(&terminal, false).map_err(failed)?,
             _ => {}
         }

@@ -365,7 +365,7 @@ peekfd	psmisc	23.7	psmisc 23.7-2	6	https://gitlab.com/psmisc/psmisc/-/tags	unkno
 pgrep	procps	4.0.4	procps 2:4.0.4-9	13	https://gitlab.com/procps-ng/procps/-/tags	unknown	1	none	4.0.4	procps 2:4.0.4-9	same
 pidof	sysvinit	3.14	sysvinit-utils 3.14-4	10	https://github.com/slicer69/sysvinit/releases	unknown	1	none	3.14	sysvinit-utils 3.14-4	same
 pidstat	sysstat	12.7.5	sysstat 12.7.5-2+b2	5	https://github.com/sysstat/sysstat/tags	unknown	1	none	12.7.5	sysstat 12.7.5-2+b2	same
-pidwait	procps	4.0.4	procps 2:4.0.4-9	9	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
+pidwait	procps	4.0.4	procps 2:4.0.4-9	10	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
 ping	GNU Inetutils	2.6	inetutils-ping 2:2.6-3+deb13u3	19	https://ftp.gnu.org/gnu/inetutils/	unknown	0	none	2.6	inetutils-ping 2:2.6-3+deb13u3	same
 ping6	iputils	20240905	iputils-ping 3:20240905-3	36	https://github.com/iputils/iputils/releases	unknown	0	none	20240905	iputils-ping 3:20240905-3	same
 pinky	GNU Coreutils	9.7	coreutils 9.7-3	5	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same

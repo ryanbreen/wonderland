@@ -62,7 +62,7 @@ Remove System V objects by identifier or key, and POSIX objects by name. Look at
 
 ## Notes
 
-All that is in `/dev/shm` counts as POSIX shared memory, except directories and what has a name that starts with sem. and so belongs to semaphores. A POSIX semaphore that you may not use, and a queue that you may not read, are left out of `-a` without a word. So is shared memory with such a name, which `--posix-shmem` removes; the original can take it for a semaphore. It also ends at a directory.
+All that is in `/dev/shm` counts as POSIX shared memory, except directories and what has a name that starts with sem. and so belongs to semaphores. A POSIX semaphore that you may not use, and a queue that you may not read, are left out of `-a` without a word. So is shared memory with such a name, which `--posix-shmem` removes, unless it has the size and the contents of a semaphore: then nothing tells the two apart, and it is removed as one. The original takes other files with such a name for semaphores too. It also ends at a directory.
 
 A character that could move the cursor is shown as \\xHH in the name of a POSIX object. The original writes it as it is.
 

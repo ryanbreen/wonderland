@@ -4,13 +4,13 @@ chrt \- run a command with a scheduling policy, or show or change that of a proc
 .SH SYNOPSIS
 .B chrt
 [OPTION]... PRIORITY COMMAND [ARG]...
-.PP
+.br
 .B chrt
 [OPTION]... \-p PRIORITY PID
-.PP
+.br
 .B chrt
 [\-a] \-p PID
-.PP
+.br
 .B chrt \-m
 .SH DESCRIPTION
 The kernel gives each process its time on a processor by a policy. chrt runs COMMAND with the
@@ -75,7 +75,8 @@ Show a summary.
 .B \-V, \-\-version
 Show the release.
 .PP
-Of several policies the last one counts.
+Of several policies the last one counts. How much of a processor a process may ask for is set with
+uclampset(1).
 .SH EXIT STATUS
 1 when something failed, 126 when COMMAND could not be run, 127 when it was not found, and
 otherwise the status of COMMAND.
@@ -95,9 +96,6 @@ Give a process 5 of every 20 milliseconds, within the first 10.
 chrt \-d \-T 5000000 \-D 10000000 \-P 20000000 \-p 0 1234
 .EE
 .SH LIMITS
-\-U (\-\-clamp\-min), \-X (\-\-clamp\-max), \-G (\-\-reclaim\-grub), and \-O (\-\-deadline\-overrun)
-are refused. uclampset(1) sets the clamps.
-.PP
 \-e and a COMMAND without PRIORITY are of util\-linux 2.42.4. Debian 13 has 2.41.5, which
 refuses both. In 2.42.4 a policy with \-p and only a PID sets that policy. Here, as in 2.41.5, it
 shows the one that the process has. \-m leaves out the policy of \-e, whose only priority is 0.

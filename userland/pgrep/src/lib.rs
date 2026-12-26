@@ -346,7 +346,7 @@ fn parse_args<'a>(name: &str, args: &'a [OsString]) -> Result<(Parsed<'a>, i32),
     let mut table = if all {
         killall::options()
     } else {
-        select::options(name == "pgrep")
+        select::options(name)
     };
     table.extend(COMMON);
     if name != "pkill" && !all {

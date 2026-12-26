@@ -37,6 +37,9 @@ chrt -d -T 5000000 -D 10000000 -P 20000000 -p 0 1234
 
 ```
 chrt [OPTION]... PRIORITY COMMAND [ARG]...
+chrt [OPTION]... -p PRIORITY PID
+chrt [-a] -p PID
+chrt -m
 ```
 
 The kernel gives each process its time on a processor by a policy. chrt runs COMMAND with the policy of the options, or gives it to the process PID, or shows what policy PID has.
@@ -96,11 +99,9 @@ With the real-time policies, `-f` and `-r`, PRIORITY is 1 to 99, and a process t
 - **`-V`**, **`--version`**\
   Show the release.
 
-Of several policies the last one counts.
+Of several policies the last one counts. How much of a processor a process may ask for is set with [uclampset(1)](uclampset.md).
 
 ## Limits
-
-`-U` (`--clamp-min`), `-X` (`--clamp-max`), `-G` (`--reclaim-grub`), and `-O` (`--deadline-overrun`) are refused. [uclampset(1)](uclampset.md) sets the clamps.
 
 `-e` and a COMMAND without PRIORITY are of util-linux 2.42.4. Debian 13 has 2.41.5, which refuses both. In 2.42.4 a policy with `-p` and only a PID sets that policy. Here, as in 2.41.5, it shows the one that the process has. `-m` leaves out the policy of `-e`, whose only priority is 0.
 

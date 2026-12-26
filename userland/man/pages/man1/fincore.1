@@ -77,6 +77,10 @@ macOS, FreeBSD, and Breenix have only mincore(2).
 cachestat(2) counts no pages for a file on an overlay file system, such as the one of a
 container, so the counts are zero there, as with the original.
 .PP
+For a file with changed pages the original shows the number of changed bytes in WRITEBACK_PAGES,
+and a size to match in WRITEBACK, though nothing is being written: 5001216 pages and 19.1G for a
+file of 4.8M. Here both are 0 then.
+.PP
 In JSON the original writes the sizes of DIRTY, WRITEBACK, EVICTED, and RECENTLY_EVICTED without
 quotation marks, which no JSON reader takes. Here they are strings.
 .SH SEE ALSO

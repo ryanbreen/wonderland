@@ -103,7 +103,7 @@ In a container the kernel hides a lock whose process has ended, though another p
   The process that a waiting one waits for.
 
 - **`HOLDERS`**\
-  Every process that has the locked file open and so keeps the lock, as PID,COMMAND,FD.
+  Every process that keeps the lock, because it has the locked file open, as PID,COMMAND,FD. The kernel does not tell apart several OFDLCK that look alike, so each of them names the processes of all.
 
 ## Where it works
 

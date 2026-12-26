@@ -74,7 +74,8 @@ The first and the last byte that are locked. An END of 0 is the end of the file.
 The process that a waiting one waits for.
 .TP
 .B HOLDERS
-Every process that has the locked file open and so keeps the lock, as PID,COMMAND,FD.
+Every process that keeps the lock, because it has the locked file open, as PID,COMMAND,FD. The
+kernel does not tell apart several OFDLCK that look alike, so each of them names the processes of all.
 .SH EXAMPLES
 See who holds up a package manager.
 .EX
