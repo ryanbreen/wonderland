@@ -577,7 +577,7 @@ impl<'a> Parser<'a> {
     /// Whether ID was a variable before, which a function cannot be then.
     fn taken(&self, id: &str) -> bool {
         self.variables.contains(id)
-            || super::code::SPECIAL.contains(&id)
+            || super::code::SPECIAL.contains(&id) && !(self.traditional && id == "PROCINFO")
             || !self.traditional && matches!(id, "SYMTAB" | "FUNCTAB")
     }
     /// Report a word or an operator that lint was asked to look for.

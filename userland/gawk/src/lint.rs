@@ -443,7 +443,8 @@ impl Vm {
                 let (what, path) = (kind.name(), path.diagnostic());
                 bu_sys::eprintln!("{place} no explicit close of {what} `{path}' provided");
             }
-            result = result.and(status.map(|_| ()));
+            let status = status.map(|_| ());
+            result = result.and(status.or_else(|e| self.unwritten(&path, e)));
         }
         result
     }

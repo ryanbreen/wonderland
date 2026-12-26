@@ -737,6 +737,15 @@
     {"id": "sort-order-unknown", "argv": ["BEGIN { a[1] = 3; print asort(a, b, \"@val_num_asc\"); PROCINFO[\"sorted_in\"] = \"@val_num\"; for (k in a) print k }"], "source": "gnu"},
     {"id": "namespace-alone", "argv": ["@namespace \"a\" BEGIN { print 1 }"], "source": "gnu"},
     {"id": "process-precision", "argv": ["BEGIN { print (\"gmp_version\" in PROCINFO), (\"mpfr_version\" in PROCINFO), PROCINFO[\"prec_min\"], PROCINFO[\"prec_max\"] >= 1000000 }"], "source": "gnu"},
-    {"id": "left-open-at-end", "argv": ["--lint", "BEGIN { print \"b\" | \"read x; read y; echo 1 $x; exit 3\"; print \"c\" | \"read x; read y; echo 2 $x\"; print \"d\" }"], "source": "gnu"}
+    {"id": "left-open-at-end", "argv": ["--lint", "BEGIN { print \"b\" | \"read x; read y; echo 1 $x; exit 3\"; print \"c\" | \"read x; read y; echo 2 $x\"; print \"d\" }"], "source": "gnu"},
+    {"id": "append-counted", "argv": ["function f(a, b) { a[1] = a[1] length(b) (2 in b) } BEGIN { n = split(\"x y x z\", w); for (i = 1; i <= n; i++) { c[w[i]] = c[w[i]] length(c) \",\"; d[w[i]] = d[w[i]] (w[i] in d) } print c[\"x\"], c[\"y\"], c[\"z\"], d[\"x\"], d[\"y\"]; f(q, q); print q[1]; e[\"z\"]; e[length(e)] = e[length(e)] \"!\"; print e[1] \"|\" e[2] }"], "source": "gnu"},
+    {"id": "typed-compared", "argv": ["BEGIN { r = @/10/; q = @/9/; print (r == 0), (r == 10), (r < 10), (r == q), (r < q), (r == \"10\"), (r < \"9\"), (r == u), (r > u), (r == v[1]); if (r == u) print \"unset\"; switch (r) { case 0: print \"zero\"; break; case 10: print \"ten\" } } { print (r == $1); print (r < $2); print (r > $3) }"], "source": "gnu"},
+    {"id": "exact-typed-compared", "argv": ["-M", "BEGIN { r = @/10/; q = @/9/; print (r == 0), (r == 10), (r < 10), (r == q), (r < q), (r == \"10\"), (r < \"9\"), (r == u), (r > u), (r == v[1]); if (r == u) print \"unset\"; switch (r) { case 0: print \"zero\"; break; case 10: print \"ten\" } } { print (r == $1); print (r < $2); print (r > $3) }"], "source": "gnu"},
+    {"id": "typed-separator", "argv": ["function f(p) { return split(\"a.b|c\", a, p) } BEGIN { r = @/./; x[1] = @/|/; print split(\"a.b|c\", a, r), a[2], split(\"a.b|c\", a, x[1]), f(@/./), f(@/[.|]/), split(\"a.b|c\", a, @/./); FS = @/./; $0 = \"a.b|c\"; print NF, split(\"a.b|c\", a), split(\"a.b|c\", a, FS); IGNORECASE = 1; r = @/B/; print split(\"a.b|c\", a, r) }"], "source": "gnu"},
+    {"id": "patsplit-empty", "argv": ["BEGIN { r = \"\"; print patsplit(\"abc\", a, r) }"], "source": "gnu"},
+    {"id": "lint-loop-left", "argv": ["--lint", "function f(a, i) { for (i in a) return i } BEGIN { a[1] = 1; b[1] = 1; for (k in a) break; for (k in a) delete a[k]; a[1] = 1; f(a); for (k in a) delete a[k]; a[1] = 1; for (k in a) { for (j in b) break; a[2] = 1 } }"], "source": "gnu"},
+    {"id": "lint-number-format", "argv": ["--lint=fatal", "BEGIN { OFMT = \"%.3g\"; print 1.2; OFMT = \"%g\"; print 1.2 }"], "source": "gnu"},
+    {"id": "settings-traditional", "argv": ["-c", "BEGIN { PROCINFO[\"sorted_in\"] = \"@ind_num_desc\"; for (i = 1; i < 4; i++) a[i]; for (k in a) print k; PROCINFO[\"NONFATAL\"]; print \"x\" > \"none/x\" }"], "source": "gnu"},
+    {"id": "function-name-traditional", "argv": ["-c", "function PROCINFO(x) { return x + 1 } BEGIN { print PROCINFO(2) }"], "source": "gnu"}
   ]
 }

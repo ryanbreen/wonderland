@@ -79,6 +79,10 @@ fn identity(file: &Path) -> io::Result<Identity> {
 }
 
 impl Edits {
+    /// Whether standard output is a new file that is to replace another.
+    pub(super) fn editing(&self) -> bool {
+        self.active.is_some()
+    }
     /// A new name in the folder of FILE.
     fn name(&mut self, file: &Path) -> PathBuf {
         self.names += 1;
@@ -194,7 +198,7 @@ impl Vm {
         if !matches!(self.edits.started, Some((i, _)) if i == index) {
             return Ok(());
         }
-        self.streams.flush(b"/dev/stdout")?;
+        self.streams.flush_standard().map_err(|(_, e)| e)?;
         let edit = self.edits.active.as_ref();
         if edit.is_some_and(|e| e.file.metadata().is_ok_and(|m| m.len() == 0)) {
             self.drop_edit();

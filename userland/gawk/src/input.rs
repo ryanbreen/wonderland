@@ -2,7 +2,7 @@
 //! Redirected getline uses a separate reader and never advances NR or FNR.
 use super::{
     cli,
-    code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, PROCINFO, RT},
+    code::{Source, Target, ARGC, ARGIND, ARGV, ERRNO, FILENAME, FNR, NR, RT},
     modules,
     streams::{nameless, Reader},
     table::Look,
@@ -192,8 +192,9 @@ impl Vm {
                 }))
             })?;
             reader.whole = whole
-                && matches!(&self.globals[PROCINFO as usize],
-                    Arr(a) if a.borrow().get(Look::Bytes(b"readfile")).is_some());
+                && self
+                    .settings()
+                    .is_some_and(|a| a.borrow().get(Look::Bytes(b"readfile")).is_some());
             self.input.reader = Some(reader);
         }
     }

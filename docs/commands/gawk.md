@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 306 and with **GNU Awk 5.4.2** in 1 of its [307 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 306 and with **GNU Awk 5.4.2** in 1 of its [316 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -88,7 +88,12 @@ A name after @ holds the name of the function to call: f = "tolower"; print `@f(
 
 ENVIRON is the environment of `system()`, pipes, and coprocesses, and its TZ is the time zone of `strftime()` and `mktime()`. With `--posix` a change to it stays in the program. `/dev/fd/N` is the descriptor N that the program was started with.
 
-A file or command that cannot be written ends the program. If PROCINFO\["NONFATAL"] exists, or PROCINFO\[NAME, "NONFATAL"] for the file or command NAME alone, the program goes on, and ERRNO says what happened.
+A file or command that cannot be written ends the program. If PROCINFO\["NONFATAL"] exists, or PROCINFO\[NAME, "NONFATAL"] for the file or command NAME alone, the program goes on, and ERRNO says what happened. `close()` and `fflush()` are `-1` then. For what print writes without a name, NAME is "`-`" or `"/dev/stdout"`. If the last of that is lost at the end, there is a warning, and the exit status is 1 all the same. While a file is edited in place, what is lost of it always ends the program, and the file stays as it was. An example:
+
+```sh
+gawk 'BEGIN { f = "/mnt/log"; PROCINFO[f, "NONFATAL"]
+print "started" > f; if (close(f) < 0) print "no log: " ERRNO }'
+```
 
 A getline from "`-`" or `/dev/stdin` and the main input each read ahead on their own, so after a getline from "`-`" the rules see what is behind the first 4 KiB. Read a heading with a plain getline instead.
 
@@ -182,6 +187,10 @@ With `--posix`, where `/dev/stdout` is no special name, print > `"/dev/stdout"` 
 PROCINFO has no `api_major` and `api_minor`, because no library written in C can be loaded. Its `gmp_version` and `mpfr_version` name Wonderland, whose own arithmetic `-M` uses.
 
 The flag ' groups digits in one way with and without `-M`. Under `-M`, the original puts marks between the spaces and zeros that fill a width in %d too, leaves out marks of more than one byte, and makes groups of three in %f and %g in every locale.
+
+With PROCINFO\["NONFATAL"], `close()` of a file is `-1` when the last of what was printed could not be written. The original gives 0 there, as if the file were complete.
+
+A typed pattern such as @/10/ in a variable is 0 beside a number and beside another typed pattern, as in the original, so @/a/ and @/b/ are equal. Beside anything else it is its text. The original takes it for 0 beside a field too, once something has used that field as a number. As a subscript it is its text, where the original can take 0 for each of them.
 
 `-L` says nothing about `@include`, SYMTAB, an empty program, a source without a last newline, an assignment behind && or || in a condition, the RT of a last record without a separator, or the fractions that `lshift()`, `rshift()`, and `compl()` lose under `-M`. In a function that was given an array by another function, it can name the array by the parameter of either.
 

@@ -2,7 +2,7 @@
 //! patterns already resolved.
 use super::{
     case,
-    code::{Builtin, Edit, Regex, Separator, PROCINFO, RLENGTH, RSTART, SUBSEP},
+    code::{Builtin, Edit, Regex, Separator, RLENGTH, RSTART, SUBSEP},
     exact::{self, Exact},
     folded,
     lint::Once,
@@ -119,12 +119,16 @@ impl Vm {
             }
             Separator::Dynamic => {
                 let spec = self.pop();
-                let typed = spec.is_pattern();
                 let spec = self.text(&spec)?;
-                if spec.is_empty() && !content {
-                    self.every()?;
+                match (spec.is_empty(), content) {
+                    (true, true) => {
+                        return Err("patsplit: third argument must be non-null".into());
+                    }
+                    (true, false) => self.every()?,
+                    _ => {}
                 }
-                Some(if content || typed {
+                // A typed pattern in a variable divides as its text does.
+                Some(if content {
                     Splitter::Regex(self.dynamic(&spec)?)
                 } else {
                     self.splitter_for(&spec, false)?
@@ -142,6 +146,8 @@ impl Vm {
                     && !matches!(self.separator, crate::streams::Separator::Paragraph);
                 Some(if whole {
                     Splitter::Char(spec, false)
+                } else if self.globals[super::code::FS as usize].is_pattern() {
+                    Splitter::Regex(self.dynamic(&spec)?)
                 } else {
                     self.splitter_for(&spec, false)?
                 })
@@ -601,25 +607,34 @@ impl Vm {
                 }
                 let [path, direction] = words;
                 let kind = self.streams.kind(&path);
-                let status = match name {
-                    Builtin::System => self.streams.system(&path),
+                let (status, lost) = match name {
+                    Builtin::System => {
+                        let (_, lost) = self.streams.flush(b"");
+                        self.unflushed(lost)?;
+                        (self.streams.system(&path), false)
+                    }
                     Builtin::Close => match self.streams.close(&path, &direction) {
-                        Err(e) => self.unwritten(&path, e).map(|()| 0),
-                        status => status,
-                    },
-                    _ => match self.streams.flush(&path) {
-                        Err(e) => {
-                            self.unwritten(&path, e)?;
-                            self.stack.truncate(base);
-                            return Ok(Num(-1.));
+                        Err(e) => (Err(e), false),
+                        Ok((status, lost)) => {
+                            let any = !lost.is_empty();
+                            for (path, e) in lost {
+                                self.unwritten(&path, e)?;
+                            }
+                            (Ok(status), any)
                         }
-                        status => status,
                     },
+                    _ => {
+                        let (status, lost) = self.streams.flush(&path);
+                        let any = !lost.is_empty();
+                        self.unflushed(lost)?;
+                        (Ok(status), any)
+                    }
                 };
                 if let (true, Builtin::Close, Ok(status)) = (self.lint, name, &status) {
                     self.closed(&path, kind, n > 1, *status)?;
                 }
                 match (name, &status) {
+                    _ if lost => {}
                     (Builtin::Close, Ok(-1)) => {
                         self.failed("close of redirection that was never opened");
                     }
@@ -773,9 +788,9 @@ impl Vm {
             }
             Builtin::Strftime => {
                 let default = b"%a %b %e %H:%M:%S %Z %Y";
-                let fmt = match (args.is_empty(), &self.globals[PROCINFO as usize]) {
+                let fmt = match (args.is_empty(), self.settings()) {
                     (false, _) => x.plain().to_vec(),
-                    (_, Arr(a)) => a
+                    (_, Some(a)) => a
                         .borrow()
                         .get(Look::Bytes(b"strftime"))
                         .map_or_else(|| default.to_vec(), |v| v.plain().to_vec()),

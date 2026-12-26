@@ -3,7 +3,7 @@
 //! rule looks nothing up. An assignment evaluates its right side before the
 //! subscripts and field numbers of its left side, as observed with gawk.
 use super::{
-    cli::Config,
+    cli::{Config, Lint},
     exact, inplace, modules,
     parser::{self, Expr, Pattern, Program, Stmt},
     value::{self, Value},
@@ -1211,11 +1211,36 @@ impl<'a> Compiler<'a> {
             _ => false,
         }
     }
-    /// Compile `s = s x` so that it adds to the bytes S already holds.
+    /// Whether E, which is read only, can tell if an array has an element. A variable that is
+    /// passed to length() can be an array.
+    fn counts(e: &Expr) -> bool {
+        match e {
+            Expr::Field(i) => Self::counts(i),
+            Expr::Index(base, keys) => Self::counts(base) || keys.iter().any(Self::counts),
+            Expr::Call(name, args) => {
+                name == "length" && matches!(args.as_slice(), [Expr::Var(_) | Expr::Index(..)])
+                    || args.iter().any(Self::counts)
+            }
+            Expr::Ternary(test, yes, no) => [test, yes, no].into_iter().any(|e| Self::counts(e)),
+            Expr::Binary(op, a, b) => op == "in" || Self::counts(a) || Self::counts(b),
+            _ => false,
+        }
+    }
+    /// Compile `s = s x` so that it adds to the bytes S already holds. X is evaluated before S
+    /// is read, so nothing in it may tell the difference: --lint would, by what it says first.
     fn extend(&mut self, a: &'a Expr, b: &'a Expr) -> Done<bool> {
-        let base = match a {
-            Expr::Index(base, keys) if keys.iter().all(|key| self.read_only(key)) => base,
-            e => e,
+        if self.cfg.lint != Lint::Off {
+            return Ok(false);
+        }
+        let (base, item) = match a {
+            Expr::Index(base, keys)
+                if keys
+                    .iter()
+                    .all(|key| self.read_only(key) && !Self::counts(key)) =>
+            {
+                (&**base, true)
+            }
+            e => (e, false),
         };
         if !matches!(base, Expr::Var(name) if self.table(name).is_none()) {
             return Ok(false);
@@ -1223,7 +1248,7 @@ impl<'a> Compiler<'a> {
         let mut parts = Vec::new();
         let mut head = b;
         while let Expr::Binary(op, left, right) = head {
-            if op != " " || !self.read_only(right) {
+            if op != " " || !self.read_only(right) || item && Self::counts(right) {
                 return Ok(false);
             }
             parts.push(right);
@@ -1239,7 +1264,6 @@ impl<'a> Compiler<'a> {
         for part in parts.iter().rev() {
             self.expr(part)?;
         }
-        let item = !matches!(target, Target::Global(_) | Target::Local(_));
         let alone = (parts.len() == 1 && !item).then(|| self.operands(1));
         let alone = alone.flatten();
         let op = match alone {

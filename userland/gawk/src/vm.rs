@@ -12,7 +12,7 @@ use super::{
     lint::Once,
     modules, parser, pattern,
     record::{Record, Span, Splitter},
-    streams::{nameless, Environment, Separator, Streams, DEFAULTS},
+    streams::{nameless, standard, Environment, Lost, Separator, Streams, DEFAULTS},
     syntax,
     table::{Key, Look, Table},
     units,
@@ -548,8 +548,13 @@ impl Vm {
         }
     }
     fn compare(&self, cmp: Cmp, a: &Value, b: &Value) -> Res<bool> {
-        let text = |v: &Value| v.bytes().is_some() && !v.is_input() && !matches!(v, Pattern(_));
-        if !text(a) && !text(b) {
+        // A typed pattern is 0 beside a number and another one, and its text beside all else.
+        let typed = matches!(a, Pattern(_)) || matches!(b, Pattern(_));
+        let number = |v: &Value| match v {
+            Num(_) | Big(_) | Bool(_) | Pattern(_) => true,
+            _ => !typed && (v.bytes().is_none() || v.is_input()),
+        };
+        if number(a) && number(b) {
             if let (Some(x), Some(y)) = (a.numeric(), b.numeric()) {
                 if let Some(context) = self.exact {
                     return Ok(exact_compare(cmp, a, b, context));
@@ -574,7 +579,8 @@ impl Vm {
         if let (Cmp::Eq | Cmp::Ne, false, Some(x), Some(y)) =
             (cmp, self.icase, a.bytes(), b.bytes())
         {
-            if !a.is_input() || !b.is_input() {
+            let typed = matches!((a, b), (Pattern(_), Pattern(_)));
+            if !typed && (!a.is_input() || !b.is_input()) {
                 return Ok((x == y) == (cmp == Cmp::Eq));
             }
         }
@@ -2010,7 +2016,9 @@ impl Vm {
                     let w = self.pop();
                     let v = self.stack.last().unwrap_or(&Unset);
                     let hit = match (v.numeric(), w.numeric()) {
-                        (Some(_), Some(_)) => v.cmp_value(&w, self.exact).is_eq(),
+                        (Some(_), Some(_)) if !matches!(v, Pattern(_)) => {
+                            v.cmp_value(&w, self.exact).is_eq()
+                        }
                         _ => *self.text(v)? == *self.text(&w)?,
                     };
                     if hit {
@@ -2034,18 +2042,16 @@ impl Vm {
                 Op::SetActive(i, on) => self.active[i as usize] = on,
                 Op::IterStart(watched) => {
                     let array = self.pop_array();
-                    let order = match &self.globals[PROCINFO as usize] {
-                        Arr(info) => info
-                            .borrow()
-                            .get(Look::Bytes(b"sorted_in"))
-                            .map_or_else(String::new, |v| syntax(&v.plain())),
-                        _ => String::new(),
-                    };
+                    let order = self.settings().map_or_else(String::new, |info| {
+                        let info = info.borrow();
+                        let order = info.get(Look::Bytes(b"sorted_in"));
+                        order.map_or_else(String::new, |v| syntax(&v.plain()))
+                    });
                     let keys = self.keys(&array, &order)?;
+                    let level = self.iters.len();
+                    // A loop that was left early is not looked at.
+                    self.watched.retain(|loops| loops.2 < level);
                     if self.lint && watched {
-                        let level = self.iters.len();
-                        // A loop that was left early is not looked at.
-                        self.watched.retain(|loops| loops.2 < level);
                         self.watched.push((array, keys.len(), level));
                     }
                     self.iters.push(keys.into_iter());
@@ -2054,6 +2060,7 @@ impl Vm {
                     None => {
                         pc = to as usize;
                         let level = self.iters.len();
+                        self.watched.retain(|loops| loops.2 < level);
                         if self.watched.last().is_some_and(|w| w.2 + 1 == level) {
                             if let Some((array, size, _)) = self.watched.pop() {
                                 self.loop_ended(&array, size)?;
@@ -2369,7 +2376,8 @@ impl Vm {
     #[inline]
     fn output(&mut self, dest: Dest, path: Option<Value>, data: &[u8]) -> Res<()> {
         let Some(path) = path else {
-            return self.streams.print(data);
+            let printed = self.streams.print(data, b"");
+            return printed.or_else(|e| self.unwritten(b"", e));
         };
         if self.cfg.sandbox {
             return Err("redirection not allowed in sandbox mode".into());
@@ -2387,24 +2395,63 @@ impl Vm {
         if self.lint {
             self.redirected(&name, &path, Ok(dest))?;
         }
-        let Err(failure) = self.streams.output(dest, &path, data) else {
+        let Err((lost, failure)) = self.streams.output(dest, &path, data) else {
             return Ok(());
         };
+        if !lost.is_empty() {
+            return self.unwritten(&lost, failure);
+        }
+        // Standard output could not be written before the command was started.
         let path = path.to_vec();
-        self.unwritten(&path, failure)
+        self.unflushed(vec![(lost, failure)])?;
+        let output = self.streams.output(dest, &path, data);
+        output.or_else(|(path, e)| self.unwritten(&path, e))
+    }
+    /// PROCINFO, where the program can say how gawk is to work.
+    pub(super) fn settings(&self) -> Option<&Array> {
+        match &self.globals[PROCINFO as usize] {
+            Arr(info) if !self.cfg.traditional => Some(info),
+            _ => None,
+        }
+    }
+    /// Whether PROCINFO says that the program goes on when output to PATH fails.
+    fn nonfatal(&self, path: &[u8]) -> bool {
+        // A file that is edited in place must not get its name back with a part missing.
+        if standard(path) && self.edits.editing() {
+            return false;
+        }
+        let Some(info) = self.settings() else {
+            return false;
+        };
+        let has = |key: &[u8]| info.borrow().get(Look::text(key)).is_some();
+        let between = self.globals[SUBSEP as usize].plain();
+        let own = |path: &[u8]| has(&[path, b"NONFATAL"].join(&*between));
+        has(b"NONFATAL")
+            || match path {
+                b"" => own(b"-") || own(b"/dev/stdout"),
+                path => own(path),
+            }
+    }
+    /// Go on after each flush that failed, with a warning, if PROCINFO says so.
+    pub(super) fn unflushed(&mut self, lost: Vec<Lost>) -> Res<()> {
+        for (path, e) in lost {
+            let why = match &e {
+                Flow::Fail(e) => e.text().rsplit(": ").next().unwrap_or_default().to_owned(),
+                _ => String::new(),
+            };
+            self.unwritten(&path, e)?;
+            self.warn(&match standard(&path) {
+                true => format!("error writing standard output: {why}"),
+                false => format!("file flush of `{}' failed: {why}", path.diagnostic()),
+            });
+        }
+        Ok(())
     }
     /// Go on after a failed output if PROCINFO says so for PATH, and keep the reason.
     #[cold]
     pub(super) fn unwritten(&mut self, path: &[u8], failure: Flow) -> Res<()> {
-        let own = [path, b"NONFATAL"].join(&*self.globals[SUBSEP as usize].plain());
-        let allowed = match &self.globals[PROCINFO as usize] {
-            Arr(info) => [b"NONFATAL", own.as_slice()]
-                .iter()
-                .any(|key| info.borrow().get(Look::text(key)).is_some()),
-            _ => false,
-        };
         match failure {
-            Flow::Fail(e) if allowed => {
+            Flow::Fail(e) if self.nonfatal(path) => {
                 // The reason comes last, after what was tried.
                 let why = e.text().rsplit(": ").next().unwrap_or_default().to_owned();
                 self.failed(&why);

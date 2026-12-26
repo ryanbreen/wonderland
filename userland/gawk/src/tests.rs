@@ -124,6 +124,27 @@ fn coprocess_half_close_and_pipe_input() {
 }
 
 #[test]
+fn lost_output_belongs_to_its_file() {
+    // Nothing can be written to a descriptor that was opened to be read.
+    let file = std::fs::File::open("/dev/null").unwrap();
+    let path = format!("/dev/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&file));
+    for (name, goes_on) in [("-", false), ("other", false), (&*path, true)] {
+        let source = format!(r#"BEGIN {{ PROCINFO["{name}", "NONFATAL"]; print "x" > "{path}" }}"#);
+        let mut vm = execute(&source, Default::default());
+        assert_eq!(vm.close_all(true).is_ok(), goes_on, "{name}");
+    }
+    let source = format!(
+        r#"BEGIN {{ PROCINFO["NONFATAL"]; f = "{path}"
+        print "x" > f; first = close(f); why = ERRNO; print "y" > f; second = close(f) }}"#
+    );
+    let vm = execute(&source, Default::default());
+    assert_eq!(vm.get("first").num(), -1.);
+    assert_eq!(vm.get("why").plain().to_vec(), b"Bad file descriptor");
+    // It was opened anew, and did not go to standard output.
+    assert_eq!(vm.get("second").num(), -1.);
+}
+
+#[test]
 fn profile_counts_what_ran() {
     let source = "BEGIN { while (i < 3) if (++i > 1) f(i); else x++\nswitch (i) { case 3: y; break; default: z } }\nfunction f(a) { return a + 1 } /x/\n";
     let cfg = cli::Config {
