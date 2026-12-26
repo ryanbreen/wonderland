@@ -1,0 +1,4 @@
+alias ll='./tool -n | ./tool; sh'
+alias other='sh'
+alias pip="x && ./tool -c"
+alias plain=./tool

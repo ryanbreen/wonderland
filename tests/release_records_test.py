@@ -113,12 +113,11 @@ class RecordsTest(unittest.TestCase):
     def test_verified_refusals_are_named(self):
         records = self.base / "records"
         records.mkdir()
-        for command, case, flags in [("which", "aliases", ["-i"]), ("stty", "input", [])]:
-            options = {"daily": flags[1:], "full": flags, "by_case": {case: flags}}
-            record = dict(program=command, passed=1, failed=0, unsupported=0, options=options,
-                          cases=[dict(id=case, status="pass", detail=None)],
-                          host="macos", arch="aarch64", form="individual")
-            (records / f"{command}.json").write_text(json.dumps(record))
+        options = {"daily": [], "full": [], "by_case": {"input": []}}
+        record = dict(program="stty", passed=1, failed=0, unsupported=0, options=options,
+                      cases=[dict(id="input", status="pass", detail=None)],
+                      host="macos", arch="aarch64", form="individual")
+        (records / "stty.json").write_text(json.dumps(record))
         flags = {"all": "-a", "keyword": "-k", "exact": "-f", "refuse-t": "-t",
                  "refuse-h": "-H", "refuse-x": "-X", "refuse-z": "-Z", "refuse-c": "-c",
                  "refuse-d": "-d", "refuse-device": "-T", "refuse-u": "-u", "refuse-w": "-W"}
@@ -134,7 +133,6 @@ class RecordsTest(unittest.TestCase):
         result = self.script("release-page.py", manifest, "--out", self.base / "out")
         self.assertEqual(result.returncode, 0, result.stderr)
         page = (self.base / "out/index.html").read_text()
-        self.assertIn("-i (tested refusal)", page)
         self.assertIn("iuclc (host terminal rejects this mode)", page)
         self.assertIn("<td>man</td><td>3/7</td><td>3/40</td>", page)
         for flag in ("-t", "-H", "-X", "-Z", "-c", "-d", "-T", "-u", "-W"):

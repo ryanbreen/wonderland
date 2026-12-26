@@ -48,6 +48,13 @@
         "missing"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "units", "argv": ["-vzn0", "-s", "0x1kB", "item"], "tree": ["item"], "fixture": "seed", "source": "gnu"},
+    {"id": "unknown-unit", "argv": ["-s1m", "item"], "fixture": "seed", "source": "gnu"},
+    {"id": "too-large", "argv": ["-s8E", "item"], "fixture": "seed", "source": "gnu"},
+    {"id": "too-many", "argv": ["-n99999999999999999999", "item"], "fixture": "seed", "source": "gnu"},
+    {"id": "remove-how", "argv": ["--remove=wip", "item"], "tree": ["item"], "fixture": "seed", "source": "gnu"},
+    {"id": "source", "argv": ["-vxn2", "--random-source=source", "item", "empty", "other", "item"], "tree": ["item", "other"], "source": "gnu", "fixture": "source"},
+    {"id": "read-only", "argv": ["-fxzn0", "-v", "item"], "source": "gnu", "fixture": "read-only"}
   ]
 }

@@ -1,0 +1,7 @@
+root          1
+├─kid         2
+│ └─grandkid  3
+└─other       4
+self          5
+a             6
+└─b           7

@@ -1,0 +1,3 @@
+{"entries": [
+  {"path": "goods", "kind": "file", "text": "item,count,note\npear,3,a note that is quite long and needs some room in the table\nfig,12,short\napple,100,\n"}
+]}

@@ -12,23 +12,60 @@ Normally print the first match for each name.
 Print later matches too.
 .TP
 .B \-\-skip\-dot, \-\-show\-dot
-Skip dot-prefixed directories or preserve ./ on relative matches.
+Skip the directories in PATH that are not absolute, such as . and bin, or print a
+match below the current directory with ./ if its directory in PATH, or the COMMAND,
+starts with a dot, as ../here does.
 .TP
 .B \-\-skip\-tilde, \-\-show\-tilde
 Skip home matches and tilde directories or abbreviate home for a non-root
 caller.
 .TP
 .B \-\-tty\-only
-Apply subsequent options only on a terminal.
+Apply the four options above only if output is a terminal, when they come after
+this one.
+.TP
+.B \-i, \-\-read\-alias
+Read the aliases that a shell prints from standard input. One of a COMMAND is
+printed, with the files of the commands in it below.
+.TP
+.B \-\-read\-functions
+Read the functions that a shell prints from standard input, and print one of a
+COMMAND.
+.TP
+.B \-\-skip\-alias, \-\-skip\-functions
+Cancel these two, wherever they stand.
+.TP
+.B \-v, \-V, \-\-version
+Print the version.
+.TP
+.B \-\-help
+Print the options.
 .PP
-An option that which does not know is reported and left out.
-.SH LIMITS
-Reading shell definitions with -i, --read-alias, or --read-functions is
-refused. --skip-alias and --skip-functions cancel the respective requests.
-.SH EXAMPLE
+Without
+.B \-a
+an alias comes before a function, and a function before a file. An option that
+which does not know is reported and left out.
+.SH EXIT STATUS
+The number of names that were not found, or 255 when no name was given.
+.SH EXAMPLES
 Print each program with this name, in the order of PATH.
 .EX
 which -a cat
 .EE
+.PP
+Let which see the aliases and functions of the shell. This goes into ~/.bashrc.
+.EX
+which() { (alias; declare -f) | command which -i --read-functions "$@"; }
+.EE
+.SH NOTES
+Of an alias, the first command and those after | and & are looked for, and not
+those after a semicolon. The original does the same. It stops reading aliases at
+the first function, and misses the end of a function that ends with a redirection.
+.PP
+As in the original, a COMMAND that is an alias counts as not found with
+.B \-a
+if there is no file with its name. Without
+.BR \-\-read\-functions ,
+the first line of a function is taken for an alias.
 .SH SEE ALSO
 env(1)

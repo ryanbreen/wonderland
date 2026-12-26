@@ -5,11 +5,11 @@ Wonderland is the set of commands you type at a Unix prompt, from `ls` and `grep
 to match the GNU versions and the other originals. The rule is that nobody reads their
 source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
-- **590 commands.** 589 stand in for programs from 88 existing packages, and the other
+- **592 commands.** 591 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **796,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **800,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 14,900 test cases.** For more than 13,700 of them, the expected output was
+- **More than 15,000 test cases.** For more than 13,800 of them, the expected output was
   recorded by running the real tool.
 
 There's no release yet, and [plenty is unfinished](#status).
@@ -48,7 +48,7 @@ the project's test tools and shared libraries.
 | **tree** | 1 | [`tree`](docs/commands/tree.md) |
 | **pv**<br>pipe progress | 1 | [`pv`](docs/commands/pv.md) |
 | **moreutils** | 1 | [`ts`](docs/commands/ts.md) |
-| **dos2unix** | 2 | [`dos2unix`](docs/commands/dos2unix.md) [`unix2dos`](docs/commands/unix2dos.md) |
+| **dos2unix** | 4 | [`dos2unix`](docs/commands/dos2unix.md) [`mac2unix`](docs/commands/dos2unix.md) [`unix2dos`](docs/commands/unix2dos.md) [`unix2mac`](docs/commands/unix2dos.md) |
 
 ### Archives and compression
 
@@ -284,12 +284,12 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 607 names, 580 have been compared
+  (trixie) today, and we'll follow it as it moves. Of 609 names, 582 have been compared
   only with Debian stable's version, 20 with a different version in some or all cases, and
   6 with no original yet. The last one is `psh`, which has no original.
   [The details](docs/compatibility.md) are per command.
-- **Options.** We've [listed 8,878 options and modes](tools/breplay/options.tsv), and
-  5,391 of them (60.7%) are used in at least one test. For the ones people use every day,
+- **Options.** We've [listed 8,890 options and modes](tools/breplay/options.tsv), and
+  5,426 of them (61.0%) are used in at least one test. For the ones people use every day,
   it's 91%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
@@ -317,8 +317,6 @@ either, it isn't here.
 | [`iconv`](docs/commands/iconv.md) | Some character sets, such as ISO-2022-CN, IBM930, and ARMSCII-8. |
 | [`file`](docs/commands/file.md) | Some formats, such as Zoo archives, which are only `data`. |
 | [`awk`](docs/commands/awk.md) | The debugger, tracing with `-I`, network connections through `/inet`, and some of the loadable libraries, such as `rwarray` and `fork`. |
-| [`column`](docs/commands/column.md) | Trees, the properties of columns, wrapping and cutting, and `-m`. |
-| [`dos2unix`](docs/commands/dos2unix.md), [`unix2dos`](docs/commands/unix2dos.md) | UTF-16, except on standard input. Code pages, and the report of `-i`. |
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Servers with TLS 1.1 or older. |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
@@ -371,7 +369,7 @@ either, it isn't here.
 | [`mapscrn`](docs/commands/mapscrn.md) | yes | no | no | keeps the map, but does not use it |
 | [`fbset`](docs/commands/fbset.md) | yes | no | no | only whole modes |
 | [`resizecons`](docs/commands/resizecons.md) | yes, except in a PC's text mode | no | no | yes |
-| [`beep`](docs/commands/beep.md) | yes | only the terminal's bell | only the terminal's bell | only the terminal's bell |
+| [`beep`](docs/commands/beep.md) | yes | only the terminal's bell | only the terminal's bell | yes, with a sound device |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
 accounts and passwords in `master.passwd`, which none of these commands reads or changes.
@@ -585,13 +583,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,988 cases. bcapture records the 13,921 marked
-`"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,453 rows, for 581 commands: 14,321 name a pinned reference
-program (453 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 15,085 cases. bcapture records the 14,009 marked
+`"source":"gnu"`, and the 1,076 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,540 rows, for 581 commands: 14,408 name a pinned reference
+program (452 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 573 of 14,988
-cases have no ORACLE row (573 of the 1,067 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 583 of 15,085
+cases have no ORACLE row (583 of the 1,076 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

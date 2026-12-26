@@ -1,0 +1,7 @@
+{prog}: Skipping symbolic link one.
+{prog}: converting file one to Unix format...
+{prog}: converting file two to Unix format...
+{prog}: Skipping symbolic link folder.
+{prog}: Skipping symbolic link folder, target is not a regular file.
+{prog}: none: No such file or directory
+{prog}: Skipping symbolic link none, target is not a regular file.

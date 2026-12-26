@@ -1,0 +1,12 @@
+{"entries": [
+  {"path": "d", "kind": "file", "text": "one\r\ntwo\r\nx"},
+  {"path": "u", "kind": "file", "text": "one\n"},
+  {"path": "m", "kind": "file", "text": "one\rtwo\r"},
+  {"path": "wide", "kind": "file", "hex": "fffe61000d000a00e9000a00"},
+  {"path": "mark", "kind": "file", "hex": "efbbbf610d0a"},
+  {"path": "binary", "kind": "file", "hex": "610a010d0a"},
+  {"path": "deep", "kind": "directory"},
+  {"path": "deep/f", "kind": "file", "text": "x\r\n"},
+  {"path": "open", "kind": "file", "text": "x\ny"},
+  {"path": "empty", "kind": "file", "text": ""}
+]}

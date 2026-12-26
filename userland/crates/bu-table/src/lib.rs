@@ -6,15 +6,14 @@
 #![forbid(unsafe_code)]
 mod fit;
 mod tree;
-pub use tree::{Group, Tree};
+pub use fit::{fit, Need};
+pub use tree::{Group, Place, Tree};
 
 use bu_locale::{units, wcwidth};
-use fit::Need;
 use std::{
     collections::BTreeMap,
     io::{self, Write},
 };
-use tree::Place;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -289,7 +288,7 @@ impl Table {
             .collect();
         let mut widths: Vec<usize> = needs.iter().zip(&self.columns).map(|(need, column)| need.width(column)).collect();
         if let Some(room) = self.width {
-            fit::fit(&self.columns, &needs, &mut widths, room);
+            fit(&self.columns, &needs, &mut widths, room, 1, false);
         }
         if headings {
             let title = |(j, column)| [self.branch(j, &" ".repeat(indent)), self.title(column).as_bytes()].concat();

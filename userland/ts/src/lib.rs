@@ -1,5 +1,8 @@
 #![forbid(unsafe_code)]
+mod dates;
+
 use bu_opt::{Arg, Parsed, Spec};
+use dates::Dates;
 use std::{
     ffi::OsString,
     io::{self, Write},
@@ -7,7 +10,8 @@ use std::{
 };
 
 const HELP: &str = "Usage: ts [OPTION]... [FORMAT]
-Prefix each input line with a timestamp.
+Prefix each input line with a timestamp, or say how old its dates are.
+  -r                        Turn the dates in the input into ages, or into FORMAT.
   -s, --since               Measure time from startup.
   -i, --increment           Measure time since the preceding line.
   -m, --monotonic           Use the monotonic clock.
@@ -16,6 +20,11 @@ Prefix each input line with a timestamp.
 ";
 
 const OPTIONS: &[Spec] = &[
+    Spec::short_only("relative", 'r'),
+    Spec::short_only("relative", 'R'),
+    Spec::short_only("since", 'S'),
+    Spec::short_only("increment", 'I'),
+    Spec::short_only("monotonic", 'M'),
     Spec::new("since", Some('s'), Arg::Flag),
     Spec::new("increment", Some('i'), Arg::Flag),
     Spec::new("monotonic", Some('m'), Arg::Flag),
@@ -31,7 +40,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let args: Vec<_> = argv.skip(1).collect();
     let parsed = match bu_opt::getopt_native(OPTIONS, &args) {
         Ok(p) => p,
-        Err(e) => return diag.usage_os(&e, 1),
+        Err(e) => return diag.usage_os(&e, 255),
     };
     for o in &parsed.options {
         match o.name {
@@ -133,6 +142,37 @@ fn run(p: Parsed) -> io::Result<u8> {
     })
 }
 
+fn timestamp(t: SystemTime) -> io::Result<Timestamp> {
+    let t = t.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+    Timestamp::new(t.as_secs() as i64, t.subsec_nanos())
+        .map_err(|_| io::Error::other("time out of range"))
+}
+
+/// Write each line with its dates in `format`, or as the time that has passed since.
+fn date_lines(
+    format: Option<&[u8]>,
+    zone: &Zone,
+    mut input: impl BufRead,
+    mut out: impl Write,
+    mut clock: impl FnMut() -> SystemTime,
+) -> io::Result<u8> {
+    let times = Times::current();
+    let (mut line, mut done) = (Vec::new(), Vec::new());
+    while input.read_until(b'\n', &mut line)? > 0 {
+        let dates = Dates::new(zone, timestamp(clock())?)
+            .ok_or_else(|| io::Error::other("time out of range"))?;
+        dates.replace(&line, &mut done, |t, done| match format {
+            Some(format) => stamp(done, zone, &times, t, format),
+            None => done.write_all(dates.ago(t).as_bytes()),
+        })?;
+        out.write_all(&done)?;
+        out.flush()?;
+        line.clear();
+        done.clear();
+    }
+    Ok(0)
+}
+
 fn timestamp_lines(
     p: Parsed,
     mut input: impl BufRead,
@@ -143,8 +183,18 @@ fn timestamp_lines(
     let has = |name| p.options.iter().any(|o| o.name == name);
     let incremental = has("increment");
     let relative = incremental || has("since");
-    if p.operands.len() > 1 || incremental && has("since") {
-        return Err(io::Error::other("expected [-i | -s] [FORMAT]"));
+    if let Some(extra) = p.operands.get(1) {
+        let extra = bu_diag::option_value(extra);
+        return Err(io::Error::other(format!("extra operand '{extra}'")));
+    }
+    // Elapsed time is told in GMT, which -r has with -i and -s too, as in the original.
+    let tz = std::env::var_os("TZ").filter(|_| !relative);
+    let tz = tz.as_deref().and_then(|s| s.to_str());
+    let zone = Zone::load(if relative { Some("GMT0") } else { tz })
+        .map_err(|_| io::Error::other("invalid time zone"))?;
+    if has("relative") {
+        let format = p.operands.first().map(|v| v.as_bytes());
+        return date_lines(format, &zone, input, out, clock);
     }
     let fmt = p
         .operands
@@ -155,12 +205,7 @@ fn timestamp_lines(
         } else {
             b"%b %d %H:%M:%S"
         });
-    let zone = if relative {
-        Zone::utc()
-    } else {
-        Zone::load(std::env::var_os("TZ").as_deref().and_then(|s| s.to_str()))
-            .map_err(|_| io::Error::other("invalid time zone"))?
-    };
+
     let times = Times::current();
     let mut prior = epoch;
     let mut buf = Vec::new();
@@ -171,12 +216,12 @@ fn timestamp_lines(
         } else {
             SystemTime::UNIX_EPOCH
         };
+        // The clock counted from another start, as if that were 1970.
         let delta = now.duration_since(origin).unwrap_or_default();
         if incremental {
             prior = now
         }
-        let t = Timestamp::new(delta.as_secs() as i64, delta.subsec_nanos())
-            .map_err(|_| io::Error::other("time out of range"))?;
+        let t = timestamp(SystemTime::UNIX_EPOCH + delta)?;
         stamp(&mut out, &zone, &times, t, fmt)?;
         out.write_all(b" ")?;
         out.write_all(&buf)?;
@@ -199,5 +244,62 @@ fn increment_uses_the_previous_line_as_origin() {
         })
         .unwrap();
         assert_eq!(out, format!("02 a\n{second} b\n").as_bytes());
+    }
+}
+
+#[test]
+fn dates_are_found_and_read_as_the_original_does() {
+    use dates::span;
+    let zone = Zone::utc();
+    // 2026-03-10 12:00 UTC
+    let now = Timestamp::new(1_773_144_000, 0).unwrap();
+    let dates = Dates::new(&zone, now).unwrap();
+    let times = Times::current();
+    // str2time of Date::Parse gave these times, with its clock at that moment.
+    for (text, expected) in [
+        ("Mar 31 10:00:00", "<1774951200>"),
+        ("Apr 1 10:00:00", "<1743501600>"),
+        ("26 Dec 10:00:00", "<1766743200>"),
+        ("26 Dec 70 10:00:00", "<3186813600>"),
+        ("26 Dec 99 10:00:00", "<946202400>"),
+        ("26 Dec 05 10:00:00", "<1135591200>"),
+        ("Sat Dec 26 10:00", "<1766743200>"),
+        ("Fri, 26 Dec 2025 10:00:00 PST", "<1766772000>"),
+        ("Mon, 26 Dec 2025 10:00:00 -0330", "<1766755800>"),
+        ("2026-01-02T10:00:00-0530", "<1767367800>"),
+        ("2026:01:02T10:00:00.1Z", "<1767348000>"),
+        ("26/Dec/2025:10:00:00 -0500", "<1766761200>"),
+        // The original writes 1970 for a date that is none.
+        ("Feb 29 10:00:00", "Feb 29 10:00:00"),
+        ("Dec 26 23:59:60", "Dec 26 23:59:60"),
+        // It leaves the minutes of the offset in the text.
+        ("2026-01-02T10:00:00+05:30", "<1767328200>"),
+        // It takes any word of three letters for a zone.
+        ("26 Dec 2025 10:00:00 the", "<1766743200> the"),
+        ("26 Dec 10:00:00", "<1766743200>"),
+        ("26 Dec", "26 Dec"),
+        ("26 Dec ", "26 Dec "),
+    ] {
+        let mut out = Vec::new();
+        let put = |t, out: &mut Vec<u8>| stamp(out, &zone, &times, t, b"<%s>");
+        dates.replace(text.as_bytes(), &mut out, put).unwrap();
+        assert_eq!(out, expected.as_bytes(), "{text}");
+    }
+    // concise(ago(N, 2)) of Time::Duration gave these.
+    for (seconds, expected) in [
+        (3599, "59m59s"),
+        (3601, "1h1s"),
+        (5399, "1h30m"),
+        (7169, "1h59m"),
+        (7170, "2h"),
+        (86399, "1d"),
+        (88199, "1d30m"),
+        (170_999, "1d23h"),
+        (171_000, "2d"),
+        (31_535_999, "1y"),
+        (31_579_199, "1y12h"),
+        (345_600_000, "10y350d"),
+    ] {
+        assert_eq!(span(seconds), expected, "{seconds}");
     }
 }
