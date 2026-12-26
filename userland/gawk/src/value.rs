@@ -14,7 +14,7 @@ use std::{
     io::Write,
     ops::{Deref, Range},
     rc::Rc,
-    sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed},
+    sync::atomic::{AtomicU8, Ordering::Relaxed},
 };
 
 pub(super) type Array = Rc<RefCell<Table>>;
@@ -236,22 +236,17 @@ impl Value {
         }
     }
     #[inline]
-    pub(super) fn truth(&self) -> bool {
+    pub(super) fn truth(&self, context: Option<Context>) -> bool {
         match self {
             Num(n) => *n != 0.,
             Big(n) => !n.is_zero(),
-            _ => match self.numeric() {
-                Some(n) => n != 0. || self.is_tiny(),
-                None => self.bytes().is_some_and(|s| !s.is_empty()),
+            _ => match (self.numeric(), context) {
+                // PREC decides which numbers are too small.
+                (Some(_), Some(context)) => !self.exact(context).is_zero(),
+                (Some(n), None) => n != 0.,
+                (None, _) => self.bytes().is_some_and(|s| !s.is_empty()),
             },
         }
-    }
-    /// Whether a text that a double takes for 0 is another number with -M.
-    #[cold]
-    fn is_tiny(&self) -> bool {
-        let text = self.bytes().unwrap_or_default().iter();
-        let mut digits = text.take_while(|b| !matches!(b, b'e' | b'E'));
-        EVERY_BIT.load(Relaxed) && digits.any(|d| matches!(d, b'1'..=b'9'))
     }
     /// The number of this value under -M.
     pub(super) fn exact(&self, context: Context) -> Cow<'_, Exact> {
@@ -275,18 +270,23 @@ impl Value {
             _ => Text::Ref(self.bytes().unwrap_or_default()),
         }
     }
-    /// The order of two values, for the setting of -M if it is given.
+    /// The order of two values in a sorted array, for the setting of -M if it is given.
     pub(super) fn cmp_value(&self, b: &Self, context: Option<Context>) -> Ordering {
         if let (Some(x), Some(y)) = (self.numeric(), b.numeric()) {
             match context {
-                Some(context) => self.exact(context).compare(&b.exact(context)),
-                None => x.partial_cmp(&y),
+                Some(context) => self.exact(context).order(&b.exact(context)),
+                None => number_order(x, y),
             }
-            .unwrap_or(Ordering::Equal)
         } else {
             self.plain().cmp(&b.plain())
         }
     }
+}
+
+/// The order of two numbers in a sorted array, where NaN is the last.
+pub(super) fn number_order(x: f64, y: f64) -> Ordering {
+    x.partial_cmp(&y)
+        .unwrap_or_else(|| x.is_nan().cmp(&y.is_nan()))
 }
 
 /// Text borrowed from a value, or written for a number.
@@ -464,15 +464,12 @@ pub(super) enum Numbers {
 /// The choice for every string there is.
 static NUMBERS: AtomicU8 = AtomicU8::new(Numbers::Decimal as u8);
 
-pub(super) fn read_numbers_as(numbers: Numbers, exact: bool) {
+pub(super) fn read_numbers_as(numbers: Numbers) {
     NUMBERS.store(numbers as u8, Relaxed);
-    EVERY_BIT.store(exact, Relaxed);
 }
 pub(super) fn is_posix() -> bool {
     NUMBERS.load(Relaxed) == Numbers::Posix as u8
 }
-/// Whether numbers are those of -M.
-static EVERY_BIT: AtomicBool = AtomicBool::new(false);
 
 /// The decimal point in the text that a program reads and writes. It is that
 /// of the locale only with an option.

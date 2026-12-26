@@ -177,7 +177,7 @@ impl Vm {
             }
             "stat" => {
                 let path = self.text(&values[0])?;
-                let follow = values.get(2).is_some_and(Value::truth);
+                let follow = values.get(2).is_some_and(|v| v.truth(self.exact));
                 array.borrow_mut().clear();
                 let found = status(&path, follow).map(|items| {
                     *array.borrow_mut() = items;
@@ -307,17 +307,29 @@ impl Vm {
             None => Exact::Float(v.num().into()).int(),
         };
         let (a, b) = (of(a), of(b));
+        let finite = a.is_finite() && b.is_finite();
         array.borrow_mut().clear();
-        if b.is_zero() {
-            self.warn("intdiv: division by zero attempted");
+        let refused = match context {
+            Some(_) if !a.is_finite() => "numerator is not finite",
+            Some(_) if !b.is_finite() => "denominator is not finite",
+            _ if b.is_zero() => "division by zero attempted",
+            _ => "",
+        };
+        if !refused.is_empty() {
+            self.warn(&format!("intdiv: {refused}"));
             return Ok(Num(-1.));
         }
         let mut items = Table::default();
-        for (name, n) in [("quotient", a.quotient(&b)), ("remainder", a.remainder(&b))] {
-            let value = match context {
+        let both = if finite {
+            [a.quotient(&b), a.remainder(&b)].map(|n| match context {
                 Some(_) => n.into(),
                 None => Num(n.to_f64()),
-            };
+            })
+        } else {
+            let (a, b) = (a.to_f64(), b.to_f64());
+            [Num((a / b).trunc()), Num(a % b)]
+        };
+        for (name, value) in ["quotient", "remainder"].into_iter().zip(both) {
             items.set(name.as_bytes(), value);
         }
         *array.borrow_mut() = items;

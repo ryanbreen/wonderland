@@ -10,7 +10,7 @@ use super::{
     syntax,
     table::{Key, Look, Table},
     units,
-    value::{prefix, Array, Value},
+    value::{number_order, prefix, Array, Value},
     vm::{subscripted, Place, Vm},
     ByteSlice, Failure, Flow, Res, Unit,
 };
@@ -384,7 +384,7 @@ impl Vm {
         };
         let numbers = |v: &Value, w: &Value| {
             let context = exact?;
-            v.exact(context).compare(&w.exact(context))
+            Some(v.exact(context).order(&w.exact(context)))
         };
         // What most comparisons need is found once for each entry.
         let weigh = |(at, (i, v)): (usize, &(Key, Value))| {
@@ -405,16 +405,13 @@ impl Vm {
             let ((i, v), (j, w)) = (&entries[at], &entries[to]);
             let order = r.cmp(&s).then_with(|| match key {
                 "@ind_str" => compare(&i.text(), &j.text()),
-                "@ind_num" => x.total_cmp(&y),
+                "@ind_num" => number_order(x, y),
                 "@val_num" => numbers(v, w)
-                    .unwrap_or_else(|| x.total_cmp(&y))
+                    .unwrap_or_else(|| number_order(x, y))
                     .then_with(|| compare(&v.plain(), &w.plain())),
                 "@val_str" => compare(&v.plain(), &w.plain()),
                 "@val_type" if r == 2 => compare(&v.plain(), &w.plain()),
-                "@val_type" => match x.partial_cmp(&y) {
-                    Some(order) if order.is_ne() => order,
-                    _ => v.cmp_value(w, exact),
-                },
+                "@val_type" => number_order(x, y).then_with(|| v.cmp_value(w, exact)),
                 _ => Ordering::Equal,
             });
             let order = order.then_with(|| i.text().cmp(&j.text()));
@@ -559,8 +556,11 @@ impl Vm {
             Builtin::Srand => {
                 let seed = match (self.stack[base..].first(), self.exact) {
                     (None, _) => Num(now() as f64),
-                    (Some(v), Some(context)) => v.exact(context).int().into(),
-                    (Some(v), None) => Num(v.num().trunc()),
+                    (Some(v), Some(context)) => match v.exact(context).int() {
+                        n if n.is_finite() => n.into(),
+                        _ => Num(0.),
+                    },
+                    (Some(v), None) => Num(v.num() as i64 as f64),
                 };
                 let low = seed.num() as i64 as u64;
                 self.rng = low.wrapping_add(1).wrapping_mul(6364136223846793005);
@@ -651,7 +651,7 @@ impl Vm {
                 Num(self.index(&s, &needle) as f64)
             }
             Builtin::Int => Num(x.num().trunc()),
-            Builtin::Mkbool => x.truth().into(),
+            Builtin::Mkbool => x.truth(self.exact).into(),
             // There are no translations, so a message stands for itself.
             Builtin::Dcgettext => self.text(x)?.into_value(),
             Builtin::Dcngettext => {

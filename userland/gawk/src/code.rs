@@ -455,14 +455,11 @@ fn comparison(op: &str) -> Option<Cmp> {
 }
 
 pub(super) fn compile(program: &Program, cfg: &Config) -> Result<Code, (u8, String)> {
-    // Constants have the precision that the command line asks for.
+    // The command line decides how constants are rounded.
     let mut context = Context::new(53, Round::Nearest);
-    for (_, text) in cfg
-        .vars
-        .iter()
-        .filter(|(name, _)| cfg.big && name == "PREC")
-    {
-        let found = exact::precision(text, value::prefix(text), context.round);
+    let settings = |(name, _): &&(String, _)| matches!(name.as_str(), "PREC" | "ROUNDMODE");
+    for (name, text) in cfg.vars.iter().filter(settings) {
+        let found = exact::setting(name, text, value::prefix(text), context);
         if let Some(Ok(found)) = found {
             context = found;
         }
@@ -871,7 +868,7 @@ impl<'a> Compiler<'a> {
     fn expr(&mut self, e: &'a Expr) -> Done {
         match e {
             Expr::Num(s) if self.cfg.big => {
-                let op = match exact::read(s.as_bytes(), self.context).into() {
+                let op = match exact::constant(s, self.context).into() {
                     Value::Num(n) => Op::Num(n),
                     v => {
                         self.code.values.push(v);

@@ -25,7 +25,7 @@ pub(super) enum Exact {
 use Exact::*;
 
 /// The setting for TEXT, the value of PREC, which is the number N, or None if it is not one.
-pub(super) fn precision(text: &[u8], n: f64, round: Round) -> Option<Res<Context>> {
+fn precision(text: &[u8], n: f64, round: Round) -> Option<Res<Context>> {
     // The formats of IEEE 754, with the power of two that their numbers are below.
     const NAMES: [(&str, usize, i64); 5] = [
         ("half", 11, 16),
@@ -53,7 +53,7 @@ pub(super) fn precision(text: &[u8], n: f64, round: Round) -> Option<Res<Context
     })
 }
 /// The setting for TEXT, the value of ROUNDMODE.
-pub(super) fn rounding(text: &[u8]) -> Option<Round> {
+fn rounding(text: &[u8]) -> Option<Round> {
     Some(match text {
         b"N" | b"n" => Round::Nearest,
         b"Z" | b"z" => Round::Zero,
@@ -64,30 +64,47 @@ pub(super) fn rounding(text: &[u8]) -> Option<Round> {
     })
 }
 
+/// What the variable NAME makes of the settings when it gets the value TEXT, which is the
+/// number N. None if it is not a value for it.
+pub(super) fn setting(name: &str, text: &[u8], n: f64, context: Context) -> Option<Res<Context>> {
+    if name == "PREC" {
+        return precision(text, n, context.round);
+    }
+    rounding(text).map(|round| Ok(context.with_round(round)))
+}
+
 /// The number at the start of S.
 pub(super) fn read(s: &[u8], context: Context) -> Exact {
     let s = s.trim_ascii_start();
+    let Some((n, len)) = non_decimal(s) else {
+        return decimal(s, point(), context);
+    };
+    // Without its sign and what names the base.
+    let digits = &s[usize::from(matches!(s.first(), Some(b'+' | b'-')))..len];
+    let negative = s[0] == b'-';
+    match digits.strip_prefix(b"0x").or(digits.strip_prefix(b"0X")) {
+        // --posix reads no such number here.
+        Some(_) if super::value::is_posix() => 0.into(),
+        Some(digits) => new(negative, Natural::from_based(digits, 4)),
+        None if digits[0] == b'0' => new(negative, Natural::from_based(digits, 3)),
+        // The name of an infinity or of NaN.
+        None => Float(n.into()),
+    }
+}
+/// The number that the program writes as S. No option or locale changes how.
+pub(super) fn constant(s: &str, context: Context) -> Exact {
+    decimal(s.as_bytes(), b'.', context)
+}
+fn decimal(s: &[u8], point: u8, context: Context) -> Exact {
     let negative = s.first() == Some(&b'-');
     let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
-    if let Some((n, len)) = non_decimal(s) {
-        if !n.is_finite() {
-            return Float(n.into());
-        }
-        // Without its sign and what names the base. --posix reads no such number here.
-        let digits = &s[sign..len];
-        match digits.strip_prefix(b"0x").or(digits.strip_prefix(b"0X")) {
-            Some(_) if super::value::is_posix() => return Exact::from(0),
-            Some(digits) => return new(negative, Natural::from_based(digits, 4)),
-            None => return new(negative, Natural::from_based(digits, 3)),
-        }
-    }
     let run = |from: usize| {
         let rest = s.get(from..).unwrap_or_default();
         rest.iter().take_while(|b| b.is_ascii_digit()).count()
     };
     let front = run(sign);
     let mut end = sign + front;
-    let has_point = s.get(end) == Some(&point());
+    let has_point = s.get(end) == Some(&point);
     let places = if has_point { run(end + 1) } else { 0 };
     if front + places == 0 {
         // Only an infinity and NaN can still be numbers, and they need a sign.
@@ -115,7 +132,7 @@ pub(super) fn read(s: &[u8], context: Context) -> Exact {
     }
     // The original takes a point or an exponent anywhere behind the digits for a fraction's.
     let mut rest = s[end..].iter().take_while(|b| **b != 0);
-    if !has_point && !rest.any(|b| matches!(b, b'e' | b'E') || *b == point()) {
+    if !has_point && !rest.any(|b| matches!(b, b'e' | b'E') || *b == point) {
         return new(negative, Natural::from_decimal(&digits));
     }
     let places = exponent.unwrap_or(0).saturating_sub(places as i64);
@@ -188,6 +205,9 @@ impl Exact {
             Whole { .. } => true,
             Float(n) => n.is_finite(),
         }
+    }
+    fn is_nan(&self) -> bool {
+        matches!(self, Float(n) if n.is_nan())
     }
     pub(super) fn is_negative(&self) -> bool {
         match self {
@@ -293,6 +313,12 @@ impl Exact {
         }
     }
 
+    /// The order of two numbers in a sorted array, where NaN is the last.
+    pub(super) fn order(&self, b: &Self) -> Ordering {
+        self.compare(b)
+            .unwrap_or_else(|| self.is_nan().cmp(&b.is_nan()))
+    }
+
     /// Minus this number. The whole number 0 gives -0.
     pub(super) fn minus(&self) -> Self {
         match self {
@@ -308,7 +334,7 @@ impl Exact {
             Float(n) => Float(context.plus(n)),
         }
     }
-    /// The whole quotient of two whole numbers, cut toward zero.
+    /// The whole quotient of two whole numbers, cut toward zero. B is finite and not zero.
     pub(super) fn quotient(&self, b: &Self) -> Self {
         let sign = self.is_negative() != b.is_negative();
         new(sign, self.trunc().div_rem(&b.trunc()).0)
@@ -425,7 +451,8 @@ fn whole_math(m: Math, x: (bool, &Natural), y: (bool, &Natural)) -> Option<Exact
             let count = b.to_u64().and_then(|n| usize::try_from(n).ok());
             match count.filter(|&n| least(n).is_some_and(|bits| bits < LONGEST)) {
                 Some(count) => new(sign, a.pow(count)),
-                None => Float(Float::infinity(sign)),
+                // ROUNDMODE says whether that is infinite.
+                None => return None,
             }
         }
     })

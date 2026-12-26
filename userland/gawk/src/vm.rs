@@ -243,7 +243,7 @@ impl Vm {
         } else {
             Numbers::Decimal
         };
-        read_numbers_as(numbers, cfg.big);
+        read_numbers_as(numbers);
         let mut code = code::compile(program, &cfg)?;
         let mut vm = Self {
             globals: vec![Unset; code.names.len()],
@@ -284,7 +284,7 @@ impl Vm {
             last: None,
             formats: HashMap::new(),
             last_format: None,
-            seed: Num(0.),
+            seed: Num(1.),
             offset: Default::default(),
             rng: 1,
             status: 0,
@@ -617,7 +617,7 @@ impl Vm {
                 self.set_splitter()?;
             }
             IGNORECASE => {
-                let on = self.globals[slot as usize].truth() && !self.cfg.traditional;
+                let on = self.globals[slot as usize].truth(self.exact) && !self.cfg.traditional;
                 if on != self.icase {
                     self.icase = on;
                     self.fixed.fill(None);
@@ -636,23 +636,15 @@ impl Vm {
                     self.convfmt = format;
                 }
             }
-            LINT => self.lint = self.globals[slot as usize].truth(),
+            LINT => self.lint = self.globals[slot as usize].truth(self.exact),
             PREC | ROUNDMODE => {
                 let Some(context) = self.exact else {
                     return Ok(());
                 };
                 let v = &self.globals[slot as usize];
                 let text = self.text(v)?;
-                let (name, found) = if slot == PREC {
-                    ("PREC", exact::precision(&text, v.num(), context.round))
-                } else {
-                    let round = exact::rounding(&text);
-                    (
-                        "ROUNDMODE",
-                        round.map(|round| Ok(context.with_round(round))),
-                    )
-                };
-                match found {
+                let name = if slot == PREC { "PREC" } else { "ROUNDMODE" };
+                match exact::setting(name, &text, v.num(), context) {
                     Some(context) => self.exact = Some(context?),
                     None => self.warn(&format!("{name} value `{}' is invalid", text.diagnostic())),
                 }
@@ -1403,11 +1395,11 @@ impl Vm {
                     self.stack.push(v);
                 }
                 Op::Not => {
-                    let v = self.pop().truth();
+                    let v = self.pop().truth(self.exact);
                     self.stack.push((!v).into());
                 }
                 Op::Truth => {
-                    let v = self.pop().truth();
+                    let v = self.pop().truth(self.exact);
                     self.stack.push(v.into());
                 }
                 Op::Match(regex, sense) => {
@@ -1436,7 +1428,7 @@ impl Vm {
                 }
                 Op::Jump(to) => pc = to as usize,
                 Op::JumpIf(when, to) => {
-                    if self.pop().truth() == when {
+                    if self.pop().truth(self.exact) == when {
                         pc = to as usize;
                     }
                 }
