@@ -174,7 +174,8 @@ impl Patience {
         if !self.serves(mounts) || !place.path.is_absolute() {
             return true;
         }
-        let above = |mount: &Mount| place.path.starts_with(&mount.target) && mounts::served(mount);
+        // `plain` asks about each part of the path, and a program behind FUSE may not answer.
+        let above = |mount: &Mount| place.path.starts_with(&mount.target) && remote(mount);
         let apart = mounts.apart() && self.served;
         !apart && !mounts.any(&above) && plain(place.path)
     }
@@ -472,6 +473,37 @@ mod tests {
         assert_eq!(patience.number(&place("/far", None), &mounts), Some(number));
         assert!(mounts.find(&place("/far", Some(number)), &remote).is_some());
         assert_eq!(patience.number(&place("/", None), &mounts), None);
+    }
+
+    /// With a server mounted anywhere, nothing asks about a path on FUSE without a limit.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_path_on_fuse_beside_a_server() {
+        let folder = std::env::temp_dir().canonicalize().unwrap();
+        let there = folder.to_str().unwrap();
+        let patience = Patience {
+            knows: true,
+            ..Default::default()
+        };
+        for (kind, expected) in [("ext4", true), ("fuse.sshfs", false), ("nfs4", false)] {
+            let rows = format!(
+                "1 0 0:1 / / rw - ext4 a rw\n2 1 0:2 / /far rw - 9p b rw\n\
+                 3 1 0:3 / {there} rw - {kind} c rw\n"
+            );
+            let own = Mounts(bu_mount::parse(rows.as_bytes(), true).unwrap());
+            let mounts = Both {
+                theirs: Default::default(),
+                own: &own,
+                native: false,
+            };
+            let place = Place {
+                path: &folder,
+                at: &folder,
+                mount: None,
+                device: None,
+            };
+            assert_eq!(patience.direct(&place, &mounts), expected, "{kind}");
+        }
     }
 
     /// The question after one without an answer gets its own answer.

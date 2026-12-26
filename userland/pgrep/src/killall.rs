@@ -1,6 +1,6 @@
 //! psmisc killall(1).
 use super::*;
-use std::{io::BufRead, os::unix::fs::MetadataExt};
+use std::{collections::BTreeMap, io::BufRead, os::unix::fs::MetadataExt};
 
 pub fn options() -> Vec<Spec> {
     vec![
@@ -159,7 +159,7 @@ fn a_group_that_stands_for_others_is_left_alone() {
     .unwrap();
     let words = ["-g", "worker"].map(OsString::from);
     let (parsed, _) = parse_args("killall", &words).unwrap();
-    assert!(!run(&proc, parsed, 0).unwrap());
+    assert!(!run(&proc, parsed, 0, &mut io::empty(), kill).unwrap());
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }
 
@@ -179,7 +179,13 @@ fn confirm(
     Ok(matches!(response.first(), Some(b'y' | b'Y')))
 }
 
-pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
+pub fn run(
+    proc: &Proc,
+    args: Parsed<'_>,
+    sig: i32,
+    input: &mut dyn BufRead,
+    mut send: impl FnMut(i32, i32) -> io::Result<()>,
+) -> io::Result<bool> {
     let has = |name: &str| args.options.iter().any(|o| o.name == name);
     let mut uid = None;
     // psmisc 23.7 in the pinned image (bcapture --linux, a host without
@@ -249,10 +255,12 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
     let mut hit = vec![false; targets.len()];
     let mut sent = Vec::new();
     let by_group = has("process-group");
-    let mut groups = std::collections::BTreeSet::new();
+    // The groups that were asked about, and whether each is done with. One is not where the
+    // match that the question was for has ended since: the answer counts for the next one then.
+    let mut groups = BTreeMap::new();
     let me = std::process::id();
     for row in proc.select(|s| s.pid != me && s.pid > 0 && s.pid <= i32::MAX as u32)? {
-        if context || (uid.is_some() && owner(proc, row.pid, b"Uid", 0) != uid) {
+        if context || (uid.is_some() && owner(proc, &row.pid.to_string(), b"Uid", 0) != uid) {
             continue;
         }
         if before.is_some_and(|limit| start(&row) >= limit)
@@ -286,6 +294,7 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
         }
         let mut target = row.pid as i32;
         let mut id = target.to_string();
+        let mut asked = false;
         if by_group {
             let Some(group) = group_of(&row) else {
                 let name = whole_name(proc, &row);
@@ -297,28 +306,31 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
                 );
                 continue;
             };
-            if !groups.insert(group) {
-                continue;
+            match groups.get(&group) {
+                Some(true) => continue,
+                known => asked = known.is_some(),
             }
             target = -group;
             id = format!("pgid {group}");
         }
-        if has("interactive")
-            && !confirm(
-                &row,
-                &id,
-                sig,
-                &mut bu_sys::stdout(),
-                &mut io::stdin().lock(),
-            )?
-        {
-            continue;
+        if has("interactive") && !asked {
+            let agreed = confirm(&row, &id, sig, &mut bu_sys::stdout(), input)?;
+            if by_group {
+                groups.insert(-target, !agreed);
+            }
+            if !agreed {
+                continue;
+            }
         }
+        // This can take a while, so the process is looked at again after it.
+        let name = whole_name(proc, &row);
         if !still_selected(proc, &row) {
             continue;
         }
-        let name = whole_name(proc, &row);
-        if let Err(e) = kill(target, sig) {
+        if by_group {
+            groups.insert(-target, true);
+        }
+        if let Err(e) = send(target, sig) {
             // One that cannot be written does not keep the signal from the others.
             let mut err = bu_sys::messages().lock();
             let _ = err.write_all(&name);
@@ -352,6 +364,38 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
         wait_for(proc, sent, false)?
     }
     Ok(success)
+}
+
+/// The first match of a group ends before its signal. psmisc 23.7 signals the group for the next
+/// one, and asks once.
+#[test]
+fn a_group_outlives_its_first_match() {
+    struct Ends(std::path::PathBuf, &'static [u8]);
+    impl io::Read for Ends {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let _ = fs::remove_dir_all(&self.0);
+            self.1.read(buffer)
+        }
+    }
+    for (answer, expected) in [(&b"y\n"[..], &[(-70, SIGTERM)][..]), (b"n\ny\n", &[])] {
+        let (proc, _) = fixture("outlives", "worker");
+        for pid in [42, 43, 44] {
+            fs::create_dir_all(proc.process(pid)).unwrap();
+            let stat = format!("{pid} (worker) S 7 70 {}123", "0 ".repeat(16));
+            fs::write(proc.process(pid).join("stat"), stat).unwrap();
+        }
+        let words = ["-gi", "worker"].map(OsString::from);
+        let (parsed, sig) = parse_args("killall", &words).unwrap();
+        let mut input = io::BufReader::new(Ends(proc.process(42), answer));
+        let mut sent = Vec::new();
+        let found = run(&proc, parsed, sig, &mut input, |target, sig| {
+            sent.push((target, sig));
+            Ok(())
+        });
+        assert_eq!(found.unwrap(), !expected.is_empty());
+        assert_eq!(sent, expected);
+        fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+    }
 }
 
 // psmisc 23.7 in the pinned image asks on stdout, with no newline, and names
@@ -433,7 +477,7 @@ fn a_cut_name_is_not_certain() {
         let words = ["very-long-worker-other"].map(OsString::from);
         let (parsed, _) = parse_args("killall", &words).unwrap();
         // Signal 0 reaches nobody, whoever has the number 42.
-        assert!(!run(&proc, parsed, 0).unwrap());
+        assert!(!run(&proc, parsed, 0, &mut io::empty(), kill).unwrap());
     }
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }

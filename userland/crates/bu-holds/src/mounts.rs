@@ -186,6 +186,12 @@ impl Mounts {
             Place { path, .. } => self.over(path),
         }
     }
+    /// Whether something is mounted on what a full path leads to. A mount below one that was
+    /// covered since is still in the table, and the path leads past it.
+    pub fn top(&self, path: &Path) -> bool {
+        self.over(path)
+            .is_some_and(|m| path == Path::new(&m.target))
+    }
     /// The mount on a directory. A later one hides those before it.
     pub fn on(&self, path: &Path) -> Option<&Mount> {
         self.0.iter().rev().find(|m| path == Path::new(&m.target))
@@ -234,6 +240,15 @@ pub(crate) fn held(path: PathBuf) -> io::Result<(Option<u64>, fs::Metadata)> {
 pub fn number(path: PathBuf) -> io::Result<Option<u64>> {
     Ok(opened(&path)?.0)
 }
+/// The same number, and the name that the kernel has for where the path leads. That goes by the
+/// way there, and not by what was mounted over a part of it since.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub fn named(path: PathBuf) -> io::Result<(Option<u64>, PathBuf)> {
+    use std::os::fd::AsRawFd;
+    let (number, file) = opened(&path)?;
+    let name = fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
+    Ok((number, name))
+}
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 fn opened(path: &Path) -> io::Result<(Option<u64>, fs::File)> {
     use std::os::fd::AsRawFd;
@@ -248,6 +263,10 @@ pub(crate) fn held(path: PathBuf) -> io::Result<(Option<u64>, fs::Metadata)> {
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 pub fn number(_path: PathBuf) -> io::Result<Option<u64>> {
     Ok(None)
+}
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+pub fn named(path: PathBuf) -> io::Result<(Option<u64>, PathBuf)> {
+    Ok((None, path))
 }
 
 /// The tables of a process and of this one. The process can have mounts of its own, and one
@@ -353,6 +372,15 @@ mod tests {
         ] {
             let found = mounts.over(Path::new(path));
             assert_eq!(found.and_then(|m| m.id), Some(id), "{path}");
+        }
+        // 3 is out of reach.
+        for (path, expected) in [
+            ("/a", true),
+            ("/a/b", false),
+            ("/m/n", true),
+            ("/m/x", false),
+        ] {
+            assert_eq!(mounts.top(Path::new(path)), expected, "{path}");
         }
         assert!(mounts.has(Path::new("/a/b"), &remote));
         assert!(!mounts.has(Path::new("/m"), &remote));

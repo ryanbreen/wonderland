@@ -55,7 +55,7 @@ Apply an extended expression to process names. Supply at least one criterion. Di
   Add names or full arguments, shell quote arguments or choose a result separator.
 
 - **`-c`**, **`--quiet`**, **`-w`**, **`-v`**\
-  Print a count, omit output, include individual threads or invert selection.
+  Print a count, omit output, include individual threads or invert selection. With `-w` the user and group IDs, the cgroup, and the namespaces are those of each thread.
 
 ## Limits
 

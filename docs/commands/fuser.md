@@ -46,7 +46,7 @@ Letters after an ID say how the process uses the file: `c`, its current director
   Select every user of the file system that each later NAME is on. For a block device, that is the file system on it, also where another one is mounted over it. This conflicts with socket selection. A NAME before the option stays a single file.
 
 - **`-M`**, **`--ismountpoint`**\
-  Pass over every NAME that nothing is mounted on. With `-km` this keeps a file system that is not mounted from standing for the one below it.
+  Pass over every NAME that nothing is mounted on. With `-km` this keeps a file system that is not mounted from standing for the one below it. A mount that cannot be reached, because another one was mounted over a directory above it, does not count. For the original it does, and `-Mkm` signals the users of the file system that is there now.
 
 - **`-n`**, **`--namespace file|tcp|udp`**\
   Choose files or a socket protocol. Supply a port and optionally a peer and peer port separated by commas. A /tcp or /udp suffix also selects the protocol, unless a file has that name. After `-n` file it does not: every NAME is a file then, so that `-k` with the name of a missing file signals nobody. The original takes it for a port there too.
@@ -95,7 +95,7 @@ A UNIX domain socket is known by the file that it is bound to, so a server whose
 
 A working directory, a root, or a program that another file system was mounted over since has the name of what is there now. It is known by the number of its mount, which the kernel gives without a question to a FUSE server. Where the kernel does not give it, as on macOS and FreeBSD, or a server keeps the answer back, such a process is listed by the name alone and gets no signal.
 
-The working directory of fuser itself can be covered in the same way. A NAME that is not absolute, such as `.`, then starts from the directory where fuser is, and `-m` selects the file system of that one. The original goes by its path, and `-km .` signals the users of the file system that covers it.
+The working directory of fuser itself can be covered in the same way. A NAME that is not absolute, such as `.`, then starts from the directory where fuser is, and `-m` and `-M` go by what is mounted there. The original goes by its path, and `-km .` signals the users of the file system that covers it.
 
 A network or FUSE file system may not answer. fuser asks it nothing unless NAME is on it, and with `-m` NAME can be its mount point even then. For another NAME on it, the answer has 15 seconds to come. If none comes, `-m` takes NAME for a file of that server, and `-k` signals nobody for it, as it could be a link to somewhere else. fuser goes on after that, and names what did not answer.
 

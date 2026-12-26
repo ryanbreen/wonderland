@@ -16,6 +16,7 @@ use bu_proc::{Proc, Stat};
 use bu_regex::{Options, Regex};
 use bu_sys::{process::kill, signal::*};
 use std::{
+    collections::BTreeSet,
     ffi::{OsStr, OsString},
     fs,
     io::{self, Write},
@@ -51,8 +52,9 @@ fn account(proc: &Proc, raw: &[u8], group: bool) -> io::Result<u32> {
     id.ok_or_else(|| invalid(&format!("invalid {what} name"), raw))
 }
 
-fn owner(proc: &Proc, pid: u32, key: &[u8], column: usize) -> Option<u32> {
-    let status = proc.status(pid).ok()?;
+/// An ID in the status of a process such as "42", or of one of its threads, "42/task/43".
+fn owner(proc: &Proc, place: &str, key: &[u8], column: usize) -> Option<u32> {
+    let status = proc.status_at(place).ok()?;
     number(
         status
             .get(key)?
@@ -106,6 +108,31 @@ fn wait_tick() {
     std::thread::park_timeout(Duration::from_secs(1)) // killall(1), --wait
 }
 
+/// This process and those that it was started by.
+fn ancestors(proc: &Proc, me: u32) -> BTreeSet<u32> {
+    let mut found = BTreeSet::from([me]);
+    let mut id = me;
+    while let Ok(row) = proc.stat(id) {
+        id = row.ppid;
+        if id == 0 || !found.insert(id) {
+            break;
+        }
+    }
+    found
+}
+
+/// Whether a group that this process may be in has one to wait for. This one stays to the end,
+/// and so does whatever waits for it, which leaves its children uncollected meanwhile.
+fn others(proc: &Proc, group: i32, me: u32) -> io::Result<bool> {
+    let within = |row: &Stat| row.field(5) == Some(group.into());
+    if !proc.stat(me).is_ok_and(|row| within(&row)) {
+        return Ok(true);
+    }
+    let mine = ancestors(proc, me);
+    let rest = proc.select(|s| within(s) && s.state != b'Z' && !mine.contains(&s.pid))?;
+    Ok(!rest.is_empty())
+}
+
 fn wait_for(proc: &Proc, targets: Vec<(i32, i128)>, pidwait: bool) -> io::Result<()> {
     wait::wait(
         targets,
@@ -114,7 +141,9 @@ fn wait_for(proc: &Proc, targets: Vec<(i32, i128)>, pidwait: bool) -> io::Result
                 Err(e) if e.raw_os_error() == Some(bu_sys::errno::ESRCH) => return Ok(None),
                 Err(e) if e.kind() != io::ErrorKind::PermissionDenied => return Err(e),
                 // A process group is over with its last process.
-                _ if pid < 0 => return Ok(Some(0)),
+                _ if pid < 0 => {
+                    return Ok(others(proc, -pid, std::process::id())?.then_some(0));
+                }
                 _ => (),
             }
             match proc.stat(pid as u32) {
@@ -214,7 +243,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     }
     let proc = Proc::new("/");
     let result = if all {
-        killall::run(&proc, parsed, sig)
+        killall::run(&proc, parsed, sig, &mut io::stdin().lock(), kill)
     } else {
         select::run(&proc, name, parsed, sig)
     };

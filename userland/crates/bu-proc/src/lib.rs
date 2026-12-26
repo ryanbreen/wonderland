@@ -528,7 +528,11 @@ impl Proc {
         Ok(list)
     }
     pub fn status(&self, pid: u32) -> Result<Status> {
-        Status::parse(self.record(format!("{pid}/status"))?)
+        self.status_at(&pid.to_string())
+    }
+    /// The same of a process such as "42", or of one of its threads, such as "42/task/43".
+    pub fn status_at(&self, place: &str) -> Result<Status> {
+        Status::parse(self.record(format!("{place}/status"))?)
     }
     pub fn cmdline(&self, pid: u32) -> Result<Vec<Vec<u8>>> {
         Ok(arguments(&self.text(format!("{pid}/cmdline"))?))

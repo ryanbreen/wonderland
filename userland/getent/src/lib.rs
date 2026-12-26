@@ -575,9 +575,15 @@ fn entry(place: &Place, db: &str, source: Source, key: &[u8], family: Family) ->
         (_, None) => return Ok(Answer::Away),
         (_, Some(data)) if db == "hosts" => file_host(data, key, family, &mut text)?,
         (_, Some(data)) if db == "aliases" => {
-            let aliases = Alias::read(data);
-            let found = aliases.iter().find(|own| own.name.eq_ignore_ascii_case(key));
-            found.map(|own| own.print(&mut text)).transpose()?.is_some()
+            // The files that the other names include are not read.
+            let mut found = false;
+            for own in Alias::read(data).iter().filter(|own| own.name.eq_ignore_ascii_case(key)) {
+                found = own.print(&mut text)?;
+                if found {
+                    break;
+                }
+            }
+            found
         }
         _ => {
             let gone = |line: &[u8]| {
@@ -688,7 +694,7 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
             return Ok(64);
         }
     };
-    let (mut service, mut idn, mut all) = (None, true, false);
+    let (mut services, mut idn, mut all) = (Vec::new(), true, false);
     // The file of a database, by which -s knows it too.
     let file = |db: &str| match db {
         "ahosts" | "ahostsv4" | "ahostsv6" => String::from("hosts"),
@@ -714,12 +720,12 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
                 let name = p.next().unwrap();
                 let db = opts.operands.first().and_then(|d| d.to_str()).map(file);
                 match p.next() {
-                    None => service = Some(name),
+                    None => services.push(name),
                     Some(_) if !DATABASES.iter().any(|db| db.as_bytes() == name) => {
                         bu_sys::eprintln!("getent: Unknown database name");
                         return Ok(1);
                     }
-                    Some(s) if db.is_some_and(|db| db.as_bytes() == name) => service = Some(s),
+                    Some(s) if db.is_some_and(|db| db.as_bytes() == name) => services.push(s),
                     _ => {}
                 }
             }
@@ -746,9 +752,13 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
     let keys: Vec<_> = keys.iter().map(|s| s.as_bytes()).collect();
     let file = &file(db)[..];
     // Groups of an account come from the same place whatever the service is.
-    let service = service.filter(|_| db != "initgroups");
-    // A list that makes no sense does not count.
-    let rules = service.and_then(|list| switch::rules(file, list));
+    services.retain(|_| db != "initgroups");
+    // The last list counts, but for those that make no sense. As in the original, one that
+    // starts with an action is empty.
+    let rules = services.iter().rev().find_map(|list| {
+        let bare = list.trim_ascii_start().starts_with(b"[");
+        bare.then(Vec::new).or_else(|| switch::rules(file, list))
+    });
     let place = Place {
         rules: rules.unwrap_or_else(|| switch::of(etc, if db == "initgroups" { db } else { file })),
         data: std::fs::read(etc.join(file)).ok(),
@@ -1052,6 +1062,10 @@ mod tests {
             ("passwd: compat", "passwd 7", 0, "bob:x:7:7::/:/\n"),
             ("passwd: nosuch", "passwd root", 2, ""),
             ("passwd: nosuch", "-s files passwd 0", 0, "root:x:0:0::/:/\n"),
+            // The last choice that makes sense counts.
+            ("passwd: nosuch", "-s files -s files[X passwd 0", 0, "root:x:0:0::/:/\n"),
+            ("passwd: nosuch", "-s files -s nosuch passwd 0", 2, ""),
+            ("passwd: files", "-s files -s [X passwd 0", 2, ""),
             ("passwd: files [SUCCESS=merge] files", "passwd root", 2, ""),
             // A line that makes no sense counts for all.
             ("passwd: files\nhosts: files [X", "passwd root", 2, ""),

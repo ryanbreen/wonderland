@@ -19,7 +19,8 @@ pub enum Answer<T> {
     Found(T),
     /// It does not have it.
     Absent,
-    /// It cannot tell.
+    /// It cannot tell. That is UNAVAIL here, and in Debian 13 also where a name server has no
+    /// answer, refuses, or fails: there [TRYAGAIN=return] goes on, and [UNAVAIL=return] ends.
     Away,
 }
 impl<T> Answer<T> {

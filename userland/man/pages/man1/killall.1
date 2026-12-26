@@ -23,8 +23,10 @@ Confirm each signal, wait for processes to disappear, report delivery or
 hide missing names.
 .TP
 .B \-g, \-\-process\-group
-Signal the process group of each match, once for all matches in it. With \-w wait until the
-whole group is gone.
+Signal the process group of each match, once for all matches in it. \-i asks once for a group.
+With \-w wait until the whole group is gone. If killall is in that group itself, it does not
+wait for itself, for the processes that it was started by, or for those that have ended and
+that nobody has collected. The original waits for itself there, without an end.
 .TP
 .B \-o TIME, \-\-older\-than TIME, \-y TIME, \-\-younger\-than TIME
 Take only processes that started before or after that long ago. TIME is a number and one of the

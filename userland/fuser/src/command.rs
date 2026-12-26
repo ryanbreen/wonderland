@@ -3,7 +3,7 @@
 mod network;
 use bu_holds::{
     escaped, files_with,
-    mounts::{number, remote, Both, Mounts, Spaces},
+    mounts::{named, number, remote, Both, Mounts, Spaces},
     net::{Names, Protocol, Sockets, View},
     patience::{waits, Patience},
     quick::{Hold, Wanted},
@@ -436,23 +436,18 @@ fn file<'a>(
             hits: vec![],
         })
     };
-    if let Some(found) = server
-        .filter(|m| top(m))
-        .and_then(by_table)
-    {
+    if let Some(found) = server.filter(|m| top(m)).and_then(by_table) {
         return Ok(Some(found));
     }
+    let place = Place {
+        path: &whole,
+        at: given,
+        mount: covered,
+        device: None,
+    };
+    let far = above.filter(|m| remote(m));
     let meta = match covered {
-        Some(_) => {
-            let place = Place {
-                path: &whole,
-                at: given,
-                mount: covered,
-                device: None,
-            };
-            let server = above.filter(|m| remote(m));
-            systems.patience.ask(fs::metadata, server, &place)
-        }
+        Some(_) => systems.patience.ask(fs::metadata, far, &place),
         None => systems.patience.name(fs::metadata, given, mounts),
     };
     let silent = server.filter(|m| meta.is_err() && systems.patience.silent(m));
@@ -468,8 +463,18 @@ fn file<'a>(
     };
     let label = escaped(shown.as_os_str().as_bytes());
     let on = match covered {
-        Some(_) => above.is_some_and(top),
-        None => table.iter().any(|m| shown == Path::new(&m.target)),
+        Some(_) if above.is_some_and(top) => true,
+        // It can lead to another mount below that directory, which has no other name.
+        Some(_) => {
+            let there = meta
+                .is_ok()
+                .then(|| systems.patience.ask(named, far, &place));
+            there.and_then(Result::ok).is_some_and(|(number, name)| {
+                let mut on = table.iter().filter(|m| name == Path::new(&m.target));
+                number.is_some() && on.any(|m| m.id == number)
+            })
+        }
+        None => mounts.top(&shown),
     };
     if let Err(e) = &meta {
         if e.kind() == io::ErrorKind::NotFound {
@@ -847,7 +852,6 @@ pub(super) fn run(
             if opts.ask && !agreed(s.pid, input, err)? {
                 continue;
             }
-            signaled.insert(s.pid);
             // Look again immediately before kill(2): whether the process still uses the file,
             // open to write if that was asked for, and by its start in proc_pid_stat(5) whether it is still the same process.
             let same = chosen(&uses(&files(s.pid), name).sure)
@@ -855,9 +859,13 @@ pub(super) fn run(
                 && p.stat(s.pid)
                     .is_ok_and(|now| now.pid == s.pid && now.field(22) == s.field(22));
             if !same {
+                // It can still use the next name.
                 writeln!(err, "fuser: process {} changed during lookup", s.pid)?;
-                failed = true
-            } else if let Err(e) = signal(s.pid as i32, number) {
+                failed = true;
+                continue;
+            }
+            signaled.insert(s.pid);
+            if let Err(e) = signal(s.pid as i32, number) {
                 writeln!(err, "fuser: {}: {}", s.pid, bu_diag::file_error(&e))?;
                 failed = true
             }

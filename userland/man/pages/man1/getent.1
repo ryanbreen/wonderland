@@ -21,7 +21,9 @@ Network lookups also accept aliases. The number of a network is read as a whole 
 /etc/rpc, by name or number.
 .PP
 The aliases database shows where /etc/aliases sends the mail of a name, with the members of
-the files that :include: names there.
+the files that :include: names there. Such a file includes no other one: the word is shown as it
+stands, as in the original. A pipe, a device, or anything else but a regular file counts as empty,
+where the original waits for a pipe without an end.
 .PP
 For netgroup, one key gives the hosts, users, and domains of that group in /etc/netgroup and of
 the groups in it. With four keys, a group, a host, a user, and a domain, it shows whether the
@@ -66,6 +68,9 @@ before it means all others. Without them the first source that has the entry end
 and merge adds the members that a group has in the next source. The databases without a line,
 or without the file, come from files, and hosts from files and then dns.
 .PP
+A name server that gives no answer, fails, or refuses counts as UNAVAIL for a name, as in the
+original. So [UNAVAIL=return] after dns ends the search then, and [TRYAGAIN=return] does not.
+.PP
 These sources are known:
 .TP
 .B files
@@ -91,7 +96,7 @@ Use these sources in place of those in nsswitch.conf(5), for one database or for
 is written as there, so
 .B \-s
 \(aqfiles dns\(aq has two. The last applicable choice wins, and one that makes no sense does not
-count. The groups of initgroups come from the same place in any case.
+count, unless it starts with a bracket and so has no sources. The groups of initgroups come from the same place in any case.
 .TP
 .B \-i, \-\-no-idn
 Do not look for a name with letters outside ASCII. The hosts database never does.

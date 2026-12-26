@@ -44,7 +44,7 @@ Send TERM to matching processes unless a different signal is chosen. With `-u` a
   Confirm each signal, wait for processes to disappear, report delivery or hide missing names.
 
 - **`-g`**, **`--process-group`**\
-  Signal the process group of each match, once for all matches in it. With `-w` wait until the whole group is gone.
+  Signal the process group of each match, once for all matches in it. `-i` asks once for a group. With `-w` wait until the whole group is gone. If killall is in that group itself, it does not wait for itself, for the processes that it was started by, or for those that have ended and that nobody has collected. The original waits for itself there, without an end.
 
 - **`-o TIME`**, **`--older-than TIME`**, **`-y TIME`**, **`--younger-than TIME`**\
   Take only processes that started before or after that long ago. TIME is a number and one of the units s, m, h, d, w, M, and y, such as 90s. A month has 28 days, and a year 336.

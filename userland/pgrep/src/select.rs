@@ -1,5 +1,5 @@
 use super::*;
-use std::{collections::BTreeSet, io::Read};
+use std::{io::Read, rc::Rc};
 
 #[test]
 fn list_full_keeps_empty_arguments_and_non_utf8() {
@@ -112,6 +112,9 @@ fn space(word: &[u8]) -> io::Result<&'static str> {
         .ok_or_else(|| invalid("invalid namespace", word))
 }
 
+/// The arguments of a process, which all its threads have.
+type Arguments = Rc<Vec<Vec<u8>>>;
+
 /// The namespace that the process of a command line's word is in.
 pub(super) fn namespace(proc: &Proc, word: &[u8], name: &str) -> io::Result<u64> {
     let pid = number(word).ok_or_else(|| invalid("invalid process ID", word))?;
@@ -125,10 +128,17 @@ fn includes(ids: &[u32], value: Option<u32>) -> bool {
 }
 
 impl Filter<'_> {
-    fn accepts(&self, proc: &Proc, pid: u32, row: &Stat) -> bool {
+    /// Whether a process is meant, or a thread of it. `place` is where proc(5) has that one,
+    /// because a thread can have user and group IDs, a cgroup, and namespaces of its own.
+    fn accepts(&self, proc: &Proc, pid: u32, place: &str, row: &Stat) -> bool {
         // proc_pid_stat(5): pgrp, session and sigcatch. proc_pid_status(5):
         // the first two UID columns are real and effective respectively.
         let field = |n| row.field(n).and_then(|v| u32::try_from(v).ok());
+        let own = |key, column| {
+            // Only Linux has the status of a thread.
+            let whole = || owner(proc, &pid.to_string(), key, column);
+            owner(proc, place, key, column).or_else(whole)
+        };
         includes(&self.parent, Some(row.ppid))
             && includes(&self.pid, Some(pid))
             && includes(&self.group, field(5))
@@ -142,15 +152,15 @@ impl Filter<'_> {
                         .field(34)
                         .is_some_and(|mask| mask & (1i128 << (sig - 1)) != 0)
             })
-            && (self.uid.is_empty() || includes(&self.uid, owner(proc, pid, b"Uid", 0)))
-            && (self.euid.is_empty() || includes(&self.euid, owner(proc, pid, b"Uid", 1)))
-            && (self.gid.is_empty() || includes(&self.gid, owner(proc, pid, b"Gid", 0)))
-            && (self.cgroup.is_empty() || self.in_cgroup(proc, pid))
+            && (self.uid.is_empty() || includes(&self.uid, own(b"Uid", 0)))
+            && (self.euid.is_empty() || includes(&self.euid, own(b"Uid", 1)))
+            && (self.gid.is_empty() || includes(&self.gid, own(b"Gid", 0)))
+            && (self.cgroup.is_empty() || self.in_cgroup(proc, place))
     }
     // cgroups(7): the cgroup v2 line of /proc/PID/cgroup is "0::PATH". An
     // unreadable file names no cgroup, so the process is not selected.
-    fn in_cgroup(&self, proc: &Proc, pid: u32) -> bool {
-        proc.read(format!("{pid}/cgroup")).is_ok_and(|data| {
+    fn in_cgroup(&self, proc: &Proc, place: &str) -> bool {
+        proc.read(format!("{place}/cgroup")).is_ok_and(|data| {
             data.split(|&b| b == b'\n')
                 .filter_map(|line| line.strip_prefix(b"0::"))
                 .any(|path| self.cgroup.contains(&path))
@@ -291,13 +301,7 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                 continue;
             }
             "ignore-ancestors" => {
-                let mut id = me;
-                while let Ok(row) = proc.stat(id) {
-                    id = row.ppid;
-                    if id == 0 || !exclude.insert(id) {
-                        break;
-                    }
-                }
+                exclude = ancestors(proc, me);
                 continue;
             }
             "pidfile" => {
@@ -393,23 +397,14 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
         }
     };
     let full = has("full");
+    // Long arguments are kept for a listing alone.
+    let listed = list && !has("count") && !has("quiet") && (has("list-full") || has("shell-quote"));
     let mut rows = Vec::new();
     let mut groups = std::collections::BTreeMap::new();
     for leader in
         proc.select(|s| s.pid > 0 && s.pid <= i32::MAX as u32 && !exclude.contains(&s.pid))?
     {
         let pid = leader.pid;
-        // namespaces(7): one that cannot be read is unknown, even for inverse selection.
-        let mut same = true;
-        let mut known = true;
-        for (name, id) in &filter.namespaces {
-            let own = proc.namespace(pid, name);
-            known &= own.is_some();
-            same &= own == Some(*id);
-        }
-        if !known {
-            continue;
-        }
         // proc_pid_environ(5): only the kernel decides access. An unreadable
         // environment is unknown, even for inverse selection. None is one without an end.
         let env_match = if filter.env.is_empty() {
@@ -446,9 +441,28 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
         } else {
             vec![leader]
         };
+        // What was searched, and the start of it for a listing.
+        let mut whole: Option<Arguments> = None;
+        let mut start_only: Option<Arguments> = None;
         for row in candidates {
-            let mut selected = same && env_match != Some(false) && filter.accepts(proc, pid, &row);
-            let named = |argv: Vec<Vec<u8>>| {
+            let place = match threads {
+                true => format!("{pid}/task/{}", row.pid),
+                false => pid.to_string(),
+            };
+            // namespaces(7): one that cannot be read is unknown, even for inverse selection.
+            let mut same = true;
+            let mut known = true;
+            for (name, id) in &filter.namespaces {
+                let own = proc.namespace_at(&place, name);
+                known &= own.is_some();
+                same &= own == Some(*id);
+            }
+            if !known {
+                continue;
+            }
+            let mut selected =
+                same && env_match != Some(false) && filter.accepts(proc, pid, &place, &row);
+            let named = |argv: &Arguments| {
                 // Zombies and the kernel's threads have a name alone.
                 if argv.is_empty() {
                     let end: &[u8] = if row.state == b'Z' {
@@ -456,22 +470,27 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                     } else {
                         b"]"
                     };
-                    vec![[b"[", &row.comm[..], end].concat()]
+                    Rc::new(vec![[b"[", &row.comm[..], end].concat()])
                 } else {
-                    argv
+                    argv.clone()
                 }
             };
-            let mut argv = vec![];
+            let mut argv = None;
             if let Some(re) = &re {
                 if selected {
                     selected = if full {
-                        let Some(whole) = proc.whole_cmdline(pid).unwrap_or(Some(vec![])) else {
+                        if whole.is_none() {
+                            whole = proc.whole_cmdline(pid).unwrap_or(Some(vec![])).map(Rc::new);
+                        }
+                        let Some(whole) = &whole else {
                             unknown("arguments");
                             continue;
                         };
                         // What was searched is what is listed, with the end of a long one.
-                        argv = named(whole);
-                        matches(re, &argv.join(&b' '), has("exact"))?
+                        let words = named(whole);
+                        let found = matches(re, &words.join(&b' '), has("exact"))?;
+                        argv = Some(words).filter(|_| listed);
+                        found
                     } else {
                         matches(re, &row.comm, has("exact"))?
                     }
@@ -482,19 +501,20 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                 continue;
             }
             if selected != inverse {
-                if argv.is_empty() && (has("list-full") || has("shell-quote")) {
-                    argv = named(proc.cmdline(pid).unwrap_or_default());
+                if argv.is_none() && listed {
+                    let read = || Rc::new(proc.cmdline(pid).unwrap_or_default());
+                    argv = Some(named(start_only.get_or_insert_with(read)));
                 }
-                rows.push((row, argv))
+                rows.push((row, argv));
+                if newest || oldest {
+                    rows.sort_unstable_by_key(|(row, _)| (start(row), row.pid));
+                    if newest {
+                        rows.reverse()
+                    }
+                    rows.truncate(1)
+                }
             }
         }
-    }
-    if newest || oldest {
-        rows.sort_unstable_by_key(|(row, _)| (start(row), row.pid));
-        if newest {
-            rows.reverse()
-        }
-        rows.truncate(1)
     }
     if let [word] = args.operands.as_slice() {
         // proc_pid_comm(5) keeps 15 bytes.
@@ -548,7 +568,7 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
         let selected = rows.len();
         let success = deliver(
             proc,
-            rows,
+            rows.into_iter().map(|(row, _)| row).collect(),
             sig,
             has("echo"),
             &mut out,
@@ -573,7 +593,7 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                 out.write_all(delim)?
             }
             write!(out, "{}", row.pid)?;
-            if has("list-full") || has("shell-quote") {
+            if let Some(argv) = argv {
                 write_listing(&mut out, &row.comm, Some(&argv), has("shell-quote"))?;
             } else if has("list-name") {
                 write_listing(&mut out, &row.comm, None, false)?;
@@ -589,13 +609,13 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
 
 fn deliver(
     proc: &Proc,
-    mut rows: Vec<(Stat, Vec<Vec<u8>>)>,
+    mut rows: Vec<Stat>,
     sig: i32,
     echo: bool,
     out: &mut impl Write,
     mut send_signal: impl FnMut(i32, i32) -> io::Result<()>,
 ) -> io::Result<bool> {
-    rows.retain(|(row, _)| {
+    rows.retain(|row| {
         if !still_selected(proc, row) {
             return false;
         }
@@ -610,7 +630,7 @@ fn deliver(
         true
     });
     if echo {
-        for (row, _) in &rows {
+        for row in &rows {
             out.write_all(&printable(&row.comm, false))?;
             writeln!(out, " killed (pid {})", row.pid)?;
         }
@@ -623,7 +643,7 @@ fn broken_echo_does_not_interrupt_delivery() {
     let (proc, row) = fixture("echo", "worker");
     fs::create_dir(proc.process(43)).unwrap();
     fs::write(proc.process(43).join("stat"), "43 (worker) S 7 0 0 0").unwrap();
-    let rows = vec![(row, vec![]), (proc.stat(43).unwrap(), vec![])];
+    let rows = vec![row, proc.stat(43).unwrap()];
     let mut sent = Vec::new();
     let result = deliver(&proc, rows, SIGTERM, true, &mut &mut [][..], |pid, _| {
         sent.push(pid);

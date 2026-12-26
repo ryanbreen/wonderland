@@ -45,7 +45,7 @@ For passwd and group, use a name or a decimal ID. For shadow and gshadow, use a 
 
 For hosts and ethers, supply a name or an address. The ethers database requires a key. For services, use a name or port, optionally followed by a slash and protocol. For protocols and networks, use a name or number. Network lookups also accept aliases. The number of a network is read as a whole address, so 127.0 finds 127.0.0.0, but 127 means 0.0.0.127. The rpc database has the programs of `/etc/rpc`, by name or number.
 
-The aliases database shows where `/etc/aliases` sends the mail of a name, with the members of the files that `:include`: names there.
+The aliases database shows where `/etc/aliases` sends the mail of a name, with the members of the files that `:include`: names there. Such a file includes no other one: the word is shown as it stands, as in the original. A pipe, a device, or anything else but a regular file counts as empty, where the original waits for a pipe without an end.
 
 For netgroup, one key gives the hosts, users, and domains of that group in `/etc/netgroup` and of the groups in it. With four keys, a group, a host, a user, and a domain, it shows whether the group has them, as 1 or 0, and the exit status is 0 for both. Another number of keys gives nothing.
 
@@ -63,7 +63,7 @@ The databases ahosts, ahostsv4, and ahostsv6 need no reverse lookup and show wha
   With ahosts, ahostsv4, and ahostsv6, give both kinds of addresses whatever addresses this system has.
 
 - **`-s`**, **`--service [DATABASE:]SERVICE`**\
-  Use these sources in place of those in nsswitch.conf(5), for one database or for all. SERVICE is written as there, so `-s` 'files dns' has two. The last applicable choice wins, and one that makes no sense does not count. The groups of initgroups come from the same place in any case.
+  Use these sources in place of those in nsswitch.conf(5), for one database or for all. SERVICE is written as there, so `-s` 'files dns' has two. The last applicable choice wins, and one that makes no sense does not count, unless it starts with a bracket and so has no sources. The groups of initgroups come from the same place in any case.
 
 - **`-i`**, **`--no-idn`**\
   Do not look for a name with letters outside ASCII. The hosts database never does.
@@ -89,6 +89,8 @@ hosts: files [NOTFOUND=return] dns
 ```
 
 The words in brackets say what follows an answer of the source before them. A status, SUCCESS, NOTFOUND, UNAVAIL, or TRYAGAIN, has the action return, continue, or merge. An exclamation mark before it means all others. Without them the first source that has the entry ends the search, and merge adds the members that a group has in the next source. The databases without a line, or without the file, come from files, and hosts from files and then dns.
+
+A name server that gives no answer, fails, or refuses counts as UNAVAIL for a name, as in the original. So `[UNAVAIL=return]` after dns ends the search then, and `[TRYAGAIN=return]` does not.
 
 These sources are known:
 

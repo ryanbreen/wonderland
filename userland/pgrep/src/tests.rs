@@ -110,6 +110,70 @@ fn thread_selection_uses_own_stat_and_group_cmdline() {
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }
 
+// procps 4.0.4 goes by the IDs and the namespaces of each thread, which unshare(2) and
+// setresuid(2) change for one alone.
+#[test]
+fn a_thread_can_differ_from_its_process() {
+    use std::os::unix::fs::symlink;
+    let (proc, _) = fixture("apart", "worker");
+    let process = proc.process(42);
+    for (place, id, space) in [
+        (process.clone(), 42, 7),
+        (process.join("task/42"), 42, 7),
+        (process.join("task/88"), 88, 8),
+    ] {
+        fs::create_dir_all(place.join("ns")).unwrap();
+        fs::write(place.join("stat"), format!("{id} (worker) S 7 0 0 0")).unwrap();
+        let status = format!("Uid:\t{id}\t{id}\t{id}\t{id}\nGid:\t{id}\t{id}\t{id}\t{id}\n");
+        fs::write(place.join("status"), status).unwrap();
+        fs::write(place.join("cgroup"), format!("0::/{id}\n")).unwrap();
+        symlink(format!("net:[{space}]"), place.join("ns/net")).unwrap();
+    }
+    fs::create_dir_all(proc.process(41).join("ns")).unwrap();
+    symlink("net:[8]", proc.process(41).join("ns/net")).unwrap();
+    for (args, whole, threads) in [
+        (&["--ns=41", "--nslist=net"][..], false, true),
+        (&["--ns=42", "--nslist=net"], true, true),
+        (&["-u88"], false, true),
+        (&["-U88"], false, true),
+        (&["-G88"], false, true),
+        (&["--cgroup=/88"], false, true),
+        (&["--ns=41", "--nslist=net", "-u42"], false, false),
+    ] {
+        for (more, expected) in [("--quiet", whole), ("-w", threads)] {
+            let words = [&["--quiet", more, "worker"][..], args].concat();
+            let words: Vec<_> = words.into_iter().map(OsStr::new).collect();
+            assert_eq!(
+                check(&proc, "pgrep", &words).unwrap(),
+                expected,
+                "{words:?}"
+            );
+        }
+    }
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+}
+
+/// killall -g -w cannot wait for itself, or for a shell that waits for it.
+#[test]
+fn a_group_without_others_is_over() {
+    let (proc, _) = fixture("own", "killall");
+    let set = |pid: u32, state: char, parent: u32, group: u32| {
+        fs::create_dir_all(proc.process(pid)).unwrap();
+        let stat = format!("{pid} (x) {state} {parent} {group} 0 0");
+        fs::write(proc.process(pid).join("stat"), stat).unwrap();
+    };
+    set(7, 'S', 1, 7);
+    set(42, 'S', 7, 7);
+    set(43, 'S', 7, 7);
+    assert!(others(&proc, 7, 42).unwrap());
+    // Nobody has collected it.
+    set(43, 'Z', 7, 7);
+    assert!(!others(&proc, 7, 42).unwrap());
+    // kill(2) tells of another group.
+    assert!(others(&proc, 8, 42).unwrap());
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+}
+
 #[test]
 fn locked_pidfile_is_required() {
     let (proc, _) = fixture("locked", "worker");

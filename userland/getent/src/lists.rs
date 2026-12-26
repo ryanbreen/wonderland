@@ -1,37 +1,46 @@
 //! /etc/aliases, the addresses that mail for a name goes to, and /etc/netgroup, groups of
 //! hosts, users, and domains.
-use std::{collections::HashSet, ffi::OsStr, io, os::unix::ffi::OsStrExt};
+use std::{
+    collections::HashSet,
+    ffi::OsStr,
+    io::{self, Read as _},
+    os::unix::ffi::OsStrExt,
+    path::Path,
+};
 
-/// A name of /etc/aliases and its members.
-pub struct Alias {
-    pub name: Vec<u8>,
-    members: Vec<Vec<u8>>,
+/// A name of /etc/aliases, and what stands behind it on its lines.
+pub struct Alias<'a> {
+    pub name: &'a [u8],
+    lines: Vec<&'a [u8]>,
 }
 /// Whatever stands between commas that are not in quotes. A blank before one stays.
-fn members(text: &[u8], found: &mut Vec<Vec<u8>>) {
+fn members(text: &[u8]) -> impl Iterator<Item = &[u8]> {
     let mut quoted = false;
-    let comma = |&b: &u8| {
+    let comma = move |&b: &u8| {
         quoted ^= b == b'"';
         b == b',' && !quoted
     };
-    for member in text.split(comma).map(<[u8]>::trim_ascii_start) {
-        if let Some(file) = member.strip_prefix(b":include:") {
-            let text = std::fs::read(OsStr::from_bytes(file.trim_ascii_end())).unwrap_or_default();
-            for line in text.split(|&b| b == b'\n') {
-                members(uncommented(line), found);
-            }
-        } else if !member.is_empty() {
-            found.push(member.to_vec());
-        }
-    }
+    let members = text.split(comma).map(<[u8]>::trim_ascii_start);
+    members.filter(|member| !member.is_empty())
 }
 fn uncommented(line: &[u8]) -> &[u8] {
     let end = line.iter().position(|&b| b == b'#');
     &line[..end.unwrap_or(line.len())]
 }
-impl Alias {
-    /// Those that have a member.
-    pub fn read(data: &[u8]) -> Vec<Self> {
+/// The text of a file that :include: names, which anybody can own. A pipe or a device could
+/// keep the program for ever, so it has none.
+fn included(name: &[u8]) -> Vec<u8> {
+    let name = Path::new(OsStr::from_bytes(name.trim_ascii_end()));
+    let mut text = Vec::new();
+    if let Ok(mut file) = (bu_sys::Entry { parent: None, name }).open_read(true, false) {
+        if file.metadata().is_ok_and(|m| m.is_file()) {
+            let _ = file.read_to_end(&mut text);
+        }
+    }
+    text
+}
+impl<'a> Alias<'a> {
+    pub fn read(data: &'a [u8]) -> Vec<Self> {
         let mut found: Vec<Self> = Vec::new();
         let mut open = false;
         for line in data.split(|&b| b == b'\n') {
@@ -39,28 +48,47 @@ impl Alias {
             // A line that starts with a blank goes on with the one before it.
             if open && line.starts_with(b" ") || open && line.starts_with(b"\t") {
                 if let Some(last) = found.last_mut() {
-                    members(text, &mut last.members);
+                    last.lines.push(text);
                 }
                 continue;
             }
             let text = text.trim_ascii_start();
             open = false;
             if let Some(colon) = text.iter().position(|&b| b == b':').filter(|at| *at > 0) {
-                let mut own = Vec::new();
-                members(&text[colon + 1..], &mut own);
-                let name = text[..colon].to_vec();
-                found.push(Self { name, members: own });
+                let (name, lines) = (&text[..colon], vec![&text[colon + 1..]]);
+                found.push(Self { name, lines });
                 open = true;
             }
         }
-        found.retain(|alias| !alias.members.is_empty());
         found
     }
-    pub fn print(&self, out: &mut impl io::Write) -> io::Result<()> {
-        out.write_all(&self.name)?;
+    /// The members, with those in the files that it includes. As in the original, a file does
+    /// not include another one: the word stands there as it is.
+    fn members(&self) -> Vec<Vec<u8>> {
+        let mut found = Vec::new();
+        for member in self.lines.iter().flat_map(|line| members(line)) {
+            match member.strip_prefix(b":include:") {
+                Some(file) => {
+                    let text = included(file);
+                    let lines = text.split(|&b| b == b'\n').map(uncommented);
+                    found.extend(lines.flat_map(members).map(Vec::from));
+                }
+                None => found.push(member.to_vec()),
+            }
+        }
+        found
+    }
+    /// Print it, or return false for one without a member, which counts for nothing.
+    pub fn print(&self, out: &mut impl io::Write) -> io::Result<bool> {
+        let members = self.members();
+        if members.is_empty() {
+            return Ok(false);
+        }
+        out.write_all(self.name)?;
         write!(out, ": {:1$}", "", 14usize.saturating_sub(self.name.len()))?;
-        out.write_all(&self.members.join(&b", "[..]))?;
-        out.write_all(b"\n")
+        out.write_all(&members.join(&b", "[..]))?;
+        out.write_all(b"\n")?;
+        Ok(true)
     }
 }
 
@@ -162,6 +190,26 @@ mod tests {
             q:              \"|/bin/p a\", \"a,b\"\nfifteenchars123: x\ntrail:          a, b\n\
             comm:           a \nlead:           z\n";
         assert_eq!(String::from_utf8(out).unwrap(), expected);
+    }
+    /// What the original prints with these files, but for the pipe, where it waits for ever.
+    #[test]
+    fn a_file_with_addresses_includes_no_other() {
+        let folder = std::env::temp_dir().join(format!("getent-aliases-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let at = |name: &str| format!(":include:{}", folder.join(name).display());
+        let own = at("self");
+        std::fs::write(folder.join("self"), format!("a, {own} # c\n\nb,c\n")).unwrap();
+        std::fs::write(folder.join("one"), "x, y\n").unwrap();
+        let data = format!("d: q, {own}\ne: {0}, z\n  {0}\nf: {1}\ng: g\n", at("one"), at(""));
+        let mut out = Vec::new();
+        for alias in Alias::read(data.as_bytes()) {
+            alias.print(&mut out).unwrap();
+        }
+        let expected = format!(
+            "d:              q, a, {own} , b, c\ne:              x, y, z, x, y\ng:              g\n"
+        );
+        assert_eq!(String::from_utf8(out).unwrap(), expected);
+        std::fs::remove_dir_all(folder).unwrap();
     }
     #[test]
     fn who_is_in_a_netgroup() {

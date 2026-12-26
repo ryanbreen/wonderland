@@ -52,7 +52,7 @@ Select processes once and wait for the original matches to exit. The expression 
   Choose the newest match, the oldest match or the complement. These choices are mutually exclusive.
 
 - **`-w`**, **`-c`**, **`-v`**\
-  Select individual threads, report a count or invert the match.
+  Select individual threads, report a count or invert the match. With `-w` the user and group IDs, the cgroup, and the namespaces are those of each thread.
 
 - **`-e`**\
   Name each process before waiting for it.
