@@ -226,7 +226,7 @@ pub fn run(settings: Settings, loaded: Loaded) -> Result<(), Exit> {
     let timeout = if leased { 20 } else { -1 };
     loop {
         #[cfg(target_os = "breenix")]
-        if lease.as_mut().is_some_and(|lease| lease.over(&door)) {
+        if lease.as_mut().is_some_and(|lease| lease.over(&mut door)) {
             return Ok(());
         }
         // Take the next connection. A lease then refuses any other peer.
@@ -446,8 +446,6 @@ mod breenix {
         peer: std::net::IpAddr,
         done: Option<PathBuf>,
         end: Instant,
-        /// The file of `--lease-done` is there, so only connections that run already go on.
-        closing: bool,
         refused: u64,
     }
     impl Lease {
@@ -456,7 +454,6 @@ mod breenix {
                 peer: lease.peer.into(),
                 done: lease.done,
                 end: Instant::now() + LEASE,
-                closing: false,
                 refused: 0,
             }
         }
@@ -464,24 +461,27 @@ mod breenix {
         pub fn start(&mut self) {
             self.end = Instant::now() + LEASE;
         }
-        /// Give a connection back if the peer can have one now.
+        /// Give a connection back if it is the peer's.
         pub fn admit(&mut self, client: TcpStream, from: SocketAddr) -> Option<TcpStream> {
-            let client = peer::admit(client.into(), from.ip(), self.peer, &mut self.refused)?;
-            (!self.closing).then(|| client.into())
+            let client = peer::admit(client.into(), from.ip(), self.peer, &mut self.refused);
+            client.map(TcpStream::from)
         }
         /// Whether the server has to stop now, which this then reports.
         ///
+        /// Once the file is there, nobody listens any more, so another server can have the port.
         /// The command that makes the file is itself one of the peer's, and the client still has
         /// to get its status. So a connection can end by itself until the time is over.
-        pub fn over(&mut self, door: &Door) -> bool {
+        pub fn over(&mut self, door: &mut Door) -> bool {
             let reason = if Instant::now() >= self.end {
                 for process in door.processes() {
                     let _ = signal::kill(process, SIGTERM);
                 }
                 "timeout"
             } else {
-                self.closing |= self.done.as_deref().is_some_and(Path::is_file);
-                if !self.closing || door.processes().next().is_some() {
+                if self.done.as_deref().is_some_and(Path::is_file) {
+                    door.close();
+                }
+                if !door.closed() || door.processes().next().is_some() {
                     return false;
                 }
                 "done"
