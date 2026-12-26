@@ -319,8 +319,8 @@ impl Scanner<'_> {
                 );
                 if let Some(k) = spec.first() {
                     self.mistyped(k.kind, key);
-                } else {
-                    self.known(key, false, dotted);
+                } else if !dotted {
+                    self.unnamed(key);
                 }
                 return Ok(());
             }
@@ -354,8 +354,12 @@ impl Scanner<'_> {
         if found || self.unknown || dotted {
             return true;
         }
-        self.warn(self.at - 1, &[b"unknown capability '", key, b"'"]);
+        self.unnamed(key);
         false
+    }
+
+    fn unnamed(&self, key: &[u8]) {
+        self.warn(self.at - 1, &[b"unknown capability '", key, b"'"]);
     }
 
     fn mistyped(&self, kind: usize, key: &[u8]) {

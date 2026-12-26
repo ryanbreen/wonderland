@@ -1,0 +1,28 @@
+spool: /var/spool/cron/crontabs
+crontabs:
+  - user: "table"
+    crontab: table
+    system: 0
+    entries:
+      - user: table
+        cmd: "leap"
+        flags: 0x0A
+        flagnames: HR_STAR|DOW_STAR
+        delay: 0
+        next: 68169600
+        nextstring: Tue Feb 29 00:00:00 1972
+      - user: table
+        cmd: "quiet"
+        flags: 0x2C
+        flagnames: DOM_STAR|DOW_STAR|DONT_LOG
+        delay: 0
+        next: 4140
+        nextstring: Thu Jan  1 01:09:00 1970
+      - user: table
+        cmd: "picked"
+        flags: 0x0C
+        flagnames: DOM_STAR|DOW_STAR
+        delay: 0
+        next: 420
+        nextstring: Thu Jan  1 00:07:00 1970
+next: 420

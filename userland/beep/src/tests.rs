@@ -85,7 +85,7 @@ fn the_first_of_help_version_and_error_counts() {
     assert_eq!(line(&["-v", "--help"]), Err(Stop::Version));
     assert_eq!(line(&["-e", "a", "--device=b", "-h"]), Err(Stop::Twice));
     assert!(matches!(line(&["-Z", "-h"]), Err(Stop::Usage(_))));
-    assert!(matches!(line(&["440"]), Err(Stop::Usage(_))));
+    assert_eq!(line(&["440"]), Err(Stop::Operand));
 }
 
 /// /dev/null takes no tone, so nothing here makes a sound.

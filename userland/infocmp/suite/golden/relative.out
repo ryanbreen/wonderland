@@ -1,0 +1,6 @@
+alpha|First of two, OTbs,
+	km@, AX, XT@,
+	colors#8, it#8,
+	acsc=``jjqq, clear=\E[H\E[J$<50>, cub1@,
+	cup=\E[%i%p1%d;%p2%dH, kbs=^H, meml=\El, sgr0=\E[m, Ss@,
+	kUP5=\E[1;5A, use=beta,

@@ -128,6 +128,7 @@
     },
     {"id": "repeated-parent", "argv": ["-c", "-P", "{parent}", "-P", "2147483647", "^bt"], "source": "gnu", "env": {"BTEST_PROCESS": "alive"}},
     {"id": "empty-word", "argv": ["-c", "-P", "2147483647,", "bt1c_missing"], "source": "gnu"},
-    {"id": "age-zero", "argv": ["-c", "-O", "0", "-o", "-x", "-P", "{parent}", "{name}|{peer}"], "source": "gnu", "env": {"BTEST_PROCESS": "exit", "BTEST_EXIT_ON": "1\n"}}
+    {"id": "age-zero", "argv": ["-c", "-O", "0", "-o", "-x", "-P", "{parent}", "{name}|{peer}"], "source": "gnu", "env": {"BTEST_PROCESS": "exit", "BTEST_EXIT_ON": "1\n"}},
+    {"id": "pid-is-pidfile", "argv": ["--queue", "4", "--pid", "nosuch"], "source": "gnu"}
   ]
 }

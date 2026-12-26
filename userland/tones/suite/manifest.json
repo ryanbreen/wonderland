@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "program": "tones",
+  "binary": "tones",
+  "provenance": "tones(1), a command of our own. Each case ends before it plays, so it runs without a loudspeaker.",
+  "cases": [
+    {"id": "pitch", "argv": ["-t", "-p", "0"], "source": "manual"},
+    {"id": "length", "argv": ["-p", "523.25", "-l", "-1"], "source": "manual"},
+    {"id": "loudness", "argv": ["--pitch=440", "--loudness=101"], "source": "manual"},
+    {"id": "no-pitch", "argv": ["-l", "50", "-n", "-l", "80"], "source": "manual"},
+    {"id": "operands", "argv": ["440", "1000"], "source": "manual"}
+  ]
+}

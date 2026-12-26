@@ -1,0 +1,88 @@
+.TH TONES 1 "December 2026" "Wonderland" "User Commands"
+.SH NAME
+tones \- play notes on the sound device of Breenix
+.SH SYNOPSIS
+.B tones
+.RI [ NOTE ]
+.RB [ \-n
+.IR NOTE ]...
+.RB [ \-t ]
+.SH DESCRIPTION
+Play one note after another on /dev/sound, the sound device of Breenix, and end when the last
+one is over. Each
+.I NOTE
+is any of
+.BR \-p ", " \-l ", and " \-L .
+Without
+.BR \-p ,
+tones plays a scale of seven notes, which take the length and the loudness that you give.
+.PP
+tones is a command of Wonderland's own, made for Breenix. On other systems it says that it
+needs Breenix, and exits with 1.
+.PP
+Other programs that play at the same time are heard too. The device takes root, or the user
+who is logged in at the screen.
+.SH OPTIONS
+.TP
+.BR \-p ", " \-\-pitch= \fIHZ\fR
+The pitch of the note, from 1 to 20000 Hertz, also with a fraction. Without any
+.B \-p
+the scale plays, and a note before the first
+.B \-p
+has 440.
+.TP
+.BR \-l ", " \-\-length= \fIMS\fR
+Its length in milliseconds, 1000 without it. The notes of the scale take 280 without it, and the
+last one 600.
+.TP
+.BR \-L ", " \-\-loudness= \fIPERCENT\fR
+How loud it is, from 0 to 100, also with a fraction. 25 without it. A note of 0 is a rest.
+.TP
+.BR \-n ", " \-\-new
+Start another note. It has the pitch, the length, and the loudness of the one before, until an
+option after
+.B \-n
+says otherwise. A line with
+.B \-n
+needs a
+.BR \-p ,
+because the scale has no other notes.
+.TP
+.BR \-t ", " \-\-time
+At the end, print when the first sample was written, in nanoseconds since the start of 1970. With
+a recording, this shows how late the first note was heard. Nothing is printed if every note has a
+length of 0.
+.TP
+.BR \-h ", " \-\-help
+Show the options.
+.TP
+.BR \-V ", " \-\-version
+Show the version.
+.SH FILES
+.TP
+.I /dev/sound
+The device. It is there on a machine whose sound device Breenix has a driver for.
+.SH "EXIT STATUS"
+0 if everything was played. Otherwise, 1.
+.SH EXAMPLES
+Hear whether the sound works.
+.EX
+tones
+.EE
+.PP
+Play a tone of 440 Hertz for two seconds.
+.EX
+tones -p 440 -l 2000
+.EE
+.PP
+Play a melody of three notes, the last one longer.
+.EX
+tones -l 150 -p 523.25 -n -p 659.26 -n -p 783.99 -l 450
+.EE
+.PP
+Play two notes with a rest between them.
+.EX
+tones -l 200 -p 880 -n -L 0 -n -L 25
+.EE
+.SH "SEE ALSO"
+.BR beep (1)

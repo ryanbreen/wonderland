@@ -11,3 +11,4 @@ users	sha256:1fc39918d78386b9ccacb4fabdba57a613802784cf5bb86dfa3cdc84fce7a4d9 pk
 repeated-parent	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pkill	procps 2:4.0.4-9
 empty-word	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pkill	procps 2:4.0.4-9
 no-user	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pkill -0 -u ,	procps 2:4.0.4-9; manual: the reference takes the empty words for user 0, root. Ours refuses a list without a word
+listing-options	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 pkill	procps 2:4.0.4-9

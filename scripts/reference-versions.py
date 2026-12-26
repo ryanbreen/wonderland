@@ -295,6 +295,11 @@ def ticked(names):
     return "`" + " ".join(names) + "`"
 
 
+def listed(names):
+    *first, last = map(ticked, zip(names))
+    return ", ".join(first) + "," * (len(first) > 1) + " and " * bool(first) + last
+
+
 def table(heads, rows):
     return ["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads),
             *("| " + " | ".join(str(field) for field in row) + " |" for row in rows)]
@@ -308,8 +313,10 @@ def para(text):
 def document(names, tallies, own, systems, options, goals, standings, release, stable, kept):
     """docs/compatibility.md."""
     projects = kept["project"]
+    ours = [name for name, _ in names if standings[name] == "own"]
     order = {project: index for index, project in enumerate(projects)}
-    unrecorded = [(name, directory) for name, directory in names if not tallies[directory]]
+    unrecorded = [(name, directory) for name, directory in names
+                  if not tallies[directory] and name not in ours]
     original = [(name, directory) for name, directory in names
                 if tallies[directory] and kept["program"].get(name) != "none"]
     groups = defaultdict(lambda: {"names": [], "packages": set(), "cases": {}})
@@ -343,7 +350,7 @@ def document(names, tallies, own, systems, options, goals, standings, release, s
         (stands["no package"], "[another source's version](#commands-that-debian-stable-does-not-have), "
                                "because no package in Debian stable has the command"),
         (stands["not compared"], "[no original yet](#programs-with-no-original-or-no-record-of-one)"),
-        (stands["own"], "nothing to match: `psh` is Wonderland's own")])
+        (stands["own"], f"nothing to match: {listed(ours)} are Wonderland's own")])
     out += [""]
     out += para(f"""Each version was read from the records that captures keep, in
         `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
@@ -351,11 +358,11 @@ def document(names, tallies, own, systems, options, goals, standings, release, s
         installed, second spellings such as `mkfs-ext2` for `mkfs.ext2` included. {len(original)} of
         them have such records, from {len(used)} projects, and {len(unrecorded)} have none. Being
         listed does not mean that every option works: see the [status](../README.md#status).""")
-    ours = sum(len(cases) for directory in directories for cases in own[directory].values())
+    written = sum(len(cases) for directory in directories for cases in own[directory].values())
     out += para(f"""An original gave a case's expected output when its bytes are in it, or its form is,
         where the values are the system's own. Some records name an original that could not do that,
         because it needs a console, for example, or whose answer ours does not follow, such as
-        its usage text, and some name none. Those {ours} cases are Wonderland's own.
+        its usage text, and some name none. Those {written} cases are Wonderland's own.
         They count for no version here, and are [listed below](#cases-that-the-original-did-not-give).""")
     out += ["## By project", ""]
     out += para("""A project's name links to where it announces new versions. The cases are the
@@ -412,11 +419,11 @@ def document(names, tallies, own, systems, options, goals, standings, release, s
          ticked(case for cases in own[directory].values() for case in cases))
         for directory in directories if own[directory]])
     out += ["", "## Programs with no original, or no record of one", ""]
-    for name, project in kept["program"].items():
-        if project == "none":
-            seen = ", ".join(f"{count} of its cases are compared with {row[0]} {row[1]} ({row[2]})"
-                             for row, count in tallies[dict(names)[name]].items())
-            out += para(f"`{name}` is Wonderland's own and stands in for no program. {seen}.")
+    for name in ours:
+        seen = ", ".join(f"{count} of its cases are compared with {row[0]} {row[1]} ({row[2]})"
+                         for row, count in tallies[dict(names)[name]].items())
+        out += para(f"`{name}` is Wonderland's own and stands in for no program."
+                    + f" {seen}." * bool(seen))
     out += para("No original gave the expected output of a case of the programs below, so they "
                 "claim no version. Their cases were written by hand.")
     out += table(("Program", "Project", debian, "Cases", "Note"), [
@@ -434,7 +441,7 @@ def document(names, tallies, own, systems, options, goals, standings, release, s
     out += ["", "## Where the option lists came from", ""]
     out += para(f"""[`tools/breplay/options.tsv`](../tools/breplay/options.tsv) lists each program's
         options, but not the version of the manual that the list was made from. A suite's notes
-        show that version for {known} names, below. The lists of {' and '.join(map(ticked, zip(own)))}
+        show that version for {known} names, below. The lists of {listed(own)}
         are of our own manuals' options, and `psh` has no original manual. For the other
         {unknown} names the version is unknown.""")
     out += table(("Project", "Manual", "Commands"), [
@@ -479,7 +486,7 @@ def document(names, tallies, own, systems, options, goals, standings, release, s
             "- `standing`: `same` for a command whose recorded cases all came from Debian stable's",
             "  version, `other` for one with cases from another version or another project's program,",
             "  `no package` for one that no package in Debian stable has, `not compared` for one with",
-            "  no record, and `own` for `psh`.", ""]
+            f"  no record, and `own` for {listed(ours)}.", ""]
     out += para("""A program measured against several packages has a list in each of `project`,
         `version`, `package`, `cases`, and `announced`, separated by a semicolon and a space, in
         one order: the package with the most cases first. `systems` is a list of the same form, in
@@ -530,7 +537,7 @@ def main():
                 for row, count in tallies[directory].most_common()]
         if not rows:
             project = project_of(name, own[directory], kept)
-            rows = [(project, "none", "none", "0", kept["project"][project])]
+            rows = [(project, "none", "none", "0", kept["project"].get(project, "none"))]
         differ = "; ".join(f"{system} {count} ({version})"
                            for system, count, version, _ in systems[directory])
         lines.append("\t".join([name, *("; ".join(column) for column in zip(*rows)), options[name],

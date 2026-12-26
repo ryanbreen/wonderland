@@ -1,0 +1,17 @@
+comparing alpha to beta.
+    comparing booleans.
+	km: F:T.
+	AX: T:F.
+	XT: F:T.
+    comparing numbers.
+	colors: 8, 256.
+	it: 8, NULL.
+    comparing strings.
+	acsc: '``jjqq', NULL.
+	cub1: NULL, '^H'.
+	cup: '\E[%i%p1%d;%p2%dH', '\E=%p1%' '%+%c%p2%' '%+%c'.
+	kbs: '^H', NULL.
+	meml: '\El', NULL.
+	sgr0: '\E[m', NULL.
+	Ss: NULL, '\E[%p1%d q'.
+	kUP5: '\E[1;5A', NULL.

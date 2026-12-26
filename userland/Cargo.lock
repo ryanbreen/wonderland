@@ -250,6 +250,7 @@ dependencies = [
 name = "bits"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-opt",
  "bu-run",
@@ -786,6 +787,7 @@ dependencies = [
  "timeout",
  "tload",
  "toe",
+ "tones",
  "top",
  "touch",
  "tput",
@@ -2333,6 +2335,7 @@ dependencies = [
  "timeout",
  "tload",
  "toe",
+ "tones",
  "top",
  "touch",
  "tput",
@@ -6991,6 +6994,16 @@ name = "toe"
 version = "0.1.1"
 dependencies = [
  "bu-terminfo",
+]
+
+[[package]]
+name = "tones"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-diag",
+ "bu-opt",
+ "bu-sys",
 ]
 
 [[package]]

@@ -505,6 +505,7 @@ const COMMANDS: &[Command] = &[
     ("timeout", "timeout", timeout::main),
     ("tload", "tload", tload::main),
     ("toe", "toe", toe::main),
+    ("tones", "tones", tones::main),
     ("top", "top", top::main),
     ("touch", "touch", touch::main),
     ("tput", "tput", tput::main),

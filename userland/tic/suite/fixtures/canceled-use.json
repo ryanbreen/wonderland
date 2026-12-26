@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "canceled-use",
+      "kind": "file",
+      "text": "one|First of them, am@, cols@, clear@, bel=^G, Foo@,\ntwo|Second of them, am, cols#80, lines#24, clear=\\E[H\\E[J, cr=^M, Foo=x,\nboth|Built on both, use=one, use=two,\n"
+    }
+  ]
+}

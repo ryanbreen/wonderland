@@ -52,13 +52,9 @@ fn refusal() -> Option<String> {
     } else {
         return None;
     };
-    let advice = if cfg!(target_os = "linux") {
-        format!("Set up permissions for the pcspkr evdev device file{instead} instead.")
-    } else {
-        "Run it as the user at the screen instead.".into()
-    };
     Some(format!(
-        "Running {how}, which is not supported for security reasons.\nbeep: Error: {advice}"
+        "Running {how}, which is not supported for security reasons.\n\
+         beep: Error: Set up permissions for the pcspkr evdev device file{instead} instead."
     ))
 }
 
@@ -141,6 +137,13 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
         Err(Stop::Twice) => {
             let reason = "You cannot give the --device parameter more than once.";
             return say(&format!("beep: Error: {reason}\n"), ExitCode::FAILURE);
+        }
+        Err(Stop::Operand) => {
+            let reason = "non-option arguments left on command line";
+            return say(
+                &format!("beep: Error: {reason}\n{HELP}"),
+                ExitCode::FAILURE,
+            );
         }
         Err(Stop::Usage(reason)) => {
             bu_sys::eprintln!("beep: {reason}");
