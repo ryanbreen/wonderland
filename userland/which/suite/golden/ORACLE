@@ -6,3 +6,7 @@ relative-subdir	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93573
 missing-direct	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1
 mistaken-options	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1
 mistaken-only	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1
+missing-in-folder	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1
+read-alias	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1
+read-both	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1
+skip-reading	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 which	gnu-which 2.21+dfsg-5+b1

@@ -1,0 +1,21 @@
+alias ll='run -l'
+	run ()
+	{ 
+	    {
+	  a
+	 }
+	}
+alias ./tool='./tool -x | run'
+	./tool
+	run ()
+	{ 
+	    {
+	  a
+	 }
+	}
+run ()
+{ 
+    {
+  a
+ }
+}

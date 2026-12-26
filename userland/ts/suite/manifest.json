@@ -19,6 +19,8 @@
       ],
       "source": "gnu"
     },
-    {"id": "closed-stdout", "argv": [], "source": "gnu", "stdout_closed": true}
+    {"id": "closed-stdout", "argv": [], "source": "gnu", "stdout_closed": true},
+    {"id": "dates", "argv": ["-r", "<%F %T %Z>"], "source": "gnu"},
+    {"id": "elapsed-zone", "argv": ["-i", "-s", "%Z %F"], "source": "gnu"}
   ]
 }

@@ -4,10 +4,7 @@
 
 Find executable files along the search path.
 
-Compared with **GNU which 2.21**, the version in Debian 13, in 8 of its [11 test cases](../../userland/which/suite).
-
-> [!NOTE]
-> **Limits:** Reading shell definitions with `-i`, `--read-alias`, or `--read-functions` is refused. `--skip-alias` and `--skip-functions` cancel the respective requests.
+Compared with **GNU which 2.21**, the version in Debian 13, in 12 of its [14 test cases](../../userland/which/suite).
 
 ## Examples
 
@@ -15,6 +12,12 @@ Print each program with this name, in the order of PATH.
 
 ```sh
 which -a cat
+```
+
+Let which see the aliases and functions of the shell. This goes into `~/.bashrc`.
+
+```
+which() { (alias; declare -f) | command which -i --read-functions "$@"; }
 ```
 
 ## Usage
@@ -37,9 +40,32 @@ Search PATH in order. A slash in the command selects a path directly. Normally p
   Skip home matches and tilde directories or abbreviate home for a non-root caller.
 
 - **`--tty-only`**\
-  Apply subsequent options only on a terminal.
+  Apply the four options above only if output is a terminal, when they come after this one.
 
-An option that which does not know is reported and left out.
+- **`-i`**, **`--read-alias`**\
+  Read the aliases that a shell prints from standard input. One of a COMMAND is printed, with the files of the commands in it below.
+
+- **`--read-functions`**\
+  Read the functions that a shell prints from standard input, and print one of a COMMAND.
+
+- **`--skip-alias`**, **`--skip-functions`**\
+  Cancel these two, wherever they stand.
+
+- **`-v`**, **`-V`**, **`--version`**\
+  Print the version.
+
+- **`--help`**\
+  Print the options.
+
+Without `-a` an alias comes before a function, and a function before a file. An option that which does not know is reported and left out.
+
+## Exit status
+
+The number of names that were not found, or 255 when no name was given.
+
+## Notes
+
+Of an alias, the first command and those after | and & are looked for, and not those after a semicolon. The original does the same. It stops reading aliases at the first function, and misses the end of a function that ends with a redirection.
 
 ## Related
 
