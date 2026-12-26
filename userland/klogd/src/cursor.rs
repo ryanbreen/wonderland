@@ -109,14 +109,16 @@ impl Log {
         Ok(start.is_empty() || start == self.header)
     }
 
-    /// The file for appending, and its length. A new one is never open to others, whatever
-    /// the umask is.
+    /// The file for appending, and its length. Whoever made it, an administrator's log rotation
+    /// too, those who may read the log can read what comes next. A new one is never open to
+    /// others, whatever the umask is.
     fn open(&self) -> io::Result<(fs::File, u64)> {
         let file = OpenOptions::new()
             .append(true)
             .create(true)
             .mode(0o640)
             .open(&self.path)?;
+        protect(&file)?;
         let length = file.metadata()?.len();
         Ok((file, length))
     }
@@ -126,8 +128,7 @@ impl Log {
     /// A file of another boot, and one that would pass LIMIT, is archived first. After an
     /// error the file is as long as before, as far as the system allows that.
     fn append(&mut self, data: &[u8]) -> io::Result<()> {
-        let first = !self.initialized;
-        if first {
+        if !self.initialized {
             fs::create_dir_all(directory(&self.path))?;
             if !self.continues()? {
                 self.rotate()?;
@@ -151,9 +152,6 @@ impl Log {
             self.rotate()?;
             (file, length) = self.open()?;
         }
-        if first || length == 0 {
-            protect(&file)?;
-        }
         if length == 0 {
             text.splice(..0, self.header.iter().copied());
         }
@@ -170,11 +168,16 @@ impl Log {
         Ok(())
     }
 
+    /// Append whole lines, or count them as lost.
     pub fn record(&mut self, data: &[u8]) {
         if self.append(data).is_err() {
-            let lines = data.iter().filter(|&&b| b == b'\n').count().max(1);
-            self.lost = self.lost.saturating_add(lines as u64);
+            self.lose(data);
         }
+    }
+
+    fn lose(&mut self, data: &[u8]) {
+        let lines = data.iter().filter(|&&b| b == b'\n').count().max(1);
+        self.lost = self.lost.saturating_add(lines as u64);
     }
 }
 
@@ -195,9 +198,8 @@ impl Lines {
     /// What a cursor keeps of the stream: 1 while a long line is being discarded, and
     /// otherwise 0, then the partial line.
     fn checkpoint(&self) -> Vec<u8> {
-        let mut bytes = vec![u8::from(self.discarded)];
-        bytes.extend_from_slice(&self.pending);
-        bytes
+        let state: &[u8] = if self.discarded { b"\x01" } else { b"\0" };
+        [state, &self.pending].concat()
     }
 
     fn restore(bytes: &[u8]) -> Option<Self> {
@@ -225,8 +227,20 @@ impl Lines {
 
     /// Take the next bytes of the stream, and log the lines that they complete.
     ///
-    /// Each record waits for the disk, so the lines go there together.
+    /// Each record waits for the disk, so the lines go there together. After a write that
+    /// failed, no other one is tried here: a smaller one could succeed and clear the count of
+    /// what was lost, and the caller has to see that before it moves its cursor on.
     pub fn feed(&mut self, bytes: &[u8], log: &mut Log) {
+        let mut failed = false;
+        let mut write = |records: &mut Vec<u8>| {
+            if failed {
+                log.lose(records);
+            } else {
+                log.record(records);
+                failed = log.lost != 0;
+            }
+            records.clear();
+        };
         let mut records = Vec::new();
         let mut rest = bytes;
         while let Some(end) = rest.iter().position(|&b| b == b'\n') {
@@ -242,13 +256,12 @@ impl Lines {
             self.discarded = false;
             self.pending.clear();
             if records.len() >= RECORDS_AT_ONCE {
-                log.record(&records);
-                records.clear();
+                write(&mut records);
             }
         }
         self.hold(rest);
         if !records.is_empty() {
-            log.record(&records);
+            write(&mut records);
         }
     }
 
@@ -874,6 +887,47 @@ mod tests {
         let (header, rest) = f.content().split_once('\n').map(|(a, b)| (a.to_owned(), b.to_owned())).unwrap();
         assert!(header.starts_with("BREENIX-LOG 1 boot=boot "));
         assert_eq!(rest, "\n[log] lost lines=3 reason=write-error\n[kernel] four\n");
+    }
+
+    #[test]
+    fn a_smaller_write_after_a_failed_one_does_not_move_the_cursor() {
+        const FOLDER: &str = "KLOGD_TEST_FOLDER";
+        // One chunk of the snapshot, whose lines take two writes: 16 KiB, and 6.
+        let data = "x\n".repeat(2048);
+        if let Some(folder) = std::env::var_os(FOLDER) {
+            let f = std::mem::ManuallyDrop::new(Fixture(folder.into()));
+            f.follower().apply(&snapshot(0, data.as_bytes())).unwrap_err();
+            return;
+        }
+        let f = Fixture::new();
+        // The same test with files of at most 14 blocks, of 512 bytes or, in some shells, 1024:
+        // room for the second write but not for the first.
+        let limited = "trap '' XFSZ; ulimit -f 14; exec \"$0\" --exact \"$1\"";
+        let name = "cursor::tests::a_smaller_write_after_a_failed_one_does_not_move_the_cursor";
+        let child = std::process::Command::new("sh")
+            .args(["-c", limited])
+            .arg(std::env::current_exe().unwrap())
+            .arg(name)
+            .env(FOLDER, &f.0)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&child.stdout);
+        assert!(child.status.success() && said.contains("1 passed"), "{said}");
+        f.follower().apply(&snapshot(0, data.as_bytes())).unwrap();
+        assert_eq!(f.content().matches("[kernel] x\n").count(), 2048);
+        assert!(!f.content().contains("lost"));
+    }
+
+    #[test]
+    fn a_file_that_another_program_put_there_stays_readable_to_its_group() {
+        let f = Fixture::new();
+        let mut log = Log::new(&f.log(), "boot").unwrap();
+        fs::remove_file(f.log()).unwrap();
+        fs::write(f.log(), b"rotated\n").unwrap();
+        fs::set_permissions(f.log(), fs::Permissions::from_mode(0o600)).unwrap();
+        log.append(b"more\n").unwrap();
+        assert_eq!(f.content(), "rotated\nmore\n");
+        assert_eq!(fs::metadata(f.log()).unwrap().mode() & 0o7777, 0o640);
     }
 
     #[test]
