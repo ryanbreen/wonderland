@@ -7,6 +7,8 @@ Copy ELF objects and transform sections or symbols.
 Compared with **GNU Binutils 2.44**, the version in Debian 13, in all of its [37 test cases](../../userland/objcopy/suite).
 
 > [!NOTE]
+> **What's missing:** 32-bit and big-endian files.
+>
 > **Limits:** The editor accepts little-endian ELF64 files for AArch64 and x86-64, and regular archives of them. Input and output must fit in memory. Loading plugins, coalescing notes (`-M`), and writing object formats other than ELF and binary are unsupported. ELF puts no character before symbol names, so `--change-leading-char` and `--remove-leading-char` have no effect.
 
 **On this page:** [Usage](#usage) · [Formats](#formats) · [Sections](#sections) · [Addresses](#addresses) · [Symbols](#symbols) · [Files](#files) · [Related](#related)

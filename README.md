@@ -7,7 +7,7 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
 - **590 commands.** 589 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **746,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **749,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
 - **More than 14,500 test cases.** For more than 13,300 of them, the expected output was
   recorded by running the real tool.
@@ -250,9 +250,9 @@ their own right:
 
 And some things about the whole pile:
 
-- **The unsafe code lives in one place.** The compiler refuses `unsafe` everywhere except
-  `userland/crates/bu-sys`, the crate that talks to the operating system. Every unsafe
-  block in there has to say why it's okay.
+- **The commands' unsafe code lives in one place.** The compiler refuses `unsafe` in every
+  command and every crate they share, except `userland/crates/bu-sys`, the one that talks
+  to the operating system. Every unsafe block in there has to say why it's okay.
 - **Sometimes we don't match on purpose.** In
   [15 recorded cases](docs/portable/safer-than-gnu.tsv), drawn from 11 CVEs, the version
   we compared against does something risky, so we do something safer. For example, `tar`,
@@ -288,8 +288,8 @@ stand:
   [What's missing](#whats-missing) names names.
 - **Hosts.** Linux gets the most, for [the reason above](#a-closer-look). The saved
   [FreeBSD record](docs/portable/freebsd-15.2/runtime.tsv) covers 161 commands and is
-  older than this repository. For macOS we've saved only the shell's results, and for
-  Linux none, so [run the tests yourself](#run-the-tests).
+  older than this repository. For macOS and Linux we've saved only the shell's results, so
+  [run the tests yourself](#run-the-tests).
 
 ## What's missing
 
@@ -303,6 +303,7 @@ either, it isn't here.
 | [`bash`](docs/commands/bash.md) | The `compat` options, and `enable -f`. |
 | [`vi`](docs/commands/vi.md) | Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. |
 | [`nano`](docs/commands/nano.md) | Your own key bindings, colors for the bars, and linters. |
+| [`hexedit`](docs/commands/hexedit.md) | Marking, copying, and pasting bytes, colors, and the help screen. |
 | [`less`](docs/commands/less.md) | The keys that open links. |
 | [`man`](docs/commands/man.md), [`nroff`](docs/commands/nroff.md) | Equations, pictures, and graphs. Output for a printer, or as HTML. |
 | [`iconv`](docs/commands/iconv.md) | Some character sets, such as ISO-2022-CN, IBM930, and ARMSCII-8. |
@@ -311,7 +312,8 @@ either, it isn't here.
 | [`column`](docs/commands/column.md) | Trees, the properties of columns, wrapping and cutting, and `-m`. |
 | [`dos2unix`](docs/commands/dos2unix.md), [`unix2dos`](docs/commands/unix2dos.md) | UTF-16, except on standard input. Code pages, and the report of `-i`. |
 | **Network** | |
-| [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. |
+| [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Its own public suffix list. Without Debian's `publicsuffix` package, `a.github.io` can set a cookie that `b.github.io` gets. |
+| [`wget`](docs/commands/wget.md) | Its own public suffix list. Without Debian's `publicsuffix` package, `a.github.io` can set a cookie that `b.github.io` gets. |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |
@@ -327,9 +329,11 @@ either, it isn't here.
 | **Disks and file systems** | |
 | [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, quotas, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
 | [`tune2fs`](docs/commands/tune2fs.md) | Adding or removing features and journals, and changing a mounted disk. |
+| [`blkid`](docs/commands/blkid.md) | Some file systems, such as ZFS, UDF, HFS+, and APFS, which it does not recognize. |
 | [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. `sfdisk` does not move a partition's data with it. |
 | **Programs and the system** | |
-| [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. |
+| [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. 32-bit and big-endian files. |
+| [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
 | [`ldd`](docs/commands/ldd.md) | The loader's cache, so a library that only the cache names is not found. |
 | [`top`](docs/commands/top.md) | The display by memory node. |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
@@ -352,6 +356,7 @@ either, it isn't here.
 | [`sshd`](docs/commands/sshd.md) | yes | only checks its settings | only checks its settings | yes |
 | [`shutdown`](docs/commands/shutdown.md), [`reboot`](docs/commands/reboot.md), [`halt`](docs/commands/halt.md), [`poweroff`](docs/commands/poweroff.md), [`telinit`](docs/commands/telinit.md) | yes | no | no | yes |
 | [`ftpd`](docs/commands/ftpd.md) | no | no | no | yes |
+| [`stdbuf`](docs/commands/stdbuf.md) | yes | only for Wonderland's commands | only for Wonderland's commands | yes |
 | [`loadkeys`](docs/commands/loadkeys.md), [`dumpkeys`](docs/commands/dumpkeys.md), [`setfont`](docs/commands/setfont.md), [`setkeycodes`](docs/commands/setkeycodes.md), [`lsusb`](docs/commands/lsusb.md) | no | no | no | yes |
 
 Where the table says no, a command cannot do its main job. FreeBSD keeps its
@@ -523,8 +528,9 @@ on December 21, 2026. This repository starts with a copy of the code as it stood
 at Breenix commit `e06739edccea6a7ce45b5af9dfafafaf80095038`. The earlier history is all
 still over there, in public.
 
-[PROVENANCE.md](PROVENANCE.md) traces each command and crate back to the Breenix changes
-that made it. [CLEAN-ROOM.md](CLEAN-ROOM.md) has the rules we work by.
+[PROVENANCE.md](PROVENANCE.md) traces each command and crate that came from Breenix back
+to the changes that made it there. [CLEAN-ROOM.md](CLEAN-ROOM.md) has the rules we work
+by.
 
 ## Roadmap
 
