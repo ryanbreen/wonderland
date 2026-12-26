@@ -313,8 +313,6 @@ either, it isn't here.
 | [`iconv`](docs/commands/iconv.md) | Some character sets, such as ISO-2022-CN, IBM930, and ARMSCII-8. |
 | [`file`](docs/commands/file.md) | Some formats, such as Zoo archives, which are only `data`. |
 | [`awk`](docs/commands/awk.md) | The debugger, tracing with `-I`, and network connections through `/inet`. |
-| [`column`](docs/commands/column.md) | Trees, the properties of columns, wrapping and cutting, and `-m`. |
-| [`dos2unix`](docs/commands/dos2unix.md), [`unix2dos`](docs/commands/unix2dos.md) | UTF-16, except on standard input. Code pages, and the report of `-i`. |
 | **Network** | |
 | [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Servers with TLS 1.1 or older. |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
@@ -579,12 +577,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,962 cases. bcapture records the 13,892 marked
+The suites' manifests hold 14,983 cases. bcapture records the 13,913 marked
 `"source":"gnu"`, and the 1,070 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,423 rows, for 581 commands: 14,291 name a pinned reference
+ORACLE files hold 14,444 rows, for 581 commands: 14,312 name a pinned reference
 program (452 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 577 of 14,962
+no reference (`none`): Breenix-only cases with no reference golden. 577 of 14,983
 cases have no ORACLE row (577 of the 1,070 marked `manual`).
 <!-- goldens: end -->
 

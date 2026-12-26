@@ -48,6 +48,23 @@
     {"id": "raw-input", "argv": [], "source": "gnu"},
     {"id": "binary-status", "argv": ["file"], "source": "gnu", "fixture": "binary-status"},
     {"id": "quiet-missing", "argv": ["-q", "missing"], "source": "gnu"},
-    {"id": "pair-report", "argv": ["-n", "f", "out"], "source": "gnu", "fixture": "pair-report"}
+    {"id": "pair-report", "argv": ["-n", "f", "out"], "source": "gnu", "fixture": "pair-report"},
+    {"id": "info", "argv": ["-i", "d", "u", "m", "wide", "mark", "binary"], "source": "gnu", "fixture": "info"},
+    {"id": "info-flags", "argv": ["-idh", "d", "-iep", "deep/f", "m"], "fixture": "info", "source": "gnu"},
+    {"id": "info-changed", "argv": ["-ic0", "d", "u", "m", "wide", "binary", "-e", "open", "empty"], "fixture": "info", "source": "gnu"},
+    {"id": "info-input", "argv": ["-ie"], "source": "gnu"},
+    {"id": "info-wrong", "argv": ["-ix", "d"], "fixture": "info", "source": "gnu"},
+    {"id": "to-stdout", "argv": ["-O", "d", "-q", "m"], "fixture": "info", "source": "gnu"},
+    {"id": "verbose", "argv": ["-v", "-e", "d", "u", "wide", "mark"], "fixture": "info", "tree": ["d", "wide", "mark"], "source": "gnu"},
+    {"id": "mac", "argv": ["-c", "mac", "-v", "d", "m"], "fixture": "info", "tree": ["d", "m"], "source": "gnu"},
+    {"id": "keep-wide", "argv": ["-u", "-b", "wide"], "fixture": "info", "tree": ["wide"], "source": "gnu"},
+    {"id": "assume-wide", "argv": ["-ul", "le", "-ub", "be"], "tree": ["le", "be"], "source": "gnu", "fixture": "assume-wide"},
+    {"id": "bad-wide", "argv": ["bad", "d"], "tree": ["bad", "d"], "source": "gnu", "fixture": "bad-wide"},
+    {"id": "links", "argv": ["one", "-F", "one", "-R", "two", "-S", "folder", "-F", "folder", "none"], "source": "gnu", "fixture": "links"},
+    {"id": "pair-links", "argv": ["-n", "one", "new", "a", "two", "-R", "a", "two", "f", "x"], "source": "gnu", "fixture": "pair-links"},
+    {"id": "pages", "argv": ["-iso", "a", "-850", "b", "-7", "c", "-1252", "d", "-ascii", "e"], "tree": ["a", "b", "c", "d", "e"], "source": "gnu", "fixture": "pages"},
+    {"id": "binary-input", "argv": [], "source": "gnu"},
+    {"id": "bad-mode", "argv": ["-c", "nope", "file"], "source": "gnu"},
+    {"id": "no-file", "argv": ["no/file", "."], "source": "gnu"}
   ]
 }

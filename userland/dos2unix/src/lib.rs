@@ -1,347 +1,329 @@
 #![forbid(unsafe_code)]
+mod convert;
+mod file;
+mod info;
+#[cfg(test)]
+mod tests;
+
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
+use convert::{Break, Encoding, High, How, PAGES};
+use file::Session;
+use info::Columns;
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{self, BufReader, Read, Write},
-    os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    ffi::{OsStr, OsString},
     path::Path,
     process::ExitCode,
 };
 
 const OPT: &[Spec] = &[
-    Spec::new("newfile", Some('n'), Arg::Flag),
-    Spec::new("oldfile", Some('o'), Arg::Flag),
-    Spec::new("keepdate", Some('k'), Arg::Flag),
-    Spec::new("quiet", Some('q'), Arg::Flag),
-    Spec::new("force", Some('f'), Arg::Flag),
-    Spec::new("safe", Some('s'), Arg::Flag),
+    Spec::new("allow-chown", None, Arg::Flag),
+    Spec::new("no-allow-chown", None, Arg::Flag),
+    Spec::short_only("7bit", '7'),
     Spec::new("keep-bom", Some('b'), Arg::Flag),
-    Spec::new("remove-bom", Some('r'), Arg::Flag),
-    Spec::new("add-bom", Some('m'), Arg::Flag),
-    Spec::new("newline", Some('l'), Arg::Flag),
+    Spec::new("convmode", Some('c'), Arg::Required),
     Spec::new("add-eol", Some('e'), Arg::Flag),
+    Spec::new("no-add-eol", None, Arg::Flag),
+    Spec::new("force", Some('f'), Arg::Flag),
     Spec::new("help", Some('h'), Arg::Flag),
+    Spec::new("info", Some('i'), Arg::Optional),
+    Spec::new("keepdate", Some('k'), Arg::Flag),
+    Spec::new("license", Some('L'), Arg::Flag),
+    Spec::new("newline", Some('l'), Arg::Flag),
+    Spec::new("add-bom", Some('m'), Arg::Flag),
+    Spec::new("newfile", Some('n'), Arg::Flag),
+    Spec::new("to-stdout", Some('O'), Arg::Flag),
+    Spec::new("oldfile", Some('o'), Arg::Flag),
+    Spec::new("quiet", Some('q'), Arg::Flag),
+    Spec::new("remove-bom", Some('r'), Arg::Flag),
+    Spec::new("safe", Some('s'), Arg::Flag),
+    Spec::new("keep-utf16", Some('u'), Arg::Flag),
+    Spec::new("assume-utf16le", None, Arg::Flag),
+    Spec::new("assume-utf16be", None, Arg::Flag),
+    Spec::new("verbose", Some('v'), Arg::Flag),
+    Spec::new("follow-symlink", Some('F'), Arg::Flag),
+    Spec::new("replace-symlink", Some('R'), Arg::Flag),
+    Spec::new("skip-symlink", Some('S'), Arg::Flag),
     Spec::new("version", Some('V'), Arg::Flag),
 ];
 
-struct Binary {
-    byte: u8,
-    line: u64,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Links {
+    Skip,
+    Follow,
+    Replace,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd)]
+enum Level {
+    Quiet,
+    Normal,
+    Verbose,
 }
 
 #[derive(Clone, Copy)]
 struct Mode {
-    dos: bool,
-    keep: bool,
-    quiet: bool,
-    force: bool,
-    bom: bool,
-    add: bool,
-    double: bool,
-    eol: bool,
+    how: How,
+    level: Level,
+    links: Links,
+    keep_date: bool,
+    to_stdout: bool,
+    allow_chown: bool,
+    info: Option<Columns>,
 }
 
-impl Mode {
-    fn convert(
-        &self,
-        input: impl Read,
-        out: &mut impl Write,
-        file: bool,
-    ) -> io::Result<Option<Binary>> {
-        let mut reader = BufReader::new(input);
-        if !file {
-            use std::io::BufRead;
-            let prefix = reader.fill_buf()?;
-            if prefix.starts_with(b"\xff\xfe") || prefix.starts_with(b"\xfe\xff") {
-                let little = prefix[0] == 0xff;
-                reader.consume(2);
-                let mut data = Vec::new();
-                reader.read_to_end(&mut data)?;
-                if data.len() % 2 != 0 {
-                    return Err(io::Error::other("incomplete UTF-16 code unit"));
-                }
-                let units = data.chunks_exact(2).map(|pair| {
-                    if little {
-                        u16::from_le_bytes([pair[0], pair[1]])
-                    } else {
-                        u16::from_be_bytes([pair[0], pair[1]])
-                    }
-                });
-                let mut text = String::from("\u{feff}");
-                for scalar in char::decode_utf16(units) {
-                    text.push(scalar.map_err(io::Error::other)?);
-                }
-                return self.convert_bytes(text.as_bytes(), out, file);
-            }
-        }
-        self.convert_bytes(reader, out, file)
-    }
-    fn convert_bytes(
-        &self,
-        input: impl std::io::BufRead,
-        out: &mut impl Write,
-        file: bool,
-    ) -> io::Result<Option<Binary>> {
-        let mut bytes = input.bytes();
-        let mut start = Vec::new();
-        for &expected in b"\xef\xbb\xbf" {
-            let Some(b) = bytes.next().transpose()? else {
-                break;
-            };
-            start.push(b);
-            if b != expected {
-                break;
-            }
-        }
-        let bom = start == b"\xef\xbb\xbf";
-        if self.add || (bom && self.bom) {
-            out.write_all(b"\xef\xbb\xbf")?
-        }
-        if bom {
-            start.clear()
-        }
-        let mut line = 1;
-        let mut cr = false;
-        let mut ended = true;
-        let nl: &[u8] = if self.dos { b"\r\n" } else { b"\n" };
-        for byte in start.into_iter().map(Ok).chain(bytes) {
-            let b = byte?;
-            if file && !self.force && matches!(b, 0..=8 | 11 | 14..=31) {
-                return Ok(Some(Binary { byte: b, line }));
-            }
-            if b == b'\n' {
-                line += 1;
-                out.write_all(nl)?;
-                if self.double && self.dos != cr {
-                    out.write_all(nl)?
-                }
-                cr = false;
-                ended = true;
-            } else {
-                if cr {
-                    out.write_all(b"\r")?
-                }
-                cr = b == b'\r';
-                if !cr {
-                    out.write_all(&[b])?
-                }
-                ended = false
-            }
-        }
-        if cr {
-            out.write_all(b"\r")?
-        }
-        if self.eol && !ended {
-            out.write_all(nl)?
-        }
-        Ok(None)
-    }
-    fn file(&self, src: &Path, dst: &Path) -> io::Result<Option<Binary>> {
-        let meta = src.symlink_metadata()?;
-        if !meta.is_file() {
-            return Err(io::Error::other("not a regular file"));
-        }
-        if dst.symlink_metadata().is_ok_and(|m| !m.is_file()) {
-            return Err(io::Error::other("not a regular output file"));
-        }
-        let input = File::open(src)?;
-        let tmp = dst.with_file_name(format!(".d2u-{}", std::process::id()));
-        if tmp == dst {
-            return Err(io::Error::other(
-                "output name conflicts with temporary file",
-            ));
-        }
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)?;
-        let result = (|| {
-            let mut skipped = None;
-            bu_io::buffered(&mut f, |out| {
-                skipped = self.convert(input, out, true)?;
-                Ok(())
-            })?;
-            if skipped.is_some() {
-                drop(f);
-                fs::remove_file(&tmp)?;
-                return Ok(skipped);
-            }
-            let mut permissions = meta.mode() & 0o777;
-            if src == dst {
-                let new = f.metadata()?;
-                if new.uid() != meta.uid() || new.gid() != meta.gid() {
-                    return Err(io::Error::other("cannot preserve ownership"));
-                }
-            } else {
-                let mask = bu_sys::replace_umask(0o777);
-                bu_sys::replace_umask(mask);
-                permissions &= !mask;
-            }
-            f.set_permissions(fs::Permissions::from_mode(permissions))?;
-            if self.keep {
-                bu_sys::set_file_times(
-                    &tmp,
-                    (meta.atime(), meta.atime_nsec()),
-                    (meta.mtime(), meta.mtime_nsec()),
-                    false,
-                )?
-            }
-            drop(f);
-            fs::rename(&tmp, dst)?;
-            Ok(None)
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(tmp);
-        }
-        result
-    }
+struct Job<'a> {
+    from: &'a Path,
+    /// The new file, or none for a file converted in place.
+    to: Option<&'a Path>,
+    mode: Mode,
 }
 
-pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
+pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     run_with_args("dos2unix", env!("CARGO_PKG_VERSION"), argv)
 }
 
-pub fn run_with_args(
-    name: &str,
-    version: &str,
-    argv: impl Iterator<Item = std::ffi::OsString>,
-) -> ExitCode {
+fn help(name: &str) -> String {
+    let (from, to) = match name {
+        "unix2dos" => ("LF", "CRLF"),
+        _ => ("CRLF", "LF"),
+    };
+    format!(
+        "Usage: {name} [OPTION]... [FILE]... [-n INPUT OUTPUT]...
+Convert the line breaks of files in place from {from} to {to}, or act as a filter.
+
+      --allow-chown      convert although the owner of the file changes
+      --no-allow-chown   leave a file whose owner would change (default)
+  -ascii                 convert line breaks only (default)
+  -iso                   convert between code page 437 and ISO-8859-1 as well
+  -1252, -437, -850, -860, -863, -865
+                         the same with this code page
+  -7                     turn each byte from 128 on into a space
+  -b, --keep-bom         keep a byte order mark
+  -c, --convmode MODE    ascii, 7bit, iso, or mac (line breaks of CR)
+  -e, --add-eol          end the last line with a line break
+      --no-add-eol       leave the last line as it is (default)
+  -f, --force            convert binary files too
+  -i, --info[=FLAGS]     print the line breaks, mark, and kind of each file:
+                         any of d, u, m, b, t, e, c, h, p, and 0
+  -k, --keepdate         keep the times of the file
+  -l, --newline          write two line breaks for each one converted
+  -m, --add-bom          add a byte order mark
+  -n, --newfile          read and write files in pairs
+  -O, --to-stdout        write to standard output
+  -o, --oldfile          convert in place (default)
+  -q, --quiet            print no messages
+  -r, --remove-bom       remove a byte order mark
+  -s, --safe             skip binary files (default)
+  -u, --keep-utf16       write UTF-16 as UTF-16
+  -ul, --assume-utf16le  read a file without a mark as UTF-16LE
+  -ub, --assume-utf16be  read a file without a mark as UTF-16BE
+  -v, --verbose          count the line breaks converted
+  -F, --follow-symlink   convert the file that a symbolic link names
+  -R, --replace-symlink  replace a symbolic link by the converted file
+  -S, --skip-symlink     leave symbolic links alone (default)
+  -L, --license          print the license
+  -h, --help             print this help
+  -V, --version          print the version
+"
+    )
+}
+
+/// The options of several letters after one dash, which are no groups.
+fn word(arg: &OsStr) -> Option<&'static str> {
+    Some(match arg.to_str()? {
+        "-ascii" => "ascii",
+        "-iso" => "iso",
+        "-ul" => "assume-utf16le",
+        "-ub" => "assume-utf16be",
+        _ => return None,
+    })
+}
+
+fn page(name: &str) -> Option<High> {
+    let at = PAGES.iter().position(|known| *known == name)?;
+    Some(High::Page(at))
+}
+
+pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let d = Diagnostics(name);
     let args = argv.skip(1).collect::<Vec<_>>();
-    let dos = name == "unix2dos";
+    let to_dos = name == "unix2dos";
+    let (from, to) = if to_dos {
+        (Break::Unix, Break::Dos)
+    } else {
+        (Break::Dos, Break::Unix)
+    };
     let mut mode = Mode {
-        dos,
-        keep: false,
-        quiet: false,
-        force: false,
-        bom: dos,
-        add: false,
-        double: false,
-        eol: false,
+        how: How {
+            from,
+            to,
+            force: false,
+            keep_mark: to_dos,
+            add_mark: false,
+            double: false,
+            add_eol: false,
+            keep_wide: false,
+            assume: None,
+            high: High::Keep,
+        },
+        level: Level::Normal,
+        links: Links::Skip,
+        keep_date: false,
+        to_stdout: false,
+        allow_chown: false,
+        info: None,
     };
     let mut pair = false;
-    let help = format!(
-        "Usage: {name} [-kq] [FILE...] | -n INPUT OUTPUT ...
-Convert line endings in place, in file pairs (-n) or as a filter.
--k preserves dates, -q silences messages, -f allows binary data.
--b retains a UTF-8 BOM, -r removes it, -m adds it, -e completes the last line.
-"
-    );
     // Snapshot the flags for each conversion, but validate all pairs before writing.
-    let mut files = Vec::new();
-    let mut pending = None;
+    let mut jobs = Vec::new();
+    let mut pending: Option<&Path> = None;
     let mut literal = false;
-    for arg in &args {
+    let no_target = |from: &Path| {
+        let mut reason = OsString::from("target of file ");
+        reason.push(from);
+        reason.push(" not specified in new-file mode");
+        let reason = bu_diag::option_value(&reason).to_string();
+        d.error(reason, 1)
+    };
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
         if !literal && arg == "--" {
             literal = true;
             continue;
         }
-        if literal || !arg.as_encoded_bytes().starts_with(b"-") || arg == "-" {
+        if literal || !arg.as_encoded_bytes().starts_with(b"-") {
             let path = Path::new(arg);
-            if let Some(src) = pending.take() {
-                files.push((src, path, true, mode));
+            if let Some(from) = pending.take() {
+                let to = Some(path);
+                jobs.push(Job { from, to, mode });
             } else if pair {
                 pending = Some(path);
             } else {
-                files.push((path, path, false, mode));
+                let to = None;
+                jobs.push(Job {
+                    from: path,
+                    to,
+                    mode,
+                });
             }
             continue;
         }
-        let parsed = match bu_opt::parse(OPT, std::slice::from_ref(arg), false) {
-            Ok(p) => p,
-            Err(e) => return d.usage(e, 1),
-        };
-        for o in parsed.options {
-            if pending.is_some() && matches!(o.name, "oldfile" | "newfile") {
-                return d.error("target file not specified in new-file mode", 1);
+        if arg == "-" {
+            return d.usage(
+                "invalid option '-': standard input is read when no file is named",
+                1,
+            );
+        }
+        let mut options = Vec::new();
+        let digits = arg.to_str().and_then(|arg| page(&arg[1..]));
+        if let Some(page) = digits {
+            mode.how.high = page;
+        } else if let Some(word) = word(arg) {
+            options.push((word, None));
+        } else if arg == "-c" || arg == "--convmode" {
+            let Some(value) = rest.next() else {
+                return d.error(
+                    format_args!("option '{}' requires an argument", arg.display()),
+                    1,
+                );
+            };
+            options.push(("convmode", Some(value.as_os_str())));
+        } else {
+            match bu_opt::parse(OPT, std::slice::from_ref(arg), false) {
+                Ok(parsed) => options.extend(parsed.options.iter().map(|o| (o.name, o.value))),
+                Err(e) => return d.usage(e, 1),
             }
-            match o.name {
-                "help" => return d.help(&help, 0),
-                "version" => return d.version(version, 0),
+        }
+        for (option, value) in options {
+            if let (Some(from), "oldfile" | "newfile") = (pending, option) {
+                return no_target(from);
+            }
+            let option = match (option, value) {
+                ("convmode", Some(value)) => match value.to_ascii_lowercase().to_str() {
+                    Some("ascii") => "ascii",
+                    Some("7bit") => "7bit",
+                    Some("iso") => "iso",
+                    Some("mac") => "mac",
+                    _ => {
+                        let value = bu_diag::option_value(value);
+                        return d
+                            .error(format_args!("invalid {value} conversion mode specified"), 1);
+                    }
+                },
+                (option, _) => option,
+            };
+            match option {
+                "allow-chown" => mode.allow_chown = true,
+                "no-allow-chown" => mode.allow_chown = false,
+                "ascii" => mode.how.high = High::Keep,
+                "7bit" => mode.how.high = High::Space,
+                // A system without a code page of its own has page 0, and 437 stands in.
+                "iso" => {
+                    mode.how.high = page("437").unwrap_or(High::Keep);
+                    if mode.level >= Level::Normal {
+                        d.error("active code page: 0", 0);
+                    }
+                }
+                "mac" if to_dos => mode.how.to = Break::Mac,
+                "mac" => mode.how.from = Break::Mac,
+                "keep-bom" => mode.how.keep_mark = true,
+                "remove-bom" => {
+                    mode.how.keep_mark = false;
+                    mode.how.add_mark = false;
+                }
+                "add-bom" => mode.how.add_mark = true,
+                "add-eol" => mode.how.add_eol = true,
+                "no-add-eol" => mode.how.add_eol = false,
+                "force" => mode.how.force = true,
+                "safe" => mode.how.force = false,
+                "help" => return d.report_help(&help(name), 0),
+                "license" => return d.report_help("MIT OR Apache-2.0\n", 0),
+                "version" => return d.report_version(version, 0),
+                "info" => {
+                    let columns = mode.info.get_or_insert_default();
+                    let flags = value.unwrap_or_default();
+                    if let Err(flag) = columns.add(flags.as_encoded_bytes()) {
+                        let flag = flag.escape_ascii();
+                        return d.error(
+                            format_args!("wrong flag '{flag}' for option -i or --info"),
+                            1,
+                        );
+                    }
+                }
+                "keepdate" => mode.keep_date = true,
+                "newline" => mode.how.double = true,
                 "newfile" => pair = true,
                 "oldfile" => pair = false,
-                "keepdate" => mode.keep = true,
-                "quiet" => mode.quiet = true,
-                "force" => mode.force = true,
-                "safe" => mode.force = false,
-                "keep-bom" => mode.bom = true,
-                "remove-bom" => {
-                    mode.bom = false;
-                    mode.add = false;
+                "to-stdout" => {
+                    mode.to_stdout = true;
+                    pair = false;
                 }
-                "add-bom" => mode.add = true,
-                "newline" => mode.double = true,
-                "add-eol" => mode.eol = true,
+                "quiet" => mode.level = Level::Quiet,
+                "verbose" => mode.level = Level::Verbose,
+                "keep-utf16" => mode.how.keep_wide = true,
+                "assume-utf16le" => mode.how.assume = Some(Encoding::Utf16Le),
+                "assume-utf16be" => mode.how.assume = Some(Encoding::Utf16Be),
+                "follow-symlink" => mode.links = Links::Follow,
+                "replace-symlink" => mode.links = Links::Replace,
+                "skip-symlink" => mode.links = Links::Skip,
                 _ => unreachable!(),
             }
         }
     }
-    if pending.is_some() || (pair && files.is_empty()) {
-        return d.error("target file not specified in new-file mode", 1);
+    if let Some(from) = pending {
+        return no_target(from);
     }
-    if files.is_empty() {
-        return d.finish(
-            bu_diag::stdout(|out| mode.convert(io::stdin().lock(), out, false).map(drop)),
-            0,
-        );
+    if pair && jobs.is_empty() {
+        return d.error("no file specified in new-file mode", 1);
     }
-    let mut status = ExitCode::SUCCESS;
-    for (src, dst, pair, mode) in files {
-        let result = mode.file(src, dst);
-        if mode.quiet {
-            continue;
-        }
-        let mut err = bu_sys::messages().lock();
-        let report = || -> io::Result<()> {
-            let src = src.as_os_str().as_encoded_bytes();
-            match result {
-                Ok(Some(Binary { byte, line })) => {
-                    writeln!(
-                        err,
-                        "{name}: Binary symbol 0x{byte:02X} found at line {line}"
-                    )?;
-                    write!(err, "{name}: Skipping binary file ")?;
-                    err.write_all(src)?;
-                    writeln!(err)
-                }
-                Ok(None) => {
-                    write!(err, "{name}: converting file ")?;
-                    err.write_all(src)?;
-                    if pair {
-                        err.write_all(b" to file ")?;
-                        err.write_all(dst.as_os_str().as_encoded_bytes())?;
-                    }
-                    writeln!(
-                        err,
-                        " {} {} format...",
-                        if pair { "in" } else { "to" },
-                        if dos { "DOS" } else { "Unix" }
-                    )
-                }
-                Err(e) => {
-                    status = if e.kind() == io::ErrorKind::NotFound {
-                        2.into()
-                    } else {
-                        ExitCode::FAILURE
-                    };
-                    write!(err, "{name}: ")?;
-                    err.write_all(src)?;
-                    writeln!(err, ": {}", bu_diag::file_error(&e))?;
-                    if e.kind() == io::ErrorKind::NotFound {
-                        write!(err, "{name}: Skipping ")?;
-                        err.write_all(src)?;
-                        writeln!(err, ", not a regular file.")?;
-                    }
-                    Ok(())
-                }
-            }
-        };
-        if report().is_err() {
-            return ExitCode::FAILURE;
-        }
+    let mut session = Session::new(name);
+    if jobs.is_empty() {
+        return session.filter(&mode).into();
     }
-    status
+    for job in &jobs {
+        session.run(job);
+    }
+    session.status().into()
 }

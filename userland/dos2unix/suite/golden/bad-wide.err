@@ -1,0 +1,3 @@
+{prog}: error: Invalid surrogate pair. Missing high surrogate.
+{prog}: Skipping UTF-16 file bad, an UTF-16 conversion error occurred on line 2.
+{prog}: converting file d to Unix format...

@@ -3195,7 +3195,7 @@ name = "dos2unix"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-io",
+ "bu-locale",
  "bu-opt",
  "bu-sys",
 ]
