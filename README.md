@@ -340,7 +340,6 @@ have the rest, under Limits. A limit that the original has too is not here.
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
 | [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
 | [`watchdog`](docs/commands/watchdog.md) | Every health check, such as load, memory, and `ping`. It only feeds the device. |
-| [`runcon`](docs/commands/runcon.md) | Running a command in another SELinux context, which is its purpose. |
 | [`fbset`](docs/commands/fbset.md) | Changing the screen's mode or timings, except on Breenix, where it selects whole modes. |
 | [`beep`](docs/commands/beep.md) | The speaker. It rings the terminal's bell, whatever pitch you ask for. |
 

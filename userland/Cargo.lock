@@ -6008,11 +6008,14 @@ dependencies = [
 
 [[package]]
 name = "runcon"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bu-diag",
  "bu-opt",
+ "bu-privilege",
+ "bu-quote",
  "bu-sys",
+ "bu-xattr",
 ]
 
 [[package]]
