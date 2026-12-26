@@ -131,6 +131,12 @@ cases leave out or avoid. bash(1) here lists the parts of the original that are 
 - The message for a `$(` that starts between two single quotes in `"${u:-word}"` and has no end
   there has another line number. A `$"text"` between two such quotes is the text, which the
   reference drops.
+- An operation on nothing leaves its pattern, text, or numbers alone where the reference does,
+  as the case `expansions-skipped` shows. For `#` and `%` on one element without text, that
+  depends on the place, and in a few the two differ: in `"${w#${a[@]#pattern}}"`, in the
+  unquoted `${a[*]#pattern}` with an empty `IFS`, and in an expression for a variable with
+  text that is written `v[@]` the reference expands the pattern and this one does not, and
+  in `$((b[${a[@]#pattern}]))` it is the other way round.
 - `<(` inside a string is text, also in a string inside an expansion, as in `"${u:-"<("}"`,
   where the reference looks for its end. It also fails at a quote or bracket that `$'...'`
   makes inside such an expansion, as in `"${m[$'x]y']}"` and `"$(echo ${u:-$'a\'b'})"`. In

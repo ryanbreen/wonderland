@@ -12,6 +12,7 @@
     {"id": "arrays-text", "argv": [], "source": "gnu"},
     {"id": "arrays-listed", "argv": [], "source": "gnu"},
     {"id": "slices", "argv": [], "source": "gnu"},
+    {"id": "expansions-skipped", "argv": [], "source": "gnu"},
     {"id": "replacement", "argv": [], "source": "gnu"},
     {"id": "replacement-ends", "argv": [], "source": "gnu"},
     {"id": "replacement-empty", "argv": [], "source": "gnu"},

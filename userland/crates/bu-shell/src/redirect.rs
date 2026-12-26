@@ -48,7 +48,7 @@ impl Shell {
     /// of an ordinary word, and there is none after an error.
     fn redirect_name(&mut self, word: &Word) -> Flow<Option<Bytes>> {
         if !self.lenient() {
-            return self.expand_text(word).map(Some);
+            return self.expand_single(word).map(Some);
         }
         let mut fields = Vec::new();
         self.expand_fields(word, &mut fields)?;
@@ -101,7 +101,7 @@ impl Shell {
         let opened = match &redirect.target {
             Target::Here { body, .. } => {
                 let text = match body.get() {
-                    Some(word) => self.expand_text(word)?,
+                    Some(word) => self.expand_document(word)?,
                     None => Vec::new(),
                 };
                 here_document(&text).map_err(|error| (b"here-document".to_vec(), error))

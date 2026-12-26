@@ -942,7 +942,7 @@ impl Shell {
                 if !self.before(command)? {
                     return Ok(());
                 }
-                let text = self.expand_text(word)?;
+                let text = self.expand_single(word)?;
                 if self.option(Opt::XTrace) && source.is_none() {
                     self.trace(&[b"case ", &self.quoted(&text)[..], b" in"].concat())?;
                 }
@@ -1450,7 +1450,7 @@ impl Shell {
         let mut word = assignment.name.clone();
         if let Some(subscript) = &assignment.subscript {
             word.push(b'[');
-            word.extend(self.expand_subscript(subscript)?);
+            word.extend(self.expand_subscript_of(&assignment.name, subscript)?);
             word.push(b']');
         }
         match &assignment.value {
@@ -1471,7 +1471,7 @@ impl Shell {
                             items.push(Member::word(written_element(element)));
                         }
                         _ if given && !keyed => items.push(self.word_of(element)?),
-                        _ => self.member(element, &mut items)?,
+                        _ => self.member(element, given, &mut items)?,
                     }
                 }
                 if self.option(Opt::XTrace) {
@@ -1504,7 +1504,7 @@ impl Shell {
         let mut items = Vec::new();
         if !map {
             for element in elements {
-                self.member(element, &mut items)?;
+                self.member(element, false, &mut items)?;
             }
             return Ok(items);
         }
@@ -1550,8 +1550,9 @@ impl Shell {
         Ok(items)
     }
 
-    /// Expand an element, which can make several.
-    fn member(&mut self, element: &Element, items: &mut Vec<Member>) -> Flow {
+    /// Expand an element of an array, which is associative if `map` says so.
+    /// It can make several.
+    fn member(&mut self, element: &Element, map: bool, items: &mut Vec<Member>) -> Flow {
         match element {
             Element::Word(word) => {
                 let mut fields = Vec::new();
@@ -1565,7 +1566,10 @@ impl Shell {
             } => items.push(Member {
                 subscript: Some(self.expand_subscript(subscript)?),
                 append: *append,
-                value: self.expand_text(value)?,
+                value: match map {
+                    true => self.expand_text(value)?,
+                    false => self.expand_single(value)?,
+                },
             }),
         }
         Ok(())
@@ -1575,7 +1579,7 @@ impl Shell {
     /// subscript is only text.
     fn word_of(&mut self, element: &Element) -> Flow<Member> {
         Ok(match element {
-            Element::Word(word) => Member::word(self.expand_text(word)?),
+            Element::Word(word) => Member::word(self.expand_single(word)?),
             Element::Keyed {
                 subscript,
                 append,
@@ -1583,7 +1587,7 @@ impl Shell {
             } => Member::word(assigned_element(
                 &self.expand_subscript(subscript)?,
                 *append,
-                &self.expand_text(value)?,
+                &self.expand_single(value)?,
             )),
         })
     }
@@ -1765,7 +1769,7 @@ impl Shell {
                         return Err(self.abort());
                     }
                     Some(subscript) => {
-                        let key = self.expand_subscript(subscript)?;
+                        let key = self.expand_subscript_of(&assignment.name, subscript)?;
                         if key.is_empty() && self.bash && self.is_map(&assignment.name) {
                             let written = written_all(subscript);
                             let subject = [&assignment.name[..], b"[", &written, b"]"].concat();

@@ -88,7 +88,7 @@ impl Shell {
                 status
             }
             Condition::Unary { operator, word } => {
-                let text = self.expand_text(word)?;
+                let text = self.expand_single(word)?;
                 self.trace_test(negated, &[&[b'-', *operator], shown(&text)])?;
                 let found = match operator {
                     b'v' => self.is_there(&text, names_element(&word.0))?,
@@ -101,7 +101,7 @@ impl Shell {
                 left,
                 right,
             } => {
-                let left = self.expand_text(left)?;
+                let left = self.expand_single(left)?;
                 let right = self.expand_path(right)?;
                 if self.option(Opt::XTrace) {
                     let written = match *operator {

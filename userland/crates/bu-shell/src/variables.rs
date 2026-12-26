@@ -672,7 +672,7 @@ impl Shell {
         let mut input = Input::fragment([text, b"]"].concat(), self.line);
         let parts = Parser::new(&mut input, self).whole_subscript();
         match parts.filter(|parts| !runs(parts)) {
-            Some(parts) => self.expand_subscript(&parts),
+            Some(parts) => self.expand_subscript_of(name, &parts),
             None if self.is_map(name) => Ok(text.to_vec()),
             None => {
                 self.error_about(&[name, b"[", text, b"]"].concat(), BAD_SUBSCRIPT);
