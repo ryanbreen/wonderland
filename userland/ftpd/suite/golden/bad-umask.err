@@ -1,0 +1,2 @@
+{prog}: bad value for -u
+Try '{prog} --help' or 'ftpd --usage' for more information.

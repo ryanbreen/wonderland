@@ -1,4 +1,8 @@
 unknown-option	run	unprivileged
-refusal	unsupported	privileged
-daemon	unsupported	host lacks the facility
-anonymous-only	unsupported	privileged
+bad-umask	run	unprivileged
+refusal	run	unprivileged
+refusal	macos-unsupported	host lacks the facility
+refusal	freebsd-unsupported	host lacks the facility
+daemon	run	unprivileged
+anonymous-only	run	unprivileged
+daemon	macos-unsupported	host lacks the facility

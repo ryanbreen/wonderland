@@ -410,7 +410,7 @@ klogd	-c -n	-n,--no-detach -c:,--console: -f:,--file: --input: --state:
 inetd	-d	-d,--debug
 tftpd	-l -s -c	-l,--listen -L,--foreground -a:,--address: -4,--ipv4 -6,--ipv6 -P:,--pidfile: -t:,--timeout: -s,--secure -u:,--user: -c,--create -U:,--umask: -p,--permissive -m:,--map-file: -r:,--refuse: -B:,--blocksize: -R:,--port-range: -T:,--retransmit: -v,--verbose --verbosity: -V,--version
 telnetd	-a -D -h	-a:,--authmode: -D?,--debug? -h,--no-hostinfo
-ftpd	-D -A -l	-D,--daemon -A,--anonymous-only -l,--logging
+ftpd	-D -A -l	-4,--ipv4 -6,--ipv6 -a:,--auth: -A,--anonymous-only -d,--debug -D,--daemon -l,--logging --non-rfc2577 -p?,--pidfile? -q,--no-version -t:,--timeout: -T:,--max-timeout: -u:,--umask:
 sshd	-D -f -h -o -p -T -t	-4 -6 -C: -c: -D -e -f: -G -g: -h: -o: -p: -q -T -t -V
 ntpd	-q -g -n -c	-4,--ipv4 -6,--ipv6 -c:,--configfile: -d,--debug-level -D:,--set-debug-level: -f:,--driftfile: -g,--panicgate -G -h,--help -i:,--jaildir: -I:,--interface: -k:,--keyfile: -l:,--logfile: -L,--novirtualips -m,--mdns -n,--nofork -N,--nice -p:,--pidfile: -P:,--priority: -q,--quit -s:,--statsdir: -t:,--trustedkey: -u:,--user: -U:,--updateinterval: -V,--version -w:,--wait-sync: -x,--slew -z:,--var: -Z:,--dvar:
 # wget's groups leave out Metalink, FTPS, and the EGD entropy source.

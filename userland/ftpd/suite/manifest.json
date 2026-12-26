@@ -46,6 +46,17 @@
         "BTEST_ROOT": "1",
         "BTEST_UNPRIVILEGED": "1"
       }
+    },
+    {
+      "id": "bad-umask",
+      "argv": [
+        "-u",
+        "999"
+      ],
+      "source": "gnu",
+      "env": {
+        "BTEST_ROOT": "1"
+      }
     }
   ],
   "provenance": "The client in userland/crates/bu-harness/src/daemon.rs logs in over a loopback connection in the cases refusal and anonymous-only, and checks each reply. A case passes when every reply is right, and the command then ends with status 0 and prints nothing. golden/ORACLE tells what the reference answered to the same words."
