@@ -274,7 +274,8 @@ pub(super) enum Op {
     JumpCaseMatch(u32, u32),
     JumpActive(u32, u32),
     SetActive(u32, bool),
-    IterStart,
+    /// Begin a loop over an array, whose size may change without a word if false.
+    IterStart(bool),
     IterNext(Target, u32),
     IterEnd,
     Print(u32, Dest),
@@ -1291,6 +1292,12 @@ impl<'a> Compiler<'a> {
             Stmt::Located(..) | Stmt::Close(_) => return Err(syntax("syntax error")),
             Stmt::Expr(e) => self.discard(e)?,
             Stmt::Print(formatted, args, redirect) => {
+                // This writes the record, as print alone does.
+                let record = |e: &Expr| matches!(e, Expr::Field(i) if **i == Expr::Num("0".into()));
+                let args = match args.as_slice() {
+                    [e] if !*formatted && record(e) => &[],
+                    args => args,
+                };
                 for arg in args {
                     self.expr(arg)?;
                 }
@@ -1378,7 +1385,17 @@ impl<'a> Compiler<'a> {
             }
             Stmt::ForIn(key, array, body) => {
                 self.array(array)?;
-                self.emit(Op::IterStart);
+                // The usual way to empty an array, before there was another.
+                let empties = match body.as_slice() {
+                    [Stmt::Located(_, one)] => match (&**one, array, key) {
+                        (Stmt::Delete(Expr::Index(from, keys)), Expr::Var(_), Expr::Var(_)) => {
+                            **from == *array && matches!(keys.as_slice(), [k] if k == key)
+                        }
+                        _ => false,
+                    },
+                    _ => false,
+                };
+                self.emit(Op::IterStart(!empties));
                 let target = self.target(key)?;
                 let start = self.emit(Op::IterNext(target, 0));
                 self.count(at, 1);

@@ -46,7 +46,11 @@ pub(super) struct Format {
     text: String,
     /// The digits, for %.6g and its like.
     general: Option<usize>,
+    /// What lint says of it. A letter for a size, by its number, is named once.
+    pub(super) remarks: Vec<(Option<u32>, String)>,
 }
+/// What stands for the size of a number in C, and for nothing here.
+const SIZES: &str = "hlLzjt";
 
 const LIMIT: usize = 1_000_000;
 
@@ -105,12 +109,15 @@ impl Format {
         let mut text = Vec::new();
         let fmt = syntax(fmt);
         let mut input = fmt.as_str();
+        // Whether the last % has no conversion.
+        let (mut remarks, mut idle) = (Vec::new(), false);
         while let Some((prefix, rest)) = input.split_once('%') {
             text.extend(raw(prefix));
             input = rest;
             if let Some(rest) = input.strip_prefix('%') {
                 text.push(b'%');
                 input = rest;
+                idle = false;
                 continue;
             }
             let position = positional(&mut input, traditional)?;
@@ -145,13 +152,27 @@ impl Format {
                     'h' | 'l' | 'L' | 'z' | 'j' | 't' if posix => {
                         return Err(format!("`{c}' is not permitted in POSIX awk formats").into())
                     }
-                    'h' | 'l' | 'L' | 'z' | 'j' | 't' if !letters.contains(c) => letters.push(c),
+                    'h' | 'l' | 'L' | 'z' | 'j' | 't' if !letters.contains(c) => {
+                        let text = format!("`{c}' is meaningless in awk formats; ignored");
+                        let number = SIZES.find(c).map(|i| i as u32);
+                        remarks.push((number, text));
+                        letters.push(c);
+                    }
                     _ => break u8::try_from(c).ok(),
                 }
                 input = &input[1..];
             };
+            idle = false;
             match kind {
                 Some(b'%') => {
+                    let what = match (matches!(width, Size::None), dotted) {
+                        (false, false) => Some("field width is"),
+                        (true, true) => Some("precision is"),
+                        (false, true) => Some("field width and precision are"),
+                        _ => None,
+                    };
+                    let text_of = |what| (None, format!("{what} ignored for `%%' specifier"));
+                    remarks.extend(what.map(text_of));
                     text.push(b'%');
                     input = &input[1..];
                 }
@@ -176,11 +197,24 @@ impl Format {
                 }
                 // Unknown and incomplete directives are literal text. Leave
                 // the next character for the outer scan and consume no value.
-                _ => {
+                other => {
+                    let sized = |c: char| SIZES.contains(c);
+                    if let Some(c) = other.map(char::from) {
+                        if c.is_ascii_alphabetic() && !sized(c) {
+                            let what = "ignoring unknown format specifier character";
+                            let text = format!("{what} `{c}': no argument converted");
+                            remarks.push((None, text));
+                        }
+                    }
+                    idle = true;
                     text.push(b'%');
                     text.extend(raw(&rest[..rest.len() - input.len()]));
                 }
             }
+        }
+        if idle {
+            let text = "[s]printf: format specifier does not have control letter";
+            remarks.push((None, text.to_owned()));
         }
         text.extend(raw(input));
         if !text.is_empty() {
@@ -215,6 +249,7 @@ impl Format {
             pieces,
             text,
             general,
+            remarks,
         })
     }
     /// The value at POSITION, or the next one, is missing at AT.
@@ -384,6 +419,9 @@ impl Vm {
                 }
                 _ => self.format_number::<false>(out, spec, v, width, precision, left)?,
             }
+        }
+        if self.lint && !plain && index < args.len() {
+            self.remark("too many arguments supplied for format string")?;
         }
         Ok(())
     }

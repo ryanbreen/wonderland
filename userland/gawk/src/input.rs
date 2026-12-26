@@ -16,7 +16,7 @@ use Value::{Arr, Num};
 #[derive(Default)]
 pub(super) struct InputFiles {
     index: usize,
-    opened: bool,
+    pub(super) opened: bool,
     /// The file last opened.
     path: Vec<u8>,
     /// Where its name starts, for editing in place.
@@ -181,6 +181,9 @@ impl Vm {
                 ));
                 continue;
             }
+            if self.lint && !stdin {
+                self.empty_input(&path)?;
+            }
             let mut reader = reader.map_err(|_| {
                 Flow::Fail(Box::new(if stdin {
                     Failure::Write(format!("error reading input file `-': {why}"))
@@ -200,7 +203,7 @@ impl Vm {
         // The place is found even if there is nothing to put there.
         let place = target.map(|t| self.place(t)).transpose()?;
         if let Some(item @ Place::Item(..)) = &place {
-            self.read(item)?;
+            self.look_at(item)?;
         }
         let found = if source == Source::Main {
             self.next_record()
@@ -209,13 +212,17 @@ impl Vm {
             if self.cfg.sandbox {
                 return Err("redirection not allowed in sandbox mode".into());
             }
-            let path = self.text(&path)?;
+            let name = path;
+            let path = self.text(&name)?;
             if path.is_empty() {
                 return Err(nameless(match source {
                     Source::Pipe => "|",
                     Source::Coprocess => "|&",
                     _ => "<",
                 }));
+            }
+            if self.lint {
+                self.redirected(&name, &path, Err(source))?;
             }
             let mut out = std::mem::take(&mut self.scratch);
             let next = self

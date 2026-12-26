@@ -425,16 +425,37 @@ pub(super) struct Streams {
     stdout: Cell<Option<Box<dyn Write>>>,
     pub(super) environ: Environment,
 }
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
+#[derive(Clone, Copy, PartialEq, PartialOrd, Eq, Ord)]
+pub(super) enum Kind {
     Input,
     Output,
     PipeInput,
     PipeOutput,
     Coprocess,
 }
+impl Kind {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Input | Self::Output => "file",
+            Self::PipeInput | Self::PipeOutput => "pipe",
+            Self::Coprocess => "co-process",
+        }
+    }
+    /// What a file or a command of this kind is used for.
+    pub(super) fn used(self) -> &'static str {
+        match self {
+            Self::Input => "input file",
+            Self::Output => "output file",
+            Self::PipeInput => "input pipe",
+            Self::PipeOutput => "output pipe",
+            Self::Coprocess => "two-way pipe",
+        }
+    }
+}
 struct Channel {
     kind: Kind,
+    /// It was opened with >>.
+    append: bool,
     path: Vec<u8>,
     input: Option<Reader>,
     output: Option<Box<dyn Write>>,
@@ -490,6 +511,7 @@ impl Channel {
     fn open(kind: Kind, path: &[u8], append: bool, environ: &Environment) -> Res<Self> {
         let mut channel = Self {
             kind,
+            append,
             path: path.to_owned(),
             input: None,
             output: None,
@@ -721,6 +743,31 @@ impl Streams {
             }
         }
         Ok(if found { 0 } else { -1 })
+    }
+    /// What else PATH is open as, from the last on, until it is found as KIND. That itself is
+    /// among them if it was opened to be written in the other way.
+    pub(super) fn others(&self, kind: Kind, path: &[u8], append: bool) -> Vec<Kind> {
+        let mut found = Vec::new();
+        for c in self.open.iter().rev().filter(|c| c.path == path) {
+            if c.kind != kind || kind == Kind::Output && c.append != append {
+                found.push(c.kind);
+            }
+            if c.kind == kind {
+                break;
+            }
+        }
+        found
+    }
+    pub(super) fn is_open(&self, kind: Kind, path: &[u8]) -> bool {
+        self.open.iter().any(|c| c.kind == kind && c.path == path)
+    }
+    /// The kind of the first that PATH is open as.
+    pub(super) fn kind(&self, path: &[u8]) -> Option<Kind> {
+        self.open.iter().find(|c| c.path == path).map(|c| c.kind)
+    }
+    /// What is still open, the last first.
+    pub(super) fn left(&self) -> impl Iterator<Item = (Kind, &[u8])> {
+        self.open.iter().rev().map(|c| (c.kind, c.path.as_slice()))
     }
     /// What PATH is, if it is open only to read from it.
     pub(super) fn reading(&self, path: &[u8]) -> Option<&'static str> {

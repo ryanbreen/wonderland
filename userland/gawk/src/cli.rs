@@ -770,9 +770,10 @@ fn parse_options(
     config.cut = sources.cut;
     match config.lint {
         Lint::Off | Lint::Old => {}
-        Lint::Fatal => config.vars.push(("LINT".into(), "fatal".into())),
-        Lint::Invalid => config.vars.push(("LINT".into(), "invalid".into())),
-        _ => config.vars.push(("LINT".into(), "1".into())),
+        // It looks at the other assignments too.
+        Lint::Fatal => config.vars.insert(0, ("LINT".into(), "fatal".into())),
+        Lint::Invalid => config.vars.insert(0, ("LINT".into(), "invalid".into())),
+        _ => config.vars.insert(0, ("LINT".into(), "1".into())),
     }
     Ok(Some(config))
 }

@@ -9,6 +9,7 @@ use super::{
     format::Format,
     inplace::Edits,
     input::InputFiles,
+    lint::Once,
     modules, parser, pattern,
     record::{Record, Span, Splitter},
     streams::{nameless, Environment, Separator, Streams, DEFAULTS},
@@ -70,6 +71,8 @@ pub(super) struct Vm {
     base: usize,
     held: usize,
     iters: Vec<std::vec::IntoIter<Key>>,
+    /// The arrays that lint watches, with their sizes and the numbers of loops around.
+    watched: Vec<(Array, usize, usize)>,
     active: Vec<bool>,
     depth: usize,
     at: usize,
@@ -81,7 +84,11 @@ pub(super) struct Vm {
     pub(super) convfmt: Rc<Format>,
     pub(super) ofmt: Rc<Format>,
     pub(super) icase: bool,
-    lint: bool,
+    pub(super) lint: bool,
+    /// What lint has said that it says only once.
+    pub(super) noted: Cell<u32>,
+    /// The rules for the end run.
+    pub(super) ending: bool,
     /// The words for dates, once a program asks for one.
     pub(super) times: OnceCell<bu_time::Times>,
     /// How the locale writes numbers, once a program asks for it.
@@ -290,6 +297,7 @@ impl Vm {
             base: 0,
             held: 0,
             iters: Vec::new(),
+            watched: Vec::new(),
             depth: 0,
             at: usize::MAX,
             record: Record::new(cfg.bytes),
@@ -308,6 +316,8 @@ impl Vm {
             ofmt: Rc::default(),
             icase: false,
             lint: false,
+            noted: Cell::new(0),
+            ending: false,
             times: OnceCell::new(),
             numbers: OnceCell::new(),
             exact: None,
@@ -468,7 +478,7 @@ impl Vm {
     fn record_spot(&self) -> String {
         format!("{}{}", self.spot(), self.record_place())
     }
-    fn record_place(&self) -> String {
+    pub(super) fn record_place(&self) -> String {
         let fnr = self.globals[FNR as usize].num();
         // Between two files there is no record.
         let between = self.at == usize::MAX;
@@ -648,6 +658,9 @@ impl Vm {
             _ => {}
         }
         self.globals[slot as usize] = v.kept();
+        if self.lint {
+            self.setting(slot)?;
+        }
         match slot {
             FS | FPAT | FIELDWIDTHS if slot == FS || !self.cfg.traditional => {
                 self.mode = slot;
@@ -683,7 +696,13 @@ impl Vm {
                     self.convfmt = format;
                 }
             }
-            LINT => self.lint = self.globals[slot as usize].truth(self.exact),
+            LINT => {
+                let on = self.globals[slot as usize].truth(self.exact);
+                if self.lint && !on {
+                    self.warn("turning off `--lint' due to assignment to `LINT'");
+                }
+                self.lint = on;
+            }
             PREC | ROUNDMODE => {
                 let Some(context) = self.exact else {
                     return Ok(());
@@ -791,12 +810,26 @@ impl Vm {
             return Err("invalid value assigned to NF".into());
         }
         let ofs = self.globals[OFS as usize].clone();
+        if self.lint {
+            self.fields_used()?;
+            if (n as usize) < self.record.count(&self.splitter)? && self.first(Once::Fewer, 0) {
+                self.remark("decrementing NF is not portable to many awk versions")?;
+            }
+        }
         let fields = self.record.fields(&self.splitter, ofs)?;
         fields.resize(n as usize, Absent);
         Ok(())
     }
     #[inline]
-    fn field(&mut self, i: usize) -> Res<Value> {
+    pub(super) fn field(&mut self, i: usize) -> Res<Value> {
+        let v = self.field_value(i)?;
+        if self.lint {
+            self.field_read(i, &v)?;
+        }
+        Ok(v)
+    }
+    #[inline]
+    fn field_value(&mut self, i: usize) -> Res<Value> {
         if i > 0 {
             return self.record.field(i, &self.splitter);
         }
@@ -805,6 +838,9 @@ impl Vm {
     }
     fn field_index(&self, v: &Value) -> Res<usize> {
         let n = v.num();
+        if self.lint {
+            self.field_named(v)?;
+        }
         if (0. ..=10_000_000.).contains(&n) {
             return Ok(n as usize);
         }
@@ -836,7 +872,7 @@ impl Vm {
         )
         .into()
     }
-    fn describe(&self, place: &Place) -> String {
+    pub(super) fn describe(&self, place: &Place) -> String {
         match place {
             Place::Global(slot) => self.names[*slot].clone(),
             Place::Special(slot) => SPECIAL[*slot as usize].to_owned(),
@@ -850,12 +886,16 @@ impl Vm {
             }
             Place::Field(i) => format!("${i}"),
             Place::Item(array, key) => {
-                let level = self.frames.len();
-                let name = self.parameter(level, array).or_else(|| self.owner(array));
-                let name = name.unwrap_or_default();
-                format!("{name}[\"{}\"]", syntax(&key.plain()))
+                let name = self.array_name(array);
+                let key = self.text(key).unwrap_or_else(|_| key.plain());
+                format!("{name}[\"{}\"]", key.diagnostic())
             }
         }
+    }
+    /// What ARRAY is called here.
+    pub(super) fn array_name(&self, array: &Array) -> String {
+        let name = self.parameter(self.frames.len(), array);
+        name.or_else(|| self.owner(array)).unwrap_or_default()
     }
     /// What the callers of this function call ARRAY, the nearest first.
     fn origins(&self, array: &Array) -> Vec<String> {
@@ -877,7 +917,7 @@ impl Vm {
         Some(function.params[i].clone())
     }
     /// The global variable that ARRAY is, or the element of one.
-    fn owner(&self, array: &Array) -> Option<String> {
+    pub(super) fn owner(&self, array: &Array) -> Option<String> {
         fn within(name: &str, v: &Value, array: &Array) -> Option<String> {
             let table = v.array()?;
             if Rc::ptr_eq(&table, array) {
@@ -926,7 +966,7 @@ impl Vm {
         Ok(Blank)
     }
     /// Say what lint found.
-    fn remark(&self, text: &str) -> Res<()> {
+    pub(super) fn remark(&self, text: &str) -> Res<()> {
         if &*self.globals[LINT as usize].plain() == b"fatal" {
             return Err(text.into());
         }
@@ -958,6 +998,18 @@ impl Vm {
             self.stack[at].settle();
         }
         Ok(v)
+    }
+    /// A variable is asked for its type or its length, which leaves it without a type.
+    fn untyped(&self, place: &Place) -> Res<()> {
+        let v = match place {
+            Place::Global(slot) => &self.globals[*slot],
+            Place::Local(at) => &self.stack[*at],
+            _ => return Ok(()),
+        };
+        if self.lint && v.is_unset() {
+            self.unusual(v, place)?;
+        }
+        Ok(())
     }
     fn global_array(&mut self, slot: usize) -> Res<Array> {
         if let Some(a) = subscripted(&mut self.globals[slot]) {
@@ -1026,6 +1078,9 @@ impl Vm {
             Place::Local(at) => self.local(*at),
             Place::Field(i) => self.field(*i),
             Place::Item(array, key) => {
+                if self.lint {
+                    self.new_item(array, key, true)?;
+                }
                 let hold;
                 let look = look!(self, key, hold);
                 let mut table = array.borrow_mut();
@@ -1057,6 +1112,9 @@ impl Vm {
                 self.set_record(&mut text);
             }
             Place::Field(i) => {
+                if self.lint {
+                    self.fields_used()?;
+                }
                 let ofs = self.globals[OFS as usize].clone();
                 let fields = self.record.fields(&self.splitter, ofs)?;
                 if fields.len() < i {
@@ -1065,6 +1123,9 @@ impl Vm {
                 fields[i - 1] = v.kept();
             }
             Place::Item(array, key) => {
+                if self.lint {
+                    self.new_item(&array, &key, false)?;
+                }
                 let hold;
                 let look = look!(self, key, hold);
                 let mut table = array.borrow_mut();
@@ -1084,6 +1145,9 @@ impl Vm {
     #[inline]
     fn special(&mut self, slot: u32) -> Res<Value> {
         if slot == NF {
+            if self.lint {
+                self.fields_used()?;
+            }
             return Ok(Num(self.record.count(&self.splitter)? as f64));
         }
         self.scalar(&self.globals[slot as usize], || Place::Special(slot))
@@ -1145,6 +1209,7 @@ impl Vm {
     /// The variable whose length is asked for.
     fn measured(&mut self, target: Target) -> Res<Value> {
         let place = self.place(target)?;
+        self.untyped(&place)?;
         let v = self.variable(&place)?;
         v.settle();
         Ok(v.clone())
@@ -1357,7 +1422,10 @@ impl Vm {
             _ => return Err("invalid assignment target".into()),
         };
         // Check that this is no array before its value is taken out.
-        self.read(&place)?;
+        match place {
+            Place::Item(..) => self.read(&place).map(|_| ())?,
+            _ => self.look_at(&place)?,
+        }
         let mut v = match &place {
             Place::Item(array, key) => {
                 let hold;
@@ -1463,6 +1531,7 @@ impl Vm {
             Err(Flow::Exit) => {}
             r => r?,
         }
+        self.ending = true;
         match self.hook(self.code.end, "END") {
             Err(Flow::Exit) => Ok(()),
             r => r,
@@ -1587,8 +1656,15 @@ impl Vm {
                     let v = self.special(NF)?;
                     self.stack.push(v);
                 }
-                Op::GlobalAny(i) => self.stack.push(self.globals[i as usize].clone()),
-                Op::LocalAny(i) => self.stack.push(self.stack[self.base + i as usize].clone()),
+                Op::GlobalAny(i) => {
+                    self.untyped(&Place::Global(i as usize))?;
+                    self.stack.push(self.globals[i as usize].clone());
+                }
+                Op::LocalAny(i) => {
+                    let at = self.base + i as usize;
+                    self.untyped(&Place::Local(at))?;
+                    self.stack.push(self.stack[at].clone());
+                }
                 Op::GlobalArg(i) => {
                     let v = argument(&mut self.globals[i as usize]);
                     self.stack.push(v);
@@ -1608,6 +1684,11 @@ impl Vm {
                     }
                     None => self.push(code, op)?,
                 },
+                // What lint has to say is said where each value is pushed.
+                Op::ConcatOf(at, n) if self.lint => {
+                    self.push_all(code, at, n)?;
+                    self.join(n as usize, None)?;
+                }
                 Op::ConcatOf(at, n) => match self.concat_of(code, at, n) {
                     Some(v) => self.stack.push(v),
                     None => {
@@ -1617,8 +1698,8 @@ impl Vm {
                 },
                 Op::SubstrOf(at, n) => {
                     let v = match self.substr_of(code, at, n) {
-                        Some(v) => v,
-                        None => {
+                        Some(v) if !self.lint => v,
+                        _ => {
                             self.push_all(code, at, n)?;
                             self.builtin(Builtin::Substr, n as usize)?
                         }
@@ -1627,8 +1708,8 @@ impl Vm {
                 }
                 Op::LengthOf(at) => {
                     let v = match self.length_of(code, at) {
-                        Some(n) => Num(n),
-                        None => {
+                        Some(n) if !self.lint => Num(n),
+                        _ => {
                             self.push_all(code, at, 1)?;
                             self.builtin(Builtin::Length, 1)?
                         }
@@ -1636,7 +1717,7 @@ impl Vm {
                     self.stack.push(v);
                 }
                 Op::UpdateOf(slot, m, at) => {
-                    if self.update_of(code, slot, m, at).is_none() {
+                    if self.lint || self.update_of(code, slot, m, at).is_none() {
                         self.push_all(code, at, 1)?;
                         if !self.top_updates(slot, m) {
                             self.update(Target::Global(slot), m, false)?;
@@ -1644,7 +1725,7 @@ impl Vm {
                     }
                 }
                 Op::ExtendOf(target, at) => {
-                    if self.extend_of(code, target, at).is_none() {
+                    if self.lint || self.extend_of(code, target, at).is_none() {
                         self.push_all(code, at, 1)?;
                         self.extend(target, 1)?;
                     }
@@ -1673,6 +1754,9 @@ impl Vm {
                 Op::ItemArg(target) => {
                     let v = match self.place(target)? {
                         Place::Item(array, key) => {
+                            if self.lint {
+                                self.new_item(&array, &key, true)?;
+                            }
                             let hold;
                             let look = look!(self, key, hold);
                             let mut table = array.borrow_mut();
@@ -1704,6 +1788,13 @@ impl Vm {
                     self.stack.push(v);
                 }
                 Op::GlobalArray(i) => {
+                    let unset = self.lint && matches!(self.globals[i as usize], Unset);
+                    let walked = matches!(ops[pc], Op::IterStart(true));
+                    if unset && walked && self.first(Once::Untyped, 0) {
+                        self.remark(
+                            "behavior of `for' loop on untyped variable is not defined by POSIX",
+                        )?;
+                    }
                     let a = self.global_array(i as usize)?;
                     self.stack.push(Arr(a));
                 }
@@ -1714,6 +1805,9 @@ impl Vm {
                 Op::SubArray => {
                     let key = self.pop();
                     let array = self.pop_array();
+                    if self.lint {
+                        self.new_item(&array, &key, true)?;
+                    }
                     let hold;
                     let look = look!(self, key, hold);
                     let inner = subscripted(array.borrow_mut().entry(look)).cloned();
@@ -1851,6 +1945,9 @@ impl Vm {
                     self.stack.push((hit == sense).into());
                 }
                 Op::MatchRecord(i) => {
+                    if self.lint {
+                        self.fields_used()?;
+                    }
                     let re = self.regex(Regex::Fixed(i))?;
                     self.build_record()?;
                     let hit = self.matches(&re, self.record.text())?;
@@ -1931,7 +2028,7 @@ impl Vm {
                     }
                 }
                 Op::SetActive(i, on) => self.active[i as usize] = on,
-                Op::IterStart => {
+                Op::IterStart(watched) => {
                     let array = self.pop_array();
                     let order = match &self.globals[PROCINFO as usize] {
                         Arr(info) => info
@@ -1941,10 +2038,24 @@ impl Vm {
                         _ => String::new(),
                     };
                     let keys = self.keys(&array, &order)?;
+                    if self.lint && watched {
+                        let level = self.iters.len();
+                        // A loop that was left early is not looked at.
+                        self.watched.retain(|loops| loops.2 < level);
+                        self.watched.push((array, keys.len(), level));
+                    }
                     self.iters.push(keys.into_iter());
                 }
                 Op::IterNext(target, to) => match self.iters.last_mut().and_then(Iterator::next) {
-                    None => pc = to as usize,
+                    None => {
+                        pc = to as usize;
+                        let level = self.iters.len();
+                        if self.watched.last().is_some_and(|w| w.2 + 1 == level) {
+                            if let Some((array, size, _)) = self.watched.pop() {
+                                self.loop_ended(&array, size)?;
+                            }
+                        }
+                    }
                     Some(key) => {
                         let place = self.place(target)?;
                         let v = match &key {
@@ -2053,6 +2164,11 @@ impl Vm {
                     };
                     let hold;
                     let look = look!(self, key, hold);
+                    if self.lint && array.borrow().get(look).is_none() {
+                        let (name, key) = (self.array_name(&array), key.plain());
+                        let key = key.diagnostic();
+                        self.remark(&format!("delete: index `{key}' not in array `{name}'"))?;
+                    }
                     array.borrow_mut().remove(look);
                 }
                 Op::DeleteAll => self.pop_array().borrow_mut().clear(),
@@ -2100,6 +2216,9 @@ impl Vm {
     /// Step an element that is a number or not there yet. Its subscript is on the stack.
     #[inline(always)]
     fn step_item(&mut self, i: u32, up: bool, post: bool, keep: bool) -> bool {
+        if self.lint {
+            return false;
+        }
         let (Some(key), Arr(table)) = (self.stack.last_mut(), &self.globals[i as usize]) else {
             return false;
         };
@@ -2114,7 +2233,7 @@ impl Vm {
         let slot = table.entry(look);
         let old = match slot {
             Num(n) => *n,
-            Unset if !self.lint => 0.,
+            Unset => 0.,
             _ => return false,
         };
         let m = if up { Math::Add } else { Math::Sub };
@@ -2160,7 +2279,7 @@ impl Vm {
         let slot = match place {
             Place::Global(slot) => &mut self.globals[*slot],
             Place::Local(at) => &mut self.stack[*at],
-            Place::Item(array, key) => {
+            Place::Item(array, key) if !self.lint => {
                 let hold;
                 let look = look!(self, key, hold);
                 table = array.borrow_mut();
@@ -2187,6 +2306,10 @@ impl Vm {
         let mut line = std::mem::take(&mut self.scratch);
         line.clear();
         if n == 0 {
+            if self.lint {
+                self.fields_used()?;
+                self.field(0)?;
+            }
             self.build_record()?;
             line.extend_from_slice(self.record.text());
         }
@@ -2222,6 +2345,9 @@ impl Vm {
     pub(super) fn formatted(&mut self, n: usize, out: &mut Vec<u8>) -> Res<()> {
         let base = self.stack.len() - n;
         let first = std::mem::take(&mut self.stack[base]);
+        if self.lint {
+            self.format_given(&first)?;
+        }
         let format = match first.bytes() {
             Some(s) => self.format_of(s)?,
             None => {
@@ -2229,6 +2355,9 @@ impl Vm {
                 self.format_of(&text)?
             }
         };
+        if self.lint {
+            self.format_noted(&format)?;
+        }
         self.format(out, &format, &self.stack[base + 1..], false)?;
         self.stack.truncate(base);
         Ok(())
@@ -2241,7 +2370,8 @@ impl Vm {
         if self.cfg.sandbox {
             return Err("redirection not allowed in sandbox mode".into());
         }
-        let path = self.text(&path)?;
+        let name = path;
+        let path = self.text(&name)?;
         if path.is_empty() {
             return Err(nameless(match dest {
                 Dest::Append => ">>",
@@ -2249,6 +2379,9 @@ impl Vm {
                 Dest::Coprocess => "|&",
                 _ => ">",
             }));
+        }
+        if self.lint {
+            self.redirected(&name, &path, Ok(dest))?;
         }
         let Err(failure) = self.streams.output(dest, &path, data) else {
             return Ok(());

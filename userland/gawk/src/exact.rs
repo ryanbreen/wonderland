@@ -12,7 +12,7 @@ use std::{borrow::Cow, cmp::Ordering, rc::Rc};
 /// The bits of the largest whole number. A longer result is infinite.
 const LONGEST: usize = 1 << 30;
 /// The most bits that PREC can ask for.
-const MOST: f64 = 10_000_000.;
+pub(super) const MOST: f64 = 10_000_000.;
 
 #[derive(Clone, Debug)]
 pub(super) enum Exact {

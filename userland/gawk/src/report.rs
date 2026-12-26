@@ -3,7 +3,7 @@
 use super::{
     cli,
     code::{NF, PROCINFO},
-    modules,
+    exact, modules,
     parser::{self, Expr, Program},
     syntax,
     table::Table,
@@ -139,6 +139,15 @@ impl Vm {
         ] {
             add(name, Num(id.into()));
         }
+        for (i, id) in bu_sys::privilege::groups().iter().flatten().enumerate() {
+            add(&format!("group{}", i + 1), Num((*id).into()));
+        }
+        // They say that there is -M, whose arithmetic is a part of this program.
+        let own = format!("Wonderland {}", self.cfg.version);
+        add("gmp_version", Value::text(own.as_bytes()));
+        add("mpfr_version", Value::text(own.as_bytes()));
+        add("prec_min", Num(1.));
+        add("prec_max", Num(exact::MOST));
         for (name, value) in [
             ("FS", "FS"),
             ("version", self.cfg.version),

@@ -5,6 +5,7 @@ use super::{
     code::{Builtin, Edit, Regex, Separator, PROCINFO, RLENGTH, RSTART, SUBSEP},
     exact::{self, Exact},
     folded,
+    lint::Once,
     pattern::Matches,
     record::{csv_fields, separators, Splitter},
     syntax,
@@ -112,11 +113,17 @@ impl Vm {
         let separators_in = keep.then(|| self.pop_array());
         let by = match by {
             Separator::Fixed(i) => Some(Splitter::Regex(self.regex(Regex::Fixed(i))?)),
-            Separator::Every => Some(Splitter::Every),
+            Separator::Every => {
+                self.every()?;
+                Some(Splitter::Every)
+            }
             Separator::Dynamic => {
                 let spec = self.pop();
                 let typed = spec.is_pattern();
                 let spec = self.text(&spec)?;
+                if spec.is_empty() && !content {
+                    self.every()?;
+                }
                 Some(if content || typed {
                     Splitter::Regex(self.dynamic(&spec)?)
                 } else {
@@ -144,6 +151,9 @@ impl Vm {
             Some(Splitter::Regex(re)) if content => Some(Splitter::Content(re)),
             by => by,
         };
+        if keep && !content {
+            self.extension(Once::Separators, "split: fourth argument")?;
+        }
         let dest = self.pop_array();
         if separators_in.as_ref().is_some_and(|a| Rc::ptr_eq(a, &dest)) {
             let name = if content { "patsplit" } else { "split" };
@@ -195,6 +205,9 @@ impl Vm {
         let dest = groups.then(|| self.pop_array());
         let re = self.regex(regex)?;
         let v = self.pop();
+        if self.lint {
+            self.string_first("match", &v)?;
+        }
         let s = self.text(&v)?;
         let mut matches = Matches::new(&re, &s, self.cfg.bytes, 0);
         let caps = match matches.next()? {
@@ -238,10 +251,7 @@ impl Vm {
 
     pub(super) fn substitute(&mut self, regex: Regex, all: bool, edit: Edit) -> Res<usize> {
         let (place, original) = match edit {
-            Edit::Record => {
-                self.build_record()?;
-                (None, self.record.value())
-            }
+            Edit::Record => (None, self.field(0)?),
             Edit::Target(target) => {
                 let place = self.place(target)?;
                 let v = self.read(&place)?;
@@ -294,12 +304,7 @@ impl Vm {
     }
 
     pub(super) fn gensub(&mut self, regex: Regex, given: bool) -> Res<Value> {
-        let original = if given {
-            self.pop()
-        } else {
-            self.build_record()?;
-            self.record.value()
-        };
+        let original = if given { self.pop() } else { self.field(0)? };
         let how = self.pop();
         let nth = match how.plain().first() {
             Some(b'g' | b'G') => 0,
@@ -365,10 +370,12 @@ impl Vm {
             .strip_suffix("_asc")
             .or_else(|| order.strip_suffix("_desc"))
             .unwrap_or(order);
-        if !matches!(
+        let named = matches!(
             key,
-            "@unsorted" | "@ind_str" | "@ind_num" | "@val_str" | "@val_num" | "@val_type"
-        ) {
+            "@ind_str" | "@ind_num" | "@val_str" | "@val_num" | "@val_type"
+        );
+        // Each of these says which way, and @unsorted has none.
+        if (key == order) == named || !named && key != "@unsorted" {
             entries.sort_by(|(i, _), (j, _)| i.text().cmp(&j.text()));
             return self.merge(entries, order);
         }
@@ -537,8 +544,14 @@ impl Vm {
     /// Run a function on the last N values, and take them off the stack.
     pub(super) fn builtin(&mut self, name: Builtin, n: usize) -> Res<Value> {
         let base = self.stack.len() - n;
+        if self.lint {
+            self.arguments(name, &self.stack[base..])?;
+        }
         let v = match name {
             Builtin::Length if n == 0 => {
+                if self.lint {
+                    self.field(0)?;
+                }
                 self.build_record()?;
                 self.check_characters(self.record.text());
                 Num(self.count(self.record.text()) as f64)
@@ -587,6 +600,7 @@ impl Vm {
                     *word = self.text(v)?.to_vec();
                 }
                 let [path, direction] = words;
+                let kind = self.streams.kind(&path);
                 let status = match name {
                     Builtin::System => self.streams.system(&path),
                     Builtin::Close => match self.streams.close(&path, &direction) {
@@ -602,6 +616,9 @@ impl Vm {
                         status => status,
                     },
                 };
+                if let (true, Builtin::Close, Ok(status)) = (self.lint, name, &status) {
+                    self.closed(&path, kind, n > 1, *status)?;
+                }
                 match (name, &status) {
                     (Builtin::Close, Ok(-1)) => {
                         self.failed("close of redirection that was never opened");
@@ -744,7 +761,11 @@ impl Vm {
                 let utc = second() != 0.;
                 let zone = self.zone(utc);
                 let mut near = if utc { 0 } else { self.offset.get() };
-                let time = mktime(&syntax(&x.plain()), &zone, &mut near);
+                let text = syntax(&x.plain());
+                if self.lint {
+                    self.date(&text)?;
+                }
+                let time = mktime(&text, &zone, &mut near);
                 if !utc {
                     self.offset.set(near);
                 }

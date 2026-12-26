@@ -1,0 +1,9 @@
+{prog}: cmd. line:1: warning: too many arguments supplied for format string
+{prog}: cmd. line:1: warning: `l' is meaningless in awk formats; ignored
+{prog}: cmd. line:1: warning: `h' is meaningless in awk formats; ignored
+{prog}: cmd. line:1: warning: ignoring unknown format specifier character `y': no argument converted
+{prog}: cmd. line:1: warning: [s]printf: format specifier does not have control letter
+{prog}: cmd. line:1: warning: field width is ignored for `%%' specifier
+{prog}: cmd. line:1: warning: [s]printf: format specifier does not have control letter
+{prog}: cmd. line:1: warning: printf/sprintf: received non-string format string argument
+{prog}: cmd. line:1: warning: too many arguments supplied for format string

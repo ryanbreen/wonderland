@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: @namespace "a" BEGIN { print 1 }
+{prog}: cmd. line:1:                ^ syntax error

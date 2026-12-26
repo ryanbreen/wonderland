@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 263 and with **GNU Awk 5.4.2** in 1 of its [291 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 263 and with **GNU Awk 5.4.2** in 1 of its [306 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -65,7 +65,7 @@ Use print with OFS between values or printf for an explicit format. split fills 
   Block external commands, redirections, and modules.
 
 - **`-L[KIND]`**, **`-t`**\
-  Warn about what is not portable, or what the first awk lacked. With fatal the first warning ends the program. With invalid or no-ext there are fewer. See [Limits](#limits).
+  Warn about what is not portable or looks like a mistake, before the program runs and while it does: a variable, a field, or an element that was never set, an argument of the wrong type, a file that is never closed, and more. `-t` warns about what the first awk lacked. With fatal the first warning ends the program. With no-ext, nothing is said of what gawk added to awk, and with invalid, `substr()` may have a length of 0. A program can set LINT to turn the warnings that come while it runs on and off. See [Limits](#limits).
 
 - **`-l MODULE`**, **`--load=MODULE`**\
   Load a module of functions, as `@load` "MODULE" does. See [Modules](#modules).
@@ -84,7 +84,7 @@ Use print with OFS between values or printf for an explicit format. split fills 
 
 ## Language
 
-A name after @ holds the name of the function to call: f = "tolower"; print `@f(x)`. @/re/ is a pattern to keep in a variable, and `typeof()` calls it regexp. SYMTAB holds the global variables by name, and FUNCTAB the functions. PROCINFO describes the process. `@namespace` "ns" puts the names that follow it in ns, and ns::name reaches them from elsewhere. Parameters and names in capitals stay outside. The functions that gawk adds to awk, such as `strftime()` and `gensub()`, are called `awk::strftime()` there, because strftime alone is a name of the program's own. In `_"text"` the quote must follow at once, or `_` is a variable.
+A name after @ holds the name of the function to call: f = "tolower"; print `@f(x)`. @/re/ is a pattern to keep in a variable, and `typeof()` calls it regexp. SYMTAB holds the global variables by name, and FUNCTAB the functions. PROCINFO describes the process, with its groups as group1, group2, and so on. `PROCINFO["prec_min"]` and `PROCINFO["prec_max"]` are the bounds of PREC. `@namespace` "ns" puts the names that follow it in ns, and ns::name reaches them from elsewhere. Parameters and names in capitals stay outside. The functions that gawk adds to awk, such as `strftime()` and `gensub()`, are called `awk::strftime()` there, because strftime alone is a name of the program's own. In `_"text"` the quote must follow at once, or `_` is a variable.
 
 ENVIRON is the environment of `system()`, pipes, and coprocesses, and its TZ is the time zone of `strftime()` and `mktime()`. With `--posix` a change to it stays in the program. `/dev/fd/N` is the descriptor N that the program was started with.
 
@@ -179,11 +179,13 @@ Between numbers, every comparison with NaN except != is false. Beside text, an i
 
 With `--posix`, where `/dev/stdout` is no special name, print > `"/dev/stdout"` adds to what is there already. The original opens the file anew, which empties a file that the shell made for the output, and loses what was printed before.
 
-PROCINFO has no `api_major`, `api_minor`, `gmp_version`, `mpfr_version`, `prec_max`, or `prec_min`, and does not list the groups of the process as group1, group2, and so on.
+PROCINFO has no `api_major` and `api_minor`, because no library written in C can be loaded. Its `gmp_version` and `mpfr_version` name Wonderland, whose own arithmetic `-M` uses.
 
 The flag ' groups digits in one way with and without `-M`. Under `-M`, the original puts marks between the spaces and zeros that fill a width in %d too, leaves out marks of more than one byte, and makes groups of three in %f and %g in every locale.
 
-`-L` finds less than the original does. It says nothing about a field or an element that was never set, a pattern on the right of an assignment or a comparison, an argument of `length()` that is not a string, an indirect call, a parameter with the name of a global variable, a pipe that is never closed, a source without a last newline, `length()` of an array, or `substr()` with a start of 0 or a fraction.
+`-L` says nothing about `@include`, SYMTAB, an empty program, a source without a last newline, an assignment behind && or || in a condition, the status of a command that is still open at the end, or the fractions that `lshift()`, `rshift()`, and `compl()` lose under `-M`. In a function that was given an array by another function, it can name the array by the parameter of either.
+
+`lshift()` and `rshift()` by 64 or more give 0. The original shifts by what a division by 64 leaves.
 
 A for loop over an array visits text subscripts in byte order, and then integers from the lowest. The original's order depends on how the array was filled. Set `PROCINFO["sorted_in"]` when the order matters.
 
