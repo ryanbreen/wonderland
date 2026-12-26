@@ -74,7 +74,7 @@ Zero disables the timer.
 .B \-M SIZE, \-\-memlimit=SIZE
 Set memory budgets in bytes, KiB, MiB, GiB, or a percentage of RAM.
 Zero restores defaults. Decoding grows history on demand up to the
-dictionary size. The default worker budget is 256 MiB.
+dictionary size. By default, the workers have a quarter of the memory.
 .TP
 .B \-\-memlimit\-compress=SIZE, \-\-memlimit\-decompress=SIZE
 Set a budget for one direction only.

@@ -4,7 +4,7 @@
 
 Compress files quickly or restore lzop files.
 
-Compared with **lzop 1.04**, the version in Debian 13, in 97 of its [116 test cases](../../userland/lzop/suite).
+Compared with **lzop 1.04**, the version in Debian 13, in 99 of its [118 test cases](../../userland/lzop/suite).
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 
@@ -44,7 +44,7 @@ Compress each FILE into a new file with the suffix `.lzo`, and keep the input. T
 
 An existing output file stops that conversion unless you give `-f`. Output gets its final name only after all checks pass. If the data is damaged, an existing file stays as it was, even with `-f`.
 
-To restore, strip `.lzo` or `.lzop`, in any letter case, or change `.tzo` to `.tar`. A file can hold several members. When these go to separate files, their names come from the compressed file.
+To restore, strip `.lzo` or `.lzop`, in any letter case, or change `.tzo` to `.tar`. A file can hold several members. When these go to separate files, their names come from the compressed file. If a later one has no name there, only the members before it are restored, and the exit status is 1. The rest is checked first, and if any of it is damaged, nothing is restored. The original restores the first member all the same.
 
 ## Options
 
@@ -54,7 +54,7 @@ To restore, strip `.lzo` or `.lzop`, in any letter case, or change `.tzo` to `.t
   Restore the original data.
 
 - **`-x`**, **`--extract`**\
-  Restore the stored paths below the current directory, like `-dPp`.
+  Restore the stored paths below the current directory, like `-dPp`. With `-pDIR`, restore them below DIR.
 
 - **`-t`**, **`--test`**\
   Check the data and write nothing. Each result goes to standard error.
@@ -175,7 +175,7 @@ Exit 0 on success, 1 after an error, and 2 after a warning. An input that ends t
 
 Set-user-ID and set-group-ID bits are never restored.
 
-If one member of a compressed file is damaged, or cannot have its name, no member is restored and existing files stay as they were. Use `-c` to see the members before the damage.
+If one member of a compressed file is damaged, or the output file of one exists already, no member is restored and existing files stay as they were. Use `-c` to see the members before the damage.
 
 ## Related
 

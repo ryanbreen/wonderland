@@ -106,15 +106,24 @@ fn pack<W: Write>(
         plain: stats.size,
         compressed: out.size,
         stats,
-        lzw: false,
     })
+}
+
+/// Expand a file of compress(1), and return the size of what was in it.
+fn unpack_lzw(input: &mut impl BufRead, out: &mut impl Write, work: &mut Work) -> io::Result<u64> {
+    let mut buf = Count {
+        inner: BufWriter::new(out),
+        size: 0,
+    };
+    bu_lzw::decode(input, &mut buf, |n| work.charge(n))?;
+    buf.flush()?;
+    Ok(buf.size)
 }
 
 struct Conversion {
     stats: Stats,
     compressed: u64,
     plain: u64,
-    lzw: bool,
 }
 
 impl Conversion {
@@ -140,7 +149,9 @@ impl Conversion {
             return Ok(());
         }
         if opts.test {
-            return err.write_all(b" OK\n");
+            // For standard input the line about bytes after the end has said so.
+            let said = path.is_none() && (self.stats.trailing || self.stats.padded);
+            return err.write_all(if said { b"" } else { b" OK\n" });
         }
         if path.is_none() && opts.decode {
             return Ok(());
@@ -198,7 +209,7 @@ impl Totals {
             let date = Timestamp::new(seconds, 0)
                 .and_then(|t| zone.format(t, "%b %e %R"))
                 .map_err(|_| io::Error::other("time out of range"))?;
-            if result.lzw {
+            if stats.lzw {
                 write!(out, "compr ffffffffffffffff {date} ")?;
             } else {
                 write!(out, "defla {:08x} {date} ", stats.checksum)?;
@@ -281,8 +292,9 @@ impl Run {
         } else {
             bu_diag::file_error(&e)
         };
-        // Refusals, of a format or a terminal, have no line before them.
-        let refused = reason.ends_with(" -- not supported");
+        // Refusals, of a format or a terminal, have no line before them, nor does a bad header.
+        let unsupported = reason.ends_with(" -- not supported");
+        let refused = unsupported || reason.starts_with("header checksum ");
         if name == "stdin" && e.kind() != io::ErrorKind::Other && !refused
             || matches!(
                 e.kind(),
@@ -293,7 +305,7 @@ impl Run {
         }
         out.write_all(b"gzip: ")?;
         out.write_all(name.as_bytes())?;
-        let predicate = refused && !reason.starts_with("unknown method");
+        let predicate = unsupported && !reason.starts_with("unknown method");
         let colon = if predicate || e.kind() == io::ErrorKind::Unsupported {
             ""
         } else {
@@ -307,7 +319,7 @@ impl Run {
         let (kind, text) = (e.kind(), e.to_string());
         let looks = self.opts.test || self.opts.list;
         let sum = text.ends_with("crc error") || text.ends_with("length error");
-        let refused = text.ends_with(" -- not supported") || text == "header checksum error";
+        let refused = text.ends_with(" -- not supported") || text.starts_with("header checksum ");
         self.broken = match kind {
             io::ErrorKind::UnexpectedEof => true,
             io::ErrorKind::InvalidData => !(refused || looks && sum),
@@ -321,7 +333,7 @@ impl Run {
 
     fn convert(
         &mut self,
-        input: impl Read,
+        mut input: impl Read,
         output: &mut impl Write,
         path: Option<&Path>,
         meta: Option<&Metadata>,
@@ -355,26 +367,29 @@ impl Run {
                 );
             }
             let time = time.unwrap_or(0);
-            let mut reader = BufReader::new(input);
-            return pack(&self.opts, &mut reader, out, name, time);
+            return pack(&self.opts, &mut input, out, name, time);
         }
         self.work.charge(1)?;
-        let mut counted = Count {
+        // A small file needs little room: one read for its bytes, and one for its end.
+        let size = meta.filter(|m| m.is_file() && m.len() > 0);
+        let size = size.map_or(65535, |m| m.len().min(65535)) as usize;
+        let counted = Count {
             inner: input,
             size: 0,
         };
+        let mut counted = BufReader::with_capacity((size + 1).next_multiple_of(4096), counted);
         let mut magic = [0; 2];
         let force_copy = self.opts.force && (self.opts.stdout || path.is_none()) && !self.opts.list;
         if let Err(e) = counted.read_exact(&mut magic) {
             if !force_copy || e.kind() != io::ErrorKind::UnexpectedEof {
                 return Err(self.damaged(e));
             }
-            out.write_all(&magic[..counted.size as usize])?;
+            let size = counted.get_ref().size;
+            out.write_all(&magic[..size as usize])?;
             return Ok(Conversion {
                 stats: Stats::default(),
                 plain: out.size,
-                compressed: counted.size,
-                lzw: false,
+                compressed: size,
             });
         }
         let mut head = magic.to_vec();
@@ -389,7 +404,7 @@ impl Run {
         } {
             name();
         }
-        let mut reader = BufReader::with_capacity(65536, head.as_slice().chain(&mut counted));
+        let mut reader = head.as_slice().chain(&mut counted);
         let stats = match magic {
             [31, 139] => {
                 let mut info =
@@ -400,21 +415,26 @@ impl Run {
                 } else {
                     0
                 }; // RFC 1952 CRC32 and ISIZE
+                if info.lzw {
+                    let size = unpack_lzw(&mut [31].chain(&mut reader), out, &mut self.work)
+                        .map_err(|e| self.damaged(e))?;
+                    info = Stats {
+                        size,
+                        header: 0,
+                        trailing: false,
+                        ..info
+                    };
+                }
                 info
             }
             // ArchiveTeam "Compress (Unix)", 0x1f compression family,
             // and Library of Congress FDD000531 (LZW and SCO LZH).
-            [31, 157] => {
-                let mut buf = BufWriter::new(&mut *out);
-                bu_lzw::decode(&mut reader, &mut buf, |n| self.work.charge(n))
-                    .map_err(|e| self.damaged(e))?;
-                buf.flush()?;
-                Stats {
-                    size: buf.get_ref().size,
-                    members: 1,
-                    ..Stats::default()
-                }
-            }
+            [31, 157] => Stats {
+                size: unpack_lzw(&mut reader, out, &mut self.work).map_err(|e| self.damaged(e))?,
+                members: 1,
+                lzw: true,
+                ..Stats::default()
+            },
             [31, 30 | 31] => return Err(io::Error::other("pack format is unsupported")),
             [31, 160] => return Err(io::Error::other("SCO compress -H format is unsupported")),
             [b'P', b'K'] => {
@@ -459,10 +479,15 @@ impl Run {
                 ))
             }
         };
-        if stats.trailing {
+        if stats.trailing || stats.padded && self.opts.verbose {
+            let what = if stats.trailing {
+                "garbage"
+            } else {
+                "zero bytes"
+            };
             self.message(
                 path.map_or(OsStr::new("stdin"), Path::as_os_str),
-                ": decompression OK, trailing garbage ignored",
+                &format!(": decompression OK, trailing {what} ignored"),
                 2,
                 true,
             );
@@ -470,8 +495,7 @@ impl Run {
         Ok(Conversion {
             stats,
             plain: out.size,
-            compressed: counted.size,
-            lzw: magic == [31, 157],
+            compressed: counted.get_ref().size,
         })
     }
 
@@ -494,7 +518,8 @@ impl Run {
             }
             self.convert(input, &mut bu_sys::Stdout, path, meta)?
         };
-        if self.opts.list {
+        // As in gzip 1.13, bytes after the end leave a file out of the list.
+        if self.opts.list && !(result.stats.trailing || result.stats.padded) {
             self.totals.add(&self.opts, &result, path, meta)?;
         }
         result.report(&self.opts, path, None)
@@ -601,7 +626,12 @@ impl Run {
         self.shortened = !self.opts.decode && fs::symlink_metadata(&dest).is_err_and(long);
         if self.shortened {
             dest = self.opts.shortened(path).unwrap_or(dest);
-            if !self.opts.verbose && (self.opts.force || fs::symlink_metadata(&dest).is_err()) {
+            // A result of this run stays, and the message about that comes later.
+            let free = match fs::symlink_metadata(&dest) {
+                Ok(old) => self.opts.force && !self.only.contains(&id(&old)),
+                Err(_) => true,
+            };
+            if !self.opts.verbose && free {
                 let mut message = name.to_owned();
                 message.push(" compressed to ");
                 message.push(&dest);

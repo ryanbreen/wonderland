@@ -128,7 +128,7 @@ pub struct BlockInfo {
     pub since: u32,
 }
 impl Listing {
-    pub fn check_names(&self) -> String {
+    pub fn check_names(&self, between: &str) -> String {
         let names = [
             "None",
             "CRC32",
@@ -152,8 +152,16 @@ impl Listing {
             .enumerate()
             .filter_map(|(id, &name)| (self.checks & (1 << id) != 0).then_some(name))
             .collect::<Vec<_>>()
-            .join(" ")
+            .join(between)
     }
+}
+/// What xz(1) says that a decoder takes, from captures of 5.8.1.
+pub(crate) fn decoder_memory(dict: usize, filters: &[Filter]) -> usize {
+    let filters = filters.iter().map(|f| match f {
+        Filter::Delta(_) => 352,
+        Filter::Branch(..) => 1024,
+    });
+    dict.saturating_add(66168 + filters.sum::<usize>())
 }
 fn at<const N: usize>(r: &mut impl ReadSeek, offset: u64) -> Result<[u8; N]> {
     let mut buf = [0; N];
@@ -292,17 +300,15 @@ impl StreamInfo {
                     if b.unpacked.is_some() { 'u' } else { '-' }
                 );
                 // xz-utils 5.8.1 robot-details capture, fixed LZMA2 context.
-                item.memory = b.dict + 66168;
+                item.memory = decoder_memory(b.dict, &b.filters);
                 item.since = 50_000_002;
                 for f in b.filters.iter().rev() {
                     item.filters.push_str(&format!("{f} "));
-                    let (memory, since) = match f {
-                        Filter::Delta(_) => (352, 0),
-                        Filter::Branch(Branch::Arm64, _) => (1024, 50_040_002),
-                        Filter::Branch(Branch::RiscV, _) => (1024, 50_060_002),
-                        Filter::Branch(..) => (1024, 0),
+                    let since = match f {
+                        Filter::Branch(Branch::Arm64, _) => 50_040_002,
+                        Filter::Branch(Branch::RiscV, _) => 50_060_002,
+                        _ => 0,
                     };
-                    item.memory += memory;
                     item.since = item.since.max(since);
                 }
                 let (scale, unit) = if b.dict.is_multiple_of(MIB) {

@@ -13,7 +13,7 @@ comes from the operand. Use \-N to request the stored name and time.
 .PP
 An omitted file list or a single dash selects standard input and
 standard output. Decoding accepts concatenated gzip members, Unix
-compress streams, and deflated ZIP files. Use standard input or standard output
+compress streams, also after gzip members, and deflated ZIP files. Use standard input or standard output
 for ZIP. Of several entries only the first is read, with a warning, and a file
 that has them, or unknown data after the first, is not replaced.
 Encrypted archives, pack, and SCO compress \-H
@@ -41,7 +41,8 @@ symbolic links to files. Never descend through directory links.
 .TP
 .B \-l, \-\-list
 Show sizes, savings, and output names. For a sequence of gzip members,
-the expanded size describes the last member.
+the expanded size describes the last member. As in gzip 1.13, a file with other bytes after
+its last member, zeros too, has no line, and does not count in the totals.
 .TP
 .B \-t, \-\-test
 Decode without writing the contents. Check stored checksums where present.
@@ -82,6 +83,8 @@ reflects warnings. An existing destination is still reported.
 .TP
 .B \-v, \-\-verbose
 Report file conversions or successful integrity checks on standard error.
+Zero bytes after the last member, such as those of a tape, then give a warning and exit status 2.
+Without \-v they are passed over. Other bytes there always give the warning.
 With \-l, include the method, checksum, and timestamp.
 .TP
 .B \-a, \-\-ascii

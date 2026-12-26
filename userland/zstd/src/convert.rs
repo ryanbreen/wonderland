@@ -1,13 +1,14 @@
 //! Open inputs, choose and write outputs, and run a codec between them.
 use crate::behind::behind;
 use crate::{
+    filter,
     options::{refuse, Format, Mode, Options, Output, Refusal},
     report::{self, Progress, Trace},
 };
 use bu_sys::ScratchFile;
 use bu_zstd::{fault_of, Dictionary, Fault, Limits};
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     collections::BTreeSet,
     ffi::{OsStr, OsString},
     fs::{self, File, FileTimes, Metadata, OpenOptions, Permissions},
@@ -69,7 +70,7 @@ pub enum Done {
 /// The place where outputs go: standard output, one file, or a file for each.
 enum Sink<'a> {
     None,
-    Out(File),
+    Out(&'a File),
     One(&'a mut Target),
 }
 
@@ -213,6 +214,8 @@ pub struct Run<'a> {
     /// the outputs placed so far.
     taken: RefCell<BTreeSet<Id>>,
     trace: Option<Trace>,
+    /// Standard output, once something went there.
+    stdout: OnceCell<File>,
 }
 
 /// A yes or no from standard input.
@@ -225,7 +228,14 @@ fn agreed(question: &[u8]) -> bool {
 impl<'a> Run<'a> {
     /// `dictionary` comes with the metadata of the file that was read for it.
     pub fn new(o: &'a Options, dictionary: Option<(Dictionary, Metadata)>) -> Self {
-        let inputs = o.files.iter().chain(&o.dictionary).chain(&o.patch_from);
+        // Without a file to write there is nothing to replace.
+        let places = o.mode != Mode::Test && !matches!(o.output, Output::Stdout);
+        let files = if places || o.trace.is_some() {
+            &o.files[..]
+        } else {
+            &[]
+        };
+        let inputs = files.iter().chain(&o.dictionary).chain(&o.patch_from);
         // An input can be a link: both it and its file count.
         let found = inputs.flat_map(|f| [fs::symlink_metadata(f), fs::metadata(f)]);
         let source = dictionary.as_ref().map(|(_, m)| id(m));
@@ -237,6 +247,7 @@ impl<'a> Run<'a> {
             source,
             taken,
             trace: None,
+            stdout: OnceCell::new(),
         }
     }
     /// Open the file of --trace, which must not be one that the run needs: a
@@ -282,7 +293,12 @@ impl<'a> Run<'a> {
                         .chain(streams.iter().cloned())
                         .any(|f| id(&f) == id(m)))
         };
-        let trace = Trace::new(path, version, busy)
+        let free = |path: &Path| {
+            let mut names = outputs.iter().map(PathBuf::as_path).chain(inputs.clone());
+            let place = report::place(path);
+            place.is_none() || names.all(|p| report::place(p) != place)
+        };
+        let trace = Trace::new(path, version, busy, free)
             .map_err(|e| refused(&format!(": {}", bu_diag::file_error(&e))))?;
         if trace.is_none() {
             for file in inputs {
@@ -630,17 +646,19 @@ impl<'a> Run<'a> {
             if self.excluded(path) {
                 return Ok((0, 0));
             }
-            let ignored =
-                |e: io::Error| Failure::Line(bu_zstd::cannot_stat(path, &bu_diag::file_error(&e)));
-            let m = fs::metadata(path).map_err(ignored)?;
-            if m.is_dir() {
-                return Err(line(&[b"zstd: ", name, b" is a directory -- ignored \n"]));
-            }
-            let file = File::open(path).map_err(|e| {
-                let reason = bu_diag::file_error(&e);
-                line(&[b"zstd: ", name, b": ", reason.as_bytes(), b" \n"])
+            let folder = || line(&[b"zstd: ", name, b" is a directory -- ignored \n"]);
+            let file = File::open(path).map_err(|e| match fs::metadata(path) {
+                Err(e) => Failure::Line(bu_zstd::cannot_stat(path, &bu_diag::file_error(&e))),
+                Ok(m) if m.is_dir() => folder(),
+                Ok(_) => {
+                    let reason = bu_diag::file_error(&e);
+                    line(&[b"zstd: ", name, b": ", reason.as_bytes(), b" \n"])
+                }
             })?;
             let read = file.metadata().map_err(|e| failed(name, &e))?;
+            if read.is_dir() {
+                return Err(folder());
+            }
             // The name can have changed hands since.
             if dictionary(&read) {
                 return both();
@@ -677,7 +695,13 @@ impl<'a> Run<'a> {
                 if !self.restores() && !asked && io::stdout().is_terminal() {
                     return Err(line(&[b"zstd: refusing terminal output\n"]));
                 }
-                let out = stdout().map_err(|e| unwritten(&e))?;
+                let out = match self.stdout.get() {
+                    Some(out) => out,
+                    None => {
+                        let out = stdout().map_err(|e| unwritten(&e))?;
+                        self.stdout.get_or_init(|| out)
+                    }
+                };
                 return self.finish(input, Sink::Out(out), (name, STDOUT), size, place);
             }
         };
@@ -732,11 +756,9 @@ impl<'a> Run<'a> {
         size: Option<u64>,
         place: (usize, usize),
     ) -> Attempt<(u64, u64)> {
-        let shown = self
-            .o
-            .progress
-            .unwrap_or_else(|| io::stderr().is_terminal());
-        let shown = shown && !(self.quiet() || self.o.display < 2 && self.o.progress.is_none());
+        let hidden = self.quiet() || self.o.display < 2 && self.o.progress.is_none();
+        let asked = self.o.progress;
+        let shown = !hidden && asked.unwrap_or_else(|| io::stderr().is_terminal());
         let restores = self.restores();
         let progress = Cell::new(Some(Progress::new(shown, place, name)));
         let with = |f: &dyn Fn(&mut Progress)| {
@@ -868,71 +890,14 @@ impl<'a> Run<'a> {
             }
             return Ok(Done::Other);
         }
-        self.restore(&mut input, &mut { out })
-    }
-
-    /// Expand an input of any format, or copy it.
-    fn restore(&self, input: &mut dyn Read, out: &mut dyn Write) -> io::Result<Done> {
-        let mut done = Done::Other;
-        // Six bytes tell the format, and a small file fits in whole.
-        let (mut start, mut n) = ([0; 4096], 0);
-        while n < 6 {
-            match input.read(&mut start[n..]) {
-                Ok(0) => break,
-                Ok(more) => n += more,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(e),
-            }
-        }
-        let head = &start[..n.min(6)];
-        let whole = (&start[..n]).chain(input);
         let copies = matches!(self.o.output, Output::Stdout) && self.o.force;
         let copies = self.o.pass_through.unwrap_or(copies) && self.o.mode != Mode::Test;
-        // The decoder of our own format writes whole blocks.
-        let ours = head.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]);
-        let mut out = BufWriter::with_capacity(if ours { 0 } else { 8 << 10 }, out);
-        match *head {
-            [0x1f, 0x8b, _, _, ..] => {
-                let mut work = bu_flate::Work::default();
-                let mut whole = BufReader::new(whole);
-                let stats =
-                    bu_flate::decode(&mut whole, &mut out, bu_flate::Format::Gzip, &mut work)?;
-                if stats.trailing {
-                    out.flush()?;
-                    return Err(io::Error::new(io::ErrorKind::InvalidData, Fault::Trailing));
-                }
-            }
-            [0xfd, b'7', b'z', b'X', b'Z', 0] | [0x5d, 0, 0, ..] => {
-                let options = bu_xz::Options::default();
-                bu_xz::decode(whole, &mut out, options, &mut bu_xz::Meter::default())?;
-            }
-            // A skippable frame belongs to both formats, so it does not tell which one
-            // comes next.
-            [0x04, 0x22, 0x4d, 0x18, ..] | [0x50..=0x5f, 0x2a, 0x4d, 0x18, ..] => {
-                let mut whole = BufReader::new(whole);
-                let next = bu_lz4::frames(&mut whole, &mut out)?;
-                if !next.is_empty() {
-                    // Another format can follow, as in the reference.
-                    out.flush()?;
-                    return self.restore(&mut (&next[..]).chain(whole), out.get_mut());
-                }
-            }
-            _ if copies && bu_zstd::is_plain(head) => {
-                io::copy(&mut { whole }, &mut out)?;
-                done = Done::Copy;
-            }
-            _ => {
-                let limits = Limits {
-                    window: self.o.window_limit(),
-                    dictionary: self.dictionary.as_ref(),
-                    check: self.o.check,
-                };
-                bu_zstd::decode_with(whole, &mut out, &limits)?;
-                done = Done::Zstd;
-            }
-        }
-        out.flush()?;
-        Ok(done)
+        let limits = Limits {
+            window: self.o.window_limit(),
+            dictionary: self.dictionary.as_ref(),
+            check: self.o.check,
+        };
+        filter::expand(&mut input, &mut { out }, &limits, copies)
     }
 
     /// The reference's words for a failure, where a capture shows them.

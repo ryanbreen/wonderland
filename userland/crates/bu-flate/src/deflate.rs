@@ -1,21 +1,6 @@
 use super::*;
-use std::{cell::Cell, cmp::Reverse, collections::BinaryHeap};
-
-// RFC 1951 §4 suggests chained hashes and lazy matching. Our levels
-// specify a chain budget, an early exit length, and the longest match
-// for which we will look one byte ahead. Level 0 bypasses search.
-const SEARCH: [(usize, usize, usize); 10] = [
-    (0, 0, 0),
-    (3, 16, 0),
-    (24, 96, 12),
-    (48, 128, 24),
-    (80, 160, 32),
-    (128, 192, 48),
-    (192, 224, 64),
-    (256, 258, 96),
-    (512, 258, 128),
-    (1024, 258, 257),
-];
+use search::{Text, BLOCK};
+use std::cell::Cell;
 
 // Invert the RFC 1951 length table once. Distances have two codes per
 // power of two after the four singletons, selected by the next highest bit.
@@ -42,240 +27,76 @@ fn distance_code(distance: usize) -> usize {
     2 * high + ((d >> (high - 1)) & 1)
 }
 
-#[inline]
-fn common_prefix(target: &[u8], source: &[u8]) -> usize {
-    let mut n = 0;
-    while n + 8 <= target.len() {
-        let a = u64::from_le_bytes(target[n..n + 8].try_into().unwrap());
-        let b = u64::from_le_bytes(source[n..n + 8].try_into().unwrap());
-        let diff = a ^ b;
-        if diff != 0 {
-            return n + (diff.trailing_zeros() / 8) as usize;
-        }
-        n += 8;
+/// A byte as it stands, or a copy of earlier text: its length in the upper half,
+/// and its distance less one in the lower.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Token(u32);
+impl Token {
+    #[inline(always)]
+    pub fn byte(byte: u8) -> Self {
+        Self(byte.into())
     }
-    while n < target.len() && target[n] == source[n] {
-        n += 1;
+    #[inline(always)]
+    pub fn copy(len: usize, distance: usize) -> Self {
+        Self((len << 16 | (distance - 1)) as u32)
     }
-    n
 }
 
-#[derive(Clone, Copy)]
-enum Token {
-    Byte(u8),
-    Match { len: u16, dist: u16, li: u8, di: u8 },
-}
-struct Block {
-    tokens: Vec<Token>,
+/// What a block holds, and how often each of its codes occurs.
+pub(super) struct Block {
+    pub tokens: Vec<Token>,
     literals: [u32; 286],
     distances: [u32; 30],
 }
-
-#[derive(Default)]
-struct Chains {
-    heads: Vec<u32>,
-    prev: Vec<u32>,
+impl Default for Block {
+    fn default() -> Self {
+        let mut block = Self {
+            tokens: Vec::new(),
+            literals: [0; 286],
+            distances: [0; 30],
+        };
+        block.clear();
+        block
+    }
 }
 
 /// Storage that one stream leaves for the next, so that packing many small
 /// files doesn't ask for it each time.
 #[derive(Default)]
 struct Storage {
-    data: Vec<u8>,
-    chains: Chains,
+    text: Text,
+    block: Block,
     bits: Vec<u8>,
 }
-thread_local!(static STORAGE: Cell<Storage> = Cell::default());
-
-#[test]
-fn chain_reaches_position_zero_at_the_window_limit() {
-    let mut data = vec![0; WINDOW];
-    data[..5].copy_from_slice(b"abcde");
-    // The newer key differs by (1, -2, 1), so its base-257 hash
-    // differs by exactly 65536. Search must follow its link back to 0.
-    data[100..103].copy_from_slice(b"b`d");
-    data.extend_from_slice(b"abcde");
-    for level in [1, 6] {
-        let block = Block::parse(&data, WINDOW, level, &mut Chains::default());
-        assert!(matches!(
-            block.tokens.as_slice(),
-            [Token::Match {
-                len: 5,
-                dist: 32768,
-                ..
-            }]
-        ));
-    }
-}
-
-#[test]
-fn lazy_probe_must_beat_the_current_match() {
-    // The first match is "abcd". The probe at 'b' either ties it
-    // or wins by one byte at the very end of the block.
-    for (tail, wins) in [(b"abcde".as_slice(), false), (b"abcdef", true)] {
-        let prefix = b"abcd!bcdef?";
-        let data = [prefix.as_slice(), tail].concat();
-        let block = Block::parse(&data, prefix.len(), 6, &mut Chains::default());
-        if wins {
-            assert!(matches!(
-                block.tokens.as_slice(),
-                [
-                    Token::Byte(b'a'),
-                    Token::Match {
-                        len: 5,
-                        dist: 7,
-                        ..
-                    }
-                ]
-            ));
-        } else {
-            assert!(matches!(
-                block.tokens.as_slice(),
-                [
-                    Token::Match {
-                        len: 4,
-                        dist: 11,
-                        ..
-                    },
-                    Token::Byte(b'e')
-                ]
-            ));
-        }
-    }
-}
+thread_local!(static STORAGE: Cell<Option<Storage>> = const { Cell::new(None) });
 
 impl Block {
-    fn parse(data: &[u8], start: usize, level: u8, chains: &mut Chains) -> Self {
-        // Index one block plus the previous window. Each chain only
-        // points backwards. An all-ones index terminates the chain.
-        // Our base-257 hash uses one more than the byte alphabet size,
-        // with 16 bucket bits to keep head storage at 256 KiB.
-        let hash = |key: &[u8]| {
-            ((usize::from(key[0]) * 257 + usize::from(key[1])) * 257 + usize::from(key[2])) & 65535
-        };
-        // The bucket heads are empty between blocks, and the link storage
-        // is reused. The loop overwrites prev[i] before a search can reach
-        // position i.
-        let Chains { heads, prev } = chains;
-        heads.resize(1 << 16, u32::MAX);
-        if prev.len() < data.len() {
-            prev.resize(data.len(), u32::MAX);
-        }
-        // Slices hold their bounds in registers. Through the Vecs, a store
-        // to a link can force the loop to load both headers again.
-        let (heads, prev) = (&mut heads[..], &mut prev[..]);
-        for (i, key) in data.windows(3).enumerate() {
-            prev[i] = std::mem::replace(&mut heads[hash(key)], i as u32);
-        }
-        // Empty the heads that were used, or all when that is less work.
-        if data.len() < heads.len() / 8 {
-            data.windows(3).for_each(|key| heads[hash(key)] = u32::MAX);
-        } else {
-            heads.fill(u32::MAX);
-        }
-        // The greedy level has no pending match or lookahead. Give its
-        // short chain a constant bound in the token loop.
-        if level == 1 {
-            Self::tokens::<true>(data, start, prev, level)
-        } else {
-            Self::tokens::<false>(data, start, prev, level)
-        }
+    pub fn clear(&mut self) {
+        self.tokens.clear();
+        self.literals.fill(0);
+        self.literals[256] = 1;
+        self.distances.fill(0);
     }
-
-    fn tokens<const GREEDY: bool>(data: &[u8], start: usize, prev: &[u32], level: u8) -> Self {
-        let (depth, nice, lazy) = SEARCH[if GREEDY { 1 } else { level as usize }];
-        let best = |pos: usize, minimum: usize| {
-            let max = 258.min(data.len() - pos);
-            if max <= minimum {
-                return (0, 0);
-            }
-            let target = &data[pos..pos + max];
-            let mut len = minimum;
-            let mut dist = 0;
-            // A longer match must agree on both the last matching byte
-            // and the next byte. Shift the slice only when the best
-            // length changes, leaving the chain indices unchanged.
-            let probe = |len: usize| {
-                let bytes = &data[len - 1..];
-                (bytes, *bytes[pos..].first_chunk::<2>().unwrap())
-            };
-            let (mut bytes, mut suffix) = probe(len);
-            let mut candidate = prev[pos] as usize;
-            let first = pos.saturating_sub(WINDOW);
-            let mut remaining = depth;
-            while candidate < pos && candidate >= first && remaining != 0 {
-                remaining -= 1;
-                if bytes[candidate..].first_chunk::<2>().unwrap() == &suffix {
-                    let source = &data[candidate..candidate + max];
-                    let n = common_prefix(target, source);
-                    if n > len {
-                        len = n;
-                        dist = pos - candidate;
-                        if len >= nice || len == max {
-                            break;
-                        }
-                        (bytes, suffix) = probe(len);
-                    }
-                }
-                candidate = prev[candidate] as usize;
-            }
-            // Our cost heuristic drops three-byte matches that need
-            // more than ten distance extra bits (RFC 1951 §3.2.5).
-            if dist == 0 || (len == 3 && dist > 4096) {
-                (0, 0)
-            } else {
-                (len, dist)
-            }
-        };
-        let mut b = Self {
-            tokens: Vec::with_capacity(data.len() - start),
-            literals: [0; 286],
-            distances: [0; 30],
-        };
-        b.literals[256] = 1;
-        let mut pos = start;
-        let mut pending = None;
-        while pos < data.len() {
-            let (len, dist) = pending.take().unwrap_or_else(|| best(pos, 2));
-            if len != 0 && len <= lazy {
-                // A tie keeps this match, so search only for improvements.
-                let next = best(pos + 1, len);
-                if next.0 > len {
-                    pending = Some(next)
-                }
-            }
-            if len == 0 || pending.is_some() {
-                let value = data[pos];
-                b.tokens.push(Token::Byte(value));
-                b.literals[value as usize] += 1;
-                pos += 1;
-            } else {
-                let li = LENGTH_CODE[len] as usize;
-                let di = distance_code(dist);
-                b.literals[257 + li] += 1;
-                b.distances[di] += 1;
-                b.tokens.push(Token::Match {
-                    len: len as u16,
-                    dist: dist as u16,
-                    li: li as u8,
-                    di: di as u8,
-                });
-                pos += len;
-            }
-        }
-        b
+    #[inline(always)]
+    pub fn byte(&mut self, byte: u8) {
+        self.tokens.push(Token::byte(byte));
+        self.literals[usize::from(byte)] += 1;
+    }
+    #[inline(always)]
+    pub fn copy(&mut self, len: usize, distance: usize) {
+        self.tokens.push(Token::copy(len, distance));
+        self.literals[257 + usize::from(LENGTH_CODE[len])] += 1;
+        self.distances[distance_code(distance)] += 1;
     }
 
     /// Write the block with the codes that make it the smallest, or say that it is
     /// no smaller than `size` bytes that are stored.
     fn best(&self, size: usize, bits: &mut Bits) -> io::Result<bool> {
         let fixed = self.cost(&FIXED, &[5; 32]);
-        let lit = lengths(&self.literals, 15);
-        let dist = lengths(&self.distances, 15);
-        let mut header = Bits::default();
-        dynamic_header(&mut header, &lit, &dist)?;
-        header.drain_bytes();
-        let dynamic = header.size() + self.cost(&lit, &dist);
+        let lit = &lengths(&self.literals, 15)[..286];
+        let dist = &lengths(&self.distances, 15)[..30];
+        let header = Header::new(lit, dist)?;
+        let dynamic = header.size() + self.cost(lit, dist);
         if fixed.min(dynamic) >= (size + 4) * 8 {
             return Ok(false);
         }
@@ -284,11 +105,8 @@ impl Block {
             self.write(bits, &FIXED, &[5; 32])?;
         } else {
             bits.put(2, 2);
-            for b in header.bytes {
-                bits.put(u16::from(b), 8)
-            }
-            bits.put(header.pending as u16, header.count);
-            self.write(bits, &lit, &dist)?;
+            header.write(bits);
+            self.write(bits, lit, dist)?;
         }
         Ok(true)
     }
@@ -307,64 +125,84 @@ impl Block {
     fn write(&self, w: &mut Bits, l: &[u8], d: &[u8]) -> io::Result<()> {
         let lit = canonical(l, false)?;
         let dst = canonical(d, false)?;
-        for &token in &self.tokens {
-            match token {
-                Token::Byte(byte) => w.put(lit[byte as usize], l[byte as usize]),
-                Token::Match { len, dist, li, di } => {
-                    let i = li as usize;
-                    let j = di as usize;
-                    w.put(lit[i + 257], l[i + 257]);
-                    w.put(len - LENGTH[i] as u16, EXTRA[i]);
-                    w.put(dst[j], d[j]);
-                    w.put(dist - DIST[j] as u16, dist_extra(j));
-                }
+        for &Token(token) in &self.tokens {
+            let len = (token >> 16) as usize;
+            if len == 0 {
+                let byte = token as usize & 255;
+                w.put(lit[byte].into(), l[byte]);
+                continue;
             }
+            let i = usize::from(LENGTH_CODE[len]);
+            let code = u32::from(lit[i + 257]) | ((len - LENGTH[i]) as u32) << l[i + 257];
+            w.put(code, l[i + 257] + EXTRA[i]);
+            let distance = (token & 0xffff) as usize + 1;
+            let j = distance_code(distance);
+            let code = u32::from(dst[j]) | ((distance - DIST[j]) as u32) << d[j];
+            w.put(code, d[j] + dist_extra(j));
         }
-        w.put(lit[256], l[256]);
+        w.put(lit[256].into(), l[256]);
         w.drain_bytes();
         Ok(())
     }
 }
 
 // Huffman, "A Method for the Construction of Minimum-Redundancy
-// Codes" (1952). Rebalance over-deep trees by rounding nonzero weights
-// up after division by two, until the RFC 1951 length bound holds.
-// Break ties by symbol and creation order for reproducible output.
-fn lengths(freq: &[u32], limit: u8) -> Vec<u8> {
-    let mut weights = freq.to_vec();
-    for i in 0..2 {
-        if weights.iter().filter(|&&w| w != 0).count() < 2 {
-            weights[i] = weights[i].max(1)
+// Codes" (1952). The sums come up in order, so two queues hold what is left:
+// the sorted symbols, and the sums. Rebalance over-deep trees by rounding
+// nonzero weights up after division by two, until the RFC 1951 length bound
+// holds. A symbol comes before a sum of the same weight.
+fn lengths(freq: &[u32], limit: u8) -> [u8; 288] {
+    let mut order = [(0, 0); 288];
+    let mut used = 0;
+    for (symbol, &weight) in freq.iter().enumerate() {
+        if weight != 0 {
+            order[used] = (weight, symbol as u16);
+            used += 1;
         }
     }
+    // A code needs two symbols.
+    for (symbol, &weight) in freq[..2].iter().enumerate() {
+        if used < 2 && weight == 0 {
+            order[used] = (1, symbol as u16);
+            used += 1;
+        }
+    }
+    let order = &mut order[..used];
+    let mut lengths = [0; 288];
     loop {
-        let mut heap = BinaryHeap::new();
-        for (i, &w) in weights.iter().enumerate() {
-            if w != 0 {
-                heap.push(Reverse((w, i)))
+        order.sort_unstable();
+        let mut sums = [0u32; 288];
+        // The sum that each symbol and each sum went into.
+        let mut into = [[0u16; 288]; 2];
+        let (mut leaf, mut inner) = (0, 0);
+        for sum in 0..used - 1 {
+            for _ in 0..2 {
+                let first = leaf < used && (inner == sum || order[leaf].0 <= sums[inner]);
+                let (weight, side, at) = if first {
+                    (order[leaf].0, 0, &mut leaf)
+                } else {
+                    (sums[inner], 1, &mut inner)
+                };
+                sums[sum] += weight;
+                into[side][*at] = sum as u16;
+                *at += 1;
             }
         }
-        let mut parent = vec![0; weights.len()];
-        while heap.len() > 1 {
-            let Reverse((a, i)) = heap.pop().unwrap();
-            let Reverse((b, j)) = heap.pop().unwrap();
-            parent[i] = parent.len();
-            parent[j] = parent.len();
-            heap.push(Reverse((a + b, parent.len())));
-            parent.push(0);
+        let mut depths = [0u8; 288];
+        for sum in (0..used - 2).rev() {
+            depths[sum] = depths[usize::from(into[1][sum])].saturating_add(1);
         }
-        let mut depths = vec![0; parent.len()];
-        for i in (0..parent.len()).rev() {
-            if parent[i] != 0 {
-                depths[i] = depths[parent[i]] + 1
-            }
+        let mut longest = 0;
+        for (&(_, symbol), &sum) in order.iter().zip(&into[0]) {
+            let depth = depths[usize::from(sum)].saturating_add(1);
+            lengths[usize::from(symbol)] = depth;
+            longest = longest.max(depth);
         }
-        depths.truncate(weights.len());
-        if depths.iter().all(|&n| n <= limit) {
-            return depths;
+        if longest <= limit {
+            return lengths;
         }
-        for w in &mut weights {
-            *w = w.div_ceil(2)
+        for (weight, _) in order.iter_mut() {
+            *weight = weight.div_ceil(2);
         }
     }
 }
@@ -376,9 +214,9 @@ struct Bits {
     count: u8,
 }
 impl Bits {
-    // At most 31 pending bits and 16 new bits fit in one word.
+    // At most 31 pending bits and 32 new bits fit in one word.
     #[inline]
-    fn put(&mut self, value: u16, len: u8) {
+    fn put(&mut self, value: u32, len: u8) {
         self.pending |= u64::from(value) << self.count;
         self.count += len;
         if self.count >= 32 {
@@ -404,54 +242,90 @@ impl Bits {
     fn stored(&mut self, bytes: &[u8]) {
         self.align();
         let len = bytes.len() as u16;
-        self.put(len, 16);
-        self.put(!len, 16);
+        self.put(len.into(), 16);
+        self.put((!len).into(), 16);
         self.drain_bytes();
         self.bytes.extend_from_slice(bytes);
-    }
-    fn size(&self) -> usize {
-        self.bytes.len() * 8 + self.count as usize
     }
 }
 
 // RFC 1951 §3.2.7. Runs may cross the alphabet boundary.
-fn dynamic_header(w: &mut Bits, l: &[u8], d: &[u8]) -> io::Result<()> {
-    let nl = l.iter().rposition(|&x| x != 0).unwrap() + 1;
-    let nd = d.iter().rposition(|&x| x != 0).unwrap() + 1;
-    let values = [&l[..nl], &d[..nd]].concat();
-    let mut runs = Vec::new();
-    let mut freqs = [0; 19];
-    let mut pos = 0;
-    while pos < values.len() {
-        let v = values[pos];
-        let n = values[pos..].iter().take_while(|&&b| b == v).count();
-        let (symbol, len, base, extra) = if v == 0 && n >= 11 {
-            (18, n.min(138), 11, 7)
-        } else if v == 0 && n >= 3 {
-            (17, n.min(10), 3, 3)
-        } else if pos > 0 && v == values[pos - 1] && n >= 3 {
-            (16, n.min(6), 3, 2)
-        } else {
-            (v as usize, 1, 1, 0)
-        };
-        runs.push((symbol, (len - base) as u16, extra));
-        freqs[symbol] += 1;
-        pos += len;
+struct Header {
+    /// How many codes there are of each kind.
+    counts: [usize; 3],
+    /// A symbol, and extra bits with how many those are.
+    runs: [(u8, u8, u8); 316],
+    used: usize,
+    lengths: [u8; 288],
+    codes: [u16; 288],
+}
+impl Header {
+    fn new(l: &[u8], d: &[u8]) -> io::Result<Self> {
+        let nl = l.iter().rposition(|&x| x != 0).unwrap() + 1;
+        let nd = d.iter().rposition(|&x| x != 0).unwrap() + 1;
+        let mut values = [0; 316];
+        values[..nl].copy_from_slice(&l[..nl]);
+        values[nl..nl + nd].copy_from_slice(&d[..nd]);
+        let values = &values[..nl + nd];
+        let mut runs = [(0, 0, 0); 316];
+        let mut used = 0;
+        let mut freqs = [0; 19];
+        let mut pos = 0;
+        while pos < values.len() {
+            let v = values[pos];
+            let n = values[pos..].iter().take_while(|&&b| b == v).count();
+            let (symbol, len, base, extra) = if v == 0 && n >= 11 {
+                (18, n.min(138), 11, 7)
+            } else if v == 0 && n >= 3 {
+                (17, n.min(10), 3, 3)
+            } else if pos > 0 && v == values[pos - 1] && n >= 3 {
+                (16, n.min(6), 3, 2)
+            } else {
+                (v, 1, 1, 0)
+            };
+            runs[used] = (symbol, (len - base) as u8, extra);
+            used += 1;
+            freqs[usize::from(symbol)] += 1;
+            pos += len;
+        }
+        let lengths = lengths(&freqs, 7);
+        let codes = canonical(&lengths, true)?;
+        let nc = (ORDER.iter().rposition(|&i| lengths[i] != 0).unwrap() + 1).max(4);
+        Ok(Self {
+            counts: [nl, nd, nc],
+            runs,
+            used,
+            lengths,
+            codes,
+        })
     }
-    let cl = lengths(&freqs, 7);
-    let codes = canonical(&cl, true)?;
-    let nc = (ORDER.iter().rposition(|&i| cl[i] != 0).unwrap() + 1).max(4);
-    w.put((nl - 257) as u16, 5);
-    w.put((nd - 1) as u16, 5);
-    w.put((nc - 4) as u16, 4);
-    for &i in &ORDER[..nc] {
-        w.put(u16::from(cl[i]), 3)
+    fn runs(&self) -> &[(u8, u8, u8)] {
+        &self.runs[..self.used]
     }
-    for (symbol, value, n) in runs {
-        w.put(codes[symbol], cl[symbol]);
-        w.put(value, n);
+    /// How many bits it takes.
+    fn size(&self) -> usize {
+        let bits = |&(symbol, _, extra): &(u8, u8, u8)| self.lengths[usize::from(symbol)] + extra;
+        14 + 3 * self.counts[2]
+            + self
+                .runs()
+                .iter()
+                .map(|r| usize::from(bits(r)))
+                .sum::<usize>()
     }
-    Ok(())
+    fn write(&self, w: &mut Bits) {
+        let [nl, nd, nc] = self.counts;
+        w.put((nl - 257) as u32, 5);
+        w.put((nd - 1) as u32, 5);
+        w.put((nc - 4) as u32, 4);
+        for &i in &ORDER[..nc] {
+            w.put(self.lengths[i].into(), 3)
+        }
+        for &(symbol, value, n) in self.runs() {
+            let symbol = usize::from(symbol);
+            w.put(self.codes[symbol].into(), self.lengths[symbol]);
+            w.put(value.into(), n);
+        }
+    }
 }
 
 // GNU gzip manual, --rsyncable. Our boundary policy selects the
@@ -476,47 +350,56 @@ fn restart(data: &[u8]) -> usize {
 pub(super) fn deflate(
     input: &mut impl Read,
     out: &mut impl Write,
+    header: &[u8],
     level: u8,
     format: Format,
     stats: &mut Stats,
     rsyncable: bool,
 ) -> io::Result<()> {
-    // One full stored block (§3.2.4), one byte of lookahead for BFINAL,
-    // and at most one preceding window. No dependence on read boundaries.
-    const BLOCK: usize = 65535;
+    // A block, one byte of lookahead for BFINAL, and at most one preceding
+    // window. No dependence on read boundaries.
     let Storage {
-        mut data,
-        mut chains,
+        mut text,
+        mut block,
         bits: bytes,
-    } = STORAGE.take();
-    data.reserve_exact(WINDOW + BLOCK + 1);
+    } = STORAGE.take().unwrap_or_default();
+    text.restart();
+    // Each part of the output is one write, with the header and the trailer.
     let mut start = 0;
     let mut bits = Bits {
         bytes,
         ..Bits::default()
     };
+    bits.bytes.extend(header);
     loop {
-        let target = start + BLOCK + 1;
-        input
-            .take((target - data.len()) as u64)
-            .read_to_end(&mut data)?;
+        loop {
+            let room = text.room(start);
+            if room.is_empty() {
+                break;
+            }
+            match input.read(room) {
+                Ok(0) => break,
+                Ok(n) => text.end += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => (),
+                Err(e) => return Err(e),
+            }
+        }
         let end = if rsyncable {
-            restart(&data[..data.len().min(BLOCK)])
+            restart(&text.bytes()[..text.end.min(BLOCK)])
         } else {
-            data.len().min(start + BLOCK)
+            text.end.min(start + BLOCK)
         };
-        let last = end == data.len();
-        let bytes = &data[start..end];
-        stats.update(format, bytes);
-        bits.put(u16::from(last), 1);
+        let last = end == text.end;
+        stats.update(format, &text.bytes()[start..end]);
+        bits.put(u32::from(last), 1);
         let mut stored = true;
         if level != 0 {
-            let block = Block::parse(&data[..end], start, level, &mut chains);
-            stored = !block.best(bytes.len(), &mut bits)?;
+            text.parse(start, end, level, &mut block);
+            stored = !block.best(end - start, &mut bits)?;
         }
         if stored {
             bits.put(0, 2);
-            bits.stored(bytes);
+            bits.stored(&text.bytes()[start..end]);
         }
         if rsyncable && !last && bits.count != 0 {
             // RFC 1951 §3.2.4. An empty stored block ends on a byte
@@ -525,21 +408,25 @@ pub(super) fn deflate(
             bits.stored(&[]);
         }
         if last {
-            bits.align()
+            bits.align();
+            stats.trailer(format, &mut bits.bytes);
         }
         out.write_all(&bits.bytes)?;
         bits.bytes.clear();
         if last {
-            data.clear();
-            STORAGE.set(Storage {
-                data,
-                chains,
+            STORAGE.set(Some(Storage {
+                text,
+                block,
                 bits: bits.bytes,
-            });
+            }));
             return Ok(());
         }
-        start = if rsyncable { 0 } else { WINDOW };
-        data.drain(..end - start);
+        if rsyncable {
+            text.cut(end);
+        } else {
+            start = WINDOW;
+            text.slide(end - WINDOW);
+        }
     }
 }
 
@@ -548,9 +435,7 @@ pub(super) fn deflate(
 #[derive(Default)]
 pub struct Packer {
     /// The window, once the stream has begun.
-    data: Vec<u8>,
-    chains: Chains,
-    begun: bool,
+    text: Option<Box<(Text, Block)>>,
 }
 impl Packer {
     pub fn new() -> Self {
@@ -560,20 +445,21 @@ impl Packer {
     pub fn pack(&mut self, part: &[u8]) -> io::Result<Vec<u8>> {
         const LEVEL: u8 = 6;
         let mut bits = Bits::default();
-        if !std::mem::replace(&mut self.begun, true) {
+        if self.text.is_none() {
             bits.bytes.extend([0x78, 0x9c]);
         }
-        for bytes in part.chunks(65535) {
-            let start = self.data.len();
-            self.data.extend_from_slice(bytes);
+        let (text, block) = &mut **self.text.get_or_insert_default();
+        for bytes in part.chunks(BLOCK) {
+            let start = text.end;
+            text.room(start)[..bytes.len()].copy_from_slice(bytes);
+            text.end += bytes.len();
             bits.put(0, 1);
-            let block = Block::parse(&self.data, start, LEVEL, &mut self.chains);
+            text.parse(start, text.end, LEVEL, block);
             if !block.best(bytes.len(), &mut bits)? {
                 bits.put(0, 2);
                 bits.stored(bytes);
             }
-            let old = self.data.len().saturating_sub(WINDOW);
-            self.data.drain(..old);
+            text.slide(text.end.saturating_sub(WINDOW));
         }
         // An empty block ends at a whole byte, whatever is ahead of it.
         bits.put(0, 3);

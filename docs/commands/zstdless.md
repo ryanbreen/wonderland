@@ -12,7 +12,7 @@ Compared with **Zstandard 1.5.7**, the version in Debian 13, in all of its [31 t
 zstdless [ option ... ] [ -- ] [ file ... ]
 ```
 
-Run less with each file, decoded by zstd as less opens it. Data that is not Zstandard passes through unchanged. With no names, read standard input. Pass pager flags before the names. For example, `-S` clips long lines. [less(1)](less.md) describes them all. A command such as +G or +F runs when the first file opens. Use two dashes to protect a file name beginning with a dash.
+Run less with each file, decoded by zstd as less opens it. Files made by gzip, xz, lzma, and lz4 are decoded too, and one file can join parts in several of the formats. Data that is not compressed passes through unchanged. With no names, read standard input. Pass pager flags before the names. For example, `-S` clips long lines. [less(1)](less.md) describes them all. A command such as +G or +F runs when the first file opens. Use two dashes to protect a file name beginning with a dash.
 
 A file that cannot be read is reported by zstd and then by less, which moves on to the next file. The exit status is that of less.
 

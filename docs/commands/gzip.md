@@ -4,7 +4,7 @@
 
 Compress files or expand compressed data.
 
-Compared with **GNU Gzip 1.13**, the version in Debian 13, in 60 of its [70 test cases](../../userland/gzip/suite).
+Compared with **GNU Gzip 1.13**, the version in Debian 13, in 64 of its [74 test cases](../../userland/gzip/suite).
 
 ## Examples
 
@@ -22,7 +22,7 @@ gzip [OPTION]... [FILE]...
 
 Compress each named file to a sibling with `.gz` appended. If that name is too long, write `.tgz` in place of `.tar`, or shorten the parts between the dots, and show the new name. Save the original basename and modification time in the stream. With several inputs and `-c` write a sequence of independent gzip members. The default level is 6.
 
-An omitted file list or a single dash selects standard input and standard output. Decoding accepts concatenated gzip members, Unix compress streams, and deflated ZIP files. Use standard input or standard output for ZIP. Of several entries only the first is read, with a warning, and a file that has them, or unknown data after the first, is not replaced. Encrypted archives, pack, and SCO compress `-H` are unsupported.
+An omitted file list or a single dash selects standard input and standard output. Decoding accepts concatenated gzip members, Unix compress streams, also after gzip members, and deflated ZIP files. Use standard input or standard output for ZIP. Of several entries only the first is read, with a warning, and a file that has them, or unknown data after the first, is not replaced. Encrypted archives, pack, and SCO compress `-H` are unsupported.
 
 For file output, refuse an existing destination unless forced. When standard input is a terminal, ask first, and replace it if the answer begins with y. Keep the original until conversion succeeds. An error, or a signal such as that of Control-C, removes what was written so far, but not a file that another program has put in its place. Damaged data or a failed output also ends the work, and the files after it stay as they are. After a wrong checksum, `-t` and `-l` go on with the next file, and after a wrong checksum of the header, every mode does. A .Z file that ends inside a code is damaged, which gzip 1.13 does not notice. Preserve ordinary access permissions, file times, and, as far as the caller may set them, the owner and group.
 
@@ -41,7 +41,7 @@ For file output, refuse an existing destination unless forced. When standard inp
   Process directory contents, including subdirectories. A file that has the suffix already, or none when decoding, testing, or listing, is passed over without a message, unless `-v` is given. A symbolic link is an error. With `-f`, follow symbolic links to files. Never descend through directory links.
 
 - **`-l`**, **`--list`**\
-  Show sizes, savings, and output names. For a sequence of gzip members, the expanded size describes the last member. With several operands, a line with the totals follows.
+  Show sizes, savings, and output names. For a sequence of gzip members, the expanded size describes the last member. With several operands, a line with the totals follows. As in gzip 1.13, a file with other bytes after its last member, zeros too, has no line, and does not count in the totals.
 
 - **`-t`**, **`--test`**\
   Decode without writing the contents. Check stored checksums where present.
@@ -71,7 +71,7 @@ For file output, refuse an existing destination unless forced. When standard inp
   Suppress optional warnings, list headings, and totals. Exit status still reflects warnings, except the one for a file with no known suffix. An existing destination is still reported.
 
 - **`-v`**, **`--verbose`**\
-  Report file conversions or successful integrity checks on standard error. With `-l`, include the method, checksum, and timestamp.
+  Report file conversions or successful integrity checks on standard error. Zero bytes after the last member, such as those of a tape, then give a warning and exit status 2. Without `-v` they are passed over. Other bytes there always give the warning. With `-l`, include the method, checksum, and timestamp.
 
 - **`-a`**, **`--ascii`**\
   Warn unless quiet. Leave line endings unchanged.

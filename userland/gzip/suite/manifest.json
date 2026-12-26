@@ -188,6 +188,38 @@
       ]
     },
     {
+      "id": "header-sum",
+      "source": "gnu",
+      "argv": [
+        "-t"
+      ]
+    },
+    {
+      "id": "joined-lzw",
+      "source": "gnu",
+      "argv": [
+        "-dc"
+      ]
+    },
+    {
+      "id": "padded",
+      "source": "gnu",
+      "argv": [
+        "-tv"
+      ]
+    },
+    {
+      "id": "list-ends",
+      "source": "gnu",
+      "argv": [
+        "-l",
+        "padded.gz",
+        "other.gz",
+        "whole.gz"
+      ],
+      "fixture": "list-ends"
+    },
+    {
       "id": "sizes",
       "source": "gnu",
       "argv": [

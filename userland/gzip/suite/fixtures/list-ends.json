@@ -1,0 +1,25 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "padded.gz",
+      "hex": "1f8b0800000000000003cbc8fccf050033e421eb040000000000000000",
+      "mode": "0640",
+      "mtime": 1234567890
+    },
+    {
+      "kind": "file",
+      "path": "other.gz",
+      "hex": "1f8b0800000000000003cbc8fccf050033e421eb040000006f74686572",
+      "mode": "0640",
+      "mtime": 1234567890
+    },
+    {
+      "kind": "file",
+      "path": "whole.gz",
+      "hex": "1f8b0800000000000003cbc8fccf050033e421eb04000000",
+      "mode": "0640",
+      "mtime": 1234567890
+    }
+  ]
+}

@@ -22,7 +22,7 @@ zcat [OPTION]... [FILE]...
 
 Read the named streams in order and send the expanded bytes to standard output, like `gzip -dc`. A suffix is optional. Files remain in place. Damaged data ends the work, and leaves a valid prefix on standard output.
 
-An omitted file list or a single dash selects standard input and standard output. Decoding accepts concatenated gzip members, Unix compress streams, and deflated ZIP files. Use standard input or standard output for ZIP. Of several entries only the first is read, with a warning, and a file that has them, or unknown data after the first, is not replaced. Encrypted archives, pack, and SCO compress `-H` are unsupported.
+An omitted file list or a single dash selects standard input and standard output. Decoding accepts concatenated gzip members, Unix compress streams, also after gzip members, and deflated ZIP files. Use standard input or standard output for ZIP. Of several entries only the first is read, with a warning, and a file that has them, or unknown data after the first, is not replaced. Encrypted archives, pack, and SCO compress `-H` are unsupported.
 
 ## Options
 
@@ -39,7 +39,7 @@ An omitted file list or a single dash selects standard input and standard output
   Process directory contents, including subdirectories. With `-f`, follow symbolic links to files. Never descend through directory links.
 
 - **`-l`**, **`--list`**\
-  Show sizes, savings, and output names. For a sequence of gzip members, the expanded size describes the last member.
+  Show sizes, savings, and output names. For a sequence of gzip members, the expanded size describes the last member. As in gzip 1.13, a file with other bytes after its last member, zeros too, has no line, and does not count in the totals.
 
 - **`-t`**, **`--test`**\
   Decode without writing the contents. Check stored checksums where present.
@@ -69,7 +69,7 @@ An omitted file list or a single dash selects standard input and standard output
   Suppress optional warnings, list headings, and totals. Exit status still reflects warnings. An existing destination is still reported.
 
 - **`-v`**, **`--verbose`**\
-  Report file conversions or successful integrity checks on standard error. With `-l`, include the method, checksum, and timestamp.
+  Report file conversions or successful integrity checks on standard error. Zero bytes after the last member, such as those of a tape, then give a warning and exit status 2. Without `-v` they are passed over. Other bytes there always give the warning. With `-l`, include the method, checksum, and timestamp.
 
 - **`-a`**, **`--ascii`**\
   Warn unless quiet. Leave line endings unchanged.

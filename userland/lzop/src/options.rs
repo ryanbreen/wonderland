@@ -236,10 +236,9 @@ impl Options {
             "best" => self.level = 9,
             "decompress" | "uncompress" => self.select(Mode::Decompress),
             "extract" => {
-                self.once(1)?;
                 self.select(Mode::Decompress);
                 self.names = Names::Path;
-                self.dir = Some(PathBuf::new());
+                self.dir.get_or_insert_default();
             }
             "test" => self.select(Mode::Test),
             "list" => self.select(Mode::List),
@@ -392,7 +391,7 @@ pub fn parse(args: &[OsString]) -> Result<(Options, Vec<&OsStr>), OsString> {
     let given = [
         ("-c", options.stdout),
         ("-o", output),
-        ("-p", path),
+        ("-p", path || options.dir.is_some()),
         ("-S", suffix),
     ];
     for (i, (first, _)) in given.iter().enumerate().take(2).filter(|(_, g)| g.1) {
