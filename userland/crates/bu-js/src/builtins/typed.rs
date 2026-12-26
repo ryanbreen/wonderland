@@ -316,6 +316,17 @@ fn resizable(vm: &mut Vm, c: &Call) -> Res {
 pub fn gone<T>(vm: &mut Vm) -> Res<T> {
     vm.type_error("the buffer gave its bytes away")
 }
+/// Make room in a buffer for so many bytes, of which it has some already.
+fn grow(vm: &mut Vm, o: ObjId, len: usize) -> Res<()> {
+    let has = vm.buffer(o).map_or(0, |b| b.data.capacity());
+    let more = len.saturating_sub(has);
+    vm.room(more)?;
+    vm.heap.charge(more);
+    if let Some(b) = vm.buffer_mut(o) {
+        b.data.reserve_exact(len.saturating_sub(b.data.len()));
+    }
+    Ok(())
+}
 fn resize(vm: &mut Vm, c: &Call) -> Res {
     let o = this_buffer(vm, c.this)?;
     let Some(most) = state(vm, o).1 else {
@@ -328,8 +339,7 @@ fn resize(vm: &mut Vm, c: &Call) -> Res {
     if len > most {
         return vm.range_error("the buffer cannot be longer than its maximum");
     }
-    vm.room(len)?;
-    vm.heap.charge(len);
+    grow(vm, o, len)?;
     if let Some(b) = vm.buffer_mut(o) {
         b.data.resize(len, 0);
     }
@@ -380,8 +390,7 @@ fn give_away(vm: &mut Vm, c: &Call, fixed: bool) -> Res {
     if most.is_some_and(|most| !fixed && len > most) || len > 1 << 32 {
         return vm.range_error("the buffer cannot be this long");
     }
-    vm.room(len)?;
-    vm.heap.charge(len);
+    grow(vm, o, len)?;
     let mut data = vm.detach(o);
     data.resize(len, 0);
     if let Some(b) = vm.buffer_mut(new) {

@@ -554,32 +554,43 @@ fn subarray(vm: &mut Vm, c: &Call) -> Res {
     let (new, ..) = species(vm, o, &t, &args)?;
     Ok(Value::Obj(new))
 }
+fn put_in_order<const N: usize>(elem: Elem, bytes: &mut [u8]) {
+    let (all, _) = bytes.as_chunks_mut::<N>();
+    if elem.is_big() {
+        all.sort_unstable_by_key(|b| {
+            let bits = u64::from_le_bytes(b[..].try_into().unwrap_or([0; 8]));
+            // The sign of a signed one is the highest bit, which comes first.
+            if elem == Elem::I64 {
+                bits ^ 1 << 63
+            } else {
+                bits
+            }
+        });
+    } else {
+        all.sort_unstable_by(|a, b| {
+            number_order(typed::number_of(elem, a), typed::number_of(elem, b))
+        });
+    }
+}
 /// The elements in order, as bytes.
 fn sorted(vm: &mut Vm, t: &Typed, len: usize, f: Value) -> Res<Vec<u8>> {
     let size = t.elem.size();
-    let bytes = vm.bytes(t, 0, len);
+    vm.room(len * size)?;
+    let mut bytes = vm.bytes(t, 0, len);
     if f.is_undefined() {
-        let mut all: Vec<&[u8]> = bytes.chunks_exact(size).collect();
-        if t.elem.is_big() {
-            let key = |b: &&[u8]| {
-                let bits = u64::from_le_bytes((*b).try_into().unwrap_or([0; 8]));
-                // The sign of a signed one is the highest bit, which comes first.
-                if t.elem == Elem::I64 {
-                    bits ^ 1 << 63
-                } else {
-                    bits
-                }
-            };
-            all.sort_by_key(key);
-        } else {
-            all.sort_by(|a, b| {
-                number_order(typed::number_of(t.elem, a), typed::number_of(t.elem, b))
-            });
+        match size {
+            1 => put_in_order::<1>(t.elem, &mut bytes),
+            2 => put_in_order::<2>(t.elem, &mut bytes),
+            4 => put_in_order::<4>(t.elem, &mut bytes),
+            _ => put_in_order::<8>(t.elem, &mut bytes),
         }
-        return Ok(all.concat());
+        return Ok(bytes);
     }
+    // The values, and two rows of them while they are sorted.
+    vm.room(len * 3 * size_of::<Value>())?;
     let list = vm.new_array(vec![]);
     for one in bytes.chunks_exact(size) {
+        vm.turn()?;
         let v = vm.load_elem(t.elem, one);
         vm.push_elem(Value::Obj(list), v);
     }

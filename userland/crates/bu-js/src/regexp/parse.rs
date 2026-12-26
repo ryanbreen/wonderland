@@ -87,6 +87,11 @@ pub struct Tree {
 
 type Result<T> = std::result::Result<T, &'static str>;
 
+/// The error of a pattern that is too big for the room there is.
+pub const MEMORY: &str = "it needs too much memory";
+/// The bytes of a node, in a row that grows, and of the instructions that it becomes.
+const EACH: usize = 2 * size_of::<Node>() + 2 * size_of::<super::Inst>();
+
 /// Groups inside groups, which take the stack of the machine.
 const DEEP: usize = 250;
 
@@ -103,10 +108,14 @@ struct Parser {
     path: Vec<(u32, u32)>,
     disjunctions: u32,
     depth: usize,
+    /// The bytes that the tree may still take.
+    left: usize,
 }
 
-pub fn parse(source: &JsStr, flags: &JsStr) -> Result<Tree> {
+/// `room` is how many bytes the tree and the program may take.
+pub fn parse(source: &JsStr, flags: &JsStr, room: usize) -> Result<Tree> {
     let flags = Flags::read(flags).ok_or("the flags are not valid")?;
+    let left = room.checked_sub(source.len() * 4).ok_or(MEMORY)?;
     let text: Vec<u32> = if flags.unicode {
         source.code_points().collect()
     } else {
@@ -123,6 +132,7 @@ pub fn parse(source: &JsStr, flags: &JsStr) -> Result<Tree> {
         path: vec![],
         disjunctions: 0,
         depth: 0,
+        left,
     };
     p.count();
     let mut node = p.disjunction()?;
@@ -131,6 +141,7 @@ pub fn parse(source: &JsStr, flags: &JsStr) -> Result<Tree> {
     }
     p.check_names()?;
     p.resolve(&mut node)?;
+    p.check_room()?;
     Ok(Tree {
         node,
         flags,
@@ -226,7 +237,21 @@ impl Parser {
         }
         Ok(())
     }
-    fn resolve(&self, node: &mut Node) -> Result<()> {
+    fn take(&mut self, bytes: usize) {
+        self.left = self.left.saturating_sub(bytes);
+    }
+    fn check_room(&self) -> Result<()> {
+        if self.left == 0 {
+            Err(MEMORY)
+        } else {
+            Ok(())
+        }
+    }
+    fn set(&mut self, set: CharSet) -> Node {
+        self.take(set.bytes());
+        Node::Set(Rc::new(set))
+    }
+    fn resolve(&mut self, node: &mut Node) -> Result<()> {
         match node {
             Node::NamedBack(name, ignore_case) => {
                 let all = self.names.iter().enumerate();
@@ -235,8 +260,9 @@ impl Parser {
                 if groups.is_empty() {
                     return Err("there is no group with this name");
                 }
+                self.take(groups.len() * 8);
                 *node = Node::Back(groups, *ignore_case);
-                Ok(())
+                self.check_room()
             }
             Node::Seq(list) | Node::Alt(list) => {
                 list.iter_mut().try_for_each(|node| self.resolve(node))
@@ -257,6 +283,7 @@ impl Parser {
         let id = self.disjunctions;
         let mut all = vec![];
         loop {
+            self.take(EACH);
             self.path.push((id, all.len() as u32));
             all.push(self.alternative()?);
             self.path.pop();
@@ -351,11 +378,11 @@ impl Parser {
         })
     }
     /// A character as it is, or all that differ from it by case only.
-    fn char(&self, c: u32) -> Node {
+    fn char(&mut self, c: u32) -> Node {
         if self.flags.ignore_case {
             let set = CharSet::one(c).closed(self.flags.unicode);
             if set.single().is_none() {
-                return Node::Set(Rc::new(set));
+                return self.set(set);
             }
         }
         Node::Char(c)
@@ -370,6 +397,8 @@ impl Parser {
     }
     /// An atom or an assertion, and whether it can be repeated.
     fn term(&mut self) -> Result<(Node, bool)> {
+        self.take(EACH);
+        self.check_room()?;
         let c = self.text[self.at];
         let node = match char::from_u32(c).unwrap_or('a') {
             '^' => {
@@ -388,7 +417,7 @@ impl Parser {
                     let ends = vec![(10, 11), (13, 14), (0x2028, 0x202A)];
                     set = set.minus(&CharSet::new(ends));
                 }
-                Node::Set(Rc::new(set))
+                self.set(set)
             }
             '[' => {
                 self.at += 1;
@@ -401,6 +430,7 @@ impl Parser {
                     let negative = self.is('B');
                     self.at += 1;
                     let set = Rc::new(self.word());
+                    self.take(set.bytes());
                     return Ok((Node::Word { negative, set }, false));
                 }
                 self.atom_escape()?
@@ -457,6 +487,7 @@ impl Parser {
             None
         };
         self.names.push(name);
+        self.take(48 + self.path.len() * 8);
         self.paths.push(self.path.clone());
         let number = self.names.len() as u32;
         let node = self.disjunction()?;
@@ -733,12 +764,12 @@ impl Parser {
 
     // Classes.
 
-    fn class_node(&self, class: Class) -> Node {
+    fn class_node(&mut self, class: Class) -> Node {
         let mut chars = class.chars;
         if self.flags.ignore_case {
             chars = chars.closed(self.flags.unicode);
         }
-        let chars = Node::Set(Rc::new(chars));
+        let chars = self.set(chars);
         if class.strings.is_empty() {
             return chars;
         }
@@ -787,6 +818,7 @@ impl Parser {
             if self.at >= self.text.len() {
                 return Err("a class has no end");
             }
+            self.check_room()?;
             let a = self.class_atom()?;
             if self.is('-') && self.text.get(self.at + 1).is_some_and(|c| *c != code(']')) {
                 self.at += 1;
@@ -812,6 +844,7 @@ impl Parser {
                 Err(set) => sets.push(set),
             }
         }
+        self.check_room()?;
         sets.iter().for_each(|set| all.extend(set.ranges()));
         Ok(CharSet::new(all).into())
     }
@@ -826,6 +859,7 @@ impl Parser {
             return Ok(Ok(8));
         }
         if let Some(class) = self.class_escape()? {
+            self.take(class.chars.bytes());
             return Ok(Err(class.chars));
         }
         self.char_escape(true).map(Ok)
@@ -936,6 +970,8 @@ impl Parser {
                     [c] => chars.push((c, c + 1)),
                     _ => {
                         class.may = true;
+                        self.take((one.len() + 1) * EACH);
+                        self.check_room()?;
                         class.strings.insert(std::mem::take(&mut one));
                     }
                 }

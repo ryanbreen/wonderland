@@ -82,9 +82,21 @@ impl Vm {
         }
     }
     /// Run jobs until there are none. Only a script that is over its limits gives an error.
+    /// The result of the last script stays.
     pub fn run_jobs(&mut self) -> Res<()> {
+        self.forget_temps(1);
+        self.measure_stack();
+        self.depth += 1;
+        let r = self.run_all_jobs();
+        self.depth -= 1;
+        self.for_host(r)
+    }
+    fn run_all_jobs(&mut self) -> Res<()> {
         while let Some(job) = self.jobs.pop_front() {
             self.run_job(job)?;
+            if self.is_ending() {
+                break;
+            }
         }
         self.kept.clear();
         Ok(())
@@ -187,6 +199,10 @@ impl Vm {
             .filter(|o| matches!(self.heap.o(*o).kind, Kind::Promise(_)))
     }
     fn settle_with(&mut self, p: ObjId, r: Result<Value, Value>) {
+        // The end of the script is no reason that a program can have.
+        if let Err(Value::Empty) = r {
+            return;
+        }
         let Kind::Promise(promise) = &mut self.heap.m(p).kind else {
             return;
         };

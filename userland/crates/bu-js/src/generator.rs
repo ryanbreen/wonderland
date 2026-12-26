@@ -204,6 +204,7 @@ impl Vm {
         };
         self.depth -= 1;
         (self.top, self.pc, self.realm) = (top, pc, realm);
+        let r = self.for_host(r);
         let (Ok(v) | Err(v)) = r;
         self.heap.temps.push(v);
         r

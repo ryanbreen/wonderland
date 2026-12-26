@@ -160,6 +160,7 @@ impl Vm {
         }
         let from = self.to_object(from)?;
         for key in self.own_keys(from)? {
+            self.turn()?;
             if skip.contains(&key) {
                 continue;
             }
@@ -174,14 +175,17 @@ impl Vm {
     }
     pub(crate) fn push_all(&mut self, to: Value, from: Value) -> Res<()> {
         if let Some(o) = self.plain_iterable(from) {
-            for i in 0..self.heap.o(o).elems.len() {
+            let len = self.heap.o(o).elems.len();
+            self.room(len * size_of::<Value>())?;
+            for i in 0..len {
+                self.turn()?;
                 let v = self.heap.o(o).elems[i];
                 self.push_elem(to, if v.is_empty() { Value::Undefined } else { v });
             }
             return Ok(());
         }
         self.iterate(from, |vm, v| {
-            vm.push_elem(to, v);
+            vm.push_more(to, v)?;
             Ok(true)
         })
     }

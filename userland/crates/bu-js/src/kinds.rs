@@ -546,8 +546,25 @@ impl Kind {
     }
     /// The bytes that the kind holds outside the tables of the heap.
     pub fn weight(&self) -> usize {
+        const VALUE: usize = size_of::<Value>();
         match self {
-            Kind::Buffer(b) => b.data.capacity(),
+            Kind::Buffer(b) => 64 + b.data.capacity(),
+            Kind::Closure(f) => 32 + f.data.capacity() * VALUE,
+            Kind::Bound(f) => 48 + f.args.capacity() * VALUE,
+            // Those that are made of one literal share its program.
+            Kind::RegExp(r) => 16 + r.program.weight() / Rc::strong_count(&r.program),
+            Kind::Registry(r) => 40 + r.cells.capacity() * size_of::<Cell>(),
+            Kind::Promise(p) => 64 + p.reactions.capacity() * size_of::<Reaction>(),
+            Kind::Generator(g) => {
+                let saved = g.saved.as_ref().map_or(0, |s| {
+                    size_of::<Saved>() + (s.regs.capacity() + s.frame.args.capacity()) * VALUE
+                });
+                80 + g.queue.capacity() * 40 + saved
+            }
+            Kind::Helper(h) => 160 + h.rest.capacity() * 2 * VALUE,
+            Kind::ForIn(f) => 96 + (f.keys.capacity() + 2 * f.seen.capacity()) * size_of::<Key>(),
+            Kind::Mapped(a) => 32 + a.slots.capacity() * 4,
+            Kind::Namespace(n) => 24 + n.exports.capacity() * (size_of::<Key>() + VALUE),
             _ => 0,
         }
     }

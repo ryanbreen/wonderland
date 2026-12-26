@@ -82,8 +82,13 @@ impl Vm {
         })();
         made.map_err(|e| self.syntax_error(&e, source))
     }
-    /// Run a script and give the value of its last statement. The name is for errors.
+    /// Run a script and give the value of its last statement. The name is for errors. The
+    /// value stays until the host runs something else, and with `Vm::keep` for longer.
     pub fn run_script(&mut self, name: &str, text: impl Into<JsStr>) -> Res {
+        self.forget_temps(0);
+        self.run_text(name, text)
+    }
+    fn run_text(&mut self, name: &str, text: impl Into<JsStr>) -> Res {
         let source = Source::new(name, text.into());
         let mark = self.heap.temps.len();
         let r = self.run_source(&source);
@@ -94,7 +99,7 @@ impl Vm {
     }
     /// The function that a text of the engine's own describes.
     pub(crate) fn internal(&mut self, text: &str) -> Res<ObjId> {
-        match self.run_script("native", text)? {
+        match self.run_text("native", text)? {
             Value::Obj(f) => Ok(f),
             _ => self.type_error("the text is no function"),
         }

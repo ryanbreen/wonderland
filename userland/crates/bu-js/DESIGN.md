@@ -27,10 +27,11 @@ heap owns (`heap.rs`), so a stale one can name the wrong thing but never touch f
   small rows on the heap that a closure keeps.
 
 **The collector** marks and sweeps, and nothing moves. It runs only between two instructions of
-a program, at a call or a jump back, when the heap has doubled since the last time. Its roots
-are the registers in use, the frames, the realms, the queue of jobs, and `temps`. Library
-functions in Rust keep values in local variables, where the collector cannot look, so each
-value they make or read goes on `temps` too, until they return. A value in a weak map waits
+a program, at a call or a jump back, and where a library function calls another or asks for much
+memory at once. It does so when the heap has doubled since the last time, or soon after it is
+past its limit. Its roots are the registers in use, the frames, the realms, the queue of jobs,
+and `temps`. Library functions in Rust keep values in local variables, where the collector
+cannot look, so each value they make or read goes on `temps` too, until they return. A value in a weak map waits
 under its key until the key is found, so that each map is read once however they hang together
 (ephemerons, after Hayes 1997). `Vm::collect_always` collects at every such place, which finds
 a value that nothing holds; the runner of test262 does so with `--collect`.
@@ -66,8 +67,9 @@ characters are in `tables.rs`, which `generate.py` makes from the data of Unicod
 A program that embeds the engine makes a `Vm`, adds functions with `Vm::global_function`, and
 runs source with `Vm::run_script` or `Vm::run_module`. To await a process, a host function
 returns `Vm::new_promise`, and the host settles it later with `Vm::settle_promise` and calls
-`Vm::run_jobs`. A value that the host keeps between calls needs `Vm::keep`, or the collector
-takes it.
+`Vm::run_jobs`. The result of a script stays while its jobs run, until the host runs the next
+one. Any other value that the host keeps between calls needs `Vm::keep`, or the collector takes
+it.
 
 What the engine needs from the system comes through the trait `Host`: the time, a clock, a
 random number to start from, the time zone, and the text of a module. It opens no files, reads
@@ -77,8 +79,15 @@ no environment, and prints nothing.
 
 `Limits` gives the most memory, frames, and time that a script gets, and how many bytes of the
 host's own stack the engine may use. Past one of them the script gets a `RangeError` that it
-can catch. A script that goes on after its time is over is ended a second later, with an error
-that it cannot catch.
+can catch. A script that goes on after its time is over is ended a second later, and one that
+takes 64 MiB more after it was told that it has too much is ended then, with an error that it
+cannot catch. That error comes again at each place where the collector may run until the host
+has it, so nothing that settles a promise with it can lose it.
+
+The collector counts what is in use: objects, strings, code, buffers, and compiled regular
+expressions. What needs much at once asks first (`Vm::room`), and loops of the library look at
+the clock and at the memory (`Vm::turn`). The registers of deep calls and the rows that a
+library function works with for a moment are not counted.
 
 Rust ends the process when its stack overflows, so what goes deeper as a script says (the
 parser, the compiler, a library function that calls back, a proxy) asks first. `stack.rs` tells

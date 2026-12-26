@@ -72,6 +72,7 @@ fn assign(vm: &mut Vm, c: &Call) -> Res {
         }
         let from = vm.to_object(from)?;
         for key in vm.own_keys(from)? {
+            vm.turn()?;
             if vm.get_own(from, key)?.is_some_and(|p| p.attrs & E != 0) {
                 let v = vm.get(from, key)?;
                 vm.put(to, key, v)?;
@@ -97,6 +98,7 @@ fn define_all(vm: &mut Vm, o: ObjId, list: Value) -> Res<()> {
     let list = vm.to_object(list)?;
     let mut found = vec![];
     for key in vm.own_keys(list)? {
+        vm.turn()?;
         if vm.get_own(list, key)?.is_some_and(|p| p.attrs & E != 0) {
             let v = vm.get(list, key)?;
             let d = vm.to_desc(v)?;
@@ -134,23 +136,34 @@ impl Vm {
     pub(crate) fn visible_keys(&mut self, o: ObjId) -> Res<Vec<Key>> {
         let mut keys = self.own_keys(o)?;
         keys.retain(|k| !matches!(k, Key::Sym(_)));
-        if !matches!(self.heap.o(o).kind, Kind::Proxy(_) | Kind::Namespace(_)) {
-            keys.retain(|k| self.own_raw(o, *k).is_some_and(|p| p.1 & E != 0));
-            return Ok(keys);
-        }
+        let mark = self.mark();
         let mut seen = vec![];
         for key in keys {
+            self.turn()?;
             if self.get_own(o, key)?.is_some_and(|p| p.attrs & E != 0) {
                 seen.push(key);
             }
+            self.sweep_to(mark);
         }
         Ok(seen)
+    }
+    pub(crate) fn list_of_keys(&mut self, keys: Vec<Key>) -> Res {
+        let list = Value::Obj(self.new_array(vec![]));
+        let mark = self.mark();
+        for key in keys {
+            self.turn()?;
+            let v = self.key_value(key);
+            self.push_more(list, v)?;
+            self.sweep_to(mark);
+        }
+        Ok(list)
     }
 }
 /// The names, the values, or both, of what can be enumerated.
 fn list(vm: &mut Vm, o: ObjId, what: What) -> Res {
     let out = vm.new_array(vec![]);
     for key in vm.own_keys(o)? {
+        vm.turn()?;
         if let Key::Sym(_) = key {
             continue;
         }
@@ -167,7 +180,7 @@ fn list(vm: &mut Vm, o: ObjId, what: What) -> Res {
                 Value::Obj(vm.new_array(vec![k, v]))
             }
         };
-        vm.push_elem(Value::Obj(out), v);
+        vm.push_more(Value::Obj(out), v)?;
         vm.sweep_to(mark);
     }
     Ok(Value::Obj(out))
@@ -179,8 +192,7 @@ fn entries(vm: &mut Vm, c: &Call) -> Res {
 fn keys(vm: &mut Vm, c: &Call) -> Res {
     let o = vm.to_object(c.arg(vm, 0))?;
     let keys = vm.visible_keys(o)?;
-    let keys = keys.into_iter().map(|k| vm.key_value(k)).collect();
-    Ok(Value::Obj(vm.new_array(keys)))
+    vm.list_of_keys(keys)
 }
 fn values(vm: &mut Vm, c: &Call) -> Res {
     let o = vm.to_object(c.arg(vm, 0))?;
@@ -216,6 +228,7 @@ fn get_descriptors(vm: &mut Vm, c: &Call) -> Res {
     let o = vm.to_object(c.arg(vm, 0))?;
     let out = vm.new_object();
     for key in vm.own_keys(o)? {
+        vm.turn()?;
         if let Some(p) = vm.get_own(o, key)? {
             let d = vm.from_desc(&p.desc());
             vm.create(out, key, d)?;
@@ -225,12 +238,9 @@ fn get_descriptors(vm: &mut Vm, c: &Call) -> Res {
 }
 fn own_names(vm: &mut Vm, c: &Call, symbols: bool) -> Res {
     let o = vm.to_object(c.arg(vm, 0))?;
-    let keys = vm.own_keys(o)?;
-    let keys = keys
-        .into_iter()
-        .filter(|k| matches!(k, Key::Sym(_)) == symbols);
-    let list = keys.map(|k| vm.key_value(k)).collect();
-    Ok(Value::Obj(vm.new_array(list)))
+    let mut keys = vm.own_keys(o)?;
+    keys.retain(|k| matches!(k, Key::Sym(_)) == symbols);
+    vm.list_of_keys(keys)
 }
 fn get_names(vm: &mut Vm, c: &Call) -> Res {
     own_names(vm, c, false)

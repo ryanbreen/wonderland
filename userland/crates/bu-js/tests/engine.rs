@@ -173,6 +173,37 @@ fn names_stay_with_their_code() {
         log(see()(text).replaceAll('undefined', '').length)";
     assert_eq!(run_in(&mut vm, &log, text), "0");
 }
+/// Arguments that are spread can be more than the registers of the caller.
+#[test]
+fn spread_arguments_stay() {
+    let (mut vm, log) = vm();
+    vm.collect_always();
+    let text = "const names = Array.from({ length: 30 }, (_, i) => 'file' + i).join(' ');
+        const show = (...all) => all.map(o => o.v).join(' ');
+        log(show(...names.split(' ').map(v => ({ v }))) === names);
+        class C { x = [0].length; constructor(...args) { this.args = args } }
+        const make = (a) => new C(...a);
+        log(make(names.split(' ')).args.join(' ') === names);";
+    assert_eq!(run_in(&mut vm, &log, text), "true\ntrue");
+}
+/// What a place in the program remembers must fit the next object that comes there.
+#[test]
+fn places_remember_the_right_thing() {
+    let text = "function read() { return toString }
+        log(read() === read(), read() === Object.prototype.toString);
+        function write(o) { o.x = 1 }
+        write(Object.create(null)); write(Object.create(null));
+        const target = {}, seen = [];
+        write(new Proxy(target, { set(t, k, v) { seen.push(k); t[k] = v; return true } }));
+        log(seen, target.x);
+        const list = { __proto__: Uint8Array.prototype };
+        Uint8Array.prototype[1.5] = 'no';
+        const half = ({ 1.5: x }) => x;
+        log(half(list), half(list), half(new Uint8Array(3)));
+        const name = ({ 0() {} })[0].name;
+        log([42][name]);";
+    assert_eq!(run(text), "true true\nx 1\nno no undefined\n42");
+}
 #[test]
 fn garbage_goes() {
     let limits = Limits {
@@ -233,10 +264,45 @@ fn a_script_can_catch_its_limits() {
         "try { 'x'.repeat(1e9) } catch (e) { log(e.name) }",
         "try { new Array(1e7).fill(0) } catch (e) { log(e.name) }",
         "try { new ArrayBuffer(1e8) } catch (e) { log(e.name) }",
+        "const a = []; function f() { for (;;) a[a.length] = {} }
+            try { f() } catch (e) { a.length = 0; log(e.name) }",
+        "try { JSON.parse('[' + '1,'.repeat(4e6) + '1]') } catch (e) { log(e.name) }",
+        "try { [...'ab'.repeat(2e6)] } catch (e) { log(e.name) }",
+        "try { Object.keys('ab'.repeat(2e6)) } catch (e) { log(e.name) }",
+        "try { new Uint8Array(4 << 20).sort((a, b) => 0) } catch (e) { log(e.name) }",
+        "const a = [];
+            try { for (;;) a.push(RegExp('\\\\p{L}'.repeat(200), 'u')) }
+            catch (e) { a.length = 0; log(e.name) }",
     ] {
         let (mut vm, log) = vm_with(limits, &[]);
         assert_eq!(run_in(&mut vm, &log, text), "RangeError", "{text}");
         assert_eq!(run_in(&mut vm, &log, "log([1, 2].length)"), "2", "{text}");
+    }
+}
+/// What a script lets go of, or never had twice, does not count.
+#[test]
+fn only_what_is_in_use_counts() {
+    let limits = Limits {
+        memory: 8 << 20,
+        ..Limits::default()
+    };
+    for text in [
+        "const b = new ArrayBuffer(6 << 20, { maxByteLength: 6 << 20 });
+            b.resize(4 << 20); b.resize(6 << 20); b.transfer(); log('on')",
+        "const a = new Uint8Array(2 << 20); a[0] = 1; a.sort(); log(a.at(-1) ? 'on' : '')",
+        "(async () => {
+            for (let i = 0; i < 100; i++) {
+                try { await Promise.reject(new ArrayBuffer(1 << 20)) } catch {}
+            }
+            log('on');
+        })()",
+    ] {
+        let (mut vm, log) = vm_with(limits, &[]);
+        assert_eq!(run_in(&mut vm, &log, text), "on", "{text}");
+    }
+    let (mut vm, _) = vm_with(limits, &[]);
+    for _ in 0..100 {
+        assert!(vm.run_script("line", "new ArrayBuffer(1 << 20)").is_ok());
     }
 }
 #[test]
@@ -251,6 +317,27 @@ fn time_ends() {
         run_in(&mut vm, &log, text),
         "the script took more time than it may"
     );
+    // Where the loop is, and what runs it, make no difference.
+    for text in [
+        "function f() { for (;;); } try { f() } catch (e) { log(e.message) }",
+        "function f() { try { for (;;); } catch (e) { return e.message } } log(f())",
+        "try { Iterator.from({ next: () => ({}) }).find(() => false) } catch (e) { log(e.message) }",
+        "const i = Iterator.from({ next: Object.bind(null, {}) });
+            try { i.drop(1 / 0).next() } catch (e) { log(e.message) }",
+    ] {
+        let (mut vm, log) = vm_with(limits, &[]);
+        assert_eq!(
+            run_in(&mut vm, &log, text),
+            "the script took more time than it may",
+            "{text}"
+        );
+    }
+    // A promise that is settled with an error does not lose the last one.
+    let (mut vm, log) = vm_with(limits, &[]);
+    let text = "for (let i = 0; i < 5; i++) new Promise(r => r({ get then() { for (;;); } }));
+        log('on')";
+    let r = vm.run_script("test.js", text);
+    assert!(matches!(r, Err(Value::Empty)) && log.borrow().is_empty());
     // One that will not hear is stopped for good.
     let (mut vm, _) = vm_with(limits, &[]);
     let r = vm.run_script("test.js", "for (;;) try { for (;;); } catch {} finally { }");

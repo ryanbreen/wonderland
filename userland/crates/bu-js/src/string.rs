@@ -29,6 +29,14 @@ impl JsStr {
             W(s) => s.len(),
         }
     }
+    /// The bytes that the units take.
+    #[inline]
+    pub fn bytes(&self) -> usize {
+        match self {
+            L(s) => s.len(),
+            W(s) => s.len() * 2,
+        }
+    }
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.len() == 0

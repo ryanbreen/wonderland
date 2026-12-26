@@ -1926,7 +1926,7 @@ impl<'h> Parser<'h> {
                 let (body, flags) = self.lex.regexp(self.heap, pos)?;
                 let text = self.heap.str(body);
                 let options = self.heap.str(flags);
-                if let Err(why) = regexp::check(&text, &options) {
+                if let Err(why) = regexp::check(&text, &options, self.heap.left().max(1 << 16)) {
                     return fail(format!("in a regular expression, {why}"), pos);
                 }
                 self.tok.end = self.lex.pos as u32;

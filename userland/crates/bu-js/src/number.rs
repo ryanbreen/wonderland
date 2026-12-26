@@ -5,6 +5,12 @@ use crate::string::{trim, JsStr};
 /// Digits that are known to fit the base.
 pub fn parse_radix(digits: &[u8], base: u32) -> f64 {
     let value = |b: &u8| (*b as char).to_digit(36).unwrap_or(0);
+    let zeros = digits.iter().take_while(|b| **b == b'0').count();
+    let digits = &digits[zeros..];
+    // In any base, that many digits are past the largest number.
+    if digits.len() > 1024 {
+        return f64::INFINITY;
+    }
     let mut n = 0.0;
     for b in digits {
         n = n * f64::from(base) + f64::from(value(b));

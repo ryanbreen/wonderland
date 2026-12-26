@@ -413,8 +413,10 @@ impl<T: Units + ?Sized> Machine<'_, T> {
                     if empty && done >= *min as usize {
                         false
                     } else {
-                        // Turns that are empty and have to be are all the same.
-                        let next = if empty { *min as usize } else { done + 1 };
+                        // An empty turn can be followed by one that is not, but there are
+                        // no more of those than units, and the empty ones are all the same.
+                        let least = (*min as usize).saturating_sub(self.text.len());
+                        let next = if empty { least.max(done + 1) } else { done + 1 };
                         self.set(*count, next);
                         pc = *head as usize;
                         true

@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     code::{ErrorKind, Literal},
-    regexp::{Program, Stop},
+    regexp::{Program, Stop, MEMORY},
     string::{is_space, Builder, JsStr},
 };
 use std::rc::Rc;
@@ -81,11 +81,17 @@ fn this_object(vm: &mut Vm, c: &Call) -> Res<ObjId> {
 impl Vm {
     fn compile_regexp(&mut self, source: StrId, flags: StrId) -> Res<Rc<Program>> {
         let (text, options) = (self.heap.str(source), self.heap.str(flags));
-        match Program::new(&text, &options) {
+        let mut made = Program::new(&text, &options, self.heap.left());
+        if let Err(MEMORY) = made {
+            self.collect();
+            made = Program::new(&text, &options, self.heap.left().max(1 << 16));
+        }
+        match made {
             Ok(p) => {
                 self.heap.charge(p.weight());
                 Ok(Rc::new(p))
             }
+            Err(MEMORY) => self.range_error("the regular expression needs too much memory"),
             Err(why) => {
                 let (text, options) = (text.to_text(), options.to_text());
                 let text = format!("in the regular expression /{text}/{options}, {why}");

@@ -285,6 +285,7 @@ impl Marker {
         if code.mark.replace(self.round) == self.round {
             return;
         }
+        self.size += code.bytes();
         self.values(&code.consts);
         for ic in code.ics.iter() {
             self.key(ic.key);
@@ -375,6 +376,25 @@ impl Heap {
             self.due = true;
         }
     }
+    /// The bytes that a script may still take.
+    pub fn left(&self) -> usize {
+        self.limit.saturating_sub(self.bytes())
+    }
+    pub fn set_limit(&mut self, limit: usize) {
+        self.limit = limit;
+        self.plan();
+    }
+    /// Say when to collect again: when the heap has doubled, or soon after it is past its
+    /// limit, so that the script hears of that in time.
+    fn plan(&mut self) {
+        let near = self.limit.saturating_sub(self.live);
+        let near = near.max(self.live / 16).max(1 << 20);
+        self.threshold = if self.stress {
+            0
+        } else {
+            self.live.max(LEAST).min(near)
+        };
+    }
     /// Whether this many bytes more fit.
     pub fn fits(&mut self, bytes: usize) -> bool {
         let fits = self.live.saturating_add(self.debt).saturating_add(bytes) <= self.limit;
@@ -394,7 +414,7 @@ impl Heap {
 
     fn flat_string(&mut self, s: JsStr) -> StrId {
         let len = s.len();
-        self.charge(48 + len);
+        self.charge(48 + s.bytes());
         self.string_cell(Body::Flat(s), len)
     }
     fn string_cell(&mut self, body: Body, len: usize) -> StrId {
@@ -504,7 +524,7 @@ impl Heap {
             }
             JsStr::L(bytes.into())
         };
-        self.charge(len);
+        self.charge(s.bytes());
         self.strs[id.at()].body = Body::Flat(s.clone());
         s
     }
@@ -560,7 +580,7 @@ impl Heap {
         }
         self.str(a).cmp(&self.str(b))
     }
-    /// The one string for a name that is not an index.
+    /// The one string for a name.
     pub fn intern(&mut self, s: impl Into<JsStr>) -> StrId {
         let s = s.into();
         if let Some(id) = self.names.get(&s) {
@@ -569,6 +589,10 @@ impl Heap {
             return id;
         }
         let id = self.flat_string(s.clone());
+        // The compiler asks for this of the name of a method that is a number, too.
+        if let Some(n) = s.index() {
+            self.strs[id.at()].key = StrKey::Index(n);
+        }
         self.strs[id.at()].interned = true;
         self.names.insert(s, id);
         id
@@ -577,12 +601,10 @@ impl Heap {
     #[inline]
     pub fn key_of(&mut self, id: StrId) -> Key {
         let cell = &self.strs[id.at()];
-        if cell.interned {
-            return Key::Str(id);
-        }
         match cell.key {
-            StrKey::Name(name) => Key::Str(name),
             StrKey::Index(n) => Key::Idx(n),
+            _ if cell.interned => Key::Str(id),
+            StrKey::Name(name) => Key::Str(name),
             StrKey::Unknown => {
                 let s = self.str(id);
                 let key = match s.index() {
@@ -1028,12 +1050,13 @@ impl Heap {
                     if let StrKey::Name(name) = s.key {
                         m.stack.push(Value::Str(name));
                     }
-                    match s.body {
+                    match &s.body {
                         Body::Rope(a, b) => {
-                            m.stack.push(Value::Str(a));
-                            m.stack.push(Value::Str(b));
+                            m.stack.push(Value::Str(*a));
+                            m.stack.push(Value::Str(*b));
                         }
-                        _ => m.size += s.len as usize,
+                        Body::Flat(s) => m.size += s.bytes(),
+                        Body::Free => {}
                     }
                 }
                 Value::Env(id) | Value::Ref(id, _) => {
@@ -1145,7 +1168,7 @@ impl Heap {
         self.sweep();
         self.live = m.size;
         self.debt = 0;
-        self.threshold = if self.stress { 0 } else { m.size.max(LEAST) };
+        self.plan();
         self.due = self.stress;
         finished
     }
@@ -1233,6 +1256,7 @@ impl Heap {
     }
     /// Remember code, so that its places forget shapes that are gone.
     pub fn add_code(&mut self, code: &Rc<Code>) {
+        self.charge(code.bytes());
         self.codes.push(Rc::downgrade(code));
         code.funcs.iter().for_each(|f| self.add_code(f));
     }

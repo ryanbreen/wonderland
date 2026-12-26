@@ -4,7 +4,7 @@ mod parse;
 mod run;
 mod set;
 
-pub use parse::Flags;
+pub use parse::{Flags, MEMORY};
 pub use run::Stop;
 pub use set::CharSet;
 
@@ -103,11 +103,12 @@ pub struct Program {
     first: Option<CharSet>,
     /// Whether it can only be at the start of the text.
     anchored: bool,
+    bytes: usize,
 }
 
-/// Whether a pattern is one.
-pub fn check(source: &JsStr, flags: &JsStr) -> Result<(), &'static str> {
-    parse::parse(source, flags).map(|_| ())
+/// Whether a pattern is one, and fits into so many bytes.
+pub fn check(source: &JsStr, flags: &JsStr, room: usize) -> Result<(), &'static str> {
+    parse::parse(source, flags, room).map(|_| ())
 }
 
 struct Compiler {
@@ -119,8 +120,9 @@ struct Compiler {
 const MOST: usize = 1 << 22;
 
 impl Program {
-    pub fn new(source: &JsStr, flags: &JsStr) -> Result<Self, &'static str> {
-        let Tree { node, flags, names } = parse::parse(source, flags)?;
+    /// The error is `MEMORY` if it needs more bytes than `room`.
+    pub fn new(source: &JsStr, flags: &JsStr, room: usize) -> Result<Self, &'static str> {
+        let Tree { node, flags, names } = parse::parse(source, flags, room)?;
         let mut c = Compiler {
             code: vec![],
             registers: names.len() as u32 * 2,
@@ -130,7 +132,11 @@ impl Program {
         c.code.push(Inst::Done);
         let mut first = CharSet::default();
         let known = !begin(&node, &mut first);
+        let bytes = 256
+            + c.code.iter().map(Inst::bytes).sum::<usize>()
+            + names.len() * size_of::<Option<JsStr>>();
         Ok(Self {
+            bytes,
             code: c.code,
             flags,
             names: names.into_iter().map(|n| n.map(JsStr::from)).collect(),
@@ -145,7 +151,23 @@ impl Program {
     }
     /// The bytes that it takes.
     pub fn weight(&self) -> usize {
-        self.code.len() * std::mem::size_of::<Inst>() + 256
+        self.bytes
+    }
+}
+impl Inst {
+    fn bytes(&self) -> usize {
+        size_of::<Self>()
+            + match self {
+                Inst::One(Test::Set(set), _)
+                | Inst::Many {
+                    test: Test::Set(set),
+                    ..
+                }
+                | Inst::Word(_, set) => set.bytes(),
+                Inst::Text(units) => 16 + units.len() * 2,
+                Inst::Same { groups, .. } => 16 + groups.len() * 4,
+                _ => 0,
+            }
     }
 }
 
@@ -390,7 +412,7 @@ mod tests {
 
     /// The match and its groups, as text.
     fn exec(pattern: &str, flags: &str, text: &str) -> Option<Vec<Option<String>>> {
-        let p = Program::new(&pattern.into(), &flags.into()).unwrap();
+        let p = Program::new(&pattern.into(), &flags.into(), 1 << 20).unwrap();
         let text = JsStr::from(text);
         let found = p.exec(&text, 0, false, &mut || true).ok()??;
         let part = |r: &[usize]| (r[0] != usize::MAX).then(|| text.slice(r[0]..r[1]).to_text());
@@ -458,6 +480,9 @@ mod tests {
             ("(?:(?<a>x)|(?<a>y))\\k<a>", "", "yy", "yy,-,y"),
             ("(?:ab){2,3}?", "", "ababab", "abab"),
             ("(?:a?){3}", "", "aa", "aa"),
+            ("(?:^|a){2}b", "", "ab", "ab"),
+            ("(?:|(a)){2}b", "", "ab", "ab,a"),
+            ("(?:^|a){4000000000}b", "", "ab", "ab"),
         ] {
             assert_eq!(
                 all(pattern, flags, text),
@@ -489,7 +514,7 @@ mod tests {
             ("a", "gg"),
         ] {
             assert!(
-                check(&pattern.into(), &flags.into()).is_err(),
+                check(&pattern.into(), &flags.into(), 1 << 20).is_err(),
                 "/{pattern}/{flags}"
             );
         }

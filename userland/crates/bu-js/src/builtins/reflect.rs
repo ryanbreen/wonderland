@@ -120,8 +120,7 @@ fn prevent_extensions(vm: &mut Vm, c: &Call) -> Res {
 fn own_keys(vm: &mut Vm, c: &Call) -> Res {
     let o = target(vm, c)?;
     let keys = vm.own_keys(o)?;
-    let list = keys.into_iter().map(|k| vm.key_value(k)).collect();
-    Ok(Value::Obj(vm.new_array(list)))
+    vm.list_of_keys(keys)
 }
 
 fn make_proxy(vm: &mut Vm, c: &Call) -> Res<ObjId> {
@@ -135,7 +134,10 @@ fn make_proxy(vm: &mut Vm, c: &Call) -> Res<ObjId> {
         callable: vm.is_callable(target),
         constructor: vm.is_constructor(target),
     };
-    Ok(vm.alloc_with(ObjId::NONE, Kind::Proxy(Box::new(p))))
+    let o = vm.alloc_with(ObjId::NONE, Kind::Proxy(Box::new(p)));
+    // What a place in the program remembers of plain objects must not fit a proxy.
+    vm.heap.own_shape(o);
+    Ok(o)
 }
 fn new_proxy(vm: &mut Vm, c: &Call) -> Res {
     if !c.is_new() {

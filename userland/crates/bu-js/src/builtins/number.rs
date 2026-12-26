@@ -110,7 +110,6 @@ fn parse_float(vm: &mut Vm, c: &Call) -> Res {
     // A number has no character beyond ASCII, so it ends where one is.
     let text: String = s
         .units()
-        .take(1 << 20)
         .map_while(|u| u8::try_from(u).ok().filter(u8::is_ascii).map(char::from))
         .collect();
     Ok(Value::Num(number::parse_start(&text)))

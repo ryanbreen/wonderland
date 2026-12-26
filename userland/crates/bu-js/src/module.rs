@@ -119,6 +119,20 @@ impl Vm {
     /// Load, link, and run a module. The promise that comes back is settled when the module
     /// and all that it needs have run, which may take `run_jobs`.
     pub fn run_module(&mut self, name: &str, text: impl Into<JsStr>) -> Res<ObjId> {
+        self.forget_temps(0);
+        self.measure_stack();
+        self.depth += 1;
+        let r = self.run_module_text(name, text);
+        self.depth -= 1;
+        let r = self.for_host(r);
+        self.forget_temps(0);
+        self.heap.temps.push(match r {
+            Ok(p) => Value::Obj(p),
+            Err(e) => e,
+        });
+        r
+    }
+    fn run_module_text(&mut self, name: &str, text: impl Into<JsStr>) -> Res<ObjId> {
         let source = Source::new(name, text.into());
         let no = self.add_module(name.to_owned(), &source)?;
         self.load_all(no)?;

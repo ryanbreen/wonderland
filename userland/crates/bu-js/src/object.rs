@@ -66,17 +66,16 @@ pub const GETTER: u32 = 1 << 31;
 /// The most elements that an array gets at once because one far away was written.
 const GAP: u32 = 1 << 16;
 
-/// Whether what a prototype has under this name can be remembered by the shape of the object
-/// that was asked. Some objects have these without a word about it in their shape.
-fn is_plain_key(key: Key) -> bool {
-    !matches!(
-        key,
-        Key::Str(names::length | names::name | names::prototype | names::Infinity | names::NaN)
-            | Key::Idx(_)
-    )
-}
-
 impl Vm {
+    /// Whether what a prototype has under this name can be remembered by the shape of the
+    /// object that was asked. Some objects have these without a word about it in their shape,
+    /// and to a typed array every number is one of its own.
+    fn is_plain_key(&self, key: Key) -> bool {
+        let special = Key::Str(names::length) == key
+            || Key::Str(names::name) == key
+            || Key::Str(names::prototype) == key;
+        !special && !self.is_numeric(key)
+    }
     pub(crate) fn key(&mut self, name: &str) -> Key {
         self.heap.key(name)
     }
@@ -394,7 +393,7 @@ impl Vm {
                 }
                 _ => {}
             }
-            if object.flags & LAZY != 0 && !is_plain_key(key) {
+            if object.flags & LAZY != 0 && !self.is_plain_key(key) {
                 self.settle(at);
             }
             if let Some((slot, attrs)) = self.heap.find(self.heap.o(at).shape, key) {
@@ -408,7 +407,7 @@ impl Vm {
                         slot: slot | flag,
                         epoch: 0,
                     });
-                } else if !self.heap.shapes[shape.at()].dict && is_plain_key(key) {
+                } else if !self.heap.shapes[shape.at()].dict && self.is_plain_key(key) {
                     ic.seen.set(Seen {
                         shape,
                         holder: at.0,
@@ -648,7 +647,7 @@ impl Vm {
             // The new property is the last one of the new shape, if this added it.
             if next != shape
                 && object.flags & (IS_PROTO | LAZY | FROZEN_SHUT) == 0
-                && is_plain_key(key)
+                && self.is_plain_key(key)
                 && !self.heap.shapes[next.at()].dict
                 && !self.heap.shapes[shape.at()].dict
                 && self.heap.shapes[next.at()].count == self.heap.shapes[shape.at()].count + 1
@@ -1072,10 +1071,29 @@ impl Vm {
         Ok(true)
     }
     /// The names of all own properties: numbers in order, then strings, and then symbols.
+    /// `temps` holds them, because the program may delete one before the caller comes to it.
     pub(crate) fn own_keys(&mut self, o: ObjId) -> Res<Vec<Key>> {
+        let keys = self.read_keys(o)?;
+        let held = keys.iter().filter_map(|k| match k {
+            Key::Str(s) => Some(Value::Str(*s)),
+            Key::Sym(s) => Some(Value::Sym(*s)),
+            Key::Idx(_) => None,
+        });
+        self.heap.temps.extend(held);
+        Ok(keys)
+    }
+    fn read_keys(&mut self, o: ObjId) -> Res<Vec<Key>> {
         if self.heap.o(o).flags & LAZY != 0 {
             self.settle(o);
         }
+        let object = self.heap.o(o);
+        let count = object.elems.len()
+            + match object.kind {
+                Kind::String(s) => self.heap.len(s),
+                Kind::Typed(_) => self.typed_length(o).unwrap_or(0),
+                _ => 0,
+            };
+        self.room(count * size_of::<Key>())?;
         let object = self.heap.o(o);
         let mut keys = vec![];
         match &object.kind {

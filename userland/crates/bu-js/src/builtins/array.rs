@@ -191,6 +191,11 @@ impl Vm {
             && object.flags & SHUT == 0
             && self.is_simple_array(o)
     }
+    /// Whether an array can get another length, and new elements.
+    pub(crate) fn can_fit(&self, o: ObjId) -> bool {
+        let object = self.heap.o(o);
+        matches!(object.kind, Kind::Array { fixed: false, .. }) && object.flags & FROZEN_SHUT == 0
+    }
     /// Note that the row of elements changed its length.
     pub(crate) fn fit_length(&mut self, o: ObjId) {
         let object = self.heap.m(o);

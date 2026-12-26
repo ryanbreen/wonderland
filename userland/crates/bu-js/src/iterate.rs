@@ -211,7 +211,8 @@ impl Vm {
         let mark = self.heap.temps.len();
         while let Some(v) = self.next_of(i)? {
             self.heap.temps.push(v);
-            match f(self, v) {
+            // An iterator of the library may never end, and call nothing.
+            match self.turn().and_then(|()| f(self, v)) {
                 Ok(true) => {}
                 Ok(false) => return self.close(i.object),
                 Err(e) => return self.close_with(i.object, e),

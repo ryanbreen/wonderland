@@ -115,6 +115,10 @@ pub struct Vm {
     deadline: Option<Duration>,
     /// The script was told once that its time is over.
     warned: bool,
+    /// How many bytes end the script, once it was told that it has too many.
+    most: Option<usize>,
+    /// The script is over, whatever still catches the error.
+    ending: bool,
     /// Safe points until the next look at the clock.
     pub(crate) ticks: u32,
     pub(crate) random: u64,
@@ -132,7 +136,7 @@ const TICKS: u32 = 10_000;
 impl Vm {
     pub fn new(host: Rc<dyn Host>, limits: Limits) -> Self {
         let mut heap = Heap::new(names::ALL);
-        heap.limit = limits.memory;
+        heap.set_limit(limits.memory);
         heap.stack = Stack::new(limits.stack);
         let symbols = builtins::SYMBOLS.iter().map(|name| {
             let text = heap.string(format!("Symbol.{}", name.trim_start_matches("r#")));
@@ -159,6 +163,8 @@ impl Vm {
             host,
             deadline: None,
             warned: false,
+            most: None,
+            ending: false,
             ticks: TICKS,
             random: seed | 1,
             unhandled: vec![],
@@ -365,6 +371,14 @@ impl Vm {
         m.values(&self.unhandled);
     }
     pub fn collect(&mut self) {
+        // What was handled since it was rejected is no longer of interest.
+        let heap = &self.heap;
+        self.unhandled.retain(|v| {
+            v.obj().is_some_and(|o| match &heap.o(o).kind {
+                Kind::Promise(p) => !p.handled,
+                _ => false,
+            })
+        });
         let mut heap = std::mem::replace(&mut self.heap, Heap::nothing());
         let finished = heap.collect(|m| self.mark_roots(m));
         self.heap = heap;
@@ -377,25 +391,74 @@ impl Vm {
     /// A safe point: values are on the stack, and not in local variables of Rust.
     #[cold]
     pub(crate) fn pause(&mut self) -> Res<()> {
+        let look = self.ticks == 0;
+        if look {
+            self.ticks = TICKS;
+        }
+        if self.ending {
+            return self.end();
+        }
         if self.heap.due {
             self.collect();
+            let now = self.heap.bytes();
             if self.heap.full() {
-                // Let the script catch this, with a little room to do so.
-                self.heap.limit = self.heap.bytes() + (1 << 20);
-                if self.warned_of_memory() {
-                    return Err(Value::Empty);
+                // The script can catch this the first time, however much it has by then, and
+                // gets some room to do so.
+                let most = *self.most.get_or_insert(now.saturating_add(64 << 20));
+                if now > most {
+                    return self.end();
                 }
+                self.heap.set_limit(now + (1 << 20));
                 return self.range_error("the script needs more memory than it may have");
             }
-            if self.heap.limit > self.limits.memory && self.heap.bytes() < self.limits.memory {
-                self.heap.limit = self.limits.memory;
+            if now < self.limits.memory && self.most.take().is_some() {
+                self.heap.set_limit(self.limits.memory);
             }
         }
-        if self.ticks == 0 {
-            self.ticks = TICKS;
+        if look {
             self.look_at_clock()?;
         }
         Ok(())
+    }
+    /// A safe point outside of the interpreter.
+    #[inline]
+    pub(crate) fn rest(&mut self) -> Res<()> {
+        self.ticks = self.ticks.saturating_sub(1);
+        if self.heap.due || self.ticks == 0 {
+            return self.pause();
+        }
+        Ok(())
+    }
+    /// End the script for good. The error passes every handler, but code that settles a
+    /// promise with an error could still lose it, so each safe point from here on gives it
+    /// again until the host has it.
+    #[cold]
+    fn end<T>(&mut self) -> Res<T> {
+        self.ending = true;
+        self.heap.due = true;
+        self.ticks = 1;
+        Err(Value::Empty)
+    }
+    pub(crate) fn is_ending(&self) -> bool {
+        self.ending
+    }
+    /// What the host gets when nothing of the script runs any more.
+    #[inline]
+    pub(crate) fn for_host<T>(&mut self, r: Res<T>) -> Res<T> {
+        if self.ending && self.depth == 0 {
+            self.ending = false;
+            self.most = None;
+            self.ticks = TICKS;
+            return Err(Value::Empty);
+        }
+        r
+    }
+    /// Let go of what `temps` still holds from the last time that the host called, but for
+    /// the first values.
+    pub(crate) fn forget_temps(&mut self, but: usize) {
+        if self.depth == 0 {
+            self.heap.temps.truncate(but);
+        }
     }
     /// Whether there is time left.
     #[cold]
@@ -408,7 +471,7 @@ impl Vm {
             return Ok(());
         }
         if self.warned {
-            return Err(Value::Empty);
+            return self.end();
         }
         self.warned = true;
         self.deadline = now.checked_add(Duration::from_secs(1));
@@ -434,6 +497,9 @@ impl Vm {
         self.ticks = self.ticks.saturating_sub(1);
         if self.ticks == 0 {
             self.ticks = TICKS;
+            if self.ending {
+                return self.end();
+            }
             self.look_at_clock()?;
             if self.heap.far_over() {
                 return self.range_error("the script needs more memory than it may have");
@@ -441,13 +507,14 @@ impl Vm {
         }
         Ok(())
     }
-    /// Whether the script went on to fill the room that was left to catch the error.
-    fn warned_of_memory(&self) -> bool {
-        self.heap.bytes() > self.limits.memory.saturating_add(64 << 20)
-    }
-    /// Whether this many bytes more may be used at once.
+    /// Whether this many bytes more may be used at once. If they do not fit, the collector
+    /// runs first, so this is a safe point like a call.
     pub(crate) fn room(&mut self, bytes: usize) -> Res<()> {
-        if bytes > 1 << 16 && !self.heap.fits(bytes) {
+        let big = bytes > 1 << 16;
+        if big && !self.heap.fits(bytes) || self.heap.stress {
+            self.collect();
+        }
+        if big && !self.heap.fits(bytes) {
             return self.range_error("the script needs more memory than it may have");
         }
         Ok(())

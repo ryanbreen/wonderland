@@ -77,6 +77,10 @@ impl CharSet {
     pub fn ranges(&self) -> &[(u32, u32)] {
         &self.ranges
     }
+    /// The bytes that it takes behind an `Rc`.
+    pub fn bytes(&self) -> usize {
+        16 + size_of::<Self>() + self.ranges.capacity() * 8
+    }
     pub fn count(&self) -> u32 {
         self.ranges.iter().map(|r| r.1 - r.0).sum()
     }

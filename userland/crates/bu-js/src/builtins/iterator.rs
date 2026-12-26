@@ -597,6 +597,13 @@ fn helper_step(vm: &mut Vm, o: ObjId) -> Res<Option<Value>> {
             return Ok(None);
         };
         let (kind, from, f, inner) = (h.kind, h.from, h.f, h.inner);
+        if let Err(e) = vm.turn() {
+            return if kind == HelperKind::Concat {
+                Err(e)
+            } else {
+                vm.close_with(from.object, e)
+            };
+        }
         if let Some(inner) = inner {
             match vm.next_of(&inner) {
                 Ok(Some(v)) => return Ok(Some(v)),
@@ -645,6 +652,9 @@ fn helper_step(vm: &mut Vm, o: ObjId) -> Res<Option<Value>> {
                     }
                     if !vm.skip_of(&from)? {
                         return Ok(None);
+                    }
+                    if let Err(e) = vm.turn() {
+                        return vm.close_with(from.object, e);
                     }
                     vm.sweep_to(mark);
                 }

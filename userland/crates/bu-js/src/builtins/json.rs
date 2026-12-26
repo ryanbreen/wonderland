@@ -2,6 +2,7 @@
 use super::*;
 use crate::{
     code::ErrorKind,
+    heap::Map,
     number,
     string::{Builder, JsStr},
 };
@@ -25,7 +26,7 @@ const DEEPEST: usize = 5000;
 enum Record {
     Plain(Value, usize, usize),
     Array(Value, Vec<Record>),
-    Object(Value, Vec<(Key, Record)>),
+    Object(Value, Map<Key, Record>),
 }
 struct Parser<'a> {
     vm: &'a mut Vm,
@@ -253,9 +254,11 @@ impl Parser<'_> {
         }
         loop {
             let (v, record) = self.value()?;
-            self.vm.push_elem(a, v);
+            self.vm.turn()?;
+            self.vm.push_more(a, v)?;
             self.vm.sweep_to(mark);
             if self.records {
+                self.vm.heap.charge(size_of::<Record>());
                 parts.push(record);
             }
             if !self.more(93)? {
@@ -267,7 +270,7 @@ impl Parser<'_> {
         let o = self.vm.new_object();
         let v = Value::Obj(o);
         let mark = self.vm.mark();
-        let mut parts: Vec<(Key, Record)> = vec![];
+        let mut parts = Map::default();
         self.enter()?;
         if self.text.get(self.at) == Some(125) {
             self.at += 1;
@@ -290,11 +293,12 @@ impl Parser<'_> {
             }
             self.at += 1;
             let (part, record) = self.value()?;
+            self.vm.turn()?;
             self.vm.create(o, key, part)?;
             self.vm.sweep_to(mark);
             if self.records {
-                parts.retain(|p| p.0 != key);
-                parts.push((key, record));
+                self.vm.heap.charge(2 * size_of::<(Key, Record)>());
+                parts.insert(key, record);
             }
             if !self.more(125)? {
                 return Ok((v, Record::Object(v, parts)));
@@ -338,7 +342,7 @@ fn keep(vm: &mut Vm, all: Value, record: &Record) {
         }
         Record::Object(v, parts) => {
             vm.push_elem(all, *v);
-            parts.iter().for_each(|p| keep(vm, all, &p.1));
+            parts.values().for_each(|p| keep(vm, all, p));
         }
     }
 }
@@ -406,12 +410,11 @@ fn revive_inside(
             }
         } else {
             let parts = match record {
-                Some(Record::Object(_, parts)) => parts.as_slice(),
-                _ => &[],
+                Some(Record::Object(_, parts)) => Some(parts),
+                _ => None,
             };
             for key in vm.visible_keys(o)? {
-                let record = parts.iter().find(|p| p.0 == key).map(|p| &p.1);
-                one(vm, key, record)?;
+                one(vm, key, parts.and_then(|p| p.get(&key)))?;
             }
         }
     }
@@ -502,6 +505,7 @@ impl Writer {
     /// Write a property. The result says whether there was anything to write. `before` is
     /// written in front of it.
     fn property(&mut self, vm: &mut Vm, o: ObjId, key: Key, before: Before) -> Res<bool> {
+        vm.turn()?;
         let mark = vm.mark();
         let mut v = vm.get(o, key)?;
         if matches!(v, Value::Obj(_) | Value::Big(_)) {
@@ -573,7 +577,6 @@ impl Writer {
         Ok(true)
     }
     fn object(&mut self, vm: &mut Vm, o: ObjId) -> Res<()> {
-        vm.turn()?;
         if let Kind::RawJson = vm.heap.o(o).kind {
             let text = vm.get(o, Key::Str(names::rawJSON))?;
             let text = vm.to_str(text)?;

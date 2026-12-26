@@ -38,7 +38,6 @@ pub fn from(vm: &mut Vm, c: &Call) -> Res {
         let i = vm.iterator_from(items, method)?;
         let mut n = 0.0;
         vm.iterate_from(&i, &mut |vm, v| {
-            vm.turn()?;
             let mut v = v;
             if maps {
                 v = vm.call(f, this, &[v, Value::Num(n)])?;
@@ -285,7 +284,7 @@ pub fn slice(vm: &mut Vm, c: &Call) -> Res {
     let to = vm.species(o, count)?;
     vm.hold_value(Value::Obj(to));
     let plain = vm.heap.proto(to) == vm.proto(P::Array);
-    if plain {
+    if plain && vm.can_fit(to) {
         // It has its length already, which does not count while it has no elements.
         vm.fit_length(to);
         if vm.quick_part(o, to, start, count)? {
@@ -319,7 +318,7 @@ pub fn splice(vm: &mut Vm, c: &Call) -> Res {
     let to = vm.species(o, count)?;
     vm.hold_value(Value::Obj(to));
     let plain = vm.heap.proto(to) == vm.proto(P::Array) && to != o;
-    if plain && vm.is_open_array(o) && vm.heap.o(o).elems.len() as f64 == len {
+    if plain && vm.can_fit(to) && vm.is_open_array(o) && vm.heap.o(o).elems.len() as f64 == len {
         vm.fit_length(to);
         if vm.quick_part(o, to, start, count)? {
             let range = start as usize..(start + count) as usize;
@@ -573,6 +572,7 @@ fn sort_texts(vm: &mut Vm, values: Vec<Value>) -> Res<Vec<Value>> {
     let mark = vm.mark();
     let mut keyed: Vec<(JsStr, Value)> = Vec::with_capacity(values.len());
     for v in values {
+        vm.turn()?;
         keyed.push((vm.to_str(v)?, v));
         vm.sweep_to(mark);
     }
@@ -584,6 +584,7 @@ fn sort_all(vm: &mut Vm, values: Vec<Value>, f: Value) -> Res<Vec<Value>> {
     let count = values.len();
     // The values stay in an array of their own while the program compares them.
     vm.new_array(values.clone());
+    vm.room(count * 2 * size_of::<Value>())?;
     let defined = values.into_iter().filter(|v| !v.is_undefined()).collect();
     let mut sorted = sort_values(vm, defined, f)?;
     sorted.resize(count, Value::Undefined);

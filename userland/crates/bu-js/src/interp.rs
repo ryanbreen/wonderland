@@ -39,6 +39,9 @@ impl Vm {
         self.stack[at + 2..at + 2 + args.len()].copy_from_slice(args);
         // The caller may look at these once more, after the call.
         self.heap.temps.extend([f, this]);
+        if new_target != ObjId::NONE {
+            self.heap.temps.push(Value::Obj(new_target));
+        }
         self.heap.temps.extend_from_slice(args);
         self.call_at(at, args.len(), new_target)
     }
@@ -48,7 +51,10 @@ impl Vm {
         self.check_stack()?;
         self.depth += 1;
         self.top = top.max(at + 2 + argc);
-        let r = match self.enter(at, argc, NOWHERE, new_target) {
+        // The collector and the clock get their turn here too. A loop of the library that
+        // calls a function has no other place for them, if that function has none.
+        let r = self.rest();
+        let r = match r.and_then(|()| self.enter(at, argc, NOWHERE, new_target)) {
             Ok(Some(v)) => Ok(v),
             Ok(None) => {
                 if let Some(frame) = self.frames.last_mut() {
@@ -60,6 +66,7 @@ impl Vm {
         };
         self.depth -= 1;
         (self.top, self.pc, self.realm) = (top, pc, realm);
+        let r = self.for_host(r);
         let (Ok(v) | Err(v)) = r;
         self.heap.temps.push(v);
         r
@@ -259,6 +266,7 @@ impl Vm {
         });
         self.depth -= 1;
         (self.top, self.pc, self.realm) = (top, pc, realm);
+        let r = self.for_host(r);
         let (Ok(v) | Err(v)) = r;
         self.heap.temps.push(v);
         r
@@ -321,11 +329,12 @@ impl Vm {
             let Some(frame) = self.frames.last_mut() else {
                 return Err(e);
             };
-            let at = self.pc as u32 - 1;
+            let at = self.pc.saturating_sub(1) as u32;
             let fits = |h: &&Handler| h.from <= at && at < h.to;
             if let (Some(h), false) = (frame.code.handlers.iter().find(fits), e.is_empty()) {
                 let reg = frame.base + usize::from(h.reg);
                 self.pc = h.target as usize;
+                self.top = frame.base + usize::from(frame.code.regs);
                 self.stack[reg] = e;
                 if let Value::Env(env) = self.stack[reg + 1] {
                     frame.env = env;
@@ -427,11 +436,11 @@ impl Vm {
             macro_rules! jump {
                 ($to:expr) => {{
                     let to = $to as usize;
-                    let back = to < pc;
-                    pc = to;
-                    if back {
+                    // An error belongs to the jump, and the handlers around that.
+                    if to < pc {
                         poll!();
                     }
+                    pc = to;
                 }};
             }
             macro_rules! numbers {
@@ -454,7 +463,10 @@ impl Vm {
                     let at = base + usize::from($f);
                     let ret = base + usize::from($d);
                     match tri!(self.enter(at, $argc, ret, $new)) {
-                        Some(v) => self.stack[ret] = v,
+                        Some(v) => {
+                            self.top = base + usize::from(code.regs);
+                            self.stack[ret] = v;
+                        }
                         None => continue 'frame,
                     }
                 }};
@@ -591,8 +603,15 @@ impl Vm {
                             let seen = code.ics[k as usize].seen.get();
                             let realm = &self.realms[usize::from(self.realm)];
                             let object = &heap.objs[realm.global.at()];
-                            if seen.shape == object.shape && seen.slot & GETTER == 0 {
-                                q!(d) = object.slots[seen.slot as usize];
+                            if seen.shape == object.shape
+                                && seen.slot & GETTER == 0
+                                && (seen.holder == u32::MAX || seen.epoch == heap.epoch)
+                            {
+                                let holder = match seen.holder {
+                                    u32::MAX => object,
+                                    at => &heap.objs[at as usize],
+                                };
+                                q!(d) = holder.slots[seen.slot as usize];
                             } else if seen.holder == LEXICAL
                                 && !realm.values[seen.slot as usize].is_empty()
                             {
@@ -1338,7 +1357,10 @@ impl Vm {
                             }
                         }
                         match tri!(self.enter(at, usize::from(argc), at, ObjId::NONE)) {
-                            Some(v) => self.stack[at] = v,
+                            Some(v) => {
+                                self.top = base + usize::from(code.regs);
+                                self.stack[at] = v;
+                            }
                             None => continue 'frame,
                         }
                     }
@@ -1385,6 +1407,7 @@ impl Vm {
                             };
                             let info = &code.evals[k as usize];
                             let v = tri!(self.direct_eval(text, env, info));
+                            self.top = base + usize::from(code.regs);
                             r!(d) = v;
                         } else {
                             enter!(d, f, argc, ObjId::NONE)
@@ -1601,8 +1624,9 @@ impl Vm {
                         let rest = self.new_array(vec![]);
                         r!(d) = Value::Obj(rest);
                         while !matches!(self.stack[at + 2], Value::Bool(true)) {
+                            tri!(self.turn());
                             match tri!(self.iter_next(at)) {
-                                Some(v) => self.push_elem(Value::Obj(rest), v),
+                                Some(v) => tri!(self.push_more(Value::Obj(rest), v)),
                                 None => break,
                             }
                         }
@@ -1754,7 +1778,8 @@ impl Vm {
             }
         }
     }
-    /// Put the elements of the array of arguments on the stack.
+    /// Put the elements of the array of arguments on the stack. They can go past the
+    /// registers, so `top` goes past them until the call is over.
     fn spread_args(&mut self, at: usize) -> Res<usize> {
         let args = match self.stack[at + 2] {
             Value::Obj(o) => self.heap.o(o).elems.clone(),
@@ -1767,6 +1792,7 @@ impl Vm {
         for (i, v) in args.iter().enumerate() {
             self.stack[at + 2 + i] = if v.is_empty() { Value::Undefined } else { *v };
         }
+        self.top = self.top.max(at + 2 + args.len());
         Ok(args.len())
     }
     #[inline]
@@ -1779,6 +1805,18 @@ impl Vm {
             }
             self.heap.charge(16);
         }
+    }
+    /// The same for a loop of the library, which asks for room before the row of elements
+    /// takes twice as much as it has.
+    pub(crate) fn push_more(&mut self, a: Value, v: Value) -> Res<()> {
+        if let Value::Obj(o) = a {
+            let elems = &self.heap.o(o).elems;
+            if elems.len() == elems.capacity() {
+                self.room(elems.len() * size_of::<Value>())?;
+            }
+        }
+        self.push_elem(a, v);
+        Ok(())
     }
     /// Join strings that lie on the stack side by side.
     fn join_parts(&mut self, first: usize, count: usize) -> Res {

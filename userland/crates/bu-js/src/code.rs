@@ -405,6 +405,21 @@ pub struct Code {
     pub mark: Cell<u32>,
 }
 impl Code {
+    /// The bytes that it takes, without the functions inside. Those share the source, so each
+    /// has its part of that, and a regular expression is shared with the objects made of it.
+    pub fn bytes(&self) -> usize {
+        let programs = self.regexps.iter().filter_map(|l| l.program.get());
+        size_of::<Self>()
+            + self.ops.len() * size_of::<Op>()
+            + self.consts.len() * size_of::<Value>()
+            + self.names.len() * size_of::<StrId>()
+            + self.ics.len() * size_of::<Ic>()
+            + self.places.len() * 8
+            + self.source.text.bytes() / Rc::strong_count(&self.source)
+            + programs
+                .map(|p| p.weight() / Rc::strong_count(p))
+                .sum::<usize>()
+    }
     /// Whether the instruction before this place is strict code.
     #[inline]
     pub fn strict_at(&self, pc: usize) -> bool {
