@@ -95,6 +95,17 @@ pub fn check(stored: &[u8], password: &[u8]) -> Checked {
     Checked { matches, by }
 }
 
+/// Compare a password with a hash that starts with `$apr1$`, the form of MD5-crypt that files
+/// of web servers have, and no account.
+pub fn check_apr1(stored: &[u8], password: &[u8]) -> bool {
+    let setting = std::str::from_utf8(stored).unwrap_or_default();
+    if password.len() > MAX_PASSWORD {
+        return false;
+    }
+    let made = older::md5_with("$apr1$", password, setting);
+    made.is_some_and(|made| same(&Scratch(made.into_bytes()), stored))
+}
+
 /// Whether some password could match the field, as far as its form tells. This
 /// may hash one with the system's library, and then takes as long as a check.
 pub fn can_check(stored: &[u8]) -> bool {
@@ -417,6 +428,15 @@ mod tests {
                     "$2b$5$abcdefghijklmnopqrstuuu", "$1$abcdefghi", "a", "a!", "_....abcd", "$7$zU..../....abcd", "$y$j9T$abc"] {
             assert!(hash(b"pw", bad).is_err(), "{bad}");
         }
+    }
+
+    /// One of openssl passwd -apr1 of Debian 13.
+    #[test]
+    fn hashes_of_web_servers() {
+        let hash = b"$apr1$abcd$U58jG9.8EC5154yQ9gkD5.";
+        assert!(check_apr1(hash, b"apr1"));
+        assert!(!check_apr1(hash, b"apr2"));
+        assert!(!check_apr1(b"$1$abcd$x", b"x"));
     }
 
     /// The length of a hash follows the typed password here.

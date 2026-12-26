@@ -127,6 +127,8 @@ pub struct Regex {
     /// The same, if a search never has to go back in it.
     straight: Option<straight::Straight>,
     groups: usize,
+    /// The groups that have names, by their numbers.
+    names: Vec<(usize, String)>,
     // Mandatory literal, with its other cases, and maximum bytes before it.
     required: Option<(class::Set, usize)>,
     /// The bytes that a match can start with, if it cannot be empty.
@@ -181,6 +183,10 @@ impl Regex {
     }
     pub fn group_count(&self) -> usize {
         self.groups
+    }
+    /// The groups that have names, by their numbers.
+    pub fn named_groups(&self) -> &[(usize, String)] {
+        &self.names
     }
     pub fn find(&self, text: &str) -> Result<Option<Range<usize>>> {
         self.find_bytes(text.as_bytes())

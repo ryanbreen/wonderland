@@ -34,6 +34,7 @@ pub mod disk;
 mod unmount;
 pub use unmount::unmount;
 pub mod errno;
+pub mod events;
 mod file_status;
 #[cfg(target_os = "linux")]
 pub use file_status::{birth_time, known, Known};
@@ -103,7 +104,7 @@ mod children;
 pub use children::{children, Child};
 pub mod front;
 mod conceal;
-pub use conceal::conceal;
+pub use conceal::{conceal, Title};
 mod found;
 pub use found::{Found, Look};
 mod listed;
