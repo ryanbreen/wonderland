@@ -4,11 +4,12 @@
 //! subscripts and field numbers of its left side, as observed with gawk.
 use super::{
     cli::Config,
-    inplace, modules,
+    exact, inplace, modules,
     parser::{self, Expr, Pattern, Program, Stmt},
-    value::Value,
+    value::{self, Value},
 };
-use std::collections::HashMap;
+use bu_num::{Context, Round};
+use std::{collections::HashMap, rc::Rc};
 
 /// Variables with a fixed slot. Those before NR have an effect when they are
 /// assigned, and the machine sees to it.
@@ -401,6 +402,8 @@ struct Loop {
 
 struct Compiler<'a> {
     cfg: &'a Config,
+    /// How -M reads constants.
+    context: Context,
     code: Code,
     globals: HashMap<String, u32>,
     functions: HashMap<&'a str, u32>,
@@ -452,8 +455,18 @@ fn comparison(op: &str) -> Option<Cmp> {
 }
 
 pub(super) fn compile(program: &Program, cfg: &Config) -> Result<Code, (u8, String)> {
+    // The command line decides how constants are rounded.
+    let mut context = Context::new(53, Round::Nearest);
+    let settings = |(name, _): &&(String, _)| matches!(name.as_str(), "PREC" | "ROUNDMODE");
+    for (name, text) in cfg.vars.iter().filter(settings) {
+        let found = exact::setting(name, text, value::prefix(text), context);
+        if let Some(Ok(found)) = found {
+            context = found;
+        }
+    }
     let mut c = Compiler {
         cfg,
+        context,
         code: Code {
             values: vec![Value::Blank],
             ..Default::default()
@@ -854,9 +867,15 @@ impl<'a> Compiler<'a> {
     /// Push the value of E.
     fn expr(&mut self, e: &'a Expr) -> Done {
         match e {
-            Expr::Num(s) if self.cfg.big && !s.contains(['e', 'E']) => {
-                self.code.values.push(Value::Big(s.as_str().into()));
-                self.emit(Op::Const(self.code.values.len() as u32 - 1));
+            Expr::Num(s) if self.cfg.big => {
+                let op = match exact::constant(s, self.context).into() {
+                    Value::Num(n) => Op::Num(n),
+                    v => {
+                        self.code.values.push(v);
+                        Op::Const(self.code.values.len() as u32 - 1)
+                    }
+                };
+                self.emit(op);
             }
             Expr::Num(s) => {
                 let n = s.parse().map_err(|_| syntax("invalid number"))?;
@@ -907,9 +926,18 @@ impl<'a> Compiler<'a> {
                     self.expr(a)?;
                     let last = self.code.ops.last_mut();
                     match last {
-                        Some(Op::Num(n)) if matches!(**a, Expr::Num(_)) => {
+                        // The number has its precision already. Minus the whole number 0 is
+                        // another number with -M.
+                        Some(Op::Const(_)) if op == "-" && matches!(**a, Expr::Num(_)) => {
+                            if let Some(Value::Big(n)) = self.code.values.last_mut() {
+                                *n = Rc::new(n.minus());
+                            }
+                        }
+                        Some(Op::Num(n))
+                            if matches!(**a, Expr::Num(_)) && !(self.cfg.big && *n == 0.) =>
+                        {
                             if op == "-" {
-                                *n = 0. - *n;
+                                *n = -*n;
                             }
                         }
                         _ => {

@@ -26,3 +26,24 @@ fn a_descriptor_is_not_opened_again() {
     assert!(status.success());
     assert_eq!(text, "kept\nnew two\n");
 }
+
+// Standard output is held back in a block, and a warning is not.
+#[test]
+fn what_was_printed_comes_before_a_warning() {
+    let log = std::env::temp_dir().join(format!("gawk-order-{}", std::process::id()));
+    let file = File::create(&log).unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_gawk"))
+        .arg(r#"BEGIN { print "one"; x = log(-1); print "two" }"#)
+        .stdout(file.try_clone().unwrap())
+        .stderr(file)
+        .status()
+        .unwrap();
+    let text = fs::read_to_string(&log).unwrap();
+    fs::remove_file(&log).unwrap();
+    assert!(status.success());
+    let lines: Vec<_> = text.lines().collect();
+    assert!(
+        matches!(lines[..], ["one", warning, "two"] if warning.contains("warning: log")),
+        "{text}"
+    );
+}

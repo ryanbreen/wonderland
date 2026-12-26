@@ -2,7 +2,7 @@
 //! Infix binding powers follow the GNU Awk User's Guide, section 6.5.
 use super::{
     cli::{Config, Lint},
-    modules, raw, value, ByteSlice, ByteString, Unit,
+    modules, raw, syntax, value, ByteSlice, ByteString, Unit,
 };
 use std::{
     cell::RefCell,
@@ -827,18 +827,21 @@ impl<'a> Parser<'a> {
                 if self.keep {
                     return Ok(Expr::Num(s.to_owned()));
                 }
+                let decimal = |digits: &[u8], bits: usize| {
+                    syntax(&bu_num::Natural::from_based(digits, bits).to_decimal())
+                };
                 let number = if s.starts_with("0x") || s.starts_with("0X") {
-                    u128::from_str_radix(&s[2..], 16)
-                        .map_err(|_| "invalid hexadecimal constant")?
-                        .to_string()
+                    let digits = &s.as_bytes()[2..];
+                    if digits.is_empty() || !digits.iter().all(u8::is_ascii_hexdigit) {
+                        return Err("invalid hexadecimal constant".into());
+                    }
+                    decimal(digits, 4)
                 } else if s.starts_with('0')
                     && s.len() > 1
                     && !self.traditional
                     && s.bytes().all(|x| matches!(x, b'0'..=b'7'))
                 {
-                    u128::from_str_radix(s, 8)
-                        .map_err(|_| "invalid octal constant")?
-                        .to_string()
+                    decimal(s.as_bytes(), 3)
                 } else {
                     s.to_owned()
                 };
@@ -947,7 +950,7 @@ impl<'a> Parser<'a> {
                         printing,
                     )?;
                     // Parentheses leave this to the run, which may never come here.
-                    if matches!(op, "/" | "%") && !grouped && zero(&right) {
+                    if matches!(op, "/" | "%") && !grouped && zero(&right, self.cfg.big) {
                         let which = if op == "%" { " in `%'" } else { "" };
                         let place = self.cfg.place(self.spot().line);
                         self.zeros
@@ -1654,10 +1657,12 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
     Ok(program)
 }
 
-fn zero(e: &Expr) -> bool {
+/// Is E a constant to divide by that is refused before the program runs? With -M, that is
+/// only a whole number.
+fn zero(e: &Expr, big: bool) -> bool {
     match e {
-        Expr::Num(n) => n.parse() == Ok(0.),
-        Expr::Unary(op, e) => op == "-" && zero(e),
+        Expr::Num(n) => n.parse() == Ok(0.) && !(big && n.contains(['.', 'e', 'E'])),
+        Expr::Unary(op, e) => op == "-" && zero(e, big),
         _ => false,
     }
 }

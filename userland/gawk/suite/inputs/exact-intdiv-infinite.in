@@ -1,0 +1,10 @@
+7 2
+-7 +inf
+7 -inf
++inf 2
++inf -2
+-inf +inf
++nan 2
+5 +nan
++inf 0
+5 1

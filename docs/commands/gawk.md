@@ -4,12 +4,12 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 234 and with **GNU Awk 5.4.2** in 1 of its [235 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 263 and with **GNU Awk 5.4.2** in 1 of its [264 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Modules](#modules) · [Editing in place](#editing-in-place) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Language](#language) · [Modules](#modules) · [Exact arithmetic](#exact-arithmetic) · [Editing in place](#editing-in-place) · [Environment](#environment) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -23,6 +23,12 @@ Replace a word in a file, and keep the old one as colors.old.
 
 ```sh
 gawk -i inplace -v inplace::suffix=.old '{sub(/red/, "blue")} 1' colors
+```
+
+Print the square root of two with 50 digits.
+
+```sh
+gawk -M -v PREC=200 'BEGIN {printf "%.50f\n", sqrt(2)}'
 ```
 
 ## Usage
@@ -50,7 +56,7 @@ Use print with OFS between values or printf for an explicit format. split fills 
   Use quoted CSV fields with `-k`. Select byte positions in strings with `-b`.
 
 - **`-M`**, **`-n`**\
-  Use large integers or allow octal and hexadecimal input. Fractions under `-M` are not those of the original: see [Limits](#limits). With `-n`, octal and hexadecimal input keeps its spelling when it is printed.
+  Compute with whole numbers of any length and binary fractions of any precision, as under [Exact arithmetic](#exact-arithmetic), or allow octal and hexadecimal input. With `-n`, octal and hexadecimal input keeps its spelling when it is printed. With `-c` or `-P`, `-n` is ignored, and a warning says so.
 
 - **`-P`**, **`--posix`**, **`-c`**, **`-S`**\
   Request POSIX or traditional rules, which have no modules, no namespaces, and no lines that start with @. With `-c`, a character that \\x or an octal escape names in a pattern stands for itself. Sandbox mode blocks external commands, redirections, and modules.
@@ -93,7 +99,7 @@ A getline from "`-`" or `/dev/stdin` and the main input each read ahead on their
   `gettimeofday()` gives the time with a fraction, and sleep(SECONDS) waits.
 
 - **`intdiv`**\
-  intdiv(A, B, RESULT) fills RESULT\["quotient"] and RESULT\["remainder"]. If B is 0 it returns `-1` and leaves RESULT empty.
+  intdiv(A, B, RESULT) fills RESULT\["quotient"] and RESULT\["remainder"]. If B is 0 it returns `-1` and leaves RESULT empty. With `-M`, it does so for an infinity and NaN too.
 
 - **`filefuncs`**\
   chdir(DIR), and stat(FILE, DATA \[, FOLLOW]), which fills DATA. Both return `-1` on failure, and stat then leaves DATA empty.
@@ -103,6 +109,16 @@ A getline from "`-`" or `/dev/stdin` and the main input each read ahead on their
 
 - **`inplace`**\
   inplace::begin(FILE, SUFFIX) sends standard output to a new file, and inplace::end(FILE, SUFFIX) puts that in the place of FILE. A SUFFIX that is not empty keeps the old file, with SUFFIX behind its name, and only inplace::end looks at it. inplace::begin returns `-1` for what is not a file to edit. Without inplace::end the new file is dropped. `-i` inplace calls both, so a program that uses it needs neither.
+
+## Exact arithmetic
+
+Under `-M`, a number written without a point and an exponent is a whole number, and so are the sum, the difference, the product, the remainder, and the power of whole numbers, and their quotient if nothing is left. They keep all their digits. Every other number is a binary fraction, rounded once from the exact result of each operation and function.
+
+- **`PREC`**\
+  The bits of a fraction, 53 at first, from 1 to 10,000,000. The names half, single, double, quad, and oct stand for the formats of IEEE 754 with 11, 24, 53, 113, and 237 bits, and have their largest and least numbers too. The fractions in the program itself are rounded as `-v` `PREC=...` and `-v` `ROUNDMODE=...` say, and what the program assigns does not change them.
+
+- **`ROUNDMODE`**\
+  Where a result goes that is between two numbers, and what printf and CONVFMT do with the last digit: N to the nearest one, and from the middle to the even one, Z toward zero, U up, D down, and A away from zero. N is the first value.
 
 ## Editing in place
 
@@ -150,11 +166,13 @@ A number in ENVIRON reaches a command as its text, where the original gives an e
 
 Under `-N` or `-P`, the value of `-v` can have the decimal mark of the locale, as an input field can. The original reads such a value only up to the mark.
 
-Under `-M`, whole numbers are exact, and a fraction is a decimal one. It has about as many digits as PREC asks for after the point, or after the zeros there if it is less than one. The original has binary fractions, so that 0.1 + 0.2 == 0.3 is true here and not there, `2^-300` \* 2^300 == 1 is true there and not here, and digits past the precision differ. A number keeps the digits it is written with, also past PREC: (`-1)^100000000000000000001.0` is `-1` here, and 1 there.
+Under `-M`, a whole number has at most 2^30 bits, about 323 million digits. A longer result is infinite, and `lshift()` refuses to make one. A longer power is the largest fraction where ROUNDMODE asks for that. A PREC of more than 10,000,000 is refused, and so are `sin()` and `cos()` of 2^16777216 and more.
 
-PREC takes a number of bits, of which 100,000 count at most, or one of the names half, single, double, quad, and oct. Anything else, such as 0, gets a warning and leaves the precision as it was. ROUNDMODE changes nothing. `sqrt()`, `exp()`, `log()`, `sin()`, `cos()`, `atan2()`, a power to a fraction, and a number written with an exponent, such as 1e-400, are as precise as without `-M`, and what is too small or too large for a double is zero or infinity there. A power with more than 10 million digits is infinity, and what has more than 10 million zeros after its point is zero.
+Under `-M`, text is read as a number at each use, with the PREC and ROUNDMODE of that moment. The original keeps what the first use of a field or a string made of it.
 
-A zero has no sign: `-0.0` prints as 0 with %g and %f, where the original prints `-0`.
+Between numbers, every comparison with NaN except != is false. Beside text, an infinity and NaN are compared as the text that they print, such as +nan. An empty field is text, and so is one that the record does not have. The original compares an infinity and NaN as empty text there, and takes a variable or an array element that was never set for less than NaN. Under `-M`, int("+inf") and int("+nan") are also less than every finite number in the original, and a whole number in the input that follows a NaN there is equal to nothing until a fraction has been read. The sign of a NaN from an operation can differ, and the warning about `log(-inf)` and `sqrt(-inf)` has no number there. With ROUNDMODE U or A, %.0a of the original raises a digit that is exact already, or prints none.
+
+A parameter can have the name of a built-in function, such as length or substr, and a variable that `length()` has read can become an array later. The original refuses both.
 
 With `--posix` and `--traditional`, \\w, \\\<, and their kind are still operators, `match()` takes a third argument, and `split()` a fourth. The original takes the letter for itself, with a warning, and refuses the arguments.
 

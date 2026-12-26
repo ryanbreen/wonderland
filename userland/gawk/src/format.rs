@@ -1,15 +1,15 @@
 //! printf formats. A format is taken apart once and kept, and the plain
 //! conversions are written without the general formatter.
 use super::{
+    exact::{self, Exact},
     raw, syntax, units,
-    value::{
-        decimal_float, float, integer, localize, non_decimal, number, point, whole, Text, Value,
-    },
+    value::{float, integer, localize, number, point, whole, Text, Value},
     vm::Vm,
     ByteSlice, Res, Unit,
 };
 use bu_nls::Numbers;
-use std::rc::Rc;
+use bu_num::{Context, Round};
+use std::{borrow::Cow, io::Write, rc::Rc};
 use Value::*;
 
 #[derive(Debug)]
@@ -28,6 +28,8 @@ struct Spec {
     precision: Size,
     position: Option<usize>,
     kind: u8,
+    /// Nothing but the kind is given.
+    bare: bool,
     /// Where KIND stands in the format.
     at: usize,
 }
@@ -133,6 +135,9 @@ impl Format {
                         pieces.push(Piece::Text(std::mem::take(&mut text)));
                     }
                     pieces.push(Piece::Spec(Spec {
+                        bare: flags.is_empty()
+                            && position.is_none()
+                            && matches!((&width, &precision), (Size::None, Size::None)),
                         flags,
                         width,
                         precision,
@@ -297,13 +302,6 @@ impl Vm {
         plain: bool,
     ) -> Res<()> {
         let mut index = 0;
-        let mut get = |pos: Option<usize>| {
-            let i = pos.unwrap_or_else(|| {
-                index += 1;
-                index
-            });
-            i.checked_sub(1).and_then(|i| args.get(i))
-        };
         for piece in &format.pieces {
             let spec = match piece {
                 Piece::Text(s) => {
@@ -312,6 +310,17 @@ impl Vm {
                 }
                 Piece::Spec(spec) => spec,
             };
+            if spec.bare && !plain && self.format_bare(out, spec.kind, args.get(index))? {
+                index += 1;
+                continue;
+            }
+            let mut get = |pos: Option<usize>| {
+                let i = pos.unwrap_or_else(|| {
+                    index += 1;
+                    index
+                });
+                i.checked_sub(1).and_then(|i| args.get(i))
+            };
             let mut left = spec.flags.contains('-');
             let mut size = |size: &Size| -> Res<Option<i64>> {
                 Ok(match size {
@@ -319,7 +328,7 @@ impl Vm {
                     Size::Fixed(n) => Some(*n as i64),
                     Size::Arg(Some(0), _) => None,
                     Size::Arg(pos, at) => match get(*pos) {
-                        Some(v) => Some(v.num() as i64),
+                        Some(v) => Some(self.rounded(v) as i64),
                         None => return Err(format.missing(None, args.len(), *at).into()),
                     },
                 })
@@ -339,10 +348,40 @@ impl Vm {
                 b's' | b'c' => {
                     self.format_text(out, spec, v, width, precision, left, plain)?;
                 }
-                _ => self.format_number(out, spec, v, width, precision, left)?,
+                _ if self.exact.is_some() => {
+                    self.format_number::<true>(out, spec, v, width, precision, left)?;
+                }
+                _ => self.format_number::<false>(out, spec, v, width, precision, left)?,
             }
         }
         Ok(())
+    }
+
+    /// Append V as KIND without flags and sizes, if that is no more than its digits or text.
+    #[inline]
+    fn format_bare(&self, out: &mut Vec<u8>, kind: u8, v: Option<&Value>) -> Res<bool> {
+        let n = match (kind, v) {
+            (b's', Some(v)) => {
+                out.extend_from_slice(&self.text(v)?);
+                return Ok(true);
+            }
+            (b'd' | b'i' | b'u' | b'x' | b'X' | b'o', Some(v)) => match v {
+                Num(n) => whole(*n),
+                _ if self.exact.is_none() => whole(v.num()),
+                _ => None,
+            },
+            _ => None,
+        };
+        // The bits of a negative number are left to the general way.
+        match (kind, n) {
+            (b'd' | b'i', Some(n)) => out.extend_from_slice(&integer(n)),
+            (b'u', Some(n @ 0..)) => out.extend_from_slice(&integer(n)),
+            (b'x', Some(n @ 0..)) => write!(out, "{n:x}").map_err(|_| "invalid number")?,
+            (b'X', Some(n @ 0..)) => write!(out, "{n:X}").map_err(|_| "invalid number")?,
+            (b'o', Some(n @ 0..)) => write!(out, "{n:o}").map_err(|_| "invalid number")?,
+            _ => return Ok(false),
+        }
+        Ok(true)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -357,20 +396,21 @@ impl Vm {
         plain: bool,
     ) -> Res<()> {
         let side = if left { Pad::Right } else { Pad::Left };
-        if spec.kind == b'c' {
-            if let Some(n) = v.numeric() {
-                let n = n as u64 as u32;
-                let mut one = [0; 6];
-                let text = if self.cfg.bytes {
-                    one[0] = n as u8;
-                    &one[..1]
-                } else {
-                    character(n, &mut one)
-                };
-                // The width counts the bytes of a character that a number names.
-                pad(out, text, text.len(), width, side);
-                return Ok(());
-            }
+        if spec.kind == b'c' && v.numeric().is_some() {
+            let n = self.exact.map_or_else(
+                || v.num() as u64,
+                |context| v.exact(context).code(context.round),
+            ) as u32;
+            let mut one = [0; 6];
+            let text = if self.cfg.bytes {
+                one[0] = n as u8;
+                &one[..1]
+            } else {
+                character(n, &mut one)
+            };
+            // The width counts the bytes of a character that a number names.
+            pad(out, text, text.len(), width, side);
+            return Ok(());
         }
         let text = if plain { v.plain() } else { self.text(v)? };
         if spec.kind == b'c' {
@@ -397,7 +437,8 @@ impl Vm {
         Ok(())
     }
 
-    fn format_number(
+    /// EXACT is for -M, and costs nothing without it.
+    fn format_number<const EXACT: bool>(
         &self,
         out: &mut Vec<u8>,
         spec: &Spec,
@@ -422,20 +463,32 @@ impl Vm {
         // This flag takes the marks of the locale without any option.
         let numbers = spec.flags.contains('\'').then(|| self.numbers());
         let kind = spec.kind;
-        let exact = self.exact_text(v);
-        if let (Some(s), b'f' | b'F') = (exact, kind) {
-            let text = fixed(s, precision.unwrap_or(6), &spec.flags)?;
-            let text = marked(text.into_bytes(), numbers);
-            pad(out, &text, self.count(&text), width, side);
-            return Ok(());
-        }
-        let n = v.num();
-        if !n.is_finite() && (exact.is_none() || matches!(kind, b'a' | b'A')) {
+        let context = self.exact.filter(|_| EXACT);
+        let round = context.map_or(Round::Nearest, |context| context.round);
+        let integral = matches!(kind, b'd' | b'i' | b'u' | b'x' | b'X' | b'o');
+        // A format of -M counts for a fraction, and for the bits of a negative number.
+        let formatted = |context: &Context| {
+            let signless = !matches!(kind, b'd' | b'i') && v.num() < 0.;
+            context.is_format() && (!integral || signless)
+        };
+        let exact = match (context, v) {
+            (Some(context), _) if formatted(&context) => {
+                Some(Cow::Owned(v.exact(context).in_format(context)))
+            }
+            // A small whole number is exact as it is.
+            (Some(_), Num(n)) if integral && whole(*n).is_some() => None,
+            (context, _) => context.map(|context| v.exact(context)),
+        };
+        let n = exact.as_ref().map_or_else(|| v.num(), |n| n.to_f64());
+        if !exact.as_ref().map_or(n.is_finite(), |n| n.is_finite()) {
             let mut text = number(n).to_vec();
-            if kind.is_ascii_uppercase() && !(self.cfg.posix && kind == b'X') {
+            // A whole number that a format of -M has no room for is among them.
+            let was_whole = |context| matches!(*v.exact(context), Exact::Whole { .. });
+            let printed = self.cfg.posix || context.is_some_and(was_whole);
+            if kind.is_ascii_uppercase() && !(printed && kind == b'X') {
                 text.make_ascii_uppercase();
             }
-            if self.cfg.posix {
+            if printed {
                 // As printf(3) writes them.
                 let text = text.strip_prefix(b"+").unwrap_or(&text);
                 let mut signed = Vec::new();
@@ -452,10 +505,17 @@ impl Vm {
             return Ok(());
         }
         let mut text = Vec::new();
-        if matches!(kind, b'd' | b'i' | b'u' | b'x' | b'X' | b'o') {
-            if let Some((negative, digits)) = whole_digits(exact, n, kind) {
-                // A fraction below one keeps its prefix, though its digits are 0.
-                let zero = n == 0.;
+        if integral {
+            let found = match &exact {
+                Some(n) => exact::based(n, kind, round),
+                None => whole_digits(n, kind),
+            };
+            if let Some((negative, digits)) = found {
+                // A fraction below one keeps its prefix, though its digits are 0. Not with -M.
+                let zero = match exact {
+                    Some(_) => *digits == *b"0",
+                    None => n == 0.,
+                };
                 if negative {
                     text.push(b'-');
                 } else if matches!(kind, b'd' | b'i') {
@@ -470,6 +530,10 @@ impl Vm {
                     }
                     _ => digits,
                 };
+                if zero && precision == Some(0) && !EXACT {
+                    // The sign goes too.
+                    text.clear();
+                }
                 whole_text(&mut text, &digits, zero, spec, width, precision, side);
                 pad(out, &text, text.len(), width, side);
                 return Ok(());
@@ -479,20 +543,35 @@ impl Vm {
         let general = !matches!(kind | 32, b'a' | b'e' | b'f' | b'g');
         let kind = if general { b'g' } else { kind };
         let places = precision.unwrap_or(6);
-        // A fraction has the precision of a double, unless PREC gives more or the double
-        // has fewer digits.
-        let exact = exact.filter(|s| !s.contains('.') || !n.is_normal() || self.precision > 53.);
-        if !matches!(kind, b'a' | b'A') && (exact.is_some() || !special && places <= 1000) {
+        let lower = kind.to_ascii_lowercase();
+        if let Some(n) = &exact {
+            let n = n.float();
+            if !n.is_negative() {
+                text.extend(sign);
+            }
+            let alternate = spec.flags.contains('#');
+            exact::float(&mut text, &n, lower, places, round, alternate);
+            if kind.is_ascii_uppercase() {
+                text.make_ascii_uppercase();
+            }
+            let text = marked(text, numbers);
+            if lower == b'a' && side == Pad::Zeros {
+                // The zeros follow the prefix.
+                let at = text.iter().position(|b| matches!(b, b'x' | b'X'));
+                let (prefix, digits) = text.split_at(at.map_or(0, |at| at + 1));
+                out.extend_from_slice(prefix);
+                let width = width.saturating_sub(prefix.len());
+                pad(out, digits, self.count(digits), width, side);
+            } else {
+                pad(out, &text, self.count(&text), width, side);
+            }
+            return Ok(());
+        }
+        if lower != b'a' && !special && places <= 1000 {
             if !n.is_sign_negative() {
                 text.extend(sign);
             }
-            let lower = kind.to_ascii_lowercase();
-            match exact {
-                Some(s) => {
-                    decimal_float(&mut text, s, lower, places, spec.flags.contains('#'));
-                }
-                None => float(&mut text, n, lower, places),
-            }
+            float(&mut text, n, lower, places);
             if kind.is_ascii_uppercase() {
                 text.make_ascii_uppercase();
             }
@@ -533,24 +612,20 @@ impl Vm {
         self.numbers.get_or_init(Numbers::current)
     }
 
-    /// The decimal digits of a number that a double might not hold.
-    fn exact_text<'v>(&self, v: &'v Value) -> Option<&'v str> {
-        if let Big(s) = v {
-            return Some(s);
+    /// V as a width, which -M rounds to a whole number.
+    fn rounded(&self, v: &Value) -> f64 {
+        let Some(context) = self.exact else {
+            return v.num();
+        };
+        let n = v.exact(context);
+        if n.has_fraction() {
+            let size = Exact::Whole {
+                negative: n.is_negative(),
+                size: n.float().round(context.round),
+            };
+            return size.to_f64();
         }
-        if !self.cfg.big {
-            return None;
-        }
-        // A long integer from the input is as good as one worked out.
-        let s = v.bytes()?.trim_ascii_start();
-        let s = s.strip_prefix(b"+").unwrap_or(s);
-        let sign = usize::from(s.first() == Some(&b'-'));
-        let end = s[sign..].iter().position(|b| !b.is_ascii_digit());
-        let end = end.map_or(s.len(), |n| sign + n);
-        if end < 16 || matches!(s.get(end), Some(b'.' | b'e' | b'E')) || non_decimal(s).is_some() {
-            return None;
-        }
-        std::str::from_utf8(&s[..end]).ok()
+        n.to_f64()
     }
 
     /// The number of characters in S.
@@ -578,9 +653,9 @@ fn marked(mut text: Vec<u8>, numbers: Option<&Numbers>) -> Vec<u8> {
     }
 }
 
-/// Whether the whole part of a number is negative, and its digits in the base
-/// of KIND. The number is EXACT, or else N. None if it needs %g.
-fn whole_digits(exact: Option<&str>, n: f64, kind: u8) -> Option<(bool, Text<'static>)> {
+/// Whether the whole part of N is negative, and its digits in the base of KIND. None if it
+/// needs %g.
+fn whole_digits(n: f64, kind: u8) -> Option<(bool, Text<'static>)> {
     let digits = |n: u64| match kind {
         b'x' => Text::Own(format!("{n:x}").into_bytes()),
         b'X' => Text::Own(format!("{n:X}").into_bytes()),
@@ -591,50 +666,23 @@ fn whole_digits(exact: Option<&str>, n: f64, kind: u8) -> Option<(bool, Text<'st
         },
     };
     let signed = matches!(kind, b'd' | b'i');
-    let Some(s) = exact else {
-        if let Some(i) = whole(n.trunc()) {
-            return Some(if signed {
-                (i < 0, digits(i.unsigned_abs()))
-            } else {
-                (false, digits(i as u64))
-            });
-        }
-        if signed {
-            return Some((n < 0., Text::Own(format!("{:.0}", n.abs()).into_bytes())));
-        }
-        // 2^64 itself is taken for the largest unsigned integer.
-        let n = match n {
-            n if (0. ..=(1u128 << 64) as f64).contains(&n) => n as u64,
-            n if (i64::MIN as f64..0.).contains(&n) => n as i64 as u64,
-            _ => return None,
-        };
-        return Some((false, digits(n)));
-    };
-    let (sign, s) = s.split_at(usize::from(s.starts_with('-')));
-    let s = s.split('.').next().unwrap_or_default();
-    let s = s.trim_start_matches('0');
-    let s = if s.is_empty() { "0" } else { s };
-    let negative = !sign.is_empty() && s != "0";
+    if let Some(i) = whole(n.trunc()) {
+        return Some(if signed {
+            (i < 0, digits(i.unsigned_abs()))
+        } else {
+            (false, digits(i as u64))
+        });
+    }
     if signed {
-        return Some((negative, Text::Own(s.into())));
+        return Some((n < 0., Text::Own(format!("{:.0}", n.abs()).into_bytes())));
     }
-    if negative {
-        let n = format!("-{s}").parse::<i64>().ok()?;
-        return Some((false, digits(n as u64)));
-    }
-    if let Ok(n) = s.parse() {
-        return Some((false, digits(n)));
-    }
-    let base = match kind {
-        b'x' | b'X' => 16,
-        b'o' => 8,
-        _ => return Some((false, Text::Own(s.into()))),
+    // 2^64 itself is taken for the largest unsigned integer.
+    let n = match n {
+        n if (0. ..=(1u128 << 64) as f64).contains(&n) => n as u64,
+        n if (i64::MIN as f64..0.).contains(&n) => n as i64 as u64,
+        _ => return None,
     };
-    let mut s = s.parse::<bu_num::Number>().ok()?.bc(base, 0).ok()?;
-    if kind == b'x' {
-        s.make_ascii_lowercase();
-    }
-    Some((false, Text::Own(s.into_bytes())))
+    Some((false, digits(n)))
 }
 
 /// Add DIGITS to a sign, with the zeros and the prefix that SPEC asks for.
@@ -649,7 +697,6 @@ fn whole_text(
 ) {
     let alternate = spec.flags.contains('#');
     if zero && precision == Some(0) {
-        text.clear();
         if alternate && matches!(spec.kind, b'x' | b'X' | b'o') {
             text.push(b'0');
         }
@@ -672,47 +719,4 @@ fn whole_text(
         least.saturating_sub(digits.len()),
     ));
     text.extend_from_slice(digits);
-}
-
-// Round decimal digits directly, without crossing binary64 on the way to printf.
-fn fixed(s: &str, places: usize, flags: &str) -> Res<String> {
-    let raw = s.trim_start_matches(['-', '+']);
-    let mut n = raw
-        .parse::<bu_num::Number>()
-        .map_err(|_| "invalid decimal")?;
-    let frac = raw.split_once('.').map_or("", |(_, f)| f);
-    if let Some((&first, tail)) = frac.as_bytes().get(places..).and_then(|t| t.split_first()) {
-        let odd = raw
-            .bytes()
-            .filter(u8::is_ascii_digit)
-            .take(raw.len() - frac.len() - 1 + places)
-            .last()
-            .is_some_and(|d| d % 2 == 1);
-        if first > b'5' || (first == b'5' && (odd || tail.iter().any(|&d| d != b'0'))) {
-            let unit = if places == 0 {
-                "1".to_owned()
-            } else {
-                format!("0.{}1", "0".repeat(places - 1))
-            };
-            n = n.add(&unit.parse().map_err(|_| "invalid decimal")?);
-        }
-    }
-    let rounded = n.rescale(places).to_string();
-    let (whole, frac) = rounded.split_once('.').unwrap_or((&rounded, ""));
-    let sign = if s.starts_with('-') {
-        "-"
-    } else if flags.contains('+') {
-        "+"
-    } else if flags.contains(' ') {
-        " "
-    } else {
-        ""
-    };
-    let mut result = format!("{sign}{}", if whole.is_empty() { "0" } else { whole });
-    if places > 0 || flags.contains('#') {
-        result.push('.')
-    }
-    result.push_str(frac);
-    result.extend(std::iter::repeat_n('0', places.saturating_sub(frac.len())));
-    Ok(result)
 }

@@ -2,14 +2,19 @@
 //! comparing a numeric input field differs from comparing a quoted literal.
 //! Short strings are stored in place; longer ones share their bytes, so a
 //! field of a record or a copy of a variable costs no allocation.
-use super::{syntax, table::Table};
+use super::{
+    exact::{self, Exact},
+    table::Table,
+};
+use bu_num::Context;
 use std::{
+    borrow::Cow,
     cell::RefCell,
     cmp::Ordering,
     io::Write,
     ops::{Deref, Range},
     rc::Rc,
-    sync::atomic::{AtomicU8, Ordering::Relaxed},
+    sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed},
 };
 
 pub(super) type Array = Rc<RefCell<Table>>;
@@ -46,7 +51,8 @@ pub(super) enum Value {
         input: bool,
         buf: Rc<Vec<u8>>,
     },
-    Big(Rc<str>),
+    /// A number that only -M has: a fraction, or a whole number of 54 bits or more.
+    Big(Rc<Exact>),
     Arr(Array),
     // An untyped variable passed to a function. The variable and the
     // parameter share the cell, so an array made through either one is
@@ -170,7 +176,6 @@ impl Value {
         match self {
             Long { buf, .. } | Huge { buf, .. } => buf.capacity() / Rc::strong_count(buf),
             Whole { buf, .. } => buf.len() / Rc::strong_count(buf),
-            Big(s) => s.len() / Rc::strong_count(s),
             _ => 0,
         }
     }
@@ -215,7 +220,7 @@ impl Value {
     pub(super) fn num(&self) -> f64 {
         match self {
             Num(n) => *n,
-            Big(s) => prefix_with(s.as_bytes(), b'.'),
+            Big(n) => n.to_f64(),
             _ => self.bytes().map_or(0., prefix),
         }
     }
@@ -224,47 +229,66 @@ impl Value {
     pub(super) fn numeric(&self) -> Option<f64> {
         match self {
             Num(n) => Some(*n),
-            Unset | Blank | Absent | Pending(_) => Some(0.),
-            Big(s) => Some(prefix_with(s.as_bytes(), b'.')),
+            Unset | Blank | Pending(_) => Some(0.),
+            // It compares as empty text.
+            Absent => None,
+            Big(n) => Some(n.to_f64()),
             _ if self.is_input() => looks_numeric(self.bytes()?),
             _ => None,
         }
     }
     #[inline]
-    pub(super) fn truth(&self) -> bool {
+    pub(super) fn truth(&self, context: Option<Context>) -> bool {
         match self {
             Num(n) => *n != 0.,
-            // It can be too small for a double.
-            Big(s) => s.bytes().any(|b| matches!(b, b'1'..=b'9')),
-            _ => match self.numeric() {
-                Some(n) => n != 0.,
-                None => self.bytes().is_some_and(|s| !s.is_empty()),
+            Big(n) => !n.is_zero(),
+            _ => match (self.numeric(), context) {
+                // PREC decides which numbers are too small.
+                (Some(_), Some(context)) => !self.exact(context).is_zero(),
+                (Some(n), None) => n != 0.,
+                (None, _) => self.bytes().is_some_and(|s| !s.is_empty()),
             },
         }
+    }
+    /// The number of this value under -M.
+    pub(super) fn exact(&self, context: Context) -> Cow<'_, Exact> {
+        Cow::Owned(match self {
+            Big(n) => return Cow::Borrowed(n),
+            Num(n) => match whole(*n) {
+                Some(i) => i.into(),
+                None => Exact::Float((*n).into()),
+            },
+            _ => match self.bytes() {
+                Some(s) => exact::read(s, context),
+                None => 0.into(),
+            },
+        })
     }
     /// The text without regard to CONVFMT: a fraction has all its digits.
     pub(super) fn plain(&self) -> Text<'_> {
         match self {
             Num(n) => number(*n),
-            Big(s) => Text::Ref(s.as_bytes()),
+            Big(n) => n.plain(),
             _ => Text::Ref(self.bytes().unwrap_or_default()),
         }
     }
-    pub(super) fn cmp_value(&self, b: &Self) -> Ordering {
+    /// The order of two values in a sorted array, for the setting of -M if it is given.
+    pub(super) fn cmp_value(&self, b: &Self, context: Option<Context>) -> Ordering {
         if let (Some(x), Some(y)) = (self.numeric(), b.numeric()) {
-            if matches!(self, Big(_)) || matches!(b, Big(_)) {
-                if let (Ok(x), Ok(y)) = (
-                    syntax(&self.plain()).parse::<bu_num::Number>(),
-                    syntax(&b.plain()).parse::<bu_num::Number>(),
-                ) {
-                    return x.cmp(&y);
-                }
+            match context {
+                Some(context) => self.exact(context).order(&b.exact(context)),
+                None => number_order(x, y),
             }
-            x.partial_cmp(&y).unwrap_or(Ordering::Equal)
         } else {
             self.plain().cmp(&b.plain())
         }
     }
+}
+
+/// The order of two numbers in a sorted array, where NaN is the last.
+pub(super) fn number_order(x: f64, y: f64) -> Ordering {
+    x.partial_cmp(&y)
+        .unwrap_or_else(|| x.is_nan().cmp(&y.is_nan()))
 }
 
 /// Text borrowed from a value, or written for a number.
@@ -358,62 +382,9 @@ pub(super) fn float(out: &mut Vec<u8>, n: f64, kind: u8, precision: usize) {
     }
 }
 
-/// Append %e or %g of the decimal number S, in which no digit is lost.
-pub(super) fn decimal_float(
-    out: &mut Vec<u8>,
-    s: &str,
-    kind: u8,
-    precision: usize,
-    alternate: bool,
-) {
-    let start = out.len();
-    let size = match kind {
-        b'e' => precision + 1,
-        _ => precision.max(1),
-    };
-    let (sign, s) = s.split_at(usize::from(s.starts_with('-')));
-    let (whole, fraction) = s.split_once('.').unwrap_or((s, ""));
-    let mut digits = [whole.as_bytes(), fraction.as_bytes()].concat();
-    let zeros = digits.iter().take_while(|&&d| d == b'0').count();
-    digits.drain(..zeros);
-    let mut exponent = if digits.is_empty() {
-        0
-    } else {
-        whole.len() as i64 - zeros as i64 - 1
-    };
-    // A tie goes to the even digit.
-    let up = digits.get(size..).is_some_and(|rest| match rest {
-        [b'5', tail @ ..] => digits[size - 1] % 2 == 1 || tail.iter().any(|&d| d != b'0'),
-        [first, ..] => *first > b'5',
-        [] => false,
-    });
-    digits.resize(size, b'0');
-    if up {
-        match digits.iter().rposition(|&d| d != b'9') {
-            Some(i) => {
-                digits[i] += 1;
-                digits[i + 1..].fill(b'0');
-            }
-            None => {
-                digits.fill(b'0');
-                digits[0] = b'1';
-                exponent += 1;
-            }
-        }
-    }
-    out.extend_from_slice(sign.as_bytes());
-    out.push(digits[0]);
-    if size > 1 {
-        out.push(b'.');
-        out.extend_from_slice(&digits[1..]);
-    }
-    let _ = write!(out, "e{exponent}");
-    layout(out, start, kind, precision, alternate);
-}
-
 /// Turn the d.ddde+x at START into what %e or %g gives. ALTERNATE is the
 /// flag #, which keeps the point and the zeros.
-fn layout(out: &mut Vec<u8>, start: usize, kind: u8, precision: usize, alternate: bool) {
+pub(super) fn layout(out: &mut Vec<u8>, start: usize, kind: u8, precision: usize, alternate: bool) {
     let Some(e) = out[start..].iter().rposition(|&b| b == b'e') else {
         return;
     };
@@ -494,9 +465,15 @@ pub(super) enum Numbers {
 }
 /// The choice for every string there is.
 static NUMBERS: AtomicU8 = AtomicU8::new(Numbers::Decimal as u8);
+/// Whether they are read for -M, which changes the ones that an option allows.
+static EXACT_DATA: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn read_numbers_as(numbers: Numbers) {
+pub(super) fn read_numbers_as(numbers: Numbers, exact: bool) {
     NUMBERS.store(numbers as u8, Relaxed);
+    EXACT_DATA.store(exact, Relaxed);
+}
+pub(super) fn is_posix() -> bool {
+    NUMBERS.load(Relaxed) == Numbers::Posix as u8
 }
 
 /// The decimal point in the text that a program reads and writes. It is that
@@ -541,7 +518,8 @@ fn strtod_only(s: &[u8], mark: u8) -> Option<(f64, usize)> {
         });
         return Some((signed(f64::NAN), sign + 3 + tail.unwrap_or(0)));
     }
-    if !starts(b"0x") {
+    // With -M, --posix takes a hexadecimal number for text.
+    if !starts(b"0x") || is_posix() && EXACT_DATA.load(Relaxed) {
         return None;
     }
     let digit = |i: usize| rest.get(i).and_then(|&b| char::from(b).to_digit(16));
@@ -626,11 +604,16 @@ fn non_decimal_with(s: &[u8], point: u8) -> Option<(f64, usize)> {
         n if n == Numbers::Posix as u8 => return strtod_only(s, point),
         _ => {}
     }
+    let exact = EXACT_DATA.load(Relaxed);
     let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
     let (base, from) = match &s[sign..] {
+        // Without -M, one with a sign can have a fraction.
+        [b'0', b'x' | b'X', ..] if sign == 1 && !exact => return strtod_only(s, point),
         [b'0', b'x' | b'X', d, ..] if d.is_ascii_hexdigit() => (16, sign + 2),
-        // With a sign, a number that begins with 0 is decimal.
-        [b'0', b'0'..=b'7', ..] if sign == 0 => (8, 1),
+        // With -M, the prefix alone is zero.
+        [b'0', b'x' | b'X', ..] if exact => (16, sign + 2),
+        // With a sign, a number that begins with 0 is decimal, but not with -M.
+        [b'0', b'0'..=b'7', ..] if sign == 0 || exact => (8, sign + 1),
         _ => return None,
     };
     let (mut n, mut i) = (0., from);
@@ -645,13 +628,20 @@ fn non_decimal_with(s: &[u8], point: u8) -> Option<(f64, usize)> {
     Some((if s[0] == b'-' { -n } else { n }, i))
 }
 
+/// Whether S, which has a sign, is a hexadecimal number that no option allows. The original
+/// makes it a zero without the sign.
+#[cold]
+fn is_plain_hexadecimal(s: &[u8]) -> bool {
+    matches!(s, [_, b'0', b'x' | b'X', ..]) && NUMBERS.load(Relaxed) == Numbers::Decimal as u8
+}
+
 /// The number at the start of S and its length, zero when no digit begins
 /// it. No blanks are skipped.
 fn decimal(s: &[u8], point: u8) -> (f64, usize) {
     if let Some(found) = non_decimal_with(s, point) {
         return found;
     }
-    let negative = s.first() == Some(&b'-');
+    let negative = s.first() == Some(&b'-') && !is_plain_hexadecimal(s);
     let mut i = usize::from(matches!(s.first(), Some(b'+' | b'-')));
     let (mut mantissa, mut digits, mut places) = (0u64, 0usize, 0i32);
     let mut significant = 0usize;
@@ -714,11 +704,8 @@ fn decimal(s: &[u8], point: u8) -> (f64, usize) {
 
 /// The number at the start of S, or 0.
 pub(super) fn prefix(s: &[u8]) -> f64 {
-    prefix_with(s, point())
-}
-fn prefix_with(s: &[u8], point: u8) -> f64 {
     let s = s.trim_ascii_start();
-    let (n, len) = decimal(s, point);
+    let (n, len) = decimal(s, point());
     if len == 0 && matches!(s.first(), Some(b'+' | b'-')) {
         return signed_special(s.trim_ascii_end()).unwrap_or(0.);
     }
@@ -728,7 +715,7 @@ fn prefix_with(s: &[u8], point: u8) -> f64 {
 /// The number S spells, when it spells one and nothing else.
 pub(super) fn looks_numeric(s: &[u8]) -> Option<f64> {
     let first = *s.first()?;
-    if first > b'9' && NUMBERS.load(Relaxed) != Numbers::Posix as u8 {
+    if first > b'9' && !is_posix() {
         return None;
     }
     let s = if first <= b' ' || *s.last()? <= b' ' {
@@ -820,50 +807,4 @@ fn floats_match_the_general_formatter() {
             }
         }
     }
-}
-
-#[test]
-fn decimal_text_rounds_and_lays_out_as_a_double_does() {
-    for s in [
-        "0",
-        "1",
-        "-1.5",
-        "0.1",
-        "123456",
-        "1234567",
-        "999999.5",
-        "0.0001",
-        "0.00001234",
-        "99999.75",
-        "0.5",
-        "2.5",
-        "-12345.678",
-        "100",
-        "1000000",
-    ] {
-        for kind in ['e', 'g'] {
-            for flag in ["", "#"] {
-                // A double is not always the decimal it was read from, which
-                // shows past fifteen digits, and in a tie.
-                for precision in [0, 1, 2, 6, 10] {
-                    let layout = format!("%{flag}.{precision}{kind}");
-                    let expected = bu_fmt::number(&layout, s).unwrap();
-                    let mut out = Vec::new();
-                    decimal_float(&mut out, s, kind as u8, precision, !flag.is_empty());
-                    assert_eq!(String::from_utf8(out).unwrap(), expected, "{layout} {s}");
-                }
-            }
-        }
-    }
-    let mut out = Vec::new();
-    decimal_float(&mut out, &"9".repeat(400), b'e', 2, false);
-    out.push(b' ');
-    decimal_float(
-        &mut out,
-        &format!("0.{}25", "0".repeat(399)),
-        b'g',
-        1,
-        false,
-    );
-    assert_eq!(out, b"1.00e+400 2e-400");
 }

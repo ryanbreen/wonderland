@@ -136,7 +136,7 @@ impl Vm {
     /// Let the output replace the file that starts, unless the program has
     /// turned this off.
     pub(super) fn start_edit(&mut self) -> Res<()> {
-        if !self.get("inplace::enable").truth() {
+        if !self.get("inplace::enable").truth(self.exact) {
             return Ok(());
         }
         // A rule can change FILENAME, but not which file is read.

@@ -4,6 +4,7 @@
 use super::{
     cli,
     code::{self, *},
+    exact::{self, Exact},
     folded,
     format::Format,
     inplace::Edits,
@@ -15,12 +16,10 @@ use super::{
     syntax,
     table::{Key, Look, Table},
     units,
-    value::{
-        integer, non_decimal, number, prefix, read_numbers_as, whole, Array, Numbers, Text, Value,
-    },
+    value::{integer, number, read_numbers_as, whole, Array, Numbers, Text, Value},
     ByteSlice, Flow, OsStringExt, Res,
 };
-use bu_num::Power;
+use bu_num::{Context, Round};
 use std::{
     cell::{Cell, OnceCell, RefCell},
     cmp::Ordering,
@@ -76,8 +75,6 @@ pub(super) struct Vm {
     pub(super) splitter: Splitter,
     pub(super) separator: Separator,
     pub(super) convfmt: Rc<Format>,
-    /// The bits of a fraction under -M, from the last PREC that was a number.
-    pub(super) precision: f64,
     pub(super) ofmt: Rc<Format>,
     pub(super) icase: bool,
     lint: bool,
@@ -85,8 +82,8 @@ pub(super) struct Vm {
     pub(super) times: OnceCell<bu_time::Times>,
     /// How the locale writes numbers, once a program asks for it.
     pub(super) numbers: OnceCell<bu_nls::Numbers>,
-    /// Arithmetic must look at more than a double.
-    exact: bool,
+    /// What PREC and ROUNDMODE ask for under -M, where arithmetic looks at more than a double.
+    pub(super) exact: Option<Context>,
     /// The value that ++ or -- replaced.
     before: f64,
     fixed: Vec<Option<Rc<Pattern>>>,
@@ -94,7 +91,7 @@ pub(super) struct Vm {
     last: Option<(Vec<u8>, Rc<Pattern>)>,
     pub(super) formats: HashMap<Vec<u8>, Rc<Format>>,
     pub(super) last_format: Option<(Vec<u8>, Rc<Format>)>,
-    pub(super) seed: u64,
+    pub(super) seed: Value,
     /// How far the last time that mktime read was from UTC.
     pub(super) offset: std::cell::Cell<i64>,
     pub(super) rng: u64,
@@ -149,36 +146,35 @@ fn update(m: Math, x: f64, y: f64) -> Option<f64> {
     })
 }
 
-/// The most digits of a power under -M, and the most zeros after the point of a result.
-const LONGEST: usize = 10_000_000;
-
-/// N with at most DIGITS digits after the point, and as many after the zeros there if it
-/// is less than one.
-fn cut(n: bu_num::Number, digits: usize) -> bu_num::Number {
-    let zeros = n.order().map_or(0, |order| order.min(0).unsigned_abs());
-    let places = digits + zeros as usize;
-    if places > LONGEST + digits {
-        bu_num::Number::default()
-    } else if n.scale() > places {
-        n.rescale(places)
-    } else {
-        n
+/// X M Y where both are plain numbers, and so is the result. EXACT is for -M.
+#[inline(always)]
+fn quick(exact: bool, m: Math, x: f64, y: f64) -> Option<f64> {
+    if exact {
+        return exact::small(m, x, y);
     }
+    update(m, x, y)
 }
 
-/// How many bits TEXT asks for in PREC, if it does.
-fn precision(text: &[u8]) -> Option<f64> {
-    const NAMES: [(&str, f64); 5] = [
-        ("half", 11.),
-        ("single", 24.),
-        ("double", 53.),
-        ("quad", 113.),
-        ("oct", 237.),
-    ];
-    let name = |(name, _): &&(&str, f64)| text.eq_ignore_ascii_case(name.as_bytes());
-    let bits = NAMES.iter().find(name).map(|(_, bits)| *bits);
-    let range = 1. ..=i64::MAX as f64;
-    bits.or_else(|| Some(prefix(text)).filter(|n| range.contains(n)))
+/// A M B under -M.
+#[cold]
+fn exact_math(m: Math, a: &Value, b: &Value, context: Context) -> Res<Value> {
+    let (x, y) = (a.exact(context), b.exact(context));
+    x.math(m, &y, context).map(Value::from).ok_or_else(|| {
+        // Only fractions say more.
+        let whole = |n: &Exact| matches!(n, Exact::Whole { .. });
+        if m == Math::Rem && !(whole(&x) && whole(&y)) {
+            "division by zero attempted in `%'".into()
+        } else {
+            "division by zero attempted".into()
+        }
+    })
+}
+
+#[cold]
+fn exact_compare(cmp: Cmp, a: &Value, b: &Value, context: Context) -> bool {
+    let order = a.exact(context).compare(&b.exact(context));
+    // NaN is not even the same as itself.
+    order.map_or(cmp == Cmp::Ne, |order| holds(cmp, order))
 }
 
 /// The remainder has the sign of X. Whole numbers need no long division.
@@ -240,14 +236,15 @@ impl Place {
 
 impl Vm {
     pub(super) fn new(cfg: cli::Config, program: &parser::Program) -> Result<Self, (u8, String)> {
-        let mut code = code::compile(program, &cfg)?;
-        read_numbers_as(if cfg.posix {
+        let numbers = if cfg.posix {
             Numbers::Posix
         } else if cfg.non_decimal {
             Numbers::NonDecimal
         } else {
             Numbers::Decimal
-        });
+        };
+        read_numbers_as(numbers, cfg.big);
+        let mut code = code::compile(program, &cfg)?;
         let mut vm = Self {
             globals: vec![Unset; code.names.len()],
             names: std::mem::take(&mut code.names),
@@ -276,19 +273,18 @@ impl Vm {
                 Separator::Byte(b'\n')
             },
             convfmt: Rc::default(),
-            precision: 53.,
             ofmt: Rc::default(),
             icase: false,
             lint: false,
             times: OnceCell::new(),
             numbers: OnceCell::new(),
-            exact: cfg.big,
+            exact: None,
             before: 0.,
             dynamic: HashMap::new(),
             last: None,
             formats: HashMap::new(),
             last_format: None,
-            seed: 1,
+            seed: Num(1.),
             offset: Default::default(),
             rng: 1,
             status: 0,
@@ -327,6 +323,7 @@ impl Vm {
         vm.convfmt = vm.format_of(b"%.6g").map_err(|_| (2, String::new()))?;
         vm.ofmt = vm.convfmt.clone();
         vm.globals[PREC as usize] = Num(53.);
+        vm.exact = vm.cfg.big.then(|| Context::new(53, Round::Nearest));
         vm.globals[ARGC as usize] = Num(vm.cfg.args.len() as f64);
         let mut argv = Table::default();
         for (i, s) in vm.cfg.args.iter().enumerate() {
@@ -402,6 +399,8 @@ impl Vm {
         }
     }
     pub(super) fn warn(&self, text: &str) {
+        // What was printed before comes first where both go to one file.
+        self.streams.settle();
         bu_sys::eprintln!("{}warning: {text}", self.record_spot());
     }
     /// Say once that S, whose characters are to be counted, has other bytes too.
@@ -467,8 +466,8 @@ impl Vm {
                 }
                 Ok(number(*n))
             }
-            Big(s) if s.contains('.') => self.number_text(v, output),
-            Big(s) => Ok(Text::Ref(s.as_bytes())),
+            Big(n) if n.has_fraction() => self.number_text(v, output),
+            Big(n) => Ok(n.digits()),
             Arr(_) => Err("attempt to use array in a scalar context".into()),
             Pending(cell) if cell.borrow().is_some() => {
                 Err("attempt to use array in a scalar context".into())
@@ -477,80 +476,37 @@ impl Vm {
         }
     }
     fn math(&self, m: Math, a: &Value, b: &Value, assigned: bool) -> Res<Value> {
-        let (x, y) = (a.num(), b.num());
-        if self.cfg.big {
-            if let Some(v) = self.big(m, a, b) {
-                return Ok(v);
-            }
+        if let Some(context) = self.exact {
+            return exact_math(m, a, b, context);
         }
-        match update(m, x, y) {
-            Some(n) => Ok(Num(n)),
-            None => Err(match (m, assigned) {
+        update(m, a.num(), b.num()).map(Num).ok_or_else(|| {
+            match (m, assigned) {
                 (Math::Div, false) => "division by zero attempted",
                 (Math::Div, true) => "division by zero attempted in `/='",
                 (_, false) => "division by zero attempted in `%'",
                 (_, true) => "division by zero attempted in `%='",
             }
-            .into()),
-        }
+            .into()
+        })
     }
-    fn big(&self, m: Math, a: &Value, b: &Value) -> Option<Value> {
-        let decimal = |v: &Value| {
-            if non_decimal(v.plain().trim_ascii_start()).is_some() {
-                return v.num().to_string().parse();
-            }
-            syntax(&v.plain())
-                .trim_ascii()
-                .parse::<bu_num::Number>()
-                .or_else(|_| v.num().to_string().parse())
+    /// V as a number, or MINUS it. The sign of a zero changes too.
+    fn signed(&self, v: &Value, minus: bool) -> Value {
+        let Some(context) = self.exact else {
+            let n = v.num();
+            return Num(if minus { -n } else { n });
         };
-        let (Ok(l), Ok(r)) = (decimal(a), decimal(b)) else {
-            return None;
-        };
-        // As many digits as the bits hold, and two more.
-        let bits = self.precision.min(100_000.);
-        let digits = (bits * std::f64::consts::LOG10_2).ceil() as usize + 2;
-        let n = match m {
-            Math::Add => l.add(&r),
-            Math::Sub => l.sub(&r),
-            Math::Mul => l.mul(&r, usize::MAX),
-            Math::Div if !r.is_zero() => {
-                // The zeros that the quotient may have after its point.
-                let zeros = match (l.order(), r.order()) {
-                    (Some(l), Some(r)) => (r - l + 1).max(0) as usize,
-                    _ => 0,
-                };
-                l.div(&r, digits + zeros).ok()?
-            }
-            Math::Rem if !r.is_zero() => l.rem(&r, 0).ok()?,
-            Math::Pow => match l.whole_power(&r, digits, LONGEST)? {
-                Power::Number(n) => n,
-                Power::Infinite { negative } => {
-                    let sign = if negative { -1. } else { 1. };
-                    return Some(Num(sign * f64::INFINITY));
-                }
-            },
-            _ => return None,
-        };
-        let n = cut(n, digits);
-        let mut s = n.to_string();
-        if s.contains('.') {
-            s = s.trim_end_matches('0').trim_end_matches('.').to_owned();
+        match v {
+            Num(n) if minus && *n != 0. => Num(-n),
+            _ if minus => v.exact(context).minus().plus(context).into(),
+            _ => v.exact(context).plus(context).into(),
         }
-        if s.starts_with('.') {
-            s.insert(0, '0');
-        }
-        if s.starts_with("-.") {
-            s.insert(1, '0');
-        }
-        Some(Big(s.into()))
     }
     fn compare(&self, cmp: Cmp, a: &Value, b: &Value) -> Res<bool> {
         let text = |v: &Value| v.bytes().is_some() && !v.is_input();
         if !text(a) && !text(b) {
             if let (Some(x), Some(y)) = (a.numeric(), b.numeric()) {
-                if self.cfg.big {
-                    return Ok(holds(cmp, a.cmp_value(b)));
+                if let Some(context) = self.exact {
+                    return Ok(exact_compare(cmp, a, b, context));
                 }
                 return Ok(compares(cmp, x, y));
             }
@@ -664,7 +620,7 @@ impl Vm {
                 self.set_splitter()?;
             }
             IGNORECASE => {
-                let on = self.globals[slot as usize].truth() && !self.cfg.traditional;
+                let on = self.globals[slot as usize].truth(self.exact) && !self.cfg.traditional;
                 if on != self.icase {
                     self.icase = on;
                     self.fixed.fill(None);
@@ -683,14 +639,17 @@ impl Vm {
                     self.convfmt = format;
                 }
             }
-            LINT => self.lint = self.globals[slot as usize].truth(),
-            PREC if self.cfg.big => {
-                let text = self.globals[slot as usize].plain();
-                match precision(text.trim_ascii()) {
-                    Some(bits) => self.precision = bits,
-                    None => {
-                        self.warn(&format!("PREC value `{}' is invalid", text.diagnostic()));
-                    }
+            LINT => self.lint = self.globals[slot as usize].truth(self.exact),
+            PREC | ROUNDMODE => {
+                let Some(context) = self.exact else {
+                    return Ok(());
+                };
+                let v = &self.globals[slot as usize];
+                let text = self.text(v)?;
+                let name = if slot == PREC { "PREC" } else { "ROUNDMODE" };
+                match exact::setting(name, &text, v.num(), context) {
+                    Some(context) => self.exact = Some(context?),
+                    None => self.warn(&format!("{name} value `{}' is invalid", text.diagnostic())),
                 }
             }
             _ => {}
@@ -1386,14 +1345,17 @@ impl Vm {
                         self.stack.push(match old {
                             _ if !post => new,
                             Big(_) => old,
-                            _ => Num(old.num()),
+                            _ => match self.exact {
+                                Some(context) => old.exact(context).into_owned().into(),
+                                None => Num(old.num()),
+                            },
                         });
                     }
                 }
                 Op::Extend(target, n) => self.extend(target, n as usize)?,
                 Op::Math(m) => {
-                    if let ([.., Num(x), Num(y)], false) = (self.stack.as_mut_slice(), self.exact) {
-                        if let Some(n) = update(m, *x, *y) {
+                    if let [.., Num(x), Num(y)] = self.stack.as_mut_slice() {
+                        if let Some(n) = quick(self.exact.is_some(), m, *x, *y) {
                             *x = n;
                             self.stack.pop();
                             continue;
@@ -1405,8 +1367,8 @@ impl Vm {
                     self.stack.push(v);
                 }
                 Op::MathNum(m, y) => {
-                    if let (Some(Num(x)), false) = (self.stack.last_mut(), self.exact) {
-                        if let Some(n) = update(m, *x, y) {
+                    if let Some(Num(x)) = self.stack.last_mut() {
+                        if let Some(n) = quick(self.exact.is_some(), m, *x, y) {
                             *x = n;
                             continue;
                         }
@@ -1422,24 +1384,19 @@ impl Vm {
                     self.stack.push(v.into());
                 }
                 Op::Negate | Op::Plus => {
-                    let v = self.pop();
-                    let m = if matches!(op, Op::Plus) {
-                        Math::Add
-                    } else {
-                        Math::Sub
-                    };
-                    let v = match v {
-                        v if v.num().is_nan() && matches!(op, Op::Negate) => Num(-v.num()),
-                        v => self.math(m, &Num(0.), &v, false)?,
+                    let minus = matches!(op, Op::Negate);
+                    let v = match self.pop() {
+                        Num(n) if self.exact.is_none() => Num(if minus { -n } else { n }),
+                        v => self.signed(&v, minus),
                     };
                     self.stack.push(v);
                 }
                 Op::Not => {
-                    let v = self.pop().truth();
+                    let v = self.pop().truth(self.exact);
                     self.stack.push((!v).into());
                 }
                 Op::Truth => {
-                    let v = self.pop().truth();
+                    let v = self.pop().truth(self.exact);
                     self.stack.push(v.into());
                 }
                 Op::Match(regex, sense) => {
@@ -1468,7 +1425,7 @@ impl Vm {
                 }
                 Op::Jump(to) => pc = to as usize,
                 Op::JumpIf(when, to) => {
-                    if self.pop().truth() == when {
+                    if self.pop().truth(self.exact) == when {
                         pc = to as usize;
                     }
                 }
@@ -1507,7 +1464,7 @@ impl Vm {
                     let w = self.pop();
                     let v = self.stack.last().unwrap_or(&Unset);
                     let hit = match (v.numeric(), w.numeric()) {
-                        (Some(_), Some(_)) => v.cmp_value(&w).is_eq(),
+                        (Some(_), Some(_)) => v.cmp_value(&w, self.exact).is_eq(),
                         _ => *self.text(v)? == *self.text(&w)?,
                     };
                     if hit {
@@ -1673,10 +1630,8 @@ impl Vm {
     /// numbers.
     #[inline(always)]
     fn top_updates(&mut self, i: u32, m: Math) -> bool {
-        if let (Some(Num(y)), Num(x), false) =
-            (self.stack.last(), &mut self.globals[i as usize], self.exact)
-        {
-            if let Some(n) = update(m, *x, *y) {
+        if let (Some(Num(y)), Num(x)) = (self.stack.last(), &mut self.globals[i as usize]) {
+            if let Some(n) = quick(self.exact.is_some(), m, *x, *y) {
                 *x = n;
                 self.stack.pop();
                 return true;
@@ -1686,13 +1641,15 @@ impl Vm {
     }
     #[inline(always)]
     fn steps_global(&mut self, i: u32, up: bool) -> bool {
-        match &mut self.globals[i as usize] {
-            Num(x) if !self.exact => {
-                *x += if up { 1. } else { -1. };
-                true
-            }
-            _ => false,
+        let Num(x) = &mut self.globals[i as usize] else {
+            return false;
+        };
+        let n = *x + if up { 1. } else { -1. };
+        if self.exact.is_some() && whole(n).is_none() {
+            return false;
         }
+        *x = n;
+        true
     }
 
     /// Update a number where it stands. None if it takes more than that.
@@ -1701,9 +1658,7 @@ impl Vm {
         let Num(by) = by else {
             return Ok(None);
         };
-        if self.exact {
-            return Ok(None);
-        }
+        let exact = self.exact.is_some();
         let mut table;
         let slot = match place {
             Place::Global(slot) => &mut self.globals[*slot],
@@ -1721,7 +1676,7 @@ impl Vm {
             Unset if !self.lint => 0.,
             _ => return Ok(None),
         };
-        let Some(n) = update(m, old, *by) else {
+        let Some(n) = quick(exact, m, old, *by) else {
             return Ok(None);
         };
         self.before = old;
