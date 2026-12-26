@@ -177,7 +177,11 @@
     {"id": "bare-signs", "argv": ["-e", "_ f c 1__5 f c ..5 f c ."], "source": "gnu"},
     {"id": "shared-input", "argv": [], "source": "gnu"},
     {"id": "directory-operand", "argv": ["d", "missing", "f"], "fixture": "directory-operand", "source": "gnu"},
-    {"id": "simple-integers", "argv": ["-e", "2147483649 aP _2147483649 aP _65 aP 7k .5 k K p 5 .5 :a 1 2 3 .5 R f c _123456789012aP 2 .5 ^ p"], "source": "gnu"}
+    {"id": "simple-integers", "argv": ["-e", "2147483649 aP _2147483649 aP _65 aP 7k .5 k K p 5 .5 :a 1 2 3 .5 R f c _123456789012aP 2 .5 ^ p"], "source": "gnu"},
+    {"id": "few-values", "argv": [], "source": "gnu"},
+    {"id": "negative-zero", "argv": ["-e", "2k _.001 3^p 0+p _.001 3^d*p [[less]p]sl 0 _.001 3^<l _.001 3^0<l 1 _1000/p"], "source": "gnu"},
+    {"id": "interrupt", "argv": [], "source": "gnu", "steps": [{"send": "[go]n[lax]dsax [on]p\n"}, {"wait": "go", "row": 2, "any_col": true}, {"send": "\u0003"}, {"wait": "on", "row": 2, "any_col": true}, {"send": "q\n"}, {"exit": true}], "env": {"TERM": "linux"}},
+    {"id": "register-only-read", "argv": ["-e", "la La f c 1Sb Lb lb Lb f c 1 0:d Ld 0;d f"], "source": "gnu"}
   ],
   "provenance": "GNU via bcapture. Corpus uses Python Random(417), 32 triples from [1,999], [1,39], [1,9], in order. Each evaluates (x*y+z)/z at scale 4."
 }

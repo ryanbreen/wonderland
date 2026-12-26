@@ -48,6 +48,11 @@ pub trait Asks {
     /// Ask something whose answers are letters, the first of them for Enter. None is for
     /// Escape.
     fn choose(&self, question: &[u8], keys: &str, letters: &[u8]) -> Option<u8>;
+    /// Ask something whose answer is y or n, and nothing else. Also returns the lines that the
+    /// question left on the screen, one for each other key.
+    fn agree(&self, question: &str) -> (bool, String);
+    /// The command that starts next writes below the text, which stays on the screen.
+    fn stay(&self) {}
 }
 
 /// A file was not opened because the user said so. Nothing has to be said about it.
@@ -87,7 +92,7 @@ fn parts(name: &OsStr) -> Option<(u64, u32)> {
     Some((number, process.parse().ok()?))
 }
 
-fn is_alive(process: u32) -> bool {
+pub(crate) fn is_alive(process: u32) -> bool {
     let sent = i32::try_from(process).map(|process| bu_sys::process::kill(process, 0));
     // The process of another user is there, though it takes no signal.
     let denied = |error: &std::io::Error| error.kind() == std::io::ErrorKind::PermissionDenied;
@@ -224,7 +229,7 @@ impl Editor {
         }
         let last = copies.into_iter().max_by_key(|copy| copy.time)?;
         let (process, path) = (last.process?, last.path.clone());
-        let (copy, _) = last.text().ok()?;
+        let copy = last.text().ok()?.0.text;
         // A copy has a newline after each line.
         let newline: &[u8] = match text.last() {
             None | Some(b'\n') => b"",

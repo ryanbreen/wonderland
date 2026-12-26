@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "list",
+      "text": "\nword0\nword1\nword2\nword3\nword4\nword5\nword6\nword7\nword8\nword9\nword10\nword11\nword12\nword13\nword14\nfoo.*\n"
+    }
+  ]
+}

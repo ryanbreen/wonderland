@@ -4,6 +4,7 @@ use bu_opt::{Arg::*, Parsed, Spec};
 use bu_time::moment;
 use bu_utmp::{self as db, column, Record};
 use std::{
+    borrow::Cow,
     collections::HashMap,
     ffi::{OsStr, OsString},
     io::{self, Read, Seek, SeekFrom, Write},
@@ -280,6 +281,7 @@ fn report(
     let mut down = None;
     let mut level = None;
     let mut shown = 0;
+    let mut buf = Vec::new();
     'history: while remaining > 0 {
         let len = remaining.min(block.len() as u64) as usize;
         remaining -= len as u64;
@@ -291,8 +293,8 @@ fn report(
             if view.until.is_some_and(|until| start > until) {
                 continue;
             }
-            let mut name = r.user.clone();
-            let mut tty = r.line.clone();
+            let mut name = Cow::from(&r.user);
+            let mut tty = Cow::from(&r.line);
             let mut state = "";
             let end = if bad {
                 Some(start)
@@ -301,8 +303,8 @@ fn report(
                 boundary = Some((start, "crash"));
                 boot = Some(start);
                 ends.clear();
-                name = b"reboot".to_vec();
-                tty = b"system boot".to_vec();
+                name = b"reboot"[..].into();
+                tty = b"system boot"[..].into();
                 down
             } else if r.user == b"shutdown" && (r.kind == db::RUN_LEVEL || r.line == b"~") {
                 boundary = Some((start, "down"));
@@ -311,19 +313,17 @@ fn report(
                 if !has("system") {
                     continue;
                 }
-                tty = b"system down".to_vec();
+                tty = b"system down"[..].into();
                 boot
             } else if matches!(r.kind, db::OLD_TIME | db::NEW_TIME) {
                 if !has("system") {
                     continue;
                 }
-                name = b"date".to_vec();
-                tty = if r.kind == db::NEW_TIME {
-                    b"new time"
-                } else {
-                    b"old time"
-                }
-                .to_vec();
+                name = b"date"[..].into();
+                tty = match r.kind {
+                    db::NEW_TIME => b"new time"[..].into(),
+                    _ => b"old time"[..].into(),
+                };
                 None
             } else if r.kind == db::RUN_LEVEL {
                 let until = level.replace(start);
@@ -336,10 +336,8 @@ fn report(
                     continue;
                 }
                 state = "still running";
-                name = b"runlevel".to_vec();
-                tty = b"(to lvl ".to_vec();
-                tty.push(r.pid as u8);
-                tty.push(b')');
+                name = b"runlevel"[..].into();
+                tty = [&b"(to lvl "[..], &[r.pid as u8, b')']].concat().into();
                 until
             } else if r.kind == db::DEAD || r.kind == db::USER && r.user.is_empty() {
                 ends.insert(r.line.clone(), start);
@@ -376,26 +374,26 @@ fn report(
             }
             if !p.operands.is_empty()
                 && !p.operands.iter().any(|s| {
-                    s.as_bytes() == name
-                        || s.as_bytes() == tty
+                    s.as_bytes() == &*name
+                        || s.as_bytes() == &*tty
                         || tty.strip_prefix(b"tty") == Some(s.as_bytes())
                 })
             {
                 continue;
             }
-            let mut buf = Vec::new();
+            buf.clear();
             column(&mut buf, clipped(&name, wide, 8), 8);
             buf.push(b' ');
             column(&mut buf, &tty, 12);
             buf.push(b' ');
             let remote = if has("nohostname") {
-                Vec::new()
+                Cow::default()
             } else if has("ip") {
-                r.ip().to_string().into_bytes()
+                r.ip().to_string().into_bytes().into()
             } else if has("dns") {
-                view.name(&r)
+                view.name(&r).into()
             } else {
-                r.host.clone()
+                Cow::from(&r.host)
             };
             if !hostlast && !has("nohostname") {
                 column(&mut buf, clipped(&remote, wide, 16), 16);
@@ -434,7 +432,7 @@ fn report(
             }
             if hostlast && !remote.is_empty() {
                 buf.resize(buf.len().max(offset + form.remote()), b' ');
-                buf.extend(remote);
+                buf.extend(&*remote);
             }
             buf.push(b'\n');
             terminal(&mut out, &buf)?;

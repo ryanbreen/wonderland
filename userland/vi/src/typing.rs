@@ -43,6 +43,7 @@ impl Visual {
             windows: self.windows.count(),
             page: self.windows.page,
             top: self.top,
+            skip: self.skip,
             first: self.editor.buffer.line_id(self.top),
             end: self.end(),
             after: self.end().saturating_sub(bottom),
@@ -81,7 +82,7 @@ impl Visual {
                 || self.pushed(before.top, before.first, before.end));
         // Measured: how far it can move, which is less for the way up.
         let height = self.height as isize;
-        let moved = self.rows_since(before.top);
+        let moved = self.rows_since(before.top) + self.skip as isize - before.skip as isize;
         let scrolled = moved != 0 && (3 - height..height).contains(&moved);
         // Measured: what :r says of a file goes when the lines below it move on the screen, but not
         // when all of them do.
@@ -337,8 +338,10 @@ impl Typist for Visual {
         self.pos = self.clamp(Pos::new(row, col), false);
         let typed = std::mem::take(&mut self.keys);
         let waiting = std::mem::take(&mut self.waiting);
+        let normal = std::mem::replace(&mut self.normal, true);
         self.expand(keys, 1, mapped, false, out);
         self.end_keys(out);
+        self.normal = normal;
         self.keys = typed;
         self.waiting = waiting;
         self.editor.buffer.focus(self.pos.row);

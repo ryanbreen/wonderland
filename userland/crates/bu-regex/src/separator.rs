@@ -70,7 +70,7 @@ impl Separator {
                 match self.prog.insts[i as usize] {
                     Inst::Split(a, b) => self.stack.extend([a, b]),
                     Inst::Jmp(a) => self.stack.push(a),
-                    Inst::Clear(..) | Inst::Save(_) => self.stack.push(i + 1),
+                    Inst::Save(_) | Inst::Reset(_) => self.stack.push(i + 1),
                     Inst::Assert(a) => {
                         if cx.holds(a, true, (true, true)) {
                             self.stack.push(i + 1);

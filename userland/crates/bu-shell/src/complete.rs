@@ -40,6 +40,8 @@ pub struct Words<'a> {
     pub shell: &'a mut Shell,
     /// Whether the line is a command, and not one for `read`.
     pub command: bool,
+    /// Whether the `$` of a file stays as it is, after one that expands.
+    pub bare: bool,
 }
 
 /// A word that ends at the cursor, and what can stand there.
@@ -209,7 +211,7 @@ impl Shell {
                 }
                 _ => false,
             },
-            Part::Command(_) | Part::Arith(_) | Part::Brace(_) => false,
+            Part::Command(_) | Part::Arith(_) | Part::Brace(_) | Part::Varying(_) => false,
             Part::Process { .. } | Part::Raw(_) | Part::Unparsed { .. } => false,
         })
     }
@@ -227,7 +229,7 @@ impl Shell {
     /// The same for text without quotes. One that would run a command stays.
     pub fn quiet_text(&mut self, text: &[u8]) -> Bytes {
         let mut input = Input::fragment(text.to_vec(), self.line);
-        let word = Parser::new(&mut input, self).here_text().ok();
+        let word = Parser::new(&mut input, self).prompt_text().ok();
         let word = word.filter(|word| self.is_quiet(&word.0));
         let value = word.and_then(|word| self.expand_text(&word).ok());
         value.unwrap_or_else(|| text.to_vec())
@@ -415,7 +417,12 @@ impl<'a> Word<'a> {
         let braces = word.starts_with(b"${");
         let name = word.strip_prefix(if braces { &b"${"[..] } else { b"$" });
         let name = name.unwrap_or(word);
-        let signs: [&[u8]; 2] = if braces { [b"${", b"}"] } else { [b"$", b""] };
+        let signs: [&[u8]; 2] = match (braces, word.starts_with(b"$")) {
+            (true, _) => [b"${", b"}"],
+            (_, true) => [b"$", b""],
+            // The key for variables also completes a name alone.
+            _ => [b"", b""],
+        };
         let names = shell.names().filter(|own| own.starts_with(name));
         let mut names: Vec<_> = names.cloned().collect();
         let whole = |own: &Bytes| [signs[0], own, signs[1]].concat();
@@ -437,6 +444,11 @@ impl<'a> Word<'a> {
         names.retain(|(own, _)| own.starts_with(name));
         names.sort_unstable();
         names.dedup();
+        if !self.typed.starts_with(b"~") {
+            // The key for users also completes a name alone.
+            let names = names.into_iter().map(|(name, _)| name).collect();
+            return Some(self.matches(names, b" "));
+        }
         let single = names.len() == 1;
         let whole = |(name, home): (Bytes, Bytes)| {
             // A list shows which of them have a directory.
@@ -667,6 +679,13 @@ impl Host for Words<'_> {
     ) -> Option<Matches> {
         let mut found = self.find(line, point, kind, settings)?;
         self.unquote_events(line, point, &mut found);
+        let word = line.get(found.start..point).unwrap_or_default();
+        let varies = word.iter().enumerate();
+        let mut varies = varies.filter(|(i, &b)| b == b'$' && (*i == 0 || word[i - 1] != b'\\'));
+        let full = self.shell.toggles.is(Toggle::CompleteFullQuote);
+        let shows = self.shell.toggles.is(Toggle::DirExpand);
+        self.bare =
+            !full && !shows && found.files && found.quote.is_none() && varies.next().is_some();
         Some(found)
     }
 
@@ -683,7 +702,15 @@ impl Host for Words<'_> {
             return parts.join(&[b"\"\\", &[event][..], b"\""].concat()[..]);
         }
         let breaks = self.shell.value(b"COMP_WORDBREAKS");
-        quoted(text, quote, starts, breaks.as_deref().unwrap_or(BREAKS))
+        let breaks = breaks.as_deref().unwrap_or(BREAKS);
+        if self.bare && quote.is_none() {
+            let parts = text.split(|&b| b == b'$');
+            let parts: Vec<_> = parts
+                .map(|part| quoted(part, quote, false, breaks))
+                .collect();
+            return parts.join(&b'$');
+        }
+        quoted(text, quote, starts, breaks)
     }
 
     fn needs_quotes(&mut self, name: &[u8]) -> bool {
@@ -865,6 +892,14 @@ impl Words<'_> {
             Kind::Variables => return word.variables(shell),
             Kind::Glob => return word.pattern(shell, b"*"),
             Kind::Any => {}
+            Kind::Paths => {
+                let found = some(word.files(shell));
+                let magic = word.raw().iter().any(|b| b"*?[".contains(b));
+                return match found {
+                    None if magic => word.pattern(shell, b""),
+                    found => found,
+                };
+            }
         }
         let open = word.place.quote.map(|(_, at)| at + 1);
         let start = open.unwrap_or(word.place.start).max(word.place.start);

@@ -195,6 +195,22 @@ fn lists_of<'a>(
 
 /// The place at the start of a text.
 const TOP: Option<(usize, usize)> = Some((1, 0));
+
+/// Where a command that goes back to a file puts the cursor there. Measured: a user without
+/// a startup file of his own goes to the exact place in a file that is read, because the
+/// one that he starts with does that.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Back {
+    #[default]
+    Exact,
+    /// The first column of the line where it was, as :buffer does.
+    Line,
+    /// The first text of that line, as Ctrl-^ and the commands of the argument list do.
+    Text,
+    /// The same if the text is still there, and the first line of one that is read, as :edit
+    /// with a name does.
+    Name,
+}
 const NOT_LISTED: &str = "There is no listed buffer";
 const LAST: &str = "Cannot unload last buffer";
 const UNKNOWN: &str = "No such buffer";
@@ -338,9 +354,10 @@ impl Editor {
         }
         Ok(())
     }
-    /// The commands of the command line have run, and autochdir counts from now on.
+    /// The commands of the command line have run, and autochdir counts from now on, unless
+    /// some of them wait for the answers to a substitution.
     pub fn opened(&mut self) {
-        if std::mem::take(&mut self.opening) {
+        if !self.waits() && !self.has_more() && std::mem::take(&mut self.opening) {
             self.follow_folder();
         }
     }
@@ -418,10 +435,16 @@ impl Editor {
         if known == Some(self.number) {
             // Neither hidden nor another window saves its text from being read again.
             self.save_or_fail(how)?;
+            self.back = Back::Text;
             return self.enter(self.number, &name, false, out);
         }
         // The file is known from now on, also when this one cannot be left.
         let keep = self.parting(how).inspect_err(|_| self.mention(&name))?;
+        self.back = if self.by_number {
+            Back::Text
+        } else {
+            Back::Name
+        };
         self.enter(known.unwrap_or(0), &name, keep, out)?;
         self.unlisted = false;
         Ok(())
@@ -433,24 +456,45 @@ impl Editor {
         how: Leaving,
         out: &mut dyn Write,
     ) -> Result<()> {
-        self.turn_to(number, how, out)?;
+        self.turn_to(number, how, Back::Line, out)?;
         if self.place == TOP {
             self.arrive_at((1, 0));
         }
         Ok(())
     }
 
-    fn turn_to(&mut self, number: usize, how: Leaving, out: &mut dyn Write) -> Result<()> {
+    fn turn_to(
+        &mut self,
+        number: usize,
+        how: Leaving,
+        back: Back,
+        out: &mut dyn Write,
+    ) -> Result<()> {
         if number == self.number {
             return Ok(());
         }
         let known = self.other_file(number).map(|other| other.name.clone());
         let name = known.ok_or_else(|| self.blame(number.to_string().as_bytes(), UNKNOWN))?;
         let keep = self.parting(how)?;
+        self.back = back;
         self.enter(number, &name, keep, out)
+    }
+    /// Put the cursor where it was in a file that is edited again.
+    fn return_to(&mut self, (row, col): (usize, usize), back: Back) {
+        self.arrive_at((row, col));
+        if !self.flag("startofline") {
+            return;
+        }
+        let col = match back {
+            Back::Exact => return,
+            Back::Line => 0,
+            Back::Text | Back::Name => self.first_text(),
+        };
+        self.arrive_at((self.buffer.dot, col));
     }
     /// Make a file the one that is edited: a known one by its number, or with 0 a new one.
     fn enter(&mut self, number: usize, name: &[u8], keep: bool, out: &mut dyn Write) -> Result<()> {
+        let back = std::mem::take(&mut self.back);
         self.not_aside()?;
         self.quiet = true;
         let there = self
@@ -461,8 +505,15 @@ impl Editor {
             self.follow_folder();
             self.loaded = true;
             // Another window that shows the file has its own place there.
-            let own = self.place.filter(|_| !self.elsewhere.contains(&number));
-            self.arrive_at(own.unwrap_or((1, 0)));
+            match self.place.filter(|_| !self.elsewhere.contains(&number)) {
+                Some(place) => self.return_to(place, back),
+                None => {
+                    self.arrive_at((1, 0));
+                    if back != Back::Line {
+                        self.arrive_at((1, self.first_text()));
+                    }
+                }
+            }
             self.note = self.describe();
             return Ok(());
         }
@@ -514,15 +565,19 @@ impl Editor {
             // file decides this, whatever was set before.
             let only = self.settings.only_read || answer == Answer::OnlyRead || reading.lossy;
             self.set_flag("readonly", only);
+            self.buffer.lossy = reading.lossy;
         }
         if self.asker.is_some() {
             // From now on another editor asks, and this one does not.
             self.mark_open();
         }
         if let Some(past) = before.flatten() {
-            self.buffer.follow(past);
+            self.buffer.follow(past, self.place);
         }
         self.disk = disk;
+        if let Some(reading) = reading.as_ref().filter(|reading| !reading.lossy) {
+            self.is_in_file(name, reading.form);
+        }
         self.follow_folder();
         let name = &self.name.clone()[..];
         if let Some(Reading {
@@ -533,9 +588,20 @@ impl Editor {
         {
             self.tell_file(name, &flags, (self.buffer.len(), size), "");
         }
-        // Measured: the very start of a text is no place to go back to, but for :buffer.
-        match self.place.filter(|_| !self.silent() && self.place != TOP) {
-            Some(place) => self.arrive_at(place),
+        // Measured: the very start of a text is no place to go back to, but for :buffer. Without
+        // a startup file of its own Vim goes to the exact place, unless that is no further than
+        // the first text.
+        let line = self.buffer.line(1).unwrap_or_default();
+        let start = line.iter().take_while(|b| b.is_ascii_whitespace()).count();
+        let below = self.place.is_some_and(|place| place > (1, start));
+        let back = if self.explains && below {
+            Back::Exact
+        } else {
+            back
+        };
+        let known = |place: &_| !self.silent() && Some(*place) != TOP && back != Back::Name;
+        match self.place.filter(known) {
+            Some(place) => self.return_to(place, back),
             // POSIX ex: without a screen the last line is the current one.
             None if !self.ask => {
                 self.buffer.focus(self.buffer.len());
@@ -577,8 +643,7 @@ impl Editor {
         }
         if keep && self.buffer.modified() {
             // The copy has everything, though no key makes a new one while it is hidden.
-            self.recovery.expire();
-            let _ = self.keep_copy();
+            let _ = self.settle_copy();
         }
         let next = match known {
             Some(at) => self.others.remove(at),
@@ -615,6 +680,7 @@ impl Editor {
             true => Left::default(),
             false => self.loosen(),
         };
+        self.buffer.end_loan();
         let place = self.here();
         // Nothing is left of a text without a name.
         let vacant = !keep && self.name.is_empty();
@@ -785,7 +851,12 @@ impl Editor {
             write: true,
             ..Default::default()
         };
-        let result = self.turn_to(file, how, out);
+        let back = if self.jumping {
+            Back::Exact
+        } else {
+            Back::Text
+        };
+        let result = self.turn_to(file, how, back, out);
         self.jumping = false;
         result?;
         if let Some(place) = place {
@@ -1153,6 +1224,7 @@ impl Editor {
             }
             Some(next) => {
                 let name = self.name_of(next).unwrap_or_default().to_vec();
+                self.back = Back::Line;
                 self.enter(next, &name, false, out)?;
                 if self.place == TOP {
                     self.arrive_at((1, 0));
@@ -1179,7 +1251,7 @@ impl Editor {
     /// be left.
     fn go_to_listed(&mut self, name: &[u8], how: Leaving, out: &mut dyn Write) -> Result<()> {
         match self.number_of(name) {
-            Some(number) => self.go_to_buffer(number, how, out)?,
+            Some(number) => self.turn_to(number, how, Back::Text, out)?,
             None => {
                 let keep = self.parting(how)?;
                 self.enter(0, name, keep, out)?;
@@ -1294,7 +1366,7 @@ impl Editor {
                 // The others wait for the answers.
                 each.range.0 = next.unwrap_or(usize::MAX);
                 each.command = command;
-                self.later.push_back(Later::Each(each));
+                self.wait(Later::Each(each));
                 return Ok(());
             }
         }

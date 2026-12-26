@@ -51,19 +51,41 @@ fn usage(reason: &str, word: &[u8]) -> Vec<u8> {
 fn count(raw: &[u8], option: &str) -> Result<u64, Vec<u8>> {
     let invalid = || usage(&format!("invalid {option} value"), raw);
     let s = std::str::from_utf8(raw).map_err(|_| invalid())?;
-    if s.ends_with('b') {
-        return Err(invalid());
-    }
-    let number = match s.parse::<u64>() {
-        Ok(n) => Some(n),
-        Err(_) => match bu_human::parse(s) {
-            Some(bu_human::BlockSize::Fixed(n, _)) => n.get().try_into().ok(),
-            _ => None,
-        },
+    let s = s.trim_ascii_start();
+    let s = s.strip_prefix('+').unwrap_or(s);
+    // As strtoimax(3) reads a number of any base: 0x and 0b need a digit after them.
+    let prefixed = |marks: [&str; 2], radix| {
+        let rest = marks.iter().find_map(|mark| s.strip_prefix(mark))?;
+        rest.starts_with(|c: char| c.is_digit(radix))
+            .then_some((rest, radix))
+    };
+    let (s, radix) = prefixed(["0x", "0X"], 16)
+        .or_else(|| prefixed(["0b", "0B"], 2))
+        .unwrap_or((s, if s.starts_with('0') { 8 } else { 10 }));
+    let unit = s.trim_start_matches(|c: char| c.is_digit(radix));
+    let number = match &s[..s.len() - unit.len()] {
+        // A unit alone, as in -n K, is one of them.
+        "" if !unit.is_empty() => 1,
+        digits => u64::from_str_radix(digits, radix).map_err(|_| invalid())?,
+    };
+    let size = match unit {
+        "" => 1,
+        // Of the lowercase letters only k is a unit, and a B needs a unit before it.
+        _ if unit.starts_with(['k', 'K', 'M', 'G', 'T', 'P', 'E', 'Z', 'Y']) => {
+            // The D of kD stands for decimal, as the B of kB does.
+            let decimal = unit.strip_suffix('D').filter(|unit| unit.len() == 1);
+            let decimal = decimal.map(|unit| format!("{unit}B"));
+            match bu_human::parse(decimal.as_deref().unwrap_or(unit)) {
+                Some(bu_human::BlockSize::Fixed(n, _)) => n.get(),
+                _ => return Err(invalid()),
+            }
+        }
+        _ => return Err(invalid()),
     };
     // The largest file offset is the largest count.
-    number
-        .filter(|&n| i64::try_from(n).is_ok())
+    let count = u128::from(number).checked_mul(size);
+    count
+        .and_then(|n| i64::try_from(n).ok()?.try_into().ok())
         .ok_or_else(invalid)
 }
 fn show(b: u8) -> String {

@@ -8,3 +8,25 @@ $'plain' $'no'
 [x]
 $'a\tb' A
 extquote       	off
+'a}b' {"a": 1} '{}' '{"a": 1}' '{"a": 1}'
+1
+2
+after
+0
+--name 'a'
+'x y' ''d'' 'z' ')}' '1$'
+do not run $(echo RAN >&2) a'}
+{"$(echo b)": 1} 'q''r' $'s}'
+'x y' '}}'
+1
+a /$"`\ ab a\ac \a it's } { '' }
+a \\a "a b" a
+b
+abc a b} <(echo }) abc 1
+* "a" a\ac aac a}c a}c "a}c"
+cut
+ABC abc
+trimmed
+cut
+x abc abc x
+1

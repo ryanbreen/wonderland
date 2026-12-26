@@ -2,19 +2,19 @@
 //! at a time. Most lines hold none of them, and a scan for a few texts passes
 //! those far faster than any automaton can.
 use super::prefix::{chunk, splat, zeros};
-use super::{Assert, Charset, Inst, Item, Prog, Unit};
+use super::{Assert, Charset, Context, Inst, Item, Prog, Unit};
 
 /// Starts looked at together.
 const WIDE: usize = 64;
+/// Starts looked at first.
+const NEAR: usize = 32;
 /// The most texts to look for at once.
 const MOST: usize = 12;
 /// The longest text to look for.
 const LONGEST: usize = 64;
-/// The ASCII letters that a letter outside ASCII folds to, and that letter.
-const ALIENS: [(u8, char); 3] = [(b'i', 'ı'), (b'k', '\u{212a}'), (b's', 'ſ')];
 
-/// One byte of a text, at its distance from the start. With the bit of MASK
-/// set, a letter has either case.
+/// One byte of a text, at its distance from the start. With the bits of MASK
+/// set, a letter has any case.
 #[derive(Clone, Copy)]
 struct Probe {
     at: usize,
@@ -23,8 +23,12 @@ struct Probe {
 }
 
 struct Needle {
+    /// With the bits of the mask at the same place set.
     bytes: Vec<u8>,
+    masks: Vec<u8>,
     fold: bool,
+    /// It stands for nothing but the letters that the pattern asks for.
+    sure: bool,
     /// The two bytes that are rarest in texts at large.
     probes: [Probe; 2],
     /// How often it may turn up in a million bytes.
@@ -43,32 +47,81 @@ fn share(b: u8) -> u32 {
         b'\n' | b'0'..=b'9' => 18,
         b'.' | b',' | b'"' | b'/' | b'-' | b'_' | b':' | b'=' => 10,
         b'k' | b'A'..=b'Z' | b'(' | b')' | b'\'' | b'\t' | b';' => 6,
-        b'j' | b'q' | b'x' | b'z' | 0x80..=0xff => 3,
+        b'j' | b'q' | b'x' | b'z' => 3,
+        // A script has many letters that start alike.
+        0xc3 | 0xce | 0xcf | 0xd0 | 0xd1 | 0xe0..=0xef => 40,
+        0x80..=0xbf => 8,
+        0xc0..=0xff => 3,
         _ => 2,
     }
 }
 
-impl Needle {
-    fn new(bytes: &[u8], fold: bool) -> Self {
-        let bytes = bytes[..bytes.len().min(LONGEST)].to_vec();
-        let share = |i: usize| {
-            let b = bytes[i];
-            match fold && b.is_ascii_alphabetic() {
-                true => share(b.to_ascii_lowercase()) + share(b.to_ascii_uppercase()),
-                false => share(b),
+/// A text under construction, and what case can change in it.
+#[derive(Clone, Default)]
+struct Run {
+    bytes: Vec<u8>,
+    masks: Vec<u8>,
+    /// As in `Needle`, and with none of the characters that `cases` has apart.
+    loose: bool,
+}
+
+impl Run {
+    fn push(&mut self, b: u8, fold: bool) {
+        let mask = if fold && b.is_ascii_alphabetic() {
+            0x20
+        } else {
+            0
+        };
+        self.bytes.push(b | mask);
+        self.masks.push(mask);
+    }
+
+    /// Add C in any case. The cases of another length go to APART.
+    fn letter(&mut self, c: char, apart: &mut Vec<char>) {
+        let mut bytes = c.to_string().into_bytes();
+        let mut masks = vec![0; bytes.len()];
+        let mut same = 0;
+        for other in super::cases(c) {
+            if other.len_utf8() != c.len_utf8() {
+                apart.push(other);
+                continue;
             }
+            same += 1;
+            for (i, b) in other.encode_utf8(&mut [0; 4]).bytes().enumerate() {
+                masks[i] |= bytes[i] ^ b;
+            }
+        }
+        for (b, mask) in bytes.iter_mut().zip(&masks) {
+            *b |= mask;
+        }
+        let bits: u32 = masks.iter().map(|m| m.count_ones()).sum();
+        self.loose |= same != 1 << bits;
+        self.bytes.extend(bytes);
+        self.masks.extend(masks);
+    }
+}
+
+impl Needle {
+    fn new(run: Run) -> Self {
+        let Run {
+            mut bytes,
+            mut masks,
+            loose,
+        } = run;
+        bytes.truncate(LONGEST);
+        masks.truncate(LONGEST);
+        let share = |i: usize| {
+            let (byte, mask) = (bytes[i], masks[i]);
+            let passes = (0..=mask).filter(|free| free & !mask == 0);
+            passes.map(|free| share(byte ^ free)).sum::<u32>()
         };
         let mut places: Vec<usize> = (0..bytes.len()).collect();
         places.sort_by_key(|&i| share(i));
         let places = [places[0], places[1.min(places.len() - 1)]];
-        let probes = places.map(|at| {
-            let letter = fold && bytes[at].is_ascii_alphabetic();
-            let mask = if letter { 0x20 } else { 0 };
-            Probe {
-                at,
-                mask,
-                byte: bytes[at] | mask,
-            }
+        let probes = places.map(|at| Probe {
+            at,
+            mask: masks[at],
+            byte: bytes[at],
         });
         let other = if bytes.len() == 1 {
             1000
@@ -77,8 +130,10 @@ impl Needle {
         };
         let cost = share(places[0]) * other;
         Self {
+            fold: masks.iter().any(|&mask| mask != 0),
+            sure: !loose,
             bytes,
-            fold,
+            masks,
             probes,
             cost,
         }
@@ -87,13 +142,13 @@ impl Needle {
     /// The number of blocks at the front of TEXT in which no start passes
     /// both probes. A block of starts reaches past its end.
     #[inline]
-    fn clear(&self, text: &[u8], blocks: usize) -> usize {
+    fn clear<const WIDE: usize>(&self, text: &[u8], blocks: usize) -> usize {
         match self.fold {
-            true => self.pass::<true>(text, blocks),
-            false => self.pass::<false>(text, blocks),
+            true => self.pass::<true, WIDE>(text, blocks),
+            false => self.pass::<false, WIDE>(text, blocks),
         }
     }
-    fn pass<const FOLD: bool>(&self, text: &[u8], blocks: usize) -> usize {
+    fn pass<const FOLD: bool, const WIDE: usize>(&self, text: &[u8], blocks: usize) -> usize {
         let [p, q] = self.probes;
         let front = text[p.at..].chunks_exact(WIDE);
         let back = text[q.at..].chunks_exact(WIDE);
@@ -121,13 +176,17 @@ impl Needle {
     }
     #[inline(always)]
     fn begins(&self, text: &[u8]) -> bool {
-        self.same(&self.bytes, text)
+        self.same(0, text)
     }
-    /// Whether TEXT begins with KEY, which is all or a part of this needle.
+    /// Whether TEXT begins with this needle from the byte at FROM on.
     #[inline(always)]
-    fn same(&self, key: &[u8], text: &[u8]) -> bool {
+    fn same(&self, from: usize, text: &[u8]) -> bool {
+        let key = &self.bytes[from..];
         match text.get(..key.len()) {
-            Some(text) if self.fold => text.eq_ignore_ascii_case(key),
+            Some(text) if self.fold => {
+                let mut all = text.iter().zip(&self.masks[from..]).zip(key);
+                all.all(|((b, mask), key)| b | mask == *key)
+            }
             Some(text) => text == key,
             None => false,
         }
@@ -138,8 +197,10 @@ pub(super) struct Needles {
     list: Vec<Needle>,
     /// The length of the longest.
     reach: usize,
-    /// A line with one of them matches, with nothing more to ask.
-    pub(super) whole: bool,
+    /// A line with one of them that is sure matches, with nothing more to ask but
+    /// what has to hold before and after it.
+    whole: bool,
+    edges: [Option<Assert>; 2],
 }
 
 impl Needles {
@@ -149,63 +210,96 @@ impl Needles {
         if p.fragments || p.newline {
             return None;
         }
-        let Found { mut list, whole } = search(p, 0, p.insts.len(), 0)?;
-        let whole = whole && !p.icase;
+        let mut apart = Vec::new();
+        let Found {
+            mut list,
+            whole,
+            edges,
+        } = search(p, 0, p.insts.len(), 0, &mut apart)?;
         let cost: u32 = list.iter().map(|n| n.cost).sum();
         if cost > if whole { 200_000 } else { 20_000 } {
             return None;
         }
-        // A letter outside ASCII can stand for one of these.
-        for (letter, alien) in ALIENS {
-            let has = |n: &Needle| n.bytes.to_ascii_lowercase().contains(&letter);
-            if p.icase && p.charset == Charset::Utf8 && list.iter().any(has) {
-                list.push(Needle::new(
-                    alien.encode_utf8(&mut [0; 4]).as_bytes(),
-                    false,
-                ));
-            }
-        }
+        // A letter can have a case of another length, which hardly any text has.
+        apart.sort_unstable();
+        apart.dedup();
+        list.extend(apart.into_iter().map(|c| {
+            let bytes = c.to_string().into_bytes();
+            Needle::new(Run {
+                masks: vec![0; bytes.len()],
+                bytes,
+                loose: true,
+            })
+        }));
         let reach = list.iter().map(|n| n.bytes.len()).max()?;
-        Some(Self { list, reach, whole })
+        Some(Self {
+            list,
+            reach,
+            whole,
+            edges,
+        })
     }
 
     /// The place of the first needle in TEXT, whose lines all end at an LF,
     /// where FROM is the start of a line. The place is in the line that the
-    /// needle is about, or at its end.
-    pub(super) fn find(&self, text: &[u8], from: usize) -> Option<usize> {
+    /// needle is about, or at its end. With it comes whether that line has a
+    /// match for sure.
+    pub(super) fn find(&self, p: &Prog, text: &[u8], from: usize) -> Option<(usize, bool)> {
         let leads = |n: &Needle| n.bytes[0] == b'\n';
-        let line = |i: usize, n: &Needle| i + usize::from(leads(n));
+        let edged = self.whole && self.edges != [None; 2];
+        // Whether what is around N allows it, where START is past its first LF.
+        let stands = |start: usize, n: &Needle| {
+            if !edged || !n.sure {
+                return true;
+            }
+            let ends = usize::from(leads(n)) + usize::from(n.bytes.ends_with(b"\n"));
+            let places = [start, start + n.bytes.len() - ends];
+            let mut all = self.edges.iter().zip(places);
+            all.all(|(edge, at)| {
+                edge.is_none_or(|edge| Context::at(text, at, p).holds(edge, false, (true, true)))
+            })
+        };
+        let line = |i: usize, n: &Needle| (i + usize::from(leads(n)), self.whole && n.sure);
         // There may be no LF before the first line.
         if from == 0 {
-            let first = |n: &Needle| leads(n) && n.same(&n.bytes[1..], text);
-            if self.list.iter().any(first) {
-                return Some(0);
+            let first = |n: &&Needle| leads(n) && n.same(1, text) && stands(0, n);
+            if let Some(n) = self.list.iter().find(first) {
+                return Some((0, self.whole && n.sure));
             }
         }
         let mut at = from.saturating_sub(1);
-        // The place of the first needle that starts in a word at AT.
-        let word = |at: usize| {
-            let mut hits = self.list.iter().fold(0, |all, n| all | n.hits(text, at));
+        // The place of the first needle in LIST that starts in a word at AT.
+        let word = |list: &[Needle], at: usize| {
+            let mut hits = list.iter().fold(0, |all, n| all | n.hits(text, at));
             while hits != 0 {
                 let i = at + hits.trailing_zeros() as usize / 8;
-                if let Some(n) = self.list.iter().find(|n| n.begins(&text[i..])) {
+                if let Some(n) = list
+                    .iter()
+                    .find(|n| n.begins(&text[i..]) && stands(line(i, n).0, n))
+                {
                     return Some(line(i, n));
                 }
                 hits &= hits - 1;
             }
             None
         };
+        // The first of the needles in LIST that starts from AT to END.
+        let block = |list: &[Needle], at: usize, end: usize| {
+            (at..end).step_by(8).find_map(|at| word(list, at))
+        };
         // The next one can be close by.
-        for _ in 0..4 {
-            if text.len() - at >= 8 + self.reach {
-                if let Some(place) = word(at) {
+        if text.len() - at >= NEAR + self.reach {
+            let near = |n: &Needle| n.clear::<NEAR>(&text[at..], 1) == 0;
+            if self.list.iter().any(near) {
+                if let Some(place) = block(&self.list, at, at + NEAR) {
                     return Some(place);
                 }
-                at += 8;
             }
+            at += NEAR;
         }
-        // Many blocks at a time for one needle, and a few in turn for more.
-        let most = if self.list.len() == 1 { usize::MAX } else { 8 };
+        // Many blocks at a time for one needle, and a few in turn for more, since
+        // what the first of them pass is lost if the last finds a place.
+        let mut most = if self.list.len() == 1 { usize::MAX } else { 1 };
         loop {
             let left = (text.len() - at).saturating_sub(self.reach) / WIDE;
             if left == 0 {
@@ -215,18 +309,30 @@ impl Needles {
             let clear = self
                 .list
                 .iter()
-                .fold(ahead, |n, one| one.clear(&text[at..], n));
+                .fold(ahead, |n, one| one.clear::<WIDE>(&text[at..], n));
             at += clear * WIDE;
             if clear == ahead {
+                most =
+                    most.saturating_mul(2)
+                        .min(if self.list.len() == 1 { usize::MAX } else { 8 });
                 continue;
             }
-            if let Some(place) = (at..at + WIDE).step_by(8).find_map(word) {
+            // Most often only one of them needs a closer look.
+            let mut list = &self.list[..];
+            if list.len() > 1 {
+                let near = |n: &Needle| n.clear::<WIDE>(&text[at..], 1) == 0;
+                let first = list.iter().position(near).unwrap_or(0);
+                let last = list.iter().rposition(near).unwrap_or(first);
+                list = &list[first..=last];
+            }
+            if let Some(place) = block(list, at, at + WIDE) {
                 return Some(place);
             }
             at += WIDE;
         }
         (at..text.len()).find_map(|i| {
-            let n = self.list.iter().find(|n| n.begins(&text[i..]))?;
+            let begins = |n: &&Needle| n.begins(&text[i..]) && stands(line(i, n).0, n);
+            let n = self.list.iter().find(begins)?;
             Some(line(i, n))
         })
     }
@@ -234,8 +340,10 @@ impl Needles {
 
 struct Found {
     list: Vec<Needle>,
-    /// They are all that a match asks for.
+    /// They are all that a match asks for, between the edges.
     whole: bool,
+    /// What has to hold where a match starts, and where it ends.
+    edges: [Option<Assert>; 2],
 }
 impl Found {
     fn cost(&self) -> u32 {
@@ -285,8 +393,8 @@ fn arms(p: &Prog, mut pc: usize, hi: usize) -> Option<(Vec<(usize, usize)>, usiz
 }
 
 /// The best needles of the code from LO to HI, which is entered at LO alone
-/// and left for HI alone.
-fn search(p: &Prog, lo: usize, hi: usize, depth: usize) -> Option<Found> {
+/// and left for HI alone. The cases of letters that no needle has go to APART.
+fn search(p: &Prog, lo: usize, hi: usize, depth: usize, apart: &mut Vec<char>) -> Option<Found> {
     // An instruction that no jump passes over is on every path. The first time
     // that a path comes to the next one, it comes from there.
     let mut passed = vec![0i32; hi - lo + 1];
@@ -312,25 +420,29 @@ fn search(p: &Prog, lo: usize, hi: usize, depth: usize) -> Option<Found> {
             best = Some(found);
         }
     };
-    let mut run: Vec<u8> = Vec::new();
+    let mut run = Run::default();
     // Nothing but what is in the run, and in runs before it.
     let mut whole = true;
     let mut runs = 0;
     let mut over = 0;
-    let close = |run: &mut Vec<u8>, runs: &mut usize| -> Option<Found> {
-        let bytes = std::mem::take(run);
+    let close = |run: &mut Run, runs: &mut usize| -> Option<Found> {
+        let run = std::mem::take(run);
         // Every line has an end.
-        if bytes.is_empty() || bytes == b"\n" {
-            *runs += usize::from(!bytes.is_empty());
+        if run.bytes.is_empty() || run.bytes == b"\n" {
+            *runs += usize::from(!run.bytes.is_empty());
             return None;
         }
         *runs += 1;
         Some(Found {
-            whole: bytes.len() <= LONGEST,
-            list: vec![Needle::new(&bytes, p.icase)],
+            whole: run.bytes.len() <= LONGEST,
+            list: vec![Needle::new(run)],
+            edges: [None; 2],
         })
     };
     let mut found = Vec::new();
+    let mut edges = [None; 2];
+    let first = (lo..hi).find(|&pc| !matches!(p.insts[pc], Inst::Save(_)));
+    let first = first.unwrap_or(hi);
     let mut pc = lo;
     while pc < hi {
         over += passed[pc - lo];
@@ -343,18 +455,24 @@ fn search(p: &Prog, lo: usize, hi: usize, depth: usize) -> Option<Found> {
             continue;
         }
         match inst {
-            Inst::Save(_) | Inst::Clear(..) | Inst::Match => {}
+            Inst::Save(_) | Inst::Reset(_) | Inst::Match => {}
             Inst::Jmp(to) if to as usize == next => {}
             Inst::Assert(Assert::LineStart | Assert::TextStart) => {
-                if run != b"\n" {
+                if run.bytes != b"\n" {
                     found.extend(close(&mut run, &mut runs));
-                    run.push(b'\n');
+                    run.push(b'\n', false);
                 }
             }
             Inst::Assert(Assert::LineEnd | Assert::TextEnd) => {
                 // The start of a line can be its end too.
-                run.push(b'\n');
+                run.push(b'\n', false);
                 found.extend(close(&mut run, &mut runs));
+            }
+            Inst::Assert(edge) if depth == 0 && edges[1].is_none() => {
+                found.extend(close(&mut run, &mut runs));
+                edges[usize::from(runs > 0)] = Some(edge);
+                // Two at the start, or something before that is not text.
+                whole &= pc == first || runs > 0;
             }
             Inst::Assert(_) => whole = false,
             Inst::Split(..) => {
@@ -363,7 +481,7 @@ fn search(p: &Prog, lo: usize, hi: usize, depth: usize) -> Option<Found> {
                 let parts = arms.and_then(|(arms, end)| {
                     let parts: Option<Vec<Found>> = arms
                         .iter()
-                        .map(|&(lo, hi)| search(p, lo, hi, depth + 1))
+                        .map(|&(lo, hi)| search(p, lo, hi, depth + 1, apart))
                         .collect();
                     parts.map(|parts| (parts, end))
                 });
@@ -372,6 +490,7 @@ fn search(p: &Prog, lo: usize, hi: usize, depth: usize) -> Option<Found> {
                     found.push(Found {
                         whole: parts.iter().all(|part| part.whole),
                         list: parts.into_iter().flat_map(|part| part.list).collect(),
+                        edges: [None; 2],
                     });
                     // The code between is passed over, and so are its jumps.
                     over += (pc + 1..end).map(|pc| passed[pc - lo]).sum::<i32>();
@@ -382,9 +501,14 @@ fn search(p: &Prog, lo: usize, hi: usize, depth: usize) -> Option<Found> {
             }
             _ => match letter(p, inst) {
                 Some(Unit::Scalar('\n')) => return None,
-                Some(Unit::Invalid(b)) => run.push(b),
+                Some(Unit::Invalid(b)) => run.push(b, false),
+                Some(Unit::Scalar(c)) if p.icase && p.charset == Charset::Utf8 => {
+                    run.letter(c, apart);
+                }
                 Some(Unit::Scalar(c)) if c.is_ascii() || !p.icase => {
-                    run.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+                    for b in c.encode_utf8(&mut [0; 4]).bytes() {
+                        run.push(b, p.icase);
+                    }
                 }
                 _ => {
                     whole = false;
@@ -397,24 +521,10 @@ fn search(p: &Prog, lo: usize, hi: usize, depth: usize) -> Option<Found> {
     found.extend(close(&mut run, &mut runs));
     for mut one in found {
         one.whole &= whole && runs == 1;
+        one.edges = edges;
         offer(one);
     }
     best
-}
-
-#[test]
-fn few_letters_outside_ascii_fold_into_it() {
-    let mut folds = Vec::new();
-    for c in '\u{80}'..=char::MAX {
-        let upper = super::single(c.to_uppercase(), c);
-        let fold = [super::fold(c), super::fold(upper)];
-        if let Some(letter) = fold.iter().find(|c| c.is_ascii()) {
-            folds.push((*letter as u8, c));
-        }
-    }
-    let mut expected = ALIENS.to_vec();
-    expected.sort_by_key(|&(_, c)| c);
-    assert_eq!(folds, expected);
 }
 
 #[test]
@@ -451,8 +561,10 @@ fn needles_are_in_every_match() {
         ("^", false, None),
         ("e", false, Some(("e", true))),
         ("e[a-z]", false, None),
-        ("Fork", true, Some((r"Fork \xe2\x84\xaa", false))),
-        ("é!", true, Some(("!", false))),
+        ("Fork", true, Some(("fork", true))),
+        ("é!", true, Some((r"\xc3\xa9!", true))),
+        ("si", true, Some((r"si \xc4\xb1 \xc5\xbf", true))),
+        ("да", true, Some((r"\xd0\xb4\xd0\xb0", true))),
         ("ab^c", false, Some((r"\nc", false))),
     ] {
         let expected = expected.map(|(s, whole)| (s.to_owned(), whole));
@@ -486,20 +598,50 @@ fn a_scan_for_needles_finds_the_first() {
                     || line.starts_with(b"c")
                     || line.windows(3).any(|w| w == b"xyz")
             });
-            let found = needles.find(&text, from);
+            let found = needles.find(&re.0, &text, from);
             assert_eq!(
-                found.is_some(),
-                expected.is_some(),
+                found.map(|(_, sure)| sure),
+                expected.map(|_| true),
                 "{from} {}",
                 text.escape_ascii()
             );
-            if let (Some(place), Some(line)) = (found, expected) {
+            if let (Some((place, true)), Some(line)) = (found, expected) {
                 assert!(
                     (start - line.len()..start).contains(&place),
                     "{from} {place} {}",
                     text.escape_ascii()
                 );
             }
+            from += line.len();
+        }
+    }
+}
+
+#[test]
+fn needles_in_any_case_miss_no_line() {
+    let pieces = "é É s S ſ i ı σ Σ ς р Р ɐ Ɐ à ÿ Ÿ Ѐ ß ẞ x \n \n";
+    let pieces: Vec<&str> = pieces.split(' ').collect();
+    let mut x = 1u64;
+    let mut take = |most: u64| {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+        pieces[(x >> 32) as usize % pieces.len().min(most as usize)]
+    };
+    let options = super::Options {
+        icase: true,
+        ..Default::default()
+    };
+    for round in 0..3000 {
+        let pattern: String = (0..1 + round % 4).map(|_| take(20)).collect();
+        let re = super::Regex::new(&pattern, options).unwrap();
+        let needles = Needles::new(&re.0).unwrap();
+        let text: String = (0..100).map(|_| take(99)).collect::<String>() + "\n";
+        let mut from = 0;
+        for line in text.split_inclusive('\n') {
+            let found = needles.find(&re.0, text.as_bytes(), from);
+            let hit = re.is_match(line.trim_end_matches('\n')).unwrap();
+            let here = found.filter(|found| found.0 < from + line.len());
+            assert!(here.is_some() || !hit, "{pattern} {line:?}");
+            assert!(hit || here.is_none_or(|here| !here.1), "{pattern} {line:?}");
             from += line.len();
         }
     }

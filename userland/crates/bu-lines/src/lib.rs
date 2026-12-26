@@ -21,6 +21,7 @@ mod files;
 mod find;
 mod format;
 mod interrupt;
+mod journal;
 mod maps;
 mod messages;
 mod more;
@@ -51,6 +52,7 @@ pub use interrupt::{begin_work, end_work, interrupted, rest};
 pub use maps::{
     shown as shown_keys, Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL,
 };
+pub use messages::{CANNOT_OPEN, UNWRITABLE};
 pub use names::absolute;
 pub use openers::{Answer, Asks, Opener, REFUSED};
 pub use pattern::Pattern;
@@ -185,6 +187,9 @@ pub struct Editor {
     shape: (Side, bool),
     /// Where the cursor goes when the text is there, and what else waits for the text.
     place: Option<(usize, usize)>,
+    back: buffers::Back,
+    /// The name of a file came from its number, or from the argument list.
+    by_number: bool,
     left: buffers::Left,
     /// Where jumps in the window came from, and with its tags those of the other windows by
     /// their names.
@@ -237,8 +242,10 @@ pub struct Editor {
     sources: Vec<(Vec<u8>, usize)>,
     /// The files and the line of the last error that was reported.
     reported: Option<(Vec<u8>, usize)>,
-    /// Whether the commands of the command line run.
-    pub caller: bool,
+    /// While the commands of the command line run, which of them does.
+    pub caller: Option<usize>,
+    /// Whether it was said that an error was one of the command line.
+    pub headed: bool,
     /// What :messages shows.
     pub messages: Vec<Vec<u8>>,
     last_macro: Option<u8>,
@@ -248,9 +255,15 @@ pub struct Editor {
     read_only: Option<u64>,
     /// Whether the text can replace the file of its name.
     disk: files::Disk,
+    /// The text is read-only only because an undo brought back one that lacks some of its file.
+    held_back: bool,
     /// What a command says about the form of the file that it reads or writes.
     forced: format::Forced,
     last_pattern: Vec<u8>,
+    /// The last pattern that a command named since the screen looked, for its search history.
+    pub sought: Option<Vec<u8>>,
+    /// What to say because the search for a line went around the end of the text.
+    pub around: Option<&'static str>,
     /// The last pattern in the form that searches, with what it was made from.
     compiled: Option<(Made, Rc<Pattern>)>,
     /// A screen editor's column, and the text that it has selected.
@@ -266,9 +279,13 @@ pub struct Editor {
     /// whether the last answer ends all that runs.
     pub asker: Option<Rc<dyn openers::Asks>>,
     pub asked: usize,
+    /// :silent runs a command.
+    hushing: bool,
     pub aborted: bool,
     /// What comes after a substitution that asks, and runs when it has its answers.
-    later: VecDeque<commands::Later>,
+    later: VecDeque<commands::Waiting>,
+    /// Whether a command line runs. Another one in it, as those of a file, is a part of it.
+    running: bool,
     /// How many matches a command has substituted, and on how many lines.
     substituted: (usize, usize),
     /// The last shell command, and the names of files in it.
@@ -304,6 +321,8 @@ pub struct Editor {
     warned: bool,
     depth: usize,
     quit: bool,
+    /// The exit status that :cquit gave.
+    pub exit: Option<u8>,
     visual: bool,
     failed: bool,
     /// Vim's script output: the input bytes as the session consumes them.
@@ -526,8 +545,15 @@ impl Editor {
     pub fn go_on(&mut self, out: &mut dyn Write) -> Result<()> {
         let mut steps = std::mem::take(&mut self.later);
         self.grouped(|editor| {
-            while let Some(step) = steps.pop_front() {
-                editor.step(step, out)?;
+            while let Some(waiting) = steps.pop_front() {
+                let place = waiting.place();
+                if !editor.resume(waiting, out)? {
+                    // The file goes on with its next line, and the command line with its next
+                    // command.
+                    while steps.front().is_some_and(|next| next.is_of(place)) {
+                        steps.pop_front();
+                    }
+                }
                 if editor.quit || editor.waits() {
                     break;
                 }
@@ -546,7 +572,10 @@ impl Editor {
         let before = self.buffer.len();
         self.note.clear();
         (self.shown, self.quiet) = (false, false);
+        let part = std::mem::replace(&mut self.running, true);
         let result = run(self);
+        self.running = part;
+        self.settle_text();
         self.finish_line();
         let after = self.buffer.len();
         let changed = before.abs_diff(after);
@@ -557,12 +586,20 @@ impl Editor {
         if self.note.is_empty() && !quiet && changed > self.num("report") {
             self.tell_lines(before);
         }
-        if result.is_err() && self.ask {
+        if result.is_err() && result != Err(REFUSED) && self.ask {
             // The commands before the one that failed have something to say too.
             self.ahead = std::mem::take(&mut self.note);
         }
         self.warned = matches!(result, Err(MODIFIED));
         result
+    }
+    /// The one empty line of an empty text is there for a whole command line, with the answers
+    /// to its questions and with what waits for them. After that, however it ended, the text
+    /// is empty again and has no change if nothing was done to the line.
+    fn settle_text(&mut self) {
+        if !self.running && !self.waits() && !self.has_more() {
+            self.buffer.end_loan();
+        }
     }
     /// Finish the change, unless more answers to a substitution can add to it. Measured:
     /// what the answers change in one line is a change of its own.
@@ -706,10 +743,7 @@ impl Editor {
                 let filtered = note.ends_with("filtered");
                 if previous != self.buffer.revision() && self.buffer.modified() {
                     // The edit goes on without a copy, and says so once.
-                    if let Some(error) = self.keep_copy() {
-                        let text = [error.as_bytes(), b"\n"].concat();
-                        out.write_all(&text).map_err(|_| WRITE)?;
-                    }
+                    self.keep_line(line.len() + 1, out)?;
                     let row = self.buffer.current();
                     // What was done to a file that was left says more than another's line.
                     let left = file != self.number && !note.is_empty();
@@ -939,6 +973,9 @@ impl Editor {
         }
         if out.flush().is_err() {
             return 1;
+        }
+        if let Some(status) = self.exit {
+            return status;
         }
         if self.script_lines.is_some() && self.options.loose {
             return 0;

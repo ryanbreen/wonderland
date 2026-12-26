@@ -3,6 +3,7 @@
 # input as -s, so use a tty for startup and pipes for explicit commands.
 set -eu
 ex=$PWD/userland/target/debug/ex
+kill=$PWD/userland/vi/tests/kill.py
 work=$(mktemp -d "${TMPDIR:-/tmp}/vi-recovery.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cd "$work"
@@ -129,8 +130,12 @@ recovery_waits() (
     waits '-c n -c s/^/X/ -c w other doc' '' Xoriginal other
 )
 
+recovery_kill() (
+    python3 -B "$kill" "$(dirname "$ex")/vi"
+)
+
 status=0
-for case_name in recovery_startup recovery_roundtrip recovery_question recovery_waits
+for case_name in recovery_startup recovery_roundtrip recovery_question recovery_waits recovery_kill
 do
     echo "$case_name"
     set +e

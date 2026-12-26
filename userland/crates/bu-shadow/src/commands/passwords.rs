@@ -13,6 +13,11 @@ fn unchanged() -> Failure {
     Kind::Status(10).with(text)
 }
 
+/// Tell the user why a new password is not taken.
+pub(super) fn aloud(why: &str) {
+    bu_sys::eprintln!("{why}");
+}
+
 /// Why passwd -u refuses a lock without a password behind it.
 const PASSWORDLESS: &str = "unlocking the password would result in a passwordless account.\n\
      You should set a password with usermod -p to unlock the password of this account.";
@@ -62,7 +67,7 @@ fn next_line() -> Result<Secret> {
 /// asks whether to go on.
 pub(super) fn insisted() -> Result<Vec<u8>> {
     loop {
-        let refused = match new_password(1, None, &mut answer) {
+        let refused = match new_password(1, None, &mut aloud, &mut answer) {
             Ok(hash) => return Ok(hash),
             Err(why) => why,
         };
@@ -94,7 +99,7 @@ impl Default for Method {
     }
 }
 impl Method {
-    /// The method that chpasswd and chgpasswd are asked for, by an option or by
+    /// The method that chpasswd, chgpasswd, and gpasswd are asked for, by an option or by
     /// login.defs. The rounds are those of the SHA methods, within the limits of
     /// crypt(5), and 0 is the usual number.
     pub(super) fn asked(tool: &str, a: &Args, c: &edit::Defaults) -> Result<Self> {
@@ -152,10 +157,11 @@ pub(super) fn chosen(pw: &Secret) -> Result<Vec<u8>> {
     Method::default().hash(&pw.0)
 }
 /// The hash of a password that the owner of this entry chooses, who has to know the
-/// old one if there is one.
+/// old one if there is one. `say` gets each reason to refuse.
 pub(super) fn own(
     row: &Row,
     quiet: bool,
+    say: &mut dyn FnMut(&str),
     ask: &mut dyn FnMut(&str) -> Result<Secret>,
 ) -> Result<Vec<u8>> {
     let mut old = None;
@@ -166,7 +172,7 @@ pub(super) fn own(
         let current = ask("Current password: ").map_err(|_| unchanged())?;
         verify(&row[1], &current).map_err(|why| {
             if why.to_string() == bu_crypt::UNCHECKED {
-                bu_sys::eprintln!("passwd: {why}");
+                say(&format!("passwd: {why}"));
             }
             unchanged()
         })?;
@@ -183,20 +189,21 @@ pub(super) fn own(
     // from a day to come, which a wrong clock wrote.
     let early = |(last, min): (u32, u32)| last <= today && today < last.saturating_add(min);
     if age == parse::PasswordAge::Current && entry.last_change.zip(entry.minimum).is_some_and(early) {
-        bu_sys::eprintln!("You must wait longer to change your password.");
+        say("You must wait longer to change your password.");
         return Err(unchanged());
     }
-    new_password(LEAST, old.as_ref(), ask)
+    new_password(LEAST, old.as_ref(), say, ask)
 }
 /// Ask twice for a new password of at least `least` bytes that is not the old one, up
 /// to three times.
 pub(super) fn new_password(
     least: usize,
     old: Option<&Secret>,
+    say: &mut dyn FnMut(&str),
     ask: &mut dyn FnMut(&str) -> Result<Secret>,
 ) -> Result<Vec<u8>> {
-    let refuse = |why: &str| {
-        bu_sys::eprintln!("{why}");
+    let mut refuse = |why: &str| {
+        say(why);
         unchanged()
     };
     for _ in 0..3 {
@@ -212,11 +219,11 @@ pub(super) fn new_password(
             return Err(refuse("Sorry, passwords do not match."));
         }
         if first.0.is_empty() {
-            bu_sys::eprintln!("No password has been supplied.");
+            refuse("No password has been supplied.");
         } else if old.is_some_and(|old| old.0 == first.0) {
-            bu_sys::eprintln!("The password has not been changed.");
+            refuse("The password has not been changed.");
         } else if first.0.len() < least {
-            bu_sys::eprintln!("You must choose a longer password.");
+            refuse("You must choose a longer password.");
         } else {
             return Method::default().hash(&first.0);
         }
@@ -338,8 +345,8 @@ pub(super) fn change(root: &Path, db: &mut Db, a: &Args, uid: u32, user: &[u8]) 
     if !updates(a) {
         row[1] = match (a.has("stdin"), uid) {
             (true, _) => given()?,
-            (_, 0) if !a.has("keep-tokens") => new_password(1, None, &mut answer)?,
-            _ => own(row, a.has("quiet"), &mut answer)?,
+            (_, 0) if !a.has("keep-tokens") => new_password(1, None, &mut aloud, &mut answer)?,
+            _ => own(row, a.has("quiet"), &mut aloud, &mut answer)?,
         };
         row[2] = change_day().to_string().into_bytes();
         return Ok(());

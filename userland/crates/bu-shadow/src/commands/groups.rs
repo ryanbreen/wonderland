@@ -24,7 +24,29 @@ fn checked_list(users: &Table, value: &[u8]) -> Result<Vec<u8>> {
     Ok(seen.join(&b','))
 }
 
-pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()> {
+/// The new password of a group, in the words of gpasswd. An empty one would let anyone
+/// into the group.
+fn ask(root: &Path, a: &Args, group: &[u8]) -> Result<Vec<u8>> {
+    bu_sys::println!("Changing the password for group {}", shown(group));
+    for left in (0..3).rev() {
+        let first = passwords::answer("New Password: ")?;
+        let second = passwords::answer("Re-enter new password: ")?;
+        let why = if first.0 != second.0 {
+            "They don't match; try again"
+        } else if first.0.is_empty() {
+            "The password is empty; try again"
+        } else {
+            let defaults = edit::Defaults::load(root)?;
+            return passwords::Method::asked("gpasswd", a, &defaults)?.hash(&first.0);
+        };
+        if left != 0 {
+            passwords::aloud(why);
+        }
+    }
+    Err("Try again later".into())
+}
+
+pub(super) fn manage(root: &Path, db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()> {
     let i = index(&db.groups, group)
         .ok_or_else(|| Kind::Missing.with(format!("group '{}' does not exist in /etc/group", shown(group))))?;
     let bare = db.secrets.is_none();
@@ -76,7 +98,7 @@ pub(super) fn manage(db: &mut Db, a: &Args, uid: u32, group: &[u8]) -> Result<()
     } else if a.has("restrict") {
         b"!".to_vec()
     } else if modes == 0 {
-        passwords::new_password(1, None, &mut passwords::answer)?
+        ask(root, a, group)?
     } else {
         // The members alone are no reason for a new gshadow(5).
         if bare && !a.has("administrators") {

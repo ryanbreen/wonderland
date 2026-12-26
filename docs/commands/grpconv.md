@@ -36,6 +36,8 @@ A line of group or gshadow that is no entry stays in its place. When group has t
 
 Without `/etc/group` at all, grpconv reports that, and its exit status is 1. The original says nothing.
 
+When the field of a group in group is empty and gshadow has a password, or a lock such as ! or \*, grpconv keeps that, puts x in group, and says so. The original puts the empty field in gshadow.
+
 A new gshadow has the group and the mode of the other of shadow and gshadow. Without that one, it has mode 0640 and the group named shadow, or mode 0600 if group has no such name. That of the original has mode 0440.
 
 ## Where it works

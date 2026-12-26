@@ -149,6 +149,16 @@ def test_a_password_that_must_be_changed():
     shadow("ub", 2, "0")
     policy("%wheel ALL=(root) NOPASSWD: ALL\n")
     assert plain("-n", "id", "-u", uid=2002, groups=(2002, 10))[:2] == (0, b"0\n")
+    # A remembered password does, and so do root and a caller who stays the same.
+    policy("Defaults timestamp_type=global\n" + ROOT_RULE + "%wheel ALL=(ALL) ALL\n")
+    shadow("ub", 2, "20000")
+    assert plain("-S", "-v", uid=2002, groups=(2002, 10), input=b"new-one-2\n")[0] == 0
+    assert plain("-n", "id", "-u", uid=2002, groups=(2002, 10))[:2] == (0, b"0\n")
+    shadow("ub", 2, "0")
+    shadow("root", 2, "0")
+    for uid, groups, user in ((2002, (2002, 10), "root"), (2002, (2002, 10), "ub"), (0, (), "root")):
+        status, out, err = plain("-n", "-u", user, "id", uid=uid, groups=groups)
+        assert status == 1 and b"uid=" not in out and b"unable to change expired password" in err, (uid, user, err)
 
 
 def test_signals_restore_the_echo():
@@ -178,7 +188,7 @@ def test_who_may_not():
     assert "refused:policy" in last()
     Terminal(SUDO, "true", uid=2002).end(0)
     seen = Terminal(SUDO, "-u", "ua", "/bin/true", uid=2002).password(GOOD, ASK).end(1)
-    assert b"Sorry, user ub is not allowed to execute '/usr/bin/true' as ua on " in seen, seen
+    assert b"Sorry, user ub is not allowed to execute '/bin/true' as ua on " in seen, seen
     # What root alone can look at is for those with the password and a rule.
     os.chmod("/root", 0o700)
     policy(ROOT_RULE + "ua ALL=(root) ALL\nub ALL=(root) NOPASSWD: /bin/true\n")
@@ -194,6 +204,11 @@ def test_who_may_not():
     shadow("ua", 7, "1")
     status, out, err = plain("-n", "id", "-u")
     assert (status, out) == (1, b"") and b"account validation failure" in err, err
+    # Without the password nobody hears about that end.
+    policy("ALL ALL=(root) ALL\n")
+    for guess, says in ((b"wrong", False), (GOOD, True)):
+        status, out, err = plain("-S", "id", "-u", input=guess + b"\n")
+        assert (status, out, b"account validation failure" in err) == (1, b"", says), err
     assert plain("-n", "id", uid=4242, groups=())[::2] == (1, b"sudo: you do not exist in the passwd database\n")
 
 
@@ -311,7 +326,7 @@ def test_working_directories():
     assert plain("-n", "-D", "/srv/dir", "ls")[1] == b"inner\n"
     for argv in (("-D", "/tmp", "env"), ("-D", "/srv", "pwd")):
         status, out, err = plain("-n", *argv)
-        assert (status, out) == (1, b"") and b"not permitted to use the -D option with /usr/bin/" + argv[2].encode() in err, err
+        assert (status, out) == (1, b"") and b"not permitted to use the -D option with /bin/" + argv[2].encode() in err, err
     assert plain("-n", "-D", "tmp", "ls")[2] == b"sudo: invalid working directory: tmp\n"
     for command, path in (("id", b"/home/ub/x"), ("cat", b"/n/a")):
         status, _, err = plain("-n", command)
@@ -352,7 +367,7 @@ def test_root_directories():
     assert plain("only") == (0, b"/\n", b"") and plain("pwd")[::2] == (1, b"sudo: pwd: command not found\n")
     assert plain("-l", "only")[1] == b"/bin/only\n" and b"(root) CHROOT=/srv/one NOPASSWD: ALL" in plain("-l")[1]
     status, out, err = plain("-R", "/srv/two", "cat", "/mark")
-    assert (status, out) == (1, b"") and b"not permitted to use the -R option with /usr/bin/cat" in err, err
+    assert (status, out) == (1, b"") and b"not permitted to use the -R option with /bin/cat" in err, err
     lines = [line.split(" : ", 2)[2] for line in log.read_text().splitlines()]
     assert lines[0] == "CHROOT=/srv/one ; PWD=/ ; USER=root ; COMMAND=/usr/bin/cat /mark", lines
     assert lines[-1].startswith("user not allowed to change root directory to /srv/two ; CHROOT=/srv/one ; "), lines
@@ -478,11 +493,12 @@ def test_askpass():
         put("/etc/sudo.conf", "# Path askpass /none\nPath askpass /tmp/ask\n", mode)
         assert plain("-Ak", "id")[0] == status, mode
     os.unlink("/etc/sudo.conf")
-    # One that does not end holds sudo no longer than passwd_timeout, or a signal.
+    # One that does not end holds sudo no longer than passwd_timeout, or a signal. Nor does a program that it
+    # started, which has the standard error that is waited for here.
     policy("Defaults !lecture, passwd_timeout=0.02\nua ALL=(root) ALL\n")
-    for first, status, says in ((f"echo '{GOOD.decode()}'; ", 0, b""), ("exec >&-; ", 1, b"no password was provided"),
-                                ("", 1, b"timed out reading password")):
-        put("/tmp/ask", f"#!/bin/sh\necho $$ > /tmp/ask.pid\n{first}exec sleep 30\n", 0o755)
+    for first, status, says in ((f"echo '{GOOD.decode()}'; exec ", 0, b""), ("exec >&-; exec ", 1, b"no password was provided"),
+                                ("exec ", 1, b"timed out reading password"), ("", 1, b"timed out reading password")):
+        put("/tmp/ask", f"#!/bin/sh\necho $$ > /tmp/ask.pid\n{first}sleep 30\n:\n", 0o755)
         put("/tmp/ask.pid", "", 0o666)
         start = time.monotonic()
         done = plain("-Ak", "id", "-u", env=ask)
@@ -519,7 +535,7 @@ def test_more_settings():
     rule = "ua ALL=(ALL) NOPASSWD: /usr/bin/id, /usr/bin/ls\n"
     policy('Defaults cmddenial_message="Ask %u."\n' + rule)
     status, _, err = plain("-S", "env", input=GOOD + b"\n")
-    assert status == 1 and b" is not allowed to execute '/usr/bin/env' as root on " in err and err.endswith(b".\nAsk %u.\n"), err
+    assert status == 1 and b" is not allowed to execute '/bin/env' as root on " in err and err.endswith(b".\nAsk %u.\n"), err
     policy("Defaults runas_check_shell\n" + rule)
     assert plain("-n", "-u", "svc", "id")[2] == b"sudo: invalid shell for user svc: /sbin/nologin\n"
     assert plain("-n", "-u", "ub", "id", "-u")[1] == b"2002\n"
@@ -1348,7 +1364,7 @@ def test_syslog_and_mail():
         assert (uid, where, words) == ("2001", "/", "-t"), (uid, where, words)
         host = os.uname().nodename.split(".")[0]
         assert rest.startswith(f"To: ops\nFrom: ua\nAuto-Submitted: auto-generated\nSubject: {host}: ua\n\n{host} : "), rest
-        assert " : ua : user NOT in sudoers ; TTY=" in rest and rest.endswith(" ; COMMAND=/usr/bin/id\n\n"), rest
+        assert " : ua : user NOT in sudoers ; TTY=" in rest and rest.endswith(" ; COMMAND=/bin/id\n\n"), rest
         # Tags decide for the calls of their rule. !syslog is silence.
         policy("Defaults !syslog, mailerpath=/srv/mailer\nua ALL=(root) NOPASSWD: ALL, MAIL: /bin/id, !/bin/ls\n")
         assert plain("true")[0] == 0 and plain("id")[0] == 0

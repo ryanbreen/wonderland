@@ -1,2 +1,8 @@
 main: line 4: declare: w: readonly variable
 main: line 4: local: w: readonly variable
+main: line 13: out: readonly variable
+main: line 13: out: readonly variable
+main: line 15: declare: new: not found
+{prog}: line 15: declare: new: not found
+{prog}: line 16: declare: color: nameref variable self references not allowed
+{prog}: line 16: declare: hue: nameref variable self references not allowed

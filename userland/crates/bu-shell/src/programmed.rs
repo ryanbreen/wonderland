@@ -346,6 +346,7 @@ impl Shell {
                 let mut words = Words {
                     shell: self,
                     command: true,
+                    bare: false,
                 };
                 return Ok(words.matches(line, point, Kind::Any, &settings));
             };
@@ -405,6 +406,7 @@ impl Shell {
         let mut words = Words {
             shell: self,
             command: word.starts_with(b"$("),
+            bare: false,
         };
         let found = words.matches(word, word.len(), Kind::Any, &settings);
         let Some(found) = found.filter(|found| !found.files || found.pattern) else {
@@ -439,6 +441,7 @@ impl Shell {
             let mut words = Words {
                 shell: self,
                 command: true,
+                bare: false,
             };
             let mut find = |kind| {
                 let found = words.matches(line, point, kind, &settings);
@@ -495,6 +498,7 @@ impl Shell {
         let words = Words {
             shell: self,
             command: true,
+            bare: false,
         };
         words.unquote_events(line, point, &mut found);
         Some(found)

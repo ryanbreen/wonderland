@@ -34,6 +34,19 @@ impl Form {
         })
     }
 
+    /// Turn what a file has into text, where the form of the file is known.
+    pub(crate) fn text(self, mut data: Vec<u8>) -> Option<Vec<u8>> {
+        if self.mark {
+            let mark = self.encoding.mark().len();
+            data.drain(..mark.min(data.len()));
+        }
+        if self.encoding.converts() {
+            data = self.encoding.decode(&data)?;
+        }
+        self.ends.decode(&mut data);
+        Some(data)
+    }
+
     /// The form as a line, for a copy that keeps the text.
     pub(crate) fn line(self) -> String {
         let (end, mark) = (["eol", "noeol"], ["nobomb", "bomb"]);
@@ -355,8 +368,9 @@ impl Editor {
     }
     /// Turn the output of a command into text. Measured: carriage returns go away where each
     /// line has one. A text whose lines end with one gives commands such lines, and so it
-    /// takes them too: what a command leaves alone comes back as it was.
-    pub(crate) fn decode_output(&mut self, data: &mut Vec<u8>) {
+    /// takes them too: what a command leaves alone comes back as it was. So does a mark at the
+    /// start if the command got one there, which Vim drops from the text.
+    pub(crate) fn decode_output(&mut self, data: &mut Vec<u8>, marked: bool) {
         // The bytes of a text that is no UTF-8 have to come back as they were.
         if self.buffer.form.encoding != Encoding::Plain || self.buffer.is_empty() {
             // A command gets UTF-8, whatever the file has, and what it leaves alone has to
@@ -364,7 +378,7 @@ impl Editor {
             let mark = Encoding::Utf8.mark();
             if self.forced.encoding.is_some() || std::str::from_utf8(data).is_err() {
                 let _ = self.decode_characters(data, &mut Form::default());
-            } else if data.starts_with(&mark) && !self.binary() {
+            } else if data.starts_with(&mark) && !marked && !self.binary() {
                 data.drain(..mark.len());
             }
         }
@@ -427,7 +441,7 @@ mod tests {
         ] {
             editor.buffer.form.ends = format;
             let mut data = output.to_vec();
-            editor.decode_output(&mut data);
+            editor.decode_output(&mut data, false);
             assert_eq!(data, text, "{output:?}");
         }
     }

@@ -4,10 +4,10 @@
 
 Change niceness for existing processes.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in 8 of its [10 test cases](../../userland/renice/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in 10 of its [12 test cases](../../userland/renice/suite).
 
 > [!NOTE]
-> **Limits:** Breenix records niceness but does not yet use it to divide CPU time.
+> See [Limits](#limits) for what is missing or different.
 
 ## Examples
 
@@ -28,10 +28,16 @@ Report the old and new nice values for selected targets. Give process IDs by def
 ## Options
 
 - **`--priority`**, **`--relative`**, **`-n`**\
-  Set N directly or add N to each old value. `-n` sets an absolute value unless `POSIXLY_CORRECT` is set, when it adds N.
+  Set N directly or add N to each old value. `-n` sets an absolute value unless `POSIXLY_CORRECT` is set, when it adds N. An empty N is 0, and one that is out of range stands for the nearest value.
 
 - **`-p`**, **`-g`**, **`-u`**\
-  Choose processes, process groups, or users. A user is a name, or a number that no user has for a name.
+  Choose processes, process groups, or users. A user is a name, or a number that no user has for a name. Without an ID behind it, the option does nothing.
+
+## Limits
+
+An empty ID, or one above 2147483647, is refused. The original takes an empty one for 0, which is renice itself, or with `-g` the process group of the caller, and it cuts off large ones, also for N, so that 4294967300 is 4 there and 19 here.
+
+Breenix records niceness but does not yet use it to divide CPU time.
 
 ## Related
 

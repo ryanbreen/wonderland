@@ -137,6 +137,7 @@
     {"id": "list-edits", "argv": ["-s", "a.c", "b.c"], "source": "gnu", "fixture": "names", "tree": ["a.c", "a.h", "b.c", "my file"]},
     {"id": "name-changes", "argv": ["-s", "sub/deep.c"], "source": "gnu", "fixture": "names", "tree": ["your file"]},
     {"id": "options-of-vim", "argv": ["-es", "-n", "-N", "-i", "NONE", "doc"], "source": "gnu", "fixture": "lines", "tree": ["doc"]},
-    {"id": "dash", "argv": ["-", "doc"], "source": "gnu", "fixture": "lines", "tree": ["doc"]}
+    {"id": "dash", "argv": ["-", "doc"], "source": "gnu", "fixture": "lines", "tree": ["doc"]},
+    {"id": "empty-text", "argv": ["-s", "doc"], "source": "gnu", "fixture": "empty", "tree": ["doc", "sub", "all", "keys", "twice", "part", "none"]}
   ]
 }

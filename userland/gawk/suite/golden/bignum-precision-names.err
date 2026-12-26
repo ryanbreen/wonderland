@@ -1,0 +1,4 @@
+{prog}: warning: PREC value `foo' is invalid
+{prog}: cmd. line:1: warning: PREC value `0' is invalid
+{prog}: cmd. line:1: warning: PREC value `0x64' is invalid
+{prog}: cmd. line:1: warning: PREC value `-1' is invalid

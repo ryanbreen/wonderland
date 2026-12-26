@@ -374,6 +374,15 @@ fn whole(read: impl Fn(&mut [u8]) -> Io<usize>) -> Io<Vec<u8>> {
     }
 }
 
+/// The mounts that this process sees, as proc_pid_mountinfo(5) has them.
+fn table() -> Result<Vec<u8>> {
+    const TABLE: &str = "/proc/self/mountinfo";
+    let table = fs::read(TABLE).and_then(|table| match table.is_empty() {
+        true => Err(ErrorKind::UnexpectedEof.into()),
+        false => Ok(table),
+    });
+    table.map_err(|why| format!("{TABLE}: {}", bu_sys::errno::reason(&why)))
+}
 /// A mount point below a directory, or the directory itself if what is mounted there
 /// is not a file system of its own: a part of one, or one that is mounted in another
 /// place too. That has another name then, and is not part of the home. A bind mount
@@ -384,26 +393,29 @@ fn whole(read: impl Fn(&mut [u8]) -> Io<usize>) -> Io<Vec<u8>> {
 /// that root. The one of the first process can have the others. Where that does not
 /// tell either, a file system of its own counts as one that is mounted elsewhere.
 pub fn mounted_in(dir: &Path) -> Result<Option<PathBuf>> {
-    const TABLE: &str = "/proc/self/mountinfo";
     if !cfg!(any(target_os = "linux", target_os = "breenix")) {
         return Ok(None);
     }
     let dir = io(fs::canonicalize(dir))?;
-    let table = fs::read(TABLE).and_then(|table| match table.is_empty() {
-        true => Err(ErrorKind::UnexpectedEof.into()),
-        false => Ok(table),
-    });
-    let table = table.map_err(|why| {
-        format!(
-            "cannot tell what is mounted in {}: {TABLE}: {}",
-            dir.display(),
-            bu_sys::errno::reason(&why)
-        )
-    })?;
+    let table = table().map_err(|why| format!("cannot tell what is mounted in {}: {why}", dir.display()))?;
     let wide = fs::read("/proc/1/mountinfo").unwrap_or_default();
     let same = |one: Metadata| fs::metadata("/").is_ok_and(|own| id(&own) == id(&one));
     let whole = fs::metadata("/proc/1/root").is_ok_and(same);
-    Ok(foreign(&mounts(&table), &mounts(&wide), whole, &dir))
+    let space = |of: &str| fs::read_link(format!("/proc/{of}/ns/mnt")).ok();
+    let shared = space("self").is_some_and(|own| space("1") == Some(own));
+    let (own, wide) = (mounts(&table), mounts(&wide));
+    let whole = whole && !(shared && other_root(&own, &wide));
+    Ok(foreign(&own, &wide, whole, &dir))
+}
+/// Whether the root directory of this process is another mount than that of the first
+/// one, in the same space of mounts. It can be the same directory all the same: a bind
+/// mount of the root, whose own mounts are elsewhere.
+fn other_root(own: &[Mount], wide: &[Mount]) -> bool {
+    let root = |list: &[Mount]| {
+        let last = list.iter().rfind(|mount| mount.place == Path::new("/"));
+        last.map(|mount| mount.number.clone())
+    };
+    root(own) != root(wide)
 }
 struct Mount {
     /// It is the same for every process that has this mount.
@@ -571,6 +583,9 @@ mod tests {
         let of = |wide, home: &str| foreign(&inside, wide, false, Path::new(home));
         assert_eq!(of(&all, "/home/ann"), Some("/home/ann".into()));
         assert_eq!(of(&all, "/home/bob"), None);
+        // A bind mount of the root is that directory, and another mount.
+        let bound = mounts(b"30 20 8:1 / / rw - ext4 /dev/sda1 rw\n23 30 8:3 / /home/bob rw - ext4 /dev/sdc1 rw\n");
+        assert_eq!([&bound, &all].map(|own| other_root(own, &all)), [true, false]);
         // The first process has a list of its own, or nobody may read it.
         let other = mounts(b"9 1 8:3 / /home/bob rw - ext4 /dev/sdc1 rw\n");
         for wide in [&other[..], &[]] {

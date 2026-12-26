@@ -1,7 +1,7 @@
 //! The commands of vi mode.
 use crate::{
     complete::Kind,
-    editor::{Alert, Ask, Change, Done, Editor, Fine, Host, Pending, Step},
+    editor::{Alert, Ask, Change, Done, Editor, Fine, Host, Pending, Step, MOST_COUNT},
     expansion,
     functions::Function::{self, *},
     history::History,
@@ -23,6 +23,8 @@ pub enum Act {
 pub struct Operator {
     act: Act,
     start: usize,
+    /// The count before the operator, which the one of the motion multiplies.
+    times: i64,
 }
 
 /// A command that needs one more character.
@@ -258,6 +260,9 @@ impl Editor {
 
     /// Keep the motion of an operator, so `.` can repeat it.
     pub(crate) fn note_motion(&mut self, function: Function, key: u8) {
+        if let Some(operator) = self.vi.operator.filter(|_| self.typed) {
+            self.count = Some(self.times().saturating_mul(operator.times).min(MOST_COUNT));
+        }
         self.vi.typed.motion = Some((function, key, self.count));
     }
 
@@ -354,15 +359,20 @@ impl Editor {
         if !self.vi.repeating {
             self.begin_change(function, key);
         }
-        if key.is_ascii_uppercase() {
-            let start = self.point;
-            self.point = self.line.len();
-            return self.operate(Operator { act, start }, EndOfLine, true);
-        }
-        self.vi.operator = Some(Operator {
+        let mut operator = Operator {
             act,
             start: self.point,
-        });
+            times: 1,
+        };
+        if key.is_ascii_uppercase() {
+            self.point = self.line.len();
+            return self.operate(operator, EndOfLine, true);
+        }
+        // The digits of the motion are a number of their own.
+        if std::mem::take(&mut self.typed) {
+            operator.times = self.times();
+        }
+        self.vi.operator = Some(operator);
         Fine
     }
 
@@ -519,7 +529,7 @@ impl Editor {
         if let (Some(operator), Some((motion, key, count))) =
             (self.vi.operator.take(), repeat.motion)
         {
-            self.count = self.count.or(count);
+            self.count = given.or(count);
             let moved = if motion == ViCharSearch && !matches!(key, b';' | b',') {
                 self.find_character(key, &repeat.text)
             } else {
@@ -833,13 +843,16 @@ impl Editor {
                 done
             }
             ViComplete => {
-                self.point += self.after(self.point);
+                // The whole word counts, wherever the cursor is in it.
+                let rest = &self.line[self.point..];
+                let blank = rest.iter().position(|b| b" \t\n".contains(b));
+                self.point += blank.unwrap_or(rest.len());
                 let how = match key {
                     b'*' => InsertCompletions,
                     b'=' => PossibleCompletions,
                     _ => Complete,
                 };
-                let done = self.complete(how, Kind::Any, host);
+                let done = self.complete(how, Kind::Paths, host);
                 if !matches!(self.pending, Pending::Matches(_)) {
                     self.end_vi_completion(how);
                 }

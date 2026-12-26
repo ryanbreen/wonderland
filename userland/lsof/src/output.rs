@@ -191,6 +191,9 @@ impl Item {
     fn kind(&self) -> &str {
         match &self.socket {
             Some(row) => row.kind,
+            // A folder of descriptors that cannot be read has no type, which is a number of 0
+            // for the original.
+            None if self.file.fd == "NOFD" => "0000",
             None => self.file.kind,
         }
     }
@@ -309,7 +312,9 @@ pub fn fields(
         put(&mut line, b'f', item.descriptor().as_bytes());
         put(&mut line, b'a', item.mode().to_string().as_bytes());
         put(&mut line, b'l', item.lock().to_string().as_bytes());
-        put(&mut line, b't', item.kind().as_bytes());
+        if item.file.fd != "NOFD" {
+            put(&mut line, b't', item.kind().as_bytes());
+        }
         if let Some(flags) = item.flags() {
             put(&mut line, b'G', format!("0x{flags:x};0x0").as_bytes());
         }

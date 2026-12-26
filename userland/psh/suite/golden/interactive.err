@@ -9,7 +9,7 @@ more>
 1>
 {prog}: nope: gone
 1>
-{prog}: nope_cmd: command not found
+{prog}: nope_cmd: not found
 1>
 {prog}: r: readonly variable
 1>

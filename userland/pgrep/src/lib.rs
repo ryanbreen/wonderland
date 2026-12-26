@@ -16,6 +16,7 @@ use bu_proc::{Proc, Stat};
 use bu_regex::{Options, Regex};
 use bu_sys::{process::kill, signal::*};
 use std::{
+    collections::BTreeSet,
     ffi::{OsStr, OsString},
     fs,
     io::{self, Write},
@@ -51,8 +52,9 @@ fn account(proc: &Proc, raw: &[u8], group: bool) -> io::Result<u32> {
     id.ok_or_else(|| invalid(&format!("invalid {what} name"), raw))
 }
 
-fn owner(proc: &Proc, pid: u32, key: &[u8], column: usize) -> Option<u32> {
-    let status = proc.status(pid).ok()?;
+/// An ID in the status of a process such as "42", or of one of its threads, "42/task/43".
+fn owner(proc: &Proc, place: &str, key: &[u8], column: usize) -> Option<u32> {
+    let status = proc.status_at(place).ok()?;
     number(
         status
             .get(key)?
@@ -79,7 +81,9 @@ fn signal(raw: &[u8]) -> Option<i32> {
             let named = |&n: &i32| signame(n).as_bytes().strip_prefix(b"SIG") == Some(key);
             (SIGHUP..=LAST_NAMED).find(named).or_else(|| {
                 let name = std::str::from_utf8(key).ok()?;
-                name.starts_with("RTMIN").then(|| bu_sys::real_time::number(name)).flatten()
+                name.starts_with("RTMIN")
+                    .then(|| bu_sys::real_time::number(name))
+                    .flatten()
             })
         }
     }
@@ -92,12 +96,53 @@ fn start(row: &Stat) -> i128 {
 
 // Selection, and especially an interactive prompt, can outlive a PID.
 fn still_selected(proc: &Proc, row: &Stat) -> bool {
-    proc.stat(row.pid)
-        .is_ok_and(|s| s.pid == row.pid && s.comm == row.comm && start(&s) == start(row))
+    proc.stat(row.pid).is_ok_and(|s| {
+        s.pid == row.pid
+            && s.comm == row.comm
+            && start(&s) == start(row)
+            && s.field(5) == row.field(5)
+    })
 }
 
 fn wait_tick() {
     std::thread::park_timeout(Duration::from_secs(1)) // killall(1), --wait
+}
+
+/// This process and those that it was started by.
+fn ancestors(proc: &Proc, me: u32) -> BTreeSet<u32> {
+    let mut found = BTreeSet::from([me]);
+    let mut id = me;
+    while let Ok(row) = proc.stat(id) {
+        id = row.ppid;
+        if id == 0 || !found.insert(id) {
+            break;
+        }
+    }
+    found
+}
+
+/// Whether a process has a thread that runs. The first one can end before the others, and the
+/// process shows as a zombie then.
+fn alive(proc: &Proc, row: &Stat) -> bool {
+    let runs = |id| proc.task_stat(row.pid, id).is_ok_and(|s| s.state != b'Z');
+    row.state != b'Z'
+        || proc
+            .tasks(row.pid)
+            .unwrap_or_default()
+            .into_iter()
+            .any(runs)
+}
+
+/// Whether a group that this process may be in has one to wait for. This one stays to the end,
+/// and so does whatever waits for it, which leaves its children uncollected meanwhile.
+fn others(proc: &Proc, group: i32, me: u32) -> io::Result<bool> {
+    let within = |row: &Stat| row.field(5) == Some(group.into());
+    if !proc.stat(me).is_ok_and(|row| within(&row)) {
+        return Ok(true);
+    }
+    let mine = ancestors(proc, me);
+    let rest = proc.select(|s| within(s) && !mine.contains(&s.pid) && alive(proc, s))?;
+    Ok(!rest.is_empty())
 }
 
 fn wait_for(proc: &Proc, targets: Vec<(i32, i128)>, pidwait: bool) -> io::Result<()> {
@@ -107,6 +152,10 @@ fn wait_for(proc: &Proc, targets: Vec<(i32, i128)>, pidwait: bool) -> io::Result
             match kill(pid, 0) {
                 Err(e) if e.raw_os_error() == Some(bu_sys::errno::ESRCH) => return Ok(None),
                 Err(e) if e.kind() != io::ErrorKind::PermissionDenied => return Err(e),
+                // A process group is over with its last process.
+                _ if pid < 0 => {
+                    return Ok(others(proc, -pid, std::process::id())?.then_some(0));
+                }
                 _ => (),
             }
             match proc.stat(pid as u32) {
@@ -129,7 +178,12 @@ fn regex(pattern: &[u8], icase: bool) -> io::Result<Regex> {
             ..Options::default()
         },
     )
-    .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("regex error: {}", e.regcomp(pattern))))
+    .map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("regex error: {}", e.regcomp(pattern)),
+        )
+    })
 }
 
 fn matches(re: &Regex, subject: &[u8], exact: bool) -> io::Result<bool> {
@@ -180,10 +234,19 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
             "version" => {
                 return diag.report_version(version, 0);
             }
+            "list" => {
+                return diag.report_help(&format!("{}\n", bu_sys::signal::list()), 0);
+            }
             "signal" => {
-                let Some(n) = signal(opt.value.unwrap().as_bytes()) else {
+                let word = opt.value.unwrap();
+                let Some(n) = signal(word.as_bytes()) else {
+                    if all {
+                        let word = word.to_string_lossy();
+                        bu_sys::eprintln!("{word}: unknown signal; killall -l lists signals.");
+                        return ExitCode::FAILURE;
+                    }
                     bu_sys::eprintln!("{name}: invalid signal");
-                    return ExitCode::from(if all { 1 } else { 2 });
+                    return ExitCode::from(2);
                 };
                 sig = n;
             }
@@ -192,7 +255,7 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
     }
     let proc = Proc::new("/");
     let result = if all {
-        killall::run(&proc, parsed, sig)
+        killall::run(&proc, parsed, sig, &mut io::stdin().lock(), kill)
     } else {
         select::run(&proc, name, parsed, sig)
     };

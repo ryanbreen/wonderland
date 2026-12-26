@@ -2,7 +2,7 @@
 //! (its reference manual, change.txt, sub-replace-special and s_flags).
 use super::{
     buffer::{Buffer, Text},
-    commands::Later,
+    commands::Waiting,
     more::SCRIPT,
     pattern::{Alone, Found, Pattern, Place, Source},
     substitute::Substitution,
@@ -281,7 +281,7 @@ impl Made {
         let rest = buffer.line(copied.row).unwrap_or_default();
         out.extend_from_slice(&rest[copied.col..]);
         Ok(Some(Replaced {
-            to: copied.row.min(buffer.len()),
+            to: copied.row.min(buffer.rows()),
             text: out.0,
             count,
         }))
@@ -294,8 +294,8 @@ pub(super) struct Asking {
     made: Made,
     replacement: Vec<u8>,
     global: bool,
-    /// The identities of the first line and the last one, until the search starts.
-    ends: (u64, u64),
+    /// Its last line is that of the lines that were there before the first replacement. No
+    /// answer adds one to these.
     matches: Matches,
     row: usize,
     /// The line of the search as it was, and how far its rest has moved since.
@@ -329,17 +329,17 @@ impl Asking {
         pattern: Rc<Pattern>,
         sub: &Substitution,
         global: bool,
-        ends: (u64, u64),
+        buffer: &Buffer,
+        (first, last): (usize, usize),
     ) -> Self {
         Self {
             pattern,
             made: sub.made(),
             replacement: sub.replacement.clone(),
             global,
-            ends,
-            matches: Matches::new(global, 0, 0),
-            row: 0,
-            line: Text::from(&b""[..]),
+            matches: Matches::new(global, first, last),
+            row: first,
+            line: buffer.line(first).unwrap_or_default().into(),
             moved: 0,
             counted: false,
             found: None,
@@ -356,13 +356,6 @@ impl Asking {
 
     /// Go to the next match. Returns whether there is one.
     fn seek(&mut self, buffer: &Buffer) -> Result<bool> {
-        if self.row == 0 {
-            let row = |id| buffer.position(id);
-            let (Some(first), Some(last)) = (row(self.ends.0), row(self.ends.1)) else {
-                return Ok(false);
-            };
-            self.start(buffer, first, last);
-        }
         loop {
             let source = Before {
                 buffer,
@@ -397,7 +390,8 @@ impl Asking {
         let (mut row, mut col) = (to.row, end);
         let after_line: Option<Text> =
             (to.row > self.row).then(|| buffer.line(to.row).unwrap_or_default().into());
-        let mut last = self.matches.last;
+        // The lines that are still to be searched. A replacement moves them, and adds none.
+        let left = self.matches.last.saturating_sub(to.row);
         if yes {
             let source = Before {
                 buffer,
@@ -409,18 +403,17 @@ impl Asking {
             expand(&self.made.0, &source, &found, &mut text);
             let tail = buffer.line(to.row).unwrap_or_default()[end..].to_vec();
             let mut lines: Vec<Vec<u8>> = text.split(|&b| b == b'\n').map(<[u8]>::to_vec).collect();
-            let removed = to.row.min(buffer.len()) + 1 - from.row;
+            let removed = to.row.min(buffer.rows()) + 1 - from.row;
             row = from.row + lines.len() - 1;
             let end = lines.last_mut()?;
             col = end.len();
             end.extend(tail);
-            last = (last + lines.len()).saturating_sub(removed);
             let lines = lines.into_iter().map(Text::from).collect();
             // The lines are there, because the match is.
             let _ = buffer.edit(from.row - 1, removed, lines);
         }
         let beyond = to.row > self.matches.last;
-        self.matches.last = last;
+        self.matches.last = row + left;
         let mut next = Some(Place { row, col: to.col });
         self.matches.ended = next;
         if let Some(line) = after_line {
@@ -481,7 +474,7 @@ impl Editor {
     /// which says it at its end.
     fn end_asking(&mut self) {
         self.asking = None;
-        if !self.in_global && !self.later.iter().any(Later::is_global) {
+        if !self.in_global && !self.later.iter().any(Waiting::is_global) {
             self.tell_substitutions();
         }
     }
@@ -497,6 +490,11 @@ impl Editor {
     /// last one. Ctrl-C ends the whole command line. Returns where the cursor goes at the
     /// end, and nothing until then.
     pub fn reply(&mut self, key: u8) -> Result<Option<(usize, usize)>> {
+        let result = self.answer(key);
+        self.settle_text();
+        result
+    }
+    fn answer(&mut self, key: u8) -> Result<Option<(usize, usize)>> {
         let Some((from, ..)) = self.question() else {
             return Ok(Some((self.buffer.current(), 0)));
         };
@@ -513,7 +511,7 @@ impl Editor {
         }
         loop {
             if crate::interrupted() {
-                return self.reply(3);
+                return self.answer(3);
             }
             if let Some(asking) = &mut self.asking {
                 let counted = asking.counted;

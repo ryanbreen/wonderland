@@ -1,12 +1,15 @@
 //! psmisc killall(1).
 use super::*;
-use std::{io::BufRead, os::unix::fs::MetadataExt};
+use std::{collections::BTreeMap, io::BufRead, os::unix::fs::MetadataExt};
 
 pub fn options() -> Vec<Spec> {
     vec![
         Spec::new("exact", Some('e'), Flag),
         Spec::new("interactive", Some('i'), Flag),
         Spec::new("ignore-case", Some('I'), Flag),
+        Spec::new("list", Some('l'), Flag),
+        Spec::new("older-than", Some('o'), Required),
+        Spec::new("process-group", Some('g'), Flag),
         Spec::new("quiet", Some('q'), Flag),
         Spec::new("regexp", Some('r'), Flag),
         Spec::new("signal", Some('s'), Required),
@@ -15,14 +18,20 @@ pub fn options() -> Vec<Spec> {
         Spec::new("verbose", Some('v'), Flag),
         Spec::new("context", Some('Z'), Required),
         Spec::new("ns", Some('n'), Required),
+        Spec::new("younger-than", Some('y'), Required),
     ]
 }
 
-pub const HELP: &str = "Usage: killall [-SIGNAL | -s SIGNAL] [-iIeqrvw] [-u USER] [NAME ...]
+pub const HELP: &str = "Usage: killall [-SIGNAL | -s SIGNAL] [-giIeqrvw] [-u USER] [-n PID]
+               [-o TIME] [-y TIME] [NAME ...]
+       killall -l
 Send TERM unless another signal is given. With -u alone, select all processes of USER.
 -r reads names as extended expressions, -I ignores case, -e changes nothing: a long name
 that nothing tells in full is always skipped, with a message.
--i asks before each signal, -w waits for removal, -v reports success, -q hides missing names.";
+-g signals the process group of each match, -n takes only the PID namespace of PID, and
+-o and -y only processes that are older or younger than TIME, such as 90s, 5m, or 2h.
+-i asks before each signal, -w waits for removal, -v reports success, -q hides missing names.
+-l lists the signals.";
 
 enum Target<'a> {
     Pattern(Regex),
@@ -83,17 +92,100 @@ fn full_name(proc: &Proc, row: &Stat) -> Option<Vec<u8>> {
     })
 }
 
-fn confirm(row: &Stat, sig: i32, out: &mut dyn Write, input: &mut dyn BufRead) -> io::Result<bool> {
+/// The name for a message, which has all of a long one if something tells it.
+fn whole_name(proc: &Proc, row: &Stat) -> Vec<u8> {
+    let full = (row.comm.len() == 15)
+        .then(|| full_name(proc, row))
+        .flatten();
+    printable(full.as_ref().unwrap_or(&row.comm), false)
+}
+
+/// Seconds in a time such as 90s. The months and years of psmisc 23.7 have 28 and 336 days.
+fn seconds(word: &[u8]) -> io::Result<u32> {
+    let bad = || invalid("invalid time", word);
+    let (unit, count) = word.split_last().ok_or_else(bad)?;
+    let unit = match unit {
+        b's' => 1,
+        b'm' => 60,
+        b'h' => 60 * 60,
+        b'd' => 24 * 60 * 60,
+        b'w' => 7 * 24 * 60 * 60,
+        b'M' => 28 * 24 * 60 * 60,
+        b'y' => 336 * 24 * 60 * 60,
+        _ => return Err(bad()),
+    };
+    let count = number(count).filter(|&n| n > 0);
+    count.and_then(|n| n.checked_mul(unit)).ok_or_else(bad)
+}
+
+#[test]
+fn times_have_one_number_and_one_unit() {
+    for (word, expected) in [
+        ("90s", Some(90)),
+        ("5m", Some(300)),
+        ("2w", Some(1_209_600)),
+        ("1M", Some(2_419_200)),
+        ("1y", Some(29_030_400)),
+        // The original goes by its first number and unit, so that this is one hour there.
+        ("1h30m", None),
+        ("0s", None),
+        ("5", None),
+        ("", None),
+        ("999y", None),
+    ] {
+        assert_eq!(seconds(word.as_bytes()).ok(), expected, "{word}");
+    }
+}
+
+/// The process group of a match, if it is one that kill(2) can signal alone. It takes group 0
+/// for that of the caller, and 1 for every process. Containers have both.
+fn group_of(row: &Stat) -> Option<i32> {
+    i32::try_from(row.field(5)?).ok().filter(|&id| id > 1)
+}
+
+#[test]
+fn a_group_that_stands_for_others_is_left_alone() {
+    let (proc, _) = fixture("group", "worker");
+    for (group, expected) in [("0", None), ("1", None), ("42", Some(42))] {
+        let stat = format!("42 (worker) S 7 {group} {}123", "0 ".repeat(16));
+        fs::write(proc.process(42).join("stat"), stat).unwrap();
+        assert_eq!(group_of(&proc.stat(42).unwrap()), expected);
+    }
+    // Signal 0 reaches nobody. The last group has no process.
+    fs::write(
+        proc.process(42).join("stat"),
+        format!("42 (worker) S 7 0 {}123", "0 ".repeat(16)),
+    )
+    .unwrap();
+    let words = ["-g", "worker"].map(OsString::from);
+    let (parsed, _) = parse_args("killall", &words).unwrap();
+    assert!(!run(&proc, parsed, 0, &mut io::empty(), kill).unwrap());
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+}
+
+fn confirm(
+    row: &Stat,
+    id: &str,
+    sig: i32,
+    out: &mut dyn Write,
+    input: &mut dyn BufRead,
+) -> io::Result<bool> {
     out.write_all(if sig == SIGTERM { b"Kill " } else { b"Signal " })?;
     out.write_all(&printable(&row.comm, false))?;
-    write!(out, "({}) ? (y/N) ", row.pid)?;
+    write!(out, "({id}) ? (y/N) ")?;
     out.flush()?;
     let mut response = Vec::new();
     input.read_until(b'\n', &mut response)?;
     Ok(matches!(response.first(), Some(b'y' | b'Y')))
 }
 
-pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
+pub fn run(
+    proc: &Proc,
+    args: Parsed<'_>,
+    sig: i32,
+    input: &mut dyn BufRead,
+    mut send: impl FnMut(i32, i32) -> io::Result<()>,
+) -> io::Result<bool> {
     let has = |name: &str| args.options.iter().any(|o| o.name == name);
     let mut uid = None;
     // psmisc 23.7 in the pinned image (bcapture --linux, a host without
@@ -101,11 +193,31 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
     // gets "no process found" and -Z alone exits 0 without signalling.
     // Breenix processes have no security context either.
     let mut context = false;
+    let (mut before, mut after, mut space) = (None, None, None);
     for opt in &args.options {
         match opt.name {
             "context" => context = true,
-            "ns" => return Err(syntax("namespace selection is unavailable")),
-            "user" => uid = Some(account(proc, opt.value.unwrap().as_bytes(), false)?),
+            "ns" => {
+                let word = opt.value.unwrap().as_bytes();
+                space = Some(select::namespace(proc, word, "pid")?)
+            }
+            "older-than" | "younger-than" => {
+                let age = seconds(opt.value.unwrap().as_bytes())?;
+                let start = Some(select::cutoff(proc, age)?);
+                *(if opt.name == "older-than" {
+                    &mut before
+                } else {
+                    &mut after
+                }) = start;
+            }
+            "user" => {
+                let word = opt.value.unwrap();
+                uid = account(proc, word.as_bytes(), false).ok();
+                if uid.is_none() {
+                    bu_sys::eprintln!("Cannot find user {}", word.to_string_lossy());
+                    return Ok(false);
+                }
+            }
             _ => (),
         }
     }
@@ -128,29 +240,49 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
                 )
             })?)
         } else if name.contains(&b'/') {
-            let m = fs::metadata(arg)?;
-            Target::File(m.dev(), m.ino())
+            match fs::metadata(arg) {
+                Ok(m) => Target::File(m.dev(), m.ino()),
+                Err(e) => {
+                    let name = arg.to_string_lossy();
+                    bu_sys::eprintln!("{name}: {}", bu_diag::file_error(&e));
+                    return Ok(false);
+                }
+            }
         } else {
             Target::Name(name)
         })
     }
     let mut hit = vec![false; targets.len()];
     let mut sent = Vec::new();
+    let by_group = has("process-group");
+    // The groups that were asked about, and whether each is done with. One is not where the
+    // match that the question was for has ended since: the answer counts for the next one then.
+    let mut groups = BTreeMap::new();
     let me = std::process::id();
     for row in proc.select(|s| s.pid != me && s.pid > 0 && s.pid <= i32::MAX as u32)? {
-        if context || (uid.is_some() && owner(proc, row.pid, b"Uid", 0) != uid) {
+        if context || (uid.is_some() && owner(proc, &row.pid.to_string(), b"Uid", 0) != uid) {
             continue;
         }
-        let mut matched = Vec::new();
+        if before.is_some_and(|limit| start(&row) >= limit)
+            || after.is_some_and(|limit| start(&row) <= limit)
+            || space.is_some_and(|id| proc.namespace(row.pid, "pid") != Some(id))
+        {
+            continue;
+        }
+        // A process counts for the first name that it has.
+        let mut matched = None;
         let mut unsure = false;
         for (i, target) in targets.iter().enumerate() {
             match target.accepts(proc, &row, icase)? {
-                Some(true) => matched.push(i),
+                Some(true) => {
+                    matched = Some(i);
+                    break;
+                }
                 Some(false) => (),
                 None => unsure = true,
             }
         }
-        if !targets.is_empty() && matched.is_empty() {
+        if !targets.is_empty() && matched.is_none() {
             if unsure && !has("quiet") {
                 // The words of the original, which has them for -e with -v.
                 let mut err = bu_sys::messages().lock();
@@ -160,32 +292,61 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
             }
             continue;
         }
-        if has("interactive")
-            && !confirm(&row, sig, &mut bu_sys::stdout(), &mut io::stdin().lock())?
-        {
-            continue;
+        let mut target = row.pid as i32;
+        let mut id = target.to_string();
+        let mut asked = false;
+        if by_group {
+            let Some(group) = group_of(&row) else {
+                let name = whole_name(proc, &row);
+                let mut err = bu_sys::messages().lock();
+                let _ = err.write_all(&name);
+                let _ = writeln!(
+                    err,
+                    "({target}): its process group cannot be signaled alone"
+                );
+                continue;
+            };
+            match groups.get(&group) {
+                Some(true) => continue,
+                known => asked = known.is_some(),
+            }
+            target = -group;
+            id = format!("pgid {group}");
         }
+        if has("interactive") && !asked {
+            let agreed = confirm(&row, &id, sig, &mut bu_sys::stdout(), input)?;
+            if by_group {
+                groups.insert(-target, !agreed);
+            }
+            if !agreed {
+                continue;
+            }
+        }
+        // This can take a while, so the process is looked at again after it.
+        let name = whole_name(proc, &row);
         if !still_selected(proc, &row) {
             continue;
         }
-        let pid = row.pid as i32;
-        if let Err(e) = kill(pid, sig) {
+        if by_group {
+            groups.insert(-target, true);
+        }
+        if let Err(e) = send(target, sig) {
             // One that cannot be written does not keep the signal from the others.
             let mut err = bu_sys::messages().lock();
-            let _ = err.write_all(&printable(&row.comm, false));
-            let _ = writeln!(err, "({pid}): {}", bu_diag::file_error(&e));
+            let _ = err.write_all(&name);
+            let _ = writeln!(err, "({}): {}", row.pid, bu_diag::file_error(&e));
             continue;
         }
         if has("verbose") {
             let mut err = bu_sys::messages().lock();
             let _ = err.write_all(b"Killed ");
-            let _ = err.write_all(&printable(&row.comm, false));
-            let _ = writeln!(err, "({pid}) with signal {sig}");
+            let _ = err.write_all(&name);
+            let _ = writeln!(err, "({id}) with signal {sig}");
         }
-        for i in matched {
+        if let Some(i) = matched {
             hit[i] = true
         }
-        sent.push((pid, start(&row)));
+        sent.push((target, if by_group { 0 } else { start(&row) }));
     }
     // psmisc 23.7 in the pinned image reports a name with no process
     // accepted at the -i prompt, too.
@@ -205,6 +366,38 @@ pub fn run(proc: &Proc, args: Parsed<'_>, sig: i32) -> io::Result<bool> {
     Ok(success)
 }
 
+/// The first match of a group ends before its signal. psmisc 23.7 signals the group for the next
+/// one, and asks once.
+#[test]
+fn a_group_outlives_its_first_match() {
+    struct Ends(std::path::PathBuf, &'static [u8]);
+    impl io::Read for Ends {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let _ = fs::remove_dir_all(&self.0);
+            self.1.read(buffer)
+        }
+    }
+    for (answer, expected) in [(&b"y\n"[..], &[(-70, SIGTERM)][..]), (b"n\ny\n", &[])] {
+        let (proc, _) = fixture("outlives", "worker");
+        for pid in [42, 43, 44] {
+            fs::create_dir_all(proc.process(pid)).unwrap();
+            let stat = format!("{pid} (worker) S 7 70 {}123", "0 ".repeat(16));
+            fs::write(proc.process(pid).join("stat"), stat).unwrap();
+        }
+        let words = ["-gi", "worker"].map(OsString::from);
+        let (parsed, sig) = parse_args("killall", &words).unwrap();
+        let mut input = io::BufReader::new(Ends(proc.process(42), answer));
+        let mut sent = Vec::new();
+        let found = run(&proc, parsed, sig, &mut input, |target, sig| {
+            sent.push((target, sig));
+            Ok(())
+        });
+        assert_eq!(found.unwrap(), !expected.is_empty());
+        assert_eq!(sent, expected);
+        fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+    }
+}
+
 // psmisc 23.7 in the pinned image asks on stdout, with no newline, and names
 // the action "Kill" only for SIGTERM, default or named (bcapture --linux of
 // `killall -i peer`, with and without -s TERM and -s KILL, answered y and n,
@@ -218,7 +411,10 @@ fn prompt_names_the_signal_on_stdout() {
         (SIGKILL, &b""[..], "Signal worker(42) ? (y/N) ", false),
     ] {
         let mut out = Vec::new();
-        assert_eq!(confirm(&row, sig, &mut out, &mut &answer[..]).unwrap(), accepted);
+        assert_eq!(
+            confirm(&row, "42", sig, &mut out, &mut &answer[..]).unwrap(),
+            accepted
+        );
         assert_eq!(String::from_utf8(out).unwrap(), prompt);
     }
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
@@ -228,7 +424,10 @@ fn prompt_names_the_signal_on_stdout() {
 fn truncated_prefix_is_not_the_program() {
     let (proc, row) = fixture("prefix", "systemd-resolve");
     let target = Target::Name(&row.comm);
-    for (path, meant) in [("/bin/systemd-resolved", false), ("/bin/systemd-resolve", true)] {
+    for (path, meant) in [
+        ("/bin/systemd-resolved", false),
+        ("/bin/systemd-resolve", true),
+    ] {
         fs::write(proc.process(42).join("cmdline"), format!("{path}\0")).unwrap();
         assert_eq!(target.accepts(&proc, &row, false).unwrap(), Some(meant));
     }
@@ -278,7 +477,7 @@ fn a_cut_name_is_not_certain() {
         let words = ["very-long-worker-other"].map(OsString::from);
         let (parsed, _) = parse_args("killall", &words).unwrap();
         // Signal 0 reaches nobody, whoever has the number 42.
-        assert!(!run(&proc, parsed, 0).unwrap());
+        assert!(!run(&proc, parsed, 0, &mut io::empty(), kill).unwrap());
     }
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }

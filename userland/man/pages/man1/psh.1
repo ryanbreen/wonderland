@@ -288,7 +288,9 @@ has the details.
 The status of the last command, or of
 .BR exit .
 A syntax error or a wrong option gives 2. A command that was not found
-gives 127, and one that cannot run gives 126. A command that a signal
+gives 127, with a message such as
+.IR "psh: line 1: git: not found" ,
+and one that cannot run gives 126. A command that a signal
 ended gives 128 plus the number of the signal. 128 itself means that psh
 could not read its commands.
 .SH EXAMPLE

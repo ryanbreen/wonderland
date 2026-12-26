@@ -255,8 +255,10 @@ fn group(word: &OsStr) -> Result<Group, u8> {
 struct Found {
     /// The root directory in which the paths start.
     root: PathBuf,
-    /// The path as named or as found in the search path, which -l prints.
+    /// The whole path as named or as found in the search path.
     shown: PathBuf,
+    /// The same as it was typed, which -l and a refusal print.
+    named: PathBuf,
     /// The resolved path: the rules judge it, and it is what runs.
     real: PathBuf,
     /// Whether the search path has it through an entry for the current
@@ -298,6 +300,7 @@ fn resolve(word: &OsStr, search: &OsStr, base: &Path) -> Option<Found> {
         let real = dir.join(path.file_name()?);
         Some(Found {
             root: base.to_owned(),
+            named: path.clone(),
             shown: path,
             real,
             here: false,
@@ -313,6 +316,7 @@ fn resolve(word: &OsStr, search: &OsStr, base: &Path) -> Option<Found> {
                 } else {
                     found.real.clone()
                 },
+                named: word.into(),
                 ..found
             }),
             None => program(word.into()).filter(|_| Path::new(word).is_absolute()),
@@ -587,13 +591,6 @@ fn run(asked: &Request, umask: u32, limits: &Limits) -> Result<u8, u8> {
             &doubts.join(&b", "[..]),
         ]);
     }
-    if uid != 0 {
-        // An expired account has no rights left to lend, with or without a password.
-        let own = session::inspect(root(), &call.caller.account.name);
-        if own.map_or(true, |own| own.expired || own.age == PasswordAge::Inactive) {
-            return Err(call.refuse_as("caller", Matter::Unasked, REQUIRED, &[LOCKED]));
-        }
-    }
     match request.mode {
         Mode::Validate => call.validate(&db),
         Mode::List => call.list(&db),
@@ -670,7 +667,14 @@ impl Call<'_> {
             let done = self.policy.command_defaults(&mut defaults, task);
             done.map_err(|e| self.unanswered(e))?;
         }
+        if self.exempt(&defaults) {
+            defaults.secure_path = None;
+        }
         Ok(defaults)
+    }
+    fn exempt(&self, defaults: &Defaults) -> bool {
+        let group = defaults.exempt_group.as_ref();
+        group.is_some_and(|name| self.caller.person.groups.contains(name))
     }
     /// Take these settings, and refuse what they refuse to everyone. They also
     /// say whose password counts and what is remembered, so those for a command
@@ -715,16 +719,19 @@ impl Call<'_> {
                 &[b"you are not permitted to use the -C option"],
             ));
         }
-        let runs = !matches!(self.request.mode, Mode::List | Mode::Validate);
-        if runs && self.request.timeout.is_some() && !self.defaults.user_command_timeouts {
-            return Err(self.refuse_as(
-                "command-timeout",
-                Matter::Other,
-                b"user not allowed to set a command timeout",
-                &[b"sorry, you are not allowed set a command timeout"],
-            ));
-        }
         Ok(())
+    }
+    /// Refuse a -T that the policy does not leave to the caller.
+    fn check_timeout(&self) -> Result<(), u8> {
+        if self.request.timeout.is_none() || self.defaults.user_command_timeouts {
+            return Ok(());
+        }
+        Err(self.refuse_as(
+            "command-timeout",
+            Matter::Other,
+            b"user not allowed to set a command timeout",
+            &[b"sorry, you are not allowed set a command timeout"],
+        ))
     }
     /// `runas_check_shell`: refuse a target without a login shell.
     fn check_shell(&self, target: &Account) -> Result<(), u8> {
@@ -780,7 +787,7 @@ impl Call<'_> {
         if other.is_none() && request.command.is_empty() {
             self.known();
         }
-        self.authenticate(!free)?;
+        self.authenticate(!free, false)?;
         if subject.account.uid != self.caller.account.uid && self.caller.account.uid != 0 {
             let zero = Known::find(db, OsStr::new("root"))?;
             let mut all = false;
@@ -811,6 +818,7 @@ impl Call<'_> {
             }
         }
         self.flag_admin();
+        self.check_timeout()?;
         let mut out = Vec::new();
         if request.command.is_empty() {
             let usual = self.defaults.runchroot.clone();
@@ -864,7 +872,7 @@ impl Call<'_> {
                 out.extend(list::rule(&grant, &self.defaults.runas_default));
                 out.extend(b"    Matched: ");
             }
-            out.extend(found.shown.as_os_str().as_bytes());
+            out.extend(found.named.as_os_str().as_bytes());
             for arg in args {
                 out.push(b' ');
                 out.extend(arg.as_bytes());
@@ -881,7 +889,8 @@ impl Call<'_> {
         self.settle(db, &target, None)?;
         let free = self.free(self.defaults.verifypw);
         let known = self.known();
-        let shown = self.authenticate(!free)?;
+        let shown = self.authenticate(!free, false)?;
+        self.check_timeout()?;
         if !known && self.caller.account.uid != 0 {
             return Err(self.may_not_run());
         }
@@ -979,7 +988,13 @@ impl Call<'_> {
                 self.refuse("root-directory", &[why])
             }
             Absent::Missing(word) => {
-                self.refuse("not-found", &[word.as_bytes(), b": command not found"])
+                let status = self.refuse("not-found", &[word.as_bytes(), b": command not found"]);
+                if word == "cd" && !matches!(self.request.mode, Mode::List) {
+                    say(&[b"\"cd\" is a shell built-in command, it cannot be run directly."]);
+                    say(&[b"the -s option may be used to run a privileged shell."]);
+                    say(&[b"the -D option may be used to run a command in a specific directory."]);
+                }
+                status
             }
             Absent::Here(word) => {
                 let word = word.as_bytes();
@@ -1043,9 +1058,7 @@ impl Call<'_> {
         target: &Known,
         group: Option<&Group>,
     ) -> Result<Choice, u8> {
-        let settings = self
-            .policy
-            .defaults(Some((&self.caller.person, &target.person)));
+        let settings = self.settings(&target.person, None)?;
         let words = self.words(target);
         let find = |value: Option<&[u8]>| {
             let base = self.base(db, &target.account, value)?;
@@ -1178,18 +1191,23 @@ impl Call<'_> {
             }
         };
         let path = found.real.clone();
-        let command = [&[path.clone().into()], &choice.words.args[..]].concat();
-        self.record(&target, group.as_ref(), command);
         let base = choice.root(request.chroot.as_deref());
-        if let Some(event) = &mut self.event {
-            event.root = base.map(<[u8]>::to_vec);
-        }
+        let named = found.named.as_os_str();
+        let record = |call: &mut Self, path: &OsStr| {
+            let command = [&[path.into()], &choice.words.args[..]].concat();
+            call.record(&target, group.as_ref(), command);
+            if let Some(event) = &mut call.event {
+                event.root = base.map(<[u8]>::to_vec);
+            }
+        };
+        record(self, named);
         let permit = self.permit(db, &target, group.as_ref(), task, None)?;
+        record(self, path.as_os_str());
         self.check_shell(&target.account)?;
-        self.check_root(choice.value(), path.as_os_str().as_bytes())?;
+        self.check_root(choice.value(), named.as_bytes())?;
         let value = permit.root.as_ref().or(self.defaults.runchroot.as_ref());
         self.check_single(&choice, value.map(Vec::as_slice))?;
-        let directory = self.directory(db, &target.account, &permit, &path)?;
+        let directory = self.directory(db, &target.account, &permit, named)?;
         if let (Some(event), Some(directory)) = (&mut self.event, &directory) {
             event.dir = directory.as_bytes().to_vec();
         }
@@ -1327,7 +1345,7 @@ impl Call<'_> {
         db: &Database,
         target: &Account,
         permit: &Permit,
-        command: &Path,
+        command: &OsStr,
     ) -> Result<Option<OsString>, u8> {
         let own = permit.directory.as_deref();
         let asked = self.request.directory.as_deref().map(OsStr::as_bytes);
@@ -1335,12 +1353,11 @@ impl Call<'_> {
             (Some(b"*"), asked) => asked,
             (own, None) => own,
             (_, Some(asked)) => {
-                let command = command.as_os_str().as_bytes();
                 return Err(self.refuse_as(
                     "directory",
                     Matter::Other,
                     &[b"user not allowed to change directory to ", asked].concat(),
-                    &[b"you are not permitted to use the -D option with ", command],
+                    &[b"you are not permitted to use the -D option with ", command.as_bytes()],
                 ));
             }
         };
@@ -1469,9 +1486,10 @@ impl Call<'_> {
         } else {
             Some((Matter::NoUser, b"user NOT in sudoers"))
         };
-        self.authenticate(!same && asks)?;
+        self.authenticate(asks, same)?;
         if let Some(grant) = grant {
             self.flag_admin();
+            self.check_timeout()?;
             return Ok(Permit {
                 setenv: grant.setenv(&self.defaults),
                 noexec: grant.noexec(&self.defaults),
@@ -1567,15 +1585,40 @@ impl Call<'_> {
 
     /// Make sure the caller is the account's owner, unless `needed` is false.
     /// The answer is whether a password showed it, now or on record.
-    fn authenticate(&self, needed: bool) -> Result<bool, u8> {
-        let exempt = |name: &Vec<u8>| self.caller.person.groups.contains(name);
-        let exempt = self.defaults.exempt_group.as_ref().is_some_and(exempt);
-        if !needed || exempt || self.caller.account.uid == 0 {
+    fn authenticate(&self, needed: bool, same: bool) -> Result<bool, u8> {
+        let exempt = self.exempt(&self.defaults);
+        let good = |name: &str| {
+            let own = session::inspect(root(), name).ok();
+            own.filter(|own| !own.expired).map(|own| own.age).filter(|age| *age != PasswordAge::Inactive)
+        };
+        // The account whose password counts has to be good for a login, whether or
+        // not anybody types that password. That holds for root too. And an expired
+        // account has no rights left to lend, whoever's password counts.
+        let caller = &self.caller.account;
+        let own = good(&self.asked.name);
+        let lends = caller.uid == 0 || caller.name == self.asked.name || good(&caller.name).is_some();
+        let due = own == Some(PasswordAge::ChangeRequired);
+        let able = || match own.is_some() && lends {
+            true => Ok(()),
+            false => Err(self.refuse_as("caller", Matter::Unasked, REQUIRED, &[LOCKED])),
+        };
+        if !needed || exempt {
+            return able().map(|()| false);
+        }
+        if caller.uid == 0 || same {
+            able()?;
+            if due {
+                self.ask(true)?;
+            }
             return Ok(false);
         }
         let timeout = self.defaults.timestamp_timeout;
         let stamp = self.stamp.as_ref().filter(|_| !self.request.fresh);
         if stamp.is_some_and(|stamp| stamp.valid(timeout)) {
+            able()?;
+            if due {
+                self.ask(true)?;
+            }
             return Ok(true);
         }
         if self.request.non_interactive {
@@ -1586,7 +1629,9 @@ impl Call<'_> {
                 &[REQUIRED],
             ));
         }
-        self.ask()?;
+        // Only who knows the password hears about the account.
+        self.ask(false)?;
+        able()?;
         if let Some(stamp) = stamp.filter(|_| !self.request.no_update && timeout != 0.0) {
             if let Err(e) = stamp.update() {
                 say(&[
@@ -1644,18 +1689,26 @@ impl Call<'_> {
         Err(self.refuse_as("password-expired", Matter::Unasked, REQUIRED, &parts))
     }
 
-    /// Ask for the password until it is right or the tries are used.
-    fn ask(&self) -> Result<(), u8> {
+    /// Ask for the password until it is right or the tries are used. For a caller who
+    /// needs to show none (`known`), only have the one changed that is due.
+    fn ask(&self, known: bool) -> Result<(), u8> {
+        const NO_PROGRAM: &[u8] = b"no askpass program specified, try setting SUDO_ASKPASS";
+        const NO_TERMINAL: &[u8] = b"a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper";
         let stdin = io::stdin();
         let mut program = None;
+        // Why there is nobody to ask. The change that is due then fails for it.
+        let mut nobody = None;
         let terminal = if self.request.stdin {
             None
         } else if self.request.askpass {
             program = askpass::program();
             if program.is_none() {
-                let _ = self.log(Some("terminal"));
-                self.tell(Matter::Unasked, Some(REQUIRED));
-                return Err(fail(&[b"no askpass program specified, try setting SUDO_ASKPASS"]));
+                if !known {
+                    let _ = self.log(Some("terminal"));
+                    self.tell(Matter::Unasked, Some(REQUIRED));
+                    return Err(fail(&[NO_PROGRAM]));
+                }
+                nobody = Some(NO_PROGRAM);
             }
             None
         } else {
@@ -1666,9 +1719,10 @@ impl Call<'_> {
                 program = askpass::program();
             }
             if open.is_none() && program.is_none() && !self.defaults.visiblepw {
-                return Err(self.refuse_as("terminal", Matter::Unasked, REQUIRED, &[
-                    b"a terminal is required to read the password; either use the -S option to read from standard input or configure an askpass helper",
-                ]));
+                if !known {
+                    return Err(self.refuse_as("terminal", Matter::Unasked, REQUIRED, &[NO_TERMINAL]));
+                }
+                nobody = Some(NO_TERMINAL);
             }
             open
         };
@@ -1684,7 +1738,7 @@ impl Call<'_> {
         // sudoers has minutes, and 0 for no end.
         let patience = Some(self.defaults.passwd_timeout).filter(|minutes| *minutes > 0.0);
         let patience = patience.map(|minutes| Duration::from_secs_f64(minutes * 60.0));
-        if let Some(text) = self.lecture() {
+        if let Some(text) = self.lecture().filter(|_| !known) {
             if terminal.is_none() {
                 let _ = io::stderr().lock().write_all(&text);
             } else {
@@ -1693,6 +1747,13 @@ impl Call<'_> {
         }
         // By the program for it, the terminal, or standard input.
         let read = |prompt: &[u8]| -> Result<Result<Secret, Stop>, u8> {
+            if self.request.non_interactive {
+                return Ok(Err(Stop::End));
+            }
+            if let Some(why) = nobody {
+                say(&[why]);
+                return Ok(Err(Stop::End));
+            }
             let deadline = patience.map(|wait| Instant::now() + wait);
             let start = |program: &OsString| {
                 let prompt = prompt.strip_prefix(b"\x07").unwrap_or(prompt);
@@ -1718,6 +1779,16 @@ impl Call<'_> {
                 input.secret(prompt)
             })
         };
+        let change = || {
+            self.renew(|prompt| read(prompt).unwrap_or(Err(Stop::End)))?;
+            match ENDING.into_iter().find(|&sig| caught(sig) != 0) {
+                Some(sig) => input::die(sig),
+                None => Ok(()),
+            }
+        };
+        if known {
+            return change();
+        }
         let mut wrong = 0;
         while wrong < self.defaults.passwd_tries {
             let secret = match read(&prompt)? {
@@ -1754,7 +1825,7 @@ impl Call<'_> {
                     unblock.restore().map_err(error)?;
                     if status.age == PasswordAge::ChangeRequired {
                         // The right password, but it has to be changed first.
-                        self.renew(|prompt| read(prompt).unwrap_or(Err(Stop::End)))?;
+                        change()?;
                     }
                     if let Some(sig) = ENDING.into_iter().find(|&sig| caught(sig) != 0) {
                         input::die(sig)

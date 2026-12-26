@@ -37,5 +37,10 @@ p bash -l -c 'exit 0'
 p bash -l -c 'trap "echo bye \$?" EXIT; exit 2'
 echo 'echo in $?' > .bash_logout
 p bash -l -c 'trap "echo bye \$?" EXIT; exit 2'
+echo '(exit 5)' > env
+for file in /dev/null leave; do BASH_ENV=./env bash $file; echo $?; done
+BASH_ENV=./env bash < /dev/null; echo $?; BASH_ENV=./env bash -c '# nothing'; echo $?; BASH_ENV=./env bash -c 'echo $?'
+echo 'trap "echo bye \$?" EXIT; (exit 5)' > env; BASH_ENV=./env bash /dev/null; echo $?
+bash < .; echo $?; bash -s < .; echo $?; echo 'echo a; exec < .' | bash; echo $?
 logout; echo $?
 exit

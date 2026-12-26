@@ -626,6 +626,18 @@ fn netgroups_are_lists_of_users_and_hosts() {
         ask("ua ALL, !+full=ALL\n", true),
         ask("ua ALL, !+full=ALL\n", false),
     ];
+    // What the caller asks about another user is judged by that user's triples.
+    let mut rules = policy("Defaults netgroup_tuple\nDefaults@+other insults\nub +other=ALL\nub +here=/n/b\n");
+    rules.host = b"box".to_vec();
+    rules.read_netgroups(&base, Some(&ua));
+    rules.settle_netgroups(Some(&ua)).unwrap();
+    let ub = person("ub", 2002, &[]);
+    let listed = [
+        rules.entries(&ub).count() == 1,
+        decide(&rules, &ub, &root(), "/n/a", &[]).is_some(),
+        rules.defaults(Some((&ub, &root()))).insults,
+        !rules.defaults(Some((&ua, &root()))).insults,
+    ];
     let hidden = ask("Defaults netgroup_tuple\n+long ALL=ALL\n", true);
     fs::write(base.join("etc/nsswitch.conf"), "netgroup: files sss\n").unwrap();
     let foreign = rule("ALL, !+admins ALL=ALL");
@@ -638,6 +650,7 @@ fn netgroups_are_lists_of_users_and_hosts() {
     for (text, got, wanted) in tuples {
         assert_eq!(got, Ok((wanted, 0)), "{text}");
     }
+    assert_eq!(listed, [true; 4]);
     assert!(hidden.unwrap_err().starts_with("the full name of box is not known"));
     let unknown = Err("there is no netgroup \"none\"".to_string());
     let off = Err("netgroups are off, by the setting \"use_netgroups\"".into());

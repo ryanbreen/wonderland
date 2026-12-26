@@ -41,6 +41,8 @@ pub fn allowed(program: &str, case: &Case) -> bool {
             [b"-9", b"-u", b"btest", b"{name}"]
                 | [b"-r", b"-s", b"KILL", b"^{name}$"]
                 | [b"-i" | b"-w", b"-s", b"KILL", b"{name}"]
+                | [b"-q", b"-o", b"1y", b"-s", b"KILL", b"{name}"]
+                | [b"-y", b"1h", b"-s", b"KILL", b"{name}"]
         ),
         "fuser" => matches!(
             args.as_slice(),

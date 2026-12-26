@@ -6,3 +6,26 @@ Z
 echo "$'plain'" "${x:+\$'no'}"; y="${x:+$'}'}"; echo "$y"
 set -- a b; printf '%s[%s]\n' "${2:+$'\n'}" x
 shopt -u extquote; eval 'echo "${x:+$'"'a\tb'"'}" "${x/1/$'"'\x41'"'}"'; shopt extquote
+unset u; json='{"a": 1}'
+echo "${u:-'a}b'}" "${json:-'{}'}" "${u:-'{}'}" "${u:-'"$json"'}" "${u:-'$json'}"
+(echo "${u:?no 'such' thing}"); echo $?
+bash -c 'echo "${u:-it'\''s}"; echo after'; echo $?
+bash -c 'a=(1); echo ${a[}; echo next
+echo after'; echo $?
+f() { echo "${1:+--name '$(printf '%s' "$1")'}"; }; f a
+echo "${u:-'$(echo 'x y')'}" "${u:-'${v:-'d'}'}" "${u:-'`echo 'z'`'}" "${u:-'$(echo ')')}'}" "${u:-'$x$'}"
+echo 'do not run $(echo RAN >&2)' "a'}"
+echo "${json/a/'$(echo 'b')'}" "${u:-'q'"${u:-'r'}" $'s}'}"
+cat <<Z
+${u:-'$(echo 'x y')'} ${u:-'$(case x in x) echo "}";; esac)}'}
+Z
+(echo "${u:-'${v:-'}'}'}"; echo not here); echo $?
+v=abc
+echo "${u-"\a\ \/\$\"\`\\"}" "${u-"${u-"\a"}\b"}" "${v/b/"\a"}" "${u-"$(echo "\a")"}" "${v+"it's \} {"}" "${v+'"' "}"}"
+echo "${u-"`echo '\a'`"}" "${u-"`echo '\\\\a'`"}" "${u-"`echo \"a  b\"`"}" "${u-`printf 'a\nb'`}"
+echo "${v:-${v!}${v}}" "${@-${v:-}}}" "${u:-<(echo })}" "${v:-$(echo '}')}" "${u:-$((1<(2)))}"
+cat <<E
+${u-"\*"} "${u-"\a"}" ${v/b/"\a"} ${v/b/\a} ${v/b/"}"} ${v/'b'/'}'} "${u:-"${v/b/"}"}"}"
+E
+for e in "" x; do echo ${e#$(echo trimmed >&2)} ${v^^$e} "${v^^""}" ${e:$(echo cut >&2)} ${v:9:$(echo no >&2)}; done 2>&1
+(echo "${v:1:)}"; echo not here); echo $?

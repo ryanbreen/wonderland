@@ -4,14 +4,22 @@
 
 Print entries from account and network databases.
 
-Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [8 test cases](../../userland/getent/suite).
+Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [12 test cases](../../userland/getent/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** The rules of `/etc/nsswitch.conf`, so accounts on a directory server are not found. The databases `aliases` and `netgroup`.
+> **What's missing:** Accounts on a directory server. Of the sources in `/etc/nsswitch.conf` it asks `files`, `dns`, and `compat`, and passes over the others. [Limits](#limits) has more.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Sources](#sources) · [Exit status](#exit-status) · [Where it works](#where-it-works)
 
 ## Examples
+
+Look for a host in the hosts file alone.
+
+```sh
+getent -s files hosts printer
+```
 
 Look up an account, by name or by number.
 
@@ -31,21 +39,23 @@ getent ahosts example.com
 getent [OPTIONS] DATABASE [KEY ...]
 ```
 
-Read the named file in `/etc`. With no keys, print records in file order. Otherwise look up each key in turn and continue after a miss. Access to protected account files depends on the caller's permissions.
+Look for entries where nsswitch.conf(5) says that the database has them, which is mostly the file of that name in `/etc`. With no keys, print all entries in their order. Otherwise look up each key in turn and continue after a miss. Access to protected account files depends on the caller's permissions.
 
 For passwd and group, use a name or a decimal ID. For shadow and gshadow, use a name. Account output keeps colon separators.
 
-For hosts and ethers, supply a name or an address. The ethers database requires a key. For services, use a name or port, optionally followed by a slash and protocol. For protocols and networks, use a name or number. Network lookups also accept aliases. The rpc database has the programs of `/etc/rpc`, by name or number.
+For hosts and ethers, supply a name or an address. The ethers database requires a key. For services, use a name or port, optionally followed by a slash and protocol. For protocols and networks, use a name or number. Network lookups also accept aliases. The number of a network is read as a whole address, so 127.0 finds 127.0.0.0, but 127 means 0.0.0.127. The rpc database has the programs of `/etc/rpc`, by name or number.
+
+The aliases database shows where `/etc/aliases` sends the mail of a name, with the members of the files that `:include`: names there. Such a file includes no other one: the word is shown as it stands, as in the original. A pipe, a device, or anything else but a regular file counts as empty, where the original waits for a pipe without an end.
+
+For netgroup, one key gives the hosts, users, and domains of that group in `/etc/netgroup` and of the groups in it. With four keys, a group, a host, a user, and a domain, it shows whether the group has them, as 1 or 0, and the exit status is 0 for both. Another number of keys gives nothing.
 
 The initgroups database takes the names of accounts, and gives the numbers of the groups in `/etc/group` that list each one. The group that the account itself names is not among them.
 
-A hosts key that the hosts file does not have goes to the name servers, by the rules of resolv.conf(5), with its search list and options. A name is asked for with IPv6 addresses first, and then with IPv4 ones, and its canonical name comes before the names on the way there. An IPv4 address with fewer than four parts, such as 127.1, or with a leading zero in a part answers with the whole address and with itself as the name.
+The name servers get a hosts key by the rules of resolv.conf(5), with its search list and options. A name is looked for with IPv6 addresses in all sources first, and then with IPv4 ones, and the canonical name that the servers give comes before the names on the way there. An IPv4 address with fewer than four parts, such as 127.1, or with a leading zero in a part answers with the whole address and with itself as the name.
 
 A name in the hosts file answers with its IPv6 addresses, or else with its IPv4 addresses. When several lines have the name, each address gets the names of all of them. A list of every host has only the hosts with an IPv4 address, and shows ::1 as 127.0.0.1, as the original does.
 
 The databases ahosts, ahostsv4, and ahostsv6 need no reverse lookup and show what getaddrinfo(3) gives a program that connects to the key: each address in the order to try it, in one line for each of STREAM, DGRAM, and RAW, with the canonical name in the first. With ahostsv6, IPv4 addresses stand in for IPv6 ones that a name does not have, as in ::ffff:192.0.2.1. When this system has addresses of only one kind, besides the loopback ones, ahosts gives only that kind, and the database of the other kind gives none. Letters outside ASCII are spelled as DNS has them.
-
-The original also has the databases aliases and netgroup. This program does not know them, and ends with status 1. It reads neither nsswitch.conf(5) nor gai.conf(5).
 
 ## Options
 
@@ -53,7 +63,7 @@ The original also has the databases aliases and netgroup. This program does not 
   With ahosts, ahostsv4, and ahostsv6, give both kinds of addresses whatever addresses this system has.
 
 - **`-s`**, **`--service [DATABASE:]SERVICE`**\
-  Select a source for one database or for all databases. The last applicable choice wins. Use files for local records only or dns for DNS host lookups only.
+  Use these sources in place of those in nsswitch.conf(5), for one database or for all. SERVICE is written as there, so `-s` 'files dns' has two. The last applicable choice wins, and one that makes no sense does not count, unless it starts with a bracket and so has no sources. The groups of initgroups come from the same place in any case.
 
 - **`-i`**, **`--no-idn`**\
   Do not look for a name with letters outside ASCII. The hosts database never does.
@@ -64,12 +74,43 @@ The original also has the databases aliases and netgroup. This program does not 
 - **`-V`**, **`--version`**\
   Show the program version.
 
+## Limits
+
+Other sources, such as db, nis, sss, ldap, systemd, myhostname, resolve, and mdns4, count as unavailable, and the search goes on with the next one. So accounts that only a directory server has are not found, and the networks that name servers have are not either. The program does not read gai.conf(5).
+
+The original crashes on an empty list of sources. This program finds nothing then.
+
+## Sources
+
+A line of `/etc/nsswitch.conf` has the sources of a database in the order to ask them, such as
+
+```
+hosts: files [NOTFOUND=return] dns
+```
+
+The words in brackets say what follows an answer of the source before them. A status, SUCCESS, NOTFOUND, UNAVAIL, or TRYAGAIN, has the action return, continue, or merge. An exclamation mark before it means all others. Without them the first source that has the entry ends the search, and merge adds the members that a group has in the next source. The databases without a line, or without the file, come from files, and hosts from files and then dns.
+
+A name server that gives no answer, fails, or refuses counts as UNAVAIL for a name, as in the original. So `[UNAVAIL=return]` after dns ends the search then, and `[TRYAGAIN=return]` does not.
+
+These sources are known:
+
+- **`files`**\
+  The file in `/etc`.
+
+- **`dns`**\
+  The name servers, for hosts.
+
+- **`compat`**\
+  For passwd, group, and shadow, the file too. A line that starts with a minus hides the name behind it, and one that starts with a plus asks NIS in the original and finds nothing here.
+
+A line that makes no sense leaves all databases without entries, as in the original.
+
 ## Exit status
 
-Return 0 on success, 1 for a missing or unknown database, 2 if any key was absent, 3 for an enumeration request on ethers or initgroups, and 64 for an invalid option.
+Return 0 on success, 1 for a missing or unknown database, 2 if any key was absent, 3 for an enumeration request on ethers, initgroups, or netgroup, and 64 for an invalid option.
 
 ## Where it works
 
-On macOS passwd and group come from the directory service, so they hold every account that [id(1)](id.md) knows. With `-s` files they come from `/etc/passwd` and `/etc/group`, which have only the system's own accounts.
+On macOS passwd and group come from the directory service, so they hold every account that [id(1)](id.md) knows, unless there is an `/etc/nsswitch.conf` with a line for them. With `-s` files they come from `/etc/passwd` and `/etc/group`, which have only the system's own accounts.
 
 [Manual page](../../userland/man/pages/man1/getent.1) · [All commands](README.md)

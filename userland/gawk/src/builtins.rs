@@ -107,6 +107,7 @@ impl Vm {
         let separators_in = keep.then(|| self.pop_array());
         let by = match by {
             Separator::Fixed(i) => Some(Splitter::Regex(self.regex(Regex::Fixed(i))?)),
+            Separator::Every => Some(Splitter::Every),
             Separator::Dynamic => {
                 let spec = self.pop();
                 let spec = self.text(&spec)?;
@@ -123,7 +124,14 @@ impl Vm {
             Separator::Default if self.cfg.csv => None,
             Separator::Default => {
                 let spec = self.plain_global(super::code::FS);
-                Some(self.splitter_for(&spec, false)?)
+                let whole = spec.is_empty()
+                    && self.cfg.traditional
+                    && !matches!(self.separator, crate::streams::Separator::Paragraph);
+                Some(if whole {
+                    Splitter::Char(spec, false)
+                } else {
+                    self.splitter_for(&spec, false)?
+                })
             }
         };
         let by = match by {

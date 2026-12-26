@@ -1,0 +1,8 @@
+now() { local on=$(shopt -s); [[ $on == *compat* ]] && on=${on#*compat} && echo "compat${on::2}"; echo "${BASH_COMPAT-unset}"; }
+now; shopt -s compat42; echo $?; now; shopt -s compat31; now; shopt -p compat31 compat42; shopt -u compat42; now; shopt -u compat31; now
+BASH_COMPAT=4.3; now; BASH_COMPAT=99; echo $?; now; BASH_COMPAT=4.2.1; BASH_COMPAT=5.0; now; BASH_COMPAT=; now
+BASH_COMPAT=42; unset BASH_COMPAT; now
+f() { local BASH_COMPAT=41; now; }; f; now; (shopt -s compat40; now); now
+g() { now; }; BASH_COMPAT=44 g; now
+export BASH_COMPAT=42; bash -c 'shopt compat42'; BASH_COMPAT=x bash -c 'shopt compat42; echo $BASH_COMPAT'; bash -O compat31 -c 'shopt compat31 compat42'
+readonly BASH_COMPAT; shopt -s compat43; echo $?; now

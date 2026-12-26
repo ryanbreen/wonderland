@@ -7,9 +7,9 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
 - **590 commands.** 589 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **759,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **780,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 14,500 test cases.** For more than 13,400 of them, the expected output was
+- **More than 14,600 test cases.** For more than 13,400 of them, the expected output was
   recorded by running the real tool.
 
 There's no release yet, and [plenty is unfinished](#status).
@@ -202,6 +202,9 @@ their own right:
   refuses an address for a while after repeated failed logins.
 - **`ftp`** has all 77 commands of the original, with macros, resumed transfers, and
   transfers between two servers.
+- **`ntpd`** keeps the clock by the servers that agree, serves the time to other hosts within
+  the limits you set, checks answers with shared keys, and tells Debian's `ntpq` how it is
+  doing.
 - **`sendmail`** delivers mail to the mailboxes of this host that its caller can write,
   follows aliases, and queues what a relay does not take.
 - **`socat`** joins TCP, UDP, and Unix sockets, files, programs, terminals, and proxies, and
@@ -237,7 +240,7 @@ their own right:
 - **`man`** and **`nroff`** format pages, mdoc pages and tables included, with a roff
   formatter written here. They set French, German, Japanese, and some other pages by the
   rules of their language. `man` also reads compressed pages, and old pages in the character
-  set that their language had before UTF-8. 596 manual pages come with the commands.
+  set that their language had before UTF-8. 599 manual pages come with the commands.
 - **`gzip`**, **`bzip2`**, **`xz`**, **`zstd`**, and **`lzop`** compress and decompress with
   codecs written here. `zstd` also trains dictionaries, and reads and writes lz4 files.
   **`unzip`** opens encrypted archives, AES included, and archives in several parts.
@@ -281,8 +284,8 @@ stand:
   only with Debian stable's version, 19 with a different version in some or all cases, and
   6 with no original yet. The last one is `psh`, which has no original.
   [The details](docs/compatibility.md) are per command.
-- **Options.** We've [listed 8,837 options and modes](tools/breplay/options.tsv), and
-  5,337 of them (60.4%) are used in at least one test. For the ones people use every day,
+- **Options.** We've [listed 8,865 options and modes](tools/breplay/options.tsv), and
+  5,358 of them (60.4%) are used in at least one test. For the ones people use every day,
   it's 91%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
@@ -300,7 +303,7 @@ either, it isn't here.
 | Command | What it does not have |
 |---|---|
 | **Shells, editors, and documents** | |
-| [`bash`](docs/commands/bash.md) | The `compat` options, and `enable -f`. |
+| [`bash`](docs/commands/bash.md) | `enable -f`, which loads a built-in from a file. |
 | [`vi`](docs/commands/vi.md) | Folds, syntax colors, Vim scripts, plug-ins, `:help`, and some commands, such as `:tselect`. |
 | [`nano`](docs/commands/nano.md) | Your own key bindings, colors for the bars, and linters. |
 | [`hexedit`](docs/commands/hexedit.md) | Marking, copying, and pasting bytes, colors, and the help screen. |
@@ -323,9 +326,8 @@ either, it isn't here.
 | [`traceroute`](docs/commands/traceroute.md) | The names of the hops, and options for the first hop, the port, and the type of service. |
 | **Accounts** | |
 | [`sudo`](docs/commands/sudo.md), [`su`](docs/commands/su.md), [`login`](docs/commands/login.md), [`passwd`](docs/commands/passwd.md) | PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](#a-static-linux-binary). |
-| [`adduser`](docs/commands/adduser.md), [`deluser`](docs/commands/deluser.md) | The settings in `/etc/adduser.conf` and `/etc/deluser.conf`, and the backups of `deluser`. |
 | [`last`](docs/commands/last.md), [`lslogins`](docs/commands/lslogins.md) | The newer login databases of Debian 13, `wtmpdb` and `lastlog2`. |
-| [`getent`](docs/commands/getent.md) | The rules of `/etc/nsswitch.conf`, so accounts on a directory server are not found. The databases `aliases` and `netgroup`. |
+| [`getent`](docs/commands/getent.md) | Accounts on a directory server. Of the sources in `/etc/nsswitch.conf` it asks `files`, `dns`, and `compat`, and passes over the others. |
 | **Disks and file systems** | |
 | [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, quotas, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
 | [`tune2fs`](docs/commands/tune2fs.md) | Adding or removing features and journals, and changing a mounted disk. |
@@ -338,6 +340,8 @@ either, it isn't here.
 | [`top`](docs/commands/top.md) | The display by memory node. |
 | [`infocmp`](docs/commands/infocmp.md) | Descriptions as C source (`-e`, `-E`), comparing files (`-F`), and 17 other options. |
 | [`sadc`](docs/commands/sadc.md) | The file format of sysstat. It writes its own, which only Wonderland's `sar` and `sadf` can read. |
+| [`sadf`](docs/commands/sadf.md) | SVG pictures (`-g`), raw counters (`-r`), and converting the files of older versions (`-c`). |
+| [`chrt`](docs/commands/chrt.md) | The deadline policy (`-d`), with its options `-T`, `-P`, and `-D`. |
 | [`lspci`](docs/commands/lspci.md) | Decoded registers and capabilities: `-vv` and `-vvv` print what `-v` does. |
 
 ### Where a command works
@@ -432,7 +436,7 @@ they would break builds of C code, including the C code in Rust crates.
 
 A command is also a package with its own binary, so
 `cargo build --manifest-path userland/Cargo.toml --release --locked -p sort` builds
-one, and `--workspace` builds the 695 workspace members.
+one, and `--workspace` builds the 697 workspace members.
 
 ### A static Linux binary
 
@@ -575,13 +579,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,670 cases. bcapture records the 13,603 marked
+The suites' manifests hold 14,749 cases. bcapture records the 13,682 marked
 `"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,134 rows, for 581 commands: 14,002 name a pinned reference
-program (452 of them with a `manual:` note, for a case bcapture did not record), 116
+ORACLE files hold 14,211 rows, for 581 commands: 14,079 name a pinned reference
+program (450 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 573 of 14,670
-cases have no ORACLE row (573 of the 1,067 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 575 of 14,749
+cases have no ORACLE row (575 of the 1,067 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

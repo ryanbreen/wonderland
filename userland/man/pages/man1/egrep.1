@@ -57,6 +57,12 @@ flush each result.
 A search with a back-reference ends with an error when one record takes more
 than 50 million steps, as records of many thousand characters can. The original
 has no such limit.
+.PP
+A back-reference to a group that a repetition with a bound took from an empty text, as in
+(a*){,2}\e1, matches an empty text, and nothing in the original.
+.PP
+The other limits of grep \-E hold here too: see LIMITS in
+.BR grep (1).
 .SH EXAMPLE
 Find the lines that start with either word, with their numbers.
 .EX

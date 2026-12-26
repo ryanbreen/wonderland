@@ -2,7 +2,7 @@
 //! changes that are undone before another change is made stay, as a branch, and each change
 //! has a number. The text after a change is the state with that number, and the text before
 //! all changes is state 0.
-use super::{Buffer, Line, Result, NEWEST, OLDEST};
+use super::{Buffer, Line, Lines, Result, NEWEST, OLDEST};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Default)]
@@ -12,9 +12,12 @@ pub(super) struct Change {
     pub place: Option<(usize, usize)>,
     /// Undoing it goes there if it reaches that line, and not only to its first line.
     pub exact: bool,
+    /// The first text of the line that undoing it went to.
+    text: Option<usize>,
     pub edits: Vec<Edit>,
     pub version: u64,
     pub partial: bool,
+    pub lossy: bool,
     /// When it was finished, in seconds.
     time: u64,
     /// Its place among all changes, from 1.
@@ -30,6 +33,8 @@ pub(super) struct Edit {
     pub at: usize,
     pub remove: usize,
     pub insert: Vec<Line>,
+    /// It is one of the two steps that move lines.
+    pub moves: bool,
 }
 /// Changes that were undone, with the one to do again first at the end.
 struct Branch {
@@ -82,12 +87,13 @@ pub(crate) struct Past {
     dot: usize,
     version: u64,
     partial: bool,
+    lossy: bool,
     history: History,
 }
 
 /// The text on the other side of ed's undo, while a global command runs.
 pub(crate) struct Side {
-    text: Vec<Line>,
+    text: Lines,
     dot: usize,
     version: u64,
     partial: bool,
@@ -271,6 +277,67 @@ impl History {
     }
 }
 
+impl Change {
+    /// Where to go once the change is turned around, when the cursor's place before it counts
+    /// for each step. Measured: the first step goes to its first line, and a later one to a
+    /// line that is further up, if it brought lines back. A step that reaches that place, or a
+    /// line next to it, goes there.
+    fn reached(&self, (line, col): (usize, usize)) -> (usize, Option<usize>) {
+        // Each step has a first line and how many lines it brought. Lines that move come in
+        // before they go.
+        let mut steps: Vec<_> = Vec::with_capacity(self.edits.len());
+        for edit in &self.edits {
+            let (at, count) = (edit.at, edit.remove);
+            match steps.last_mut() {
+                Some(last @ &mut (from, 0)) if edit.moves && count > 0 => {
+                    let (at, from) = match at <= from {
+                        true => (at, from + count),
+                        false => (at + count, from),
+                    };
+                    *last = (at, count);
+                    steps.push((from, 0));
+                }
+                _ => steps.push((at, count)),
+            }
+        }
+        let mut to = None;
+        for (at, count) in steps {
+            let row = at + 1;
+            if to.is_some_and(|(to, _)| to <= row) {
+                continue;
+            }
+            if row <= line + 1 && line <= row + count {
+                to = Some((line, Some(col)));
+            } else if to.is_none() || count > 0 {
+                to = Some((row, None));
+            }
+        }
+        to.unwrap_or((1, None))
+    }
+    /// How many lines came back, once the change is turned around. In a change of a few steps
+    /// a line that came back and went again with a later step does not count.
+    fn came_back(&self) -> usize {
+        if !(2..=64).contains(&self.edits.len()) {
+            return self.edits.iter().map(|edit| edit.remove).sum();
+        }
+        // Where the lines that came back are now, each with how many they are.
+        let mut back: Vec<(usize, usize)> = Vec::new();
+        for edit in &self.edits {
+            let end = edit.at + edit.insert.len();
+            let mut kept = vec![(edit.at, edit.remove)];
+            for (at, count) in back {
+                kept.push((at, count.min(edit.at.saturating_sub(at))));
+                let past = end.saturating_sub(at).min(count);
+                let after = (at + past + edit.remove).saturating_sub(edit.insert.len());
+                kept.push((after, count - past));
+            }
+            back = kept;
+            back.retain(|part| part.1 > 0);
+        }
+        back.iter().map(|part| part.1).sum()
+    }
+}
+
 impl Buffer {
     pub(super) fn close(&mut self) {
         let change = std::mem::take(&mut self.pending);
@@ -279,36 +346,42 @@ impl Buffer {
     /// What undo needs to go back to this text after the file is read again, if the text has
     /// not too many lines. Below 0 there is no limit. Vim's reference manual, undoreload.
     pub(crate) fn past(&mut self, most: isize) -> Option<Past> {
+        self.end_loan();
         self.finish();
         usize::try_from(most)
             .map_or(true, |most| self.len() <= most)
             .then(|| Past {
-                text: self.lines.clone(),
+                text: self.lines.iter().cloned().collect(),
                 dot: self.dot,
                 version: self.version,
                 partial: self.partial,
+                lossy: self.lossy,
                 history: std::mem::take(&mut self.history),
             })
     }
-    /// Make reading this text one change of the text before.
-    pub(crate) fn follow(&mut self, past: Past) {
-        // Measured: undoing it goes to the first line that is another.
+    /// Make reading this text one change of the text before, where the cursor had a place.
+    pub(crate) fn follow(&mut self, past: Past, place: Option<(usize, usize)>) {
+        // Measured: undoing it goes to the first line that is another, and if there is none to
+        // where the cursor was.
         let pairs = self.lines.iter().zip(&past.text);
         let same = pairs.take_while(|(new, old)| new.text == old.text).count();
         let last = self.len().min(past.text.len());
         let row = (same + 1).min(last).max(1);
+        let place = place.filter(|_| same == self.len().max(past.text.len()));
         self.alter();
         self.saved();
         self.history = past.history;
         self.pending = Change {
             whole: true,
-            place: Some((row, 0)),
+            place: place.or(Some((row, 0))),
             dot: past.dot,
             version: past.version,
             partial: past.partial,
+            lossy: past.lossy,
             edits: vec![Edit {
                 at: 0,
                 remove: self.len(),
+                moves: false,
                 insert: past.text,
             }],
             ..Change::default()
@@ -318,6 +391,7 @@ impl Buffer {
     /// The file has the text now.
     pub(crate) fn written(&mut self) {
         self.saved();
+        self.lossy = false;
         let history = &mut self.history;
         history.writes += 1;
         history.write = history.writes;
@@ -363,7 +437,8 @@ impl Buffer {
                 edits: vec![Edit {
                     at: 0,
                     remove: self.len(),
-                    insert: side.text,
+                    moves: false,
+                    insert: side.text.iter().cloned().collect(),
                 }],
                 ..Change::default()
             };
@@ -503,6 +578,7 @@ impl Buffer {
     /// Undo one change, or redo it, and add that to what was done. Returns whether there was
     /// one.
     fn walk(&mut self, back: bool, done: &mut Option<Travel>) -> bool {
+        self.end_loan();
         self.settle();
         let Ok(place) = (if back { self.back() } else { self.forward() }) else {
             return false;
@@ -512,7 +588,7 @@ impl Buffer {
             return false;
         };
         // The lines that moved count once, and not again where they were.
-        let removed: usize = change.edits.iter().map(|edit| edit.remove).sum();
+        let removed = change.came_back();
         *done = Some(Travel {
             place,
             lines: done.as_ref().map_or(0, |done| done.lines) + removed.max(1),
@@ -541,6 +617,7 @@ impl Buffer {
         std::mem::swap(&mut self.dot, &mut change.dot);
         std::mem::swap(&mut self.version, &mut change.version);
         std::mem::swap(&mut self.partial, &mut change.partial);
+        std::mem::swap(&mut self.lossy, &mut change.lossy);
         if let Some(ends) = &mut change.selection {
             let now = b"<>".map(|key| self.mark_of(key));
             for (key, end) in b"<>".iter().zip(std::mem::replace(ends, now)) {
@@ -550,10 +627,9 @@ impl Buffer {
         change.edits.reverse();
         for e in &mut change.edits {
             let count = e.insert.len();
-            e.insert = self
-                .lines
-                .splice(e.at..e.at + e.remove, std::mem::take(&mut e.insert))
-                .collect();
+            let insert = std::mem::take(&mut e.insert);
+            e.insert = self.lines.splice(e.at..e.at + e.remove, insert);
+            self.miss(e.at, count, &e.insert);
             e.remove = count;
             if !self.heirs.is_empty() {
                 self.keep_places(e.at, count, &e.insert);
@@ -571,15 +647,19 @@ impl Buffer {
     /// it, if that is the first line that it reached or the one above, and otherwise to
     /// that first line.
     fn first_changed(change: &Change) -> (usize, Option<usize>) {
+        if let Some(place) = change.place.filter(|_| change.exact) {
+            return change.reached(place);
+        }
         let row = change.edits.iter().map(|e| e.at + 1).min().unwrap_or(1);
         match change.place {
             Some((0, col)) => (row, Some(col)),
-            Some((line, _)) if change.whole => (line, Some(0)),
+            Some((line, col)) if change.whole => (line, Some(col)),
             Some((line, col)) if line == row || line + 1 == row => (line, Some(col)),
             _ => (row, None),
         }
     }
     pub fn undo(&mut self) -> Result<(usize, Option<usize>)> {
+        self.end_loan();
         self.settle();
         match self.turns() {
             true => self.forward(),
@@ -588,17 +668,13 @@ impl Buffer {
     }
     fn back(&mut self) -> Result<(usize, Option<usize>)> {
         let change = self.history.undo.pop().ok_or(OLDEST)?;
-        let inverse = self.reverse(change);
-        let reached = |row: usize| {
-            let first = inverse.edits.iter().map(|e| e.at + 1).min();
-            let last = inverse.edits.iter().map(|e| e.at + e.remove + 1).max();
-            first.is_some_and(|first| first <= row) && last.is_some_and(|last| row <= last)
-        };
-        let exact = |place: &(usize, usize)| inverse.exact && reached(place.0);
-        let place = match inverse.place.filter(exact) {
-            Some((row, col)) => (row, Some(col)),
-            None => Self::first_changed(&inverse),
-        };
+        let mut inverse = self.reverse(change);
+        let place = Self::first_changed(&inverse);
+        inverse.text = inverse.place.is_none().then(|| {
+            let line = self.line(place.0.min(self.len()));
+            let text = line.into_iter().flatten();
+            text.take_while(|b| matches!(b, b' ' | b'\t')).count()
+        });
         if inverse.saved != 0 {
             self.history.write = inverse.saved - 1;
         }
@@ -606,6 +682,7 @@ impl Buffer {
         Ok(place)
     }
     pub fn redo(&mut self) -> Result<(usize, Option<usize>)> {
+        self.end_loan();
         self.settle();
         // Measured: only another undo takes the undo back then.
         if self.levels == Some(0) {
@@ -616,7 +693,8 @@ impl Buffer {
     fn forward(&mut self) -> Result<(usize, Option<usize>)> {
         let change = self.history.redo.pop().ok_or(NEWEST)?;
         let inverse = self.reverse(change);
-        let place = Self::first_changed(&inverse);
+        let (row, col) = Self::first_changed(&inverse);
+        let place = (row, col.or(inverse.text));
         if inverse.saved != 0 {
             self.history.write = inverse.saved;
         }

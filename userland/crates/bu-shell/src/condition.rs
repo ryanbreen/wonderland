@@ -50,6 +50,7 @@ fn names_element(parts: &[Part]) -> bool {
             Part::Lit(text) => text.contains(&b'[').then_some(true),
             Part::Quoted(text) => text.contains(&b'[').then_some(false),
             Part::Double(parts) => bracket(parts),
+            Part::Varying(text) => bracket(&text.parts),
             _ => None,
         })
     }
@@ -87,7 +88,7 @@ impl Shell {
                 status
             }
             Condition::Unary { operator, word } => {
-                let text = self.expand_text(word)?;
+                let text = self.expand_single(word)?;
                 self.trace_test(negated, &[&[b'-', *operator], shown(&text)])?;
                 let found = match operator {
                     b'v' => self.is_there(&text, names_element(&word.0))?,
@@ -100,11 +101,11 @@ impl Shell {
                 left,
                 right,
             } => {
-                let left = self.expand_text(left)?;
+                let left = self.expand_single(left)?;
                 let right = self.expand_path(right)?;
                 if self.option(Opt::XTrace) {
                     let written = match *operator {
-                        "=~" => expression(&right),
+                        "=~" => self.regular(&right),
                         "=" | "==" | "!=" => escaped(&right, self.charset()),
                         _ => right.bytes().to_vec(),
                     };
@@ -117,11 +118,14 @@ impl Shell {
                     ..self.rules()
                 };
                 let found = match *operator {
-                    "=~" => return self.search(&left, expression(&right)),
+                    "=~" => return self.search(&left, self.regular(&right)),
                     "=" | "==" | "!=" => {
                         let pattern = Pattern::new(&right, rules, &|| self.collation());
                         pattern.matches(&left) == (*operator != "!=")
                     }
+                    // Up to bash 4.0 the locale had no say.
+                    "<" if self.acts_as(40) => &left[..] < right.bytes(),
+                    ">" if self.acts_as(40) => &left[..] > right.bytes(),
                     "<" => self.collation().compare(&left, right.bytes()).is_lt(),
                     ">" => self.collation().compare(&left, right.bytes()).is_gt(),
                     "-nt" | "-ot" | "-ef" => {
@@ -142,6 +146,15 @@ impl Shell {
                 (!found).into()
             }
         })
+    }
+
+    /// The regular expression of a word. In bash 3.1 its quotes had no effect.
+    fn regular(&self, text: &Text) -> Bytes {
+        if self.acts_as(31) {
+            text.bytes().to_vec()
+        } else {
+            expression(text)
+        }
     }
 
     fn trace_test(&mut self, negated: bool, words: &[&[u8]]) -> Flow {
@@ -196,7 +209,8 @@ impl Shell {
             if key.is_empty() {
                 self.error_about(&name, "bad array subscript");
             }
-            if matches!(&key[..], b"@" | b"*") && !self.elements(&name).is_empty() {
+            let every = matches!(&key[..], b"@" | b"*") && self.acts_as(51);
+            if every && !self.elements(&name).is_empty() {
                 return Ok(true);
             }
             return Ok(self.element(&name, &Key::Name(key)).is_some());
@@ -271,7 +285,7 @@ impl Shell {
             }
         };
         let found = regex.and_then(|regex| {
-            let found = regex.gnu_captures_at_bytes(text, 0);
+            let found = regex.captures_at_bytes(text, 0);
             self.regex = Some((key, regex));
             found
         });

@@ -41,6 +41,8 @@ pub(crate) enum More {
     WriteAll,
     WriteQuitAll,
     QuitAll,
+    /// End with an exit status of its own, and without saving anything.
+    Fail,
     Update,
     SaveAs,
     New,
@@ -145,6 +147,7 @@ const COMMANDS: &[(&str, usize, More)] = &[
     ("hide", 3, More::Hide),
     ("bufdo", 5, More::Each(List::Buffers)),
     ("argdo", 5, More::Each(List::Arguments)),
+    ("cquit", 2, More::Fail),
     ("argument", 4, More::Arguments(Arguments::Go)),
     ("argadd", 4, More::Arguments(Arguments::Add)),
     ("argedit", 4, More::Arguments(Arguments::Edit)),
@@ -294,6 +297,21 @@ pub(crate) fn name_of(name: &[u8]) -> Option<&'static str> {
     known.map(|(full, ..)| *full)
 }
 
+const NONE: usize = COMMANDS.len();
+/// The first command with each first letter, and after each command the next one with the
+/// same: a command of :g is read again for each line.
+const CHAINS: ([usize; 256], [usize; NONE]) = {
+    let (mut firsts, mut nexts) = ([NONE; 256], [NONE; NONE]);
+    let mut at = NONE;
+    while at > 0 {
+        at -= 1;
+        let first = COMMANDS[at].0.as_bytes()[0] as usize;
+        nexts[at] = firsts[first];
+        firsts[first] = at;
+    }
+    (firsts, nexts)
+};
+
 /// Read the name of one of these commands, and the ! after it.
 pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     let n = s.iter().take_while(|b| b.is_ascii_alphabetic()).count();
@@ -305,9 +323,15 @@ pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     };
     let (name, rest) = s.split_at(n);
     let bang = rest.starts_with(b"!");
-    let known = COMMANDS
-        .iter()
-        .find(|(full, least, _)| name.len() >= *least && full.as_bytes().starts_with(name));
+    let fits = |at: usize| {
+        let (full, least, _) = COMMANDS.get(at)?;
+        Some(name.len() >= *least && full.as_bytes().starts_with(name))
+    };
+    let mut at = name.first().map_or(NONE, |&b| CHAINS.0[usize::from(b)]);
+    while fits(at) == Some(false) {
+        at = CHAINS.1[at];
+    }
+    let known = COMMANDS.get(at);
     if matches!(known, Some((.., More::Undo)))
         && !rest
             .trim_ascii_start()
@@ -530,6 +554,7 @@ impl More {
             | More::Placed(_)
             | More::Beside
             | More::Resize
+            | More::Fail
             | More::WindowKey => Some(Unit::Count),
             _ => None,
         }
@@ -649,6 +674,9 @@ impl More {
         None
     }
 }
+
+pub(crate) const BAD_SORT: &str = "Invalid argument for sort";
+pub(crate) const OPEN_SORT: &str = "Missing delimiter after a pattern for sort";
 
 /// A line's part that :sort compares.
 enum Key {
@@ -859,7 +887,12 @@ impl Editor {
                 return self.map_command(how, &args, out);
             }
             More::Normal => return self.normal(range, args, bang, out),
-            More::Sort => return self.sort(range.unwrap_or(all), args, bang),
+            More::Sort => {
+                let result = self.sort(range.unwrap_or(all), args, bang);
+                // Measured: its pattern is the last one, but not one of the search history.
+                self.sought = None;
+                return result;
+            }
             More::Align(side) => {
                 let row = self.buffer.dot;
                 self.align(range.unwrap_or(here), side, args)?;
@@ -910,6 +943,16 @@ impl Editor {
                 }
                 self.quit = true;
             }
+            More::Fail => {
+                let mut rest = args;
+                let given = number(&mut rest)?.or(range.map(|r| r.1));
+                if !rest.trim_ascii().is_empty() {
+                    return Err(self.blame(rest, "Trailing characters"));
+                }
+                // The system keeps the lowest byte of a status.
+                self.exit = Some(given.unwrap_or(1) as u8);
+                self.quit = true;
+            }
             More::Update => {
                 if self.buffer.modified() {
                     self.file_command(b'X', range, args, bang, out)?;
@@ -922,11 +965,13 @@ impl Editor {
                 let name = self.filename(args)?;
                 self.not_loaded(&name)?;
                 let own = self.name.clone();
+                let form = self.form_to_write();
                 self.file_command(b'X', None, args, bang, out)?;
                 if name != self.name || own.is_empty() {
-                    self.rename(name, true)?;
+                    self.rename(name.clone(), true)?;
                     self.buffer.saved();
-                    self.disk = files::Disk::now(&self.name);
+                    self.disk = files::Disk::now(&name);
+                    self.is_in_file(&name, form);
                 }
             }
             More::New => {
@@ -997,7 +1042,9 @@ impl Editor {
             }
             More::Split { across, view } => {
                 let from = self.number;
+                let by_number = args.starts_with(b"#");
                 let (first, args) = self.make_window(across, range, args, out)?;
+                self.by_number = by_number;
                 let own =
                     !args.is_empty() && self.number_of(&self.filename(&args)?) == Some(self.number);
                 let result = match &args[..] {
@@ -1008,9 +1055,9 @@ impl Editor {
                         self.note = self.describe();
                         Ok(())
                     }
-                    _ if view => self.more(More::View, false, None, &args, input, out),
                     _ => self.file_command(b'e', None, &args, false, out),
                 };
+                self.by_number = false;
                 if view && result.is_ok() {
                     self.set_flag("readonly", true);
                 }
@@ -1018,6 +1065,7 @@ impl Editor {
             }
             More::SplitNew { across } => {
                 let from = self.number;
+                let by_number = args.starts_with(b"#");
                 let (first, args) = self.make_window(across, range, args, out)?;
                 let how = Leaving {
                     hide: true,
@@ -1025,8 +1073,12 @@ impl Editor {
                 };
                 let result = self.new_buffer(how).and_then(|()| match &args[..] {
                     b"" => Ok(()),
-                    _ => self.file_command(b'e', None, &args, false, out),
+                    _ => {
+                        self.by_number = by_number;
+                        self.file_command(b'e', None, &args, false, out)
+                    }
                 });
+                self.by_number = false;
                 return self.settle_window(from, result, first, input, out);
             }
             More::Tag(what) => return self.tags(what, args, range.map(|r| r.1), bang, out),
@@ -1168,7 +1220,9 @@ impl Editor {
             }
             More::Silent => {
                 let earlier = std::mem::take(&mut self.note);
+                let before = std::mem::replace(&mut self.hushing, true);
                 let result = self.execute(args, input, &mut Hushed(out));
+                self.hushing = before;
                 self.note = earlier;
                 self.quiet = true;
                 self.hushed = result.is_ok() || bang;
@@ -1233,25 +1287,37 @@ impl Editor {
         if keys.is_empty() {
             return Err("Argument required");
         }
-        if let Some((lo, hi)) = range {
+        if let Some((lo, hi)) = range.filter(|_| !self.buffer.is_empty()) {
             self.buffer.check(lo, hi)?;
         }
-        let mut typist = self.typist.take().ok_or("Recursive use of :normal")?;
+        if self.typist.is_none() {
+            return Err("Recursive use of :normal");
+        }
         if let Some((row, col)) = self.went.take() {
             // The command before this one has moved the cursor.
             self.buffer.focus(row);
             self.cursor = col.unwrap_or_else(|| self.first_text());
         }
         if let Some(rows) = range {
-            self.typist = Some(typist);
             return self.type_in_lines(keys, !plain, rows, out);
         }
         let held = self.buffer.hold(true);
-        typist.type_keys(self, keys, self.in_global, !plain, out);
+        self.type_keys(keys, self.in_global, !plain, out);
         self.buffer.hold(held);
-        self.typist = Some(typist);
         self.typed = true;
         self.checkpoint()
+    }
+    /// Type keys as a person would. These are commands of their own, and what they do to an
+    /// empty text is for the screen editor to say, as it is for the keys of a person.
+    fn type_keys(&mut self, keys: &[u8], whole: bool, mapped: bool, out: &mut dyn Write) {
+        let Some(mut typist) = self.typist.take() else {
+            return;
+        };
+        self.buffer.end_loan();
+        let running = std::mem::replace(&mut self.running, false);
+        typist.type_keys(self, keys, whole, mapped, out);
+        self.running = running;
+        self.typist = Some(typist);
     }
     /// Type keys at the start of each of some lines. Measured: Vim counts them, wherever the
     /// keys leave the lines that they had at first.
@@ -1262,22 +1328,20 @@ impl Editor {
         (from, to): (usize, usize),
         out: &mut dyn Write,
     ) -> Result<()> {
-        let mut typist = self.typist.take().ok_or("Recursive use of :normal")?;
         let held = self.buffer.hold(true);
         for row in from..=to {
             self.buffer.focus(row.min(self.buffer.len()));
-            typist.type_keys(self, keys, true, mapped, out);
+            self.type_keys(keys, true, mapped, out);
             if self.quit || self.aborted || crate::interrupted() {
                 break;
             }
             if self.waits() {
                 let rest = super::commands::Later::Normal(keys.to_vec(), mapped, (row + 1, to));
-                self.later.push_back(rest);
+                self.wait(rest);
                 break;
             }
         }
         self.buffer.hold(held);
-        self.typist = Some(typist);
         self.typed = true;
         // The keys said what there is to say about each line.
         self.quiet = !self.in_global;
@@ -1289,7 +1353,7 @@ impl Editor {
         let (mut kind, mut icase, mut unique, mut on_match) = (0, false, false, false);
         let mut pattern: Option<Rc<Pattern>> = None;
         while let Some((&b, rest)) = s.split_first() {
-            s = rest;
+            let from = std::mem::replace(&mut s, rest);
             match b {
                 b' ' | b'\t' => {}
                 b'i' => icase = true,
@@ -1298,11 +1362,16 @@ impl Editor {
                 b'n' | b'f' | b'x' | b'o' | b'b' if kind == 0 => kind = b,
                 b'l' => return Err("sort l is not available"),
                 b'"' => break,
-                b if !b.is_ascii_alphanumeric() => {
-                    let text = self.pattern_field(&mut s, b)?.0;
+                b if !b.is_ascii_alphabetic() && pattern.is_none() => {
+                    let (text, closed) = self.pattern_field(&mut s, b)?;
+                    if !closed {
+                        return Err(self.blame(&text, OPEN_SORT));
+                    }
                     pattern = Some(self.pattern(&text, None)?);
                 }
-                _ => return Err("Invalid argument"),
+                // Two kinds of numbers.
+                b'n' | b'f' | b'x' | b'o' | b'b' => return Err("Invalid argument"),
+                _ => return Err(self.blame(from, BAD_SORT)),
             }
         }
         if self.buffer.is_empty() {
@@ -1435,7 +1504,8 @@ impl Editor {
                 column = old.width_from(&line[end..next], after);
                 start = next;
             }
-            if out != line {
+            // Measured: a line whose blanks stay as they are is a change too.
+            if spaces || out != line {
                 self.buffer.edit(row - 1, 1, vec![out.into()])?;
             }
         }

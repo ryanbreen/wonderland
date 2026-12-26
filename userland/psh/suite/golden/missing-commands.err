@@ -1,0 +1,7 @@
+{prog}: line 1: nosuch: not found
+{prog}: line 2: ./nosuch: not found
+{prog}: line 3: nosuch: not found
+{prog}: line 4: nosuch: not found
+{prog}: line 5: nosuch: not found
+{prog}: line 6: ./nosuch: not found
+{prog}: line 7: nosuch: not found

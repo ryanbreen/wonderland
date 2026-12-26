@@ -3,8 +3,10 @@
 delgroup \- Remove a group
 .SH SYNOPSIS
 .B delgroup [OPTION]... GROUP
+.br
+.B delgroup [OPTION]... USER GROUP
 .SH DESCRIPTION
-delgroup removes GROUP from the group files. The exit values are those of
+delgroup removes GROUP from the group files, or USER from the group. The exit values are those of
 .BR deluser (8).
 .SH OPTIONS
 .TP
@@ -12,9 +14,25 @@ delgroup removes GROUP from the group files. The exit values are those of
 Remove only a system group, and accept that it does not exist.
 .TP
 .B \-\-only\-if\-empty
-Keep a group that has members.
+Keep a group that has members. ONLY_IF_EMPTY in
+.BR deluser.conf (5)
+does that too.
 .TP
-.B \-\-quiet, \-\-verbose, \-\-debug, \-\-group, \-\-remove\-home
+.B \-\-conf FILE
+Read the settings from this file and not from /etc/adduser.conf and /etc/deluser.conf. Only the last \-\-conf counts.
+.TP
+.B \-q, \-\-quiet
+Print warnings and errors only, which is the default.
+.TP
+.B \-\-verbose, \-\-debug
+Say on standard output what is done as well. The two show the same.
+.TP
+.B \-\-stdoutmsglevel LEVEL, \-\-stderrmsglevel LEVEL, \-\-logmsglevel LEVEL
+The least level of the messages that go to standard output, standard error, or the system log:
+trace, debug, info, warn, err, or fatal. See
+.BR adduser.conf (5).
+.TP
+.B \-\-group, \-\-remove\-home, \-\-remove\-all\-files, \-\-backup, \-\-backup\-to DIR, \-\-backup\-suffix SUFFIX
 Accepted without effect.
 .TP
 .B \-R, \-\-root DIR
@@ -23,8 +41,12 @@ Use an offline account tree owned by the caller.
 .B \-h, \-\-help
 Show this help and exit.
 .TP
-.B \-\-version
+.B \-v, \-\-version
 Show version information and exit.
+.SH EXAMPLE
+.nf
+delgroup \-\-only\-if\-empty printers
+.fi
 .SH HOSTS
 On macOS the accounts are not in /etc/passwd, so delgroup refuses there with status 82,
 unless \-R names another tree.

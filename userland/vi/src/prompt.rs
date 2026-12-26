@@ -722,10 +722,24 @@ impl Visual {
     /// Ctrl-A puts all names on the line, Ctrl-L what they have in common, and Ctrl-D lists
     /// them.
     fn put_endings(&mut self, how: u8) {
-        let found = self.editor.endings(self.prompt.before_cursor());
-        let Some((start, endings)) = found.filter(|(_, endings)| !endings.is_empty()) else {
+        let Some((start, endings)) = self.editor.endings(self.prompt.before_cursor()) else {
+            // Measured: where no names go, Ctrl-A and Ctrl-D are text. Names of tags go
+            // after :tag, and those of keys after :map, for Ctrl-D alone.
+            let line = self.prompt.before_cursor();
+            let from = line.iter().position(u8::is_ascii_alphabetic);
+            let line = &line[from.unwrap_or(line.len())..];
+            let name = line.split(|b| !b.is_ascii_alphabetic()).next();
+            let name = name.unwrap_or_default();
+            let maps = name.ends_with(b"map") || name.starts_with(b"ab");
+            let types = how != 12 || maps || name.starts_with(b"norm");
+            if types && !name.starts_with(b"ta") && !(maps && how == 4) {
+                self.prompt.insert(&[how]);
+            }
             return;
         };
+        if endings.is_empty() {
+            return;
+        }
         let text = match how {
             1 => endings
                 .iter()

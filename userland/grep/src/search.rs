@@ -1,6 +1,9 @@
 use crate::options::Options;
 use bu_bytes::{Charset, Unit};
-use std::{io, ops::Range};
+use std::{borrow::Cow, collections::HashMap, io, ops::Range};
+
+/// Up to this many patterns are always in one expression.
+const MANY: usize = 16;
 
 enum Pattern {
     Posix(bu_regex::Union),
@@ -194,19 +197,37 @@ impl Pattern {
 
 /// A search in a block of whole lines.
 #[derive(Clone, Copy)]
-pub struct Lines<'a> {
-    rough: &'a bu_regex::Union,
-    /// What decides if the rough expression finds more lines, and says where the match is.
-    perl: Option<&'a bu_pcre::Regex>,
-    exact: bool,
+pub enum Lines<'a> {
+    /// For any of many texts.
+    Texts(&'a Search),
+    /// For many patterns, some of them texts and the others in one expression. The
+    /// starts are there if every match has one.
+    Many(&'a Search, &'a bu_regex::Union, Option<&'a Starts>),
+    Expression {
+        rough: &'a bu_regex::Union,
+        /// What decides if the rough expression finds more lines, and says where the
+        /// match is.
+        perl: Option<&'a bu_pcre::Regex>,
+        exact: bool,
+    },
 }
+
+/// The next match of the texts and that of the expression of `Lines::Many` in a line, once
+/// each is known. The inner one is none if there are no more.
+pub type Pending = [Option<Option<Range<usize>>>; 2];
 
 impl Lines<'_> {
     /// The first line of BLOCK with a match, without its LF. FROM is where a line starts.
     pub fn line(&self, block: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
+        let (rough, perl) = match *self {
+            Self::Texts(s) => return Ok(s.literals.line(block, from, s.word, s.exact)),
+            Self::Many(s, re, starts) => {
+                return s.many(block, from, re, starts).map_err(io::Error::other);
+            }
+            Self::Expression { rough, perl, exact } => (rough, perl.filter(|_| !exact)),
+        };
         let mut from = from;
-        while let Some(line) = self.rough.line(block, from).map_err(io::Error::other)? {
-            let perl = self.perl.filter(|_| !self.exact);
+        while let Some(line) = rough.line(block, from).map_err(io::Error::other)? {
             if perl
                 .map_or(Ok(true), |re| re.is_match_bytes(&block[line.clone()]))
                 .map_err(io::Error::other)?
@@ -221,27 +242,96 @@ impl Lines<'_> {
     /// The first line of BLOCK that may have a match, where asking for it is as good as
     /// being sure.
     pub fn candidate(&self, block: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
-        self.rough.candidate(block, from).map_err(io::Error::other)
+        match self {
+            Self::Texts(_) | Self::Many(..) => self.line(block, from),
+            Self::Expression { rough, .. } => {
+                rough.candidate(block, from).map_err(io::Error::other)
+            }
+        }
     }
 
-    pub fn find(&self, line: &[u8], from: usize) -> io::Result<Option<Range<usize>>> {
-        match self.perl {
-            Some(re) => re.find_at_bytes(line, from).map_err(io::Error::other),
-            None => self
-                .rough
-                .find_at_bytes(line, from)
-                .map_err(io::Error::other),
+    /// The next match in LINE at FROM or later. PENDING is for the later calls for this line,
+    /// so that a side without a match does not read the rest of it again for each of them.
+    pub fn find(
+        &self,
+        line: &[u8],
+        from: usize,
+        pending: &mut Pending,
+    ) -> io::Result<Option<Range<usize>>> {
+        match self {
+            Self::Texts(s) => Ok(s.literals.find(line, from, s.word, s.exact)),
+            Self::Many(s, re, _) => {
+                let [text, other] = pending;
+                let over = |known: &Option<Option<Range<usize>>>| match known {
+                    Some(found) => found.as_ref().is_some_and(|r| r.start < from),
+                    None => true,
+                };
+                if over(text) {
+                    *text = Some(s.literals.find(line, from, s.word, s.exact));
+                }
+                if over(other) {
+                    // A text can end inside a character.
+                    let places = from..=line.len();
+                    let from = places.into_iter().find(|&i| s.charset.is_boundary(line, i));
+                    let from = from.unwrap_or(line.len());
+                    *other = Some(re.find_at_bytes(line, from).map_err(io::Error::other)?);
+                }
+                let both = [text, other].into_iter().flatten().flatten();
+                Ok(both
+                    .max_by_key(|r| (std::cmp::Reverse(r.start), r.end))
+                    .cloned())
+            }
+            Self::Expression { perl: Some(re), .. } => {
+                re.find_at_bytes(line, from).map_err(io::Error::other)
+            }
+            Self::Expression { rough, .. } => {
+                rough.find_at_bytes(line, from).map_err(io::Error::other)
+            }
         }
+    }
+}
+
+/// The texts that the matches of many patterns start with.
+pub struct Starts {
+    set: crate::literals::Set,
+    /// Each pattern that is not a text itself.
+    patterns: Vec<bu_regex::Union>,
+    /// Those that start with the text of a state, or none for a pattern that is it.
+    owners: HashMap<u32, Vec<Option<usize>>>,
+}
+
+impl Starts {
+    fn new(set: crate::literals::Set) -> Self {
+        Self {
+            set,
+            patterns: Vec::new(),
+            owners: HashMap::new(),
+        }
+    }
+    fn insert(&mut self, key: &[u8], pattern: Option<usize>) {
+        let number = self.set.insert(key);
+        self.owners.entry(number).or_default().push(pattern);
+    }
+    fn finish(&mut self) {
+        let numbers = self.set.finish();
+        let owners = std::mem::take(&mut self.owners).into_iter();
+        self.owners = owners
+            .map(|(number, list)| (numbers[number as usize], list))
+            .collect();
     }
 }
 
 pub struct Search {
     charset: Charset,
-    literals: crate::literals::Trie,
+    literals: crate::literals::Set,
     regex: Vec<Pattern>,
     /// What finds the lines that a Perl pattern may match, and whether it matches them all.
     outline: Option<(bu_regex::Union, bool)>,
-    prefixes: Option<crate::literals::Trie>,
+    /// The texts that the matches of all patterns in expressions start with, if all have
+    /// one. Where there are many patterns, those of the literals are there too.
+    prefixes: Option<Starts>,
+    /// There are so many patterns that their starts are worth a search.
+    many: bool,
     word: bool,
     exact: bool,
 }
@@ -266,26 +356,34 @@ impl Search {
         if o.mode == 'P' && o.patterns.len() > 1 {
             return Err("the -P option only supports a single pattern".into());
         }
-        let mut literals = crate::literals::Trie::new(o.fold, o.charset);
+        let mut literals = crate::literals::Set::new(o.fold, o.charset);
         let mut outline = None;
         let mut regex = Vec::new();
         let mut arms = Vec::new();
         let mut fragments = Vec::new();
-        let mut prefixes = Some(crate::literals::Trie::new(o.fold, o.charset));
+        let mut prefixes = Some(Starts::new(crate::literals::Set::new(o.fold, o.charset)));
+        let many = o.patterns.len() > MANY;
+        let mut texts: Vec<Cow<[u8]>> = Vec::new();
+        let mut anchored = true;
         let mut notes = Notes::default();
+        let compile = |raw: &[u8]| {
+            let options = bu_regex::Options {
+                charset: o.charset,
+                extended: o.mode == 'E',
+                word_edges: bu_regex::WordEdges::Grep,
+                icase: o.fold,
+                places: bu_nls::own_places,
+                plain_digits: true,
+                ..Default::default()
+            };
+            bu_regex::Regex::new_bytes(raw, options).map_err(|err| err.regcomp(raw).to_string())
+        };
         for raw in &o.patterns {
             let plain = !raw.iter().any(|b| br"\.^$[](){}*+?|".contains(b));
-            // Text that folding or splitting can turn into something else
-            // needs the literal trie, and so does a large set.
-            let safe = raw.is_ascii()
-                || o.charset == Charset::Bytes
-                || !o.fold && std::str::from_utf8(raw).is_ok();
-            if o.mode != 'P'
-                && (plain || o.mode == 'F')
-                && safe
-                && raw.len() <= 64
-                && o.patterns.len() <= 16
-            {
+            // Text that can start or end inside a character is searched for
+            // among the literals, and so is a large set.
+            let safe = o.charset == Charset::Bytes || std::str::from_utf8(raw).is_ok();
+            if o.mode != 'P' && (plain || o.mode == 'F') && safe && raw.len() <= 64 && !many {
                 let mut key = Vec::new();
                 for &b in raw {
                     if br"\.^$[*".contains(&b) {
@@ -311,6 +409,7 @@ impl Search {
             }
             if o.mode == 'F' || (o.mode != 'P' && plain) {
                 literals.insert(raw);
+                texts.push(Cow::Borrowed(raw));
                 continue;
             }
             if o.mode == 'P' {
@@ -354,26 +453,23 @@ impl Search {
             } else {
                 anchored_operators(raw)
             };
-            let arm = bu_regex::Regex::new_bytes(
-                raw,
-                bu_regex::Options {
-                    charset: o.charset,
-                    extended: o.mode == 'E',
-                    word_edges: bu_regex::WordEdges::Grep,
-                    icase: o.fold,
-                    places: bu_nls::own_places,
-                    plain_digits: true,
-                    ..Default::default()
-                },
-            )
-            .map_err(|err| err.regcomp(raw).to_string())?;
+            let arm = compile(raw)?;
             let (key, literal) = arm.literal_prefix();
+            let literal = literal && many;
+            anchored &= arm.is_anchored();
             if literal {
                 literals.insert(key.as_bytes());
+                texts.push(Cow::Owned(key.into_bytes()));
             } else if key.is_empty() {
                 prefixes = None;
-            } else if let Some(trie) = &mut prefixes {
-                trie.insert(key.as_bytes());
+            } else if let Some(starts) = &mut prefixes {
+                let single = many && !arm.has_backrefs();
+                starts.insert(key.as_bytes(), single.then_some(starts.patterns.len()));
+                if single {
+                    let again = compile(raw)?;
+                    let again = bu_regex::Regex::union(vec![again], o.word, o.exact);
+                    starts.patterns.push(again.map_err(diagnostic)?);
+                }
             }
             let fragment = o.charset == Charset::Utf8 && std::str::from_utf8(raw).is_err();
             if arm.has_backrefs() {
@@ -405,8 +501,19 @@ impl Search {
                 bu_regex::Regex::union(fragments, o.word, o.exact).map_err(diagnostic)?,
             ));
         }
-        if let Some(trie) = &mut prefixes {
-            trie.finish();
+        // One expression passes the rest of a line where no pattern can start any more.
+        let many = many && !(anchored && texts.is_empty());
+        if let Some(starts) = &mut prefixes {
+            if many && !arms.is_empty() {
+                for text in &texts {
+                    starts.insert(text, None);
+                }
+            }
+            starts.finish();
+        }
+        // An empty text is everywhere, also after the last line of a block.
+        if texts.iter().any(|text| text.is_empty()) {
+            prefixes = None;
         }
         if !arms.is_empty() {
             regex.push(Pattern::Posix(
@@ -418,24 +525,94 @@ impl Search {
             literals,
             outline,
             prefixes,
+            many,
             regex,
             word: o.word && !o.exact,
             exact: o.exact,
         })
     }
 
-    /// The one expression that decides about a line, if there is one. With
+    /// The one search that decides about a line, if there is one. With
     /// back-references a line can fail, and must not before those ahead of it
     /// are selected and printed.
     pub fn lines(&self) -> Option<Lines<'_>> {
         let (rough, perl, exact) = match (&self.regex[..], &self.outline) {
-            ([Pattern::Posix(re)], _) if self.literals.is_empty() && !re.has_backrefs() => {
+            ([], _) => return Some(Lines::Texts(self)),
+            ([Pattern::Posix(re)], _) if !re.has_backrefs() => {
+                if self.many || !self.literals.is_empty() {
+                    let starts = self.prefixes.as_ref().filter(|_| self.many);
+                    return Some(Lines::Many(self, re, starts));
+                }
                 (re, None, true)
             }
             ([Pattern::Perl(perl)], Some((rough, exact))) => (rough, Some(perl), *exact),
             _ => return None,
         };
-        Some(Lines { rough, perl, exact })
+        Some(Lines::Expression { rough, perl, exact })
+    }
+
+    /// The first line of BLOCK with a text or a match of RE, as `Lines` says.
+    fn many(
+        &self,
+        block: &[u8],
+        mut from: usize,
+        re: &bu_regex::Union,
+        starts: Option<&Starts>,
+    ) -> Result<Option<Range<usize>>, bu_regex::Error> {
+        if let Some(starts) = starts {
+            // The bytes read to answer questions. Where they are many, one search for all
+            // is faster.
+            let (mut read, mut over) = (0, false);
+            let first = from;
+            let mut line = from..from;
+            let found = starts.set.visit(block, from, |at, state| {
+                if at >= line.end {
+                    let start = block[from..at].iter().rposition(|&b| b == b'\n');
+                    from = start.map_or(from, |i| from + i + 1);
+                    let end = bu_regex::find_byte(&block[at..], b'\n').unwrap_or(0);
+                    line = from..at + end;
+                }
+                let text = &block[line.clone()];
+                let owners = &starts.owners[&state];
+                for owner in owners {
+                    over = read > 1000 + 4 * (at - first);
+                    if over {
+                        return Ok(true);
+                    }
+                    let (hit, count) = match owner {
+                        Some(i) => starts.patterns[*i].starts_at(text, at - line.start)?,
+                        None if !self.word && !self.exact => (true, 0),
+                        None => {
+                            let all = &self.literals;
+                            let found = all.find(text, 0, self.word, self.exact);
+                            (found.is_some(), text.len())
+                        }
+                    };
+                    read += 1 + count;
+                    if hit {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            })?;
+            if !over {
+                return Ok(found.then_some(line));
+            }
+        }
+        // Neither search goes far past what the other finds.
+        while from < block.len() {
+            let near = block.len().min(from + 1024) - 1;
+            let end =
+                bu_regex::find_byte(&block[near..], b'\n').map_or(block.len(), |i| near + i + 1);
+            let part = &block[..end];
+            let text = self.literals.line(part, from, self.word, self.exact);
+            let found = [text, re.line(part, from)?];
+            if let Some(line) = found.into_iter().flatten().min_by_key(|line| line.start) {
+                return Ok(Some(line));
+            }
+            from = end;
+        }
+        Ok(None)
     }
 
     // An empty vector inside Some can represent a
@@ -443,20 +620,19 @@ impl Search {
     pub fn spans(&self, bytes: &[u8], all: bool) -> Result<Option<Vec<Range<usize>>>, String> {
         let mut spans = None;
         let mut pos = 0;
-        let ascii = bytes.is_ascii();
         // A failed search stays exhausted. A later hit remains valid until
         // another arm consumes its start. Reconsider overlaps at the new cursor.
         let regex = if self
             .prefixes
             .as_ref()
-            .is_some_and(|t| t.find(bytes, 0, false, false, ascii).is_none())
+            .is_some_and(|starts| starts.set.find(bytes, 0, false, false).is_none())
         {
             &[][..]
         } else {
             &self.regex[..]
         };
         if !all {
-            let literal = self.literals.find(bytes, 0, self.word, self.exact, ascii);
+            let literal = self.literals.find(bytes, 0, self.word, self.exact);
             let mut hit = literal.is_some();
             for re in regex {
                 hit = hit || re.is_match(bytes)?;
@@ -469,7 +645,7 @@ impl Search {
             for (i, slot) in pending.iter_mut().enumerate() {
                 if first || slot.as_ref().is_some_and(|r| r.start < pos) {
                     *slot = if i == 0 {
-                        self.literals.find(bytes, pos, self.word, self.exact, ascii)
+                        self.literals.find(bytes, pos, self.word, self.exact)
                     } else {
                         regex[i - 1].find(self.charset, bytes, pos)?
                     };
@@ -495,5 +671,40 @@ impl Search {
             }
         }
         Ok(spans)
+    }
+}
+
+#[test]
+fn a_long_line_is_not_read_again_from_each_place() {
+    let words = |tail: &str, last: &str| {
+        let words = (0..16).map(|i| format!("word{i}{tail}"));
+        words.chain([last.to_owned()]).collect::<Vec<_>>()
+    };
+    let start = std::time::Instant::now();
+    for (patterns, word, piece, matches) in [
+        (words("", "a.*z"), false, "a", 0),
+        (words(".*q", "a.*z"), false, "a", 0),
+        (words(".*q", "ab"), true, "xab ", 0),
+        (words("", "[0-9]+"), false, "1,", 45_000),
+    ] {
+        let options = Options {
+            mode: 'E',
+            charset: Charset::Utf8,
+            patterns: patterns.into_iter().map(String::into_bytes).collect(),
+            word,
+            ..Default::default()
+        };
+        let search = Search::new(&options).unwrap();
+        let lines = search.lines().unwrap();
+        let block = piece.repeat(90_000 / piece.len()) + "\n";
+        let line = lines.line(block.as_bytes(), 0).unwrap();
+        assert_eq!(line.is_some(), matches != 0);
+        let (mut from, mut count, mut pending) = (0, 0, Pending::default());
+        while let Some(span) = lines.find(block.as_bytes(), from, &mut pending).unwrap() {
+            from = span.end;
+            count += 1;
+        }
+        assert_eq!(count, matches);
+        assert!(start.elapsed().as_secs() < 10, "{piece}");
     }
 }
