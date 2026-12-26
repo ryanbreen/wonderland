@@ -293,7 +293,8 @@ impl<'a> Reader<'a> {
             return Err(format!("no argument after keyword \"{name}\"").into());
         }
         if block && at.line == 0 {
-            let name = name[..1].to_ascii_uppercase() + &name[1..];
+            // The original calls a Match by the name of Host too.
+            let name = ["Host", "Include"][usize::from(name == "include")];
             log(&format!(
                 "{name} directive not supported as a command-line option"
             ));

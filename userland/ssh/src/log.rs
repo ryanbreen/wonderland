@@ -76,6 +76,13 @@ pub fn to_file(file: File) {
 /// Write a line. It ends with a carriage return too, because the terminal can be one that the
 /// far side has. Nothing that a server says can act on it.
 pub fn write(text: &str) {
+    raw((shown(text) + "\r\n").as_bytes());
+}
+/// Write a line that ends without the carriage return.
+pub fn plain(text: &str) {
+    raw((shown(text) + "\n").as_bytes());
+}
+fn shown(text: &str) -> String {
     let mut line = String::with_capacity(text.len() + 2);
     for letter in text.chars() {
         match letter {
@@ -84,7 +91,7 @@ pub fn write(text: &str) {
             _ => line.push(letter),
         }
     }
-    raw((line + "\r\n").as_bytes());
+    line
 }
 pub fn raw(bytes: &[u8]) {
     let mut file = FILE.lock().unwrap_or_else(|e| e.into_inner());

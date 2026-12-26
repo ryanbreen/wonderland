@@ -44,6 +44,11 @@ pub struct Plan {
 }
 /// Why nothing runs: the status, after any text went to standard error.
 pub struct Exit(pub u8);
+/// An option with a value that is wrong. These lines end as lines of a file do.
+fn wrong(text: &str) -> Exit {
+    log::plain(text);
+    Exit(255)
+}
 fn fail(text: &str) -> Exit {
     log::say(text);
     Exit(255)
@@ -158,13 +163,13 @@ pub fn read(argv: impl Iterator<Item = OsString>) -> Result<Request, Exit> {
         let file = File::options().append(true).create(true).open(name);
         let file = file.map_err(|error| {
             let why = bu_diag::file_error(&error);
-            log::say(&format!("Couldn't open logfile {}: {why}", name.display()));
+            log::plain(&format!("Couldn't open logfile {}: {why}", name.display()));
             Exit(1)
         })?;
         log::to_file(file);
     }
     if command.is_empty() && settings.word("sessiontype") == b"subsystem" {
-        log::say("You must specify a subsystem to invoke.");
+        log::plain("You must specify a subsystem to invoke.");
         return Err(usage());
     }
     log::set(Level::named(settings.word("loglevel")));
@@ -367,12 +372,12 @@ impl Line<'_> {
             b'b' => settings.set("bindaddress", text),
             b'c' => {
                 let list = checked("ciphers");
-                let list = list.map_err(|_| fail(&format!("Unknown cipher type '{shown}'")))?;
+                let list = list.map_err(|_| wrong(&format!("Unknown cipher type '{shown}'")))?;
                 settings.set("ciphers", list);
             }
             b'm' => {
                 let list = checked("macs");
-                let list = list.map_err(|_| fail(&format!("Unknown mac type '{shown}'")))?;
+                let list = list.map_err(|_| wrong(&format!("Unknown mac type '{shown}'")))?;
                 settings.set("macs", list);
             }
             b'D' | b'L' | b'R' => {
@@ -382,14 +387,14 @@ impl Line<'_> {
                     _ => (Way::Remote, "remote"),
                 };
                 let forward = Forward::read(way, text).ok_or_else(|| {
-                    fail(&format!("Bad {what} forwarding specification '{shown}'"))
+                    wrong(&format!("Bad {what} forwarding specification '{shown}'"))
                 })?;
                 settings.add_forward(forward);
             }
             b'E' => self.log = Some(PathBuf::from(bu_sys::os_str(text))),
             b'e' => {
                 let key = keywords::escape(text)
-                    .ok_or_else(|| fail(&format!("Bad escape character '{shown}'.")))?;
+                    .ok_or_else(|| wrong(&format!("Bad escape character '{shown}'.")))?;
                 settings.set("escapechar", key);
             }
             b'F' => self.config = Some(PathBuf::from(bu_sys::os_str(text))),
@@ -437,7 +442,7 @@ impl Line<'_> {
             }
             b'P' => settings.fill("tag", text),
             b'p' => {
-                let port = checked("port").map_err(|why| fail(why.trim_end_matches('.')))?;
+                let port = checked("port").map_err(|why| wrong(why.trim_end_matches('.')))?;
                 settings.fill("port", port);
             }
             b'Q' => {
@@ -446,7 +451,7 @@ impl Line<'_> {
             b'S' => settings.set("controlpath", text),
             b'W' => {
                 let to = target(text).ok_or_else(|| {
-                    fail(&format!("Bad stdio forwarding specification '{shown}'"))
+                    wrong(&format!("Bad stdio forwarding specification '{shown}'"))
                 })?;
                 if self.straight.replace(to).is_some() {
                     return Err(fail("stdio forward already specified"));
@@ -458,7 +463,7 @@ impl Line<'_> {
             }
             _ => {
                 let device = keywords::tunnel(&shown)
-                    .ok_or_else(|| fail(&format!("Bad tun device '{shown}'")))?;
+                    .ok_or_else(|| wrong(&format!("Bad tun device '{shown}'")))?;
                 settings.fill("tunnel", "point-to-point");
                 settings.set("tunneldevice", device);
             }
