@@ -1050,7 +1050,11 @@ impl Editor {
                 self.keeping = true;
                 let result = self.single_with(line, next, input, &mut tee);
                 self.keeping = false;
-                self.keep_output(&tee.1);
+                match self.silent() && !tee.1.is_empty() {
+                    // Measured: what -s shows keeps its last newline.
+                    true => self.keep_message(&tee.1),
+                    false => self.keep_output(&tee.1),
+                }
                 match self.note.is_empty() {
                     true => self.note = before,
                     false => self.keep_message(&self.note.clone().into_bytes()),
