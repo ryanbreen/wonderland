@@ -11,7 +11,7 @@ What mapscrn does on a console was observed by running the reference in the
 same image with its console requests answered by a stand-in console, a
 preloaded library that answers GIO_SCRNMAP and GIO_UNISCRNMAP from given
 tables and records each request and its record. The host tests in
-`src/tests.rs` hold what it recorded:
+`crates/bu-confont/src/screen_tests.rs` hold what it recorded:
 
 - a 256-byte file loaded as a direct map (PIO_SCRNMAP) and a 512-byte file
   as a Unicode map (PIO_UNISCRNMAP); 255 and 257 NUL bytes read as text,
@@ -22,7 +22,9 @@ tables and records each request and its record. The host tests in
 - the switch to a Unicode map for a U+ value or one over 255, with the
   other bytes at U+F000 plus the byte. mapscrn(8) allows U+ in either
   column, so an index written U+ (below U+0100) names its byte and selects
-  the Unicode map too; that form was not among the observations;
+  the Unicode map too;
+- on a real console, the switch to a Unicode map for U+ anywhere in the file,
+  a comment included, and a # that ends a value;
 - -o saving the direct map, or the Unicode map when it holds values outside
   U+F000 to U+F0FF, and the direct map with a message when GIO_UNISCRNMAP is
   refused (status 0);
