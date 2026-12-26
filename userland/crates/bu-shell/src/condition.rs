@@ -4,7 +4,7 @@ use crate::{
     arith,
     ast::*,
     expand::Text,
-    pattern::{Charset, Pattern, Rules},
+    pattern::Charset,
     shell::{Flow, Opt, Shell, Value, Variable},
     toggles::Toggle,
     variables::{split_reference, Key},
@@ -112,16 +112,11 @@ impl Shell {
                     let words = [shown(&left), operator.as_bytes(), shown(&written)];
                     self.trace_test(negated, &words)?;
                 }
-                // Groups need no `extglob` here.
-                let rules = Rules {
-                    groups: true,
-                    ..self.rules()
-                };
                 let found = match *operator {
                     "=~" => return self.search(&left, self.regular(&right)),
                     "=" | "==" | "!=" => {
-                        let pattern = Pattern::new(&right, rules, &|| self.collation());
-                        pattern.matches(&left) == (*operator != "!=")
+                        // Groups need no `extglob` here.
+                        self.matches_pattern(&right, true, &left) == (*operator != "!=")
                     }
                     // Up to bash 4.0 the locale had no say.
                     "<" if self.acts_as(40) => &left[..] < right.bytes(),

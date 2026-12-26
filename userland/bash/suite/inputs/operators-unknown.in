@@ -1,0 +1,12 @@
+# Text after the @ that is no operator ends a script, if the variable has a value.
+v=abc e= a=(1 2)
+echo "[${nope@}]" ${nope@QQ} "${nope@ }" $?
+echo "[${e@Q}]"
+for text in '${v@}' '"${v@}"' '${v@QQ}' '${a[@]@}' '${v@ }' '${e@ZZ}' '${?@}'; do
+  printf 'v=abc e= a=(1 2)\necho %s\necho after\n' "$text" > script
+  bash ./script; echo "$text $?"
+done
+(echo ${v@}; echo in); echo $?
+x=$(echo "${v@}"; echo in); echo "$x $?"
+echo "${v@}"
+echo after

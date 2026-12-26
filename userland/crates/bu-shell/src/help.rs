@@ -745,10 +745,10 @@ pub fn help(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     let has = |letter| letters.contains(&letter);
     let mut text = String::new();
-    if patterns
-        .iter()
-        .any(|word| pattern::is_active(&Text::pattern(word), false))
-    {
+    if patterns.iter().any(|word| {
+        let text = Text::pattern(word);
+        pattern::is_active(text.bytes(), text.flags(), false)
+    }) {
         let words: Vec<_> = patterns
             .iter()
             .map(|word| String::from_utf8_lossy(word))

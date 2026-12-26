@@ -646,11 +646,16 @@ impl Shell {
         self.terminal.file = None;
     }
 
-    /// Copy the shell. The process joins a job, or stays with the shell.
-    pub fn spawn(&mut self, job: Option<(&mut Job, bool)>) -> Flow<Fork> {
-        // A subshell can list the jobs, but it cannot wait for them.
+    /// Look at the jobs before another process starts. A subshell can list them, but it
+    /// cannot wait for them.
+    pub fn poll_before_start(&mut self) {
         self.poll_jobs();
         self.jobs.told.clear();
+    }
+
+    /// Copy the shell. The process joins a job, or stays with the shell.
+    pub fn spawn(&mut self, job: Option<(&mut Job, bool)>) -> Flow<Fork> {
+        self.poll_before_start();
         let mut muted = false;
         let mut place = None;
         if let Some((job, foreground)) = job {
@@ -706,11 +711,14 @@ impl Shell {
         if let Some(group) = handed {
             self.pass_interrupt(group);
         }
-        result.map_err(|error| {
-            self.error_about(b"cannot fork", &file_error(&error));
-            self.status = 254;
-            Unwind::Abort
-        })
+        result.map_err(|error| self.cannot_fork(&error))
+    }
+
+    /// Say why there is no other process.
+    pub fn cannot_fork(&mut self, error: &io::Error) -> Unwind {
+        self.error_about(b"cannot fork", &file_error(error));
+        self.status = 254;
+        Unwind::Abort
     }
 
     /// An interrupt from just before a job had the terminal is for the job.

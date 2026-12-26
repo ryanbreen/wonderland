@@ -153,8 +153,9 @@ the project's test tools and shared libraries.
 I wanted to see how far the rabbit hole goes. Some of these commands are big programs in
 their own right:
 
-- **`psh`** is a POSIX shell with functions, arithmetic, here-documents, job control, and
-  vi-style line editing. In the last recorded run on Linux it passed 164 of the 186 cases
+- **`psh`** is a POSIX shell with functions, arithmetic, here-documents, job control,
+  line editing with the keys of Emacs or vi, and completion of names with Tab. In the last
+  recorded run on Linux it passed 164 of the 186 cases
   in [Smoosh](https://github.com/mgree/smoosh)'s POSIX shell test suite. `bash --posix`
   passed 158, and `dash` passed 145.
 - **`bash`** runs scripts in the language of GNU Bash 5.2, on the engine of `psh`: arrays,
@@ -584,12 +585,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,975 cases. bcapture records the 13,908 marked
+The suites' manifests hold 14,988 cases. bcapture records the 13,921 marked
 `"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,440 rows, for 581 commands: 14,308 name a pinned reference
+ORACLE files hold 14,453 rows, for 581 commands: 14,321 name a pinned reference
 program (453 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 573 of 14,975
+no reference (`none`): Breenix-only cases with no reference golden. 573 of 14,988
 cases have no ORACLE row (573 of the 1,067 marked `manual`).
 <!-- goldens: end -->
 

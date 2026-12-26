@@ -103,13 +103,15 @@ struct Raw {
 }
 
 impl Raw {
-    fn new(normal: Termios, hidden: bool) -> io::Result<Self> {
+    fn new(normal: Termios, hidden: bool, bash: bool) -> io::Result<Self> {
         let mut modes = normal;
         if hidden {
             modes.c_lflag &= !lflag::ECHOK;
         }
         modes.c_lflag &= !(lflag::ICANON | lflag::ECHO);
-        modes.c_iflag &= !(iflag::ICRNL | iflag::INLCR);
+        if bash {
+            modes.c_iflag &= !(iflag::ICRNL | iflag::INLCR);
+        }
         (modes.c_cc[cc::VMIN], modes.c_cc[cc::VTIME]) = (1, 0);
         // The editor has keys of its own for these.
         modes.c_cc[cc::VLNEXT] = DISABLED;
@@ -318,7 +320,7 @@ impl Shell {
         self.typing.editor.prepare();
         let bytewise = self.charset() == Charset::Bytes;
         self.typing.editor.follow_locale(bytewise);
-        let vi = self.option(Opt::Vi);
+        let vi = self.bash && self.option(Opt::Vi);
         self.typing.editor.set_vi(vi);
         self.typing.editor.target = Target {
             mode: self.typing.editor.mode,
@@ -351,7 +353,7 @@ impl Shell {
         let text = fs::read(OsStr::from_bytes(&path(name)))?;
         let terminal = self.value(b"TERM").unwrap_or_default();
         let around = Surroundings {
-            application: "Bash",
+            application: if self.bash { "Bash" } else { "psh" },
             terminal: &terminal,
             read: &read,
         };
@@ -366,6 +368,10 @@ impl Shell {
         let vi = self.typing.editor.is_vi();
         self.set_option(Opt::Vi as usize, vi);
         self.set_option(Opt::Emacs as usize, !vi);
+        if !self.bash {
+            // psh has an editor of its own for vi mode.
+            self.typing.editor.set_vi(false);
+        }
     }
 
     /// Follow `set -o vi` or `set -o emacs`.
@@ -375,7 +381,7 @@ impl Shell {
         }
         self.set_option(Opt::Vi as usize, vi);
         self.set_option(Opt::Emacs as usize, !vi);
-        self.typing.editor.set_vi(vi);
+        self.typing.editor.set_vi(vi && self.bash);
         self.typing.editor.target = Target {
             mode: self.typing.editor.mode,
             start: b"",
@@ -385,6 +391,9 @@ impl Shell {
     /// Give `LINES` and `COLUMNS` the size of the screen. Without `always`,
     /// only a new size counts.
     pub fn follow_size(&mut self, always: bool) {
+        if !self.bash {
+            return;
+        }
         let size = window();
         let told = told_window();
         if always && (told.ws_row == 0 || told.ws_col == 0) {
@@ -463,6 +472,15 @@ impl Shell {
             // A command in the prompt can outlive a job.
             self.notify();
         }
+        self.type_command(prompt, limit)
+    }
+
+    /// Edit a line of commands, for so long.
+    pub fn type_command(
+        &mut self,
+        prompt: Bytes,
+        limit: Option<Duration>,
+    ) -> io::Result<Option<Bytes>> {
         let asked = Asked {
             prompt,
             start: self.typing.draft.take().unwrap_or_default(),
@@ -501,6 +519,9 @@ impl Shell {
     pub fn start_history(&mut self, edits: bool, off: &[usize]) {
         if edits && !self.option(Opt::Vi) && !off.contains(&(Opt::Emacs as usize)) {
             self.set_option(Opt::Emacs as usize, true);
+        }
+        if !self.bash {
+            return;
         }
         for option in [Opt::HistExpand, Opt::History] {
             if !off.contains(&(option as usize)) {
@@ -570,6 +591,9 @@ impl Shell {
         let result = self.type_with(&mut editor, &mut list, asked, outer.is_some());
         self.traps.watch_keys(watched);
         self.lend(&mut editor, &mut list);
+        if !self.bash && self.typing.editor.is_vi() {
+            self.follow_mode();
+        }
         self.typing.busy = outer.is_some();
         if let Some(line) = outer {
             self.typing.editor.go_back(line);
@@ -607,7 +631,7 @@ impl Shell {
         editor.start(&asked.start, list);
         let terminal = self.value(b"TERM").unwrap_or_default();
         let plain = matches!(&terminal[..], b"" | b"dumb");
-        let mut raw = Raw::new(normal, asked.hidden)?;
+        let mut raw = Raw::new(normal, asked.hidden, self.bash)?;
         let mut drawing = Drawing {
             // Inside another editor, the terminal does this already.
             paste: !plain && !inside && editor.settings.is(Switch::EnableBracketedPaste),
@@ -714,7 +738,7 @@ impl Shell {
                     drawing.write(self);
                     drop(raw);
                     let result = self.run_bound(drawing.editor, list, command);
-                    raw = Raw::new(normal, asked.hidden)?;
+                    raw = Raw::new(normal, asked.hidden, self.bash)?;
                     result?;
                     continue;
                 }
@@ -730,7 +754,7 @@ impl Shell {
                     if let Some(text) = text? {
                         return Ok(Typed::Line(text));
                     }
-                    raw = Raw::new(normal, asked.hidden)?;
+                    raw = Raw::new(normal, asked.hidden, self.bash)?;
                     drawing.mark_pastes(true);
                     drawing.start();
                     continue;
@@ -838,7 +862,7 @@ impl Shell {
                     if ends || self.unwind.is_some() {
                         return Ok(Typed::Signal);
                     }
-                    raw = Raw::new(normal, asked.hidden)?;
+                    raw = Raw::new(normal, asked.hidden, self.bash)?;
                     drawing.mark_pastes(true);
                     drawing.start();
                 }
@@ -911,6 +935,9 @@ impl Shell {
                     Waited::Again
                 })
             }
+            // In psh a carriage return still becomes a newline, because a line
+            // that is typed ahead can be for a command. Both are Enter.
+            Ok(_) if byte[0] == b'\n' && !self.bash && !pastes => Ok(Waited::Key(b'\r')),
             Ok(_) => Ok(Waited::Key(byte[0])),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {
                 let news = if notify { self.news() } else { Bytes::new() };
@@ -1001,7 +1028,7 @@ impl Shell {
             .find_map(|name| self.value(name).filter(|value| !value.is_empty()));
         let other: &[u8] = if vi { b"vi" } else { b"emacs" };
         let editor = editor.unwrap_or_else(|| self.usual_editor(other));
-        if !text.is_empty() {
+        if self.bash && !text.is_empty() {
             self.record_line(true, text);
         }
         let status = self.status;

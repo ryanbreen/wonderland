@@ -180,9 +180,7 @@ fn change(shell: &mut Shell, index: usize, on: bool, parsed: &mut Parsed) -> Res
     }
     let turned = on && !shell.is_set(index);
     if index == Opt::Vi as usize || index == Opt::Emacs as usize {
-        if shell.bash {
-            shell.choose_mode(index == Opt::Vi as usize, on);
-        }
+        shell.choose_mode(index == Opt::Vi as usize, on);
     } else if index == Opt::Comments as usize {
         shell.toggles.set(Toggle::Comments, on);
     }

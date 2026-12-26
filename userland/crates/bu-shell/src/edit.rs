@@ -10,7 +10,11 @@ use crate::{
 use bu_diag::{file_error, FAILURE};
 use bu_lines::{
     command_line::{CommandLine, Host, Specials, Step},
-    display::Display,
+    display::{sequence_len, Display},
+};
+use bu_prompt::{
+    history::Entry,
+    screen::{HIDE, SHOW},
 };
 use bu_sys::{
     screen::{poll_input, DISABLED},
@@ -122,17 +126,41 @@ impl Shell {
         result
     }
 
-    /// Whether this shell edits its command lines.
-    pub fn edits(&self) -> bool {
+    /// Whether the terminal can show an editor.
+    pub fn can_edit(&self) -> bool {
         let terminal = self.value(b"TERM").unwrap_or_default();
-        self.option(Opt::Vi)
-            && bu_sys::isatty_fd(0)
-            && bu_sys::isatty_fd(2)
-            && !matches!(&terminal[..], b"" | b"dumb")
+        bu_sys::isatty_fd(0) && bu_sys::isatty_fd(2) && !matches!(&terminal[..], b"" | b"dumb")
     }
 
-    /// Read a line with the editor.
-    pub fn edit_line(&mut self, first: bool) -> io::Result<Option<Bytes>> {
+    /// Read a line with the editor that the options choose, if one of them
+    /// is on.
+    pub fn read_edited(&mut self, first: bool) -> io::Result<Option<Bytes>> {
+        if self.option(Opt::Emacs) {
+            // The init file can choose vi.
+            self.prepare_keys();
+        }
+        if self.option(Opt::Vi) {
+            self.edit_line(first)
+        } else if self.option(Opt::Emacs) {
+            self.open_history();
+            let list = &mut self.past.list;
+            list.clear();
+            let commands = self.editing.line.numbers();
+            for command in commands.filter_map(|n| self.editing.line.command_at(n)) {
+                list.push(Entry::new(command, None));
+            }
+            if first {
+                self.notify();
+            }
+            let prompt = marked(&self.prompt(first));
+            self.type_command(prompt, None)
+        } else {
+            self.read_plain(first)
+        }
+    }
+
+    /// Read a line with the editor of vi mode.
+    fn edit_line(&mut self, first: bool) -> io::Result<Option<Bytes>> {
         self.open_history();
         let normal = terminal_attributes(io::stdin().as_fd())?;
         let special = |index: usize| Some(normal.c_cc[index]).filter(|&b| b != DISABLED);
@@ -356,6 +384,21 @@ fn read_text(path: &PathBuf) -> io::Result<Bytes> {
         return Err(io::ErrorKind::FileTooLarge.into());
     }
     Ok(text)
+}
+
+/// A prompt with the marks of the other editor around the escape sequences,
+/// which have no width.
+fn marked(prompt: &[u8]) -> Bytes {
+    let mut out = Vec::new();
+    let mut rest = prompt;
+    while let Some(start) = rest.iter().position(|&b| b == 27) {
+        let (before, after) = rest.split_at(start);
+        let (sequence, after) = after.split_at(sequence_len(after));
+        out.extend([before, &[HIDE], sequence, &[SHOW]].concat());
+        rest = after;
+    }
+    out.extend(rest);
+    out
 }
 
 /// Names in columns, sorted down each one.

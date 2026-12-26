@@ -1,0 +1,32 @@
+[1 a  b a b] [] a
+b 1-7
+1 0
+1
+0
+f 1
+1 []
+1 []
+1 []
+1 []
+1
+137
+err
+script 1 2
+script 3
+script 4
+126
+126
+127
+0
+1
+hash: hash table empty
+named
+
+trap -- '' SIGINT
+usr
+usr
+in
+ended
+ended
+echo script $1 $y
+ended
