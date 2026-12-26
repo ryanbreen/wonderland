@@ -103,6 +103,7 @@ struct State {
     is_async: bool,
     generator: bool,
     strict: bool,
+    heads: Vec<(u32, u32)>,
     /// Where the value of the last statement goes, in a script or an eval.
     completion: Option<R>,
     mapped: Vec<u32>,
@@ -150,6 +151,7 @@ impl State {
             is_async: false,
             generator: false,
             strict,
+            heads: vec![],
             completion: None,
             mapped: vec![],
             keeps_args: false,
@@ -770,6 +772,7 @@ impl<'h> Compiler<'h> {
             name,
             kind: f.kind,
             strict: f.strict,
+            heads: f.heads,
             is_async: f.is_async,
             generator: f.generator,
             keeps_args: f.keeps_args,

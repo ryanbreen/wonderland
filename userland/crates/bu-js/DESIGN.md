@@ -2,8 +2,9 @@
 
 `userland/crates/bu-js` runs ECMAScript as ECMA-262 defines it in the edition of June 2026
 (ECMAScript 2026). It is made for `bsh`, the shell that speaks JavaScript. It has no outside
-crates and no unsafe code, and it was written from the standard, the Unicode data in this
-repository, and published papers, never from another engine.
+crates and no unsafe code, and it depends on no other crate of this repository, so that it can
+move to one of its own. It was written from the standard, the data of Unicode, and published
+papers, never from another engine.
 
 ## Values and memory
 
@@ -29,18 +30,25 @@ heap owns (`heap.rs`), so a stale one can name the wrong thing but never touch f
 a program, at a call or a jump back, when the heap has doubled since the last time. Its roots
 are the registers in use, the frames, the realms, the queue of jobs, and `temps`. Library
 functions in Rust keep values in local variables, where the collector cannot look, so each
-value they make or read goes on `temps` too, until they return.
+value they make or read goes on `temps` too, until they return. A value in a weak map waits
+under its key until the key is found, so that each map is read once however they hang together
+(ephemerons, after Hayes 1997). `Vm::collect_always` collects at every such place, which finds
+a value that nothing holds; the runner of test262 does so with `--collect`.
 
 ## From source to a result
 
 The lexer and the parser (`lexer.rs`, `parser.rs`) make a tree. A pass over it (`scope.rs`)
 finds where each name is declared, which variables a closure takes, and the early errors about
 names. The compiler (`compile/`) turns each function into code for a machine with registers.
-An instruction is 12 bytes and holds the numbers of its registers. The interpreter
-(`interp.rs`) is one loop: a call of a JavaScript function adds a frame and does not go deeper
-into the stack of Rust, and a generator or an async function takes its registers along to the
-heap when it stops. A table gives each instruction its place in the source, for the line and
-the column of an error.
+An instruction is 12 bytes and holds the numbers of its registers. A call of a JavaScript
+function adds a frame and does not go deeper into the stack of Rust, and a generator or an
+async function takes its registers along to the heap when it stops. A table gives each
+instruction its place in the source, for the line and the column of an error.
+
+The interpreter (`interp.rs`) is two loops. The inner one has the registers at hand and does
+the common case of common instructions: numbers, comparisons, jumps, variables, and properties
+that an inline cache knows. Anything else leaves it for the outer loop, which has every
+instruction whole.
 
 `with` and a sloppy direct `eval` are looked up by name while the program runs, and they slow
 down only the functions that can see them.
@@ -49,24 +57,36 @@ Regular expressions have a matcher of their own (`regexp/`), which goes back as 
 describes it. `bu-pcre` and `bu-regex` are not used: they match UTF-8 and characters, where
 JavaScript matches UTF-16 and single surrogates, clears groups at each turn of a loop, and
 looks behind from right to left. Numbers are printed and read with Rust's standard library,
-which gives the shortest digits that the standard asks for.
+which gives the shortest digits that the standard asks for. Big integers use `natural.rs`, a
+copy of our own arithmetic in `bu-num`, and the properties, cases, and normal forms of
+characters are in `tables.rs`, which `generate.py` makes from the data of Unicode.
 
 ## The host
 
 A program that embeds the engine makes a `Vm`, adds functions with `Vm::global_function`, and
 runs source with `Vm::run_script` or `Vm::run_module`. To await a process, a host function
-returns `Vm::new_promise`, and the host settles it later and calls `Vm::run_jobs`. Modules are
-found by a function that the host gives. The engine opens no files, and it prints nothing.
+returns `Vm::new_promise`, and the host settles it later with `Vm::settle_promise` and calls
+`Vm::run_jobs`. A value that the host keeps between calls needs `Vm::keep`, or the collector
+takes it.
+
+What the engine needs from the system comes through the trait `Host`: the time, a clock, a
+random number to start from, the time zone, and the text of a module. It opens no files, reads
+no environment, and prints nothing.
 
 ## Limits
 
-`Limits` gives the most memory, frames, and time that a script gets. Past one of them the
-script gets a `RangeError` that it can catch. A script that goes on after its time is over is
-ended a second later, with an error that it cannot catch.
+`Limits` gives the most memory, frames, and time that a script gets, and how many bytes of the
+host's own stack the engine may use. Past one of them the script gets a `RangeError` that it
+can catch. A script that goes on after its time is over is ended a second later, with an error
+that it cannot catch.
+
+Rust ends the process when its stack overflows, so what goes deeper as a script says (the
+parser, the compiler, a library function that calls back, a proxy) asks first. `stack.rs` tells
+how much is in use from the address of a local variable, which needs no unsafe code. The host
+has to give the thread more than the limit, which is 4 MiB unless it says otherwise.
 
 ## What is left out
 
 ECMA-402, except that `toLocaleString`, `localeCompare`, and their like exist and use the root
-locale; `SharedArrayBuffer` and `Atomics`; and the parts of Annex B that only old browsers need.
-What is not there is a `SyntaxError` or absent. The conformance figures, by part of the
-standard, are in the pull requests that change the engine.
+locale; `SharedArrayBuffer` and `Atomics`; `document.all`; and proposals that are not in the
+edition of 2026. What is not there is a `SyntaxError` or absent. README.md has the figures.

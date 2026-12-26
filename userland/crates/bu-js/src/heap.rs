@@ -256,6 +256,10 @@ impl Marker {
     pub fn values(&mut self, vs: &[Value]) {
         vs.iter().for_each(|v| self.value(*v))
     }
+    pub fn names<'a>(&mut self, names: impl IntoIterator<Item = &'a StrId>) {
+        let names = names.into_iter().map(|n| Value::Str(*n));
+        self.stack.extend(names);
+    }
     pub fn object(&mut self, o: ObjId) {
         if o != ObjId::NONE {
             self.stack.push(Value::Obj(o))
@@ -288,10 +292,14 @@ impl Marker {
         for template in code.templates.iter() {
             self.value(template.object.get());
         }
-        code.names
-            .iter()
-            .for_each(|n| self.stack.push(Value::Str(*n)));
-        self.stack.push(Value::Str(code.name));
+        // The texts of templates and regular expressions are among the constants.
+        for names in code.envs.iter().filter_map(|e| e.names.as_ref()) {
+            self.names(names.vars.iter().map(|n| &n.0));
+        }
+        for eval in &code.evals {
+            self.names(&eval.privates);
+        }
+        self.names(code.names.iter().chain([&code.name]));
         code.funcs.iter().for_each(|f| self.code(f));
     }
 }
@@ -1039,10 +1047,7 @@ impl Heap {
                     m.env(env.parent);
                     m.object(env.object);
                     if let Some(names) = &env.names {
-                        names
-                            .vars
-                            .iter()
-                            .for_each(|n| m.stack.push(Value::Str(n.0)));
+                        m.names(names.vars.iter().map(|n| &n.0));
                     }
                 }
                 Value::Sym(id) => {

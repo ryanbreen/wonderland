@@ -879,7 +879,7 @@ impl Vm {
                     }
                     Op::SetGlobal(r, k) => {
                         self.pc = pc;
-                        tri!(self.set_global(&code.ics[k as usize], r!(r), code.strict));
+                        tri!(self.set_global(&code.ics[k as usize], r!(r), code.strict_at(pc)));
                     }
                     Op::InitGlobal(r, k) => {
                         let v = r!(r);
@@ -888,37 +888,44 @@ impl Vm {
                     Op::GetName(d, k) => {
                         self.pc = pc;
                         let (v, _) =
-                            tri!(self.get_dynamic(env, code.names[k as usize], code.strict));
+                            tri!(self.get_dynamic(env, code.names[k as usize], code.strict_at(pc)));
                         r!(d) = v;
                     }
                     Op::TypeofName(d, k) => {
                         self.pc = pc;
-                        let v = tri!(self.typeof_dynamic(env, code.names[k as usize], code.strict));
+                        let v = tri!(self.typeof_dynamic(
+                            env,
+                            code.names[k as usize],
+                            code.strict_at(pc)
+                        ));
                         r!(d) = v;
                     }
                     Op::CallName(f, k) => {
                         self.pc = pc;
                         let (v, this) =
-                            tri!(self.get_dynamic(env, code.names[k as usize], code.strict));
+                            tri!(self.get_dynamic(env, code.names[k as usize], code.strict_at(pc)));
                         r!(f) = v;
                         r!(f + 1) = this;
                     }
                     Op::ResolveName(d, k) => {
                         self.pc = pc;
-                        let v =
-                            tri!(self.resolve_dynamic(env, code.names[k as usize], code.strict));
+                        let v = tri!(self.resolve_dynamic(
+                            env,
+                            code.names[k as usize],
+                            code.strict_at(pc)
+                        ));
                         r!(d) = v;
                     }
                     Op::GetResolved(d, at, k) => {
                         self.pc = pc;
                         let name = code.names[k as usize];
-                        let v = tri!(self.get_resolved(r!(at), name, code.strict));
+                        let v = tri!(self.get_resolved(r!(at), name, code.strict_at(pc)));
                         r!(d) = v;
                     }
                     Op::SetResolved(r, at, k) => {
                         self.pc = pc;
                         let name = code.names[k as usize];
-                        tri!(self.set_resolved(r!(at), name, r!(r), code.strict));
+                        tri!(self.set_resolved(r!(at), name, r!(r), code.strict_at(pc)));
                     }
                     Op::DeleteName(d, k) => {
                         self.pc = pc;
@@ -1236,7 +1243,12 @@ impl Vm {
                     }
                     Op::SetProp(o, v, k) => {
                         self.pc = pc;
-                        tri!(self.set_prop(r!(o), r!(v), &code.ics[k as usize], code.strict));
+                        tri!(self.set_prop(
+                            r!(o),
+                            r!(v),
+                            &code.ics[k as usize],
+                            code.strict_at(pc)
+                        ));
                     }
                     Op::GetElem(d, o, k) => {
                         self.pc = pc;
@@ -1245,12 +1257,12 @@ impl Vm {
                     }
                     Op::SetElem(o, k, v) => {
                         self.pc = pc;
-                        tri!(self.set_elem(r!(o), r!(k), r!(v), code.strict));
+                        tri!(self.set_elem(r!(o), r!(k), r!(v), code.strict_at(pc)));
                     }
                     Op::DelProp(d, o, k) => {
                         self.pc = pc;
                         let key = Key::Str(code.names[k as usize]);
-                        let v = tri!(self.delete_of(r!(o), key, code.strict));
+                        let v = tri!(self.delete_of(r!(o), key, code.strict_at(pc)));
                         r!(d) = Value::Bool(v);
                     }
                     Op::DelElem(d, o, k) => {
@@ -1259,7 +1271,7 @@ impl Vm {
                             tri!(self.to_object(r!(o)));
                         }
                         let key = tri!(self.to_key(r!(k)));
-                        let v = tri!(self.delete_of(r!(o), key, code.strict));
+                        let v = tri!(self.delete_of(r!(o), key, code.strict_at(pc)));
                         r!(d) = Value::Bool(v);
                     }
                     Op::SuperBase(f) => {
@@ -1292,7 +1304,7 @@ impl Vm {
                     Op::SetSuper(v, this, f) => {
                         self.pc = pc;
                         let (up, key) = tri!(self.super_base(r!(f), r!(f + 1)));
-                        if !tri!(self.set_with(up, key, r!(v), r!(this))) && code.strict {
+                        if !tri!(self.set_with(up, key, r!(v), r!(this))) && code.strict_at(pc) {
                             tri!(self.cannot_write::<()>(key));
                         }
                     }

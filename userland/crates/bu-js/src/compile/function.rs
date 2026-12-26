@@ -239,6 +239,7 @@ impl Compiler<'_> {
     pub(super) fn class(&mut self, c: &Class, name: Option<StrId>, d: R) -> Out {
         let back = self.enter(c.scope);
         let strict = std::mem::replace(&mut self.f.strict, true);
+        let begin = self.f.ops.len() as u32;
         let name = match c.name.or(name) {
             Some(name) if name == names::star_default => names::default,
             Some(name) => name,
@@ -317,6 +318,9 @@ impl Compiler<'_> {
             self.emit(Op::SetHome(r, class));
             self.move_to(r + 1, class);
             self.emit(Op::Call(r, r, 0));
+        }
+        if !strict {
+            self.f.heads.push((begin, self.f.ops.len() as u32));
         }
         self.f.strict = strict;
         self.leave_with(back, class, d);

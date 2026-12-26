@@ -72,6 +72,10 @@ fn run(name: &str, text: &[u8], module: bool, limits: Limits) -> Result<(), Stri
     vm.global_function("clock", 0, move |_, _| {
         Ok(Value::Num(start.elapsed().as_secs_f64() * 1000.0))
     });
+    vm.global_function("collect", 0, |vm, _| {
+        vm.collect_always();
+        Ok(Value::Undefined)
+    });
     let text = String::from_utf8_lossy(text);
     let r = if module {
         vm.run_module(name, &*text).map(|_| ())

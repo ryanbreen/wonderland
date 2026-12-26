@@ -165,6 +165,8 @@ fn kind_of(vm: &mut Vm, e: Value) -> String {
 }
 struct Harness {
     root: PathBuf,
+    /// Collect at each safe point, to find a value that no root holds.
+    collect: bool,
     files: RefCell<BTreeMap<String, Rc<str>>>,
 }
 impl Harness {
@@ -183,6 +185,9 @@ impl Harness {
             ..Limits::default()
         };
         let mut vm = Vm::new(System::new(), limits);
+        if self.collect {
+            vm.collect_always();
+        }
         let said = Rc::new(RefCell::new(String::new()));
         let out = said.clone();
         vm.global_function("print", 1, move |vm, c| {
@@ -256,6 +261,7 @@ pub fn worker(args: &[String]) -> ExitCode {
     let root = PathBuf::from(args.first().map_or("", String::as_str));
     let harness = Harness {
         root,
+        collect: args.get(1).is_some_and(|a| a == "--collect"),
         files: RefCell::default(),
     };
     for name in io::stdin().lines().map_while(Result::ok) {
@@ -283,9 +289,10 @@ struct Worker {
     answers: mpsc::Receiver<String>,
 }
 impl Worker {
-    fn new(root: &str) -> io::Result<Self> {
+    fn new(root: &str, collect: bool) -> io::Result<Self> {
         let mut child = Command::new(std::env::current_exe()?)
             .args(["--worker", root])
+            .args(collect.then_some("--collect"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;
@@ -359,15 +366,17 @@ struct Count {
     all: usize,
 }
 
-/// `--test262 FOLDER [--jobs N] [--failures FILE] [PATH...]`: the paths are below `test`.
+/// `--test262 FOLDER [--jobs N] [--failures FILE] [--collect] [PATH...]`: the paths are
+/// below `test`.
 pub fn main(args: &[String]) -> ExitCode {
     let mut args = args.iter();
     let root = args.next().map_or("", String::as_str);
-    let (mut jobs, mut file, mut wanted) = (4, None, vec![]);
+    let (mut jobs, mut file, mut collect, mut wanted) = (4, None, false, vec![]);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--jobs" => jobs = args.next().and_then(|n| n.parse().ok()).unwrap_or(jobs),
             "--failures" => file = args.next(),
+            "--collect" => collect = true,
             path => wanted.push(path),
         }
     }
@@ -418,7 +427,7 @@ pub fn main(args: &[String]) -> ExitCode {
                             worker = None;
                         }
                         if worker.is_none() {
-                            worker = Worker::new(root).ok();
+                            worker = Worker::new(root, collect).ok();
                         }
                         let Some(w) = &mut worker else { continue };
                         let answer = w.ask(&format!("{mode} {path}"));

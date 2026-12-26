@@ -160,6 +160,20 @@ fn the_collector_keeps_what_is_in_use() {
     assert_eq!(run_in(&mut vm, &log, TOUR), TOLD);
 }
 #[test]
+fn names_stay_with_their_code() {
+    let (mut vm, log) = vm();
+    vm.collect_always();
+    // None of the many names in the text may come to be the name of the parameter.
+    let text = "
+        let text = [];
+        for (let i = 0; i < 2000; i++) text.push('typeof n' + i);
+        text = text.join('+');
+        let see = Function('return function (secret) { return eval(secret); }');
+        for (let i = 0; i < 9; i++);
+        log(see()(text).replaceAll('undefined', '').length)";
+    assert_eq!(run_in(&mut vm, &log, text), "0");
+}
+#[test]
 fn garbage_goes() {
     let limits = Limits {
         memory: 32 << 20,
@@ -171,6 +185,17 @@ fn garbage_goes() {
         for (let i = 0; i < 1000; i++) { const next = {}; m.set(k, next); k = next; }
         log(keep.i)";
     assert_eq!(run_in(&mut vm, &log, text), "299999");
+}
+#[test]
+fn the_head_of_a_class_is_strict() {
+    let text = "const o = Object.freeze({ a: 1 });
+        const told = [];
+        const say = (f) => { try { f(); told.push('fine') } catch (e) { told.push(e.name) } };
+        say(() => class { [o.a = 2]() {} });
+        say(() => class extends (nowhere = Object) {});
+        say(() => { class A {} o.a = 2; });
+        log(told.join())";
+    assert_eq!(run(text), "TypeError,ReferenceError,fine");
 }
 #[test]
 fn errors_say_where() {

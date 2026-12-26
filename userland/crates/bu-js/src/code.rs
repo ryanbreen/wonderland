@@ -389,6 +389,9 @@ pub struct Code {
     pub name: StrId,
     pub kind: FuncKind,
     pub strict: bool,
+    /// The heads of classes in sloppy code, which are strict: after which instruction each
+    /// begins, and its last.
+    pub heads: Vec<(u32, u32)>,
     pub is_async: bool,
     pub generator: bool,
     /// It needs the arguments beyond its parameters.
@@ -402,6 +405,12 @@ pub struct Code {
     pub mark: Cell<u32>,
 }
 impl Code {
+    /// Whether the instruction before this place is strict code.
+    #[inline]
+    pub fn strict_at(&self, pc: usize) -> bool {
+        let inside = |h: &(u32, u32)| (h.0 as usize) < pc && pc <= h.1 as usize;
+        self.strict || !self.heads.is_empty() && self.heads.iter().any(inside)
+    }
     /// The place in the source of an instruction.
     pub fn pos(&self, pc: usize) -> u32 {
         let at = self.places.partition_point(|p| p.0 as usize <= pc);
