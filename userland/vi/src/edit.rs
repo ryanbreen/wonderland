@@ -405,7 +405,7 @@ impl Visual {
         let saved = self.watched.as_ref()?;
         let row = match self.editor.buffer.line_id(self.pos.row) {
             Some(id) if id == saved.0 => self.pos.row,
-            _ => self.editor.buffer.position(saved.0)?,
+            _ => self.editor.buffer.position_near(saved.0, self.pos.row)?,
         };
         (self.line(row) != saved.1.as_ref()).then_some(saved)
     }

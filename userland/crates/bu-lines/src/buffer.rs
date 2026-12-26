@@ -2,12 +2,14 @@
 //! Marks and global selections follow line identities as offsets change.
 use super::{format::Form, Result, ADDRESS};
 use history::{Change, Edit, History};
+use lines::Lines;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     rc::Rc,
 };
 
 pub(crate) mod history;
+mod lines;
 
 pub(crate) type Text = Rc<[u8]>;
 pub(crate) const OLDEST: &str = "Nothing to undo";
@@ -32,7 +34,9 @@ pub(crate) struct Line {
 
 #[derive(Default)]
 pub struct Buffer {
-    pub(crate) lines: Vec<Line>,
+    pub(crate) lines: Lines,
+    /// The lines that went away since the global command that runs started.
+    gone: Option<HashSet<u64>>,
     pub(crate) dot: usize,
     pub(crate) registers: BTreeMap<u8, (Vec<Text>, RegisterShape)>,
     place: Option<(usize, usize)>,
@@ -130,8 +134,8 @@ impl Buffer {
     }
     pub(crate) fn range(&self, lo: usize, hi: usize) -> Vec<u8> {
         let mut bytes = Vec::new();
-        for n in lo..=hi {
-            bytes.extend_from_slice(&self.lines[n - 1].text);
+        for (n, line) in (lo..=hi).zip(self.lines.range(lo - 1..hi)) {
+            bytes.extend_from_slice(&line.text);
             if n != self.len() || !self.partial {
                 bytes.push(b'\n')
             }
@@ -147,7 +151,14 @@ impl Buffer {
             registers: std::mem::take(&mut self.registers),
             ..Self::default()
         };
-        self.lines = self.fresh(split(data));
+        let mut id = self.clock;
+        self.lines = split(data)
+            .map(|text| {
+                id += 1;
+                Line { id, text }
+            })
+            .collect();
+        self.clock = id;
         self.dot = self.len();
         self.partial = partial;
     }
@@ -198,17 +209,31 @@ impl Buffer {
         for id in heirs {
             self.follow_line(id);
         }
-        for line in &self.lines[at..at + count] {
+        for line in self.lines.range(at..at + count) {
             if let Some(heir) = self.heirs.get_mut(&line.id) {
                 *heir = None;
             }
         }
     }
-    /// Where a line is, which is probably at a place or after it.
-    pub(crate) fn position_near(&self, id: u64, near: usize) -> Option<usize> {
-        let start = near.saturating_sub(1).min(self.len());
-        let found = self.lines[start..].iter().position(|l| l.id == id);
-        found.map(|at| start + at + 1).or_else(|| self.position(id))
+    /// Where a line is, which is probably close to a place. This looks farther and farther
+    /// from there.
+    pub fn position_near(&self, id: u64, near: usize) -> Option<usize> {
+        let len = self.len();
+        let near = near.saturating_sub(1).min(len);
+        let (mut start, mut end) = (near, near);
+        let mut reach = 8;
+        while (start, end) != (0, len) {
+            let (first, last) = (near.saturating_sub(reach), len.min(near + reach));
+            for part in [end..last, first..start] {
+                let from = part.start;
+                if let Some(at) = self.lines.range(part).position(|l| l.id == id) {
+                    return Some(from + at + 1);
+                }
+            }
+            (start, end) = (first, last);
+            reach *= 2;
+        }
+        None
     }
     pub(crate) fn check(&self, lo: usize, hi: usize) -> Result<()> {
         if lo == 0 || lo > hi || hi > self.len() {
@@ -221,10 +246,8 @@ impl Buffer {
         if !deleted {
             self.span_lines(lo, hi);
         }
-        let text: Vec<_> = self.lines[lo - 1..hi]
-            .iter()
-            .map(|l| l.text.clone())
-            .collect();
+        let lines = self.lines.range(lo - 1..hi);
+        let text = lines.map(|l| l.text.clone()).collect();
         self.store(reg, text, RegisterShape::Lines, deleted.then_some(true));
     }
     pub(crate) fn replace(&mut self, at: usize, remove: usize, lines: Vec<Text>) {
@@ -238,7 +261,7 @@ impl Buffer {
     /// Put lines in the place of others so that each takes the place of one, with its marks.
     pub(crate) fn replace_each(&mut self, at: usize, remove: usize, lines: Vec<Text>) {
         let mut insert = self.fresh(lines);
-        for (new, old) in insert.iter_mut().zip(&self.lines[at..at + remove]) {
+        for (new, old) in insert.iter_mut().zip(self.lines.range(at..at + remove)) {
             new.id = old.id;
         }
         self.splice(at, remove, insert)
@@ -266,7 +289,8 @@ impl Buffer {
             self.partial = false
         }
         let count = insert.len();
-        let old: Vec<Line> = self.lines.splice(at..at + remove, insert).collect();
+        let old = self.lines.splice(at..at + remove, insert);
+        self.miss(at, count, &old);
         self.keep_selection(at, count, &old);
         if !self.heirs.is_empty() {
             self.keep_places(at, count, &old);
@@ -282,6 +306,28 @@ impl Buffer {
             at + count
         };
     }
+    /// Watch which lines go away from now on, or stop that. A line that is searched for and is
+    /// gone would cost a look at every other one.
+    pub(crate) fn watch(&mut self, on: bool) {
+        self.gone = on.then(HashSet::new);
+    }
+    /// Whether a line went away since then.
+    pub(crate) fn is_gone(&self, id: u64) -> bool {
+        self.gone.as_ref().is_some_and(|gone| gone.contains(&id))
+    }
+    /// Note the lines that went away in an edit, and those that came back.
+    fn miss(&mut self, at: usize, count: usize, old: &[Line]) {
+        let Some(gone) = &mut self.gone else { return };
+        if let ([old], 1) = (old, count) {
+            if old.id == self.lines[at].id {
+                return;
+            }
+        }
+        gone.extend(old.iter().map(|line| line.id));
+        for line in self.lines.range(at..at + count) {
+            gone.remove(&line.id);
+        }
+    }
     /// Take lines out of the text as one edit. They come in the order that they have in it,
     /// from a row on. With `registers` the last ones go where deleted lines go.
     pub(crate) fn remove_lines(&mut self, ids: &[u64], near: usize, registers: bool) {
@@ -294,8 +340,8 @@ impl Buffer {
         while let Some((id, line)) = left.peek().zip(self.lines.get(end)) {
             if line.id == **id {
                 left.next();
-                // The place of the line that comes in its place.
-                gone.push((line.id, at + kept.len()));
+                // With the place of the line that comes in its place.
+                gone.push((line.clone(), at + kept.len()));
             } else {
                 kept.push(line.clone());
             }
@@ -303,18 +349,17 @@ impl Buffer {
         }
         if registers {
             // More than nine would push the first ones out again.
-            for (id, _) in &gone[gone.len().saturating_sub(9)..] {
-                let line = self.lines[at..end].iter().rfind(|line| line.id == *id);
-                let text = line.map(|line| line.text.clone()).into_iter().collect();
+            for (line, _) in &gone[gone.len().saturating_sub(9)..] {
+                let text = vec![line.text.clone()];
                 self.store(None, text, RegisterShape::Lines, Some(true));
             }
         }
         self.start_change();
         self.alter();
         let count = kept.len();
-        let old: Vec<Line> = self.lines.splice(at..end, kept).collect();
+        let old = self.lines.splice(at..end, kept);
         let ends = b"<>".map(|key| self.mark_of(key));
-        for (id, place) in gone {
+        for (Line { id, .. }, place) in gone {
             let Some(new) = self.lines.get(place).or(self.lines.last()) else {
                 break;
             };
@@ -394,8 +439,9 @@ impl Buffer {
     /// The same for the lines of a range.
     pub fn touch_lines(&mut self, lo: usize, hi: usize) {
         let Some(at) = lo.checked_sub(1) else { return };
-        if let Some(lines) = self.lines.get(at..hi) {
-            let lines: Vec<_> = lines.iter().map(|line| line.text.clone()).collect();
+        if at <= hi && hi <= self.len() {
+            let lines = self.lines.range(at..hi);
+            let lines: Vec<_> = lines.map(|line| line.text.clone()).collect();
             let version = self.version;
             let _ = self.edit(at, lines.len(), lines);
             self.version = version;
@@ -481,12 +527,14 @@ impl Buffer {
         }
         if deleted == Some(true) {
             // A named register takes a large deletion too.
-            for key in (b'2'..=b'9').rev() {
-                if let Some(old) = self.registers.remove(&(key - 1)) {
-                    self.registers.insert(key, old);
-                }
+            let mut moved = Some((data.clone(), shape));
+            for key in b'1'..=b'9' {
+                moved = match (moved, self.registers.get_mut(&key)) {
+                    (Some(new), Some(old)) => Some(std::mem::replace(old, new)),
+                    (Some(new), None) => self.registers.insert(key, new),
+                    (None, _) => self.registers.remove(&key),
+                };
             }
-            self.registers.insert(b'1', (data.clone(), shape));
         }
         let name = register.unwrap_or(match deleted {
             None => b'0',
@@ -507,9 +555,15 @@ impl Buffer {
                 data = old;
             }
         }
-        self.registers.insert(b'"', (data.clone(), shape));
-        self.registers
-            .insert(name.to_ascii_lowercase(), (data, shape));
+        // In the space that the last text had: a command of :g comes here for each line.
+        let last = self.registers.entry(b'"').or_insert((Vec::new(), shape));
+        last.0.clone_from(&data);
+        last.1 = shape;
+        // It is in register 1 already.
+        if (name, deleted) != (b'1', Some(true)) {
+            let name = name.to_ascii_lowercase();
+            self.registers.insert(name, (data, shape));
+        }
     }
     /// Fill one register and no other, as recording a macro does.
     pub fn set_register(&mut self, name: u8, data: Vec<Text>, shape: RegisterShape) {
@@ -596,13 +650,8 @@ impl Buffer {
         self.held.is_some()
     }
 }
-pub(crate) fn split(data: &[u8]) -> Vec<Text> {
-    if data.is_empty() {
-        return vec![];
-    }
-    data.strip_suffix(b"\n")
-        .unwrap_or(data)
-        .split(|&b| b == b'\n')
-        .map(Text::from)
-        .collect()
+pub(crate) fn split(data: &[u8]) -> impl Iterator<Item = Text> + '_ {
+    let lines = data.strip_suffix(b"\n").unwrap_or(data);
+    let lines = lines.split(|&b| b == b'\n').map(Text::from);
+    lines.take(if data.is_empty() { 0 } else { usize::MAX })
 }

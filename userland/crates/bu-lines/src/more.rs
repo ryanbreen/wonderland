@@ -294,6 +294,21 @@ pub(crate) fn name_of(name: &[u8]) -> Option<&'static str> {
     known.map(|(full, ..)| *full)
 }
 
+const NONE: usize = COMMANDS.len();
+/// The first command with each first letter, and after each command the next one with the
+/// same: a command of :g is read again for each line.
+const CHAINS: ([usize; 256], [usize; NONE]) = {
+    let (mut firsts, mut nexts) = ([NONE; 256], [NONE; NONE]);
+    let mut at = NONE;
+    while at > 0 {
+        at -= 1;
+        let first = COMMANDS[at].0.as_bytes()[0] as usize;
+        nexts[at] = firsts[first];
+        firsts[first] = at;
+    }
+    (firsts, nexts)
+};
+
 /// Read the name of one of these commands, and the ! after it.
 pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     let n = s.iter().take_while(|b| b.is_ascii_alphabetic()).count();
@@ -305,9 +320,15 @@ pub(crate) fn command(s: &mut &[u8]) -> Option<(More, bool)> {
     };
     let (name, rest) = s.split_at(n);
     let bang = rest.starts_with(b"!");
-    let known = COMMANDS
-        .iter()
-        .find(|(full, least, _)| name.len() >= *least && full.as_bytes().starts_with(name));
+    let fits = |at: usize| {
+        let (full, least, _) = COMMANDS.get(at)?;
+        Some(name.len() >= *least && full.as_bytes().starts_with(name))
+    };
+    let mut at = name.first().map_or(NONE, |&b| CHAINS.0[usize::from(b)]);
+    while fits(at) == Some(false) {
+        at = CHAINS.1[at];
+    }
+    let known = COMMANDS.get(at);
     if matches!(known, Some((.., More::Undo)))
         && !rest
             .trim_ascii_start()

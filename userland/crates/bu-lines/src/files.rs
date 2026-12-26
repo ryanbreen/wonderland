@@ -449,7 +449,7 @@ impl Editor {
             out.write_all(&data).map_err(|_| WRITE)?;
             return Err(FILTER_FAILED);
         }
-        self.rework(lo, hi, buffer::split(&data));
+        self.rework(lo, hi, buffer::split(&data).collect());
         self.buffer.focus(lo);
         Ok(())
     }
@@ -631,7 +631,7 @@ impl Editor {
     pub(crate) fn has_own_line(&mut self) -> bool {
         let empty = self.options.ex && self.buffer.is_empty();
         if empty {
-            self.buffer.replace(0, 0, buffer::split(b"\n"));
+            self.buffer.replace(0, 0, buffer::split(b"\n").collect());
         }
         empty
     }
@@ -901,7 +901,7 @@ impl Editor {
                 if self.disk == Disk::Refused && self.name == name {
                     self.disk = Disk::Unread;
                 }
-                let lines = buffer::split(&reading.data);
+                let lines: Vec<_> = buffer::split(&reading.data).collect();
                 if let Some(flags) = reading.flags {
                     self.tell_file(&name, &flags, (lines.len(), reading.size), " read");
                 }

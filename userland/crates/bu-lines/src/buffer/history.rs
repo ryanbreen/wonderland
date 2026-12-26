@@ -2,7 +2,7 @@
 //! changes that are undone before another change is made stay, as a branch, and each change
 //! has a number. The text after a change is the state with that number, and the text before
 //! all changes is state 0.
-use super::{Buffer, Line, Result, NEWEST, OLDEST};
+use super::{Buffer, Line, Lines, Result, NEWEST, OLDEST};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Default)]
@@ -89,7 +89,7 @@ pub(crate) struct Past {
 
 /// The text on the other side of ed's undo, while a global command runs.
 pub(crate) struct Side {
-    text: Vec<Line>,
+    text: Lines,
     dot: usize,
     version: u64,
     partial: bool,
@@ -285,7 +285,7 @@ impl Buffer {
         usize::try_from(most)
             .map_or(true, |most| self.len() <= most)
             .then(|| Past {
-                text: self.lines.clone(),
+                text: self.lines.iter().cloned().collect(),
                 dot: self.dot,
                 version: self.version,
                 partial: self.partial,
@@ -370,7 +370,7 @@ impl Buffer {
                 edits: vec![Edit {
                     at: 0,
                     remove: self.len(),
-                    insert: side.text,
+                    insert: side.text.iter().cloned().collect(),
                 }],
                 ..Change::default()
             };
@@ -558,10 +558,9 @@ impl Buffer {
         change.edits.reverse();
         for e in &mut change.edits {
             let count = e.insert.len();
-            e.insert = self
-                .lines
-                .splice(e.at..e.at + e.remove, std::mem::take(&mut e.insert))
-                .collect();
+            let insert = std::mem::take(&mut e.insert);
+            e.insert = self.lines.splice(e.at..e.at + e.remove, insert);
+            self.miss(e.at, count, &e.insert);
             e.remove = count;
             if !self.heirs.is_empty() {
                 self.keep_places(e.at, count, &e.insert);

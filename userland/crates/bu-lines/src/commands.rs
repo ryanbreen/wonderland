@@ -795,8 +795,8 @@ impl Editor {
     /// old lines are gone.
     pub(crate) fn rework(&mut self, lo: usize, hi: usize, lines: Vec<Text>) {
         if self.in_global {
-            let old = &self.buffer.lines[lo - 1..hi];
-            self.passed.extend(old.iter().map(|line| line.id));
+            let old = self.buffer.lines.range(lo - 1..hi);
+            self.passed.extend(old.map(|line| line.id));
         }
         self.buffer.replace_each(lo - 1, hi + 1 - lo, lines);
     }
@@ -810,6 +810,7 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<()> {
         self.in_global = true;
+        self.buffer.watch(true);
         let result = (|| {
             let mut previous = Vec::new();
             let mut hint = 1;
@@ -823,7 +824,7 @@ impl Editor {
                 && (word == b"d" || self.options.ex && b"delete".starts_with(word));
             while let Some(id) = ids.next() {
                 self.checkpoint()?;
-                if self.passed.contains(&id) {
+                if self.passed.contains(&id) || self.buffer.is_gone(id) {
                     continue;
                 }
                 let Some(row) = self.buffer.position_near(id, hint) else {
@@ -868,6 +869,7 @@ impl Editor {
             Ok(())
         })();
         self.in_global = false;
+        self.buffer.watch(false);
         if self.options.ex && !self.waits() {
             self.tell_substitutions();
         }
@@ -1315,7 +1317,7 @@ impl Editor {
                 }
                 print = self.print_suffix(s)?;
                 if cmd == b'm' {
-                    let block = self.buffer.lines[lo - 1..hi].to_vec();
+                    let block = self.buffer.lines.range(lo - 1..hi).cloned().collect();
                     self.buffer.splice(lo - 1, hi - lo + 1, vec![]);
                     if dest >= hi {
                         dest -= hi - lo + 1
@@ -1323,10 +1325,8 @@ impl Editor {
                     self.buffer.splice(dest, 0, block);
                     self.note(hi - lo + 1, "moved");
                 } else {
-                    let block = self.buffer.lines[lo - 1..hi]
-                        .iter()
-                        .map(|l| l.text.clone())
-                        .collect();
+                    let block = self.buffer.lines.range(lo - 1..hi);
+                    let block = block.map(|l| l.text.clone()).collect();
                     self.buffer.replace(dest, 0, block)
                 }
             }
