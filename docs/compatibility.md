@@ -29,7 +29,7 @@ the [status](../README.md#status).
 An original gave a case's expected output when its bytes are in it, or its form is, where
 the values are the system's own. Some records name an original that could not do that,
 because it needs a console, for example, or whose answer ours does not follow, such as its
-usage text, and some name none. Those 120 cases are Wonderland's own. They count for no
+usage text, and some name none. Those 118 cases are Wonderland's own. They count for no
 version here, and are [listed below](#cases-that-the-original-did-not-give).
 
 ## By project
@@ -85,7 +85,7 @@ the one that these cases were run from.
 | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | 2.41.6 | shadow-utils 4.17.5 | util-linux 2.41.6-1.fc43 | 1 | `chsh` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.4 | same | procps 2:4.0.4-9 | 243 | `free kill pgrep pidwait pkill pmap ps pwdx skill slabtop snice sysctl tload top uptime vmstat w watch` |
 | [procps](https://gitlab.com/procps-ng/procps/-/tags) | 4.0.7 | no package | procps 4.0.7-2.1 | 10 | `hugetop` |
-| [psmisc](https://gitlab.com/psmisc/psmisc/-/tags) | 23.7 | same | psmisc 23.7-2 | 36 | `fuser killall peekfd prtstat pslog pstree` |
+| [psmisc](https://gitlab.com/psmisc/psmisc/-/tags) | 23.7 | same | psmisc 23.7-2 | 39 | `fuser killall peekfd prtstat pslog pstree` |
 | [lsof](https://github.com/lsof-org/lsof/releases) | 4.99.4 | same | lsof 4.99.4+dfsg-2 | 17 | `lsof` |
 | [sysstat](https://github.com/sysstat/sysstat/tags) | 12.7.5 | same | sysstat 12.7.5-2+b2 | 35 | `iostat mpstat pidstat sa2 sadc sadf sar` |
 | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | 4.17.5 | same | passwd 1:4.17.5-0+deb13u1, uidmap 1:4.17.5-0+deb13u1 | 161 | `chage chfn chgpasswd chpasswd chsh expiry getsubids gpasswd groupadd groupdel groupmod grpck grpconv grpunconv newgidmap newuidmap newusers passwd pwck pwconv pwunconv useradd userdel usermod` |
@@ -262,7 +262,6 @@ written by hand.
 | `hexedit` | hexedit 1.6 | 9 | `bad-option extra-operand` |
 | `iostat` | sysstat 12.7.5 | 3 | `usage` |
 | `kbd_mode` | kbd 2.7.1 | 3 | `ascii unicode keycode scancode guard query` |
-| `killall` | psmisc 23.7 | 10 | `namespace` |
 | `lesskey` | GNU less 668 | 10 | `bad-option missing-output-argument extra-operand` |
 | `loadkeys` | kbd 2.7.1 | 2 | `us uk de fr dvorak default overlay bad-map` |
 | `lscpu` | util-linux 2.41.5 | 38 | `extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches` |
@@ -272,7 +271,7 @@ written by hand.
 | `ntpd` | NTPsec 1.2.3 | 3 | `clock ignored options` |
 | `openvt` | kbd 2.7.1 | 0 | `switch-wait first occupied force-exec user-root bad-byte` |
 | `patch` | GNU patch 2.8 | 174 | `ed` |
-| `pgrep` | procps 4.0.4 | 13 | `namespace environment` |
+| `pgrep` | procps 4.0.4 | 13 | `environment` |
 | `pidof` | sysvinit 3.14 | 10 | `separator` |
 | `pidstat` | sysstat 12.7.5 | 5 | `usage` |
 | `pkill` | procps 4.0.4 | 9 | `release` |

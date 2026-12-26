@@ -4,7 +4,7 @@
 
 Signal processes by program name.
 
-Compared with **psmisc 23.7**, the version in Debian 13, in 10 of its [13 test cases](../../userland/killall/suite).
+Compared with **psmisc 23.7**, the version in Debian 13, in all of its [13 test cases](../../userland/killall/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

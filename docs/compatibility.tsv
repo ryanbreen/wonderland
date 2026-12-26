@@ -233,7 +233,7 @@ kbd_mode	kbd	2.7.1	kbd 2.7.1-2	3	https://www.kernel.org/pub/linux/utils/kbd/	unk
 kbdinfo	kbd	2.7.1	kbd 2.7.1-2	8	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 kbdrate	kbd	2.7.1	kbd 2.7.1-2	6	https://www.kernel.org/pub/linux/utils/kbd/	unknown	0	none	2.7.1	kbd 2.7.1-2	same
 kill	procps	4.0.4	procps 2:4.0.4-9	16	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	freebsd 2 (FreeBSD 15.2); macos 2 (unknown)	4.0.4	procps 2:4.0.4-9	same
-killall	psmisc	23.7	psmisc 23.7-2	10	https://gitlab.com/psmisc/psmisc/-/tags	unknown	1	none	23.7	psmisc 23.7-2	same
+killall	psmisc	23.7	psmisc 23.7-2	13	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
 killall5	sysvinit	3.14	sysvinit-utils 3.14-4	1	https://github.com/slicer69/sysvinit/releases	unknown	0	none	3.14	sysvinit-utils 3.14-4	same
 klogd	sysklogd	1.5.1	sysklogd 1.5.1-r5	2	https://github.com/troglobit/sysklogd/releases	own	0	none	none	none	no package
 last	util-linux	2.38.1	util-linux 2.38.1-5+deb12u4	23	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	none	none	no package
@@ -362,7 +362,7 @@ paste	GNU Coreutils	9.7	coreutils 9.7-3	8	https://ftp.gnu.org/gnu/coreutils/	unk
 patch	GNU patch	2.8	patch 2.8-2+deb13u1	174	https://ftp.gnu.org/gnu/patch/	unknown	1	none	2.8	patch 2.8-2+deb13u1	same
 pathchk	GNU Coreutils	9.7	coreutils 9.7-3	3	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 peekfd	psmisc	23.7	psmisc 23.7-2	6	https://gitlab.com/psmisc/psmisc/-/tags	unknown	0	none	23.7	psmisc 23.7-2	same
-pgrep	procps	4.0.4	procps 2:4.0.4-9	13	https://gitlab.com/procps-ng/procps/-/tags	unknown	2	none	4.0.4	procps 2:4.0.4-9	same
+pgrep	procps	4.0.4	procps 2:4.0.4-9	13	https://gitlab.com/procps-ng/procps/-/tags	unknown	1	none	4.0.4	procps 2:4.0.4-9	same
 pidof	sysvinit	3.14	sysvinit-utils 3.14-4	10	https://github.com/slicer69/sysvinit/releases	unknown	1	none	3.14	sysvinit-utils 3.14-4	same
 pidstat	sysstat	12.7.5	sysstat 12.7.5-2+b2	5	https://github.com/sysstat/sysstat/tags	unknown	1	none	12.7.5	sysstat 12.7.5-2+b2	same
 pidwait	procps	4.0.4	procps 2:4.0.4-9	9	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
