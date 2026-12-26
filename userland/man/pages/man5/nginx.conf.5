@@ -44,7 +44,8 @@ A location that only error_page and try_files lead to.
 .TP
 .BR limit_except " METHOD ... { }"
 In a location: allow, deny, auth_basic, auth_basic_user_file, and access_log for all other methods.
-GET includes HEAD.
+GET includes HEAD. A request with another method gets none of the steps of the location, such as return and rewrite,
+and no try_files.
 .TP
 .BR "if (" CONDITION ") { }"
 In a server and a location: settings and steps for the requests for which CONDITION holds. It is a
@@ -72,7 +73,9 @@ that the URI begins with is kept. If it has ^~, it counts. Otherwise the first p
 that matches counts, in the order of the file, and then the one that was kept. In a location with others in it, the same
 happens again.
 .PP
-A URI that leads out of its root with .. is refused.
+A path with a .. that comes from the URI, a group, or a variable is refused, also when set or map gave the variable
+its value. That goes for root, alias, try_files, auth_basic_user_file, and access_log. A .. that stands in
+the directive itself is fine.
 .SH THE SERVER ITSELF
 These stand at the top of the file.
 .TP
@@ -86,7 +89,7 @@ in a message becomes a question mark.
 .TP
 .BR master_process " on|off"
 Whether there are workers (default on). Without them, one process does everything, for a system
-with little room.
+with little room, whatever worker_processes says. A reload does not change it.
 .TP
 .BR pid " FILE"
 The file with the number of the master (default /run/nginx.pid).
@@ -387,7 +390,7 @@ A few directives have nothing to do here, are checked, and change nothing: the s
 tables grow as they need to; client_body_buffer_size, client_body_temp_path, client_body_in_single_buffer, and client_body_timeout, because
 no body is kept; lock_file, because nothing needs the lock; and log_subrequest, because there are no subrequests.
 .PP
-Patterns are those of PCRE that grep \-P has.
+Patterns are those of PCRE that grep \-P has. One that takes too many steps for a text does not match it.
 .PP
 A password hashed with yescrypt, which mkpasswd makes on Debian, is right only where the system's library
 checks it: on Linux, in a program that is not static.

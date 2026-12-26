@@ -302,6 +302,10 @@ impl Reader<'_> {
             };
             if node.outer.is_none() {
                 said.error_log.get_or_insert_with(|| error_log.clone());
+                said.root.get_or_insert_with(|| Root {
+                    value: Value::text(&[&self.ways.prefix[..], b"html"].concat()),
+                    strip: Strip::Nothing,
+                });
             }
             let mut settings = said.clone();
             // Only what a request can reach writes to the log that needs no directive.

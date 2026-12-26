@@ -162,6 +162,7 @@ impl Parser {
             let line = line.strip_suffix(b"\n").unwrap_or(line);
             let line = line.strip_suffix(b"\r").unwrap_or(line);
             if !self.has_line {
+                let line = without_returns(line);
                 if line.is_empty() {
                     continue;
                 }
@@ -182,8 +183,9 @@ impl Parser {
     /// What is wrong already with a line whose end is not here.
     fn partial(&mut self, line: &[u8], settings: &Settings) -> Next {
         if !self.has_line {
-            if let Some(wrong) = method_end(line).err() {
-                self.keep_line(&line[..line.len().min(wrong.max(line.len()))]);
+            let line = without_returns(line);
+            if method_end(line).is_none() {
+                self.keep_line(line);
                 return Next::Bad(
                     400,
                     "client sent invalid method while reading client request line".into(),
@@ -194,14 +196,14 @@ impl Parser {
         let result = self.fit(line, settings);
         (self.room, self.used, self.buffers) = (room, used, buffers);
         if !self.has_line {
-            self.keep_line(line);
+            self.keep_line(without_returns(line));
         }
         result.unwrap_or(Next::More)
     }
-    /// Put a line that is no more than a part, or a bad one, where the log finds it.
+    /// Put the first line where the log finds it, a part of one or a bad one too. All of it is
+    /// kept, so that a place in the line is the same place in the bytes of the request.
     fn keep_line(&mut self, line: &[u8]) {
         self.request.bytes.clear();
-        let line = line.trim_ascii_start();
         self.request.bytes.extend(line);
         self.request.line = (0, line.len());
     }
@@ -231,7 +233,7 @@ impl Parser {
         self.keep_line(line);
         let request = &mut self.request;
         let wrong = || Some(Next::Bad(400, BAD_LINE.into()));
-        let Ok(end) = method_end(line) else {
+        let Some(end) = method_end(line) else {
             let text = "client sent invalid method while reading client request line";
             return Some(Next::Bad(400, text.into()));
         };
@@ -262,6 +264,13 @@ impl Parser {
                 };
                 request.host = Some(host);
                 request.is_absolute = true;
+                // Its path counts as the target. Without one, that is a slash, such as the
+                // first one behind the scheme.
+                let slash = target.iter().position(|byte| *byte == b'/').unwrap_or(0);
+                request.target = match target.ends_with(path) {
+                    true => (start + size - path.len(), start + size),
+                    false => (start + slash, start + slash + 1),
+                };
                 path
             }
             None if target.starts_with(b"/") && !(is_connect && target.is_empty()) => target,
@@ -476,16 +485,20 @@ impl Parser {
     }
 }
 
-/// Where the method ends, or how many bytes it takes to see that it is none.
-fn method_end(line: &[u8]) -> Result<usize, usize> {
-    let line = line.trim_ascii_start();
+/// Carriage returns ahead of the first line belong to the empty lines that a client may send
+/// there: RFC 9112 section 2.2. A blank does not, and makes the request a bad one.
+fn without_returns(line: &[u8]) -> &[u8] {
+    let count = line.iter().take_while(|byte| **byte == b'\r').count();
+    &line[count..]
+}
+/// Where the method ends, or nothing if the line does not begin with one.
+fn method_end(line: &[u8]) -> Option<usize> {
     match line
         .iter()
         .position(|byte| !(byte.is_ascii_uppercase() || b"_-".contains(byte)))
     {
-        None => Ok(line.len()),
-        Some(end) if end > 0 && line[end] == b' ' => Ok(end),
-        Some(end) => Err(end + 1),
+        None => Some(line.len()),
+        Some(end) => (end > 0 && line[end] == b' ').then_some(end),
     }
 }
 
@@ -642,7 +655,7 @@ mod tests {
     #[test]
     fn heads_in_parts() {
         let input =
-            b"\r\nGET /a/./b/../%63?x=%20#y HTTP/1.1\r\nHost: A.b.:80\r\nX:  1 \r\n\r\nrest";
+            b"\r\n\rGET /a/./b/../%63?x=%20#y HTTP/1.1\r\nHost: A.b.:80\r\nX:  1 \r\n\r\nrest";
         let settings = Said::default().settle();
         for step in [1, 7, 200] {
             let mut parser = Parser::default();
@@ -684,12 +697,35 @@ mod tests {
             (b"GET / HTTP/2.0\r\n\r\n", 505),
             (b"get", 400),
             (b"\x16\x03\x01", 400),
+            (b"  G\n", 400),
+            (b" GET / HTTP/1.0\r\n\r\n", 400),
+            (b" ", 400),
+            (b"\r GET", 400),
+            (b"G  x\n", 400),
         ] {
             let shown = head.escape_ascii();
-            match read(head).1 {
+            let (parser, next) = read(head);
+            // Whatever is wrong with it, a log can ask for each part.
+            let request = &parser.request;
+            let _ = (request.line(), request.method(), request.target());
+            match next {
                 Next::Bad(found, _) => assert_eq!(found, code, "{shown}"),
                 _ => panic!("{shown}"),
             }
+        }
+    }
+    /// $request_uri is what stands behind the name of the server.
+    #[test]
+    fn whole_addresses() {
+        for (asked, target) in [
+            ("http://h/p?q", "/p?q"),
+            ("http://h?q", "?q"),
+            ("http://h", "/"),
+            ("http://h/", "/"),
+        ] {
+            let (parser, next) = read(format!("GET {asked} HTTP/1.0\r\n\r\n").as_bytes());
+            assert!(matches!(next, Next::Done), "{asked}");
+            assert_eq!(parser.request.target(), target.as_bytes(), "{asked}");
         }
     }
     #[test]

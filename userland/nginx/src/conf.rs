@@ -33,6 +33,7 @@ pub enum Strip {
 }
 #[derive(Clone)]
 pub struct Root {
+    /// The prefix is a part of it, unless it begins with a variable.
     pub value: Value,
     pub strip: Strip,
 }
@@ -431,6 +432,15 @@ pub struct Main {
     pub directory: Option<Vec<u8>>,
     pub shutdown: Option<Duration>,
     pub error_log: Option<Rc<Vec<(LogFile, Level)>>>,
+}
+impl Main {
+    /// How many processes serve. Without a master there is one, whatever worker_processes says.
+    pub fn workers(&self) -> usize {
+        match self.master {
+            Some(false) => 1,
+            _ => self.workers.unwrap_or(1),
+        }
+    }
 }
 #[derive(Clone)]
 pub struct User {

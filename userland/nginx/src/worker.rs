@@ -2,7 +2,7 @@
 use crate::{
     conf::*,
     conn::{Connection, Shared},
-    listen::{Address, Stream},
+    listen::{self, Address, Listener, Stream},
     log::{cause, report, Clock},
     serve::Link,
     signals::{self, Signals},
@@ -39,6 +39,8 @@ struct Slot {
 
 pub struct Worker {
     config: Rc<Config>,
+    /// The configurations of before that connections still have, with lines for their logs.
+    before: Vec<Rc<Config>>,
     /// Which of the workers it is.
     number: usize,
     /// Its name in the list of processes, if it works for a master.
@@ -52,6 +54,8 @@ pub struct Worker {
     /// The number of connections so far.
     count: u64,
     is_accepting: bool,
+    /// Whether it ends once its connections do.
+    is_ending: bool,
     /// When to accept again after a failure.
     resume: Option<Instant>,
     /// When the last connections are broken off.
@@ -80,8 +84,8 @@ impl Worker {
                 clock: Rc::new(Clock::new(config.zone.clone())),
                 room: vec![0; 1 << 16],
                 spare: Vec::new(),
-                is_ending: false,
             },
+            before: Vec::new(),
             poller,
             slots: Vec::new(),
             free: Vec::new(),
@@ -89,6 +93,7 @@ impl Worker {
             alarms: BinaryHeap::new(),
             count: 0,
             is_accepting: false,
+            is_ending: false,
             resume: None,
             last: None,
             config,
@@ -109,6 +114,15 @@ impl Worker {
         );
     }
 
+    /// The present configuration, and those of before that are still in use.
+    fn configs(&self) -> impl Iterator<Item = &Rc<Config>> {
+        std::iter::once(&self.config).chain(&self.before)
+    }
+    /// Write what waits for the logs.
+    fn flush(&self) {
+        self.configs().for_each(|config| config.logs.flush(None));
+    }
+
     /// Serve until something ends it.
     pub fn run(&mut self, signals: &mut Signals) -> io::Result<End> {
         let mut events = Vec::new();
@@ -116,14 +130,14 @@ impl Worker {
             self.poller
                 .wait(&mut events, self.limit(), signals.welcome)?;
             if let Some(end) = self.obey(signals) {
-                self.config.logs.flush(None);
+                self.flush();
                 return Ok(end);
             }
             for event in &events {
                 self.serve(event);
             }
             self.ring();
-            if self.shared.is_ending
+            if self.is_ending
                 && (self.open == 0 || self.last.is_some_and(|last| last <= Instant::now()))
             {
                 self.break_off();
@@ -134,7 +148,8 @@ impl Worker {
     /// How long there is nothing to do without an event.
     fn limit(&self) -> Option<Duration> {
         let alarm = self.alarms.peek().map(|Reverse((when, _))| *when);
-        let times = [alarm, self.resume, self.last, self.config.logs.due()];
+        let logs = self.configs().filter_map(|config| config.logs.due()).min();
+        let times = [alarm, self.resume, self.last, logs];
         let next = times.into_iter().flatten().min()?;
         Some(next.saturating_duration_since(Instant::now()))
     }
@@ -170,6 +185,7 @@ impl Worker {
                 "reconfiguring"
             },
         ) && self.title.is_none()
+            && !self.is_ending
         {
             return Some(End::Reload);
         }
@@ -177,20 +193,7 @@ impl Worker {
     }
     fn reopen(&mut self) {
         self.log(Level::Notice, "reopening logs");
-        let mut configs = vec![&self.config];
-        for connection in self
-            .slots
-            .iter()
-            .filter_map(|slot| slot.connection.as_ref())
-        {
-            if !configs
-                .iter()
-                .any(|known| Rc::ptr_eq(known, connection.config()))
-            {
-                configs.push(connection.config());
-            }
-        }
-        for config in configs {
+        for config in self.configs() {
             if let Err(text) = config.logs.open(None) {
                 self.log(Level::Emerg, &text);
             }
@@ -198,7 +201,7 @@ impl Worker {
     }
     /// Take no more connections, and end once those that are here do.
     fn quit(&mut self) {
-        if std::mem::replace(&mut self.shared.is_ending, true) {
+        if std::mem::replace(&mut self.is_ending, true) {
             return;
         }
         if let Some(title) = &self.title {
@@ -206,17 +209,22 @@ impl Worker {
             title.set("nginx: worker process is shutting down");
         }
         self.stop_accepting();
-        self.config
-            .listeners
-            .iter()
-            .for_each(|listener| listener.close());
+        match self.title {
+            // The names of the sockets are the master's.
+            Some(_) => self.config.listeners.iter().for_each(Listener::close),
+            None => listen::close(&self.config.listeners),
+        }
         self.last = self.config.main.shutdown.map(|time| Instant::now() + time);
+        self.let_go();
+    }
+    /// End the connections that wait for another request, and each other one behind its answer.
+    fn let_go(&mut self) {
         for index in 0..self.slots.len() {
-            if self.slots[index]
-                .connection
-                .as_ref()
-                .is_some_and(|connection| connection.is_kept())
-            {
+            let Some(connection) = &mut self.slots[index].connection else {
+                continue;
+            };
+            connection.is_last = true;
+            if connection.is_kept() {
                 self.close(index);
             }
         }
@@ -229,13 +237,16 @@ impl Worker {
                 self.close(index);
             }
         }
-        self.config.logs.flush(None);
+        self.flush();
     }
-    /// Serve new connections by another configuration. Those that are here keep theirs.
+    /// Serve new connections by another configuration. A request that is here keeps the one of
+    /// before, and its connection ends with it.
     pub fn change(&mut self, config: Rc<Config>) -> io::Result<()> {
         self.stop_accepting();
+        self.let_go();
         let old = std::mem::replace(&mut self.config, config);
-        old.listeners.iter().for_each(|listener| listener.close());
+        old.listeners.iter().for_each(Listener::close);
+        self.before.push(old);
         self.accept_again()
     }
 
@@ -457,9 +468,18 @@ impl Worker {
             };
             self.settle(index, next);
         }
-        if self.config.logs.due().is_some_and(|due| due <= now) {
-            self.config.logs.flush(Some(now));
+        for config in self.configs() {
+            if config.logs.due().is_some_and(|due| due <= now) {
+                config.logs.flush(Some(now));
+            }
         }
+        self.before.retain(|config| {
+            let is_used = Rc::strong_count(config) > 1;
+            if !is_used {
+                config.logs.flush(None);
+            }
+            is_used
+        });
         if self.resume.is_some_and(|resume| resume <= now) {
             if let Err(error) = self.accept_again() {
                 self.log(

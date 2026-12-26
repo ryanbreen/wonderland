@@ -8,7 +8,7 @@ use crate::{
     log::{failure, report, Clock},
     pages,
     request::{decode, encode, Escaped, Length, Request},
-    value::{Value, Var},
+    value::{Part, Value, Var},
 };
 use std::{
     cell::Cell, collections::VecDeque, fs::File, io, net::SocketAddr, path::Path, rc::Rc,
@@ -301,6 +301,8 @@ impl Exchange {
         if let Flow::Leave(outcome) = self.steps(self.node) {
             return outcome;
         }
+        // The look for a location that a rewrite asks for comes now in any case.
+        self.is_moved = false;
         self.by_location()
     }
     fn by_name(&mut self, name: &[u8]) -> Outcome {
@@ -319,6 +321,7 @@ impl Exchange {
             return Outcome::Status(500);
         }
         self.node = node;
+        self.take_method();
         self.within()
     }
     /// Look for the location of the URI, and go on in it.
@@ -328,7 +331,9 @@ impl Exchange {
         if let Some((node, _)) = self.find(self.node) {
             self.node = node;
         }
-        if config.nodes[self.node].internal && !self.is_internal {
+        let is_hidden = config.nodes[self.node].internal && !self.is_internal;
+        self.take_method();
+        if is_hidden {
             return Outcome::Status(404);
         }
         let most = self.settings().client_max_body_size;
@@ -343,6 +348,15 @@ impl Exchange {
             }
         }
         self.within()
+    }
+    /// Go to the block of limit_except, if there is one for the method. It has the settings of the
+    /// location and its own, but not the steps and the files of try_files.
+    fn take_method(&mut self) {
+        if let Some((methods, others)) = &self.config.nodes[self.node].limit {
+            if !methods.contains(&self.method) {
+                self.node = *others;
+            }
+        }
     }
     /// The location for the URI within a block, and whether the search ends with it.
     fn find(&mut self, around: usize) -> Option<(usize, bool)> {
@@ -378,13 +392,18 @@ impl Exchange {
         found
     }
 
-    /// Everything that a location does.
+    /// Everything that a location does, or a server for a URI that has none.
     fn within(&mut self) -> Outcome {
-        match self.steps(self.node) {
+        // The steps of the server came ahead of the look for a location.
+        let is_server = self.node == self.config.servers[self.server].node;
+        let flow = match is_server {
+            true => Flow::On,
+            false => self.steps(self.node),
+        };
+        match flow {
             Flow::Leave(outcome) => return outcome,
             _ if self.is_moved => {
                 self.is_moved = false;
-                self.is_internal = true;
                 return match self.turn("processing") {
                     true => self.by_location(),
                     false => Outcome::Status(500),
@@ -559,6 +578,7 @@ impl Exchange {
             return Flow::Leave(Outcome::Status(500));
         }
         (self.path, self.args) = (path, args);
+        self.is_internal = true;
         self.is_moved = rewrite.then != Then::Break;
         match rewrite.then {
             Then::Next => Flow::On,
@@ -570,7 +590,7 @@ impl Exchange {
         let mut out = Vec::new();
         for part in value.0.iter() {
             match part {
-                crate::value::Part::Group(number) => {
+                Part::Group(number) => {
                     out.extend(encode(
                         self.group(*number).unwrap_or_default(),
                         Escaped::Query,
@@ -584,14 +604,7 @@ impl Exchange {
 
     /// The access rules and the password.
     fn admit(&mut self) -> Result<(), u16> {
-        let config = Rc::clone(&self.config);
-        let mut node = self.node;
-        if let Some((methods, others)) = &config.nodes[node].limit {
-            if !methods.contains(&self.method) {
-                node = *others;
-            }
-        }
-        let settings = Rc::clone(&config.nodes[node].settings);
+        let settings = self.settings();
         let verdict = access::verdict(&settings.access, self.link.peer.map(|peer| peer.ip()));
         if verdict == Some(true) && settings.satisfy_any {
             return Ok(());
@@ -632,6 +645,10 @@ impl Exchange {
             return ask(self);
         };
         let path = self.expand(file);
+        if self.leads_out(&path, file, b"") {
+            self.log_outside(&path);
+            return Some(Err(403));
+        }
         let bytes = match std::fs::read(as_path(&path)) {
             Ok(bytes) => bytes,
             Err(error) => {
@@ -678,7 +695,7 @@ impl Exchange {
             };
             let path = self.expand(value);
             let file = self.file_path(&path);
-            if is_unsafe(&path) {
+            if self.is_outside(&file, &path) {
                 continue;
             }
             let found = std::fs::metadata(as_path(&file));
@@ -707,28 +724,64 @@ impl Exchange {
     /// The document root, or what stands for it.
     pub fn root(&mut self) -> Vec<u8> {
         let settings = self.settings();
-        let root = self.expand(&settings.root.value);
-        match root.starts_with(b"/") {
+        let value = &settings.root.value;
+        let root = self.expand(value);
+        // A value that begins with text got the prefix when the configuration was read.
+        let is_whole = root.starts_with(b"/") || matches!(value.0.first(), Some(Part::Text(_)));
+        match is_whole {
             true => root,
             false => [&self.config.prefix[..], &root].concat(),
         }
     }
     /// The file for a URI.
     pub fn file_path(&mut self, path: &[u8]) -> Vec<u8> {
-        let settings = self.settings();
         let mut file = self.root();
-        match settings.root.strip {
-            Strip::Nothing => file.extend(path),
-            Strip::Prefix(size) => {
-                file.extend(if self.is_below(size, path) {
-                    &path[size..]
-                } else {
-                    path
-                });
-            }
-            Strip::Whole => (),
-        }
+        file.extend(self.behind_root(path));
         file
+    }
+    /// The part of a URI that goes behind the root.
+    fn behind_root<'a>(&self, path: &'a [u8]) -> &'a [u8] {
+        match self.config.nodes[self.node].settings.root.strip {
+            Strip::Nothing => path,
+            Strip::Prefix(size) if self.is_below(size, path) => &path[size..],
+            Strip::Prefix(_) => path,
+            Strip::Whole => b"",
+        }
+    }
+    /// Whether the file of a URI lies elsewhere than the configuration says.
+    pub fn is_outside(&mut self, file: &[u8], path: &[u8]) -> bool {
+        let settings = self.settings();
+        let behind = self.behind_root(path);
+        self.leads_out(file, &settings.root.value, behind)
+    }
+    /// Whether FILE, which is VALUE with BEHIND behind it, has a `..` that the configuration does
+    /// not have in its own words. One can also come of two parts, such as a dot of the
+    /// configuration and a dot of the client.
+    pub fn leads_out(&mut self, file: &[u8], value: &Value, behind: &[u8]) -> bool {
+        if !is_unsafe(file) {
+            return false;
+        }
+        let mut is_own = Vec::with_capacity(file.len());
+        for part in value.0.iter() {
+            let mut text = Vec::new();
+            self.part(part, &mut text);
+            is_own.resize(is_own.len() + text.len(), matches!(part, Part::Text(_)));
+        }
+        // What is there more is the prefix.
+        let Some(ahead) = file.len().checked_sub(is_own.len() + behind.len()) else {
+            return true;
+        };
+        is_own.splice(0..0, std::iter::repeat_n(true, ahead));
+        // Every URI begins with a slash.
+        is_own.push(behind.starts_with(b"/"));
+        climbs(file, &is_own)
+    }
+    pub fn log_outside(&self, file: &[u8]) {
+        let shown = String::from_utf8_lossy(file);
+        self.log(
+            Level::Error,
+            &format!("\"{shown}\" leads out of its folder"),
+        );
     }
     /// Whether a path begins with the name of the location that has the alias, whose name has
     /// SIZE bytes. The present block may lie anywhere within it.
@@ -804,10 +857,21 @@ impl Location {
 pub fn as_path(bytes: &[u8]) -> &Path {
     Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes))
 }
-/// Whether a URI leads out of the folder that it is put behind. One of a client never does,
-/// but one that a configuration makes from an argument can.
+/// Whether a path has a `..` at all, or a byte that no path can have.
 pub fn is_unsafe(path: &[u8]) -> bool {
     path.contains(&0) || path.split(|byte| *byte == b'/').any(|part| part == b"..")
+}
+/// Whether a path has a `..` of which a byte, or a slash beside it, is not marked as the
+/// configuration's own. What lies behind the marks is not.
+fn climbs(path: &[u8], is_own: &[bool]) -> bool {
+    let is_own = |at: usize| at >= path.len() || is_own.get(at) == Some(&true);
+    let mut start = 0;
+    path.contains(&0)
+        || path.split(|byte| *byte == b'/').any(|part| {
+            let (from, end) = (start, start + part.len());
+            start = end + 1;
+            part == b".." && !(from.saturating_sub(1)..=end).all(is_own)
+        })
 }
 /// The path of a redirect. What came in from a group is in its encoded form, of which a path
 /// needs only a part.
@@ -834,4 +898,37 @@ fn plain_path(path: &[u8]) -> Vec<u8> {
         }
     }
     out
+}
+
+#[test]
+fn paths_that_climb() {
+    // Capital letters stand for what a client sent.
+    let of = |shape: &str| {
+        let is_own: Vec<bool> = shape
+            .chars()
+            .map(|letter| !letter.is_ascii_uppercase())
+            .collect();
+        let path = shape
+            .to_ascii_lowercase()
+            .replace('d', ".")
+            .replace('s', "/");
+        climbs(path.as_bytes(), &is_own)
+    };
+    for good in [
+        "/a/../b",
+        "../a/X",
+        "/a/..",
+        "/a/..b/X",
+        "/a/X/../b",
+        "/a/DDX",
+        "/a/D",
+    ] {
+        assert!(!of(good), "{good}");
+    }
+    for bad in [
+        "/a/DDSX", "/a/.D", "/a/D.", "/a/XSDD", "/aS../b", "/a/..Sb", "DDSa", "/a/DD/b",
+    ] {
+        assert!(of(bad), "{bad}");
+    }
+    assert!(climbs(b"/a\0", &[true; 3]) && climbs(b"/a/../b", &[true; 3]));
 }

@@ -682,9 +682,11 @@ fn root(reader: &mut Reader<'_>, words: Words<'_>, is_alias: bool) -> Outcome {
     let strip = match &reader.nodes[reader.at].kind {
         _ if !is_alias => {
             // The URI begins with a slash of its own.
-            if let Some(path) = value.plain().and_then(|path| path.strip_suffix(b"/")) {
-                value = Value::text(path);
+            let mut parts = value.0.to_vec();
+            if let Some(value::Part::Text(text)) = parts.last_mut() {
+                text.pop_if(|byte| *byte == b'/');
             }
+            value = Value(parts.into());
             Strip::Nothing
         }
         Kind::Exact(name) | Kind::Prefix(name, _) => Strip::Prefix(name.len()),

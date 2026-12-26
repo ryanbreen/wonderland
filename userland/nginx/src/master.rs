@@ -2,7 +2,7 @@
 use crate::{
     conf::*,
     listen,
-    log::{cause, failure, report, Clock},
+    log::{cause, failure, report, Clock, MODE},
     read::{self, Fault, Ways},
     serve::as_path,
     signals::{self, Signals},
@@ -15,8 +15,8 @@ use bu_sys::{
 };
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Write},
-    os::unix::process::ExitStatusExt,
+    io::{self, PipeReader, PipeWriter, Read, Write},
+    os::unix::{fs::OpenOptionsExt, process::ExitStatusExt},
     process::ExitCode,
     rc::Rc,
     time::{Duration, Instant},
@@ -42,6 +42,9 @@ pub struct Master<'a> {
     is_daemon: bool,
     children: Vec<Child>,
 }
+
+/// Where new workers say that they serve, until they have done so.
+type Ready = Option<(PipeReader, PipeWriter)>;
 
 /// The logs of the top, and the clock to write to them with.
 fn tell(config: &Config, clock: &Clock, level: Level, text: &str) {
@@ -71,6 +74,7 @@ pub fn open_pid(config: &Config) -> Result<File, String> {
         .write(true)
         .create(true)
         .truncate(false)
+        .mode(MODE)
         .open(as_path(&path))
         .map_err(|error| failure("open()", &path, &error))
 }
@@ -153,7 +157,8 @@ impl Master<'_> {
         loop {
             match worker.run(signals)? {
                 End::Reload => {
-                    if self.reload(1) {
+                    if let Some(old) = self.reload() {
+                        self.clear_away(&old);
                         worker.change(Rc::clone(&self.config))?;
                     }
                 }
@@ -166,9 +171,6 @@ impl Master<'_> {
         listen::unlink(&self.config.listeners, &[]);
         self.say(Level::Notice, "exit");
     }
-    fn workers(&self) -> usize {
-        self.config.main.workers.unwrap_or(1)
-    }
 
     /// Start the workers, and do what the signals say until the last of them is gone.
     fn manage(&mut self, signals: &mut Signals) -> io::Result<()> {
@@ -178,7 +180,7 @@ impl Master<'_> {
         // It waits for signals alone.
         let mut poller = Poller::new()?;
         let mut events = Vec::new();
-        self.start_workers(signals);
+        self.start_workers(signals)?;
         // Whether the server ends, and when it stops waiting for that.
         let mut is_ending = false;
         let mut last = None;
@@ -201,10 +203,7 @@ impl Master<'_> {
                 self.say(Level::Notice, &format!("{text}, shutting down"));
                 is_ending = true;
                 self.signal(signals::QUIT);
-                self.config
-                    .listeners
-                    .iter()
-                    .for_each(|listener| listener.close());
+                listen::close(&self.config.listeners);
             }
             if let Some(text) = signals.take(signals::PAUSE) {
                 // A terminal sends it whenever its window changes.
@@ -220,13 +219,8 @@ impl Master<'_> {
             }
             if let Some(text) = signals.take(signals::RELOAD) {
                 self.say(Level::Notice, &format!("{text}, reconfiguring"));
-                if !is_ending && self.reload(0) {
-                    let before = self.children.len();
-                    self.start_workers(signals);
-                    for child in &mut self.children[..before] {
-                        child.is_leaving = true;
-                        let _ = process::kill(child.pid, signals::QUIT);
-                    }
+                if !is_ending {
+                    self.replace_workers(signals);
                 }
             }
             if let Some(text) = signals.take(signals::REOPEN) {
@@ -269,13 +263,50 @@ impl Master<'_> {
         }
     }
 
-    fn start_workers(&mut self, signals: &mut Signals) {
-        self.say(Level::Notice, "start worker processes");
-        for number in 0..self.workers() {
-            self.start(number, signals);
+    /// Read the configuration again, and let new workers take over from those of before. If none
+    /// of the new ones gets as far as to serve, the old ones and their configuration stay.
+    fn replace_workers(&mut self, signals: &mut Signals) {
+        let Some(old) = self.reload() else {
+            return;
+        };
+        let before = self.children.len();
+        let started = self.start_workers(signals);
+        if matches!(started, Ok(true)) {
+            self.clear_away(&old);
+            for child in &mut self.children[..before] {
+                child.is_leaving = true;
+                let _ = process::kill(child.pid, signals::QUIT);
+            }
+            return;
         }
+        for child in &mut self.children[before..] {
+            child.is_leaving = true;
+        }
+        let new = self.change(old);
+        self.clear_away(&new);
+        let why = started.map_or_else(|error| format!(" ({})", cause(&error)), |_| String::new());
+        self.say(
+            Level::Alert,
+            &format!("no new worker process serves{why}, going on with the old configuration"),
+        );
     }
-    fn start(&mut self, number: usize, signals: &mut Signals) {
+    /// Start the workers, and wait until each of them serves or has failed. False means that
+    /// none serves.
+    fn start_workers(&mut self, signals: &mut Signals) -> io::Result<bool> {
+        self.say(Level::Notice, "start worker processes");
+        // Each worker has an end to write to, and closes it once it has served or failed.
+        let mut ready = Some(io::pipe()?);
+        for number in 0..self.config.main.workers() {
+            self.start(number, signals, &mut ready);
+        }
+        let mut reports = Vec::new();
+        if let Some((mut reader, writer)) = ready {
+            drop(writer);
+            reader.read_to_end(&mut reports)?;
+        }
+        Ok(!reports.is_empty())
+    }
+    fn start(&mut self, number: usize, signals: &mut Signals, ready: &mut Ready) {
         match shell::fork() {
             Ok(Fork::Parent(pid)) => {
                 self.say(Level::Notice, &format!("start worker process {pid}"));
@@ -285,7 +316,7 @@ impl Master<'_> {
                     is_leaving: false,
                 });
             }
-            Ok(Fork::Child) => std::process::exit(self.work(number, signals)),
+            Ok(Fork::Child) => std::process::exit(self.work(number, signals, ready.take())),
             Err(error) => {
                 let text = format!(
                     "fork() failed while spawning \"worker process\" ({})",
@@ -296,15 +327,21 @@ impl Master<'_> {
         }
     }
     /// The whole life of a worker, and the code that it ends with.
-    fn work(&mut self, number: usize, signals: &mut Signals) -> i32 {
+    fn work(&mut self, number: usize, signals: &mut Signals, ready: Ready) -> i32 {
         let title = bu_sys::Title::new();
         title.set("nginx: worker process");
         if let Err(text) = self.settle(number) {
             self.say(Level::Emerg, &text);
             return FATAL;
         }
-        let ended = Worker::new(Rc::clone(&self.config), number, Some(title))
-            .and_then(|mut worker| worker.run(signals));
+        let ended =
+            Worker::new(Rc::clone(&self.config), number, Some(title)).and_then(|mut worker| {
+                if let Some((_reader, mut writer)) = ready {
+                    // A master that is gone has no use for it.
+                    let _ = writer.write_all(b"\n");
+                }
+                worker.run(signals)
+            });
         if let Err(error) = ended {
             self.say(
                 Level::Alert,
@@ -401,60 +438,71 @@ impl Master<'_> {
                 self.say(Level::Alert, &text);
                 continue;
             }
-            self.start(child.number, signals);
+            self.start(child.number, signals, &mut None);
         }
     }
 
-    /// Read the configuration again. If it does not hold, everything stays as it is.
-    fn reload(&mut self, workers: usize) -> bool {
+    /// Read the configuration again, and go on with it. The one of before comes back, whose
+    /// files `clear_away` removes. If the new one does not hold, everything stays as it is.
+    fn reload(&mut self) -> Option<Rc<Config>> {
         self.say(Level::Notice, "reconfiguring");
         let say = |level, text: &str| match text {
             read::HOLDS => (),
             text => self.say(level, text),
         };
         let zone = crate::zone();
-        let config = match read::configuration(self.ways, zone, &say) {
+        let mut config = match read::configuration(self.ways, zone, &say) {
             Ok((config, _)) => config,
             Err(Fault::Here(text)) => {
                 say(Level::Emerg, &text);
-                return false;
+                return None;
             }
             Err(Fault::Placed(level, text)) => {
                 say(level, &text);
-                return false;
+                return None;
             }
         };
-        let workers = config.main.workers.unwrap_or(1).max(workers);
+        // Whether there is a master was settled when the server started.
+        config.main.master = self.config.main.master;
         if let Err(text) = listen::open(
             &config.listeners,
             &self.config.listeners,
-            workers,
+            config.main.workers(),
             false,
             &say,
         ) {
             say(Level::Emerg, &text);
             listen::unlink(&config.listeners, &self.config.listeners);
-            return false;
+            return None;
         }
-        let (old, new) = (pid_path(&self.config), pid_path(&config));
-        if old != new {
+        let new = pid_path(&config);
+        if pid_path(&self.config) != new {
             let written = open_pid(&config).and_then(|file| {
                 write_pid(&file).map_err(|error| failure("write()", &new, &error))
             });
             if let Err(text) = written {
                 say(Level::Emerg, &text);
                 listen::unlink(&config.listeners, &self.config.listeners);
-                return false;
+                return None;
             }
-            let _ = fs::remove_file(as_path(&old));
         }
-        listen::unlink(&self.config.listeners, &config.listeners);
+        Some(self.change(Rc::new(config)))
+    }
+    fn change(&mut self, config: Rc<Config>) -> Rc<Config> {
         self.clock = Clock::new(config.zone.clone());
-        self.config = Rc::new(config);
+        let before = std::mem::replace(&mut self.config, config);
         if self.is_daemon {
             take_errors(&self.config);
         }
-        true
+        before
+    }
+    /// Remove the pid file and the names of sockets that only another configuration has.
+    fn clear_away(&self, other: &Config) {
+        let path = pid_path(other);
+        if path != pid_path(&self.config) {
+            let _ = fs::remove_file(as_path(&path));
+        }
+        listen::unlink(&other.listeners, &self.config.listeners);
     }
 }
 

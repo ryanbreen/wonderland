@@ -45,14 +45,12 @@ fn join<'a>(
     }
     joined
 }
-/// The fields of a head that goes out.
+/// The fields of a head or of a trailer that goes out. The first line of a head has no colon.
 fn sent(head: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
-    head.split(|byte| *byte == b'\n')
-        .skip(1)
-        .filter_map(|line| {
-            let colon = line.iter().position(|byte| *byte == b':')?;
-            Some((&line[..colon], line[colon + 1..].trim_ascii()))
-        })
+    head.split(|byte| *byte == b'\n').filter_map(|line| {
+        let colon = line.iter().position(|byte| *byte == b':')?;
+        Some((&line[..colon], line[colon + 1..].trim_ascii()))
+    })
 }
 
 impl Exchange {
@@ -64,7 +62,7 @@ impl Exchange {
         }
         out
     }
-    fn part(&mut self, part: &Part, out: &mut Vec<u8>) {
+    pub fn part(&mut self, part: &Part, out: &mut Vec<u8>) {
         match part {
             Part::Text(text) => out.extend(text),
             Part::Group(number) => out.extend(self.group(*number).unwrap_or_default()),
@@ -325,6 +323,8 @@ fn arguments_and_fields() {
         Some(b"a, b".to_vec())
     );
     assert_eq!(join(sent(head), b"cache", b", "), None);
+    let trailer = b"X-One: 1\r\nX-Two: 2\r\n";
+    assert_eq!(join(sent(trailer), b"x_one", b", "), Some(b"1".to_vec()));
     let mut line = Vec::new();
     escape(crate::log::Escape::Default, Some(b"\"\xe9"), &mut line);
     assert_eq!(line, b"\\x22\\xE9");

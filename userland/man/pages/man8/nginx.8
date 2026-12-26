@@ -61,7 +61,7 @@ Check the configuration as \-t does, and print it with every file that it includ
 .TP
 .B \-t
 Check the configuration, open the files and addresses that it names, and exit. An error names
-its file and line. Nothing listens, and a server that runs is left alone.
+its file and line. Nothing listens, and a server that runs is left alone, and keeps all of its clients.
 .TP
 .B \-V
 Display the version, and what the program was built with.
@@ -82,18 +82,22 @@ worker_shutdown_timeout.
 Read the configuration again. If it is good, new workers take new connections with it, and the
 old ones finish what they have. An address that both have stays open meanwhile, so no
 connection is refused. If the configuration is wrong, the error log says why, and everything
-goes on as before. A connection that waits for another request is closed, as at any other time;
+goes on as before. The same holds if none of the new workers can start, for example because
+working_directory does not exist. A connection that waits for another request is closed, as at any other time;
 clients then open a new one.
 .TP
 .B USR1
 Open the log files again, for example after they were renamed. The new files belong to the
-user of the workers.
+user of the workers. Only their owner can write to them, and everyone can read them (mode 644).
 .TP
 .B WINCH
 Have the workers finish, but stay. HUP starts new ones. In the foreground it has no effect,
 because a terminal sends it when its window changes.
 .PP
 A worker that ends for any other reason is started again.
+.PP
+With master_process off, the one process takes TERM, INT, QUIT, HUP, and USR1 itself. HUP closes the connections that
+wait for another request, and the others after their answer.
 .SH EXIT STATUS
 0 when the server started, the configuration is good, or the signal was sent; 1 for any error.
 .SH FILES

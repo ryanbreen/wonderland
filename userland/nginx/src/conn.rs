@@ -28,8 +28,6 @@ pub struct Shared {
     pub room: Vec<u8>,
     /// A buffer that no answer uses at present.
     pub spare: Vec<u8>,
-    /// Whether the worker ends once its connections do.
-    pub is_ending: bool,
 }
 
 enum State {
@@ -71,6 +69,8 @@ pub struct Connection {
     /// What the poller watches it for, and when the worker looks at the deadline next.
     pub interest: Interest,
     pub alarm: Option<Instant>,
+    /// Whether it ends behind the present answer: the worker ends, or has other settings now.
+    pub is_last: bool,
 }
 
 /// How much of an answer goes out before other connections have their turn.
@@ -110,6 +110,7 @@ impl Connection {
             until: began,
             interest: Interest::Read,
             alarm: None,
+            is_last: false,
         }
     }
     /// Whether it had requests, and waits for another.
@@ -119,10 +120,6 @@ impl Connection {
     /// Whether it waits for a request of which nothing is here.
     fn is_idle(&self) -> bool {
         matches!(self.state, State::Idle)
-    }
-    /// The files that this connection logs to.
-    pub fn config(&self) -> &Rc<Config> {
-        &self.config
     }
 
     /// Go on as far as it goes. Nothing means that the connection is over.
@@ -157,7 +154,7 @@ impl Connection {
                     }
                     self.wait_for_rest();
                     if self.intake.is_done() {
-                        self.next(shared)?;
+                        self.next()?;
                     }
                 }
                 State::Linger => {
@@ -380,7 +377,7 @@ impl Connection {
             // So few bytes fit into a buffer that nothing waits in.
             let _ = self.stream.write(b"HTTP/1.1 100 Continue\r\n\r\n");
         }
-        let mut output = reply::finish(&mut x, reply, shared.is_ending);
+        let mut output = reply::finish(&mut x, reply, self.is_last);
         if let Err(error) = output.join_small(&mut shared.spare) {
             x.log(
                 Level::Alert,
@@ -528,7 +525,7 @@ impl Connection {
         if output.keeps {
             self.state = State::Rest(x);
             if self.intake.is_done() {
-                return self.next(shared);
+                return self.next();
             }
             self.until = Instant::now() + settings.lingering_time;
             self.wait_for_rest();
@@ -558,7 +555,7 @@ impl Connection {
             .min(Instant::now() + self.settings.lingering_timeout);
     }
     /// The request is over, and the next one may come.
-    fn next(&mut self, shared: &Shared) -> Option<()> {
+    fn next(&mut self) -> Option<()> {
         let State::Rest(mut x) = std::mem::replace(&mut self.state, State::Idle) else {
             return None;
         };
@@ -572,7 +569,7 @@ impl Connection {
         if !self.is_fresh {
             self.input = Vec::new();
         }
-        (self.is_fresh || !shared.is_ending).then_some(())
+        (self.is_fresh || !self.is_last).then_some(())
     }
     /// Log a request whose connection breaks, or is broken off.
     pub fn close_exchange(&mut self) {
@@ -623,10 +620,11 @@ fn write_logs(x: &mut Exchange) {
         let line = x.log_line(&log.format);
         match &log.file {
             LogTarget::File(file) => x.config.logs.append(*file, &line, log.buffer, log.flush),
-            LogTarget::Named(path) => {
-                let path = x.expand(path);
+            LogTarget::Named(value) => {
+                let path = x.expand(value);
+                let leads_out = x.leads_out(&path, value, b"");
                 let write = || {
-                    if crate::serve::is_unsafe(&path) {
+                    if leads_out {
                         return Err(io::ErrorKind::InvalidFilename.into());
                     }
                     io::Write::write_all(&mut crate::log::open(&path)?, &line)

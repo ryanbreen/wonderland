@@ -87,7 +87,7 @@ Once the server is in the background, its messages go to the error log only.
   Check the configuration as `-t` does, and print it with every file that it includes.
 
 - **`-t`**\
-  Check the configuration, open the files and addresses that it names, and exit. An error names its file and line. Nothing listens, and a server that runs is left alone.
+  Check the configuration, open the files and addresses that it names, and exit. An error names its file and line. Nothing listens, and a server that runs is left alone, and keeps all of its clients.
 
 - **`-V`**\
   Display the version, and what the program was built with.
@@ -106,15 +106,17 @@ The master takes these signals:
   Accept no more connections, and end when those that are there have their answers, or after `worker_shutdown_timeout`.
 
 - **`HUP`**\
-  Read the configuration again. If it is good, new workers take new connections with it, and the old ones finish what they have. An address that both have stays open meanwhile, so no connection is refused. If the configuration is wrong, the error log says why, and everything goes on as before. A connection that waits for another request is closed, as at any other time; clients then open a new one.
+  Read the configuration again. If it is good, new workers take new connections with it, and the old ones finish what they have. An address that both have stays open meanwhile, so no connection is refused. If the configuration is wrong, the error log says why, and everything goes on as before. The same holds if none of the new workers can start, for example because `working_directory` does not exist. A connection that waits for another request is closed, as at any other time; clients then open a new one.
 
 - **`USR1`**\
-  Open the log files again, for example after they were renamed. The new files belong to the user of the workers.
+  Open the log files again, for example after they were renamed. The new files belong to the user of the workers. Only their owner can write to them, and everyone can read them (mode 644).
 
 - **`WINCH`**\
   Have the workers finish, but stay. HUP starts new ones. In the foreground it has no effect, because a terminal sends it when its window changes.
 
 A worker that ends for any other reason is started again.
+
+With `master_process` off, the one process takes TERM, INT, QUIT, HUP, and USR1 itself. HUP closes the connections that wait for another request, and the others after their answer.
 
 ## Exit status
 

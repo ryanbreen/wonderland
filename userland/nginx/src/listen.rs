@@ -373,7 +373,9 @@ pub fn gather(sites: Vec<Site>) -> Vec<Listener> {
     listeners
 }
 
-/// Make the sockets that no listener of before has. A test only shows that it could.
+/// Make the sockets that no listener of before has. A test only shows that it could: it waits at
+/// none of them, because a server that runs may share its address with others (reuseport), and
+/// would lose the clients that came here.
 pub fn open(
     listeners: &[Listener],
     before: &[Listener],
@@ -413,7 +415,7 @@ pub fn open(
             let mut sockets = listener.sockets.borrow_mut();
             while sockets.len() < wanted(listener) {
                 let address = listener.address();
-                match bind(address, &listener.sites[0].options) {
+                match bind(address, &listener.sites[0].options, is_test) {
                     Ok(socket) => sockets.push(socket),
                     Err((call, error)) => {
                         let is_taken = error.kind() == io::ErrorKind::AddrInUse;
@@ -440,7 +442,11 @@ pub fn open(
     Err("still could not bind()".into())
 }
 
-fn bind(address: &Address, options: &Options) -> Result<Socket, (&'static str, io::Error)> {
+fn bind(
+    address: &Address,
+    options: &Options,
+    is_test: bool,
+) -> Result<Socket, (&'static str, io::Error)> {
     let backlog = options.backlog.unwrap_or(match cfg!(target_os = "linux") {
         true => 511,
         false => -1,
@@ -461,7 +467,10 @@ fn bind(address: &Address, options: &Options) -> Result<Socket, (&'static str, i
             let fd = socket::create(*address, Kind::Stream).map_err(|error| ("socket()", error))?;
             prepare(&fd, *address, options).map_err(|error| ("setsockopt()", error))?;
             socket::set_local(fd.as_fd(), *address).map_err(|error| ("bind() to", error))?;
-            socket::set_listening(fd.as_fd(), backlog).map_err(|error| ("listen() to", error))?;
+            if !is_test {
+                socket::set_listening(fd.as_fd(), backlog)
+                    .map_err(|error| ("listen() to", error))?;
+            }
             let socket = TcpListener::from(fd);
             socket
                 .set_nonblocking(true)
@@ -510,7 +519,13 @@ fn prepare(fd: &OwnedFd, address: SocketAddr, options: &Options) -> io::Result<(
     Ok(())
 }
 
-/// Take the names of sockets away that no later configuration has.
+/// Stop waiting for good, and take the names of the sockets away, so that a new server can start.
+pub fn close(listeners: &[Listener]) {
+    unlink(listeners, &[]);
+    listeners.iter().for_each(Listener::close);
+}
+/// Take the names of sockets away that no later configuration has. This comes before the sockets
+/// are closed, since a name whose socket this process never had belongs to another server.
 pub fn unlink(listeners: &[Listener], kept: &[Listener]) {
     for listener in listeners {
         let Address::Local(path) = listener.address() else {

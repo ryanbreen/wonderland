@@ -75,7 +75,7 @@ A directive that is not on this page stops the start, with an error that names t
   A location that only `error_page` and `try_files` lead to.
 
 - **`limit_except METHOD ... { }`**\
-  In a location: allow, deny, `auth_basic`, `auth_basic_user_file`, and `access_log` for all other methods. GET includes HEAD.
+  In a location: allow, deny, `auth_basic`, `auth_basic_user_file`, and `access_log` for all other methods. GET includes HEAD. A request with another method gets none of the steps of the location, such as return and rewrite, and no `try_files`.
 
 - **`if (CONDITION) { }`**\
   In a server and a location: settings and steps for the requests for which CONDITION holds. It is a variable, which holds unless it is empty or 0; `$VARIABLE` = TEXT or != TEXT; `$VARIABLE` \~ PATTERN, or \~\* without regard to case; or `-f`, `-d`, `-e`, or `-x` and the path of a file, a directory, one of either, or an executable one. A ! ahead of \~, \~\*, and the last four turns them around.
@@ -94,7 +94,7 @@ Of the servers with the address and the port of the connection, the one whose na
 
 nginx takes %XX in the URI apart, resolves . and .. in it, and makes one slash of several. A location with = counts if it is the whole URI. Of the others without a pattern, the longest that the URI begins with is kept. If it has ^\~, it counts. Otherwise the first pattern that matches counts, in the order of the file, and then the one that was kept. In a location with others in it, the same happens again.
 
-A URI that leads out of its root with .. is refused.
+A path with a .. that comes from the URI, a group, or a variable is refused, also when set or map gave the variable its value. That goes for root, alias, `try_files`, `auth_basic_user_file`, and `access_log`. A .. that stands in the directive itself is fine.
 
 ## The server itself
 
@@ -107,7 +107,7 @@ These stand at the top of the file.
   Where messages go, also in http, server, and location. LEVEL is debug, info, notice, warn, error (the default), crit, alert, or emerg, and messages below it are left out. It can be there several times. A control character in a message becomes a question mark.
 
 - **`master_process on|off`**\
-  Whether there are workers (default on). Without them, one process does everything, for a system with little room.
+  Whether there are workers (default on). Without them, one process does everything, for a system with little room, whatever `worker_processes` says. A reload does not change it.
 
 - **`pid FILE`**\
   The file with the number of the master (default `/run/nginx.pid`).
@@ -351,7 +351,7 @@ These are missing, and stop the start:
 
 A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_buffer_size`, `client_body_temp_path`, `client_body_in_single_buffer`, and `client_body_timeout`, because no body is kept; `lock_file`, because nothing needs the lock; and `log_subrequest`, because there are no subrequests.
 
-Patterns are those of PCRE that grep `-P` has.
+Patterns are those of PCRE that grep `-P` has. One that takes too many steps for a text does not match it.
 
 A password hashed with yescrypt, which mkpasswd makes on Debian, is right only where the system's library checks it: on Linux, in a program that is not static.
 

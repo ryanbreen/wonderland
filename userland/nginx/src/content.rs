@@ -69,13 +69,8 @@ pub fn find(x: &mut Exchange) -> Outcome {
     let path = x.path.clone();
     let file = x.file_path(&path);
     // A name like /images../secret would lead out of the folder of an alias.
-    let root = x.root();
-    if is_unsafe(file.strip_prefix(&root[..]).unwrap_or(&file)) {
-        let shown = String::from_utf8_lossy(&file);
-        x.log(
-            Level::Error,
-            &format!("\"{shown}\" leads out of its folder"),
-        );
+    if x.is_outside(&file, &path) {
+        x.log_outside(&file);
         return Outcome::Status(404);
     }
     if is_folder {

@@ -42,6 +42,10 @@ curl -sS http://127.0.0.1:18099/say/ANNA
 curl -sS -H 'Host: a.two.test' http://127.0.0.1:18099/
 curl -sS -H 'Host: a.two.test' -H 'X-Kind: plain' http://127.0.0.1:18099/
 curl -sS -H 'Host: two.test' http://127.0.0.1:18099/about
+curl -sS -H 'Host: a.two.test' http://127.0.0.1:18099/guide
+# Steps of a server, and a location that only they lead to.
+curl -sS http://127.0.0.1:18099/hidden
+curl -sS -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/inside
 # Files.
 curl -sS http://127.0.0.1:18099/files/ | cut -d '"' -f 2-8
 curl -sS -i http://127.0.0.1:18099/files/letters.txt | grep -v '^Date\|^Expires'
@@ -65,6 +69,7 @@ curl -sS -u user:wrong -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/pr
 curl -sS -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/closed/
 curl -sS http://127.0.0.1:18099/read/guide.html
 curl -sS -d x -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/read/guide.html
+cat refused.txt
 curl -sS -d 0123456789 -w '%{http_code}\n' http://127.0.0.1:18099/small/
 curl -sS -d 0123456789a -o none.txt -w '%{http_code}\n' http://127.0.0.1:18099/small/
 # Requests that curl does not make.
@@ -73,6 +78,7 @@ nc 127.0.0.1 18099 < no-host.req | grep -v '^Date'
 nc 127.0.0.1 18099 < climbs.req | grep -v '^Date'
 nc 127.0.0.1 18099 < bad-escape.req | grep -v '^Date'
 nc 127.0.0.1 18099 < nonsense.req | grep -v '^Date'
+nc 127.0.0.1 18099 < blank.req | grep -v '^Date'
 nc 127.0.0.1 18099 < two.req | grep -v '^Date\|^Expires'
 nc 127.0.0.1 18099 < two-lengths.req | grep -v '^Date'
 nc 127.0.0.1 18099 < two-hosts.req | grep -v '^Date'
@@ -96,3 +102,8 @@ nginx -s quit -p . -e error.log -c site.conf | sleep 0.5
 curl -sS http://127.0.0.1:18099/
 cat site.pid
 nginx -s quit -p . -e error.log -c site.conf
+# The name of a socket goes with the server, so it can start again.
+nginx -p . -e error.log -c site.conf
+curl -sS --unix-socket web.sock http://one.test/about
+nginx -s stop -p . -e error.log -c site.conf | sleep 0.5
+cat web.sock

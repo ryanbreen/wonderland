@@ -289,7 +289,7 @@ fn start(asked: Asked) -> std::io::Result<ExitCode> {
         Ok(file) => file,
         Err(text) => return fail(&second, Level::Emerg, &text),
     };
-    let workers = config.main.workers.unwrap_or(1);
+    let workers = config.main.workers();
     if let Err(text) = listen::open(&config.listeners, &[], workers, asked.test, &tell) {
         listen::unlink(&config.listeners, &[]);
         return fail(&second, Level::Emerg, &text);

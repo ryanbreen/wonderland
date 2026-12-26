@@ -22,7 +22,8 @@ names this program beside the version whose behavior it follows.
 
 The battery `userland/batteries/web-server` starts the server and sends it requests with
 curl and nc: files, ranges, conditions, rewrites, redirects, error pages, listings, access
-rules, passwords, and logs, with a reload in between. Its goldens come from the reference.
+rules, passwords, and logs, with a reload in between, and a second start on the same Unix
+socket. Its goldens come from the reference.
 
 ## Host tests
 

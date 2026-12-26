@@ -8,7 +8,10 @@ use std::{
     cell::{Cell, RefCell},
     fs::{File, OpenOptions},
     io::{self, Write},
-    os::unix::{ffi::OsStrExt, fs::fchown},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{fchown, OpenOptionsExt},
+    },
     path::Path,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -51,10 +54,13 @@ pub fn cause(error: &io::Error) -> String {
     }
 }
 
+/// The mode of a new file. A server in the background has no umask that would take rights away.
+pub const MODE: u32 = 0o644;
 pub fn open(path: &[u8]) -> io::Result<File> {
     OpenOptions::new()
         .append(true)
         .create(true)
+        .mode(MODE)
         .open(Path::new(std::ffi::OsStr::from_bytes(path)))
 }
 
