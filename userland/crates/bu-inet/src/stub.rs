@@ -73,7 +73,11 @@ pub fn silent(error: &io::Error) -> bool {
 }
 
 /// A host by its name or by its address, from the hosts file or a name server.
-#[cfg(any(test, all(target_os = "linux", target_env = "musl")))]
+#[cfg(any(
+    test,
+    target_os = "breenix",
+    all(target_os = "linux", target_env = "musl")
+))]
 pub fn host(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     if let Some(address) = crate::numeric(name, 0) {
         return Ok((name.to_vec(), vec![address.ip()]));
@@ -98,13 +102,30 @@ pub fn host(name: &[u8]) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
 }
 
 /// A host that the hosts file does not list.
-#[cfg(any(test, all(target_os = "linux", target_env = "musl")))]
+#[cfg(any(
+    test,
+    target_os = "breenix",
+    all(target_os = "linux", target_env = "musl")
+))]
 pub fn lookup(name: &[u8], family: Family) -> io::Result<(Vec<u8>, Vec<IpAddr>)> {
     if let Some(ip) = crate::inet_aton(name) {
         if family == Family::V6 {
             return Err(failure(crate::endpoint::OTHER_FAMILY));
         }
         return Ok((name.to_vec(), vec![ip.into()]));
+    }
+    // Its library asks the local network for its own names, and knows the
+    // servers of the networks that name none.
+    #[cfg(target_os = "breenix")]
+    if let Ok(text) = std::str::from_utf8(name) {
+        use libbreenix::dns;
+        if dns::is_local(text) || Resolver::load(53).servers.is_empty() {
+            let answer = dns::resolve_auto(text).map_err(|_| unknown())?;
+            return match family {
+                Family::V6 => Err(failure(NO_ADDRESS)),
+                _ => Ok((name.to_vec(), vec![IpAddr::from(answer.addr)])),
+            };
+        }
     }
     find(name, &resolver(), family).map(|host| (host.name, order(host.addresses)))
 }
