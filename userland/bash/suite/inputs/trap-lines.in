@@ -1,0 +1,39 @@
+# LINENO, BASH_COMMAND, and BASH_LINENO in actions after eval, files, and tests.
+say() { echo "say ${BASH_LINENO[*]}"; }
+trap 'echo "E $LINENO $BASH_COMMAND"' ERR
+eval 'true
+false'
+eval 'eval "false"'
+command eval 'true; false'
+echo 'true
+
+false' > file
+. ./file
+f() { eval 'false'; }; f
+trap '[[ a ]]
+say
+(( 1 ))
+say; echo "at $LINENO"' ERR
+false
+trap - ERR
+set -T
+trap 'echo "R $LINENO"' RETURN
+f()
+{
+  echo f
+
+}
+f
+g() {
+  if true; then
+
+    return 3
+  fi
+}
+g
+g() {
+  echo g; eval '
+return 3'
+}
+g
+. ./file

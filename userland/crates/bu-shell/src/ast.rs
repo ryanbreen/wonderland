@@ -24,6 +24,12 @@ pub enum Part {
         text: Bytes,
         line: usize,
     },
+    /// The commands of a `$(...)` that is an error unless `extglob` is on when
+    /// it runs, and their line. Nothing after it in the same line runs then.
+    Late {
+        text: Bytes,
+        line: usize,
+    },
     Arith(Vec<Part>),
     Double(Vec<Part>),
     /// The same where the mode or the compatibility level can change it.
@@ -132,8 +138,9 @@ pub enum Op {
         all: bool,
         pattern: Word,
     },
-    /// `${x@Q}` and the other letters.
-    Transform(u8),
+    /// `${x@Q}` and the other letters. Other text after the `@` is an error,
+    /// but only for a parameter that has a value.
+    Transform(Bytes),
     /// `${!a[@]}`, the subscripts of an array.
     Keys,
     /// `${!prefix@}`, the names that begin with the name.
@@ -412,7 +419,7 @@ impl Redirect {
                 Part::Lit(_) | Part::Quoted(_) | Part::Tilde(_) => true,
                 Part::Double(parts) => plain(parts),
                 Part::Varying(_) => false,
-                Part::Param(_) | Part::Command(_) | Part::Arith(_) => false,
+                Part::Param(_) | Part::Command(_) | Part::Late { .. } | Part::Arith(_) => false,
                 Part::Brace(_) | Part::Process { .. } | Part::Raw(_) | Part::Unparsed { .. } => {
                     false
                 }

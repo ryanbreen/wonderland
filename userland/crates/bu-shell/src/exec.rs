@@ -42,6 +42,10 @@ const READ_ERROR: i32 = 128;
 
 /// What reading a terminal that is gone fails with.
 const EIO: i32 = 5;
+
+/// What reading a descriptor that is closed fails with.
+const EBADF: i32 = 9;
+
 /// The turn of a loop, or the command of a script, from which on the shell
 /// keeps memory for more of them.
 const LONG_LOOP: u64 = 100;
@@ -144,6 +148,11 @@ impl Shell {
             if let Some(error) = &input.failed {
                 if self.interactive && error.raw_os_error() == Some(EIO) {
                     self.wait_for_hangup()?;
+                }
+                // Without a standard input there are no commands.
+                if self.bash && input.own && error.raw_os_error() == Some(EBADF) {
+                    self.status = 0;
+                    return Ok(());
                 }
                 // What was read with the failure does not run either.
                 self.line = input.line;
@@ -378,7 +387,13 @@ impl Shell {
         self.levels += usize::from(self.bash);
         let excused = std::mem::replace(&mut self.excused, self.guarded);
         let in_builtin = std::mem::take(&mut self.in_builtin);
+        let (line, running) = (self.line, self.bash.then(|| self.running.clone()));
         let result = self.run(input, label);
+        if let Some(running) = running {
+            // A trap that comes next is about the command that ran them.
+            (self.line, self.running) = (line, running);
+            self.returned = self.returned.map(|_| line);
+        }
         self.in_builtin = in_builtin;
         self.excused = excused;
         self.levels = levels;
@@ -892,6 +907,7 @@ impl Shell {
                 let value = self.arithmetic(&text, &made)?;
                 self.status = value.map_or(1, |value| (value == 0).into());
                 self.alone();
+                self.pass_line();
                 self.check()
             }
             Kind::Coprocess { name, body } => self.coprocess(name, body),
@@ -979,9 +995,18 @@ impl Shell {
                 }
                 self.status = self.condition(condition)?;
                 self.alone();
+                self.pass_line();
                 self.check()
             }
             Kind::Function { name, body, source } => self.define(name, body, source),
+        }
+    }
+
+    /// In the action for ERR, calls after `[[ ]]` and `(( ))` have the line of
+    /// that, and no longer the one of the command that failed.
+    fn pass_line(&mut self) {
+        if let Some(line) = &mut self.failed_line {
+            *line = self.line;
         }
     }
 
@@ -1955,11 +1980,15 @@ impl Shell {
         // unlike the assignments.
         let outside = std::mem::take(&mut self.outside);
         let hidden = if assignments.is_some() { own } else { &[] };
+        // Those of `command prog` are the program's.
+        let programs = usize::from(outside && words[0] == b"command");
+        self.subshells -= programs;
         let opened = if hidden.is_empty() {
             self.redirect(own)
         } else {
             self.without_given(command, |shell| shell.redirect(own))
         };
+        self.subshells += programs;
         self.outside = outside;
         if !opened? {
             self.status = FAILURE.into();
@@ -2111,6 +2140,7 @@ impl Shell {
                 line: self.failed_line.unwrap_or(line),
             });
         }
+        let failed_line = self.failed_line;
         let counted = self.count_arguments(&words);
         let before = self.lines_before;
         self.lines_before = if self.bash && self.session && self.scripts.is_empty() {
@@ -2146,10 +2176,19 @@ impl Shell {
         if result.is_ok() && !refused {
             result = self.command(&function.body, false);
         }
+        if self.bash && self.traps.pseudo {
+            // The action for RETURN has the line of the function, unless
+            // `return` ended it.
+            let returned = self.returned.take();
+            let returned = returned.filter(|_| matches!(result, Err(Unwind::Return)));
+            let own = || self.line_of(function.body.line);
+            self.line = returned.unwrap_or_else(own);
+        }
         result = self.run_return(result);
         if let Some(traps) = traps {
             self.bring_back_pseudo(traps);
         }
+        self.failed_line = failed_line;
         self.lines_before = before;
         if let Some(source) = source {
             self.source = source;

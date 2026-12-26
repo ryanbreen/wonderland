@@ -17,7 +17,7 @@ use crate::{
     variables::{split_reference, Key, BAD_SUBSCRIPT},
 };
 use bu_bytes::ByteSlice;
-use std::borrow::Cow;
+use std::{borrow::Cow, rc::Rc};
 
 /// The byte is literal in a pattern.
 const QUOTED: u8 = 1;
@@ -284,7 +284,7 @@ impl Shell {
         let reference = |name: &Bytes| self.variables.get(name).is_some_and(|v| v.reference);
         let single = |part: &Part| match part {
             Part::Lit(_) | Part::Quoted(_) | Part::Command(_) | Part::Arith(_) => true,
-            Part::Unparsed { .. } => true,
+            Part::Unparsed { .. } | Part::Late { .. } => true,
             Part::Param(param) => {
                 let plain = match &param.name {
                     Name::Var(name) => !reference(name),
@@ -579,6 +579,15 @@ impl Shell {
                 let mut input = Input::text(text.clone(), *line);
                 let text =
                     self.capture(true, |shell| shell.run(&mut input, "command substitution"))?;
+                out.text.extend(&text, result);
+            }
+            Part::Late { text, line } => {
+                let mut input = Input::text(text.clone(), *line);
+                let list = Parser::new(&mut input, self).whole().map_err(|error| {
+                    self.syntax_error(error, "command substitution");
+                    self.fail_line()
+                })?;
+                let text = self.substitute(&Rc::new(list))?;
                 out.text.extend(&text, result);
             }
             Part::Arith(parts) => {
@@ -911,12 +920,18 @@ impl Shell {
                 Values::One(None) => true,
                 Values::One(Some(value)) => *colon && value.is_empty(),
                 Values::Every(_, list) => {
-                    let blank = list.len() == 1 && list[0].is_empty();
+                    // One without text counts as text if a name leads to it.
+                    let blank = list.len() == 1 && list[0].is_empty() && !param.indirect;
                     list.is_empty() || *colon && blank
                 }
             };
             match (action, missing) {
-                (b'+', true) => return Ok(Produced::Something),
+                (b'+', true) => {
+                    return Ok(match values {
+                        Values::Every(b'@', list) if list.is_empty() => Produced::NoParameters,
+                        _ => Produced::Something,
+                    })
+                }
                 (b'+', false) | (b'-', true) => {
                     let flags = if quoted { QUOTED } else { SPLIT };
                     for part in &word.0 {
@@ -993,7 +1008,7 @@ impl Shell {
                     _ => value.is_some(),
                 };
                 let value = match op {
-                    Op::Transform(letter) => self.transform_one(param, name, value, *letter)?,
+                    Op::Transform(letter) => self.transform_one(param, name, value, letter)?,
                     _ if !changes => value,
                     _ => {
                         let mut value = vec![value.unwrap_or_default()];
@@ -1013,7 +1028,7 @@ impl Shell {
                 // depends on the place. The case `expansions-skipped` shows it.
                 let skips = match op {
                     // These describe the array itself.
-                    Op::Transform(b'A' | b'a') => false,
+                    Op::Transform(letter) if matches!(letter[..], [b'A' | b'a']) => false,
                     _ if list.is_empty() => true,
                     Op::Trim { .. } if matches!(&list[..], [only] if only.is_empty()) => {
                         match out.role {
@@ -1028,7 +1043,7 @@ impl Shell {
                     _ if self.bash && skips => {}
                     Op::Transform(letter) => {
                         let words = every == b'@' && flags & QUOTED != 0;
-                        list = self.transform_every(param, name, list, *letter, words)?;
+                        list = self.transform_every(param, name, list, letter, words)?;
                     }
                     Op::Slice { offset, length } => {
                         let length = length.as_deref();
@@ -1297,8 +1312,9 @@ impl Shell {
         param: &Param,
         name: &Name,
         value: Option<Bytes>,
-        letter: u8,
+        operator: &[u8],
     ) -> Flow<Option<Bytes>> {
+        let letter = letter_of(operator);
         let charset = self.charset();
         // A reference to no variable or to a whole array describes nothing.
         let vague = |name: &Bytes| {
@@ -1334,20 +1350,20 @@ impl Shell {
         }
         match value {
             Some(_) if !b"UuLQEPKk".contains(&letter) => {
-                Err(self.no_transform(param, name, letter))
+                Err(self.no_transform(param, name, operator))
             }
             Some(value) => self.transform(value, letter).map(Some),
             None => Ok(None),
         }
     }
 
-    /// Report a letter that is no operator. That ends a script.
-    fn no_transform(&mut self, param: &Param, name: &Name, letter: u8) -> crate::shell::Unwind {
+    /// Report text that is no operator. That ends a script.
+    fn no_transform(&mut self, param: &Param, name: &Name, text: &[u8]) -> crate::shell::Unwind {
         let text = [
             b"${",
             &shown(param, name)[..],
             b"@",
-            &[letter],
+            text,
             b"}: bad substitution",
         ];
         self.error(&text.concat());
@@ -1390,9 +1406,10 @@ impl Shell {
         param: &Param,
         name: &Name,
         list: Vec<Bytes>,
-        letter: u8,
+        operator: &[u8],
         words: bool,
     ) -> Flow<Vec<Bytes>> {
+        let letter = letter_of(operator);
         let charset = self.charset();
         let ifs = self.value(b"IFS").unwrap_or_else(|| b" \t\n".to_vec());
         let split = |text| {
@@ -1409,6 +1426,8 @@ impl Shell {
         let text = self.is_text(name);
         match (letter, array) {
             (b'A', None) if list.is_empty() => Ok(list),
+            // A reference to no variable describes nothing.
+            (b'A' | b'a', Some(array)) if self.is_reference(&array) => Ok(Vec::new()),
             (b'A', None) => {
                 let words = list.iter().map(|value| quote::always(value, charset));
                 let words: Vec<_> = words.collect();
@@ -1417,7 +1436,7 @@ impl Shell {
             (b'A', Some(array)) => {
                 if self.with_variable(&array, |v| v.is_array()) == Some(false) {
                     let value = list.into_iter().next();
-                    let text = self.transform_one(param, name, value, letter)?;
+                    let text = self.transform_one(param, name, value, operator)?;
                     return Ok(text.into_iter().collect());
                 }
                 let text = self.with_variable(&array, |v| v.declaration(&array, charset));
@@ -1462,7 +1481,7 @@ impl Shell {
                 Ok(vec![text])
             }
             _ if !list.is_empty() && !b"UuLQEPKk".contains(&letter) => {
-                Err(self.no_transform(param, name, letter))
+                Err(self.no_transform(param, name, operator))
             }
             _ => {
                 let values = list.into_iter();
@@ -1536,6 +1555,14 @@ impl Shell {
     }
 }
 
+/// The operator of `${name@...}`, or 0 for text that is none.
+fn letter_of(operator: &[u8]) -> u8 {
+    match operator {
+        [letter] => *letter,
+        _ => 0,
+    }
+}
+
 /// The parameter that `param` works on, for a message.
 fn shown(param: &Param, name: &Name) -> Bytes {
     match param.indirect {
@@ -1576,7 +1603,7 @@ fn written(part: &Part) -> Bytes {
             let operation = written_operation(&param.op);
             [sign, &spelled(&param.name), &operation, b"}"].concat()
         }
-        Part::Command(_) => b"$(...)".to_vec(),
+        Part::Command(_) | Part::Late { .. } => b"$(...)".to_vec(),
         Part::Unparsed { text, .. } => [&b"`"[..], text, b"`"].concat(),
         Part::Arith(parts) => [&b"$(("[..], &written_all(parts), b"))"].concat(),
         Part::Process { read, .. } => if *read { b"<(...)" } else { b">(...)" }.to_vec(),
@@ -1644,7 +1671,7 @@ fn written_operation(op: &Op) -> Bytes {
             text.extend(written_all(&pattern.0));
             text
         }
-        Op::Transform(letter) => vec![b'@', *letter],
+        Op::Transform(letter) => [b"@", &letter[..]].concat(),
         Op::Names(every) => vec![*every],
         Op::Bad(text) | Op::Failed(text) => text.clone(),
     }

@@ -321,6 +321,8 @@ pub struct Shell {
     pub outside: bool,
     /// The status from before the last `return`.
     pub before_return: i32,
+    /// The line of the last `return`.
+    pub returned: Option<usize>,
     /// The status that the last action of a trap ended with.
     pub trap_answer: i32,
     /// Whether the last `Unwind::Interrupt` is that of SIGINT.
@@ -537,6 +539,7 @@ impl Shell {
             starts: false,
             outside: false,
             before_return: 0,
+            returned: None,
             ignored_names: None,
             strings: None,
             restricted: false,
@@ -1435,6 +1438,7 @@ impl Host for Shell {
         Dialect {
             bash: self.bash,
             groups: self.toggles.is(Toggle::ExtGlob),
+            late_groups: self.acts_as(51) && !self.toggles.is(Toggle::ExtGlob),
             braces: self.option(Opt::BraceExpand),
             tildes: self.lenient(),
             inner_quotes: self.lenient() && self.toggles.is(Toggle::ExtQuote),

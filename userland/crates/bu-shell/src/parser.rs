@@ -63,6 +63,9 @@ pub struct Dialect {
     pub bash: bool,
     /// Groups such as `@(a|b)` in ordinary words.
     pub groups: bool,
+    /// Without them, a command substitution that has some is an error only
+    /// when it runs, as up to bash 5.1.
+    pub late_groups: bool,
     /// `{a,b}` and `{1..5}`.
     pub braces: bool,
     /// Tilde prefixes after the equals sign of a word like `a=~`.
@@ -235,6 +238,7 @@ pub struct Parser<'a> {
     /// Whether the text ends where the input does, as `Input::hold` says, and
     /// an expansion without its end fails when it runs.
     exact: bool,
+    empties: Empties,
     /// Whether the rest of an expansion is all of that text, without its brace.
     closed: bool,
     /// Whether the text is that of a string for another level.
@@ -249,6 +253,16 @@ pub struct Parser<'a> {
     /// What `Varying` says about the string that is being read.
     hides: bool,
     replaces: bool,
+}
+
+/// What an empty `$''` is. It keeps a pattern from being none, but in
+/// `"${x^^${y:-$''}}"` the original forgets it.
+#[derive(Clone, Copy, PartialEq)]
+enum Empties {
+    Stay,
+    /// The same, in such a pattern outside the inner expansion.
+    Outer,
+    Vanish,
 }
 
 pub fn push(parts: &mut Vec<Part>, byte: u8) {
@@ -298,6 +312,7 @@ impl<'a> Parser<'a> {
             unclear: false,
             careful: false,
             exact: false,
+            empties: Empties::Stay,
             again: false,
             strict: false,
             closed: false,
@@ -1680,13 +1695,16 @@ impl<'a> Parser<'a> {
         }
         let start = self.input.pos;
         self.skip(digits);
-        // Too large a number is a closed descriptor.
-        let fd = (digits > 0).then(|| {
-            std::str::from_utf8(self.input.slice(start))
-                .ok()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(i32::MAX)
-        });
+        let mut fd = None;
+        if digits > 0 {
+            let digits = std::str::from_utf8(self.input.slice(start)).ok();
+            fd = digits.and_then(|digits| digits.parse().ok());
+            if fd.is_none() {
+                // Too large a number for a descriptor is a word.
+                self.input.pos = start;
+                return Ok(None);
+            }
+        }
         if let Some(target) = self.bash_redirect()? {
             return Ok(Some(Redirect {
                 fd,
@@ -2309,7 +2327,13 @@ impl<'a> Parser<'a> {
             }
             Some(b'{') => {
                 self.skip(2);
-                self.braced(mode)?
+                let outer = self.empties;
+                if outer == Empties::Outer {
+                    self.empties = Empties::Vanish;
+                }
+                let part = self.braced(mode);
+                self.empties = outer;
+                part?
             }
             Some(b'(') => {
                 let begins = self.at(2) == Some(b'(');
@@ -2324,11 +2348,15 @@ impl<'a> Parser<'a> {
                     Some(parts) => Part::Arith(parts),
                     None => {
                         let line = self.input.line;
-                        let list = self.substitution();
+                        let part = if self.dialect.late_groups {
+                            self.late_substitution()
+                        } else {
+                            self.substitution()
+                                .map(|list| Part::Command(Rc::new(list)))
+                        };
                         let ends = endless.is_none() && self.at(0).is_none();
                         let endless = if ends && begins { Some(line) } else { endless };
-                        let list = list.map_err(|error| self.or_endless(error, endless))?;
-                        Part::Command(Rc::new(list))
+                        part.map_err(|error| self.or_endless(error, endless))?
                     }
                 }
             }
@@ -2341,6 +2369,9 @@ impl<'a> Parser<'a> {
             {
                 self.skip(2);
                 let text = self.shown_quoted(mode)?;
+                if text.is_empty() && self.empties == Empties::Vanish {
+                    return Ok(());
+                }
                 Part::Quoted(match mode {
                     Mode::Kept => [b"'", &text[..], b"'"].concat(),
                     _ => text,
@@ -2411,10 +2442,35 @@ impl<'a> Parser<'a> {
         self.input.slice(start).to_vec()
     }
 
+    /// The part for `$(...)` where groups such as `@(a|b)` in it are an error
+    /// that waits until it runs.
+    fn late_substitution(&mut self) -> Parsed<Part> {
+        let (start, line) = (self.input.pos, self.input.line);
+        let mark = self.input.mark();
+        let list = self.substitution();
+        let Err(error) = list else {
+            self.input.keep(mark);
+            return list.map(|list| Part::Command(Rc::new(list)));
+        };
+        let cause = self.cause.take();
+        self.input.rewind(mark);
+        self.dialect.groups = true;
+        let ends = self.substitution().is_ok();
+        self.dialect.groups = false;
+        if !ends {
+            self.cause = cause;
+            return Err(error);
+        }
+        let text = self.input.slice(start);
+        let text = text[2..text.len() - 1].to_vec();
+        Ok(Part::Late { text, line })
+    }
+
     /// The commands of `$(...)`.
     fn substitution(&mut self) -> Parsed<List> {
         let flags = (self.inner, self.here, self.exact);
         let more = (self.again, self.hides, self.replaces, self.dialect);
+        let empties = std::mem::replace(&mut self.empties, Empties::Stay);
         (self.inner, self.here, self.exact) = (false, false, false);
         if std::mem::take(&mut self.again) {
             // The level counts for these when they run.
@@ -2427,6 +2483,7 @@ impl<'a> Parser<'a> {
         self.pending = pending;
         (self.inner, self.here, self.exact) = flags;
         (self.again, self.hides, self.replaces, self.dialect) = more;
+        self.empties = empties;
         list.inspect_err(|error| {
             let start = &b"command substitution: "[..];
             let message = [start, &error.message].concat();
@@ -2530,14 +2587,11 @@ impl<'a> Parser<'a> {
         let start = self.input.pos;
         let quoted = mode.is_quoted();
         let bash = self.dialect.bash;
-        // `${!x}` is about the parameter that x names, but `${!}` and
-        // `${!-x}` are about `$!`.
+        // `${!x}` is about the parameter that x names, and `${!#}` about the
+        // last one, but `${!}` and `${!-x}` are about `$!`.
         let indirect = bash
             && self.at(0) == Some(b'!')
-            && match self.at(1) {
-                Some(b'#' | b'@' | b'*') => self.at(2) == Some(b'}'),
-                next => next.is_some_and(name_byte),
-            };
+            && self.at(1).is_some_and(|b| name_byte(b) || b"#@*?".contains(&b));
         let param = |name, op| {
             Ok(Part::Param(Box::new(Param {
                 name,
@@ -2550,7 +2604,7 @@ impl<'a> Parser<'a> {
             self.skip(1);
         }
         // `${#x}` is a length, but `${#}` and `${#-x}` are about `$#`.
-        if self.at(0) == Some(b'#') && self.at(1).is_some_and(|b| b != b'}') {
+        if !indirect && self.at(0) == Some(b'#') && self.at(1).is_some_and(|b| b != b'}') {
             let mut len = 1;
             match self.at(1) {
                 Some(b) if name_byte(b) => {
@@ -2632,8 +2686,13 @@ impl<'a> Parser<'a> {
     ) -> Parsed<Part> {
         let quoted = mode.is_quoted();
         let bash = self.dialect.bash;
+        let through = param.indirect && matches!(param.name, Name::Special(b'#' | b'@' | b'?'));
+        let indirect = param.indirect;
+        let every = matches!(param.name, Name::Special(b'@'));
         let param = |op| Ok(Part::Param(Box::new(Param { op, ..param })));
         match action {
+            b'^' | b',' | b'~' if through => self.bad(start, opened),
+            b'@' if indirect && !every && self.at(1) == Some(b'}') => self.bad(start, opened),
             b'}' if !colon => {
                 self.skip(1);
                 param(Op::Value)
@@ -2726,7 +2785,10 @@ impl<'a> Parser<'a> {
                     push(&mut pattern, b'/');
                 }
                 pattern.extend(self.word(Mode::Match)?);
-                mark_tildes(&mut pattern, false);
+                // After # and % it is a plain character, as in ${x/#~/$HOME}.
+                if matches!(place, Place::First | Place::Every) {
+                    mark_tildes(&mut pattern, false);
+                }
                 let mut text = Vec::new();
                 match self.at(0) {
                     Some(b'/') => {
@@ -2754,15 +2816,28 @@ impl<'a> Parser<'a> {
             b'^' | b',' | b'~' => {
                 let all = next == Some(action);
                 self.skip(all.into());
+                let outer = self.empties;
+                self.empties = if quoted { Empties::Outer } else { Empties::Stay };
+                let pattern = self.word(Mode::Brace);
+                self.empties = outer;
                 Op::Case {
                     letter: action,
                     all,
-                    pattern: Word(self.word(Mode::Brace)?),
+                    pattern: Word(pattern?),
                 }
             }
             b'@' if self.at(1) == Some(b'}') && next.is_some_and(|b| b.is_ascii_alphabetic()) => {
                 self.skip(2);
-                Op::Transform(next.unwrap_or(b'Q'))
+                Op::Transform(next.into_iter().collect())
+            }
+            b'@' if !self.exact => {
+                let start = self.input.pos;
+                if self.word(Mode::Brace).is_err() {
+                    self.input.pos = start;
+                    return Ok(None);
+                }
+                let text = self.input.slice(start);
+                Op::Transform(text[..text.len() - 1].to_vec())
             }
             _ => return Ok(None),
         }))
@@ -2887,7 +2962,7 @@ impl<'a> Parser<'a> {
     }
 
     /// The commands of all of the text.
-    fn whole(&mut self) -> Parsed<List> {
+    pub fn whole(&mut self) -> Parsed<List> {
         let list = self.commands()?;
         self.here_documents()?;
         if self.at(0).is_some() {

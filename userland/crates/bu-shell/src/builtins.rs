@@ -434,6 +434,7 @@ fn return_(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
     }
     at_most_one(shell, &args)?;
     shell.before_return = shell.status;
+    shell.returned = Some(shell.line);
     if args.len() > 1 {
         shell.status = match numeric(shell, &args) {
             Some(n) => (n & 0xff) as i32,

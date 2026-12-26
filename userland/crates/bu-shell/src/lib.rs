@@ -258,22 +258,15 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     } else {
         let own = std::mem::replace(&mut shell.name, words.remove(0));
         shell.source.clone_from(&shell.name);
-        let script = match open_script(shell) {
-            Ok(script) => script,
-            Err((reason, status, opened)) => {
-                let script = shell.name.clone();
-                // bash is the script by the time that it reads one.
-                if !shell.bash || !opened {
-                    shell.name = own;
-                }
-                complain(shell, &[&script[..], b": ", reason.as_bytes()].concat());
-                return status.into();
-            }
-        };
-        shell.scripts.push(script);
         shell.invoked = Some(own);
         (Input::script(), "")
     };
+    let is_script = shell.invoked.is_some();
+    if is_script && !shell.bash {
+        if let Err(status) = begin_script(shell) {
+            return status;
+        }
+    }
     let mut input = input;
     input.lone_ends = shell.bash && label.is_empty();
     input.own = true;
@@ -316,6 +309,12 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     }
     if shell.toggles.is(Toggle::Restricted) {
         shell.restrict();
+    }
+    // bash opens it only after the file that BASH_ENV names has run.
+    if is_script && shell.bash && ready.is_continue() {
+        if let Err(status) = begin_script(shell) {
+            return status;
+        }
     }
     if shell.bash && shell.option(Opt::History) {
         shell.load_history();
@@ -405,6 +404,24 @@ fn read_commands(shell: &mut Shell, mut input: Input, label: &str) {
         shell.log_out(Some(shell.status));
         break;
     }
+}
+
+/// Open the script, or say why that fails and give the status for it.
+fn begin_script(shell: &mut Shell) -> Result<(), i32> {
+    let (reason, status, opened) = match open_script(shell) {
+        Ok(script) => {
+            shell.scripts.insert(0, script);
+            return Ok(());
+        }
+        Err(failure) => failure,
+    };
+    let script = shell.name.clone();
+    // bash is the script by the time that it reads one.
+    if !shell.bash || !opened {
+        shell.name = shell.invoked.take().unwrap_or_default();
+    }
+    complain(shell, &[&script[..], b": ", reason.as_bytes()].concat());
+    Err(status.into())
 }
 
 /// Open the script file, trying `PATH` for a name that is not found here.

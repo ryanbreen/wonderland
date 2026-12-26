@@ -1,0 +1,12 @@
+# The same at level 51, where the rest of the line does not run.
+BASH_COMPAT=5.1
+exec 2>/dev/null
+if false; then echo $(echo @(a|b)); fi; echo skipped $?
+x=$(echo before; echo @(a|b)); echo same line
+echo $? "[$x]"
+f() { echo "[$(ls !(x))]"; echo same function; }; f; echo same line
+echo $?
+: > one; : > two
+g() { echo $(echo !(one)); }
+shopt -s extglob; g; shopt -u extglob
+echo $(echo @(a|b)
