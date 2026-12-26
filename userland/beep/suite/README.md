@@ -7,6 +7,7 @@ through uinput as the speaker, and with its text console. Both programs got the 
 command lines, about 100 of them, and wrote the same events there: the pitch, the silence
 after each tone, and the last silence. They cover the values of -f, -l, -r, -d, and -D,
 several notes with -n, -s and -c with lines, characters, and an empty input, the names of
-devices, the variables of sudo, a setuid copy, and SIGINT and SIGTERM during a tone and
-during a pause. beep(1) lists what differs on purpose. `src/tests.rs` holds the numbers as
-the original read them, and bu-sys's `console::speaker` the bytes of an event.
+devices, the variables of sudo, a setuid copy, SIGINT and SIGTERM during a tone and during
+a pause, and the other signals that stop or end beep, after which only ours is silent.
+beep(1) lists what differs on purpose. `src/tests.rs` holds the numbers as the original
+read them, and bu-sys's `console::speaker` the bytes of an event.

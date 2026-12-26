@@ -55,7 +55,7 @@ Show how many pixels a frame buffer device has, how deep they are, and the timin
 
 *MODE* is the name of a mode in `/etc/fb.modes`. The options change its settings, or those in use if there is no *MODE*. Changing them takes a device that you may write to, which is root's or that of the group video.
 
-A mode is shown as `/etc/fb.modes` writes it, so that you can add it to that file. The line that starts with # gives the clock and the two frequencies that follow from the timings.
+A mode is shown as `/etc/fb.modes` writes it, so that you can add it to that file. The line that starts with # gives the clock and the two frequencies that follow from the timings. The file may have each name only once, so change it if it is taken.
 
 The kernel's driver decides what it accepts. It may round a number, and most of the drivers for today's graphics cards keep one size and refuse any other.
 
@@ -193,7 +193,7 @@ Each mode has its name, and then the numbers in the order of `-g` and `-t`. Afte
 Some things differ from the original fbset on purpose:
 
 - `--test` never changes anything. With `-a`, the original does.
-- In a file of modes, rgba keeps the first digit of the first number, which the original loses.
+- A file of modes may hold each line that `-s` shows. If accel is off, a line says so. The original leaves it out, and turns accel on when it reads the mode. A number may be below 0, and gsync may be true or false. The original shows those itself, and then cannot read the file. And rgba keeps the first digit of the first number, which the original loses.
 - Each wrong word on the command line is an error, not only the last one given to an option.
 - `-V` shows the version and stops. The original then shows the settings too.
 - The status is 1 if the output cannot be written.

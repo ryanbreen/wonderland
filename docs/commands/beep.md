@@ -9,13 +9,9 @@ Compared with **beep 1.4.9**, the version in Debian 13, in 3 of its [4 test case
 **Where it works:** Linux: yes · macOS: only the terminal's bell · FreeBSD: only the terminal's bell · Breenix: only the terminal's bell
 
 > [!NOTE]
-> **Limits:**
->
-> - The terminal's bell has a pitch of its own, so on Breenix, macOS, and FreeBSD beep checks `-f`, and does nothing else with it.
-> - A console plays no tone under 19 Hertz, and takes a lower one for 18.
-> - Two beeps at once share one speaker, and the one that ends first silences it.
+> See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Environment](#environment) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
 
 ## Examples
 
@@ -83,7 +79,7 @@ Breenix, macOS, and FreeBSD have no such device. There beep rings the terminal's
   Copy standard input to standard output, and play the tone after each line.
 
 - **`-c`**\
-  The same, and play it after each character. One that takes several bytes counts as several.
+  The same, and play it after each character, as soon as it comes. One that takes several bytes counts as several.
 
 Lengths, pauses, and counts go up to 300000.
 
@@ -104,6 +100,13 @@ Lengths, pauses, and counts go up to 300000.
 - **`-V`**, **`-v`**, **`--version`**\
   Show the version.
 
+## Limits
+
+- The terminal's bell has a pitch of its own, so on Breenix, macOS, and FreeBSD beep checks `-f`, and does nothing else with it.
+- A console plays no tone under 19 Hertz, and takes a lower one for 18.
+- Two beeps at once share one speaker, and the one that ends first silences it.
+- A tone plays on if `kill -KILL` or `kill -STOP` hits beep during it, because no program can act on those. Another `beep` silences it.
+
 ## Environment
 
 - **`BEEP_LOG_LEVEL`**\
@@ -123,7 +126,9 @@ Some things differ from the original beep on purpose:
 
 - A line may have any length and any bytes. The original drops the rest of a line after a null byte, and plays the tone twice for a line over 4095 bytes.
 - If standard input cannot be read, or standard output not written, beep says so and exits 1. The original exits 0.
-- Ctrl+C ends beep at once, also while `-s` waits for a line. A hangup during a tone silences the speaker.
+- Ctrl+C ends beep at once, also while `-s` waits for a line.
+- Ctrl+Z, Ctrl+\\, a hangup, and other signals that stop or end beep silence the speaker first. The original leaves its tone playing. After Ctrl+Z, `fg` plays the rest of it.
+- Input is copied as it comes. The original waits for the end of a line, also with `-c`.
 - `-h` and `-V` also work with sudo, and what `--verbose` says has other words.
 
 ## Related

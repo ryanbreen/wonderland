@@ -7,7 +7,7 @@ mod player;
 #[cfg(test)]
 mod tests;
 
-use notes::{Copies, Line, Note, Stop};
+use notes::{Copies, Line, Stop};
 use player::{Failure, Player};
 use std::{
     ffi::OsString,
@@ -64,27 +64,35 @@ fn logs() -> bool {
     level.parse().is_ok_and(|level| (1..1000).contains(&level))
 }
 
-/// Copy standard input, and play the note after each line or character.
-fn copy(player: &mut Player, note: &Note) -> Result<(), Failure> {
-    let reading = |e: io::Error| Failure::Input(bu_diag::file_error(&e).to_string());
-    let mut input = io::stdin().lock();
-    let mut line = Vec::new();
+/// Copy `input` as it comes, and call `play` after each line or character. A last
+/// line without its end counts too.
+fn copy(
+    mut input: impl BufRead,
+    out: &mut impl Write,
+    copies: Copies,
+    mut play: impl FnMut() -> Result<(), Failure>,
+) -> Result<(), Failure> {
+    let mut open = false;
     loop {
-        line.clear();
-        if input.read_until(b'\n', &mut line).map_err(reading)? == 0 {
-            return Ok(());
-        }
-        let size = match note.copies {
-            Copies::Characters => 1,
-            _ => line.len(),
+        let read = match input.fill_buf() {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            read => read.map_err(|e| Failure::Input(bu_diag::file_error(&e).to_string()))?,
         };
-        for part in line.chunks(size) {
-            let mut out = bu_sys::stdout();
+        if read.is_empty() {
+            return if open { play() } else { Ok(()) };
+        }
+        let ends = |b: &u8| copies == Copies::Characters || *b == b'\n';
+        for part in read.split_inclusive(ends) {
             out.write_all(part)
                 .and_then(|()| out.flush())
                 .map_err(player::written)?;
-            player.play(note)?;
+            open = !part.last().is_some_and(ends);
+            if !open {
+                play()?;
+            }
         }
+        let size = read.len();
+        input.consume(size);
     }
 }
 
@@ -97,7 +105,9 @@ fn play(line: &Line) -> Result<(), Failure> {
     for note in &line.notes {
         match note.copies {
             Copies::Nothing => player.play(note)?,
-            _ => copy(&mut player, note)?,
+            copies => copy(io::stdin().lock(), &mut bu_sys::stdout(), copies, || {
+                player.play(note)
+            })?,
         }
     }
     player.finish()

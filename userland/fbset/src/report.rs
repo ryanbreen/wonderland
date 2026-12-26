@@ -43,7 +43,8 @@ fn write_rates(out: &mut String, rates: Option<[f64; 3]>) {
     }
 }
 
-/// An entry of fb.modes.
+/// An entry of fb.modes, which gives the same settings back when it is read. The
+/// original leaves accel out when it is off, and reads that as on.
 pub fn mode(settings: &Settings) -> String {
     let rates = rates(settings);
     let [x, y, vx, vy, depth] = settings.geometry.map(signed);
@@ -76,9 +77,7 @@ pub fn mode(settings: &Settings) -> String {
     if settings.nonstd != 0 {
         let _ = writeln!(out, "    nonstd {}", settings.nonstd);
     }
-    if settings.accel != 0 {
-        let _ = writeln!(out, "    accel true");
-    }
+    let _ = writeln!(out, "    accel {}", settings.accel != 0);
     if settings.grayscale != 0 {
         let _ = writeln!(out, "    grayscale true");
     }

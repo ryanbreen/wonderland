@@ -1,5 +1,12 @@
-use crate::notes::{parse, Copies, Line, Note, Stop, OPTIONS};
-use std::ffi::OsString;
+use crate::{
+    notes::{parse, Copies, Line, Note, Stop, OPTIONS},
+    player::Failure,
+};
+use std::{
+    cell::Cell,
+    ffi::OsString,
+    io::{BufReader, Read, Result as Io},
+};
 
 fn line(words: &[&str]) -> Result<Line, Stop> {
     parse(&words.iter().map(OsString::from).collect::<Vec<_>>())
@@ -79,4 +86,40 @@ fn the_first_of_help_version_and_error_counts() {
     assert_eq!(line(&["-e", "a", "--device=b", "-h"]), Err(Stop::Twice));
     assert!(matches!(line(&["-Z", "-h"]), Err(Stop::Usage(_))));
     assert!(matches!(line(&["440"]), Err(Stop::Usage(_))));
+}
+
+/// Gives one piece at each read, and counts the tones when asked for one more.
+struct Pieces<'a>(Vec<&'a [u8]>, &'a Cell<usize>, Vec<usize>);
+impl Read for &mut Pieces<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> Io<usize> {
+        self.2.push(self.1.get());
+        match self.0.is_empty() {
+            true => Ok(0),
+            false => self.0.remove(0).read(buf),
+        }
+    }
+}
+
+/// A program may write without ending its lines, and wait.
+#[test]
+fn input_is_copied_and_played_as_it_comes() {
+    // The tones that have played at each read.
+    let copy = |copies, pieces: &[&'static [u8]]| {
+        let tones = Cell::new(0);
+        let mut input = Pieces(pieces.to_vec(), &tones, Vec::new());
+        let mut out = Vec::new();
+        let play = || {
+            tones.set(tones.get() + 1);
+            Ok::<_, Failure>(())
+        };
+        let done = crate::copy(BufReader::new(&mut input), &mut out, copies, play);
+        assert!(done.is_ok());
+        assert_eq!(out, pieces.concat());
+        (input.2, tones.get())
+    };
+    let pieces: [&[u8]; 3] = [b"ab", b"c\nd\n", b"e"];
+    assert_eq!(copy(Copies::Characters, &pieces), (vec![0, 2, 6, 7], 7));
+    assert_eq!(copy(Copies::Lines, &pieces), (vec![0, 0, 2, 2], 3));
+    assert_eq!(copy(Copies::Lines, &pieces[..2]), (vec![0, 0, 2], 2));
+    assert_eq!(copy(Copies::Lines, &[]), (vec![0], 0));
 }

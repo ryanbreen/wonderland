@@ -51,8 +51,8 @@ The same, and a pause after the last one too.
 Copy standard input to standard output, and play the tone after each line.
 .TP
 .B \-c
-The same, and play it after each character. One that takes several bytes counts as
-several.
+The same, and play it after each character, as soon as it comes. One that takes several
+bytes counts as several.
 .PP
 Lengths, pauses, and counts go up to 300000.
 .SS For all tones
@@ -110,6 +110,14 @@ and does nothing else with it.
 A console plays no tone under 19 Hertz, and takes a lower one for 18.
 .IP \(bu 2
 Two beeps at once share one speaker, and the one that ends first silences it.
+.IP \(bu 2
+A tone plays on if
+.B "kill \-KILL"
+or
+.B "kill \-STOP"
+hits beep during it, because no program can act on those. Another
+.B beep
+silences it.
 .SH NOTES
 On Linux, beep does not run with root's rights through
 .BR sudo ,
@@ -132,7 +140,15 @@ If standard input cannot be read, or standard output not written, beep says so a
 .IP \(bu 2
 Ctrl+C ends beep at once, also while
 .B \-s
-waits for a line. A hangup during a tone silences the speaker.
+waits for a line.
+.IP \(bu 2
+Ctrl+Z, Ctrl+\e, a hangup, and other signals that stop or end beep silence the speaker
+first. The original leaves its tone playing. After Ctrl+Z,
+.B fg
+plays the rest of it.
+.IP \(bu 2
+Input is copied as it comes. The original waits for the end of a line, also with
+.BR \-c .
 .IP \(bu 2
 .B \-h
 and

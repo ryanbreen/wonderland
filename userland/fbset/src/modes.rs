@@ -1,5 +1,7 @@
 //! fb.modes(5), the file of modes. The words, and what is an error, are those of
-//! Debian's fbset 2.1, which reads the whole file before it looks for a mode.
+//! Debian's fbset 2.1, which reads the whole file before it looks for a mode. But
+//! it refuses two things that it prints itself, and this one takes them: a number
+//! below 0, and true or false for gsync.
 use crate::work::{colors, number, one_scan, set, NAMED_SYNC, SYNC};
 use bu_sys::console::frame::{Settings, DOUBLE, INTERLACED};
 use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
@@ -95,6 +97,11 @@ impl<'a> Reader<'a> {
                 false => Err(Fault::Form(format!("Unknown keyword `{text}'"))),
             };
         }
+        if let [b'-', b'0'..=b'9', ..] = start {
+            self.rest = &start[1..];
+            let digits = self.run(u8::is_ascii_digit);
+            return Ok(Token::Number(number(&start[..=digits.len()]).0));
+        }
         if matches!(first, b'0'..=b'9' | b'/' | b',') {
             let run = self.run(|b| matches!(b, b'0'..=b'9' | b'/' | b','));
             if run.iter().any(|b| !b.is_ascii_digit()) {
@@ -171,6 +178,15 @@ impl<'a> Reader<'a> {
         };
         let bit = SYNC.iter().find(|(name, _)| *name == word);
         match (word.as_str(), bit) {
+            ("gsync", Some((_, bit))) => {
+                self.take()?;
+                let words = if self.is("true") || self.is("false") {
+                    TRUTH
+                } else {
+                    LEVEL
+                };
+                set(&mut mode.sync, *bit, self.either(words)?);
+            }
             ("extsync" | "bcast", Some((_, bit))) => {
                 self.take()?;
                 set(&mut mode.sync, *bit, self.either(TRUTH)?);
@@ -245,7 +261,7 @@ impl<'a> Reader<'a> {
         while self.token != Token::End {
             let (name, mode) = self.mode(timed)?;
             if modes.iter().any(|(other, _)| *other == name) {
-                let name = String::from_utf8_lossy(&name);
+                let name = String::from_utf8_lossy(&name).replace(char::is_control, "?");
                 return Err(Fault::Form(format!("Duplicate mode name `{name}'")));
             }
             modes.push((name, mode));

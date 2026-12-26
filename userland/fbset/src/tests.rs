@@ -52,10 +52,13 @@ fn a_mode_is_shown_as_the_file_has_it() {
     bcast true\n    sync 0x140\n    laced true\n    nonstd 7\n    accel true
     grayscale true\n    rgba 5/11,6/5,5/0,8/16\nendmode\n\n"
     );
-    // The file calls the level of gsync high, and the original refuses its own
-    // report there.
-    let again = read(&shown.replace("gsync true", "gsync high")).unwrap();
-    assert_eq!(again, [(b"640x480-120".to_vec(), mode)]);
+    // What was off is off again, and a margin below 0 comes back too.
+    let mut other = vga("accel false\n gsync false\n double true");
+    other.timings[1] = 40u32.wrapping_neg();
+    for mode in [mode, vga(""), other] {
+        let again = read(&report::mode(&mode)).unwrap();
+        assert_eq!(again[0].1, mode);
+    }
 }
 
 #[test]
@@ -105,6 +108,8 @@ fn a_file_of_modes_is_read_whole() {
     for (options, error) in [
         ("hsync true", "file:4: syntax error"),
         ("hsync", "file:5: syntax error"),
+        ("gsync 1", "file:4: syntax error"),
+        ("nonstd -", "file:4: Invalid token `-'"),
         ("nostd 5", "file:4: Unknown keyword `nostd'"),
         ("hsync = high", "file:4: Invalid token `='"),
         ("hsync high\r", "file:4: Invalid token `\\r'"),
@@ -117,6 +122,11 @@ fn a_file_of_modes_is_read_whole() {
     assert_eq!(read(VGA).unwrap_err(), "file:4: syntax error");
     let twice = format!("{VGA}endmode\n{VGA}endmode\n");
     assert_eq!(read(&twice).unwrap_err(), "file:8: Duplicate mode name `m'");
+    let twice = twice.replace("\"m\"", "\"\x1b[2J\"");
+    assert_eq!(
+        read(&twice).unwrap_err(),
+        "file:8: Duplicate mode name `?[2J'"
+    );
     assert_eq!(read("# nothing\n"), Ok(vec![]));
 }
 

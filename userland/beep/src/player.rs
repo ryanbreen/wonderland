@@ -3,14 +3,17 @@ use crate::notes::Note;
 use bu_sys::{
     console::speaker::Speaker,
     launch::wait_signal,
-    signal::{sigmask, SIGHUP, SIGINT, SIGTERM},
+    signal::{
+        kill, sigaction, sigmask, Sigaction, SIGALRM, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP,
+        SIGUSR1, SIGUSR2, SIG_IGN,
+    },
     Signal, SignalSet,
 };
 use std::{
     ffi::OsStr,
     io::{self, Write},
     path::Path,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Where Debian's beep looks, in its order.
@@ -19,8 +22,11 @@ const DEVICES: [&str; 3] = [
     "/dev/tty0",
     "/dev/vc/0",
 ];
-/// The signals that would leave a tone playing.
+/// The signals after which beep ends with status 1.
 const ENDS: [i32; 3] = [SIGINT, SIGTERM, SIGHUP];
+/// The others that would leave a tone playing. They do what they do elsewhere,
+/// once the speaker is silent.
+const OTHERS: [i32; 5] = [SIGQUIT, SIGTSTP, SIGALRM, SIGUSR1, SIGUSR2];
 
 pub enum Failure {
     /// The speaker is silent, and beep ends.
@@ -148,37 +154,84 @@ fn ring(apart: bool) -> io::Result<()> {
     out.flush()
 }
 
-/// Play one tone and rest. A signal that would end beep waits, so that no tone
-/// plays on, and is taken from the sleep. Between the notes it ends beep at once.
-fn sound(speaker: &mut Speaker, note: &Note, rest: u32) -> Result<(), Failure> {
-    let mut ends = SignalSet::default();
-    for signal in ENDS.into_iter().filter_map(Signal::from_number) {
-        ends.insert(signal);
+/// The signals that wait while a tone plays.
+struct Held {
+    set: SignalSet,
+    /// The same, for `wait_signal`.
+    mask: u64,
+    /// What was blocked before.
+    before: SignalSet,
+}
+
+impl Held {
+    /// Hold [`ENDS`] and [`OTHERS`], but for those that would do nothing: the
+    /// caller ignores them, as nohup does, or keeps them blocked.
+    fn new() -> io::Result<Self> {
+        let before = SignalSet::current()?;
+        let (mut set, mut mask) = (SignalSet::default(), 0);
+        let signals = ENDS.into_iter().chain(OTHERS);
+        for signal in signals.filter_map(Signal::from_number) {
+            let mut action = Sigaction::default();
+            sigaction(signal.number(), None, Some(&mut action))?;
+            if action.handler != SIG_IGN && !before.contains(signal) {
+                set.insert(signal);
+                mask |= sigmask(signal.number());
+            }
+        }
+        set.block()?;
+        Ok(Self { set, mask, before })
     }
-    let before = ends.block().map_err(broken)?;
-    let mut play = || {
-        speaker.tone(note.hertz)?;
-        let ended = sleep(note.length);
-        speaker.tone(0)?;
-        Ok(ended? || sleep(rest)?)
-    };
-    let played = play();
-    before.restore().map_err(broken)?;
-    match played.map_err(broken)? {
-        true => Err(Failure::Signal),
-        false => Ok(()),
+
+    /// Let a signal that came do what it does, now that the speaker is silent.
+    fn deliver(&self, signal: i32) -> io::Result<()> {
+        kill(std::process::id() as i32, signal)?;
+        self.before.restore()?;
+        self.set.block().map(drop)
+    }
+
+    /// Wait, and give the signal that came before the end.
+    fn sleep(&self, time: Duration) -> io::Result<Option<i32>> {
+        let end = Instant::now() + time;
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            match wait_signal(self.mask, Some(left)) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                result => return result,
+            }
+        }
     }
 }
 
-/// Wait, and say whether a signal of `ENDS` came.
-fn sleep(milliseconds: u32) -> io::Result<bool> {
-    let mask = ENDS.iter().fold(0, |mask, n| mask | sigmask(*n));
-    let end = std::time::Instant::now() + Duration::from_millis(milliseconds.into());
+/// Play one tone and rest. Signals wait, so that no tone plays on, and are taken
+/// from the sleep. Between the notes they act at once.
+fn sound(speaker: &mut Speaker, note: &Note, rest: u32) -> Result<(), Failure> {
+    let held = Held::new().map_err(broken)?;
+    let played =
+        pass(speaker, note.hertz, note.length, &held).and_then(|()| pass(speaker, 0, rest, &held));
+    held.before.restore().map_err(broken)?;
+    played
+}
+
+/// Let the time pass with a tone, or in silence if `hertz` is 0. After a signal
+/// that only stops beep for a while, the rest of it follows.
+fn pass(speaker: &mut Speaker, hertz: u32, milliseconds: u32, held: &Held) -> Result<(), Failure> {
+    let mut left = Duration::from_millis(milliseconds.into());
     loop {
-        let left = end.saturating_duration_since(std::time::Instant::now());
-        match wait_signal(mask, Some(left)) {
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-            result => return result.map(|signal| signal.is_some()),
+        let start = Instant::now();
+        if hertz != 0 {
+            speaker.tone(hertz).map_err(broken)?;
+        }
+        let signal = held.sleep(left);
+        if hertz != 0 {
+            speaker.tone(0).map_err(broken)?;
+        }
+        match signal.map_err(broken)? {
+            None => return Ok(()),
+            Some(signal) if ENDS.contains(&signal) => return Err(Failure::Signal),
+            Some(signal) => {
+                left = left.saturating_sub(start.elapsed());
+                held.deliver(signal).map_err(broken)?;
+            }
         }
     }
 }
