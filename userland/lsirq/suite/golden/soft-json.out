@@ -1,0 +1,41 @@
+{
+   "interrupts": [
+      {
+         "irq": "RCU",
+         "total": 2200,
+         "name": "RCU softirq"
+      },{
+         "irq": "TIMER",
+         "total": 110,
+         "name": "timer softirq"
+      },{
+         "irq": "SCHED",
+         "total": 74,
+         "name": "schedule softirq"
+      },{
+         "irq": "BLOCK",
+         "total": 20,
+         "name": "block device softirq"
+      },{
+         "irq": "NET_RX",
+         "total": 19,
+         "name": "network receive softirq"
+      },{
+         "irq": "TASKLET",
+         "total": 8,
+         "name": "normal priority tasklet softirq"
+      },{
+         "irq": "NET_TX",
+         "total": 4,
+         "name": "network transmit softirq"
+      },{
+         "irq": "HI",
+         "total": 3,
+         "name": "high priority tasklet softirq"
+      },{
+         "irq": "HRTIMER",
+         "total": 2,
+         "name": "high resolution timer softirq"
+      }
+   ]
+}

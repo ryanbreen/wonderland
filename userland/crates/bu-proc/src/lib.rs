@@ -823,51 +823,6 @@ fn a_serial_terminal_has_the_name_of_its_driver() {
     assert_eq!(driven(drivers, 4, 68), None);
 }
 
-pub fn write_table(
-    out: &mut impl io::Write,
-    columns: &[&str],
-    rows: &[Vec<Vec<u8>>],
-    headings: bool,
-    left: &[&str],
-) -> Result<()> {
-    if rows.is_empty() {
-        return Ok(());
-    }
-    let header: Vec<_> = columns.iter().map(|s| s.as_bytes().to_vec()).collect();
-    let lines = headings.then_some(&header).into_iter().chain(rows);
-    let widths: Vec<_> = columns
-        .iter()
-        .enumerate()
-        .map(|(i, name)| {
-            let min = if !headings && *name == "PID" { 5 } else { 0 };
-            lines
-                .clone()
-                .map(|row| row[i].len())
-                .max()
-                .unwrap_or(0)
-                .max(min)
-        })
-        .collect();
-    for row in lines {
-        for (i, value) in row.iter().enumerate() {
-            if i > 0 {
-                out.write_all(b" ")?;
-            }
-            let pad = widths[i] - value.len();
-            let start = left.contains(&columns[i]);
-            if !start {
-                write!(out, "{:pad$}", "")?;
-            }
-            out.write_all(value)?;
-            if start && i + 1 < columns.len() {
-                write!(out, "{:pad$}", "")?;
-            }
-        }
-        writeln!(out)?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

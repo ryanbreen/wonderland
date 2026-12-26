@@ -14,7 +14,7 @@
         "-o",
         "IRQ,TOTAL"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "snapshot"
     },
     {
@@ -28,7 +28,7 @@
         "-o",
         "IRQ,TOTAL"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "snapshot"
     },
     {
@@ -44,6 +44,99 @@
       "argv": [
         "-s",
         "BOGUS"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "soft-json",
+      "argv": [
+        "-i",
+        "softirqs",
+        "-S",
+        "-J",
+        "-t",
+        "1"
+      ],
+      "source": "gnu",
+      "fixture": "snapshot"
+    },
+    {
+      "id": "natural",
+      "argv": [
+        "-i",
+        "laptop",
+        "-s",
+        "IRQ"
+      ],
+      "source": "gnu",
+      "fixture": "snapshot"
+    },
+    {
+      "id": "processors",
+      "argv": [
+        "-i",
+        "laptop",
+        "-C",
+        "0,2",
+        "-s",
+        "NAME",
+        "-o",
+        "NAME,TOTAL,IRQ",
+        "-t",
+        "1"
+      ],
+      "source": "gnu",
+      "fixture": "snapshot"
+    },
+    {
+      "id": "threshold-suffix",
+      "argv": [
+        "-i",
+        "laptop",
+        "-t",
+        "1K",
+        "-o",
+        "+DELTA"
+      ],
+      "source": "gnu",
+      "fixture": "snapshot"
+    },
+    {
+      "id": "no-file",
+      "argv": [
+        "-i",
+        "missing"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "json-pairs",
+      "argv": [
+        "-J",
+        "-P"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "threshold",
+      "argv": [
+        "-t",
+        "x"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "cpu-list",
+      "argv": [
+        "-C",
+        "1-0"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "option",
+      "argv": [
+        "-x"
       ],
       "source": "gnu"
     }

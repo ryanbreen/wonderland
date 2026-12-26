@@ -1,25 +1,101 @@
 .TH LSCLOCKS 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-lsclocks \- display clock values and resolutions
+lsclocks \- list the clocks of the system
 .SH SYNOPSIS
-.B lsclocks [\-Jnr] [\-o LIST] [\-t CLOCK]
+.B lsclocks
+[OPTION]...
 .SH DESCRIPTION
-Use \-t for a single timestamp or \-o to choose table columns.
-Use \-n to omit headings, \-r for raw values, and \-J for JSON.
-Add a process CPU clock with \-c, a dynamic device with \-d, or a hardware clock with \-x.
+lsclocks shows the time and the resolution of each clock: those that the kernel keeps for all
+programs (clock_gettime(2)), those of devices such as network cards, and the hardware clocks that
+run while the machine is off.
 .SH OPTIONS
-.nf
-\-J, \-\-json
-\-n, \-\-noheadings
-\-o ARG, \-\-output ARG
-\-\-output\-all
-\-r, \-\-raw
-\-t ARG, \-\-time ARG
-\-\-no\-discover\-dynamic
-\-d ARG, \-\-dynamic\-clock ARG
-\-\-no\-discover\-rtc
-\-x ARG, \-\-rtc ARG
-\-c ARG, \-\-cpu\-clock ARG
-\-h, \-\-help
-\-V, \-\-version
-.fi
+.TP
+.B \-c, \-\-cpu\-clock PID
+Show also how much processor time this process has used. May be given more than once.
+.TP
+.B \-d, \-\-dynamic\-clock PATH
+Show also the clock of this device. May be given more than once.
+.TP
+.B \-\-no\-discover\-dynamic
+Do not show the clocks of the devices in /dev whose names start with ptp.
+.TP
+.B \-\-no\-discover\-rtc
+Do not show the hardware clocks in /dev, whose names start with rtc. Those that you may not read
+are left out in any case.
+.TP
+.B \-x, \-\-rtc PATH
+Show also this hardware clock. May be given more than once.
+.TP
+.B \-J, \-\-json
+Write JSON.
+.TP
+.B \-n, \-\-noheadings
+Leave out the column names.
+.TP
+.B \-o, \-\-output LIST
+Show the columns that LIST names, with a comma between them. With a + before them, show them
+after the usual ones, which are ID, NAME, TYPE, TIME, RESOL, and ISO_TIME.
+.TP
+.B \-\-output\-all
+Show every column.
+.TP
+.B \-r, \-\-raw
+Separate the values with one space, and write a space in a value as \ex20.
+.TP
+.B \-t, \-\-time CLOCK
+Show only the time of one clock of the kernel. CLOCK is its ID, its NAME, or its CLOCK.
+.TP
+.B \-h, \-\-help
+Show a summary.
+.TP
+.B \-V, \-\-version
+Show the release.
+.SH COLUMNS
+.TP
+.B TYPE
+sys for a clock of the kernel, ptp for one of a device, rtc for a hardware clock, and cpu for the
+processor time of a process.
+.TP
+.B ID, CLOCK
+The number of a clock of the kernel, and its name for programs, such as CLOCK_MONOTONIC. The
+others have no number.
+.TP
+.B NAME
+The short name, the path of a device, or the number of a process.
+.TP
+.B TIME, ISO_TIME, REL_TIME
+The time in seconds, as a date in UTC, and as years, days, hours, and so on. A year has 365.25
+days here.
+.TP
+.B RESOL, RESOL_RAW
+The smallest step of the clock, with a unit and in seconds.
+.TP
+.B NS_OFFSET
+By how many whole seconds the time namespace of lsclocks moves the clock.
+.SH ENVIRONMENT
+.TP
+.B LSCLOCKS_COLUMNS
+The usual columns, as a list for \-o.
+.SH EXIT STATUS
+1 if a clock could not be read, and for a wrong option.
+.SH EXAMPLES
+.TP
+.B lsclocks \-t boottime
+Show for how many seconds the machine has been on, sleep included.
+.TP
+.B lsclocks \-\-no\-discover\-rtc \-c 1 \-o NAME,REL_TIME
+Show the clocks as durations, with the processor time of process 1.
+.SH LIMITS
+A clock that the kernel does not have is left out. macOS has realtime, monotonic, and
+monotonic-raw, and nothing else that lsclocks shows. Breenix has no tai and no alarm clocks, and
+beside its hardware clock no clocks of devices or of processes.
+.PP
+A hardware clock is taken to run in UTC, as Linux sets it unless it is told otherwise. The
+lsclocks of util-linux takes it to run in the zone of TZ, or in that of the machine.
+.PP
+Debian 13 has no lsclocks. This one follows util-linux 2.42.4.
+.SH SEE ALSO
+.BR date (1),
+.BR hwclock (8),
+.BR clock_gettime (2),
+.BR time_namespaces (7)

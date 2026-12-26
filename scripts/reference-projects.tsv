@@ -127,6 +127,7 @@ options	tar	1.35
 note	gawk	Debian's `gawk` has no `--csv`, so that case ran 5.4.2 from Homebrew.
 note	chsh	Debian's `chsh` has no `-l`, so that case ran util-linux's.
 note	zip	Zip gave the expected output. UnZip read back archives that our `zip` made.
+note	lsirq	Debian 13's `lsirq` has no `-i`, which reads a saved table, so the cases with one ran 2.42.4 from Debian unstable.
 note	crond	Its case ran `cron`, the daemon of Debian's cron, whose `-L` ours has. Debian 13's `crond` is cronie's, which has no `-L`.
 note	inetd	Debian 13 has GNU's as `inetutils-inetd`. Its `inetd`, in `openbsd-inetd`, is another program.
 note	ipcalc	Debian 13 has ipcalc-ng's as `ipcalc-ng`. Its `ipcalc` package is another program.
@@ -150,7 +151,6 @@ own	lesskey	bad-option missing-output-argument extra-operand
 own	loadkeys	us uk de fr dvorak default overlay bad-map
 own	lscpu	extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches
 own	lsipc	segment queue semaphore-set
-own	lsirq	order pairs
 own	mpstat	usage
 own	ntpd	clock ignored options
 own	openvt	switch-wait first occupied force-exec user-root bad-byte
@@ -175,7 +175,7 @@ own	uptime	operand
 own	watchdog	stop
 absent	addpart delpart	Fedora 43. Debian 13's util-linux packages do not have it.
 absent	cal	Fedora 43. Debian 13's `cal`, in `ncal`, is a BSD one, not util-linux's.
-absent	irqtop	Fedora 43. Debian 13's util-linux packages do not have it, and its `irqtop` package is another program.
+absent	irqtop	Fedora Rawhide. Debian 13's util-linux packages do not have it, and its `irqtop` package is another program.
 absent	getino	Debian testing (forky). It is new in util-linux 2.42.
 absent	lsclocks	Debian unstable. Debian 13's util-linux packages do not have it.
 absent	hugetop	openSUSE Tumbleweed. Debian 13's procps does not have it.

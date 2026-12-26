@@ -1,0 +1,8 @@
+system-json	macos-unsupported	host lacks the facility
+system-json	freebsd-unsupported	host lacks the facility
+system-raw	macos-unsupported	host lacks the facility
+system-raw	freebsd-unsupported	host lacks the facility
+dynamic	macos-unsupported	host lacks the facility
+dynamic	freebsd-unsupported	host lacks the facility
+no-process	macos-unsupported	host lacks the facility
+no-process	freebsd-unsupported	host lacks the facility

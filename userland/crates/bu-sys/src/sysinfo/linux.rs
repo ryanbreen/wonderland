@@ -33,16 +33,16 @@ pub fn control(kind: Ipc, id: i32, op: i32, record: &mut [u64; 16]) -> Result<u6
     })
 }
 
-pub fn create(kind: Ipc, size: u64, mode: u32) -> Result<i32> {
-    const IPC_PRIVATE: i32 = 0;
-    let mode = mode as i32;
+pub fn get(kind: Ipc, key: i64, size: u64, flags: u32) -> Result<i32> {
+    let flags = flags as i32;
     let invalid = || Error::from(ErrorKind::InvalidInput);
+    let key = i32::try_from(key).map_err(|_| invalid())?;
     // SAFETY: these calls take scalar arguments only.
     let id = result(unsafe {
         match kind {
-            Ipc::Queue => msgget(IPC_PRIVATE, mode),
-            Ipc::Semaphore => semget(IPC_PRIVATE, size.try_into().map_err(|_| invalid())?, mode),
-            Ipc::Memory => shmget(IPC_PRIVATE, size.try_into().map_err(|_| invalid())?, mode),
+            Ipc::Queue => msgget(key, flags),
+            Ipc::Semaphore => semget(key, size.try_into().map_err(|_| invalid())?, flags),
+            Ipc::Memory => shmget(key, size.try_into().map_err(|_| invalid())?, flags),
         }
     })?;
     Ok(id as i32)

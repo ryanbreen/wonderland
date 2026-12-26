@@ -7,13 +7,11 @@ publish.workspace = true
 
 [dependencies]
 bu-diag = { path = "../crates/bu-diag" }
-bu-run = { path = "../crates/bu-run" }
+bu-intarg = { path = "../crates/bu-intarg" }
 bu-opt = { path = "../crates/bu-opt" }
 bu-sys = { path = "../crates/bu-sys" }
+bu-table = { path = "../crates/bu-table" }
 bu-time = { path = "../crates/bu-time" }
-
-[target.'cfg(any(target_os = "breenix", target_os = "linux"))'.dependencies]
-bu-machine = { path = "../crates/bu-machine" }
 
 [lints]
 workspace = true

@@ -1,0 +1,10 @@
+  IRQ   TOTAL NAME
+    0      44 IO-APIC 2-edge timer
+   16    3007 IO-APIC 16-fasteoi ehci_hcd:usb1, nvidia "x"
+  120       1 PCI-MSI 65536-edge nvme0q0
+ 1000      18 
+  ERR      12 
+ IPI2       9 CPU stop interrupts
+IPI10      60 Rescheduling interrupts
+  LOC 2666664 Local timer interrupts
+  NMI      13 Non-maskable interrupts

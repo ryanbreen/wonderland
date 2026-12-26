@@ -28,7 +28,9 @@ fn write_args(out: &mut impl Write, comm: &[u8], argv: &[Vec<u8>], quote: bool) 
 
 /// The selector options. Only pgrep lists names and arguments (pgrep(1)),
 /// so pkill and pidwait reject -l and -a as unknown, as the reference does.
-pub fn options(list: bool) -> Vec<Spec> {
+/// The pidwait of procps 4.0.4 takes the long names, for what its -e shows.
+pub fn options(name: &str) -> Vec<Spec> {
+    let short = |letter| Some(letter).filter(|_| name != "pidwait");
     let mut table = vec![
         Spec::new("env", None, Required),
         Spec::new("lightweight", Some('w'), Flag),
@@ -36,7 +38,7 @@ pub fn options(list: bool) -> Vec<Spec> {
         Spec::new("queue", Some('q'), Required),
         Spec::new("ignore-ancestors", Some('A'), Flag),
         Spec::new("count", Some('c'), Flag),
-        Spec::new("delimiter", Some('d'), Required),
+        Spec::new("delimiter", short('d'), Required),
         Spec::new("echo", Some('e'), Flag),
         Spec::new("full", Some('f'), Flag),
         Spec::new("pidfile", Some('F'), Required),
@@ -64,9 +66,9 @@ pub fn options(list: bool) -> Vec<Spec> {
         Spec::new("signal", None, Required),
         Spec::new("ns", None, Required),
     ];
-    if list {
-        table.push(Spec::new("list-full", Some('a'), Flag));
-        table.push(Spec::new("list-name", Some('l'), Flag));
+    if name != "pkill" {
+        table.push(Spec::new("list-full", short('a'), Flag));
+        table.push(Spec::new("list-name", short('l'), Flag));
     }
     table
 }
@@ -83,7 +85,7 @@ pgrep: -l show names, -a show arguments, -Q quote them, -d set a separator, --qu
 -L requires a locked -F file.
 pgrep and pidwait: -w selects individual threads.
 pkill: -q INTEGER queues a value. -SIGNAL or --signal selects the signal, -e reports deliveries
-pidwait: -e names each process first
+pidwait: -e names each process first, with --list-full by its command line
 Use --inverse for the complement (-v also works outside pkill).";
 
 #[derive(Default)]
@@ -292,9 +294,10 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
             }
             "cgroup" => filter.cgroup.extend(words),
             "mrelease" => return Err(syntax("process_mrelease is unavailable")),
-            "delimiter" | "shell-quote" | "quiet" if !list => {
+            "shell-quote" | "quiet" if !list => {
                 return Err(syntax("output option requires pgrep"))
             }
+            "delimiter" if send => return Err(syntax("output option requires pgrep")),
             "echo" if list => return Err(syntax("-e requires pkill or pidwait")),
             "delimiter" => {
                 delim = raw;
@@ -398,7 +401,10 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
     };
     let full = has("full");
     // Long arguments are kept for a listing alone.
-    let listed = list && !has("count") && !has("quiet") && (has("list-full") || has("shell-quote"));
+    let listed = match list {
+        true => !has("count") && !has("quiet") && (has("list-full") || has("shell-quote")),
+        false => has("echo") && has("list-full"),
+    };
     let mut rows = Vec::new();
     let mut groups = std::collections::BTreeMap::new();
     for leader in
@@ -534,9 +540,10 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
     }
     if !send && !list {
         if has("echo") {
-            for (row, _) in &rows {
-                out.write_all(b"waiting for ")?;
-                out.write_all(&printable(&row.comm, false))?;
+            for (row, argv) in &rows {
+                out.write_all(b"waiting for")?;
+                let argv = argv.as_ref().map(|argv| argv.as_slice());
+                write_listing(&mut out, &row.comm, argv, false)?;
                 writeln!(out, " (pid {})", row.pid)?;
             }
             out.flush()?;
