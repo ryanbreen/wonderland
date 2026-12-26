@@ -295,6 +295,15 @@ observations and are not counted on the release page.
 * The monitor catches blocked SIGCHLD so the exit can wake sigtimedwait(2).
   The freebsd_wait probe checks notification before reaping and forces
   a child launch inside the scan. The scan-error probe checks mask restoration.
+* A regular file cannot have the sticky bit: chmod 1644 fails with
+  “Inappropriate file type or format”. A folder that is gone has no `..`,
+  and `cd ..` in it fails. Changing the size of /dev/null succeeds. The xz
+  `sticky` and truncate `device` cases are unsupported for that, and the
+  Bash `directory-gone` case has a FreeBSD golden.
+* A close of a TCP connection with bytes that nobody read does not reset
+  it. The telnet server of the curl suite asks for the reset with SO_LINGER.
+* getifaddrs(3) gives the counters of an interface in struct if_data. They
+  equaled those of `netstat -ibnd`.
 * FreeBSD open(2) lacks the per-open O_NOATIME flag. The tar clamped case
   requires `--atime-preserve=system`. Changing timestamps after reading
   cannot provide that behavior. The `refuse_system_atime` test checks the

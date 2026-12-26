@@ -182,7 +182,7 @@ These differ from util-linux on purpose:
 
 ## Where it works
 
-On FreeBSD the System V objects come from kern.ipc in sysctl(3), and a segment's key that needs more than 32 bits is shown in full. FreeBSD does not show POSIX objects as files, so lsipc cannot list them there. macOS publishes no list of either, so there lsipc fails for System V objects and for the limits, and says that it cannot open the directory of POSIX objects.
+On FreeBSD the System V objects come from kern.ipc in sysctl(3), and a segment's key that needs more than 32 bits is shown in full. FreeBSD does not show POSIX objects as files, so lsipc cannot list them there, and the number and the limits of POSIX message queues are a `-` there. macOS publishes no list of either, so there lsipc fails for System V objects and for the limits, and says that it cannot open the directory of POSIX objects.
 
 ## Related
 

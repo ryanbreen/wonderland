@@ -19,12 +19,6 @@
       "kind": "file",
       "text": "x\n",
       "mode": "4755"
-    },
-    {
-      "path": "sticky",
-      "kind": "file",
-      "text": "x\n",
-      "mode": "1644"
     }
   ]
 }
