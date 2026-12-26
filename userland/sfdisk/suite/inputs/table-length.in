@@ -1,0 +1,5 @@
+label: gpt
+label-id: 11111111-2222-3333-4444-555555555555
+table-length: 8
+first-lba: 40
+start=40,size=20,uuid=11111111-2222-3333-4444-000000000001

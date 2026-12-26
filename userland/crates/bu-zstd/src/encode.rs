@@ -282,8 +282,8 @@ impl Text {
 struct Worker {
     matcher: Matcher,
     packer: Packer,
-    /// The most pieces to divide a block into.
-    pieces: usize,
+    /// The most pieces to divide a block into, and the fewest bytes of each.
+    pieces: (usize, usize),
     /// All positions so far are below this one.
     base: u32,
     /// Memory for a text, and for its blocks.
@@ -371,8 +371,9 @@ impl Worker {
             } else {
                 let known = self.matcher.recent;
                 self.matcher.block(part);
-                let most = if s.target != 0 { 1 } else { len / LEAST };
-                let most = most.clamp(1, self.pieces);
+                let (most, least) = self.pieces;
+                let most = if s.target != 0 { 1 } else { most };
+                let most = most.min(len / least).max(1);
                 if !self.packer.pack(&self.matcher.found, len, most, end, out) {
                     // The decoder sees no sequences here, and keeps its offsets.
                     self.matcher.recent = known;
@@ -393,16 +394,14 @@ impl Worker {
         }
     }
 }
-/// The most pieces to divide a block into.
-fn pieces(p: &Params) -> usize {
-    if p.strategy < 3 {
-        4
-    } else {
-        8
+/// The most pieces to divide a block into, and the fewest bytes of each.
+fn pieces(p: &Params) -> (usize, usize) {
+    match p.strategy {
+        ..=2 => (4, 16 << 10),
+        3..=6 => (8, 16 << 10),
+        _ => (8, 2 << 10),
     }
 }
-/// A block this small is not divided.
-const LEAST: usize = 16 << 10;
 struct Sizes {
     /// The largest block.
     limit: usize,

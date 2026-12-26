@@ -7,9 +7,9 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
 - **590 commands.** 589 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **780,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **789,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 14,600 test cases.** For more than 13,400 of them, the expected output was
+- **More than 14,800 test cases.** For more than 13,600 of them, the expected output was
   recorded by running the real tool.
 
 There's no release yet, and [plenty is unfinished](#status).
@@ -160,7 +160,8 @@ their own right:
 - **`bash`** runs scripts in the language of GNU Bash 5.2, on the engine of `psh`: arrays,
   name references, every parameter expansion, `[[ ]]` with regular expressions, extended
   patterns, process substitution, coprocesses, connections through `/dev/tcp`, a restricted
-  mode, and the traps for `ERR`, `DEBUG`, and `RETURN`. At a prompt it reads `~/.bashrc` and
+  mode, and the traps for `ERR`, `DEBUG`, and `RETURN`. It has the compatibility levels
+  for scripts of older versions, back to 3.1. At a prompt it reads `~/.bashrc` and
   `~/.inputrc`, edits lines with the keys of Emacs or vi, keeps `~/.bash_history` and
   expands `!`, and completes words by the rules of `complete`.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input,
@@ -280,12 +281,12 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 607 names, 581 have been compared
-  only with Debian stable's version, 19 with a different version in some or all cases, and
+  (trixie) today, and we'll follow it as it moves. Of 607 names, 580 have been compared
+  only with Debian stable's version, 20 with a different version in some or all cases, and
   6 with no original yet. The last one is `psh`, which has no original.
   [The details](docs/compatibility.md) are per command.
-- **Options.** We've [listed 8,865 options and modes](tools/breplay/options.tsv), and
-  5,358 of them (60.4%) are used in at least one test. For the ones people use every day,
+- **Options.** We've [listed 8,866 options and modes](tools/breplay/options.tsv), and
+  5,374 of them (60.6%) are used in at least one test. For the ones people use every day,
   it's 91%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
@@ -332,7 +333,7 @@ either, it isn't here.
 | [`e2fsck`](docs/commands/e2fsck.md), [`debugfs`](docs/commands/debugfs.md), [`resize2fs`](docs/commands/resize2fs.md) | Volumes with encryption, quotas, case-insensitive names, and some other features, though `mke2fs` makes most of them. `e2fsck` refuses these, `debugfs` only reads them, and `resize2fs` can only make a mounted one larger. `e2fsck` takes away a damaged index of a directory, and does not rebuild it. |
 | [`tune2fs`](docs/commands/tune2fs.md) | Adding or removing features and journals, and changing a mounted disk. |
 | [`blkid`](docs/commands/blkid.md) | Some file systems, such as ZFS, UDF, HFS+, and APFS, which it does not recognize. |
-| [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. `sfdisk` does not move a partition's data with it. |
+| [`fdisk`](docs/commands/fdisk.md), [`sfdisk`](docs/commands/sfdisk.md), [`cfdisk`](docs/commands/cfdisk.md) | Disks with sectors of other sizes than 512 bytes, and SGI and Sun labels. |
 | **Programs and the system** | |
 | [`objdump`](docs/commands/objdump.md) | Disassembly for processors other than AArch64, and most SVE and SME instructions. 32-bit and big-endian files. |
 | [`readelf`](docs/commands/readelf.md), [`nm`](docs/commands/nm.md), [`size`](docs/commands/size.md), [`strip`](docs/commands/strip.md), [`objcopy`](docs/commands/objcopy.md), [`addr2line`](docs/commands/addr2line.md) | 32-bit and big-endian files. |
@@ -578,13 +579,13 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,870 cases. bcapture records the 13,809 marked
-`"source":"gnu"`, and the 1,061 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,335 rows, for 581 commands: 14,203 name a pinned reference
-program (446 of them with a `manual:` note, for a case bcapture did not record), 116
+The suites' manifests hold 14,951 cases. bcapture records the 13,884 marked
+`"source":"gnu"`, and the 1,067 marked `"source":"manual"` are written by hand. The
+ORACLE files hold 14,416 rows, for 581 commands: 14,284 name a pinned reference
+program (453 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 16 name
-no reference (`none`): Breenix-only cases with no reference golden. 573 of 14,870
-cases have no ORACLE row (573 of the 1,061 marked `manual`).
+no reference (`none`): Breenix-only cases with no reference golden. 573 of 14,951
+cases have no ORACLE row (573 of the 1,067 marked `manual`).
 <!-- goldens: end -->
 
 [CLEAN-ROOM.md](CLEAN-ROOM.md#black-box-references) breaks these counts down.

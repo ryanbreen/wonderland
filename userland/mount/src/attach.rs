@@ -212,8 +212,10 @@ impl Job<'_> {
         alter(mount, opts.tree, true)?;
         if let Some(copy) = &copy {
             let old = mounting::copy_tree(self.target, false, true)?;
-            bu_sys::unmount(self.target, DETACH)?;
-            let put = |tree: &OwnedFd| mounting::attach_tree(tree.as_fd(), self.target, true);
+            // Once the mount is gone, a name such as "." leads nowhere from inside it.
+            let target = crate::request::canonical(self.target);
+            bu_sys::unmount(&target, DETACH)?;
+            let put = |tree: &OwnedFd| mounting::attach_tree(tree.as_fd(), &target, true);
             put(copy).inspect_err(|_| {
                 let _ = put(&old);
             })?;
@@ -301,6 +303,8 @@ pub fn apart(
     part: &OsStr,
     run: impl FnOnce() -> io::Result<u8> + Send,
 ) -> io::Result<Helped> {
+    // The kernel lists whole paths, and --no-canonicalize leaves any name as it is.
+    let target = crate::request::canonical(target);
     mounting::apart(|| {
         let mounts = || -> io::Result<usize> {
             let all = bu_mount::read(OsStr::new("/proc/thread-self/mountinfo"), true)?;
@@ -312,7 +316,7 @@ pub fn apart(
             if mounts()? <= before {
                 return Err(io::Error::other("the helper mounted nothing"));
             }
-            mounting::part_below(mounting::mounted_at(target)?.as_fd(), part)
+            mounting::part_below(mounting::mounted_at(&target)?.as_fd(), part)
         };
         let tree = match status {
             Ok(0) => find(),

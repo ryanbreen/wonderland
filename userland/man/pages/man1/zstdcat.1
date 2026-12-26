@@ -7,7 +7,8 @@ zstdcat \- decode Zstandard files to standard output
 .SH DESCRIPTION
 Decode each file in turn, as zstd \-dcf does, and keep the files.
 A dash or an empty list of names reads standard input.
-Files made by gzip, xz, and lzma are decoded too, and other data is copied as it is.
+Files made by gzip, xz, lzma, and lz4 are decoded too, and one file can join parts in several of
+the formats. Other data is copied as it is, also behind a compressed part.
 .SH OPTIONS
 Options are those of zstd(1). These are the usual ones:
 .TP

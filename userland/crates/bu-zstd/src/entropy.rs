@@ -214,11 +214,33 @@ fn weights(b: &mut &[u8]) -> Result<([u8; 256], usize)> {
 /// The longest Huffman code, section 4.2.1.
 const LONGEST: u32 = 11;
 
+/// Take the symbols of five lookups from the word that a stream has loaded, which are 55 bits at
+/// most, and return how many they are.
+#[inline(always)]
+fn five(groups: &[u32; 1 << LONGEST], r: &mut Reverse, out: &mut [u8; 19]) -> usize {
+    // The lowest bit shows how many bits were taken.
+    let (mut word, mut n) = (r.word | 1, 0);
+    for _ in 0..5 {
+        let group = groups[(word >> (64 - LONGEST)) as usize];
+        // The next group goes over what is no symbol of this one.
+        out[n & 15..][..4].copy_from_slice(&group.to_le_bytes());
+        word = word.wrapping_shl(group >> 24);
+        n += (group >> 30) as usize;
+    }
+    r.left = r.left.wrapping_sub(word.trailing_zeros() as usize);
+    n
+}
+
 /// A Huffman code: for each value of the next 11 bits, the symbol and, from
 /// bit 8, the length of its code.
 #[derive(Clone, Default)]
 pub(super) struct Tree {
     slots: Option<Box<[u16; 1 << LONGEST]>>,
+    /// All symbols that the next 11 bits decide, up to three: the bytes, from bit 24 the length
+    /// of their codes, and from bit 30 how many they are.
+    groups: Option<Box<[u32; 1 << LONGEST]>>,
+    /// Whether `groups` is for this code.
+    grouped: bool,
     /// Whether the code is one that this frame has given.
     known: bool,
 }
@@ -258,6 +280,8 @@ impl Tree {
         let rest = (1usize << log) - total;
         check(rest.is_power_of_two())?;
         w[n] = rest.ilog2() as u8 + 1;
+        // The two longest codes differ in their last bit alone.
+        check(w[..=n].contains(&1))?;
         let slots = self
             .slots
             .get_or_insert_with(|| Box::new([0; 1 << LONGEST]));
@@ -280,6 +304,35 @@ impl Tree {
             *at += size;
         }
         self.known = true;
+        self.grouped = false;
+        Ok(())
+    }
+    /// Make `groups` for this code.
+    fn group(&mut self) -> Result<()> {
+        if std::mem::replace(&mut self.grouped, true) {
+            return Ok(());
+        }
+        let mut groups = self
+            .groups
+            .take()
+            .unwrap_or_else(|| Box::new([0; 1 << LONGEST]));
+        let slots = self.slots()?;
+        for (at, group) in groups.iter_mut().enumerate() {
+            let (mut bits, mut n) = (0, 0);
+            *group = 0;
+            while n < 3 {
+                let slot = slots[(at << bits) & (slots.len() - 1)];
+                let more = bits + u32::from(slot >> 8);
+                if more > LONGEST {
+                    break;
+                }
+                *group |= u32::from(slot as u8) << (8 * n);
+                bits = more;
+                n += 1;
+            }
+            *group |= bits << 24 | n << 30;
+        }
+        self.groups = Some(groups);
         Ok(())
     }
 
@@ -339,6 +392,36 @@ impl Tree {
         Ok(())
     }
 
+    /// Decode four streams of short codes, of which most lookups give several symbols.
+    #[inline(always)]
+    fn four_short(&self, r: &mut [Reverse; 4], out: [&mut [u8]; 4]) -> Result<()> {
+        let groups = self.groups.as_deref().ok_or_else(invalid)?;
+        let [a, b, c, d] = out;
+        let [ra, rb, rc, rd] = r;
+        let mut at = [0; 4];
+        while let (Some(a), Some(b), Some(c), Some(d)) = (
+            a[at[0]..].first_chunk_mut(),
+            b[at[1]..].first_chunk_mut(),
+            c[at[2]..].first_chunk_mut(),
+            d[at[3]..].first_chunk_mut(),
+        ) {
+            check(ra.fill() & rb.fill() & rc.fill() & rd.fill())?;
+            // One stream after the other needs few registers, and the processor still overlaps them.
+            at[0] += five(groups, ra, a);
+            at[1] += five(groups, rb, b);
+            at[2] += five(groups, rc, c);
+            at[3] += five(groups, rd, d);
+        }
+        for ((r, out), mut at) in r.iter_mut().zip([a, b, c, d]).zip(at) {
+            while let Some(room) = out[at..].first_chunk_mut() {
+                check(r.fill())?;
+                at += five(groups, r, room);
+            }
+            self.finish(r, &mut out[at..])?;
+        }
+        Ok(())
+    }
+
     /// Read the literals of a block, at most `max`, into the start of `out`,
     /// and return how many there are. `b` is what is left of `block`, which
     /// starts with a margin.
@@ -386,6 +469,11 @@ impl Tree {
             self.finish(&mut stream(0, data.len())?, out)?;
             return Ok(n);
         }
+        // The table of groups takes a while to make.
+        let short = n >= 4096 && data.len() * 8 < 5 * n;
+        if short {
+            self.group()?;
+        }
         let sizes = [num(&mut data, 2)?, num(&mut data, 2)?, num(&mut data, 2)?];
         let chunk = n.div_ceil(4);
         check(3 * chunk <= n)?;
@@ -399,7 +487,14 @@ impl Tree {
         let (one, rest) = out.split_at_mut(chunk);
         let (two, rest) = rest.split_at_mut(chunk);
         let (three, four) = rest.split_at_mut(chunk);
-        bu_sys::newer(|| self.four(&mut [a, b, c, d], [one, two, three, four]))?;
+        let (mut streams, out) = ([a, b, c, d], [one, two, three, four]);
+        bu_sys::newer(|| {
+            if short {
+                self.four_short(&mut streams, out)
+            } else {
+                self.four(&mut streams, out)
+            }
+        })?;
         Ok(n)
     }
 }

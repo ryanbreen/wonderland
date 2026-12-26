@@ -63,6 +63,137 @@
         "list"
       ],
       "fixture": "image"
-    }
+    },
+    {
+      "id": "erase-all",
+      "argv": [
+        "-v",
+        "-w",
+        "-b",
+        "512",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "restore-shown",
+      "argv": [
+        "-s",
+        "-v",
+        "-n",
+        "-t",
+        "random",
+        "-t",
+        "0x123",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "limit",
+      "argv": [
+        "-v",
+        "-e",
+        "2",
+        "-c",
+        "1",
+        "-p",
+        "1",
+        "-t",
+        "010",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "skip",
+      "argv": [
+        "-v",
+        "-i",
+        "-",
+        "-t",
+        "1",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "past-end",
+      "argv": [
+        "-v",
+        "-d",
+        "10",
+        "disk",
+        "5",
+        "2"
+      ],
+      "source": "gnu",
+      "fixture": "image"
+    },
+    {
+      "id": "exclusive",
+      "argv": [
+        "-n",
+        "-w",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "block-size",
+      "argv": [
+        "-b",
+        "1000",
+        "-w",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "start-past-end",
+      "argv": [
+        "-w",
+        "disk",
+        "1",
+        "2"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "number-bad",
+      "argv": [
+        "-w",
+        "disk",
+        "2k"
+      ],
+      "source": "gnu",
+      "fixture": "image",
+      "tree": [
+        "disk"
+      ]
+    },
+    {"id": "limit-skip", "argv": ["-b", "512", "-c", "8", "-i", "-", "-t", "0x55", "-e", "2", "disk"], "source": "gnu", "fixture": "image"}
   ]
 }

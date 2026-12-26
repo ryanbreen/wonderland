@@ -14,7 +14,9 @@ file stays as it was, even with \-f.
 .PP
 To restore, strip .lzo or .lzop, in any letter case, or change .tzo to .tar.
 A file can hold several members. When these go to separate files, their names
-come from the compressed file.
+come from the compressed file. If a later one has no name there, only the members before it
+are restored, and the exit status is 1. The rest is checked first, and if any of it is damaged,
+nothing is restored. The original restores the first member all the same.
 .SH OPTIONS
 .SS Operations
 .TP
@@ -22,7 +24,8 @@ come from the compressed file.
 Restore the original data.
 .TP
 .B \-x, \-\-extract
-Restore the stored paths below the current directory, like \-dPp.
+Restore the stored paths below the current directory, like \-dPp. With \-pDIR, restore them
+below DIR.
 .TP
 .B \-t, \-\-test
 Check the data and write nothing. Each result goes to standard error.
@@ -154,7 +157,7 @@ too early stops the run. After other errors, the remaining inputs still run.
 .SH NOTES
 Set-user-ID and set-group-ID bits are never restored.
 .PP
-If one member of a compressed file is damaged, or cannot have its name, no
+If one member of a compressed file is damaged, or the output file of one exists already, no
 member is restored and existing files stay as they were. Use \-c to see the
 members before the damage.
 .SH EXAMPLES

@@ -21,7 +21,7 @@ Compress. This is the default for zstd and zstdmt.
 .TP
 .B \-d, \-\-decompress, \-\-uncompress
 Restore the original, and check its size and checksum when the frame holds them.
-Files made by gzip, xz, lzma, and lz4 are read too.
+Files made by gzip, xz, lzma, and lz4 are read too, and one file can join parts in several of the formats.
 .TP
 .B \-t, \-\-test
 Restore the files without writing them.
@@ -45,7 +45,8 @@ Write the results into a copy of the input's directory tree.
 Symbolic links below dir are not followed.
 .TP
 .B \-\-filelist file
-Read names from a file, one on each line.
+Read names from a file, one on each line. An empty list is an error. The list can come from a pipe,
+which zstd 1.5.7 refuses.
 .TP
 .B \-r
 Descend into directories.
@@ -54,7 +55,7 @@ Descend into directories.
 Replace existing files, follow symbolic links, and write to a terminal.
 A result never replaces an input, even one that is skipped, a dictionary, or an earlier result of the same run:
 that is an error, and its input stays.
-With \-dc, also copy data that is not compressed.
+With \-dc, also copy data that is not compressed, on its own or behind a compressed part.
 .TP
 .B \-k, \-\-keep
 Keep the inputs. This is the default.
@@ -244,8 +245,8 @@ ZSTD_CLEVEL supplies a default level, and ZSTD_NBTHREADS a default for \-T.
 .SH LIMITS
 Results differ in size from those of other encoders. Every Zstandard reader takes them.
 The three ways to train share one method, and choose other dictionaries than those of other programs.
-The older format that lz4 \-l writes is not read, a dictionary is not used for lz4, and a frame of
-another format is refused behind a zstd, gzip, xz, or lzma one.
+As in the original, the older format that lz4 \-l writes is not read, and lz4 files are made and read without
+the dictionary of \-D.
 .SH EXAMPLES
 Compress a file well, with all processors.
 .EX

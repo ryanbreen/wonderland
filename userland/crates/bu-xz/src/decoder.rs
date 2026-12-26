@@ -1,12 +1,15 @@
 use super::{container::*, filter::Stage, model::*, pool::Pool, *};
 use io::{BufReader, Result};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 mod burst;
 
 // Bytes between writes. The ring extends the dictionary by as much, so
 // that the part being written and the copies past a match stay clear of
 // the bytes a distance can reach.
 const FLUSH: usize = 1 << 16;
+// The same where a limit leaves less than a MiB beside the dictionary. Then the ring, the copy
+// for the filters, the tables, and the buffers fit into what `decoder_memory` counts.
+const TIGHT: usize = 4096;
 
 struct Input<'a, R> {
     r: BufReader<R>,
@@ -158,8 +161,12 @@ impl Check {
 // before the integrity check.
 struct Window<'a, W> {
     out: &'a mut W,
-    // A ring that doubles up to size + FLUSH before it first wraps.
+    // A ring that doubles up to size + piece before it first wraps.
     history: Vec<u8>,
+    // Bytes between writes, FLUSH or TIGHT.
+    piece: usize,
+    // What a block may come to, if the history is no ring but all of it.
+    whole: Option<usize>,
     size: usize,
     // Bytes since the dictionary reset, and the ring index of the next.
     pos: usize,
@@ -181,16 +188,17 @@ impl<'a, W: Write> Window<'a, W> {
     ) -> Result<Self> {
         // Budget the dictionary before consuming any payload. Grow on demand
         // so that a tiny file with a large preset stays small.
-        // Reserve the decoder working set before admitting a dictionary.
-        if limit <= MIB {
-            return Err(io::Error::other(MemoryNeeded(MIB)));
-        }
-        if size + MIB > limit {
-            return Err(io::Error::other(MemoryNeeded(size + MIB)));
+        let need = decoder_memory(size, &filters);
+        if need > limit {
+            // xz 5.8.1 names no more than the first MiB. That is right only for a lower limit.
+            let need = if limit <= MIB { MIB } else { need };
+            return Err(io::Error::other(MemoryNeeded(need)));
         }
         Ok(Self {
             out,
             history: vec![],
+            piece: if limit - size < MIB { TIGHT } else { FLUSH },
+            whole: None,
             size,
             pos: 0,
             at: 0,
@@ -228,6 +236,8 @@ impl<'a, W: Write> Window<'a, W> {
             raw
         } else {
             self.filtered.clear();
+            // No more than that, with room for what each filter held back.
+            self.filtered.reserve_exact(raw.len() + 64);
             self.filtered.extend_from_slice(raw);
             for stage in &mut self.stages {
                 stage.run(&mut self.filtered, 0, end);
@@ -244,7 +254,7 @@ impl<'a, W: Write> Window<'a, W> {
         self.pos += n;
         self.total += n as u64;
         self.at += n;
-        if self.at - self.done >= FLUSH {
+        if self.at - self.done >= self.piece {
             self.flush()?;
         }
         Ok(())
@@ -261,7 +271,7 @@ impl<'a, W: Write> Window<'a, W> {
     #[cold]
     fn grow(&mut self, n: usize) -> Result<()> {
         let old = self.history.len();
-        let len = (2 * old).max(old + n).max(4096).min(self.size + FLUSH);
+        let len = (2 * old).max(old + n).max(4096).min(self.size + self.piece);
         self.history
             .try_reserve_exact(len - old)
             .map_err(|_| error("Memory allocation failed"))?;
@@ -353,7 +363,7 @@ impl<'a, W: Write> Window<'a, W> {
             if input.is_empty() {
                 return Err(error(EOF));
             }
-            let wanted = left.min(input.len());
+            let wanted = left.min(input.len()).min(self.piece);
             self.reserve(wanted)?;
             let len = wanted.min(self.history.len() - self.at);
             self.history[self.at..][..len].copy_from_slice(&input[..len]);
@@ -378,14 +388,20 @@ impl<'a, W: Write> Window<'a, W> {
             if control == 1 || control >= 224 {
                 // No distance reaches back past a reset, so reuse the ring.
                 self.flush()?;
-                (self.pos, self.at, self.done) = (0, 0, 0);
+                self.pos = 0;
+                if self.whole.is_none() {
+                    (self.at, self.done) = (0, 0);
+                }
                 prop = None
             } else {
                 require(self.pos != 0)?
             }
+            // A block that comes to more than it says is damaged, but what fits goes out.
+            let room = self.whole.map_or(usize::MAX, |n| n - self.at);
             if control <= 2 {
                 let n = i.size()?;
-                self.stored(i, n)?;
+                self.stored(i, n.min(room))?;
+                require(n <= room)?;
                 model = None;
                 continue;
             }
@@ -396,6 +412,8 @@ impl<'a, W: Write> Window<'a, W> {
                 prop = Some(i.byte()?)
             }
             if control >= 160 {
+                // The next one takes the memory of the last.
+                drop(model.take());
                 model = Some(Model::new(prop.ok_or_else(|| error(BAD))?, true)?);
                 state = State::default()
             }
@@ -404,10 +422,10 @@ impl<'a, W: Write> Window<'a, W> {
                 i,
                 model.as_mut().ok_or_else(|| error(BAD))?,
                 &mut state,
-                n,
+                n.min(room as u64),
                 true,
             )?;
-            require(i.pos == i.end)?;
+            require(i.pos == i.end && n <= room as u64)?;
             i.end = usize::MAX;
         }
     }
@@ -429,7 +447,8 @@ fn legacy(i: &mut Input<impl Read>, out: &mut impl Write, opt: Options, prop: u8
         return Err(error(FORMAT));
     }
     let len = u64::from_le_bytes(h[4..].try_into().unwrap());
-    let tables = 1536usize << (prop % 9 + prop / 9 % 5);
+    // Only codes with more contexts than LZMA2 allows need more than the usual memory.
+    let tables = (1536usize << (prop % 9 + prop / 9 % 5)).saturating_sub(1536 << 4);
     let mut window = Window::new(
         out,
         dict.max(4096),
@@ -450,26 +469,13 @@ fn legacy(i: &mut Input<impl Read>, out: &mut impl Write, opt: Options, prop: u8
 }
 
 thread_local! {
-    // The memory of a window, for the next block that needs no thread.
+    // The memory of a window, for the next block that needs no thread, also one of another
+    // file. `Blocks::spare` counts it.
     static KEPT: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
 }
 
-// Decode a block in this thread.
-fn alone(
-    i: &mut Input<impl Read>,
-    out: &mut impl Write,
-    opt: Options,
-    id: u8,
-    desc: Block,
-) -> Result<(u64, usize)> {
-    let mut kept = KEPT.take();
-    let result = payload(i, out, opt, id, desc, &mut kept);
-    KEPT.set(kept);
-    result
-}
-
 // `kept` is the memory of an earlier window. No distance reaches what it still
-// holds.
+// holds. If the block may come to `whole` bytes, it is room for all of them, and gets them.
 fn payload(
     i: &mut Input<impl Read>,
     out: &mut impl Write,
@@ -477,16 +483,24 @@ fn payload(
     id: u8,
     desc: Block,
     kept: &mut Vec<u8>,
+    whole: Option<usize>,
 ) -> Result<(u64, usize)> {
     let mut window = Window::new(out, desc.dict, opt.memory, id, desc.filters)?;
     window.history = std::mem::take(kept);
-    shorten(&mut window.history, desc.dict + FLUSH);
+    window.whole = whole;
+    if whole.is_none() {
+        shorten(&mut window.history, desc.dict + window.piece);
+    }
     let data = i.pos;
     let result = window.chunks(i);
     window.flush()?;
+    let result = result.and_then(|()| window.finish());
+    if whole.is_some() {
+        *kept = std::mem::take(&mut window.history);
+        kept.truncate(window.at);
+    }
     result?;
-    window.finish()?;
-    if window.history.len() <= 16 * MIB {
+    if whole.is_none() && window.history.len() <= 16 * MIB {
         *kept = std::mem::take(&mut window.history);
     }
     let packed = i.pos - data;
@@ -523,7 +537,11 @@ impl Memory {
     // Hold no more than the next block is charged for. A small block with the
     // memory of a large one would keep that out of the budget.
     fn fit(&mut self, packed: usize, expanded: usize, dict: usize) {
-        for (memory, n) in [(&mut self.bytes, packed), (&mut self.data, expanded)] {
+        let all = [
+            (&mut self.bytes, packed),
+            (&mut self.data, expanded + burst::ROOM),
+        ];
+        for (memory, n) in all {
             if memory.capacity() < n {
                 // Growing can take the old memory and the new at once.
                 *memory = vec![];
@@ -550,13 +568,19 @@ impl Job {
     fn run(self, opt: Options, id: u8) -> Done {
         let mut memory = self.memory;
         let data = &mut memory.data;
-        if data.try_reserve_exact(self.expanded - data.len()).is_err() {
-            let result = Err(error("Memory allocation failed"));
-            data.clear();
-            return Done { memory, result };
+        // Without a filter, the block is all the history that it needs.
+        let whole = self.desc.filters.is_empty().then_some(self.expanded);
+        let size = self.expanded + if whole.is_some() { burst::ROOM } else { 0 };
+        if data.capacity() < size {
+            // New memory is zero without being written, but only this says if there is any.
+            if Vec::<u8>::new().try_reserve_exact(size).is_err() {
+                let result = Err(error("Memory allocation failed"));
+                data.clear();
+                return Done { memory, result };
+            }
+            *data = vec![0; size];
         }
-        data.resize(self.expanded, 0);
-        let mut dst = data.as_mut_slice();
+        data.resize(size, 0);
         let mut meter = Meter::default();
         let mut src = Input {
             r: BufReader::new(memory.bytes.as_slice()),
@@ -564,8 +588,14 @@ impl Job {
             end: usize::MAX,
             meter: &mut meter,
         };
+        if whole.is_some() {
+            let result = payload(&mut src, &mut io::sink(), opt, id, self.desc, data, whole);
+            let result = result.map(|_| ());
+            return Done { memory, result };
+        }
         let kept = &mut memory.window;
-        let result = payload(&mut src, &mut dst, opt, id, self.desc, kept)
+        let mut dst = data.as_mut_slice();
+        let result = payload(&mut src, &mut dst, opt, id, self.desc, kept, None)
             .map(|_| ())
             .map_err(|e| {
                 if e.kind() == io::ErrorKind::WriteZero {
@@ -589,16 +619,60 @@ struct Blocks<'scope, 'env> {
     // What each block needs, and the sum.
     costs: std::collections::VecDeque<usize>,
     used: usize,
-    // Memory to use again. With what the blocks need, it stays in the budget.
+    // What the blocks need and all that is kept come to no more than this.
+    budget: usize,
+    // Memory to use again.
     kept: Vec<Memory>,
 }
-impl Blocks<'_, '_> {
-    // Give back what is kept beyond `room` bytes.
-    fn trim(&mut self, room: usize) {
-        let mut size: usize = self.kept.iter().map(Memory::size).sum();
-        while size > room {
+impl<'scope, 'env> Blocks<'scope, 'env> {
+    fn new(
+        scope: &'scope std::thread::Scope<'scope, 'env>,
+        workers: usize,
+        run: &'env (dyn Fn(Job) -> Done + Sync),
+        opt: Options,
+    ) -> Self {
+        Self {
+            pool: Pool::new(scope, workers, run),
+            run,
+            first: None,
+            costs: Default::default(),
+            used: 0,
+            budget: opt.memory.min(if opt.mt_memory == 0 {
+                256 * MIB
+            } else {
+                opt.mt_memory
+            }),
+            kept: vec![],
+        }
+    }
+    // Make room for `need` bytes beside what the blocks need, before anything takes them. All
+    // that is kept counts, whichever block or file left it.
+    fn spare(&mut self, need: usize) {
+        let room = self.budget.saturating_sub(self.used.saturating_add(need));
+        let window = KEPT.take();
+        let mut size = self.kept.iter().map(Memory::size).sum::<usize>() + window.capacity();
+        while size > room && !self.kept.is_empty() {
             size -= self.kept.remove(0).size();
         }
+        if size <= room {
+            KEPT.set(window);
+        }
+    }
+    // Decode a block in this thread, after all that wait. `held` is what the caller still has.
+    fn alone(
+        &mut self,
+        i: &mut Input<impl Read>,
+        out: &mut impl Write,
+        (opt, id): (Options, u8),
+        desc: Block,
+        held: usize,
+    ) -> Result<(u64, usize)> {
+        // The block takes this window itself, so it is a part of what it needs.
+        let mut window = KEPT.take();
+        self.spare(desc.dict.saturating_add(MIB + held));
+        let result = payload(i, out, opt, id, desc, &mut window, None);
+        KEPT.set(window);
+        result
     }
     fn add(&mut self, job: Job, cost: usize) -> Result<()> {
         self.costs.push_back(cost);
@@ -608,8 +682,6 @@ impl Blocks<'_, '_> {
             return Ok(());
         }
         if let Some(first) = self.first.take() {
-            // The budget does not know of this memory.
-            KEPT.take();
             self.pool.submit(first)?;
         }
         self.pool.submit(job)
@@ -634,6 +706,29 @@ impl Blocks<'_, '_> {
     }
 }
 
+/// The sizes of the blocks of a stream, in their order, to compare with others. Beyond the
+/// first ones it holds a digest, as a damaged index can go on without an end.
+#[derive(Default)]
+struct Records {
+    held: Vec<u8>,
+    digest: Option<Box<dyn bu_hash::Digest>>,
+}
+impl Records {
+    fn add(&mut self, packed: u64, unpacked: u64) {
+        put(&mut self.held, packed);
+        put(&mut self.held, unpacked);
+        if self.held.len() >= 4096 {
+            let new = || bu_hash::new("sha256", None).unwrap();
+            self.digest.get_or_insert_with(new).update(&self.held);
+            self.held.clear();
+        }
+    }
+    fn same(self, other: Self) -> bool {
+        let sum = |digest: Option<Box<dyn bu_hash::Digest>>| digest.map(|d| d.finish());
+        self.held == other.held && sum(self.digest) == sum(other.digest)
+    }
+}
+
 // Expand the blocks of a stream. Returns how many there are, and a digest of
 // what the index must say about them.
 fn blocks(
@@ -642,17 +737,10 @@ fn blocks(
     (opt, id): (Options, u8),
     workers: usize,
     pending: &mut Blocks,
-) -> Result<(u64, Vec<u8>)> {
-    // Compare the canonical VLI records incrementally, keeping a fixed
-    // digest instead of allocating an attacker-controlled record vector.
-    let mut digest = bu_hash::new("sha256", None).unwrap();
+) -> Result<(u64, Records)> {
+    let mut records = Records::default();
     let mut count = 0;
-    let mut record = Vec::with_capacity(18);
-    let budget = opt.memory.min(if opt.mt_memory == 0 {
-        256 * MIB
-    } else {
-        opt.mt_memory
-    });
+    let budget = pending.budget;
     // One block waits, so that no thread does.
     let most = workers + 1;
     let head = |i: &mut Input<_>| -> Result<Option<(usize, Block)>> {
@@ -673,7 +761,7 @@ fn blocks(
             pending.drain(out, i.meter)?;
         }
         let Some((start, desc)) = next? else {
-            return Ok((count, digest.finish()));
+            return Ok((count, records));
         };
         let sizes = desc.packed.zip(desc.unpacked).and_then(|(p, u)| {
             // Keep small blocks on the caller. Step-limited decoders charge
@@ -696,7 +784,7 @@ fn blocks(
             }
             let mut memory = pending.kept.pop().unwrap_or_default();
             memory.fit(n, expanded, desc.dict);
-            pending.trim(budget - pending.used - cost);
+            pending.spare(cost);
             let data = &mut memory.bytes;
             data.try_reserve_exact(n - data.len())
                 .map_err(|_| error("Memory allocation failed"))?;
@@ -705,6 +793,7 @@ fn blocks(
             if let Err(end) = i.fill(data) {
                 // Give out the part of the block that came before the end of the input.
                 data.truncate(i.pos - from);
+                (memory.data, memory.window) = Default::default();
                 pending.drain(out, i.meter)?;
                 let mut rest = Input {
                     r: BufReader::new(data.as_slice()),
@@ -712,7 +801,9 @@ fn blocks(
                     end: usize::MAX,
                     meter: &mut *i.meter,
                 };
-                return alone(&mut rest, out, opt, id, desc).and(Err(end));
+                return pending
+                    .alone(&mut rest, out, (opt, id), desc, n)
+                    .and(Err(end));
             }
             padding = (desc.packed.unwrap() as usize).wrapping_neg() & 3;
             unpacked = expanded as u64;
@@ -724,13 +815,9 @@ fn blocks(
             pending.add(job, cost)?;
         } else {
             pending.drain(out, i.meter)?;
-            pending.trim(budget.saturating_sub(desc.dict + MIB));
-            (unpacked, padding) = alone(i, out, opt, id, desc)?;
+            (unpacked, padding) = pending.alone(i, out, (opt, id), desc, 0)?;
         }
-        record.clear();
-        put(&mut record, (i.pos - start - padding) as u64);
-        put(&mut record, unpacked);
-        digest.update(&record);
+        records.add((i.pos - start - padding) as u64, unpacked);
         count += 1;
     }
 }
@@ -740,28 +827,25 @@ fn stream(i: &mut Input<impl Read>, out: &mut impl Write, opt: Options) -> Resul
     h[0] = MAGIC[0];
     i.fill(&mut h[1..])?;
     let id = header(&h)?;
-    let cpu = std::thread::available_parallelism().map_or(1, usize::from);
+    let cpu = processors();
     let workers = if opt.threads == 0 {
         cpu
     } else {
         cpu.min(opt.threads)
     };
-    let run = |job: Job| job.run(opt, id);
-    let (count, digest) = std::thread::scope(|scope| {
-        let mut pending = Blocks {
-            pool: Pool::new(scope, workers, &run),
-            run: &run,
-            first: None,
-            costs: Default::default(),
-            used: 0,
-            kept: vec![],
-        };
+    let run = |job: Job| {
+        let done = job.run(opt, id);
+        // A thread that waits holds nothing that the budget does not know of.
+        Model::forget();
+        done
+    };
+    let (count, records) = std::thread::scope(|scope| {
+        let mut pending = Blocks::new(scope, workers, &run, opt);
         blocks(i, out, (opt, id), workers, &mut pending)
     })?;
     let start = i.pos - 1;
     let mut sum = bu_crc::crc32(0, &[0]);
-    let mut indexed = bu_hash::new("sha256", None).unwrap();
-    let mut record = Vec::with_capacity(18);
+    let mut indexed = Records::default();
     let mut take = || {
         let b = i.byte()?;
         sum = bu_crc::crc32(sum, &[b]);
@@ -769,12 +853,9 @@ fn stream(i: &mut Input<impl Read>, out: &mut impl Write, opt: Options) -> Resul
     };
     require(vli(&mut take)? == count)?;
     for _ in 0..count {
-        record.clear();
-        put(&mut record, vli(&mut take)?);
-        put(&mut record, vli(&mut take)?);
-        indexed.update(&record)
+        indexed.add(vli(&mut take)?, vli(&mut take)?);
     }
-    require(indexed.finish() == digest)?;
+    require(indexed.same(records))?;
     while !(i.pos - start).is_multiple_of(4) {
         require(i.byte()? == 0)?;
         sum = bu_crc::crc32(sum, &[0])
@@ -889,15 +970,61 @@ pub fn check_format(r: impl Read, opt: Options) -> Result<()> {
     probe(r, opt)?.1.map(|_| ()).ok_or_else(|| error(FORMAT))
 }
 
+/// The output of streams that can be tiny, in larger pieces. All of it goes out before the
+/// input is asked for more, as that can take long.
+struct Gathered<'a> {
+    out: &'a mut dyn Write,
+    held: Vec<u8>,
+    most: usize,
+}
+impl Gathered<'_> {
+    fn send(&mut self) -> Result<()> {
+        if self.held.is_empty() {
+            return Ok(());
+        }
+        let sent = self.out.write_all(&self.held);
+        self.held.clear();
+        sent
+    }
+}
+struct Shared<'a, 'b>(&'a RefCell<Gathered<'b>>);
+struct Ahead<'a, 'b, R>(R, Shared<'a, 'b>);
+impl<R: Read> Read for Ahead<'_, '_, R> {
+    fn read(&mut self, to: &mut [u8]) -> Result<usize> {
+        self.1.flush()?;
+        self.0.read(to)
+    }
+}
+impl Write for Shared<'_, '_> {
+    fn write(&mut self, data: &[u8]) -> Result<usize> {
+        let mut to = self.0.borrow_mut();
+        if to.held.len() + data.len() > to.most {
+            to.send()?;
+        }
+        if data.len() > to.most {
+            return to.out.write(data);
+        }
+        to.held.extend_from_slice(data);
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> Result<()> {
+        self.0.borrow_mut().send()
+    }
+}
+
 pub(super) fn read(
     mut r: &mut dyn Read,
-    mut out: &mut dyn Write,
+    out: &mut dyn Write,
     opt: Options,
     meter: &mut Meter,
-) -> Result<()> {
+) -> Result<Vec<u8>> {
     let (prefix, format) = probe(&mut r, opt)?;
     // Replay the sniffed bytes even when -dcf copies an unrecognized stream.
     let mut source = prefix.as_slice().chain(r);
+    if format != Some(Format::Xz) {
+        // Only the blocks of an .xz file use and count what a block of another file left.
+        KEPT.take();
+    }
     let Some(format) = format else {
         if opt.passthrough {
             let mut data = [0; 16384];
@@ -909,29 +1036,51 @@ pub(super) fn read(
                 meter.charge(2 * n)?;
                 out.write_all(&data[..n])?;
             }
-            return Ok(());
+            return Ok(vec![]);
         }
         // Rejected lookahead does not pass through Input::maybe.
         meter.charge(prefix.len().max(1))?;
         return Err(error(FORMAT));
     };
+    // Without a limit, the memory is no matter.
+    let most = if opt.memory == usize::MAX {
+        32 << 10
+    } else {
+        TIGHT
+    };
+    let held = Vec::new();
+    let out = &RefCell::new(Gathered { out, held, most });
     let mut i = Input {
-        r: BufReader::new(source),
+        r: BufReader::new(Ahead(source, Shared(out))),
         meter,
         pos: 0,
         end: usize::MAX,
     };
+    // What comes before damage goes out.
+    let result = formats(&mut i, &mut Shared(out), opt, format);
+    let sent = Shared(out).flush();
+    result.and(sent)?;
+    Ok(i.r.buffer().to_vec())
+}
+
+/// Expand all that belongs to the first stream, or to the file.
+fn formats(
+    i: &mut Input<impl Read>,
+    out: &mut impl Write,
+    opt: Options,
+    format: Format,
+) -> Result<()> {
     if format == Format::Raw {
-        return raw(&mut i, &mut out, opt);
+        return raw(i, out, opt);
     }
     if format == Format::Lzip {
-        return lzip(&mut i, &mut out, opt);
+        return lzip(i, out, opt);
     }
     let b = i.maybe()?.ok_or_else(|| error(FORMAT))?;
     if format == Format::Lzma {
-        return legacy(&mut i, &mut out, opt, b);
+        return legacy(i, out, opt, b);
     }
-    let mut result = stream(&mut i, &mut out, opt);
+    let mut result = stream(i, out, opt);
     loop {
         result?;
         if opt.single {
@@ -953,7 +1102,7 @@ pub(super) fn read(
                 }
             }
         }
-        result = stream(&mut i, &mut out, opt).map_err(|e| {
+        result = stream(i, out, opt).map_err(|e| {
             if e.to_string() == FORMAT {
                 return error(BAD);
             }
@@ -995,20 +1144,167 @@ fn what_blocks_leave_behind_stays_in_the_budget() {
     };
     let run = |job: Job| job.run(opt, opt.check);
     std::thread::scope(|scope| {
-        let mut pending = Blocks {
-            pool: Pool::new(scope, 8, &run),
-            run: &run,
-            first: None,
-            costs: Default::default(),
-            used: 0,
-            kept: vec![],
-        };
+        let mut pending = Blocks::new(scope, 8, &run, opt);
         let (count, _) = blocks(&mut input, &mut out, (opt, opt.check), 8, &mut pending).unwrap();
         assert_eq!(count, list.len() as u64);
         let kept: usize = pending.kept.iter().map(Memory::size).sum();
         assert!(kept > 0 && kept <= opt.memory, "{kept}");
     });
     assert!(out == data);
+}
+// What the decoder holds is no more than the limit that it accepts.
+#[test]
+fn a_limit_holds_what_is_taken() {
+    let mut x = 1u32;
+    let data: Vec<u8> = (0..300_000usize)
+        .map(|i| {
+            x = x.wrapping_mul(0x0019_660d).wrapping_add(0x3c6e_f35f);
+            // Stretches that are stored, and stretches of short and long matches.
+            match i >> 14 & 3 {
+                0 => (x >> 24) as u8,
+                1 => (i % 700 / 3) as u8,
+                _ => (x >> 24) as u8 & 3,
+            }
+        })
+        .collect();
+    let chains = [
+        [None; 3],
+        [Some(Filter::Delta(1)), None, None],
+        [
+            Some(Filter::Branch(Branch::X86, 0)),
+            Some(Filter::Branch(Branch::Ia64, 0)),
+            Some(Filter::Delta(3)),
+        ],
+    ];
+    for (filters, dict) in chains.into_iter().flat_map(|f| [(f, 4096), (f, 70_000)]) {
+        let mut opt = Options {
+            format: Format::Raw,
+            threads: 1,
+            prop: 2 * 45 + 4,
+            filters,
+            ..Options::default()
+        };
+        opt.search.dict = dict;
+        let mut frame = vec![];
+        encode(data.as_slice(), &mut frame, opt).unwrap();
+        let filters: Vec<_> = filters.into_iter().rev().flatten().collect();
+        let limit = decoder_memory(dict, &filters);
+        opt.memory = limit;
+        let mut out = vec![];
+        decode(frame.as_slice(), &mut out, opt, &mut Meter::default()).unwrap();
+        assert!(out == data);
+
+        out.clear();
+        let mut input = Input {
+            r: BufReader::new(frame.as_slice()),
+            meter: &mut Meter::default(),
+            pos: 0,
+            end: usize::MAX,
+        };
+        let mut window = Window::new(&mut out, dict, limit, 0, filters.clone()).unwrap();
+        window.chunks(&mut input).unwrap();
+        window.finish().unwrap();
+        let tables = size_of::<Model>() + (16 * size_of::<[u16; 768]>());
+        // What is gathered can take up to twice its size.
+        let buffers = input.r.capacity() + 2 * TIGHT;
+        let used = window.history.capacity() + window.filtered.capacity() + tables + buffers;
+        assert!(used <= limit, "{used} of {limit}");
+        assert!(Window::new(&mut vec![], dict, limit - 1, 0, filters).is_err());
+    }
+    // The tables of an old file can be large. They are not kept for the next one.
+    drop(Model::new(4 * 9 + 8, false).unwrap());
+    assert_eq!(Model::new(0, true).unwrap().lit.capacity(), 1);
+
+    // What one file leaves counts for the next, of any kind and with any number of threads.
+    struct Watch {
+        out: Vec<u8>,
+        need: usize,
+        limit: usize,
+        most: usize,
+    }
+    impl Write for Watch {
+        fn write(&mut self, data: &[u8]) -> Result<usize> {
+            let kept = KEPT.take();
+            self.most = self.most.max(kept.capacity());
+            let held = kept.capacity() + self.need;
+            assert!(held <= self.limit, "{held} of {}", self.limit);
+            KEPT.set(kept);
+            self.out.extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+    let small = &data[..100_000];
+    let large = vec![0; 3 * MIB + 200_000];
+    let pack = |data: &[u8], format, threads, dict| {
+        let mut opt = Options {
+            format,
+            threads,
+            level: 0,
+            lzma1: format != Format::Xz,
+            block_size: if threads == 1 { 0 } else { 60_000 },
+            ..Options::default()
+        };
+        opt.search.dict = dict;
+        let mut frame = vec![];
+        encode(data, &mut frame, opt).unwrap();
+        frame
+    };
+    let mut lzip = b"LZIP\x01\x10".to_vec();
+    lzip.extend(pack(small, Format::Raw, 1, 1 << 16));
+    lzip.extend(bu_crc::crc32(0, small).to_le_bytes());
+    lzip.extend((small.len() as u64).to_le_bytes());
+    lzip.extend((lzip.len() as u64 + 8).to_le_bytes());
+    let limit = 3 * MIB + (256 << 10);
+    // Each with what it takes beside a window that is kept. Only blocks that state their sizes,
+    // as those of the second, go to threads, and are charged a MiB beside the dictionary and
+    // their result. Other blocks of an .xz file take that window themselves.
+    let files = [
+        (pack(&large, Format::Xz, 1, 3 * MIB), &large[..], 0),
+        (
+            pack(small, Format::Xz, 2, 1 << 16),
+            small,
+            MIB + (1 << 16) + 60_000,
+        ),
+        (
+            pack(small, Format::Lzma, 1, 1 << 16),
+            small,
+            decoder_memory(1 << 16, &[]),
+        ),
+        (lzip, small, decoder_memory(1 << 16, &[])),
+    ];
+    for threads in [1, 2, 4] {
+        // Every three that can follow each other are somewhere in this order.
+        let order = "000100200301101201302102202303103203311121131221231321332223233300";
+        let mut most = 0;
+        for file in order.bytes().map(|b| usize::from(b - b'0')) {
+            let (frame, data, need) = &files[file];
+            let need = if file == 1 && (threads == 1 || processors() == 1) {
+                0
+            } else {
+                *need
+            };
+            let opt = Options {
+                threads,
+                memory: limit,
+                mt_memory: limit,
+                ..Options::default()
+            };
+            let mut to = Watch {
+                out: vec![],
+                need,
+                limit,
+                most: 0,
+            };
+            decode(frame.as_slice(), &mut to, opt, &mut Meter::default()).unwrap();
+            assert!(to.out == *data);
+            most = most.max(to.most);
+        }
+        // Where it fits, a window is kept beside the blocks of threads.
+        assert!(threads == 1 || processors() == 1 || most > 0);
+    }
 }
 #[test]
 fn odd_range_partition() {

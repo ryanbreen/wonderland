@@ -35,7 +35,7 @@ fn row(out: &mut impl Write, info: &Listing, name: &[u8]) -> io::Result<()> {
         size(info.compressed),
         size(info.unpacked),
         ratio,
-        info.check_names()
+        info.check_names(",")
     )?;
     out.write_all(name)?;
     writeln!(out)
@@ -57,7 +57,7 @@ fn fields(s: &Listing) -> String {
         s.compressed,
         s.unpacked,
         ratio(s.compressed, s.unpacked),
-        s.check_names(),
+        s.check_names(","),
         s.padding
     )
 }
@@ -70,7 +70,7 @@ fn check(id: u8) -> String {
         checks: 1 << id,
         ..Listing::default()
     }
-    .check_names()
+    .check_names(",")
 }
 fn verbose_size(n: u64) -> String {
     if n < SCALE_AT {
@@ -89,7 +89,7 @@ fn human(out: &mut impl Write, s: &Listing) -> io::Result<()> {
         "  Ratio:             {}",
         ratio(s.compressed, s.unpacked)
     )?;
-    writeln!(out, "  Check:             {}", s.check_names())?;
+    writeln!(out, "  Check:             {}", s.check_names(", "))?;
     writeln!(out, "  Stream Padding:    {}", size(s.padding))
 }
 #[test]
@@ -298,7 +298,7 @@ pub(super) fn info(name: &str, version: &str, c: &Command) -> ExitCode {
                 n => n,
             };
             let mt = if c.decode == 0 { mt } else { mt.min(c.decode) };
-            let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+            let cpus = bu_xz::processors();
             if c.robot {
                 out.line(format_args!(
                     "{ram}\t{}\t{}\t{mt}\t{soft}\t{cpus}",

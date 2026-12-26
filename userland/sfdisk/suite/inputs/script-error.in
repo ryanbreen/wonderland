@@ -1,0 +1,5 @@
+label: dos
+label-id: 0x12345678
+start=1,size=9
+foo
+start=20,size=9

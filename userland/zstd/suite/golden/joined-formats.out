@@ -1,0 +1,10 @@
+from zstd
+from gzip
+from xz
+from lzma
+from lz4
+from xz
+from zstd again
+from zstd
+from xz
+from gzip

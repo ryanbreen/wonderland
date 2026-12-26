@@ -62,29 +62,39 @@ impl Coder<'_> {
         let target = i32::from(below).wrapping_neg() & (31 - TOTAL as i32);
         (!below, p.wrapping_sub(p.wrapping_add(target) >> 5) as u16)
     }
-    #[inline(always)]
-    fn bit(&mut self, p: &mut u16) -> usize {
-        let (one, next) = self.decide(*p);
-        *p = next;
-        usize::from(one)
-    }
+    // Each decision waits for the estimate that the one before it leads to. So both that it
+    // can lead to are read while it is made, and it takes one of them.
     #[inline(always)]
     fn tree<const WIDTH: usize>(&mut self, t: &mut [u16]) -> usize {
         let t = &mut t[..1 << WIDTH];
+        let mask = (1 << WIDTH) - 1;
         let mut node = 1;
+        let mut p = t[1];
         for _ in 0..WIDTH {
-            node = node << 1 | self.bit(&mut t[node]);
+            let next = node << 1;
+            // Behind the last decision these are any two.
+            let (zero, one) = (t[next & mask], t[(next + 1) & mask]);
+            let (up, new) = self.decide(p);
+            t[node & mask] = new;
+            p = select_unpredictable(up, one, zero);
+            node = next | usize::from(up);
         }
         node - (1 << WIDTH)
     }
     #[inline(always)]
-    fn reverse(&mut self, t: &mut [u16], width: usize) -> usize {
+    fn reverse<const SIZE: usize>(&mut self, t: &mut [u16; SIZE], width: usize) -> usize {
+        let mask = SIZE - 1;
         let mut node = 1;
+        let mut p = t[1];
         let mut value = 0;
         for i in 0..width {
-            let bit = self.bit(&mut t[node]);
-            node = node << 1 | bit;
-            value |= bit << i;
+            let next = node << 1;
+            let (zero, one) = (t[next & mask], t[(next + 1) & mask]);
+            let (up, new) = self.decide(p);
+            t[node & mask] = new;
+            p = select_unpredictable(up, one, zero);
+            node = next | usize::from(up);
+            value |= usize::from(up) << i;
         }
         value
     }
@@ -92,13 +102,28 @@ impl Coder<'_> {
     // upper two tables until the first bit that differs.
     #[inline(always)]
     fn matched(&mut self, t: &mut [u16; 768], predict: u8) -> usize {
+        // The byte's bits follow a zero, for a look past the last one.
+        let bits = usize::from(predict) << 1;
+        let table = |i: usize| (1 + (bits >> i & 1)) << 8;
         let mut node = 1;
-        let mut prefix = usize::MAX;
-        for i in (0..8).rev() {
-            let expected = (usize::from(predict) >> i) & 1;
-            let bit = self.bit(&mut t[(prefix & ((1 + expected) << 8)) + node]);
-            prefix &= (bit ^ expected).wrapping_sub(1);
-            node = node << 1 | bit;
+        let mut place = table(8) + 1;
+        let mut p = t[place];
+        for i in (1..=8).rev() {
+            let expected = bits >> i & 1;
+            // The same table or its neighbour as long as the bits agree, and then the first.
+            let same = if place > 255 { table(i - 1) } else { 0 };
+            let next = node << 1;
+            let (yes, no) = (
+                same + ((next + expected) & 255),
+                (next + (expected ^ 1)) & 255,
+            );
+            let (ours, others) = (t[yes], t[no]);
+            let (up, new) = self.decide(p);
+            t[place] = new;
+            let agree = usize::from(up) == expected;
+            p = select_unpredictable(agree, ours, others);
+            place = select_unpredictable(agree, yes, no);
+            node = next | usize::from(up);
         }
         node - 256
     }
@@ -177,17 +202,21 @@ impl<W: Write> Window<'_, W> {
         state: &mut State,
         left: &mut u64,
     ) -> Result<Stop> {
-        if *left < MAX_LEN as u64 {
+        if *left == 0 {
             return Ok(Stop::Edge);
         }
         self.reserve(ROOM)?;
         let input = &mut *rc.input;
         let data = input.r.buffer();
-        let data = &data[..data.len().min(input.end - input.pos)];
+        // The last token of a damaged packet can read past the end of the packet, but not
+        // past what is in the buffer.
+        let packed = input.end.saturating_sub(input.pos);
         let first = self.at;
+        // Where the declared size ends. A longer match is damage.
+        let whole = first.saturating_add(usize::try_from(*left).unwrap_or(usize::MAX));
         let stop = (self.history.len().saturating_sub(ROOM))
-            .min(self.done + FLUSH)
-            .min(first.saturating_add((*left - MAX_LEN as u64) as usize));
+            .min(self.done + self.piece)
+            .min(whole);
         let most = (stop.saturating_sub(first) + MAX_LEN + data.len()) as u64;
         if first >= stop
             || data.len() <= LOOKAHEAD
@@ -195,7 +224,7 @@ impl<W: Write> Window<'_, W> {
         {
             return Ok(Stop::Edge);
         }
-        let last = data.len() - LOOKAHEAD;
+        let last = (data.len() - LOOKAHEAD).min(packed);
         let mut c = Coder {
             data,
             at: 0,
@@ -293,8 +322,16 @@ impl<W: Write> Window<'_, W> {
                     from = if from + 1 == h.len() { 0 } else { from + 1 };
                 }
             }
+            if n > whole - at {
+                at = whole;
+                result = Err(error(BAD));
+                break;
+            }
             at += n;
             prev = h[at - 1];
+        }
+        if c.at > packed {
+            result = Err(error(BAD));
         }
         let (used, made) = (c.at, at - first);
         rc.range = c.range;

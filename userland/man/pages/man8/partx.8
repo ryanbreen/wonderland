@@ -17,15 +17,24 @@ numbers. A node that is another disk's partition under a misleading name
 match", where util-linux's partx accepts it. With PARTITION, \-a, \-d,
 and \-u act only once /proc/partitions lists both devices, and refuse
 when it cannot be read.
+.PP
+A control character or a malformed byte in the name of a partition is shown
+as \ex and two digits, so that a name cannot steer the terminal.
 .SH OPTIONS
 .TP
 .B \-a, \-\-add
-Add the table's partitions to the kernel's list.
+Add the table's partitions to the kernel's list. For an image file, partx
+attaches a loop device first and adds them there; losetup \-j names it, and
+losetup \-d detaches it. If the range is wrong or the partitions cannot be
+added, partx detaches it again, where util-linux's partx leaves it. A range
+without any partition, or a table that has none, attaches nothing and is not an
+error; util-linux's partx leaves a loop device then too.
 .TP
 .B \-d, \-\-delete
-Remove partitions from the kernel's list. Removing one that is not
-there is not an error, and neither is \-d on a disk the kernel lists
-with no partitions left. A reversed \-\-nr range is still refused.
+Remove partitions from the kernel's list. With \-\-nr, one that is not
+there is not an error. Without it, a disk that has no partitions in the
+kernel's list is one, as with util-linux's partx, so a second \-d ends
+with status 1. A reversed \-\-nr range is refused.
 .TP
 .B \-u, \-\-update
 Bring the kernel's list in line with the table.
@@ -44,7 +53,7 @@ Print one line per partition in the older form.
 .TP
 .B \-o, \-\-output LIST
 The columns to print, separated by commas: NR, START, END, SECTORS,
-SIZE, NAME, UUID, TYPE, FLAGS, and SCHEME.
+SIZE, NAME, UUID, TYPE, FLAGS, and SCHEME. +LIST adds to the usual ones.
 .TP
 .B \-\-output\-all
 Print every column.
@@ -74,15 +83,15 @@ Describe each step.
 0 on success, 1 on failure.
 .SH HOSTS
 Listing works on every host. Adding, removing, and updating use BLKPG,
-which Linux and Breenix serve on a whole disk with root. Adding the
-partitions of an image file needs a loop device. partx does not attach one,
-so \-a on an image is refused: attach the image with losetup \-P. macOS and
-FreeBSD have no BLKPG.
+which Linux and Breenix serve on a whole disk with root. macOS and FreeBSD
+have no BLKPG, and a kernel without loop devices adds nothing for an image
+file.
 .SH BUGS
 GPT is read only with 512-byte sectors. On a disk with 4096-byte
 logical sectors, or with \-S 4096, listing, \-a, and \-u refuse a GPT
 table as "failed to read partition table" and change nothing. \-d does
 not read the table, so it works on such a disk. DOS tables are read at
-any sector size.
+any sector size. A disk that ends before its GPT does is refused in the same
+way, where util-linux's partx finds no partitions on it and says nothing.
 .SH SEE ALSO
 addpart(8), delpart(8), resizepart(8), partprobe(1)

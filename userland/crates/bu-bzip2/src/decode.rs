@@ -1,6 +1,7 @@
 use super::{fourth, promote, randomized, BLOCK, END, GROUP, MAX_BITS, SYMBOLS, TABLES, UNIT};
 use bu_crc::crc32_bzip2;
 use bu_sys::front::{Front, Task};
+use std::cell::Cell;
 use std::io::{self, BufRead, BufReader, Read, Write};
 
 #[derive(Debug)]
@@ -68,10 +69,10 @@ impl Bits<'_> {
         self.left -= n;
         Ok(x)
     }
-    fn alphabet(&mut self) -> Result<Vec<u8>> {
+    fn alphabet(&mut self, stack: &mut Vec<u8>) -> Result<()> {
         // §2.2.3.2.1. High bits precede low bits at both levels.
         let groups = self.take(16)?;
-        let mut stack = Vec::with_capacity(256);
+        stack.clear();
         for i in 0..16 {
             if groups & (0x8000 >> i) == 0 {
                 continue;
@@ -86,14 +87,14 @@ impl Bits<'_> {
         if stack.is_empty() {
             return Err(Corrupt);
         }
-        Ok(stack)
+        Ok(())
     }
-    fn selectors(&mut self, count: usize) -> Result<Vec<u8>> {
+    fn selectors(&mut self, count: usize, selectors: &mut Vec<u8>) -> Result<()> {
         // §2.2.3.2.2. Read even unused selectors. The wire's 15 bits
         // bound storage independently of the number of decoded groups.
         let n = self.take(15)?;
         let mut order = [0, 1, 2, 3, 4, 5];
-        let mut selectors = Vec::with_capacity(n as usize);
+        selectors.clear();
         for _ in 0..n {
             let mut rank = 0;
             while self.take(1)? != 0 {
@@ -104,9 +105,9 @@ impl Bits<'_> {
             }
             selectors.push(promote(&mut order, rank));
         }
-        Ok(selectors)
+        Ok(())
     }
-    fn table(&mut self, symbols: usize) -> Result<Table> {
+    fn table(&mut self, symbols: usize, table: &mut Table) -> Result<()> {
         // §2.2.3.2.3. Check each intermediate length, including the start.
         let mut length = self.take(5)? as usize;
         let mut lengths = [0; SYMBOLS];
@@ -130,60 +131,77 @@ impl Bits<'_> {
         }
         // RFC 1951 §3.2.2. A short prefix resolves common codes in
         // one lookup. Store longer codes by length and canonical order.
-        let mut table = Table {
-            fast: [0; 1 << FAST],
-            first: [0; MAX_BITS + 1],
-            offset: [0; MAX_BITS + 2],
-            order: Vec::with_capacity(symbols),
-        };
-        let mut code = 0;
+        let (mut code, mut place) = (0, 0);
         for (len, &count) in counts.iter().enumerate().skip(1) {
             code <<= 1;
-            if code + count > 1 << len {
-                return Err(Corrupt);
-            }
-            table.first[len] = code;
-            table.offset[len] = table.order.len();
-            for (symbol, &width) in lengths.iter().enumerate() {
-                if width != len {
-                    continue;
-                }
-                if len <= FAST {
-                    let k = FAST - len;
-                    table.fast[(code as usize) << k..((code + 1) as usize) << k]
-                        .fill((symbol as u16) << 5 | len as u16);
-                }
-                table.order.push(symbol as u16);
-                code += 1;
-            }
+            (table.first[len], table.offset[len]) = (code, place);
+            code += count;
+            place += count as usize;
         }
         table.offset[MAX_BITS + 1] = symbols;
-        Ok(table)
+        let mut next = table.offset;
+        for (symbol, &len) in lengths[..symbols].iter().enumerate() {
+            table.order[next[len]] = symbol as u16;
+            next[len] += 1;
+        }
+        // The short codes come first, and what they leave belongs to the longer ones. A table
+        // can have too many codes. The last ones never occur then.
+        let mut rest = &mut table.fast[..];
+        for len in 1..=FAST {
+            for symbol in &table.order[table.offset[len]..table.offset[len + 1]] {
+                let size = rest.len().min(1 << (FAST - len));
+                let (entries, more) = rest.split_at_mut(size);
+                entries.fill(symbol << 5 | len as u16);
+                rest = more;
+            }
+        }
+        rest.fill(0);
+        Ok(())
     }
     /// Read a block's symbols, and undo the move to front and the runs of its first byte
     /// (§§2.2.1.3-5). The rows of the block go to `rows`, and their number is returned, with
     /// the first row whose first byte is each byte.
-    fn block<T: Row>(&mut self, limit: usize, rows: &mut [T]) -> Result<(usize, [u32; 256])> {
-        let stack = self.alphabet()?;
+    fn block<T: Row>(
+        &mut self,
+        limit: usize,
+        rows: &mut [T],
+        codes: &mut Codes,
+    ) -> Result<(usize, [u32; 256])> {
+        let Codes {
+            stack,
+            selectors,
+            tables,
+        } = codes;
+        self.alphabet(stack)?;
         let eob = stack.len() + 1;
         let count = self.take(3)? as usize;
         if !(2..=TABLES).contains(&count) {
             return Err(Corrupt);
         }
-        let selectors = self.selectors(count)?;
-        let mut tables = Vec::with_capacity(count);
-        for _ in 0..count {
-            tables.push(self.table(eob + 1)?);
+        self.selectors(count, selectors)?;
+        tables.resize_with(count, Default::default);
+        for table in &mut *tables {
+            self.table(eob + 1, table)?;
         }
         bu_sys::front::best(Symbols {
             bits: self,
             limit,
             rows,
-            stack: &stack,
-            selectors: &selectors,
-            tables: &tables,
+            stack,
+            selectors,
+            tables,
         })
     }
+}
+
+/// What precedes the symbols of a block. The memory serves every block.
+#[derive(Default)]
+struct Codes {
+    /// The bytes that occur, in order.
+    stack: Vec<u8>,
+    /// The table of each group.
+    selectors: Vec<u8>,
+    tables: Vec<Table>,
 }
 
 /// The symbols of a block, after its tables.
@@ -392,7 +410,17 @@ struct Table {
     fast: [u16; 1 << FAST],
     first: [u32; MAX_BITS + 1],
     offset: [usize; MAX_BITS + 2],
-    order: Vec<u16>,
+    order: [u16; SYMBOLS],
+}
+impl Default for Table {
+    fn default() -> Self {
+        Self {
+            fast: [0; 1 << FAST],
+            first: [0; MAX_BITS + 1],
+            offset: [0; MAX_BITS + 2],
+            order: [0; SYMBOLS],
+        }
+    }
 }
 impl Table {
     /// The next symbol, where the bytes at hand may end within the group.
@@ -460,8 +488,19 @@ struct Part {
     next: usize,
 }
 
-/// What the walks found, last byte first. Its memory serves every block.
-type Found = [Vec<u8>; WALKS];
+/// What the walks need. The memory serves every block.
+#[derive(Default)]
+struct Found {
+    /// What each walk found, last byte first.
+    walks: [Vec<u8>; WALKS],
+    parts: Vec<Part>,
+    order: Vec<usize>,
+    /// For the bytes on their way out.
+    buffer: Vec<u8>,
+}
+/// The largest block that has a single walk. The rows of such a block are all in the nearest
+/// cache, where one walk hardly waits.
+const SHORT: usize = 4096;
 
 fn expand(
     block: Block<u32>,
@@ -480,13 +519,45 @@ fn expand(
         randomized,
     } = block;
     let rows: &mut Rows = rows.first_chunk_mut().unwrap();
+    let Found {
+        walks: found,
+        parts,
+        order,
+        buffer,
+    } = found;
+    let mut runs = Runs::new(randomized, out, meter, buffer);
+    if len <= SHORT {
+        let mut place = origin;
+        let mut text = [0; SHORT];
+        let text = &mut text[..len];
+        let mut start = len;
+        while start != 0 {
+            let row = rows[place];
+            start -= 1;
+            text[start] = row as u8;
+            place = firsts[usize::from(row as u8)].wrapping_add(row >> 8) as usize % PLACES;
+            if place == origin {
+                break;
+            }
+        }
+        // The walk comes back early in a block that repeats itself, or in a damaged one, whose
+        // length need not be a multiple of the part that repeats.
+        text.copy_within(start.., 0);
+        for i in len - start..len {
+            text[i] = text[i - (len - start)];
+        }
+        for piece in text.chunks_mut(STEPS) {
+            runs.feed(piece)?;
+        }
+        return runs.end();
+    }
 
     // One walk waits for memory at nearly every step. So the block is cut into parts that start
     // at rows spread over it, wherever these lie in the text, and several walks go at once. Each
     // ends at the start of another part, which tells the order of the parts.
     let every = len.div_ceil((len / 1024).clamp(1, 512));
     let others = (0..len).step_by(every).filter(|&start| start != origin);
-    let mut parts = Vec::new();
+    parts.clear();
     for start in std::iter::once(origin).chain(others) {
         let row = std::mem::replace(&mut rows[start], START | parts.len() as u32);
         parts.push(Part {
@@ -540,14 +611,14 @@ fn expand(
 
     // The rows are a permutation, so the parts come back to the first one. A block that repeats
     // itself (or a damaged one) comes back early, and starts over.
-    let mut order = vec![0];
+    order.clear();
+    order.push(0);
     loop {
         match parts[order[order.len() - 1]].next {
             0 => break,
             next => order.push(next),
         }
     }
-    let mut runs = Runs::new(randomized, out, meter);
     let mut left = len;
     let mut piece = [0; STEPS];
     for part in order.iter().rev().cycle() {
@@ -639,7 +710,8 @@ fn compact(block: Block<u16>, out: &mut dyn Write, meter: &mut Meter) -> Result<
         row = next;
     }
     links.set(origin, prev);
-    let mut runs = Runs::new(randomized, out, meter);
+    let mut buffer = Vec::new();
+    let mut runs = Runs::new(randomized, out, meter, &mut buffer);
     let mut piece = [0; STEPS];
     let mut left = len;
     while left > 0 {
@@ -661,7 +733,7 @@ struct Runs<'a> {
     restore: Option<randomized::Restore>,
     out: &'a mut dyn Write,
     meter: &'a mut Meter,
-    buffer: Vec<u8>,
+    buffer: &'a mut Vec<u8>,
     crc: u32,
     last: u8,
     run: usize,
@@ -669,12 +741,19 @@ struct Runs<'a> {
 impl<'a> Runs<'a> {
     const FULL: usize = 32768;
 
-    fn new(randomized: bool, out: &'a mut dyn Write, meter: &'a mut Meter) -> Self {
+    fn new(
+        randomized: bool,
+        out: &'a mut dyn Write,
+        meter: &'a mut Meter,
+        buffer: &'a mut Vec<u8>,
+    ) -> Self {
+        buffer.clear();
+        buffer.reserve(Self::FULL);
         Self {
             restore: randomized.then(randomized::Restore::default),
             out,
             meter,
-            buffer: Vec::with_capacity(Self::FULL),
+            buffer,
             crc: 0,
             last: 0,
             run: 0,
@@ -727,8 +806,8 @@ impl<'a> Runs<'a> {
 
     fn write(&mut self) -> Result<()> {
         self.meter.charge(self.buffer.len())?;
-        self.crc = crc32_bzip2(self.crc, &self.buffer);
-        self.out.write_all(&self.buffer)?;
+        self.crc = crc32_bzip2(self.crc, self.buffer);
+        self.out.write_all(self.buffer)?;
         self.buffer.clear();
         Ok(())
     }
@@ -771,23 +850,33 @@ type Report<'a> = &'a mut dyn FnMut(Option<u64>, u32, u32);
 // These two are not generic, so they are compiled here, where the profile asks
 // for speed, and not in the program that calls them.
 fn large(input: &mut dyn Read, out: &mut dyn Write, meter: &mut Meter, r: Report) -> Result<bool> {
-    let mut found = Found::default();
-    members(
-        input,
-        out,
-        meter,
-        |block, out, meter| expand(block, &mut found, out, meter),
-        r,
-    )
+    let mut memory = KEPT.take().unwrap_or_default();
+    let Memory { rows, codes, found } = &mut *memory;
+    let unpack =
+        |block: Block<_>, out: &mut dyn Write, meter: &mut _| expand(block, found, out, meter);
+    let result = members(input, out, meter, (rows, codes), unpack, r);
+    KEPT.set(Some(memory));
+    result
 }
+/// What one input leaves for the next. Many small ones would spend most of their time on new
+/// memory.
+#[derive(Default)]
+struct Memory {
+    rows: Vec<u32>,
+    codes: Codes,
+    found: Found,
+}
+thread_local!(static KEPT: Cell<Option<Box<Memory>>> = const { Cell::new(None) });
 fn small(input: &mut dyn Read, out: &mut dyn Write, meter: &mut Meter, r: Report) -> Result<bool> {
-    members(input, out, meter, compact, r)
+    let memory = (&mut Vec::new(), &mut Codes::default());
+    members(input, out, meter, memory, compact, r)
 }
 
 fn members<T: Row + Default>(
     input: &mut dyn Read,
     out: &mut dyn Write,
     meter: &mut Meter,
+    (rows, codes): (&mut Vec<T>, &mut Codes),
     mut unpack: impl FnMut(Block<T>, &mut dyn Write, &mut Meter) -> Result<u32>,
     report: Report,
 ) -> Result<bool> {
@@ -797,7 +886,6 @@ fn members<T: Row + Default>(
         left: 0,
         meter,
     };
-    let mut rows = Vec::new();
     let mut first = true;
     loop {
         if !first && bits.input.fill_buf()?.is_empty() {
@@ -835,14 +923,14 @@ fn members<T: Row + Default>(
                         return Err(Corrupt);
                     }
                     if rows.len() < T::rows(limit) {
-                        rows = vec![T::default(); T::rows(limit)];
+                        *rows = vec![T::default(); T::rows(limit)];
                     }
-                    let (len, firsts) = bits.block(limit, &mut rows)?;
+                    let (len, firsts) = bits.block(limit, rows, codes)?;
                     if origin >= len {
                         return Err(Corrupt);
                     }
                     let block = Block {
-                        rows: &mut rows,
+                        rows,
                         len,
                         firsts,
                         origin,

@@ -598,6 +598,27 @@ impl Counts {
         sum + 8 * 12
     }
 }
+/// The bits that codes of a kind take: 0 for literal lengths, 1 for offsets, and 2 for match
+/// lengths. That is with a table of their own, or with the standard one where that is less, as
+/// the second value tells.
+pub(super) fn price_of_codes(kind: usize, counts: &[u32; 64]) -> (u32, bool) {
+    let own = entropy(counts, 7);
+    let (shares, log) = Table::standard(kind);
+    if counts[shares.len()..].iter().any(|&n| n != 0) {
+        return (own, false);
+    }
+    let bits = |(&n, &share): (&u32, &i32)| {
+        n.wrapping_mul(((log as u32) << 8) - log2(share.max(1) as u32))
+    };
+    let standard = counts.iter().zip(shares).map(bits).sum::<u32>() >> 8;
+    (own.min(standard), standard < own)
+}
+/// The bits that literals take, and whether they do so as they are.
+pub(super) fn price_of_literals(counts: &[u32; 256]) -> (u32, bool) {
+    let plain = 8 * counts.iter().sum::<u32>();
+    let own = entropy(counts, 5);
+    (own.min(plain), plain < own)
+}
 /// The bits that symbols take at best, and `each` more for every one of them
 /// that a table lists.
 pub(super) fn entropy(counts: &[u32], each: u32) -> u32 {

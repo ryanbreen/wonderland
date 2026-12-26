@@ -35,6 +35,16 @@
       ],
       "fixture": "logical",
       "source": "gnu"
-    }
+    },
+    {
+      "id": "no-table",
+      "argv": [
+        "-s",
+        "blank"
+      ],
+      "source": "gnu",
+      "fixture": "blank"
+    },
+    {"id": "other-table", "argv": ["-s", "disk"], "source": "manual", "fixture": "bsd"}
   ]
 }

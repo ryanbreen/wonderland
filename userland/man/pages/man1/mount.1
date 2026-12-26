@@ -58,7 +58,8 @@ With \-a, take only entries that have all of these options. no before an option
 asks that it be absent.
 .TP
 .B \-t, \-\-types LIST
-Set the type or filter the table. With several types, each is tried in turn.
+Set the type or filter the table. With several types, each is tried in turn, and auto among
+them stands for what the device holds.
 Without a type, or with types after no, the device is asked what it holds. If it does not
 say, each type in /etc/filesystems is tried, or without that file each in
 /proc/filesystems that is not nodev. A * line in the first stands for the second. A device
@@ -125,7 +126,7 @@ is mounted read-only already, is mounted read-only with a warning.
 .B \-T, \-\-fstab FILE
 Read this configuration instead. A directory stands for the files in it whose names end
 in .fstab and do not start with a dot, in the order of their versions. The option can be
-given again for more files. LIBMOUNT_FSTAB names a file when the option does not.
+given again for more files. Anything else, such as a device or a pipe, is refused. LIBMOUNT_FSTAB names a file when the option does not.
 .TP
 .B \-\-options\-mode HOW
 Say how fstab's options and those given here combine. ignore leaves fstab's out,
@@ -334,6 +335,9 @@ The original can follow one to a directory of the host, and mounts that. A list 
 with a quotation mark that is not closed is refused, where the original takes it as it is. A kernel
 without open_tree(2) and its companions, or a value of more than 255 bytes, means mount(2), which
 cannot do subdir, idmap, or recursive, so those are refused then.
+.PP
+With several types, only those are tried. The original mounts what an image file holds even if the
+list does not name it.
 .PP
 A list and every message show a question mark for each control character in a name, an option,
 or a label, so that a name cannot change the terminal. The original does so for the

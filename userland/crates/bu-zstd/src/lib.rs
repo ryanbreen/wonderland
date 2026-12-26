@@ -17,7 +17,7 @@ mod params;
 mod train;
 mod write;
 use checksum::Hash;
-pub use decode::{decode, decode_with, Limits};
+pub use decode::{decode, decode_with, frames, Limits};
 pub use dict::Dictionary;
 pub use encode::{encode, encode_with, Settings};
 pub use list::{list, Listing};
@@ -82,6 +82,7 @@ pub fn complaint(file: &OsStr, fault: Fault) -> Vec<u8> {
         Fault::Truncated => [name, b" : Read error (39) : premature end \n"].concat(),
         Fault::Checksum => decoding("Restored data doesn't match checksum"),
         Fault::Dictionary => decoding("Dictionary mismatch"),
+        Fault::Reserved => decoding("Unsupported frame parameter"),
         Fault::Corrupt => decoding("Data corruption detected"),
         Fault::Window { need, limit } => {
             let log = 64 - need.saturating_sub(1).leading_zeros();
@@ -120,6 +121,8 @@ pub enum Fault {
     Corrupt,
     Checksum,
     Dictionary,
+    /// The reserved bit of a header is set.
+    Reserved,
     /// The frame needs a window over the limit.
     Window {
         need: u64,
@@ -133,7 +136,9 @@ impl std::fmt::Display for Fault {
         f.write_str(match self {
             Self::Unsupported => "unsupported format",
             Self::Short => "unknown header",
-            Self::Trailing | Self::Truncated | Self::Corrupt => "invalid Zstandard frame",
+            Self::Trailing | Self::Truncated | Self::Corrupt | Self::Reserved => {
+                "invalid Zstandard frame"
+            }
             Self::Empty => "unexpected end of file",
             Self::Checksum => "Zstandard checksum mismatch",
             Self::Dictionary => "Zstandard dictionary mismatch",

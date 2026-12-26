@@ -1,0 +1,31 @@
+Checking that no-one is using this disk right now ... OK
+
+Disk disk: 64 KiB, 65536 bytes, 128 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Sector size (logical/physical): 512 bytes / 512 bytes
+I/O size (minimum/optimal): 512 bytes / 512 bytes
+Disklabel type: dos
+Disk identifier: 0x12345678
+
+Old situation:
+
+Device Boot Start   End Sectors Size Id Type
+disk1  *        2    61      60  30K 83 Linux
+disk2         100   119      20  10K 83 Linux
+
+disk1: 
+New situation:
+Disklabel type: dos
+Disk identifier: 0x12345678
+
+Device Boot Start   End Sectors Size Id Type
+disk1  *       12    71      60  30K 83 Linux
+disk2         100   119      20  10K 83 Linux
+
+Data move:
+  start sector: (from/to) 2 / 12
+  sectors: 60
+  step size: 1048576 bytes
+
+
+The partition table has been altered.

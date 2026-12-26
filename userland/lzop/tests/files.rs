@@ -130,6 +130,44 @@ fn shared_output_keeps_inputs_until_it_is_complete() {
 }
 
 #[test]
+fn members_before_one_without_a_name_wait_for_the_rest() {
+    let dir = Dir::new("unnamed");
+    dir.write("f", b"new\n", 0o644);
+    // Compressed from standard input, a member has no name.
+    let member = Command::new(env!("CARGO_BIN_EXE_lzop"))
+        .stdin(fs::File::open(dir.path("f")).unwrap())
+        .env_remove("LZOP")
+        .output()
+        .unwrap()
+        .stdout;
+    let two = member.repeat(2);
+    let mut flipped = member.repeat(3);
+    let last = flipped.len() - 5;
+    flipped[last] ^= 1;
+    let damaged = [
+        two[..two.len() - 6].to_vec(),
+        two[..two.len() - 2].to_vec(),
+        flipped,
+        [&two[..], b"garbage"].concat(),
+        [&two[..], &member[..5]].concat(),
+    ];
+    for (i, bytes) in damaged.iter().enumerate() {
+        dir.write("two", b"old\n", 0o644);
+        dir.write("two.lzo", bytes, 0o644);
+        let out = dir.lzop(&["-dfU", "two.lzo"]);
+        assert_eq!(out.status.code(), Some(1), "{i}");
+        assert_eq!(fs::read(dir.path("two")).unwrap(), b"old\n", "{i}");
+        assert_eq!(dir.names(), ["f", "two", "two.lzo"], "{i}");
+    }
+    dir.write("two.lzo", &two, 0o644);
+    let out = dir.lzop(&["-dfU", "two.lzo"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(fs::read(dir.path("two")).unwrap(), b"new\n");
+    // It is not all restored, so the input stays.
+    assert_eq!(dir.names(), ["f", "two", "two.lzo"]);
+}
+
+#[test]
 fn listing_and_testing_win_over_restoring() {
     let dir = Dir::new("modes");
     dir.write("f", b"data\n", 0o644);

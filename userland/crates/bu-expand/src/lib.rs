@@ -266,7 +266,7 @@ impl Input {
             Gzip => return Ok(matches!(&self.source, Source::Gzip(input) if input.is_plain())),
             Bzip2 => (4, bzip2::is_plain),
             Xz => (13, xz::filter::is_plain),
-            Zstd => (4, |head| foreign(head).is_none() && bu_zstd::is_plain(head)),
+            Zstd => (6, zstd::filter::is_plain),
             Lzop | Lz4 => return Ok(false),
         };
         match &self.source {
@@ -321,62 +321,12 @@ fn decode(format: Format, input: impl Read + Send + 'static, output: impl Write)
     match format {
         Xz => xz::filter::expand(input, output),
         Bzip2 => bzip2::filter(input, output),
-        Zstd => zstd(input, output),
+        Zstd => zstd::filter::cat(input, output),
         Lzop => lzop(input, output),
         Lz4 => lz4(output, |out| {
             bu_lz4::decode_all(&mut BufReader::new(input), out)
         }),
         Gzip => Err(io::ErrorKind::Unsupported.into()),
-    }
-}
-
-/// zstd -dcf reads the files of gzip, xz, and lz4 too, by how they start.
-fn foreign(head: &[u8]) -> Option<Format> {
-    match head {
-        [0x1f, 0x8b, ..] => Some(Gzip),
-        [0xfd, b'7', b'z', b'X', ..] | [0x5d, 0, 0, ..] => Some(Xz),
-        // A skippable frame can stand before one of lz4 too.
-        [0x04, 0x22, 0x4d, 0x18] | [0x50..=0x5f, 0x2a, 0x4d, 0x18] => Some(Lz4),
-        _ => None,
-    }
-}
-
-fn zstd(mut input: impl Read + Send + 'static, mut output: impl Write) -> io::Result<()> {
-    let mut head = Vec::new();
-    input.by_ref().take(4).read_to_end(&mut head)?;
-    let format = foreign(&head);
-    let mut whole = BufReader::new(io::Cursor::new(head).chain(input));
-    match format {
-        Some(Gzip) => {
-            let mut work = bu_flate::Work::default();
-            let gzip = bu_flate::Format::Gzip;
-            let stats = bu_flate::decode(&mut whole, &mut output, gzip, &mut work);
-            output.flush()?;
-            let stats = stats.map_err(|e| match e.kind() {
-                io::ErrorKind::UnexpectedEof => io::Error::new(e.kind(), "premature gz end"),
-                _ => e,
-            })?;
-
-            if stats.trailing {
-                let reason = "data after the end of the gzip file";
-                return Err(io::Error::new(io::ErrorKind::InvalidData, reason));
-            }
-            Ok(())
-        }
-        Some(Lz4) => {
-            let next = lz4(&mut output, |out| bu_lz4::frames(&mut whole, out))?;
-            if next.is_empty() {
-                return Ok(());
-            }
-            let rest: Box<dyn Read + Send> = Box::new(io::Cursor::new(next).chain(whole));
-            zstd(rest, output)
-        }
-        Some(_) => {
-            let mut meter = bu_xz::Meter::default();
-            bu_xz::decode(whole, &mut output, bu_xz::Options::default(), &mut meter)?;
-            output.flush()
-        }
-        None => bu_zstd::cat(whole, output),
     }
 }
 

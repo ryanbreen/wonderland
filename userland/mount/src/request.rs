@@ -106,6 +106,8 @@ pub struct Request<'a> {
     pub source: &'a OsStr,
     pub target: &'a OsStr,
     pub kind: &'a OsStr,
+    /// The user gave the type, also if that is an empty word.
+    pub typed: bool,
     pub opts: Options,
     /// Only change how the target passes on mounts.
     pub propagation_only: bool,
@@ -426,7 +428,8 @@ impl Request<'_> {
         let flags = self.opts.flags;
         let listed = self.kind.as_bytes().contains(&b',');
         let negated = self.kind.as_bytes().starts_with(b"no") && self.kind != "none";
-        let guess = matches!(self.kind.as_bytes(), b"" | b"auto") || negated;
+        let empty = self.kind.is_empty() && !self.typed;
+        let guess = empty || self.kind == "auto" || negated;
         let other = flags & (BIND | MOVE | REMOUNT) != 0;
         let network = (guess && !negated && !other).then(|| network(source));
         let excused = || self.opts.nofail && !Path::new(source).exists();
@@ -444,8 +447,20 @@ impl Request<'_> {
             let wanted = if negated { self.kind } else { OsStr::new("") };
             detect(source, wanted, self.opts.kinds.as_deref(), target)?
         } else if listed {
-            let kinds = self.kind.as_bytes().split(|&b| b == b',');
-            kinds.map(|k| OsStr::from_bytes(k).to_owned()).collect()
+            let mut kinds = Vec::new();
+            for kind in self.kind.as_bytes().split(|&b| b == b',').map(OsStr::from_bytes) {
+                let found = match kind == "auto" {
+                    // The others count, whatever it finds.
+                    true => detect(source, OsStr::new(""), self.opts.kinds.as_deref(), target).unwrap_or_default(),
+                    false => vec![kind.to_owned()],
+                };
+                for kind in found {
+                    if !kinds.contains(&kind) {
+                        kinds.push(kind);
+                    }
+                }
+            }
+            kinds
         } else {
             vec![self.kind.to_owned()]
         };
