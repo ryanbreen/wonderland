@@ -661,6 +661,10 @@
     {"id": "constant-zero-divisors", "argv": ["BEGIN { print 1 / 0\nprint 5 % -0\nprint 1 / (0)\nf(; }"], "source": "gnu"},
     {"id": "zero-in-parentheses", "argv": ["BEGIN { print (0) ? 1 / (0) : 2; print (1) % (0) }"], "source": "gnu"},
     {"id": "bignum-long-power", "argv": ["-M", "BEGIN { x = 5^4^3^2; print length(x), x % 1000007; print 1^10000000000, (-1)^10000000001 }"], "source": "gnu"},
-    {"id": "bignum-large-exponents", "argv": ["-M", "BEGIN { n = 10^20; print (-1)^n, (-1)^(n + 1), (-1)^-(n + 1), (-2)^(n + 1), 10^(-1000000000) }"], "source": "gnu"}
+    {"id": "bignum-large-exponents", "argv": ["-M", "BEGIN { n = 10^20; print (-1)^n, (-1)^(n + 1), (-1)^-(n + 1), (-2)^(n + 1), 10^(-1000000000) }"], "source": "gnu"},
+    {"id": "bignum-power-sizes", "argv": ["-M", "{ print (-1)^$1, 2^$2, ($3^-100000 > 1), ($3^100000 < 1), $4^$5, $5^-$4 }"], "source": "gnu"},
+    {"id": "bignum-power-precision", "argv": ["-M", "BEGIN { PREC = 100000; print (2^(-100001) * 10^30104 > 1) }"], "source": "gnu"},
+    {"id": "bignum-small-fractions", "argv": ["-M", "BEGIN { x = 1e-30 * 1e-5; print x, x / 3, 1 / 2^100, x % 1, !x; y = 2^-2000; print y, !y, (y > 0), -y; printf \"%.3e %d %.3g\\n\", y, y, 2^-1070; for (e = 1; 1 + e > 1; e /= 2) n++; print (n < 100) }"], "source": "gnu"},
+    {"id": "bignum-precision-names", "argv": ["-M", "-v", "PREC=foo", "BEGIN { print 1 / 3; PREC = \"Quad\"; printf \"%.33f\\n\", 1 / 3; PREC = 0; printf \"%.33f\\n\", 1 / 3; PREC = \"0x64\"; PREC = -1; PREC = \"100x\"; printf \"%.30f %s\\n\", 1 / 3, PREC }"], "source": "gnu"}
   ]
 }

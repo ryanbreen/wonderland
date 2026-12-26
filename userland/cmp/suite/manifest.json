@@ -211,6 +211,8 @@
     {"id": "lowercase-unit", "argv": ["-n", "1m", "left", "right"], "fixture": "pair", "source": "gnu"},
     {"id": "count-bases", "argv": ["-l", "-i", "0x1:01", "-n", "0b110", "left", "right"], "fixture": "pair", "source": "gnu"},
     {"id": "hexadecimal-count", "argv": ["-n", "0xAF", "-i", "0x0k", "left", "right"], "fixture": "pair", "source": "gnu"},
-    {"id": "octal-count", "argv": ["-n", "08", "left", "right"], "fixture": "pair", "source": "gnu"}
+    {"id": "octal-count", "argv": ["-n", "08", "left", "right"], "fixture": "pair", "source": "gnu"},
+    {"id": "decimal-unit", "argv": ["-n", "KD", "-i", "0kD", "left", "right"], "source": "gnu", "fixture": "pair"},
+    {"id": "decimal-unit-alone", "argv": ["-n", "2D", "left", "right"], "source": "gnu", "fixture": "pair"}
   ]
 }

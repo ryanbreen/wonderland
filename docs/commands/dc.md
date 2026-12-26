@@ -4,7 +4,7 @@
 
 Calculate with a stack and registers.
 
-Compared with **GNU bc 1.07.1**, the version in Debian 13, in all of its [43 test cases](../../userland/dc/suite).
+Compared with **GNU bc 1.07.1**, the version in Debian 13, in all of its [44 test cases](../../userland/dc/suite).
 
 ## Examples
 

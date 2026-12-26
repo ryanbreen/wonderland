@@ -770,6 +770,10 @@
     {"id": "quit-ends-the-last-line", "argv": ["-z", "q"], "source": "gnu"},
     {"id": "debug-quit", "argv": ["--debug", "-n", "2q;p"], "source": "gnu"},
     {"id": "shell-last-line", "argv": ["s/^/echo /;e"], "source": "gnu"},
-    {"id": "read-nothing-after-the-last-line", "argv": ["r absent"], "source": "gnu"}
+    {"id": "read-nothing-after-the-last-line", "argv": ["r absent"], "source": "gnu"},
+    {"id": "posix-one-address-line", "argv": ["--posix", "1,2="], "source": "gnu"},
+    {"id": "posix-one-address-text", "argv": ["--posix", "1,2a\\\nX"], "source": "gnu"},
+    {"id": "posix-one-address-inverted", "argv": ["--posix", "2,3!l"], "source": "gnu"},
+    {"id": "posix-one-address-change", "argv": ["--posix", "1,2c\\\nX"], "source": "gnu"}
   ]
 }

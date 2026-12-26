@@ -72,7 +72,10 @@ fn count(raw: &[u8], option: &str) -> Result<u64, Vec<u8>> {
         "" => 1,
         // Of the lowercase letters only k is a unit, and a B needs a unit before it.
         _ if unit.starts_with(['k', 'K', 'M', 'G', 'T', 'P', 'E', 'Z', 'Y']) => {
-            match bu_human::parse(unit) {
+            // The D of kD stands for decimal, as the B of kB does.
+            let decimal = unit.strip_suffix('D').filter(|unit| unit.len() == 1);
+            let decimal = decimal.map(|unit| format!("{unit}B"));
+            match bu_human::parse(decimal.as_deref().unwrap_or(unit)) {
                 Some(bu_human::BlockSize::Fixed(n, _)) => n.get(),
                 _ => return Err(invalid()),
             }

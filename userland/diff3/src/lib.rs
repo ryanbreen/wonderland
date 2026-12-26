@@ -79,13 +79,7 @@ fn refuse(reason: &OsStr) -> ExitCode {
 }
 
 use bu_diff::program::{compare_with, Refusal};
-use std::{
-    ffi::OsStr,
-    fs::File,
-    io::{Read, Seek},
-    ops::Range,
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
-};
+use std::{ffi::OsStr, fs::File, io::Read, ops::Range, os::unix::ffi::OsStrExt};
 
 type Lines<'a> = Vec<&'a [u8]>;
 type Hunk = [Range<usize>; 3];
@@ -270,17 +264,6 @@ fn complain(parts: &[&[u8]]) {
     }
 }
 
-/// Whether standard input is the file at PATH, from its start.
-fn starts(path: &OsStr) -> bool {
-    let place = |file: std::fs::Metadata| (file.is_file(), file.dev(), file.ino());
-    let input = || -> io::Result<_> {
-        let mut input = bu_sys::stdin_file()?;
-        Ok((place(input.metadata()?), input.stream_position()?))
-    };
-    let file = std::fs::metadata(path).map(place);
-    file.is_ok_and(|file| file.0 && input().is_ok_and(|input| input == (file, 0)))
-}
-
 // The reference compares BASE with THEIRS, then MINE with THEIRS. For any output but
 // the report, it is THEIRS with BASE, then MINE with BASE. Each
 // comparison opens both of its files before reading either, so a missing
@@ -337,16 +320,8 @@ fn read_inputs(operands: &[&OsStr], text: bool, merge: bool) -> io::Result<Optio
             return Ok(None);
         }
         for (i, file) in opened {
-            let [x, y] = pair;
-            let other = OsStr::new(operands[x + y - i]);
             let result = match file {
                 Some(mut file) => file.read_to_end(&mut files[i]),
-                // A file is the same as itself without a look at it, and then standard
-                // input still has it for the other comparison.
-                None if starts(other) => std::fs::read(other).map(|data| {
-                    files[i] = data;
-                    0
-                }),
                 None => bu_sys::stdin().and_then(|mut input| input.read_to_end(&mut files[i])),
             };
             if let Err(e) = result {

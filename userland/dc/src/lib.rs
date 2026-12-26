@@ -74,7 +74,8 @@ impl Default for Value {
 }
 #[derive(Default)]
 struct Register {
-    value: Value,
+    /// None until something is stored, which L tells apart from 0.
+    value: Option<Value>,
     array: HashMap<i64, Value>,
 }
 struct Machine {
@@ -555,10 +556,10 @@ impl Machine {
                         let name = name.unwrap();
                         let value = self.pop()?;
                         if c == 's' {
-                            self.reg(name).value = value
+                            self.reg(name).value = Some(value)
                         } else {
                             self.regs.entry(name).or_default().push(Register {
-                                value,
+                                value: Some(value),
                                 ..Default::default()
                             })
                         }
@@ -566,16 +567,18 @@ impl Machine {
                     'l' | 'L' => {
                         let name = name.unwrap();
                         let v = if c == 'l' {
-                            self.reg(name).value.clone()
+                            self.reg(name).value.clone().unwrap_or_default()
                         } else {
-                            let Some(r) = self.regs.get_mut(&name).and_then(Vec::pop) else {
+                            let Some(value) = self.reg(name).value.take() else {
                                 bu_sys::eprintln!("dc: stack register {} is empty", letter(name));
                                 continue;
                             };
-                            if self.regs[&name].is_empty() {
+                            let register = self.regs.get_mut(&name).unwrap();
+                            register.pop();
+                            if register.is_empty() {
                                 self.regs.remove(&name);
                             }
-                            r.value
+                            value
                         };
                         self.stack.push(v)
                     }
@@ -632,7 +635,7 @@ impl Machine {
                             _ => order.is_eq(),
                         };
                         if matched != invert {
-                            match self.reg(name).value.clone() {
+                            match self.reg(name).value.clone().unwrap_or_default() {
                                 Value::Text(s) => call = Some(s),
                                 number => self.stack.push(number),
                             }

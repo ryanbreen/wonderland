@@ -194,6 +194,8 @@ impl Machine {
                 _ => break,
             }
         }
+        // After Ctrl-C the number ends the wait, and the statement with it.
+        self.go_on()?;
         if !digits.contains(|c: char| c.is_ascii_alphanumeric()) {
             return Ok(N::default());
         }

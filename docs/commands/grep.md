@@ -4,7 +4,7 @@
 
 Search records for matching patterns.
 
-Compared with **GNU Grep 3.11**, the version in Debian 13, in 204 of its [213 test cases](../../userland/grep/suite).
+Compared with **GNU Grep 3.11**, the version in Debian 13, in 211 of its [216 test cases](../../userland/grep/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -116,7 +116,7 @@ A back-reference to a group that a repetition with a bound took from an empty te
 
 In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above U+10FFFF. In the original an expression such as a\[^x]b matches the second kind.
 
-With `-i`, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are letters without case. In the original one of them in a pattern also stands for the letter of today, and that letter does not stand for it.
+With `-i` and without `-P`, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are letters without case. In the original one of them in a pattern also stands for the letter of today, and that letter stands for it only in a line that has the letter of today too.
 
 With `-o` and `-w`, the original can print a text of a list that starts where the last one ended, without a look at the letter before it. Here a word starts after no letter.
 

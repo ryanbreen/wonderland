@@ -206,3 +206,6 @@ invert-no-patterns	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93
 blank-in-a-long-list	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
 byte-and-class	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
 reference-after-an-empty-round	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+limit-only-context	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+limit-only-invert-context	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1
+limit-color-context	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 grep	grep 3.11-4+b1

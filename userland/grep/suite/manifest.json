@@ -963,6 +963,9 @@
     {"id": "invert-no-patterns", "argv": ["-vn", "-f", "/dev/null"], "source": "gnu"},
     {"id": "blank-in-a-long-list", "argv": ["-n", "-f", "list"], "source": "gnu", "fixture": "blank-list"},
     {"id": "byte-and-class", "argv": ["-aEob", "-e", {"hex": "c3"}, "-e", "[x]"], "source": "gnu", "env": {"LC_ALL": "C.UTF-8"}},
-    {"id": "reference-after-an-empty-round", "argv": ["-En", "^(([^,]*)*,){2}\\2$"], "source": "gnu"}
+    {"id": "reference-after-an-empty-round", "argv": ["-En", "^(([^,]*)*,){2}\\2$"], "source": "gnu"},
+    {"id": "limit-only-context", "argv": ["-m1", "-A2", "-on", "b"], "source": "gnu"},
+    {"id": "limit-only-invert-context", "argv": ["-m1", "-A3", "-ovn", "ab"], "source": "gnu"},
+    {"id": "limit-color-context", "argv": ["-m1", "-C2", "-n", "--color=always", "b"], "source": "gnu", "env": {"GREP_COLORS": "sl=1:cx=2"}}
   ]
 }

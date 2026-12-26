@@ -15,9 +15,12 @@ use super::{
     syntax,
     table::{Key, Look, Table},
     units,
-    value::{integer, non_decimal, number, read_numbers_as, whole, Array, Numbers, Text, Value},
+    value::{
+        integer, non_decimal, number, prefix, read_numbers_as, whole, Array, Numbers, Text, Value,
+    },
     ByteSlice, Flow, OsStringExt, Res,
 };
+use bu_num::Power;
 use std::{
     cell::{Cell, OnceCell, RefCell},
     cmp::Ordering,
@@ -73,6 +76,8 @@ pub(super) struct Vm {
     pub(super) splitter: Splitter,
     pub(super) separator: Separator,
     pub(super) convfmt: Rc<Format>,
+    /// The bits of a fraction under -M, from the last PREC that was a number.
+    pub(super) precision: f64,
     pub(super) ofmt: Rc<Format>,
     pub(super) icase: bool,
     lint: bool,
@@ -144,15 +149,36 @@ fn update(m: Math, x: f64, y: f64) -> Option<f64> {
     })
 }
 
-/// The most digits of an exact power under -M.
-const LONGEST: f64 = 10_000_000.;
+/// The most digits of a power under -M, and the most zeros after the point of a result.
+const LONGEST: usize = 10_000_000;
 
-/// The common logarithm of the digits of N, taken as a whole number.
-fn length(n: &bu_num::Number) -> f64 {
-    let digits = n.to_string().replace(['-', '.'], "");
-    let digits = digits.trim_start_matches('0');
-    let lead = format!("0.{}", &digits[..digits.len().min(17)]);
-    lead.parse().map_or(0., f64::log10).max(-1.) + digits.len() as f64
+/// N with at most DIGITS digits after the point, and as many after the zeros there if it
+/// is less than one.
+fn cut(n: bu_num::Number, digits: usize) -> bu_num::Number {
+    let zeros = n.order().map_or(0, |order| order.min(0).unsigned_abs());
+    let places = digits + zeros as usize;
+    if places > LONGEST + digits {
+        bu_num::Number::default()
+    } else if n.scale() > places {
+        n.rescale(places)
+    } else {
+        n
+    }
+}
+
+/// How many bits TEXT asks for in PREC, if it does.
+fn precision(text: &[u8]) -> Option<f64> {
+    const NAMES: [(&str, f64); 5] = [
+        ("half", 11.),
+        ("single", 24.),
+        ("double", 53.),
+        ("quad", 113.),
+        ("oct", 237.),
+    ];
+    let name = |(name, _): &&(&str, f64)| text.eq_ignore_ascii_case(name.as_bytes());
+    let bits = NAMES.iter().find(name).map(|(_, bits)| *bits);
+    let range = 1. ..=i64::MAX as f64;
+    bits.or_else(|| Some(prefix(text)).filter(|n| range.contains(n)))
 }
 
 /// The remainder has the sign of X. Whole numbers need no long division.
@@ -250,6 +276,7 @@ impl Vm {
                 Separator::Byte(b'\n')
             },
             convfmt: Rc::default(),
+            precision: 53.,
             ofmt: Rc::default(),
             icase: false,
             lint: false,
@@ -452,7 +479,7 @@ impl Vm {
     fn math(&self, m: Math, a: &Value, b: &Value, assigned: bool) -> Res<Value> {
         let (x, y) = (a.num(), b.num());
         if self.cfg.big {
-            if let Some(v) = self.big(m, a, b, y) {
+            if let Some(v) = self.big(m, a, b) {
                 return Ok(v);
             }
         }
@@ -467,7 +494,7 @@ impl Vm {
             .into()),
         }
     }
-    fn big(&self, m: Math, a: &Value, b: &Value, y: f64) -> Option<Value> {
+    fn big(&self, m: Math, a: &Value, b: &Value) -> Option<Value> {
         let decimal = |v: &Value| {
             if non_decimal(v.plain().trim_ascii_start()).is_some() {
                 return v.num().to_string().parse();
@@ -480,40 +507,32 @@ impl Vm {
         let (Ok(l), Ok(r)) = (decimal(a), decimal(b)) else {
             return None;
         };
-        let precision = self.globals[PREC as usize].num().clamp(1., 100_000.);
-        let scale = (precision * std::f64::consts::LOG10_2).ceil() as usize + 2;
+        // As many digits as the bits hold, and two more.
+        let bits = self.precision.min(100_000.);
+        let digits = (bits * std::f64::consts::LOG10_2).ceil() as usize + 2;
         let n = match m {
             Math::Add => l.add(&r),
             Math::Sub => l.sub(&r),
-            Math::Mul => l.mul(&r, scale),
-            Math::Div if !r.is_zero() => l.div(&r, scale).ok()?,
-            Math::Rem if !r.is_zero() => l.rem(&r, 0).ok()?,
-            Math::Pow => {
-                // A double cannot tell whether a large exponent is odd.
-                let whole = r.scale() == 0;
-                let odd = whole && !r.rem(&2.into(), 0).ok()?.is_zero();
-                let one = bu_num::Number::from(1);
-                if whole && (l == one || l.add(&one).is_zero()) {
-                    if odd {
-                        l
-                    } else {
-                        one
-                    }
-                } else if y.fract() == 0.
-                    && length(&l) * y.abs() <= LONGEST
-                    // A power below that is zero at any scale, as a double is.
-                    && y >= -100_000.
-                    && (l.scale() == 0 || y <= 100_000.)
-                {
-                    l.pow(y as i64, scale).ok()?
-                } else if odd && l.is_negative() {
-                    return Some(Num(-a.num().abs().powf(y)));
-                } else {
-                    return None;
-                }
+            Math::Mul => l.mul(&r, usize::MAX),
+            Math::Div if !r.is_zero() => {
+                // The zeros that the quotient may have after its point.
+                let zeros = match (l.order(), r.order()) {
+                    (Some(l), Some(r)) => (r - l + 1).max(0) as usize,
+                    _ => 0,
+                };
+                l.div(&r, digits + zeros).ok()?
             }
+            Math::Rem if !r.is_zero() => l.rem(&r, 0).ok()?,
+            Math::Pow => match l.whole_power(&r, digits, LONGEST)? {
+                Power::Number(n) => n,
+                Power::Infinite { negative } => {
+                    let sign = if negative { -1. } else { 1. };
+                    return Some(Num(sign * f64::INFINITY));
+                }
+            },
             _ => return None,
         };
+        let n = cut(n, digits);
         let mut s = n.to_string();
         if s.contains('.') {
             s = s.trim_end_matches('0').trim_end_matches('.').to_owned();
@@ -665,6 +684,15 @@ impl Vm {
                 }
             }
             LINT => self.lint = self.globals[slot as usize].truth(),
+            PREC if self.cfg.big => {
+                let text = self.globals[slot as usize].plain();
+                match precision(text.trim_ascii()) {
+                    Some(bits) => self.precision = bits,
+                    None => {
+                        self.warn(&format!("PREC value `{}' is invalid", text.diagnostic()));
+                    }
+                }
+            }
             _ => {}
         }
         Ok(())

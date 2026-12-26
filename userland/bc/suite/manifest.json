@@ -236,7 +236,8 @@
     {"id": "negative-zero", "argv": ["-q"], "source": "gnu"},
     {"id": "read-numbers", "argv": ["-q", "f"], "source": "gnu", "fixture": "read-numbers"},
     {"id": "interrupt", "argv": ["-q", "f"], "source": "gnu", "fixture": "interrupt", "steps": [{"wait": "go", "row": 1, "any_col": true}, {"send": "\u0003"}, {"wait": "interrupted execution.", "row": 2, "any_col": true}, {"send": "\u0003"}, {"wait": "(interrupt) use quit to exit.", "row": 4, "any_col": true}, {"send": "quit\n"}, {"exit": true, "terminal_only": true}], "env": {"TERM": "linux"}},
-    {"id": "read-from-the-program", "argv": ["-q"], "source": "manual"}
+    {"id": "read-from-the-program", "argv": ["-q"], "source": "manual"},
+    {"id": "interrupt-while-reading", "argv": ["-q"], "source": "gnu", "steps": [{"send": "print \"go\\n\"; read() + read()\n"}, {"wait": "go", "row": 2, "any_col": true}, {"send": "\u0003"}, {"send": "\n7\n"}, {"wait": "interrupted execution.", "row": 7, "any_col": true}, {"send": "20+3\n"}, {"wait": "23", "row": 9, "any_col": true}, {"send": "quit\n"}, {"exit": true, "terminal_only": true}], "env": {"TERM": "linux"}}
   ],
   "provenance": "GNU via bcapture. Corpus uses Python Random(4173), 32 triples from [1,999], [1,39], [1,9], in order. Each evaluates (x*y+z)/z at scale 4."
 }

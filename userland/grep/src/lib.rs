@@ -612,7 +612,10 @@ impl<W: Write> Run<'_, W> {
             // After -m, finish the trailing window without counting another
             // selection or extending the window on a matching context row.
             let selected = count < limit && hits.is_some() != o.invert;
-            row.hits = hits.unwrap_or_default();
+            // What matches after the last selected line is context like any other.
+            if selected || o.invert {
+                row.hits = hits.unwrap_or_default();
+            }
             if selected {
                 self.matched = true;
                 count += repeats.min(limit - count);

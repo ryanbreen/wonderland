@@ -1,7 +1,6 @@
 //! printf formats. A format is taken apart once and kept, and the plain
 //! conversions are written without the general formatter.
 use super::{
-    code::PREC,
     raw, syntax, units,
     value::{
         decimal_float, float, integer, localize, non_decimal, number, point, whole, Text, Value,
@@ -480,10 +479,9 @@ impl Vm {
         let general = !matches!(kind | 32, b'a' | b'e' | b'f' | b'g');
         let kind = if general { b'g' } else { kind };
         let places = precision.unwrap_or(6);
-        // A fraction has the precision of a double unless PREC gives more.
-        let exact = exact.filter(|s| {
-            !s.contains('.') || !n.is_finite() || n == 0. || self.globals[PREC as usize].num() > 53.
-        });
+        // A fraction has the precision of a double, unless PREC gives more or the double
+        // has fewer digits.
+        let exact = exact.filter(|s| !s.contains('.') || !n.is_normal() || self.precision > 53.);
         if !matches!(kind, b'a' | b'A') && (exact.is_some() || !special && places <= 1000) {
             if !n.is_sign_negative() {
                 text.extend(sign);

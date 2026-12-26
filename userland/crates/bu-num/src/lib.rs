@@ -5,12 +5,14 @@
 mod factor;
 mod modulus;
 mod nat;
+mod power;
 mod quad;
 mod radix;
 #[cfg(test)]
 mod tests;
 
 use nat::Nat;
+pub use power::Power;
 pub use quad::Quad;
 use std::borrow::Cow;
 use std::cmp::Ordering;

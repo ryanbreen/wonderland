@@ -9,7 +9,7 @@ Compared with **hexedit 1.6**, the version in Debian 13, in 10 of its [12 test c
 > [!NOTE]
 > **What's missing:** Marking, copying, and pasting bytes, colors, and the help screen.
 >
-> **Limits:** The options `-s` (`--sector`) and `--color` are refused. There is no F1 for help and no F3 to open another file. Bytes cannot be marked, copied, pasted, or filled.
+> **Limits:** The options `-s` (`--sector`) and `--color` are refused. There is no F1 for help and no F3 to open another file. Bytes cannot be marked, copied, pasted, or filled, and a file cannot be cut short, as Esc T does in the original.
 
 ## Usage
 

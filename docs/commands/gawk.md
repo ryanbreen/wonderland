@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 229 and with **GNU Awk 5.4.2** in 1 of its [231 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 234 and with **GNU Awk 5.4.2** in 1 of its [235 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -150,11 +150,19 @@ A number in ENVIRON reaches a command as its text, where the original gives an e
 
 Under `-N` or `-P`, the value of `-v` can have the decimal mark of the locale, as an input field can. The original reads such a value only up to the mark.
 
-Under `-M`, whole numbers are exact, and a fraction is a decimal one with about as many digits as PREC asks for. The original has binary fractions, so that 0.1 + 0.2 == 0.3 is true here and not there, and digits past the precision differ. PREC takes a number and no name such as "quad", and ROUNDMODE changes nothing. `sqrt()`, `exp()`, `log()`, `sin()`, `cos()`, `atan2()`, and a power that is a fraction are as precise as without `-M`, and what is too small or too large for a double is zero or infinity. So is a power with more than 10 million digits.
+Under `-M`, whole numbers are exact, and a fraction is a decimal one. It has about as many digits as PREC asks for after the point, or after the zeros there if it is less than one. The original has binary fractions, so that 0.1 + 0.2 == 0.3 is true here and not there, `2^-300` \* 2^300 == 1 is true there and not here, and digits past the precision differ. A number keeps the digits it is written with, also past PREC: (`-1)^100000000000000000001.0` is `-1` here, and 1 there.
+
+PREC takes a number of bits, of which 100,000 count at most, or one of the names half, single, double, quad, and oct. Anything else, such as 0, gets a warning and leaves the precision as it was. ROUNDMODE changes nothing. `sqrt()`, `exp()`, `log()`, `sin()`, `cos()`, `atan2()`, a power to a fraction, and a number written with an exponent, such as 1e-400, are as precise as without `-M`, and what is too small or too large for a double is zero or infinity there. A power with more than 10 million digits is infinity, and what has more than 10 million zeros after its point is zero.
+
+A zero has no sign: `-0.0` prints as 0 with %g and %f, where the original prints `-0`.
+
+With `--posix` and `--traditional`, \\w, \\\<, and their kind are still operators, `match()` takes a third argument, and `split()` a fourth. The original takes the letter for itself, with a warning, and refuses the arguments.
+
+PROCINFO has no `api_major`, `api_minor`, `gmp_version`, `mpfr_version`, `prec_max`, or `prec_min`, and does not list the groups of the process as group1, group2, and so on.
 
 The flag ' groups digits in one way with and without `-M`. Under `-M`, the original puts marks between the spaces and zeros that fill a width in %d too, leaves out marks of more than one byte, and makes groups of three in %f and %g in every locale.
 
-`-L` finds less than the original does. It says nothing about a field or an element that was never set, a pattern on the right of an assignment or a comparison, an argument of `length()` that is not a string, an indirect call, a parameter with the name of a global variable, a pipe that is never closed, or a source without a last newline.
+`-L` finds less than the original does. It says nothing about a field or an element that was never set, a pattern on the right of an assignment or a comparison, an argument of `length()` that is not a string, an indirect call, a parameter with the name of a global variable, a pipe that is never closed, a source without a last newline, `length()` of an array, or `substr()` with a start of 0 or a fraction.
 
 A for loop over an array visits text subscripts in byte order, and then integers from the lowest. The original's order depends on how the array was filled. Set `PROCINFO["sorted_in"]` when the order matters.
 
@@ -164,9 +172,11 @@ The reference is GNU Awk 5.2.1, the version in Debian 13. `-k` is an extension f
 
 Text that is not valid in the locale keeps its bytes. `toupper()`, `tolower()`, and a precision or width in printf can replace or drop such a byte in the original. In `gsub()`, `gensub()`, and `split()`, a pattern that matches an empty string matches between characters, and not inside one as in the original. An RS that can match an empty string separates records only where it matches some text. The original loses text there.
 
-In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above U+10FFFF. In the original each such sequence is one character.
+In UTF-8, no pattern matches the bytes of a surrogate (U+D800 to U+DFFF) or of a code above U+10FFFF. In the original an expression such as a\[^x]b matches the second kind.
 
-With IGNORECASE, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are letters without case. In the original one of them in an expression also stands for the letter of today, and that letter does not stand for it.
+With IGNORECASE, the nine old shapes of Cyrillic letters, U+1C80 to U+1C88, are letters without case. In the original each of them and the letter of today stand for one another.
+
+After an empty last round of a repeated group, `match()` gives the text of the round before. match("one,two,two", /((\[^,]\*)\*,){2}/, z) sets z\[2] to two, and the original leaves it empty.
 
 \\\<, \\>, \\y, and \\B take no operator such as +. The original accepts one, and then finds nothing.
 
