@@ -97,6 +97,16 @@ fn a_redirect_takes_no_secret_to_another_server() {
     assert!(other.requests().is_empty());
 }
 
+/// What the list of processes shows for a program, with a blank after each argument but
+/// perhaps the last. FreeBSD has the list as one text once a program has changed it.
+#[cfg(not(target_os = "breenix"))]
+fn listed(pid: u32) -> String {
+    #[cfg(target_os = "linux")]
+    let list = fs::read(format!("/proc/{pid}/cmdline")).unwrap();
+    #[cfg(not(target_os = "linux"))]
+    let list = bu_sys::procinfo::arguments(pid).unwrap().join(&0);
+    String::from_utf8(list).unwrap().replace('\0', " ")
+}
 #[cfg(not(target_os = "breenix"))]
 #[test]
 fn the_list_of_processes_shows_no_password() {
@@ -114,16 +124,14 @@ fn the_list_of_processes_shows_no_password() {
             .unwrap();
         // It has read its options by the time it connects.
         let mut stream = listener.accept().unwrap().0;
-        let shown = bu_sys::procinfo::arguments(curl.id());
+        let shown = listed(curl.id());
         stream
             .write_all(reply("200 OK", "", "").as_bytes())
             .unwrap();
         drop(stream);
         curl.wait().unwrap();
-        let shown = shown.unwrap();
-        assert!(shown.contains(&option.into()), "{shown:?}");
-        assert!(shown.contains(&vec![b'*'; value.len()]), "{shown:?}");
-        assert!(!shown.contains(&value.into()), "{shown:?}");
+        let want = format!(" {option} {} {url}", "*".repeat(value.len()));
+        assert!(shown.contains(&want), "{shown}");
     }
 }
 

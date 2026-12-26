@@ -447,7 +447,7 @@ Basic and FTP send the password in clear text unless the URL uses HTTPS or FTPS.
   A local file cannot be read or written.
 
 - **`4`**\
-  The network or the start of TLS failed, or the last try ended with a status of `--retry-on-http-error`. A malformed first line of a reply counts as such a failure too.
+  The network or the start of TLS failed, or the last try ended with a status of `--retry-on-http-error`. A malformed first line of a reply counts as such a failure too. When the connection ends in that line, after the status, GNU wget takes the reply, writes an empty file, and ends with 0.
 
 - **`5`**\
   The certificate of the server was refused, or the one to show is unusable.

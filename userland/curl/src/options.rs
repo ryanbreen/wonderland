@@ -809,8 +809,20 @@ impl Parser {
     }
 }
 
-/// Short options without the password behind one of them, as in "-uann:secret".
+/// An option of a file without the password in the same word, as in "-uann:secret" and
+/// "--user=ann:secret".
 fn masked(word: &[u8]) -> Vec<u8> {
+    let mark = word.iter().position(|b| matches!(b, b'=' | b':'));
+    if let Some(at) = mark.filter(|_| word.starts_with(b"--")) {
+        let name = &word[2..at];
+        let name = name.strip_prefix(b"expand-").unwrap_or(name);
+        let rule = std::str::from_utf8(name).ok().and_then(table::long);
+        let mut word = word.to_vec();
+        if rule.is_some_and(|rule| table::SECRET.contains(&rule.name)) {
+            word[at + 1..].fill(b'*');
+        }
+        return word;
+    }
     let letters = word
         .strip_prefix(b"-")
         .filter(|word| !word.starts_with(b"-"));
@@ -961,6 +973,10 @@ fn a_message_tells_no_password() {
         ("-u", "-u"),
         ("-o-u:x", "-o-u:x"),
         ("--user", "--user"),
+        ("--user=ann:x", "--user=*****"),
+        ("--proxy-user:a=x", "--proxy-user:***"),
+        ("--expand-pass=x", "--expand-pass=*"),
+        ("--url=ann:x", "--url=ann:x"),
         ("user", "user"),
         ("-", "-"),
     ] {
