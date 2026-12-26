@@ -222,6 +222,8 @@ pub struct Editor {
     /// Where :redir keeps what commands say, and whether one of them runs.
     redirect: Option<redirect::Redirect>,
     keeping: bool,
+    /// The file of :redir did not take all of it, and no command has said so yet.
+    unkept: bool,
     /// What a command wants of the screen editor next: the keys of insert mode, and whether
     /// they go to the end of the line first.
     pub starts: Option<((u8, u8), bool)>,
@@ -313,6 +315,8 @@ pub struct Editor {
     loud: Vec<u8>,
     /// :filter chooses what a listing shows.
     sieve: Option<modifiers::Sieve>,
+    /// :noswapfile has the files whose text is read go without a copy for -r.
+    uncopied: bool,
     /// :verbose has :set say where an option got its value.
     tells_more: bool,
     /// The last command left no jump, because :keepjumps was in front of it.
@@ -546,14 +550,17 @@ impl Editor {
                 }
                 writeln!(out, "{error}").map_err(|_| WRITE)?
             }
-        } else if !self.options.script {
+            return Ok(());
+        }
+        let explained = self.explain(error);
+        self.keep_message(&explained);
+        if !self.options.script {
             if self.flag("errorbells") {
                 out.write_all(b"\x07").map_err(|_| WRITE)?;
             }
-            let mut text = if self.flag("terse") {
-                b"?".to_vec()
-            } else {
-                self.explain(error)
+            let mut text = match self.flag("terse") {
+                true => b"?".to_vec(),
+                false => explained,
             };
             text.push(b'\n');
             out.write_all(&seen(&text)).map_err(|_| WRITE)?;
@@ -575,6 +582,10 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
+        if !self.running {
+            // What :keepjumps said was about the command before.
+            (self.unnoted, self.buffer.unnoted) = (false, false);
+        }
         self.grouped(|editor| editor.execute(line, input, out))
     }
     /// Run what is left of a command line that has its answers.

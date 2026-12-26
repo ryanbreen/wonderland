@@ -6,7 +6,7 @@ use super::{
     format::{formats, Form, Format, NO_ENCODING},
     maps,
     more::{COLORS, PLUGINS, SCRIPT},
-    Editor, Result, WRITE,
+    seen, Editor, Result, WRITE,
 };
 use bu_bytes::ByteSlice;
 use std::{collections::BTreeMap, io::Write, os::unix::ffi::OsStringExt};
@@ -460,7 +460,7 @@ const OF_WINDOW: &[&str] = &[
 pub struct Local {
     /// The statusline that only one window has.
     status: Vec<u8>,
-    flags: BTreeMap<&'static str, bool>,
+    pub(crate) flags: BTreeMap<&'static str, bool>,
     numbers: BTreeMap<&'static str, usize>,
     strings: BTreeMap<&'static str, Vec<u8>>,
 }
@@ -611,14 +611,6 @@ impl Editor {
     /// Vim's reference manual, 'scroll': half of the window's rows after they change.
     pub fn window_changed(&mut self, rows: usize) {
         self.settings.numbers.insert("scroll", (rows / 2).max(1));
-    }
-    /// Set whether a file that is opened from now on has a copy for -r. Returns what that was.
-    pub(crate) fn copy_new_files(&mut self, on: Option<bool>) -> Option<bool> {
-        let flags = &mut self.settings.fresh.flags;
-        match on {
-            Some(on) => flags.insert("swapfile", on),
-            None => flags.remove("swapfile"),
-        }
     }
     /// Use the options of another window.
     pub fn set_window_options(&mut self, local: &Local) {
@@ -892,7 +884,7 @@ impl Editor {
         .map_err(|_| WRITE)?;
         match self.settings.origins.get(key).filter(|_| self.tells_more) {
             Some(origin) => {
-                let line = [b"\tLast set from ", &origin[..], b"\n"].concat();
+                let line = [b"\tLast set from ", &seen(origin)[..], b"\n"].concat();
                 out.write_all(&line).map_err(|_| WRITE)
             }
             None => Ok(()),
@@ -1047,6 +1039,11 @@ impl Editor {
             }
             return Ok(());
         };
+        if matches!((kind, turn), (Number(_) | Text(_), Turn::On)) && rest.first().is_none_or(blank)
+        {
+            return self.show_option(entry, false, out);
+        }
+        self.change_one(entry, turn, rest, s)?;
         self.settings.touched.push(key);
         let origin = match self.sources.last() {
             Some((name, _)) if matches!(&name[..], b"VIMINIT" | b"EXINIT") => {
@@ -1061,6 +1058,18 @@ impl Editor {
             Some(_) => drop(self.settings.origins.insert(key, origin)),
             None => drop(self.settings.origins.remove(key)),
         }
+        Ok(())
+    }
+
+    /// Give an option the value that comes after its name.
+    fn change_one<'a>(
+        &mut self,
+        entry: Entry,
+        turn: Turn,
+        rest: &'a [u8],
+        s: &mut &'a [u8],
+    ) -> Result<()> {
+        let (key, _, kind) = entry;
         if let Some(tail) = rest.strip_prefix(b"&") {
             *s = tail.strip_prefix(b"vim").unwrap_or(tail);
             return self.set_default(entry);
@@ -1088,7 +1097,6 @@ impl Editor {
             return Err(INVALID);
         }
         let (change, tail) = match rest {
-            [] | [b' ' | b'\t', ..] => return self.show_option(entry, false, out),
             [b'=' | b':', tail @ ..] => (b'=', tail),
             [change @ (b'+' | b'-' | b'^'), b'=', tail @ ..] => (*change, tail),
             _ => return Err(INVALID),
@@ -1436,6 +1444,7 @@ fn blank(b: &u8) -> bool {
 }
 
 /// What a flag's name asks for: itself, or with "no" or "inv" before it.
+#[derive(Clone, Copy)]
 enum Turn {
     On,
     Off,

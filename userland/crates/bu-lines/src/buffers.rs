@@ -382,7 +382,7 @@ impl Editor {
         }
     }
     /// Put a name in the list.
-    fn expect(&mut self, name: &[u8], place: Option<(usize, usize)>) {
+    pub(crate) fn expect(&mut self, name: &[u8], place: Option<(usize, usize)>) {
         match self.number_of(name) {
             None => {
                 let mut other = Other::new(0, name, self.settings.fresh());
@@ -522,7 +522,7 @@ impl Editor {
             self.note = self.describe();
             return Ok(());
         }
-        let options = match self.other_file(number) {
+        let mut options = match self.other_file(number) {
             Some(other) => other.local.clone(),
             None if number == self.number => self.local(),
             None => self.settings.fresh(),
@@ -540,6 +540,9 @@ impl Editor {
         self.options.readonly = readonly;
         self.forced.binary = asked;
         let mut reading = read?;
+        if self.uncopied {
+            options.flags.insert("swapfile", false);
+        }
         let answer = match &reading {
             Some(_) if number == self.number && self.recovery.marked == name => Answer::Edit,
             Some(reading) => self
@@ -556,6 +559,10 @@ impl Editor {
         let most = self.signed("undoreload");
         let before = again.then(|| self.buffer.past(most));
         self.make_room(number, name, keep);
+        if self.uncopied {
+            // Measured: also for one that was known before, but not for a text that is here.
+            self.set_flag("swapfile", false);
+        }
         self.went = None;
         let (data, form) = match &reading {
             Some(reading) => (&reading.data[..], reading.form),
@@ -1408,6 +1415,9 @@ impl Editor {
     }
     pub(crate) fn make_new(&mut self, keep: bool) {
         self.make_room(0, b"", keep);
+        if self.uncopied {
+            self.set_flag("swapfile", false);
+        }
         self.load(b"", b"", self.fresh_form());
         self.quiet = true;
     }

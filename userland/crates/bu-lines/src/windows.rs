@@ -107,9 +107,11 @@ impl Editor {
         self.all_seen = false;
         self.list_arguments();
         if matches!(self.shape.0, Side::Page(_)) {
-            let mut files = self.numbers_of_arguments();
+            let mut files = self.numbers_of_arguments(usize::MAX);
             self.open_these(&mut files, usize::MAX, true, out)?;
-            self.window_command(WindowCommand::Find(files[0]), out)?;
+            if let Some(&file) = files.first() {
+                self.window_command(WindowCommand::Find(file), out)?;
+            }
             self.note = self.describe();
         } else {
             let file = self.number_of(&first).unwrap_or(0);
@@ -130,10 +132,15 @@ impl Editor {
         Ok(())
     }
 
-    fn numbers_of_arguments(&self) -> Vec<usize> {
+    /// The files of the argument list by their numbers. Measured: one that :bwipeout took away
+    /// gets another number, if it is among the first `most`.
+    fn numbers_of_arguments(&mut self, most: usize) -> Vec<usize> {
         let mut files = Vec::new();
-        for name in &self.arguments {
-            match self.number_of(name) {
+        for name in self.arguments.clone() {
+            if files.len() < most && self.number_of(&name).is_none() {
+                self.expect(&name, None);
+            }
+            match self.number_of(&name) {
                 Some(file) if !files.contains(&file) => files.push(file),
                 _ => {}
             }
@@ -146,7 +153,7 @@ impl Editor {
         let mut files = match what {
             Opens::Buffers { loaded: true } => self.loaded(),
             Opens::Buffers { loaded: false } => self.listed(),
-            _ => self.numbers_of_arguments(),
+            _ => self.numbers_of_arguments(most),
         };
         if files.is_empty() {
             return Ok(());
@@ -181,8 +188,13 @@ impl Editor {
                 top: !arguments,
             };
             self.window_command(line, out)?;
-        } else if arguments {
-            self.window_command(WindowCommand::Find(files[0]), out)?;
+        } else {
+            // Measured: the first window of the page that the buffers end on.
+            let to = match files.first() {
+                Some(&file) if arguments => WindowCommand::Find(file),
+                _ => WindowCommand::Go(1),
+            };
+            self.window_command(to, out)?;
         }
         if !arguments && result == Ok(false) {
             self.note = self.describe();
@@ -192,7 +204,9 @@ impl Editor {
 
     /// Make windows for those of some files that have none, and leave out the files that come
     /// after the last window that there is to be. Returns whether the last one was read.
-    /// `numbered` tells that they are the argument list.
+    /// `numbered` tells that they are the argument list. Measured: when there are as many tab
+    /// pages as tabpagemax says, the first file gets one all the same, and those after it get
+    /// windows on the last one that was made.
     fn open_these(
         &mut self,
         files: &mut Vec<usize>,
@@ -201,11 +215,8 @@ impl Editor {
         out: &mut dyn Write,
     ) -> Result<bool> {
         let pages = matches!(self.shape.0, Side::Page(_));
-        let most = match pages {
-            true => most.min(self.num("tabpagemax").max(1)),
-            false => most,
-        };
         let mut fresh = true;
+        let mut opened = false;
         for at in 0..files.len() {
             let file = files[at];
             let shown = match pages {
@@ -215,16 +226,21 @@ impl Editor {
             if shown || file == self.number {
                 continue;
             }
-            let count = if pages { self.tabs } else { self.windows };
-            if count.max(1) >= most {
+            let count = match pages {
+                true => self.elsewhere.len() + 1,
+                false => self.windows.max(1),
+            };
+            if count >= most {
                 files.truncate(at);
                 break;
             }
+            let paged = pages && (!opened || self.tabs < self.num("tabpagemax"));
+            opened = true;
             let from = self.number;
             fresh = self.loaded().binary_search(&file).is_err();
             let split = WindowCommand::Split {
                 across: self.shape.1,
-                side: match pages {
+                side: match paged {
                     true => Side::Page(self.tabs.max(1)),
                     false => Side::After,
                 },

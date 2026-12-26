@@ -1624,6 +1624,101 @@ fn a_copy_whose_name_says_unfinished_counts_if_all_of_it_is_there() {
     });
 }
 
+/// Measured with FileChangedShell, whose answers reload and edit are those of l and a.
+#[test]
+fn a_file_is_read_again_as_it_was_or_as_a_new_one() {
+    // How the file was opened, its new bytes, the answer, and the options and the text then.
+    const RUNS: &[(&str, &[u8], &str, &str, &str)] = &[
+        (
+            "e ++enc=latin1",
+            b"\xc3\xa9x\n",
+            "l",
+            "latin1 unix",
+            "\u{c3}\u{a9}x\n",
+        ),
+        (
+            "e ++enc=latin1",
+            b"\xc3\xa9x\n",
+            "a",
+            "utf-8 unix",
+            "\u{e9}x\n",
+        ),
+        (
+            "e ++ff=unix",
+            b"a\r\nb\r\n",
+            "l",
+            "utf-8 unix",
+            "a\r\nb\r\n",
+        ),
+        ("e ++ff=unix", b"a\r\nb\r\n", "a", "utf-8 dos", "a\nb\n"),
+        ("set ff=dos", b"a\nb\n", "l", "utf-8 dos", "a\nb\n"),
+        (
+            "set autoread",
+            b"a\r\nb\r\n",
+            "",
+            "utf-8 unix",
+            "a\r\nb\r\n",
+        ),
+    ];
+    for (how, data, answer, options, text) in RUNS {
+        with_file("read-again", b"one\n", |e, dir| {
+            e.asker = Some(std::rc::Rc::new(Script {
+                answers: std::cell::RefCell::new(answer.as_bytes().to_vec()),
+                asked: Default::default(),
+            }));
+            e.ask = true;
+            run(e, "set fencs=utf-8,latin1").unwrap();
+            run(e, how).unwrap();
+            run(e, "set ro").unwrap();
+            fs::write(dir.join("doc"), data).unwrap();
+            run(e, "checktime").unwrap();
+            let form = e.buffer.form;
+            let now = format!("{} {}", form.encoding.name(), form.ends.name());
+            assert_eq!(now, *options, "{how} {answer}");
+            assert_eq!(e.buffer.bytes(), text.as_bytes(), "{how} {answer}");
+            assert!(e.readonly(), "{how} {answer}");
+        });
+    }
+}
+
+/// Measured: also for a file that was in a list before, but not for a text that is here.
+#[test]
+fn noswapfile_is_about_the_files_whose_text_it_reads() {
+    for (commands, copied) in [
+        ("n @/doc @/b|noswapfile e @/b", false),
+        ("n @/doc @/b|noswapfile n", false),
+        ("noswapfile e!", false),
+        ("noswapfile e @/b|e @/doc|e @/b", false),
+        ("set hidden|e @/b|e @/doc|noswapfile e @/b", true),
+        ("noswapfile e @/b|e @/doc", true),
+        ("noswapfile badd @/b|e @/b", true),
+        ("noswapfile enew", false),
+    ] {
+        with_file("uncopied", b"one\n", |e, dir| {
+            fs::write(dir.join("b"), "two\n").unwrap();
+            for command in commands.split('|') {
+                run(e, command.replace('@', dir.to_str().unwrap())).unwrap();
+            }
+            assert_eq!(e.flag("swapfile"), copied, "{commands}");
+        });
+    }
+}
+
+#[test]
+fn verbose_names_what_changed_an_option_and_not_what_asked_for_it() {
+    with_file("origins", b"", |e, dir| {
+        let file = dir.join("set");
+        fs::write(&file, "set ts=4\n").unwrap();
+        run(e, format!("source {}", file.display())).unwrap();
+        run(e, "set ts").unwrap();
+        run(e, "set ts=x").unwrap_err();
+        let said = printed(e, "verbose set ts?");
+        assert!(said.ends_with("/set line 1\n"), "{said}");
+        run(e, "set ts=3").unwrap();
+        assert_eq!(printed(e, "verbose set ts?"), "  tabstop=3\n");
+    });
+}
+
 #[test]
 fn a_file_of_commands_that_ends_early_is_left_all_the_same() {
     struct Full;
@@ -1661,6 +1756,8 @@ fn a_file_that_another_program_changes_is_written_or_read_again_as_the_answer_sa
         // After a no the commands of the line go on.
         ("s/^/x/|w|s/^/y/", "n", "other\n", "yxone\n", 1),
         ("s/^/x/|wq", "n", "other\n", "xone\n", 1),
+        // A no is about one write, so that the next one says why it fails.
+        ("s/^/x/|update|w other", "n", "other\n", "xone\n", 1),
         ("checktime", "l", "other\n", "other\n", 1),
         ("checktime", "E", "other\n", "one\n", 1),
         ("checktime|checktime", "o", "other\n", "one\n", 1),

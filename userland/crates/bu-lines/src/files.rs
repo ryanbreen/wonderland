@@ -856,6 +856,8 @@ impl Editor {
         force: bool,
         out: &mut dyn Write,
     ) -> Result<()> {
+        // A no that was said before is about another write.
+        self.declined = false;
         if arg.is_empty() || cmd == b'f' {
             self.not_aside()?;
         }
@@ -898,6 +900,8 @@ impl Editor {
                     self.note = self.describe();
                     return Ok(());
                 } else if self.silent() {
+                    let text = self.describe();
+                    self.keep_message(text.as_bytes());
                     return Ok(());
                 } else if self.options.ex {
                     out.write_all(self.describe().as_bytes())

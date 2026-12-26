@@ -8,6 +8,9 @@ use std::{
     os::unix::ffi::OsStrExt,
 };
 
+/// Vim says nothing of it, and goes on without what the file did not take.
+pub(crate) const UNKEPT: &str = "The file of :redir could not be written, and :redir has ended";
+
 pub(crate) enum Redirect {
     File(File),
     /// A register, with what it has so far.
@@ -94,9 +97,21 @@ impl Editor {
     /// Keep a message. Measured: each starts a line of its own, and so does a command that a
     /// person types.
     pub fn keep_message(&mut self, text: &[u8]) {
-        if self.redirect.is_some() {
-            let _ = self.redirected(&[b"\n", text].concat());
+        if self.redirect.is_some() && self.redirected(&[b"\n", text].concat()).is_err() {
+            self.redirect = None;
+            self.unkept = true;
         }
+    }
+
+    /// Run something whose output ex -s does not show. Measured: :redir keeps it all the same.
+    pub(crate) fn unseen(
+        &mut self,
+        run: impl FnOnce(&mut Self, &mut dyn Write) -> Result<()>,
+    ) -> Result<()> {
+        let mut said = Vec::new();
+        let result = run(self, &mut said);
+        self.keep_output(&said);
+        result
     }
 
     /// Keep what a command wrote, whose lines end where those of the messages start.

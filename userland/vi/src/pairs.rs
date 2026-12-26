@@ -275,8 +275,8 @@ impl Visual {
             around.push(open);
             at = open;
         }
-        if closes {
-            around.drain(..1);
+        if closes && !around.is_empty() {
+            around.remove(0);
         }
         around.reverse();
         around.extend(opens.then_some(p));

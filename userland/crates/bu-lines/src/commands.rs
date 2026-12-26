@@ -8,7 +8,7 @@ use super::{
     maps::WindowCommand,
     modifiers::{unmodified, Modifier},
     more, read_line,
-    redirect::Tee,
+    redirect::{Tee, UNKEPT},
     seen,
     settings::{ListChars, Scope},
     substitute::replacement_field,
@@ -954,6 +954,10 @@ impl Editor {
         let mut next = Some(line);
         let mut chained = false;
         while let Some(part) = next.take() {
+            if !self.ask {
+                // Each command of a line is a change of its own.
+                self.buffer.unnoted = false;
+            }
             self.asked_more = self.asked_more.saturating_sub(1);
             self.checkpoint()?;
             if self.options.ex {
@@ -1055,6 +1059,10 @@ impl Editor {
             }
             false => self.single_with(line, next, input, out),
         };
+        let result = match result {
+            Ok(()) if !self.keeping && std::mem::take(&mut self.unkept) => Err(UNKEPT),
+            result => result,
+        };
         if let Err(ADDRESS | BACKWARDS | more::NO_RANGE | "Argument required") = result {
             // Measured: these errors name the command, unless it is all that was typed. One of
             // :g has its own name.
@@ -1133,11 +1141,21 @@ impl Editor {
                     return self.modified(modifier, bang, s, next, input, out);
                 }
             }
-            let end = what.end(self, s);
+            let end = match what {
+                more::More::Substitute { magic } => {
+                    // A bar in the pattern or in the replacement is a part of it.
+                    let before = self.flag("magic");
+                    self.set_flag("magic", magic);
+                    let end = separator(self, b's', s);
+                    self.set_flag("magic", before);
+                    end?
+                }
+                _ => what.end(self, s),
+            };
             *next = end.map(|end| &s[end + 1..]);
             let args = &s[..end.unwrap_or(s.len())];
             if what.only_tells() && self.silent() {
-                return self.more(what, bang, range, args, input, &mut io::sink());
+                return self.unseen(|editor, out| editor.more(what, bang, range, args, input, out));
             }
             return self.more(what, bang, range, args, input, out);
         }
@@ -1265,9 +1283,10 @@ impl Editor {
             }
             b'=' => {
                 print = self.print_suffix(s)?;
-                if !self.silent() {
-                    let row = range.map_or(self.buffer.len(), |r| r.1);
-                    writeln!(out, "{row}").map_err(|_| WRITE)?;
+                let row = range.map_or(self.buffer.len(), |r| r.1);
+                match self.silent() {
+                    true => self.keep_message(row.to_string().as_bytes()),
+                    false => writeln!(out, "{row}").map_err(|_| WRITE)?,
                 }
             }
             b'a' | b'i' | b'c' => {
@@ -1544,7 +1563,9 @@ impl Editor {
                 }
             }
             b'!' => self.escape(range, s, out)?,
-            b'F' if self.silent() && s.trim_ascii().is_empty() => {}
+            b'F' if self.silent() && s.trim_ascii().is_empty() => {
+                self.unseen(|editor, out| editor.show_args(out))?;
+            }
             b'F' if ex && s.trim_ascii().is_empty() => self.show_args(out)?,
             b'N' | b'L' | b'F' if ex => {
                 let mut s = trimmed(s);
@@ -1558,9 +1579,12 @@ impl Editor {
             }
             b'P' if ex => self.preserve()?,
             b'T' if ex => self.recover(&self.filename(trimmed(s))?, force)?,
-            b'J' if self.silent() => {}
             b'J' if ex => {
-                writeln!(out, "Wonderland ex {}", self.options.version).map_err(|_| WRITE)?
+                let version = format!("Wonderland ex {}", self.options.version);
+                match self.silent() {
+                    true => self.keep_message(version.as_bytes()),
+                    false => writeln!(out, "{version}").map_err(|_| WRITE)?,
+                }
             }
             b'H' if ex => {
                 self.unrestricted()?;

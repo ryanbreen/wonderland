@@ -257,6 +257,7 @@ impl Console {
     ) -> io::Result<bool> {
         let mut parts = self.parts()?;
         parts.tty.raw()?;
+        parts.tty.discard_input()?;
         loop {
             parts.resume()?;
             let (rows, cols) = parts.tty.size();

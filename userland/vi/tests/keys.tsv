@@ -244,6 +244,11 @@
 =	text 231	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n
 =	text 232	aa\nbbbb  x\nc\n1234567\n1234567\n1234567\n
 =	text 233	one two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n
+=	text 234	one\n}\n
+=	text 235	one\n}\na {\n  b {\n  }\n}\n
+=	text 236	abc\ndef\n
+=	text 237	foo a\nfoo b\n
+=	text 238	ab\ncd\nef\n
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -1409,6 +1414,21 @@ text 233	1	1		iab\x1c\x0ejx.	abone two three\nfr five six\nseven {\n  eight()\n 
 text 233	1	1		iab\x1ec\e	abcone two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	3	
 text 233	1	1		vj!sort -r\r3G.	=	1	1	
 text 233	1	1		2l\x17:d\r	four five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	one two three\n
+text 234	1	1		j]mx	one\n\n	2	1	}
+text 234	1	1		j]Mx	one\n\n	2	1	}
+text 234	1	1		j[mx	one\n\n	2	1	}
+text 234	1	1		j[Mx	one\n\n	2	1	}
+text 235	1	1		j]mx	one\n}\na \n  b {\n  }\n}\n	3	2	{
+text 235	1	1		j]Mx	one\n}\na \n  b {\n  }\n}\n	3	2	{
+text 236	1	1		:startinsert\rdd\ej.	ddabc\ndddef\n	2	3	
+text 236	1	1		:startinsert!\rdd\ej2.	abcdd\ndeddddf\n	2	6	
+text 236	1	1		:startreplace\rdd\ej.	ddc\ndddef\n	2	3	
+text 237	1	1		:smagic/foo/x|d\r	x|d a\nfoo b\n	1	1	
+text 237	1	1		:smagic/foo/x/|d\r	foo b\n	1	1	x a\n
+text 237	1	1		:snomagic/foo/x|d\r	x|d a\nfoo b\n	1	1	
+text 237	1	1		:snomagic/f.o/x|s/f.o/y/\r	=	1	1	
+text 238	1	1		:keepj 2\rxgg`.x	ab\n\nef\n	2	1	d
+text 238	1	1		:keepj 2\rxGg;x	ab\n\nef\n	2	1	d
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

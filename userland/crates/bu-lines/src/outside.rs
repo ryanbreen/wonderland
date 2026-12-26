@@ -3,6 +3,7 @@
 use super::{
     buffers::{Leaving, Other},
     files::Disk,
+    format::Forced,
     seen, Editor, Result, WRITE,
 };
 use std::{ffi::OsStr, fs, io::Write, os::unix::ffi::OsStrExt, os::unix::fs::MetadataExt};
@@ -136,7 +137,9 @@ impl Editor {
                 self.messages.push(text.clone().into_bytes());
                 return writeln!(out, "{text}").map_err(|_| WRITE);
             }
-            Change::Text(false) if self.flag("autoread") => return self.read_again(Some(out)),
+            Change::Text(false) if self.flag("autoread") => {
+                return self.read_again(true, Some(out));
+            }
             Change::Text(false) => {
                 let text = format!("File {name} has changed since editing started");
                 ("W11", text)
@@ -166,7 +169,7 @@ impl Editor {
         // The screen is as it was after a question over the text.
         self.redrawn |= !stays;
         match answer {
-            Some(b'l' | b'a') => self.read_again(Some(out).filter(|_| stays)),
+            Some(b @ (b'l' | b'a')) => self.read_again(b == b'l', Some(out).filter(|_| stays)),
             _ if stays => writeln!(out, "{KEYS}").map_err(|_| WRITE),
             // Measured: over the text the question goes away with its answer.
             _ => Ok(()),
@@ -174,15 +177,28 @@ impl Editor {
     }
 
     /// Take the text of the file again, which an undo can take back. What there is to say of it
-    /// goes where the question was, or else on the message line.
-    fn read_again(&mut self, out: Option<&mut dyn Write>) -> Result<()> {
+    /// goes where the question was, or else on the message line. With `same` it is read in the
+    /// format and the encoding that it has here, and otherwise as a file that is opened.
+    fn read_again(&mut self, same: bool, out: Option<&mut dyn Write>) -> Result<()> {
         let place = (self.buffer.dot.max(1), self.cursor);
         let how = Leaving {
             force: true,
             ..Default::default()
         };
         let (note, went) = (self.take_note(), self.went.take());
+        let form = self.buffer.form;
+        let mut asked = Forced::default();
+        if same {
+            (asked.ends, asked.encoding) = (Some(form.ends), Some(form.encoding));
+        }
+        let forced = std::mem::replace(&mut self.forced, asked);
+        let only_read = self.readonly();
         let result = self.visit(&self.name.clone(), how, &mut std::io::sink());
+        self.forced = forced;
+        if only_read && result.is_ok() {
+            // Measured: what the user said of the file stays, after both answers.
+            self.set_flag("readonly", true);
+        }
         self.arrive_at(place);
         self.went = went.or(self.went);
         let said = std::mem::replace(&mut self.note, note);

@@ -369,7 +369,7 @@ The up and down arrows go to earlier and later lines that start with what was ty
   Edit another file, read this one again, go back to the last file, and read a file or the output of a command into the text. `u` takes back `:e!`, in a text of up to 10000 lines.
 
 - **`:checktime`**, **`:N checktime`**\
-  Look whether another program has changed, removed, or replaced a file, or that of buffer N. vi does so by itself after `:!` and `:sh`, when it goes on after `Ctrl-Z`, and when a buffer that was hidden is shown. It asks what to do about a file that changed: `o` or Enter keeps the text here, `l` reads the file again, which `u` takes back, and `a` does so with the settings that a new file gets. With the option `autoread` a text without changes is read again without a question.
+  Look whether another program has changed, removed, or replaced a file, or that of buffer N. vi does so by itself after `:!` and `:sh`, when it goes on after `Ctrl-Z`, and when a buffer that was hidden is shown. It asks what to do about a file that changed: `o` or Enter keeps the text here, `l` reads the file again with the encoding and the line ends it had, which `u` takes back, and `a` finds these out again, as for a new file. With the option `autoread` a text without changes is read again without a question.
 
 - **`File names`**\
   Names can have the patterns `*`, `?`, `[abc]`, and `**`, and `%` and `#` with changes such as `%:h`, which [ex(1)](ex.md) describes under FILE NAMES.
@@ -393,7 +393,7 @@ The up and down arrows go to earlier and later lines that start with what was ty
   Divide the window for a file of the argument list or for a buffer. These go where `:n`, `:N`, `:argu`, `:fir`, `:la`, `:bn`, `:bp`, `:bf`, `:bl`, and `:bm` go.
 
 - **`:al`**, **`:ba`**, **`:unh`**\
-  Show each file of the argument list, each buffer, or each buffer whose text is here in a window of its own, and close the other windows. A number, as in `:al` 3, is how many at most. `:vert al` puts them side by side, and `:tab al` gives each a page.
+  Show each file of the argument list, each buffer, or each buffer whose text is here in a window of its own, and close the other windows. A number, as in `:al` 3, is how many at most. `:vert al` puts them side by side, and `:tab al` gives each a page. Where there are as many pages as `tabpagemax` says, one more is made, and the files that are left share the last one.
 
 - **`:dr FILE`**\
   Go to the window that shows a file, or open the file here. The files that are named become the argument list.
@@ -426,10 +426,10 @@ The up and down arrows go to earlier and later lines that start with what was ty
   Sort lines, set their indent, center them, align them on the right, and change tabs to blanks or back. `:sort u` keeps one of equal lines, `n` sorts by number, and `!` reverses the order.
 
 - **`:sil`**, **`:keepj`**, **`:keepp`**, **`:keepalt`**, **`:lockm`**, **`:nos`**, **`:filt /PATTERN/`**, **`:verb`**\
-  In front of another command: say nothing, note no jump, keep the last pattern, keep the file that `#` names, keep the marks in their rows, make no copy for `-r` of a file that opens, show only the lines that match of what `:p`, `:ls`, `:reg`, `:marks`, `:map`, `:set`, and `:mes` list, or with `:filt!` the others, and say where an option got its value, as in `:verb set ts?`. After `:sil`, `:uns` has a command speak all the same.
+  In front of another command: say nothing, note no jump, keep the last pattern, keep the file that `#` names, keep the marks in their rows, make no copy for `-r` of a file whose text is read, show only the lines that match of what `:p`, `:ls`, `:reg`, `:marks`, `:map`, `:set`, and `:mes` list, or with `:filt!` the others, and say where an option got its value, as in `:verb set ts?`. After `:sil`, `:uns` has a command speak all the same.
 
 - **`:redir >FILE`**, **`:redir @a`**, **`:redir END`**\
-  Keep what the next commands say in a file or a register too, and stop that. >> and `@A` add to what is there.
+  Keep what the next commands say in a file or a register too, and stop that. >> and `@A` add to what is there. When the file cannot be written, as on a full disk, vi says so and stops that. Vim says nothing.
 
 - **`:star`**, **`:startr`**, **`:stopi`**\
   Start to insert as `i` does, or with ! as `A`, replace as `R`, and stop that, for a command that a key maps to.
@@ -583,7 +583,7 @@ The other letters of Vim change nothing.
 `cmdwinheight` (cwh), `equalalways` (ea), `hidden` (hid), `laststatus` (ls), `rulerformat` (ruf), `showtabline` (stal), `splitbelow` (sb), `splitright` (spr), `statusline` (stl), `tabline` (tal), `tabpagemax` (tpm), `winheight` (wh), and `winwidth` (wiw).
 
 - `laststatus=0` shows no status line for the last window, 1 one where there are several windows, and 2 always. `showtabline` does the same for the line with the names of the pages.
-- `winheight` and `winwidth` are the least size of the window with the cursor, `cmdwinheight` is the height of the window of command lines, and `tabpagemax` how many pages `-p` opens.
+- `winheight` and `winwidth` are the least size of the window with the cursor, `cmdwinheight` is the height of the window of command lines, and `tabpagemax` how many pages `-p` and `:tab al` open.
 - [Status line](#status-line) explains `statusline`, `rulerformat`, and `tabline`.
 
 ### Completing words

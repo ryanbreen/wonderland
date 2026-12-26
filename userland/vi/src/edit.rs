@@ -1918,6 +1918,8 @@ impl Visual {
                         self.pos.col = self.line(self.pos.row).len();
                     }
                     self.insert_command(keys, 1)?;
+                    // Measured: . inserts the text again, also after ! and :startreplace.
+                    self.keys = vec![Key::Byte(b'i')];
                 }
             }
             return result;

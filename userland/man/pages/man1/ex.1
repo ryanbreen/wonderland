@@ -176,7 +176,8 @@ the lines that match, or with ! the others, and say where an option got its valu
 .TP
 .B redi[r] >FILE, redir @a, redir END
 Keep what the next commands print in a file or a register too, and stop that. >> and @A add to what is there, and redir! >FILE writes
-over a file.
+over a file. It has what ls and set print with \-s too. When the file cannot be written, as on a full disk, ex says so, stops
+that, and with \-s leaves with status 1. Vim says nothing.
 .TP
 .B sm[agic], sno[magic], sl[eep]
 Replace with the option magic on or off, and wait some seconds, or thousandths as in sleep 500m.

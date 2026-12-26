@@ -4,7 +4,7 @@
 
 Edit text with line commands.
 
-Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [51 test cases](../../userland/ex/suite).
+Compared with **Vim 9.1.1230**, the version in Debian 13, in all of its [52 test cases](../../userland/ex/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -147,7 +147,7 @@ Names can be shortened to the letters before the brackets.
   Run the command that follows and keep the last pattern, keep the marks in their rows, keep the file that # names, print only the lines that match, or with ! the others, and say where an option got its value.
 
 - **`redi[r] >FILE`**, **`redir @a`**, **`redir END`**\
-  Keep what the next commands print in a file or a register too, and stop that. >> and `@A` add to what is there, and redir! >FILE writes over a file.
+  Keep what the next commands print in a file or a register too, and stop that. >> and `@A` add to what is there, and redir! >FILE writes over a file. It has what ls and set print with `-s` too. When the file cannot be written, as on a full disk, ex says so, stops that, and with `-s` leaves with status 1. Vim says nothing.
 
 - **`sm[agic]`**, **`sno[magic]`**, **`sl[eep]`**\
   Replace with the option magic on or off, and wait some seconds, or thousandths as in sleep 500m.

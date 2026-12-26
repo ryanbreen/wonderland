@@ -24,7 +24,7 @@ pub(crate) enum Modifier {
     KeepPatterns,
     /// The marks stay in their rows, whatever comes or goes above them.
     LockMarks,
-    /// A file that it opens has no copy for -r.
+    /// A file whose text it reads has no copy for -r from then on.
     NoCopy,
     /// :set says where an option got its value.
     Verbose,
@@ -189,6 +189,7 @@ impl Editor {
                 let jumps = self.jumps.clone();
                 let (file, changes) = (self.number, self.buffer.changes.clone());
                 let marks = PLACES.map(|key| self.buffer.mark_of(key));
+                let version = self.buffer.revision();
                 let result = self.single_with(rest, next, input, out);
                 self.jumps = jumps;
                 (self.jumped, self.unnoted) = (false, true);
@@ -197,7 +198,8 @@ impl Editor {
                     for (key, mark) in PLACES.into_iter().zip(marks) {
                         self.buffer.put_mark(key, mark);
                     }
-                    self.buffer.unnoted = true;
+                    // Without a change of its own it is not about the next one.
+                    self.buffer.unnoted |= self.buffer.revision() != version || self.waits();
                 }
                 result
             }
@@ -222,9 +224,9 @@ impl Editor {
                 result
             }
             Modifier::NoCopy => {
-                let before = self.copy_new_files(Some(false));
+                let before = std::mem::replace(&mut self.uncopied, true);
                 let result = self.single_with(rest, next, input, out);
-                self.copy_new_files(before);
+                self.uncopied = before;
                 result
             }
             Modifier::Verbose => {
