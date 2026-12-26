@@ -122,6 +122,7 @@
     },
     {"id": "repeated-parent", "argv": ["-0", "-c", "-P", "0", "-P", "2147483647"], "source": "gnu"},
     {"id": "empty-word", "argv": ["-0", "-c", "-P", "2147483647,", "bt1c_missing"], "source": "gnu"},
-    {"id": "no-user", "argv": ["-0", "-u", ","], "source": "manual"}
+    {"id": "no-user", "argv": ["-0", "-u", ","], "source": "manual"},
+    {"id": "listing-options", "argv": ["--list-full", "--list-name", "--delimiter", ",", "--lightweight", "-0", "-cx", "-P", "2147483647", "bt4c_missing"], "source": "gnu"}
   ]
 }

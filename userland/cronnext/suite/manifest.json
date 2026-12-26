@@ -229,6 +229,12 @@
       ],
       "fixture": "empty-table",
       "source": "gnu"
+    },
+    {
+      "id": "forms-of-cronie",
+      "argv": ["-c", "-t", "60", "table"],
+      "fixture": "forms",
+      "source": "gnu"
     }
   ]
 }

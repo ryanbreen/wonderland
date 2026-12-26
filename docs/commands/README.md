@@ -10,6 +10,7 @@ Each command has a page with its options, and with examples and what it lacks wh
 - [Processes, users, and the running system](#processes-users-and-the-running-system)
 - [Networking](#networking)
 - [Binaries, file systems, and hardware](#binaries-file-systems-and-hardware)
+- [Made for Breenix](#made-for-breenix)
 - [Wonderland's own tools](#wonderlands-own-tools)
 - [Files that the commands read](#files-that-the-commands-read)
 
@@ -394,7 +395,7 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`choom`](choom.md): Show or change a process's out-of-memory adjustment
 - [`chrt`](chrt.md): Run a command with a scheduling policy, or show or change that of a process
 - [`col`](col.md): Reorder lines after reverse cursor motion
-- [`colcrt`](colcrt.md): Display text with half-line motion
+- [`colcrt`](colcrt.md): Show underlines and half-line motion on a terminal
 - [`colrm`](colrm.md): Remove a range of text columns
 - [`column`](column.md): Arrange lines in columns, or line up their fields as a table
 - [`coresched`](coresched.md): Show or change the core scheduling cookie of tasks
@@ -702,8 +703,9 @@ Locales, time zones, and system queries.
 
 ### OpenSSH
 
-Serves connections on Linux and Breenix.
+`sshd` serves connections on Linux and Breenix.
 
+- [`ssh`](ssh.md): Log in on another computer, and run commands there
 - [`sshd`](sshd.md): Serve SSH logins, commands, file transfers, and forwarding
 
 ### iproute2
@@ -890,12 +892,12 @@ Terminal descriptions.
 
 - [`captoinfo`](captoinfo.md): Translate termcap into terminfo
 - [`clear`](clear.md): Erase the terminal display
-- [`infocmp`](infocmp.md): Inspect compiled terminal descriptions
+- [`infocmp`](infocmp.md): Print or compare terminal descriptions
 - [`infotocap`](infotocap.md): Translate terminfo into termcap
 - [`reset`](reset.md): Restore a terminal that a program left unusable
 - [`tabs`](tabs.md): Set hardware tab stops
 - [`tic`](tic.md): Compile terminal descriptions
-- [`toe`](toe.md): List terminal names and descriptions
+- [`toe`](toe.md): List the terminals that have a description
 - [`tput`](tput.md): Query terminal features or emit control sequences
 - [`tset`](tset.md): Select a terminal type and initialize the terminal
 
@@ -947,6 +949,16 @@ Console locking.
 
 - [`resize`](resize.md): Query the terminal and print its dimensions for a shell
 
+## Made for Breenix
+
+[Wonderland](#wonderland)
+
+### Wonderland
+
+Commands of our own, with no counterpart package.
+
+- [`tones`](tones.md): Play notes on the sound device of Breenix
+
 ## Wonderland's own tools
 
 - [`battery`](battery.md): Run an integration battery and compare it with its goldens
@@ -962,6 +974,7 @@ Console locking.
 - [`magic`](magic.5.md): Pattern files for [file(1)](file.md)
 - [`manpath`](manpath.5.md): Configuration of the manual page path
 - [`passwd`](passwd.5.md): Account names and login settings
+- [`ssh_config`](ssh_config.5.md): Settings of the SSH client
 - [`sshd_config`](sshd_config.5.md): Settings of the SSH server
 - [`sudoers`](sudoers.5.md): The sudo policy
 - [`sysstat`](sysstat.5.md): Settings of the daily activity files

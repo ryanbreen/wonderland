@@ -459,6 +459,7 @@ socat = { path = "../../socat" }
 sort = { path = "../../sort" }
 split = { path = "../../split" }
 ss = { path = "../../ss" }
+ssh = { path = "../../ssh" }
 sshd = { path = "../../sshd" }
 start-stop-daemon = { path = "../../start-stop-daemon" }
 stat = { path = "../../stat" }
@@ -496,6 +497,7 @@ time = { path = "../../time" }
 timeout = { path = "../../timeout" }
 tload = { path = "../../tload" }
 toe = { path = "../../toe" }
+tones = { path = "../../tones" }
 top = { path = "../../top" }
 touch = { path = "../../touch" }
 tput = { path = "../../tput" }

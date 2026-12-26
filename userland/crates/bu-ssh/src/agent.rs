@@ -46,12 +46,7 @@ impl<S: Read + Write> Agent<S> {
         Ok(keys)
     }
     /// The signature of a message, or None if the agent makes none.
-    pub(crate) fn sign(
-        &mut self,
-        key: &[u8],
-        algorithm: &str,
-        message: &[u8],
-    ) -> Result<Option<Vec<u8>>> {
+    pub fn sign(&mut self, key: &[u8], algorithm: &str, message: &[u8]) -> Result<Option<Vec<u8>>> {
         let mut request = vec![SIGN_REQUEST];
         request.string(key);
         request.string(message);

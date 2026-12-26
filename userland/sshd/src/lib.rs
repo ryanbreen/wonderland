@@ -18,6 +18,8 @@ macro_rules! note {
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub(crate) use note;
 
+use bu_ssh::patterns;
+
 #[cfg(any(target_os = "linux", target_os = "breenix", test))]
 mod access;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
@@ -37,16 +39,11 @@ mod grant;
 mod keys;
 mod keywords;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
-mod line;
-#[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod login;
-mod patterns;
 #[cfg(any(target_os = "breenix", test))]
 mod peer;
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 mod penalty;
-#[cfg(any(target_os = "linux", target_os = "breenix", test))]
-mod revoked;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod server;
 #[cfg(any(target_os = "linux", target_os = "breenix"))]

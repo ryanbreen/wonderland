@@ -3,6 +3,7 @@
 //! (draft-ietf-sshm-strict-kex) no packet can be added or lost before the first
 //! keys.
 use super::{
+    certificate::{Certificate, MARK},
     cipher::{self, Cipher, MACS, MOST},
     host::{self, Kind},
     kex::{self, Common, Lists, Secret, EXCHANGES, SIZES, THEIRS},
@@ -65,26 +66,33 @@ const HELD: usize = 16 << 20;
 pub struct Offer {
     /// The kinds of host keys, the best one first.
     pub hosts: Vec<Kind>,
+    /// The signatures of host keys, with certificates or without, the best one first. Any one
+    /// here counts in place of the kinds.
+    pub signatures: Vec<&'static str>,
     /// Whether to ask for compression, which a server need not have.
     pub packed: bool,
     /// The ways to compress, if so.
     pub(crate) packings: &'static [&'static str],
-    pub(crate) exchanges: Vec<&'static str>,
-    pub(crate) ciphers: Vec<&'static str>,
-    pub(crate) macs: Vec<&'static str>,
+    pub exchanges: Vec<&'static str>,
+    pub ciphers: Vec<&'static str>,
+    pub macs: Vec<&'static str>,
     /// The bytes after which new keys are due.
-    pub(crate) limit: u64,
+    pub limit: u64,
+    /// What follows the name of this side when it greets the other one.
+    pub addendum: Vec<u8>,
 }
 impl Default for Offer {
     fn default() -> Self {
         Self {
             hosts: Kind::ALL.to_vec(),
+            signatures: Vec::new(),
             packed: false,
             packings: &["zlib@openssh.com", "zlib", "none"],
             exchanges: EXCHANGES.to_vec(),
             ciphers: cipher::ciphers(),
             macs: MACS.to_vec(),
             limit: KEYS_LAST,
+            addendum: Vec::new(),
         }
     }
 }
@@ -144,8 +152,34 @@ pub(crate) struct Transport<S> {
     held: VecDeque<Vec<u8>>,
     /// The signatures that the server takes from a user (RFC 8308 section 3.1).
     pub(crate) signatures: Option<Vec<u8>>,
+    /// What the last exchange came to.
+    pub(crate) agreed: Option<Agreed>,
     /// How many times keys were agreed on.
     pub(crate) rounds: u32,
+}
+
+/// A server that said its name.
+pub struct Greeted<S>(Transport<S>);
+impl<S: Read + Write> Greeted<S> {
+    /// Begin a session over a stream.
+    pub fn open(stream: S, offer: Offer) -> Result<Self> {
+        let mut this = Transport::new(stream, offer);
+        this.greet()?;
+        Ok(Self(this))
+    }
+    /// The name that the server gave itself.
+    pub fn server(&self) -> &[u8] {
+        self.0.peer()
+    }
+    /// Agree on keys.
+    pub fn agree(self) -> Result<Unproven<S>> {
+        let mut this = self.0;
+        this.exchange(None)?;
+        if this.informed {
+            this.inform(RETOLD, b"0")?;
+        }
+        Ok(Unproven(this))
+    }
 }
 
 /// A server that has a key, and signed the exchange with it. Whether that key is
@@ -154,17 +188,18 @@ pub struct Unproven<S>(Transport<S>);
 impl<S: Read + Write> Unproven<S> {
     /// Begin a session over a stream, and agree on keys.
     pub fn open(stream: S, offer: Offer) -> Result<Self> {
-        let mut this = Transport::new(stream, offer);
-        this.greet()?;
-        this.exchange(None)?;
-        if this.informed {
-            this.inform(RETOLD, b"0")?;
-        }
-        Ok(Self(this))
+        Greeted::open(stream, offer)?.agree()
+    }
+    pub fn stream(&self) -> &S {
+        &self.0.stream
     }
     /// The public key of the host, in the form of SSH.
     pub fn key(&self) -> &[u8] {
         &self.0.host
+    }
+    /// What both sides chose.
+    pub fn agreed(&self) -> Option<&Agreed> {
+        self.0.agreed.as_ref()
     }
     /// The key is the right one.
     pub fn accept(self) -> super::Login<S> {
@@ -174,6 +209,11 @@ impl<S: Read + Write> Unproven<S> {
 
 impl<S: Read + Write> Transport<S> {
     pub(crate) fn new(stream: S, offer: Offer) -> Self {
+        let mut version = VERSION.to_vec();
+        if !offer.addendum.is_empty() {
+            version.push(b' ');
+            version.extend(&offer.addendum);
+        }
         Self {
             stream,
             room: vec![0; MOST + (64 << 10)],
@@ -188,7 +228,7 @@ impl<S: Read + Write> Transport<S> {
             packed: [Packed::No; 2],
             inside: false,
             strict: false,
-            versions: [VERSION.to_vec(), Vec::new()],
+            versions: [version, Vec::new()],
             session: Vec::new(),
             offer,
             host: Vec::new(),
@@ -199,6 +239,7 @@ impl<S: Read + Write> Transport<S> {
             most: HELD,
             held: VecDeque::new(),
             signatures: None,
+            agreed: None,
             rounds: 0,
         }
     }
@@ -320,11 +361,12 @@ impl<S: Read + Write> Transport<S> {
     fn sift(&mut self, packet: Vec<u8>, bare: bool) -> Result<Option<Vec<u8>>> {
         match packet[0] {
             DISCONNECT => {
-                let mut fields = Fields(&packet[5.min(packet.len())..]);
+                let mut fields = Fields(&packet[1..]);
+                let code = fields.number().unwrap_or(0);
                 let why = String::from_utf8_lossy(fields.string().unwrap_or_default());
                 // It is for a terminal, which some letters would do more to.
-                let shown = |c: char| if c.is_control() { '?' } else { c };
-                Err(Error::Left(why.chars().take(300).map(shown).collect()))
+                let why = why.chars().take(300).map(shown).collect();
+                Err(Error::Left(code, why))
             }
             IGNORE | UNIMPLEMENTED | DEBUG | EXT_INFO if bare => {
                 Err(Error::Wrong("a message that has no place in the exchange"))
@@ -488,6 +530,9 @@ impl<S: Read + Write> Transport<S> {
         if self.serves {
             return self.own.iter().flat_map(|own| own.names.clone()).collect();
         }
+        if !self.offer.signatures.is_empty() {
+            return self.offer.signatures.clone();
+        }
         let hosts = self.offer.hosts.iter();
         hosts
             .flat_map(|kind| kind.algorithms().split(','))
@@ -556,7 +601,13 @@ impl<S: Read + Write> Transport<S> {
                 false => own.iter().copied().find(there),
                 true => names(their.lists[at]).find_map(same),
             };
-            found.ok_or(Error::Apart(what))
+            let theirs = || {
+                String::from_utf8_lossy(their.lists[at])
+                    .chars()
+                    .map(shown)
+                    .collect()
+            };
+            found.ok_or_else(|| Error::Apart(what, theirs()))
         };
         let offer = &self.offer;
         let hosts = self.hosts();
@@ -615,7 +666,14 @@ impl<S: Read + Write> Transport<S> {
         let (key, theirs, signature) = (fields.string()?, fields.string()?, fields.string()?);
         let shared = secret.shared(theirs)?;
         let hash = self.told(agreed, begun, key, &group, [&half, theirs], &shared);
-        host::check(key, agreed.host.as_bytes(), &hash, signature)?;
+        // A certificate comes in place of the key when both sides agreed on one.
+        match agreed.host.strip_suffix(MARK) {
+            Some(plain) => {
+                let certificate = Certificate::read(key)?;
+                host::check(&certificate.key, plain.as_bytes(), &hash, signature)?;
+            }
+            None => host::check(key, agreed.host.as_bytes(), &hash, signature)?,
+        }
         if self.session.is_empty() {
             self.host = key.to_vec();
         } else if self.host != key {
@@ -688,6 +746,7 @@ impl<S: Read + Write> Transport<S> {
         }
         self.gets = keys(1, from, self.gets.number());
         self.packed = agreed.packed;
+        self.agreed = Some(agreed.clone());
         self.pack();
         self.rounds += 1;
         Ok(())
@@ -712,15 +771,35 @@ impl Own {
         }
     }
 }
+/// A letter from the other side as it may go to a terminal, which some would do more to.
+fn shown(c: char) -> char {
+    match c.is_control() {
+        true => '?',
+        false => c,
+    }
+}
 /// What both sides chose for an exchange. The first of two is for what goes out.
-pub(crate) struct Agreed {
-    pub(crate) exchange: &'static str,
-    pub(crate) host: &'static str,
-    ciphers: [&'static str; 2],
-    macs: [&'static str; 2],
+#[derive(Clone)]
+pub struct Agreed {
+    pub exchange: &'static str,
+    /// The signature of the host key.
+    pub host: &'static str,
+    pub ciphers: [&'static str; 2],
+    /// The MACs, or nothing for a cipher that has its own.
+    pub macs: [&'static str; 2],
     packed: [Packed; 2],
     /// Whether nothing else may come before the keys.
     pub(crate) bare: bool,
+}
+impl Agreed {
+    /// How what goes out is compressed, and what comes in.
+    pub fn packings(&self) -> [&'static str; 2] {
+        self.packed.map(|way| match way {
+            Packed::No => "none",
+            Packed::Late => "zlib@openssh.com",
+            Packed::Now => "zlib",
+        })
+    }
 }
 /// The secret, in the form that goes into the hashes, and the hash of all of it.
 pub(crate) struct Made {

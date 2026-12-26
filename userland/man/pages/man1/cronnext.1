@@ -7,8 +7,23 @@ cronnext \- find scheduled job times
 Print the time of the first job as
 .BR next: ,
 a space, and seconds since the epoch. Exit with status 1 if no job matches.
-Named tables replace installed schedules unless requested together. The owner of an installed personal table is its user, and the owner of a named table is its name as given.
-A line with a mistake, a last line without a newline, and an @reboot entry are left out. A table that cannot be read is named on standard error, and the others still count.
+Without a TABLE, the installed ones count: /etc/crontab, the files in /etc/cron.d, and
+the personal ones in /var/spool/cron/crontabs of accounts that exist. Files whose name
+starts with a period or a number sign, or ends with a tilde, .rpmorig, .rpmnew, or
+\&.rpmsave, are left out.
+.PP
+The owner of an installed personal table is its user. A named TABLE is read as a personal
+one, wherever it is, and its owner is its name as given.
+.PP
+A line with a mistake, a last line without a newline, and an @reboot entry are left out.
+A table that cannot be read, or that crond would refuse for its owner, mode, or links, is
+named on standard error, and the others still count. A step that is longer than its field
+gets a warning.
+.PP
+Two forms of cronie's tables are read besides those of crontab(1). A~B in a field stands
+for one value of the range, picked at random at each run, and either number may be left out.
+A minus sign before a line, which keeps the job out of cronie's log, shows as DONT_LOG. In the
+table of an account other than root it is a mistake.
 .SH OPTIONS
 .TP
 .B \-t START
@@ -24,10 +39,10 @@ Require this byte sequence in the command.
 Include or exclude comma-separated owners. Use *system* for system tables.
 .TP
 .B \-s
-Exclude installed system tables.
+Leave out /etc/crontab and /etc/cron.d.
 .TP
 .B \-a
-Also read installed tables.
+Read the installed tables too when a TABLE is named.
 .TP
 .B \-l
 After the time, list the jobs tied for it, under nextjobs.
@@ -37,9 +52,40 @@ List each table with its jobs, the last line first, and the first time of each. 
 .TP
 .B \-f
 List all occurrences through the end time, which \-q must give.
+.SH EXAMPLES
+Say when the next job runs, as a date:
+.PP
+.nf
+  date \-d @$(cronnext | cut \-d' ' \-f2)
+.fi
+.PP
+List what runs in the next day:
+.PP
+.nf
+  cronnext \-f \-q $(($(date +%s) + 86400))
+.fi
+.PP
+Check the times of a table before you install it:
+.PP
+.nf
+  cronnext \-c my\-table
+.fi
 .SH LIMITS
-The entries of a listing have the forms of cronie 1.7.2: the user, the command as its line gives it, which fields start with an asterisk, a delay that is always 0, and the time as a number and as a date.
-Searches stop after eight years without a match. A CRON_TZ assignment sets the time zone of the entries below it, as it does for crond, and cronie's cronnext ignores it.
-A leading minus sign and a random value with ~, which cronie accepts in a table, are mistakes here.
+The entries of a listing have the forms of cronie 1.7.2: the user, the command as its
+line gives it, which fields start with an asterisk, a delay that is always 0, and the time
+as a number and as a date. Installed tables are listed in the order of their names.
+On a terminal, a control character in a table is shown as an escape such as \e033, so that
+nobody's table can send commands to the terminal of root. In a file or a pipe it stays as it is.
+.PP
+Searches stop after eight years without a match.
+.PP
+Four answers differ from cronie's, whose cronnext does not follow the daemon in the first three. A
+CRON_TZ assignment sets the time zone of the entries below it. When a day field is a step
+after an asterisk, such as */2, both day fields must match. After a change of the clock, a job
+of a later month is not an hour late. And a job whose command starts with a minus sign, such as
+"5 4 * * * \-b" or "@hourly \-c", counts, while cronie's takes the line for a mistake.
+.PP
+crond and crontab(1) refuse a table with A~B or a minus sign before a line, and crond
+reads only the files in /etc/cron.d whose names have no period.
 .SH SEE ALSO
 crontab(5), crond(8)

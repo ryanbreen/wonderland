@@ -46,6 +46,9 @@
         "-e"
       ],
       "source": "gnu"
-    }
+    },
+    {"id": "steps", "argv": ["-m", "-l", "1-10:3,20,", "|5", "&0xf,ffff"], "source": "gnu"},
+    {"id": "no-bits", "argv": ["-l", "1", "~1"], "source": "gnu"},
+    {"id": "bytes", "argv": [{"hex": "31ff"}], "source": "manual"}
   ]
 }

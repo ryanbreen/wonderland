@@ -11,7 +11,6 @@ bu-cipher = { path = "../crates/bu-cipher" }
 bu-diag = { path = "../crates/bu-diag" }
 bu-inet = { path = "../crates/bu-inet" }
 bu-login = { path = "../crates/bu-login" }
-bu-netcfg = { path = "../crates/bu-netcfg" }
 bu-ssh = { path = "../crates/bu-ssh" }
 bu-sys = { path = "../crates/bu-sys" }
 bu-time = { path = "../crates/bu-time" }

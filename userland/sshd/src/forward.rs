@@ -254,7 +254,7 @@ pub fn to_unix(visit: &Visit, mut fields: Fields) -> bu_ssh::Result<Result<Reach
     })
 }
 fn refused(visit: &Visit, what: &str, place: &[u8], port: Option<u16>) {
-    let place = crate::config::shown(place);
+    let place = bu_ssh::config::shown(place);
     let port = port.map(|port| format!(" port {port}")).unwrap_or_default();
     let user = &visit.account.name;
     bu_sys::eprintln!("sshd: refused to {what} for '{user}': {place}{port}");
@@ -351,7 +351,7 @@ pub fn from_tcp(
     let heard = match listeners(visit, host, port) {
         Ok(heard) => heard,
         Err(error) => {
-            let host = crate::config::shown(host);
+            let host = bu_ssh::config::shown(host);
             bu_sys::eprintln!("sshd: listen on {host} port {port}: {}", error_text(&error));
             return Ok(None);
         }
@@ -452,7 +452,7 @@ pub fn from_unix(
             Ok(Some(Vec::new()))
         }
         Err(error) => {
-            let place = crate::config::shown(place);
+            let place = bu_ssh::config::shown(place);
             bu_sys::eprintln!("sshd: listen on {place}: {}", error_text(&error));
             Ok(None)
         }

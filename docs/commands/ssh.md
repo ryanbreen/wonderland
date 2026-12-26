@@ -1,0 +1,309 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man1/ssh.1. Do not edit it by hand. -->
+
+# ssh
+
+Log in on another computer, and run commands there.
+
+Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 19 of its [21 test cases](../../userland/ssh/suite).
+
+> [!NOTE]
+> **What's missing:** Several sessions over one shared connection, security keys, X11 forwarding, tunnels, and keys with a passphrase in OpenSSH's own format, unless the agent has them. [Limits](#limits) has more.
+
+> [!WARNING]
+> This client has had no outside audit. Do not rely on it to protect secrets.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
+
+## Examples
+
+Log in as una on port 2222.
+
+```sh
+ssh -p 2222 una@web.example.com
+```
+
+Run a command, and keep its output here.
+
+```sh
+ssh web.example.com 'df -h /' > disk.txt
+```
+
+Reach the database that only the server can see, at port 5432 of this computer, until you press `^C`.
+
+```sh
+ssh -N -L 5432:db.internal:5432 web.example.com
+```
+
+Go by way of another host.
+
+```sh
+ssh -J gate.example.com db.internal
+```
+
+Pack a folder there and unpack it here.
+
+```sh
+ssh web.example.com 'tar cz logs' | tar xz
+```
+
+## Usage
+
+```
+ssh [-46AaCfGgkNnqsTtVvx] [-B INTERFACE] [-b ADDRESS] [-c CIPHERS] [-D LISTEN]
+    [-E FILE] [-e KEY] [-F FILE] [-i FILE] [-J HOSTS] [-L FORWARD] [-l USER]
+    [-m MACS] [-o KEYWORD=VALUE] [-P TAG] [-p PORT] [-R FORWARD] [-S PATH] [-W HOST:PORT]
+    [USER@]HOST [COMMAND [ARGUMENT...]]
+```
+
+ssh connects to an SSH server, checks that it is the one you know, and logs you in. Without a COMMAND you get your shell there, with a terminal. With one, that command runs, and its input, output, and errors are those of ssh. All of it is encrypted.
+
+The server can also be written as `ssh://[USER@]HOST[:PORT]`. Options can stand before the host and after it. The words of COMMAND are joined with spaces, and the shell of your account there reads them, so a word that needs quotes there needs quotes for that shell too.
+
+ssh speaks version 2 of the protocol.
+
+### Which server it is
+
+Every server has a key of its own. ssh looks for it in `~/.ssh/known_hosts`, `~/.ssh/known_hosts2`, `/etc/ssh/ssh_known_hosts`, and `/etc/ssh/ssh_known_hosts2`.
+
+A server that none of them has is new. ssh shows the fingerprint of its key and asks whether to go on. Get the fingerprint from someone who runs the server, and compare the two. You can also type or paste the right fingerprint as the answer. Then ssh writes the key to `~/.ssh/known_hosts`.
+
+When a server has another key than the file says, ssh warns and does not connect. Either the server was set up again, or someone stands between you and it. Ask first. Then take the line out of the file that the warning names, and connect again.
+
+[ssh\_config(5)](ssh_config.5.md) describes the lines of the file, hashed names, certificates of servers, revoked keys, and StrictHostKeyChecking, which says what happens without a question.
+
+### Logins
+
+ssh tries what the server allows, in this order: keys, questions of the server (keyboard-interactive), and a password.
+
+The keys are those of your agent, when `SSH_AUTH_SOCK` names one, and the files `~/.ssh/id_rsa`, `~/.ssh/id_ecdsa`, and `~/.ssh/id_ed25519`, or those that `-i` and IdentityFile name. A file has to be yours alone: when others can read it, it is not used. A certificate for a key is in the file with the same name and `-cert.pub` at its end.
+
+A passphrase, a password, and the answer to a question come from the terminal and are not shown there. No option takes one. Without a terminal, or as `SSH_ASKPASS_REQUIRE` says, the program that `SSH_ASKPASS` names asks for it.
+
+### Escapes
+
+With a terminal, ssh reads some keys itself: \~ as the first key in a line, and then one of these.
+
+- **`~.`**\
+  End the connection.
+
+- **`~^Z`**\
+  Stop ssh, and go back to the shell that started it.
+
+- **`~&`**\
+  Go on in the background until the last forwarded connection ends.
+
+- **`~#`**\
+  List the forwarded connections.
+
+- **`~B`**\
+  Send a break.
+
+- **`~R`**\
+  Agree on new keys for the connection.
+
+- **`~V`**, **`~v`**\
+  Show fewer messages, or more.
+
+- **`~C`**\
+  With EnableEscapeCommandline, open a line for commands: `-L`, `-R`, and `-D` add a forwarding, and `-KL`, `-KR`, and `-KD` end one.
+
+- **`~?`**\
+  List these keys.
+
+- **`~~`**\
+  Send one \~.
+
+### Forwarding
+
+`-L`, `-R`, and `-D` let programs reach places through the connection. A FORWARD names where to listen, and then the place to connect to:
+
+```
+    [ADDRESS:]PORT:HOST:HOSTPORT
+    [ADDRESS:]PORT:SOCKET
+    SOCKET:HOST:HOSTPORT
+    SOCKET:SOCKET
+```
+
+A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it. Without ADDRESS, only programs on the same computer can connect. An empty ADDRESS or \* lets everyone connect.
+
+## Options
+
+- **`-4`**, **`-6`**\
+  Use addresses of IPv4, or of IPv6, only.
+
+- **`-A`**\
+  Let programs on the server use your agent. Someone with root there can then log in with your keys elsewhere while you are connected. `-J` is safer when the server is only on the way.
+
+- **`-a`**\
+  Do not.
+
+- **`-B INTERFACE`**\
+  Connect from an address of this network interface.
+
+- **`-b ADDRESS`**\
+  Connect from this address.
+
+- **`-C`**\
+  Compress what goes both ways. This helps on slow lines only.
+
+- **`-c CIPHERS`**\
+  The ciphers to offer, with commas between them. Ciphers in [ssh\_config(5)](ssh_config.5.md) says how to change the usual list.
+
+- **`-D [ADDRESS:]PORT`**\
+  Listen here for programs that speak SOCKS, version 4 or 5, and connect from the server to where they ask.
+
+- **`-E FILE`**\
+  Write messages to the end of FILE and not to standard error.
+
+- **`-e KEY`**\
+  The key that starts an escape: a character, ^ and a letter for a control key, or none.
+
+- **`-F FILE`**\
+  Read FILE in place of `~/.ssh/config` and `/etc/ssh/ssh_config`. none reads no file.
+
+- **`-f`**\
+  Go to the background once you are logged in and `-L` and `-D` listen. ssh waits for the server's answer about `-R` too when ExitOnForwardFailure is yes. `-f` means `-n` too, and needs a command or `-N`.
+
+- **`-G`**\
+  Show the settings that count for HOST, and do not connect.
+
+- **`-g`**\
+  Let other computers use the ports of `-L` and `-D`.
+
+- **`-i FILE`**\
+  Log in with the key in FILE. The file can also be a public key whose private one the agent has. It can be repeated.
+
+- **`-J HOST[,HOST...]`**\
+  Connect to HOST first, and from there to the server. Each is \[USER@]HOST\[:PORT] or an ssh:// address. An ssh of its own makes each step, so your keys stay here. When ProxyJump in [ssh\_config(5)](ssh_config.5.md) names the server itself, only the hosts before it are in between. Of the options, only `-F` and `-v` count for these hosts too. Name the others in [ssh\_config(5)](ssh_config.5.md).
+
+- **`-k`**\
+  Give no Kerberos tickets to the server. They are never given.
+
+- **`-L FORWARD`**\
+  Listen here, and connect from the server.
+
+- **`-l USER`**\
+  Log in as USER.
+
+- **`-m MACS`**\
+  The message authentication codes to offer, with commas between them.
+
+- **`-N`**\
+  Run no command. This is for `-L`, `-R`, and `-D`.
+
+- **`-n`**\
+  Read nothing from the standard input. ssh in the background needs it. `-W` reads it all the same.
+
+- **`-o KEYWORD=VALUE`**\
+  Set what a line of the configuration file sets. It counts before the files.
+
+- **`-P TAG`**\
+  A name that Match tagged in the configuration file looks for.
+
+- **`-p PORT`**\
+  The port of the server. It is 22 otherwise.
+
+- **`-Q KIND`**\
+  List what this ssh has of a kind: cipher, cipher-auth, compression, kex, key, key-cert, key-plain, key-sig, mac, protocol-version, or sig. A keyword such as Ciphers is a KIND too, and help lists them all.
+
+- **`-q`**\
+  Show neither warnings nor most errors.
+
+- **`-R FORWARD`**\
+  Listen on the server, and connect from here. With port 0 the server picks one, and ssh shows it. With \[ADDRESS:]PORT alone, programs there can connect to any place with SOCKS.
+
+- **`-S PATH`**\
+  Like ControlPath. As connections are not shared, it does nothing while nobody listens at PATH.
+
+- **`-s`**\
+  COMMAND is the name of a subsystem of the server, such as sftp.
+
+- **`-T`**\
+  Ask for no terminal.
+
+- **`-t`**\
+  Ask for a terminal for a COMMAND too. With `-tt`, also when the standard input is none.
+
+- **`-V`**, **`--version`**\
+  Show the version.
+
+- **`-v`**\
+  Show what ssh does. Up to three of them show more.
+
+- **`-W HOST:PORT`**\
+  Connect the standard input and output with HOST from the server, and run no command.
+
+- **`-x`**\
+  Forward no windows of X. They are never forwarded.
+
+- **`--help`**\
+  Show a summary of the options.
+
+## Exit status
+
+The status of the command. 255 after an error of ssh, and when a signal ended the command: ssh then shows which one it was.
+
+## Environment
+
+- **`SSH_AUTH_SOCK`**\
+  The socket of the agent.
+
+- **`SSH_ASKPASS`**, **`SSH_ASKPASS_REQUIRE`**\
+  A program that asks for passwords, and when it does: never, prefer, or force. Without the second one, it asks when there is no terminal and DISPLAY has a value.
+
+- **`TERM`**\
+  The type of the terminal. The server gets it.
+
+- **`SHELL`**\
+  The shell that runs ProxyCommand, LocalCommand, and Match exec.
+
+## Files
+
+- **`~/.ssh/config`**, **`/etc/ssh/ssh_config`**\
+  The settings, as [ssh\_config(5)](ssh_config.5.md) describes them.
+
+- **`~/.ssh/known_hosts`**, **`/etc/ssh/ssh_known_hosts`**\
+  The keys of servers.
+
+- **`~/.ssh/id_rsa`**, **`~/.ssh/id_ecdsa`**, **`~/.ssh/id_ed25519`**\
+  Your keys. The public one of each has `.pub` at the end of its name.
+
+## Limits
+
+This is missing. Each of these options ends ssh with an error that says so.
+
+- Shared connections: `-M` and `-O`, and a ControlPath at which another ssh listens. Each ssh makes a connection of its own.
+- `-X` and `-Y`, when DISPLAY has a value. Without a display they do nothing, as with the original.
+- Logins with Kerberos (`-K`), keys of a token or a smart card (`-I`), tunnels (`-w`), and messages for the system log (`-y`).
+
+These are missing too:
+
+- A key with a passphrase in the format of OpenSSH, which begins with BEGIN OPENSSH PRIVATE KEY. ssh says so and goes on with the next key. An agent can hold it, or `ssh-keygen -p -m PEM -f FILE` of OpenSSH writes it in a form that ssh reads. Keys of that format without a passphrase work, and so do keys in PEM and PKCS#8 with one.
+- Keys of security devices (ed25519-sk and ecdsa-sk).
+- Keys that `ssh-add -h` of OpenSSH limits to some hosts. ssh does not tell the agent which host it is connected to, so the agent refuses to sign.
+- Algorithms with SHA-1, MD5, 3DES, CBC, or UMAC, the key exchange sntrup761x25519, and the groups 16 and 18 of Diffie-Hellman. `-Q` lists those that ssh has. A list with some that it lacks counts without them, and one with no other is an error.
+- A server that asks for a new password. The login fails, and says why.
+- The keywords that [ssh\_config(5)](ssh_config.5.md) names under [Limits](#limits).
+
+It differs from the original here:
+
+- `-v` shows fewer lines, and \~# fewer facts about each connection.
+- An ssh:// address can have an IPv6 address in brackets, which the original refuses.
+- When the standard input cannot be read to its end, ssh says so and ends with status 255. The original sends what it has, as if that were all, and the command on the server can take a part of a file for the whole.
+- A name of a user with a \$ is an error. In a ProxyCommand, a LocalCommand, or a Match exec with %r, your shell would expand it, and someone who gives you an address could add options with it.
+- A ProxyJump for all hosts leaves out the host that ssh connects to. When hosts lead back to each other by ProxyJump or ProxyCommand, ssh ends with an error after 32 of them. The original starts more programs without an end in both cases.
+- `-G` shows a list of algorithms without those that ssh lacks.
+
+### Two programs and one known\_hosts
+
+Each ssh of Wonderland waits for the others before it changes the file. Other programs, such as the ssh of OpenSSH, do not wait. When one of them changes the file at the same moment, this can happen:
+
+- Both add a host. Both lines are there, because ssh adds its line in one write at the end of the file. When both add the same host, it is there twice, which does no harm.
+- UpdateHostKeys takes out a key that the server has no more. For that, ssh writes a new file and puts it in the place of the old one. If the old one has changed by then, ssh leaves it as it is. A line that comes in the instant after this last look is lost, and the other program asks about its host again.
+- The other program writes a new file, as `ssh-keygen -R` does. A line that ssh adds in the meantime can be lost, and ssh asks about the host again.
+
+## Related
+
+[curl(1)](curl.md), [ftp(1)](ftp.md), [telnet(1)](telnet.md), [ssh\_config(5)](ssh_config.5.md), [sshd(8)](sshd.md)
+
+[Manual page](../../userland/man/pages/man1/ssh.1) · [All commands](README.md)

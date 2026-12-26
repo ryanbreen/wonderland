@@ -1,0 +1,21 @@
+{
+  "entries": [
+    {
+      "path": "a",
+      "kind": "directory"
+    },
+    {
+      "path": "a/s",
+      "kind": "directory"
+    },
+    {
+      "path": "a/s/same",
+      "kind": "file",
+      "hex": "1a011200020000000000000073616d657c53616d6520696e20626f7468000001"
+    },
+    {
+      "path": "none",
+      "kind": "directory"
+    }
+  ]
+}

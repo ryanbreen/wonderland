@@ -14,10 +14,12 @@ use std::{
 };
 mod binary;
 mod expand;
+mod infocmp;
 mod query;
 mod scan;
 mod source;
 mod termcap;
+mod toe;
 mod tools;
 pub use expand::{expand, parameters, Parameter};
 pub use query::Capability;
@@ -30,6 +32,9 @@ pub struct Entry {
     caps: BTreeMap<Vec<u8>, Value>,
     uses: Vec<Vec<u8>>,
     cancel: Vec<Vec<u8>>,
+    /// The kind of a capability that no table names and that is canceled, or
+    /// that a compiled entry names without a value.
+    named: BTreeMap<Vec<u8>, usize>,
 }
 #[derive(Clone, Debug, PartialEq)]
 enum Value {
@@ -57,12 +62,13 @@ struct Name {
     subsets: &'static [u8],
 }
 impl Name {
-    /// Its name in a termcap description. Only a listing for HP's system
-    /// (-R HP) prints the memory locks under their terminfo names.
+    /// Its name in a termcap description. Only a listing for an older system
+    /// (-R HP and -R AIX) prints these under their terminfo names.
     fn termcap(&self) -> &'static [u8] {
         match self.short {
             b"meml" => b"ml",
             b"memu" => b"mu",
+            b"box1" => b"bx",
             _ => self.cap,
         }
     }
@@ -122,6 +128,17 @@ fn roots() -> Vec<PathBuf> {
         )
         .chain(["/etc/terminfo", "/lib/terminfo", "/usr/share/terminfo"].map(PathBuf::from))
         .collect()
+}
+/// The places of roots() that are there, each one once.
+fn databases() -> Vec<PathBuf> {
+    let mut places: Vec<PathBuf> = Vec::new();
+    for p in roots() {
+        let held = entry_in(p.as_os_str().as_bytes()).is_some();
+        if (held || p.exists()) && !places.contains(&p) {
+            places.push(p);
+        }
+    }
+    places
 }
 fn safe(n: &[u8]) -> io::Result<()> {
     if n.is_empty() || n[0] == b'.' || n.contains(&b'/') || n.contains(&0) {
@@ -215,6 +232,11 @@ fn lookup(n: &[u8], root: Option<&Path>) -> io::Result<(Entry, PathBuf)> {
     Err(unknown())
 }
 impl Entry {
+    /// What kind a name is that has no value here.
+    fn kind_of(&self, name: &[u8]) -> usize {
+        let named = || self.named.get(name).copied().unwrap_or(2);
+        find(name).map_or_else(named, |k| k.kind)
+    }
     fn id(&self) -> &[u8] {
         self.names.split(|&c| c == b'|').next().unwrap()
     }

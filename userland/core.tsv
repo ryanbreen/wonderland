@@ -445,6 +445,7 @@ socat
 sort
 split
 ss
+ssh
 sshd
 start-stop-daemon
 stat
@@ -482,6 +483,7 @@ time
 timeout
 tload
 toe
+tones
 top
 touch
 tput

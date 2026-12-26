@@ -320,6 +320,8 @@ fn shell(program: &str, case: &Case) -> bool {
             "cron" | "crond" => case.id == "startup",
             "watchdog" => matches!(case.id.as_str(), "retry" | "repair" | "late" | "stop"),
             "crontab" => case.id == "edit",
+            // Match exec and ProxyCommand.
+            "ssh" => matches!(case.id.as_str(), "settings-run" | "proxy-ended"),
             "nano" => matches!(case.id.as_str(), "backupdir" | "locking"),
             "anacron" => matches!(case.id.as_str(), "run" | "serial"),
             "sed" => matches!(case.id.as_str(), "mode" | "permissions" | "shell" | "shell-last-line"),

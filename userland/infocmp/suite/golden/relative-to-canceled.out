@@ -1,0 +1,3 @@
+kid|Built on both,
+	lines@,
+	clear=\E[H\E[J, cr@, Foo=x, use=one, use=two,

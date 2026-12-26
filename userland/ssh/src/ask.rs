@@ -1,0 +1,144 @@
+//! What only the user can say: passwords, passphrases, and whether a new host is the right one.
+//! An answer comes from the terminal, or from the program of SSH_ASKPASS, and never from the
+//! command line.
+use bu_sys::{
+    accounts::session::{wait_ready, Ready},
+    handlers::caught,
+    signal::{self, sigaction, Sigaction, SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGTSTP},
+    terminal::{lflag, TCSADRAIN, TCSAFLUSH},
+};
+use std::{
+    env,
+    ffi::OsString,
+    fs::File,
+    io::{self, ErrorKind, Read, Write},
+    os::fd::AsFd,
+    process::{Command, Stdio},
+    time::Duration,
+};
+
+/// The longest answer. The buffer never grows, so that no copy of a secret stays behind.
+const MOST: usize = 4096;
+
+/// Ask, and give the line that comes back. `shown` lets the user see what the keys do. None means
+/// that nobody can be asked.
+pub fn ask(prompt: &str, shown: bool) -> Option<Vec<u8>> {
+    let set = |name: &str| env::var_os(name).filter(|value| !value.is_empty());
+    let wish = set("SSH_ASKPASS_REQUIRE").unwrap_or_default();
+    let forced = wish == "force";
+    let display = set("DISPLAY").is_some() || set("WAYLAND_DISPLAY").is_some();
+    let program = set("SSH_ASKPASS").filter(|_| forced || display && wish != "never");
+    if let Some(program) = program.as_ref().filter(|_| forced || wish == "prefer") {
+        return other(program, prompt);
+    }
+    match File::options().read(true).write(true).open("/dev/tty") {
+        Ok(terminal) => typed(&terminal, prompt, shown).ok().flatten(),
+        Err(_) => program.and_then(|program| other(&program, prompt)),
+    }
+}
+/// The answer of a program, which shows the prompt in its own way.
+fn other(program: &OsString, prompt: &str) -> Option<Vec<u8>> {
+    let mut command = Command::new(program);
+    let made = command.arg(prompt).stdout(Stdio::piped()).spawn();
+    let mut child = match made {
+        Ok(child) => child,
+        Err(error) => {
+            let program = program.display();
+            let why = bu_diag::file_error(&error);
+            crate::log::error(&format!("ssh_askpass: exec({program}): {why}"));
+            return None;
+        }
+    };
+    let mut answer = Vec::with_capacity(MOST);
+    let out = child.stdout.take()?;
+    let read = out.take(MOST as u64).read_to_end(&mut answer);
+    let done = child.wait().is_ok_and(|status| status.success());
+    if read.is_err() || !done {
+        bu_sys::wipe(&mut answer);
+        return None;
+    }
+    let end = answer.iter().position(|b| matches!(b, b'\r' | b'\n'));
+    let end = end.unwrap_or(answer.len());
+    bu_sys::wipe(&mut answer[end..]);
+    answer.truncate(end);
+    Some(answer)
+}
+
+const CAUGHT: [i32; 5] = [SIGINT, SIGQUIT, SIGTERM, SIGHUP, SIGTSTP];
+/// The answer of whoever is at the terminal. A signal takes effect after the terminal is as it
+/// was, and the user is asked again if it did not end the program.
+fn typed(terminal: &File, prompt: &str, shown: bool) -> io::Result<Option<Vec<u8>>> {
+    loop {
+        let seen = CAUGHT.map(caught);
+        let mut before = [Sigaction::default(); 5];
+        for (signal, before) in CAUGHT.into_iter().zip(&mut before) {
+            sigaction(signal, Some(&Sigaction::counted()), Some(before))?;
+        }
+        let old = bu_sys::terminal_attributes(terminal.as_fd())?;
+        let mut hidden = old;
+        if !shown {
+            hidden.c_lflag &= !(lflag::ECHO | lflag::ECHOE | lflag::ECHOK | lflag::ECHONL);
+        }
+        // What was typed ahead of a question is no answer to it.
+        let action = if shown { TCSADRAIN } else { TCSAFLUSH };
+        bu_sys::set_terminal_attributes(terminal.as_fd(), action, &hidden)?;
+        let came = || {
+            let mut all = CAUGHT.into_iter().zip(seen);
+            all.find(|(signal, seen)| caught(*signal) != *seen)
+        };
+        let answer = line(terminal, prompt, || came().is_some());
+        bu_sys::set_terminal_attributes(terminal.as_fd(), TCSADRAIN, &old)?;
+        if !shown {
+            (&*terminal).write_all(b"\n")?;
+        }
+        for (signal, before) in CAUGHT.into_iter().zip(&before) {
+            sigaction(signal, Some(before), None)?;
+        }
+        let Some((signal, _)) = came() else {
+            return answer;
+        };
+        signal::kill(std::process::id() as i32, signal)?;
+        // Whoever counts the signals has to learn of this one before the user can go on.
+        let own = CAUGHT.iter().position(|one| *one == signal);
+        if own.is_some_and(|at| before[at].handler == Sigaction::counted().handler) {
+            return Ok(None);
+        }
+    }
+}
+/// Show the prompt, and read a line without its end. Nothing means that the input ended.
+fn line(
+    mut terminal: &File,
+    prompt: &str,
+    stopped: impl Fn() -> bool,
+) -> io::Result<Option<Vec<u8>>> {
+    terminal.write_all(b"\r")?;
+    terminal.write_all(prompt.as_bytes())?;
+    let mut answer = Vec::with_capacity(MOST);
+    let mut key = [0];
+    loop {
+        // A signal can come just before the wait.
+        let mut ready = [Ready::new(terminal.as_fd(), true, false)];
+        let waited = wait_ready(&mut ready, Some(Duration::from_secs(1)));
+        if stopped() {
+            bu_sys::wipe(&mut answer);
+            return Ok(None);
+        }
+        match waited {
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+            Ok(0) => continue,
+            Ok(_) => {}
+        }
+        match terminal.read(&mut key) {
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+            Ok(0) if answer.is_empty() => return Ok(None),
+            Ok(0) => break,
+            Ok(_) if matches!(key[0], b'\r' | b'\n') => break,
+            Ok(_) if answer.len() < MOST => answer.push(key[0]),
+            Ok(_) => {}
+        }
+    }
+    bu_sys::wipe(&mut key);
+    Ok(Some(answer))
+}

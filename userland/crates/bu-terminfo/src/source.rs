@@ -149,7 +149,7 @@ pub(super) fn resolve(e: &Entry, all: &[Entry], stack: &mut Vec<Vec<u8>>) -> io:
     }
     stack.push(e.id().to_vec());
     let mut result = e.clone();
-    let mut cancelled = e.cancel.clone();
+    let mut cancelled: Vec<Vec<u8>> = Vec::new();
     for name in &e.uses {
         let parent = if let Some(parent) = all.iter().find(|p| p.aliases().any(|a| a == name)) {
             resolve(parent, all, stack)?
@@ -157,7 +157,8 @@ pub(super) fn resolve(e: &Entry, all: &[Entry], stack: &mut Vec<Vec<u8>>) -> io:
             lookup(name, None)?.0
         };
         for (k, v) in parent.caps {
-            if !cancelled.contains(&k) {
+            // A flag that an earlier one cancels can still come from a later one.
+            if !e.cancel.contains(&k) && (v == Value::Flag || !cancelled.contains(&k)) {
                 result.caps.entry(k).or_insert(v);
             }
         }
@@ -167,6 +168,24 @@ pub(super) fn resolve(e: &Entry, all: &[Entry], stack: &mut Vec<Vec<u8>>) -> io:
     stack.pop();
     Ok(result)
 }
+/// What a listing for an older system (-R) has at its end: HP's memory locks,
+/// or the lines that AIX draws boxes with, if all of them are there.
+pub(super) fn older(e: &Entry, subset: Option<u8>) -> Vec<(&'static [u8], Vec<u8>)> {
+    match subset {
+        Some(b'H') => {
+            let locks = [("meml", b"meml".as_slice()), ("memu", b"memu")];
+            let given = |(key, name)| Some((name, e.text(key)?.to_vec()));
+            locks.into_iter().filter_map(given).collect()
+        }
+        Some(b'A') => {
+            let map = e.text("acsc").unwrap_or_default();
+            let shown = |c: &u8| Some(map.chunks_exact(2).find(|p| p[0] == *c)?[1]);
+            let lines: Option<Vec<u8>> = b"lqkxjmwuvtn".iter().map(shown).collect();
+            lines.map(|t| (b"box1".as_slice(), t)).into_iter().collect()
+        }
+        _ => vec![],
+    }
+}
 /// The map of the alternate character set in the order of its characters.
 pub(super) fn sorted_map(t: &[u8]) -> Vec<u8> {
     let mut pairs: Vec<_> = t.chunks(2).collect();
@@ -174,6 +193,20 @@ pub(super) fn sorted_map(t: &[u8]) -> Vec<u8> {
         pairs.sort_by_key(|p| p[0]);
     }
     pairs.concat()
+}
+/// Where a capability stands among those of its kind: by its place in the
+/// database (d), or by its name in terminfo (i), in C (l), or in termcap (c).
+/// Names that no table has follow the others.
+pub(super) fn place(order: u8, name: &[u8], spec: Option<&Name>) -> (bool, usize, Vec<u8>) {
+    let Some(k) = spec else {
+        return (true, 0, name.to_vec());
+    };
+    match order {
+        b'd' => (false, k.index, vec![]),
+        b'l' => (false, 0, k.long.to_vec()),
+        b'c' => (false, 0, k.termcap().to_vec()),
+        _ => (false, 0, k.short.to_vec()),
+    }
 }
 /// Write a description as terminfo source.
 pub(super) fn render(e: &Entry, o: &tools::Options, out: &mut dyn Write) -> io::Result<()> {
@@ -186,11 +219,13 @@ pub(super) fn render(e: &Entry, o: &tools::Options, out: &mut dyn Write) -> io::
         writeln!(out, "# (rmacs/smacs removed for consistency)")?;
     }
     // Names that no table has, and those that only termcap had, are shown on
-    // request. infocmp has them from the database.
+    // request. The order of the long names shows the latter too.
+    let order = o.order();
     let shown = |name: &[u8], spec: Option<&Name>| {
         listed(spec)
             && (o.extended()
-                || spec.is_some() && (!name.starts_with(b"OT") || o.has(b'L') || o.has(b'N')))
+                || spec.is_some()
+                    && (!name.starts_with(b"OT") || order == b'l' || o.has(b'L') || o.has(b'N')))
             && !(no_lines && matches!(name, b"smacs" | b"rmacs"))
     };
     // With -N the names stay short, in the order of the long ones, and the
@@ -200,6 +235,8 @@ pub(super) fn render(e: &Entry, o: &tools::Options, out: &mut dyn Write) -> io::
             if long { k.long } else { k.short }.to_vec()
         })
     };
+    // HP's memory locks and AIX's lines come last, and under these names.
+    let last = older(e, o.subset);
     let mut text = e.names.clone();
     text.push(b',');
     let mut kinds: [Vec<Vec<u8>>; 4] = Default::default();
@@ -207,7 +244,10 @@ pub(super) fn render(e: &Entry, o: &tools::Options, out: &mut dyn Write) -> io::
         let mut fields = vec![];
         for (name, v) in e.caps.iter().filter(|(_, v)| v.kind() == kind) {
             let spec = find(name);
-            if !shown(name, spec) || name[0] == b'.' && o.has(b't') {
+            if !shown(name, spec)
+                || name[0] == b'.' && o.has(b't')
+                || last.iter().any(|(n, _)| n == name)
+            {
                 continue;
             }
             let mut item = named(name, spec, o.has(b'L') && !o.has(b'N'));
@@ -243,28 +283,31 @@ pub(super) fn render(e: &Entry, o: &tools::Options, out: &mut dyn Write) -> io::
                 }
                 Value::Flag => (),
             }
-            let index = spec.map_or(usize::MAX, |k| k.index);
-            fields.push((index, named(name, spec, o.has(b'L')), item));
+            fields.push((place(order, name, spec), item));
         }
         for key in &e.cancel {
             let spec = find(key);
             if !shown(key, spec) || key[0] == b'.' && o.has(b't') {
                 continue;
             }
-            if spec.map_or(2, |k| k.kind) == kind {
-                let index = spec.map_or(usize::MAX, |k| k.index);
+            if e.kind_of(key) == kind {
                 let mut item = named(key, spec, o.has(b'L') && !o.has(b'N'));
                 item.push(b'@');
-                fields.push((index, named(key, spec, o.has(b'L')), item))
+                fields.push((place(order, key, spec), item))
             }
         }
-        if o.sort == b'd' {
-            fields.sort()
-        } else {
-            fields.sort_by(|a, b| (a.0 == usize::MAX, &a.1).cmp(&(b.0 == usize::MAX, &b.1)))
-        }
-        items.extend(fields.into_iter().map(|(.., item)| item));
+        fields.sort();
+        items.extend(fields.into_iter().map(|(_, item)| item));
     }
+    let style = if o.has(b'L') {
+        Style::Long
+    } else {
+        Style::Terminfo
+    };
+    kinds[2].extend(
+        last.iter()
+            .map(|(name, t)| [*name, b"=", &escape(t, style)].concat()),
+    );
     kinds[3] = e
         .uses
         .iter()
@@ -274,20 +317,26 @@ pub(super) fn render(e: &Entry, o: &tools::Options, out: &mut dyn Write) -> io::
     text.push(b'\n');
     out.write_all(&text)
 }
+/// The width counts the text of the capabilities alone, and leaves room for the tab stop
+/// and what stands between them.
+fn spare(tc: bool) -> usize {
+    if tc {
+        9
+    } else {
+        10
+    }
+}
 /// Put the fields of each kind on lines of their own, up to the width.
 pub(super) fn lay_out(kinds: &[Vec<Vec<u8>>; 4], o: &tools::Options, tc: bool, out: &mut Vec<u8>) {
     let line = o.has(b'0');
     let mut col = if line { out.len() } else { 0 };
-    // The width counts the text of the capabilities alone, and leaves room for
-    // the tab stop and what stands between them.
-    let spare = if tc { 9 } else { 10 };
     for (kind, items) in kinds.iter().enumerate() {
         // The other descriptions follow on the line of the last capability.
         if !line && kind < 3 && !items.is_empty() {
             col = 0;
         }
         for item in items {
-            let full = col + item.len() + spare > o.width;
+            let full = col + item.len() + spare(tc) > o.width;
             if !line && col == 0 || full {
                 out.extend(if tc { b"\\\n\t:".as_slice() } else { b"\n\t" });
                 col = 0;
@@ -309,8 +358,11 @@ fn no_spaces(t: &[u8]) -> Vec<u8> {
 /// operator with what belongs to it. Termcap ends each line but the last with
 /// a backslash.
 pub(super) fn wrapped(item: &[u8], start: usize, width: usize, tc: bool) -> Vec<u8> {
-    let width = width.max(32);
     let (mut out, text) = (item[..start].to_vec(), no_spaces(&item[start..]));
+    if item.len() + spare(tc) <= width {
+        return item.to_vec();
+    }
+    let width = width.max(32);
     let indent = start.min(8);
     let mut left = width.saturating_sub(start);
     let mut at = 0;
@@ -349,15 +401,16 @@ pub(super) fn wrapped(item: &[u8], start: usize, width: usize, tc: bool) -> Vec<
         left = left.saturating_sub(n);
         at += n;
     }
-    let long = start + text.len() > width || escape_last && item.len() > width - 10;
-    if lines == 1 || !long {
-        return item.to_vec();
+    // One that is not broken after all has its blanks as escapes too.
+    let whole = start + text.len();
+    if whole <= width && !(escape_last && whole > width - 10) {
+        return [&item[..start], text.as_slice()].concat();
     }
     out
 }
 /// Write the character constants of a string as numbers (-g), or its numbers
 /// as characters where they have one (-G).
-fn constants(t: &[u8], numbers: bool) -> Vec<u8> {
+pub(super) fn constants(t: &[u8], numbers: bool) -> Vec<u8> {
     let mut out = Vec::new();
     let mut at = 0;
     while let Some(&c) = t.get(at) {

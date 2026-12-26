@@ -1,0 +1,3 @@
+bogus: line 3: Bad configuration option: bogus
+bogus line 4: Bad port 'none'.
+bogus: terminating, 2 bad configuration options

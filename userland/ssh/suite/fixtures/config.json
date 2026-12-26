@@ -1,0 +1,28 @@
+{
+    "entries": [
+        {
+            "path": "config",
+            "kind": "file",
+            "mode": "0600",
+            "text": "# The first value of a keyword counts.\nHost web !*.test\n    HostName %h.example.com\n    User=una\n    Port 2022\n    IdentityFile /keys/%h\n    IdentityFile \"/keys/a b\"\n    LocalForward 8080 [::1]:80\n    LocalForward /tmp/%h-%p.sock db:5432\n    RemoteForward 0 127.0.0.1:22\n    SendEnv LANG LC_*\n    SetEnv \"A=1 2\" B=3\n    RequestTTY force\n    PermitRemoteOpen a:1 [::1]:2\n    ChannelTimeout session=5m direct-tcpip=10\nMatch host *.example.com user una\n    ServerAliveInterval 2m\n    Compression yes\n    Port 99\nMatch originalhost web !tagged work\n    ProxyJump ben@gate:2200,last\nMatch tagged work\n    ProxyCommand nc -x proxy %h %p\nMatch exec \"test %n = db\" final\n    RekeyLimit 1G 1h\nHost *\n    User other\n    UserKnownHostsFile /keys/known\n    EscapeChar ^a\n    Ciphers -*cbc*,aes192-ctr\n    ConnectTimeout 90\n    LogLevel verbose\n    IPQoS ef af11\n    StrictHostKeyChecking accept-new\n    UserKnownHostsFile /keys/known\n    IdentityFile /keys/usual\n    ObscureKeystrokeTiming no\n    MACs hmac-sha2-512,hmac-sha2-256-etm@openssh.com\n    KexAlgorithms curve25519-sha256,ecdh-sha2-nistp256\n    HostKeyAlgorithms ssh-ed25519,rsa-sha2-256\n    PubkeyAcceptedAlgorithms rsa-sha2-512,ecdsa-sha2-nistp256\n    HostbasedAcceptedAlgorithms ssh-ed25519\n    CASignatureAlgorithms ssh-ed25519,rsa-sha2-512\n"
+        },
+        {
+            "path": "plain",
+            "kind": "file",
+            "mode": "0600",
+            "text": "UserKnownHostsFile /keys/known\nIdentityFile /keys/usual\nObscureKeystrokeTiming no\nMACs hmac-sha2-512,hmac-sha2-256-etm@openssh.com\nKexAlgorithms curve25519-sha256,ecdh-sha2-nistp256\nHostKeyAlgorithms ssh-ed25519,rsa-sha2-256\nPubkeyAcceptedAlgorithms rsa-sha2-512,ecdsa-sha2-nistp256\nHostbasedAcceptedAlgorithms ssh-ed25519\nCASignatureAlgorithms ssh-ed25519,rsa-sha2-512\nCiphers ^aes256-ctr\n"
+        },
+        {
+            "path": "bogus",
+            "kind": "file",
+            "mode": "0600",
+            "text": "Host web\n  Port 22\n  Bogus yes\n  Port none\n"
+        },
+        {
+            "path": "open",
+            "kind": "file",
+            "mode": "0600",
+            "text": "Host web\n  User \"una\n"
+        }
+    ]
+}

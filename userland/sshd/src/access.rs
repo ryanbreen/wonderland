@@ -1,15 +1,16 @@
 //! Who may log in: the accounts that sshd_config(5) allows and denies, and
 //! the public keys that it finds for one.
 use crate::{
-    config::{self, shown},
     file::{Config, Connection},
     grant::{self, Grant},
     keys::{encode, fingerprint, rsa_bits},
-    patterns, revoked,
+    patterns,
 };
 use bu_ssh::{
     certificate::{plain, Certificate},
-    key,
+    config::shown,
+    key::{self, lines},
+    revoked,
     wire::Fields,
 };
 use std::{
@@ -135,11 +136,6 @@ pub fn check_path(path: &Path, owners: [u32; 2], directory: bool) -> Result<(), 
     Ok(())
 }
 
-/// The lines of a file of keys, without the empty ones and the comments.
-pub fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
-    let lines = text.split(|b| *b == b'\n').map(<[u8]>::trim_ascii);
-    lines.filter(|line| !line.is_empty() && !line.starts_with(b"#"))
-}
 /// The key of a line, and what it is good for. None when the line has no key, or an option
 /// that this server does not know.
 fn granted(line: &[u8]) -> Option<(Vec<u8>, Grant)> {
@@ -474,7 +470,8 @@ impl Judge<'_> {
                 .token(letter)
                 .or_else(|| self.offered.token(letter, principals)),
         };
-        let words = config::words(line).ok_or("a command with a quote that does not end")?;
+        let words =
+            bu_ssh::config::words(line).ok_or("a command with a quote that does not end")?;
         let mut words = words
             .iter()
             .map(|word| expand(word, token))
@@ -621,7 +618,7 @@ pub(crate) mod tests {
     }
     /// One of the keys, certificates, and revocation lists that ssh-keygen made.
     pub fn made(name: &str) -> Vec<u8> {
-        let text = include_str!("../tests/data/certificates.txt");
+        let text = include_str!("../../crates/bu-ssh/tests/data/certificates.txt");
         let mut lines = text.lines().filter_map(|line| line.split_once(' '));
         let (_, text) = lines.find(|(own, _)| *own == name).expect(name);
         bu_cipher::pem::decode(text.as_bytes()).unwrap()
