@@ -149,7 +149,7 @@ fn foreign(from: &Peer, error: &Error) -> Exit {
             "banner exchange: Connection to {name}: could not read protocol version"
         )),
         error => {
-            if let Error::Io(error) = error {
+            if let (Error::Io(error), Some(_)) = (error, from.address) {
                 let why = bu_diag::file_error(error);
                 log::error(&format!("kex_exchange_identification: read: {why}"));
             }
