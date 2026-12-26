@@ -18,7 +18,7 @@ pub fn program(forced: Option<&[u8]>, asked: Program) -> (Program, Option<Vec<u8
     let Some(forced) = forced else {
         return (asked, None);
     };
-    let words = crate::config::words(forced).unwrap_or_default();
+    let words = bu_ssh::config::words(forced).unwrap_or_default();
     if words.first().is_some_and(|word| word == INTERNAL_SFTP) {
         let program = match asked {
             Program::Sftp(_) => Program::Sftp(forced.to_vec()),

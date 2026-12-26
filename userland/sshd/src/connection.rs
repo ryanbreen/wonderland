@@ -9,13 +9,11 @@ use crate::{
     visit::{Beat, Pulse},
 };
 use bu_ssh::{
-    serve::{
-        number::{
-            ASK, CLOSE, DATA, EOF, GLOBAL, GLOBAL_NO, GLOBAL_YES, MORE_DATA, NO, OPEN, OPENED,
-            OPEN_NO, WINDOW, YES,
-        },
-        Server,
+    number::{
+        ASK, CLOSE, DATA, EOF, GLOBAL, GLOBAL_NO, GLOBAL_YES, MORE_DATA, NO, OPEN, OPENED, OPEN_NO,
+        WINDOW, YES,
     },
+    serve::Server,
     wire::{Fields, Put},
     Error, Result,
 };
@@ -273,7 +271,7 @@ impl<'a> Connection<'a> {
         let mut pairs = values
             .into_iter()
             .flatten()
-            .filter_map(|pair| crate::keywords::timeout(pair));
+            .filter_map(|pair| bu_ssh::config::timeout(pair));
         let found = pairs.find(|(name, _)| match kind {
             Some(kind) => *name != b"global" && patterns::matches(name, kind.as_bytes()),
             None => *name == b"global",

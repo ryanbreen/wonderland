@@ -1720,6 +1720,8 @@ dependencies = [
  "bu-damage",
  "bu-flate",
  "bu-hash",
+ "bu-inet",
+ "bu-netcfg",
  "bu-sys",
 ]
 
@@ -6583,7 +6585,6 @@ dependencies = [
  "bu-diag",
  "bu-inet",
  "bu-login",
- "bu-netcfg",
  "bu-ssh",
  "bu-sys",
  "bu-time",

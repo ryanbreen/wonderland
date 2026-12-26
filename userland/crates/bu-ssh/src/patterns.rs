@@ -1,4 +1,4 @@
-//! The patterns of sshd_config(5): lists of names with `*` and `?`, and
+//! The patterns of ssh_config(5) and sshd_config(5): lists of names with `*` and `?`, and
 //! networks as ADDRESS/BITS. `!` in front of one turns it around: a list that
 //! holds a match so marked does not match, whatever else is in it.
 use std::{
@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn globs_name_files_in_order() {
-        let dir = std::env::temp_dir().join(format!("sshd-globs-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bu-ssh-globs-{}", std::process::id()));
         fs::create_dir_all(dir.join("a")).unwrap();
         for name in ["20.conf", "10.conf", ".x.conf", "a/30.conf"] {
             fs::write(dir.join(name), "").unwrap();

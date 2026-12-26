@@ -1,13 +1,14 @@
 //! How a user logs in (RFC 4252): with a key, a password, or answers to what the
 //! server asks (RFC 4256).
 use super::{
+    certificate::{self, Certificate},
     host::{kind, Kind},
     transport::{
         number::{SERVICE_ACCEPT, SERVICE_REQUEST},
         Transport,
     },
     wire::{names, Fields, Put},
-    Agent, Error, Key, Result, Session,
+    Agent, Error, Key, Link, Result, Session,
 };
 use std::io::{Read, Write};
 
@@ -45,6 +46,17 @@ pub struct Login<S> {
     /// What the server last said can go on, with the names as it gave them.
     names: Vec<u8>,
     inside: bool,
+    /// Whether the last method was right, but is not enough.
+    partial: bool,
+    /// Who gets what the server has to say to the user before the login.
+    banner: Box<dyn FnMut(&[u8])>,
+}
+/// What a server asks (RFC 4256 section 3.2).
+pub struct Asked<'a> {
+    pub name: &'a [u8],
+    pub instruction: &'a [u8],
+    /// Each question, and whether the answer may show while the user types it.
+    pub prompts: Vec<(&'a [u8], bool)>,
 }
 impl<S: Read + Write> Login<S> {
     pub(crate) fn new(line: Transport<S>) -> Self {
@@ -53,7 +65,13 @@ impl<S: Read + Write> Login<S> {
             user: Vec::new(),
             names: Vec::new(),
             inside: false,
+            partial: false,
+            banner: Box::new(|_| {}),
         }
+    }
+    /// Let someone have what the server says to the user (RFC 4252 section 5.4).
+    pub fn on_banner(&mut self, banner: impl FnMut(&[u8]) + 'static) {
+        self.banner = Box::new(banner);
     }
     /// Name the user, and learn the ways in. None is needed when `inside` is true
     /// after this.
@@ -69,6 +87,10 @@ impl<S: Read + Write> Login<S> {
     }
     pub fn inside(&self) -> bool {
         self.inside
+    }
+    /// Whether the last method was right, but the server wants another one too.
+    pub fn partial(&self) -> bool {
+        self.partial
     }
     /// The ways in, as the server named them.
     pub fn names(&self) -> &[u8] {
@@ -96,14 +118,16 @@ impl<S: Read + Write> Login<S> {
         loop {
             let message = self.line.recv()?;
             match message[0] {
-                BANNER => {}
+                BANNER => (self.banner)(Fields(&message[1..]).string()?),
                 SUCCESS => {
                     self.inside = true;
                     self.line.enter();
                     return Ok(None);
                 }
                 FAILURE => {
-                    self.names = Fields(&message[1..]).string()?.to_vec();
+                    let mut fields = Fields(&message[1..]);
+                    self.names = fields.string()?.to_vec();
+                    self.partial = fields.flag()?;
                     return Ok(None);
                 }
                 _ => return Ok(Some(message)),
@@ -135,13 +159,48 @@ impl<S: Read + Write> Login<S> {
         told.extend(&message);
         (message, told)
     }
+    /// The name for the signature of a key, or of a certificate for one: the best that the server
+    /// takes, out of those that the user accepts.
+    pub fn signature(&self, shown: &[u8], accepted: &[&'static str]) -> Option<&'static str> {
+        let certificate = Certificate::read(shown).ok();
+        let kind = kind(certificate.as_ref().map_or(shown, |own| &own.key))?;
+        let own: Vec<_> = match certificate {
+            Some(_) => certificate::algorithms(kind).to_vec(),
+            None => kind.algorithms().split(',').collect(),
+        };
+        let mut own = own.into_iter().filter(|name| accepted.contains(name));
+        let best = own.next()?;
+        // Only RSA has more than one (RFC 8332 section 3.3).
+        let Some(list) = &self.line.signatures else {
+            return Some(own.next_back().unwrap_or(best));
+        };
+        let there = |name: &&str| names(list).any(|one| one == certificate::plain(name.as_bytes()));
+        [best].into_iter().chain(own).find(there).or(Some(best))
+    }
+    /// Ask whether the server takes a key or a certificate, with a signature of this name.
+    pub fn fits(&mut self, shown: &[u8], algorithm: &str) -> Result<bool> {
+        let (message, _) = self.keyed(shown, algorithm, false);
+        self.line.send(&message)?;
+        Ok(self
+            .verdict()?
+            .is_some_and(|message| message[0] == KEY_FITS))
+    }
+    /// What the user signs to log in with this key or certificate.
+    pub fn told(&self, shown: &[u8], algorithm: &str) -> Vec<u8> {
+        self.keyed(shown, algorithm, true).1
+    }
+    /// Log in with that signature.
+    pub fn prove(&mut self, shown: &[u8], algorithm: &str, signature: &[u8]) -> Result<()> {
+        let (mut message, _) = self.keyed(shown, algorithm, true);
+        message.string(signature);
+        self.line.send(&message)?;
+        self.verdict().map(|_| ())
+    }
     /// Log in with a key.
     pub fn key(&mut self, key: &Key) -> Result<()> {
         let algorithm = self.algorithm(key.kind());
-        let (mut message, told) = self.keyed(key.public(), algorithm, true);
-        message.string(&key.sign(algorithm, &told)?);
-        self.line.send(&message)?;
-        self.verdict().map(|_| ())
+        let signature = key.sign(algorithm, &self.told(key.public(), algorithm))?;
+        self.prove(key.public(), algorithm, &signature)
     }
     /// Log in with a key of an agent. The agent signs only for one that the server
     /// takes.
@@ -150,18 +209,13 @@ impl<S: Read + Write> Login<S> {
             return Ok(());
         };
         let algorithm = self.algorithm(kind);
-        let (message, _) = self.keyed(key, algorithm, false);
-        self.line.send(&message)?;
-        if self.verdict()?.is_none_or(|message| message[0] != KEY_FITS) {
+        if !self.fits(key, algorithm)? {
             return Ok(());
         }
-        let (mut message, told) = self.keyed(key, algorithm, true);
-        let Some(signature) = agent.sign(key, algorithm, &told)? else {
-            return Ok(());
-        };
-        message.string(&signature);
-        self.line.send(&message)?;
-        self.verdict().map(|_| ())
+        match agent.sign(key, algorithm, &self.told(key, algorithm))? {
+            Some(signature) => self.prove(key, algorithm, &signature),
+            None => Ok(()),
+        }
     }
     /// Log in with a password. A server that asks for a new one gets none.
     pub fn password(&mut self, password: &[u8]) -> Result<()> {
@@ -172,27 +226,44 @@ impl<S: Read + Write> Login<S> {
     }
     /// Answer what the server asks.
     pub fn interactive(&mut self, answer: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Result<()> {
+        self.asked(b"", &mut |asked| {
+            let prompts = asked.prompts.iter();
+            prompts.map(|(prompt, _)| answer(prompt)).collect()
+        })
+    }
+    /// The same, with all that belongs to the questions. `devices` is what the user wants to be
+    /// asked by.
+    pub fn asked(
+        &mut self,
+        devices: &[u8],
+        answer: &mut dyn FnMut(&Asked) -> Vec<Vec<u8>>,
+    ) -> Result<()> {
         let mut message = self.request("keyboard-interactive");
         message.string(b"");
-        message.string(b"");
+        message.string(devices);
         self.line.send(&message)?;
         while let Some(message) = self.verdict()? {
             if message[0] != ASKED {
                 return Err(Error::Wrong("something that is not about the login"));
             }
             let mut fields = Fields(&message[1..]);
-            for _ in 0..3 {
-                fields.string()?;
+            let (name, instruction) = (fields.string()?, fields.string()?);
+            // The language.
+            fields.string()?;
+            let mut prompts = Vec::new();
+            for _ in 0..fields.number()? {
+                prompts.push((fields.string()?, fields.flag()?));
             }
-            let count = fields.number()?;
+            let mut answers = answer(&Asked {
+                name,
+                instruction,
+                prompts,
+            });
             let mut reply = vec![ANSWER];
-            reply.number(count);
-            for _ in 0..count {
-                let prompt = fields.string()?;
-                fields.flag()?;
-                reply.string(&answer(prompt));
-            }
+            reply.number(answers.len() as u32);
+            answers.iter().for_each(|answer| reply.string(answer));
             self.line.send(&reply)?;
+            answers.iter_mut().for_each(|answer| bu_sys::wipe(answer));
         }
         Ok(())
     }
@@ -200,10 +271,11 @@ impl<S: Read + Write> Login<S> {
     pub fn enter(self) -> Option<Session<S>> {
         self.inside.then(|| Session::new(self.line))
     }
-}
-#[cfg(test)]
-impl<S> Login<S> {
-    pub(crate) fn stream(&self) -> &S {
+    /// The same, for a caller that keeps its own channels.
+    pub fn link(self) -> Option<Link<S>> {
+        self.inside.then_some(Link(self.line))
+    }
+    pub fn stream(&self) -> &S {
         &self.line.stream
     }
 }

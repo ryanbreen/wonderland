@@ -2,10 +2,10 @@
 //! a login on their standard output.
 use crate::{
     access::{check_path, Call},
-    config::shown,
     session::fresh_signals,
 };
 use bu_accounts::{Account, Database};
+use bu_ssh::config::shown;
 use bu_sys::{
     accounts::session::close_from,
     launch::redirect,

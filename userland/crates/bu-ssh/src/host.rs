@@ -55,6 +55,17 @@ pub fn kind(key: &[u8]) -> Option<Kind> {
     Kind::named(Fields(key).string().ok()?)
 }
 
+/// The bits of the modulus of an RSA key, and None for a key of another kind.
+pub fn rsa_bits(key: &[u8]) -> Option<usize> {
+    let mut fields = Fields(key);
+    if Kind::named(fields.string().ok()?)? != Kind::Rsa {
+        return None;
+    }
+    fields.integer().ok()?;
+    let n = fields.integer().ok()?;
+    Some(8 * n.len() - n.first()?.leading_zeros() as usize)
+}
+
 /// Check the signature that a host or a user made with this public key.
 pub(crate) fn check(key: &[u8], algorithm: &[u8], message: &[u8], signature: &[u8]) -> Result<()> {
     let kind = kind(key).ok_or(Error::Wrong("a key of an unknown kind"))?;

@@ -91,7 +91,7 @@ impl Write for Line {
         Ok(())
     }
 }
-impl bu_ssh::serve::Stream for Line {
+impl bu_ssh::Stream for Line {
     fn read_now(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         self.socket.read(bytes)
     }

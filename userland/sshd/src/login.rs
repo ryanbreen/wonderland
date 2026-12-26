@@ -3,7 +3,6 @@
 use crate::{
     access::{self, Judge, Offered, Owner},
     command,
-    config::shown,
     file::{group_names, Config, Connection},
     grant::Grant,
     keys::{fingerprint, kind},
@@ -14,11 +13,9 @@ use bu_accounts::{Account, Database};
 use bu_login::session;
 use bu_ssh::{
     certificate::{plain, Certificate},
-    serve::{
-        self,
-        number::{DISCONNECT, SERVICE_ACCEPT, SERVICE_REQUEST},
-        Server,
-    },
+    config::shown,
+    number::{DISCONNECT, SERVICE_ACCEPT, SERVICE_REQUEST},
+    serve::{self, Server},
     wire::{Fields, Put},
     Error,
 };

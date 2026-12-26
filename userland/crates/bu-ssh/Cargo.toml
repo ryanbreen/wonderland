@@ -12,6 +12,8 @@ fixture = []
 bu-cipher = { path = "../bu-cipher" }
 bu-flate = { path = "../bu-flate" }
 bu-hash = { path = "../bu-hash" }
+bu-inet = { path = "../bu-inet" }
+bu-netcfg = { path = "../bu-netcfg" }
 bu-sys = { path = "../bu-sys" }
 
 [dev-dependencies]
