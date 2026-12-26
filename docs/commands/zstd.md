@@ -4,12 +4,12 @@
 
 Compress or restore Zstandard files.
 
-Compared with **Zstandard 1.5.7**, the version in Debian 13, in 72 of its [74 test cases](../../userland/zstd/suite).
+Compared with **Zstandard 1.5.7**, the version in Debian 13, in 72 of its [76 test cases](../../userland/zstd/suite).
 
 > [!NOTE]
-> See [Limits](#limits) for what is missing or different.
+> **Limits:** Results differ in size from those of other encoders. Every Zstandard reader takes them. The three ways to train share one method, and choose other dictionaries than those of other programs. As in the original, the older format that lz4 `-l` writes is not read, and lz4 files are made and read without the dictionary of `-D`.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Limits](#limits) · [Operation](#operation) · [Files](#files) · [Compression](#compression) · [Dictionaries](#dictionaries) · [Measurements](#measurements) · [Frames](#frames) · [Messages](#messages) · [Exit status](#exit-status) · [Environment](#environment) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Operation](#operation) · [Files](#files) · [Compression](#compression) · [Dictionaries](#dictionaries) · [Measurements](#measurements) · [Frames](#frames) · [Messages](#messages) · [Exit status](#exit-status) · [Environment](#environment) · [Related](#related)
 
 ## Examples
 
@@ -37,17 +37,13 @@ A file made from another keeps its times, access permissions, and, as far as the
 
 unzstd is zstd `-d`, zstdcat is zstd `-dcf`, and zstdmt is zstd `-T0`. N may end in K, KiB, M, or MiB.
 
-## Limits
-
-Results differ in size from those of other encoders. Every Zstandard reader takes them. The three ways to train share one method, and choose other dictionaries than those of other programs. The older format that lz4 `-l` writes is not read, a dictionary is not used for lz4, and a frame of another format is refused behind a zstd, gzip, xz, or lzma one.
-
 ## Operation
 
 - **`-z`**, **`--compress`**\
   Compress. This is the default for zstd and zstdmt.
 
 - **`-d`**, **`--decompress`**, **`--uncompress`**\
-  Restore the original, and check its size and checksum when the frame holds them. Files made by gzip, xz, lzma, and lz4 are read too.
+  Restore the original, and check its size and checksum when the frame holds them. Files made by gzip, xz, lzma, and lz4 are read too, and one file can join parts in several of the formats.
 
 - **`-t`**, **`--test`**\
   Restore the files without writing them.
@@ -76,7 +72,7 @@ Results differ in size from those of other encoders. Every Zstandard reader take
   Descend into directories.
 
 - **`-f`**, **`--force`**\
-  Replace existing files, follow symbolic links, and write to a terminal. A result never replaces an input, even one that is skipped, a dictionary, or an earlier result of the same run: that is an error, and its input stays. With `-dc`, also copy data that is not compressed.
+  Replace existing files, follow symbolic links, and write to a terminal. A result never replaces an input, even one that is skipped, a dictionary, or an earlier result of the same run: that is an error, and its input stays. With `-dc`, also copy data that is not compressed, on its own or behind a compressed part.
 
 - **`-k`**, **`--keep`**\
   Keep the inputs. This is the default.

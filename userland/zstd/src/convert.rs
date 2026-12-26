@@ -1,6 +1,7 @@
 //! Open inputs, choose and write outputs, and run a codec between them.
 use crate::behind::behind;
 use crate::{
+    filter,
     options::{refuse, Format, Mode, Options, Output, Refusal},
     report::{self, Progress, Trace},
 };
@@ -282,7 +283,12 @@ impl<'a> Run<'a> {
                         .chain(streams.iter().cloned())
                         .any(|f| id(&f) == id(m)))
         };
-        let trace = Trace::new(path, version, busy)
+        let free = |path: &Path| {
+            let mut names = outputs.iter().map(PathBuf::as_path).chain(inputs.clone());
+            let place = report::place(path);
+            place.is_none() || names.all(|p| report::place(p) != place)
+        };
+        let trace = Trace::new(path, version, busy, free)
             .map_err(|e| refused(&format!(": {}", bu_diag::file_error(&e))))?;
         if trace.is_none() {
             for file in inputs {
@@ -868,71 +874,14 @@ impl<'a> Run<'a> {
             }
             return Ok(Done::Other);
         }
-        self.restore(&mut input, &mut { out })
-    }
-
-    /// Expand an input of any format, or copy it.
-    fn restore(&self, input: &mut dyn Read, out: &mut dyn Write) -> io::Result<Done> {
-        let mut done = Done::Other;
-        // Six bytes tell the format, and a small file fits in whole.
-        let (mut start, mut n) = ([0; 4096], 0);
-        while n < 6 {
-            match input.read(&mut start[n..]) {
-                Ok(0) => break,
-                Ok(more) => n += more,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(e) => return Err(e),
-            }
-        }
-        let head = &start[..n.min(6)];
-        let whole = (&start[..n]).chain(input);
         let copies = matches!(self.o.output, Output::Stdout) && self.o.force;
         let copies = self.o.pass_through.unwrap_or(copies) && self.o.mode != Mode::Test;
-        // The decoder of our own format writes whole blocks.
-        let ours = head.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]);
-        let mut out = BufWriter::with_capacity(if ours { 0 } else { 8 << 10 }, out);
-        match *head {
-            [0x1f, 0x8b, _, _, ..] => {
-                let mut work = bu_flate::Work::default();
-                let mut whole = BufReader::new(whole);
-                let stats =
-                    bu_flate::decode(&mut whole, &mut out, bu_flate::Format::Gzip, &mut work)?;
-                if stats.trailing {
-                    out.flush()?;
-                    return Err(io::Error::new(io::ErrorKind::InvalidData, Fault::Trailing));
-                }
-            }
-            [0xfd, b'7', b'z', b'X', b'Z', 0] | [0x5d, 0, 0, ..] => {
-                let options = bu_xz::Options::default();
-                bu_xz::decode(whole, &mut out, options, &mut bu_xz::Meter::default())?;
-            }
-            // A skippable frame belongs to both formats, so it does not tell which one
-            // comes next.
-            [0x04, 0x22, 0x4d, 0x18, ..] | [0x50..=0x5f, 0x2a, 0x4d, 0x18, ..] => {
-                let mut whole = BufReader::new(whole);
-                let next = bu_lz4::frames(&mut whole, &mut out)?;
-                if !next.is_empty() {
-                    // Another format can follow, as in the reference.
-                    out.flush()?;
-                    return self.restore(&mut (&next[..]).chain(whole), out.get_mut());
-                }
-            }
-            _ if copies && bu_zstd::is_plain(head) => {
-                io::copy(&mut { whole }, &mut out)?;
-                done = Done::Copy;
-            }
-            _ => {
-                let limits = Limits {
-                    window: self.o.window_limit(),
-                    dictionary: self.dictionary.as_ref(),
-                    check: self.o.check,
-                };
-                bu_zstd::decode_with(whole, &mut out, &limits)?;
-                done = Done::Zstd;
-            }
-        }
-        out.flush()?;
-        Ok(done)
+        let limits = Limits {
+            window: self.o.window_limit(),
+            dictionary: self.dictionary.as_ref(),
+            check: self.o.check,
+        };
+        filter::expand(&mut input, &mut { out }, &limits, copies)
     }
 
     /// The reference's words for a failure, where a capture shows them.

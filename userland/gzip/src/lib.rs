@@ -601,7 +601,12 @@ impl Run {
         self.shortened = !self.opts.decode && fs::symlink_metadata(&dest).is_err_and(long);
         if self.shortened {
             dest = self.opts.shortened(path).unwrap_or(dest);
-            if !self.opts.verbose && (self.opts.force || fs::symlink_metadata(&dest).is_err()) {
+            // A result of this run stays, and the message about that comes later.
+            let free = match fs::symlink_metadata(&dest) {
+                Ok(old) => self.opts.force && !self.only.contains(&id(&old)),
+                Err(_) => true,
+            };
+            if !self.opts.verbose && free {
                 let mut message = name.to_owned();
                 message.push(" compressed to ");
                 message.push(&dest);

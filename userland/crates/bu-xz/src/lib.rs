@@ -236,11 +236,29 @@ pub fn check_decode(opt: Options) -> io::Result<()> {
     opt.check_filters()
 }
 pub fn decode(
+    input: impl Read,
+    output: impl Write,
+    opt: Options,
+    meter: &mut Meter,
+) -> io::Result<()> {
+    unpack(input, output, opt, meter).map(drop)
+}
+/// Expand one stream, and return what was read of the input behind it.
+pub fn decode_first(
+    input: impl Read,
+    output: impl Write,
+    opt: Options,
+    meter: &mut Meter,
+) -> io::Result<Vec<u8>> {
+    let single = true;
+    unpack(input, output, Options { single, ..opt }, meter)
+}
+fn unpack(
     mut input: impl Read,
     mut output: impl Write,
     mut opt: Options,
     meter: &mut Meter,
-) -> io::Result<()> {
+) -> io::Result<Vec<u8>> {
     check_decode(opt)?;
     // Resolve the default before legacy LZMA charges its probability tables.
     if opt.memory == 0 {

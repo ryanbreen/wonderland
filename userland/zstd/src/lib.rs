@@ -13,6 +13,7 @@ use std::{
 mod behind;
 mod bench;
 mod convert;
+pub mod filter;
 mod options;
 mod report;
 mod train;

@@ -477,25 +477,38 @@ pub fn decode(input: impl Read, out: impl Write) -> Result<()> {
 }
 
 /// Decode every frame, and return the number of bytes written.
-pub fn decode_with(mut input: impl Read, mut out: impl Write, limits: &Limits<'_>) -> Result<u64> {
+pub fn decode_with(input: impl Read, out: impl Write, limits: &Limits<'_>) -> Result<u64> {
+    let (sum, rest) = all(input, out, limits)?;
+    if rest.is_empty() {
+        Ok(sum)
+    } else {
+        Err(fault(Fault::Trailing))
+    }
+}
+/// Decode the frames at the start of the input. If something else follows them, return
+/// what was read of it.
+pub fn frames(input: impl Read, out: impl Write, limits: &Limits<'_>) -> Result<Vec<u8>> {
+    Ok(all(input, out, limits)?.1)
+}
+fn all(mut input: impl Read, mut out: impl Write, limits: &Limits<'_>) -> Result<(u64, Vec<u8>)> {
     let mut more = |data: &mut [u8]| loop {
         match input.read(data) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             done => return done,
         }
     };
-    let sum = frames(&mut more, &mut out, limits)?;
+    let done = each(&mut more, &mut out, limits)?;
     out.flush()?;
-    Ok(sum)
+    Ok(done)
 }
 /// The most to read at a time.
 const INPUT: usize = 128 << 10;
 
-fn frames(
+fn each(
     more: &mut dyn FnMut(&mut [u8]) -> Result<usize>,
     out: &mut dyn Write,
     limits: &Limits<'_>,
-) -> Result<u64> {
+) -> Result<(u64, Vec<u8>)> {
     let mut memory = KEPT.take().unwrap_or_default();
     let mut data = std::mem::take(&mut memory.input);
     data.resize(INPUT, 0);
@@ -506,7 +519,7 @@ fn frames(
         end,
         more,
     };
-    let (mut sum, mut any) = (0, false);
+    let (mut sum, mut any, mut rest) = (0, false, Vec::new());
     while r.ready()? {
         let first = !any;
         any = true;
@@ -522,9 +535,13 @@ fn frames(
             continue;
         }
         if magic != MAGIC {
-            return Err(fault(match (first, head.len()) {
-                (false, _) => Fault::Trailing,
-                (_, 4) => Fault::Unsupported,
+            if !first {
+                head.extend_from_slice(&r.data[r.at..r.end]);
+                rest = head;
+                break;
+            }
+            return Err(fault(match head.len() {
+                4 => Fault::Unsupported,
                 _ => Fault::Short,
             }));
         }
@@ -540,7 +557,7 @@ fn frames(
         memory.input = std::mem::take(&mut r.data);
         KEPT.set(Some(memory));
     }
-    Ok(sum)
+    Ok((sum, rest))
 }
 
 /// Read a frame's header, behind its magic number.

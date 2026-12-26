@@ -1,11 +1,11 @@
 //! Summaries, progress, and --list, in the layouts captured from zstd 1.5.7.
 use bu_zstd::{Fault, Listing};
 use std::{
-    ffi::OsStr,
+    ffi::{OsStr, OsString},
     fs::{self, File, Metadata},
     io::{self, BufReader, Write},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
-    path::{Path, PathBuf},
+    path::Path,
     time::{Duration, Instant},
 };
 
@@ -40,20 +40,14 @@ fn wide(n: u64, width: usize) -> String {
     format!("{value:width$.digits$}{unit:>4}")
 }
 
-/// Open a file to add to. If it was `missing`, it is made, and its path comes back:
-/// unless another process has made it since, because then it is not ours to remove.
-fn append(path: &Path, missing: bool) -> io::Result<(File, Option<PathBuf>)> {
-    let mut options = File::options();
-    options.append(true);
-    if missing {
-        let place = crate::landing(path);
-        match options.clone().create_new(true).open(&place) {
-            Ok(file) => return Ok((file, Some(place))),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
-        }
-    }
-    options.open(path).map(|file| (file, None))
+/// Where a name that is still free will put a file: the folder, and the name in it.
+/// Two paths with the same place name the same file.
+pub fn place(path: &Path) -> Option<(u64, u64, OsString)> {
+    let place = crate::landing(path);
+    let name = place.file_name()?.to_owned();
+    let dir = place.parent().filter(|dir| !dir.as_os_str().is_empty());
+    let dir = fs::metadata(dir.unwrap_or(Path::new("."))).ok()?;
+    Some((dir.dev(), dir.ino(), name))
 }
 /// The file of --trace: a line of comma-separated values for each input.
 pub struct Trace {
@@ -63,27 +57,28 @@ pub struct Trace {
 impl Trace {
     /// Add to the file, with a header if it is new. None means that it is one
     /// that the run reads or writes: `busy` tells before anything is added, and
-    /// before a named pipe is opened, which could wait.
+    /// before a named pipe is opened, which could wait. `free` is for a file that
+    /// does not exist yet, and tells before it is made, so that nothing has to be
+    /// removed again: by then the name could lead to a file of another program.
     pub fn new(
         path: &OsStr,
         version: &str,
         busy: impl Fn(&Metadata) -> bool,
+        free: impl Fn(&Path) -> bool,
     ) -> io::Result<Option<Self>> {
-        let old = fs::metadata(path);
-        if old.as_ref().is_ok_and(&busy) {
+        let refused = match fs::metadata(path) {
+            Ok(old) => busy(&old),
+            Err(e) => e.kind() == io::ErrorKind::NotFound && !free(path.as_ref()),
+        };
+        if refused {
             return Ok(None);
         }
-        let missing = old.is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
-        let (mut file, made) = append(path.as_ref(), missing)?;
+        // This makes the file that a link leads to, if it is missing.
+        let mut file = File::options().append(true).create(true).open(path)?;
         let meta = file.metadata()?;
         if busy(&meta) {
-            // Another process can have replaced the file, or written to it.
-            let ours = |m: &Metadata| (m.dev(), m.ino(), m.len()) == (meta.dev(), meta.ino(), 0);
-            if let Some(place) = made {
-                if fs::symlink_metadata(&place).is_ok_and(|m| ours(&m)) {
-                    fs::remove_file(place)?;
-                }
-            }
+            // Another program put it there meanwhile, or two names that differ mean
+            // one file on this file system. It stays, and nothing is added.
             return Ok(None);
         }
         if meta.len() == 0 {

@@ -894,7 +894,7 @@ pub(super) fn read(
     mut out: &mut dyn Write,
     opt: Options,
     meter: &mut Meter,
-) -> Result<()> {
+) -> Result<Vec<u8>> {
     let (prefix, format) = probe(&mut r, opt)?;
     // Replay the sniffed bytes even when -dcf copies an unrecognized stream.
     let mut source = prefix.as_slice().chain(r);
@@ -909,7 +909,7 @@ pub(super) fn read(
                 meter.charge(2 * n)?;
                 out.write_all(&data[..n])?;
             }
-            return Ok(());
+            return Ok(vec![]);
         }
         // Rejected lookahead does not pass through Input::maybe.
         meter.charge(prefix.len().max(1))?;
@@ -921,17 +921,28 @@ pub(super) fn read(
         pos: 0,
         end: usize::MAX,
     };
+    formats(&mut i, &mut out, opt, format)?;
+    Ok(i.r.buffer().to_vec())
+}
+
+/// Expand all that belongs to the first stream, or to the file.
+fn formats(
+    i: &mut Input<impl Read>,
+    out: &mut impl Write,
+    opt: Options,
+    format: Format,
+) -> Result<()> {
     if format == Format::Raw {
-        return raw(&mut i, &mut out, opt);
+        return raw(i, out, opt);
     }
     if format == Format::Lzip {
-        return lzip(&mut i, &mut out, opt);
+        return lzip(i, out, opt);
     }
     let b = i.maybe()?.ok_or_else(|| error(FORMAT))?;
     if format == Format::Lzma {
-        return legacy(&mut i, &mut out, opt, b);
+        return legacy(i, out, opt, b);
     }
-    let mut result = stream(&mut i, &mut out, opt);
+    let mut result = stream(i, out, opt);
     loop {
         result?;
         if opt.single {
@@ -953,7 +964,7 @@ pub(super) fn read(
                 }
             }
         }
-        result = stream(&mut i, &mut out, opt).map_err(|e| {
+        result = stream(i, out, opt).map_err(|e| {
             if e.to_string() == FORMAT {
                 return error(BAD);
             }

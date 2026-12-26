@@ -1157,7 +1157,6 @@ name = "bu-expand"
 version = "0.1.0"
 dependencies = [
  "bu-diag",
- "bu-flate",
  "bu-lz4",
  "bu-lzo",
  "bu-sys",
@@ -1166,6 +1165,7 @@ dependencies = [
  "bzip2",
  "gzip",
  "xz",
+ "zstd",
 ]
 
 [[package]]

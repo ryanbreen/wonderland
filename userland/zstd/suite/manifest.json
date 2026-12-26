@@ -125,6 +125,8 @@
     {"id": "lz4", "argv": ["--format=lz4", "-9", "-c"], "source": "gnu", "cross_decode": true},
     {"id": "lz4-restore", "argv": ["-d", "a.lz4", "b.lz4", "cut.lz4", "sum.lz4"], "source": "gnu", "fixture": "lz4", "tree": ["a", "b"]},
     {"id": "lz4-skippable", "argv": ["-dc", "apart.lz4", "first.lz4", "mixed.lz4", "cut-skip.lz4"], "source": "gnu", "fixture": "lz4"},
+    {"id": "joined-formats", "argv": ["-dc", "all.zst", "short.zst", "tail.xz", "zeros.gz"], "source": "gnu", "fixture": "joined"},
+    {"id": "joined-copied", "argv": ["-dcf", "all.zst", "tail.xz", "zeros.gz"], "source": "gnu", "fixture": "joined"},
     {"id": "lz4-stream-size", "argv": ["--format=lz4", "--stream-size=10", "-c"], "source": "gnu"},
     {"id": "bench-format", "argv": ["-b", "-i0", "--format=lz4", "text"], "source": "gnu", "fixture": "bench"}
   ]
