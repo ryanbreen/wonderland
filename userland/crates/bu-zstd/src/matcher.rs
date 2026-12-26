@@ -24,8 +24,8 @@ pub struct Sequence {
     pub len: u32,
 }
 
-/// The sequences of a block, and all of its literals.
-#[derive(Clone)]
+/// The sequences of a block, and all of its literals. It is cleared before each block.
+#[derive(Clone, Default)]
 pub struct Sequences {
     pub list: Vec<Sequence>,
     /// Copies may write past the end of the literals.
@@ -33,21 +33,13 @@ pub struct Sequences {
     count: usize,
 }
 const CHUNK: usize = 16;
-impl Default for Sequences {
-    fn default() -> Self {
-        Self {
-            list: Vec::new(),
-            bytes: vec![0; BLOCK + CHUNK],
-            count: 0,
-        }
-    }
-}
 impl Sequences {
     pub fn literals(&self) -> &[u8] {
         &self.bytes[..self.count]
     }
     pub fn clear(&mut self) {
         self.list.clear();
+        self.bytes.resize(BLOCK + CHUNK, 0);
         self.count = 0;
     }
     #[inline(always)]
@@ -431,7 +423,8 @@ pub fn grow<T: Clone + Default>(table: &mut Vec<T>, size: usize) {
 /// The last positions of each hash, in rows.
 #[derive(Clone)]
 struct Rows {
-    /// The low byte of each hash.
+    /// Six bits more of each hash, and above them two of the byte after the
+    /// hashed ones.
     tags: Vec<u8>,
     places: Vec<u32>,
     /// Where the newest position of each row is.
@@ -441,17 +434,20 @@ struct Rows {
     /// Bits of the row's number.
     log: u32,
     width: u32,
+    /// The most positions that a search looks at.
+    tries: u32,
     /// Everything before this position is in the rows.
     next: u32,
-    /// The hashes of this position and those after it. Each is made, and its
-    /// row fetched, long before the row is needed, as most rows are not in a
-    /// cache of the processor.
-    soon: u32,
-    hashes: [u32; SOON],
-    /// What was read to fetch it, so that the compiler keeps the reads.
-    seen: u32,
 }
-const SOON: usize = 8;
+/// The bytes that a processor reads at once. A row that starts with them takes the fewest reads.
+const LINE: usize = 64;
+/// The part of a table that starts at such a place. It is as long in each table of a length.
+fn aligned<T>(table: &mut [T]) -> &mut [T] {
+    let spare = LINE / size_of::<T>();
+    let skip = table.as_ptr().align_offset(LINE).min(spare);
+    let len = table.len() - spare;
+    &mut table[skip..][..len]
+}
 impl Rows {
     fn new(p: &Params, row: u32) -> Self {
         let mut rows = Self {
@@ -461,10 +457,8 @@ impl Rows {
             row,
             log: 0,
             width: 0,
+            tries: 0,
             next: 0,
-            soon: 0,
-            hashes: [0; SOON],
-            seen: 0,
         };
         rows.retune(p, row);
         rows
@@ -473,52 +467,117 @@ impl Rows {
         self.row = row;
         self.log = p.hash.max(row + 1) - row;
         self.width = p.min_match.clamp(4, 6);
+        self.tries = match p.strategy {
+            6 => 64,
+            _ => 1 << p.search.min(6),
+        };
         let size = 1 << (self.log + row);
-        grow(&mut self.tags, size);
-        grow(&mut self.places, size);
+        grow(&mut self.tags, size + LINE);
+        grow(&mut self.places, size + LINE / 4);
         grow(&mut self.heads, 1 << self.log);
     }
-    /// Hash the word at `at`, and fetch its row.
-    #[inline(always)]
-    fn see<const ROW: usize>(&mut self, data: &[u8], at: usize) -> u32 {
-        let hash = hash(word(data, at), self.width, self.log + 8);
-        let slot = (hash >> 8) * ROW;
-        #[cfg(target_arch = "x86_64")]
-        let seen = {
-            bu_sys::fetch(&self.tags, slot);
-            bu_sys::fetch(&self.places, slot);
-            0
+    fn open<const ROW: usize>(&mut self) -> RowsOf<'_, ROW> {
+        let rows = 1 << self.log;
+        RowsOf {
+            tags: &mut aligned(&mut self.tags).as_chunks_mut().0[..rows],
+            places: &mut aligned(&mut self.places).as_chunks_mut().0[..rows],
+            heads: &mut self.heads[..rows],
+            width: self.width,
+            shift: 64 - self.log - 8,
+            next: self.next,
+            soon: 0,
+            tries: self.tries,
+            hashes: [0; SOON],
+            seen: 0,
+        }
+    }
+    /// Add all positions before a block.
+    fn learn(&mut self, part: &Part) {
+        self.next = match self.row {
+            4 => self.open::<16>().learn(part),
+            5 => self.open::<32>().learn(part),
+            _ => self.open::<64>().learn(part),
         };
+    }
+}
+
+/// The rows, with what a search through a block keeps at hand.
+struct RowsOf<'a, const ROW: usize> {
+    tags: &'a mut [[u8; ROW]],
+    places: &'a mut [[u32; ROW]],
+    heads: &'a mut [u8],
+    width: u32,
+    shift: u32,
+    next: u32,
+    /// The hashes of this position and those after it. Each is made, and its
+    /// row fetched, long before the row is needed, as most rows are not in a
+    /// cache of the processor.
+    soon: u32,
+    /// The most positions that a search looks at.
+    tries: u32,
+    hashes: [u32; SOON],
+    /// What was read to fetch it, so that the compiler keeps the reads.
+    seen: u32,
+}
+const SOON: usize = 8;
+/// The bits of a tag that are from the hash.
+const SAME: u8 = 0x3f;
+impl<const ROW: usize> RowsOf<'_, ROW> {
+    /// The number of a row, and a tag.
+    #[inline(always)]
+    fn hash(&self, word: u64) -> u32 {
+        let some = word.wrapping_shl(64 - 8 * self.width);
+        let hash = some.wrapping_mul(MIX).wrapping_shr(self.shift) as u32;
+        let next = word.wrapping_shr(8 * self.width - 6) as u32;
+        hash & !0xc0 | next & 0xc0
+    }
+    /// Hash a word, and fetch its row.
+    #[inline(always)]
+    fn see(&mut self, word: u64) -> u32 {
+        let hash = self.hash(word);
+        let row = (hash >> 8) as usize;
+        // The newest place is the first that a search reads. Sixteen are in one line.
+        let head = match ROW {
+            16 => 0,
+            _ => usize::from(self.heads[row]) & (ROW - 1),
+        };
+        #[cfg(target_arch = "x86_64")]
+        {
+            bu_sys::fetch(self.tags, row);
+            bu_sys::fetch(self.places.as_flattened(), row * ROW + head);
+        }
         // ARM64 has such an instruction too, but a read is better for the largest tables.
         #[cfg(not(target_arch = "x86_64"))]
-        let seen = u32::from(self.tags[slot]) ^ self.places[slot];
-        self.seen ^= seen;
-        hash as u32
+        {
+            self.seen ^= u32::from(self.tags[row][0]) ^ self.places[row][head];
+        }
+        hash
     }
     /// Add some positions, up to the end of the block less 7.
     #[inline(always)]
-    fn put<const ROW: usize>(&mut self, part: &Part, from: usize, to: usize) {
+    fn put(&mut self, part: &Part, from: usize, to: usize) {
         let data = part.data;
         if self.soon != part.position(from) {
             for at in from..from + SOON {
-                self.hashes[at % SOON] = self.see::<ROW>(data, at);
+                self.hashes[at % SOON] = self.see(word(data, at));
             }
         }
-        for at in from..to {
-            let hash = self.hashes[at % SOON] as usize;
-            self.hashes[at % SOON] = self.see::<ROW>(data, at + SOON);
-            let row = hash >> 8;
+        let words = data[from + SOON..].windows(8).take(to - from);
+        for (i, eight) in words.enumerate() {
+            let at = from.wrapping_add(i);
+            let hash = self.see(u64::from_le_bytes(eight.try_into().unwrap()));
+            let hash = std::mem::replace(&mut self.hashes[at % SOON], hash);
+            let row = (hash >> 8) as usize;
             let head = self.heads[row].wrapping_sub(1) & (ROW - 1) as u8;
             self.heads[row] = head;
-            let slot = row * ROW + usize::from(head);
-            self.tags[slot] = hash as u8;
-            self.places[slot] = part.position(at);
+            self.tags[row][usize::from(head)] = hash as u8;
+            self.places[row][usize::from(head)] = part.position(at);
         }
         self.soon = part.position(to);
     }
     /// Add the positions up to `at`.
     #[inline(always)]
-    fn fill<const ROW: usize>(&mut self, part: &Part, at: usize) {
+    fn fill(&mut self, part: &Part, at: usize) {
         let mut i = part.index(self.next.max(part.position(part.low)));
         let at = at.min(part.end.saturating_sub(7));
         if i >= at {
@@ -526,34 +585,30 @@ impl Rows {
         }
         // The middle of a long match is known already.
         if at - i > 384 {
-            self.put::<ROW>(part, i, i + 96);
+            self.put(part, i, i + 96);
             i = at - 32;
         }
-        self.put::<ROW>(part, i, at);
+        self.put(part, i, at);
         self.next = part.position(at);
     }
-    /// Add all positions before a block.
-    fn learn(&mut self, part: &Part) {
-        let put = match self.row {
-            4 => Self::put::<16>,
-            5 => Self::put::<32>,
-            _ => Self::put::<64>,
-        };
+    /// Add all positions before a block, and return where they end.
+    fn learn(mut self, part: &Part) -> u32 {
         let from = part.index(self.next.max(part.position(part.low)));
         let to = part.start.saturating_sub(8).max(from);
         if from < to {
-            put(self, part, from, to);
+            self.put(part, from, to);
         }
-        self.next = part.position(to);
+        std::hint::black_box(self.seen);
+        part.position(to)
     }
-    /// A bit for each place in a row with this tag, the newest lowest.
+    /// A bit for each place in a row whose tag has these bits, the newest lowest.
     #[inline(always)]
-    fn same<const ROW: usize>(&self, row: usize, tag: u8) -> u64 {
+    fn same(&self, row: usize, tag: u8, bits: u8) -> u64 {
         const LOW: u64 = 0x0101_0101_0101_0101;
-        let tags: &[u8; ROW] = self.tags[row * ROW..].first_chunk().unwrap();
+        let some = LOW * u64::from(bits);
         let mut mask = 0u64;
-        for (i, eight) in tags.chunks_exact(8).enumerate() {
-            let x = u64::from_le_bytes(eight.try_into().unwrap()) ^ (LOW * u64::from(tag));
+        for (i, eight) in self.tags[row].chunks_exact(8).enumerate() {
+            let x = (u64::from_le_bytes(eight.try_into().unwrap()) ^ (LOW * u64::from(tag))) & some;
             // The top bit of each byte is clear only if the byte is zero.
             let y = (x & (0x7f * LOW)).wrapping_add(0x7f * LOW) | x | (0x7f * LOW);
             let bits = (!y >> 7).wrapping_mul(0x0102_0408_1020_4080) >> 56;
@@ -598,52 +653,67 @@ fn lowest(mask: u64) -> usize {
     };
     PLACES[((mask & mask.wrapping_neg()).wrapping_mul(SPREAD) >> 58) as usize].into()
 }
-struct RowsOf<'a, const ROW: usize>(&'a mut Rows);
 impl<const ROW: usize> Find for RowsOf<'_, ROW> {
     #[inline(always)]
     fn find(&mut self, part: &Part, at: usize, best: &mut Found) {
-        let rows = &mut *self.0;
-        rows.fill::<ROW>(part, at);
-        let data = part.data;
-        let hash = if rows.soon == part.position(at) {
-            rows.hashes[at % SOON]
+        self.fill(part, at);
+        let Part { data, end, .. } = *part;
+        let last = data.len() - PAD;
+        if end > last || at >= end {
+            return;
+        }
+        let hash = if self.soon == part.position(at) {
+            self.hashes[at % SOON]
         } else {
-            hash(word(data, at), rows.width, rows.log + 8) as u32
+            self.hash(word(data, at))
         };
         let (row, tag) = ((hash >> 8) as usize, hash as u8);
-        let mut mask = rows.same::<ROW>(row, tag);
-        let places: &[u32; ROW] = rows.places[row * ROW..].first_chunk().unwrap();
-        let head = usize::from(rows.heads[row]);
+        let places = &self.places[row];
+        let head = usize::from(self.heads[row]);
         let oldest = part.oldest(at);
         let mut longest = least(best.gain);
-        while mask != 0 {
+        // A longer match must agree in the bytes that end past the last.
+        let mut wanted = half(data, at.wrapping_add(longest).wrapping_sub(3));
+        // Where the next byte differs there is only a short match, which is of use where there is no
+        // other.
+        let mut all = best.gain == 0;
+        let mut mask = self.same(row, tag, if all { SAME } else { 0xff });
+        let mut tries = self.tries;
+        while mask != 0 && tries != 0 {
+            tries -= 1;
             let old = places[(lowest(mask) + head) & (ROW - 1)];
             mask &= mask - 1;
             if old < oldest {
                 break;
             }
             let from = part.index(old);
-            // A longer match must agree in the bytes that end past the last.
-            if half(data, from + longest - 3) != half(data, at + longest - 3) {
+            let tail = from.wrapping_add(longest).wrapping_sub(3);
+            if tail >= end || half(data, tail) != wanted || from >= end {
                 continue;
             }
-            let len = common(data, from, at, part.end);
+            let len = common(data, from, at, end);
             if len > longest {
                 longest = len;
-                let dist = (at - from) as u32;
+                let dist = at.wrapping_sub(from) as u32;
                 let gain = gain(len, dist);
                 if gain > best.gain {
                     *best = Found { len, dist, gain };
                 }
-                if at + len == part.end {
+                let tail = at.wrapping_add(len).wrapping_sub(3);
+                if tail >= end - 3 {
                     break;
+                }
+                wanted = half(data, tail);
+                if all && len > self.width as usize {
+                    all = false;
+                    mask &= self.same(row, tag, 0xff);
                 }
             }
         }
     }
     fn leave(&mut self, part: &Part, at: usize, to: usize) {
-        self.0.fill::<ROW>(part, at + 1);
-        self.0.next = self.0.next.max(part.position(to));
+        self.fill(part, at + 1);
+        self.next = self.next.max(part.position(to));
     }
 }
 
@@ -761,9 +831,11 @@ fn best<F: Find>(
     best
 }
 
-/// Look `DEPTH` bytes ahead for a better match.
-pub fn lazy<F: Find, const DEPTH: usize>(
+/// Look `depth` bytes ahead for a better match.
+#[inline(always)]
+pub fn lazy<F: Find>(
     finder: &mut F,
+    depth: usize,
     recent: &mut [u32; 3],
     part: Part,
     mut anchor: usize,
@@ -782,7 +854,7 @@ pub fn lazy<F: Find, const DEPTH: usize>(
             at += step;
             continue;
         }
-        if DEPTH == 0 && part.reaches(at + 1, recent[0]) {
+        if depth == 0 && part.reaches(at + 1, recent[0]) {
             // The same distance as last time costs little, one place later too.
             let old = at + 1 - recent[0] as usize;
             if half(data, old) == half(data, at + 1) {
@@ -801,7 +873,7 @@ pub fn lazy<F: Find, const DEPTH: usize>(
             }
         }
         let mut ahead = 1;
-        while ahead <= DEPTH && at + ahead < last {
+        while ahead <= depth && at + ahead < last {
             let least = best.gain + 6 * ahead as i32;
             let next = self::best(
                 finder,
@@ -1000,7 +1072,7 @@ impl Search {
             to.copy_from_slice(from);
         }
         if let (Self::Rows(to), Self::Rows(from)) = (self, from) {
-            to.tags.copy_from_slice(&from.tags);
+            aligned(&mut to.tags).copy_from_slice(aligned(&mut from.tags));
             to.heads.copy_from_slice(&from.heads);
         }
     }
@@ -1010,7 +1082,7 @@ impl Search {
             Self::Double(longs, shorts) => [longs, shorts, &mut [], &mut []],
             Self::Rows(rows) => {
                 let next = std::slice::from_mut(&mut rows.next);
-                [&mut rows.places, next, &mut [], &mut []]
+                [aligned(&mut rows.places), next, &mut [], &mut []]
             }
             Self::Chains(c) => {
                 let next = std::slice::from_mut(&mut c.next);
@@ -1045,8 +1117,7 @@ impl Matcher {
         }
     }
 
-    /// Change the search. What it knew is lost, or too old to use.
-    /// Take other parameters for a new text.
+    /// Take other parameters for a new text. What the search knew is lost, or too old to use.
     pub fn retune(&mut self, p: Params) {
         if self.p != p {
             self.p = p;
@@ -1181,6 +1252,7 @@ impl Matcher {
         let part = Part { start, end, ..part };
         let (recent, out) = (&mut self.recent, &mut self.found);
         let width = self.p.min_match;
+        let depth = (self.p.strategy as usize).clamp(3, 5) - 3;
         match &mut self.search {
             Search::Fast(table) => {
                 let table = &mut table[..1 << self.p.hash];
@@ -1205,35 +1277,28 @@ impl Matcher {
                 }
             }
             Search::Rows(rows) => {
+                #[inline(always)]
                 fn run<const ROW: usize>(
-                    strategy: u32,
+                    depth: usize,
                     rows: &mut Rows,
                     recent: &mut [u32; 3],
                     part: Part,
                     anchor: usize,
                     out: &mut Sequences,
                 ) -> usize {
-                    // The hashes may have seen past the end of the text before.
-                    rows.soon = 0;
-                    let mut rows = RowsOf::<ROW>(rows);
-                    match strategy {
-                        3 => lazy::<_, 0>(&mut rows, recent, part, anchor, out),
-                        4 => lazy::<_, 1>(&mut rows, recent, part, anchor, out),
-                        _ => lazy::<_, 2>(&mut rows, recent, part, anchor, out),
-                    }
+                    let mut open = rows.open::<ROW>();
+                    let anchor = lazy(&mut open, depth, recent, part, anchor, out);
+                    std::hint::black_box(open.seen);
+                    rows.next = open.next;
+                    anchor
                 }
-                let run = match rows.row {
-                    4 => run::<16>,
-                    5 => run::<32>,
-                    _ => run::<64>,
-                };
-                run(self.p.strategy, rows, recent, part, anchor, out)
+                bu_sys::newer(|| match rows.row {
+                    4 => run::<16>(depth, rows, recent, part, anchor, out),
+                    5 => run::<32>(depth, rows, recent, part, anchor, out),
+                    _ => run::<64>(depth, rows, recent, part, anchor, out),
+                })
             }
-            Search::Chains(chains) => match self.p.strategy {
-                3 => lazy::<_, 0>(chains, recent, part, anchor, out),
-                4 => lazy::<_, 1>(chains, recent, part, anchor, out),
-                _ => lazy::<_, 2>(chains, recent, part, anchor, out),
-            },
+            Search::Chains(chains) => lazy(chains, depth, recent, part, anchor, out),
             Search::Optimal(o) => o.block(recent, part, anchor, distant, out),
         }
     }
