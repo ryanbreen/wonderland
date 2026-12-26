@@ -190,7 +190,11 @@ fn keys_that_ex_types_have_the_width_of_a_terminal() {
 
 #[test]
 fn a_change_after_an_empty_line_counts_as_one() {
-    // The empty line only gets a step in the undo history.
+    // The empty line only gets a step in the undo history. Two tests cannot save in one
+    // folder at once.
+    let folder = std::env::temp_dir().join(format!("vi-touch-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let path = folder.join("doc");
     for (text, keys) in [
         (&b"\ntext"[..], &b">j"[..]),
         (b"\ntext", b"Vj>"),
@@ -200,7 +204,6 @@ fn a_change_after_an_empty_line_counts_as_one() {
         (b"\n\ntext", b":g/^/>\r"),
     ] {
         let mut vi = edit(text, b"");
-        let path = std::env::temp_dir().join(format!("vi-touch-{}", std::process::id()));
         let save = [b":f ", path.as_os_str().as_bytes(), b"\r:w!\r"].concat();
         let mut press = |keys: &[u8]| {
             for &b in keys {
@@ -211,11 +214,12 @@ fn a_change_after_an_empty_line_counts_as_one() {
         };
         assert!(!press(&save));
         press(keys);
-        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(&path).unwrap();
         assert!(vi.editor.buffer.modified(), "{}", keys.escape_ascii());
         vi.key(Key::Byte(b'u'), &mut Vec::new());
         assert!(!vi.editor.buffer.modified(), "{}", keys.escape_ascii());
     }
+    std::fs::remove_dir(folder).unwrap();
 }
 
 #[test]

@@ -241,6 +241,9 @@
 =	text 228	a\nb\nc\nb\n
 =	text 229	if a\n   \nb\n
 =	text 230	abc def ghi\nj\n
+=	text 231	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n
+=	text 232	aa\nbbbb  x\nc\n1234567\n1234567\n1234567\n
+=	text 233	one two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n
 text 1	1	1		:s+a\\+b+X+\r	a+b X a\\+b\n	1	1	
 text 2	1	1		:s|a\\|b|X|\r	=	1	1	
 text 3	1	1		:s.a\\.b.X.\r	X axb\n	1	1	
@@ -1368,6 +1371,44 @@ text 228	1	1		:s/a/x/\r:s/b/y/e\rn.	x\nb\nc\nb\n	2	1
 text 229	1	1	si	jA#b\eo # x\e	if a\n   #b\n    # x\nb\n	3	7	
 text 230	1	1		wrXjxg;iY\e	abc Xef ghi\nY\n	2	1	j
 text 64	1	1		ggdG:%j\rp	\na\nb\n	2	1	a\nb\n
+text 231	1	1		3G]mx	import x;\n\nclass A \n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n	3	8	{
+text 231	1	1		7G]mx	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() \n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n	15	12	{
+text 231	1	1		10G2]mx	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n\n\nclass B {\n  int three() { return "}"; }\n}\n	18	1	}
+text 231	1	1		16G]mx	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n\n\nclass B {\n  int three() { return "}"; }\n}\n	18	1	}
+text 231	1	1		18G]mx	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n}\n\nclass B \n  int three() { return "}"; }\n}\n	20	8	{
+text 231	1	1		13G[mx	import x;\n\nclass A {\n  int a;\n\n  void one() \n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n	6	13	{
+text 231	1	1		7G[mx	import x;\n\nclass A {\n  int a;\n\n  void one() \n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n	6	13	{
+text 231	1	1		18G[mx	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() \n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n	15	12	{
+text 231	1	1		20G[mx	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n\n\nclass B {\n  int three() { return "}"; }\n}\n	18	1	}
+text 231	1	1		4G]Mx	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  \n\n  int b;\n\n  int two() {\n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n	11	2	}
+text 231	1	1		9G]Mx	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  \n\n  int b;\n\n  int two() {\n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n	11	2	}
+text 231	1	1		17G]Mx	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n\n\nclass B {\n  int three() { return "}"; }\n}\n	18	1	}
+text 231	1	1		21G]Mx	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; \n}\n	21	28	}
+text 231	1	1		7G[Mx	import x;\n\nclass A \n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n	3	8	{
+text 231	1	1		15G[Mx	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  \n\n  int b;\n\n  int two() {\n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n	11	2	}
+text 231	1	1		18G[Mx	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  \n}\n\nclass B {\n  int three() { return "}"; }\n}\n	17	2	}
+text 231	1	1		7Gd]m	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    {\n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n	7	5	if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() 
+text 231	1	1		10Gd[M	import x;\n\nclass A y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n	3	9	{\n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    
+text 231	1	1		7G9]mx	import x;\n\nclass A {\n  int a;\n\n  void one() {\n    f (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n	7	5	i
+text 231	1	1		7G9[mx	import x;\n\nclass A \n  int a;\n\n  void one() {\n    if (q) {\n      x();\n    }\n    y();\n  }\n\n  int b;\n\n  int two() {\n    return 1;\n  }\n}\n\nclass B {\n  int three() { return "}"; }\n}\n	3	8	{
+text 232	1	1		\x16jj$y4Glzp	aa\nbbbb  x\nc\n12aa34567\n12bbbb  x34567\n12c34567\n	4	3	aa\nbbbb  x\nc
+text 232	1	1		\x16jj$y4Gl2zP	aa\nbbbb  x\nc\n1aaaa234567\n1bbbb  xbbbb  x234567\n1cc234567\n	4	2	aa\nbbbb  x\nc
+text 232	1	1		\x16jj$zy4Glp	aa\nbbbb  x\nc\n12aa     34567\n12bbbb  x34567\n12c      34567\n	4	3	aa\nbbbb  x\nc
+text 232	1	1		2Glllyk	=	1	2	aa\nbbbb  x\n
+text 233	1	1		majjlmbgg]'x	one two three\nfour five six\neven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	3	1	s
+text 233	1	1		majjlmbG2['x	ne two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	o
+text 233	1	1		llmaggd]`	e two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	on
+text 233	1	1		jmajmbGd['	one two three\nfour five six\n	2	1	seven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n
+text 233	1	1		majjg'ax	ne two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	o
+text 233	1	1		majjg`ax	ne two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	o
+text 233	1	1		ve"ap	 two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	one
+text 233	1	1		wve"ap.	one ree\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	5	 th
+text 233	1	1		Vj"ap	seven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	one two three\nfour five six\n
+text 233	1	1		\x16jl"ap	e two three\nur five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	on\nfo
+text 233	1	1		iab\x1c\x0ejx.	abone two three\nfr five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	2	2	u
+text 233	1	1		iab\x1ec\e	abcone two three\nfour five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	3	
+text 233	1	1		vj!sort -r\r3G.	=	1	1	
+text 233	1	1		2l\x17:d\r	four five six\nseven {\n  eight()\n  nine\n}\nten "eleven" x\n\nlast (a) b\n	1	1	one two three\n
 words	1	1		h	=	1	1	
 words	2	3		2h	=	2	1	
 words	3	7		3h	=	3	4	

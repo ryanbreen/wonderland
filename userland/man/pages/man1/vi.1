@@ -110,6 +110,10 @@ the top, middle, and bottom of the screen.
 .B (, ), {, }, [[, ]], [], ][
 Sentences, paragraphs, and sections.
 .TP
+.B [m, ]m, [M, ]M
+The start of a method before or after the cursor, and with a capital its end. A method is what stands in braces inside
+the outermost braces, as in a class of Java.
+.TP
 .B %, [(, [{, ]), ]}
 The matching bracket, and the bracket around the cursor. Brackets inside "..." match each other, and those outside skip
 them, as they skip \(aq(\(aq. \fB%\fR also goes between the ends of a /* comment */ and through the lines #if, #else, and #endif.
@@ -124,7 +128,8 @@ Search forward or backward for a pattern, repeat the search, and search for the 
 the cursor. An offset can follow the pattern: \fB/word/e\fR stops at the end of the match, \fB/word/+2\fR
 two lines below it, and \fB/word/;/next\fR searches again from there.
 .BR ex (1)
-describes what a pattern can have.
+describes what a pattern can have. With the option \fBincsearch\fR, the match shows while the pattern is typed, Ctrl-G and
+Ctrl-T go on to the match after and before it, and Ctrl-L takes the next character of it into the pattern.
 .TP
 .B gn, gN
 Select the next match, or the one before. As a motion, \fBcgn\fR changes the next match.
@@ -133,7 +138,9 @@ Select the next match, or the one before. As a motion, \fBcgn\fR changes the nex
 \fBmx\fR names the cursor's place x. \fB\(aqx\fR goes to that line, and \fB\(gax\fR to the exact place. A place named with a
 capital letter can be in another file, which is then opened. \fB\(aq\(aq\fR and \fB\(ga\(ga\fR
 return to where the last jump started, \fB\(ga.\fR goes to the last change, \fB\(ga[\fR and \fB\(ga]\fR to the start and the end of the text that was changed,
-put, or copied last, and \fB\(ga<\fR and \fB\(ga>\fR to the ends of the last selection.
+put, or copied last, and \fB\(ga<\fR and \fB\(ga>\fR to the ends of the last selection. With a \fBg\fR in front, as in
+\fBg\(aqx\fR and \fBg\(gax\fR, a move is no jump for Ctrl-O. \fB]\(aq\fR and \fB[\(aq\fR go to the next line with a mark of a
+lowercase letter and to the one before, and \fB]\(ga\fR and \fB[\(ga\fR to the place itself.
 .TP
 .B Ctrl-O, Tab, g;, g,
 Go back to where a jump came from, and forward again, and go to the places of older and newer changes.
@@ -190,7 +197,8 @@ character, or with \fBgr\fR a column of the screen, and join lines, with \fBgJ\f
 .TP
 .B p, P, gp, gP, ]p, [p
 Put the last text deleted or copied after or before the cursor. \fBgp\fR and \fBgP\fR leave the cursor
-after it. \fB]p\fR and \fB[p\fR put lines below or above with the indent of the cursor's line.
+after it. \fB]p\fR and \fB[p\fR put lines below or above with the indent of the cursor's line. \fBzp\fR and \fBzP\fR put a block
+without the blanks that make its lines equally long, and \fBzy\fR copies one without the blanks at the ends of its lines.
 .TP
 .B u, Ctrl-R, U, g\-, g+
 Undo, redo, and take back all changes of the last line that was changed. All that a macro or a mapping did is one
@@ -209,6 +217,12 @@ numbers a list.
 Show the number of the character at the cursor, its bytes, the file's name and size, or where the cursor
 is among the columns, lines, words, and bytes. In a selection, \fBg Ctrl-G\fR counts what is selected.
 .TP
+.B g<
+Show again what the last command printed.
+.TP
+.B Ctrl-\e Ctrl-N, Ctrl-\e Ctrl-G
+Leave the text that is typed, a selection, or a command line. A mapping can start with these keys to work everywhere.
+.TP
 .B Ctrl-Z
 Stop vi and return to the shell. The shell's \fBfg\fR continues it.
 .SS Text objects
@@ -220,7 +234,7 @@ string. \fBciw\fR changes a word, and \fBda(\fR deletes a pair of parentheses wi
 \fBv\fR selects characters, \fBV\fR lines, and Ctrl-V a block of columns. Motions extend the selection, \fBo\fR
 goes to its other end, and \fBgv\fR selects the same text again. The operators then take the selection.
 In a block, \fBI\fR and \fBA\fR insert the text on each line, \fB$\fR extends each line to its end, and \fBr\fR, \fBc\fR, and \fBp\fR
-work on every line. A colon starts a command line for the selected lines.
+work on every line. A colon starts a command line for the selected lines, and so does \fB!\fR, for a command that they pass through.
 .SS Registers
 A register's name comes before a command.
 .TP
@@ -250,10 +264,10 @@ change, which \fB.\fR then repeats as a whole. Text that the terminal pastes goe
 indentation or mappings.
 .SS Files, declarations, and tags
 .TP
-.B gf, gF, Ctrl-W f, Ctrl-W F, Ctrl-W gf, Ctrl-W gF
+.B gf, gF, ]f, [f, Ctrl-W f, Ctrl-W F, Ctrl-W gf, Ctrl-W gF
 Open the file whose name is at the cursor, here, in a new window, or in a new tab page. With \fBF\fR the cursor goes to the line that
 the number after the name says, as in main.c:12. The name is looked for in the folders of the option \fBpath\fR, where \fB.\fR is the
-folder of this file and an empty one is the current folder. A count takes a later file of that name. In a selection the name is what is selected.
+folder of this file and an empty one is the current folder. \fB]f\fR and \fB[f\fR do the same as \fBgf\fR. A count takes a later file of that name. In a selection the name is what is selected.
 .TP
 .B gd, gD
 Go to where the word at the cursor is declared in this function, or to the first place in the file, past comments and
@@ -300,8 +314,9 @@ L  labels for goto              j  { in parentheses, as in Java
 .SS Completing
 Ctrl-N completes the word before the cursor with the next word that starts like it, and Ctrl-P with the one
 before. They look in the files that the option \fBcomplete\fR names. Ctrl-X and then another key completes something
-else: Ctrl-L a whole line, Ctrl-F the name of a file, and Ctrl-N or Ctrl-P a word of this file, after which
-\fBCtrl-X Ctrl-N\fR goes on with the word that follows it there.
+else: Ctrl-L a whole line, Ctrl-F the name of a file, Ctrl-V a word as on the command line, such as the name of a command
+or an option, and Ctrl-N or Ctrl-P a word of this file, after which
+\fBCtrl-X Ctrl-N\fR goes on with the word that follows it there. \fBCtrl-X Ctrl-Z\fR ends a completion.
 .PP
 Where several fit, a list shows them. Ctrl-N, Ctrl-P, and the arrow keys go through it, Page Up and Page Down by
 almost a page of it. Ctrl-Y takes the word that is chosen, and Ctrl-E brings back what was typed. Ctrl-L adds a
@@ -348,6 +363,9 @@ name of the file with the cursor. \fBX\fR at the end does nothing. Closing the l
 .B gt, gT, g Tab
 Go to the next page, or to the one that the count names, go back by as many as the count, and go to the page where you
 were. They work after Ctrl-W too. \fBCtrl-Page Down\fR is \fBgt\fR, and \fBCtrl-Page Up\fR is \fBgT\fR.
+.TP
+.B Ctrl-W :
+Start a command line, as \fB:\fR does.
 .TP
 .B Ctrl-W T
 Move the window to a page of its own.
@@ -823,14 +841,17 @@ winminheight and winminwidth are 1. statusline, rulerformat, and tabline refuse 
 language, and %#NAME# and %1*, which are colors. %y, %h, %w, %q, and %k show nothing, because there are no file types, help files,
 previews, lists of errors, or keymaps. The line of the pages follows the cursor, where Vim draws it again only now and then.
 .IP \(bu 2
-On the command line, Ctrl-G, Ctrl-T, and Ctrl-\e do nothing, nor does Ctrl-L in a search. Tab completes no
+Text can be selected, and is not typed over at once as in Vim's Select mode, which \fBgh\fR, \fBgH\fR, and Ctrl-G in a selection
+start there. \fBg@\fR is missing, because its option operatorfunc needs the script language, and so is Ctrl-\e Ctrl-O.
+.IP \(bu 2
+incsearch shows no match for the pattern of :s and :g. Tab completes no
 tags, mappings, or commands that vi does not have. A line that is longer than the screen moves sideways, where Vim folds it. A list
 of names that is longer than the screen shows its end.
 .IP \(bu 2
 wildmode has no lastused, and wildignore no {A,B}: write a pattern for each. Where wildignore leaves no file, :e says so,
 and Vim says nothing. :his lists no expressions, answers, or commands of a debugger.
 .IP \(bu 2
-Completion does not take words from tags, a dictionary, a thesaurus, definitions, commands, spelling, or a
+Completion does not take words from tags, a dictionary, a thesaurus, definitions, registers, spelling, or a
 function. Each of these keys after Ctrl-X says so, and complete refuses k, s, t, ], and d. infercase is refused. Files that are
 included are looked for in the folders of the option path.
 .IP \(bu 2
@@ -856,7 +877,7 @@ kept, where Vim drops it and the rest.
 A number in front of :clo, :hid, :on, and :q can only be the one of the window with the cursor. After Q, :sp and the other
 commands that open a window are refused, and the lines that it writes stay on the terminal and not on the screen of vi.
 .IP \(bu 2
-[m, ]m, [M, and ]M, which go to a method, are missing. A string that goes on after a \e at the end of a line is one string
+A string that goes on after a \e at the end of a line is one string
 for %, however many lines it has.
 .IP \(bu 2
 A mapping takes no <script>, and one that maps to itself stops after 32 steps.

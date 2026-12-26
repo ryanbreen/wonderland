@@ -129,6 +129,9 @@ In place of a file, `-` is the text that comes through a pipe or from a file, as
 - **`(`**, **`)`**, **`{`**, **`}`**, **`[[`**, **`]]`**, **`[]`**, **`][`**\
   Sentences, paragraphs, and sections.
 
+- **`[m`**, **`]m`**, **`[M`**, **`]M`**\
+  The start of a method before or after the cursor, and with a capital its end. A method is what stands in braces inside the outermost braces, as in a class of Java.
+
 - **`%`**, **`[(`**, **`[{`**, **`])`**, **`]}`**\
   The matching bracket, and the bracket around the cursor. Brackets inside "..." match each other, and those outside skip them, as they skip '('. `%` also goes between the ends of a /\* comment \*/ and through the lines #if, #else, and #endif. With a count, `%` goes to that percentage of the file.
 
@@ -136,13 +139,13 @@ In place of a file, `-` is the text that comes through a pipe or from a file, as
   The #if, #else, or #endif around the cursor, before it or after it, and the start of the comment before it and the end of the one after it.
 
 - **`/`**, **`?`**, **`n`**, **`N`**, **`*`**, **`#`**, **`g*`**, **`g#`**\
-  Search forward or backward for a pattern, repeat the search, and search for the word at the cursor. An offset can follow the pattern: `/word/e` stops at the end of the match, `/word/+2` two lines below it, and `/word/;/next` searches again from there. [ex(1)](ex.md) describes what a pattern can have.
+  Search forward or backward for a pattern, repeat the search, and search for the word at the cursor. An offset can follow the pattern: `/word/e` stops at the end of the match, `/word/+2` two lines below it, and `/word/;/next` searches again from there. [ex(1)](ex.md) describes what a pattern can have. With the option `incsearch`, the match shows while the pattern is typed, `Ctrl-G` and `Ctrl-T` go on to the match after and before it, and `Ctrl-L` takes the next character of it into the pattern.
 
 - **`gn`**, **`gN`**\
   Select the next match, or the one before. As a motion, `cgn` changes the next match.
 
 - **`m`**, **`'`**, **`` ` ``**\
-  `mx` names the cursor's place x. `'x` goes to that line, and `` `x `` to the exact place. A place named with a capital letter can be in another file, which is then opened. `''` and ``` `` ``` return to where the last jump started, `` `. `` goes to the last change, `` `[ `` and `` `] `` to the start and the end of the text that was changed, put, or copied last, and `` `< `` and `` `> `` to the ends of the last selection.
+  `mx` names the cursor's place x. `'x` goes to that line, and `` `x `` to the exact place. A place named with a capital letter can be in another file, which is then opened. `''` and ``` `` ``` return to where the last jump started, `` `. `` goes to the last change, `` `[ `` and `` `] `` to the start and the end of the text that was changed, put, or copied last, and `` `< `` and `` `> `` to the ends of the last selection. With a `g` in front, as in `g'x` and ``g`x``, a move is no jump for `Ctrl-O`. `]'` and `['` go to the next line with a mark of a lowercase letter and to the one before, and `` ]` `` and `` [` `` to the place itself.
 
 - **`Ctrl-O`**, **`Tab`**, **`g;`**, **`g,`**\
   Go back to where a jump came from, and forward again, and go to the places of older and newer changes. `:jumps` and `:changes` list them.
@@ -185,7 +188,7 @@ An operator takes the text that a motion crosses: `dw` deletes to the next word,
   Delete a character or the one before it, substitute a character or a line, replace a character, or with `gr` a column of the screen, and join lines, with `gJ` without a space.
 
 - **`p`**, **`P`**, **`gp`**, **`gP`**, **`]p`**, **`[p`**\
-  Put the last text deleted or copied after or before the cursor. `gp` and `gP` leave the cursor after it. `]p` and `[p` put lines below or above with the indent of the cursor's line.
+  Put the last text deleted or copied after or before the cursor. `gp` and `gP` leave the cursor after it. `]p` and `[p` put lines below or above with the indent of the cursor's line. `zp` and `zP` put a block without the blanks that make its lines equally long, and `zy` copies one without the blanks at the ends of its lines.
 
 - **`u`**, **`Ctrl-R`**, **`U`**, **`g-`**, **`g+`**\
   Undo, redo, and take back all changes of the last line that was changed. All that a macro or a mapping did is one change. `g-` and `g+` do the same as `u` and `Ctrl-R`.
@@ -199,6 +202,12 @@ An operator takes the text that a motion crosses: `dw` deletes to the next word,
 - **`ga`**, **`g8`**, **`Ctrl-G`**, **`g Ctrl-G`**\
   Show the number of the character at the cursor, its bytes, the file's name and size, or where the cursor is among the columns, lines, words, and bytes. In a selection, `g Ctrl-G` counts what is selected.
 
+- **`g<`**\
+  Show again what the last command printed.
+
+- **`Ctrl-\ Ctrl-N`**, **`Ctrl-\ Ctrl-G`**\
+  Leave the text that is typed, a selection, or a command line. A mapping can start with these keys to work everywhere.
+
 - **`Ctrl-Z`**\
   Stop vi and return to the shell. The shell's `fg` continues it.
 
@@ -208,7 +217,7 @@ After an operator or in a selection, `i` takes the inside of an object and `a` t
 
 ### Selecting
 
-`v` selects characters, `V` lines, and `Ctrl-V` a block of columns. Motions extend the selection, `o` goes to its other end, and `gv` selects the same text again. The operators then take the selection. In a block, `I` and `A` insert the text on each line, `$` extends each line to its end, and `r`, `c`, and `p` work on every line. A colon starts a command line for the selected lines.
+`v` selects characters, `V` lines, and `Ctrl-V` a block of columns. Motions extend the selection, `o` goes to its other end, and `gv` selects the same text again. The operators then take the selection. In a block, `I` and `A` insert the text on each line, `$` extends each line to its end, and `r`, `c`, and `p` work on every line. A colon starts a command line for the selected lines, and so does `!`, for a command that they pass through.
 
 ### Registers
 
@@ -239,8 +248,8 @@ A register's name comes before a command.
 
 ### Files, declarations, and tags
 
-- **`gf`**, **`gF`**, **`Ctrl-W f`**, **`Ctrl-W F`**, **`Ctrl-W gf`**, **`Ctrl-W gF`**\
-  Open the file whose name is at the cursor, here, in a new window, or in a new tab page. With `F` the cursor goes to the line that the number after the name says, as in main.c:12. The name is looked for in the folders of the option `path`, where `.` is the folder of this file and an empty one is the current folder. A count takes a later file of that name. In a selection the name is what is selected.
+- **`gf`**, **`gF`**, **`]f`**, **`[f`**, **`Ctrl-W f`**, **`Ctrl-W F`**, **`Ctrl-W gf`**, **`Ctrl-W gF`**\
+  Open the file whose name is at the cursor, here, in a new window, or in a new tab page. With `F` the cursor goes to the line that the number after the name says, as in main.c:12. The name is looked for in the folders of the option `path`, where `.` is the folder of this file and an empty one is the current folder. `]f` and `[f` do the same as `gf`. A count takes a later file of that name. In a selection the name is what is selected.
 
 - **`gd`**, **`gD`**\
   Go to where the word at the cursor is declared in this function, or to the first place in the file, past comments and strings. `n` goes on from there.
@@ -279,7 +288,7 @@ L  labels for goto              j  { in parentheses, as in Java
 
 ### Completing
 
-`Ctrl-N` completes the word before the cursor with the next word that starts like it, and `Ctrl-P` with the one before. They look in the files that the option `complete` names. `Ctrl-X` and then another key completes something else: `Ctrl-L` a whole line, `Ctrl-F` the name of a file, and `Ctrl-N` or `Ctrl-P` a word of this file, after which `Ctrl-X Ctrl-N` goes on with the word that follows it there.
+`Ctrl-N` completes the word before the cursor with the next word that starts like it, and `Ctrl-P` with the one before. They look in the files that the option `complete` names. `Ctrl-X` and then another key completes something else: `Ctrl-L` a whole line, `Ctrl-F` the name of a file, `Ctrl-V` a word as on the command line, such as the name of a command or an option, and `Ctrl-N` or `Ctrl-P` a word of this file, after which `Ctrl-X Ctrl-N` goes on with the word that follows it there. `Ctrl-X Ctrl-Z` ends a completion.
 
 Where several fit, a list shows them. `Ctrl-N`, `Ctrl-P`, and the arrow keys go through it, Page Up and Page Down by almost a page of it. `Ctrl-Y` takes the word that is chosen, and `Ctrl-E` brings back what was typed. `Ctrl-L` adds a character of the word, and Backspace takes one away. Any other key takes the word and does what it always does.
 
@@ -314,6 +323,9 @@ A tab page holds windows of its own, and all pages share the buffers. While ther
 
 - **`gt`**, **`gT`**, **`g Tab`**\
   Go to the next page, or to the one that the count names, go back by as many as the count, and go to the page where you were. They work after `Ctrl-W` too. `Ctrl-Page Down` is `gt`, and `Ctrl-Page Up` is `gT`.
+
+- **`Ctrl-W :`**\
+  Start a command line, as `:` does.
 
 - **`Ctrl-W T`**\
   Move the window to a page of its own.
@@ -640,9 +652,10 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - Debian's vi is a small Vim, and what that refuses is not here either: folds, the lists of errors of `:make`, `:grep`, and `:vimgrep`, `:diffthis` and all others that compare texts, `:mksession` and `:mkview`, `:goto`, `:terminal`, spelling, signs, and help with the names of tags. Debian has them in a larger package, vim.
 - There is no mouse. The commands with z that fold are refused. So are the keys after `Ctrl-W` that are not named above. Ctrl-Page Up and Ctrl-Page Down do nothing while text is inserted.
 - winminheight and winminwidth are 1. statusline, rulerformat, and tabline refuse `%{EXPRESSION}` and %!, which need the script language, and %#NAME# and %1\*, which are colors. %y, %h, %w, %q, and %k show nothing, because there are no file types, help files, previews, lists of errors, or keymaps. The line of the pages follows the cursor, where Vim draws it again only now and then.
-- On the command line, `Ctrl-G`, `Ctrl-T`, and `Ctrl-\` do nothing, nor does `Ctrl-L` in a search. Tab completes no tags, mappings, or commands that vi does not have. A line that is longer than the screen moves sideways, where Vim folds it. A list of names that is longer than the screen shows its end.
+- Text can be selected, and is not typed over at once as in Vim's Select mode, which `gh`, `gH`, and `Ctrl-G` in a selection start there. `g@` is missing, because its option operatorfunc needs the script language, and so is `Ctrl-\` `Ctrl-O`.
+- incsearch shows no match for the pattern of `:s` and `:g`. Tab completes no tags, mappings, or commands that vi does not have. A line that is longer than the screen moves sideways, where Vim folds it. A list of names that is longer than the screen shows its end.
 - wildmode has no lastused, and wildignore no {A,B}: write a pattern for each. Where wildignore leaves no file, `:e` says so, and Vim says nothing. `:his` lists no expressions, answers, or commands of a debugger.
-- Completion does not take words from tags, a dictionary, a thesaurus, definitions, commands, spelling, or a function. Each of these keys after `Ctrl-X` says so, and complete refuses k, s, t, ], and d. infercase is refused. Files that are included are looked for in the folders of the option path.
+- Completion does not take words from tags, a dictionary, a thesaurus, definitions, registers, spelling, or a function. Each of these keys after `Ctrl-X` says so, and complete refuses k, s, t, ], and d. infercase is refused. Files that are included are looked for in the folders of the option path.
 - The registers "+ and "\* are missing, and so are g `Ctrl-]`, `:tselect`, and `:tag` /PATTERN. Each says so. A tag that has several definitions goes to the first one, and `:tn` to the next. path refuses ;, which looks in the folders above. gf opens no address of the web and no folder, and gd knows the comments of C and of common scripts, whatever the file is.
 - In the window of command lines, Tab completes nothing. ZZ closes it.
 - cinoptions refuses the letters i, J, N, E, P, \*, and #. = and cindent can give another indent than Vim to a line after a JavaScript object, in a macro of several lines that opens more than it closes, and after a case with a conditional expression.
@@ -650,7 +663,7 @@ When another vi or ex has a file open, or ended without saving its edits, vi sho
 - Only vi asks about a file that is open elsewhere, and only about one that it opens in the window with the cursor. ex does not ask, and `:w` to such a file does not either. An editor of another kind is not known, but the one that saves last is told that the file has changed.
 - `:g` cannot run `:so`. In an empty text, `:>`, :\<, and `:center` are no change that has to be saved. `:sil!` norm stops where one of its commands fails, and Vim goes on with the next. The text of `:append`, `:insert`, and `:change` gets no indentation of its own on the command line, and one that comes after another command and a |, as in `:2ka|a`, takes its text only from after a second one. A " in text after a | is kept, where Vim drops it and the rest.
 - A number in front of `:clo`, `:hid`, `:on`, and `:q` can only be the one of the window with the cursor. After Q, `:sp` and the other commands that open a window are refused, and the lines that it writes stay on the terminal and not on the screen of vi.
-- \[m, ]m, \[M, and ]M, which go to a method, are missing. A string that goes on after a \\ at the end of a line is one string for %, however many lines it has.
+- A string that goes on after a \\ at the end of a line is one string for %, however many lines it has.
 - A mapping takes no \<script>, and one that maps to itself stops after 32 steps.
 - These options of Vim are not here, and each says so: breakindent, cmdheight other than 1, comments, commentstring, copyindent, define, errorformat, fillchars, formatoptions, grepprg, helpheight, include, iskeyword, makeprg, modeline, mouse, preserveindent, previewheight, secure, selection other than inclusive, sessionoptions, spell and what belongs to it, suffixesadd, switchbuf, undodir, undofile, viewoptions, viminfo, virtualedit, and others that are named less often. So are those for folds, for colors, among them background, colorcolumn, and `t_Co`, for plug-ins, and for the script language, each with its reason.
 - backupcopy is refused, because a save always puts a new file in the place of the old one. `t_vb` can only be empty or what it is. signcolumn takes auto, no, and yes, and there are no signs. While something is selected, cursorline shows nothing. With ttimeoutlen below 0, Escape waits a twentieth of a second, and not as long as timeoutlen.

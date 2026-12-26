@@ -168,6 +168,13 @@ impl Visual {
         self.operate(op, from, to, shape == Shape::Lines, numbered)
     }
 
+    /// Vim types the command line for the operator !, which can still be changed.
+    fn ask_filter(&mut self, range: &str) {
+        self.filtering = true;
+        self.prompt.insert(range.as_bytes());
+        self.asking = Some(b':');
+    }
+
     /// Act on the text from one place up to another, or on their lines.
     pub fn operate(
         &mut self,
@@ -180,15 +187,12 @@ impl Visual {
         let rows = to.row - from.row + 1;
         match op {
             b'!' => {
-                // Vim types the command line for it, which can still be changed.
                 let range = match rows {
                     1 => ".!".to_owned(),
                     _ => format!(".,.+{}!", rows - 1),
                 };
                 self.pos = from;
-                self.filtering = true;
-                self.prompt.insert(range.as_bytes());
-                self.asking = Some(b':');
+                self.ask_filter(&range);
                 return Ok(());
             }
             b'<' | b'>' => return self.shift(from, to.row, op == b'>', 1),
@@ -287,6 +291,10 @@ impl Visual {
             self.begin(1, false);
             if lines && self.indents_code() {
                 self.indent_typed()?;
+            }
+            // Measured: the line says that text is typed now, and not how many lines are gone.
+            if self.editor.flag("showmode") {
+                return Ok(());
             }
         }
         self.report(rows - usize::from(!lines), "deleted");
@@ -643,7 +651,7 @@ impl Visual {
             for time in 0..n {
                 text.extend_from_slice(part);
                 let last = time + 1 == n && at == line.len();
-                if !last {
+                if !last && !self.trimmed {
                     let blanks = width.saturating_sub(columns.width(part));
                     text.resize(text.len() + blanks, b' ');
                 }
@@ -915,7 +923,13 @@ impl Visual {
             let mut blanks = None;
             for row in rows.clone() {
                 text.push(match self.part(row, block) {
-                    Some(part) => self.part_text(row, &part).into(),
+                    Some(part) => {
+                        let text = self.part_text(row, &part);
+                        let blanks = text.iter().rev().take_while(|b| blank(b)).count();
+                        let end = text.len() - if self.trimmed { blanks } else { 0 };
+                        Text::from(&text[..end])
+                    }
+                    None if self.trimmed => Text::default(),
                     None if columns.width(self.line(row)) < block.left => blanks
                         .get_or_insert_with(|| Text::from(vec![b' '; width]))
                         .clone(),
@@ -1060,15 +1074,23 @@ impl Visual {
             }
             _ => (),
         }
+        if keys == (0, b'!') {
+            // Measured: dot repeats the command line, for the same lines.
+            self.keys = b":'<,'>!".iter().copied().map(Key::Byte).collect();
+            self.leave_selection();
+            self.ask_filter("'<,'>!");
+            return Ok(true);
+        }
         let (op, lines) = match keys {
             (0, b'd' | b'x' | 8) => (b'd', false),
+            (b'z', b'y' | b'p' | b'P') => (k, false),
             (0, b'X' | b'D') => (b'd', true),
             (0, b'y') => (b'y', false),
             (0, b'Y') => (b'y', true),
             (0, b'c' | b's') => (b'c', false),
             (0, b'S' | b'R') | (b'g', b'R') => (b'c', true),
             (0, b'C') => (b'c', true),
-            (0, b'<' | b'>' | b'!' | b'J' | b'p' | b'P') => (k, false),
+            (0, b'<' | b'>' | b'J' | b'p' | b'P') => (k, false),
             (0 | b'g', b'u' | b'U' | b'~') | (b'g', b'?') => (k, false),
             (0, b'=') => (k, true),
             (b'g', b'q' | b'w') => (k, true),
@@ -1206,11 +1228,7 @@ impl Visual {
                 self.begin(n, false);
             }
             _ => {
-                let to = if lines || op == b'!' {
-                    end
-                } else {
-                    self.selection_end(end)
-                };
+                let to = if lines { end } else { self.selection_end(end) };
                 self.operate(op, from, to, lines, false)?;
             }
         }
@@ -1342,9 +1360,12 @@ impl Visual {
     /// Put a register in the place of a selection.
     fn put_over(&mut self, from: Pos, end: Pos, shape: Shape, n: usize, keep: bool) -> Result<()> {
         let name = self.register.take().unwrap_or(b'"');
-        // With an empty register, this only deletes.
-        let nothing = |_| (vec![Text::from(&b""[..])], RegisterShape::Chars);
-        let (data, kind) = self.contents(name).unwrap_or_else(nothing);
+        // A register can hold a text of no characters, which is not the same as nothing.
+        let empty = || (vec![Text::default()], RegisterShape::Chars);
+        let found = match self.contents(name) {
+            Err(_) if self.editor.buffer.register(name).is_some() => Ok(empty()),
+            found => found,
+        };
         let lines = shape == Shape::Lines;
         let to = if lines { end } else { self.selection_end(end) };
         let last = end.row == self.end();
@@ -1352,6 +1373,23 @@ impl Visual {
         if keep {
             self.register = Some(b'_');
         }
+        let (data, kind) = match found {
+            Ok(found) => found,
+            Err(error) => {
+                // The selection is gone all the same. Measured: dot repeats the deletion.
+                self.keys = vec![Key::Byte(b'd')];
+                if shape == Shape::Block {
+                    let block = self.block_between(from, end, self.selected_to_end);
+                    self.operate_block(b'd', block, 1)?;
+                } else {
+                    self.operate(b'd', from, to, lines, false)?;
+                }
+                let why = self.editor.blame(&[name], error);
+                self.complain(why);
+                self.failed = true;
+                return Ok(());
+            }
+        };
         if shape == Shape::Block {
             let block = self.block_between(from, end, self.selected_to_end);
             let size: usize = data.iter().map(|line| line.len()).sum();
