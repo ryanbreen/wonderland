@@ -438,6 +438,32 @@ fn resizing_keeps_both_screens_and_the_tab_stops() {
 }
 
 #[test]
+fn a_saved_cursor_outlasts_other_sizes() {
+    for screen in ["", "\x1b[?1049h"] {
+        let mut vt = TermEmu::new(80, 2);
+        vt.feed(b"\x1b[2;71H\x1b7\x1b[H");
+        vt.feed(screen.as_bytes());
+        vt.resize(40, 1);
+        vt.resize(80, 2);
+        vt.feed(if screen.is_empty() { b"" } else { b"\x1b[?1049l" });
+        vt.feed(b"\x1b8");
+        assert_eq!(vt.cursor(), (70, 1), "{screen:?}");
+    }
+    // While the screen is too small, it is as near as it can be.
+    let mut vt = TermEmu::new(80, 2);
+    vt.feed(b"\x1b[2;71H\x1b7\x1b[H");
+    vt.resize(40, 1);
+    vt.feed(b"\x1b8");
+    assert_eq!(vt.cursor(), (39, 0));
+    // The wrap that was pending with it is too, when only the height changed.
+    let mut vt = TermEmu::new(8, 2);
+    vt.feed(b"12345678\x1b7");
+    vt.resize(8, 3);
+    vt.feed(b"\x1b8X");
+    assert_eq!((row(&vt, 0).as_str(), row(&vt, 1).as_str()), ("12345678", "X       "));
+}
+
+#[test]
 fn sizes_are_answered_only_when_asked_alone() {
     let mut vt = TermEmu::new(8, 2);
     vt.feed(b"\x1b[14t\x1b[14;2t\x1b[18t\x1b[21t\x1b[1c\x1b[?6n");
@@ -451,6 +477,8 @@ fn colors_that_are_no_colors_change_nothing() {
         (b"\x1b[38;2;1;2;256;1mX", true),
         (b"\x1b[38;5mX", false),
         (b"\x1b[48;2;1;1mX", false),
+        (b"\x1b[38;1mX", false),
+        (b"\x1b[1;48;3;22;22;22mX", true),
         (b"\x1b[31;1;999;39mX", true),
         (b"\x1b[38:5:1;1mX", false),
     ] {

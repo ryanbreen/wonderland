@@ -660,23 +660,19 @@ impl TermEmu {
         Self { wide_cells: true, ..Self::new(cols, rows) }
     }
 
-    /// Change the size. Both screens keep the text that fits, from the top left.
+    /// Change the size. Both screens keep the text that fits, from the top left. What DECSC
+    /// saved stays as it is, and DECRC fits it to the size of that time.
     pub fn resize(&mut self, new_cols: usize, new_rows: usize) {
         let (cols, rows) = (new_cols.max(1), new_rows.max(1));
         if (cols, rows) == (self.cols, self.rows) { return; }
-        let fit = |cursor: &mut SavedCursor| {
-            cursor.x = cursor.x.min(cols - 1);
-            cursor.y = cursor.y.min(rows - 1);
-            cursor.pending_wrap = false;
-        };
         self.cells = resized(&self.cells, self.cols, cols, rows);
         if let Some(main) = &mut self.main_screen {
             main.cells = resized(&main.cells, self.cols, cols, rows);
             (main.scroll_top, main.scroll_bottom) = (0, rows - 1);
-            fit(&mut main.cursor);
-            fit(&mut main.saved_cursor);
+            main.cursor.x = main.cursor.x.min(cols - 1);
+            main.cursor.y = main.cursor.y.min(rows - 1);
+            main.cursor.pending_wrap = false;
         }
-        fit(&mut self.saved_cursor);
         (self.cols, self.rows) = (cols, rows);
         (self.scroll_top, self.scroll_bottom) = (0, rows - 1);
         self.tab_stops.extend((self.tab_stops.len()..cols).map(usual_tab_stop));
@@ -978,9 +974,9 @@ impl TermEmu {
                     (color, rest) = match *after {
                         [5, index, ref after @ ..] => (Self::indexed_color(index), after),
                         [2, r, g, b, ref after @ ..] => (Self::direct_color(r, g, b), after),
-                        // The rest is the beginning of a color.
-                        [2 | 5, ..] => (None, &[][..]),
-                        _ => (None, after),
+                        // The rest is the beginning of a color, or one of a kind that is
+                        // not known, so nobody can say where it ends.
+                        _ => (None, &[][..]),
                     };
                     if let Some(color) = color { *(if code == 38 { &mut self.fg } else { &mut self.bg }) = color; }
                 }
