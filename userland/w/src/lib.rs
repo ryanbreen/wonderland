@@ -225,9 +225,6 @@ struct Line {
     leader: u32,
 }
 fn run(p: Parsed<'_>) -> io::Result<()> {
-    if p.operands.len() > 1 {
-        return Err(db::cli::extra());
-    }
     let has = |key| p.options.iter().any(|o| o.name == key);
     let from = p.options.iter().filter(|o| o.name == "from").count() % 2 == 0;
     let (short, old) = (has("short"), has("old-style"));

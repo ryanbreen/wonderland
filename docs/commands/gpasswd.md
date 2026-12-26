@@ -17,7 +17,11 @@ Compared with **shadow-utils 4.17.5**, the version in Debian 13, in all of its [
 gpasswd [OPTIONS] GROUP
 ```
 
-Only root replaces lists. A group administrator may edit individual memberships or set a password of 1 to 1024 bytes. Without a terminal on standard input, the password is read from there, twice, one line each. Only a process without elevated IDs may select an offline tree.
+Only root replaces lists. A group administrator may edit individual memberships or set a password of 1 to 1024 bytes. Without a terminal on standard input, the password is read from there, twice, one line each. The original wants a terminal.
+
+`ENCRYPT_METHOD` in `/etc/login.defs` chooses the method of the password: SHA512, SHA256, MD5, or DES. The default is SHA512, where that of the original is DES. If it names yescrypt or a method that gpasswd does not know, gpasswd says so and uses SHA512. `SHA_CRYPT_MIN_ROUNDS` and `SHA_CRYPT_MAX_ROUNDS` set the iteration count of SHA512 and SHA256. The default is 500000, where the original has 5000.
+
+An empty password, which would let anyone into the group, is refused. The original takes one. `MAX_MEMBERS_PER_GROUP` is not used: a group has one line. Only a process without elevated IDs may select an offline tree.
 
 ## Options
 
@@ -47,6 +51,6 @@ Only root replaces lists. A group administrator may edit individual memberships 
 
 ## Where it works
 
-On macOS the accounts are not in `/etc/passwd`, so gpasswd refuses there with status 1, unless `-R` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
+On macOS the accounts are not in `/etc/passwd`, so gpasswd refuses there with status 1, unless `-Q` names another tree. Apple's tools for accounts are dscl(1) and sysadminctl(8).
 
 [Manual page](../../userland/man/pages/man1/gpasswd.1) · [All commands](README.md)

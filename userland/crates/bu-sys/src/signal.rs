@@ -71,7 +71,7 @@ pub fn real_time() -> std::ops::RangeInclusive<i32> {
     33..=64
 }
 
-pub use crate::signal_text::describe;
+pub use crate::signal_text::{describe, list};
 
 impl Signal {
     pub fn from_number(number: i32) -> Option<Self> {

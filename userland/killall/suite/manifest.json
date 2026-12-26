@@ -77,13 +77,9 @@
       ],
       "source": "gnu"
     },
-    {
-      "id": "namespace",
-      "argv": [
-        "--ns=1"
-      ],
-      "source": "manual"
-    },
+    {"id": "older", "argv": ["-q", "-o", "1y", "-s", "KILL", "{name}"], "source": "gnu", "env": {"BTEST_PROCESS": "alive"}},
+    {"id": "younger", "argv": ["-y", "1h", "-s", "KILL", "{name}"], "source": "gnu", "env": {"BTEST_PROCESS": "9"}},
+    {"id": "unknown-signal", "argv": ["-s", "nosuch", "bt1c_missing"], "source": "gnu"},
     {
       "id": "ask",
       "argv": [

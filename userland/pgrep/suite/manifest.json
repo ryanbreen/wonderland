@@ -74,13 +74,6 @@
       "source": "gnu"
     },
     {
-      "id": "namespace",
-      "argv": [
-        "--ns=1"
-      ],
-      "source": "manual"
-    },
-    {
       "id": "threads",
       "argv": [
         "-wc",

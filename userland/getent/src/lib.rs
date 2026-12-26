@@ -1,8 +1,13 @@
 //! File and DNS lookups from getent(1). Keys and names are byte strings.
 #![forbid(unsafe_code)]
+mod lists;
+mod switch;
 use bu_inet::{stub, Family, Resolver};
 use bu_opt::{Arg::*, Spec};
+use lists::Alias;
+use switch::{Answer, Rule, Source};
 use std::{
+    cell::OnceCell,
     ffi::OsString,
     io::{self, Write},
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
@@ -23,7 +28,9 @@ const DATABASES: &[&str] = &[
     "ahosts",
     "ahostsv4",
     "ahostsv6",
+    "aliases",
     "initgroups",
+    "netgroup",
     "rpc",
 ];
 const HINT: &str = "Try \x60getent --help' or \x60getent --usage' for more information.";
@@ -45,12 +52,19 @@ fn mac(s: &[u8]) -> Option<[u8; 6]> {
     }
     parts.next().is_none().then_some(addr)
 }
-fn network(s: &[u8]) -> Option<Ipv4Addr> {
+/// The number of a network as its file has it: up to four bytes, and zeros for the rest. One
+/// that makes no sense is all ones.
+fn network(s: &[u8]) -> Ipv4Addr {
     let mut bytes = [0; 4];
     for (i, p) in s.split(|b| *b == b'.').enumerate() {
-        *bytes.get_mut(i)? = number(p)?.try_into().ok()?;
+        // One part alone is a byte with all rules of inet_aton(3) for decimal, octal, and hex.
+        let part = bu_inet::inet_aton(p).filter(|_| !p.contains(&b'.')).map(u32::from);
+        match (bytes.get_mut(i), part.and_then(|part| u8::try_from(part).ok())) {
+            (Some(byte), Some(part)) => *byte = part,
+            _ => return Ipv4Addr::BROADCAST,
+        }
     }
-    Some(bytes.into())
+    bytes.into()
 }
 
 fn print_record(
@@ -69,11 +83,24 @@ fn print_record(
         _ => 0,
     };
     if count > 0 {
-        let parts: Vec<_> = line.split(|b| *b == b':').collect();
+        let mut parts: Vec<_> = line.split(|b| *b == b':').collect();
+        let ids = matches!(db, "passwd" | "group");
+        if ids && line.starts_with(b"+") || ids && line.starts_with(b"-") {
+            // It is there for the source compat, and an entry without IDs for the others.
+            if key.is_some() {
+                return Ok(false);
+            }
+            parts.resize(count, b"");
+            parts[2] = b"";
+            if db == "passwd" {
+                parts[3] = b"";
+            }
+            out.write_all(&parts.join(&b':'))?;
+            return out.write_all(b"\n").map(|()| true);
+        }
         if parts.len() != count || parts[0].is_empty() {
             return Ok(false);
         }
-        let ids = matches!(db, "passwd" | "group");
         if ids && (number(parts[2]).is_none() || db == "passwd" && number(parts[3]).is_none()) {
             return Ok(false);
         }
@@ -121,11 +148,12 @@ fn print_record(
                 key.is_none_or(|k| number(k).map_or_else(|| matches_name(k), |v| v == n))
             }),
             "networks" => {
-                let Some(net) = network(b) else {
-                    return Ok(false);
-                };
+                let net = network(b);
                 second = net.to_string().into_bytes();
-                key.is_none_or(|k| network(k).map_or_else(|| matches_name(k), |v| v == net))
+                // A key is a whole address, so 127 is 0.0.0.127.
+                let names = || [&[a], aliases].concat();
+                let named = |k: &[u8]| names().iter().any(|name| name.eq_ignore_ascii_case(k));
+                key.is_none_or(|k| bu_inet::inet_aton(k).map_or_else(|| named(k), |v| v == net))
             }
             _ => false,
         };
@@ -210,7 +238,7 @@ fn numbers(key: &[u8]) -> Option<Ipv4Addr> {
     bu_inet::inet_aton(key)
 }
 
-fn file_host(data: &[u8], key: &[u8], out: &mut impl Write) -> io::Result<bool> {
+fn file_host(data: &[u8], key: &[u8], family: Family, out: &mut impl Write) -> io::Result<bool> {
     let mut hosts = data.split(|b| *b == b'\n').filter_map(Host::read);
     if let Some(ip) = bu_inet::parse_ip(key) {
         let Some(host) = hosts.find(|h| h.is(ip)) else {
@@ -219,13 +247,10 @@ fn file_host(data: &[u8], key: &[u8], out: &mut impl Write) -> io::Result<bool> 
         print_host(ip, &host.names, out)?;
         return Ok(true);
     }
-    // A name answers with its IPv6 addresses, or else with its IPv4 ones.
-    let (mut found, v4): (Vec<_>, Vec<_>) = hosts
+    let found: Vec<_> = hosts
         .filter(|h| h.names.iter().any(|name| name.eq_ignore_ascii_case(key)))
-        .partition(|h| h.ip.is_ipv6());
-    if found.is_empty() {
-        found = v4;
-    }
+        .filter(|h| h.ip.is_ipv6() == (family == Family::V6))
+        .collect();
     let Some((first, rest)) = found.split_first() else {
         return Ok(false);
     };
@@ -244,27 +269,38 @@ fn file_host(data: &[u8], key: &[u8], out: &mut impl Write) -> io::Result<bool> 
     Ok(true)
 }
 
-/// What the name servers say about a host. A name is asked for with IPv6
-/// addresses, and then with IPv4 ones.
-fn dns_host(key: &[u8], rules: &Resolver, out: &mut impl Write) -> io::Result<bool> {
+/// The answer to a question that a name server had.
+fn told<T>(answer: io::Result<T>) -> Answer<T> {
+    match answer {
+        Ok(found) => Answer::Found(found),
+        Err(e) if stub::silent(&e) => Answer::Away,
+        Err(_) => Answer::Absent,
+    }
+}
+/// What the name servers say about a host. A name is asked for with addresses of
+/// one kind.
+fn dns_host(
+    key: &[u8],
+    rules: &Resolver,
+    family: Family,
+    out: &mut impl Write,
+) -> io::Result<Answer<()>> {
     let Some(ip) = bu_inet::parse_ip(key).map(|ip| ip.to_canonical()) else {
-        let mut both = [Family::V6, Family::V4].into_iter();
-        let Some(host) = both.find_map(|family| stub::find(key, rules, family).ok()) else {
-            return Ok(false);
-        };
-        let names = [&host.name].into_iter().chain(&host.aliases);
-        let mut names: Vec<_> = names.map(|name| &name[..]).collect();
-        names.dedup();
-        for ip in host.addresses {
-            print_host(ip, &names, out)?;
-        }
-        return Ok(true);
+        return told(stub::find(key, rules, family)).map(|host| {
+            let names = [&host.name].into_iter().chain(&host.aliases);
+            let mut names: Vec<_> = names.map(|name| &name[..]).collect();
+            names.dedup();
+            for ip in host.addresses {
+                print_host(ip, &names, out)?;
+            }
+            Ok(())
+        });
     };
-    let Some(name) = name_of(ip, rules) else {
-        return Ok(false);
-    };
-    print_host(ip, &[&name], out)?;
-    Ok(true)
+    // As in the original, an address without an answer has no name.
+    Ok(match name_of(ip, rules) {
+        Some(name) => Answer::Found(print_host(ip, &[&name], out)?),
+        None => Answer::Absent,
+    })
 }
 /// The first name that a name server has for an address. One that cannot tell
 /// passes the question on.
@@ -293,10 +329,7 @@ fn name_of(ip: IpAddr, rules: &Resolver) -> Option<Vec<u8>> {
 
 /// Which hosts to look for, and where.
 struct Hosts<'a> {
-    /// The hosts file.
-    data: &'a [u8],
-    /// The name servers, if they are to be asked.
-    rules: Option<&'a Resolver>,
+    place: &'a Place,
     family: Family,
     /// Whether names in other letters are spelled as DNS has them.
     idn: bool,
@@ -332,9 +365,23 @@ impl Hosts<'_> {
         Some((name, found.into_iter().map(|ip| (ip, 0)).collect()))
     }
     fn named(&self, key: &[u8], family: Family) -> Option<(Vec<u8>, Vec<IpAddr>)> {
+        switch::ask(&self.place.rules, None, |source| match (source, &self.place.data) {
+            (Source::Dns, _) => {
+                let found = stub::find(key, self.place.servers(), family);
+                told(found.map(|host| (host.name, host.addresses)))
+            }
+            (_, None) => Answer::Away,
+            (_, Some(data)) => match Self::listed(data, key, family) {
+                Some(found) => Answer::Found(found),
+                None => Answer::Absent,
+            },
+        })
+    }
+    /// The same from the hosts file.
+    fn listed(data: &[u8], key: &[u8], family: Family) -> Option<(Vec<u8>, Vec<IpAddr>)> {
         let mut name = None;
         let mut found = Vec::new();
-        for host in self.data.split(|b| *b == b'\n').filter_map(Host::read) {
+        for host in data.split(|b| *b == b'\n').filter_map(Host::read) {
             let ip = match family {
                 Family::V4 => host.v4().map(IpAddr::V4),
                 Family::V6 => Some(host.ip).filter(IpAddr::is_ipv6),
@@ -347,10 +394,7 @@ impl Hosts<'_> {
             name.get_or_insert(host.names[0].to_vec());
             found.push(ip);
         }
-        name.map(|name| (name, found)).or_else(|| {
-            let host = stub::find(key, self.rules?, family).ok()?;
-            Some((host.name, host.addresses))
-        })
+        name.map(|name| (name, found))
     }
     /// One line for each kind of socket, and the name in the first.
     fn print(&self, key: &[u8], out: &mut impl Write) -> io::Result<bool> {
@@ -387,19 +431,53 @@ fn configured(family: Family, own: &[IpAddr]) -> Option<Family> {
     }
 }
 
+/// The sources of a database.
+struct Place {
+    rules: Vec<Rule>,
+    /// Its file, if there is one.
+    data: Option<Vec<u8>>,
+    servers: OnceCell<Resolver>,
+}
+impl Place {
+    fn servers(&self) -> &Resolver {
+        self.servers.get_or_init(stub::resolver)
+    }
+    fn lines(&self) -> impl Iterator<Item = &[u8]> + Clone {
+        self.data.iter().flat_map(|data| data.split(|b| *b == b'\n'))
+    }
+}
+/// Whether a line is there for the source compat.
+fn special(line: &[u8]) -> bool {
+    line.starts_with(b"+") || line.starts_with(b"-")
+}
+
 /// The groups of each account but its own one.
-fn print_groups(groups: &[u8], keys: &[&[u8]], out: &mut impl Write) -> io::Result<()> {
+fn print_groups(place: &Place, keys: &[&[u8]], out: &mut impl Write) -> io::Result<()> {
+    let directory = |source| (source == Source::Directory).then(|| directory("group", None));
+    // All sources count, whatever the first one has.
+    let sources: Vec<_> = switch::all(&place.rules)
+        .map(|source| (source, directory(source)))
+        .collect();
     for key in keys {
-        out.write_all(key)?;
-        out.write_all(&[b' '; 21][..21usize.saturating_sub(key.len())])?;
-        for line in groups.split(|b| *b == b'\n') {
-            let fields: Vec<_> = line.split(|b| *b == b':').collect();
-            let [_, _, id, members] = fields[..] else {
-                continue;
+        column_of(key, out)?;
+        let mut seen = Vec::new();
+        for (source, own) in &sources {
+            let data = match source {
+                Source::Files | Source::Compat => place.data.as_ref(),
+                _ => own.as_ref(),
             };
-            if members.split(|b| *b == b',').any(|own| own == *key) {
-                if let Some(id) = number(id) {
-                    write!(out, " {id}")?;
+            for line in data.iter().flat_map(|data| data.split(|b| *b == b'\n')) {
+                let fields: Vec<_> = line.split(|b| *b == b':').collect();
+                let [_, _, id, members] = fields[..] else {
+                    continue;
+                };
+                let id = number(id).filter(|id| !seen.contains(id));
+                let listed = *source != Source::Compat || !special(line);
+                if listed && members.split(|b| *b == b',').any(|own| own == *key) {
+                    if let Some(id) = id {
+                        write!(out, " {id}")?;
+                        seen.push(id);
+                    }
                 }
             }
         }
@@ -407,46 +485,165 @@ fn print_groups(groups: &[u8], keys: &[&[u8]], out: &mut impl Write) -> io::Resu
     }
     Ok(())
 }
-
-fn lookup(
-    db: &str,
-    data: &[u8],
-    keys: &[&[u8]],
-    out: &mut impl Write,
-    rules: Option<&Resolver>,
-) -> io::Result<u8> {
-    let lines = data.split(|b| *b == 10);
-    if keys.is_empty() {
-        if db.contains("hosts") {
-            all_hosts(data, out)?;
-            return Ok(0);
+/// The hosts, users, and domains of a netgroup, or whether it has the one that three more
+/// keys tell. Other keys give nothing.
+fn print_netgroup(place: &Place, keys: &[&[u8]], out: &mut impl Write) -> io::Result<u8> {
+    let (name, one) = match keys {
+        [name] => (name, None),
+        [name, host, user, domain] => (name, Some([*host, *user, *domain])),
+        _ => return Ok(0),
+    };
+    let found = switch::ask(&place.rules, None, |_| {
+        let Some(data) = &place.data else {
+            return Answer::Away;
+        };
+        match lists::netgroup(data, name) {
+            Some(found) if one.is_none_or(|one| found.iter().any(|own| lists::has(own, one))) => {
+                Answer::Found(found)
+            }
+            _ => Answer::Absent,
         }
-        for line in lines {
-            print_record(db, line, None, out)?;
-        }
-        return Ok(0);
+    });
+    if one.is_none() && found.is_none() {
+        return Ok(2);
     }
-    let mut status = 0;
-    for &key in keys {
-        let mut found = false;
-        if db == "hosts" {
-            found = match numbers(key) {
-                Some(ip) => print_host(ip.into(), &[key], out).map(|()| true)?,
-                None => {
-                    file_host(data, key, out)?
-                        || rules.is_some_and(|rules| dns_host(key, rules, out).unwrap_or(false))
+    column_of(name, out)?;
+    let mut print = |[host, user, domain]: [&[u8]; 3]| {
+        out.write_all(&[b" (", host, b",", user, b",", domain, b")"].concat())
+    };
+    match one {
+        Some(one) => {
+            print(one)?;
+            write!(out, " = {}", u8::from(found.is_some()))?;
+        }
+        None => {
+            for [host, user, domain] in found.iter().flatten() {
+                // The original has a blank for every host.
+                let host = if host.is_empty() { b" " } else { &host[..] };
+                print([host, user, domain])?;
+            }
+        }
+    }
+    out.write_all(b"\n")?;
+    Ok(0)
+}
+fn column_of(name: &[u8], out: &mut impl Write) -> io::Result<()> {
+    out.write_all(name)?;
+    out.write_all(&[b' '; 21][..21usize.saturating_sub(name.len())])
+}
+
+/// All entries of a database.
+fn list(place: &Place, db: &str, out: &mut impl Write) -> io::Result<()> {
+    for source in switch::listed(&place.rules) {
+        match source {
+            Source::Directory => {
+                for line in directory(db, None).split(|b| *b == b'\n') {
+                    print_record(db, line, None, out)?;
                 }
-            };
-        } else {
-            for line in lines.clone() {
-                if print_record(db, line, Some(key), out)? {
-                    found = true;
-                    break;
+            }
+            Source::Dns | Source::Other => (),
+            _ if db.contains("hosts") => {
+                all_hosts(place.data.as_deref().unwrap_or_default(), out)?;
+            }
+            _ if db == "aliases" => {
+                for alias in Alias::read(place.data.as_deref().unwrap_or_default()) {
+                    alias.print(out)?;
+                }
+            }
+            source => {
+                for line in place.lines() {
+                    if source != Source::Compat || !special(line) {
+                        print_record(db, line, None, out)?;
+                    }
                 }
             }
         }
-        if !found {
-            status = 2
+    }
+    Ok(())
+}
+/// The entry that a source has for a key, as it is to be printed.
+fn entry(place: &Place, db: &str, source: Source, key: &[u8], family: Family) -> io::Result<Answer<Vec<u8>>> {
+    let mut text = Vec::new();
+    let found = match (source, &place.data) {
+        (Source::Dns, _) => {
+            return dns_host(key, place.servers(), family, &mut text)?.map(|()| Ok(text));
+        }
+        (Source::Directory, _) => {
+            let found = directory(db, Some(key));
+            print_record(db, found.strip_suffix(b"\n").unwrap_or(&found), None, &mut text)?
+        }
+        (_, None) => return Ok(Answer::Away),
+        (_, Some(data)) if db == "hosts" => file_host(data, key, family, &mut text)?,
+        (_, Some(data)) if db == "aliases" => {
+            // The files that the other names include are not read.
+            let mut found = false;
+            for own in Alias::read(data).iter().filter(|own| own.name.eq_ignore_ascii_case(key)) {
+                found = own.print(&mut text)?;
+                if found {
+                    break;
+                }
+            }
+            found
+        }
+        _ => {
+            let gone = |line: &[u8]| {
+                let name = line.strip_prefix(b"-").and_then(|line| line.split(|b| *b == b':').next());
+                source == Source::Compat && name == Some(key)
+            };
+            let mut found = false;
+            for line in place.lines() {
+                if gone(line) {
+                    break;
+                }
+                found = print_record(db, line, Some(key), &mut text)?;
+                if found {
+                    break;
+                }
+            }
+            found
+        }
+    };
+    Ok(if found { Answer::Found(text) } else { Answer::Absent })
+}
+/// Add the members that a later source has for a group.
+fn merge(group: &mut Vec<u8>, more: Vec<u8>) {
+    let members = |line: &[u8]| line.iter().rposition(|b| *b == b':').map_or(line.len(), |at| at + 1);
+    let (own, other) = (members(group), members(&more));
+    if group[..own] == more[..other] && other + 1 < more.len() {
+        group.pop();
+        if own < group.len() {
+            group.push(b',');
+        }
+        group.extend(&more[other..]);
+    }
+}
+fn look_up(place: &Place, db: &str, keys: &[&[u8]], out: &mut impl Write) -> io::Result<u8> {
+    let mut status = 0;
+    for &key in keys {
+        if let Some(ip) = numbers(key).filter(|_| db == "hosts") {
+            print_host(ip.into(), &[key], out)?;
+            continue;
+        }
+        // A name answers with its IPv6 addresses, or else with its IPv4 ones.
+        let families = match db == "hosts" && bu_inet::parse_ip(key).is_none() {
+            true => &[Family::V6, Family::V4][..],
+            false => &[Family::Any],
+        };
+        let merge = (db == "group").then_some(merge as fn(&mut Vec<u8>, Vec<u8>));
+        let mut failed = None;
+        let found = families.iter().find_map(|&family| {
+            switch::ask(&place.rules, merge, |source| {
+                let answer = entry(place, db, source, key, family);
+                answer.unwrap_or_else(|e| {
+                    failed = Some(e);
+                    Answer::Away
+                })
+            })
+        });
+        match (failed, found) {
+            (Some(e), None) => return Err(e),
+            (_, Some(found)) => out.write_all(&found)?,
+            _ => status = 2,
         }
     }
     Ok(status)
@@ -476,18 +673,6 @@ fn directory(db: &str, key: Option<&[u8]>) -> Vec<u8> {
         (None, _) => accounts::groups().into_iter().map(group).collect::<Vec<_>>().concat(),
     }
 }
-/// The answer of the directory service for each key.
-fn ask_directory(db: &str, keys: &[&[u8]], out: &mut impl Write) -> io::Result<u8> {
-    let mut status = 0;
-    for &key in keys {
-        let found = directory(db, Some(key));
-        if !print_record(db, found.strip_suffix(b"\n").unwrap_or(&found), None, out)? {
-            status = 2;
-        }
-    }
-    Ok(status)
-}
-
 fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Result<u8> {
     let opts = bu_opt::getopt_native(
         &[
@@ -509,7 +694,7 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
             return Ok(64);
         }
     };
-    let (mut service, mut idn, mut all) = (None, true, false);
+    let (mut services, mut idn, mut all) = (Vec::new(), true, false);
     // The file of a database, by which -s knows it too.
     let file = |db: &str| match db {
         "ahosts" | "ahostsv4" | "ahostsv6" => String::from("hosts"),
@@ -533,13 +718,14 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
                 let value = o.value.unwrap().as_bytes();
                 let mut p = value.splitn(2, |b| *b == b':');
                 let name = p.next().unwrap();
+                let db = opts.operands.first().and_then(|d| d.to_str()).map(file);
                 match p.next() {
-                    None => service = Some(name),
-                    Some(s)
-                        if opts.operands.first().and_then(|d| d.to_str()).is_some_and(|d| file(d).as_bytes() == name) =>
-                    {
-                        service = Some(s)
+                    None => services.push(name),
+                    Some(_) if !DATABASES.iter().any(|db| db.as_bytes() == name) => {
+                        bu_sys::eprintln!("getent: Unknown database name");
+                        return Ok(1);
                     }
+                    Some(s) if db.is_some_and(|db| db.as_bytes() == name) => services.push(s),
                     _ => {}
                 }
             }
@@ -559,43 +745,41 @@ fn run(args: &[OsString], etc: &std::path::Path, out: &mut impl Write) -> io::Re
         bu_sys::println!("{HINT}");
         return Ok(1);
     };
-    if matches!(db, "ethers" | "initgroups") && keys.is_empty() {
+    if matches!(db, "ethers" | "initgroups" | "netgroup") && keys.is_empty() {
         bu_sys::eprintln!("Enumeration not supported on {db}");
         return Ok(3);
     }
     let keys: Vec<_> = keys.iter().map(|s| s.as_bytes()).collect();
     let file = &file(db)[..];
     // Groups of an account come from the same place whatever the service is.
-    let service = service.filter(|_| db != "initgroups");
-    let listed = service.is_none() && cfg!(target_os = "macos") && matches!(file, "passwd" | "group");
-    if listed && !keys.is_empty() && db != "initgroups" {
-        return ask_directory(db, &keys, out);
-    }
-    let data = match service {
-        None if listed => directory(file, None),
-        None | Some(b"files") => std::fs::read(etc.join(file)).unwrap_or_default(),
-        Some(_) => Vec::new(),
+    services.retain(|_| db != "initgroups");
+    // The last list counts, but for those that make no sense. As in the original, one that
+    // starts with an action is empty.
+    let rules = services.iter().rev().find_map(|list| {
+        let bare = list.trim_ascii_start().starts_with(b"[");
+        bare.then(Vec::new).or_else(|| switch::rules(file, list))
+    });
+    let place = Place {
+        rules: rules.unwrap_or_else(|| switch::of(etc, if db == "initgroups" { db } else { file })),
+        data: std::fs::read(etc.join(file)).ok(),
+        servers: OnceCell::new(),
     };
-    if db == "initgroups" {
-        print_groups(&data, &keys, out)?;
-        return Ok(0);
+    if keys.is_empty() {
+        return list(&place, db, out).map(|()| 0);
     }
-    let dns = file == "hosts" && !keys.is_empty() && service.is_none_or(|s| s == b"dns");
-    let rules = dns.then(stub::resolver);
     let family = match db {
+        "initgroups" => return print_groups(&place, &keys, out).map(|()| 0),
+        "netgroup" => return print_netgroup(&place, &keys, out),
         "ahosts" => Family::Any,
         "ahostsv4" => Family::V4,
         "ahostsv6" => Family::V6,
-        _ => return lookup(db, &data, &keys, out, rules.as_ref()),
+        _ => return look_up(&place, db, &keys, out),
     };
-    if keys.is_empty() {
-        return lookup(db, &data, &keys, out, None);
-    }
     let own: Vec<_> = bu_sys::networks()?.into_iter().map(|(ip, _)| ip).collect();
     let family = if all { Some(family) } else { configured(family, &own) };
     let mut status = 0;
     for key in keys {
-        let hosts = |family| Hosts { data: &data, rules: rules.as_ref(), family, idn };
+        let hosts = |family| Hosts { place: &place, family, idn };
         let found = family.map(|family| hosts(family).print(key, out));
         if !found.transpose()?.unwrap_or(false) {
             status = 2;
@@ -618,12 +802,36 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn place(db: &str, data: &[u8], servers: Option<Resolver>) -> Place {
+        let sources = if servers.is_some() { "files dns" } else { "files" };
+        Place {
+            rules: switch::rules(db, sources.as_bytes()).unwrap(),
+            data: Some(data.to_vec()),
+            servers: servers.map_or_else(OnceCell::new, OnceCell::from),
+        }
+    }
+    fn lookup(
+        db: &str,
+        data: &[u8],
+        keys: &[&[u8]],
+        out: &mut Vec<u8>,
+        servers: Option<Resolver>,
+    ) -> io::Result<u8> {
+        let place = place(db, data, servers);
+        match keys {
+            [] => list(&place, db, out).map(|()| 0),
+            _ => look_up(&place, db, keys, out),
+        }
+    }
     /// The directory service of macOS knows root by a second name as well.
     #[cfg(target_os = "macos")]
     #[test]
     fn another_name_of_an_account() {
         let mut out = Vec::new();
-        let status = ask_directory("passwd", &[b"BUILTIN\\Local System", b"no such user"], &mut out);
+        let mut place = place("passwd", b"", None);
+        place.rules = switch::of(std::path::Path::new("/nonexistent"), "passwd");
+        let keys = [&b"BUILTIN\\Local System"[..], b"no such user"];
+        let status = look_up(&place, "passwd", &keys, &mut out);
         assert_eq!(status.unwrap(), 2);
         assert!(out.starts_with(b"root:*:0:0:") && out.ends_with(b"\n"), "{}", out.escape_ascii());
     }
@@ -659,7 +867,7 @@ mod tests {
         let addr = ip.to_string();
         let resolver = Resolver { servers: vec![server], ..Default::default() };
         assert_eq!(
-            lookup("hosts", b"", &[b"ns", addr.as_bytes()], &mut out, Some(&resolver)).unwrap(),
+            lookup("hosts", b"", &[b"ns", addr.as_bytes()], &mut out, Some(resolver)).unwrap(),
             0
         );
         peer.join().unwrap();
@@ -794,6 +1002,7 @@ mod tests {
     #[test]
     fn addresses_to_connect_to() {
         let data = b"127.0.0.1 localhost\n::1 localhost l6\n10.1.2.3 m.x m n\n10.1.2.4 m\nfe80::1 m\n";
+        let place = place("hosts", data, None);
         for (family, key, expected) in [
             (Family::Any, "localhost", "::1 127.0.0.1 localhost"),
             (Family::V4, "localhost", "127.0.0.1 127.0.0.1 localhost"),
@@ -805,7 +1014,7 @@ mod tests {
             (Family::V4, "::1", ""),
             (Family::Any, "", ""),
         ] {
-            let hosts = Hosts { data, rules: None, family, idn: true };
+            let hosts = Hosts { place: &place, family, idn: true };
             let found = hosts.find(key.as_bytes()).map(|(name, found)| {
                 let found: Vec<_> = found.iter().map(|(ip, _)| ip.to_string()).collect();
                 format!("{} {}", found.join(" "), String::from_utf8(name).unwrap())
@@ -813,7 +1022,7 @@ mod tests {
             assert_eq!(found.unwrap_or_default(), expected, "{key}");
         }
         let mut out = Vec::new();
-        let hosts = Hosts { data, rules: None, family: Family::Any, idn: true };
+        let hosts = Hosts { place: &place, family: Family::Any, idn: true };
         assert!(hosts.print(b"fe80::1%7", &mut out).unwrap());
         assert_eq!(out, b"fe80::1%7     STREAM fe80::1%7\nfe80::1%7     DGRAM  \nfe80::1%7     RAW    \n");
         let own = |text: &str| -> Vec<IpAddr> { text.split(' ').filter_map(|ip| ip.parse().ok()).collect() };
@@ -829,8 +1038,56 @@ mod tests {
     #[test]
     fn groups_of_an_account() {
         let mut out = Vec::new();
-        print_groups(b"a:x:4001:t,u\nb:x:4002:u\nc:x:4003:t\n", &[b"t", b"none"], &mut out).unwrap();
+        let place = place("group", b"a:x:4001:t,u\nb:x:4002:u\nc:x:4003:t\n", None);
+        print_groups(&place, &[b"t", b"none"], &mut out).unwrap();
         assert_eq!(out, b"t                     4001 4003\nnone                 \n");
+    }
+    /// The original's answers with this folder as /etc in the Debian 13 image.
+    #[test]
+    fn sources_of_the_configuration() {
+        let etc = std::env::temp_dir().join(format!("getent-switch-{}", std::process::id()));
+        std::fs::create_dir_all(&etc).unwrap();
+        let write = |name: &str, text: &str| std::fs::write(etc.join(name), text).unwrap();
+        write("passwd", "root:x:0:0::/:/\n-bob\nbob:x:7:7::/:/\n+dora:x:9:9::/h:/\n");
+        write("group", "staff:x:50:ann,bob\n-wheel\nwheel:x:10:ann\n+ops:x:60:ann\n");
+        write("networks", "lo 127.0.0.0 Alias\nshort 10\nbad x\n");
+        let list = "root:x:0:0::/:/\n-bob::::::\nbob:x:7:7::/:/\n+dora:x::::/h:/\n";
+        let compat = "root:x:0:0::/:/\nbob:x:7:7::/:/\n";
+        let groups = |ids: &str| format!("{:<21}{ids}\n", "ann");
+        for (config, words, status, expected) in [
+            ("passwd: files", "passwd", 0, list),
+            ("passwd: files", "passwd 9", 2, ""),
+            ("passwd: compat", "passwd", 0, compat),
+            ("passwd: compat", "passwd bob", 2, ""),
+            ("passwd: compat", "passwd 7", 0, "bob:x:7:7::/:/\n"),
+            ("passwd: nosuch", "passwd root", 2, ""),
+            ("passwd: nosuch", "-s files passwd 0", 0, "root:x:0:0::/:/\n"),
+            // The last choice that makes sense counts.
+            ("passwd: nosuch", "-s files -s files[X passwd 0", 0, "root:x:0:0::/:/\n"),
+            ("passwd: nosuch", "-s files -s nosuch passwd 0", 2, ""),
+            ("passwd: files", "-s files -s [X passwd 0", 2, ""),
+            ("passwd: files [SUCCESS=merge] files", "passwd root", 2, ""),
+            // A line that makes no sense counts for all.
+            ("passwd: files\nhosts: files [X", "passwd root", 2, ""),
+            ("passwd: files\nmine: files [X", "passwd 0", 0, "root:x:0:0::/:/\n"),
+            ("group: files", "initgroups ann", 0, &groups(" 50 10 60")),
+            ("group: compat", "initgroups ann", 0, &groups(" 50 10")),
+            ("group: nosuch", "initgroups ann", 0, &groups("")),
+            ("group: files\ngroup: nosuch", "group staff", 2, ""),
+            ("group: files [SUCCESS=merge] files", "group 50", 0, "staff:x:50:ann,bob,ann,bob\n"),
+            ("", "networks 127", 2, ""),
+            ("", "networks 127.0 ALIAS", 0, &"lo                    127.0.0.0 Alias\n".repeat(2)),
+            ("", "networks short", 0, "short                 10.0.0.0\n"),
+            ("", "networks bad", 0, "bad                   255.255.255.255\n"),
+        ] {
+            write("nsswitch.conf", config);
+            let args: Vec<_> = words.split(' ').map(OsString::from).collect();
+            let mut out = Vec::new();
+            let found = run(&args, &etc, &mut out).unwrap();
+            let found = (found, String::from_utf8(out).unwrap());
+            assert_eq!(found, (status, expected.into()), "{config}: {words}");
+        }
+        std::fs::remove_dir_all(etc).unwrap();
     }
     #[test]
     fn keys_in_order_including_misses_and_raw_bytes() {

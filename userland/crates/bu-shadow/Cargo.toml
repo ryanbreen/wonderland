@@ -10,7 +10,9 @@ bu-utmp = { path = "../bu-utmp" }
 bu-crypt = { path = "../bu-crypt" }
 bu-diag = { path = "../bu-diag" }
 bu-nls = { path = "../bu-nls" }
+bu-mount = { path = "../bu-mount" }
 bu-opt = { path = "../bu-opt" }
+bu-pcre = { path = "../bu-pcre" }
 bu-proc = { path = "../bu-proc" }
 bu-syslog = { path = "../bu-syslog" }
 bu-sys = { path = "../bu-sys" }

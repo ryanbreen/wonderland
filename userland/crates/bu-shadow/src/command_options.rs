@@ -229,57 +229,6 @@ Edit the group database under the password lock.
                 SPECS,
             ))
         }
-        "adduser" => {
-            const SPECS: &[Spec] = &[
-                Spec::new("system", None, Arg::Flag),
-                Spec::new("group", None, Arg::Flag),
-                Spec::new("home", None, Arg::Required),
-                Spec::new("shell", None, Arg::Required),
-                Spec::new("disabled-password", None, Arg::Flag),
-                Spec::new("disabled-login", None, Arg::Flag),
-                Spec::new("no-create-home", None, Arg::Flag),
-                Spec::new("comment", None, Arg::Required),
-                Spec::new("gecos", None, Arg::Required),
-                Spec::new("quiet", None, Arg::Flag),
-                Spec::new("allow-bad-names", None, Arg::Flag),
-                Spec::new("force-badname", None, Arg::Flag),
-                Spec::new("allow-all-names", None, Arg::Flag),
-                Spec::new("add-extra-groups", None, Arg::Flag),
-                Spec::new("firstuid", None, Arg::Required),
-                Spec::new("lastuid", None, Arg::Required),
-                Spec::new("ingroup", None, Arg::Required),
-                Spec::new("uid", None, Arg::Required),
-                Spec::new("gid", None, Arg::Required),
-                Spec::new("help", Some('h'), Arg::Flag),
-                Spec::new("version", None, Arg::Flag),
-                Spec::new("root", Some('R'), Arg::Required),
-            ];
-            Some((
-                r#"Usage: adduser [OPTIONS] NAME [GROUP]
-Create a local user or group, or enroll an existing user.
-  --system  Create a locked service account.
-  --group  Create a group or give a service its own group.
-  --home DIR  Choose a home path.
-  --shell PATH  Choose the login shell.
-  --disabled-password  Leave password authentication locked.
-  --disabled-login  The same, with the login shell /usr/sbin/nologin.
-  --no-create-home  Skip directory creation.
-  --comment, --gecos TEXT  Set the public profile.
-  --quiet  Print warnings and errors only, as is always done.
-  --ingroup GROUP  Select an existing primary group.
-  --uid ID  Choose a user ID.
-  --gid ID  Choose the primary group by its ID.
-  --firstuid ID, --lastuid ID  Choose the user ID in this range.
-  --add-extra-groups  Enroll a user in the extra groups: the group users.
-  --allow-bad-names  Permit a period, and a digit or an underscore in front.
-  --allow-all-names  The same: other names fit in no account file.
-      --version  Print the program version.
-  -h, --help  Show usage.
-  -R, --root DIR  Use an offline account tree owned by the caller.
-"#,
-                SPECS,
-            ))
-        }
         "chgpasswd" => {
             const SPECS: &[Spec] = &[
                 Spec::new("crypt-method", Some('c'), Arg::Required),

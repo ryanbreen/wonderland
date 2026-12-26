@@ -11,12 +11,17 @@ operands.
 .TP
 .B \-\-priority, \-\-relative, \-n
 Set N directly or add N to each old value. -n sets an absolute value
-unless POSIXLY_CORRECT is set, when it adds N.
+unless POSIXLY_CORRECT is set, when it adds N. An empty N is 0, and one that is out of range
+stands for the nearest value.
 .TP
 .B \-p, \-g, \-u
 Choose processes, process groups, or users. A user is a name, or a number that no
-user has for a name.
+user has for a name. Without an ID behind it, the option does nothing.
 .SH LIMITS
+An empty ID, or one above 2147483647, is refused. The original takes an empty one for 0, which
+is renice itself, or with -g the process group of the caller, and it cuts off large ones, also
+for N, so that 4294967300 is 4 there and 19 here.
+.PP
 Breenix records niceness but does not yet use it to divide CPU time.
 .SH EXAMPLE
 Give this shell a little less claim to the processor.

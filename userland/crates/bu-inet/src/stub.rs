@@ -63,8 +63,13 @@ fn failure(why: &str) -> io::Error {
 fn unknown() -> io::Error {
     failure("Name or service not known")
 }
+const AGAIN: &str = "Temporary failure in name resolution";
 fn again() -> io::Error {
-    failure("Temporary failure in name resolution")
+    failure(AGAIN)
+}
+/// Whether an error says that no server could tell, and not that there is no such name.
+pub fn silent(error: &io::Error) -> bool {
+    error.to_string().ends_with(AGAIN)
 }
 
 /// A host by its name or by its address, from the hosts file or a name server.

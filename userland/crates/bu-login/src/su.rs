@@ -192,7 +192,11 @@ impl Caller {
             complain(self.name, &[b"using restricted shell ", own.as_bytes()]);
             shell = own;
         }
-        let env = self.environment(&request, account, &shell, &config, parsed);
+        let mut env = self.environment(&request, account, &shell, &config, parsed);
+        // Also with --preserve-environment, as the original has it.
+        if self.name == "su" {
+            launch::add_system_variables(&mut env, account);
+        }
 
         let mut args: Vec<OsString> = Vec::new();
         if has(parsed, "fast") && !request.direct {
@@ -468,17 +472,9 @@ impl Caller {
                         .any(|name| name == key.as_bytes())
             });
             env.insert("SHELL".into(), shell.to_owned());
-            if self.name == "su" {
-                launch::add_system_variables(&mut env);
-            }
             return env;
         }
         let mut env: Env = std::env::vars_os().collect();
-        // Also with --preserve-environment, as the original has it.
-        if self.name == "su" {
-            launch::add_system_variables(&mut env);
-            env.insert("MAIL".into(), format!("/var/mail/{}", account.name).into());
-        }
         if request.preserve {
             return env;
         }

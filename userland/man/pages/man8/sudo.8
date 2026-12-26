@@ -6,7 +6,7 @@ sudo \- run a command as another user
 .br
 .B sudo [OPTION]... [VAR=VALUE]... \-i|\-s [COMMAND [ARGUMENT]...]
 .br
-.B sudo \-l [\-U USER] [\-u USER] [\-g GROUP] [COMMAND [ARGUMENT]...]
+.B sudo \-l [\-U USER] [[\-u USER] [\-g GROUP] COMMAND [ARGUMENT]...]
 .br
 .B sudo \-e [OPTION]... FILE...
 .br
@@ -24,7 +24,7 @@ The rules judge the path of the command after the symbolic links in its director
 .PP
 A file without a #! line that is no program runs with /bin/sh, as in the original.
 .PP
-A caller whose account has expired, or whose password is past its grace period, cannot use sudo. One whose password is due for a change chooses a new one after the password, and the command runs then. A rule without a password does not ask for that.
+A caller whose account has expired, or whose password is past its grace period, cannot use sudo, and hears so after the password. The original lets such a caller run a command with rootpw, targetpw, or runaspw. One whose password is due for a change chooses a new one after the password, and the command runs then. That holds too when sudo remembers the password, when the caller stays the same user, and for root, whose account and password can be past their end like any other. A rule without a password does not ask for a new one.
 .SH OPTIONS
 .TP
 .B \-u, \-\-user=USER
@@ -70,10 +70,10 @@ End COMMAND after TIME, a number of seconds, or numbers with the units d, h, m, 
 Edit each FILE instead of running a command. sudoedit(8) does the same and describes it. \-b, \-D, \-E, \-H, \-i, \-P, \-R, \-s, and VAR=VALUE do not go with it.
 .TP
 .B \-l, \-\-list
-List the rules of the caller. With a COMMAND, print its path and arguments if they are allowed, and exit with status 1 if not. As in the original, the word sudoedit is no exception there: it names a program, so a rule that allows only sudoedit, and not ALL, gives status 1. \-l without a COMMAND shows such a rule. \-ll gives each rule in a longer form.
+List the rules of the caller. With a COMMAND, print its path and arguments if they are allowed, and exit with status 1 if not. As in the original, the word sudoedit is no exception there: it names a program, so a rule that allows only sudoedit, and not ALL, gives status 1. \-l without a COMMAND shows such a rule. \-u and \-g need a COMMAND here. \-ll gives each rule in a longer form.
 .TP
 .B \-U, \-\-other\-user=USER
-With \-l, list the rules of USER. This takes root, or a rule that allows ALL as root or as USER. The settings of sudoers(5), runas_default among them, are those for you and not for USER, as in the original. So if USER has a runas_default of their own, name that user with \-u.
+With \-l, list the rules of USER. This takes root, or a rule that allows ALL as root or as USER. The settings of sudoers(5), runas_default among them, are those for you and not for USER, as in the original. So if USER has a runas_default of their own, name that user with \-u, and a COMMAND.
 .TP
 .B \-h, \-\-host=HOST
 With \-l, list the rules for HOST. The policy is that of this machine.
@@ -88,7 +88,7 @@ Forget the authentication of this session, and one that timestamp_type=global in
 Forget all of the caller's authentications. No other option or command goes with it.
 .TP
 .B \-N, \-\-no\-update
-Do not remember this authentication.
+Do not remember this authentication. This does not go with \-k or \-K.
 .TP
 .B \-n, \-\-non\-interactive
 Fail with an error where sudo would ask for a password.
@@ -100,7 +100,7 @@ Ask with PROMPT. %H is the host name, %h is its first part, %u is the caller, %U
 Write the prompt to standard error and read the password from standard input. It does not go with \-A.
 .TP
 .B \-A, \-\-askpass
-Let a program ask for the password, also when there is a terminal: the one that SUDO_ASKPASS names, or else the one in /etc/sudo.conf. It runs as the caller, gets the prompt as its argument, and writes the password to its standard output, where a line end ends it. sudo waits for the program to end. One that still runs when the time of passwd_timeout in sudoers(5) is over, or when a signal ends sudo, gets SIGTERM, where the original goes on waiting. sudo does this without \-A too if there is no terminal, such a program is named, and DISPLAY is set.
+Let a program ask for the password, also when there is a terminal: the one that SUDO_ASKPASS names, or else the one in /etc/sudo.conf. It runs as the caller, gets the prompt as its argument, and writes the password to its standard output, where a line end ends it. sudo waits for the program to end. One that still runs when the time of passwd_timeout in sudoers(5) is over, or when a signal ends sudo, gets SIGTERM, where the original goes on waiting. If sudo has no terminal, what the program started gets the signal too, such as the dialog that a script opened. With one, only the program itself gets it. sudo does this without \-A too if there is no terminal, such a program is named, and DISPLAY is set.
 .TP
 .B \-B, \-\-bell
 Ring the bell with the prompt.
@@ -179,6 +179,10 @@ Work in root's login shell.
 .TP
 .B sudo sh \-c 'du \-s /home/* | sort \-n > /root/usage'
 Let root's shell, not the caller's, open the output file.
+.SH LIMITS
+The limits of /etc/security/limits.conf do not take effect. A command has the limits of the caller, or those that the policy sets with the rlimit_ options.
+.PP
+A caller whose account has no password is asked for one, and refused. Debian's sudo runs the command.
 .SH HOSTS
 On macOS sudo refuses at the start with status 1. Passwords and sessions belong to
 Apple's own login system there. Use Apple's sudo(8).

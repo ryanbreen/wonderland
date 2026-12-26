@@ -403,7 +403,7 @@ pub struct Policy {
     /// Who is in them, or why nobody knows. `read_netgroups` fills it in.
     pub(crate) netgroups: Netgroups,
     pub(crate) unread: Option<String>,
-    /// The name of the caller, for `netgroup_tuple`.
+    /// The name of the caller, for `netgroup_tuple` in what is for nobody else.
     pub(crate) caller: Option<Vec<u8>>,
     /// How netgroups match now.
     pub(crate) matching: Cell<Matching>,
@@ -695,8 +695,9 @@ fn together(one: &[u8], other: &[u8]) -> bool {
 }
 
 impl Host {
-    /// A name without a dot is compared with the host name up to its first dot.
-    fn covers(&self, policy: &Policy, world: &World) -> Option<bool> {
+    /// A name without a dot is compared with the host name up to its first dot. With
+    /// `netgroup_tuple`, `whose` rules these are decides too.
+    fn covers(&self, policy: &Policy, world: &World, whose: Option<&Person>) -> Option<bool> {
         hit(match self {
             Self::All => true,
             Self::Address(wanted, None) => {
@@ -722,11 +723,12 @@ impl Host {
                 let host = |own: &[u8]| {
                     policy.is_host(own) || world.contains(&own.to_ascii_lowercase())
                 };
-                let user = policy.caller.as_deref().filter(|_| both);
+                let user = whose.map(|own| &own.name).or(policy.caller.as_ref());
+                let user = user.map(Vec::as_slice).filter(|_| both);
                 !off && policy.netgroups.has(name, host, user)
             }
             Self::Alias(alias) => {
-                return last(&alias.members, &|host| host.covers(policy, world));
+                return last(&alias.members, &|host| host.covers(policy, world, whose));
             }
         })
     }
@@ -985,13 +987,13 @@ impl Policy {
         }));
         Some(worlds)
     }
-    fn fits(&self, hosts: &[Item<Host>], world: &World) -> bool {
-        last(hosts, &|host| host.covers(self, world)) == Some(true)
+    fn fits(&self, hosts: &[Item<Host>], world: &World, whose: Option<&Person>) -> bool {
+        last(hosts, &|host| host.covers(self, world, whose)) == Some(true)
     }
     /// Whether a host list has this host, if that is not in doubt.
-    fn here(&self, hosts: &[Item<Host>]) -> Option<bool> {
+    fn here(&self, hosts: &[Item<Host>], whose: Option<&Person>) -> Option<bool> {
         let worlds = self.worlds([hosts].into_iter())?;
-        let mut answers = worlds.iter().map(|world| self.fits(hosts, world));
+        let mut answers = worlds.iter().map(|world| self.fits(hosts, world, whose));
         let first = answers.next()?;
         answers.all(|other| other == first).then_some(first)
     }
@@ -1005,7 +1007,7 @@ impl Policy {
         });
         let mut found = Vec::new();
         for hosts in rules.map(|spec| &spec.hosts).chain(settings) {
-            if self.here(hosts).is_none() {
+            if self.here(hosts, Some(caller)).is_none() {
                 self.doubtful(hosts, &mut found);
             }
         }
@@ -1145,7 +1147,7 @@ impl Policy {
     pub fn entries<'a>(&'a self, caller: &'a Person) -> impl Iterator<Item = &'a Spec> {
         self.specs
             .iter()
-            .filter(|spec| self.names(spec, caller) && self.here(&spec.hosts) == Some(true))
+            .filter(|spec| self.names(spec, caller) && self.here(&spec.hosts, Some(caller)) == Some(true))
     }
     /// Whether a rule names this caller, on whatever host.
     pub fn knows(&self, caller: &Person) -> bool {
@@ -1165,7 +1167,7 @@ impl Policy {
         };
         let answer = match &entry.scope {
             Scope::All => Some(true),
-            Scope::Host(hosts) => return self.here(hosts),
+            Scope::Host(hosts) => return self.here(hosts, people.map(|people| people.0)),
             Scope::User(users) => covers(users, people.map(|people| people.0)),
             Scope::Runas(users) => covers(users, people.map(|people| people.1)),
             Scope::Command(_) => None,
@@ -1238,7 +1240,7 @@ impl Policy {
                 if !self.names(spec, wish.caller) {
                     continue;
                 }
-                let here = self.here(&spec.hosts);
+                let here = self.here(&spec.hosts, Some(wish.caller));
                 if here == Some(false) {
                     continue;
                 }
@@ -1258,7 +1260,7 @@ impl Policy {
             };
             answers.extend(worlds.iter().map(|world| {
                 let mut found = found.iter();
-                let own = found.find(|(spec, _)| self.fits(&spec.hosts, world));
+                let own = found.find(|(spec, _)| self.fits(&spec.hosts, world, Some(wish.caller)));
                 own.map(|(_, answer)| answer.clone())
             }));
         }

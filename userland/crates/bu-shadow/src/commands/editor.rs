@@ -2,7 +2,7 @@
 //! copies are read and checked before either database changes.
 use super::*;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     os::unix::{fs::OpenOptionsExt, process::ExitStatusExt},
     process::Command,
 };
@@ -137,29 +137,38 @@ impl Edit<'_> {
 
     /// Both group files list the members. An edit of one carries over to the
     /// other, for the groups that are in both. Where the two did not agree
-    /// before, only the names that came or went do.
+    /// before, or a name has several records, only the names that came or went do.
     fn follow(&self, db: &mut Db) {
         let (true, Some(secrets)) = (self.group, &mut db.secrets) else {
             return;
         };
         let public = self.files[0] == "group";
         let old = if public { Some(&self.old.groups) } else { self.old.secrets.as_ref() };
-        for g in &mut db.groups {
-            let Some(s) = index(secrets, &g[0]).map(|i| &mut secrets[i]) else {
+        let old = lists(old.unwrap_or(&Table::new()));
+        let (edited, other) = if public { (&db.groups, secrets) } else { (&*secrets, &mut db.groups) };
+        for (group, now) in lists(edited) {
+            let own: Vec<_> = (0..other.len()).filter(|&at| other[at][0] == group).collect();
+            let Some(&first) = own.first() else {
                 continue;
             };
-            let was = old.and_then(|rows| index(rows, &g[0]).map(|i| &rows[i][3]));
-            let (edited, other) = if public { (&g[3], &mut s[3]) } else { (&s[3], &mut g[3]) };
-            let Some(was) = was.filter(|was| *was != other) else {
-                other.clone_from(edited);
-                continue;
-            };
-            let lists = |list, user: &&[u8]| members(list).any(|m| m == *user);
-            for gone in members(was).filter(|user| !lists(edited, user)) {
-                edit::update_list(other, gone, None, None);
+            let was = old.get(&group);
+            if let ([now], [_]) = (&now[..], &own[..]) {
+                if was.is_none_or(|was| was.len() == 1 && was[0] == other[first][3]) {
+                    other[first][3].clone_from(now);
+                    continue;
+                }
             }
-            for new in members(edited).filter(|user| !lists(was, user)) {
-                edit::update_list(other, new, Some(new), Some(true));
+            let has = |lists: &[Vec<u8>], user: &[u8]| lists.iter().any(|list| members(list).any(|m| m == user));
+            let was = was.map_or(&[][..], |was| was);
+            for gone in was.iter().flat_map(|list| members(list)).filter(|user| !has(&now, user)) {
+                for &at in &own {
+                    edit::update_list(&mut other[at][3], gone, None, None);
+                }
+            }
+            for new in now.iter().flat_map(|list| members(list)).filter(|user| !has(was, user)) {
+                if !own.iter().any(|&at| members(&other[at][3]).any(|m| m == new)) {
+                    edit::update_list(&mut other[first][3], new, Some(new), Some(true));
+                }
             }
         }
     }
@@ -197,7 +206,9 @@ impl Edit<'_> {
         if !self.group {
             return found;
         }
-        for g in &db.groups {
+        let all = lists(&db.groups);
+        // A change of a name with several records has an error of its own.
+        for g in db.groups.iter().filter(|g| all.get(&g[0]).is_some_and(|own| own.len() == 1)) {
             let secret = db.secrets.iter().flatten().find(|s| s[0] == g[0]);
             if secret.is_some_and(|s| s[3] != g[3]) {
                 let group = shown(&g[0]);
@@ -338,7 +349,16 @@ fn drafted(db: &mut Db, file: &str) -> Result<Vec<u8>> {
         "passwd" => db.public().into_owned(),
         _ => table(db, file).clone(),
     };
-    Ok(db.bytes(&rows, file))
+    Ok(db.bytes(&rows, &rows, file))
+}
+
+/// The lists of members of each group, one for each of its records.
+fn lists(rows: &Table) -> BTreeMap<Vec<u8>, Vec<Vec<u8>>> {
+    let mut found = BTreeMap::<_, Vec<_>>::new();
+    for row in rows {
+        found.entry(row[0].clone()).or_default().push(row[3].clone());
+    }
+    found
 }
 
 /// Each group's members and administrators.
@@ -352,4 +372,32 @@ fn named(db: &Db) -> impl Iterator<Item = (&[u8], &[u8])> {
 
 fn shown(name: &[u8]) -> std::path::Display<'_> {
     path(name).display()
+}
+
+/// Two records of one name have their members between them in one of gshadow, which
+/// loses none of them when another group changes.
+#[test]
+fn members_of_a_repeated_group_stay() {
+    let db = |group: &[u8], gshadow: &[u8]| Db {
+        groups: split(group, "group").0,
+        secrets: Some(split(gshadow, "gshadow").0),
+        ..Db::default()
+    };
+    let old = db(b"dup:x:20:ann\ndup:x:21:bob\none:x:22:cid\n", b"dup:!::bob,ann\none:!::cid\n");
+    let of = |group, files| Edit {
+        root: Path::new("/"),
+        tool: "vigr",
+        dir: Path::new("/"),
+        old: &old,
+        group,
+        quiet: true,
+        files,
+        paired: true,
+    };
+    let mut new = db(b"dup:x:20:ann\ndup:x:21:\none:x:22:cid,ann\n", b"dup:!::bob,ann\none:!::cid\n");
+    of(true, ["group", "gshadow"]).follow(&mut new);
+    assert_eq!(new.secrets, db(b"", b"dup:!::ann\none:!::cid,ann\n").secrets);
+    let mut new = db(b"dup:x:20:ann\ndup:x:21:bob\none:x:22:cid\n", b"dup:!::ann,eve\none:!::cid\n");
+    of(true, ["gshadow", "group"]).follow(&mut new);
+    assert_eq!(new.groups, db(b"dup:x:20:ann,eve\ndup:x:21:\none:x:22:cid\n", b"").groups);
 }

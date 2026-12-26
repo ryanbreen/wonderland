@@ -8,6 +8,7 @@ use bu_holds::{
     escaped,
     mounts::Mounts,
     net::{Socket, Sockets},
+    quick::Wanted,
     File, Id,
 };
 use bu_proc::Proc;
@@ -102,6 +103,15 @@ impl Names {
     pub fn given(&self) -> bool {
         !self.targets.is_empty()
     }
+    /// What a process has to use for one of the names to stand for it.
+    pub fn wanted(&self) -> Wanted {
+        Wanted {
+            files: self.objects.keys().copied().collect(),
+            mapped: self.given(),
+            devices: self.devices.keys().copied().collect(),
+            ..Default::default()
+        }
+    }
     /// Whether a file with this inode number is asked for, of which only 32 bits count.
     pub fn wants(&self, inode: u32) -> bool {
         self.inodes.contains(&inode)
@@ -122,19 +132,24 @@ impl Names {
     }
     /// An operand. `kind` is Some(false) to take it as a plain file, even where a file
     /// system is mounted, and Some(true) to refuse anything but a file system. Returns
-    /// whether there is such a name.
+    /// whether there is such a name. If not, `quiet` keeps that from the user.
     pub fn name(
         &mut self,
         p: &Proc,
         path: &Path,
         kind: Option<bool>,
+        quiet: bool,
         err: &mut dyn Write,
     ) -> io::Result<bool> {
         let meta = match self.stat(path) {
             Ok(meta) => meta,
             Err(e) => {
                 // A name that is not there is one that no open file matches.
-                self.target(path, path.to_owned(), false);
+                let index = self.target(path, path.to_owned(), false);
+                if quiet {
+                    self.targets[index].found = true;
+                    return Ok(false);
+                }
                 write!(err, "lsof: status error on ")?;
                 err.write_all(&escaped(path.as_os_str().as_bytes()))?;
                 writeln!(err, ": {}", bu_diag::file_error(&e))?;

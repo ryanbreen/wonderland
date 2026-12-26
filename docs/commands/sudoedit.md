@@ -62,7 +62,7 @@ When you leave a copy empty, sudoedit asks before it empties the file. A new fil
   Ask for the password whatever is remembered, and do not remember the answer.
 
 - **`-N`**, **`--no-update`**\
-  Do not remember this authentication.
+  Do not remember this authentication. This does not go with `-k`.
 
 - **`-n`**, **`--non-interactive`**\
   Fail with an error where sudoedit would ask for a password.

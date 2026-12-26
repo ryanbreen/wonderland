@@ -4,19 +4,40 @@ use super::{patience::Patience, File, Id, Place};
 use bu_mount::Mount;
 use bu_proc::Proc;
 use std::{
-    collections::HashSet,
+    cell::RefCell,
+    collections::{HashMap, HashSet},
     fs, io,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
+/// Whether another process answers for the files of a mount, by FUSE.
+fn fuse(mount: &Mount) -> bool {
+    let kind = mount.kind.to_str();
+    kind.is_some_and(|kind| kind.starts_with("fuse.") || matches!(kind, "fuse" | "fuseblk"))
+}
+/// Whether a mount is a server's, which the kernel may ask even for what it knows.
+#[cfg(target_os = "linux")]
+pub(crate) fn served(mount: &Mount) -> bool {
+    remote(mount) && !fuse(mount)
+}
+/// Whether a path is there and leads through no symbolic link, so that nothing on the way is
+/// elsewhere than it says. The names that proc(5) gives have no links in them.
+pub(crate) fn plain(path: &Path) -> bool {
+    let mut parts: Vec<_> = path.ancestors().collect();
+    parts.reverse();
+    parts
+        .iter()
+        .all(|part| part.symlink_metadata().is_ok_and(|m| !m.is_symlink()))
+}
 /// Whether a server or another process answers for the files of a mount. One that does not
 /// leaves every question about them waiting.
 pub fn remote(mount: &Mount) -> bool {
     let Some(kind) = mount.kind.to_str() else {
         return false;
     };
-    kind.starts_with("fuse.")
+    fuse(mount)
         || matches!(
             kind,
             "9p" | "acfs"
@@ -27,8 +48,6 @@ pub fn remote(mount: &Mount) -> bool {
                 | "cifs"
                 | "coda"
                 | "davfs"
-                | "fuse"
-                | "fuseblk"
                 | "gfs"
                 | "gfs2"
                 | "glusterfs"
@@ -130,8 +149,8 @@ impl Mounts {
     /// Whether the kernel has a file system of NFS or FUSE that is not in this table, such as
     /// one that was detached while in use. /proc/fs/nfsfs/volumes has the device number in its
     /// fourth column, and the name of a connection of FUSE is the device number of the kernel,
-    /// where the minor number has 20 bits.
-    pub fn strays(&self, p: &Proc) -> bool {
+    /// where the minor number has 20 bits. The two are apart, NFS first.
+    pub fn strays(&self, p: &Proc) -> [bool; 2] {
         let known = |n: u64| {
             let device = Some((n >> 20, n & 0xf_ffff));
             self.0.iter().any(|m| m.device == device)
@@ -145,12 +164,12 @@ impl Mounts {
         let live = p.procfs() == Path::new("/proc");
         let list = live.then(|| fs::read_dir(CONNECTIONS).ok());
         let mut fuse = list.flatten().into_iter().flatten();
-        nfs.any(|minor| !known(minor))
-            || fuse.any(|entry| {
-                let name = entry.ok().map(|entry| entry.file_name());
-                let minor = name.and_then(|name| name.to_str()?.parse().ok());
-                minor.is_some_and(|minor| !known(minor))
-            })
+        let fuse = fuse.any(|entry| {
+            let name = entry.ok().map(|entry| entry.file_name());
+            let minor = name.and_then(|name| name.to_str()?.parse().ok());
+            minor.is_some_and(|minor| !known(minor))
+        });
+        [nfs.any(|minor| !known(minor)), fuse]
     }
     /// Whether the kernel has FUSE, but does not say here which file systems of it there are. In
     /// many a container the directory for them is there, and nothing is mounted on it.
@@ -166,6 +185,21 @@ impl Mounts {
             } => self.0.iter().find(|m| m.device == place.device),
             Place { path, .. } => self.over(path),
         }
+    }
+    /// Whether something is mounted on what a full path leads to. A mount below one that was
+    /// covered since is still in the table, and the path leads past it.
+    pub fn top(&self, path: &Path) -> bool {
+        self.over(path)
+            .is_some_and(|m| path == Path::new(&m.target))
+    }
+    /// Whether something is mounted on a file, by the number of its mount and its name, as
+    /// `placed` has them. Without numbers in the table the name has to do.
+    pub fn point(&self, number: Option<u64>, name: &Path) -> bool {
+        if number.is_none() || self.0.iter().all(|m| m.id.is_none()) {
+            return self.top(name);
+        }
+        let mut on = self.0.iter().filter(|m| name == Path::new(&m.target));
+        on.any(|m| m.id == number)
     }
     /// The mount on a directory. A later one hides those before it.
     pub fn on(&self, path: &Path) -> Option<&Mount> {
@@ -185,9 +219,23 @@ impl Mounts {
     }
 }
 
-/// The mount namespace of a process, or of "self", if this one may look into it.
-pub fn space(p: &Proc, id: &str) -> Option<PathBuf> {
-    p.read_link(format!("{id}/ns/mnt")).ok()
+/// The mount namespaces that processes are in, each with its table, which is read once.
+pub struct Spaces {
+    /// That of this process.
+    own: Option<PathBuf>,
+    others: RefCell<HashMap<PathBuf, Rc<Mounts>>>,
+}
+impl Spaces {
+    pub fn new(p: &Proc) -> Self {
+        Self {
+            own: Self::of(p, "self"),
+            others: RefCell::default(),
+        }
+    }
+    /// The namespace of a process, or of "self", if this one may look into it.
+    fn of(p: &Proc, id: &str) -> Option<PathBuf> {
+        p.read_link(format!("{id}/ns/mnt")).ok()
+    }
 }
 /// The number of the mount that a path leads to, and the attributes of the same file.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
@@ -195,10 +243,21 @@ pub(crate) fn held(path: PathBuf) -> io::Result<(Option<u64>, fs::Metadata)> {
     let (number, file) = opened(&path)?;
     Ok((number, file.metadata()?))
 }
-/// The same number alone. A file system of FUSE is not asked about it.
+/// The same number alone. A file system of FUSE is not asked about it, and none about the
+/// working directory.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
-pub(crate) fn number(path: PathBuf) -> io::Result<Option<u64>> {
+pub fn number(path: PathBuf) -> io::Result<Option<u64>> {
     Ok(opened(&path)?.0)
+}
+/// The same number, the name that the kernel has for where the path leads, and the attributes,
+/// all of one file, whatever becomes of the path meanwhile. The name goes by the way there, and
+/// not by what was mounted over a part of it since.
+#[cfg(any(target_os = "linux", target_os = "breenix"))]
+pub fn placed(path: PathBuf) -> io::Result<(Option<u64>, PathBuf, fs::Metadata)> {
+    use std::os::fd::AsRawFd;
+    let (number, file) = opened(&path)?;
+    let name = fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
+    Ok((number, name, file.metadata()?))
 }
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 fn opened(path: &Path) -> io::Result<(Option<u64>, fs::File)> {
@@ -212,14 +271,24 @@ pub(crate) fn held(path: PathBuf) -> io::Result<(Option<u64>, fs::Metadata)> {
     Ok((None, fs::metadata(path)?))
 }
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
-pub(crate) fn number(_path: PathBuf) -> io::Result<Option<u64>> {
+pub fn number(_path: PathBuf) -> io::Result<Option<u64>> {
     Ok(None)
+}
+/// Nothing here holds a file without opening it, so the name has to lead to the same file.
+#[cfg(not(any(target_os = "linux", target_os = "breenix")))]
+pub fn placed(path: PathBuf) -> io::Result<(Option<u64>, PathBuf, fs::Metadata)> {
+    let file = fs::metadata(&path)?;
+    let name = fs::canonicalize(path)?;
+    if Id::of(&fs::metadata(&name)?) != Id::of(&file) {
+        return Err(io::Error::other("the path changed during lookup"));
+    }
+    Ok((None, name, file))
 }
 
 /// The tables of a process and of this one. The process can have mounts of its own, and one
 /// with another root can hold files from outside of it.
 pub struct Both<'a> {
-    pub theirs: Mounts,
+    pub theirs: Rc<Mounts>,
     pub own: &'a Mounts,
     /// Whether these are the mounts of macOS or FreeBSD, which hide none that is in use.
     pub native: bool,
@@ -227,12 +296,15 @@ pub struct Both<'a> {
 impl<'a> Both<'a> {
     /// The tables for the files of a process or a thread. Most see what this one does. One
     /// that this process may not look into has no table of its own here, unless `whole`.
-    /// `own_space` is the mount namespace of this one.
-    pub fn of(p: &Proc, id: u32, own: &'a Mounts, own_space: Option<&Path>, whole: bool) -> Self {
-        let theirs = match space(p, &id.to_string()) {
-            Some(theirs) if own_space == Some(&theirs) => None,
-            None if !whole => None,
-            _ => Some(Mounts::read(p, Some(id))),
+    pub fn of(p: &Proc, id: u32, own: &'a Mounts, spaces: &Spaces, whole: bool) -> Self {
+        let read = || Rc::new(Mounts::read(p, Some(id)));
+        let theirs = match Spaces::of(p, &id.to_string()) {
+            theirs if theirs.is_some() && theirs == spaces.own => None,
+            Some(theirs) => {
+                let mut others = spaces.others.borrow_mut();
+                Some(others.entry(theirs).or_insert_with(read).clone())
+            }
+            None => whole.then(read),
         };
         Self {
             theirs: theirs.unwrap_or_default(),
@@ -317,6 +389,15 @@ mod tests {
             let found = mounts.over(Path::new(path));
             assert_eq!(found.and_then(|m| m.id), Some(id), "{path}");
         }
+        // 3 is out of reach.
+        for (path, expected) in [
+            ("/a", true),
+            ("/a/b", false),
+            ("/m/n", true),
+            ("/m/x", false),
+        ] {
+            assert_eq!(mounts.top(Path::new(path)), expected, "{path}");
+        }
         assert!(mounts.has(Path::new("/a/b"), &remote));
         assert!(!mounts.has(Path::new("/m"), &remote));
         // Each is above the other.
@@ -337,6 +418,24 @@ mod tests {
         let far = "1 0 0:7 / / rw - fuse.x /dev/a rw\n";
         let far = Mounts(bu_mount::parse(far.as_bytes(), true).unwrap());
         assert_eq!(far.files_on(&far.0[0], &patience), Some((0, 7)));
+    }
+    /// A link on the way can lead to a server.
+    #[test]
+    fn a_path_without_links() {
+        let folder = std::env::temp_dir().canonicalize().unwrap();
+        let folder = folder.join(format!("bu-holds-plain-{}", std::process::id()));
+        fs::create_dir_all(folder.join("there")).unwrap();
+        std::os::unix::fs::symlink("there", folder.join("link")).unwrap();
+        fs::write(folder.join("there/file"), "").unwrap();
+        for (name, expected) in [
+            ("there/file", true),
+            ("link/file", false),
+            ("link", false),
+            ("gone", false),
+        ] {
+            assert_eq!(plain(&folder.join(name)), expected, "{name}");
+        }
+        fs::remove_dir_all(folder).unwrap();
     }
     #[cfg(target_os = "linux")]
     #[test]

@@ -819,7 +819,7 @@ fn run_case(
         host::join(&mut cmd, group);
     }
     let mut absolute = None;
-    if program == "renice" && goldens.status == "0" {
+    if program == "renice" && goldens.status == "0" && !goldens.out.is_empty() {
         // The target is one child, or the 0 that setpriority(2) reads as the
         // caller's own group or user. Translate the baseline of 0 before
         // launch, keeping the relative operand and absolute semantics.

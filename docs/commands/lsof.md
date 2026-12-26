@@ -135,7 +135,7 @@ A FILE matches the object even through another name, and its NAME is then the on
   List again every 15 or SECONDS seconds, COUNT times or until interrupted, with a line of equals signs or a strftime(3) FORMAT after each listing. +r stops once nothing is listed.
 
 - **`-V`**, **`-Q`**\
-  Say what was not found, or do not fail because of it.
+  Say what was not found, or do not fail because of it. With `-Q` nothing is said of a FILE that does not exist either.
 
 - **`-w`**, **`+w`**\
   Leave out warnings, or show them, as is the default.

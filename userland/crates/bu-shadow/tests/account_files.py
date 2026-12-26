@@ -9,6 +9,7 @@ import contextlib
 import fcntl
 import os
 from pathlib import Path
+import shutil
 import socket
 import struct
 import subprocess
@@ -73,6 +74,7 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
                                 stdin=subprocess.DEVNULL, start_new_session=True)
         assert result.returncode == status, (tool, args, result)
         assert says in result.stderr, (tool, args, result)
+        return result.stderr
 
     put("etc/passwd", b"root:x:0:0::/root:/bin/sh\n")
     put("etc/shadow", b"root:*:1::::::\n", mode=0o600)
@@ -367,7 +369,7 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     # From inside another root directory, only the list of the first process has the
     # other place. In a mount namespace of its own nothing tells, so no home that is a
     # file system goes there.
-    (root / "proc").mkdir()
+    (root / "proc").mkdir(exist_ok=True)
     beyond = Path(f"{root}-beyond")
     beyond.mkdir()
     tools = put("tools/userdel", (bins / "userdel").read_bytes(), mode=0o755).relative_to(root)
@@ -418,7 +420,9 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
             if home:
                 run(tool, option, "svc", status=status, says=b"%s not owned by svc, not removing" % bytes(root))
             else:
-                run(tool, option, "svc", says=b"svc home directory () not found")
+                # Debian's deluser says nothing of a home that is not there.
+                result = run(tool, option, "svc")
+                assert (b"svc home directory () not found" in result) == (tool == "userdel"), result
             assert gone(b"svc") and not (root / "var/mail/svc").exists() and (root / "etc/shadow").exists()
 
     # A mailbox that is a link goes, and what it leads to stays. If that is not the
@@ -535,4 +539,244 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     # addgroup takes such a name only when told to.
     run("addgroup", "1abc", status=31, says=b"NAME_REGEX")
     run("addgroup", "--allow-bad-names", "1abc")
+
+    # The settings of adduser.conf(5). A file that is not understood stops everything.
+    put("etc/pool", b"pat:2100:Pat:/srv/pat:/bin/sh\nquinn:2000\n")
+    put("etc/skel2/keep", b"k")
+    put("etc/skel2/not.this", b"n")
+    put("etc/adduser.conf", b"""# by hand
+QUOTAUSER=u
+DHOME = "/srv/u"
+first_uid=2000
+UID_POOL=/etc/pool
+LETTERHOMES=yes
+DIR_MODE=0750 # for the web server
+SKEL='/etc/skel2'
+SKEL_IGNORE_REGEX=^\\./not
+NAME_REGEX=^(?!adm)\\w+$
+EXTRA_GROUPS="staff"
+ADD_EXTRA_GROUPS=1
+""")
+    run("groupadd", "-g", "1777", "staff")
+    run("adduser", "--disabled-password", "--comment", "", "rob")
+    entry = b"\nrob:x:2001:2001::/srv/u/r/rob:"
+    assert entry in (root / "etc/passwd").read_bytes(), "the pool keeps 2000 for quinn"
+    home = root / "srv/u/r/rob"
+    assert home.stat().st_mode & 0o7777 == 0o750 and [file.name for file in home.iterdir()] == ["keep"]
+    assert b"\nstaff:x:1777:rob\n" in (root / "etc/group").read_bytes()
+    run("adduser", "--disabled-password", "pat")
+    assert b"\npat:x:2100:2100:Pat:/srv/pat:/bin/sh\n" in (root / "etc/passwd").read_bytes()
+    run("adduser", "--disabled-password", "--comment", "", "admx", status=31, says=b"NAME_REGEX")
+    conf = root / "etc/adduser.conf"
+    for line in (b"DHOME /srv\n", b"DHOMES=/srv\n", b"FIRST_UID=x\n", b"NAME_REGEX=(\n"):
+        conf.write_bytes(line)
+        run("adduser", "--disabled-password", "--comment", "", "sue", status=72)
+    # The group of a service gets the ID that the pool has for it.
+    put("etc/pool", b"mailer:350\n")
+    conf.write_bytes(b"GID_POOL=/etc/pool\n")
+    run("adduser", "--system", "--group", "mailer")
+    assert b"\nmailer:x:350:\n" in (root / "etc/group").read_bytes()
+    # The pool is the one of the tree by any path, and not one of the caller.
+    (root / "etc/link").symlink_to("/etc")
+    for name, gid, place in (("near", 351, b"etc/pool"), ("far", 352, b"/etc/link/pool"), ("folder", 353, b"/etc/link/pools")):
+        put("etc/pool" if name != "folder" else "etc/pools/a.conf", b"%s:%d\n" % (name.encode(), gid))
+        conf.write_bytes(b"GID_POOL=%s\n" % place)
+        run("adduser", "--system", "--group", name)
+        assert b"\n%s:x:%d:\n" % (name.encode(), gid) in (root / "etc/group").read_bytes(), name
+    conf.unlink()
+
+    # What deluser removes, it backs up before anything changes.
+    backup = root / "backup"
+    backup.mkdir()
+    saved = backup / "rob.tar.gz"
+    doomed = ("--remove-home", "--backup-to", backup, "rob")
+    saved.write_bytes(b"of an earlier rob")
+    run("deluser", *doomed, status=82, says=b"File exists")
+    run("deluser", "--remove-home", "--backup-to", home, "rob", status=82, says=b"removed as well")
+    assert entry in (root / "etc/passwd").read_bytes() and (home / "keep").exists()
+    assert saved.read_bytes() == b"of an earlier rob"
+    saved.unlink()
+    put("var/spool/cron/crontabs/rob", b"")
+    run("deluser", *doomed)
+    assert gone(b"rob") and not home.exists() and not (root / "var/spool/cron/crontabs/rob").exists()
+    listed = subprocess.run(["tar", "-tvzf", saved], check=True, capture_output=True).stdout
+    assert b"drwxr-x--- 2001/2001" in listed and b" srv/u/r/rob/keep\n" in listed, listed
+    assert saved.stat().st_mode & 0o7777 == 0o600
+
+    # Everything that a user owns goes, except in the places that stay.
+    run("useradd", "-m", "-u", "2200", "tom")
+    for name, owner in (("opt/a b\n", 2200), ("opt/theirs", 0), ("opt/stays/x", 2200), ("opt/dir/theirs", 0)):
+        put(name, b"x", owner=(owner, 0))
+    os.chown(root / "opt/dir", 2200, 2200)
+    (root / "opt/link").symlink_to("theirs")
+    os.chown(root / "opt/link", 2200, 2200, follow_symlinks=False)
+    put("home/tom/theirs", b"x")
+    put("etc/deluser.conf", b"NO_DEL_PATHS='^/etc$ ^/opt/stays$'\n")
+    run("deluser", "--remove-all-files", "tom", says=b"Not backing up/removing `/opt/stays', it matches ^/opt/stays$.")
+    left = sorted(str(file.relative_to(root)) for top in ("opt", "home/tom") for file in (root / top).rglob("*"))
+    assert left == ["home/tom/theirs", "opt/dir", "opt/dir/theirs", "opt/stays", "opt/stays/x", "opt/theirs"], left
+    assert gone(b"tom") and not (root / "var/mail/tom").exists()
+
+    # A setting that is off stays off with a comment or a stray mark behind it.
+    settings = root / "etc/deluser.conf"
+    for line in (b'"0" # keep homes', b"'0' # keep", b"0 # keep", b"0#keep", b"# keep homes", b"", b'"0', b"no", b'"1', b"2"):
+        run("useradd", "-m", "-u", "2200", "tom")
+        settings.write_bytes(b"REMOVE_HOME = %s\n" % line)
+        run("deluser", "tom")
+        assert (root / "home/tom").exists(), line
+        shutil.rmtree(root / "home/tom")
+        (root / "var/mail/tom").unlink()
+    # What is below a protected directory stays, also when a link leads there, or the
+    # pattern has a backslash as in Debian's file. Without a setting, the mail goes.
+    (root / "data").mkdir()
+    (root / "homes").symlink_to("data")
+    for pattern, base in ((b"^/home$", "home"), (b"^/home\\$", "home"), (b"^/homes$", "homes"), (b"^/data$", "homes")):
+        for option in ("--remove-home", "--remove-all-files"):
+            run("useradd", "-m", "-b", f"/{base}", "-u", "2200", "tom")
+            settings.write_bytes(b'NO_DEL_PATHS = "%s"\n' % pattern)
+            put(f"{base}/tom/file", b"x", owner=(2200, 2200))
+            run("deluser", option, "tom", says=b"Not backing up/removing")
+            assert (root / base / "tom/file").exists() and not (root / "var/mail/tom").exists(), (pattern, option)
+            shutil.rmtree(root / base / "tom")
+    settings.unlink()
+    # So does what is below a file system that is not searched.
+    home = root / "home"
+    subprocess.run(["mount", "-t", "tmpfs", "-o", "mode=755", "none", home], check=True)
+    try:
+        run("useradd", "-m", "-u", "2200", "tom")
+        settings.write_bytes(b"EXCLUDE_FSTYPES = tmpfs\n")
+        run("deluser", "--remove-all-files", "tom", says=b"its file system is of the type tmpfs")
+        assert (home / "tom").exists()
+    finally:
+        subprocess.run(["umount", home], check=True)
+        settings.unlink()
+
+    # Whatever leads to a file, NO_DEL_PATHS and EXCLUDE_FSTYPES are asked about it. Each row
+    # has the pattern, the options, the links, the home, a mount (a new file
+    # system, or a directory in another place), the files that stay, and those that go
+    # beside the mailbox and the crontab. A row is run with the tree by its
+    # whole path, by a relative one, and as the root directory itself.
+    slow, table = "a" * 60, "var/spool/cron/crontabs/tom"
+    protected = (
+        ("^/home/tom/keep$", "h", {}, "home/tom", "", ["home/tom/keep/x"], ["home/tom/x"]),
+        ("^/home/tom/keep$", "ha", {"home": "data"}, "home/tom", "", ["data/tom/keep/x"], ["data/tom/x"]),
+        ("^/data/tom/keep$", "ha", {"home": "data"}, "home/tom", "", ["data/tom/keep/x"], ["data/tom/x"]),
+        ("^/step/tom/keep$", "ha", {"home": "/step", "step": "/data"}, "home/tom", "", ["data/tom/keep/x"], ["data/tom/x"]),
+        ("^/home/tom/keep$", "a", {"home/tom": "/data/tom"}, "home/tom", "", ["data/tom/keep/x"], ["data/tom/x"]),
+        ("^/home/shared$", "a", {"home": "data"}, "srv/tom", "", ["data/shared/x"], ["data/x", "srv/tom/x"]),
+        ("^/(people|x)/shared$", "a", {"people": "data"}, "srv/tom", "", ["data/shared/x"], ["data/x", "srv/tom/x"]),
+        ("^/srv/.*/keep$", "h", {"srv/homes": "/data"}, "data/tom", "", ["data/tom/keep/x"], ["data/tom/x"]),
+        ("^/home$", "ha", {"home": "data"}, "home/tom", "", ["data/tom/keep/x", "data/tom/x"], []),
+        ("^/var$", "ha", {}, "home/tom", "", ["var/mail/tom", table], ["home/tom/x"]),
+        (r"^/home/tom/(a+)+\1[bc]$", "ha", {}, "home/tom", "", [f"home/tom/{slow}"], ["home/tom/x"]),
+        ("^/etc$", "a", {}, "home/tom", "home/tom/box", ["home/tom/box/x"], ["home/tom/x"]),
+        ("^/etc$", "a", {"home": "data"}, "home/tom", "data/tom/box", ["data/tom/box/x"], ["data/tom/x"]),
+        ("^/etc$", "ha", {}, "home/tom", "home", ["home/tom/x"], []),
+        ("^/data/tom/keep$", "ha", {}, "home/tom", "home=data", ["data/tom/keep/x"], ["data/tom/x"]),
+        ("^/way/tom/keep$", "h", {"way": "data"}, "home/tom", "home=data", ["data/tom/keep/x"], ["data/tom/x"]),
+        ("^/home$", "a", {}, "home/tom", "home=data", ["data/tom/x"], []),
+    )
+    (root / "proc").mkdir(exist_ok=True)
+    (root / "ours").mkdir()
+    shutil.copy2(bins / "deluser", root / "ours/deluser")
+    shutil.move(root / "home", root / "home.before")
+    subprocess.run(["mount", "--rbind", "/proc", root / "proc"], check=True)
+
+    def fresh(names):
+        for name in names:
+            path = root / name
+            path.unlink() if path.is_symlink() or path.is_file() else shutil.rmtree(path, ignore_errors=True)
+
+    places = ("data", "home", "srv", "people", "step", "way", "var/mail/tom", table)
+    try:
+        for (pattern, options, links, base, mount, stay, go), option, how in (
+                (row, option, how) for row in protected for option in row[1] for how in ("whole", "relative", "chroot")):
+            fresh(places)
+            mount, _, source = mount.partition("=")
+            for name, target in links.items():
+                (root / name).parent.mkdir(exist_ok=True)
+                (root / name).symlink_to(target)
+            if mount:
+                (root / mount).mkdir(parents=True)
+                (root / source).mkdir(exist_ok=True)
+                what = ("--bind", root / source) if source else ("-t", "tmpfs", "-o", "mode=755", "none")
+                subprocess.run(["mount", *what, root / mount], check=True)
+            try:
+                go = [name for name in (*go, "var/mail/tom", table) if name not in stay]
+                run("useradd", "-M", "-d", f"/{base}", "-u", "2200", "tom")
+                for name in (*stay, *go):
+                    for above in put(name, b"x", owner=(2200, 2200)).parents:
+                        if above.name in ("tom", "keep", "shared", "box"):
+                            os.chown(above, 2200, 2200)
+                for name in links:
+                    os.chown(root / name, 2200 if name == base else 0, 0, follow_symlinks=False)
+                settings.write_text(f"NO_DEL_PATHS = {pattern}\nEXCLUDE_FSTYPES = {'^proc$' if source else 'tmpfs'}\n")
+                tool, cwd = {"whole": ([bins / "deluser", "-R", root], "/"),
+                             "relative": ([bins / "deluser", "-R", root.name], root.parent),
+                             "chroot": (["chroot", root, "/ours/deluser"], "/")}[how]
+                option = {"h": "--remove-home", "a": "--remove-all-files"}[option]
+                done = subprocess.run([*tool, option, "tom"], cwd=cwd, capture_output=True, check=False)
+                case = (pattern, links, option, how, mount, done)
+                assert done.returncode == (82 if slow in stay[0] else 0) and gone(b"tom"), case
+                assert b"Not " in done.stderr and all((root / name).is_file() for name in stay), case
+                assert not any((root / name).exists() for name in go), case
+            finally:
+                if mount:
+                    subprocess.run(["umount", root / mount], check=True)
+    finally:
+        subprocess.run(["umount", "-R", "-l", root / "proc"], check=True)
+    fresh(places)
+    (root / "srv").mkdir()
+    shutil.move(root / "home.before", root / "home")
+    settings.unlink()
+
+    # A backup has every file that goes, whatever the caller's variables say, and a file
+    # that comes during the backup stays.
+    run("useradd", "-m", "-u", "2200", "tom")
+    put("home/tom/data.sql", b"x", owner=(2200, 2200))
+    put("home/tom/box/new/1", os.urandom(1 << 25), owner=(2200, 2200))
+    env = {**os.environ, "TAR_OPTIONS": "--exclude=*.sql"}
+    with subprocess.Popen([bins / "deluser", "-R", root, "--remove-home", "--backup-to", backup, "tom"],
+                          stderr=subprocess.PIPE, env=env) as busy:
+        while not (backup / "tom.tar.gz").exists():
+            assert busy.poll() is None
+        put("home/tom/box/new/2", b"late", owner=(2200, 2200))
+        said = busy.stderr.read()
+    assert busy.returncode == 82 and b"/home/tom/box/new': Directory not empty" in said, said
+    listed = subprocess.run(["tar", "-tzf", backup / "tom.tar.gz"], check=True, capture_output=True).stdout
+    left = [str(file.relative_to(home)) for file in home.glob("tom/**/*")]
+    assert b"home/tom/data.sql\n" in listed and sorted(left) == ["tom/box", "tom/box/new", "tom/box/new/2"], (listed, left)
+    shutil.rmtree(home / "tom")
+
+    # A second account with the same ID or the same home keeps its files.
+    run("useradd", "-m", "-u", "2200", "tom")
+    for more in (("-o", "-u", "2200"), ("-u", "2201", "-d", "/home/tom")):
+        run("useradd", *more, "alias")
+        run("deluser", "--remove-all-files", "alias" if "-o" in more else "tom", status=82, says=b"shared ")
+        assert not gone(b"alias") and not gone(b"tom") and (home / "tom").exists()
+        run("deluser", "alias")
+    # A home of somebody else stays, and deluser says so with a setting too.
+    settings.write_bytes(b"NO_DEL_PATHS = ^/etc$\n")
+    os.chown(home / "tom", 1234, 1234)
+    run("deluser", "--remove-home", "tom", status=82, says=b"/home/tom not owned by tom, not removing")
+    assert gone(b"tom") and (home / "tom").exists()
+
+    # A link in the tree of -R does not lead to a crontab of this system.
+    shutil.rmtree(root / "var/spool/cron/crontabs")
+    outside = Path(f"{root}.crontabs")
+    outside.mkdir()
+    try:
+        (outside / "tom").touch()
+        (root / "var/spool/cron/crontabs").symlink_to(outside)
+        run("useradd", "-u", "2200", "tom")
+        run("deluser", "tom")
+        assert (outside / "tom").exists()
+        inside = root / outside.relative_to("/")
+        inside.mkdir(parents=True)
+        (inside / "tom").touch()
+        run("useradd", "-u", "2200", "tom")
+        run("deluser", "tom")
+        assert (outside / "tom").exists() and not (inside / "tom").exists()
+    finally:
+        shutil.rmtree(outside)
 print("ok")

@@ -9,7 +9,7 @@ fn decode(bytes: &[u8], name: &str) -> Option<Table> {
 fn passwd_default_cost() {
     let secret = Secret(b"new\xffpassword".to_vec());
     let mut ask = |_: &str| Ok(Secret(secret.0.clone()));
-    let field = passwords::new_password(6, None, &mut ask).unwrap();
+    let field = passwords::new_password(6, None, &mut passwords::aloud, &mut ask).unwrap();
     assert!(field.starts_with(b"$6$rounds=500000$"));
 }
 
@@ -51,6 +51,10 @@ fn login_defs_names_the_method_and_its_rounds() {
     let mut config = edit::Defaults::default();
     config.parse(b"ENCRYPT_METHOD YESCRYPT\n");
     assert_eq!(method("chgpasswd", &[], &config), "$6$rounds=500000");
+    assert_eq!(method("gpasswd", &[], &config), "$6$rounds=500000");
+    let mut config = edit::Defaults::default();
+    config.parse(b"MD5_CRYPT_ENAB yes\n");
+    assert!(method("gpasswd", &[], &config).starts_with("$1"));
 }
 
 fn password_db() -> Db {
@@ -70,9 +74,27 @@ fn renewal_default_cost() {
     db.passwords[0][1] = passwords::Method::default().hash(&old.0).unwrap();
     let mut answers = [&old, &new, &new].into_iter();
     let mut ask = |_: &str| Ok(Secret(answers.next().unwrap().0.clone()));
-    renew_row(Path::new("/"), &mut db, "ann", &mut ask).unwrap();
+    renew_row(Path::new("/"), &mut db, "ann", false, &mut ask).unwrap();
     assert!(db.passwords[0][1].starts_with(b"$6$rounds=500000$"));
     passwords::verify(&db.passwords[0][1], &new).unwrap();
+}
+
+/// An empty field would let anybody set the password, so nobody is asked for one.
+#[test]
+fn a_renewal_needs_a_password_and_quietly_gives_the_reason() {
+    let mut db = password_db();
+    db.passwords[0][1].clear();
+    let before = db.clone();
+    let mut ask = |_: &str| -> Result<Secret> { panic!("asked") };
+    let why = renew_row(Path::new("/"), &mut db, "ann", true, &mut ask).unwrap_err();
+    assert_eq!(why.to_string(), "The account has no password, and only root can give it one.");
+    assert!(db == before);
+
+    db.passwords[0][1] = passwords::Method::default().hash(b"Old-word-1").unwrap();
+    let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-3"].into_iter();
+    let mut ask = |_: &str| Ok(Secret(answers.next().unwrap().to_vec()));
+    let why = renew_row(Path::new("/"), &mut db, "ann", true, &mut ask).unwrap_err();
+    assert_eq!(why.to_string(), "Sorry, passwords do not match.");
 }
 
 /// Nothing says how old a password without an entry in shadow(5) is.
@@ -84,7 +106,7 @@ fn a_minimum_age_holds_no_password_of_passwd() {
     db.passwords.clear();
     db.users[0][1] = passwords::Method::default().hash(b"Old-word-1").unwrap();
     let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-2"].into_iter();
-    renew_row(&root, &mut db, "ann", &mut |_| Ok(Secret(answers.next().unwrap().to_vec()))).unwrap();
+    renew_row(&root, &mut db, "ann", false, &mut |_| Ok(Secret(answers.next().unwrap().to_vec()))).unwrap();
     let today = ac::today().to_string().into_bytes();
     assert_eq!(db.passwords[0][2..4], [today, b"5".to_vec()]);
     fs::remove_dir_all(root).unwrap();
@@ -137,8 +159,8 @@ fn a_group_admin_cannot_delegate_or_change_another_login() {
         }],
         operands: vec![],
     });
-    assert!(groups::manage(&mut db, &add, 1002, b"staff").is_err());
-    groups::manage(&mut db, &add, 1001, b"staff").unwrap();
+    assert!(groups::manage(Path::new("/"), &mut db, &add, 1002, b"staff").is_err());
+    groups::manage(Path::new("/"), &mut db, &add, 1001, b"staff").unwrap();
     assert_eq!(db.groups[0][3], b"bob");
     let delegate = Args(bu_opt::Parsed {
         options: vec![bu_opt::OptionValue {
@@ -147,7 +169,7 @@ fn a_group_admin_cannot_delegate_or_change_another_login() {
         }],
         operands: vec![OsStr::new("bob")],
     });
-    assert!(groups::manage(&mut db, &delegate, 1001, b"staff").is_err());
+    assert!(groups::manage(Path::new("/"), &mut db, &delegate, 1001, b"staff").is_err());
     assert!(target(&db, "passwd", &delegate, 1001).is_err());
     let lock = Args(bu_opt::Parsed {
         options: vec![bu_opt::OptionValue {
@@ -1483,6 +1505,21 @@ fn pwunconv_loses_no_password() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// Without the password or the lock the account would open to everybody.
+#[test]
+fn pwconv_keeps_what_shadow_has_behind_an_empty_field() {
+    let root = tree("kept", false);
+    let passwd = "ann::1:10::/:/bin/sh\nbob::2:10::/:/bin/sh\ncat::3:10::/:/bin/sh\n";
+    let shadow = "ann:$6$a$b:5::::::\nbob:!:5::::::\ncat:*:5::::::\n";
+    fs::write(root.join("etc/passwd"), passwd).unwrap();
+    fs::write(root.join("etc/shadow"), shadow).unwrap();
+    convert::run(&root, "pwconv", true).unwrap();
+    assert_eq!(fs::read_to_string(root.join("etc/shadow")).unwrap(), shadow);
+    let now = fs::read_to_string(root.join("etc/passwd")).unwrap();
+    assert_eq!(now, passwd.replace("::1:", ":x:1:").replace("::2:", ":x:2:").replace("::3:", ":x:3:"));
+    fs::remove_dir_all(root).unwrap();
+}
+
 /// pwconv makes shadow first, and pwunconv removes it last. A login works when one
 /// of them stops between its two files, and the command can be repeated.
 #[test]
@@ -1584,7 +1621,7 @@ fn a_password_that_has_to_be_changed_can_be() {
         let line = format!("ann:{hash}:{last}:{min}:{max}:7:{inactive}::");
         let row: Row = line.split(':').map(|field| field.as_bytes().to_vec()).collect();
         let mut answers = [&b"Old-word-1"[..], b"New-word-2", b"New-word-2"].into_iter();
-        let new = passwords::own(&row, true, &mut |_| Ok(Secret(answers.next().unwrap().to_vec())));
+        let new = passwords::own(&row, true, &mut passwords::aloud, &mut |_| Ok(Secret(answers.next().unwrap().to_vec())));
         assert_eq!(new.is_ok(), taken, "{last} {min} {max}");
     }
 }
