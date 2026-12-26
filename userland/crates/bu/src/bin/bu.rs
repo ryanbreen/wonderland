@@ -82,9 +82,14 @@ fn main() -> ExitCode {
     // A program can start a command under any name, as exec -a does. A link that has the
     // name of a command says which one it is.
     let started = bu_sys::started_by();
+    // For a relative path to a link FreeBSD tells the file that it leads to. That can be a
+    // hard link for another command, such as grep for egrep, so the name given comes first.
+    let sure = !cfg!(target_os = "freebsd") || started.as_deref().is_some_and(Path::is_symlink);
     let started = started.as_deref().and_then(Path::file_name);
-    if let Some(own) = started.filter(|own| *own != name && find(own).is_some()) {
-        name = own;
+    if sure || name != "bu" && find(name).is_none() {
+        if let Some(own) = started.filter(|own| find(own).is_some()) {
+            name = own;
+        }
     }
     if name == "bu" {
         argv.remove(0);

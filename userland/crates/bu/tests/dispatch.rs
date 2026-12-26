@@ -58,6 +58,12 @@ fn a_link_runs_its_command_under_any_name() {
     let write = "printf %s \"$1\" > \"$2\" && chmod +x \"$2\"";
     let wrote = bu().args(["bash", "-c", write, "_", &text]).arg(&script).status();
     assert!(wrote.unwrap().success());
+    // egrep is a link to grep, which is a file here.
+    copy_bu(&dir.join("grep"));
+    std::os::unix::fs::symlink("grep", dir.join("egrep")).unwrap();
+    let search = "cd \"$1\" && for grep in ./egrep \"$1/egrep\"; do echo b | $grep 'a|b'; done";
+    let found = bu().args(["bash", "-c", search, "_"]).arg(&dir).output().unwrap();
+    assert_eq!(found.stdout, b"b\nb\n", "{found:?}");
     let run = |program: &Path, name: &str, args: &[&str]| {
         let out = Command::new(program).arg0(name).args(args).output().unwrap();
         (out.status.code(), String::from_utf8(out.stdout).unwrap())

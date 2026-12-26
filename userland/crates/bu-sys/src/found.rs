@@ -263,9 +263,9 @@ impl<'a> Found<'a> {
     pub fn chown(&self, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
         crate::own_held(self.file(), id(uid), id(gid))?;
         let look = self.look()?;
-        // Without the right to execute, the group's bit has another meaning.
-        let group = if look.mode & 0o010 == 0 { 0 } else { 0o2000 };
-        match look.mode & (0o4000 | group) {
+        // Linux keeps the group's bit where the group may not execute, because it is about
+        // locks there (inode(7)). execve(2) of FreeBSD gives such a program the group too.
+        match look.mode & 0o6000 {
             bits if bits == 0 || look.is_dir() || look.is_symlink() => Ok(()),
             bits => self.set_mode(look.mode & !bits),
         }
@@ -345,6 +345,15 @@ fn a_change_reaches_what_was_found() -> io::Result<()> {
         let look = found.look()?;
         found.chown(Some(look.uid), None)?;
         found.chown(None, None)?;
+        #[cfg(target_os = "freebsd")]
+        for bits in [0o2705, 0o2745, 0o4700, 0o6755] {
+            // The group of the directory need not be one of ours.
+            found.chown(None, Some(crate::effective_gid()))?;
+            found.set_mode(bits)?;
+            assert_eq!(mode("file")?, bits);
+            found.chown(None, None)?;
+            assert_eq!(mode("file")?, bits & 0o777);
+        }
         #[cfg(any(target_os = "linux", target_os = "breenix"))]
         named_mode(&at.pin(false, false)?, at, false, 0o604)?;
         // A link takes the place of the name.

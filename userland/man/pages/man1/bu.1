@@ -45,7 +45,7 @@ Never make bu, or a link to it, set\-user\-ID or set\-group\-ID. The bit belongs
 .PP
 Wonderland has had no outside audit. Do not put it in place of the system's own tools, and do not rely on its TLS or SSH code to protect secrets.
 .SH LIMITS
-On Breenix, and on FreeBSD through a symbolic link with a relative path, bu does not know the name of the link. The name that the program that starts it gives counts there. A shell gives the name of the link unless exec \-a says otherwise.
+On Breenix, on Linux without /proc, and on FreeBSD through a symbolic link with a relative path, bu does not know the name of the link. The name that the program that starts it gives counts there. A shell gives the name of the link unless exec \-a says otherwise. On FreeBSD, a given name that is a command counts through a hard link too.
 .SH EXIT STATUS
 The status of the command, 127 if there is no command of that name, 126 if bu was started set\-user\-ID or set\-group\-ID, 2 for a usage error, or 1 if \-\-install failed.
 .SH EXAMPLES

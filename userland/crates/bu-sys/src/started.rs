@@ -1,7 +1,8 @@
 //! The name that a program was started by, whatever its first argument says.
 use std::path::PathBuf;
 
-/// The path that was executed, before links are followed. Breenix does not tell it.
+/// The path that was executed, before links are followed. Breenix does not tell it, and
+/// without /proc Linux does not say whether it is a script.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 pub fn started_by() -> Option<PathBuf> {
     use std::{
@@ -30,7 +31,8 @@ pub fn started_by() -> Option<PathBuf> {
 }
 
 /// The path that was executed, before links are followed. For a symbolic link that a
-/// relative path led to, it is the path of the file.
+/// relative path led to, it is the path of the file, so only a path that is a link itself
+/// is sure to be the one that was executed.
 #[cfg(target_os = "freebsd")]
 pub fn started_by() -> Option<PathBuf> {
     use std::{ffi::CStr, os::unix::ffi::OsStringExt};
