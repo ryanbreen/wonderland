@@ -166,7 +166,44 @@ enum Change<'a> {
     /// and what to call the new owner.
     Owner(Owner, Owner, bool, OsString),
 }
+/// The report on a file that nothing is known about.
+fn left_alone(q: &str, to: &Owner, group_only: bool, new: &OsStr) -> OsString {
+    let what = if group_only { "group" } else { "ownership" };
+    let mut line = OsString::from(format!("failed to change {what} of {q}"));
+    if to.uid.or(to.gid).is_some() {
+        line.push(" to ");
+        line.push(new);
+    }
+    line.push("\n");
+    line
+}
+
 impl Change<'_> {
+    /// Change the owner of a file in a tree, without a look at it first. False leaves it to
+    /// `apply`, which finds out what is wrong. Only Linux takes the set-ID bits away by itself.
+    fn at_once(&self, at: tree::At) -> bool {
+        #[cfg(target_os = "linux")]
+        if let (Self::Owner(to, from, ..), tree::At::Name(entry)) = (self, at) {
+            let any = from.uid.or(from.gid).is_none();
+            let keep = |id: Option<u32>| id.unwrap_or(u32::MAX);
+            let change = || entry.set_owner_nofollow(keep(to.uid), keep(to.gid));
+            return any && entry.parent.is_some() && change().is_ok();
+        }
+        let _ = at;
+        false
+    }
+
+    /// The report with -v on a directory in a tree that could not be read.
+    fn unread(&self, path: &Path, out: &mut impl Write) -> io::Result<()> {
+        let q = bu_quote::diagnostic(path);
+        match self {
+            Self::Owner(to, _, group_only, new) => {
+                out.write_all(left_alone(&q, to, *group_only, new).as_bytes())
+            }
+            _ => writeln!(out, "{q} could not be accessed"),
+        }
+    }
+
     /// `path` is the file's name in messages, and `deref` whether a link was followed.
     fn apply(
         &self,
@@ -178,7 +215,8 @@ impl Change<'_> {
         out: &mut impl Write,
         complain: &mut dyn FnMut(String),
     ) -> Result<(), String> {
-        let q = bu_quote::diagnostic(path);
+        // Most files change without a word.
+        let quoted = || bu_quote::diagnostic(path);
         // An error stands between the reports before it and the one on its file.
         let mut complain = |out: &mut dyn Write, message| {
             let _ = out.flush();
@@ -187,6 +225,7 @@ impl Change<'_> {
         let (found, m) = match found.and_then(|found| Ok((found.look()?, found))) {
             Ok((m, found)) => (found, m),
             Err(e) => {
+                let q = quoted();
                 let dangling = deref && path.is_symlink();
                 let reason = file_error(&e);
                 let Self::Owner(to, _, group_only, new) = self else {
@@ -205,13 +244,7 @@ impl Change<'_> {
                 let verb = if dangling { "dereference" } else { "access" };
                 complain(out, format!("cannot {verb} {q}: {reason}"));
                 if verbose {
-                    let what = if *group_only { "group" } else { "ownership" };
-                    let mut line = OsString::from(format!("failed to change {what} of {q}"));
-                    if to.uid.or(to.gid).is_some() {
-                        line.push(" to ");
-                        line.push(new);
-                    }
-                    line.push("\n");
+                    let line = left_alone(&q, to, *group_only, new);
                     out.write_all(line.as_bytes()).map_err(|e| file_error(&e))?;
                 }
                 return Ok(());
@@ -225,6 +258,7 @@ impl Change<'_> {
             };
             if !from.matches(&m) {
                 if verbose {
+                    let q = quoted();
                     let mut line = OsString::from(format!("{what} of {q} retained"));
                     if to.uid.or(to.gid).is_some() {
                         line.push(" as ");
@@ -241,11 +275,13 @@ impl Change<'_> {
             if let Err(e) = &result {
                 // The reason names the group where no owner was asked for.
                 let what = if to.uid.is_none() { "group" } else { what };
+                let q = quoted();
                 complain(out, format!("changing {what} of {q}: {}", file_error(e)));
             }
             let same = to.matches(&m);
             if to.uid.is_none() && to.gid.is_none() {
                 if verbose {
+                    let q = quoted();
                     let line = match &result {
                         Ok(()) => format!("ownership of {q} retained"),
                         Err(_) => format!("failed to change ownership of {q}"),
@@ -253,7 +289,7 @@ impl Change<'_> {
                     writeln!(out, "{line}").map_err(|e| file_error(&e))?;
                 }
             } else if verbose || changes && !same && result.is_ok() {
-                let old = old.describe(*group_only);
+                let (q, old) = (quoted(), old.describe(*group_only));
                 let same = same && result.is_ok();
                 let mut line = if same {
                     OsString::from(format!("{what} of {q} retained as "))
@@ -276,6 +312,7 @@ impl Change<'_> {
         } else {
             if m.is_symlink() {
                 if verbose {
+                    let q = quoted();
                     writeln!(
                         out,
                         "neither symbolic link {q} nor referent has been changed"
@@ -292,12 +329,12 @@ impl Change<'_> {
             };
             let changed = found.set_mode(new);
             if let Err(e) = &changed {
-                let reason = file_error(e);
+                let (q, reason) = (quoted(), file_error(e));
                 complain(out, format!("changing permissions of {q}: {reason}"));
             }
             if verbose || changes && old != new {
                 let show = |n| format!("{n:04o} ({})", &bu_sys::mode_string(n)[1..]);
-                let (from, to) = (show(old), show(new));
+                let (q, from, to) = (quoted(), show(old), show(new));
                 let line = if changed.is_err() {
                     format!("failed to change mode of {q} from {from} to {to}")
                 } else if old == new {
@@ -312,7 +349,8 @@ impl Change<'_> {
                     let expected = mode(text, old, m.is_dir(), 0).unwrap();
                     if new & !expected != 0 {
                         return Err(format!(
-                            "{q}: new permissions are {}, not {}",
+                            "{}: new permissions are {}, not {}",
+                            quoted(),
                             &bu_sys::mode_string(new)[1..],
                             &bu_sys::mode_string(expected)[1..]
                         ));
@@ -528,11 +566,17 @@ pub fn run_with_args(
                         d.error("use --no-preserve-root to override this failsafe", 1);
                         return;
                     }
-                    Event::Unread(e) => Err(format!(
-                        "cannot read directory {}: {}",
-                        bu_quote::diagnostic(path),
-                        file_error(&e)
-                    )),
+                    Event::Unread(e) => {
+                        let _ = out.flush();
+                        complain(format!(
+                            "cannot read directory {}: {}",
+                            bu_quote::diagnostic(path),
+                            file_error(&e)
+                        ));
+                        let told = verbose.then(|| change.unread(path, out));
+                        told.unwrap_or(Ok(())).map_err(|e| file_error(&e))
+                    }
+                    Event::Leaf if !(follow || verbose || changes) && change.at_once(at) => return,
                     // A link back to a folder on the way is changed, and not entered again.
                     _ => {
                         let found = at.find(follow);

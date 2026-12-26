@@ -197,6 +197,7 @@ dependencies = [
 name = "basenc"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-opt",
  "bu-quote",
@@ -238,7 +239,10 @@ dependencies = [
 name = "beep"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
+ "bu-fmt",
+ "bu-opt",
  "bu-sys",
 ]
 
@@ -1019,12 +1023,23 @@ dependencies = [
 name = "bu-collate"
 version = "0.1.0"
 dependencies = [
+ "bu-bytes",
  "bu-nls",
 ]
 
 [[package]]
 name = "bu-color"
 version = "0.1.0"
+
+[[package]]
+name = "bu-confont"
+version = "0.1.0"
+dependencies = [
+ "bu-diag",
+ "bu-keymap",
+ "bu-psf",
+ "bu-sys",
+]
 
 [[package]]
 name = "bu-copy"
@@ -1663,7 +1678,9 @@ dependencies = [
  "bu-diag",
  "bu-nls",
  "bu-opt",
+ "bu-proc",
  "bu-sys",
+ "bu-syslog",
  "bu-table",
  "bu-time",
  "bu-utmp",
@@ -2562,6 +2579,7 @@ dependencies = [
 name = "cat"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-io",
  "bu-opt",
@@ -3371,6 +3389,7 @@ dependencies = [
 name = "expand"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-fmt",
  "bu-io",
@@ -3464,7 +3483,6 @@ name = "fbset"
 version = "0.1.5"
 dependencies = [
  "bu-diag",
- "bu-run",
  "bu-sys",
 ]
 
@@ -3596,6 +3614,7 @@ dependencies = [
 name = "fmt"
 version = "0.1.1"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-io",
  "bu-opt",
@@ -4011,6 +4030,7 @@ dependencies = [
 name = "head"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-diag",
  "bu-fmt",
  "bu-opt",
@@ -4382,6 +4402,7 @@ dependencies = [
  "bu-opt",
  "bu-sys",
  "bu-syslog",
+ "dmesg",
 ]
 
 [[package]]
@@ -4512,10 +4533,9 @@ dependencies = [
 name = "loadunimap"
 version = "0.1.0"
 dependencies = [
- "bu-diag",
+ "bu-confont",
  "bu-keyboard",
  "bu-opt",
- "bu-psf",
  "bu-sys",
 ]
 
@@ -4972,6 +4992,7 @@ dependencies = [
 name = "mapscrn"
 version = "0.1.0"
 dependencies = [
+ "bu-confont",
  "bu-diag",
  "bu-keyboard",
  "bu-opt",
@@ -6226,10 +6247,10 @@ dependencies = [
 name = "setfont"
 version = "0.1.5"
 dependencies = [
+ "bu-confont",
  "bu-diag",
- "bu-opt",
+ "bu-keyboard",
  "bu-psf",
- "bu-run",
  "bu-sys",
  "bu-vt",
 ]
@@ -6238,7 +6259,9 @@ dependencies = [
 name = "setkeycodes"
 version = "0.1.5"
 dependencies = [
+ "bu-diag",
  "bu-keyboard",
+ "bu-opt",
  "bu-sys",
 ]
 
@@ -6659,6 +6682,7 @@ name = "sum"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-hash",
  "bu-io",
  "bu-opt",
  "bu-sys",
@@ -6769,9 +6793,11 @@ dependencies = [
 name = "tail"
 version = "0.1.5"
 dependencies = [
+ "bu-bytes",
  "bu-choice",
  "bu-diag",
  "bu-fmt",
+ "bu-io",
  "bu-nls",
  "bu-opt",
  "bu-quote",
@@ -6960,6 +6986,7 @@ dependencies = [
  "bu-diag",
  "bu-locale",
  "bu-opt",
+ "bu-quote",
  "bu-sys",
 ]
 
@@ -6992,6 +7019,7 @@ dependencies = [
  "bu-collate",
  "bu-diag",
  "bu-io",
+ "bu-nls",
  "bu-opt",
  "bu-sys",
  "bu-time",
@@ -7459,14 +7487,20 @@ name = "watchdog"
 version = "0.1.1"
 dependencies = [
  "bu-diag",
+ "bu-initctl",
+ "bu-mount",
  "bu-opt",
+ "bu-proc",
  "bu-sys",
+ "bu-syslog",
+ "bu-utmp",
 ]
 
 [[package]]
 name = "wc"
 version = "0.1.5"
 dependencies = [
+ "bu-choice",
  "bu-diag",
  "bu-locale",
  "bu-opt",

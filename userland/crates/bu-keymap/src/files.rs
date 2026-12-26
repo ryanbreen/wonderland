@@ -82,7 +82,7 @@ pub fn expand(mut input: impl io::BufRead) -> io::Result<Vec<u8>> {
 
 /// `path`, or the same name with one of `endings` and perhaps a compression
 /// suffix, if one of them is a regular file.
-fn with_suffix(path: &Path, endings: &[&str]) -> Option<PathBuf> {
+pub fn with_suffix(path: &Path, endings: &[&str]) -> Option<PathBuf> {
     endings.iter().find_map(|ending| {
         std::iter::once("").chain(COMPRESSED).find_map(|suffix| {
             let mut name = OsString::from(path);

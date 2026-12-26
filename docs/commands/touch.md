@@ -6,6 +6,9 @@ Set access and modification times.
 
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 17 of its [18 test cases](../../userland/touch/suite).
 
+> [!NOTE]
+> **Limits:** A T after a date starts the time, so `-d` 20250601T12:00 is noon. The original does that only after a date of the form 2025-06-01, and takes the T for a military time zone otherwise. A count with a sign can end in ago right after a number, as in 2024-01-10 16 +2 days ago, which the original refuses.
+
 ## Examples
 
 Give a file the same times as another one.

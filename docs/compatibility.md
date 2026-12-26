@@ -8,22 +8,22 @@ was really compared with, and Wonderland claims no other version. When Debian st
 to a new one, nothing here speaks for it until its output has been captured and compared.
 
 Debian stable's versions are those in its package index, Debian 13.8 with its updates and
-security updates, on 2026-12-23. The original's own version decides, so the revision of
+security updates, on 2026-12-26. The original's own version decides, so the revision of
 Debian's package can differ. The 607 installed names stand like this:
 
 | Names | Compared with |
 |---|---|
-| 580 | Debian stable's version, in every recorded case |
+| 581 | Debian stable's version, in every recorded case |
 | 3 | [another version](#commands-on-another-version), or another project's program, in some cases or all |
 | 16 | [another source's version](#commands-that-debian-stable-does-not-have), because no package in Debian stable has the command |
-| 7 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
+| 6 | [no original yet](#programs-with-no-original-or-no-record-of-one) |
 | 1 | nothing to match: `psh` is Wonderland's own |
 
 Each version was read from the records that captures keep, in
 `userland/COMMAND/suite/golden/ORACLE`: a case's row names the original that gave the
 expected output, or that read ours back, and its version. 607 names are installed, second
-spellings such as `mkfs-ext2` for `mkfs.ext2` included. 599 of them have such records,
-from 87 projects, and 7 have none. Being listed does not mean that every option works: see
+spellings such as `mkfs-ext2` for `mkfs.ext2` included. 600 of them have such records,
+from 88 projects, and 6 have none. Being listed does not mean that every option works: see
 the [status](../README.md#status).
 
 An original gave a case's expected output when its bytes are in it, or its form is, where
@@ -42,12 +42,12 @@ the one that these cases were run from.
 
 | Project | Version | Debian 13 | Package it was run from | Cases | Commands |
 |---|---|---|---|---|---|
-| [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | same | coreutils 9.7-3 | 1,970 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
+| [GNU Coreutils](https://ftp.gnu.org/gnu/coreutils/) | 9.7 | same | coreutils 9.7-3 | 2,025 | `[ arch b2sum base32 base64 basename basenc bracket cat chcon chgrp chmod chown chroot cksum comm cp csplit cut date dd df dir dircolors dirname du echo env expand expr factor false fmt fold groups head hostid id install join link ln logname ls md5sum mkdir mkfifo mknod mktemp mv nice nl nohup nproc numfmt od paste pathchk pinky pr printenv printf ptx pwd readlink realpath rm rmdir runcon seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf stty sum sync tac tail tee test timeout touch tr true truncate tsort tty uname unexpand uniq unlink users vdir wc who whoami yes` |
 | [GNU Grep](https://ftp.gnu.org/gnu/grep/) | 3.11 | same | grep 3.11-4+b1 | 202 | `egrep fgrep grep` |
 | [GNU sed](https://ftp.gnu.org/gnu/sed/) | 4.9 | same | sed 4.9-2+deb13u1 | 129 | `sed` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.2.1 | same | gawk 1:5.2.1-2+b2 | 241 | `awk gawk` |
 | [GNU Awk](https://ftp.gnu.org/gnu/gawk/) | 5.4.2 | 5.2.1 | unknown (Homebrew) | 1 | `gawk` |
-| [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | same | findutils 4.10.0-3, locate 4.10.0-3 | 218 | `find locate updatedb xargs` |
+| [GNU Findutils](https://ftp.gnu.org/gnu/findutils/) | 4.10.0 | same | findutils 4.10.0-3, locate 4.10.0-3 | 221 | `find locate updatedb xargs` |
 | [GNU Diffutils](https://ftp.gnu.org/gnu/diffutils/) | 3.10 | same | diffutils 1:3.10-4 | 227 | `cmp diff diff3 sdiff` |
 | [GNU patch](https://ftp.gnu.org/gnu/patch/) | 2.8 | same | patch 2.8-2+deb13u1 | 174 | `patch` |
 | [GNU bc](https://ftp.gnu.org/gnu/bc/) | 1.07.1 | same | bc 1.07.1-4+b1, dc 1.07.1-4+b1 | 94 | `bc dc` |
@@ -55,7 +55,7 @@ the one that these cases were run from.
 | [GNU which](https://ftp.gnu.org/gnu/which/) | 2.21 | same | gnu-which 2.21+dfsg-5+b1 | 8 | `which` |
 | [GNU Time](https://ftp.gnu.org/gnu/time/) | 1.9 | same | time 1.9-0.2+b1 | 4 | `time` |
 | [file](https://astron.com/pub/file/) | 5.46 | same | file 1:5.46-5 | 164 | `file` |
-| [tree](https://gitlab.com/OldManProgrammer/unix-tree/-/tags) | 2.2.1 | same | tree 2.2.1-1 | 59 | `tree` |
+| [tree](https://gitlab.com/OldManProgrammer/unix-tree/-/tags) | 2.2.1 | same | tree 2.2.1-1 | 64 | `tree` |
 | [pv](https://www.ivarch.com/programs/pv.shtml) | 1.9.31 | same | pv 1.9.31-1 | 50 | `pv` |
 | [moreutils](https://tracker.debian.org/pkg/moreutils) | 0.69 | same | moreutils 0.69-1+b1 | 3 | `ts` |
 | [dos2unix](https://dos2unix.sourceforge.io/) | 7.5.2 | same | dos2unix 7.5.2-1+b1 | 20 | `dos2unix unix2dos` |
@@ -102,7 +102,7 @@ the one that these cases were run from.
 | [sysklogd](https://github.com/troglobit/sysklogd/releases) | 1.5.1 | no package | sysklogd 1.5.1-r5 | 2 | `klogd` |
 | [dpkg](https://tracker.debian.org/pkg/dpkg) | 1.22.22 | same | dpkg 1.22.22 | 50 | `start-stop-daemon` |
 | [debianutils](https://tracker.debian.org/pkg/debianutils) | 5.23.2 | same | debianutils 5.23.2 | 15 | `run-parts` |
-| [watchdog](https://sourceforge.net/projects/watchdog/files/watchdog/) | 5.16 | same | watchdog 5.16-1.1 | 4 | `watchdog` |
+| [watchdog](https://sourceforge.net/projects/watchdog/files/watchdog/) | 5.16 | same | watchdog 5.16-1.1 | 13 | `watchdog` |
 | [adjtimex](https://tracker.debian.org/pkg/adjtimex) | 1.29 | same | adjtimex 1.29-12 | 5 | `adjtimex` |
 | [GNU C Library](https://ftp.gnu.org/gnu/glibc/) | 2.41 | same | libc-bin 2.41-12+deb13u5, libc-bin 2.41-12+deb13u6 | 131 | `getconf getent iconv ldd locale localedef tzselect zdump zic` |
 | [GNU gettext](https://ftp.gnu.org/gnu/gettext/) | 0.23.1 | same | gettext-base 0.23.1-2 | 107 | `envsubst gettext ngettext` |
@@ -135,7 +135,8 @@ the one that these cases were run from.
 | [GNU ncurses](https://ftp.gnu.org/gnu/ncurses/) | 6.5+20250216 | same | ncurses-bin 6.5+20250216-2 | 139 | `captoinfo clear infocmp infotocap reset tabs tic toe tput tset` |
 | [kbd](https://www.kernel.org/pub/linux/utils/kbd/) | 2.7.1 | same | kbd 2.7.1-2 | 148 | `chvt deallocvt dumpkeys fgconsole getkeycodes kbd_mode kbdinfo kbdrate loadkeys loadunimap mapscrn psfaddtable psfgettable psfstriptable psfxtable resizecons setfont setkeycodes setleds setvtrgb showconsolefont showkey unicode_start unicode_stop` |
 | [vlock](https://tracker.debian.org/pkg/vlock) | 2.2.2 | same | vlock 2.2.2-12+b1 | 3 | `vlock` |
-| [fbset](https://tracker.debian.org/pkg/fbset) | 2.1 | same | fbset 2.1-34 | 2 | `fbset` |
+| [fbset](https://tracker.debian.org/pkg/fbset) | 2.1 | same | fbset 2.1-34 | 3 | `fbset` |
+| [beep](https://github.com/spkr-beep/beep/releases) | 1.4.9 | same | beep 1.4.9-1.1+b1 | 3 | `beep` |
 | [xterm](https://invisible-island.net/xterm/xterm.log.html) | 398 | same | xterm 398-1 | 6 | `resize` |
 
 `zip`: Zip gave the expected output. UnZip read back archives that our `zip` made.
@@ -245,6 +246,7 @@ written by hand.
 
 | Program | Original that the record names | Its other cases | Our own cases |
 |---|---|---|---|
+| `beep` | beep 1.4.9 | 3 | `repeat` |
 | `chvt` | kbd 2.7.1 | 2 | `switch bad-byte extra chvt-switches chvt-waits chvt-bad-number` |
 | `colcrt` | none | 10 | `raw grouped-help` |
 | `crond` | none | 1 | `startup` |
@@ -253,7 +255,7 @@ written by hand.
 | `dnsdomainname` | hostname 3.25 | 4 | `refuse` |
 | `dumpkeys` | kbd 2.7.1 | 1 | `long compose` |
 | `ed` | none | 64 | `cve-2008-3916-long-name` |
-| `fbset` | fbset 2.1 | 2 | `info show mode database timing unknown` |
+| `fbset` | fbset 2.1 | 3 | `info show mode database timing unknown` |
 | `fgconsole` | kbd 2.7.1 | 3 | `active next` |
 | `funzip` | none | 26 | `password-ask` |
 | `halt` | sysvinit 3.14 | 2 | `operand` |
@@ -289,7 +291,7 @@ written by hand.
 | `unzip` | none | 118 | `password-ask password-ask-none password-ask-empty` |
 | `uptime` | procps 4.0.4 | 2 | `operand` |
 | `vi` | none | 67 | `recover-edit term hangup window-long scriptout-joined` |
-| `watchdog` | watchdog 5.16 | 4 | `noact foreground` |
+| `watchdog` | watchdog 5.16 | 13 | `stop` |
 | `zip` | none | 102 | `sealed-ask sealed-differ` |
 
 ## Programs with no original, or no record of one
@@ -303,8 +305,7 @@ version. Their cases were written by hand.
 
 | Program | Project | Debian 13 | Cases | Note |
 |---|---|---|---|---|
-| `beep` | [beep](https://github.com/spkr-beep/beep/releases) | 1.4.9 | 2 | Debian 13's needs a sound device to do anything but show its usage text, and a container has none. |
-| `logoutd` | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | no package | 1 | Debian 13's shadow-utils packages do not have it. |
+| `logoutd` | [shadow-utils](https://github.com/shadow-maint/shadow/releases) | no package | 1 | NixOS 23.05's shadow 4.13. Debian 13's shadow-utils packages do not have it. |
 | `openvt` | [kbd](https://www.kernel.org/pub/linux/utils/kbd/) | 2.7.1 | 6 |  |
 | `sa1` | [sysstat](https://github.com/sysstat/sysstat/tags) | 12.7.5 | 3 |  |
 | `setpgid` | [util-linux](https://www.kernel.org/pub/linux/utils/util-linux/) | no package | 2 | Debian 13's util-linux packages do not have it. |
@@ -369,6 +370,14 @@ commands, not cases.
 | `numbers-dates` | GNU Coreutils 9.7 (24), GNU sed 4.9 (1), GNU Diffutils 3.10 (1), GNU bc 1.07.1 (1), dash 0.5.12 (1), GNU C Library 2.41 (1) |
 | `report-generator` | GNU Coreutils 9.7 (15), GNU Grep 3.11 (1), GNU sed 4.9 (1), GNU Awk 5.2.1 (1), dash 0.5.12 (1), util-linux 2.41.5 (1) |
 | `text-pipeline` | GNU Coreutils 9.7 (31), GNU Grep 3.11 (1), GNU sed 4.9 (1), GNU Awk 5.2.1 (1), GNU Diffutils 3.10 (2), dash 0.5.12 (1), util-linux 2.41.5 (2) |
+
+## Data that programs carry
+
+These programs contain a list that others publish, unchanged. `NOTICE` has its terms.
+
+| Data | Version | Debian 13 | Programs | File |
+|---|---|---|---|---|
+| [Public Suffix List](https://publicsuffix.org/list/) | 20250328.1952 | same | `curl wget` | `userland/crates/bu-http/data/public_suffix_list.dat` |
 
 ## For machines
 

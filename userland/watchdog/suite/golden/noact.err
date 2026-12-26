@@ -1,0 +1,16 @@
+{prog}: NOTE: Using --loop-exit so daemon will exit after 1 time intervals
+{prog}: starting daemon (5.16):
+{prog}:  int=2s realtime=no sync=no load=0,0,0 soft=no
+{prog}:  memory not checked
+{prog}:  ping: no machine to check
+{prog}:  file: no file to check
+{prog}:  pidfile: no server process to check
+{prog}:  interface: no interface to check
+{prog}:  temperature: no sensors to check
+{prog}:  no test binary files
+{prog}:  no repair binary files
+{prog}:  error retry time-out = 60 seconds
+{prog}:  repair attempts = 1
+{prog}:  alive=missing-device heartbeat=[none] to=root no_act=yes force=yes
+{prog}: loop exit on interval counter reached
+{prog}: stopping daemon (5.16)

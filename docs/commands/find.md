@@ -4,7 +4,7 @@
 
 Walk directory trees and act on matching entries.
 
-Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 122 of its [123 test cases](../../userland/find/suite).
+Compared with **GNU Findutils 4.10.0**, the version in Debian 13, in 125 of its [126 test cases](../../userland/find/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -91,7 +91,7 @@ Start with the given paths or . and visit their descendants. Adjacent tests mean
   Warn of a pattern that cannot match, or of an option such as `-maxdepth` after a test, though it applies to the whole walk. Warnings are on when standard input is a terminal.
 
 - **`-fprint`**, **`-fprint0`**, **`-fprintf`**, **`-fls`**\
-  Give an output file after the action name. For `-fprintf` the format follows the file name.
+  Give an output file after the action name. For `-fprintf` the format follows the file name. A regular file is written in blocks, so a command of `-exec` can find only a part of it, or nothing, until find ends. In a format, \\c writes what is there.
 
 On a terminal, `-print`, and %f, %h, %l, %p, and %P of `-printf`, show a question mark for each character of a name that does not print, so that no name can send commands to it. Elsewhere, and with `-print0`, a name is as it is.
 
@@ -110,7 +110,7 @@ On a terminal, `-print`, and %f, %h, %l, %p, and %P of `-printf`, show a questio
 
 %i of a file that is gone is an error. The original takes the number from the folder.
 
-An age is a decimal number. The original also reads one with an exponent, in hexadecimal, or as inf.
+An age is a decimal number. The original also reads one with an exponent, in hexadecimal, or as inf, and one with a second sign, such as +-1.
 
 A test that cannot look at a file ends the expression for that file. In the original the test is false, so that ! makes it true. It also takes every file for one without an owner if the accounts cannot be read, so that `-nouser` `-delete` removes them all.
 

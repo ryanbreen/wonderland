@@ -13,6 +13,10 @@
 # system, a program, a system of its suite's hosts.tsv, the version of the system or package that
 #   gave the output for that system ("unknown": no record says), and where the output came from
 # note, a program, and what its records leave out
+# data, published data that programs carry, the Debian package it is unchanged from and its version,
+#   the programs, and where it is here
+# apart, a program with no captured case, and the original that it was compared with outside its
+#   suite, as its page in docs/commands says it
 # reader, a program, and another project, whose program only read our output back
 # absent, programs that no package of Debian stable has, and the source used instead, and why. A
 #   package that brings one overrides its line: scripts/debian-stable.tsv lists them
@@ -105,6 +109,7 @@ project	vlock	https://tracker.debian.org/pkg/vlock	vlock
 project	fbset	https://tracker.debian.org/pkg/fbset	fbset
 project	beep	https://github.com/spkr-beep/beep/releases	beep
 project	xterm	https://invisible-island.net/xterm/xterm.log.html	xterm
+project	Public Suffix List	https://publicsuffix.org/list/	publicsuffix
 image	breenix-p2c-util	cal	util-linux 2.41.6-1.fc43
 image	sha256:74d3f23045ce	umockdev-run	usbutils 1:018-2
 image	sha256:e4bb3f8a239a	umockdev-run	usbutils 1:018-2
@@ -126,10 +131,11 @@ note	crond	Its case ran `cron`, the daemon of Debian's cron, whose `-L` ours has
 note	inetd	Debian 13 has GNU's as `inetutils-inetd`. Its `inetd`, in `openbsd-inetd`, is another program.
 note	ipcalc	Debian 13 has ipcalc-ng's as `ipcalc-ng`. Its `ipcalc` package is another program.
 note	which	Debian 13 has GNU's as `gnu-which`. Its default `which` is the one in debianutils.
-note	beep	Debian 13's needs a sound device to do anything but show its usage text, and a container has none.
 note	vigr	Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts.
 note	vipw	Debian 13's changes the system's own files in an editor. Without that it gives only usage text, and an error for a relative `-R`, which ours accepts.
+apart	logoutd	**shadow-utils 4.13**, as NixOS 23.05 built it
 reader	zip	UnZip
+own	beep	repeat
 own	chvt	switch bad-byte extra chvt-switches chvt-waits chvt-bad-number
 own	deallocvt	release unused busy bad-number
 own	dnsdomainname	refuse
@@ -167,7 +173,7 @@ own	sysctl	roundtrip quiet config help
 own	syslogd	inet
 own	top	help geometry once keys
 own	uptime	operand
-own	watchdog	noact foreground
+own	watchdog	stop
 absent	addpart delpart	Fedora 43. Debian 13's util-linux packages do not have it.
 absent	cal	Fedora 43. Debian 13's `cal`, in `ncal`, is a BSD one, not util-linux's.
 absent	irqtop	Fedora 43. Debian 13's util-linux packages do not have it, and its `irqtop` package is another program.
@@ -178,7 +184,7 @@ absent	last	Debian 12. Debian 13's `last`, in `wtmpdb`, is another program.
 absent	lastb mesg utmpdump write	Debian 12. Debian 13's util-linux packages do not have it.
 absent	faillog groupmems lastlog	Debian 12. Debian 13's shadow-utils packages do not have it.
 absent	klogd	Alpine Linux 3.20. Debian 13 has no sysklogd package, and its `klogd` is BusyBox's.
-absent	logoutd	Debian 13's shadow-utils packages do not have it.
+absent	logoutd	NixOS 23.05's shadow 4.13. Debian 13's shadow-utils packages do not have it.
 absent	setpgid	Debian 13's util-linux packages do not have it.
 capture	tset	ncurses-bin 6.5+20250216-2	1
 capture	utmpdump	util-linux 2.38.1-5+deb12u3	1
@@ -217,3 +223,4 @@ system	tset	linux	ncurses-bin 6.5+20250216-2	The original, in a Linux container.
 system	tset	macos	ncurses-bin 6.5+20250216-2	The original, in a Linux container.
 system	utmpdump	x86_64	util-linux 2.38.1-5+deb12u3	The original on x86-64, where a record is shorter.
 system	xzcmp	freebsd	unknown	The original's output with the system's own name for a pipe.
+data	Public Suffix List	publicsuffix 20250328.1952-0.1	curl wget	userland/crates/bu-http/data/public_suffix_list.dat

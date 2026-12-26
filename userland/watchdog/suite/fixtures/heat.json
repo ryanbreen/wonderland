@@ -1,0 +1,34 @@
+{
+  "entries": [
+    {
+      "path": "warm",
+      "kind": "file",
+      "mode": "0600",
+      "text": "76500\n"
+    },
+    {
+      "path": "hot",
+      "kind": "file",
+      "mode": "0600",
+      "text": "80000\n"
+    },
+    {
+      "path": "cool",
+      "kind": "file",
+      "mode": "0600",
+      "text": "-5250\n"
+    },
+    {
+      "path": "empty",
+      "kind": "file",
+      "mode": "0600",
+      "text": ""
+    },
+    {
+      "path": "local.conf",
+      "kind": "file",
+      "mode": "0600",
+      "text": "temperature-sensor = warm\ntemperature-sensor = hot\ntemperature-sensor = cool\nmax-temperature = 80\nlog-dir = .\n"
+    }
+  ]
+}

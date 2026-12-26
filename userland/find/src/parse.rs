@@ -144,7 +144,11 @@ impl<'a> Parser<'a> {
                 });
                 if self.plan.trace("opt") {
                     for term in run {
-                        bu_sys::eprintln!("opt: {} likelihood {}%", describe(term), likelihood(term));
+                        bu_sys::eprintln!(
+                            "opt: {} likelihood {}%",
+                            describe(term),
+                            likelihood(term)
+                        );
                     }
                 }
             }
@@ -331,7 +335,11 @@ impl<'a> Parser<'a> {
                 let table = if user { Table::Users } else { Table::Groups };
                 let id = table
                     .id_of(name)
-                    .or_else(|| bu_sys::identity::parse::id(name.strip_prefix(b"+").unwrap_or(name)))
+                    .or_else(|| {
+                        let number = name.trim_ascii_start();
+                        let number = number.strip_prefix(b"+").unwrap_or(number);
+                        bu_sys::identity::parse::id(number)
+                    })
                     .ok_or_else(|| {
                         let id = if user { "UID" } else { "GID" };
                         format!(
@@ -477,7 +485,7 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                return output::Output::new(op, file, fmt).map(Output);
+                return output::Output::new(op, file, fmt, &mut self.plan.outputs).map(Output);
             }
             "-help" | "--help" | "-version" | "--version" => return Err(op.into()),
             _ if !op.starts_with('-') => {
@@ -621,6 +629,7 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<std::result::Result<(Plan, 
         files: None,
         debug: HashSet::new(),
         implicit: true,
+        outputs: Vec::new(),
     };
     while let Some(a) = args.first() {
         match a.to_str().unwrap_or("") {

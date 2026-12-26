@@ -18,6 +18,8 @@ const OPTIONS: &[Spec] = &[
 ];
 const HELP:&str="Usage: klogd [-n] [-c LEVEL] [-f FILE] [--state CURSOR]\nForward kernel records to the local log socket. Stay attached with -n.\n-c sets the console level (1 through 8). Use -f - for stdout and --input - for saved device records.\n--state CURSOR follows the kernel's sequenced snapshots into the bounded file family -f FILE, keeping its place in CURSOR.";
 mod cursor;
+#[cfg(target_os = "linux")]
+mod kernel;
 fn bad(s: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s.to_owned())
 }
@@ -101,7 +103,14 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         return Err(bad("--state needs -f FILE"));
     }
     let level = value("console").and_then(console_level);
+    #[cfg(target_os = "linux")]
+    let running = match (state, value("input")) {
+        (None, None) => Some(kernel::Running::claim()?),
+        _ => None,
+    };
     if !p.options.iter().any(|o| o.name == "no-detach") {
+        #[cfg(target_os = "linux")]
+        drop(running);
         detach(args)?;
         return Ok(0);
     }
@@ -111,31 +120,29 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
     if let (Some(state), Some(file)) = (state, value("file")) {
         return sequenced(Path::new(file), Path::new(state), value("input"));
     }
-    let mut out: Option<Box<dyn Write>> = match value("file") {
-        Some(f) if f == "-" => Some(Box::new(io::stdout())),
-        Some(f) => Some(Box::new(
+    let mut output = match value("file") {
+        Some(f) if f == "-" => Output::File(Box::new(io::stdout())),
+        Some(f) => Output::File(Box::new(
             OpenOptions::new().create(true).append(true).open(f)?,
         )),
-        None => None,
+        None => Output::Log(Path::new(bu_syslog::SOCKET)),
     };
+    #[cfg(target_os = "linux")]
+    if let Some(running) = running {
+        return running.follow(&mut output);
+    }
     let mut forward = |row: &[u8]| -> io::Result<()> {
-        let end = row
-            .iter()
-            .position(|&c| c == b';')
-            .ok_or_else(|| bad("invalid kernel record"))?;
-        let pri = std::str::from_utf8(row[..end].split(|&b| b == b',').next().unwrap())
-            .ok()
-            .and_then(|s| s.parse::<u8>().ok())
-            .filter(|p| *p < 192)
-            .ok_or_else(|| bad("invalid kernel priority"))?;
-        let mut bytes = format!("<{pri}>kernel: ").into_bytes();
-        bytes.extend(row[end + 1..].split(|&c| c == b'\n').next().unwrap());
-        if let Some(file) = &mut out {
-            bytes.push(b'\n');
-            file.write_all(&bytes)
-        } else {
-            bu_syslog::send(Path::new(bu_syslog::SOCKET), &bytes)
+        let record = dmesg::record::device(row).ok_or_else(|| bad("invalid kernel record"))?;
+        if record.pri >= 192 {
+            return Err(bad("invalid kernel priority"));
         }
+        for line in record.text.split(|&c| c == b'\n') {
+            let (seconds, rest) = (record.us / 1_000_000, record.us % 1_000_000);
+            let mut text = format!("[{seconds:5}.{rest:06}] ").into_bytes();
+            text.extend(line);
+            output.send(&mut output.message(record.pri, &text))?
+        }
+        Ok(())
     };
     if value("input") == Some(OsStr::new("-")) {
         for row in io::stdin().lock().split(b'\n') {
@@ -161,6 +168,42 @@ fn run(p: Parsed<'_>, args: &[OsString]) -> io::Result<u8> {
         }
     }
     Ok(0)
+}
+/// Where the lines go.
+enum Output<'a> {
+    /// The socket of the system's log.
+    Log(&'a Path),
+    File(Box<dyn Write>),
+}
+impl Output<'_> {
+    fn message(&self, priority: usize, text: &[u8]) -> Vec<u8> {
+        let end: &[u8] = match self {
+            Self::Log(_) => b"",
+            Self::File(_) => b"\n",
+        };
+        let start = format!("<{priority}>kernel: ");
+        [start.as_bytes(), text, end].concat()
+    }
+    /// After an error, `message` has what is still to go.
+    fn send(&mut self, message: &mut Vec<u8>) -> io::Result<()> {
+        match self {
+            Self::Log(socket) => {
+                bu_syslog::send(socket, message)?;
+                message.clear();
+            }
+            Self::File(file) => {
+                while !message.is_empty() {
+                    match file.write(message) {
+                        Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                        Ok(n) => drop(message.drain(..n)),
+                        Err(e) if e.kind() == io::ErrorKind::Interrupted => (),
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
 }
 /// Follow the kernel's sequenced snapshots into the bounded family at `file`,
 /// or apply the one snapshot `input` names (`-` for standard input) and stop.
@@ -191,7 +234,10 @@ fn sequenced(file: &Path, state: &Path, input: Option<&OsStr>) -> io::Result<u8>
         match result {
             // A kernel without the snapshot file does not gain one later.
             Err(e) if e.kind() == io::ErrorKind::NotFound && !source.exists() => {
-                return Err(io::Error::new(e.kind(), format!("{}: {}", cursor::SOURCE, bu_diag::file_error(&e))))
+                return Err(io::Error::new(
+                    e.kind(),
+                    format!("{}: {}", cursor::SOURCE, bu_diag::file_error(&e)),
+                ))
             }
             Err(e) => {
                 // An append may have reached disk without its cursor: restore
@@ -199,7 +245,10 @@ fn sequenced(file: &Path, state: &Path, input: Option<&OsStr>) -> io::Result<u8>
                 follower = None;
                 failures = failures.saturating_add(1);
                 if failures == 1 {
-                    bu_sys::eprintln!("klogd: kernel log unavailable; retrying: {}", bu_diag::file_error(&e));
+                    bu_sys::eprintln!(
+                        "klogd: kernel log unavailable; retrying: {}",
+                        bu_diag::file_error(&e)
+                    );
                 }
             }
             Ok(()) if failures != 0 => {

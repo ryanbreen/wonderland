@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "path": "local.conf",
+      "kind": "file",
+      "mode": "0600",
+      "text": "# A comment\n  # and one after a blank\ninterval = 1x\nmax-load-1 = 24\t# from here on a comment\nmax-load-15 = 30\nlogtick = 5\nverbose = 1\nbogus = 1\nno assignment\nretry-timeout =\nfile =\nchange = 3\nfile = missing#1\nchange = 100\ninterface = none0\ntemperature-sensor = missing\nmax-temperature = 80\nrealtime = maybe\nsoftboot-option = NO\ntemp-power-off = no\nwatchdog-refresh-use-settimeout = auto\nadmin =\nadmin = a \"b\" c\nrepair-binary = ./repair\nrepair-maximum = 0\nheartbeat-file =\nlog-dir = .\n"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 //! What QUIC takes from TLS (RFC 9001): the handshake without its records,
 //! and the protection of packets.
-use super::client::{allows, answers, proven, request, Jury};
+use super::client::{answers, proven, request, Jury};
 use super::exchange::Secrets;
 use super::hello::*;
 use super::keylog::Diary;
@@ -94,21 +94,20 @@ impl Keys {
     /// The bytes that hide a part of a header (section 5.4).
     pub fn mask(&self, sample: &[u8; 16]) -> [u8; 5] {
         let mut out = [0; 5];
+        let mut block = *sample;
         match &*self.header {
             Cipher::ChaCha(key) => {
                 let (count, nonce) = sample.split_at(4);
                 let count = u32::from_le_bytes(count.try_into().unwrap());
-                let block = chacha::chacha20_block(key, count, nonce.try_into().unwrap());
-                out.copy_from_slice(&block[..5]);
+                let own = chacha::chacha20_block(key, count, nonce.try_into().unwrap());
+                block.copy_from_slice(&own[..16]);
             }
-            Cipher::Aes(aes) => {
-                let mut block = *sample;
-                aes.block(&mut block);
-                out.copy_from_slice(&block[..5]);
-            }
+            Cipher::Aes(aes) => aes.block(&mut block),
+            Cipher::Ccm(aes) => aes.block(&mut block),
             // No suite of TLS 1.3 has it.
             Cipher::Cbc(_) => {}
         }
+        out.copy_from_slice(&block[..5]);
         out
     }
     fn nonce(&self, number: u64) -> [u8; 12] {
@@ -132,6 +131,8 @@ impl Keys {
     pub fn limits(&self) -> (u64, u64) {
         match self.suite.kind {
             Kind::ChaCha => (u64::MAX, 1 << 36),
+            // Section B.2 of RFC 9001 has 2^21.5.
+            kind if kind.ccm() => (1 << 21, 1 << 21),
             _ => (1 << 23, 1 << 52),
         }
     }
@@ -343,7 +344,7 @@ impl<'a> Client<'a> {
         };
         self.flight.over()?;
         let reply = Reply::parse(&raw[4..])?;
-        ensure(reply.modern() && allows(settings.suites, reply.suite))?;
+        ensure(reply.modern() && settings.takes(reply.suite))?;
         if reply.retries() {
             ensure(promised.is_none())?;
             let retry = retry_request(&reply, &[])?;

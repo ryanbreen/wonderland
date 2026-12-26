@@ -32,6 +32,10 @@ still the one that it looked at. So when somebody puts a link in the place of a 
 meanwhile, chmod says that it cannot read the directory, and changes nothing behind the link.
 That does not hold for -L, which follows every link. Do not use -L on
 directories that others can change.
+.SH LIMITS
+With -P and without -R, chmod changes the file that a symbolic link leads to, and a MODE in
+letters starts from the mode of that file. The original starts from the mode of the link itself,
+which is 777 on Linux, so there chmod -P g+s makes any file 2777.
 .SH EXAMPLES
 Let the owner run a script, and let nobody else change it.
 .EX

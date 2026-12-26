@@ -2,46 +2,274 @@
 .SH NAME
 setfont \- load a bitmap font for the text console
 .SH SYNOPSIS
-.B setfont [\-C DEVICE] [\-o SAVE] [\-O SAVE] [\-hN] [\-u MAP] [FONT | \-R]
+.B setfont
+.RI [ OPTION ...]
+.RI [ FONT ...]
 .SH DESCRIPTION
-Select the glyphs used to draw text on the console. A change in glyph
-height can change how many rows fit on screen. Desktop applications
-choose their own fonts.
+Change the glyphs that draw text on the console. A font of another size changes
+how many rows and columns fit on the screen. A desktop has fonts of its own,
+which this leaves as they are.
 .PP
-Use a PSF1 or PSF2 file, or a raw file with 256 glyphs and one byte per
-row. If no file matches, breen-8x12 and breen-8x16 select the embedded
-fonts. Run setfont with no arguments or just a device selection to
-return to the built-in typeface. Without FONT or \-R, saving leaves the
-font unchanged, and \-u MAP updates only the current font's mapping.
+Each
+.I FONT
+is a file, or the name of one in /usr/share/consolefonts, such as
+Lat15-Terminus16. The endings .psfu, .psf, .cp, and .fnt, and those of gzip,
+bzip2, xz, and zstd files, may be left out of such a name, and of a path. A file
+by the name itself comes first, also one in the current folder. With several
+fonts, setfont joins them in order: all must be PSF files of the same width and
+height, with 512 glyphs at most together.
+.PP
+With no
+.I FONT
+and nothing to save, map, or reset, setfont loads the font called default in
+that folder, or else default8x16.
+.PP
+A PSF file, of either version, says which characters its glyphs are for, and
+setfont loads that Unicode map with it. If it has no such table, setfont empties
+the map in use, as the original does, and Linux's console shows characters outside
+ASCII as question marks. Give such a font a map with
+.BR \-u ,
+or keep the one in use with
+.BR "\-u none" .
+A file without a header has 256 glyphs,
+8 pixels wide, with one byte for each row, but one of 32768 bytes is taken for
+what an old restorefont saves, 512 glyphs of 8 by 16 pixels. Such a font leaves the
+map in use as it is. A
+code page file, 9780 bytes long, has the same 256 glyphs with 8, 14, and 16 rows,
+and
+.BR \-8 ,
+.BR \-14 ,
+or
+.B \-16
+says which to load. A font is up to 64 pixels wide and 128 high.
+.PP
+Saving comes first, then the screen map, the font, and the Unicode map. Loading
+takes root.
+.SH OPTIONS
+Each option is a word of its own.
+.B \-fv
+is not
+.BR "\-f \-v" ,
+and
+.B \-om
+is not
+.BR "\-o m" .
 .TP
+.BR \-o ", " \-\-output\-font= \fIFILE\fR
+Save the font in use to
+.IR FILE .
+It is written as PSF version 1 if it is 8 pixels wide, up to 32 high, and has 256
+or 512 glyphs, and as version 2 if not. It has no Unicode map, so use
+.B \-O
+for a font to load again later.
+.TP
+.BR \-O ", " \-\-output\-fullfont= \fIFILE\fR
+The same, with the Unicode map.
+.TP
+.BR \-om ", " \-\-output\-consolemap= \fIFILE\fR
+Save the screen map in use to
+.IR FILE ,
+which mapscrn(8) describes.
+.TP
+.BR \-ou ", " \-\-output\-unicodemap= \fIFILE\fR
+Save the Unicode map in use to
+.IR FILE ,
+as text.
+.TP
+.BR \-m ", " \-\-consolemap= \fIMAP\fR
+Load a screen map, a file or the name of one in /usr/share/consoletrans, and
+have the console use it. It is for programs that write another character set
+than UTF-8.
+.B none
+loads none.
+.TP
+.BR \-u ", " \-\-unicodemap= \fIMAP\fR
+Load a Unicode map, a file or the name of one in /usr/share/unimaps, in place of
+the font's own. loadunimap(8) describes the file.
+.B none
+leaves the map in use as it is.
+.TP
+.BR \- \fIN\fR ", " \-\-default8x= \fIN\fR
+Load the font with
+.I N
+rows from a code page file. With no
+.IR FONT ,
+use default8x\fIN\fR in place of default8x16.
+.I N
+is 1 to 32.
+.TP
+.BR \-h \fIN\fR ", " \-\-font\-height= \fIN\fR
+Give each character
+.I N
+rows on the screen, 1 to 32, which cuts taller glyphs off and leaves space below
+shorter ones. The number is a part of the word:
+.B \-h
+alone shows the options.
+.TP
+.BR \-d ", " \-\-double
+Make each pixel two wide and two high, for a font up to 32 pixels wide and 64
+high.
+.TP
+.BR \-f ", " \-\-force
+Load the
+.I MAP
+of
+.B \-u
+even if it is empty.
+.TP
+.BR \-R ", " \-\-reset
+Load the font that the kernel has built in, with a map for its characters.
+.B \-u none
+leaves the map in use here too.
 .B \-R
-Reset the typeface, cell size, and Unicode map.
+takes no
+.IR FONT .
 .TP
-.B \-hN
-Use N rows per glyph, from 1 through 32. Attach the number to the option.
+.BR \-C ", " \-\-console= \fIDEVICE\fR
+Use this console. Without it, setfont uses standard input, the terminal it runs
+on, or the console that is shown, whichever is a console first.
 .TP
-.B \-o SAVE
-Save the current font without its Unicode mapping.
+.BR \-v ", " \-\-verbose
+Say what is loaded and saved. Given twice, also print the characters of each
+glyph.
 .TP
-.B \-O SAVE
-Save the current font with its Unicode mapping before any changes.
-Bitmap fonts are saved in PSF2. The built-in outline font is saved as
-a Breenix reset record. Supply either file as FONT to restore it.
+.BR \-h ", " \-\-help
+Show the options.
 .TP
-.B \-u MAP
-Read the mapping from Unicode characters to glyph positions from MAP.
-Each line gives a slot followed by its aliases. Numbers are decimal,
-octal with a leading 0, or hexadecimal with a 0x prefix. Aliases also
-accept U+ notation. For example, 65 65 U+0391 gives two characters the
-same bitmap. Comma-separated sequences are checked and skipped.
-Use none to omit the embedded mapping. The console maps individual
-characters in the Basic Multilingual Plane.
+.BR \-V ", " \-\-version
+Show the version.
+.SH FILES
 .TP
-.B \-C DEVICE
-Select the console device.
+.I /usr/share/consolefonts
+Fonts.
+.TP
+.I /usr/share/consoletrans
+Screen maps.
+.TP
+.I /usr/share/unimaps
+Unicode maps. Debian has its own in /usr/share/consoletrans, from where they load
+by their path.
+.SH LIMITS
+.IP \(bu 2
+macOS has no text console, and FreeBSD's takes other requests, so setfont does
+nothing there.
+.IP \(bu 2
+A font's file may hold 2 MiB, once it is expanded.
+.IP \(bu 2
+Breenix's console takes one
+.I FONT
+8 pixels wide, with 256 or 512 glyphs of up to 32 rows, and uses no screen map. It
+refuses
+.BR \-d ,
+.BR \-m ,
+.BR \-v ,
+.BI \- N\fR,
+and a second
+.IR FONT ,
+with status 1. The fonts breen-8x12 and breen-8x16 are built into setfont;
+.B \-\-license
+shows their terms. No arguments, or
+.BR \-R ,
+bring back the console's own typeface, which has no bitmap: it refuses
+.BI \-h N\fR,
+and
+.B \-O
+saves a short record for it. Other fonts are saved as PSF version 2. A font always
+replaces the map in use: one without a header, and
+.BR "\-u none" ,
+leave no map. Without
+.BR \-C ,
+setfont takes the console that is shown, or else the terminal it runs on. It does
+not check for graphics, or for a blank position 32.
+.SH NOTES
+The kernel does not give back a font that is 17 to 24 pixels wide, such as the
+ones whose names end in x20 and x24, so
+.B \-o
+and
+.B \-O
+fail while one is in use, and write no file.
 .PP
-Breenix accepts glyphs eight pixels wide, so \-d cannot double them.
-The console has no single-byte translation table for \-m.
-Use \-\-license for the terms covering the embedded fonts.
+While the console shows graphics, setfont does nothing, and exits 0.
+.PP
+A console has no place for a character over U+FFFF or for a sequence of
+characters, so those of a font's table are left out.
+.PP
+When position 32 of the font is not blank, setfont warns, because the console
+clears the screen with that glyph.
+.PP
+Some things differ from kbd's setfont on purpose:
+.IP \(bu 2
+.B \-R
+works. The other one gives the kernel a font's name from memory it did not set,
+prints the kernel's error, and exits 0.
+.IP \(bu 2
+.B \-d
+with
+.BI \-h N
+doubles that height too. The other one's request is refused.
+.IP \(bu 2
+.BI \-h N
+cuts a font over 32 rows off at row
+.IR N .
+The other one shows parts of the wrong glyphs.
+.IP \(bu 2
+The other one maps a character over U+FFFF as if its number had no more than 16
+bits.
+.IP \(bu 2
+The other one takes a file called default in the current folder for the default
+font.
+.IP \(bu 2
+A font may come through a pipe, and a compressed file is known by what is in it
+and not by its name.
+.SH EXAMPLE
+Load a larger font, and go back to the default one.
+.PP
+.EX
+setfont Lat15-Terminus32x16
+setfont
+.EE
+.PP
+Save the font in use with its Unicode map, try another one, and put it back.
+.PP
+.EX
+setfont -O before.psf Lat15-VGA8
+setfont before.psf
+.EE
+.PP
+Double the font on a screen with very small pixels.
+.PP
+.EX
+setfont -d Lat15-Terminus24x12
+.EE
+.PP
+Load the 14-row font of a code page file.
+.PP
+.EX
+setfont -14 880
+.EE
+.SH EXIT STATUS
+0 on success, and
+.TP
+1
+when there is no console, it refuses a map, or a line of a screen map is wrong,
+.TP
+64
+for a wrong command line, and for a code page file without the size to load,
+.TP
+65
+when a font or a Unicode map is damaged, fonts do not go together, a screen map
+is not there, or a map cannot be saved,
+.TP
+66
+when a font or a Unicode map is not there,
+.TP
+71
+when the console refuses a font, and
+.TP
+73
+when a font cannot be saved.
 .SH SEE ALSO
-.BR fbset (1), " " stty (1)
+.BR loadunimap (8),
+.BR mapscrn (8),
+.BR psfgettable (1),
+.BR showconsolefont (8)

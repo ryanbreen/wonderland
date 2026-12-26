@@ -2,11 +2,12 @@
 #![forbid(unsafe_code)]
 mod check;
 mod options;
+mod sm3;
 
 use bu_diag::Diagnostics;
 use std::{
     ffi::OsStr,
-    io::{self, BufRead, Write},
+    io::{self, Write},
     os::unix::ffi::OsStrExt,
     process::ExitCode,
 };
@@ -20,6 +21,7 @@ enum Algorithm {
     Md5,
     Sha1,
     Sha2(usize),
+    Sm3,
     Blake(usize),
 }
 
@@ -33,6 +35,7 @@ impl Algorithm {
             Self::Md5 => "MD5".into(),
             Self::Sha1 => "SHA1".into(),
             Self::Sha2(n) => format!("SHA{n}"),
+            Self::Sm3 => "SM3".into(),
             Self::Blake(0 | 512) => "BLAKE2b".into(),
             Self::Blake(n) => format!("BLAKE2b-{n}"),
         }
@@ -42,58 +45,26 @@ impl Algorithm {
         matches!(self, Self::Bsd | Self::Sysv | Self::Crc | Self::Crc32b)
     }
 
-    fn digest(self, path: &OsStr) -> io::Result<(Vec<u8>, u64)> {
-        let mut input = bu_io::input(path)?;
+    fn digest(self, path: &OsStr, buffer: &mut [u8]) -> io::Result<(Vec<u8>, u64)> {
         let (name, bits) = match self {
-            Self::Bsd | Self::Sysv => return sum(input, self == Self::Bsd),
+            Self::Bsd => ("bsd", None),
+            Self::Sysv => ("sysv", None),
             Self::Crc => ("crc", None),
             Self::Crc32b => ("crc32b", None),
             Self::Md5 => ("md5", None),
             Self::Sha1 => ("sha1", None),
             Self::Sha2(n) => ("sha2", Some(n)),
+            Self::Sm3 => ("sm3", None),
             Self::Blake(n) => ("blake2b", Some(n)),
         };
-        let mut engine = bu_hash::new(name, bits).ok_or(io::ErrorKind::InvalidInput)?;
-        let mut count = 0;
-        loop {
-            let block = input.fill_buf()?;
-            if block.is_empty() {
-                break;
-            }
-            engine.update(block);
-            let len = block.len();
-            count += len as u64;
-            input.consume(len);
-        }
+        let mut engine: Box<dyn bu_hash::Digest> = if self == Self::Sm3 {
+            Box::new(sm3::Sm3::new())
+        } else {
+            bu_hash::new(name, bits).ok_or(io::ErrorKind::InvalidInput)?
+        };
+        let count = bu_io::pieces(path, buffer, |piece| engine.update(piece))?;
         Ok((engine.finish(), count))
     }
-}
-
-// The two traditional sum formats use a rotating 16-bit accumulator
-// or an additive 32-bit accumulator with end-around carry at EOF.
-fn sum(mut input: impl BufRead, bsd: bool) -> io::Result<(Vec<u8>, u64)> {
-    let mut count = 0;
-    let mut acc = 0u32;
-    loop {
-        let block = input.fill_buf()?;
-        if block.is_empty() {
-            break;
-        }
-        for &b in block {
-            if bsd {
-                acc = (acc as u16).rotate_right(1).wrapping_add(b as u16) as u32;
-            } else {
-                acc = acc.wrapping_add(b as u32);
-            }
-        }
-        let len = block.len();
-        count += len as u64;
-        input.consume(len);
-    }
-    while acc > 0xffff {
-        acc = (acc & 0xffff) + (acc >> 16);
-    }
-    Ok(((acc as u16).to_be_bytes().to_vec(), count))
 }
 
 #[derive(Default)]
@@ -207,19 +178,21 @@ pub fn run_with_args(
         paths.push(OsStr::new("-"));
     }
     let mut failed = false;
+    let mut buffer = vec![0; bu_io::PIECE];
     let result = bu_diag::stdout(|out| {
         for path in paths {
             if opts.check {
-                failed |= !opts.verify(&diag, out, path)?;
+                failed |= !opts.verify(&diag, out, path, &mut buffer)?;
             } else {
                 let alg = opts.algorithm.unwrap_or(Algorithm::Crc);
-                if opts.debug {
-                    diag.error(
-                        format_args!("{}: portable Rust implementation", alg.label()),
-                        0,
-                    );
+                if opts.debug && alg == Algorithm::Crc {
+                    match bu_sys::cpu::folds_with() {
+                        Some(name) => diag.error(format_args!("using {name} hardware support"), 0),
+                        None => diag.error("using tables, without hardware support", 0),
+                    };
                 }
-                if let Some((bytes, count)) = diag.input_result(path, alg.digest(path), &mut failed)
+                if let Some((bytes, count)) =
+                    diag.input_result(path, alg.digest(path, &mut buffer), &mut failed)
                 {
                     opts.print(out, path, implicit, &bytes, count)?;
                     out.flush()?;

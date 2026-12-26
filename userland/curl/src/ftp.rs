@@ -1404,13 +1404,20 @@ fn download(this: &mut Try, file: &[u8], offset: u64, ascii: bool, c: &mut Contr
     let mut input = Shown { data };
     let written = Cell::new(0);
     let counted = Counted::new(&mut *this.sink, opts, &written);
-    let mut paced = bu_http::Paced::new(counted, opts.size("limit-rate"), this.deadline)
-        .since(this.info.start)
-        .whole();
-    let copied = match limit {
-        Some(n) => io::copy(&mut (&mut input).take(n), &mut paced),
-        None if ascii => bu_ftp::ascii(&mut input, &mut paced, false),
-        None => io::copy(&mut input, &mut paced),
+    let rate = opts.size("limit-rate");
+    let (start, deadline) = (this.info.start, this.deadline);
+    // The bytes of the server wait, and not the lines that become of them: what has come at the
+    // deadline goes out whole.
+    let copied = if limit.is_none() && ascii {
+        let mut text = bu_ftp::Text::new(counted);
+        let paced = bu_http::Paced::new(&mut text, rate, deadline).since(start);
+        let copied = io::copy(&mut input, &mut paced.whole());
+        let ended = text.end();
+        copied.and_then(|count| ended.map(|()| count))
+    } else {
+        let paced = bu_http::Paced::new(counted, rate, deadline).since(start);
+        let limit = limit.unwrap_or(u64::MAX);
+        io::copy(&mut (&mut input).take(limit), &mut paced.whole())
     };
     match limit {
         None => c.finish(input.data),

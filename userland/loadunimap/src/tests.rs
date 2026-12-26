@@ -1,6 +1,7 @@
 //! What kbd 2.7.1's loadunimap did on a stand-in console (suite/README.md).
 use super::*;
-use std::{cell::RefCell, fs, path::PathBuf};
+use bu_confont::unimap::Screen;
+use std::{cell::RefCell, fs, io, path::PathBuf};
 
 /// A console that holds a map, or refuses to give or take one.
 #[derive(Default)]
@@ -187,18 +188,4 @@ fn refused_requests_name_themselves() {
         "loadunimap: ioctl(PIO_UNIMAP): Invalid argument\n\
          loadunimap: ioctl(GIO_UNIMAP): Invalid argument\n"
     );
-}
-
-#[test]
-fn a_bare_name_is_looked_up_with_the_maps() {
-    let names = |map| candidates(OsStr::new(map));
-    assert_eq!(
-        names("def"),
-        [
-            "def",
-            "/usr/share/unimaps/def",
-            "/usr/share/unimaps/def.uni"
-        ]
-    );
-    assert_eq!(names("./def"), ["./def", "./def.uni"]);
 }

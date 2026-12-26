@@ -571,7 +571,7 @@ Accounts, groups, and passwords.
 - [`grpconv`](grpconv.md): Move password fields into gshadow
 - [`grpunconv`](grpunconv.md): Restore password fields to group
 - [`lastlog`](lastlog.md): Report the most recent login per account
-- [`logoutd`](logoutd.md): Enforce terminal login hours
+- [`logoutd`](logoutd.md): Log off those who may not be here at this time
 - [`newgidmap`](newgidmap.md): Set the group ID map of a user namespace
 - [`newuidmap`](newuidmap.md): Set the user ID map of a user namespace
 - [`newusers`](newusers.md): Create or update accounts in a batch
@@ -655,7 +655,7 @@ Kernel log.
 
 ### watchdog
 
-- [`watchdog`](watchdog.md): Feed a watchdog device
+- [`watchdog`](watchdog.md): Restart the machine when it is no longer healthy
 
 ### adjtimex
 
@@ -912,7 +912,7 @@ Keyboard, fonts, and virtual consoles.
 - [`psfgettable`](psfgettable.md): Write out a console font's Unicode table
 - [`psfstriptable`](psfstriptable.md): Remove a console font's Unicode table
 - [`psfxtable`](psfxtable.md): Add, read out, or remove a console font's Unicode table
-- [`resizecons`](resizecons.md): Change the size of the virtual consoles
+- [`resizecons`](resizecons.md): Change the size of the text consoles
 - [`setfont`](setfont.md): Load a bitmap font for the text console
 - [`setkeycodes`](setkeycodes.md): Associate a keyboard scan code with a key code
 - [`setleds`](setleds.md): Report or change the console's NumLock, CapsLock, and ScrollLock
@@ -930,11 +930,11 @@ Console locking.
 
 ### fbset
 
-- [`fbset`](fbset.md): Inspect or select a console display mode
+- [`fbset`](fbset.md): Show and change the settings of a frame buffer device
 
 ### beep
 
-- [`beep`](beep.md): Ring the terminal bell
+- [`beep`](beep.md): Play tones on the PC speaker
 
 ### xterm
 
@@ -956,3 +956,4 @@ Console locking.
 - [`sshd_config`](sshd_config.5.md): Settings of the SSH server
 - [`sudoers`](sudoers.5.md): The sudo policy
 - [`sysstat`](sysstat.5.md): Settings of the daily activity files
+- [`watchdog.conf`](watchdog.conf.5.md): The settings of watchdog

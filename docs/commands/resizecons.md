@@ -2,42 +2,79 @@
 
 # resizecons
 
-Change the size of the virtual consoles.
+Change the size of the text consoles.
 
 Compared with **kbd 2.7.1**, the version in Debian 13, in all of its [7 test cases](../../userland/resizecons/suite).
+
+**Where it works:** Linux: yes, except in a PC's text mode · macOS: no · FreeBSD: no · Breenix: yes
+
+> [!NOTE]
+> See [Limits](#limits) for what is missing or different.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Exit status](#exit-status) · [Notes](#notes) · [Related](#related)
+
+## Examples
+
+Give the consoles the size that most programs expect.
+
+```sh
+resizecons 80x25
+```
+
+See what size the first one has.
+
+```sh
+stty -F /dev/tty1 size
+```
+
+Have 50 rows, with the columns as they are.
+
+```sh
+resizecons -lines 50
+```
 
 ## Usage
 
 ```
-resizecons colsxrows
-resizecons cols rows
-resizecons -lines rows
+resizecons COLSxROWS
+resizecons COLS ROWS
+resizecons -lines ROWS
 ```
 
-resizecons gives the virtual consoles *cols* columns and *rows* rows, or with `-lines`, *rows* rows and the columns they have now, which it asks the console that is standard input for. Without a console to ask, the columns are 0, and resizecons reports "invalid columns number 0" as kbd's resizecons does. After `-lines`, *rows* is one of 25, 28, 30, 34, 36, 40, 44, 50, and 60. Each number is read as atoi(3) reads it, and the size is split at the first x.
+Give all text consoles *COLS* columns and *ROWS* rows, and tell the programs on them. It takes root, or a login on one of them.
 
-On Breenix the kernel draws the consoles itself, so the `VT_RESIZE` request of ioctl\_vt(2), sent on the console that is standard input, resizes them and tells their programs. Root is needed.
+The kernel draws the consoles in the upper left part of the screen, with the font that they have. They cannot be larger than the screen has room for, so a larger size is refused with "Invalid argument". [setfont(8)](setfont.md) with a smaller font makes room for more rows and columns.
 
-Elsewhere `VT_RESIZE` changes only the kernel's idea of the size, and the video card has to be programmed to match from a videomode file named *cols*x*rows*, written earlier by restoretextmode(8). Given a size, resizecons looks for that file in the current directory, as kbd's resizecons does, and reports "cannot find videomode file" when it is missing; with `-lines` the size is the columns the console has and *rows*. It does not program video cards, so when the file is there it reports that it cannot and leaves the consoles unchanged.
+The size lasts until something else changes it, such as another font. With a desktop, the consoles are those that Ctrl+Alt+F3 and the like show, and the windows of terminal programs stay as they are.
 
 ## Options
 
+- **`-lines ROWS`**\
+  Keep the columns, and change only the rows. *ROWS* is 25, 28, 30, 34, 36, 40, 44, 50, or 60.
+
 - **`-h`**, **`--help`**\
-  Show usage.
+  Show the options.
 
 - **`-V`**, **`--version`**\
-  Show the release.
+  Show the version.
+
+## Limits
+
+- In the text mode of a PC's video card, which Linux uses on an old PC, or on one that was started with the nomodeset setting, the card has to change too, and resizecons does not program video cards. It looks in the current folder for a file named *COLS*x*ROWS*, which restoretextmode(8) wrote there, as the original does. With or without it, resizecons leaves the consoles as they are, and exits 1.
+- macOS and FreeBSD have no consoles of this kind, so resizecons does nothing there.
 
 ## Exit status
 
-0 when the consoles were resized, and 1 otherwise, including for a command line resizecons cannot read, which it reports with its usage.
+0 if the consoles have the new size. Otherwise, 1.
 
 ## Notes
 
-kbd's resizecons names itself twice in its messages, as in "resizecons: resizecons: invalid columns number 0"; resizecons here keeps those words. kbd 2.7.1's `-lines` reported an invalid column count of 0 whenever it was observed, which resizecons matches only when it finds no console.
+The original, from kbd, is only for the text mode of a PC. On other screens it asks for the same file, and does not change the size.
+
+Each number ends at the first character that is no digit, and is 0 if there is none, so 80x is an error about the rows. The messages name resizecons twice, as the original's do.
 
 ## Related
 
-[setfont(8)](setfont.md), [stty(1)](stty.md)
+[setfont(8)](setfont.md), [fbset(1)](fbset.md), [stty(1)](stty.md)
 
 [Manual page](../../userland/man/pages/man8/resizecons.8) · [All commands](README.md)

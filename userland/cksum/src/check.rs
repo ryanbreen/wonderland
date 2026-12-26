@@ -34,6 +34,7 @@ impl Algorithm {
             "SHA256" => (Self::Sha2(256), 256),
             "SHA384" => (Self::Sha2(384), 384),
             "SHA512" => (Self::Sha2(512), 512),
+            "SM3" => (Self::Sm3, 256),
             "BLAKE2b" => (Self::Blake(512), 512),
             _ => return None,
         };
@@ -61,6 +62,7 @@ impl Algorithm {
             Self::Md5 if bits == 128 => Some(self),
             Self::Sha1 if bits == 160 => Some(self),
             Self::Sha2(n) if n == bits => Some(self),
+            Self::Sm3 if bits == 256 => Some(self),
             Self::Blake(n) if (n == 0 || n == bits) && (8..=512).contains(&bits) => {
                 Some(Self::Blake(bits))
             }
@@ -196,6 +198,7 @@ impl Options {
         diag: &Diagnostics,
         out: &mut impl Write,
         list: &OsStr,
+        buffer: &mut [u8],
     ) -> io::Result<bool> {
         let label = if list == "-" {
             "'standard input'".into()
@@ -256,7 +259,7 @@ impl Options {
                     0,
                 );
             }
-            let status = match record.algorithm.digest(path) {
+            let status = match record.algorithm.digest(path, buffer) {
                 Ok((bytes, _)) if bytes.starts_with(&record.expected) => {
                     report.verified += 1;
                     if self.quiet {

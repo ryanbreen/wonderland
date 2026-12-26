@@ -390,3 +390,19 @@ fn high_device_numbers() {
         assert_eq!(encode(hi, lo), raw);
     }
 }
+
+/// A static program once opened the file for reading instead, which needs permission, and
+/// asks the driver of a device.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_pinned_file_is_not_open_for_reading() -> io::Result<()> {
+    use std::io::Read;
+    let path = std::env::temp_dir().join(format!("bu-sys-pin-{}", std::process::id()));
+    fs::write(&path, b"text")?;
+    let mut held = bu_sys::pin(&path)?;
+    fs::remove_file(&path)?;
+    assert_eq!(held.metadata()?.len(), 4);
+    let refused = held.read(&mut [0]).unwrap_err();
+    assert_eq!(refused.raw_os_error(), Some(bu_sys::errno::EBADF));
+    Ok(())
+}

@@ -1,0 +1,29 @@
+{prog}: NOTE: Using --loop-exit so daemon will exit after 3 time intervals
+{prog}: skipping hidden file programs/.hidden
+{prog}: starting daemon (5.16):
+{prog}:  int=1s realtime=no sync=no load=0,0,0 soft=no
+{prog}:  memory not checked
+{prog}:  ping: no machine to check
+{prog}:  file: missing:0
+{prog}:  pidfile: no server process to check
+{prog}:  interface: no interface to check
+{prog}:  temperature: no sensors to check
+{prog}:  test binary time-out = 60
+{prog}:  test/repair V1: programs/one
+{prog}:  repair binary: time-out = 60
+{prog}:  repair binary: program = fix
+{prog}:  error retry time-out = 0 seconds
+{prog}:  repair attempts = 1
+{prog}:  alive=[none] heartbeat=[none] to=root no_act=yes force=yes
+{prog}: cannot stat missing (errno = 2 = 'No such file or directory')
+{prog}: repair binary fix returned 7 = 'Argument list too long'
+{prog}: test binary programs/one returned 5 = 'Input/output error'
+{prog}: cannot stat missing (errno = 2 = 'No such file or directory')
+{prog}: Repair count exceeded (2 for missing)
+{prog}: test binary programs/one returned 5 = 'Input/output error'
+{prog}: cannot stat missing (errno = 2 = 'No such file or directory')
+{prog}: Repair count exceeded (3 for missing)
+{prog}: Repair count exceeded (2 for programs/one)
+{prog}: test binary programs/one returned 5 = 'Input/output error'
+{prog}: loop exit on interval counter reached
+{prog}: stopping daemon (5.16)

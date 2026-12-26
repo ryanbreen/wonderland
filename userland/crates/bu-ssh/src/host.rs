@@ -79,7 +79,7 @@ pub(crate) fn check(key: &[u8], algorithm: &[u8], message: &[u8], signature: &[u
             if e.len() > 4 {
                 return Err(Error::Wrong("an RSA key with a large exponent"));
             }
-            let e = e.iter().fold(0, |all, b| all << 8 | u32::from(*b));
+            let e = e.iter().fold(0, |all, b| all << 8 | u64::from(*b));
             let bits = if algorithm.ends_with(b"512") {
                 512
             } else {

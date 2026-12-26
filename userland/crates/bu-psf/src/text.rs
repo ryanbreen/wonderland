@@ -17,6 +17,11 @@ pub enum Dialect {
     Map,
 }
 
+/// The most characters that the lines of a map may name together, each time
+/// that one is named again counted too. A console's map has 65536 at most, and
+/// a line of a few bytes can name 512.
+const NAMED: usize = 1 << 20;
+
 /// A line that cannot be read, which ends the reading.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Fault {
@@ -26,6 +31,7 @@ pub enum Fault {
     NeedsRange,
     Lengths([u32; 4]),
     Unterminated,
+    Many,
 }
 
 impl fmt::Display for Fault {
@@ -46,6 +52,7 @@ impl fmt::Display for Fault {
                  0x{g0:x}-0x{g1:x}"
             ),
             Fault::Unterminated => f.write_str("Warning: line too long"),
+            Fault::Many => write!(f, "The map names more than {NAMED} characters"),
         }
     }
 }
@@ -96,7 +103,11 @@ pub fn parse(
     mut ignored: impl FnMut(&[u8]),
 ) -> Result<Vec<(u32, Entry)>, Fault> {
     let mut pairs = Vec::new();
+    let full = |pairs: &Vec<_>| dialect == Dialect::Map && pairs.len() > NAMED;
     for line in text.split_inclusive(|&b| b == b'\n') {
+        if full(&pairs) {
+            return Err(Fault::Many);
+        }
         let line = match line.strip_suffix(b"\n") {
             Some(line) => line,
             None if dialect == Dialect::Font => return Err(Fault::Unterminated),
@@ -166,6 +177,9 @@ pub fn parse(
             ignored(rest.trim_ascii_end());
         }
     }
+    if full(&pairs) {
+        return Err(Fault::Many);
+    }
     Ok(pairs)
 }
 
@@ -229,6 +243,22 @@ mod tests {
             let found = read(text, 4, Dialect::Font);
             assert_eq!(found, (Ok(vec![]), vec![junk.to_owned()]), "{text}");
         }
+    }
+
+    #[test]
+    fn a_map_does_not_grow_without_end() {
+        let lines = |count| "0-511 idem\n".repeat(count);
+        let most = NAMED / 512;
+        let (pairs, _) = read(&lines(most), 512, Dialect::Map);
+        assert_eq!(pairs.unwrap().len(), NAMED);
+        // The last line counts too.
+        let (pairs, _) = read(&(lines(most) + "0 U+0041"), 512, Dialect::Map);
+        assert!(pairs.is_err());
+        let (pairs, _) = read(&lines(100 * most), 512, Dialect::Map);
+        assert_eq!(
+            pairs.unwrap_err(),
+            "The map names more than 1048576 characters"
+        );
     }
 
     #[test]

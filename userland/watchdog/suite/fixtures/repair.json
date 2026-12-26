@@ -1,0 +1,39 @@
+{
+  "entries": [
+    {
+      "path": "programs",
+      "kind": "directory",
+      "mode": "0755"
+    },
+    {
+      "path": "programs/one",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\ncase $1 in\ntest) exit 5 ;;\n*) echo \"one $*\" ;;\nesac\n"
+    },
+    {
+      "path": "programs/data",
+      "kind": "file",
+      "mode": "0600",
+      "text": "no program\n"
+    },
+    {
+      "path": "programs/.hidden",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nexit 1\n"
+    },
+    {
+      "path": "fix",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\necho \"fix $*\"\nexit 7\n"
+    },
+    {
+      "path": "local.conf",
+      "kind": "file",
+      "mode": "0600",
+      "text": "file = missing\nrepair-binary = fix\ntest-directory = programs\nretry-timeout = 0\nlog-dir = .\n"
+    }
+  ]
+}

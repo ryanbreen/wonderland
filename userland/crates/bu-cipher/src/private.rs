@@ -127,7 +127,10 @@ impl Private {
             (Self::Edwards(name, seed), Key::Edwards(other, point)) => {
                 *name == other && name.public(seed) == point
             }
-            (Self::Rsa(own), Key::Rsa(n, e) | Key::Pss(n, e, _)) => own.public() == (n, e),
+            (Self::Rsa(own), Key::Rsa(n, e) | Key::Pss(n, e, _)) => {
+                let (own, less) = own.public();
+                (own, u64::from(less)) == (n, e)
+            }
             _ => false,
         }
     }

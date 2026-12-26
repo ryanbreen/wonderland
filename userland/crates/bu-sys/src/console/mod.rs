@@ -1,5 +1,6 @@
 //! Virtual consoles and keyboards: the requests of ioctl_vt(2) and
-//! ioctl_console(2), fb(4)'s screen query, and Breenix's display modes.
+//! ioctl_console(2), the requests of frame buffer devices and of the PC
+//! speaker, and Breenix's display modes.
 //!
 //! Each public function names one request and builds its record here, at
 //! the exact size the request reads or writes, so the kernel stays inside
@@ -11,19 +12,21 @@
 //! routing requests, the keyboard mode, and the screen query, and for the
 //! lights, repeat, colour map, screen map, resize, and blanking requests, and
 //! for the keymap, the function strings, and the 8-bit compose table, for
-//! reading the scancode table, and for reading and loading the Unicode map,
-//! though an action's number means another thing on each. The font tables of
-//! GIO_FONTX and PIO_FONTX and the keycodes setkeycodes assigns hold Breenix's
-//! own encodings, so other hosts refuse those as unsupported. macOS has no
-//! virtual consoles and no frame buffer device, so no descriptor there takes
-//! any of these requests.
+//! the scancode table, and for reading and loading the Unicode map, though an
+//! action's number means another thing on each. The font tables of GIO_FONTX
+//! and PIO_FONTX hold Breenix's own encoding, so other hosts refuse those as
+//! unsupported. Linux's fonts go through KDFONTOP, which Breenix lacks. macOS
+//! has no virtual consoles and no frame buffer device, so no descriptor there
+//! takes any of these requests.
 
 #[cfg(target_os = "breenix")]
 mod breenix;
+pub mod frame;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
 mod macos;
+pub mod speaker;
 
 #[cfg(target_os = "breenix")]
 use breenix as backend;
@@ -85,7 +88,13 @@ const KDGKBMETA: u64 = 0x4b62;
 /// record's fields, and the values KD_FONT_OP_GET takes come from tracing
 /// kbd's showconsolefont's system calls against a stand-in console.
 const KDFONTOP: u64 = 0x4b72;
+const KD_FONT_OP_SET: u32 = 0;
 const KD_FONT_OP_GET: u32 = 1;
+const KD_FONT_OP_SET_DEFAULT: u32 = 2;
+/// The operations for fonts over 32 pixels in either direction. kbd's setfont
+/// sends them, and Linux's console was seen to take up to 64 by 128 pixels.
+const KD_FONT_OP_SET_TALL: u32 = 4;
+const KD_FONT_OP_GET_TALL: u32 = 5;
 /// Breenix's built-in typeface (contract section 1.5).
 const VT_FONTRESET: u64 = 0x56b1;
 // ioctl_list(2) (Debian buster) numbers. The LED bits, the 48-byte colour
@@ -111,12 +120,9 @@ const KDKBDREP: u64 = 0x4b52;
 pub const SCREEN_MAP: usize = 256;
 /// The colour map: red, green, and blue for each of 16 colours.
 pub const PALETTE: usize = 48;
-/// fb(4): struct fb_var_screeninfo, 160 bytes.
-const FBIOGET_VSCREENINFO: u64 = 0x4600;
-const SCREENINFO: usize = 160;
 
 /// Requests whose records hold Breenix's own encodings.
-const BREENIX_TABLES: [u64; 4] = [KDSETKEYCODE, GIO_FONTX, PIO_FONTX, VT_FONTRESET];
+const BREENIX_TABLES: [u64; 3] = [GIO_FONTX, PIO_FONTX, VT_FONTRESET];
 
 /// Requests Breenix's kernel does not serve yet. A VT refuses a request it
 /// does not know with ENOTTY, as any other descriptor does, so a refusal on
@@ -454,7 +460,15 @@ pub fn font_size(fd: &File) -> Result<FontSize> {
             count: glyphs.len() as u32,
         });
     }
-    let mut record = font_op_record(KD_FONT_OP_GET, 32, 32, 4096);
+    font_op(fd, font_op_record(KD_FONT_OP_GET, 32, 32, 4096), &mut [])
+}
+
+/// Send a KDFONTOP record with `glyphs`, or with no pointer if that is empty,
+/// and return the size that comes back.
+fn font_op(fd: &File, mut record: [u8; 32], glyphs: &mut [u8]) -> Result<FontSize> {
+    if !glyphs.is_empty() {
+        record[24..].copy_from_slice(&(glyphs.as_mut_ptr() as u64).to_ne_bytes());
+    }
     request(fd, KDFONTOP, Arg::Record(&mut record))?;
     let field = |i: usize| u32::from_ne_bytes(record[4 * i..4 * i + 4].try_into().unwrap());
     Ok(FontSize {
@@ -462,6 +476,124 @@ pub fn font_size(fd: &File) -> Result<FontSize> {
         height: field(3),
         count: field(4),
     })
+}
+
+/// The largest font of Linux's consoles.
+pub const FONT_MAX: FontSize = FontSize {
+    width: 64,
+    height: 128,
+    count: GLYPHS_MAX as u32,
+};
+
+/// A font of Linux's consoles: its size, and the rows of each glyph in turn,
+/// each row in whole bytes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Bitmap {
+    pub size: FontSize,
+    pub glyphs: Vec<u8>,
+}
+
+impl Bitmap {
+    /// The bytes of one row.
+    pub fn pitch(&self) -> usize {
+        self.size.width.div_ceil(8) as usize
+    }
+}
+
+/// The rows that a glyph takes in KDFONTOP's records: 32, or, for the
+/// operations for large fonts, the font's height.
+fn font_op_rows(tall: bool, height: u32) -> usize {
+    if tall {
+        height as usize
+    } else {
+        32
+    }
+}
+
+/// KD_FONT_OP_GET: the font of a Linux console.
+pub fn bitmap(fd: &File) -> Result<Bitmap> {
+    let most = FONT_MAX;
+    // Linux before 6.2 has no operations for large fonts.
+    let ask = |op, side: FontSize| {
+        font_op(
+            fd,
+            font_op_record(op, side.width, side.height, 4096),
+            &mut [],
+        )
+    };
+    let (tall, size) = match ask(KD_FONT_OP_GET_TALL, most) {
+        Ok(size) => (true, size),
+        Err(_) => (false, font_size(fd)?),
+    };
+    if size.width > most.width || size.height > most.height || size.count > most.count {
+        return Err(io::Error::other("the console's font is too large"));
+    }
+    let mut font = Bitmap {
+        size,
+        glyphs: Vec::new(),
+    };
+    // Room for the largest font, whatever the size was that came back.
+    let mut data = vec![0u8; (most.width / 8 * most.height * most.count) as usize];
+    let op = if tall {
+        KD_FONT_OP_GET_TALL
+    } else {
+        KD_FONT_OP_GET
+    };
+    let side = if tall { size.height } else { 32 };
+    font_op(
+        fd,
+        font_op_record(op, size.width, side, most.count),
+        &mut data,
+    )?;
+    let (row, rows) = (font.pitch(), size.height as usize);
+    let cells = data.chunks_exact((row * font_op_rows(tall, size.height)).max(1));
+    for cell in cells.take(size.count as usize) {
+        font.glyphs.extend_from_slice(&cell[..row * rows]);
+    }
+    Ok(font)
+}
+
+/// KD_FONT_OP_SET: load a font into a Linux console with cells of `height`
+/// rows, which cuts glyphs off or leaves rows blank below them. A console that
+/// takes only fonts of 256 or 512 glyphs gets blank ones to fill it up.
+pub fn set_bitmap(fd: &File, font: &Bitmap, height: u32) -> Result<()> {
+    let (size, most) = (font.size, FONT_MAX);
+    let (row, rows) = (font.pitch(), size.height as usize);
+    let fits = (1..=most.width).contains(&size.width)
+        && (1..=most.height).contains(&size.height)
+        && (1..=most.height).contains(&height)
+        && font.glyphs.len() == row * rows * size.count as usize;
+    if !fits || size.count == 0 || size.count > most.count {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let tall = size.width > 32 || height > 32;
+    let cell = row * font_op_rows(tall, height);
+    let full = if size.count <= 256 { 256 } else { 512 };
+    let mut data = vec![0u8; cell * full as usize];
+    let shown = row * rows.min(height as usize);
+    for (cell, glyph) in data
+        .chunks_exact_mut(cell)
+        .zip(font.glyphs.chunks_exact(row * rows))
+    {
+        cell[..shown].copy_from_slice(&glyph[..shown]);
+    }
+    let op = if tall {
+        KD_FONT_OP_SET_TALL
+    } else {
+        KD_FONT_OP_SET
+    };
+    let mut set =
+        |count| font_op(fd, font_op_record(op, size.width, height, count), &mut data).map(drop);
+    match set(size.count) {
+        Err(e) if e.kind() == ErrorKind::InvalidInput && size.count != full => set(full),
+        done => done,
+    }
+}
+
+/// KD_FONT_OP_SET_DEFAULT without a font's name: the kernel's own font for the
+/// screen. Every one of those has its glyphs in the order of code page 437.
+pub fn set_default_font(fd: &File) -> Result<()> {
+    font_op(fd, font_op_record(KD_FONT_OP_SET_DEFAULT, 0, 0, 0), &mut []).map(drop)
 }
 
 /// PIO_FONTX: install `glyphs` (at most GLYPHS_MAX) with cell `height`.
@@ -607,14 +739,9 @@ pub fn set_unicode_screen_map(fd: &File, map: &[u16; SCREEN_MAP]) -> Result<()> 
     request(fd, PIO_UNISCRNMAP, Arg::Record(&mut record)).map(drop)
 }
 
-/// Whether VT_RESIZE alone resizes what the consoles show. Breenix draws its
-/// text consoles on a frame buffer itself, so its VT_RESIZE lays them out
-/// again; elsewhere VT_RESIZE changes only the kernel's idea of the size, and
-/// the video card has to be programmed to match first (resizecons(8)).
-pub const RESIZE_REDRAWS: bool = cfg!(target_os = "breenix");
-
 /// VT_RESIZE: set the consoles' rows and columns (struct vt_sizes, whose
-/// third field is no longer used).
+/// third field is no longer used). Consoles on a frame buffer are laid out
+/// again. The text mode of a PC's video card stays as it is.
 pub fn resize(fd: &File, rows: u16, columns: u16) -> Result<()> {
     let mut record = [0u8; 6];
     record[..2].copy_from_slice(&rows.to_ne_bytes());
@@ -642,30 +769,6 @@ pub fn blank(fd: &File, action: Blank) -> Result<i32> {
     };
     let mut record = [subcode, 0];
     request(fd, TIOCLINUX, Arg::Record(&mut record))
-}
-
-/// The visible and virtual sizes and the depth that fb(4) reports.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct Screen {
-    pub width: u32,
-    pub height: u32,
-    pub virtual_width: u32,
-    pub virtual_height: u32,
-    pub depth: u32,
-}
-
-/// FBIOGET_VSCREENINFO on a frame buffer device.
-pub fn screen(fd: &File) -> Result<Screen> {
-    let mut record = [0u8; SCREENINFO];
-    request(fd, FBIOGET_VSCREENINFO, Arg::Record(&mut record))?;
-    let field = |i: usize| u32::from_ne_bytes(record[4 * i..4 * i + 4].try_into().unwrap());
-    Ok(Screen {
-        width: field(0),
-        height: field(1),
-        virtual_width: field(2),
-        virtual_height: field(3),
-        depth: field(6),
-    })
 }
 
 /// One display mode, with its scale in percent.
@@ -749,7 +852,26 @@ mod tests {
         assert_eq!(display_mode(&null).unwrap_err().raw_os_error(), enotty);
         assert_eq!(meta_mode(&null).unwrap_err().raw_os_error(), enotty);
         assert_eq!(font_size(&null).unwrap_err().raw_os_error(), enotty);
+        assert_eq!(bitmap(&null).unwrap_err().raw_os_error(), enotty);
+        let e = set_default_font(&null).unwrap_err();
+        assert_eq!(e.raw_os_error(), enotty);
+        let mut font = Bitmap {
+            size: FontSize {
+                width: 9,
+                height: 2,
+                count: 1,
+            },
+            glyphs: vec![0; 4],
+        };
+        let e = set_bitmap(&null, &font, 40).unwrap_err();
+        assert_eq!(e.raw_os_error(), enotty);
+        // Glyphs that the size does not fit never reach the kernel.
+        font.size.width = 17;
+        let e = set_bitmap(&null, &font, 40).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidInput);
         assert_eq!(keycode(&null, 1).unwrap_err().raw_os_error(), enotty);
+        let e = set_keycode(&null, 1, 2).unwrap_err();
+        assert_eq!(e.raw_os_error(), enotty);
         assert_eq!(unicode_map(&null).unwrap_err().raw_os_error(), enotty);
         let e = set_unicode_map(&null, &[[0x41, 1]]).unwrap_err();
         assert_eq!(e.raw_os_error(), enotty);
@@ -764,18 +886,12 @@ mod tests {
         let null = open(Path::new("/dev/null"), Access::ReadWrite, false).unwrap();
         let e = state(&null).unwrap_err();
         assert_eq!(e.raw_os_error(), Some(crate::errno::ENOTTY));
-        let e = screen(&null).unwrap_err();
-        assert_eq!(e.raw_os_error(), Some(crate::errno::ENOTTY));
     }
 
     #[cfg(not(target_os = "breenix"))]
     #[test]
     fn breenix_tables_stay_on_breenix() {
         let null = open(Path::new("/dev/null"), Access::ReadWrite, false).unwrap();
-        assert_eq!(
-            set_keycode(&null, 1, 2).unwrap_err().kind(),
-            ErrorKind::Unsupported
-        );
         assert_eq!(font(&null).unwrap_err().kind(), ErrorKind::Unsupported);
         assert_eq!(display().unwrap_err().kind(), ErrorKind::Unsupported);
     }

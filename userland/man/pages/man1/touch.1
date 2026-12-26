@@ -22,6 +22,10 @@ Read local time as [[CC]YY]MMDDhhmm[.ss].
 .B \-c, \-h
 Skip missing files with -c. Use -h to change a symbolic link itself
 without creating it. The older -f flag has no effect.
+.SH LIMITS
+A T after a date starts the time, so -d 20250601T12:00 is noon. The original does that only after
+a date of the form 2025-06-01, and takes the T for a military time zone otherwise. A count with a
+sign can end in ago right after a number, as in 2024-01-10 16 +2 days ago, which the original refuses.
 .SH EXAMPLE
 Give a file the same times as another one.
 .EX
