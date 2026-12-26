@@ -188,7 +188,7 @@ def test_who_may_not():
     assert "refused:policy" in last()
     Terminal(SUDO, "true", uid=2002).end(0)
     seen = Terminal(SUDO, "-u", "ua", "/bin/true", uid=2002).password(GOOD, ASK).end(1)
-    assert b"Sorry, user ub is not allowed to execute '/usr/bin/true' as ua on " in seen, seen
+    assert b"Sorry, user ub is not allowed to execute '/bin/true' as ua on " in seen, seen
     # What root alone can look at is for those with the password and a rule.
     os.chmod("/root", 0o700)
     policy(ROOT_RULE + "ua ALL=(root) ALL\nub ALL=(root) NOPASSWD: /bin/true\n")
@@ -326,7 +326,7 @@ def test_working_directories():
     assert plain("-n", "-D", "/srv/dir", "ls")[1] == b"inner\n"
     for argv in (("-D", "/tmp", "env"), ("-D", "/srv", "pwd")):
         status, out, err = plain("-n", *argv)
-        assert (status, out) == (1, b"") and b"not permitted to use the -D option with /usr/bin/" + argv[2].encode() in err, err
+        assert (status, out) == (1, b"") and b"not permitted to use the -D option with /bin/" + argv[2].encode() in err, err
     assert plain("-n", "-D", "tmp", "ls")[2] == b"sudo: invalid working directory: tmp\n"
     for command, path in (("id", b"/home/ub/x"), ("cat", b"/n/a")):
         status, _, err = plain("-n", command)
@@ -367,7 +367,7 @@ def test_root_directories():
     assert plain("only") == (0, b"/\n", b"") and plain("pwd")[::2] == (1, b"sudo: pwd: command not found\n")
     assert plain("-l", "only")[1] == b"/bin/only\n" and b"(root) CHROOT=/srv/one NOPASSWD: ALL" in plain("-l")[1]
     status, out, err = plain("-R", "/srv/two", "cat", "/mark")
-    assert (status, out) == (1, b"") and b"not permitted to use the -R option with /usr/bin/cat" in err, err
+    assert (status, out) == (1, b"") and b"not permitted to use the -R option with /bin/cat" in err, err
     lines = [line.split(" : ", 2)[2] for line in log.read_text().splitlines()]
     assert lines[0] == "CHROOT=/srv/one ; PWD=/ ; USER=root ; COMMAND=/usr/bin/cat /mark", lines
     assert lines[-1].startswith("user not allowed to change root directory to /srv/two ; CHROOT=/srv/one ; "), lines
@@ -535,7 +535,7 @@ def test_more_settings():
     rule = "ua ALL=(ALL) NOPASSWD: /usr/bin/id, /usr/bin/ls\n"
     policy('Defaults cmddenial_message="Ask %u."\n' + rule)
     status, _, err = plain("-S", "env", input=GOOD + b"\n")
-    assert status == 1 and b" is not allowed to execute '/usr/bin/env' as root on " in err and err.endswith(b".\nAsk %u.\n"), err
+    assert status == 1 and b" is not allowed to execute '/bin/env' as root on " in err and err.endswith(b".\nAsk %u.\n"), err
     policy("Defaults runas_check_shell\n" + rule)
     assert plain("-n", "-u", "svc", "id")[2] == b"sudo: invalid shell for user svc: /sbin/nologin\n"
     assert plain("-n", "-u", "ub", "id", "-u")[1] == b"2002\n"
