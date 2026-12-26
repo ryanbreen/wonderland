@@ -99,6 +99,8 @@ pub struct Options {
     pub train: Option<Training>,
     /// --zstd= settings, in order.
     advanced: Vec<(Field, u32)>,
+    /// Whether the command line names files.
+    pub named: bool,
     pub files: Vec<OsString>,
 }
 #[derive(Clone, Copy)]
@@ -462,6 +464,7 @@ impl Options {
             bench: None,
             train: None,
             advanced: Vec::new(),
+            named: false,
             files: Vec::new(),
         }
     }
@@ -634,12 +637,11 @@ impl Options {
                 (b"--dictID", _) => id = Some(whole(text()?.as_bytes())? as u32),
                 (b"--filelist", _) => {
                     let list = text()?;
-                    let data = std::fs::read(&list).map_err(|_| {
-                        refuse(
-                            1,
-                            [b"zstd: error reading ", list.as_bytes(), b" \n"].concat(),
-                        )
-                    })?;
+                    let data = std::fs::read(&list).unwrap_or_default();
+                    if data.is_empty() {
+                        let text = [b"zstd: error reading ", list.as_bytes(), b" \n"].concat();
+                        return Err(refuse(1, text));
+                    }
                     let lines = data.split(|&c| c == b'\n').filter(|line| !line.is_empty());
                     o.files
                         .extend(lines.map(|line| OsString::from_vec(line.to_vec())));
@@ -720,6 +722,7 @@ impl Options {
         {
             return Err(out_of_bound());
         }
+        o.named = named;
         if !named {
             o.files.push("-".into());
         }

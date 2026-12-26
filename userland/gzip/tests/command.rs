@@ -147,7 +147,9 @@ fn an_output_never_replaces_an_earlier_one() {
     assert!(kept.status.success(), "{kept:?}");
     let first = run(&["-f", &long[0], &long[1]]);
     assert_eq!(first.status.code(), Some(2), "{first:?}");
-    assert!(String::from_utf8_lossy(&first.stderr).ends_with("not overwritten\n"));
+    let said = String::from_utf8_lossy(&first.stderr);
+    assert!(said.ends_with("not overwritten\n"));
+    assert_eq!(said.matches("compressed to").count(), 1, "{said}");
     assert_eq!(run(&["-dc", &short]).stdout, b"one");
     assert_eq!(fs::read(dir.join(&long[1])).unwrap(), b"two");
     // The run before made this one, so -f replaces it.

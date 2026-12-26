@@ -12,7 +12,7 @@ Compared with **Zstandard 1.5.7**, the version in Debian 13, in all of its [17 t
 zstdcat [ -qtl ] [ -o output ] [ file ... ]
 ```
 
-Decode each file in turn, as zstd `-dcf` does, and keep the files. A dash or an empty list of names reads standard input. Files made by gzip, xz, and lzma are decoded too, and other data is copied as it is.
+Decode each file in turn, as zstd `-dcf` does, and keep the files. A dash or an empty list of names reads standard input. Files made by gzip, xz, lzma, and lz4 are decoded too, and one file can join parts in several of the formats. Other data is copied as it is, also behind a compressed part.
 
 ## Options
 

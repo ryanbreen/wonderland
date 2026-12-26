@@ -12,7 +12,7 @@ Compared with **Zstandard 1.5.7**, the version in Debian 13, in all of its [27 t
 unzstd [ -cfktlqrv ] [ -o output ] [ file ... ]
 ```
 
-Restore each file, as zstd `-d` does. Remove `.zst` from its name, and turn `.tzst` into `.tar`. Files with the suffixes `.gz`, `.tgz`, `.xz`, `.txz`, and `.lzma` are restored too. With no file names, decode standard input.
+Restore each file, as zstd `-d` does. Remove `.zst` from its name, and turn `.tzst` into `.tar`. Files with the suffixes `.gz`, `.tgz`, `.xz`, `.txz`, `.lzma`, `.lz4`, and `.tlz4` are restored too, and one file can join parts in several of the formats. With no file names, decode standard input.
 
 ## Options
 

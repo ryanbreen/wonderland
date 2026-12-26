@@ -117,6 +117,9 @@ struct Frame {
     max: usize,
     /// The end of the data in the history.
     at: usize,
+    /// Once the history is full, the data go on at its start. This is where those before that
+    /// end, or zero.
+    old: usize,
     /// Bytes of the frame before the current block.
     total: u64,
     /// What the header says about the size.
@@ -190,6 +193,22 @@ fn repeat_long(buf: &mut [u8], at: usize, dist: usize, len: usize) {
     }
 }
 
+/// Repeat what starts at `from`, before the end of the last round through the history, and goes
+/// on at its start.
+#[inline(never)]
+fn repeat_old(buf: &mut [u8], from: usize, at: usize, dist: usize, len: usize) {
+    let back = dist - at;
+    if len <= back.min(CHUNK) {
+        chunk(buf, from, at);
+        return;
+    }
+    let n = len.min(back);
+    buf.copy_within(from..from + n, at);
+    if n < len {
+        repeat(buf, at + n, dist, len - n);
+    }
+}
+
 /// Where the sequences of a block read from and write to.
 struct Spans<'a> {
     literals: &'a [u8],
@@ -202,6 +221,8 @@ struct Spans<'a> {
     window: usize,
     /// Everything before this index is still in the window, a dictionary too.
     open: usize,
+    /// Where the data end that precede those at the start of the history, or zero.
+    old: usize,
 }
 impl Spans<'_> {
     /// Run `n` sequences, and return how many literals they used.
@@ -219,6 +240,7 @@ impl Spans<'_> {
         let [mut ll, mut of, mut ml] = [0, 1, 2].map(|i| bits.take(tables[i].log));
         let [mut one, mut two, mut three] = *offsets;
         let (mut at, end, window, open) = (self.at, self.end, self.window, self.open);
+        let old = self.old;
         let history = &mut *self.history;
         let mut literals = self.literals;
         let mut left = bits.left();
@@ -266,7 +288,9 @@ impl Spans<'_> {
             check(stop <= end)?;
             // Section 3.1.1.1.3: a dictionary stays within reach until the
             // frame's own data fill the window.
-            check(dist.wrapping_sub(1) < start && (dist <= window || start <= open))?;
+            let near = dist.wrapping_sub(1) < start && (dist <= window || start <= open);
+            let back = dist.wrapping_sub(start);
+            check(near || back.wrapping_sub(1) < old && dist <= window)?;
             let bytes: [u8; CHUNK] = *literals.first_chunk().ok_or_else(invalid)?;
             *history[at..].first_chunk_mut().unwrap() = bytes;
             let (head, rest) = literals.split_at_checked(run).ok_or_else(invalid)?;
@@ -274,7 +298,11 @@ impl Spans<'_> {
             if run > CHUNK {
                 history[at..start].copy_from_slice(head);
             }
-            repeat(history, start, dist, len);
+            if near {
+                repeat(history, start, dist, len);
+            } else {
+                repeat_old(history, old - back, start, dist, len);
+            }
             at = stop;
         }
         check(left.is_empty())?;
@@ -344,6 +372,7 @@ impl Frame {
             open: self
                 .at
                 .saturating_add(usize::try_from(open).unwrap_or(usize::MAX)),
+            old: self.old,
         };
         let [ll, of, ml] = &*tables;
         let used = bu_sys::newer(|| spans.run(&bits, n, [ll, of, ml], &mut self.offsets))?;
@@ -356,7 +385,7 @@ impl Frame {
         Ok(())
     }
 
-    /// Make room for one more block: forget what is before the window, or
+    /// Make room for one more block: go on over what is before the window, or
     /// grow. `most` is all that the frame can still bring.
     fn room(&mut self, most: u64) {
         let history = &mut self.memory.history;
@@ -364,18 +393,26 @@ impl Frame {
         if need <= history.len() {
             return;
         }
-        let gone = self.total > self.window as u64 && self.at > self.window;
-        if gone && history.len() >= self.window + self.window / 2 + self.max + SPARE {
-            history.copy_within(self.at - self.window..self.at, 0);
-            self.at = self.window;
+        // The block must not reach the part of the window that follows it.
+        let least = self.window + self.max + SPARE;
+        if self.total > self.window as u64 && self.at >= least {
+            self.old = self.at;
+            self.at = 0;
             return;
         }
         // Grow with the data, as a header can promise more than there is.
-        let full = self.window + (self.window / 2).max(8 * BLOCK) + self.max + SPARE;
+        let full = least + self.max + SPARE;
         let all = usize::try_from(most).unwrap_or(usize::MAX);
-        let all = all.saturating_add(self.at + self.max + SPARE);
-        let size = (history.len() * 2).max(8 * BLOCK);
-        history.resize(size.min(full).min(all).max(need), 0);
+        let all = all.saturating_add(need);
+        let size = match history.len() / BLOCK {
+            0..8 => 8 * BLOCK,
+            8..128 => 128 * BLOCK,
+            n => 2 * n * BLOCK,
+        };
+        // New memory is zero without being written.
+        let mut new = vec![0; size.min(full).min(all).max(need)];
+        new[..self.at].copy_from_slice(&history[..self.at]);
+        *history = new;
     }
 
     /// Decode what follows the header.
@@ -477,25 +514,38 @@ pub fn decode(input: impl Read, out: impl Write) -> Result<()> {
 }
 
 /// Decode every frame, and return the number of bytes written.
-pub fn decode_with(mut input: impl Read, mut out: impl Write, limits: &Limits<'_>) -> Result<u64> {
+pub fn decode_with(input: impl Read, out: impl Write, limits: &Limits<'_>) -> Result<u64> {
+    let (sum, rest) = all(input, out, limits)?;
+    if rest.is_empty() {
+        Ok(sum)
+    } else {
+        Err(fault(Fault::Trailing))
+    }
+}
+/// Decode the frames at the start of the input. If something else follows them, return
+/// what was read of it.
+pub fn frames(input: impl Read, out: impl Write, limits: &Limits<'_>) -> Result<Vec<u8>> {
+    Ok(all(input, out, limits)?.1)
+}
+fn all(mut input: impl Read, mut out: impl Write, limits: &Limits<'_>) -> Result<(u64, Vec<u8>)> {
     let mut more = |data: &mut [u8]| loop {
         match input.read(data) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             done => return done,
         }
     };
-    let sum = frames(&mut more, &mut out, limits)?;
+    let done = each(&mut more, &mut out, limits)?;
     out.flush()?;
-    Ok(sum)
+    Ok(done)
 }
 /// The most to read at a time.
 const INPUT: usize = 128 << 10;
 
-fn frames(
+fn each(
     more: &mut dyn FnMut(&mut [u8]) -> Result<usize>,
     out: &mut dyn Write,
     limits: &Limits<'_>,
-) -> Result<u64> {
+) -> Result<(u64, Vec<u8>)> {
     let mut memory = KEPT.take().unwrap_or_default();
     let mut data = std::mem::take(&mut memory.input);
     data.resize(INPUT, 0);
@@ -506,7 +556,7 @@ fn frames(
         end,
         more,
     };
-    let (mut sum, mut any) = (0, false);
+    let (mut sum, mut any, mut rest) = (0, false, Vec::new());
     while r.ready()? {
         let first = !any;
         any = true;
@@ -522,9 +572,13 @@ fn frames(
             continue;
         }
         if magic != MAGIC {
-            return Err(fault(match (first, head.len()) {
-                (false, _) => Fault::Trailing,
-                (_, 4) => Fault::Unsupported,
+            if !first {
+                head.extend_from_slice(&r.data[r.at..r.end]);
+                rest = head;
+                break;
+            }
+            return Err(fault(match head.len() {
+                4 => Fault::Unsupported,
                 _ => Fault::Short,
             }));
         }
@@ -540,7 +594,7 @@ fn frames(
         memory.input = std::mem::take(&mut r.data);
         KEPT.set(Some(memory));
     }
-    Ok(sum)
+    Ok((sum, rest))
 }
 
 /// Read a frame's header, behind its magic number.
@@ -554,13 +608,14 @@ fn open(r: &mut Input, mut memory: Box<Memory>, limits: &Limits<'_>) -> Result<F
         window = base + (base / 8) * (x as u64 & 7)
     }
     let id = read(r, [0, 1, 2, 4][h & 3])? as u32;
+    let size = [usize::from(single), 2, 4, 8][h >> 6];
+    let expected = read(r, size)? + if size == 2 { 256 } else { 0 };
+    if h & 8 != 0 {
+        return Err(fault(Fault::Reserved));
+    }
     if id != 0 && limits.dictionary.is_none_or(|d| d.id != id) {
         return Err(fault(Fault::Dictionary));
     }
-    let size = [usize::from(single), 2, 4, 8][h >> 6];
-    let expected = read(r, size)? + if size == 2 { 256 } else { 0 };
-    // Bit 3 is reserved.
-    check(h & 8 == 0)?;
     if single {
         window = expected
     }
@@ -582,6 +637,7 @@ fn open(r: &mut Input, mut memory: Box<Memory>, limits: &Limits<'_>) -> Result<F
         window,
         max,
         at: 0,
+        old: 0,
         total: 0,
         expected: (size != 0).then_some(expected),
         summed,

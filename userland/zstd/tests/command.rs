@@ -455,6 +455,7 @@ fn a_trace_adds_nothing_to_a_file_that_the_run_needs() {
     dir.write("log", &words[100..]);
     dir.write("log.zst", b"earlier\n");
     symlink("dict", dir.0.join("link")).unwrap();
+    symlink("new", dir.0.join("ahead")).unwrap();
     for args in [
         &["-D", "dict", "--trace=dict", "log"][..],
         &["-D", "dict", "--trace=link", "log"],
@@ -462,6 +463,7 @@ fn a_trace_adds_nothing_to_a_file_that_the_run_needs() {
         &["--trace=log", "log"],
         &["--trace=log.zst", "log"],
         &["--trace=new", "-o", "new", "log"],
+        &["--trace=ahead", "-o", "./new", "log"],
     ] {
         let out = dir.zstd(&[&["-f", "--rm"], args].concat());
         assert_eq!(out.status.code(), Some(1), "{args:?}");
