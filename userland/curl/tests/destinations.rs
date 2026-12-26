@@ -40,6 +40,7 @@ fn serve(listener: TcpListener) {
             "/missing" => b"HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\n\r\ngone".to_vec(),
             "/complete" if range => b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */4\r\nContent-Length: 4\r\n\r\ndone".to_vec(),
             "/short" if range => b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */3\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            "/long" if range => b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */9\r\nContent-Length: 0\r\n\r\n".to_vec(),
             "/resume" if range => b"HTTP/1.1 302 Found\r\nLocation: /tail\r\nContent-Length: 0\r\n\r\n".to_vec(),
             "/tail" if range => b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 4-5/6\r\nContent-Length: 2\r\n\r\nab".to_vec(),
             _ => panic!("unexpected request for {path} with range={range}"),
@@ -160,12 +161,15 @@ fn failed_create_dirs() {
 }
 
 #[test]
-fn resume_requires_matching_total_for_416() {
+fn resume_past_the_end() {
+    // A file that has bytes left to send is another one, which curl does not notice.
     for (name, flags, code) in [
         ("complete", "-O", 0),
         ("complete", "-fO", 0),
-        ("short", "-O", 33),
-        ("short", "-fO", 22),
+        ("short", "-O", 0),
+        ("short", "-fO", 0),
+        ("long", "-O", 33),
+        ("long", "-fO", 22),
     ] {
         let (dir, out) = fixture(|dir, base, cmd| {
             fs::write(dir.join(name), KEEP).unwrap();

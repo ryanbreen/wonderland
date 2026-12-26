@@ -891,8 +891,12 @@ fn offered_by(headers: &[u8]) -> usize {
 /// already here.
 fn complete(reply: &Response, offset: u64) -> bool {
     match (reply.status, reply.header(b"Content-Range")) {
-        // Another length means another file (RFC 9110 section 15.5.17).
-        (416, Some(_)) => check_range(reply, offset).is_ok(),
+        // A longer file has bytes that the server should have sent (RFC 9110 section 15.5.17).
+        (416, Some(range)) => {
+            let total = range.strip_prefix(b"bytes */").unwrap_or_default();
+            let total = std::str::from_utf8(total).ok().and_then(|n| n.parse().ok());
+            total.is_none_or(|total: u64| total <= offset)
+        }
         (416, None) => true,
         // All of it comes again, or an error of the same length.
         _ => reply.status != 206 && reply.length() == Some(offset),

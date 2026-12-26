@@ -791,6 +791,24 @@ fn a_server_of_ftp_without_list_a_shows_every_directory() {
     }
 }
 #[test]
+fn a_listing_in_an_unknown_form_gives_a_page_without_links() {
+    let (origin, _) = server(|said| match said.lines().last().unwrap() {
+        "SYST" => Some("215 OS/400 is the remote operating system."),
+        _ => listed(said, "QSYS  197  03/02/26 10:00:00 *STMF  b.txt\r\n"),
+    });
+    let place = Place::new("form");
+    let dir = format!("-P{}", place.path(""));
+    let url = format!("ftp://{origin}/");
+    assert_eq!(wget(&["-q", "-t1", "-T4", &dir, &url]), 0);
+    let page = place.read("index.html");
+    assert!(
+        page.contains("Index of") && !page.contains("b.txt"),
+        "{page}"
+    );
+    // There is nothing to follow, so a whole tree cannot come.
+    assert_eq!(wget(&["-qr", "-t1", "-T4", &dir, &url]), 8);
+}
+#[test]
 fn a_proxy_gets_the_login_of_a_url_of_ftp() {
     let site = Site::new(|line, _| text(line));
     let place = Place::new("proxied");

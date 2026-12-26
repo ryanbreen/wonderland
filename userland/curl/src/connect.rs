@@ -217,6 +217,9 @@ struct Duplex {
     writes: bool,
     /// Someone was told that there is no room, and has to hear once there is.
     crowded: bool,
+    /// Why a write failed. The system tells of a reset only once, and what the server said
+    /// before it is still to be read, so the end of that has this error.
+    broken: Option<io::ErrorKind>,
 }
 /// What arrived for HTTP/2, so that one look at the socket is enough for many
 /// small records and frames.
@@ -491,6 +494,7 @@ impl Connection {
             stuck: false,
             writes: false,
             crowded: false,
+            broken: None,
         });
         Ok(())
     }
@@ -520,13 +524,16 @@ impl Connection {
             duplex.writes = true;
             // Others can add to the queue while the system copies this.
             drop(own);
-            let mut done = 0;
+            let (mut done, mut broken) = (0, None);
             while done < out.len() {
                 match self.socket.write(&out[done..]) {
                     Ok(n) if n > 0 => done += n,
                     Err(e) if e.kind() == WouldBlock => break,
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                    _ => done = out.len(),
+                    other => {
+                        broken = other.err().map(|error| error.kind());
+                        done = out.len();
+                    }
                 }
             }
             out.drain(..done);
@@ -534,6 +541,7 @@ impl Connection {
             let Some(duplex) = own.as_mut() else {
                 break;
             };
+            duplex.broken = duplex.broken.or(broken);
             duplex.writes = false;
             duplex.stuck = !out.is_empty();
             if duplex.stuck {
@@ -544,6 +552,11 @@ impl Connection {
             spare = out;
         }
         false
+    }
+    /// The end of what the server sent, or the reason of a write that failed.
+    fn ended(&self) -> io::Result<usize> {
+        let broken = held(&self.duplex).as_ref().and_then(|own| own.broken);
+        broken.map_or(Ok(0), |kind| Err(kind.into()))
     }
     /// Whether there is no room for more now. This only looks: if it sent
     /// something, those who heard before that there is no room would not learn
@@ -666,7 +679,11 @@ impl Read for Connection {
         if many == Some(false) {
             // Each of the transfers looks after its own limits.
             self.push();
-            return held(&self.arrived).read(&self.socket, b);
+            let read = held(&self.arrived).read(&self.socket, b);
+            return match read {
+                Ok(0) if !b.is_empty() => self.ended(),
+                read => read,
+            };
         }
         loop {
             let left = self.remaining()?;
@@ -686,6 +703,7 @@ impl Read for Connection {
                             self.socket.wait(self.queued(), time)?;
                             None
                         }
+                        Ok(0) if !b.is_empty() => Some(self.ended()),
                         read => Some(read),
                     }
                 }
@@ -1757,7 +1775,12 @@ fn carry(
     }
     info.sent += info.hop.elapsed();
     let begun = sends.and_then(|()| streams.fill_buf().map(drop));
-    begun.map_err(|error| unanswered(error, idle && !streams.begun()))?;
+    let begun = begun.map_err(|error| unanswered(error, idle && !streams.begun()));
+    begun.map_err(|(again, error)| match error == RESET && body.is_some() {
+        // The status of the original for a request with a body.
+        true => (again, (55, error.1)),
+        false => (again, error),
+    })?;
     info.first += info.hop.elapsed();
     Ok(())
 }
@@ -3214,6 +3237,8 @@ pub(crate) fn slow(error: &io::Error) -> Option<Error> {
     let slow = error.get_ref()?.downcast_ref::<Slow>()?;
     Some(message(TIME.0, slow.to_string()))
 }
+/// The server broke off the connection.
+const RESET: Error = (56, "Recv failure: Connection reset by peer");
 /// The error of an exchange over HTTP/2 or 3 without a reply. Only the server's
 /// own word tells that it did nothing with the request. `dead` tells that it
 /// said nothing on a connection that waited for one, which can end at any time.
@@ -3246,6 +3271,12 @@ fn unanswered(error: io::Error, dead: bool) -> (Again, Error) {
         // Only a datagram meets a refusal this late: no one is there anymore.
         let again = if dead { Again::Silent } else { Again::No };
         return (again, failure(error));
+    }
+    if matches!(
+        error.kind(),
+        io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe
+    ) {
+        return (Again::No, RESET);
     }
     let known = fault.is_some() || Fault::of(&error).is_some();
     let error = match failure(error) {

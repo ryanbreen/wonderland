@@ -135,7 +135,8 @@ fn meaning(word: &str) -> Option<Vec<usize>> {
 pub(super) fn read(text: &[u8]) -> Result<Priority, Refusal> {
     let text = std::str::from_utf8(text).map_err(|_| Refusal::Invalid)?;
     let mut parts = text.split(':').map(str::trim);
-    let (mut strict, mut extended, mut outside) = (false, false, false);
+    let (mut strict, mut extended) = (false, false);
+    let (mut outside, mut never) = (false, false);
     let base = parts.next().unwrap_or_default().to_ascii_uppercase();
     let mut kept: Vec<usize> = match &base[..] {
         "NORMAL" | "PERFORMANCE" | "SECURE" | "SECURE128" | "LEGACY" => (0..USUAL).collect(),
@@ -150,6 +151,7 @@ pub(super) fn read(text: &[u8]) -> Result<Priority, Refusal> {
     };
     for part in parts {
         let mark = part.strip_prefix('%');
+        never |= mark == Some("NO_ETM");
         if mark.is_some_and(|mark| has(STRICT, mark)) {
             strict = true;
         } else if mark == Some("FORCE_SESSION_HASH") {
@@ -172,6 +174,10 @@ pub(super) fn read(text: &[u8]) -> Result<Priority, Refusal> {
     }
     if strict {
         return Err(Refusal::Strict);
+    }
+    if outside && never {
+        // No CBC suite can keep to both.
+        kept.retain(|at| !WORDS[*at].1.ends_with("-CBC"));
     }
     let of = |kind: &'static str| {
         let own = kept
@@ -281,6 +287,10 @@ fn priority_strings() {
     assert_eq!((curve.newest, curve.groups), (Version::Tls12, vec![24]));
     let forced = read(b"NORMAL:%FORCE_ETM:%COMPAT").unwrap();
     assert!(forced.outside && !forced.extended);
+    assert_eq!(
+        suites("PFS:%FORCE_ETM:%NO_ETM"),
+        suites("PFS:-AES-256-CBC:-AES-128-CBC")
+    );
     assert!(read(b"PFS:%FORCE_SESSION_HASH").unwrap().extended);
     for text in [
         "",

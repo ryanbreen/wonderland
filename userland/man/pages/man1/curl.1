@@ -1633,9 +1633,10 @@ the file there, and goes on behind them. When they are not in the local file or 
 does what the original always does, which takes the length for a place in the local file and can leave
 out a part of it. Either way, the file at the server keeps what it has.
 Before appending, check that the server returned a partial response
-starting at that offset. A 416 response reporting the same total
-length as the local file succeeds without appending, unless its page breaks off, and so does a
-complete response of exactly OFFSET bytes. With a dash, a local file
+starting at that offset. A 416 response succeeds without appending, unless its page breaks off or
+names a total length above OFFSET, and so does a
+complete response of exactly OFFSET bytes. So a local file that is longer than the server's counts as complete, as with
+the original. With a dash, a local file
 whose length changes before the data arrives ends the transfer with status 23.
 Servers of IMAP, POP3, SMTP, TFTP, DICT, and Gopher send all of the source again. The
 command leaves OFFSET bytes of that out, and ends with status 36 when there are not so
@@ -1822,7 +1823,7 @@ original stops after the first one with status 23. Data with two compressions, o
 out in parts of 64 KiB, even with \-N.
 .PP
 A reply whose first line has HTTP in small letters, or a version such as HTTP/2.0, counts as one of HTTP/1.0 with the
-status that the line gives. The original reports status 200 for it, whatever it says, so that a 100 in small
+status that the line gives, or 200 if it gives none. The original reports status 200 for it, whatever it says, so that a 100 in small
 letters ends the transfer there, where the body goes out here. Two lengths that differ in one
 header, or a length such as 2x, end the transfer with status 8, where the original goes on. A header that breaks off gives status 18,
 where the original reports success. The header of a reply over HTTP/1 can have up to 300 KiB.

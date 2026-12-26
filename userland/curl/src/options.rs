@@ -772,7 +772,7 @@ impl Parser {
             let word: Text = word.leak();
             let next = value.map(|value| &*value.leak());
             let own = word.strip_prefix(b"--").filter(|_| !line.starts_with(b"-"));
-            let own = shown(own.unwrap_or(word));
+            let own = shown(&masked(own.unwrap_or(word)));
             if more {
                 console::warn(&format!(
                     "{place}:{}: warning: '{own}' uses unquoted whitespace",
@@ -809,6 +809,24 @@ impl Parser {
     }
 }
 
+/// Short options without the password behind one of them, as in "-uann:secret".
+fn masked(word: &[u8]) -> Vec<u8> {
+    let letters = word
+        .strip_prefix(b"-")
+        .filter(|word| !word.starts_with(b"-"));
+    let mut rules = letters.unwrap_or_default().iter().map(|b| table::short(*b));
+    // The first option with a value takes the rest of the word.
+    let takes = |rule: &Rule| !matches!(rule.takes, Takes::Switch | Takes::Fixed);
+    let at = rules.position(|rule| rule.is_none_or(takes));
+    let secret = |at: &usize| {
+        table::short(word[at + 1]).is_some_and(|rule| table::SECRET.contains(&rule.name))
+    };
+    let mut word = word.to_vec();
+    if let Some(at) = at.filter(secret) {
+        word[at + 2..].fill(b'*');
+    }
+    word
+}
 fn shown(text: &[u8]) -> String {
     String::from_utf8_lossy(text).into_owned()
 }
@@ -933,6 +951,21 @@ fn each_next_starts_anew() {
     assert_eq!(two.opts.get("max-time"), Some(&b"2"[..]));
     assert_eq!(two.opts.headers, [b"A: 1", b"B: 2"]);
     console::silent(false);
+}
+
+#[test]
+fn a_message_tells_no_password() {
+    for (word, want) in [
+        ("-uann:secret", "-u**********"),
+        ("-sSUann:x", "-sSU*****"),
+        ("-u", "-u"),
+        ("-o-u:x", "-o-u:x"),
+        ("--user", "--user"),
+        ("user", "user"),
+        ("-", "-"),
+    ] {
+        assert_eq!(masked(word.as_bytes()), want.as_bytes());
+    }
 }
 
 #[test]

@@ -823,7 +823,7 @@ which GnuTLS has no name for here. PFS takes the RSA key exchange away. +SHA256 
 +SHA384 add the CBC suites with those hashes. With TLS 1.2, %FORCE_SESSION_HASH
 ends the download with status 4 if the server has no extended master secret
 (RFC 7627), and %FORCE_ETM does if it picks a CBC suite without
-encrypt-then-MAC (RFC 7366). The marks that are only there for old servers, or
+encrypt-then-MAC (RFC 7366). With %NO_ETM beside it no CBC suite is left. The marks that are only there for old servers, or
 that make a check weaker, change nothing.
 .TP
 .BI "\-\-secure\-protocol=" NAME
@@ -987,6 +987,12 @@ the first bytes of the new one arrive. One that
 keeps does not get the time that the server has for it, and
 .B \-\-spider
 finds a file in the first directory of a server too.
+A listing in a form that is not known, such as that of OS/400 or of EPLF, gives a page
+without links, and status 0, as in GNU wget. With
+.B \-r
+the status is 8. GNU wget gives status 8 for an empty directory with
+.B \-r
+too, where it is 0 here.
 .PP
 A file that a listing has and that the server
 does not send gives a run with

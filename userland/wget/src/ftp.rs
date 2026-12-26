@@ -414,6 +414,8 @@ struct Session<'a> {
     private: bool,
     /// The server is not one of Unix, so LIST may not know -a. That is not settled yet.
     odd: bool,
+    /// The user hears that its listings are read as if they were of Unix.
+    strange: bool,
     /// What LIST gets.
     all: &'static [u8],
     /// The server runs OpenVMS, where a directory is DISK:[NAME.NAME].
@@ -449,6 +451,7 @@ impl<'a> Session<'a> {
             doubt: Cell::default(),
             private: false,
             odd: false,
+            strange: false,
             all: b"-a",
             vms: false,
             home: b"/".to_vec(),
@@ -508,6 +511,12 @@ impl<'a> Session<'a> {
         let mut names = system.split(|b| !b.is_ascii_alphanumeric());
         own.vms = names.nth(1).is_some_and(|w| w.eq_ignore_ascii_case(b"vms"));
         own.odd = !own.vms && !system.windows(4).any(|w| w.eq_ignore_ascii_case(b"unix"));
+        let known: [&[u8]; 3] = [b"unix", b"windows_nt", b"macos"];
+        let has = |name: &&[u8]| {
+            let mut parts = system.windows(name.len());
+            parts.any(|part| part.eq_ignore_ascii_case(name))
+        };
+        own.strange = !own.vms && !known.iter().any(has);
         if own.vms {
             own.all = b"";
         }
@@ -1182,6 +1191,11 @@ impl<'a> Visit<'_, 'a> {
                 clock()
             ));
         }
+        if self.session.as_ref().is_some_and(|session| session.strange) {
+            opt.note(format_args!(
+                "Unsupported listing type, trying Unix listing parser.\n"
+            ));
+        }
         Ok(text.0)
     }
     /// What to make of a refusal to list a directory.
@@ -1228,7 +1242,7 @@ impl<'a> Visit<'_, 'a> {
         if opt.no_index || opt.checks() {
             return Ok(());
         }
-        let mut items = self.items(&text)?;
+        let mut items = self.items(&text).unwrap_or_default();
         items.retain(proper);
         let page = index(&self.place(url), &items);
         target.open(self.job, url, false)?;
@@ -1243,15 +1257,17 @@ impl<'a> Visit<'_, 'a> {
         Ok(())
     }
 
-    /// What a listing has. One in a form that is not known must not pass for that of
-    /// an empty directory.
-    fn items(&self, text: &[u8]) -> Result<Vec<Item>> {
-        items(text).ok_or_else(|| {
+    /// What a listing has. One in a form that is not known does not pass for that of
+    /// an empty directory without a word.
+    fn items(&self, text: &[u8]) -> Option<Vec<Item>> {
+        let items = items(text);
+        let told = self.session.as_ref().is_some_and(|session| session.strange);
+        if items.is_none() && !told {
             self.opt.note(format_args!(
                 "wget: the server lists files in an unknown form\n"
             ));
-            told(8)
-        })
+        }
+        items
     }
     /// Get the files of a directory that fit a name, and with `deep` what is
     /// below it. `shown` is the URL that the log has for it.
@@ -1276,9 +1292,13 @@ impl<'a> Visit<'_, 'a> {
         Target::apart(self.job, url, ".listing".into())?.enter(self.job, url)?;
         let url = &self.place(url);
         let items = match name.is_empty() || pattern {
-            true => self.items(&text)?,
-            false => items(&text).unwrap_or_default(),
+            true => self.items(&text),
+            false => items(&text),
         };
+        if items.is_none() && name.is_empty() {
+            return Err(told(8));
+        }
+        let items = items.unwrap_or_default();
         let items = self.chosen(items, url, name, pattern);
         if items.is_empty() && !name.is_empty() {
             let shown = bu_quote::locale(OsStr::from_bytes(name));

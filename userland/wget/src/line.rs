@@ -1049,7 +1049,6 @@ pub(super) fn send<'a>(
         }
         Err(e) if e.kind() == InvalidData => {
             opt.say(format_args!("-1\n"));
-            opt.brief(format_args!("{}:\n", show(url)));
             opt.note(format_args!(
                 "{} ERROR -1: Malformed status line.\n",
                 clock()

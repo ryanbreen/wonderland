@@ -114,57 +114,79 @@ pub fn passive_port(line: &[u8]) -> io::Result<u16> {
 
 /// Translate between local LF and NVT ASCII, including an isolated CR.
 pub fn ascii(mut input: impl Read, output: impl Write, sending: bool) -> io::Result<u64> {
+    if !sending {
+        let mut out = Text::new(output);
+        let count = io::copy(&mut input, &mut out)?;
+        return out.end().map(|()| count);
+    }
     let mut count = 0;
     let mut out = BufWriter::new(output);
     let mut buf = [0; 32768];
-    // The last byte was a carriage return, and what follows it matters.
-    let mut open = false;
     loop {
-        let mut rest = match input.read(&mut buf) {
+        let rest = match input.read(&mut buf) {
             Ok(0) => break,
             Ok(size) => &buf[..size],
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(e),
         };
         count += rest.len() as u64;
-        if sending {
-            for part in rest.split_inclusive(|b| matches!(b, b'\r' | b'\n')) {
-                let (last, text) = part.split_last().unwrap();
-                let end: &[u8] = match last {
-                    b'\r' => b"\r\0",
-                    b'\n' => b"\r\n",
-                    _ => &[],
-                };
-                count += u64::from(!end.is_empty());
-                out.write_all(if end.is_empty() { part } else { text })?;
-                out.write_all(end)?;
-            }
-            continue;
-        }
-        loop {
-            if std::mem::take(&mut open) {
-                if rest[0] != b'\n' {
-                    out.write_all(b"\r")?;
-                }
-                rest = rest.strip_prefix(b"\0").unwrap_or(rest);
-            }
-            let Some(at) = rest.iter().position(|b| *b == b'\r') else {
-                out.write_all(rest)?;
-                break;
+        for part in rest.split_inclusive(|b| matches!(b, b'\r' | b'\n')) {
+            let (last, text) = part.split_last().unwrap();
+            let end: &[u8] = match last {
+                b'\r' => b"\r\0",
+                b'\n' => b"\r\n",
+                _ => &[],
             };
-            out.write_all(&rest[..at])?;
-            rest = &rest[at + 1..];
-            open = true;
-            if rest.is_empty() {
-                break;
-            }
+            count += u64::from(!end.is_empty());
+            out.write_all(if end.is_empty() { part } else { text })?;
+            out.write_all(end)?;
         }
-    }
-    if open {
-        out.write_all(b"\r")?;
     }
     out.flush()?;
     Ok(count)
+}
+
+/// A writer that takes NVT ASCII and gives the lines of this system.
+pub struct Text<W: Write> {
+    out: BufWriter<W>,
+    /// The last byte was a carriage return, and what follows it matters.
+    open: bool,
+}
+impl<W: Write> Text<W> {
+    pub fn new(out: W) -> Self {
+        Self {
+            out: BufWriter::new(out),
+            open: false,
+        }
+    }
+    /// Give what waits, with a carriage return that nothing came after.
+    pub fn end(&mut self) -> io::Result<()> {
+        if std::mem::take(&mut self.open) {
+            self.out.write_all(b"\r")?;
+        }
+        self.out.flush()
+    }
+}
+impl<W: Write> Write for Text<W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let mut rest = data;
+        while !rest.is_empty() {
+            if std::mem::take(&mut self.open) {
+                if rest[0] != b'\n' {
+                    self.out.write_all(b"\r")?;
+                }
+                rest = rest.strip_prefix(b"\0").unwrap_or(rest);
+            }
+            let end = rest.iter().position(|b| *b == b'\r');
+            self.out.write_all(&rest[..end.unwrap_or(rest.len())])?;
+            self.open = end.is_some();
+            rest = end.map_or(&[], |at| &rest[at + 1..]);
+        }
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
 }
 
 /// The control connection. A key that interrupts the program does not end the
