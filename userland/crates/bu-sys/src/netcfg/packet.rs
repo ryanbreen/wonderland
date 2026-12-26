@@ -76,8 +76,8 @@ impl AsFd for PacketSocket {
 
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 mod c {
-    // SAFETY: the signatures follow bind(2), sendto(2), and recvfrom(2), with
-    // the address passed as bytes.
+    // SAFETY: [A1] the signatures follow bind(2), sendto(2), and recvfrom(2), with the address
+    // passed as bytes.
     unsafe extern "C" {
         pub fn bind(fd: i32, addr: *const u8, len: u32) -> i32;
         pub fn sendto(fd: i32, buf: *const u8, len: usize, flags: i32, to: *const u32, tolen: u32)
@@ -107,7 +107,7 @@ impl PacketSocket {
     pub fn bind(&self, to: &LinkAddress) -> io::Result<()> {
         use std::os::fd::AsRawFd;
         let raw = to.encode()?;
-        // SAFETY: the 20-byte sockaddr_ll is readable for this call.
+        // SAFETY: [A1 A4] the 20-byte sockaddr_ll is readable for this call.
         if unsafe { c::bind(self.fd.as_raw_fd(), raw.as_ptr(), SOCKADDR_LL as u32) } < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -118,8 +118,8 @@ impl PacketSocket {
     pub fn send_to(&self, payload: &[u8], to: &LinkAddress) -> io::Result<usize> {
         use std::os::fd::AsRawFd;
         let raw = to.encode()?;
-        // SAFETY: the payload and the 20-byte sockaddr_ll are readable for
-        // this call; sendto(2) writes neither.
+        // SAFETY: [A1 A4] the payload and the 20-byte sockaddr_ll are readable for this call;
+        // sendto(2) writes neither.
         let n = unsafe {
             c::sendto(
                 self.fd.as_raw_fd(),
@@ -142,8 +142,8 @@ impl PacketSocket {
         use std::os::fd::AsRawFd;
         let mut raw = [0u8; SOCKADDR_LL];
         let mut length = SOCKADDR_LL as u32;
-        // SAFETY: the buffer and the sockaddr_ll are writable for the sizes
-        // given, and length holds the latter's size.
+        // SAFETY: [A1 A10] the buffer and the sockaddr_ll are writable for the sizes given, and
+        // length holds the latter's size.
         let n = unsafe {
             c::recvfrom(
                 self.fd.as_raw_fd(),

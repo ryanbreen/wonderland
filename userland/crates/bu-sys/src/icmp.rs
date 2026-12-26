@@ -76,7 +76,9 @@ pub mod queue {
             flags: 0,
         };
         let flags = 0x40 | if errors { 0x2000 } else { 0 }; // MSG_DONTWAIT | MSG_ERRQUEUE
-                                                            // SAFETY: name, iovec, data, and control are distinct live writable buffers.
+                                                            // SAFETY: [A1 A10] name, iovec, data,
+                                                            // and control are distinct live
+                                                            // writable buffers.
         let n = unsafe { recvmsg(socket.as_raw_fd(), &mut msg, flags) };
         if n < 0 {
             return Err(io::Error::last_os_error());

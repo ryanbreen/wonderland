@@ -37,13 +37,11 @@ pub fn terminal_pair() -> io::Result<(File, File)> {
     let mut name = [0u8; 1024];
     let fd = numbers::posix_openpt(abi::O_RDWR | abi::O_NOCTTY);
     checked(fd)?;
-    // SAFETY: the call succeeded, so fd is a new descriptor with no other
-    // owner. Std takes ownership of a number only through this call.
+    // SAFETY: [A25] the call succeeded, so fd is a new descriptor with no other owner.
     let master = unsafe { File::from_raw_fd(fd) };
     checked(numbers::grantpt(fd))?;
     checked(numbers::unlockpt(fd))?;
-    // SAFETY: ptsname_r(3) writes at most name.len() bytes to the private
-    // buffer. Std has no terminals.
+    // SAFETY: [A5] ptsname_r(3) writes at most name.len() bytes to the private buffer.
     checked(unsafe { ptsname_r(fd, name.as_mut_ptr().cast(), name.len()) })?;
     let path = CStr::from_bytes_until_nul(&name).map_err(|_| io::ErrorKind::InvalidData)?;
     let slave = File::options()
@@ -57,8 +55,7 @@ pub fn terminal_pair() -> io::Result<(File, File)> {
 }
 
 pub(super) fn controlling(fd: i32) -> io::Result<()> {
-    // SAFETY: TIOCSCTTY takes no argument and passes no pointer. Std cannot
-    // set a controlling terminal.
+    // SAFETY: [A2] TIOCSCTTY takes no argument and passes no pointer.
     checked(unsafe { ioctl(fd, abi::TIOCSCTTY, 0i32) })
 }
 
@@ -73,14 +70,12 @@ pub struct Winsize {
 }
 pub fn window_size(fd: BorrowedFd<'_>) -> io::Result<Winsize> {
     let mut w = Winsize::default();
-    // SAFETY: TIOCGWINSZ writes one winsize to the exclusive record. Std does
-    // not report a terminal's size.
+    // SAFETY: [A1 A11] TIOCGWINSZ writes one winsize to the exclusive record.
     checked(unsafe { ioctl(fd.as_raw_fd(), abi::TIOCGWINSZ, &mut w) })?;
     Ok(w)
 }
 pub fn set_window_size(fd: BorrowedFd<'_>, w: &Winsize) -> io::Result<()> {
-    // SAFETY: TIOCSWINSZ only reads one live winsize. Std cannot set a
-    // terminal's size.
+    // SAFETY: [A1 A11] TIOCSWINSZ only reads one live winsize.
     checked(unsafe { ioctl(fd.as_raw_fd(), abi::TIOCSWINSZ, w) })
 }
 
@@ -133,8 +128,7 @@ impl Termios {
 }
 pub fn terminal_attributes(fd: BorrowedFd<'_>) -> io::Result<Termios> {
     let mut v = abi::Attributes::default();
-    // SAFETY: tcgetattr(3) writes one record of the host's layout to the
-    // exclusive local. Std has no terminal modes.
+    // SAFETY: [A1 A11] tcgetattr(3) writes one record of the host's layout to the exclusive local.
     checked(unsafe { get(fd.as_raw_fd(), &mut v) })?;
     Termios::from_native(v)
 }
@@ -147,15 +141,15 @@ pub fn set_terminal_attributes(fd: BorrowedFd<'_>, action: i32, t: &Termios) -> 
     #[cfg(target_os = "macos")]
     if (previous.c_lflag ^ t.c_lflag) & abi::EXTPROC != 0 {
         let enabled = i32::from(t.c_lflag & abi::EXTPROC != 0);
-        // SAFETY: TIOCEXT only reads one live int. Std has no terminal modes.
+        // SAFETY: [A11] TIOCEXT only reads one live int.
         checked(unsafe { ioctl(fd.as_raw_fd(), abi::TIOCEXT, &enabled) })?;
     }
     Ok(())
 }
 
 pub(crate) fn set_number(fd: i32, action: i32, t: &Termios) -> io::Result<()> {
-    // SAFETY: tcsetattr(3) only reads the converted record, which lives until
-    // the end of the statement. Std has no terminal modes.
+    // SAFETY: [A1 A11] tcsetattr(3) only reads the converted record, which lives until the end of
+    // the statement.
     checked(unsafe { set(fd, action, &t.native()) })?;
     // termios(4) PENDIN. Switching back to canonical input on this host
     // leaves reprocessing pending until the next readiness check. Let the
@@ -174,8 +168,7 @@ pub(crate) fn set_number(fd: i32, action: i32, t: &Termios) -> io::Result<()> {
 }
 pub fn cfmakeraw(t: &mut Termios) -> io::Result<()> {
     let mut v = t.native();
-    // SAFETY: cfmakeraw(3) updates one initialized record of the host's
-    // layout. Std has no terminal modes.
+    // SAFETY: [A1 A11] cfmakeraw(3) updates one initialized record of the host's layout.
     unsafe { raw(&mut v) };
     let mut modes = Termios::from_native(v)?;
     // Darwin also enables IGNBRK and clears the erase and kill echo
@@ -275,9 +268,8 @@ fn wait_ready(fds: &mut [abi::PollFd], timeout: i32) -> io::Result<()> {
     extern "C" {
         fn poll(fds: *mut abi::PollFd, count: u32, timeout: i32) -> i32;
     }
-    // SAFETY: poll(2) reads and updates fds.len() records of the exclusive
-    // slice, and a signal handler cannot reach them. Std cannot wait for a
-    // descriptor.
+    // SAFETY: [A1 A10] poll(2) reads and updates fds.len() records of the exclusive slice, and a
+    // signal handler cannot reach them.
     checked(unsafe { poll(fds.as_mut_ptr(), fds.len() as u32, timeout) })
 }
 
@@ -315,9 +307,8 @@ pub(crate) fn poll_keys(fd: BorrowedFd<'_>, timeout: std::time::Duration) -> io:
         sec: i64::try_from(timeout.as_secs()).unwrap_or(i64::MAX),
         nsec: timeout.subsec_nanos().into(),
     };
-    // SAFETY: pselect(2) reads and updates nfds bits, and bits has a word for
-    // each of them. It only reads the live timeout, and null pointers omit
-    // the other sets and the mask. Std cannot wait for a descriptor.
+    // SAFETY: [A1 A10] pselect(2) reads and updates nfds bits, and bits has a word for each of
+    // them. It only reads the live timeout, and null pointers omit the other sets and the mask.
     let ready = unsafe {
         pselect(
             nfds,

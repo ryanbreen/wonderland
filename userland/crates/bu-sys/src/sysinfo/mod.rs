@@ -103,8 +103,8 @@ pub fn queued_messages(queue: &std::fs::File) -> Result<u64> {
     // four words that are unused.
     let mut attributes = [0i64; 8];
     let old = attributes.as_mut_ptr() as usize;
-    // SAFETY: the descriptor is live, the null pointer changes no attribute,
-    // and the kernel writes one mq_attr to the exclusive record of its size.
+    // SAFETY: [A1 A12] the descriptor is live, the null pointer changes no attribute, and the
+    // kernel writes one mq_attr to the exclusive record of its size.
     unsafe { call(number::MQ_GETSETATTR, [queue.as_raw_fd() as usize, 0, old, 0, 0, 0]) }?;
     Ok(attributes[3] as u64)
 }

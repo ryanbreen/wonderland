@@ -12,9 +12,8 @@ pub fn ioctl(family: super::Family, request: u32, record: &mut [u8]) -> Result<(
         return Err(ErrorKind::Unsupported.into());
     }
     let socket = std::net::UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, 0))?;
-    // SAFETY: the record is exclusive, writable, and at least as large as the
-    // structure the request names (mod.rs admits only those requests), and
-    // it outlives this synchronous call.
+    // SAFETY: [A44 I10] the record is exclusive, writable, and at least as large as the structure
+    // the request names (mod.rs admits only those requests), and it outlives this synchronous call.
     let rc = unsafe {
         raw::syscall3(
             nr::IOCTL,

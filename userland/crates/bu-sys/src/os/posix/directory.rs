@@ -60,8 +60,8 @@ const AT_EMPTY_PATH: i32 = 0x4000;
 #[cfg(target_os = "freebsd")]
 pub(crate) fn own_held(file: &File, uid: u32, gid: u32) -> io::Result<()> {
     let fd = file.as_raw_fd();
-    // SAFETY: with AT_EMPTY_PATH, fchownat(2) acts on the open descriptor and only reads
-    // the terminated empty name. Std's fchown refuses O_PATH.
+    // SAFETY: [A3] with AT_EMPTY_PATH, fchownat(2) acts on the open descriptor and only reads the
+    // terminated empty name. Std's fchown refuses O_PATH.
     checked(unsafe { fchownat(fd, c"".as_ptr(), uid, gid, AT_EMPTY_PATH) })
 }
 
@@ -69,7 +69,7 @@ pub(crate) fn own_held(file: &File, uid: u32, gid: u32) -> io::Result<()> {
 #[cfg(target_os = "freebsd")]
 pub(crate) fn mode_held(file: &File, mode: u32) -> io::Result<()> {
     let fd = file.as_raw_fd();
-    // SAFETY: as in own_held, for fchmodat(2).
+    // SAFETY: [A3] as in own_held, for fchmodat(2).
     checked(unsafe { fchmodat(fd, c"".as_ptr(), mode as abi::Mode, AT_EMPTY_PATH) })
 }
 
@@ -127,13 +127,11 @@ impl Entry<'_> {
 
     fn look_up(dir: i32, name: &CStr, flags: i32) -> io::Result<Status> {
         let mut out = MaybeUninit::<abi::Stat>::zeroed();
-        // SAFETY: the call reads the terminated name and writes one record
-        // no larger than Stat. Both outlive it. Std has no stat relative to
-        // a directory. POSIX lists fstatat among the calls that a signal
-        // handler can make.
+        // SAFETY: [A1 A7] `name` ends in a NUL, and `out` has the size of the record. A signal
+        // handler may make this call too.
         checked(unsafe { fstatat(dir, name.as_ptr(), out.as_mut_ptr(), flags) })?;
-        // SAFETY: Stat holds only integers, so the zeroed record was valid
-        // before the call filled it. Core has no safe zeroed value.
+        // SAFETY: [local] Stat holds only integers, so the zeroed record was valid before the call
+        // filled it.
         let s = unsafe { out.assume_init() };
         #[cfg(target_os = "macos")]
         let (st_dev, st_rdev) = (s.dev as u64, s.rdev as u64);
@@ -221,20 +219,17 @@ impl Entry<'_> {
     fn open(&self, flags: u32, mode: u32) -> io::Result<File> {
         let (dir, name) = self.parts()?;
         let flags = flags | abi::O_CLOEXEC;
-        // SAFETY: openat(2) only reads the terminated name, which outlives the
-        // call, and takes the creation mode as a promoted integer. Std has no
-        // open relative to a directory.
+        // SAFETY: [A3 A25] openat(2) only reads the terminated name, which outlives the call, and
+        // takes the creation mode as a promoted integer.
         let fd = unsafe { openat(dir, name.as_ptr(), flags as i32, mode & 0o7777) };
         checked(fd).map_err(|e| refused_link(e, flags))?;
-        // SAFETY: the open succeeded, so fd is a new descriptor with no other
-        // owner. Std takes ownership of a number only through this call.
+        // SAFETY: [A25] the open succeeded, so fd is a new descriptor with no other owner.
         Ok(unsafe { File::from_raw_fd(fd) })
     }
 
     pub fn set_owner_nofollow(&self, uid: u32, gid: u32) -> io::Result<()> {
         let (dir, name) = self.parts()?;
-        // SAFETY: fchownat(2) only reads the terminated name, which outlives
-        // the call. Std has no chown relative to a directory.
+        // SAFETY: [A3] fchownat(2) only reads the terminated name, which outlives the call.
         checked(unsafe { fchownat(dir, name.as_ptr(), uid, gid, abi::AT_SYMLINK_NOFOLLOW) })
     }
 
@@ -248,15 +243,14 @@ impl Entry<'_> {
     #[cfg(target_os = "macos")]
     pub(crate) fn set_owner(&self, uid: u32, gid: u32, follow: bool) -> io::Result<()> {
         let (dir, name) = self.parts()?;
-        // SAFETY: as in set_owner_nofollow.
+        // SAFETY: [A3] as in set_owner_nofollow.
         checked(unsafe { fchownat(dir, name.as_ptr(), uid, gid, Self::flags(follow)) })
     }
 
     #[cfg(target_os = "macos")]
     pub(crate) fn set_mode(&self, mode: u32, follow: bool) -> io::Result<()> {
         let (dir, name) = self.parts()?;
-        // SAFETY: fchmodat(2) only reads the terminated name, which outlives
-        // the call. Std has no chmod relative to a directory.
+        // SAFETY: [A3] fchmodat(2) only reads the terminated name, which outlives the call.
         checked(unsafe { fchmodat(dir, name.as_ptr(), mode as abi::Mode, Self::flags(follow)) })
     }
 
@@ -294,8 +288,7 @@ impl Entry<'_> {
 
     pub fn create_directory(&self, mode: u32) -> io::Result<()> {
         let (dir, name) = self.parts()?;
-        // SAFETY: mkdirat(2) only reads the terminated name, which outlives
-        // the call. Std has no mkdir relative to a directory.
+        // SAFETY: [A3] mkdirat(2) only reads the terminated name, which outlives the call.
         checked(unsafe { mkdirat(dir, name.as_ptr(), mode as abi::Mode) })
     }
 
@@ -305,15 +298,12 @@ impl Entry<'_> {
         #[cfg(target_os = "macos")]
         if mode & abi::S_IFMT == abi::S_IFIFO {
             // macOS reserves mknodat(2) for root, even for a FIFO.
-            // SAFETY: mkfifoat(2) only reads the terminated name, which
-            // outlives the call. Std cannot create a FIFO on a stable
-            // toolchain.
+            // SAFETY: [A3] mkfifoat(2) only reads the terminated name, which outlives the call.
             return checked(unsafe { mkfifoat(dir, name.as_ptr(), (mode & 0o7777) as abi::Mode) });
         }
         #[cfg(target_os = "macos")]
         let device = super::native_device(device)?;
-        // SAFETY: mknodat(2) only reads the terminated name, which outlives
-        // the call. Std cannot create special nodes.
+        // SAFETY: [A3] mknodat(2) only reads the terminated name, which outlives the call.
         checked(unsafe { mknodat(dir, name.as_ptr(), mode as abi::Mode, device) })
     }
 
@@ -321,8 +311,7 @@ impl Entry<'_> {
     pub fn symlink(&self, target: &OsStr) -> io::Result<()> {
         let (dir, name) = self.parts()?;
         let target = CString::new(target.as_bytes())?;
-        // SAFETY: symlinkat(2) only reads the two terminated strings, which
-        // outlive the call. Std has no symlink relative to a directory.
+        // SAFETY: [A3] symlinkat(2) only reads the two terminated strings, which outlive the call.
         checked(unsafe { symlinkat(target.as_ptr(), dir, name.as_ptr()) })
     }
 
@@ -330,9 +319,8 @@ impl Entry<'_> {
     pub fn read_link(&self, limit: usize) -> io::Result<Vec<u8>> {
         let (dir, name) = self.parts()?;
         let mut target = vec![0; limit];
-        // SAFETY: readlinkat(2) reads the terminated name and writes at most
-        // target.len() bytes to that private buffer. Std has no readlink
-        // relative to a directory.
+        // SAFETY: [A5] readlinkat(2) reads the terminated name and writes at most target.len()
+        // bytes to that private buffer.
         let len = unsafe { readlinkat(dir, name.as_ptr(), target.as_mut_ptr(), target.len()) };
         target.truncate(usize::try_from(len).map_err(|_| io::Error::last_os_error())?);
         Ok(target)
@@ -341,15 +329,13 @@ impl Entry<'_> {
     /// Give this entry, not the target of a link, a second name.
     pub fn link_to(&self, new: &Entry<'_>) -> io::Result<()> {
         let ((from, old), (to, name)) = (self.parts()?, new.parts()?);
-        // SAFETY: linkat(2) only reads the two terminated names, which outlive
-        // the call. Std has no link relative to a directory.
+        // SAFETY: [A3] linkat(2) only reads the two terminated names, which outlive the call.
         checked(unsafe { linkat(from, old.as_ptr(), to, name.as_ptr(), 0) })
     }
 
     pub fn rename(&self, new: &Entry<'_>) -> io::Result<()> {
         let ((from, old), (to, name)) = (self.parts()?, new.parts()?);
-        // SAFETY: renameat(2) only reads the two terminated names, which
-        // outlive the call. Std has no rename relative to a directory.
+        // SAFETY: [A3] renameat(2) only reads the two terminated names, which outlive the call.
         checked(unsafe { renameat(from, old.as_ptr(), to, name.as_ptr()) })
     }
 
@@ -390,8 +376,7 @@ impl Entry<'_> {
     pub fn is_writable(&self) -> bool {
         self.parts().is_ok_and(|(dir, name)| {
             // This follows the final link.
-            // SAFETY: faccessat(2) only reads the terminated name, which
-            // outlives the call. Std has no access check.
+            // SAFETY: [A3] faccessat(2) only reads the terminated name, which outlives the call.
             unsafe { faccessat(dir, name.as_ptr(), abi::W_OK as i32, 0) == 0 }
         })
     }
@@ -399,8 +384,7 @@ impl Entry<'_> {
     pub fn remove(&self, directory: bool) -> io::Result<()> {
         let (dir, name) = self.parts()?;
         let flags = if directory { abi::AT_REMOVEDIR } else { 0 };
-        // SAFETY: unlinkat(2) only reads the terminated name, which outlives
-        // the call. Std has no removal relative to a directory.
+        // SAFETY: [A3] unlinkat(2) only reads the terminated name, which outlives the call.
         checked(unsafe { unlinkat(dir, name.as_ptr(), flags) })
     }
 }
@@ -413,8 +397,7 @@ const PIN: u32 = abi::O_SEARCH;
 struct Stream(*mut c_void);
 impl Drop for Stream {
     fn drop(&mut self) {
-        // SAFETY: a Stream holds a stream from a successful fdopendir(3) and
-        // closes it once. Std wraps only streams it opened itself by path.
+        // SAFETY: [A20] a Stream holds a stream from a successful fdopendir(3) and closes it once.
         unsafe { closedir(self.0) };
     }
 }
@@ -443,9 +426,8 @@ pub struct Directory(Stream);
 
 impl Directory {
     pub fn new(dir: File) -> io::Result<Self> {
-        // SAFETY: fdopendir(3) takes the number of a live descriptor. On failure
-        // dir still owns it, and on success it is released below. Std reads a
-        // directory only by path.
+        // SAFETY: [A20] fdopendir(3) takes the number of a live descriptor. On failure dir still
+        // owns it, and on success it is released below.
         let raw = unsafe { fdopendir(dir.as_raw_fd()) };
         if raw.is_null() {
             return Err(io::Error::last_os_error());
@@ -466,8 +448,7 @@ impl Directory {
         loop {
             // Clear errno so an enumeration error cannot look like end of stream.
             crate::errno::clear();
-            // SAFETY: self holds a live directory stream that only this loop
-            // uses. Std reads a directory only by path.
+            // SAFETY: [A20] self holds a live directory stream that only this loop uses.
             let record = unsafe { readdir(stream) };
             if record.is_null() {
                 let error = io::Error::last_os_error();
@@ -477,16 +458,14 @@ impl Directory {
                     Err(error)
                 };
             }
-            // SAFETY: a non-null record holds a terminated d_name at NAME_OFFSET,
-            // valid until the next readdir(3), which the borrow ends before. Core
-            // finds a terminator behind a pointer only through this call.
+            // SAFETY: [A1 A20] a non-null record holds a terminated d_name at NAME_OFFSET, valid
+            // until the next readdir(3), which the borrow ends before.
             let name = unsafe { CStr::from_ptr(record.add(abi::NAME_OFFSET)) }.to_bytes();
-            // SAFETY: the same record has the byte d_type at KIND_OFFSET, before
-            // the name.
+            // SAFETY: [A1 A20] the same record has the byte d_type at KIND_OFFSET, before the name.
             let kind = unsafe { *record.add(abi::KIND_OFFSET).cast::<u8>() };
             let kind = u32::from(kind) << 12;
-            // SAFETY: the same record starts with the 64 bits of d_ino on each of
-            // these systems. The read asks for no alignment.
+            // SAFETY: [A1 A20] the same record starts with the 64 bits of d_ino on each of these
+            // systems. The read asks for no alignment.
             let inode = unsafe { record.cast::<u64>().read_unaligned() };
             if !visit(OsStr::from_bytes(name), kind, inode)? {
                 return Ok(());

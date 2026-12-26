@@ -33,7 +33,7 @@ pub fn control(kind: Ipc, id: i32, op: i32, record: &mut [u64; 16]) -> Result<u6
         return Err(ErrorKind::Unsupported.into());
     }
     let record = record.as_mut_ptr();
-    // SAFETY: IPC_RMID reads no record, and the exclusive buffer is valid.
+    // SAFETY: [A12] IPC_RMID reads no record, and the exclusive buffer is valid.
     result(unsafe {
         match kind {
             Ipc::Queue => msgctl(id, op, record),
@@ -47,7 +47,7 @@ pub fn get(kind: Ipc, key: i64, size: u64, flags: u32) -> Result<i32> {
     let flags = flags as i32;
     let invalid = || Error::from(ErrorKind::InvalidInput);
     let key = Key::try_from(key).map_err(|_| invalid())?;
-    // SAFETY: these calls take scalar arguments only.
+    // SAFETY: [A2] these calls take scalar arguments only.
     let id = result(unsafe {
         match kind {
             Ipc::Queue => msgget(key, flags),
@@ -112,8 +112,8 @@ mod counters {
     fn sysctl<const N: usize>(name: &CStr) -> Result<[u8; N]> {
         let mut value = [0; N];
         let mut len = N;
-        // SAFETY: sysctlbyname(3) reads the terminated name and writes at
-        // most len bytes into the private buffer. A null new value reads.
+        // SAFETY: [A5] sysctlbyname(3) reads the terminated name and writes at most len bytes into
+        // the private buffer. A null new value reads.
         let status = unsafe {
             sysctlbyname(name.as_ptr(), value.as_mut_ptr(), &mut len, std::ptr::null(), 0)
         };
@@ -137,8 +137,8 @@ mod counters {
         let mut stats = Statistics::default();
         let mut count = (size_of::<Statistics>() / 4) as u32;
         let mut page = 0usize;
-        // SAFETY: each call writes at most count 32-bit words into the
-        // exclusive record, or one page size. Std reports neither.
+        // SAFETY: [A1 A24] each call writes at most count 32-bit words into the exclusive record,
+        // or one page size. Std reports neither.
         unsafe {
             let host = mach_host_self();
             if host_statistics64(host, HOST_VM_INFO64, (&raw mut stats).cast(), &mut count) != 0

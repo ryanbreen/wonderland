@@ -6,7 +6,7 @@ use libbreenix::syscall::{nr, raw};
 #[cfg(any(target_os = "breenix", target_os = "linux"))]
 use std::{
     ffi::CString,
-    os::{fd::AsRawFd, unix::ffi::OsStrExt},
+    os::unix::ffi::OsStrExt,
 };
 use std::{ffi::OsStr, io, os::fd::BorrowedFd};
 
@@ -47,7 +47,7 @@ pub fn attach(
         if kind == "ufs" && !ptr.is_null() {
             return Err(io::Error::other("ufs requires a filesystem daemon"));
         }
-        // SAFETY: all C strings and the optional string data live across the call.
+        // SAFETY: [A3] all C strings and the optional string data live across the call.
         result(unsafe {
             raw::syscall5(
                 nr::MOUNT,
@@ -71,7 +71,7 @@ pub fn attach(
                 d: *const c_char,
             ) -> i32;
         }
-        // SAFETY: mount borrows the terminated strings only for the duration of the call.
+        // SAFETY: [A3] mount borrows the terminated strings only for the duration of the call.
         if unsafe { mount(s.as_ptr(), t.as_ptr(), k.as_ptr(), flags, ptr) } < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -123,27 +123,14 @@ impl Block {
         // The requests transfer a short, an int, a long, or a u64.
         // Both Breenix targets and their Linux counterparts are little-endian.
         let mut word = u64::from(value as u32);
-        let fd = file.as_raw_fd();
         let arg = match self {
             Self::Reread | Self::Flush => 0,
             Self::SetReadAhead | Self::SetFileReadAhead => value as u32 as usize,
             _ => &raw mut word as usize,
         };
-        #[cfg(target_os = "breenix")]
-        // SAFETY: only the fixed requests above can be sent. Each takes a plain number, or
+        // SAFETY: [A41] only the fixed requests above can be sent. Each takes a plain number, or
         // the address of the live, aligned word, which holds the longest transfer.
-        result(unsafe { raw::syscall3(nr::IOCTL, fd as u64, self as u64, arg as u64) })?;
-        #[cfg(target_os = "linux")]
-        {
-            extern "C" {
-                fn ioctl(fd: i32, request: usize, ...) -> i32;
-            }
-            // SAFETY: only the fixed requests above can be sent. Each takes a plain number,
-            // or the address of the live, aligned word, which holds the longest transfer.
-            if unsafe { ioctl(fd, self as usize, arg) } < 0 {
-                return Err(io::Error::last_os_error());
-            }
-        }
+        unsafe { crate::calls::ioctl(file, self as usize, arg) }?;
         Ok(match self {
             Self::Misalignment => i64::from(word as i32),
             _ => word as i64,
@@ -161,20 +148,6 @@ pub fn grow_ext4(_: BorrowedFd<'_>, _: u64) -> io::Result<()> {
 pub fn grow_ext4(file: BorrowedFd<'_>, blocks: u64) -> io::Result<()> {
     // _IOW('f', 16, __u64)
     const RESIZE_FS: usize = 0x4008_6610;
-    let fd = file.as_raw_fd();
-    let arg = &raw const blocks as usize;
-    #[cfg(target_os = "breenix")]
-    // SAFETY: the request reads the live, aligned number that it gets the address of.
-    return result(unsafe { raw::syscall3(nr::IOCTL, fd as u64, RESIZE_FS as u64, arg as u64) });
-    #[cfg(target_os = "linux")]
-    {
-        extern "C" {
-            fn ioctl(fd: i32, request: usize, ...) -> i32;
-        }
-        // SAFETY: the request reads the live, aligned number that it gets the address of.
-        if unsafe { ioctl(fd, RESIZE_FS, arg) } < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
-    }
+    // SAFETY: [A41] the request reads the live, aligned number that it gets the address of.
+    unsafe { crate::calls::ioctl(file, RESIZE_FS, &raw const blocks as usize) }.map(drop)
 }

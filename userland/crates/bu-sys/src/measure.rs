@@ -29,15 +29,15 @@ pub fn most() -> usize {
 
 /// The allocator, for `#[global_allocator]`.
 pub struct Measured;
-// SAFETY: every block is one of the system's allocator, with the layout that the caller gives.
-// Nothing here unwinds, and the thread-local numbers need no memory and have no destructor.
+// SAFETY: [A46] every block is one of the system's allocator, with the layout that the caller
+// gives. Nothing here unwinds, and the thread-local numbers need no memory and have no destructor.
 unsafe impl GlobalAlloc for Measured {
     /// # Safety
     ///
     /// As in the trait.
     unsafe fn alloc(&self, asked: Layout) -> *mut u8 {
         count(asked.size(), 0);
-        // SAFETY: the caller keeps the rules of this very function.
+        // SAFETY: [caller A46] the caller keeps the rules of this very function.
         unsafe { System.alloc(asked) }
     }
     /// # Safety
@@ -45,7 +45,7 @@ unsafe impl GlobalAlloc for Measured {
     /// As in the trait.
     unsafe fn alloc_zeroed(&self, asked: Layout) -> *mut u8 {
         count(asked.size(), 0);
-        // SAFETY: the caller keeps the rules of this very function.
+        // SAFETY: [caller A46] the caller keeps the rules of this very function.
         unsafe { System.alloc_zeroed(asked) }
     }
     /// # Safety
@@ -53,7 +53,7 @@ unsafe impl GlobalAlloc for Measured {
     /// As in the trait.
     unsafe fn dealloc(&self, block: *mut u8, asked: Layout) {
         count(0, asked.size());
-        // SAFETY: the block came from the system with this layout.
+        // SAFETY: [caller A46] the block came from the system with this layout.
         unsafe { System.dealloc(block, asked) }
     }
     /// # Safety
@@ -61,8 +61,8 @@ unsafe impl GlobalAlloc for Measured {
     /// As in the trait.
     unsafe fn realloc(&self, block: *mut u8, asked: Layout, size: usize) -> *mut u8 {
         count(size, asked.size());
-        // SAFETY: the block came from the system with this layout, and the caller promises that
-        // the new size is a valid one.
+        // SAFETY: [caller A46] the block came from the system with this layout, and the caller
+        // promises that the new size is a valid one.
         unsafe { System.realloc(block, asked, size) }
     }
 }

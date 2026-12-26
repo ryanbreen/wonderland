@@ -280,10 +280,8 @@ pub fn groups(
         all(target_arch = "x86_64", target_feature = "sse2")
     ))]
     {
-        // SAFETY: own::groups is safe code whose one requirement is a feature
-        // that the whole program is compiled for, as the conditions here say.
-        // Core has no safe way to reach these instructions, and the compiler
-        // does not find them in plain loops.
+        // SAFETY: [A47] own::groups is safe code whose one requirement is a feature that the whole
+        // program is compiled for, as the conditions here say.
         unsafe { own::groups(input, data, order, &mut each) };
         true
     }

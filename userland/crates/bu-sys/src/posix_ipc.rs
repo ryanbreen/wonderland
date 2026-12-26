@@ -42,13 +42,13 @@ fn queue(name: &[u8], mode: Option<u32>) -> io::Result<()> {
     let name = CString::new(name)?;
     let address = name.as_ptr() as usize;
     let Some(mode) = mode else {
-        // SAFETY: the call reads the terminated name, which lives through it.
+        // SAFETY: [A3] the call reads the terminated name, which lives through it.
         return unsafe { call(number::MQ_UNLINK, [address, 0, 0, 0, 0, 0]) }.map(|_| ());
     };
     // O_RDWR, O_CREAT, and O_CLOEXEC (open(2)).
     let flags = 0o2 | 0o100 | 0o2000000;
-    // SAFETY: the call reads the terminated name, which lives through it, and
-    // returns a new descriptor. The null attributes stand for the defaults.
+    // SAFETY: [A3 A25] the call reads the terminated name, which lives through it, and returns a
+    // new descriptor. The null attributes stand for the defaults.
     unsafe { descriptor(call(number::MQ_OPEN, [address, flags, mode as usize, 0, 0, 0])) }.map(drop)
 }
 
@@ -150,32 +150,32 @@ mod host {
         let name = CString::new(name)?;
         #[cfg(target_os = "freebsd")]
         let mode = mode as u16;
-        // SAFETY: the terminated name lives through the call. macOS takes the
-        // mode as a variadic int, and FreeBSD as a mode_t of 16 bits.
+        // SAFETY: [A3 A25] the terminated name lives through the call. macOS takes the mode as a
+        // variadic int, and FreeBSD as a mode_t of 16 bits.
         let memory = unsafe { shm_open(name.as_ptr(), RDWR | CREAT, mode) };
         if memory < 0 {
             return Err(io::Error::last_os_error());
         }
-        // SAFETY: the new descriptor is owned here alone.
+        // SAFETY: [A25] the new descriptor is owned here alone.
         Ok(unsafe { File::from_raw_fd(memory) })
     }
 
     pub fn semaphore(name: &[u8], mode: u32) -> io::Result<()> {
         let name = CString::new(name)?;
-        // SAFETY: the terminated name lives through the call. The mode and the
-        // value are the variadic arguments that sem_open(3) reads after CREAT.
+        // SAFETY: [A3 A26] the terminated name lives through the call. The mode and the value are
+        // the variadic arguments that sem_open(3) reads after CREAT.
         let semaphore = unsafe { sem_open(name.as_ptr(), CREAT, mode, 0u32) };
         // SEM_FAILED is -1 on macOS, and null on FreeBSD.
         if semaphore.is_null() || semaphore as isize == -1 {
             return Err(io::Error::last_os_error());
         }
-        // SAFETY: the semaphore is open, and nothing uses it after this.
+        // SAFETY: [A26] the semaphore is open, and nothing uses it after this.
         crate::os::posix::checked(unsafe { sem_close(semaphore) })
     }
 
     pub fn remove(kind: Named, name: &[u8]) -> io::Result<()> {
         let name = CString::new(name)?;
-        // SAFETY: both calls read the terminated name, which lives through them.
+        // SAFETY: [A3] both calls read the terminated name, which lives through them.
         crate::os::posix::checked(unsafe {
             if kind == Named::Semaphore { sem_unlink(name.as_ptr()) } else { shm_unlink(name.as_ptr()) }
         })

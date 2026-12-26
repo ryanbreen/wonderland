@@ -21,8 +21,8 @@ pub fn statfs(path: &Path) -> io::Result<FsStatus> {
     }
     let name = std::ffi::CString::new(path.as_os_str().as_bytes())?;
     let mut result = Statfs::default();
-    // SAFETY: statfs(2) reads the terminated name and writes one C-layout
-    // record to the exclusive local. Std does not report filesystem status.
+    // SAFETY: [A1 A7] statfs(2) reads the terminated name and writes one C-layout record to the
+    // exclusive local.
     if unsafe { path_statfs(name.as_ptr(), &mut result) } == -1 {
         return Err(io::Error::last_os_error());
     }
@@ -228,8 +228,8 @@ fn statx(fd: i32, name: &[u8], flags: i32, mask: u32) -> io::Result<[u64; 32]> {
     }
     let name = std::ffi::CString::new(name)?;
     let mut result = [0u64; 32];
-    // SAFETY: the name is terminated, and statx writes a 256-byte record
-    // into the exclusive, eight-byte-aligned buffer.
+    // SAFETY: [A1 A7] the name is terminated, and statx writes a 256-byte record into the
+    // exclusive, eight-byte-aligned buffer.
     let done = unsafe { syscall(STATX, fd, name.as_ptr(), flags, mask, result.as_mut_ptr()) };
     match done {
         0 => Ok(result),

@@ -96,9 +96,8 @@ pub fn monitor(cmd: &mut Command, mask: u64, foreground: bool) -> io::Result<imp
         }
     }
     // Std joins the new group before it runs this callback.
-    // SAFETY: the callback owns integers and makes only getpgrp, tcsetpgrp,
-    // and signal-mask calls, so it neither allocates nor takes a lock after
-    // the fork. Std has no safe hook between fork and exec.
+    // SAFETY: [A29] the callback owns integers and makes only getpgrp, tcsetpgrp, and signal-mask
+    // calls, so it neither allocates nor takes a lock after the fork.
     unsafe {
         cmd.pre_exec(move || {
             if let Some(fd) = tty {

@@ -75,7 +75,7 @@ pub fn device_program(device: u32) -> io::Result<OwnedFd> {
         0,
         0,
     ];
-    // SAFETY: the call reads the live record of the size it is given, and the
+    // SAFETY: [A1 A4 A25] the call reads the live record of the size it is given, and the
     // instructions and the string that it points to. It returns a new descriptor.
     unsafe { descriptor(call(BPF, args)) }
 }
@@ -99,7 +99,7 @@ pub fn attach(group: BorrowedFd<'_>, program: BorrowedFd<'_>) -> io::Result<()> 
         0,
         0,
     ];
-    // SAFETY: the call reads the live record of the size it is given, which
-    // holds two live descriptors and no pointer.
+    // SAFETY: [A1 A4] the call reads the live record of the size it is given, which holds two live
+    // descriptors and no pointer.
     unsafe { call(BPF, args) }.map(drop)
 }

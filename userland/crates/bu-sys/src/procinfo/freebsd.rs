@@ -107,8 +107,8 @@ fn processes(what: i32, pid: u32) -> io::Result<Vec<Process>> {
     table(what, pid)?
         .chunks_exact(size_of::<Process>())
         .map(|record| {
-            // SAFETY: the chunk holds one whole record, and its fields are
-            // integers and byte arrays. The read needs no alignment.
+            // SAFETY: [A1] the chunk holds one whole record, and its fields are integers and byte
+            // arrays. The read needs no alignment.
             let p = unsafe { record.as_ptr().cast::<Process>().read_unaligned() };
             if p.size as usize != size_of::<Process>() {
                 return Err(io::ErrorKind::InvalidData.into());
@@ -747,8 +747,8 @@ pub fn device_name(device: u64) -> Option<Vec<u8>> {
     }
     const S_IFCHR: u16 = 0o020000;
     let mut buffer = [0u8; 256];
-    // SAFETY: devname_r(3) writes at most the size passed, with a terminator,
-    // to the private buffer. Std has no device names.
+    // SAFETY: [A5] devname_r(3) writes at most the size passed, with a terminator, to the private
+    // buffer.
     unsafe { devname_r(device, S_IFCHR, buffer.as_mut_ptr().cast(), buffer.len() as i32) };
     // An unknown device is a number after a #.
     Some(text(&buffer)).filter(|name| !name.is_empty() && !name.starts_with(b"#"))

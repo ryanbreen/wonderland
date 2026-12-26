@@ -18,8 +18,8 @@ type Mode = u32;
 #[cfg(not(target_os = "breenix"))]
 use crate::Mode;
 
-// SAFETY: the signatures are those of the manual pages, and no argument or
-// result is an address.
+// SAFETY: [A1 A2] the signatures are those of the manual pages, and no argument or result is an
+// address.
 unsafe extern "C" {
     pub(crate) safe fn getuid() -> u32;
     pub(crate) safe fn geteuid() -> u32;
@@ -38,7 +38,7 @@ unsafe extern "C" {
     safe fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
 }
 
-// SAFETY: as above.
+// SAFETY: [A1 A2] as above.
 #[cfg(not(target_os = "breenix"))]
 unsafe extern "C" {
     pub(crate) safe fn setuid(id: u32) -> i32;
@@ -54,8 +54,8 @@ unsafe extern "C" {
     pub(crate) safe fn sync();
 }
 
-// SAFETY: as above. sigqueue(3) takes a union of an int and a pointer, which is
-// not followed, and which both ABIs pass as a number.
+// SAFETY: [A1 A2] as above. sigqueue(3) takes a union of an int and a pointer, which is not
+// followed, and which both ABIs pass as a number.
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 unsafe extern "C" {
     pub(crate) safe fn setresuid(real: u32, effective: u32, saved: u32) -> i32;
@@ -64,7 +64,7 @@ unsafe extern "C" {
     pub(crate) safe fn sigqueue(pid: i32, signal: i32, value: usize) -> i32;
 }
 
-// SAFETY: as above.
+// SAFETY: [A1 A2] as above.
 #[cfg(target_os = "linux")]
 unsafe extern "C" {
     pub(crate) safe fn vhangup() -> i32;
@@ -77,7 +77,7 @@ unsafe extern "C" {
     pub(crate) safe fn __libc_current_sigrtmax() -> i32;
 }
 
-// SAFETY: as above.
+// SAFETY: [A1 A2] as above.
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
     pub(crate) safe fn seteuid(id: u32) -> i32;
@@ -92,7 +92,7 @@ unsafe extern "C" {
     pub(crate) safe fn setiopolicy_np(kind: i32, scope: i32, policy: i32) -> i32;
 }
 
-// SAFETY: as above.
+// SAFETY: [A1 A2] as above.
 #[cfg(target_os = "freebsd")]
 unsafe extern "C" {
     pub(crate) safe fn sched_getscheduler(pid: i32) -> i32;
@@ -106,6 +106,6 @@ pub(crate) fn open_socket(domain: i32, kind: i32, protocol: i32) -> io::Result<O
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: the descriptor is new, so nothing else owns it.
+    // SAFETY: [A25] the descriptor is new, so nothing else owns it.
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }

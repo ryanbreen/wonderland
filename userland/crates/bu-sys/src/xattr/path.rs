@@ -51,7 +51,7 @@ pub fn list(path: &Path, no_follow: bool, buf: &mut [u8]) -> io::Result<usize> {
     let path = CString::new(path.as_os_str().as_bytes())?;
     #[cfg(target_os = "linux")]
     let listxattr = if no_follow { llistxattr } else { listxattr };
-    // SAFETY: the terminated path stays live. The kernel writes at most buf.len() bytes.
+    // SAFETY: [A5] the terminated path stays live. The kernel writes at most buf.len() bytes.
     count(unsafe {
         listxattr(
             path.as_ptr(),
@@ -67,7 +67,7 @@ pub fn get(path: &Path, no_follow: bool, name: &[u8], buf: &mut [u8]) -> io::Res
     let name = CString::new(name)?;
     #[cfg(target_os = "linux")]
     let getxattr = if no_follow { lgetxattr } else { getxattr };
-    // SAFETY: both terminated strings stay live. The kernel writes at most buf.len() bytes.
+    // SAFETY: [A5] both terminated strings stay live. The kernel writes at most buf.len() bytes.
     let read = |buf: &mut [u8]| count(unsafe {
         getxattr(
             path.as_ptr(),
@@ -87,7 +87,7 @@ pub fn set(path: &Path, no_follow: bool, name: &[u8], buf: &[u8]) -> io::Result<
     let name = CString::new(name)?;
     #[cfg(target_os = "linux")]
     let setxattr = if no_follow { lsetxattr } else { setxattr };
-    // SAFETY: both terminated strings and the value slice remain readable throughout.
+    // SAFETY: [A4] both terminated strings and the value slice remain readable throughout.
     crate::os::posix::checked(unsafe {
         setxattr(
             path.as_ptr(),
@@ -108,7 +108,7 @@ pub fn remove(path: &Path, no_follow: bool, name: &[u8]) -> io::Result<()> {
     let name = CString::new(name)?;
     #[cfg(target_os = "linux")]
     let removexattr = if no_follow { lremovexattr } else { removexattr };
-    // SAFETY: both terminated strings remain readable throughout.
+    // SAFETY: [A3] both terminated strings remain readable throughout.
     crate::os::posix::checked(unsafe {
         removexattr(
             path.as_ptr(),

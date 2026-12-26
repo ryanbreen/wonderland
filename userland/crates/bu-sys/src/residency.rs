@@ -26,8 +26,8 @@ pub fn cached_pages(file: &File) -> io::Result<CachedPages> {
     let range = [0u64; 2];
     let mut found = CachedPages::default();
     let args = [file.as_raw_fd() as usize, range.as_ptr() as usize, (&raw mut found) as usize, 0, 0, 0];
-    // SAFETY: the kernel reads the 16 bytes of the range, and writes the five
-    // counts. Both outlive the call.
+    // SAFETY: [A1 A7] the kernel reads the 16 bytes of the range, and writes the five counts. Both
+    // outlive the call.
     unsafe { crate::calls::call(crate::calls::shared::CACHESTAT, args) }.map(|_| found)
 }
 
@@ -51,8 +51,8 @@ pub fn resident_pages(file: &File, len: u64) -> io::Result<u64> {
         let size = size as usize;
         #[cfg(not(target_os = "breenix"))]
         {
-            // SAFETY: std has no mincore. Map a nonempty aligned window privately
-            // with PROT_READ. Never dereference it, even if the file shrinks.
+            // SAFETY: [A36] Map a nonempty aligned window privately with PROT_READ. Never
+            // dereference it, even if the file shrinks.
             let addr = unsafe {
                 mmap(
                     std::ptr::null_mut(),
@@ -66,10 +66,10 @@ pub fn resident_pages(file: &File, len: u64) -> io::Result<u64> {
             if addr as isize == -1 {
                 return Err(io::Error::last_os_error());
             }
-            // SAFETY: the mapping is live and the vector holds one byte per page.
+            // SAFETY: [A36 A37] the mapping is live and the vector holds one byte per page.
             let result = unsafe { mincore(addr, size, vec.as_mut_ptr()) };
             let error = (result != 0).then(io::Error::last_os_error);
-            // SAFETY: release the exact window above, including on query failure.
+            // SAFETY: [A36] release the exact window above, including on query failure.
             if unsafe { munmap(addr, size) } != 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -93,8 +93,8 @@ pub fn resident_pages(file: &File, len: u64) -> io::Result<u64> {
                 offset as i64,
             )
             .map_err(crate::os_error)?;
-            // SAFETY: std has no mincore. The mapping stays live and the vector
-            // holds one writable byte for each page, including the partial tail.
+            // SAFETY: [A36 A37] The mapping stays live and the vector holds one writable byte for
+            // each page, including the partial tail.
             let result = unsafe {
                 raw::syscall3(MINCORE, addr as u64, size as u64, vec.as_mut_ptr() as u64)
             };

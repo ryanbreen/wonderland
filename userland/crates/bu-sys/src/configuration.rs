@@ -83,8 +83,7 @@ pub fn path(key: i32, file: &Path) -> io::Result<Option<i64>> {
     };
     #[cfg(target_os = "breenix")]
     let native = key;
-    // SAFETY: pathconf(2) only reads the terminated path, which outlives the
-    // call. Std has no path limits.
+    // SAFETY: [A3] pathconf(2) only reads the terminated path, which outlives the call.
     let result = query(-1, || unsafe { pathconf(path.as_ptr().cast(), native) });
     #[cfg(any(target_os = "macos", target_os = "freebsd"))]
     // MAX_CANON, MAX_INPUT, and VDISABLE apply only to terminals.
@@ -106,8 +105,8 @@ fn copy_string(key: i32, buf: &mut [u8]) -> io::Result<Option<usize>> {
     } else {
         buf.as_mut_ptr()
     };
-    // SAFETY: confstr(3) writes at most buf.len() bytes to the exclusive slice,
-    // and skips a null pointer. Std has no configuration strings.
+    // SAFETY: [A5] confstr(3) writes at most buf.len() bytes to the exclusive slice, and skips a
+    // null pointer.
     query(0, || unsafe { confstr(key, out, buf.len()) })
 }
 

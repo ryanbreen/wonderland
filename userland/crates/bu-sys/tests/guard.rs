@@ -103,6 +103,7 @@ unsafe extern "C" {
     fn getrlimit(which: i32, limit: *mut u8) -> i32;
     fn setrlimit(which: i32, limit: *const u8) -> i32;
     fn getrusage(who: i32, record: *mut u8) -> i32;
+    fn wait4(id: i32, status: *mut i32, options: i32, record: *mut u8) -> i32;
     fn uname(record: *mut u8) -> i32;
     fn tcgetattr(fd: i32, record: *mut u8) -> i32;
     fn poll(records: *mut u8, len: Count, wait: i32) -> i32;
@@ -118,12 +119,16 @@ unsafe extern "C" {
     fn statfs(path: *const c_char, record: *mut u8) -> i32;
     #[cfg_attr(all(target_os = "macos", target_arch = "x86_64"), link_name = "fstatfs$INODE64")]
     fn fstatfs(fd: i32, record: *mut u8) -> i32;
-    fn msgget(key: i32, flags: i32) -> i32;
+    fn msgget(key: Key, flags: i32) -> i32;
     fn msgctl(id: i32, command: i32, record: *mut u8) -> i32;
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 type Count = u64;
-#[cfg(target_os = "macos")]
+#[cfg(target_os = "freebsd")]
+type Key = i64;
+#[cfg(not(target_os = "freebsd"))]
+type Key = i32;
+#[cfg(not(target_os = "linux"))]
 type Count = u32;
 
 fn file() -> (std::fs::File, CString) {
@@ -265,7 +270,16 @@ fn records() {
             whole(16, |p| getrlimit(which, p));
         }
         assert_eq!(filled(16, |p| getrlimit(9999, p)).0, -1);
-        whole(144, |p| getrusage(0, p));
+        // musl's header gives the record 16 words more than any kernel fills.
+        let usage = if cfg!(target_env = "musl") { 272 } else { 144 };
+        let (result, _, written) = filled(usage, |p| getrusage(0, p));
+        assert_eq!((result, written), (0, 144));
+        let (id, _, written) = filled(usage, |p| {
+            #[allow(clippy::zombie_processes)] // wait4 is what takes it
+            let child = std::process::Command::new("true").spawn().unwrap();
+            wait4(child.id() as i32, ptr::null_mut(), 0, p)
+        });
+        assert!(id > 0 && written == 144);
         let names = if LINUX { 6 * 65 } else { 5 * 256 };
         let (result, bytes, written) = filled(names, |p| uname(p));
         assert!(result >= 0 && written <= names);
@@ -343,14 +357,14 @@ fn waits() {
 #[test]
 fn accounts() {
     let sizes = if LINUX { [48, 32] } else if MACOS { [72, 32] } else { [80, 32] };
-    type Lookup = unsafe extern "C" fn(u32, *mut u8, *mut u8, usize, *mut *mut u8) -> i32;
-    for (lookup, size) in [getpwuid_r as Lookup, getgrgid_r].into_iter().zip(sizes) {
+    for (is_group, size) in [false, true].into_iter().zip(sizes) {
         for len in [0, 1, 9, 4096] {
             let mut found = ptr::null_mut();
             let slot = &raw mut found;
             filled(size, |record| {
                 // SAFETY: [A1] the record's size is that of the headers, and len bytes follow.
                 let (result, _, _) = filled(len, |text| unsafe {
+                    let lookup = if is_group { getgrgid_r } else { getpwuid_r };
                     let result = lookup(0, record, text, len, slot);
                     if result == 0 && !(*slot).is_null() {
                         let name = record.cast::<*const u8>().read();

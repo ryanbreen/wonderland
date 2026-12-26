@@ -37,7 +37,7 @@ pub fn best<T: Task>(task: T) -> T::Output {
             task.run::<Vectors>()
         }
         if crate::newer::is_newer() {
-            // SAFETY: the processor has all features that `compiled` asks for, by this test.
+            // SAFETY: [A47] the processor has all features that `compiled` asks for, by this test.
             return unsafe { compiled(task) };
         }
     }
@@ -147,41 +147,41 @@ mod vectors {
 
         #[inline(always)]
         pub fn load(ranks: &[u8; 16]) -> Vector {
-            // SAFETY: it reads the sixteen bytes of the array, at any alignment.
+            // SAFETY: [A48] it reads the sixteen bytes of the array, at any alignment.
             unsafe { _mm_loadu_si128(ranks.as_ptr().cast()) }
         }
         #[inline(always)]
         pub fn store(v: Vector, ranks: &mut [u8; 16]) {
-            // SAFETY: it writes the sixteen bytes of the array, at any alignment.
+            // SAFETY: [A48] it writes the sixteen bytes of the array, at any alignment.
             unsafe { _mm_storeu_si128(ranks.as_mut_ptr().cast(), v) }
         }
         /// The byte in every place.
         #[inline(always)]
         pub fn all(byte: u8) -> Vector {
-            // SAFETY: SSE2, and no memory.
+            // SAFETY: [local] SSE2, and no memory.
             unsafe { _mm_set1_epi8(byte as i8) }
         }
         #[inline(always)]
         pub fn first(v: Vector) -> u8 {
-            // SAFETY: SSE2, and no memory.
+            // SAFETY: [local] SSE2, and no memory.
             unsafe { _mm_cvtsi128_si32(v) as u8 }
         }
         /// Each place gets the byte at the place that `from` names.
         #[inline(always)]
         pub fn permute(v: Vector, from: Vector) -> Vector {
-            // SAFETY: SSSE3 (see above), and no memory.
+            // SAFETY: [A47 I8] SSSE3 (see above), and no memory.
             unsafe { _mm_shuffle_epi8(v, from) }
         }
         /// The last byte of `before`, then all of `v` but its last.
         #[inline(always)]
         pub fn shifted(before: Vector, v: Vector) -> Vector {
-            // SAFETY: SSSE3 (see above), and no memory.
+            // SAFETY: [A47 I8] SSSE3 (see above), and no memory.
             unsafe { _mm_alignr_epi8::<15>(v, before) }
         }
         /// `v` where `keep` has ones, and `other` elsewhere.
         #[inline(always)]
         pub fn choose(keep: Vector, v: Vector, other: Vector) -> Vector {
-            // SAFETY: SSE2, and no memory.
+            // SAFETY: [local] SSE2, and no memory.
             unsafe { _mm_or_si128(_mm_and_si128(keep, v), _mm_andnot_si128(keep, other)) }
         }
     }
@@ -194,37 +194,37 @@ mod vectors {
 
         #[inline(always)]
         pub fn load(ranks: &[u8; 16]) -> Vector {
-            // SAFETY: it reads the sixteen bytes of the array, at any alignment.
+            // SAFETY: [A48] it reads the sixteen bytes of the array, at any alignment.
             unsafe { vld1q_u8(ranks.as_ptr()) }
         }
         #[inline(always)]
         pub fn store(v: Vector, ranks: &mut [u8; 16]) {
-            // SAFETY: it writes the sixteen bytes of the array, at any alignment.
+            // SAFETY: [A48] it writes the sixteen bytes of the array, at any alignment.
             unsafe { vst1q_u8(ranks.as_mut_ptr(), v) }
         }
         #[inline(always)]
         pub fn all(byte: u8) -> Vector {
-            // SAFETY: NEON, and no memory.
+            // SAFETY: [local] NEON, and no memory.
             unsafe { vdupq_n_u8(byte) }
         }
         #[inline(always)]
         pub fn first(v: Vector) -> u8 {
-            // SAFETY: NEON, and no memory.
+            // SAFETY: [local] NEON, and no memory.
             unsafe { vgetq_lane_u8::<0>(v) }
         }
         #[inline(always)]
         pub fn permute(v: Vector, from: Vector) -> Vector {
-            // SAFETY: NEON, and no memory.
+            // SAFETY: [local] NEON, and no memory.
             unsafe { vqtbl1q_u8(v, from) }
         }
         #[inline(always)]
         pub fn shifted(before: Vector, v: Vector) -> Vector {
-            // SAFETY: NEON, and no memory.
+            // SAFETY: [local] NEON, and no memory.
             unsafe { vextq_u8::<15>(before, v) }
         }
         #[inline(always)]
         pub fn choose(keep: Vector, v: Vector, other: Vector) -> Vector {
-            // SAFETY: NEON, and no memory.
+            // SAFETY: [local] NEON, and no memory.
             unsafe { vbslq_u8(keep, v, other) }
         }
     }

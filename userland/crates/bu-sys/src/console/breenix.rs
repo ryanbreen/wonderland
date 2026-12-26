@@ -18,10 +18,7 @@ pub fn ioctl(fd: &File, request: u64, arg: Arg<'_>) -> Result<i32> {
         Arg::Value(n) => n,
         Arg::Record(record) => record.as_mut_ptr() as u64,
     };
-    // SAFETY: a scalar is not dereferenced. A record is exclusive and
-    // writable, at least as large as the request's structure, and outlives
-    // this synchronous call; any pointer inside it names a buffer that mod.rs
-    // keeps alive too.
+    // SAFETY: [A43 I9] a number is not followed, and a record is exclusive and outlives this call.
     let rc = unsafe { raw::syscall3(nr::IOCTL, fd.as_raw_fd() as u64, request, arg) };
     OsError::from_syscall(rc as i64)
         .map(|n| n as i32)

@@ -145,7 +145,7 @@ fn notifications() -> io::Result<()> {
         fn raise(sig: i32) -> i32;
     }
     // This thread just blocked the notification.
-    // SAFETY: raise(3) takes one integer. Std cannot send a signal.
+    // SAFETY: [A2] raise(3) takes one integer.
     assert_eq!(unsafe { raise(SIGUSR1) }, 0);
     let wait = || launch::wait_signal(sigmask(SIGUSR1), Some(Duration::ZERO));
     assert_eq!(wait()?, Some(SIGUSR1));
@@ -153,7 +153,7 @@ fn notifications() -> io::Result<()> {
     saved.restore()?;
     assert_eq!(SignalSet::current()?, saved);
     // This runs the installed handler.
-    // SAFETY: raise(3) takes one integer. Std cannot send a signal.
+    // SAFETY: [A2] raise(3) takes one integer.
     assert_eq!(unsafe { raise(SIGUSR1) }, 0);
     sigaction(SIGUSR1, Some(&old), None)?;
     assert_eq!(bu_sys::handlers::caught(SIGUSR1), 1);

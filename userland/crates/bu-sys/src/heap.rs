@@ -42,8 +42,8 @@ impl Lists {
         if block.is_null() {
             return None;
         }
-        // SAFETY: the block is on the list, so `put` wrote the next address to its start, and no
-        // one else has used it since then. It is aligned to STEP, which is enough for a pointer.
+        // SAFETY: [I2] the block is on the list, so `put` wrote the next address to its start, and
+        // no one else has used it since then. It is aligned to STEP, which is enough for a pointer.
         first.set(unsafe { block.cast::<*mut u8>().read() });
         self.bytes.set(self.bytes.get() - layout(size).size());
         Some(block)
@@ -60,8 +60,8 @@ impl Lists {
             return false;
         }
         let first = &self.first[size];
-        // SAFETY: the block has at least STEP bytes with that alignment, enough for a pointer,
-        // and belongs to this function now.
+        // SAFETY: [caller] the block has at least STEP bytes with that alignment, enough for a
+        // pointer, and belongs to this function now.
         unsafe { block.cast::<*mut u8>().write(first.get()) };
         first.set(block);
         self.bytes.set(bytes);
@@ -94,7 +94,8 @@ impl Drop for Keeper {
             lists.on.set(false);
             for size in 0..SIZES {
                 while let Some(block) = lists.take(size) {
-                    // SAFETY: `put` took the block only with this layout, and `take` gave it up.
+                    // SAFETY: [A46 I2] `put` took the block only with this layout, and `take` gave
+                    // it up.
                     unsafe { System.dealloc(block, layout(size)) };
                 }
             }
@@ -104,20 +105,19 @@ impl Drop for Keeper {
 
 /// The allocator.
 pub struct Heap;
-// SAFETY: every block is one of the system's allocator. A small one always has the layout of
-// its size, whichever thread asks for it or frees it, and one that was put aside is given out
-// once. Nothing here unwinds, as the numbers of the sizes are below SIZES.
+// SAFETY: [A46 I2] a small block always has the layout of its size, so `small` finds its list
+// again. Nothing here unwinds, as each number of a size is below SIZES.
 unsafe impl GlobalAlloc for Heap {
     /// # Safety
     ///
     /// As in the trait.
     unsafe fn alloc(&self, asked: Layout) -> *mut u8 {
         let Some(size) = small(asked) else {
-            // SAFETY: the caller keeps the rules of this very function.
+            // SAFETY: [caller A46] the caller keeps the rules of this very function.
             return unsafe { System.alloc(asked) };
         };
         let kept = LISTS.with(|lists| lists.take(size));
-        // SAFETY: the layout of a size is not empty.
+        // SAFETY: [A46] the layout of a size is not empty.
         kept.unwrap_or_else(|| unsafe { System.alloc(layout(size)) })
     }
     /// # Safety
@@ -125,13 +125,14 @@ unsafe impl GlobalAlloc for Heap {
     /// As in the trait.
     unsafe fn alloc_zeroed(&self, asked: Layout) -> *mut u8 {
         if small(asked).is_none() {
-            // SAFETY: the caller keeps the rules of this very function.
+            // SAFETY: [caller A46] the caller keeps the rules of this very function.
             return unsafe { System.alloc_zeroed(asked) };
         }
-        // SAFETY: as above.
+        // SAFETY: [caller] as above.
         let block = unsafe { self.alloc(asked) };
         if !block.is_null() {
-            // SAFETY: the block is new, and has at least the size that the caller asked for.
+            // SAFETY: [local] the block is new, and has at least the size that the caller asked
+            // for.
             unsafe { block.write_bytes(0, asked.size()) };
         }
         block
@@ -141,12 +142,13 @@ unsafe impl GlobalAlloc for Heap {
     /// As in the trait.
     unsafe fn dealloc(&self, block: *mut u8, asked: Layout) {
         let Some(size) = small(asked) else {
-            // SAFETY: a large block came from the system with the same layout.
+            // SAFETY: [A46 I2] a large block came from the system with the same layout.
             return unsafe { System.dealloc(block, asked) };
         };
-        // SAFETY: `alloc` got the block with the layout of its size, and the caller gives it up.
+        // SAFETY: [I2] `alloc` got the block with the layout of its size, and the caller gives it
+        // up.
         if !LISTS.with(|lists| unsafe { lists.put(block, size) }) {
-            // SAFETY: as above, and `put` did not take it.
+            // SAFETY: [A46 I2] as above, and `put` did not take it.
             unsafe { System.dealloc(block, layout(size)) };
         }
     }
@@ -154,19 +156,19 @@ unsafe impl GlobalAlloc for Heap {
     ///
     /// As in the trait.
     unsafe fn realloc(&self, block: *mut u8, asked: Layout, size: usize) -> *mut u8 {
-        // SAFETY: the caller promises that this is a valid layout.
+        // SAFETY: [caller] the caller promises that this is a valid layout.
         let new = unsafe { Layout::from_size_align_unchecked(size, asked.align()) };
         match (small(asked), small(new)) {
-            // SAFETY: a large block came from the system with the same layout.
+            // SAFETY: [A46 I2] a large block came from the system with the same layout.
             (None, None) => unsafe { System.realloc(block, asked, size) },
             (Some(old), Some(new)) if old == new => block,
             _ => {
-                // SAFETY: the caller keeps the rules for the new size.
+                // SAFETY: [caller] the caller keeps the rules for the new size.
                 let other = unsafe { self.alloc(new) };
                 if !other.is_null() {
                     let count = asked.size().min(size);
-                    // SAFETY: both blocks have that many bytes, and the new one is another one.
-                    // The caller gives the old one up.
+                    // SAFETY: [caller] both blocks have that many bytes, and the new one is another
+                    // one. The caller gives the old one up.
                     unsafe {
                         ptr::copy_nonoverlapping(block, other, count);
                         self.dealloc(block, asked);
@@ -184,30 +186,32 @@ unsafe impl GlobalAlloc for Heap {
 fn blocks_stay_apart() {
     let fill = |block: *mut u8, size: usize, byte: u8| {
         assert_eq!(block.align_offset(STEP), 0);
-        // SAFETY: the block has this size.
+        // SAFETY: [local] the block has this size.
         unsafe { block.write_bytes(byte, size) };
     };
     let whole = |block: *mut u8, size: usize, byte: u8| {
-        // SAFETY: the block has this size, and `fill` or `alloc_zeroed` wrote all of it.
+        // SAFETY: [local] the block has this size, and `fill` or `alloc_zeroed` wrote all of it.
         let bytes = unsafe { std::slice::from_raw_parts(block, size) };
         assert!(bytes.iter().all(|b| *b == byte), "{size}");
     };
     let sizes = [1, 8, 15, 16, 17, 32, 1000, 1023, 1024, 1025, 5000];
     let of = |size: usize| Layout::from_size_align(size, 8).unwrap();
+    // Miri runs this too, some thousand times slower.
+    let (count, rounds) = if cfg!(miri) { (44, 2) } else { (200, 50) };
     let work = || {
         let _keeper = keep();
-        for round in 0..50 {
+        for round in 0..rounds {
             let mut all = Vec::new();
-            for (at, size) in sizes.into_iter().cycle().take(200).enumerate() {
+            for (at, size) in sizes.into_iter().cycle().take(count).enumerate() {
                 let byte = at as u8;
-                // SAFETY: no size is 0.
+                // SAFETY: [local] no size is 0.
                 let block = unsafe { Heap.alloc(of(size)) };
                 fill(block, size, byte);
                 all.push((block, size, byte));
             }
             for (at, (block, size, byte)) in all.iter_mut().enumerate() {
                 let new = sizes[(at + round) % sizes.len()];
-                // SAFETY: the block has this layout, and the new size is not 0.
+                // SAFETY: [local] the block has this layout, and the new size is not 0.
                 *block = unsafe { Heap.realloc(*block, of(*size), new) };
                 whole(*block, new.min(*size), *byte);
                 fill(*block, new, *byte);
@@ -215,12 +219,12 @@ fn blocks_stay_apart() {
             }
             for (block, size, byte) in all {
                 whole(block, size, byte);
-                // SAFETY: the block has this layout, and nothing uses it any more.
+                // SAFETY: [local] the block has this layout, and nothing uses it any more.
                 unsafe { Heap.dealloc(block, of(size)) };
-                // SAFETY: no size is 0.
+                // SAFETY: [local] no size is 0.
                 let block = unsafe { Heap.alloc_zeroed(of(size)) };
                 whole(block, size, 0);
-                // SAFETY: as before.
+                // SAFETY: [local] as before.
                 unsafe { Heap.dealloc(block, of(size)) };
             }
             let kept = LISTS.with(|lists| lists.bytes.get());
@@ -234,9 +238,9 @@ fn blocks_stay_apart() {
     });
     work();
     // Without a keeper, this thread has nothing aside, and puts nothing there.
-    // SAFETY: the size is not 0.
+    // SAFETY: [local] the size is not 0.
     let block = unsafe { Heap.alloc(of(8)) };
-    // SAFETY: the block has this layout, and nothing uses it any more.
+    // SAFETY: [local] the block has this layout, and nothing uses it any more.
     unsafe { Heap.dealloc(block, of(8)) };
     LISTS.with(|lists| {
         assert_eq!(lists.bytes.get(), 0);

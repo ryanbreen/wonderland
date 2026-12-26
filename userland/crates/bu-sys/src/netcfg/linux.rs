@@ -50,8 +50,8 @@ pub fn ioctl(family: super::Family, request: u32, record: &mut [u8]) -> Result<(
         super::Family::Inet6 => AF_INET6,
     };
     let socket = open(domain, SOCK_DGRAM, 0)?;
-    // SAFETY: the record is exclusive, writable, and at least as large as the
-    // structure the request names, and it outlives this synchronous call.
+    // SAFETY: [A44 I10] the record is exclusive, writable, and at least as large as the structure
+    // the request names, and it outlives this synchronous call.
     if unsafe { c_ioctl(socket.as_raw_fd(), request as usize, record.as_mut_ptr()) } < 0 {
         return Err(Error::last_os_error());
     }
@@ -64,15 +64,15 @@ pub fn rtnetlink(request: &[u8]) -> Result<Vec<u8>> {
     // struct sockaddr_nl on a little-endian host: family 16 and its padding,
     // port 0 (the kernel), and no groups.
     let kernel = [AF_NETLINK as u32, 0, 0];
-    // SAFETY: the request and the 12-byte sockaddr_nl are readable for this call.
+    // SAFETY: [A1 A4] the request and the 12-byte sockaddr_nl are readable for this call.
     if unsafe { sendto(fd, request.as_ptr(), request.len(), 0, kernel.as_ptr(), 12) } < 0 {
         return Err(Error::last_os_error());
     }
     let mut reply = vec![0; 512];
     let mut from = [0u32; 3];
     let mut length = 12;
-    // SAFETY: the reply buffer and the sockaddr_nl are writable for the
-    // sizes given, and length holds the latter's size.
+    // SAFETY: [A1 A10] the reply buffer and the sockaddr_nl are writable for the sizes given, and
+    // length holds the latter's size.
     let n = unsafe {
         recvfrom(
             fd,
@@ -107,7 +107,7 @@ pub fn netlink(protocol: i32, request: &[u8], take: Take) -> Result<()> {
     }
     // struct sockaddr_nl, as in rtnetlink above.
     let kernel = [AF_NETLINK as u32, 0, 0];
-    // SAFETY: the request and the 12-byte sockaddr_nl are readable for this call.
+    // SAFETY: [A1 A4] the request and the 12-byte sockaddr_nl are readable for this call.
     if unsafe { sendto(fd, request.as_ptr(), request.len(), 0, kernel.as_ptr(), 12) } < 0 {
         return Err(Error::last_os_error());
     }
@@ -141,9 +141,8 @@ fn receive<'a>(socket: &OwnedFd, datagram: &'a mut [u8]) -> Result<(&'a [u8], Op
             control_len: size_of_val(&control),
             flags: 0,
         };
-        // SAFETY: the sockaddr_nl, the vector, the datagram, and the control
-        // buffer are distinct live buffers of the lengths given. With
-        // MSG_TRUNC the kernel still writes no more than the buffer's size.
+        // SAFETY: [A1 A10] the address, the vector, the datagram, and the control buffer are
+        // distinct live buffers of the lengths given.
         let n = unsafe { recvmsg(socket.as_raw_fd(), &mut header, MSG_TRUNC) };
         if n < 0 {
             let error = Error::last_os_error();
@@ -187,7 +186,7 @@ impl Listener {
         // struct sockaddr_nl. Port 0 asks for one of the kernel's choice: a
         // socket without one has the kernel's own, which hears nothing.
         let any = [AF_NETLINK as u32, 0, 0];
-        // SAFETY: the 12-byte sockaddr_nl is readable for this call.
+        // SAFETY: [A1 A4] the 12-byte sockaddr_nl is readable for this call.
         if unsafe { bind(socket.as_raw_fd(), any.as_ptr().cast(), 12) } < 0 {
             return Err(Error::last_os_error());
         }

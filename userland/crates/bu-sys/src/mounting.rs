@@ -52,7 +52,7 @@ impl Context {
     pub fn new(kind: &OsStr) -> io::Result<Self> {
         let kind = text(kind)?;
         let args = [kind.as_ptr() as usize, 1, 0, 0, 0, 0];
-        // SAFETY: the call reads the terminated name, which outlives it, and returns a new
+        // SAFETY: [A3 A25] the call reads the terminated name, which outlives it, and returns a new
         // descriptor.
         unsafe { descriptor(call(shared::FSOPEN, args)) }.map(|fd| Self(fd.into()))
     }
@@ -62,7 +62,7 @@ impl Context {
         let target = text(target)?;
         // FSPICK_CLOEXEC and FSPICK_NO_AUTOMOUNT.
         let args = [AT_FDCWD, target.as_ptr() as usize, 1 | 4, 0, 0, 0];
-        // SAFETY: the call reads the terminated path, which outlives it, and returns a new
+        // SAFETY: [A3 A25] the call reads the terminated path, which outlives it, and returns a new
         // descriptor.
         unsafe { descriptor(call(shared::FSPICK, args)) }.map(|fd| Self(fd.into()))
     }
@@ -70,7 +70,8 @@ impl Context {
     fn configure(&self, command: usize, key: Option<&CStr>, value: Option<&CStr>) -> io::Result<()> {
         let address = |text: Option<&CStr>| text.map_or(0, |text| text.as_ptr() as usize);
         let args = [self.0.as_raw_fd() as usize, command, address(key), address(value), 0, 0];
-        // SAFETY: the call only reads the terminated strings, which outlive it, and skips null.
+        // SAFETY: [A3] the call only reads the terminated strings, which outlive it, and skips
+        // null.
         unsafe { call(shared::FSCONFIG, args) }.map(drop)
     }
 
@@ -98,7 +99,7 @@ impl Context {
     pub fn mount(&self) -> io::Result<OwnedFd> {
         // FSMOUNT_CLOEXEC.
         let args = [self.0.as_raw_fd() as usize, 1, 0, 0, 0, 0];
-        // SAFETY: the call takes a live descriptor and two flag words, and returns a new
+        // SAFETY: [A2 A25] the call takes a live descriptor and two flag words, and returns a new
         // descriptor.
         unsafe { descriptor(call(shared::FSMOUNT, args)) }
     }
@@ -128,7 +129,7 @@ pub fn copy_tree(path: &OsStr, recursive: bool, follow: bool) -> io::Result<Owne
         flags |= AT_SYMLINK_NOFOLLOW;
     }
     let args = [AT_FDCWD, path.as_ptr() as usize, flags, 0, 0, 0];
-    // SAFETY: the call reads the terminated path, which outlives it, and returns a new
+    // SAFETY: [A3 A25] the call reads the terminated path, which outlives it, and returns a new
     // descriptor.
     unsafe { descriptor(call(shared::OPEN_TREE, args)) }
 }
@@ -147,8 +148,8 @@ pub fn attach_tree(tree: BorrowedFd<'_>, target: &OsStr, follow: bool) -> io::Re
         flags,
         0,
     ];
-    // SAFETY: the call takes a live descriptor and reads two terminated strings, which
-    // outlive it.
+    // SAFETY: [A3] the call takes a live descriptor and reads two terminated strings, which outlive
+    // it.
     unsafe { call(shared::MOVE_MOUNT, args) }.map(drop)
 }
 
@@ -175,7 +176,7 @@ pub fn set_attributes(
         size_of_val(&record),
         0,
     ];
-    // SAFETY: the call takes live descriptors, and reads an empty string and the live
+    // SAFETY: [A1 A4] the call takes live descriptors, and reads an empty string and the live
     // record, whose size it is given.
     unsafe { call(shared::MOUNT_SETATTR, args) }.map(drop)
 }
@@ -200,7 +201,7 @@ fn open_below(below: usize, path: &OsStr, flags: usize, resolve: u64) -> io::Res
         0,
         0,
     ];
-    // SAFETY: the call reads the terminated path and the live record, whose size it is
+    // SAFETY: [A1 A4 A25] the call reads the terminated path and the live record, whose size it is
     // given, and returns a new descriptor. `below` is a live descriptor or AT_FDCWD.
     unsafe { descriptor(call(shared::OPENAT2, args)) }
 }
@@ -212,7 +213,7 @@ pub fn part_below(top: BorrowedFd<'_>, path: &OsStr) -> io::Result<OwnedFd> {
     let found = open_below(top.as_raw_fd() as usize, path, 0o10_000_000, 0x10)?;
     let from = [found.as_raw_fd() as usize, c"".as_ptr() as usize];
     let args = [from[0], from[1], 1 | CLOSE_ON_EXEC | AT_EMPTY_PATH, 0, 0, 0];
-    // SAFETY: the call takes a live descriptor and an empty string, and returns a new
+    // SAFETY: [A3 A25] the call takes a live descriptor and an empty string, and returns a new
     // descriptor.
     unsafe { descriptor(call(shared::OPEN_TREE, args)) }
 }
@@ -262,12 +263,11 @@ pub fn user_namespace(users: &str, groups: &str) -> io::Result<File> {
     const CHILD_SIGNAL: usize = 17;
     const FATE: [usize; 6] = [1, 9, 0, 0, 0, 0];
     let flags = crate::namespace::NEWUSER as usize | CHILD_SIGNAL;
-    // SAFETY: without CLONE_VM and with no stack, clone(2) copies the process as fork(2)
-    // does. The child, which has this thread alone, makes plain system calls until it is
-    // killed, and takes no lock and no memory.
+    // SAFETY: [A28] the child has a copy of the memory and this thread alone, and makes only system
+    // calls by number until it is killed.
     let child = unsafe { call(number::CLONE, [flags, 0, 0, 0, 0, 0]) }?;
     if child == 0 {
-        // SAFETY: prctl(2) takes integers here.
+        // SAFETY: [A2] prctl(2) takes integers here.
         let _ = unsafe { call(number::PRCTL, FATE) };
         loop {
             crate::numbers::pause();
@@ -290,7 +290,7 @@ pub fn user_namespace(users: &str, groups: &str) -> io::Result<File> {
     crate::os::posix::kill(process, 9)?;
     let mut status = 0i32;
     let args = [child, &raw mut status as usize, 0, 0, 0, 0];
-    // SAFETY: the call writes one int to the live local, and reaps only the child above.
+    // SAFETY: [A8] the call writes one int to the live local, and reaps only the child above.
     while let Err(e) = unsafe { call(number::WAIT4, args) } {
         if e.kind() != io::ErrorKind::Interrupted {
             return Err(e);

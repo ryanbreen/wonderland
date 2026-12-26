@@ -236,15 +236,15 @@ mod own {
     #[inline]
     #[target_feature(enable = "neon")]
     fn load(block: &Block) -> V {
-        // SAFETY: the reference is good for the sixteen bytes that this reads, with
-        // any alignment.
+        // SAFETY: [A48] the reference is good for the sixteen bytes that this reads, with any
+        // alignment.
         unsafe { vld1q_u8(block.as_ptr()) }
     }
     #[inline]
     #[target_feature(enable = "neon")]
     fn store(block: &mut Block, x: V) {
-        // SAFETY: the reference is good for the sixteen bytes that this writes, with
-        // any alignment.
+        // SAFETY: [A48] the reference is good for the sixteen bytes that this writes, with any
+        // alignment.
         unsafe { vst1q_u8(block.as_mut_ptr(), x) }
     }
     /// The block with a count in its last word, whose bytes are big-endian.
@@ -346,15 +346,15 @@ mod own {
     #[inline]
     #[target_feature(enable = "sse2")]
     fn load(block: &Block) -> V {
-        // SAFETY: the reference is good for the sixteen bytes that this reads, with
-        // any alignment.
+        // SAFETY: [A48] the reference is good for the sixteen bytes that this reads, with any
+        // alignment.
         unsafe { _mm_loadu_si128(block.as_ptr().cast()) }
     }
     #[inline]
     #[target_feature(enable = "sse2")]
     fn store(block: &mut Block, x: V) {
-        // SAFETY: the reference is good for the sixteen bytes that this writes, with
-        // any alignment.
+        // SAFETY: [A48] the reference is good for the sixteen bytes that this writes, with any
+        // alignment.
         unsafe { _mm_storeu_si128(block.as_mut_ptr().cast(), x) }
     }
     /// The block with a count in its last word, whose bytes are big-endian. The word
@@ -468,16 +468,15 @@ impl Keys {
     /// Encrypt independent blocks in place.
     #[inline]
     pub fn encrypt(&self, blocks: &mut [Block]) {
-        // SAFETY: own::blocks is safe code whose one requirement is the
-        // features that ready detected, without which there is no Keys. Core has
-        // no safe way to reach these instructions.
+        // SAFETY: [A47 I8] own::blocks is safe code whose one requirement is the features that
+        // ready detected, without which there is no Keys.
         unsafe { own::blocks(&self.0, blocks, false) }
     }
 
     /// Decrypt independent blocks in place.
     #[inline]
     pub fn decrypt(&self, blocks: &mut [Block]) {
-        // SAFETY: as in encrypt.
+        // SAFETY: [A47 I8] as in encrypt.
         unsafe { own::blocks(&self.0, blocks, true) }
     }
 
@@ -485,7 +484,7 @@ impl Keys {
     /// first block has this count.
     #[inline]
     pub fn counter(&self, nonce: &[u8; 12], first: u32, data: &mut [u8]) {
-        // SAFETY: as in encrypt.
+        // SAFETY: [A47 I8] as in encrypt.
         unsafe { own::counter(&self.0, nonce, first, data) }
     }
 
@@ -494,7 +493,7 @@ impl Keys {
     /// appendix A), and each one is the product of the one before it and the key.
     #[inline]
     pub fn seal(&self, powers: &[u128; 8], nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> Block {
-        // SAFETY: as in encrypt.
+        // SAFETY: [A47 I8] as in encrypt.
         unsafe { own::sealed::<true>(&self.0, powers, nonce, aad, data) }
     }
 
@@ -502,7 +501,7 @@ impl Keys {
     /// means nothing before the caller has compared that one.
     #[inline]
     pub fn open(&self, powers: &[u128; 8], nonce: &[u8; 12], aad: &[u8], data: &mut [u8]) -> Block {
-        // SAFETY: as in encrypt.
+        // SAFETY: [A47 I8] as in encrypt.
         unsafe { own::sealed::<false>(&self.0, powers, nonce, aad, data) }
     }
 }

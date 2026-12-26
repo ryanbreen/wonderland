@@ -33,8 +33,7 @@ fn priority_selectors() -> io::Result<()> {
         launch::new_session(&mut cmd, false);
         // The Linux test harness creates a worker thread with the inherited
         // nice value.
-        // SAFETY: the callback owns an integer and makes one setpriority
-        // system call. Std cannot set a child's priority.
+        // SAFETY: [A29] the callback owns an integer and makes one setpriority system call.
         unsafe {
             cmd.pre_exec(move || setpriority(Process, 0, next));
         }
@@ -125,8 +124,7 @@ fn limit_and_alarm() -> io::Result<()> {
         let mut cmd = child("limit_and_alarm", "limit")?;
         // The harness runs the test in a second thread. Only that one takes
         // the alarm.
-        // SAFETY: the callback has no captures and makes async-signal-safe calls.
-        // Std has no signal masks.
+        // SAFETY: [A29] the callback has no captures and makes async-signal-safe calls.
         unsafe {
             cmd.pre_exec(|| sigprocmask(SIG_BLOCK, Some(&sigmask(SIGALRM)), None));
         }
@@ -188,8 +186,7 @@ fn signal_senders() -> io::Result<()> {
         cmd.stdin(slave).stdout(Stdio::piped());
         // The harness runs the test in a second thread. Only that one takes
         // the signal.
-        // SAFETY: the callback has no captures and makes async-signal-safe calls.
-        // Std has no signal masks.
+        // SAFETY: [A29] the callback has no captures and makes async-signal-safe calls.
         unsafe {
             cmd.pre_exec(|| sigprocmask(SIG_BLOCK, Some(&sigmask(SIGINT)), None));
         }
@@ -241,8 +238,7 @@ fn launcher_signals() -> io::Result<()> {
     let mut saved = Sigaction::default();
     sigaction(SIGUSR2, None, Some(&mut saved))?;
     for flag in [0, 1] {
-        // SAFETY: siginterrupt(3) takes two integers. Std has no signal
-        // actions.
+        // SAFETY: [A2] siginterrupt(3) takes two integers.
         assert_eq!(unsafe { siginterrupt(SIGUSR2, flag) }, 0);
         let mut action = Sigaction::default();
         sigaction(SIGUSR2, None, Some(&mut action))?;
@@ -287,7 +283,7 @@ fn reused_handler() -> io::Result<()> {
     }
     for number in [SIGUSR2, SIGINT] {
         // The handler runs before raise returns, so a bad call ends the child.
-        // SAFETY: raise(3) takes one integer. Std cannot send a signal.
+        // SAFETY: [A2] raise(3) takes one integer.
         assert_eq!(unsafe { raise(number) }, 0);
     }
     Ok(())
@@ -496,7 +492,7 @@ fn monitor_terminal() -> io::Result<()> {
         fn tcgetpgrp(fd: i32) -> i32;
     }
     // Standard input is the private slave in both sessions.
-    // SAFETY: tcgetpgrp(3) takes one integer. Std has no job control.
+    // SAFETY: [A2] tcgetpgrp(3) takes one integer.
     let foreground = || unsafe { tcgetpgrp(0) };
     match std::env::var("PROCESS_STAGE").as_deref() {
         Ok("supervisor") => {

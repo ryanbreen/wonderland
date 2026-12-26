@@ -65,8 +65,8 @@ pub fn syslog(action: i32, buf: &mut [u8], len: usize) -> Result<usize> {
         return Err(ErrorKind::InvalidInput.into());
     }
     let len = i32::try_from(len).map_err(|_| Error::from(ErrorKind::InvalidInput))?;
-    // SAFETY: a read action writes at most len bytes, which the check above
-    // keeps within the exclusive slice; other actions ignore the pointer.
+    // SAFETY: [A5] a read action writes at most len bytes, which the check above keeps within the
+    // exclusive slice; other actions ignore the pointer.
     result(unsafe { klogctl(action, buf.as_mut_ptr(), len) }.into()).map(|n| n as usize)
 }
 
@@ -75,13 +75,13 @@ pub fn seek(fd: BorrowedFd<'_>, whence: i32) -> Result<()> {
 }
 
 pub fn adjtimex(tx: &mut [i64; 26]) -> Result<i32> {
-    // SAFETY: struct timex is 26 native words on 64-bit Linux, the exclusive array.
+    // SAFETY: [A1 A6] struct timex is 26 native words on 64-bit Linux, the exclusive array.
     result(unsafe { c::adjtimex(tx.as_mut_ptr()) }.into()).map(|state| state as i32)
 }
 
 pub fn ioprio(which: u32, who: u32, priority: Option<u32>) -> Result<u32> {
     let (which, who) = (i64::from(which), i64::from(who));
-    // SAFETY: both calls take only scalar arguments.
+    // SAFETY: [A2] both calls take only scalar arguments.
     let raw = unsafe {
         match priority {
             Some(value) => syscall(IOPRIO_SET, which, who, i64::from(value)),
@@ -92,24 +92,24 @@ pub fn ioprio(which: u32, who: u32, priority: Option<u32>) -> Result<u32> {
 }
 
 pub fn sched_getscheduler(pid: u32) -> Result<u32> {
-    // SAFETY: a scalar pid.
+    // SAFETY: [A2] a scalar pid.
     result(unsafe { syscall(SCHED_GETSCHEDULER, i64::from(pid)) }).map(|v| v as u32)
 }
 
 pub fn sched_getparam(pid: u32) -> Result<i32> {
     let mut priority = 0i32;
-    // SAFETY: struct sched_param is one writable int, live until return.
+    // SAFETY: [A8] struct sched_param is one writable int, live until return.
     result(unsafe { syscall(SCHED_GETPARAM, i64::from(pid), &mut priority as *mut i32) })?;
     Ok(priority)
 }
 
 pub fn sched_setparam(pid: u32, priority: i32) -> Result<()> {
-    // SAFETY: the kernel reads the one live sched_param int.
+    // SAFETY: [A4] the kernel reads the one live sched_param int.
     result(unsafe { syscall(SCHED_SETPARAM, i64::from(pid), &priority as *const i32) }).map(|_| ())
 }
 
 pub fn sched_setscheduler(pid: u32, policy: u32, priority: i32) -> Result<()> {
-    // SAFETY: the kernel reads the one live sched_param int.
+    // SAFETY: [A4] the kernel reads the one live sched_param int.
     result(unsafe {
         syscall(
             SCHED_SETSCHEDULER,
@@ -123,7 +123,7 @@ pub fn sched_setscheduler(pid: u32, policy: u32, priority: i32) -> Result<()> {
 
 pub fn sched_priority_range(policy: u32) -> Result<(i32, i32)> {
     let policy = i64::from(policy);
-    // SAFETY: both queries take only the policy number.
+    // SAFETY: [A2] both queries take only the policy number.
     unsafe {
         Ok((
             result(syscall(SCHED_GET_PRIORITY_MIN, policy))? as i32,
@@ -134,7 +134,7 @@ pub fn sched_priority_range(policy: u32) -> Result<(i32, i32)> {
 
 pub fn sched_rr_get_interval(pid: u32) -> Result<Timespec> {
     let mut ts = [0i64; 2];
-    // SAFETY: the kernel writes one 64-bit struct timespec, two native words.
+    // SAFETY: [A1 A6] the kernel writes one 64-bit struct timespec, two native words.
     result(unsafe { syscall(SCHED_RR_GET_INTERVAL, i64::from(pid), ts.as_mut_ptr()) })?;
     Ok(Timespec {
         tv_sec: ts[0],
@@ -143,7 +143,7 @@ pub fn sched_rr_get_interval(pid: u32) -> Result<Timespec> {
 }
 
 pub fn sched_getaffinity(pid: u32, mask: &mut [u8]) -> Result<usize> {
-    // SAFETY: the kernel writes at most mask.len() bytes into the slice.
+    // SAFETY: [A5] the kernel writes at most mask.len() bytes into the slice.
     result(unsafe {
         syscall(
             SCHED_GETAFFINITY,
@@ -156,26 +156,26 @@ pub fn sched_getaffinity(pid: u32, mask: &mut [u8]) -> Result<usize> {
 }
 
 pub fn sched_setaffinity(pid: u32, mask: &[u8]) -> Result<()> {
-    // SAFETY: the kernel reads exactly mask.len() bytes from the slice.
+    // SAFETY: [A4] the kernel reads exactly mask.len() bytes from the slice.
     result(unsafe { syscall(SCHED_SETAFFINITY, i64::from(pid), mask.len(), mask.as_ptr()) })
         .map(|_| ())
 }
 
 /// RTC_RD_TIME writes, and RTC_SET_TIME reads, the nine ints of `t`.
 pub fn rtc(fd: BorrowedFd<'_>, request: u64, t: &mut [i32; 9]) -> Result<()> {
-    // SAFETY: both requests touch exactly one struct rtc_time, the exclusive array.
+    // SAFETY: [A42] both requests touch exactly one struct rtc_time, the exclusive array.
     result(unsafe { ioctl(fd.as_raw_fd(), request as usize, t.as_mut_ptr()) }.into()).map(|_| ())
 }
 
 /// RTC_WKALM_RD writes, and RTC_WKALM_SET reads, the ten ints of `a`.
 pub fn rtc_alarm(fd: BorrowedFd<'_>, request: u64, a: &mut [i32; 10]) -> Result<()> {
-    // SAFETY: both requests touch exactly one struct rtc_wkalrm, the exclusive array.
+    // SAFETY: [A42] both requests touch exactly one struct rtc_wkalrm, the exclusive array.
     result(unsafe { ioctl(fd.as_raw_fd(), request as usize, a.as_mut_ptr()) }.into()).map(|_| ())
 }
 
 /// A request that reads or writes at most the 24 bytes of `words`, or takes no argument.
 pub fn rtc_request(fd: BorrowedFd<'_>, request: u64, words: &mut [u64; 3]) -> Result<()> {
-    // SAFETY: mod.rs passes requests of at most one struct rtc_param, the exclusive array.
+    // SAFETY: [A42] mod.rs passes requests of at most one struct rtc_param, the exclusive array.
     result(unsafe { ioctl(fd.as_raw_fd(), request as usize, words.as_mut_ptr()) }.into())
         .map(|_| ())
 }
@@ -184,7 +184,7 @@ pub fn rtc_request(fd: BorrowedFd<'_>, request: u64, words: &mut [u64; 3]) -> Re
 pub fn set_zone(minutes_west: i32) -> Result<()> {
     // struct timezone: the minutes west, and an unused kind of daylight saving time.
     let zone = [minutes_west, 0];
-    // SAFETY: a null time, and one live struct timezone that the kernel reads.
+    // SAFETY: [A1 A4] a null time, and one live struct timezone that the kernel reads.
     result(unsafe { syscall(SETTIMEOFDAY, std::ptr::null::<i64>(), zone.as_ptr()) }).map(|_| ())
 }
 

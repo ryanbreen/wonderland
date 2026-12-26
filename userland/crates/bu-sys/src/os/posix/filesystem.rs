@@ -66,8 +66,8 @@ impl Location<'_> {
             .find(|row| row.0 == "NAME_MAX")
             .and_then(|row| row.2)
             .expect("macOS NAME_MAX selector");
-        // SAFETY: pathconf(2) only reads the terminated path, which self keeps
-        // alive, and fpathconf(2) takes two integers. Std has no path limits.
+        // SAFETY: [A2 A3] pathconf(2) only reads the terminated path, which self keeps alive, and
+        // fpathconf(2) takes two integers.
         let limit = unsafe {
             match self {
                 Self::Path(p) => pathconf(p.as_ptr().cast(), selector),
@@ -83,18 +83,16 @@ impl Location<'_> {
 
     fn native(&self) -> io::Result<abi::StatFs> {
         let mut buf = MaybeUninit::zeroed();
-        // SAFETY: the call reads the terminated path or a borrowed descriptor
-        // and writes one record of the host's layout to the private buffer.
-        // Std does not report filesystem status.
+        // SAFETY: [A1 A7] the call reads the terminated path or a borrowed descriptor and writes
+        // one record of the host's layout to the private buffer.
         checked(unsafe {
             match self {
                 Self::Path(p) => path_status(p.as_ptr(), buf.as_mut_ptr()),
                 Self::Fd(fd) => fd_status(fd.as_raw_fd(), buf.as_mut_ptr()),
             }
         })?;
-        // SAFETY: StatFs holds only integers and byte arrays, so the zeroed
-        // record was valid before the call filled it. Core has no safe
-        // zeroed value.
+        // SAFETY: [local] StatFs holds only integers and byte arrays, so the zeroed record was
+        // valid before the call filled it.
         Ok(unsafe { buf.assume_init() })
     }
 
@@ -103,17 +101,16 @@ impl Location<'_> {
         #[cfg(not(target_os = "freebsd"))]
         let sizes = {
             let mut buf = MaybeUninit::zeroed();
-            // SAFETY: the call reads the terminated path or a borrowed
-            // descriptor and writes one record of the host's layout to the
-            // private buffer. Std does not report filesystem status.
+            // SAFETY: [A1 A7] the call reads the terminated path or a borrowed descriptor and
+            // writes one record of the host's layout to the private buffer.
             checked(unsafe {
                 match self {
                     Self::Path(p) => statvfs(p.as_ptr(), buf.as_mut_ptr()),
                     Self::Fd(fd) => fstatvfs(fd.as_raw_fd(), buf.as_mut_ptr()),
                 }
             })?;
-            // SAFETY: Vfs holds only integers, so the zeroed record was valid
-            // before the call filled it. Core has no safe zeroed value.
+            // SAFETY: [local] Vfs holds only integers, so the zeroed record was valid before the
+            // call filled it.
             let sizes: abi::Vfs = unsafe { buf.assume_init() };
             sizes
         };
@@ -194,16 +191,13 @@ pub fn mounts() -> io::Result<Vec<crate::Mount>> {
         fn free(ptr: *mut std::ffi::c_void);
     }
     let mut ptr = std::ptr::null_mut();
-    // SAFETY: the call writes one pointer to the exclusive slot. Std does not
-    // list mounts.
+    // SAFETY: [A1 A17] the call writes one pointer to the exclusive slot.
     let count = unsafe { getmntinfo(&mut ptr, abi::MNT_NOWAIT) };
     if count <= 0 {
         return Err(io::Error::last_os_error());
     }
-    // SAFETY: a positive count is the number of records the call initialized at
-    // ptr. They stay allocated and unchanged until the copy below: macOS
-    // returns our own allocation, and FreeBSD's is under LOCK. Core views
-    // foreign memory as a slice only through this call.
+    // SAFETY: [A17 I21] a positive count is the number of records at ptr, and the copy is made
+    // before the lock or the block is given up.
     let records = unsafe { std::slice::from_raw_parts(ptr, count as usize) };
     let mounts = records
         .iter()
@@ -213,8 +207,8 @@ pub fn mounts() -> io::Result<Vec<crate::Mount>> {
             kind: field(&m.name).to_owned(),
         })
         .collect();
-    // SAFETY: getmntinfo_r_np gave this process the allocation, and the last
-    // borrow of it ended with the copy. Std cannot free C memory.
+    // SAFETY: [A17 I21] getmntinfo_r_np gave this process the allocation, and the last borrow of it
+    // ended with the copy.
     #[cfg(target_os = "macos")]
     unsafe {
         free(ptr.cast())

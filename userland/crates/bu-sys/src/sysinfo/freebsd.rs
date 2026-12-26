@@ -176,7 +176,7 @@ pub fn semaphore(id: i32, index: u64, op: i32) -> Result<u64> {
         15 => 7,
         _ => return Err(Error::from_raw_os_error(EINVAL)),
     };
-    // SAFETY: these four requests take scalar arguments only.
+    // SAFETY: [A12] these four requests take scalar arguments only.
     let value = unsafe { semctl(id, index as i32, op) };
     if value < 0 {
         return Err(Error::last_os_error());
@@ -212,7 +212,7 @@ mod tests {
 
         let id = ipc_create(Ipc::Queue, 0, 0, 0o640).unwrap();
         // struct msgbuf: a type, and then the data.
-        // SAFETY: the message is live, and holds 8 bytes after its type.
+        // SAFETY: [A4] the message is live, and holds 8 bytes after its type.
         assert_eq!(unsafe { msgsnd(id, [1u64, 7].as_ptr(), 5, 0) }, 0);
         let r = row(Ipc::Queue, id).unwrap();
         assert_eq!((r[0] >> 32, r[2] >> 32), (uid, 0o640));
@@ -225,7 +225,7 @@ mod tests {
         assert!(row(Ipc::Queue, id).is_none());
 
         let id = ipc_create(Ipc::Memory, 0, 8192, 0o600).unwrap();
-        // SAFETY: a null address lets the kernel choose; nothing reads it.
+        // SAFETY: [A36] a null address lets the kernel choose; nothing reads it.
         let at = unsafe { shmat(id, std::ptr::null(), 0) };
         assert_ne!(at as isize, -1);
         let r = row(Ipc::Memory, id).unwrap();
@@ -234,12 +234,12 @@ mod tests {
         // Removed, but attached: Linux's SHM_DEST.
         ipc_ctl(Ipc::Memory, id, Query::Remove).unwrap();
         assert_eq!(row(Ipc::Memory, id).unwrap()[2] >> 32, 0o1600);
-        // SAFETY: the address came from shmat(2), and nothing refers to it.
+        // SAFETY: [A36] the address came from shmat(2), and nothing refers to it.
         assert_eq!(unsafe { shmdt(at) }, 0);
         assert!(row(Ipc::Memory, id).is_none());
 
         let id = ipc_create(Ipc::Semaphore, 0, 3, 0o600).unwrap();
-        // SAFETY: one struct sembuf: semaphore 1, plus 4, no flags.
+        // SAFETY: [A4] one struct sembuf: semaphore 1, plus 4, no flags.
         assert_eq!(unsafe { semop(id, &mut [1, 4, 0], 1) }, 0);
         let r = row(Ipc::Semaphore, id).unwrap();
         assert_eq!(r[10], 3);
@@ -256,7 +256,7 @@ mod tests {
         const NEW: i32 = 0o3600;
         let low = i64::from(std::process::id()) + 1;
         let wide = low | 1 << 32;
-        // SAFETY: these calls take scalar arguments only.
+        // SAFETY: [A2] these calls take scalar arguments only.
         let make = |kind, key| unsafe {
             match kind {
                 Ipc::Queue => msgget(key, NEW),

@@ -51,9 +51,8 @@ impl Entry<'_> {
 
     fn look_up(dir: u64, name: &CStr) -> io::Result<crate::Status> {
         let mut status = Stat::new();
-        // SAFETY: the kernel reads the terminated name and writes one Stat to
-        // the exclusive record. Both outlive the call. Std has no stat
-        // relative to a directory.
+        // SAFETY: [A1 A7] the kernel reads the terminated name and writes one Stat to the exclusive
+        // record. Both outlive the call.
         result(unsafe {
             raw::syscall4(
                 nr::NEWFSTATAT,
@@ -68,8 +67,7 @@ impl Entry<'_> {
 
     fn open(&self, flags: u32, mode: u32) -> io::Result<File> {
         let (dir, name) = self.parts()?;
-        // SAFETY: the kernel only reads the terminated name, which outlives
-        // the call. Std has no open relative to a directory.
+        // SAFETY: [A3] the kernel only reads the terminated name, which outlives the call.
         let fd = result(unsafe {
             raw::syscall4(
                 nr::OPENAT,
@@ -79,8 +77,7 @@ impl Entry<'_> {
                 mode.into(),
             )
         })?;
-        // SAFETY: the open succeeded, so fd is a new descriptor with no other
-        // owner. Std takes ownership of a number only through this call.
+        // SAFETY: [A25] the open succeeded, so fd is a new descriptor with no other owner.
         Ok(unsafe { File::from_raw_fd(fd as i32) })
     }
 
@@ -152,8 +149,7 @@ impl Entry<'_> {
 
     pub fn is_writable(&self) -> bool {
         self.parts().is_ok_and(|(dir, name)| {
-            // SAFETY: the kernel only reads the terminated name, which
-            // outlives the call. Std has no access check.
+            // SAFETY: [A3] the kernel only reads the terminated name, which outlives the call.
             result(unsafe {
                 raw::syscall4(nr::FACCESSAT, dir, name.as_ptr() as u64, W_OK.into(), 0)
             })
@@ -165,23 +161,20 @@ impl Entry<'_> {
     pub fn remove(&self, directory: bool) -> io::Result<()> {
         let (dir, name) = self.parts()?;
         let flags = if directory { AT_REMOVEDIR } else { 0 };
-        // SAFETY: the kernel only reads the terminated name, which outlives
-        // the call. Std has no removal relative to a directory.
+        // SAFETY: [A3] the kernel only reads the terminated name, which outlives the call.
         done(unsafe { raw::syscall3(nr::UNLINKAT, dir, name.as_ptr() as u64, flags) })
     }
 
     pub fn create_directory(&self, mode: u32) -> io::Result<()> {
         let (dir, name) = self.parts()?;
-        // SAFETY: the kernel only reads the terminated name, which outlives
-        // the call. Std has no mkdir relative to a directory.
+        // SAFETY: [A3] the kernel only reads the terminated name, which outlives the call.
         done(unsafe { raw::syscall3(nr::MKDIRAT, dir, name.as_ptr() as u64, mode.into()) })
     }
 
     /// Create a special node. Permissions are subject to the umask.
     pub fn make_node(&self, mode: u32, device: u64) -> io::Result<()> {
         let (dir, name) = self.parts()?;
-        // SAFETY: the kernel only reads the terminated name, which outlives
-        // the call. Std cannot create special nodes.
+        // SAFETY: [A3] the kernel only reads the terminated name, which outlives the call.
         done(unsafe {
             raw::syscall4(
                 nr::MKNODAT,
@@ -197,8 +190,7 @@ impl Entry<'_> {
     pub fn symlink(&self, target: &OsStr) -> io::Result<()> {
         let (dir, name) = self.parts()?;
         let target = CString::new(target.as_bytes())?;
-        // SAFETY: the kernel only reads the two terminated strings, which
-        // outlive the call. Std has no symlink relative to a directory.
+        // SAFETY: [A3] the kernel only reads the two terminated strings, which outlive the call.
         done(unsafe {
             raw::syscall3(
                 nr::SYMLINKAT,
@@ -213,9 +205,8 @@ impl Entry<'_> {
     pub fn read_link(&self, limit: usize) -> io::Result<Vec<u8>> {
         let (dir, name) = self.parts()?;
         let mut target = vec![0; limit];
-        // SAFETY: the kernel reads the terminated name and writes at most
-        // target.len() bytes to that private buffer. Both outlive the call.
-        // Std has no readlink relative to a directory.
+        // SAFETY: [A5] the kernel reads the terminated name and writes at most target.len() bytes
+        // to that private buffer. Both outlive the call.
         let len = result(unsafe {
             raw::syscall4(
                 nr::READLINKAT,
@@ -232,8 +223,7 @@ impl Entry<'_> {
     /// Give this entry, not the target of a link, a second name.
     pub fn link_to(&self, new: &Entry<'_>) -> io::Result<()> {
         let ((from, old), (to, name)) = (self.parts()?, new.parts()?);
-        // SAFETY: the kernel only reads the two terminated names, which
-        // outlive the call. Std has no link relative to a directory.
+        // SAFETY: [A3] the kernel only reads the two terminated names, which outlive the call.
         done(unsafe {
             raw::syscall5(
                 nr::LINKAT,
@@ -248,8 +238,7 @@ impl Entry<'_> {
 
     pub fn rename(&self, new: &Entry<'_>) -> io::Result<()> {
         let ((from, old), (to, name)) = (self.parts()?, new.parts()?);
-        // SAFETY: the kernel only reads the two terminated names, which
-        // outlive the call. Std has no rename relative to a directory.
+        // SAFETY: [A3] the kernel only reads the two terminated names, which outlive the call.
         done(unsafe {
             raw::syscall4(
                 nr::RENAMEAT,
@@ -265,8 +254,7 @@ impl Entry<'_> {
     pub fn publish(&self, new: &Entry<'_>, replace: bool) -> io::Result<()> {
         const RENAME_NOREPLACE: u64 = 1;
         let ((from, old), (to, name)) = (self.parts()?, new.parts()?);
-        // SAFETY: the kernel only reads the two terminated names, which
-        // outlive the call. Std has no rename that refuses to replace.
+        // SAFETY: [A3] the kernel only reads the two terminated names, which outlive the call.
         done(unsafe {
             raw::syscall5(
                 nr::RENAMEAT2,
@@ -281,8 +269,7 @@ impl Entry<'_> {
 
     pub fn set_owner_nofollow(&self, uid: u32, gid: u32) -> io::Result<()> {
         let (dir, name) = self.parts()?;
-        // SAFETY: the kernel only reads the terminated name, which outlives
-        // the call. Std has no chown relative to a directory.
+        // SAFETY: [A3] the kernel only reads the terminated name, which outlives the call.
         done(unsafe {
             raw::syscall5(
                 nr::FCHOWNAT,
@@ -344,8 +331,7 @@ fn read_entries(
 ) -> io::Result<()> {
     let mut buffer = vec![0u8; 32768];
     loop {
-        // SAFETY: the kernel writes at most buffer.len() bytes to that
-        // private buffer. Std reads a directory only by path.
+        // SAFETY: [A5] the kernel writes at most buffer.len() bytes to that private buffer.
         let len = result(unsafe {
             raw::syscall3(
                 nr::GETDENTS64,

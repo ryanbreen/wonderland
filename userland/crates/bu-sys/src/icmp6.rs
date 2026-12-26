@@ -14,7 +14,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-// SAFETY: the signature follows recvmsg(2).
+// SAFETY: [A1] the signature follows recvmsg(2).
 unsafe extern "C" {
     pub(crate) fn recvmsg(fd: i32, message: *mut Header, flags: i32) -> isize;
 }
@@ -268,8 +268,8 @@ impl Socket {
             control_len: size_of_val(&control) as Length,
             flags: 0,
         };
-        // SAFETY: the name, the vector, the data, and the control buffer are
-        // distinct live buffers of the lengths given. The socket does not block.
+        // SAFETY: [A1 A10] the name, the vector, the data, and the control buffer are distinct live
+        // buffers of the lengths given. The socket does not block.
         let size = unsafe { recvmsg(self.socket.as_raw_fd(), &mut header, flags) };
         if size < 0 {
             return Err(io::Error::last_os_error());
@@ -408,12 +408,12 @@ pub fn interface_name(index: u32) -> Option<Vec<u8>> {
 
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 pub fn interface_index(name: &[u8]) -> io::Result<u32> {
-    // SAFETY: if_nametoindex(3) reads a terminated name.
+    // SAFETY: [A1] if_nametoindex(3) reads a terminated name.
     unsafe extern "C" {
         fn if_nametoindex(name: *const std::ffi::c_char) -> u32;
     }
     let name = std::ffi::CString::new(name)?;
-    // SAFETY: the terminated name outlives the call.
+    // SAFETY: [A3] the terminated name outlives the call.
     match unsafe { if_nametoindex(name.as_ptr()) } {
         0 => Err(io::Error::last_os_error()),
         index => Ok(index),
@@ -422,12 +422,12 @@ pub fn interface_index(name: &[u8]) -> io::Result<u32> {
 
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 pub fn interface_name(index: u32) -> Option<Vec<u8>> {
-    // SAFETY: if_indextoname(3) writes at most IF_NAMESIZE (16) bytes.
+    // SAFETY: [A1] if_indextoname(3) writes at most IF_NAMESIZE (16) bytes.
     unsafe extern "C" {
         fn if_indextoname(index: u32, name: *mut u8) -> *mut u8;
     }
     let mut name = [0u8; 16];
-    // SAFETY: the buffer holds the 16 bytes the call may write.
+    // SAFETY: [A5] the buffer holds the 16 bytes the call may write.
     if unsafe { if_indextoname(index, name.as_mut_ptr()) }.is_null() {
         return None;
     }

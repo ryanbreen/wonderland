@@ -22,14 +22,13 @@ pub const DISCARD_PAGES: u32 = 0x40000;
 /// Start swapping to the area at `path`.
 pub fn on(path: &Path, flags: u32) -> io::Result<()> {
     let name = CString::new(path.as_os_str().as_bytes())?;
-    // SAFETY: swapon(2) only reads the terminated name, which outlives the
-    // call. Std has no such call.
+    // SAFETY: [A3] swapon(2) only reads the terminated name, which outlives the call.
     unsafe { call(number::SWAPON, [name.as_ptr() as usize, flags as usize, 0, 0, 0, 0]) }.map(drop)
 }
 
 /// Stop swapping to the area at `path`, and bring its pages back to memory.
 pub fn off(path: &Path) -> io::Result<()> {
     let name = CString::new(path.as_os_str().as_bytes())?;
-    // SAFETY: as in `on`.
+    // SAFETY: [A3] as in `on`.
     unsafe { call(number::SWAPOFF, [name.as_ptr() as usize, 0, 0, 0, 0, 0]) }.map(drop)
 }

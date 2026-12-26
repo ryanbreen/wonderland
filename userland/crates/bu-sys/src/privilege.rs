@@ -38,8 +38,8 @@ const ENOSYS: i32 = if cfg!(any(target_os = "linux", target_os = "breenix")) { 3
 
 /// A prctl(2) operation whose arguments are all integers.
 fn attribute(operation: usize, a: usize, b: usize) -> io::Result<i32> {
-    // SAFETY: each operation passed here takes integers alone, and the unused
-    // arguments are zero, as prctl(2) requires. Std has no prctl.
+    // SAFETY: [A2 I12] each operation passed here takes integers alone, and the unused arguments
+    // are zero, as prctl(2) requires.
     unsafe { call(number::PRCTL, [operation, a, b, 0, 0, 0]) }.map(|value| value as i32)
 }
 
@@ -83,7 +83,7 @@ pub fn set_ambient(capability: u32, on: bool) -> io::Result<()> {
 pub fn death_signal() -> io::Result<i32> {
     let mut signal = 0i32;
     let args = [PR_GET_PDEATHSIG, &mut signal as *mut i32 as usize, 0, 0, 0, 0];
-    // SAFETY: the operation writes one int to the live local.
+    // SAFETY: [A8] the operation writes one int to the live local.
     unsafe { call(number::PRCTL, args) }?;
     Ok(signal)
 }
@@ -108,8 +108,8 @@ pub fn ids(group: bool) -> io::Result<[u32; 3]> {
     let [real, effective, saved] = &mut ids;
     let args = [real as *mut u32 as usize, effective as *mut u32 as usize, saved as *mut u32 as usize, 0, 0, 0];
     let number = if group { number::GETRESGID } else { number::GETRESUID };
-    // SAFETY: getresuid(2) and getresgid(2) write one ID to each of three
-    // distinct live locals. Std does not report the IDs.
+    // SAFETY: [A8] getresuid(2) and getresgid(2) write one ID to each of three distinct live
+    // locals.
     unsafe { call(number, args) }?;
     Ok(ids)
 }
@@ -125,7 +125,7 @@ pub fn groups() -> io::Result<Vec<u32>> {
     // NGROUPS_MAX is 65536 on Linux and on Breenix.
     let mut list = vec![0u32; 65536];
     let args = [list.len(), list.as_mut_ptr() as usize, 0, 0, 0, 0];
-    // SAFETY: the call writes at most list.len() IDs to the live vector.
+    // SAFETY: [A5] the call writes at most list.len() IDs to the live vector.
     let count = unsafe { call(number::GETGROUPS, args) }?;
     list.truncate(count);
     Ok(list)
@@ -153,8 +153,8 @@ pub fn capabilities() -> io::Result<Capabilities> {
     let header = Header { version: CAPABILITY_VERSION_3, pid: 0 };
     let mut words = [[0u32; 3]; 2];
     let args = [&header as *const Header as usize, words.as_mut_ptr() as usize, 0, 0, 0, 0];
-    // SAFETY: capget(2) reads the live 8-byte header, and version 3 writes two
-    // 12-byte records to the live array.
+    // SAFETY: [A1 A8] capget(2) reads the live 8-byte header, and version 3 writes two 12-byte
+    // records to the live array.
     unsafe { call(number::CAPGET, args) }?;
     let set = |i: usize| u64::from(words[0][i]) | u64::from(words[1][i]) << 32;
     Ok(Capabilities { effective: set(0), permitted: set(1), inheritable: set(2) })
@@ -166,8 +166,8 @@ pub fn set_capabilities(sets: Capabilities) -> io::Result<()> {
     let word = |shift: u32| [sets.effective, sets.permitted, sets.inheritable].map(|set| (set >> shift) as u32);
     let words = [word(0), word(32)];
     let args = [&header as *const Header as usize, words.as_ptr() as usize, 0, 0, 0, 0];
-    // SAFETY: capset(2) reads the live 8-byte header and, for version 3, two
-    // 12-byte records from the live array.
+    // SAFETY: [A1 A4] capset(2) reads the live 8-byte header and, for version 3, two 12-byte
+    // records from the live array.
     unsafe { call(number::CAPSET, args) }.map(drop)
 }
 
@@ -214,14 +214,13 @@ pub fn filter_system_calls(program: &[Instruction]) -> io::Result<()> {
     let len = u16::try_from(program.len()).map_err(|_| io::Error::from_raw_os_error(22))?;
     let record = Program { len, filter: program.as_ptr() };
     let program = &record as *const Program as usize;
-    // SAFETY: the call reads the live record and the `len` instructions it
-    // points to. The filter only makes later system calls fail, which every
-    // caller in this program handles as an error.
+    // SAFETY: [A1 A4] the record is live, with the `len` instructions that it points to. The filter
+    // only makes later system calls fail.
     let result = unsafe { call(number::SECCOMP, [SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, program, 0, 0, 0]) };
     match result {
         Err(e) if e.kind() == io::ErrorKind::Unsupported || e.raw_os_error() == Some(ENOSYS) => {
             const SECCOMP_MODE_FILTER: usize = 2;
-            // SAFETY: as above, with the same record.
+            // SAFETY: [A1 A4] as above, with the same record.
             unsafe { call(number::PRCTL, [PR_SET_SECCOMP, SECCOMP_MODE_FILTER, program, 0, 0, 0]) }.map(drop)
         }
         result => result.map(drop),
@@ -327,8 +326,8 @@ pub fn exec_alone(
         let mut bytes = [0u8; 24];
         // A root directory of the program's own can lack /dev/urandom.
         let seed = [bytes.as_mut_ptr() as usize, bytes.len(), 0, 0, 0, 0];
-        // SAFETY: getrandom(2) writes to the live buffer of that length. A read
-        // of up to 256 bytes is complete.
+        // SAFETY: [A5] getrandom(2) writes to the live buffer of that length. A read of up to 256
+        // bytes is complete.
         unsafe { call(number::GETRANDOM, seed) }?;
         for (word, bytes) in key.iter_mut().zip(bytes.chunks_exact(4)) {
             *word = u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
@@ -358,10 +357,8 @@ pub fn exec_alone(
                 pair(2),
                 pair(4),
             ];
-            // SAFETY: execve(2) only reads the terminated path and two arrays
-            // of pointers to terminated strings that end with a null pointer.
-            // All of them outlive the call. The kernel does not read the other
-            // three arguments as addresses.
+            // SAFETY: [A30] the path and both lists outlive the call, and the lists end in a null
+            // pointer. The other three numbers are not read.
             unsafe { call(number::EXECVE, call_args) }.map(drop)
         };
         match run(&path, &args) {
@@ -369,8 +366,8 @@ pub fn exec_alone(
             result => result,
         }
     };
-    // SAFETY: `exec` below calls this in this process and not in a forked
-    // child, so it may allocate. Std cannot pass the key.
+    // SAFETY: [local] `exec` below calls this in this process and not in a forked child, so it may
+    // allocate.
     unsafe { command.pre_exec(start) };
     command.exec()
 }
@@ -407,8 +404,8 @@ pub fn exec_descriptor(
         AT_EMPTY_PATH,
         0,
     ];
-    // SAFETY: the call only reads an empty string and two arrays of pointers to
-    // terminated strings that end with a null pointer. All of them outlive it.
+    // SAFETY: [A30] the call only reads an empty string and two arrays of pointers to terminated
+    // strings that end with a null pointer. All of them outlive it.
     match unsafe { call(number::EXECVEAT, args) } {
         Ok(_) => io::ErrorKind::Other.into(),
         Err(why) => why,
@@ -425,8 +422,7 @@ impl Ruleset {
         // struct landlock_ruleset_attr, whose first field is
         // handled_access_fs. The size says where the caller's fields end.
         let args = [&handled as *const u64 as usize, 8, 0, 0, 0, 0];
-        // SAFETY: the call reads the live 8-byte record, and returns a new
-        // descriptor.
+        // SAFETY: [A4 A25] the call reads the live 8-byte record, and returns a new descriptor.
         unsafe { descriptor(call(shared::LANDLOCK_CREATE_RULESET, args)) }.map(Self)
     }
 
@@ -440,13 +436,13 @@ impl Ruleset {
         record[..8].copy_from_slice(&access.to_ne_bytes());
         record[8..].copy_from_slice(&beneath.as_raw_fd().to_ne_bytes());
         let args = [self.0.as_raw_fd() as usize, LANDLOCK_RULE_PATH_BENEATH, record.as_ptr() as usize, 0, 0, 0];
-        // SAFETY: the call reads the live 12-byte record.
+        // SAFETY: [A4] the call reads the live 12-byte record.
         unsafe { call(shared::LANDLOCK_ADD_RULE, args) }.map(drop)
     }
 
     /// Hold this process to the ruleset: landlock_restrict_self(2).
     pub fn enforce(&self) -> io::Result<()> {
-        // SAFETY: the call takes a live descriptor and a flag word, no pointer.
+        // SAFETY: [A2] the call takes a live descriptor and a flag word, no pointer.
         unsafe { call(shared::LANDLOCK_RESTRICT_SELF, [self.0.as_raw_fd() as usize, 0, 0, 0, 0, 0]) }.map(drop)
     }
 }

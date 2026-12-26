@@ -32,8 +32,7 @@ pub fn setgroups(groups: &[u32]) -> io::Result<()> {
         .len()
         .try_into()
         .map_err(|_| io::ErrorKind::InvalidInput)?;
-    // SAFETY: setgroups(2) only reads count IDs, the length of the live
-    // slice. Std has only an unstable equivalent.
+    // SAFETY: [A4] setgroups(2) only reads count IDs, the length of the live slice.
     checked(unsafe { setgroups(count, groups.as_ptr()) })
 }
 
@@ -67,11 +66,11 @@ pub fn run_as(command: &mut std::process::Command, uid: u32, gid: u32) {
         }
         let take = move || {
             setgid(gid)?;
-            // SAFETY: setgroups(2) reads one ID, which is live.
+            // SAFETY: [A4] setgroups(2) reads one ID, which is live.
             checked(unsafe { setgroups(1, &gid) })?;
             setuid(uid)
         };
-        // SAFETY: the callback only makes system calls, and allocates nothing.
+        // SAFETY: [A29] the callback only makes system calls, and allocates nothing.
         unsafe { command.pre_exec(take) };
     }
 }
@@ -162,8 +161,8 @@ mod apple {
     /// directory service about the others.
     pub fn initgroups(name: &[u8], group: u32) -> io::Result<()> {
         let name = CString::new(name)?;
-        // SAFETY: initgroups(3) reads the terminated name, which outlives the
-        // call. The ID keeps its bits, as gid_t does in that signature.
+        // SAFETY: [A3] initgroups(3) reads the terminated name, which outlives the call. The ID
+        // keeps its bits, as gid_t does in that signature.
         checked(unsafe { init_groups(name.as_ptr().cast(), group as i32) })
     }
 }

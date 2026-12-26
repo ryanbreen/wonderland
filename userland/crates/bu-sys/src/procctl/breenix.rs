@@ -23,14 +23,14 @@ pub fn pipe_size(fd: i32, request: Option<i32>) -> Result<i32> {
         Some(bytes) => (fcntl::F_SETPIPE_SZ, bytes),
         None => (fcntl::F_GETPIPE_SZ, 0),
     };
-    // SAFETY: both pipe-size commands take an integer argument, not a pointer.
+    // SAFETY: [A2] both pipe-size commands take an integer argument, not a pointer.
     result(unsafe { syscall3(nr::FCNTL, fd as u64, command as u64, value as u32 as u64) })
         .map(|n| n as i32)
 }
 
 pub fn unread(fd: i32) -> Result<i32> {
     let mut count = 0i32;
-    // SAFETY: FIONREAD writes one int to the live local before returning.
+    // SAFETY: [A41] FIONREAD writes one int to the live local before returning.
     result(unsafe {
         syscall3(
             nr::IOCTL,
@@ -45,9 +45,9 @@ pub fn unread(fd: i32) -> Result<i32> {
 pub struct Handle(OwnedFd);
 
 pub fn open(pid: i32) -> Result<Handle> {
-    // SAFETY: pidfd_open(2) takes a PID and a flag word (0), no pointers.
+    // SAFETY: [A2] pidfd_open(2) takes a PID and a flag word (0), no pointers.
     let fd = result(unsafe { syscall2(nr::PIDFD_OPEN, pid as u32 as u64, 0) })?;
-    // SAFETY: the call returned a new descriptor that nothing else owns.
+    // SAFETY: [A25] the call returned a new descriptor that nothing else owns.
     Ok(Handle(unsafe { OwnedFd::from_raw_fd(fd as i32) }))
 }
 
@@ -74,15 +74,15 @@ pub fn wait(handles: &[&Handle], timeout: Option<Duration>) -> Result<Vec<usize>
 
 pub fn acct(path: Option<&CStr>) -> Result<()> {
     let pointer = path.map_or(0, |p| p.as_ptr() as u64);
-    // SAFETY: acct(2) reads a NUL-terminated path that outlives the call, or
-    // takes NULL to turn accounting off.
+    // SAFETY: [A3] acct(2) reads a NUL-terminated path that outlives the call, or takes NULL to
+    // turn accounting off.
     result(unsafe { syscall1(nr::ACCT, pointer) }).map(drop)
 }
 
 pub fn ctrl_alt_del(hard: bool) -> Result<()> {
     let command = if hard { reboot::CAD_ON } else { reboot::CAD_OFF };
-    // SAFETY: the Ctrl-Alt-Del commands take the two magic numbers and a
-    // command word; the fourth argument is unused and NULL.
+    // SAFETY: [A2] the Ctrl-Alt-Del commands take the two magic numbers and a command word; the
+    // fourth argument is unused and NULL.
     result(unsafe {
         syscall4(
             nr::REBOOT,

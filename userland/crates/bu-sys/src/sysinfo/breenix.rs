@@ -18,8 +18,8 @@ pub fn control(kind: Ipc, id: i32, op: i32, record: &mut [u64; 16]) -> Result<u6
         Ipc::Memory => nr::SHMCTL,
     };
     let (op, ptr) = (op as u64, record.as_mut_ptr() as u64);
-    // SAFETY: the exclusive 128-byte record is larger than the largest output record.
-    // semctl has a leading semaphore index after the identifier.
+    // SAFETY: [A12] the exclusive 128-byte record is larger than the largest output record. semctl
+    // has a leading semaphore index after the identifier.
     result(unsafe {
         if call == nr::SEMCTL {
             syscall4(call, id as u64, 0, op, ptr)
@@ -31,7 +31,7 @@ pub fn control(kind: Ipc, id: i32, op: i32, record: &mut [u64; 16]) -> Result<u6
 
 pub fn get(kind: Ipc, key: i64, size: u64, flags: u32) -> Result<i32> {
     let (key, flags) = (key as u64, u64::from(flags));
-    // SAFETY: these calls take scalar arguments only.
+    // SAFETY: [A2] these calls take scalar arguments only.
     let id = result(unsafe {
         match kind {
             Ipc::Queue => syscall3(nr::MSGGET, key, flags, 0),
@@ -43,7 +43,7 @@ pub fn get(kind: Ipc, key: i64, size: u64, flags: u32) -> Result<i32> {
 }
 
 pub fn semaphore(id: i32, index: u64, op: i32) -> Result<u64> {
-    // SAFETY: GETVAL, GETNCNT, GETZCNT, and GETPID take scalar arguments only.
+    // SAFETY: [A2] GETVAL, GETNCNT, GETZCNT, and GETPID take scalar arguments only.
     result(unsafe { syscall4(nr::SEMCTL, id as u64, index, op as u64, 0) })
 }
 
@@ -61,14 +61,14 @@ const GETAFFINITY: u64 = SETAFFINITY + 1;
 
 /// sched_getaffinity(2) for the calling thread. Return the bytes written.
 pub fn cpu_affinity(mask: &mut [u8]) -> Result<usize> {
-    // SAFETY: the kernel writes at most mask.len() bytes into the slice.
+    // SAFETY: [A5] the kernel writes at most mask.len() bytes into the slice.
     result(unsafe { syscall3(GETAFFINITY, 0, mask.len() as u64, mask.as_mut_ptr() as u64) })
         .map(|n| n as usize)
 }
 
 /// sched_setaffinity(2) for the calling thread.
 pub fn set_cpu_affinity(mask: &[u8]) -> Result<()> {
-    // SAFETY: the kernel reads exactly mask.len() bytes from the slice.
+    // SAFETY: [A4] the kernel reads exactly mask.len() bytes from the slice.
     result(unsafe { syscall3(SETAFFINITY, 0, mask.len() as u64, mask.as_ptr() as u64) })
         .map(|_| ())
 }

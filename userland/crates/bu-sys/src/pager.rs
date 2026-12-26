@@ -41,9 +41,8 @@ pub fn with_pager_signals(run: impl FnOnce() -> io::Result<()>) -> io::Result<()
 pub fn spawn_shielded(command: &mut Command) -> io::Result<Child> {
     for sig in [SIGINT, SIGQUIT] {
         let old = set_disposition(sig, SIG_IGN)?;
-        // SAFETY: the callback owns plain values and calls only sigaction(2)
-        // and sigsetops(3), which are async-signal-safe, so it cannot meet a
-        // lock held at the fork. Std cannot set a child's signal dispositions.
+        // SAFETY: [A9 A29] the callback owns plain values and calls only sigaction(2) and
+        // sigsetops(3), which are async-signal-safe, so it cannot meet a lock held at the fork.
         unsafe { command.pre_exec(move || sigaction(sig, Some(&old), None)) };
     }
     command.spawn()
@@ -53,9 +52,8 @@ pub fn spawn_shielded(command: &mut Command) -> io::Result<Child> {
 /// stays close-on-exec, so no other child inherits it.
 pub fn share_descriptor(command: &mut Command, fd: BorrowedFd<'_>) {
     let fd = fd.as_raw_fd();
-    // SAFETY: the callback owns one integer and calls only fcntl(2), which
-    // is async-signal-safe and fails on a number that is no longer open.
-    // Std passes only standard descriptors to a child.
+    // SAFETY: [A29] the callback owns one integer and calls only fcntl(2), which is
+    // async-signal-safe and fails on a number that is no longer open.
     unsafe { command.pre_exec(move || crate::launch::inherit(fd, false)) };
 }
 
@@ -72,8 +70,7 @@ pub fn ordinary(command: &mut Command, blocked: u64, score: Option<i32>) {
         }
         sigprocmask(SIG_SETMASK, Some(&blocked), None)
     };
-    // SAFETY: the callback owns plain values and calls only open(2), write(2), close(2), and
-    // sigprocmask(2). Std converts a path as short as this one on the stack, so nothing here
-    // allocates or takes a lock after the fork. Std gives a child its parent's signal mask.
+    // SAFETY: [A29] the callback owns plain values and calls only open(2), write(2), close(2), and
+    // sigprocmask(2). Std gives a child its parent's signal mask.
     unsafe { command.pre_exec(prepare) };
 }

@@ -122,8 +122,8 @@ pub(crate) unsafe fn call(number: usize, args: [usize; 6]) -> io::Result<usize> 
         fn syscall(number: std::ffi::c_long, ...) -> std::ffi::c_long;
     }
     let [a, b, c, d, e, f] = args;
-    // SAFETY: the caller vouches for the arguments. A call that takes fewer
-    // ignores the rest.
+    // SAFETY: [caller] the caller vouches for the arguments. A call that takes fewer ignores the
+    // rest.
     let result = unsafe { syscall(number as std::ffi::c_long, a, b, c, d, e, f) };
     if result == -1 {
         return Err(io::Error::last_os_error());
@@ -137,8 +137,8 @@ pub(crate) unsafe fn call(number: usize, args: [usize; 6]) -> io::Result<usize> 
 #[cfg(target_os = "breenix")]
 pub(crate) unsafe fn call(number: usize, args: [usize; 6]) -> io::Result<usize> {
     let [a, b, c, d, e, f] = args.map(|arg| arg as u64);
-    // SAFETY: the caller vouches for the arguments. A call that takes fewer
-    // ignores the rest.
+    // SAFETY: [caller] the caller vouches for the arguments. A call that takes fewer ignores the
+    // rest.
     let result = unsafe { libbreenix::syscall::raw::syscall6(number as u64, a, b, c, d, e, f) } as i64;
     if (-4095..0).contains(&result) {
         return Err(io::Error::from_raw_os_error(-result as i32));
@@ -160,7 +160,7 @@ pub(crate) unsafe fn call(_: usize, _: [usize; 6]) -> io::Result<usize> {
 ///
 /// `result` must come from a call that has just made a new descriptor.
 pub(crate) unsafe fn descriptor(result: io::Result<usize>) -> io::Result<OwnedFd> {
-    // SAFETY: the descriptor is new, so nothing else owns it.
+    // SAFETY: [caller A25] the descriptor is new, so nothing else owns it.
     result.map(|fd| unsafe { OwnedFd::from_raw_fd(fd as i32) })
 }
 
@@ -175,6 +175,6 @@ pub(crate) unsafe fn ioctl(file: std::os::fd::BorrowedFd<'_>, request: usize, ar
     if cfg!(not(any(target_os = "linux", target_os = "breenix"))) {
         return Err(io::Error::from_raw_os_error(crate::errno::ENOTTY));
     }
-    // SAFETY: the caller vouches for the argument, and the descriptor is live.
+    // SAFETY: [caller] the caller vouches for the argument, and the descriptor is live.
     unsafe { call(number::IOCTL, [file.as_raw_fd() as usize, request, argument, 0, 0, 0]) }
 }

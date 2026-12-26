@@ -21,9 +21,8 @@ fn result(value: i32) -> Result<u64> {
 
 pub fn control(kind: Ipc, id: i32, op: i32, record: &mut [u64; 16]) -> Result<u64> {
     let record = record.as_mut_ptr();
-    // SAFETY: the exclusive 128-byte record is larger than the output record of each of
-    // these operations (msqid_ds is the largest, 120 bytes). semctl's fourth
-    // argument is the union semun, here its pointer member.
+    // SAFETY: [A1 A12] the 128 bytes are more than the largest record, msqid_ds with 120. The
+    // fourth argument of semctl is a union, here its pointer.
     result(unsafe {
         match kind {
             Ipc::Queue => msgctl(id, op, record),
@@ -37,7 +36,7 @@ pub fn get(kind: Ipc, key: i64, size: u64, flags: u32) -> Result<i32> {
     let flags = flags as i32;
     let invalid = || Error::from(ErrorKind::InvalidInput);
     let key = i32::try_from(key).map_err(|_| invalid())?;
-    // SAFETY: these calls take scalar arguments only.
+    // SAFETY: [A2] these calls take scalar arguments only.
     let id = result(unsafe {
         match kind {
             Ipc::Queue => msgget(key, flags),
@@ -50,7 +49,7 @@ pub fn get(kind: Ipc, key: i64, size: u64, flags: u32) -> Result<i32> {
 
 pub fn semaphore(id: i32, index: u64, op: i32) -> Result<u64> {
     let index = index.try_into().map_err(|_| Error::from(ErrorKind::InvalidInput))?;
-    // SAFETY: GETVAL, GETNCNT, GETZCNT, and GETPID take no fourth argument.
+    // SAFETY: [A12] GETVAL, GETNCNT, GETZCNT, and GETPID take no fourth argument.
     result(unsafe { semctl(id, index, op) })
 }
 

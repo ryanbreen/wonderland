@@ -1,10 +1,10 @@
 //! Stopping the machine itself with reboot(2), for the last command of a shutdown.
 use crate::procctl::{self, reboot};
 use std::{
-    ffi::{c_char, CStr},
+    ffi::CStr,
     fs::File,
     io::{self, ErrorKind},
-    os::fd::AsRawFd,
+    os::fd::AsFd,
 };
 
 /// What the kernel does once every process has ended.
@@ -67,8 +67,8 @@ fn call(command: u32, text: &CStr) -> io::Error {
     extern "C" {
         fn syscall(number: i64, ...) -> i64;
     }
-    // SAFETY: the magic numbers and the command are integers, and the last argument
-    // is a NUL-terminated text that outlives the call. Std has no reboot(2).
+    // SAFETY: [A3] the magic numbers and the command are integers, and the last argument is a
+    // NUL-terminated text that outlives the call.
     let result = unsafe {
         syscall(
             SYS_REBOOT,
@@ -90,21 +90,8 @@ pub fn standby(disk: &File) -> io::Result<()> {
     // HDIO_DRIVE_CMD of ioctl_list(2). Its four bytes are the ATA command STANDBY
     // IMMEDIATE, the sector count, the feature, and the sectors to read back.
     const DRIVE_COMMAND: usize = 0x031f;
-    extern "C" {
-        fn ioctl(fd: i32, request: usize, ...) -> i32;
-    }
     let mut command = [0xe0u8, 0, 0, 0];
-    // SAFETY: the request reads and writes the four live bytes, and asks for no
-    // sectors after them. Std has no drive commands.
-    let result = unsafe {
-        ioctl(
-            disk.as_raw_fd(),
-            DRIVE_COMMAND,
-            command.as_mut_ptr().cast::<c_char>(),
-        )
-    };
-    if result < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
+    // SAFETY: [A41] the request reads and writes the four live bytes, and asks for no sectors after
+    // them.
+    unsafe { crate::calls::ioctl(disk.as_fd(), DRIVE_COMMAND, &raw mut command as usize) }.map(drop)
 }

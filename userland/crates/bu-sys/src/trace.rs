@@ -32,21 +32,20 @@ pub const READ_WRITE: [u64; 2] = [63, 64];
 
 /// Start tracing a thread, which then stops: PTRACE_ATTACH.
 pub fn attach(thread: i32) -> io::Result<()> {
-    // SAFETY: the request takes a process ID and no pointer of ours. Std has
-    // no ptrace.
+    // SAFETY: [A2] the request takes a process ID and no pointer of ours.
     unsafe { call(number::PTRACE, [PTRACE_ATTACH, thread as usize, 0, 0, 0, 0]) }.map(drop)
 }
 
 /// Stop tracing a stopped thread and let it run: PTRACE_DETACH.
 pub fn detach(thread: i32, signal: i32) -> io::Result<()> {
-    // SAFETY: the request takes two integers and no pointer.
+    // SAFETY: [A2] the request takes two integers and no pointer.
     unsafe { call(number::PTRACE, [PTRACE_DETACH, thread as usize, 0, signal as usize, 0, 0]) }.map(drop)
 }
 
 /// Let a stopped thread run to its next system-call stop, with a signal to
 /// deliver or 0: PTRACE_SYSCALL.
 pub fn resume(thread: i32, signal: i32) -> io::Result<()> {
-    // SAFETY: the request takes two integers and no pointer.
+    // SAFETY: [A2] the request takes two integers and no pointer.
     unsafe { call(number::PTRACE, [PTRACE_SYSCALL, thread as usize, 0, signal as usize, 0, 0]) }.map(drop)
 }
 
@@ -56,7 +55,7 @@ pub fn resume(thread: i32, signal: i32) -> io::Result<()> {
 pub fn set_options(thread: i32, follow: bool) -> io::Result<()> {
     let children = PTRACE_O_TRACEFORK | PTRACE_O_TRACEVFORK | PTRACE_O_TRACECLONE;
     let options = PTRACE_O_TRACESYSGOOD | PTRACE_O_TRACEEXEC | if follow { children } else { 0 };
-    // SAFETY: the request takes two integers and no pointer.
+    // SAFETY: [A2] the request takes two integers and no pointer.
     unsafe { call(number::PTRACE, [PTRACE_SETOPTIONS, thread as usize, 0, options, 0, 0]) }.map(drop)
 }
 
@@ -78,7 +77,7 @@ pub fn registers(thread: i32) -> io::Result<Registers> {
     // 14, and orig_rax 15.
     let mut words = [0u64; 27];
     let args = [PTRACE_GETREGS, thread as usize, 0, words.as_mut_ptr() as usize, 0, 0];
-    // SAFETY: the request writes one 27-word record to the live array.
+    // SAFETY: [A1 A8] the request writes one 27-word record to the live array.
     unsafe { call(number::PTRACE, args) }?;
     Ok(Registers {
         number: words[15],
@@ -97,8 +96,8 @@ pub fn registers(thread: i32) -> io::Result<Registers> {
     // struct iovec: a base and a length.
     let mut vector = [words.as_mut_ptr() as usize, 34 * 8];
     let args = [PTRACE_GETREGSET, thread as usize, NT_PRSTATUS, vector.as_mut_ptr() as usize, 0, 0];
-    // SAFETY: the request writes at most the 272 bytes that the live iovec
-    // gives it, all in the live array, and then the length in the iovec.
+    // SAFETY: [A1 A8] the request writes at most the 272 bytes that the live iovec gives it, all in
+    // the live array, and then the length in the iovec.
     unsafe { call(number::PTRACE, args) }?;
     Ok(Registers {
         number: words[8],
@@ -116,8 +115,8 @@ pub fn read_memory(thread: i32, address: u64, len: usize) -> Vec<u8> {
     while bytes.len() < skip.saturating_add(len) {
         let mut word = 0u64;
         let args = [PTRACE_PEEKDATA, thread as usize, at as usize, &mut word as *mut u64 as usize, 0, 0];
-        // SAFETY: the system call reads the other process's memory, which it
-        // checks, and writes one word to the live local.
+        // SAFETY: [A8] the system call reads the other process's memory, which it checks, and
+        // writes one word to the live local.
         if unsafe { call(number::PTRACE, args) }.is_err() {
             break;
         }
@@ -168,8 +167,7 @@ pub fn wait(thread: Option<i32>) -> io::Result<(i32, Stop)> {
     const WALL: usize = 0x4000_0000;
     let mut status = 0i32;
     let args = [thread.unwrap_or(-1) as isize as usize, &mut status as *mut i32 as usize, WALL, 0, 0, 0];
-    // SAFETY: wait4(2) writes one int to the live local, and takes a null
-    // usage record. Std waits only for a child it spawned.
+    // SAFETY: [A8] wait4(2) writes one int to the live local, and takes a null usage record.
     let id = unsafe { call(number::WAIT4, args) }?;
     Ok((id as i32, stop(status)))
 }

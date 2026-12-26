@@ -29,8 +29,8 @@ fn c_path(path: &Path) -> io::Result<CString> {
 /// Close `file` and report the error close(2) returns, which dropping it
 /// discards.
 pub fn close_checked(file: File) -> io::Result<()> {
-    // SAFETY: into_raw_fd consumes the File that owned the descriptor, so
-    // the descriptor has no other owner to use or close it after this call.
+    // SAFETY: [A2] into_raw_fd consumes the File that owned the descriptor, so the descriptor has
+    // no other owner to use or close it after this call.
     checked(unsafe { close(file.into_raw_fd()) })
 }
 
@@ -38,8 +38,7 @@ pub fn close_checked(file: File) -> io::Result<()> {
 pub fn truncate_path(path: &Path, length: u64) -> io::Result<()> {
     let length = i64::try_from(length).map_err(|_| io::Error::from(ErrorKind::InvalidInput))?;
     let path = c_path(path)?;
-    // SAFETY: path is a terminated name that outlives the call, which only
-    // reads it.
+    // SAFETY: [A3] path is a terminated name that outlives the call, which only reads it.
     checked(unsafe { truncate(path.as_ptr(), length) })
 }
 
@@ -48,8 +47,7 @@ pub fn truncate_path(path: &Path, length: u64) -> io::Result<()> {
 pub fn set_path_times(path: &Path, accessed: i64, modified: i64) -> io::Result<()> {
     let path = c_path(path)?;
     let times = [accessed, modified];
-    // SAFETY: the name and the two time_t values outlive the call, which
-    // only reads them.
+    // SAFETY: [A1 A4] the name and the two time_t values outlive the call, which only reads them.
     checked(unsafe { utime(path.as_ptr(), &times) })
 }
 
@@ -64,7 +62,7 @@ fn rename_no_replace(old: &CString, new: &CString) -> io::Result<()> {
     use libbreenix::syscall::{nr, raw::syscall5};
     const AT_FDCWD: u64 = -100i64 as u64;
     const RENAME_NOREPLACE: u64 = 1;
-    // SAFETY: both terminated names outlive the call, which only reads them.
+    // SAFETY: [A3] both terminated names outlive the call, which only reads them.
     let result = unsafe {
         syscall5(
             nr::RENAMEAT2,
@@ -92,7 +90,7 @@ fn rename_no_replace(old: &CString, new: &CString) -> io::Result<()> {
         fn renamex_np(old: *const c_char, new: *const c_char, flags: u32) -> i32;
     }
     const RENAME_EXCL: u32 = 4;
-    // SAFETY: both terminated names outlive the call, which only reads them.
+    // SAFETY: [A3] both terminated names outlive the call, which only reads them.
     checked(unsafe { renamex_np(old.as_ptr(), new.as_ptr(), RENAME_EXCL) })
 }
 

@@ -31,9 +31,9 @@ mod host {
             if fd < 0 {
                 return Err(io::Error::last_os_error());
             }
-            // SAFETY: the descriptor is new, and nothing else owns it.
+            // SAFETY: [A25] the descriptor is new, and nothing else owns it.
             let file = unsafe { File::from_raw_fd(fd) };
-            // SAFETY: the path is a terminated string for this call.
+            // SAFETY: [A3] the path is a terminated string for this call.
             let watch =
                 unsafe { inotify_add_watch(file.as_raw_fd(), path.as_ptr(), CREATE | DELETE) };
             match watch {

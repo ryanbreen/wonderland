@@ -341,7 +341,7 @@ mod imp {
     }
     pub fn groups() -> Vec<u32> {
         let mut list = vec![0u32; 1024];
-        // SAFETY: getgroups(2) writes at most `size` IDs into the buffer.
+        // SAFETY: [A5] getgroups(2) writes at most `size` IDs into the buffer.
         let n = unsafe { getgroups(list.len() as i32, list.as_mut_ptr()) };
         list.truncate(n.max(0) as usize);
         list
@@ -352,7 +352,7 @@ mod imp {
         extern "C" {
             fn setgroups(size: usize, list: *const u32) -> i32;
         }
-        // SAFETY: setgroups(2) reads `size` IDs from the live slice.
+        // SAFETY: [A4] setgroups(2) reads `size` IDs from the live slice.
         checked(unsafe { setgroups(list.len(), list.as_ptr()) }).map(drop)
     }
     #[cfg(not(target_os = "linux"))]
@@ -361,7 +361,7 @@ mod imp {
             fn setgroups(size: i32, list: *const u32) -> i32;
         }
         let size = i32::try_from(list.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
-        // SAFETY: setgroups(2) reads `size` IDs from the live slice.
+        // SAFETY: [A4] setgroups(2) reads `size` IDs from the live slice.
         checked(unsafe { setgroups(size, list.as_ptr()) }).map(drop)
     }
 
@@ -379,8 +379,8 @@ mod imp {
         // calling it with three distinct live elements of `v` is sound.
         let read = |get: unsafe extern "C" fn(*mut u32, *mut u32, *mut u32) -> i32| {
             let mut v = [u32::MAX; 3];
-            // SAFETY: getresuid(2) and getresgid(2) write one ID through
-            // each of the three live pointers.
+            // SAFETY: [A8] getresuid(2) and getresgid(2) write one ID through each of the three
+            // live pointers.
             let rc = unsafe { get(&mut v[0], &mut v[1], &mut v[2]) };
             (rc == 0).then_some(v)
         };
@@ -412,8 +412,7 @@ mod imp {
     }
 
     pub fn set_controlling_terminal(fd: i32) -> io::Result<()> {
-        // SAFETY: TIOCSCTTY takes an integer, not a pointer. Std cannot set a
-        // controlling terminal.
+        // SAFETY: [A2] TIOCSCTTY takes an integer, not a pointer.
         checked(unsafe { ioctl(fd, TIOCSCTTY, 0i32) }).map(drop)
     }
     pub fn foreground_group(fd: i32) -> io::Result<i32> {
@@ -449,7 +448,7 @@ mod imp {
         let ms = timeout.map_or(-1, |t| {
             i32::try_from(t.as_nanos().div_ceil(1_000_000)).unwrap_or(i32::MAX)
         });
-        // SAFETY: poll(2) reads and writes `count` records of the live vector.
+        // SAFETY: [A1 A10] poll(2) reads and writes `count` records of the live vector.
         let count = checked(unsafe { poll(list.as_mut_ptr(), list.len() as _, ms) })?;
         for (r, p) in fds.iter_mut().zip(&list) {
             r.ready = p.revents != 0;
@@ -464,7 +463,7 @@ mod imp {
                 fn syscall(number: i64, ...) -> i64;
             }
             // close_range(2) is system call 436 on both 64-bit architectures.
-            // SAFETY: the call takes three integers and no pointers.
+            // SAFETY: [A2 I16] the call takes three integers and no pointers.
             let rc = unsafe { syscall(436, lowest, u32::MAX, 0u32) };
             if rc == 0 {
                 return Ok(());
@@ -480,7 +479,7 @@ mod imp {
             extern "C" {
                 fn closefrom(lowest: i32);
             }
-            // SAFETY: closefrom(2) takes one integer and has no result.
+            // SAFETY: [A2 I16] closefrom(2) takes one integer and has no result.
             unsafe { closefrom(lowest as i32) };
             Ok(())
         }
@@ -504,9 +503,8 @@ mod imp {
             .filter(|&fd: &i32| fd >= lowest as i32)
             .collect();
         for fd in open {
-            // SAFETY: no code in this process uses these descriptors after
-            // this point; the listing's own descriptor is already closed,
-            // so its EBADF is ignored.
+            // SAFETY: [A2 I16] no code in this process uses these descriptors after this point; the
+            // listing's own descriptor is already closed, so its EBADF is ignored.
             unsafe { close(fd) };
         }
         Ok(())

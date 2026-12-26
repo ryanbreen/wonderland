@@ -47,10 +47,10 @@ struct Calls {
     /// The object is a live SecTrust.
     evaluate: unsafe extern "C" fn(Object, *mut Object) -> bool,
 }
-// SAFETY: The functions can be called from any thread, and the one pointer is
-// to a constant of the system.
+// SAFETY: [A23] The functions can be called from any thread, and the one pointer is to a constant
+// of the system.
 unsafe impl Send for Calls {}
-// SAFETY: As above.
+// SAFETY: [A23] As above.
 unsafe impl Sync for Calls {}
 
 /// Only a program that checks a certificate needs the framework, so load it
@@ -69,22 +69,22 @@ fn calls() -> Option<&'static Calls> {
     const PATH: &CStr = c"/System/Library/Frameworks/Security.framework/Security";
     static CALLS: OnceLock<Option<Calls>> = OnceLock::new();
     let load = || {
-        // SAFETY: The path is a C string, and the image stays loaded.
+        // SAFETY: [A22] The path is a C string, and the image stays loaded.
         let image = unsafe { dlopen(PATH.as_ptr(), LAZY) };
         if image.is_null() {
             return None;
         }
         let find = |name: &CStr| {
-            // SAFETY: The handle is open and the name is a C string. The
-            // search covers CoreFoundation, on which the framework depends.
+            // SAFETY: [A22] The handle is open and the name is a C string. The search covers
+            // CoreFoundation, on which the framework depends.
             let found = unsafe { dlsym(image, name.as_ptr()) };
             (!found.is_null()).then_some(found)
         };
         macro_rules! call {
             ($name:literal) => {{
                 let found = find($name)?;
-                // SAFETY: Each symbol is the function that the headers declare
-                // with the signature of its field in Calls.
+                // SAFETY: [A22] Each symbol is the function that the headers declare with the
+                // signature of its field in Calls.
                 unsafe { std::mem::transmute::<*mut c_void, _>(found) }
             }};
         }
@@ -108,8 +108,7 @@ fn calls() -> Option<&'static Calls> {
 struct Owned(Object, &'static Calls);
 impl Drop for Owned {
     fn drop(&mut self) {
-        // SAFETY: A Create function returned the object, and this is its only
-        // owner.
+        // SAFETY: [A23] A Create function returned the object, and this is its only owner.
         unsafe { (self.1.release)(self.0) }
     }
 }
@@ -127,9 +126,9 @@ pub fn system_trusts(chain: &[Vec<u8>], host: &str) -> io::Result<bool> {
     let none = ptr::null();
     let mut certificates = Vec::new();
     for (at, der) in chain.iter().enumerate() {
-        // SAFETY: The bytes are alive during the call, which copies them.
+        // SAFETY: [A23] The bytes are alive during the call, which copies them.
         let data = own(unsafe { (calls.data)(none, der.as_ptr(), der.len() as isize) })?;
-        // SAFETY: The argument is a CFData.
+        // SAFETY: [A23] The argument is a CFData.
         let certificate = own(unsafe { (calls.certificate)(none, data.0) });
         match certificate {
             Ok(certificate) => certificates.push(certificate),
@@ -143,25 +142,25 @@ pub fn system_trusts(chain: &[Vec<u8>], host: &str) -> io::Result<bool> {
     }
     let objects: Vec<Object> = certificates.iter().map(|owned| owned.0).collect();
     let (size, keep) = (objects.len() as isize, calls.keep);
-    // SAFETY: The array has this many live objects, and it keeps them.
+    // SAFETY: [A23] The array has this many live objects, and it keeps them.
     let list = own(unsafe { (calls.array)(none, objects.as_ptr(), size, keep) })?;
     let size = host.len() as isize;
-    // SAFETY: The bytes are alive during the call, which copies them.
+    // SAFETY: [A23] The bytes are alive during the call, which copies them.
     let name = own(unsafe { (calls.string)(none, host.as_ptr(), size, UTF8, 0) })?;
-    // SAFETY: The argument is a CFString. The first one asks for the policy
-    // for the certificate of a server.
+    // SAFETY: [A23] The argument is a CFString. The first one asks for the policy for the
+    // certificate of a server.
     let policy = own(unsafe { (calls.policy)(1, name.0) })?;
     let mut trust = none;
-    // SAFETY: The arguments are an array of certificates, a policy, and a
-    // place for the result, which stays null when the call fails.
+    // SAFETY: [A23] The arguments are an array of certificates, a policy, and a place for the
+    // result, which stays null when the call fails.
     let status = unsafe { (calls.trust)(list.0, policy.0, &mut trust) };
     let trust = own(trust)?;
-    // SAFETY: The argument is the trust object from above.
+    // SAFETY: [A23] The argument is the trust object from above.
     if status != 0 || unsafe { (calls.fetch)(trust.0, 0) } != 0 {
         return Err(failed());
     }
     let mut reason = none;
-    // SAFETY: As above. The call can leave an error object to release.
+    // SAFETY: [A23] As above. The call can leave an error object to release.
     let trusted = unsafe { (calls.evaluate)(trust.0, &mut reason) };
     drop(own(reason));
     Ok(trusted)

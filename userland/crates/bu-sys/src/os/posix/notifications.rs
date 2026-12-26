@@ -36,12 +36,10 @@ fn native(mask: u64) -> io::Result<u32> {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let mut set = 0;
-    // SAFETY: sigemptyset(3) writes one 32-bit sigset_t to the exclusive
-    // word. Std has no signal sets.
+    // SAFETY: [A9] sigemptyset(3) writes one 32-bit sigset_t to the exclusive word.
     checked(unsafe { sigemptyset(&mut set) })?;
     for n in (1..=31).filter(|&n| mask & sigmask(n) != 0) {
-        // SAFETY: sigaddset(3) updates the same initialized word and checks
-        // the number. Std has no signal sets.
+        // SAFETY: [A9] sigaddset(3) updates the same initialized word and checks the number.
         checked(unsafe { sigaddset(&mut set, n) })?;
     }
     Ok(set)
@@ -58,8 +56,8 @@ fn error_number(code: i32) -> io::Result<()> {
 pub fn sigprocmask(how: i32, set: Option<&u64>, old: Option<&mut u64>) -> io::Result<()> {
     let set = set.copied().map(native).transpose()?;
     let mut previous = 0;
-    // SAFETY: pthread_sigmask(3) reads a live set or null and writes one set
-    // to a separate local. Std has no signal masks.
+    // SAFETY: [A1 A9] pthread_sigmask(3) reads a live set or null and writes one set to a separate
+    // local.
     error_number(unsafe {
         pthread_sigmask(
             how,
@@ -88,8 +86,7 @@ impl SignalSet {
     }
     pub fn suspend_without(self, notifications: Self) -> io::Result<()> {
         let set = native(self.0 & !notifications.0)?;
-        // SAFETY: sigsuspend(2) only reads the live set. Std cannot wait for a
-        // signal.
+        // SAFETY: [A4] sigsuspend(2) only reads the live set.
         checked(unsafe { sigsuspend(&set) })
     }
 }
@@ -109,9 +106,8 @@ pub fn sigaction(n: i32, new: Option<&Sigaction>, old: Option<&mut Sigaction>) -
         })
         .transpose()?;
     let mut saved = Action::default();
-    // SAFETY: sigaction(2) reads record or null and writes saved. They are
-    // separate locals with the host's layout. A Handler names live code and
-    // supplies the flag for its arguments. Std has no signal actions.
+    // SAFETY: [A1 A9 I6] record and saved are separate locals, or null, and a Handler supplies the
+    // flag for its arguments.
     checked(unsafe {
         action(
             n,
@@ -136,8 +132,7 @@ impl Queue {
     fn watch(set: u32) -> io::Result<Self> {
         let fd = crate::numbers::kqueue();
         checked(fd)?;
-        // SAFETY: the call succeeded, so fd is a new descriptor with no other
-        // owner. Std takes ownership of a number only through this call.
+        // SAFETY: [A25] the call succeeded, so fd is a new descriptor with no other owner.
         let queue = Self(unsafe { OwnedFd::from_raw_fd(fd) });
         let changes: Vec<_> = (1..=31)
             .filter(|&n| set & (1 << (n - 1)) != 0)
@@ -150,8 +145,8 @@ impl Queue {
             .collect();
         // Register before inspecting pending state. With no output slots
         // kevent reports registration errors directly and returns.
-        // SAFETY: kevent(2) only reads changes.len() live records. Null with
-        // no capacity requests no events. Std has no event queues.
+        // SAFETY: [A1 A9] kevent(2) only reads changes.len() live records. Null with no capacity
+        // requests no events.
         checked(unsafe {
             kevent(
                 fd,
@@ -171,8 +166,8 @@ impl Queue {
             nsec: d.subsec_nanos().into(),
         });
         let mut event = Event::default();
-        // SAFETY: kevent(2) reads a live timeout or null and writes at most
-        // one record to event. Std has no event queues.
+        // SAFETY: [A1 A9] kevent(2) reads a live timeout or null and writes at most one record to
+        // event.
         let n = unsafe {
             kevent(
                 self.0.as_raw_fd(),
@@ -206,8 +201,7 @@ fn wait_registered(
     let mut notified = None;
     let ready = loop {
         let mut bits = 0;
-        // SAFETY: sigpending(2) writes one 32-bit set to the exclusive word.
-        // Std has no signal sets.
+        // SAFETY: [A9] sigpending(2) writes one 32-bit set to the exclusive word.
         checked(unsafe { sigpending(&mut bits) })?;
         if let Some(n) = notified {
             // macOS can discard even a blocked WINCH. Report its event
@@ -233,8 +227,7 @@ fn wait_registered(
     let mut n = 0;
     // The signal is pending and the launcher is the only waiter, so this
     // does not block.
-    // SAFETY: sigwait(2) reads one live set and writes one number to a
-    // separate local. Std cannot wait for a signal.
+    // SAFETY: [A9] sigwait(2) reads one live set and writes one number to a separate local.
     error_number(unsafe { sigwait(&ready, &mut n) })?;
     Ok(Some(n))
 }

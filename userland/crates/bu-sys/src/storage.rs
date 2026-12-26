@@ -35,9 +35,8 @@ pub fn copy_part(from: &File, to: std::os::fd::BorrowedFd<'_>) -> io::Result<usi
     /// The most that one call copies, as sendfile(2) has it.
     const MOST: usize = 0x7fff_f000;
     let (from, to) = (from.as_raw_fd() as usize, to.as_raw_fd() as usize);
-    // SAFETY: both descriptors are live. The zeros are null pointers, for which the kernel
-    // uses the places of the files, so it reads and writes none of our memory. Std's copy does
-    // the same, but where the kernel cannot, it reads what a failed write then loses.
+    // SAFETY: [A2] both descriptors are live. The zeros are null pointers, for which the kernel
+    // uses the places of the files, so it reads and writes none of our memory.
     unsafe {
         call(number::COPY_FILE_RANGE, [from, 0, to, 0, MOST, 0])
             .or_else(|_| call(number::SENDFILE, [to, from, 0, MOST, 0, 0]))
@@ -101,39 +100,14 @@ const BLKZEROOUT: Request<[u64; 2]> = Request::new(0x127f);
 const BLKPG: Request<BlkpgArg> = Request::new(0x1269);
 
 /// One ioctl(2) whose argument is a pointer to `object`.
-#[cfg(any(target_os = "breenix", target_os = "linux"))]
-fn control<T>(file: &File, request: Request<T>, object: &mut T) -> io::Result<()> {
-    let arg: *mut T = object;
-    #[cfg(target_os = "breenix")]
-    {
-        // SAFETY: the pointer is to a live, exclusive object of the type that
-        // the request has in the list above, so the kernel stays inside it.
-        let ret = unsafe {
-            raw::syscall3(nr::IOCTL, file.as_raw_fd() as u64, request.0, arg as u64)
-        } as i64;
-        if ret < 0 {
-            return Err(io::Error::from_raw_os_error(-ret as i32));
-        }
-    }
-    #[cfg(target_os = "linux")]
-    {
-        extern "C" {
-            fn ioctl(fd: i32, request: usize, ...) -> i32;
-        }
-        // SAFETY: as above; the object outlives the synchronous call.
-        if unsafe { ioctl(file.as_raw_fd(), request.0 as usize, arg) } < 0 {
-            return Err(io::Error::last_os_error());
-        }
-    }
-    Ok(())
-}
-
 /// Hosts without these requests answer as Linux does for a file whose driver
-/// lacks one: ENOTTY, which is 25 on macOS and FreeBSD as well.
-#[cfg(not(any(target_os = "breenix", target_os = "linux")))]
-fn control<T>(_: &File, request: Request<T>, _: &mut T) -> io::Result<()> {
-    let _ = request.0;
-    Err(io::Error::from_raw_os_error(25))
+/// lacks one: ENOTTY.
+fn control<T>(file: &File, request: Request<T>, object: &mut T) -> io::Result<()> {
+    use std::os::fd::AsFd;
+    let arg: *mut T = object;
+    // SAFETY: [A41 I13] the pointer is to a live, exclusive object of the type that the request has
+    // in the list above, so the kernel stays inside it.
+    unsafe { crate::calls::ioctl(file.as_fd(), request.0 as usize, arg as usize) }.map(drop)
 }
 
 fn word(file: &File, request: Request<u32>, value: u32) -> io::Result<u32> {
@@ -226,7 +200,7 @@ pub fn set_flags(file: &File, flags: u32) -> io::Result<()> {
     if flags & flag::APPEND == 0 {
         st &= !bsd::SF_APPEND;
     }
-    // SAFETY: fchflags(2) takes a descriptor and a word; it reads no memory.
+    // SAFETY: [A2] fchflags(2) takes a descriptor and a word; it reads no memory.
     if unsafe { bsd::fchflags(file.as_raw_fd(), st) } < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -493,7 +467,7 @@ pub fn exchange(old: &Path, new: &Path) -> io::Result<()> {
 fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
     const AT_FDCWD: u64 = -100i64 as u64;
     const RENAME_EXCHANGE: u64 = 2;
-    // SAFETY: both terminated names outlive the call, which only reads them.
+    // SAFETY: [A3] both terminated names outlive the call, which only reads them.
     let ret = unsafe {
         raw::syscall5(
             nr::RENAMEAT2,
@@ -531,7 +505,7 @@ pub(crate) fn rename_as(
     #[cfg(target_arch = "aarch64")]
     const SYS_RENAMEAT2: i64 = 276;
     const AT_FDCWD: i64 = -100;
-    // SAFETY: both terminated names outlive the call, which only reads them.
+    // SAFETY: [A3] both terminated names outlive the call, which only reads them.
     let ret = unsafe {
         syscall(
             SYS_RENAMEAT2,
@@ -555,7 +529,7 @@ fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
             -> i32;
     }
     const RENAME_SWAP: u32 = 2;
-    // SAFETY: both terminated names outlive the call, which only reads them.
+    // SAFETY: [A3] both terminated names outlive the call, which only reads them.
     if unsafe { renamex_np(old.as_ptr(), new.as_ptr(), RENAME_SWAP) } < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -577,7 +551,7 @@ fn swap(old: &std::ffi::CStr, new: &std::ffi::CStr) -> io::Result<()> {
     }
     const AT_FDCWD: i32 = -100;
     const AT_RENAME_EXCHANGE: u32 = 2;
-    // SAFETY: both terminated names outlive the call, which only reads them.
+    // SAFETY: [A3] both terminated names outlive the call, which only reads them.
     let ret = unsafe {
         renameat2(
             AT_FDCWD,

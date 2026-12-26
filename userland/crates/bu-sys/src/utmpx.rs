@@ -48,8 +48,8 @@ pub fn last_login(uid: u32) -> Option<(i64, Vec<u8>, Vec<u8>)> {
         fn getlastlogx(uid: u32, record: *mut Record) -> *mut Record;
     }
     let mut record = Record { seconds: 0, micros: 0, padding: 0, line: [0; 32], host: [0; 256] };
-    // SAFETY: getlastlogx(3) fills the caller's struct lastlogx, whose layout in
-    // utmpx.h this is, and returns null when there is no record.
+    // SAFETY: [A1 A16] getlastlogx(3) fills the caller's struct lastlogx, whose layout in utmpx.h
+    // this is, and returns null when there is no record.
     let found = unsafe { !getlastlogx(uid, &mut record).is_null() };
     let field = |s: &[u8]| s.split(|b| *b == 0).next().unwrap_or_default().to_vec();
     found.then(|| (record.seconds, field(&record.line), field(&record.host)))
@@ -69,8 +69,8 @@ pub fn sessions() -> Vec<Session> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut result = Vec::new();
     let field = |s: &[u8]| s.split(|b| *b == 0).next().unwrap_or_default().to_vec();
-    // SAFETY: This is the only user of the process-wide cursor. Hold the
-    // lock through endutxent and copy each field before advancing it.
+    // SAFETY: [A1 A16 I22] This is the only user of the process-wide cursor. Hold the lock through
+    // endutxent and copy each field before advancing it.
     unsafe {
         setutxent();
         while let Some(row) = getutxent().as_ref() {
