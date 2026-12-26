@@ -3,38 +3,34 @@
   "program": "cal",
   "binary": "cal",
   "cases": [
-    {
-      "id": "leap",
-      "argv": [
-        "-m",
-        "2",
-        "2024"
-      ],
-      "source": "gnu"
-    },
-    {
-      "id": "span",
-      "argv": [
-        "-3",
-        "-j",
-        "1",
-        "2021"
-      ],
-      "source": "gnu"
-    },
-    {
-      "id": "year",
-      "argv": [
-        "-y",
-        "2023"
-      ],
-      "source": "gnu"
-    },
+    {"id": "leap", "argv": ["-m", "2", "2024"], "source": "gnu"},
+    {"id": "span", "argv": ["-3", "-j", "1", "2021"], "source": "gnu"},
+    {"id": "year", "argv": ["-y", "2023"], "source": "gnu"},
     {"id": "raw-argument", "argv": [{"hex": "78ff2de9"}], "source": "gnu"},
     {"id": "raw-name", "argv": [{"hex": "78ff2de9"}, "2024"], "source": "gnu"},
     {"id": "raw-input", "argv": ["2024"], "source": "gnu"},
     {"id": "three-months", "argv": ["-3", "3", "2024"], "source": "gnu"},
-    {"id": "iso-date", "argv": ["2024-03-05"], "source": "gnu"},
-    {"id": "year-start", "argv": ["-Y", "2024"], "source": "gnu"}
+    {"id": "month-next", "argv": ["-d", "2024-06", "-m", "5f"], "source": "gnu"},
+    {"id": "month-last", "argv": ["-d", "2024-06", "-m", "6p"], "source": "gnu"},
+    {"id": "month-name", "argv": ["-m", "mar", "2021"], "source": "gnu"},
+    {"id": "reform", "argv": ["-3", "9", "1752"], "source": "gnu"},
+    {"id": "reform-days", "argv": ["-j", "9", "1752"], "source": "gnu"},
+    {"id": "around", "argv": ["-B", "1", "-A", "4", "2", "2024"], "source": "gnu"},
+    {"id": "fewer", "argv": ["-y", "-B", "-6", "2024"], "source": "gnu"},
+    {"id": "two-years", "argv": ["-j", "-A", "4", "11", "2023"], "source": "gnu"},
+    {"id": "date", "argv": ["-d", "2024-05", "-3"], "source": "gnu"},
+    {"id": "last-range", "argv": ["-C", "-3", "-1", "2", "2024"], "source": "gnu"},
+    {"id": "locale", "argv": ["-3", "2", "2024"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_TIME": "xx_YY"}},
+    {"id": "range-without-month", "argv": ["-3", "2024"], "source": "gnu"},
+    {"id": "no-month", "argv": ["13", "2020"], "source": "gnu"},
+    {"id": "year-zero", "argv": ["0"], "source": "gnu"},
+    {"id": "iso-date", "argv": ["2024-03-05"], "source": "manual"},
+    {"id": "date-name", "argv": ["-d", "2024-06", "March"], "source": "manual"},
+    {"id": "year-start", "argv": ["-Y", "2024"], "source": "manual"},
+    {"id": "weeks", "argv": ["-w", "-M", "-3", "1", "2021"], "source": "manual"},
+    {"id": "weeks-sunday", "argv": ["-w", "12", "2024"], "source": "manual"},
+    {"id": "middle", "argv": ["-S", "-n", "5", "-t", "-c", "4", "3", "2024"], "source": "manual"},
+    {"id": "reform-rule", "argv": ["--reform=julian", "2", "1900"], "source": "manual"},
+    {"id": "iso", "argv": ["--iso", "9", "1752"], "source": "manual"}
   ]
 }

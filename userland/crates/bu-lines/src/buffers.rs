@@ -8,6 +8,7 @@ use super::{
     maps::{Side, TabCommand, WindowCommand},
     names,
     openers::Answer,
+    outside::Known,
     recovery, seen,
     settings::Local,
     Buffer, Editor, Input, Result, TagStack, MODIFIED, WRITE,
@@ -41,7 +42,7 @@ pub(crate) struct Left {
 
 impl Buffer {
     /// The rows of some lines. One look at the text finds them all.
-    fn rows_of(&self, ids: impl Iterator<Item = u64>) -> BTreeMap<u64, usize> {
+    pub(crate) fn rows_of(&self, ids: impl Iterator<Item = u64>) -> BTreeMap<u64, usize> {
         let mut wanted: BTreeMap<u64, usize> = ids.map(|id| (id, 0)).collect();
         let mut left = wanted.len();
         for (at, line) in self.lines.iter().enumerate() {
@@ -109,6 +110,7 @@ pub(crate) struct Other {
     /// The window that had it is another one, or gone, so that :ls does not know its line.
     apart: bool,
     disk: Disk,
+    pub known: Known,
     pub(crate) recovery: recovery::Recovery,
     local: Local,
 }
@@ -124,6 +126,7 @@ impl Other {
             place: None,
             apart: false,
             disk: Disk::Unread,
+            known: Known::default(),
             recovery: Default::default(),
             local,
         }
@@ -155,7 +158,7 @@ pub(crate) enum Deletion {
 }
 
 /// Which file a command goes to.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Step {
     Next,
     Previous,
@@ -379,7 +382,7 @@ impl Editor {
         }
     }
     /// Put a name in the list.
-    fn expect(&mut self, name: &[u8], place: Option<(usize, usize)>) {
+    pub(crate) fn expect(&mut self, name: &[u8], place: Option<(usize, usize)>) {
         match self.number_of(name) {
             None => {
                 let mut other = Other::new(0, name, self.settings.fresh());
@@ -504,6 +507,8 @@ impl Editor {
             self.make_room(number, name, keep);
             self.follow_folder();
             self.loaded = true;
+            // Measured: Vim looks whether the file is another one when it is entered.
+            self.unsure = self.ask;
             // Another window that shows the file has its own place there.
             match self.place.filter(|_| !self.elsewhere.contains(&number)) {
                 Some(place) => self.return_to(place, back),
@@ -517,7 +522,7 @@ impl Editor {
             self.note = self.describe();
             return Ok(());
         }
-        let options = match self.other_file(number) {
+        let mut options = match self.other_file(number) {
             Some(other) => other.local.clone(),
             None if number == self.number => self.local(),
             None => self.settings.fresh(),
@@ -535,6 +540,9 @@ impl Editor {
         self.options.readonly = readonly;
         self.forced.binary = asked;
         let mut reading = read?;
+        if self.uncopied {
+            options.flags.insert("swapfile", false);
+        }
         let answer = match &reading {
             Some(_) if number == self.number && self.recovery.marked == name => Answer::Edit,
             Some(reading) => self
@@ -551,6 +559,10 @@ impl Editor {
         let most = self.signed("undoreload");
         let before = again.then(|| self.buffer.past(most));
         self.make_room(number, name, keep);
+        if self.uncopied {
+            // Measured: also for one that was known before, but not for a text that is here.
+            self.set_flag("swapfile", false);
+        }
         self.went = None;
         let (data, form) = match &reading {
             Some(reading) => (&reading.data[..], reading.form),
@@ -696,6 +708,7 @@ impl Editor {
             place,
             apart: false,
             disk: std::mem::take(&mut self.disk),
+            known: std::mem::take(&mut self.known),
             recovery: match keep {
                 true => std::mem::take(&mut self.recovery),
                 false => {
@@ -714,6 +727,7 @@ impl Editor {
         self.unlisted = !next.listed;
         self.name = next.name;
         self.disk = next.disk;
+        self.known = next.known;
         self.recovery = next.recovery;
         self.place = next.place;
         self.left = next.left;
@@ -901,6 +915,14 @@ impl Editor {
         all.sort_unstable();
         all
     }
+    /// The files whose text is here.
+    pub(crate) fn loaded(&self) -> Vec<usize> {
+        let others = self.others.iter().filter(|other| other.text.is_some());
+        let mut all: Vec<_> = others.map(|other| other.number).collect();
+        all.push(self.number);
+        all.sort_unstable();
+        all
+    }
     /// The file that a command goes to from the one that is edited.
     pub(crate) fn step_to(&mut self, step: Step, count: usize) -> Result<usize> {
         if matches!(step, Step::Modified) {
@@ -1003,6 +1025,9 @@ impl Editor {
                 _ => true,
             };
             if !(all || listed || flags.contains(&b'u')) || !flags.iter().all(wanted) {
+                return;
+            }
+            if !self.sifts(name) {
                 return;
             }
             let mark = |on: bool, flag: char| if on { flag } else { ' ' };
@@ -1199,6 +1224,19 @@ impl Editor {
             self.other = 0;
         }
     }
+    /// Forget the text that a new window had before its file, if that was known already. The
+    /// other file is the one of the window that was split.
+    pub(crate) fn forget_new(&mut self, new: usize, from: usize) {
+        if new == self.number || new != self.last_number {
+            return;
+        }
+        let place = self.others.iter().position(|other| other.number == new);
+        if let Some(at) = place {
+            self.empty_other(at, Deletion::Wipe);
+            self.last_number -= 1;
+            self.other = from;
+        }
+    }
     /// The file to go to when the one that is edited goes away: the one before it, the one
     /// that a jump came from last, the next one, or the last one.
     fn heir(&self) -> Option<usize> {
@@ -1377,6 +1415,9 @@ impl Editor {
     }
     pub(crate) fn make_new(&mut self, keep: bool) {
         self.make_room(0, b"", keep);
+        if self.uncopied {
+            self.set_flag("swapfile", false);
+        }
         self.load(b"", b"", self.fresh_form());
         self.quiet = true;
     }

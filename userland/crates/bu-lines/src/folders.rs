@@ -1,0 +1,82 @@
+//! The folder that names start from, which a window or a tab page can have for itself: Vim's
+//! reference manual, :cd, :lcd, and :tcd.
+use super::{commands::trimmed, Editor, Result, MODIFIED};
+use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::PathBuf};
+
+/// A folder of a window's own, or of a page's, and the one before it, for the argument -.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Folder {
+    own: Option<PathBuf>,
+    before: Option<PathBuf>,
+}
+
+/// What has the folder that a command goes to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Reach {
+    All,
+    Page,
+    Window,
+}
+
+impl Editor {
+    pub(crate) fn go_to_folder(&mut self, reach: Reach, args: &[u8], force: bool) -> Result<()> {
+        if !force && self.buffer.modified() && !self.name.starts_with(b"/") {
+            return Err(MODIFIED);
+        }
+        let path = match trimmed(args) {
+            b"" => std::env::var_os("HOME").ok_or("HOME is unset")?,
+            b"-" => {
+                let before = match reach {
+                    Reach::All => &self.last_folder,
+                    Reach::Page => &self.page_folder.before,
+                    Reach::Window => &self.folder.before,
+                };
+                let before = before.clone().ok_or("No previous directory")?;
+                before.into_os_string()
+            }
+            path => OsStr::from_bytes(&self.filename(path)?).to_owned(),
+        };
+        let before = std::env::current_dir().ok();
+        // LOCPATH can be relative to the directory of the start.
+        bu_nls::own_places();
+        self.change_folder(&path, force)?;
+        let here = std::env::current_dir().ok();
+        if reach != Reach::All && self.common_folder.is_none() {
+            self.common_folder.clone_from(&before);
+        }
+        self.folder.own = None;
+        match reach {
+            Reach::All => {
+                self.page_folder.own = None;
+                self.last_folder = before;
+                self.common_folder.clone_from(&here);
+            }
+            Reach::Page => {
+                self.page_folder.before = before;
+                self.page_folder.own.clone_from(&here);
+            }
+            Reach::Window => {
+                self.folder.before = before;
+                self.folder.own.clone_from(&here);
+            }
+        }
+        if let Some(here) = here.filter(|_| self.ask) {
+            self.note = here.display().to_string();
+        }
+        Ok(())
+    }
+
+    /// Go to the folder of the window that is entered, or of its page.
+    pub fn settle_folder(&mut self) {
+        let own = self.folder.own.as_ref().or(self.page_folder.own.as_ref());
+        let folder = match own {
+            None if self.flag("autochdir") => return,
+            own => own.or(self.common_folder.as_ref()).cloned(),
+        };
+        let folder = folder.filter(|folder| std::env::current_dir().ok().as_ref() != Some(folder));
+        if let Some(folder) = folder {
+            // A folder that is gone stays where it is not.
+            let _ = self.change_folder(folder.as_os_str(), true);
+        }
+    }
+}

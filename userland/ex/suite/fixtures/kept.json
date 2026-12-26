@@ -1,0 +1,1 @@
+{"entries": [{"kind": "file", "path": "doc", "text": "one\ntwo\nthree\nfour\n"}, {"kind": "file", "path": "cmds", "text": "1p\nls\nset sw?\n%s/e/x/\n2p\n"}, {"kind": "file", "path": "both", "text": "1p\nredir END\n2p\nredir >>part\n3p\n"}]}

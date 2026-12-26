@@ -394,6 +394,17 @@ impl Layout {
         Self { root }
     }
 
+    /// Some windows side by side, or one above the other. Their sizes are not set yet.
+    pub fn line(ids: &[usize], across: bool, rows: usize, cols: usize) -> Self {
+        let mut layout = Self::new(ids[0], rows, cols);
+        let parts = ids.iter().map(|&id| Frame::window(id)).collect();
+        layout.root.kind = match across {
+            true => Kind::Row(parts),
+            false => Kind::Column(parts),
+        };
+        layout
+    }
+
     pub fn ids(&self) -> Vec<usize> {
         let mut all = Vec::new();
         self.root.ids(&mut all);

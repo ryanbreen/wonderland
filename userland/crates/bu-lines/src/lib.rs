@@ -19,16 +19,20 @@ mod extended;
 mod file;
 mod files;
 mod find;
+mod folders;
 mod format;
 mod interrupt;
 mod journal;
 mod maps;
 mod messages;
+mod modifiers;
 mod more;
 mod names;
 mod openers;
+mod outside;
 pub mod pattern;
 mod recovery;
+mod redirect;
 mod replace;
 pub mod settings;
 mod sources;
@@ -39,6 +43,7 @@ mod tabs;
 mod tags;
 #[cfg(test)]
 mod tests;
+mod windows;
 
 use bu_bytes::{ByteSlice, Charset, Unit};
 use bu_screen::{InputMode, Terminal};
@@ -48,11 +53,13 @@ pub use buffers::{Jump, Trail};
 pub use columns::Columns;
 pub use commands::{global_command, is_substitution, takes_text};
 pub use endings::Ending;
-pub use interrupt::{begin_work, end_work, interrupted, rest};
+pub use folders::Folder;
+pub use interrupt::{begin_work, end_work, interrupted, rest, sleep};
 pub use maps::{
     shown as shown_keys, Mapping, Side, Size, TabCommand, Typist, WindowCommand, SPECIAL,
 };
 pub use messages::{CANNOT_OPEN, UNWRITABLE};
+pub use modifiers::unmodified;
 pub use names::absolute;
 pub use openers::{Answer, Asks, Opener, REFUSED};
 pub use pattern::Pattern;
@@ -73,6 +80,9 @@ type Spot = (usize, Option<usize>);
 pub const ADDRESS: &str = "Invalid address";
 pub const MODIFIED: &str = "Warning: buffer modified";
 pub const FILTER_FAILED: &str = "Filter failed";
+/// There is nothing to recover of a file.
+pub(crate) const NO_COPY: &str = "No unsaved edits of it are kept";
+pub(crate) const RESTRICTED: &str = "Shell commands are not allowed with -Z";
 pub const WRITE: &str = "Write error";
 const UNOPENED: &str = "Cannot open input file";
 const UNREADABLE: &str = "Cannot read input file";
@@ -115,8 +125,10 @@ pub fn without_controls(text: &[u8]) -> Vec<u8> {
 
 #[derive(Default)]
 pub struct Options {
-    /// The startup file to use, or NONE.
+    /// The startup file to use, or NONE, NORC, or DEFAULTS.
     pub startup: Option<std::ffi::OsString>,
+    /// Commands to run before any startup file.
+    pub before: Vec<Vec<u8>>,
     /// That file can have what Vim has and vi has not, from its first line on.
     pub usual: bool,
     /// The command's release, for the ex version command.
@@ -130,6 +142,7 @@ pub struct Options {
     pub quiet: bool,
     pub loose: bool,
     pub script: bool,
+    /// No command of the shell runs, and ed keeps to files of its own folder.
     pub restricted: bool,
     pub strip_cr: bool,
     pub unsafe_names: bool,
@@ -202,6 +215,24 @@ pub struct Editor {
     all_seen: bool,
     /// Where :cd - goes back to.
     last_folder: Option<std::path::PathBuf>,
+    /// The folder that the window has for itself, or its page, and that of all others.
+    pub folder: Folder,
+    pub page_folder: Folder,
+    common_folder: Option<std::path::PathBuf>,
+    /// Where :redir keeps what commands say, and whether one of them runs.
+    redirect: Option<redirect::Redirect>,
+    keeping: bool,
+    /// What that one wrote and :redir does not have yet, and whether something was kept since
+    /// ex read its last command.
+    written: Rc<redirect::Written>,
+    below: bool,
+    /// The command read lines of text.
+    fed: bool,
+    /// The file of :redir did not take all of it, and no command has said so yet.
+    unkept: bool,
+    /// What a command wants of the screen editor next: the keys of insert mode, and whether
+    /// they go to the end of the line first.
+    pub starts: Option<((u8, u8), bool)>,
     asked_more: usize,
     /// Whether the last command printed a table, which comes under its command.
     pub table: bool,
@@ -255,6 +286,14 @@ pub struct Editor {
     read_only: Option<u64>,
     /// Whether the text can replace the file of its name.
     disk: files::Disk,
+    /// What the user was told about that file, and whether something ran that can have changed
+    /// it or another one that is open.
+    known: outside::Known,
+    unsure: bool,
+    /// The last write did not happen, because the user said so.
+    declined: bool,
+    /// A command of ex worked on the one line of an empty text and left it empty.
+    fruitless: bool,
     /// The text is read-only only because an undo brought back one that lacks some of its file.
     held_back: bool,
     /// What a command says about the form of the file that it reads or writes.
@@ -279,8 +318,17 @@ pub struct Editor {
     /// whether the last answer ends all that runs.
     pub asker: Option<Rc<dyn openers::Asks>>,
     pub asked: usize,
-    /// :silent runs a command.
+    /// :silent runs a command, and what one with :unsilent in it says.
     hushing: bool,
+    loud: Vec<u8>,
+    /// :filter chooses what a listing shows.
+    sieve: Option<modifiers::Sieve>,
+    /// :noswapfile has the files whose text is read go without a copy for -r.
+    uncopied: bool,
+    /// :verbose has :set say where an option got its value.
+    tells_more: bool,
+    /// The last command left no jump, because :keepjumps was in front of it.
+    pub unnoted: bool,
     pub aborted: bool,
     /// What comes after a substitution that asks, and runs when it has its answers.
     later: VecDeque<commands::Waiting>,
@@ -510,14 +558,17 @@ impl Editor {
                 }
                 writeln!(out, "{error}").map_err(|_| WRITE)?
             }
-        } else if !self.options.script {
+            return Ok(());
+        }
+        let explained = self.explain(error);
+        self.keep_message(&explained);
+        if !self.options.script {
             if self.flag("errorbells") {
                 out.write_all(b"\x07").map_err(|_| WRITE)?;
             }
-            let mut text = if self.flag("terse") {
-                b"?".to_vec()
-            } else {
-                self.explain(error)
+            let mut text = match self.flag("terse") {
+                true => b"?".to_vec(),
+                false => explained,
             };
             text.push(b'\n');
             out.write_all(&seen(&text)).map_err(|_| WRITE)?;
@@ -539,7 +590,16 @@ impl Editor {
         input: &mut Input<'_>,
         out: &mut dyn Write,
     ) -> Result<()> {
+        if !self.running {
+            self.forget_modifiers();
+        }
         self.grouped(|editor| editor.execute(line, input, out))
+    }
+    /// What :keepjumps and :lockmarks left to do is about the command that they were for.
+    pub fn forget_modifiers(&mut self) {
+        self.unnoted = false;
+        (self.buffer.unnoted, self.buffer.locked) = (false, false);
+        self.buffer.noted = (0, None);
     }
     /// Run what is left of a command line that has its answers.
     pub fn go_on(&mut self, out: &mut dyn Write) -> Result<()> {
@@ -715,6 +775,10 @@ impl Editor {
             let previous = self.buffer.revision();
             let file = self.number;
             let blank = line.iter().all(|b| b" \t:".contains(b));
+            if self.options.ex {
+                self.keep_command(&line);
+            }
+            (self.fruitless, self.fed) = (false, false);
             let result = if self.options.ex && blank {
                 self.next_line(out)
             } else {
@@ -733,23 +797,34 @@ impl Editor {
                 }
             } else if self.options.ex
                 && self.buffer.is_empty()
-                && previous != self.buffer.revision()
+                && (previous != self.buffer.revision() || self.fruitless)
+                && !self.quit
                 && file == self.number
             {
                 // Measured: a line that leaves no text ends like this, also in a script.
                 self.diagnose(EMPTY, out)?;
-            } else if self.options.ex && !self.options.script {
+            } else if self.options.ex {
                 let note = self.take_note();
                 let filtered = note.ends_with("filtered");
                 if previous != self.buffer.revision() && self.buffer.modified() {
-                    // The edit goes on without a copy, and says so once.
-                    self.keep_line(line.len() + 1, out)?;
+                    if !self.options.script {
+                        // The edit goes on without a copy, and says so once.
+                        self.keep_line(line.len() + 1, out)?;
+                    }
                     let row = self.buffer.current();
                     // What was done to a file that was left says more than another's line.
                     let left = file != self.number && !note.is_empty();
                     if self.flag("autoprint") && row != 0 && !filtered && !self.shown && !left {
-                        self.print(row, row, b'p', out)?;
+                        if !self.fed {
+                            self.keep_row(row);
+                        }
+                        if !self.options.script {
+                            self.print(row, row, b'p', out)?;
+                        }
                     }
+                }
+                if self.options.script {
+                    continue;
                 }
                 // The line that a command leaves says more than how many it changed.
                 if !self.shown && !note.is_empty() {
@@ -801,6 +876,7 @@ impl Editor {
             return Err("At the last line");
         }
         self.buffer.dot = next;
+        self.keep_row(next);
         if self.silent() {
             return Ok(());
         }

@@ -63,3 +63,8 @@ output-is-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e93573
 output-without-an-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6
 output-is-cut-input	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6
 output-is-cut-input-dropped	sha256:e4bb3f8a239a9063de01f7e5966925faaac64219c767aca4464e9357339f5835 iconv	libc-bin 2.41-12+deb13u6
+from-accent-first	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 iconv	libc-bin 2.41-12+deb13u6
+to-accent-first	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 iconv	libc-bin 2.41-12+deb13u6
+to-estonian	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 iconv	libc-bin 2.41-12+deb13u6
+locale-replaced	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 iconv	libc-bin 2.41-12+deb13u6
+verbose-skip	sha256:2cc8aa74ddca59ad654b999d694ffb7dbe93299e621a97c028dd1d35da9f2502 iconv	libc-bin 2.41-12+deb13u6

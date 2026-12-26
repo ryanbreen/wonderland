@@ -1,0 +1,6 @@
+s/$/ x/
+w
+set ro?
+p
+w!
+q

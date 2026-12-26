@@ -43,7 +43,7 @@ while s:next < len(s:cases)
     silent %bwipeout!
     set wrap nolinebreak showbreak= nolist listchars=eol:$ so=0 siso=0 nonumber norelativenumber
     set complete& completeopt& pumheight=0 pumwidth=15 noignorecase
-    set scrolljump=1 signcolumn=auto display= laststatus=1 ruler noequalalways equalalways nosplitbelow nosplitright nohidden
+    set scrolljump=1 signcolumn=auto display= laststatus=1 tabpagemax=10 ruler noequalalways equalalways nosplitbelow nosplitright nohidden
     clearjumps
     execute 'silent edit' s:case[0]
     if s:case[1] !=# ''
@@ -94,6 +94,12 @@ CASES = [
     ("wide", "", ["$"]),
     ("wide", "", ["4G$"]),
     ("wide", "nowrap", ["40l"]),
+    # Files past the most tab pages.
+    *[("f", f"hid tpm={most}", steps) for most in [1, 2] for steps in [
+        [":tab dr g h\r"], [":tab dr f g h\r"], [":n f g h\r", ":tab al\r"],
+        [":e g\r", ":e h\r", ":tab ba\r"]]],
+    ("f", "hid", [":n f g h\r", ":bw g\r", ":al\r"]),
+    ("f", "hid", [":n f g h\r", ":bw g\r", ":al 1\r", ":ls\r"]),
     # Patterns and changed names.
     ("f", "ls=2", [":e co*.h\r"]),
     ("f", "ls=2", [":e code.c\r", ":sp %:r.h\r"]),

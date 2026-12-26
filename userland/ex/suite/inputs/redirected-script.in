@@ -1,0 +1,32 @@
+set nocp
+redir >list
+2p
+ls
+1,2p
+g/o/p
+2p|1p
+1p|ls|2p
+silent 1p
+1a
+new
+.
+
+  :2p
+"rem
+so cmds
+nosuch
+1d
+w
+redir END
+redir >part
+so both
+ls
+redir END
+redir @a
+2p
+set sw?
+redir END
+%d
+put a
+w! named
+q!

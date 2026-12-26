@@ -6,13 +6,23 @@ use super::{
     encoding::Encoding,
     file,
     format::{strip_crlf, Forced, Form},
+    interrupted,
     names::{Pattern, Rules},
-    seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, UNOPENED, UNREADABLE, WRITE,
+    seen, Editor, Result, FILTER_FAILED, FOLDER, MODIFIED, REFUSED, RESTRICTED, UNOPENED,
+    UNREADABLE, WRITE,
+};
+use bu_sys::{
+    isatty,
+    screen::{self, ECHO, ICANON, ISIG, VMIN, VTIME},
+    set_terminal_attributes,
+    terminal::TCSANOW,
+    terminal_attributes,
 };
 use std::{
     ffi::OsStr,
     fs,
     io::{self, Read, Seek, Write},
+    os::fd::AsFd,
     os::unix::{
         ffi::OsStrExt,
         fs::{MetadataExt, OpenOptionsExt},
@@ -22,6 +32,48 @@ use std::{
     process::{Command, ExitStatus, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
 };
+
+/// Ask below the lines of ex, where one key without Enter is the answer. Measured: what was
+/// typed before the question is no answer, and the text about a yes takes the question's line.
+fn agreed_below(question: &str) -> io::Result<bool> {
+    let (stdin, mut out) = (io::stdin(), bu_sys::stdout());
+    let tty = stdin.as_fd();
+    let saved = terminal_attributes(tty)?;
+    let mut single = saved;
+    // Ctrl-C is an answer too.
+    single.c_lflag &= !(ECHO | ICANON | ISIG);
+    (single.c_cc[VMIN], single.c_cc[VTIME]) = (1, 0);
+    screen::discard_input(tty)?;
+    set_terminal_attributes(tty, TCSANOW, &single)?;
+    let mut ask = || loop {
+        write!(out, "{question}")?;
+        out.flush()?;
+        let mut key = [0];
+        let count = loop {
+            match screen::read_input(tty, &mut key) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted && !interrupted() => {}
+                result => break result?,
+            }
+        };
+        match key[0] {
+            b'y' if count > 0 => {
+                write!(out, "\r{:1$}\r", "", question.len())?;
+                return Ok(true);
+            }
+            b'n' | 3 | 0x1b | 0 => {
+                writeln!(out, "n")?;
+                return Ok(false);
+            }
+            b' '..=b'~' => writeln!(out, "{}", char::from(key[0]))?,
+            _ => writeln!(out)?,
+        }
+    };
+    let result = ask();
+    // The rest of the key, or what was typed after it, is no command.
+    screen::discard_input(tty)?;
+    set_terminal_attributes(tty, TCSANOW, &saved)?;
+    result
+}
 
 /// What was read from a file or a command.
 pub(crate) struct Reading {
@@ -207,7 +259,7 @@ impl Editor {
         {
             return Err("Control characters 1-31 not allowed in file names");
         }
-        if self.options.restricted {
+        if self.options.restricted && !self.options.ex {
             if name.starts_with(b"!") {
                 return Err("Shell access restricted");
             }
@@ -248,6 +300,13 @@ impl Editor {
         }
         Ok(())
     }
+    /// The option -Z of vi and ex.
+    pub(crate) fn unrestricted(&self) -> Result<()> {
+        if self.options.restricted {
+            return Err(RESTRICTED);
+        }
+        Ok(())
+    }
     /// Whether a command that leaves the text writes it.
     pub(crate) fn writes_first(&self) -> bool {
         self.flag("autowrite") || self.flag("autowriteall")
@@ -257,8 +316,9 @@ impl Editor {
             if self.buffer.modified() && self.writes_first() {
                 self.save(out)?;
             }
+            let command = self.ex_shell(cmd)?;
             out.flush().map_err(|_| WRITE)?;
-            return self.ex_shell(cmd);
+            return Ok(command);
         }
         if self.options.restricted {
             return Err("Shell access restricted");
@@ -332,6 +392,8 @@ impl Editor {
     // Pass filenames through the environment even for quoted placeholders
     // and repeated commands. No byte of a pathname enters the script.
     fn ex_shell(&mut self, cmd: &[u8]) -> Result<Command> {
+        self.unrestricted()?;
+        self.expect_changes();
         let mut script = Vec::new();
         // Measured: the last command has the names that it had when it ran.
         let mut names = match cmd.contains(&b'!') {
@@ -461,6 +523,12 @@ impl Editor {
             out.write_all(&data).map_err(|_| WRITE)?;
             return Err(FILTER_FAILED);
         }
+        let nothing = data.is_empty() || self.ask && data == b"\n";
+        if self.buffer.is_empty() && self.options.ex && nothing {
+            // Measured: a text without lines stays one.
+            self.fruitless = !self.ask;
+            return Ok(());
+        }
         self.rework(lo, hi, buffer::split(&data).collect());
         self.buffer.focus(lo);
         Ok(())
@@ -483,7 +551,7 @@ impl Editor {
             return Ok(());
         }
         let warn = self.options.ex && !self.options.script && self.flag("warn");
-        if warn && self.buffer.modified() && !self.writes_first() {
+        if warn && self.any_modified() && !self.writes_first() {
             writeln!(out, "[No write since last change]").map_err(|_| WRITE)?;
         }
         let status = self
@@ -507,7 +575,7 @@ impl Editor {
     }
     /// What a file gets of the text, which has its last line or not. Fails, and says where,
     /// if the encoding lacks one of the characters. Vim writes another one there.
-    fn in_form(&self, form: Form, mut text: Vec<u8>, last: bool) -> Result<Vec<u8>> {
+    pub(crate) fn in_form(&self, form: Form, mut text: Vec<u8>, last: bool) -> Result<Vec<u8>> {
         if form.open && last && text.ends_with(b"\n") {
             text.pop();
         }
@@ -649,6 +717,7 @@ impl Editor {
             !self.options.ex && !data.is_empty() && !data.ends_with(b"\n"),
         );
         self.disk = Disk::Unread;
+        self.known = Default::default();
         if self.options.ex {
             self.buffer.form = form;
             self.buffer.keep_form();
@@ -803,6 +872,54 @@ impl Editor {
         pattern.wild.retain(|&at| text[at] != b'[' || closes(at));
         Ok(pattern)
     }
+    fn asks_to_write_over(&self) -> bool {
+        match self.ask {
+            true => self.asker.is_some(),
+            false => self.asks_below(),
+        }
+    }
+    /// Whether ex can ask the one who types its commands.
+    fn asks_below(&self) -> bool {
+        self.options.ex && !self.options.script && {
+            isatty(io::stdin().as_fd()) && isatty(io::stdout().as_fd())
+        }
+    }
+    /// Ask whether to write to a file that another program changed. Measured: ! does not
+    /// say so before the question, and after a no the command has not failed.
+    fn write_over(&mut self, name: &[u8], out: &mut dyn Write) -> Result<()> {
+        const WARNING: &str = "WARNING: The file has been changed since reading it!!!\n";
+        const QUESTION: &str = "Do you really want to write to it (y/n)?";
+        let asker = self.asker.clone().filter(|_| self.ask);
+        if asker.is_none() && !self.asks_below() {
+            return Ok(());
+        }
+        let mut text = Vec::new();
+        if !self.hushing {
+            text.extend([Self::quoted(name).as_bytes(), b"\n"].concat());
+        }
+        text.extend_from_slice(WARNING.as_bytes());
+        self.asked += 1;
+        let Some(asker) = asker else {
+            out.write_all(&text).map_err(|_| WRITE)?;
+            out.flush().map_err(|_| WRITE)?;
+            self.declined = !agreed_below(QUESTION).unwrap_or(false);
+            return match self.declined {
+                true => Err(REFUSED),
+                false => Ok(()),
+            };
+        };
+        let (agreed, others) = asker.agree(&text, QUESTION);
+        text.extend_from_slice(others.as_bytes());
+        if !agreed {
+            text.extend([QUESTION.as_bytes(), b"n\n"].concat());
+            self.declined = true;
+        }
+        out.write_all(&text).map_err(|_| WRITE)?;
+        match agreed {
+            true => Ok(()),
+            false => Err(REFUSED),
+        }
+    }
     pub(crate) fn file_command(
         &mut self,
         cmd: u8,
@@ -811,6 +928,8 @@ impl Editor {
         force: bool,
         out: &mut dyn Write,
     ) -> Result<()> {
+        // A no that was said before is about another write.
+        self.declined = false;
         if arg.is_empty() || cmd == b'f' {
             self.not_aside()?;
         }
@@ -853,6 +972,8 @@ impl Editor {
                     self.note = self.describe();
                     return Ok(());
                 } else if self.silent() {
+                    let text = self.describe();
+                    self.keep_message(text.as_bytes());
                     return Ok(());
                 } else if self.options.ex {
                     out.write_all(self.describe().as_bytes())
@@ -976,7 +1097,9 @@ impl Editor {
                             true => self.disk.refusal(Disk::now(&name)),
                             false => Some(EXISTS),
                         };
-                        let refusal = refusal.filter(|_| !self.flag("writeany"));
+                        // Where somebody can be asked, that comes next.
+                        let asks = refusal == Some(CHANGED) && self.asks_to_write_over();
+                        let refusal = refusal.filter(|_| !asks && !self.flag("writeany"));
                         let question = [b"Overwrite existing file \"", &name[..], b"\"?"].concat();
                         let asked =
                             refusal == Some(EXISTS) && self.asks_whether(&question, false)?;
@@ -988,6 +1111,11 @@ impl Editor {
                             return Err("Partial write requires !");
                         }
                     }
+                }
+                let now = Disk::now(&name);
+                let another = self.options.ex && !pipe && current && now != Disk::Missing;
+                if another && self.disk.refusal(now) == Some(CHANGED) {
+                    self.write_over(&name, out)?;
                 }
                 // Another way to say the name leads to the same file.
                 let refused = self.disk == Disk::Refused && path.is_file() && {
@@ -1043,6 +1171,10 @@ impl Editor {
                         tell_status(status, out)?;
                     }
                 } else {
+                    if self.options.ex {
+                        // Measured: the name is said first, and then again with the size.
+                        self.keep_message(format!("{} ", Self::quoted(&name)).as_bytes());
+                    }
                     self.keep_text_of(path);
                     let result = if cmd == b'W' {
                         fs::OpenOptions::new()
@@ -1106,6 +1238,7 @@ impl Editor {
                         // What it holds is still not in the text.
                     } else if full && !adds && (adopts || current) {
                         self.disk = Disk::now(&name);
+                        self.known = Default::default();
                         self.is_in_file(&name, form);
                         if force && current && !self.compatible {
                             self.options.readonly = false;

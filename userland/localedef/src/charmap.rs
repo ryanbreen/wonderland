@@ -508,7 +508,8 @@ impl Repertoire {
 }
 
 /// `locale -k ctype-mb-cur-max` says the same of the locales that Debian's localedef makes
-/// with these maps.
+/// with these maps. Its map of ISO_6937 doesn't say that a letter with an accent has two
+/// bytes, so there localedef refuses those letters.
 #[test]
 fn a_built_in_map_has_no_longer_code_than_it_says() {
     for (name, max) in [
@@ -516,6 +517,7 @@ fn a_built_in_map_has_no_longer_code_than_it_says() {
         ("CP1255", 1),
         ("TCVN5712-1", 2),
         ("JOHAB", 2),
+        ("ISO_6937", 2),
     ] {
         let map = Charmap::builtin(Charset::parse(name).unwrap());
         assert_eq!(map.max, max, "{name}");

@@ -34,6 +34,14 @@ impl Translit {
         })
     }
 
+    /// Whether what stands for a character is the same whatever follows it.
+    pub fn is_alone(&self, c: char) -> bool {
+        match self {
+            Self::File(file) => entries(file, c.into()).all(|n| from(file, n).nth(1).is_none()),
+            Self::BuiltIn { .. } => true,
+        }
+    }
+
     /// Write what stands for the first characters of `text`, and return how
     /// many of them that is. Without a result, nothing can stand for them.
     pub fn replace(&self, text: &[char], to: &mut Encoder, out: &mut Vec<u8>) -> Option<usize> {

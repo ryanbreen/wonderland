@@ -3,7 +3,10 @@
 single_byte.tsv has a line for each set, with its names in Debian 13's `iconv -l`, the
 table that it comes from, and the cells in which Debian's iconv was seen to differ from
 that table: `b5=2022` for one character, `b5=` for none, `80-bf=` for none in a range of
-cells, and `80:abc` for characters in order.
+cells, and `80:abc` for characters in order. For a set that is published nowhere, it is the
+table that is nearest, and every cell comes from runs over each byte. The last column has the
+characters that are written as a byte that reads as another one, or not as the first byte that
+reads as them, from runs over every character: `bc=203e`.
 
 The tables are those of the Unicode Consortium, RFC 1345, RFC 1456, IANA, and the registry
 of IBM, which names each character by an identifier. What one stands for is taken from the
@@ -13,7 +16,8 @@ controls of code page 37.
 
 The cells are packed as in generate_east_asian.py, each byte of all sets after the other,
 with one added so that zero means none. A set follows the one that it is most like, so most
-steps are zero. In names.txt the packed sets come first, in that order, and then the names of
+steps are zero. written.bin has the last column: the number of the set, the byte, and the
+character, of two bytes. In names.txt the packed sets come first, in that order, and then the names of
 those that are elsewhere. A set in which the bytes of ASCII are other characters has a `!`.
 
 composed.bin has three numbers for each character that two others of CP1255, CP1258, or TCVN
@@ -215,9 +219,9 @@ def main(folder):
     for row in HERE.joinpath("single_byte.tsv").read_text(encoding="utf-8").splitlines():
         if row.startswith("#"):
             continue
-        names, source, changes = (row + "\t\t").split("\t")[:3]
+        names, source, changes, written = (row + "\t\t\t").split("\t")[:4]
         if source:
-            sets.append((names, changed(tables.get(source), changes)))
+            sets.append((names, changed(tables.get(source), changes), written))
         else:
             others.append(names)
     # A set comes after the one that it is most like.
@@ -234,10 +238,16 @@ def main(folder):
     target = HERE / "src/single_byte"
     target.mkdir(exist_ok=True)
     target.joinpath("sets.bin").write_bytes(data)
-    tcvn = next(cells for names, cells in ordered if names.startswith("TCVN"))
+    written = b"".join(
+        struct.pack("<BBH", at, int(cell[:2], 16), int(cell[3:], 16))
+        for at, (_, _, cells) in enumerate(ordered)
+        for cell in cells.split()
+    )
+    target.joinpath("written.bin").write_bytes(written)
+    tcvn = next(cells for names, cells, _ in ordered if names.startswith("TCVN"))
     target.joinpath("composed.bin").write_bytes(composed(tables, tcvn))
     own = lambda cells: all(cells[byte] == byte + 1 for byte in range(32, 127))
-    packed = [("" if own(cells) else "!") + names for names, cells in ordered]
+    packed = [("" if own(cells) else "!") + names for names, cells, _ in ordered]
     names = "\n".join(packed + [""] + others) + "\n"
     target.joinpath("names.txt").write_text(names)
     print(f"{len(ordered)} sets in {len(data)} bytes, and {len(names)} bytes of names")

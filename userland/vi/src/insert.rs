@@ -1,7 +1,7 @@
 //! Insert and replace mode, as Vim's reference manual describes them (insert.txt).
 use crate::complete::{Completion, Prefix};
 use crate::digraph::{Pair, Taken};
-use crate::edit::{word, Result, Text, Visual, ESCAPE, EXPRESSION, NO_CHARACTER};
+use crate::edit::{word, Result, Text, Visual, ESCAPE, EXPRESSION, LEAVE, NOT_HERE, NO_CHARACTER};
 use crate::motion::{blank, next, prev, Keys, Pos};
 use crate::operate::{MOST_TEXT, TOO_LONG};
 use bu_bytes::ByteSlice;
@@ -16,6 +16,8 @@ pub struct Insertion {
     /// Ctrl-O runs one command and comes back. If the cursor was past the last character,
     /// it keeps the line.
     pub(crate) once: Option<Option<usize>>,
+    /// The command that Ctrl-O ran was :stopinsert.
+    pub(crate) stops: bool,
     pub(crate) start: Pos,
     copies: usize,
     /// Each copy goes on a new line.
@@ -47,6 +49,8 @@ pub struct Insertion {
     register: Option<bool>,
     /// Ctrl-G was typed, and the next key says what to do.
     going: bool,
+    /// Ctrl-\ was typed, and the next key can end the insertion.
+    leaving: bool,
     /// Ctrl-G U was typed: an arrow that comes next stays in the change.
     joined: bool,
     /// Such arrows, and after how much of the typed text they came.
@@ -154,7 +158,7 @@ impl Insertion {
     /// Whether the next key is data, and not a command or a mapping.
     pub(crate) fn quoting(&self) -> bool {
         let asked = self.quote.is_some() || self.pair.is_some() || self.register.is_some();
-        asked || self.going
+        asked || self.going || self.leaving
     }
     /// The keys that wait for the next one: Ctrl-V, Ctrl-R, or Ctrl-K and a character. Vim
     /// does not show Ctrl-G.
@@ -477,6 +481,11 @@ impl Visual {
             Key::Byte(11) => self.insertion.pair = Some(Pair::default()),
             // Ctrl-G
             Key::Byte(7) => self.insertion.going = true,
+            Key::Byte(LEAVE) => self.insertion.leaving = true,
+            // Ctrl-^ turns mappings of languages on and off, which are not here.
+            Key::Byte(30) => {
+                self.keys.pop();
+            }
             Key::Byte(b) => {
                 if !word(b) {
                     self.abbreviate()?;
@@ -600,13 +609,13 @@ impl Visual {
     /// insertion, or ask for another key.
     fn changes(&self, key: &Key) -> bool {
         if self.insertion.quoting() {
-            return !self.insertion.going;
+            return !self.insertion.going && !self.insertion.leaving;
         }
-        // Ctrl-C, Ctrl-G, Ctrl-K, Ctrl-O, Ctrl-Q, Ctrl-R, and Ctrl-V
+        // Ctrl-C, Ctrl-G, Ctrl-K, Ctrl-O, Ctrl-Q, Ctrl-R, Ctrl-V, Ctrl-\, and Ctrl-^
         !matches!(
             key,
             Key::Escape
-                | Key::Byte(3 | 7 | 11 | 15 | 17 | 18 | 22)
+                | Key::Byte(3 | 7 | 11 | 15 | 17 | 18 | 22 | LEAVE | 30)
                 | Key::Insert
                 | Key::Left
                 | Key::Right
@@ -668,6 +677,18 @@ impl Visual {
             self.go_key(&key);
             return Ok(());
         }
+        if std::mem::take(&mut self.insertion.leaving) {
+            self.keys.truncate(self.keys.len().saturating_sub(2));
+            return match key {
+                Key::Byte(14 | 7) => {
+                    self.keys.push(Key::Escape);
+                    self.input_key(Key::Escape, &[])
+                }
+                // In Vim it is a Ctrl-O that leaves the cursor after the end of the line.
+                Key::Byte(15) => self.refuse(NOT_HERE),
+                _ => Ok(()),
+            };
+        }
         if let Some(plain) = self.insertion.register.take() {
             let Key::Byte(name) = key else { return Ok(()) };
             // Ctrl-O and Ctrl-P before the name put the text in as it is.
@@ -679,8 +700,12 @@ impl Visual {
                 self.asking = Some(EXPRESSION);
                 return Ok(());
             }
-            let Ok((lines, shape)) = self.contents(name) else {
-                return Ok(());
+            let (lines, shape) = match self.contents(name) {
+                Ok(found) => found,
+                Err(why) => {
+                    let why = self.editor.blame(&[name], why);
+                    return self.refuse(why);
+                }
             };
             let mut text = lines.join(&b'\n');
             if shape != RegisterShape::Chars {

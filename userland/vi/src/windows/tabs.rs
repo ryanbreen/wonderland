@@ -7,7 +7,7 @@ use crate::{
     layout::Layout,
 };
 use bu_bytes::ByteSlice;
-use bu_lines::{Side, TabCommand};
+use bu_lines::{Folder, Side, TabCommand};
 use std::{collections::BTreeMap, io, os::fd::AsFd};
 
 /// gt and its relatives only ring for this.
@@ -34,6 +34,7 @@ pub(super) struct Page {
     current: usize,
     before: usize,
     lowered: Option<usize>,
+    folder: Folder,
     /// All of its windows. The current page has none here.
     windows: BTreeMap<usize, Window>,
 }
@@ -81,6 +82,7 @@ impl Visual {
             current: windows.current,
             before: windows.before,
             lowered,
+            folder: self.editor.page_folder.clone(),
             windows: all,
         };
     }
@@ -113,6 +115,7 @@ impl Visual {
         windows.before = page.before;
         windows.others = std::mem::take(&mut page.windows);
         self.lowered = page.lowered.take();
+        self.editor.page_folder = std::mem::take(&mut page.folder);
         let Some(next) = windows.others.remove(&windows.current) else {
             return Ok(());
         };
@@ -482,7 +485,7 @@ impl Visual {
         name.unwrap_or(b"[No Name]").to_vec()
     }
 
-    fn list_pages(&self, out: &mut dyn io::Write) -> Result<()> {
+    fn list_pages(&mut self, out: &mut dyn io::Write) -> Result<()> {
         let mut text = Vec::new();
         for at in 0..self.page_count() {
             text.extend(format!("Tab page {}\n", at + 1).bytes());
@@ -500,6 +503,7 @@ impl Visual {
                 text.push(b'\n');
             }
         }
+        self.editor.table = true;
         out.write_all(&text).map_err(|_| bu_lines::WRITE)
     }
 

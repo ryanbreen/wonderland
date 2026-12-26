@@ -222,6 +222,14 @@ impl Editor {
     }
 
     pub(crate) fn address(&mut self, s: &mut &[u8]) -> Result<Option<usize>> {
+        match self.any_address(s)? {
+            Some(n) if n > self.buffer.rows() => Err(ADDRESS),
+            address => Ok(address),
+        }
+    }
+
+    /// The same, where the line does not have to be there.
+    fn any_address(&mut self, s: &mut &[u8]) -> Result<Option<usize>> {
         *s = s.trim_ascii_start();
         let len = self.buffer.rows();
         let mut n = match s.first() {
@@ -293,9 +301,6 @@ impl Editor {
             }
             .ok_or(ADDRESS)?;
         }
-        if n > len {
-            return Err(ADDRESS);
-        }
         Ok(Some(n))
     }
 
@@ -310,8 +315,10 @@ impl Editor {
         if low <= high || !self.options.ex {
             return Ok((low, high));
         }
-        if self.hushing {
-            return Ok((high, low));
+        let there = low <= self.buffer.rows();
+        let bar = command.starts_with(b"|");
+        if self.hushing || !there && self.ask && bar {
+            return if there { Ok((high, low)) } else { Err(ADDRESS) };
         }
         if self.in_global {
             return Err(ADDRESS);
@@ -333,7 +340,9 @@ impl Editor {
         }
         const QUESTION: &str = "Backwards range given, OK to swap (y/n)?";
         self.asked += 1;
-        let (agreed, others) = asker.agree(QUESTION);
+        let (agreed, others) = asker.agree(b"", QUESTION);
+        let quiet =
+            matches!(command.first(), Some(b'w' | b'g' | b'v')) || command.starts_with(b"norm");
         // Each other key that was typed is on a line of its own.
         out.write_all(others.as_bytes()).map_err(|_| WRITE)?;
         if !agreed {
@@ -345,14 +354,13 @@ impl Editor {
             return Err(REFUSED);
         }
         // Measured: what these say, or draw, takes the place of the question.
-        if !others.is_empty() {
-            writeln!(out, "{QUESTION}y").map_err(|_| WRITE)?;
-        } else if !matches!(command.first(), Some(b'w' | b'g' | b'v'))
-            && !command.starts_with(b"norm")
-        {
+        if !others.is_empty() || !quiet || !there {
             writeln!(out, "{QUESTION}y").map_err(|_| WRITE)?;
         }
-        Ok((high, low))
+        match there {
+            true => Ok((high, low)),
+            false => Err(ADDRESS),
+        }
     }
 
     /// Whether the lines that a command line names are there.
@@ -411,7 +419,12 @@ impl Editor {
             *s = rest;
             return Ok(Some((1, len)));
         }
-        let mut last = self.address(s)?;
+        // Measured: ex sees that a range is backwards before it sees that a line is not there.
+        let address = |editor: &mut Self, s: &mut &[u8]| match ex {
+            true => editor.any_address(s),
+            false => editor.address(s),
+        };
+        let mut last = address(self, s)?;
         let mut first = last;
         // In ed % is another spelling of a comma.
         while matches!(s.first(), Some(b',' | b';')) || !ex && s.first() == Some(&b'%') {
@@ -432,9 +445,9 @@ impl Editor {
             } else {
                 last.unwrap_or(len)
             };
-            last = Some(self.address(s)?.unwrap_or(default_end));
+            last = Some(address(self, s)?.unwrap_or(default_end));
         }
-        if first > last && !ex {
+        if first > last && !ex || first <= last && last > Some(len) {
             return Err(ADDRESS);
         }
         Ok(first.zip(last))
