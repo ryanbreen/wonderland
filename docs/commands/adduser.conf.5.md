@@ -23,7 +23,7 @@ UID_POOL = /etc/adduser-pool.conf
 
 ## Description
 
-Each line of `/etc/adduser.conf` has a name, an equals sign, and a value. The case of the name does not matter, and blanks around the equals sign do not count. The value can be in single or double quotation marks. Without them, a number sign after a blank starts a comment, and blanks at the end do not count. A line that starts with a number sign is a comment. Of two lines with the same name, the last one counts. Without the file, every setting has its default.
+Each line of `/etc/adduser.conf` has a name, an equals sign, and a value. The case of the name does not matter, and blanks around the equals sign do not count. The value can be in single or double quotation marks, with a comment behind them. Without them, a number sign after a blank starts a comment, and blanks at the end do not count. A line that starts with a number sign is a comment. Of two lines with the same name, the last one counts. Without the file, every setting has its default.
 
 A line that is not understood, a name that is not known, or a number or a pattern that is not valid stops the command with status 72 before it changes anything.
 
@@ -51,7 +51,7 @@ The message levels of the file have no effect in the original, though its manual
   The same for system users and system groups. The defaults are 100 and 999. A user or a group with an ID in this range counts as one of the system for `--system`.
 
 - **`UID_POOL`**, **`GID_POOL`**\
-  A file, or a directory with files whose names end in `.conf`, that has IDs for names. See [Pools](#pools). The default is none.
+  A file, or a directory with files whose names end in `.conf`, that has IDs for names. See [Pools](#pools). The default is none. With `--root` DIR, the path starts below DIR.
 
 - **`RESERVE_UID_POOL`**, **`RESERVE_GID_POOL`**\
   With no, an ID that a pool has for a name can also go to another name. The default is yes: it cannot.
@@ -99,7 +99,7 @@ The message levels of the file have no effect in the original, though its manual
   The pattern that the name of an ordinary user or group, and of a system one, has to match, unless `--allow-bad-names` is given. The defaults are `^[a-zA-Z][a-zA-Z0-9_-]*\$?$` and `^[a-zA-Z_][a-zA-Z0-9_-]*\$?$`. What [useradd(8)](useradd.md) refuses is refused in any case.
 
 - **`QUOTAUSER`**\
-  After a new ordinary user is there, run edquota `-p` with this user to copy the disk quotas. The default is none.
+  After a new ordinary user is there, run edquota `-p` with this user to copy the disk quotas. The default is none. For an offline tree it does not run.
 
 ## Messages
 
@@ -110,7 +110,7 @@ The message levels of the file have no effect in the original, though its manual
 
 Each line of a pool file has a name, a colon, and an ID. Three more fields can follow, each after a colon: the comment, the home, and the login shell. Empty lines, and lines that start with a number sign, do not count. A line without a name and a number is left out with a warning. The same name twice stops the command with status 74.
 
-A new user or group whose name is there gets that ID, and the user also the other fields. The options of the command line come first. A user with a comment there is not asked for one.
+A new user or group whose name is there gets that ID, and the user also the other fields. The group that `--system` `--group` makes for a user gets the one of `GID_POOL`. That of an ordinary user has the ID of the user. The options of the command line come first. A user with a comment there is not asked for one.
 
 ## Files
 

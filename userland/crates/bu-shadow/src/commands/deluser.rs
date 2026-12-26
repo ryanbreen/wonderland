@@ -3,7 +3,7 @@
 //! here carries its own.
 use super::adduser::Added;
 use super::policy::Policy;
-use super::sweep::{Kept, Sweep};
+use super::sweep::{self, Kept, Sweep};
 use super::*;
 use bu_diag::Diagnostics;
 use bu_opt::{Arg, Spec};
@@ -307,7 +307,7 @@ impl Work<'_> {
                     next = Next::Added(added);
                 }
             }
-            ("adduser" | "addgroup", [group, ..]) => adduser::add_group(&mut db, a, policy, group)?,
+            ("adduser" | "addgroup", [group, ..]) => adduser::add_group(&mut db, a, policy, root, group)?,
             (_, [user, group]) => leave(&mut db, a, policy, user, group)?,
             // adduser 3.152's deluser ignores --group: it removes the user NAME.
             ("delgroup", [group]) => self.delete_group(&mut db, group)?,
@@ -433,21 +433,27 @@ impl Work<'_> {
         let (user, home) = (&row[0], &row[5]);
         policy.info("Looking for files to backup/remove ...");
         let removal = edit::Removal::find("deluser", root, user, home, uid)?;
-        if !everything {
-            if let Some(why) = removal.shares_home(db, root)? {
-                return refuse(FAILED, format!("shared home: {why}"));
-            }
+        // The files tell only the ID.
+        let mut same = db.users.iter().filter(|other| parse::id(&other[2]) == Some(uid));
+        if let Some(other) = same.next().filter(|_| everything) {
+            return refuse(FAILED, format!("shared user ID {uid}: user '{}' has the same files", shown(&other[0])));
+        }
+        if let Some(why) = removal.shares_home(db, root, !everything)? {
+            return refuse(FAILED, format!("shared home: {why}"));
         }
         let backup = a.has("backup-to") || policy.either(a, "backup", "BACKUP");
-        let kept = match everything || policy.sets("NO_DEL_PATHS") {
+        let mut kept = match everything || policy.sets("NO_DEL_PATHS") {
             true => Some(Kept::load(policy, everything)?),
             false => None,
         };
         if kept.is_none() && !backup {
             return Ok(Doomed::Home(removal));
         }
-        let places = removal.places();
-        let sweep = match &kept {
+        let places = match &mut kept {
+            Some(kept) => kept.allow(root, removal.places(), policy),
+            None => removal.places().into_iter().map(|(place, _)| place).collect(),
+        };
+        let mut sweep = match &kept {
             Some(kept) if everything => Sweep::owned(root, uid, &places, kept, policy)?,
             _ => Sweep::of(root, &places, kept.as_ref(), policy)?,
         };
@@ -463,10 +469,7 @@ impl Work<'_> {
             }
             sweep.back_up(policy, root, user, to, suffix)?;
         }
-        Ok(match kept {
-            Some(_) => Doomed::Files(sweep),
-            None => Doomed::Home(removal),
-        })
+        Ok(Doomed::Files(sweep, removal))
     }
 }
 
@@ -478,7 +481,8 @@ struct Removed {
 enum Doomed {
     None,
     Home(edit::Removal),
-    Files(Sweep),
+    /// The files one by one, and what the account has for a home and a mailbox.
+    Files(Sweep, edit::Removal),
 }
 impl Removed {
     fn finish(self, work: &Work) -> Done {
@@ -489,16 +493,24 @@ impl Removed {
         let removed = match &self.files {
             Doomed::None => Ok(()),
             Doomed::Home(removal) => removal.run(tool),
-            Doomed::Files(sweep) => sweep.remove(tool, root),
+            Doomed::Files(sweep, removal) => match (sweep.remove(tool, root), removal.refused(tool)) {
+                (Err(why), Err(refused)) => {
+                    refused.report(tool);
+                    Err(why)
+                }
+                (removed, refused) => removed.and(refused),
+            },
         };
         // A later user of this name must not get it.
         policy.info("Removing crontab ...");
-        let table = root.join("var/spool/cron/crontabs").join(path(&self.row[0]));
-        match fs::remove_file(&table) {
-            Err(e) if !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => {
-                policy.warn(&format!("Cannot remove {}: {}.", quoted(table.as_os_str().as_bytes()), bu_diag::file_error(&e)));
-            }
-            _ => {}
+        let table = Path::new("/var/spool/cron/crontabs").join(path(&self.row[0]));
+        // A link on the way leads below the root, not to a crontab of this system.
+        let gone = ac::find_home(root, &table).and_then(|found| match found {
+            Some(found) => sweep::unlink(root, &found.place).map_err(|e| bu_diag::file_error(&e).to_string()),
+            None => Ok(()),
+        });
+        if let Err(why) = gone {
+            policy.warn(&format!("Cannot remove {}: {why}.", quoted(table.as_os_str().as_bytes())));
         }
         let row = &self.row;
         let hook = policy.hook("deluser.local", &[&row[0], &row[2], &row[3], &row[5]]);

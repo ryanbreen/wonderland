@@ -9,9 +9,7 @@ Compared with **adduser 3.152**, the version in Debian 13, in all of its [10 tes
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** The settings in `/etc/adduser.conf` and `/etc/deluser.conf`, and the backups of `deluser`.
->
-> **Limits:** `--no-preserve-root` is refused, so no option removes root's account. The original's message for it names that option, and so does this one. With `--remove-all-files`, files of a user who has the same ID in another place, such as a container, go as well, as with the original.
+> **Limits:** `--no-preserve-root` is refused, so no option removes root's account. The original's message for it names that option, and so does this one. With `--remove-all-files`, files of a user who has the same ID only in another place, such as a container, go as well, as with the original.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Files](#files) · [Where it works](#where-it-works) · [Related](#related)
 
@@ -32,7 +30,7 @@ deluser removes USER from the account files, and with two names it takes the use
 
 The files change together under the account locks. The home directory and other files are removed after that, and only with `--remove-home` or `--remove-all-files`. Root's account stays, and so does a user with running processes.
 
-The user's crontab goes with the account, so that a later user of the same name does not get it.
+The user's crontab goes with the account, so that a later user of the same name does not get it. In an offline tree, a link on the way to it leads below DIR.
 
 At the end deluser runs `/usr/local/sbin/deluser.local` if that is a program, with the name, the user ID, the group ID, and the home as arguments, but not for an offline tree. If the program fails, the exit status is 82.
 
@@ -50,10 +48,10 @@ At the end deluser runs `/usr/local/sbin/deluser.local` if that is a program, wi
   Also remove the user's home directory and mail. If either belongs to another user, or if the home is a file, the user goes, that file stays, and the exit status is 82. The original removes a home and mail of another user. If a home that would be removed is also that of another account, or has another account's home in it, deluser refuses with status 82 and changes nothing. That holds for every name of the directory, also by a link or a bind mount. The original removes it. deluser also refuses, on Linux and Breenix, when a directory from elsewhere, or a file system that is mounted in another place too, is mounted in the home or on it, because its files would go too. In a [chroot(8)](chroot.md), only `/proc` can tell whether a file system has another place outside. Where that does not show the mounts of the whole system, deluser refuses for each home that is a mount point. The root directory is never removed, though the original does: with it as the home, by whatever name, the user goes and the exit status is 82. An empty home counts as missing. Every directory above the home must belong to root, and only root may be able to write to it. Otherwise deluser refuses too, where the original removes the home. A link there is followed if it belongs to root, and below the DIR of `--root` it leads below DIR. If the home or the mail is a link, only the link is removed.
 
 - **`--remove-all-files`**\
-  Remove every file that the user owns, the home and the mail among them, and each directory of theirs that is empty by then. What others have in the user's directories stays. The places of `NO_DEL_PATHS` in [deluser.conf(5)](deluser.conf.5.md) stay too, and by default those are nearly all directories at the top except `/home`. Links are not followed. The files are looked for while the account is there, and removed once it is gone.
+  Remove every file that the user owns, the home and the mail among them, and each directory of theirs that is empty by then. What others have in the user's directories stays. The places of `NO_DEL_PATHS` in [deluser.conf(5)](deluser.conf.5.md) stay too, and by default those are nearly all directories at the top except `/home`. Links are not followed. The files are looked for while the account is there, and removed once it is gone. The files tell only the user ID. So if another account has the same one, deluser refuses with status 82 and changes nothing, where the original removes the files of both. It refuses in the same way for a home that is shared, as described above. A home or a mailbox that is another user's stays, with status 82. If a directory of the user got a new file meanwhile, both stay, with the same status.
 
 - **`--backup`**\
-  With `--remove-home` or `--remove-all-files`, or the setting for one, first write all that goes to USER.tar.gz in the current directory, which only root can read. The names in it start below the root directory. If the archive cannot be written, or a file with its name is there, deluser stops with status 82 and nothing changes. The original replaces an earlier backup, and leaves the directories and their rights out.
+  With `--remove-home` or `--remove-all-files`, or the setting for one, first write all that goes to USER.tar.gz in the current directory, which only root can read. The names in it start below the root directory. If the archive cannot be written, or a file with its name is there, deluser stops with status 82 and nothing changes. Only what is in the archive is removed: a file that is new, or that changed after the files were looked for, stays, and the status is 82. `TAR_OPTIONS` and other variables of the caller do not count. The original replaces an earlier backup, and leaves the directories and their rights out.
 
 - **`--backup-to DIR`**\
   The same, in this directory. It may not be one that goes.

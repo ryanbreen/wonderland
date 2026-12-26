@@ -934,14 +934,27 @@ impl Removal {
             mailbox,
         })
     }
-    /// The files that go, as far as they are there.
-    pub(super) fn places(&self) -> Vec<PathBuf> {
-        [&self.home.1, &self.mailbox].into_iter().flatten().flatten().cloned().collect()
+    /// The files that go, as far as they are there, and the names that led to them.
+    pub(super) fn places(&self) -> Vec<(PathBuf, PathBuf)> {
+        let mail = [b"/var/mail/", &self.user[..]].concat();
+        let all = [(&self.home.1, &self.home.0), (&self.mailbox, &mail)];
+        let go = all.into_iter().filter_map(|(place, name)| Some((place.as_ref()?.as_ref().ok()?, name)));
+        go.map(|(place, name)| (place.clone(), path(name).to_owned())).collect()
+    }
+    /// The error for a home or a mailbox that stays though the account goes.
+    pub(super) fn refused(&self, tool: &str) -> Result<()> {
+        let places = [&self.mailbox, &self.home.1].into_iter().flatten();
+        let why: Vec<_> = places.filter_map(|place| place.as_ref().err()).cloned().collect();
+        match why.is_empty() {
+            true => Ok(()),
+            false => Err(Kind::Files.with(why.join(&format!("\n{tool}: ")))),
+        }
     }
     /// Why the home that would go is not this account's alone: it is another's too,
     /// or has another's in it, or has something mounted in it, which would go as
-    /// well. One that stays in any case is not looked at.
-    pub(super) fn shares_home(&self, db: &Db, root: &Path) -> Result<Option<String>> {
+    /// well. One that stays in any case is not looked at. Without `mounts`, only what one
+    /// user owns goes, whatever is mounted there.
+    pub(super) fn shares_home(&self, db: &Db, root: &Path, mounts: bool) -> Result<Option<String>> {
         let (home, Some(Ok(place))) = &self.home else {
             return Ok(None);
         };
@@ -951,7 +964,7 @@ impl Removal {
             return Ok(Some(format!("user '{user}' has a home in {home} too")));
         }
         // Of a link only the link goes.
-        if fs::symlink_metadata(place).is_ok_and(|m| m.is_dir()) {
+        if mounts && fs::symlink_metadata(place).is_ok_and(|m| m.is_dir()) {
             if let Some(mount) = ac::mounted_in(place)? {
                 return Ok(Some(format!("{} is a mount point", mount.display())));
             }
@@ -1068,7 +1081,7 @@ pub(super) fn user(
         if a.has("remove") {
             let mut removal = Removal::find(tool, root, user, &home, uid)?;
             removal.tree = a.get("prefix").map(<[u8]>::to_vec);
-            if let Some(why) = removal.shares_home(db, root)? {
+            if let Some(why) = removal.shares_home(db, root, true)? {
                 return Err(format!("shared home: {why}").into());
             }
             files.removal = Some(removal);

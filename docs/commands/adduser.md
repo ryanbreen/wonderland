@@ -9,7 +9,7 @@ Compared with **adduser 3.152**, the version in Debian 13, in all of its [3 test
 [Where it works](#where-it-works) says how the systems differ.
 
 > [!NOTE]
-> **What's missing:** The settings in `/etc/adduser.conf` and `/etc/deluser.conf`, and the backups of `deluser`. [Limits](#limits) has more.
+> See [Limits](#limits) for what is missing or different.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Limits](#limits) · [Exit status](#exit-status) · [Files](#files) · [Where it works](#where-it-works) · [Related](#related)
 
@@ -75,7 +75,7 @@ Only a process without elevated IDs may select an offline tree.
   Choose a user ID.
 
 - **`--firstuid ID`**, **`--lastuid ID`**\
-  Choose the user ID in this range. The defaults are 1000 to 59999, and 100 to 999 for a service.
+  Choose the user ID in this range. The defaults are 1000 to 59999, and 100 to 999 for a service. For an ordinary user the same number has to be free as a group ID too, unless `--ingroup` is given. That is so with `--gid` as well, as in the original.
 
 - **`--firstgid ID`**, **`--lastgid ID`**\
   The same for the ID of a new group. The group of an ordinary user gets the ID of the user.

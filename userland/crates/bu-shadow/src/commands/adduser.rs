@@ -134,7 +134,7 @@ fn exhausted(kind: &str, ids: &RangeInclusive<u32>, end: &str, system: bool) -> 
 }
 
 /// addgroup, and adduser --group for a group alone.
-pub(super) fn add_group(db: &mut Db, a: &Args, policy: &Policy, group: &[u8]) -> Result<()> {
+pub(super) fn add_group(db: &mut Db, a: &Args, policy: &Policy, root: &Path, group: &[u8]) -> Result<()> {
     let system = a.has("system");
     let ids = policy.range(a, "GID", system)?;
     let asked = id(a, "gid")?;
@@ -156,7 +156,7 @@ pub(super) fn add_group(db: &mut Db, a: &Args, policy: &Policy, group: &[u8]) ->
         return Ok(());
     }
     check_name(a, policy, group)?;
-    let pool = Pool::load(policy, "GID")?;
+    let pool = Pool::load(policy, root, "GID")?;
     let gid = match asked.or(pool.id(group)) {
         Some(gid) if gid == 0 || !free(&db.groups, gid) => {
             return fatal(ID_USED, format!("fatal: The GID `{gid}' is already in use."));
@@ -232,7 +232,7 @@ pub(super) fn add_user(db: &mut Db, a: &Args, policy: &Policy, root: &Path, user
     }
     check_name(a, policy, user)?;
     db.reserve_login(user)?;
-    let (uids, gids) = (Pool::load(policy, "UID")?, Pool::load(policy, "GID")?);
+    let (uids, gids) = (Pool::load(policy, root, "UID")?, Pool::load(policy, root, "GID")?);
     let [comment, home, shell] = uids.get(user).fields;
 
     // The group: one of the user's own, or one that is there.
@@ -279,6 +279,7 @@ pub(super) fn add_user(db: &mut Db, a: &Args, policy: &Policy, root: &Path, user
         }
     }
     // The group of a system user has an ID of its own, unless the user's was asked for.
+    // The original looks for a pair also when --gid names a group that is there.
     let pair = !system && !a.has("ingroup");
     let spent = || {
         let kind = if pair { "UID/GID pair" } else { "UID" };
@@ -307,10 +308,10 @@ pub(super) fn add_user(db: &mut Db, a: &Args, policy: &Policy, root: &Path, user
     let taken = |gid| fatal(ID_USED, format!("fatal: The GID {gid} is already in use."));
     if private && system {
         let there = index(&db.groups, user);
-        let gid = match asked {
+        let gid = match asked.or(gids.id(user)) {
             _ if there.is_some() => None,
-            Some(uid) if !free(&db.groups, uid) => return taken(uid),
-            Some(uid) => Some(uid),
+            Some(gid) if !free(&db.groups, gid) => return taken(gid),
+            Some(gid) => Some(gid),
             None => {
                 let ids = policy.range(a, "GID", true)?;
                 policy.info(&format!("Selecting GID from range {} to {} ...", ids.start(), ids.end()));
@@ -543,7 +544,8 @@ impl Added {
             return Ok(());
         }
         let quota = policy.value("QUOTAUSER");
-        if !quota.is_empty() {
+        // edquota knows only the users of this system.
+        if policy.live && !quota.is_empty() {
             policy.info(&format!("Setting quota for user `{}' to values of user `{}' ...", shown(&self.login), shown(quota)));
             policy.helper("edquota", &[b"-p", quota, &self.login])?;
         }

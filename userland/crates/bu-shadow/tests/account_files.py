@@ -9,6 +9,7 @@ import contextlib
 import fcntl
 import os
 from pathlib import Path
+import shutil
 import socket
 import struct
 import subprocess
@@ -544,9 +545,10 @@ with tempfile.TemporaryDirectory(dir="/") as temp:
     put("etc/skel2/keep", b"k")
     put("etc/skel2/not.this", b"n")
     put("etc/adduser.conf", b"""# by hand
+QUOTAUSER=u
 DHOME = "/srv/u"
 first_uid=2000
-UID_POOL=%s/etc/pool
+UID_POOL=/etc/pool
 LETTERHOMES=yes
 DIR_MODE=0750 # for the web server
 SKEL='/etc/skel2'
@@ -554,7 +556,7 @@ SKEL_IGNORE_REGEX=^\\./not
 NAME_REGEX=^(?!adm)\\w+$
 EXTRA_GROUPS="staff"
 ADD_EXTRA_GROUPS=1
-""" % bytes(root))
+""")
     run("groupadd", "-g", "1777", "staff")
     run("adduser", "--disabled-password", "--comment", "", "rob")
     entry = b"\nrob:x:2001:2001::/srv/u/r/rob:"
@@ -569,6 +571,11 @@ ADD_EXTRA_GROUPS=1
     for line in (b"DHOME /srv\n", b"DHOMES=/srv\n", b"FIRST_UID=x\n", b"NAME_REGEX=(\n"):
         conf.write_bytes(line)
         run("adduser", "--disabled-password", "--comment", "", "sue", status=72)
+    # The group of a service gets the ID that the pool has for it.
+    put("etc/pool", b"mailer:350\n")
+    conf.write_bytes(b"GID_POOL=/etc/pool\n")
+    run("adduser", "--system", "--group", "mailer")
+    assert b"\nmailer:x:350:\n" in (root / "etc/group").read_bytes()
     conf.unlink()
 
     # What deluser removes, it backs up before anything changes.
@@ -602,4 +609,88 @@ ADD_EXTRA_GROUPS=1
     left = sorted(str(file.relative_to(root)) for top in ("opt", "home/tom") for file in (root / top).rglob("*"))
     assert left == ["home/tom/theirs", "opt/dir", "opt/dir/theirs", "opt/stays", "opt/stays/x", "opt/theirs"], left
     assert gone(b"tom") and not (root / "var/mail/tom").exists()
+
+    # A setting that is off stays off with a comment or a stray mark behind it.
+    settings = root / "etc/deluser.conf"
+    for line in (b'"0" # keep homes', b"'0' # keep", b"0 # keep", b'"0', b"no"):
+        run("useradd", "-m", "-u", "2200", "tom")
+        settings.write_bytes(b"REMOVE_HOME = %s\n" % line)
+        run("deluser", "tom")
+        assert (root / "home/tom").exists(), line
+        shutil.rmtree(root / "home/tom")
+        (root / "var/mail/tom").unlink()
+    # What is below a protected directory stays, also when a link leads there, or the
+    # pattern has a backslash as in Debian's file. Without a setting, the mail goes.
+    (root / "data").mkdir()
+    (root / "homes").symlink_to("data")
+    for pattern, base in ((b"^/home$", "home"), (b"^/home\\$", "home"), (b"^/homes$", "homes"), (b"^/data$", "homes")):
+        for option in ("--remove-home", "--remove-all-files"):
+            run("useradd", "-m", "-b", f"/{base}", "-u", "2200", "tom")
+            settings.write_bytes(b'NO_DEL_PATHS = "%s"\n' % pattern)
+            put(f"{base}/tom/file", b"x", owner=(2200, 2200))
+            run("deluser", option, "tom", says=b"Not backing up/removing")
+            assert (root / base / "tom/file").exists() and not (root / "var/mail/tom").exists(), (pattern, option)
+            shutil.rmtree(root / base / "tom")
+    settings.unlink()
+    # So does what is below a file system that is not searched.
+    home = root / "home"
+    subprocess.run(["mount", "-t", "tmpfs", "-o", "mode=755", "none", home], check=True)
+    try:
+        run("useradd", "-m", "-u", "2200", "tom")
+        settings.write_bytes(b"EXCLUDE_FSTYPES = tmpfs\n")
+        run("deluser", "--remove-all-files", "tom", says=b"it is a mount point")
+        assert (home / "tom").exists()
+    finally:
+        subprocess.run(["umount", home], check=True)
+        settings.unlink()
+
+    # A backup has every file that goes, whatever the caller's variables say, and a file
+    # that comes during the backup stays.
+    run("useradd", "-m", "-u", "2200", "tom")
+    put("home/tom/data.sql", b"x", owner=(2200, 2200))
+    put("home/tom/box/new/1", os.urandom(1 << 25), owner=(2200, 2200))
+    env = {**os.environ, "TAR_OPTIONS": "--exclude=*.sql"}
+    with subprocess.Popen([bins / "deluser", "-R", root, "--remove-home", "--backup-to", backup, "tom"],
+                          stderr=subprocess.PIPE, env=env) as busy:
+        while not (backup / "tom.tar.gz").exists():
+            assert busy.poll() is None
+        put("home/tom/box/new/2", b"late", owner=(2200, 2200))
+        said = busy.stderr.read()
+    assert busy.returncode == 82 and b"/home/tom/box/new': Directory not empty" in said, said
+    listed = subprocess.run(["tar", "-tzf", backup / "tom.tar.gz"], check=True, capture_output=True).stdout
+    left = [str(file.relative_to(home)) for file in home.glob("tom/**/*")]
+    assert b"home/tom/data.sql\n" in listed and sorted(left) == ["tom/box", "tom/box/new", "tom/box/new/2"], (listed, left)
+    shutil.rmtree(home / "tom")
+
+    # A second account with the same ID or the same home keeps its files.
+    run("useradd", "-m", "-u", "2200", "tom")
+    for more in (("-o", "-u", "2200"), ("-u", "2201", "-d", "/home/tom")):
+        run("useradd", *more, "alias")
+        run("deluser", "--remove-all-files", "alias" if "-o" in more else "tom", status=82, says=b"shared ")
+        assert not gone(b"alias") and not gone(b"tom") and (home / "tom").exists()
+        run("deluser", "alias")
+    # A home of somebody else stays, and deluser says so with a setting too.
+    settings.write_bytes(b"NO_DEL_PATHS = ^/etc$\n")
+    os.chown(home / "tom", 1234, 1234)
+    run("deluser", "--remove-home", "tom", status=82, says=b"/home/tom not owned by tom, not removing")
+    assert gone(b"tom") and (home / "tom").exists()
+
+    # A link in the tree of -R does not lead to a crontab of this system.
+    shutil.rmtree(root / "var/spool/cron/crontabs")
+    outside = Path(f"{root}.crontabs")
+    outside.mkdir()
+    try:
+        (outside / "tom").touch()
+        (root / "var/spool/cron/crontabs").symlink_to(outside)
+        run("useradd", "-u", "2200", "tom")
+        run("deluser", "tom")
+        assert (outside / "tom").exists()
+        inside = root / outside.relative_to("/")
+        inside.mkdir(parents=True)
+        (inside / "tom").touch()
+        run("useradd", "-u", "2200", "tom")
+        run("deluser", "tom")
+        assert (outside / "tom").exists() and not (inside / "tom").exists()
+    finally:
+        shutil.rmtree(outside)
 print("ok")

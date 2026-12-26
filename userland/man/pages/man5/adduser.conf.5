@@ -4,7 +4,7 @@ adduser.conf \- the settings of adduser, addgroup, deluser, and delgroup
 .SH DESCRIPTION
 Each line of /etc/adduser.conf has a name, an equals sign, and a value. The case of the name does
 not matter, and blanks around the equals sign do not count. The value can be in single or double
-quotation marks. Without them, a number sign after a blank starts a comment, and blanks at the end
+quotation marks, with a comment behind them. Without them, a number sign after a blank starts a comment, and blanks at the end
 do not count. A line that starts with a number sign is a comment. Of two lines with the same name,
 the last one counts. Without the file, every setting has its default.
 .PP
@@ -31,7 +31,7 @@ with an ID in this range counts as one of the system for \-\-system.
 .TP
 .B UID_POOL, GID_POOL
 A file, or a directory with files whose names end in .conf, that has IDs for names. See POOLS. The
-default is none.
+default is none. With \-\-root DIR, the path starts below DIR.
 .TP
 .B RESERVE_UID_POOL, RESERVE_GID_POOL
 With no, an ID that a pool has for a name can also go to another name. The default is yes: it
@@ -89,7 +89,7 @@ refuses is refused in any case.
 .TP
 .B QUOTAUSER
 After a new ordinary user is there, run edquota \-p with this user to copy the disk quotas. The
-default is none.
+default is none. For an offline tree it does not run.
 .SH MESSAGES
 .TP
 .B STDOUTMSGLEVEL, STDERRMSGLEVEL, LOGMSGLEVEL
@@ -102,7 +102,9 @@ colon: the comment, the home, and the login shell. Empty lines, and lines that s
 sign, do not count. A line without a name and a number is left out with a warning. The same name
 twice stops the command with status 74.
 .PP
-A new user or group whose name is there gets that ID, and the user also the other fields. The
+A new user or group whose name is there gets that ID, and the user also the other fields. The group
+that \-\-system \-\-group makes for a user gets the one of GID_POOL. That of an ordinary user has
+the ID of the user. The
 options of the command line come first. A user with a comment there is not asked for one.
 .SH EXAMPLE
 .nf

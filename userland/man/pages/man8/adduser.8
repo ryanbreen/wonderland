@@ -53,7 +53,7 @@ Select an existing primary group.
 Choose a user ID.
 .TP
 .B \-\-firstuid ID, \-\-lastuid ID
-Choose the user ID in this range. The defaults are 1000 to 59999, and 100 to 999 for a service.
+Choose the user ID in this range. The defaults are 1000 to 59999, and 100 to 999 for a service. For an ordinary user the same number has to be free as a group ID too, unless \-\-ingroup is given. That is so with \-\-gid as well, as in the original.
 .TP
 .B \-\-firstgid ID, \-\-lastgid ID
 The same for the ID of a new group. The group of an ordinary user gets the ID of the user.

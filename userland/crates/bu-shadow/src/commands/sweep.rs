@@ -13,10 +13,31 @@ const FAILED: u8 = 82;
 
 #[derive(Default)]
 pub(super) struct Sweep {
-    /// Below the root directory. What is in a directory comes before it.
-    files: Vec<(PathBuf, bool)>,
+    /// What is in a directory comes before it.
+    files: Vec<Item>,
     /// Only what this user owns goes.
     owner: Option<u32>,
+    /// Whether an archive has the files, so that only what it has may go.
+    saved: bool,
+}
+struct Item {
+    /// Below the root directory.
+    name: PathBuf,
+    is_dir: bool,
+    /// Of a directory, whether everything goes that was in it.
+    whole: bool,
+    seen: Seen,
+}
+/// Which file it is, and what tells whether its text has changed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Seen {
+    file: (u64, u64),
+    text: (i64, i64, i64),
+}
+impl Seen {
+    fn new(m: &bu_sys::Status) -> Self {
+        Self { file: (m.st_dev, m.st_ino), text: (m.st_size, m.st_mtime, m.st_mtime_nsec) }
+    }
 }
 struct Level {
     dir: File,
@@ -24,12 +45,19 @@ struct Level {
     names: Vec<OsString>,
     /// Whether the directory itself goes.
     goes: bool,
+    whole: bool,
+    seen: Seen,
 }
 /// What stays, whoever owns it.
 pub(super) struct Kept {
     patterns: Vec<(String, Regex)>,
     /// The places of the file systems that are not searched.
     mounts: Vec<PathBuf>,
+    /// Whether the administrator chose the patterns. The usual ones protect the
+    /// directories at the top, but not a home or a mailbox below one of them.
+    chosen: bool,
+    /// The places of the account that stay, below the root directory, and why.
+    places: Vec<(PathBuf, String)>,
 }
 impl Kept {
     /// NO_DEL_PATHS, and for a search of the whole system EXCLUDE_FSTYPES.
@@ -43,12 +71,42 @@ impl Kept {
                 }
             }
         }
-        Ok(Self { patterns: policy.patterns("NO_DEL_PATHS")?, mounts })
+        Ok(Self { patterns: policy.protected()?, mounts, chosen: policy.sets("NO_DEL_PATHS"), places: vec![] })
+    }
+    /// Which places of an account go. Each comes with the name that the account has for
+    /// it, which can lead there by a link. One stays with a directory that has it, and
+    /// under either name.
+    pub(super) fn allow(&mut self, root: &Path, places: Vec<(PathBuf, PathBuf)>, policy: &Policy) -> Vec<PathBuf> {
+        let mut go = vec![];
+        for (place, name) in places {
+            let inner = place.strip_prefix(root).unwrap_or(&place).to_owned();
+            let name = name.strip_prefix("/").unwrap_or(&name);
+            let stays = [inner.as_path(), name].into_iter().find_map(|name| {
+                let above = name.ancestors().skip(1).filter(|dir| !dir.as_os_str().is_empty());
+                let above = above.into_iter().find_map(|dir| {
+                    let why = if self.chosen { self.why(root, dir) } else { self.mounted(root, dir) };
+                    why.map(|why| format!("because of `/{}': {why}", printed(dir)))
+                });
+                above.or_else(|| self.why(root, name))
+            });
+            match stays {
+                Some(why) => {
+                    policy.warn(&format!("Not backing up/removing `/{}', {why}.", printed(&inner)));
+                    self.places.push((inner, why));
+                }
+                None => go.push(place),
+            }
+        }
+        go
+    }
+    fn mounted(&self, root: &Path, name: &Path) -> Option<String> {
+        self.mounts.iter().any(|place| *place == root.join(name)).then(|| "it is a mount point".into())
     }
     /// Why this path stays, with all that is in it.
     fn why(&self, root: &Path, name: &Path) -> Option<String> {
-        if self.mounts.iter().any(|place| *place == root.join(name)) {
-            return Some("it is a mount point".into());
+        let place = self.places.iter().find(|(place, _)| place == name).map(|(_, why)| why.clone());
+        if let Some(why) = place.or_else(|| self.mounted(root, name)) {
+            return Some(why);
         }
         let name = [b"/", name.as_os_str().as_bytes()].concat();
         // A pattern that takes too long protects the path as well.
@@ -101,8 +159,12 @@ impl Sweep {
                 Some(name) => name,
                 None => match open.pop() {
                     Some(done) => {
+                        if let Some(outer) = open.last_mut().filter(|_| !done.goes || !done.whole) {
+                            outer.whole = false;
+                        }
                         if done.goes {
-                            self.files.push((done.name, true));
+                            let Level { name, whole, seen, .. } = done;
+                            self.files.push(Item { name, is_dir: true, whole, seen });
                         }
                         continue;
                     }
@@ -134,13 +196,15 @@ impl Sweep {
                         return Err(Failure::whole(FAILED, format!("fatal: {text}")));
                     }
                     policy.warn(&text);
+                    open.iter_mut().for_each(|level| level.whole = false);
                 }
-                Ok((uid, inner)) => {
-                    let goes = self.owner.is_none_or(|owner| owner == uid);
+                Ok((m, inner)) => {
+                    let goes = self.owner.is_none_or(|owner| owner == m.st_uid);
+                    let seen = Seen::new(&m);
                     match inner {
-                        Some((dir, names)) => open.push(Level { dir, name, names, goes }),
-                        None if goes => self.files.push((name, false)),
-                        None => {}
+                        Some((dir, names)) => open.push(Level { dir, name, names, goes, whole: true, seen }),
+                        None if goes => self.files.push(Item { name, is_dir: false, whole: true, seen }),
+                        None => open.iter_mut().for_each(|level| level.whole = false),
                     }
                 }
             }
@@ -148,8 +212,9 @@ impl Sweep {
     }
 
     /// Write an archive of the files, which no directory that goes may have.
-    pub(super) fn back_up(&self, policy: &Policy, root: &Path, user: &[u8], to: &Path, suffix: &[u8]) -> Result<()> {
-        let count = self.files.iter().filter(|(_, dir)| !dir).count();
+    pub(super) fn back_up(&mut self, policy: &Policy, root: &Path, user: &[u8], to: &Path, suffix: &[u8]) -> Result<()> {
+        let count = self.files.iter().filter(|item| !item.is_dir).count();
+        self.saved = true;
         if self.files.is_empty() {
             return Ok(());
         }
@@ -180,13 +245,15 @@ impl Sweep {
             let mut command = Command::new(tar);
             command.arg("--directory").arg(root).args(["--create", "--file=-", option]);
             command.args(["--no-recursion", "--null", "--files-from=-"]);
+            // TAR_OPTIONS, and what the programs that compress read, could leave files out.
+            command.env_clear();
             clean(&mut command);
             command.stdin(Stdio::piped()).stdout(file.try_clone().map_err(wrong)?);
             let mut child = command.spawn().map_err(wrong)?;
             let mut names = io::BufWriter::new(child.stdin.take().ok_or("missing input of tar")?);
             let mut sent = Ok(());
-            for (name, _) in &self.files {
-                sent = sent.and_then(|()| names.write_all(name.as_os_str().as_bytes())).and_then(|()| names.write_all(b"\0"));
+            for item in &self.files {
+                sent = sent.and_then(|()| names.write_all(item.name.as_os_str().as_bytes())).and_then(|()| names.write_all(b"\0"));
             }
             let sent = sent.and_then(|()| names.flush());
             drop(names);
@@ -203,11 +270,14 @@ impl Sweep {
         })
     }
 
-    /// Remove the files, and the directories that are empty by then.
+    /// Remove the files, and the directories that are empty by then. A file that is new,
+    /// or that changed after the backup, stays.
     pub(super) fn remove(&self, tool: &str, root: &Path) -> Result<()> {
         let mut failed = 0;
         let mut open: Option<(PathBuf, File)> = None;
-        for (name, is_dir) in &self.files {
+        // The last one that stays. If a directory has one, it has this one.
+        let mut last_left: Option<&Path> = None;
+        for Item { name, is_dir, whole, seen } in &self.files {
             let mut go = || {
                 let above = name.parent().unwrap_or(Path::new(""));
                 let last = match &open {
@@ -223,11 +293,18 @@ impl Sweep {
                 if m.is_dir() != *is_dir || self.owner.is_some_and(|owner| owner != m.st_uid) {
                     return Err(io::Error::other("it is another file by now"));
                 }
+                let now = Seen::new(&m);
+                if self.saved && (now.file != seen.file || !is_dir && now.text != seen.text) {
+                    return Err(io::Error::other("it changed after the backup"));
+                }
                 entry.remove(*is_dir)
             };
+            let known = !whole || last_left.is_some_and(|left| left.starts_with(name));
             match go() {
-                Err(e) if !matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::DirectoryNotEmpty) => {
+                Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty && known => {}
+                Err(e) if e.kind() != io::ErrorKind::NotFound => {
                     failed += 1;
+                    last_left = Some(name);
                     if failed <= 10 {
                         let why = bu_sys::errno::reason(&e);
                         bu_sys::eprintln!("{tool}: cannot remove '/{}': {why}", printed(name));
@@ -242,6 +319,11 @@ impl Sweep {
         }
     }
 }
+/// Remove a file at a place that `find_home` gave.
+pub(super) fn unlink(root: &Path, place: &Path) -> io::Result<()> {
+    let (dir, last) = way(root, place.strip_prefix(root).unwrap_or(place))?;
+    bu_sys::Entry { parent: Some(&dir), name: Path::new(&last) }.remove(false)
+}
 /// The directory that has a file, reached without a link on the way, and the last part
 /// of its name.
 fn way(root: &Path, name: &Path) -> io::Result<(File, OsString)> {
@@ -253,16 +335,16 @@ fn way(root: &Path, name: &Path) -> io::Result<(File, OsString)> {
     }
     Ok((dir, last))
 }
-/// The owner of an entry, and if it is a directory, that and its names.
-fn look(entry: &bu_sys::Entry) -> io::Result<(u32, Option<(File, Vec<OsString>)>)> {
+/// What an entry is, and if it is a directory, that and its names.
+fn look(entry: &bu_sys::Entry) -> io::Result<(bu_sys::Status, Option<(File, Vec<OsString>)>)> {
     let m = entry.status()?;
     if !m.is_dir() {
-        return Ok((m.st_uid, None));
+        return Ok((m, None));
     }
     let dir = entry.open_directory()?;
     let mut names = bu_sys::directory_names(&dir)?;
     names.sort_by(|one, other| other.cmp(one));
-    Ok((m.st_uid, Some((dir, names))))
+    Ok((m, Some((dir, names))))
 }
 fn printed(name: &Path) -> impl std::fmt::Display + '_ {
     shown(name.as_os_str().as_bytes())

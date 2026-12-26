@@ -96,7 +96,8 @@ pub(super) struct Policy {
     /// From which level on a message goes to standard output, standard error, and
     /// the log. An error always goes to standard error.
     levels: [Level; 3],
-    live: bool,
+    /// Whether the accounts are those of the running system.
+    pub(super) live: bool,
 }
 impl Policy {
     /// Read the file of --conf, or the usual ones as far as they are there.
@@ -191,9 +192,12 @@ impl Policy {
     pub(super) fn yes(&self, key: &str) -> bool {
         self.value(key).eq_ignore_ascii_case(b"yes")
     }
-    /// Of a setting that is a number, where also other words count as yes.
+    /// Of a setting that is a number, where also other words count as yes. What it turns
+    /// on can remove files, so a stray quotation mark does not turn 0 into a yes.
     pub(super) fn on(&self, key: &str) -> bool {
-        !matches!(self.value(key), b"" | b"0")
+        let value = String::from_utf8_lossy(self.value(key));
+        let value = value.trim_matches(['"', '\'', ' ', '\t']);
+        !matches!(value, "" | "0") && !value.eq_ignore_ascii_case("no")
     }
     /// The value of an option that turns on what a setting turns on too.
     pub(super) fn either(&self, a: &Args, option: &str, key: &str) -> bool {
@@ -214,15 +218,20 @@ impl Policy {
     pub(super) fn pattern(&self, key: &str) -> Result<Regex> {
         Regex::new_bytes(self.value(key)).map_err(|why| self.wrong(key, why))
     }
-    /// The patterns of a setting that has several, between blanks.
-    pub(super) fn patterns(&self, key: &str) -> Result<Vec<(String, Regex)>> {
-        let words = self.value(key).split(u8::is_ascii_whitespace).filter(|word| !word.is_empty());
-        words
-            .map(|word| match Regex::new_bytes(word) {
-                Ok(regex) => Ok((shown(word).to_string(), regex)),
-                Err(why) => Err(self.wrong(key, why)),
-            })
-            .collect()
+    /// The patterns of NO_DEL_PATHS, between blanks. The file that Debian installs has
+    /// ^/etc\$ and the like, in which the end is a dollar sign, so that it would protect
+    /// nothing. Such a pattern also stands for the one that is meant.
+    pub(super) fn protected(&self) -> Result<Vec<(String, Regex)>> {
+        const KEY: &str = "NO_DEL_PATHS";
+        let mut patterns = vec![];
+        for word in self.value(KEY).split(u8::is_ascii_whitespace).filter(|word| !word.is_empty()) {
+            let meant = word.strip_suffix(br"\$").map(|start| [start, b"$"].concat());
+            for word in [word].into_iter().chain(meant.as_deref()) {
+                let regex = Regex::new_bytes(word).map_err(|why| self.wrong(KEY, why))?;
+                patterns.push((shown(word).to_string(), regex));
+            }
+        }
+        Ok(patterns)
     }
     /// The IDs to choose from. `kind` is UID or GID.
     pub(super) fn range(&self, a: &Args, kind: &str, system: bool) -> Result<RangeInclusive<u32>> {
@@ -338,14 +347,16 @@ fn unreadable(file: &Path, why: &io::Error) -> Failure {
     let (file, why) = (shown(file.as_os_str().as_bytes()), bu_diag::file_error(why));
     Failure::whole(UNREADABLE, format!("fatal: Cannot read `{file}': {why}."))
 }
-/// A value without its quotation marks. Outside of them, a blank and a # start a
-/// comment.
+/// A value without its quotation marks and without the comment after them. Outside of
+/// them, a blank and a # start a comment.
 fn unquoted(value: &[u8]) -> Vec<u8> {
     let value = value.trim_ascii();
-    for mark in [b"\"", b"'"] {
-        let inner = value.strip_prefix(mark).and_then(|v| v.strip_suffix(mark));
-        if let Some(inner) = inner.filter(|v| !v.contains(&mark[0])) {
-            return inner.to_vec();
+    if let Some((mark @ (b'"' | b'\''), rest)) = value.split_first() {
+        let mut parts = rest.splitn(2, |b| b == mark);
+        if let (Some(inner), Some(after)) = (parts.next(), parts.next()) {
+            if matches!(after.trim_ascii_start().first(), None | Some(b'#')) {
+                return inner.to_vec();
+            }
         }
     }
     let comment = value.windows(2).position(|two| two[0].is_ascii_whitespace() && two[1] == b'#');
@@ -366,14 +377,18 @@ pub(super) struct Pool {
     kept: BTreeSet<u32>,
 }
 impl Pool {
-    /// `kind` is UID or GID.
-    pub(super) fn load(policy: &Policy, kind: &str) -> Result<Self> {
+    /// `kind` is UID or GID. Another tree has its own pools.
+    pub(super) fn load(policy: &Policy, root: &Path, kind: &str) -> Result<Self> {
         let mut pool = Self::default();
         let key = format!("{kind}_POOL");
-        let place = path(policy.value(&key));
-        if place.as_os_str().is_empty() {
+        let place = policy.value(&key);
+        if place.is_empty() {
             return Ok(pool);
         }
+        let place = &match !policy.live && place.starts_with(b"/") {
+            true => root.join(path(edit::relative(place))),
+            false => path(place).to_owned(),
+        };
         let read = |e: io::Error, file: &Path| {
             let (file, why) = (shown(file.as_os_str().as_bytes()), bu_diag::file_error(&e));
             Failure::whole(POOL_UNREADABLE, format!("fatal: Cannot read `{file}': {why}."))
@@ -455,6 +470,10 @@ mod tests {
             ("/srv # the disk", "/srv"),
             ("a#b", "a#b"),
             ("\"/srv", "\"/srv"),
+            ("\"0\" # keep homes", "0"),
+            ("'0'#keep \"homes\"", "0"),
+            ("\"a # b\" # \"c\"", "a # b"),
+            ("\"a\" b", "\"a\" b"),
             ("", ""),
         ] {
             assert_eq!(unquoted(line.as_bytes()), value.as_bytes(), "{line}");
