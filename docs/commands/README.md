@@ -395,7 +395,7 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`col`](col.md): Reorder lines after reverse cursor motion
 - [`colcrt`](colcrt.md): Display text with half-line motion
 - [`colrm`](colrm.md): Remove a range of text columns
-- [`column`](column.md): Arrange text in columns or aligned tables
+- [`column`](column.md): Arrange lines in columns, or line up their fields as a table
 - [`coresched`](coresched.md): Show or change the core scheduling cookie of tasks
 - [`ctrlaltdel`](ctrlaltdel.md): Show or set what Ctrl-Alt-Del does
 - [`delpart`](delpart.md): Tell the kernel to forget a partition

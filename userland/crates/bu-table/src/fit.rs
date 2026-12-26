@@ -5,12 +5,12 @@
 use crate::Column;
 
 /// What the cells of a column need, from the widths of its rows.
-pub(crate) struct Need {
+pub struct Need {
     /// The width of the heading, and that of the widest cell.
-    pub heading: usize,
-    pub widest: usize,
-    pub average: f64,
-    pub deviation: f64,
+    pub(crate) heading: usize,
+    pub(crate) widest: usize,
+    average: f64,
+    deviation: f64,
 }
 
 impl Need {
@@ -26,7 +26,7 @@ impl Need {
         }
     }
     /// The width a column has where there is room.
-    pub fn width(&self, column: &Column) -> usize {
+    pub(crate) fn width(&self, column: &Column) -> usize {
         // A column without any cell takes none of its least width.
         let least = if self.widest == 0 { 0 } else { column.least };
         if self.widest < self.heading {
@@ -41,13 +41,27 @@ impl Need {
     }
 }
 
-fn total(widths: &[usize]) -> usize {
-    widths.iter().sum::<usize>() + widths.len().saturating_sub(1)
+
+/// The columns by the deviation of their widths. Of equals, the last is first.
+fn uneven_first(needs: &[Need]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..needs.len()).collect();
+    order.sort_by(|&a, &b| needs[a].deviation.total_cmp(&needs[b].deviation));
+    order.reverse();
+    order
 }
 
-/// Narrow the columns that can give way until the table is `room` wide, or
-/// none of them can give more.
-pub(crate) fn fit(columns: &[Column], needs: &[Need], widths: &mut [usize], room: usize) {
+/// Widen the columns alike to fill `left` more characters. What does not divide goes to the
+/// most uneven ones.
+pub fn fill(needs: &[Need], widths: &mut [usize], left: usize) {
+    for (n, i) in uneven_first(needs).into_iter().enumerate() {
+        widths[i] += (left + needs.len() - 1 - n) / needs.len();
+    }
+}
+
+/// Narrow the columns that can give way until the table is `room` wide with `gap`
+/// characters between them, or none of them can give more.
+pub fn fit(columns: &[Column], needs: &[Need], widths: &mut [usize], room: usize, gap: usize) {
+    let total = |widths: &[usize]| widths.iter().sum::<usize>() + gap * widths.len().saturating_sub(1);
     if total(widths) <= room {
         return;
     }
@@ -58,20 +72,17 @@ pub(crate) fn fit(columns: &[Column], needs: &[Need], widths: &mut [usize], room
     let cuts = |i: usize| columns[i].cut && columns[i].least == 0 && broad[i];
     let half = |i: usize| needs[i].deviation * 2. >= needs[i].average;
     let some = |i: usize| needs[i].deviation >= 1.;
-    // The column with the widest cell comes first.
-    let mut order: Vec<usize> = (0..columns.len()).collect();
-    order.sort_by_key(|&i| needs[i].widest);
-    order.reverse();
-    let Some(&widest) = order.first() else { return };
+    let mut order = uneven_first(needs);
+    let Some(&first) = order.first() else { return };
     order.retain(|&i| columns[i].cut || columns[i].spill);
-    // Leave out the unusually long cells: of that column, of those whose cells may run
+    // Leave out the unusually long cells: of the first column, of those whose cells may run
     // over, and of those that are cut. The most uneven ones of each kind come first.
-    let first = order.iter().filter(|&&i| i == widest);
+    let one = order.iter().filter(|&&i| i == first);
     let uneven = order.iter().filter(|&&i| spills(i) && half(i));
     let running = order.iter().filter(|&&i| spills(i) && some(i));
     let uneven_cut = order.iter().filter(|&&i| cuts(i) && half(i));
     let cut = order.iter().filter(|&&i| cuts(i) && some(i));
-    for &i in first.chain(uneven).chain(running).chain(uneven_cut).chain(cut) {
+    for &i in one.chain(uneven).chain(running).chain(uneven_cut).chain(cut) {
         let over = total(widths).saturating_sub(room);
         widths[i] -= over.min(widths[i].saturating_sub(needs[i].usual()));
     }
@@ -82,7 +93,7 @@ pub(crate) fn fit(columns: &[Column], needs: &[Need], widths: &mut [usize], room
             before = total(widths);
             for &i in order.iter().filter(|&&i| all || needs[i].deviation * 2.2 > needs[i].average) {
                 if total(widths) > room {
-                    let step = if i == widest { 3 } else { 1 };
+                    let step = if i == first { 3 } else { 1 };
                     widths[i] -= step.min(widths[i].saturating_sub(needs[i].heading));
                 }
             }

@@ -2848,12 +2848,12 @@ dependencies = [
 name = "column"
 version = "0.1.5"
 dependencies = [
- "bu-case",
  "bu-diag",
  "bu-io",
  "bu-locale",
  "bu-opt",
  "bu-sys",
+ "bu-table",
 ]
 
 [[package]]

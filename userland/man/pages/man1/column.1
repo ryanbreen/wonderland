@@ -1,41 +1,128 @@
 .TH COLUMN 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-column \- arrange text in columns or aligned tables
+column \- arrange lines in columns, or line up their fields as a table
 .SH SYNOPSIS
-.B column [OPTION]... [FILE]...
+.B column
+[OPTION]... [FILE]...
 .SH DESCRIPTION
-Fill a grid downwards by default. In table mode split each row into fields
-and align corresponding fields across rows.
+Print the lines of each FILE, or of standard input, in as many columns as fit,
+down the first column and then the next.
+With \-t, split each line into fields, and line up the fields.
+Empty lines are left out.
+.PP
+The width is \-c, the variable COLUMNS, that of the terminal, or 80.
 .SH OPTIONS
 .TP
-.B \-c N, \-x, \-S N
-Set grid width, fill across rows first, or put at least N spaces between cells
-instead of tabs.
+.BR \-c ", " \-\-output\-width " \fIN"
+Fit N characters. unlimited, or 0, is no limit.
 .TP
-.B \-t, \-s CHARS, \-\-separator=CHARS, \-o TEXT
-Build a table. Choose input separator characters and the string between
-output fields.
+.BR \-x ", " \-\-fillrows
+Fill the first row and then the next.
 .TP
-.B \-N LIST, \-d, \-J, \-n NAME
-Name columns, hide headings, request JSON, or name the JSON table. Empty names
-in a list are left out.
+.BR \-S ", " \-\-use\-spaces " \fIN"
+Put at least N spaces between columns, and no tabs.
 .TP
-.B \-R LIST, \-H LIST, \-O LIST
-Right align, hide, or move selected columns to the front. A list holds names,
-numbers from 1, and numbers from the last column, such as -1. For -R and -H it
-also holds ranges such as 2-4 and a dash for the columns without a name, and 0
-alone means every column.
+.BR \-L ", " \-\-keep\-empty\-lines
+Do not leave out empty lines.
 .TP
-.B \-l N, \-L
-Keep remaining text together in field N or preserve empty lines. The
-accepted -e switch has no effect.
-.SH LIMITS
--C, -E, -m, -T, and -W, which describe, trim, and wrap columns, and the tree
-options -i, -p, and -r are refused.
+.BR \-h ", " \-\-help ", " \-V ", " \-\-version
+Print the usage or the version.
+.SS Tables
+.TP
+.BR \-t ", " \-\-table
+Make a table. The other options here need \-t, \-J, or \-r.
+.TP
+.BR \-s ", " \-\-separator " \fICHARS"
+Each of CHARS ends a field. Without this, any number of spaces and tabs does.
+.TP
+.BR \-o ", " \-\-output\-separator " \fITEXT"
+Print TEXT between columns, and not two spaces.
+.TP
+.BR \-l ", " \-\-table\-columns\-limit " \fIN"
+Take the rest of the line as field N.
+.TP
+.BR \-N ", " \-\-table\-columns " \fINAMES"
+Name the columns. NAMES has commas between, and empty names are left out.
+.TP
+.BR \-C ", " \-\-table\-column " \fIPROPERTIES"
+Describe the first column, then the second with another \-C, and so on.
+PROPERTIES has commas between: name=TEXT, right, trunc, wrap, noextreme, hidden,
+and json=TYPE, where TYPE is string, number, float, boolean, array\-string, or
+array\-number. Others are passed over. \-C and \-N exclude each other.
+.TP
+.BR \-d ", " \-\-table\-noheadings
+Do not print the names.
+.TP
+.BR \-e ", " \-\-table\-header\-repeat
+Print the names again after as many rows as the terminal has.
+.TP
+.BR \-O ", " \-\-table\-order " \fICOLUMNS"
+Put these columns first.
+.TP
+.BR \-H ", " \-\-table\-hide " \fICOLUMNS"
+Do not print these columns.
+.TP
+.BR \-R ", " \-\-table\-right " \fICOLUMNS"
+Align these columns to the right.
+.PP
+COLUMNS holds names, numbers from 1, and numbers from the last column, such as
+\-1, with commas between. But for \-O it also holds ranges, such as 2\-4, and a dash
+for the columns without a name, and 0 alone is every column.
+.SS Tables that are too wide
+A table can be wider than the output, unless one of these options says which
+columns can give way.
+.TP
+.BR \-T ", " \-\-table\-truncate " \fICOLUMNS"
+Cut the cells of these columns.
+.TP
+.BR \-W ", " \-\-table\-wrap " \fICOLUMNS"
+Print the cells of these columns on more lines.
+.TP
+.BR \-E ", " \-\-table\-noextreme " \fICOLUMNS"
+Do not let the longest cells of these columns set the width. Such a cell runs over,
+and the rest of its row is on the next line. Without \-E, this is so for the last
+column.
+.TP
+.BR \-m ", " \-\-table\-maxout
+Fill the whole width.
+.SS Trees
+.TP
+.BR \-r ", " \-\-tree " \fICOLUMN"
+Draw a tree in this column. It takes both of the next options.
+.TP
+.BR \-i ", " \-\-tree\-id " \fICOLUMN"
+The column that has the ID of each row.
+.TP
+.BR \-p ", " \-\-tree\-parent " \fICOLUMN"
+The column that has the ID of the row above it in the tree.
+.SS JSON
+.TP
+.BR \-J ", " \-\-json
+Print the table as JSON. It takes \-N or \-C.
+.TP
+.BR \-n ", " \-\-table\-name " \fINAME"
+Name the table. The name is table without this.
 .SH EXAMPLE
 Line up a file with commas as a table, and name its columns.
+.PP
 .EX
-column -t -s, -N item,count data
+column \-t \-s, \-N item,count,note \-R count \-W note data.csv
 .EE
+.PP
+Show who started each process.
+.PP
+.EX
+ps \-eo pid,ppid,comm | column \-r 3 \-i 1 \-p 2
+.EE
+.SH LIMITS
+A tree of more than 192 levels is printed as a list.
+.SH NOTES
+The original takes width= and strictwidth in PROPERTIES too, but they do nothing
+there, and other properties of that column are lost with width=.
+Here, they are passed over alone.
+.PP
+Where the original wraps a cell of a tree, it leaves out some of its text, which
+this one does not. With json=number, the original prints any text without
+quotation marks, and this one only numbers.
 .SH SEE ALSO
 paste(1)

@@ -2,21 +2,27 @@
 
 # column
 
-Arrange text in columns or aligned tables.
+Arrange lines in columns, or line up their fields as a table.
 
-Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [32 test cases](../../userland/column/suite).
+Compared with **util-linux 2.41.5**, the version in Debian 13, in all of its [49 test cases](../../userland/column/suite).
 
 > [!NOTE]
 > **What's missing:** Trees, the properties of columns, wrapping and cutting, and `-m`.
 >
-> **Limits:** `-C`, `-E`, `-m`, `-T`, and `-W`, which describe, trim, and wrap columns, and the tree options `-i`, `-p`, and `-r` are refused.
+> **Limits:** A tree of more than 192 levels is printed as a list.
 
 ## Examples
 
 Line up a file with commas as a table, and name its columns.
 
 ```sh
-column -t -s, -N item,count data
+column -t -s, -N item,count,note -R count -W note data.csv
+```
+
+Show who started each process.
+
+```sh
+ps -eo pid,ppid,comm | column -r 3 -i 1 -p 2
 ```
 
 ## Usage
@@ -25,24 +31,104 @@ column -t -s, -N item,count data
 column [OPTION]... [FILE]...
 ```
 
-Fill a grid downwards by default. In table mode split each row into fields and align corresponding fields across rows.
+Print the lines of each FILE, or of standard input, in as many columns as fit, down the first column and then the next. With `-t`, split each line into fields, and line up the fields. Empty lines are left out.
+
+The width is `-c`, the variable COLUMNS, that of the terminal, or 80.
 
 ## Options
 
-- **`-c N`**, **`-x`**, **`-S N`**\
-  Set grid width, fill across rows first, or put at least N spaces between cells instead of tabs.
+- **`-c`**, **`--output-width N`**\
+  Fit N characters. unlimited, or 0, is no limit.
 
-- **`-t`**, **`-s CHARS`**, **`--separator=CHARS`**, **`-o TEXT`**\
-  Build a table. Choose input separator characters and the string between output fields.
+- **`-x`**, **`--fillrows`**\
+  Fill the first row and then the next.
 
-- **`-N LIST`**, **`-d`**, **`-J`**, **`-n NAME`**\
-  Name columns, hide headings, request JSON, or name the JSON table. Empty names in a list are left out.
+- **`-S`**, **`--use-spaces N`**\
+  Put at least N spaces between columns, and no tabs.
 
-- **`-R LIST`**, **`-H LIST`**, **`-O LIST`**\
-  Right align, hide, or move selected columns to the front. A list holds names, numbers from 1, and numbers from the last column, such as `-1`. For `-R` and `-H` it also holds ranges such as 2-4 and a dash for the columns without a name, and 0 alone means every column.
+- **`-L`**, **`--keep-empty-lines`**\
+  Do not leave out empty lines.
 
-- **`-l N`**, **`-L`**\
-  Keep remaining text together in field N or preserve empty lines. The accepted `-e` switch has no effect.
+- **`-h`**, **`--help`**, **`-V`**, **`--version`**\
+  Print the usage or the version.
+
+### Tables
+
+- **`-t`**, **`--table`**\
+  Make a table. The other options here need `-t`, `-J`, or `-r`.
+
+- **`-s`**, **`--separator CHARS`**\
+  Each of CHARS ends a field. Without this, any number of spaces and tabs does.
+
+- **`-o`**, **`--output-separator TEXT`**\
+  Print TEXT between columns, and not two spaces.
+
+- **`-l`**, **`--table-columns-limit N`**\
+  Take the rest of the line as field N.
+
+- **`-N`**, **`--table-columns NAMES`**\
+  Name the columns. NAMES has commas between, and empty names are left out.
+
+- **`-C`**, **`--table-column PROPERTIES`**\
+  Describe the first column, then the second with another `-C`, and so on. PROPERTIES has commas between: `name=TEXT`, right, trunc, wrap, noextreme, hidden, and `json=TYPE`, where TYPE is string, number, float, boolean, array-string, or array-number. Others are passed over. `-C` and `-N` exclude each other.
+
+- **`-d`**, **`--table-noheadings`**\
+  Do not print the names.
+
+- **`-e`**, **`--table-header-repeat`**\
+  Print the names again after as many rows as the terminal has.
+
+- **`-O`**, **`--table-order COLUMNS`**\
+  Put these columns first.
+
+- **`-H`**, **`--table-hide COLUMNS`**\
+  Do not print these columns.
+
+- **`-R`**, **`--table-right COLUMNS`**\
+  Align these columns to the right.
+
+COLUMNS holds names, numbers from 1, and numbers from the last column, such as `-1`, with commas between. But for `-O` it also holds ranges, such as 2-4, and a dash for the columns without a name, and 0 alone is every column.
+
+### Tables that are too wide
+
+A table can be wider than the output, unless one of these options says which columns can give way.
+
+- **`-T`**, **`--table-truncate COLUMNS`**\
+  Cut the cells of these columns.
+
+- **`-W`**, **`--table-wrap COLUMNS`**\
+  Print the cells of these columns on more lines.
+
+- **`-E`**, **`--table-noextreme COLUMNS`**\
+  Do not let the longest cells of these columns set the width. Such a cell runs over, and the rest of its row is on the next line. Without `-E`, this is so for the last column.
+
+- **`-m`**, **`--table-maxout`**\
+  Fill the whole width.
+
+### Trees
+
+- **`-r`**, **`--tree COLUMN`**\
+  Draw a tree in this column. It takes both of the next options.
+
+- **`-i`**, **`--tree-id COLUMN`**\
+  The column that has the ID of each row.
+
+- **`-p`**, **`--tree-parent COLUMN`**\
+  The column that has the ID of the row above it in the tree.
+
+### JSON
+
+- **`-J`**, **`--json`**\
+  Print the table as JSON. It takes `-N` or `-C`.
+
+- **`-n`**, **`--table-name NAME`**\
+  Name the table. The name is table without this.
+
+## Notes
+
+The original takes width= and strictwidth in PROPERTIES too, but they do nothing there, and other properties of that column are lost with `width=`. Here, they are passed over alone.
+
+Where the original wraps a cell of a tree, it leaves out some of its text, which this one does not. With `json=number`, the original prints any text without quotation marks, and this one only numbers.
 
 ## Related
 

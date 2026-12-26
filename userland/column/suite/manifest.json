@@ -65,6 +65,23 @@
     {"id": "negative-spaces", "argv": ["-S", "-1"], "source": "gnu"},
     {"id": "no-columns", "argv": ["-t", "-l", "0"], "source": "gnu"},
     {"id": "carriage-returns", "argv": ["-t"], "source": "gnu"},
-    {"id": "directory", "argv": ["d"], "fixture": "directory", "source": "gnu"}
+    {"id": "directory", "argv": ["d"], "fixture": "directory", "source": "gnu"},
+    {"id": "wrap", "argv": ["-t", "-s,", "-c40", "-W", "3", "-o", " | ", "goods"], "source": "gnu", "fixture": "wrap"},
+    {"id": "truncate", "argv": ["-t", "-c40", "-T", "1,2", "wide"], "source": "gnu", "fixture": "truncate"},
+    {"id": "wrap-all", "argv": ["-t", "-c20", "-W0", "-N", "a,b,c", "wide"], "fixture": "truncate", "source": "gnu"},
+    {"id": "noextreme", "argv": ["-t", "-c50", "-E1,2", "wide"], "fixture": "truncate", "source": "gnu"},
+    {"id": "maxout", "argv": ["-t", "-c80", "-m", "-R2", "wide"], "fixture": "truncate", "source": "gnu"},
+    {"id": "unlimited", "argv": ["-t", "-c", "unlimited", "-W0", "wide"], "fixture": "truncate", "source": "gnu"},
+    {"id": "tree", "argv": ["-t", "-N", "ID,PARENT,NAME", "-r", "NAME", "-i", "ID", "-p", "PARENT", "tasks"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu", "fixture": "tree"},
+    {"id": "tree-first", "argv": ["-c18", "-T", "NAME", "-O", "NAME", "-H", "PARENT", "-d", "-N", "ID,PARENT,NAME", "-r", "NAME", "-i", "ID", "-p", "PARENT", "tasks"], "fixture": "tree", "source": "gnu"},
+    {"id": "tree-json", "argv": ["-J", "-N", "ID,PARENT,NAME", "-r", "NAME", "-i", "ID", "-p", "PARENT", "tasks"], "fixture": "tree", "source": "gnu"},
+    {"id": "tree-no-id", "argv": ["-t", "-r", "1", "tasks"], "fixture": "tree", "source": "gnu"},
+    {"id": "properties", "argv": ["-ts,", "-C", "name=ITEM,right", "-C", "name=N,hidden", "-C", "name=NOTE,trunc", "-c40", "goods"], "fixture": "wrap", "source": "gnu"},
+    {"id": "json-types", "argv": ["-Js,", "-C", "name=a,json=array-string", "-C", "name=b,json=number", "-C", "name=c,json=boolean"], "source": "gnu"},
+    {"id": "both-names", "argv": ["-t", "-C", "name=a", "-N", "a", "wide"], "fixture": "truncate", "source": "gnu"},
+    {"id": "wrap-undefined", "argv": ["-t", "-W", "note", "wide"], "fixture": "truncate", "source": "gnu"},
+    {"id": "dash-is-a-file", "argv": ["-"], "source": "gnu"},
+    {"id": "escapes", "argv": ["-t", "-o|"], "env": {"LC_ALL": "C.UTF-8"}, "source": "gnu"},
+    {"id": "all-empty", "argv": ["-tL"], "source": "gnu"}
   ]
 }
