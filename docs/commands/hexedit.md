@@ -4,7 +4,7 @@
 
 Edit bytes in a file or a device.
 
-Compared with **hexedit 1.6**, the version in Debian 13, in 9 of its [12 test cases](../../userland/hexedit/suite).
+Compared with **hexedit 1.6**, the version in Debian 13, in 10 of its [12 test cases](../../userland/hexedit/suite).
 
 > [!NOTE]
 > **What's missing:** Marking, copying, and pasting bytes, colors, and the help screen.

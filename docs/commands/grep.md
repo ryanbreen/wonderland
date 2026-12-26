@@ -4,7 +4,7 @@
 
 Search records for matching patterns.
 
-Compared with **GNU Grep 3.11**, the version in Debian 13, in 200 of its [209 test cases](../../userland/grep/suite).
+Compared with **GNU Grep 3.11**, the version in Debian 13, in 204 of its [209 test cases](../../userland/grep/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.

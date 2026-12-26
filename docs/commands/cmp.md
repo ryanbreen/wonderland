@@ -4,7 +4,7 @@
 
 Locate byte differences between two streams.
 
-Compared with **GNU Diffutils 3.10**, the version in Debian 13, in 34 of its [38 test cases](../../userland/cmp/suite).
+Compared with **GNU Diffutils 3.10**, the version in Debian 13, in all of its [38 test cases](../../userland/cmp/suite).
 
 ## Examples
 
