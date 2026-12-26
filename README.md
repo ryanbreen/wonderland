@@ -7,9 +7,9 @@ source, and [CLEAN-ROOM.md](CLEAN-ROOM.md) says how we hold to it.
 
 - **590 commands.** 589 stand in for programs from 88 existing packages, and the other
   is a new POSIX shell. [Every one is listed below](#every-command).
-- **780,000 lines of Rust**, tests included, not counting blank lines and comments. No
+- **789,000 lines of Rust**, tests included, not counting blank lines and comments. No
   command uses a third-party crate.
-- **More than 14,600 test cases.** For more than 13,400 of them, the expected output was
+- **More than 14,800 test cases.** For more than 13,600 of them, the expected output was
   recorded by running the real tool.
 
 There's no release yet, and [plenty is unfinished](#status).
@@ -160,7 +160,8 @@ their own right:
 - **`bash`** runs scripts in the language of GNU Bash 5.2, on the engine of `psh`: arrays,
   name references, every parameter expansion, `[[ ]]` with regular expressions, extended
   patterns, process substitution, coprocesses, connections through `/dev/tcp`, a restricted
-  mode, and the traps for `ERR`, `DEBUG`, and `RETURN`. At a prompt it reads `~/.bashrc` and
+  mode, and the traps for `ERR`, `DEBUG`, and `RETURN`. It has the compatibility levels
+  for scripts of older versions, back to 3.1. At a prompt it reads `~/.bashrc` and
   `~/.inputrc`, edits lines with the keys of Emacs or vi, keeps `~/.bash_history` and
   expands `!`, and completes words by the rules of `complete`.
 - **`awk`** follows GNU Awk, with `gensub`, `asort`, `strftime`, CSV input,
@@ -280,12 +281,12 @@ A command being on the list doesn't mean every option works. Here's where things
 stand:
 
 - **Versions.** We're chasing whatever is in the current Debian stable, which is Debian 13
-  (trixie) today, and we'll follow it as it moves. Of 607 names, 581 have been compared
-  only with Debian stable's version, 19 with a different version in some or all cases, and
+  (trixie) today, and we'll follow it as it moves. Of 607 names, 580 have been compared
+  only with Debian stable's version, 20 with a different version in some or all cases, and
   6 with no original yet. The last one is `psh`, which has no original.
   [The details](docs/compatibility.md) are per command.
-- **Options.** We've [listed 8,865 options and modes](tools/breplay/options.tsv), and
-  5,358 of them (60.4%) are used in at least one test. For the ones people use every day,
+- **Options.** We've [listed 8,866 options and modes](tools/breplay/options.tsv), and
+  5,374 of them (60.6%) are used in at least one test. For the ones people use every day,
   it's 91%. Without a test, an option may work, may be missing, or may be wrong.
 - **Limits.** Some commands do a lot less than the originals.
   [What's missing](#whats-missing) names names.
