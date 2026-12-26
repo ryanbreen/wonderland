@@ -42,6 +42,13 @@ In a name, \ex and two hexadecimal digits stand for a byte. A list and a dump sh
 character in this way, so that the name of a partition cannot change the terminal. So do
 \-\-part\-label and the messages, where the reference prints it as it is.
 .PP
+Lines before the first partition can also say what the table is like: label-id: gives its
+identifier, and for a GPT, first-lba: and last-lba: give the first and the last sector for
+partitions, and table-length: the number of entries, 128 if it is not there.
+.PP
+A line that says nothing ends the script: sfdisk shows what the table would have become, and
+the disk stays as it was. A user at a terminal can go on with another line.
+.PP
 These words, each on a line of its own, are commands:
 .TP
 .B print
@@ -78,7 +85,10 @@ may the place of a new partition. sfdisk names what it finds, and \-\-wipe and
 .SH COMMANDS
 .TP
 .B \-A, \-\-activate DISK [N...]
-List the bootable partitions, or make these the bootable ones. A \- clears all
+List the bootable partitions, or make these the bootable ones. A \- clears all. On a GPT
+disk, this is about the entries of the protective DOS table, which some firmware wants to
+see marked before it starts the disk. Only an entry that is in use can be marked, where the
+reference marks an empty one too
 .TP
 .B \-\-delete DISK [N...]
 Delete these partitions, or all. Every N is a number that the disk has now, in any order. The
@@ -87,6 +97,12 @@ not there, or given twice, is an error, and nothing is written
 .TP
 .B \-d, \-\-dump DISK
 Print a reusable script
+.TP
+.B \-\-discard\-free DISK
+Tell the disk that no one needs the areas between its partitions, as a solid-state disk likes
+to know. What they held is gone. A disk that is mounted as a whole is refused, and so is one
+where the kernel still knows a partition that the table has not. With \-\-no\-act, the areas
+are listed and nothing is discarded, where the reference discards them all the same
 .TP
 .B \-F, \-\-list\-free DISK...
 Show the unpartitioned areas
@@ -125,12 +141,18 @@ Print or change a partition type
 Print or change the UUID of a GPT partition
 .TP
 .B \-r, \-\-reorder DISK
-Number the partitions in the order of their starts. The boot records of logical partitions
+Number the partitions in the order of their starts, on a GPT without gaps. The boot records of logical partitions
 that change their places in the chain go to other sectors before their partitions, if there
 are any, so that no moment of the write leaves one of them out
 .TP
 .B \-\-relocate gpt\-bak\-std DISK
 Write the second copy of a GPT at the end of the disk, as after the disk has grown
+.TP
+.B \-\-relocate gpt\-bak\-mini DISK
+Write the second copy of a GPT right behind the last partition, for an image that is to be cut
+off there. The old copy at the end of the disk is erased; the reference leaves it. A table
+without a partition is refused, where the reference damages it. The next change of the table puts the copy at the
+end again
 .TP
 .B \-\-backup\-pt\-sectors DISK
 Copy the sectors of the table to files, and change nothing. \-\-backup says how
@@ -239,7 +261,7 @@ its type away, or leaves a logical one outside: the reference does all of this, 
 loses the logical partitions. When a boot record is damaged, the table can only be
 shown, dumped, and replaced by a new one.
 .PP
-A GPT has 128 entries. When one of its copies is damaged, the other one is used, and
+A GPT can have up to 131072 entries of 128 bytes each. When one of its copies is damaged, the other one is used, and
 the next change writes both. When its protective DOS table is damaged so that it
 looks like another one, the disk is shown as a DOS disk with a
 warning. Such a table can't be changed, not even with \-\-delete; the reference
@@ -264,14 +286,12 @@ reference passes.
 .PP
 Scripts are limited to 64 KiB. GPT names use up to 36 units of UTF\-16.
 A size of 0 and a type that is not known are refused before anything is written,
-where the reference makes a partition of one sector, or of type 0. \-\-activate does not edit the protective DOS table of a GPT disk, and the
-GPT commands refuse a DOS table.
+where the reference makes a partition of one sector, or of type 0. The GPT commands refuse a DOS table.
 .PP
 The reference also takes a partition number after DISK, and changes the partition
 one above it. That is refused here: use \-\-partno.
 .PP
-These options are not supported: \-\-discard\-free, \-\-label\-nested,
-\-\-sector\-size, and \-\-relocate with gpt\-bak\-mini.
+These options are not supported: \-\-label\-nested and \-\-sector\-size.
 \-\-list and \-\-show\-size without a DISK leave out RAM disks.
 .SH SEE ALSO
 fdisk(1), lsblk(1), partx(8)

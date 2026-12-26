@@ -305,11 +305,8 @@ pub fn probe(f: &mut (impl Read + Seek)) -> io::Result<Vec<Signature>> {
         }
         out.push(s.clone());
         for (offset, bytes) in [(0, &b[..1]), (510, &b[510..512])] {
-            let present = if offset == 0 {
-                matches!(b[0], 0xe9 | 0xeb)
-            } else {
-                bytes == [85, 170]
-            };
+            // The jump says something only with the signature of a boot sector.
+            let present = b[510..512] == [85, 170] && (offset > 0 || matches!(b[0], 0xe9 | 0xeb));
             if present && offset != s.offset {
                 out.push(Signature {
                     offset,

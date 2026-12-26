@@ -140,6 +140,7 @@
     {"id": "headers-doubtful", "argv": ["damaged", "two"], "source": "gnu", "fixture": "headers"},
     {"id": "headers-no-act", "argv": ["-a", "-n", "luks2", "xfs"], "source": "gnu", "fixture": "headers"},
     {"id":"lock-bad","argv":["-a","--lock=foo","disk"],"source":"gnu","fixture":"ext","tree":["disk"]},
-    {"id":"offset-none","argv":["-o","5","disk"],"source":"gnu","fixture":"ext","tree":["disk"]}
+    {"id":"offset-none","argv":["-o","5","disk"],"source":"gnu","fixture":"ext","tree":["disk"]},
+    {"id":"json-length","argv":["-J","-O","LENGTH,OFFSET,TYPE","disk"],"source":"gnu","fixture":"fat"}
   ]
 }

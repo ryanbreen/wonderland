@@ -44,7 +44,7 @@ Choose dos or gpt for a new table. Changes stay in memory until you request a wr
 
 ## Limits
 
-Supported labels are DOS and GPT with 128 entries. Script import is unavailable. A partition on a free row inside an extended one is a logical one, and one on another row is a primary one. The extended partition can't become smaller than its logical ones need. A DOS table whose boot record for a logical partition is damaged is refused by every command that edits. So is a DOS table that hides a GPT, as a damaged protective one does, and the table of a disk that ends before its GPT does. Use `-z` to begin with a new table.
+Supported labels are DOS and GPT, of which a new one has 128 entries. Script import is unavailable. A partition on a free row inside an extended one is a logical one, and one on another row is a primary one. The extended partition can't become smaller than its logical ones need. A DOS table whose boot record for a logical partition is damaged is refused by every command that edits. So is a DOS table that hides a GPT, as a damaged protective one does, and the table of a disk that ends before its GPT does. Use `-z` to begin with a new table.
 
 ## Keys
 

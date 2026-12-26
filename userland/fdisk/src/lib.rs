@@ -214,12 +214,7 @@ fn start(
     out: &mut impl Write,
     name: &str,
 ) -> Result<u8> {
-    let [on, off] = paint::green();
-    writeln!(
-        out,
-        "{on}\nWelcome to fdisk (Wonderland {}).\n{off}Changes will remain in memory only, until you decide to write them.\nBe careful before using the write command.\n",
-        env!("CARGO_PKG_VERSION")
-    )?;
+    paint::welcome(out, "fdisk")?;
     out.flush()?;
     // A disk in use can still be edited, as with the reference, after a
     // warning: a partition may be added next to those in use.

@@ -515,7 +515,8 @@ impl Table {
     pub fn reorder(&mut self) -> bool {
         let sort = |slots: &mut [Option<Partition>], close: bool| {
             let mut parts: Vec<_> = slots.iter().flatten().cloned().collect();
-            if parts.is_sorted_by_key(|p| p.start) {
+            let gap = close && slots[..parts.len()].iter().any(Option::is_none);
+            if parts.is_sorted_by_key(|p| p.start) && !gap {
                 return false;
             }
             parts.sort_by_key(|p| p.start);

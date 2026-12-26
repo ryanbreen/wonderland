@@ -24,8 +24,10 @@ Commands:
   -T, --list-types               List the partition types, of GPT with -X gpt
   -V, --verify DISK...           Check the table
   -r, --reorder DISK             Number the partitions as they lie on the disk
-      --relocate gpt-bak-std DISK
-                                 Move the second GPT to the end of the disk
+      --relocate WHERE DISK      Move the second GPT to the end of the disk, for
+                                 gpt-bak-std, or behind the last partition, for
+                                 gpt-bak-mini
+      --discard-free DISK        Discard the unpartitioned areas
       --disk-id DISK [ID]        Print or change the disk identifier
       --part-attrs DISK N [LIST] Print or change GPT attributes
       --part-label DISK N [NAME] Print or change a GPT partition name
@@ -68,6 +70,7 @@ const OPTIONS: &[Spec] = &[
     Spec::new("bytes", None, Arg::Flag),
     Spec::new("color", None, Arg::Optional),
     Spec::new("delete", None, Arg::Flag),
+    Spec::new("discard-free", None, Arg::Flag),
     Spec::new("disk-id", None, Arg::Flag),
     Spec::new("dump", Some('d'), Arg::Flag),
     Spec::new("force", Some('f'), Arg::Flag),
@@ -676,7 +679,10 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
                 out,
                 "      \"firstlba\": {},\n      \"lastlba\": {},",
                 t.first, t.last
-            )?
+            )?;
+            if t.slots.len() != 128 {
+                writeln!(out, "      \"table-length\": \"{}\",", t.slots.len())?
+            }
         }
         if small {
             writeln!(out, "      \"grain\": \"512\",")?
@@ -717,7 +723,10 @@ pub fn dump(out: &mut impl Write, t: &Table, path: &[u8], json: bool) -> Result<
         out.write_all(path)?;
         writeln!(out, "\nunit: sectors")?;
         if t.gpt {
-            writeln!(out, "first-lba: {}\nlast-lba: {}", t.first, t.last)?
+            writeln!(out, "first-lba: {}\nlast-lba: {}", t.first, t.last)?;
+            if t.slots.len() != 128 {
+                writeln!(out, "table-length: {}", t.slots.len())?
+            }
         }
         if small {
             writeln!(out, "grain: 512")?
@@ -824,10 +833,12 @@ pub fn list(
     if t.gpt && view.details {
         writeln!(
             out,
-            "First usable LBA: {}\nLast usable LBA: {}\nAlternative LBA: {}\nPartition entries starting LBA: 2\nAllocated partition entries: 128\nPartition entries ending LBA: 33",
+            "First usable LBA: {}\nLast usable LBA: {}\nAlternative LBA: {}\nPartition entries starting LBA: 2\nAllocated partition entries: {}\nPartition entries ending LBA: {}",
             t.first,
             t.last,
-            t.sectors - 1
+            t.sectors - 1,
+            t.slots.len(),
+            t.low() - 1
         )?
     }
     parts(out, path, t, view)
@@ -1073,8 +1084,9 @@ pub fn verify(out: &mut impl Write, t: &Table) -> Result<()> {
         let left: usize = free.iter().sum();
         write!(
             out,
-            "Header version: 1.0\nUsing {} out of 128 partitions.\nA total of {left} free sectors is available in {} segment",
+            "Header version: 1.0\nUsing {} out of {} partitions.\nA total of {left} free sectors is available in {} segment",
             t.parts().count(),
+            t.slots.len(),
             free.len(),
         )?;
         if free.len() == 1 {
@@ -1158,13 +1170,12 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
                     }
                 }
             }
+            "relocate" if o.value.is_some_and(|v| v == "gpt-bak-mini") => {
+                mode.mini = true;
+                action = "relocate"
+            }
             "relocate" if o.value.is_none_or(|v| v != "gpt-bak-std") => {
-                let known = o.value.is_some_and(|v| v == "gpt-bak-mini");
-                let text: &[u8] = match known {
-                    true => b"moving the second GPT behind the last partition is not supported",
-                    false => b"unsupported relocation operation",
-                };
-                report(name, &[text])?;
+                report(name, &[b"unsupported relocation operation"])?;
                 return Ok(1);
             }
             other if action.is_empty() || action == other => action = other,
@@ -1203,8 +1214,11 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         report(name, &[b"no disk device specified"])?;
         return Ok(1);
     };
-    if matches!(action, "" | "dump" | "json" | "backup-pt-sectors") && p.operands.len() > 1 {
+    if matches!(action, "" | "dump" | "json" | "backup-pt-sectors" | "discard-free") && p.operands.len() > 1 {
         return Err(Error::other("unexpected arguments"));
+    }
+    if action == "discard-free" {
+        return change::discard(name, path, mode, out);
     }
     if action == "backup-pt-sectors" {
         let Some(mut f) = open(name, path, false)? else {
@@ -1223,6 +1237,10 @@ fn run(p: &Parsed<'_>, out: &mut impl Write, name: &str) -> Result<u8> {
         return backup::save(name, path, &mut f, &t, prefix, mode.quiet, out);
     }
     if action.is_empty() {
+        if !mode.quiet && io::IsTerminal::is_terminal(&io::stdin()) {
+            paint::welcome(out, "sfdisk")?;
+            out.flush()?;
+        }
         // A label is for a table that the script makes, so it changes nothing
         // for one that stays, in whatever order the options come.
         let plan = match one {
@@ -1441,7 +1459,8 @@ pub fn gaps(t: &Table) -> Vec<(usize, usize)> {
     let grain = t.grain();
     let used = t.parts().filter(|(i, p)| p.size > 0 && (t.gpt || *i <= 4));
     let taken = used.map(|(_, p)| (p.start, p.start + p.size)).collect();
-    let mut found = between(taken, t.first.max(grain), t.last + 1, grain, |end| end);
+    let first = t.first.next_multiple_of(grain);
+    let mut found = between(taken, first, t.last + 1, grain, |end| end);
     found.retain(|&(start, n)| n >= grain || start + n <= t.last);
     found
 }

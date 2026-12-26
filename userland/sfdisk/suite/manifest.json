@@ -1130,6 +1130,96 @@
       "tree": [
         "disk"
       ]
+    },
+    {
+      "id": "table-length",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "short-dump",
+      "argv": [
+        "-d",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt-short"
+    },
+    {
+      "id": "short-json",
+      "argv": [
+        "-J",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt-short"
+    },
+    {
+      "id": "reorder-gpt-gap",
+      "argv": [
+        "-r",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt-short",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "activate-gpt",
+      "argv": [
+        "-A",
+        "disk",
+        "1"
+      ],
+      "source": "gnu",
+      "fixture": "gpt-short",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "script-error",
+      "argv": [
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "small-blank",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "wipe-never-gpt",
+      "argv": [
+        "-w",
+        "never",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt-left",
+      "tree": [
+        "disk"
+      ]
+    },
+    {
+      "id": "discard-free",
+      "argv": [
+        "--discard-free",
+        "disk"
+      ],
+      "source": "gnu",
+      "fixture": "gpt-short",
+      "tree": [
+        "disk"
+      ]
     }
   ]
 }

@@ -346,6 +346,8 @@ fn run(p: &Parsed<'_>, out: &mut impl Write) -> io::Result<u8> {
                 let value = cell(device, sig, column);
                 if value.is_empty() {
                     write!(out, "null")?
+                } else if *column == "LENGTH" {
+                    out.write_all(&value)?
                 } else {
                     text(out, &value)?
                 }

@@ -38,6 +38,12 @@ pub fn bold() -> [&'static str; 2] {
 pub fn green() -> [&'static str; 2] {
     style("\x1b[32m")
 }
+/// What a user at a terminal sees first.
+pub fn welcome(out: &mut impl Write, program: &str) -> Result<()> {
+    let [on, off] = green();
+    let version = env!("CARGO_PKG_VERSION");
+    writeln!(out, "{on}\nWelcome to {program} (Wonderland {version}).\n{off}Changes will remain in memory only, until you decide to write them.\nBe careful before using the write command.\n")
+}
 /// Tell something on standard error, as a line of its own.
 pub fn warn(text: &str) -> Result<()> {
     let [on, off] = style("\x1b[31m");

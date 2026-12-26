@@ -1,7 +1,10 @@
 //! A GUID partition table, which has two copies: one behind the MBR, and one
 //! that ends at the end of the disk. A damaged one is made good by the other.
 use super::{crc32, guid, intact, invalid, long, quad, read, Partition, Table};
-use std::{fs::File, io::Result};
+use std::{
+    fs::File,
+    io::{Error, Result},
+};
 
 /// Whether the disk has a GPT: a protective entry in its MBR, and a header.
 pub(super) fn is_there(f: &mut File, h: &[u8], sectors: usize) -> Result<bool> {
@@ -14,17 +17,33 @@ pub(super) fn is_cut(f: &mut File, sectors: usize) -> Result<bool> {
     Ok(intact(f, 1)? && quad(&read(f, 512, 512)?, 32) >= sectors)
 }
 
-/// The header in sector AT and its entries from sector POS on, unless they are
-/// damaged. One that is good and made otherwise than ours is refused.
-fn copy(f: &mut File, at: usize, pos: usize) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+/// The sectors that a table of this many entries takes, each of 128 bytes.
+pub(super) fn width(entries: usize) -> usize {
+    entries.div_ceil(4)
+}
+
+/// More entries than this are not read. The usual number is 128.
+const MOST: usize = 1 << 17;
+
+/// The header in sector AT and its entries, unless they are damaged. They follow the
+/// first header, and end before the second. One that is good and made otherwise is
+/// refused.
+fn copy(f: &mut File, at: usize) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
     if !intact(f, at)? {
         return Ok(None);
     }
     let h = read(f, at * 512, 512)?;
-    if long(&h, 12) != 92 || quad(&h, 72) != pos || long(&h, 80) != 128 || long(&h, 84) != 128 {
+    let count = long(&h, 80);
+    let pos = if at == 1 { 2 } else { at.saturating_sub(width(count)) };
+    if long(&h, 12) != 92
+        || quad(&h, 72) != pos
+        || long(&h, 84) != 128
+        || !(1..=MOST).contains(&count)
+        || pos < 2
+    {
         return Err(invalid());
     }
-    let entries = read(f, pos * 512, 16384)?;
+    let entries = read(f, pos * 512, count * 128)?;
     let good = crc32(0, &entries) as usize == long(&h, 88);
     Ok(good.then_some((h, entries)))
 }
@@ -43,17 +62,17 @@ pub(super) fn load(f: &mut File, m: &[u8], sectors: usize) -> Result<Table> {
             "GPT PMBR size mismatch ({told} != {whole}) will be corrected by write."
         ));
     }
-    let (h, entries) = match copy(f, 1, 2)? {
+    let (h, entries) = match copy(f, 1)? {
         Some((h, entries)) => {
             // Where the second copy is counts, and not where the disk ends: the
             // disk may have grown since.
             let end = quad(&h, 32);
-            if end < 67 || end >= sectors {
+            if end < 2 * width(entries.len() / 128) + 3 || end >= sectors {
                 return Err(invalid());
             }
             t.sectors = end + 1;
             t.displaced = t.sectors != sectors;
-            let note = match copy(f, end, end - 32)? {
+            let note = match copy(f, end)? {
                 None => Some("The backup GPT table is corrupt, but the primary appears OK, so that will be used."),
                 Some((other, same)) if same != entries || other[40..72] != h[40..72] => {
                     Some("The backup GPT table is not the same as the primary, which will be used.")
@@ -66,11 +85,12 @@ pub(super) fn load(f: &mut File, m: &[u8], sectors: usize) -> Result<Table> {
         }
         None => {
             let end = sectors - 1;
-            let found = copy(f, end, end - 32)?.filter(|(h, _)| quad(h, 32) == 1);
+            let found = copy(f, end)?.filter(|(h, _)| quad(h, 32) == 1);
             t.notes.push("The primary GPT table is corrupt, but the backup appears OK, so that will be used.".into());
             found.ok_or_else(invalid)?
         }
     };
+    t.slots = vec![None; entries.len() / 128];
     t.first = quad(&h, 40);
     t.last = quad(&h, 48);
     t.id = guid(&h[56..]).to_string().to_ascii_uppercase();
@@ -106,6 +126,9 @@ pub(super) fn load(f: &mut File, m: &[u8], sectors: usize) -> Result<Table> {
     Ok(t)
 }
 
+/// Why a table cannot have as many entries as were asked for.
+pub const CROWDED: &str = "Not enough space for new partition table!";
+
 const DISPLACED: &str = "The backup GPT table is not on the end of the device.";
 
 impl Table {
@@ -116,10 +139,82 @@ impl Table {
             return;
         }
         self.sectors = sectors;
-        self.last = sectors - 34;
+        self.last = self.high();
         self.displaced = false;
         for note in self.notes.iter_mut().filter(|note| *note == DISPLACED) {
             note.push_str(" This problem will be corrected by write.")
         }
+    }
+
+    /// Put the second copy right behind the last partition. The result is the sector where
+    /// its header was.
+    pub fn shrink(&mut self) -> Result<usize> {
+        let last = self.parts().map(|(_, p)| p.last()).max();
+        let last = last.ok_or_else(|| Error::other("there is no partition to put it behind"))?;
+        let old = self.sectors - 1;
+        // The reference leaves one sector between them.
+        let sectors = last + width(self.slots.len()) + 3;
+        if sectors < self.sectors {
+            self.sectors = sectors;
+            self.last = self.high();
+            self.displaced = true;
+        }
+        Ok(old)
+    }
+
+    /// Give a table without partitions room for this many.
+    pub fn reserve(&mut self, entries: usize) -> Result<()> {
+        if self.sectors < 2 * width(entries) + 4 {
+            return Err(Error::other(CROWDED));
+        }
+        self.slots = vec![None; entries];
+        self.first = self.first.max(self.low());
+        self.last = self.high();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{list::tests::image, Uuid};
+
+    /// Six entries, as sfdisk 2.41.5 writes them for `table-length: 6`, and the second copy
+    /// where its --relocate gpt-bak-mini puts it.
+    #[test]
+    fn a_table_has_as_many_entries_as_its_header_says() {
+        let mut f = image("short-gpt", 65536, |_| ());
+        let mut t = Table::new(65536, true).unwrap();
+        t.reserve(6).unwrap();
+        assert_eq!((t.first, t.last), (2048, 65532));
+        let part = |start| Partition {
+            kind: "0FC63DAF-8483-4772-8E79-3D69D8477DE4".into(),
+            uuid: Uuid::parse(b"11111111-2222-3333-4444-555555555555").unwrap(),
+            start,
+            size: 2048,
+            boot: false,
+            name: String::new(),
+            attributes: 0,
+            entry: None,
+        };
+        t.slots[5] = Some(part(2048));
+        t.save(&mut f).unwrap();
+        let mut t = Table::load(&mut f).unwrap().unwrap();
+        assert_eq!((t.slots.len(), t.last, t.displaced), (6, 65532, false));
+        assert_eq!(t.parts().next().unwrap().0, 6);
+        assert_eq!(quad(&read(&mut f, 65535 * 512, 512).unwrap(), 72), 65533);
+
+        t.reserve(128).unwrap();
+        assert!(t.shrink().is_err(), "nothing is behind no partition");
+        t.slots[0] = Some(part(2048));
+        assert_eq!(t.shrink().unwrap(), 65535);
+        t.save(&mut f).unwrap();
+        let mut t = Table::load(&mut f).unwrap().unwrap();
+        assert!(t.displaced);
+        assert_eq!((t.sectors, t.last), (4130, 4096));
+        // The next change puts the second copy at the end again.
+        t.grow(65536);
+        assert_eq!((t.last, t.displaced), (65502, false));
+        assert!(t.reserve(200_000).is_err());
     }
 }
