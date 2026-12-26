@@ -12,9 +12,9 @@ use std::marker::PhantomData;
 use std::ptr;
 
 /// The sizes of small blocks are the multiples of this, which is their alignment too.
-const STEP: usize = 16;
+pub(crate) const STEP: usize = 16;
 /// How many such sizes there are.
-const SIZES: usize = 64;
+pub(crate) const SIZES: usize = 64;
 /// The most bytes that a thread puts aside.
 const MOST: usize = 256 << 10;
 
@@ -69,12 +69,12 @@ impl Lists {
     }
 }
 /// The number of a small size.
-fn small(asked: Layout) -> Option<usize> {
+pub(crate) fn small(asked: Layout) -> Option<usize> {
     let fits = asked.align() <= STEP && (1..=SIZES * STEP).contains(&asked.size());
     fits.then(|| (asked.size() - 1) / STEP)
 }
 /// What the system's allocator hears for a small size.
-const fn layout(size: usize) -> Layout {
+pub(crate) const fn layout(size: usize) -> Layout {
     match Layout::from_size_align((size + 1) * STEP, STEP) {
         Ok(layout) => layout,
         Err(_) => unreachable!(),

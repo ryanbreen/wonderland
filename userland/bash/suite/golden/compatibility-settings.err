@@ -1,0 +1,4 @@
+{prog}: line 3: BASH_COMPAT: 99: compatibility value out of range
+{prog}: line 3: BASH_COMPAT: 4.2.1: compatibility value out of range
+{prog}: BASH_COMPAT: x: compatibility value out of range
+{prog}: line 8: BASH_COMPAT: readonly variable

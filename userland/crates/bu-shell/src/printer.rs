@@ -2,11 +2,14 @@
 //! are as they were written, and the rest has a layout of its own.
 use crate::{
     ast::*,
+    builtins,
     input::{Host, Input},
     parser::{Dialect, Parser},
     shell::{Function, Shell},
     toggles::Toggle,
+    traps::EXIT,
 };
+use bu_diag::TROUBLE;
 use std::io;
 
 /// A parser's surroundings where there are no aliases and no more input.
@@ -48,6 +51,8 @@ struct Printer {
     /// Whether the commands are those of a function, where each one has a
     /// line of its own.
     inside: bool,
+    /// Whether these are the commands of a script, for `--pretty-print`.
+    script: bool,
 }
 
 /// The text of a word that is kept as its source.
@@ -82,8 +87,9 @@ impl Printer {
     /// semicolon.
     fn end(&mut self, separator: &str) {
         if self.bodies.is_empty() {
+            // Without the end of a line, the commands would be one.
             let skips = !separator.is_empty() && std::mem::take(&mut self.skips);
-            return self.put(if skips { "" } else { separator });
+            return self.put(if skips && self.inside { "" } else { separator });
         }
         self.out.push(b'\n');
         for body in std::mem::take(&mut self.bodies) {
@@ -98,19 +104,36 @@ impl Printer {
         for (i, item) in list.0.iter().enumerate() {
             self.and_or(&item.and_or);
             if item.background {
-                self.put(if i < last { " & " } else { " &" });
+                self.put(" &");
+                if !self.bodies.is_empty() {
+                    self.end("");
+                    self.put(" ");
+                }
+                self.put(if i < last { " " } else { "" });
             } else if i < last {
                 self.skips |= i == 0 && !self.bodies.is_empty();
                 self.end(";");
                 if self.inside {
                     self.newline();
-                } else if !self.out.ends_with(b"\n") {
+                } else if self.script || !self.out.ends_with(b"\n") {
                     self.put(" ");
                 }
             } else {
                 self.end("");
             }
         }
+    }
+
+    /// The commands of a condition, and the word that ends them.
+    fn condition_end(&mut self, list: &List, word: &str) {
+        self.list(list);
+        let background = list.0.last().is_some_and(|item| item.background);
+        self.put(match (background, self.out.ends_with(b"\n")) {
+            (true, _) => " ",
+            (_, true) => "",
+            _ => "; ",
+        });
+        self.put(word);
     }
 
     /// The commands of a block, one step to the right, on lines of their own.
@@ -254,16 +277,14 @@ impl Printer {
                 body,
             } => {
                 self.put(if *until { "until " } else { "while " });
-                self.list(condition);
-                self.end("; do");
-                if self.out.ends_with(b"\n") {
-                    self.put("do");
-                }
+                self.condition_end(condition, "do");
                 self.block(body, true);
                 self.put("done");
             }
             Kind::Function { name, body, .. } => {
-                self.put("function ");
+                if !self.script {
+                    self.put("function ");
+                }
                 self.function(name, body);
             }
         }
@@ -343,12 +364,7 @@ impl Printer {
             return;
         };
         self.put("if ");
-        self.list(condition);
-        self.put(if self.out.ends_with(b"\n") {
-            "then"
-        } else {
-            "; then"
-        });
+        self.condition_end(condition, "then");
         self.block(body, true);
         if !rest.is_empty() {
             self.put("else");
@@ -434,7 +450,13 @@ impl Printer {
                 (number(1) + if *clobber { ">| " } else { "> " }, word)
             }
             Target::Append(word) => (number(1) + ">> ", word),
-            Target::ReadWrite(word) => (number(0) + "<> ", word),
+            // It has its number also where that is the usual one.
+            Target::ReadWrite(word) => {
+                let fd = redirect.fd.unwrap_or(0);
+                let named = redirect.variable.is_some();
+                let number = if named { String::new() } else { fd.to_string() };
+                (number + "<> ", word)
+            }
             Target::Both { word, append } => {
                 let operator = if *append { "&>> " } else { "&> " };
                 (operator.to_owned(), word)
@@ -506,6 +528,62 @@ impl Shell {
             printer.out.push(b'\n');
         }
         printer.out
+    }
+
+    /// Print the commands of the input, and run none of them. The status is
+    /// that of the shell. The action for EXIT, which a file from `BASH_ENV`
+    /// can have set, gets the status of the last command there, and that is
+    /// then the status of the shell too, as in the original.
+    pub fn pretty_print(&mut self, input: &mut Input) -> i32 {
+        let mut printed = self.print_commands(input);
+        if let Some(error) = &input.failed {
+            self.say_unread(error);
+            printed = TROUBLE.into();
+        }
+        if !self.traps.has(EXIT) {
+            return printed;
+        }
+        if printed != 0 {
+            self.status = TROUBLE.into();
+        }
+        self.run_exit_trap();
+        self.status
+    }
+
+    /// Lines without a command make one empty line, and so does the end.
+    fn print_commands(&mut self, input: &mut Input) -> i32 {
+        let mut empty = false;
+        loop {
+            let command = Parser::keeping(input, self).complete_command();
+            if input.failed.is_some() {
+                return 1;
+            }
+            let command = match command {
+                Ok(command) => command,
+                Err(error) => {
+                    self.syntax_error(error, "");
+                    return 1;
+                }
+            };
+            let last = command.is_none();
+            let list = command.unwrap_or_default();
+            if !list.0.is_empty() || !empty {
+                let mut printer = Printer {
+                    script: true,
+                    ..Printer::default()
+                };
+                printer.list(&list);
+                printer.out.push(b'\n');
+                let name = self.program.name.as_bytes();
+                if !matches!(builtins::write_out(self, name, &printer.out), Ok(0)) {
+                    return 1;
+                }
+            }
+            empty = list.0.is_empty();
+            if last {
+                return 0;
+            }
+        }
     }
 
     /// The body of a function as the environment has it.

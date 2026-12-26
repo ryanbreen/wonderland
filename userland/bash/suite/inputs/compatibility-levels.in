@@ -1,0 +1,39 @@
+levels='31 32 40 41 42 43 44 50 51 52'
+probe() {
+  local level out last=
+  echo "== $1"
+  for level in $levels; do
+    out=$(BASH_COMPAT=$level bash $2 -c "$1" name a b c 2>&1)
+    out=${out//0.0[0-9]/0.00}
+    [ "$out" = "$last" ] || printf '%s:\n%s\n' $level "$out"
+    last=$out
+  done
+}
+probe '[[ abc =~ "a.c" ]]; echo $?; q="a.c"; [[ abc =~ "$q" ]]; echo $?; [[ a.c =~ a\.c ]]; echo $?'
+probe 'PATH=/nope; time -p :; echo $?' --posix
+probe 'echo "${u:-'\''a}b'\''}"' --posix
+probe 'echo "${u:-it'\''s}"; echo after' --posix
+probe 'v=abc; echo "${v/b/'\''x y'\''}" "${v//[ac]/"q"}" "${v/b/\x}"; echo ${v/b/'\''x'\''}'
+probe 'f() { break; echo in; }; for i in 1 2; do f; echo "after $i"; done; echo end'
+probe 'x=1; echo ${x!}; echo next $?
+echo after' --posix
+probe 'echo "${BASH_ARGV[*]}|${BASH_ARGC[*]}"; f() { echo "${BASH_ARGV[*]}|${BASH_ARGC[*]}"; }; f y z'
+probe 'for i in 1 2; do ( break; echo in ); echo "after $i"; done' 2>/dev/null
+probe 'f() { local v=1; v=2 export v; echo $v; }; v=0; f; echo $v'
+probe 'for i in 1 2; do x=$(break; echo in); echo "$i <$x>"; done'
+probe 'hash -l; hash'
+probe 'a=(1 2 3); unset "a[@]"; declare -p a; declare -A m=([k]=1); [[ -v m[@] ]]; echo $?'
+probe 'declare -u x; echo ${x:=ab} $x'
+v=abc
+f() { echo "${v/b/'hi'}" "${v/b/"$1"}" "${v/b/\}}" "${v/b/$'q'}" "$(echo "${v/b/'$(echo 'x')'}")"; }
+g() { local BASH_COMPAT=42; f g; }; f a; g; f a; (BASH_COMPAT=42; f b; BASH_COMPAT=50; f c)
+h() { echo "${u:-'a}b'}"; cat <<E
+${u:-'a}b'} ${v/b/'h'}
+E
+}; h; set -o posix; h; (BASH_COMPAT=42; h)
+i() { echo "${u:-'a}b'} ${u:-it's}"; }; i; set +o posix; h
+(i; echo not here); echo $?
+v=abc
+bash -c 'v=abc; BASH_COMPAT=42; echo "${v/b/'"'hi'"'} $(BASH_COMPAT=52; echo "${v/b/'"'hi'"'}")"'
+f() { echo "${v/b/'hi'} $(BASH_COMPAT=52; echo "${v/b/'hi'} $(BASH_COMPAT=42; echo "${v/b/'hi'}")") `BASH_COMPAT=52; echo "${v/b/'hi'}"`"; }
+f; (BASH_COMPAT=42; f); (BASH_COMPAT=42; set -o posix; f)

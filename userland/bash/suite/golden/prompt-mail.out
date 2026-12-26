@@ -1,0 +1,19 @@
+before 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+during 24x80 400:5:bf:8a31:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:0:17:0:0:0:0
+after 24x80 500:5:bf:8a3b:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0
+screen 24x80 cursor 13 1 visible true
+1|$ MAILCHECK=0; MAILPATH='box?Mail in the box'; sleep 1.1; echo 1 > box
+2|Mail in the box
+3|$ MAILPATH='new?Mail in new:box?More'; sleep 1.1; echo 2 >> box; echo a > new
+4|Mail in new
+5|More
+6|$ sleep 1.1; echo 3 >> box; cat box
+7|1
+8|2
+9|3
+10|More
+11|$ exit
+12|exit

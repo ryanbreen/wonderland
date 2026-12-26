@@ -43,8 +43,8 @@ t '[[ a ]] && echo and'
 t '! [[ a ]]'
 t '([[ a = b ]])'
 t 'if [[ a ]] then echo then; fi'
-\[[ a ]]; echo $?
-x=1 [[ a ]]; echo $?
+\[[ a ]] 2>/dev/null; echo $?
+{ x=1 [[ a ]]; } 2>/dev/null; echo $?
 while [[ $n -gt 7 ]]; do n=$((n - 1)); done; echo $n
 f() [[ $1 = a ]]
 f a; echo $?; f b; echo $?

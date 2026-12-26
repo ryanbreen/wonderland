@@ -1,0 +1,224 @@
+//! A memory allocator for a program that makes very many small blocks and keeps most of them.
+//!
+//! A shell has a few hundred small blocks for each function that it reads. The allocator of musl
+//! asks the system for a few pages at a time, and keeps some bytes of its own with each block.
+//! Here, small blocks are cut from large pieces one after another. A block that is freed waits
+//! for the next one of its size, and never goes back to the system. Large blocks are the
+//! system allocator's.
+//!
+//! A program that wants this names [`Hoard`] as its `#[global_allocator]`.
+use crate::heap::{layout, small, SIZES, STEP};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::ptr;
+
+/// The sizes of the pieces: each is an eighth of what there was before, within these limits.
+const FIRST: usize = 32 << 10;
+const LAST: usize = 1 << 20;
+
+/// What a thread has. This has no destructor, which an allocator may not have, so what a thread
+/// has when it ends is lost. The programs that use this have one thread.
+struct Blocks {
+    /// The first free block of each size, which begins with the address of the next one.
+    free: [Cell<*mut u8>; SIZES],
+    /// The rest of the last piece.
+    rest: Cell<*mut u8>,
+    left: Cell<usize>,
+    /// The bytes of all pieces.
+    all: Cell<usize>,
+}
+thread_local! {
+    static BLOCKS: Blocks = const {
+        Blocks {
+            free: [const { Cell::new(ptr::null_mut()) }; SIZES],
+            rest: Cell::new(ptr::null_mut()),
+            left: Cell::new(0),
+            all: Cell::new(0),
+        }
+    };
+}
+impl Blocks {
+    fn take(&self, size: usize) -> *mut u8 {
+        let block = self.free[size].get();
+        if block.is_null() {
+            return self.cut(size);
+        }
+        // SAFETY: the block is on the list, so `put` wrote the next address to its start, and no
+        // one else has used it since then. It is aligned to STEP, which is enough for a pointer.
+        self.free[size].set(unsafe { block.cast::<*mut u8>().read() });
+        block
+    }
+    /// A new block of a small size, or null if the system has no memory.
+    fn cut(&self, size: usize) -> *mut u8 {
+        let bytes = layout(size).size();
+        if self.left.get() < bytes && !self.piece() {
+            return ptr::null_mut();
+        }
+        let block = self.rest.get();
+        // SAFETY: the piece has this many bytes from here on, as `left` says.
+        self.rest.set(unsafe { block.add(bytes) });
+        self.left.set(self.left.get() - bytes);
+        block
+    }
+    /// Get another piece, and put what is left of the last one on its list.
+    #[cold]
+    fn piece(&self) -> bool {
+        let bytes = (self.all.get() / 8).clamp(FIRST, LAST) / STEP * STEP;
+        let Ok(asked) = Layout::from_size_align(bytes, STEP) else {
+            return false;
+        };
+        // SAFETY: the size is not 0.
+        let piece = unsafe { System.alloc(asked) };
+        if piece.is_null() {
+            return false;
+        }
+        if let Some(size) = self.left.get().checked_sub(STEP) {
+            // SAFETY: these bytes are the end of a piece, which no one has. They are a multiple of
+            // STEP, as all that was cut from it, and fewer than the largest small size.
+            unsafe { self.put(self.rest.get(), size / STEP) };
+        }
+        self.rest.set(piece);
+        self.left.set(bytes);
+        self.all.set(self.all.get() + bytes);
+        true
+    }
+    /// Keep a block for the next one of its size.
+    ///
+    /// # Safety
+    ///
+    /// The block has at least the bytes of this size and the alignment STEP, and the caller gives
+    /// it up.
+    unsafe fn put(&self, block: *mut u8, size: usize) {
+        // SAFETY: the block has at least STEP bytes with that alignment, enough for a pointer,
+        // and belongs to this function now.
+        unsafe { block.cast::<*mut u8>().write(self.free[size].get()) };
+        self.free[size].set(block);
+    }
+}
+
+/// The allocator.
+pub struct Hoard;
+// SAFETY: a small block is cut from a piece once, with the size and the alignment of its layout,
+// and the pieces stay for good. After that it belongs either to the program or to the list of one
+// thread, whichever thread frees it. Other blocks are the system allocator's, and `small` tells
+// the two apart by the layout, which is the same when a block is freed. Nothing here unwinds, as
+// the numbers of the sizes are below SIZES.
+//
+// No function is copied into its callers: a shell has thousands of them, which would make it
+// 200 kB larger and no faster.
+unsafe impl GlobalAlloc for Hoard {
+    /// # Safety
+    ///
+    /// As in the trait.
+    #[inline(never)]
+    unsafe fn alloc(&self, asked: Layout) -> *mut u8 {
+        match small(asked) {
+            Some(size) => BLOCKS.with(|blocks| blocks.take(size)),
+            // SAFETY: the caller keeps the rules of this very function.
+            None => unsafe { System.alloc(asked) },
+        }
+    }
+    /// # Safety
+    ///
+    /// As in the trait.
+    #[inline(never)]
+    unsafe fn alloc_zeroed(&self, asked: Layout) -> *mut u8 {
+        if small(asked).is_none() {
+            // SAFETY: the caller keeps the rules of this very function.
+            return unsafe { System.alloc_zeroed(asked) };
+        }
+        // SAFETY: as above.
+        let block = unsafe { self.alloc(asked) };
+        if !block.is_null() {
+            // SAFETY: the block is new, and has at least the size that the caller asked for.
+            unsafe { block.write_bytes(0, asked.size()) };
+        }
+        block
+    }
+    /// # Safety
+    ///
+    /// As in the trait.
+    #[inline(never)]
+    unsafe fn dealloc(&self, block: *mut u8, asked: Layout) {
+        match small(asked) {
+            // SAFETY: `alloc` gave a block of this size, and the caller gives it up.
+            Some(size) => BLOCKS.with(|blocks| unsafe { blocks.put(block, size) }),
+            // SAFETY: a large block came from the system with the same layout.
+            None => unsafe { System.dealloc(block, asked) },
+        }
+    }
+    /// # Safety
+    ///
+    /// As in the trait.
+    #[inline(never)]
+    unsafe fn realloc(&self, block: *mut u8, asked: Layout, size: usize) -> *mut u8 {
+        // SAFETY: the caller promises that this is a valid layout.
+        let new = unsafe { Layout::from_size_align_unchecked(size, asked.align()) };
+        match (small(asked), small(new)) {
+            // SAFETY: a large block came from the system with the same layout.
+            (None, None) => unsafe { System.realloc(block, asked, size) },
+            (Some(old), Some(new)) if old == new => block,
+            _ => {
+                // SAFETY: the caller keeps the rules for the new size.
+                let other = unsafe { self.alloc(new) };
+                if !other.is_null() {
+                    let count = asked.size().min(size);
+                    // SAFETY: both blocks have that many bytes, and the new one is another one.
+                    // The caller gives the old one up.
+                    unsafe {
+                        ptr::copy_nonoverlapping(block, other, count);
+                        self.dealloc(block, asked);
+                    }
+                }
+                other
+            }
+        }
+    }
+}
+
+/// Each block keeps what is written to it, through every way to change its size, and whichever
+/// thread frees it.
+#[test]
+fn blocks_stay_apart() {
+    let of = |size: usize| Layout::from_size_align(size, 8).unwrap();
+    let whole = |block: *mut u8, size: usize, byte: u8| {
+        assert_eq!(block.align_offset(STEP), 0);
+        // SAFETY: the block has this size, and all of it was written.
+        let bytes = unsafe { std::slice::from_raw_parts(block, size) };
+        assert!(bytes.iter().all(|b| *b == byte), "{size}");
+    };
+    let sizes = [1, 8, 15, 16, 17, 32, 1000, 1023, 1024, 1025, 5000];
+    let work = || {
+        let mut all = Vec::new();
+        for (at, size) in sizes.into_iter().cycle().take(3000).enumerate() {
+            // SAFETY: no size is 0.
+            let block = unsafe { Hoard.alloc_zeroed(of(size)) };
+            whole(block, size, 0);
+            // SAFETY: the block has this size.
+            unsafe { block.write_bytes(at as u8, size) };
+            all.push((block as usize, size, at as u8));
+        }
+        for round in 1..20 {
+            for (at, (block, size, byte)) in all.iter_mut().enumerate() {
+                let new = sizes[(at + round) % sizes.len()];
+                // SAFETY: the block has this layout, and the new size is not 0.
+                let moved = unsafe { Hoard.realloc(*block as *mut u8, of(*size), new) };
+                whole(moved, new.min(*size), *byte);
+                // SAFETY: the block has this size.
+                unsafe { moved.write_bytes(*byte, new) };
+                (*block, *size) = (moved as usize, new);
+            }
+        }
+        all
+    };
+    let lists: Vec<_> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..4).map(|_| scope.spawn(work)).collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    for (block, size, byte) in lists.into_iter().flatten() {
+        whole(block as *mut u8, size, byte);
+        // SAFETY: the block has this layout, and nothing uses it any more.
+        unsafe { Hoard.dealloc(block as *mut u8, of(size)) };
+    }
+    drop(work());
+}

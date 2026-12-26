@@ -8,5 +8,5 @@ b
 cat <<E
 x
 E
-nope_cmd
+cd nope_dir
 echo $LINENO

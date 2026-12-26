@@ -147,8 +147,13 @@ impl Shell {
                 }
                 // What was read with the failure does not run either.
                 self.line = input.line;
-                self.error_about(b"read error", &file_error(error));
-                self.status = READ_ERROR;
+                if self.bash && input.own {
+                    self.say_unread(error);
+                    self.status = TROUBLE.into();
+                } else {
+                    self.error_about(b"read error", &file_error(error));
+                    self.status = READ_ERROR;
+                }
                 return Err(Unwind::Abort);
             }
             if command.is_err() {
@@ -226,10 +231,18 @@ impl Shell {
                 }
             }
         }
-        if !input.ran {
+        // What a startup file left is the status of commands that do nothing.
+        if !(input.ran || input.own && self.bash) {
             self.status = 0;
         }
         Ok(())
+    }
+
+    /// Say that bash cannot read its commands.
+    pub fn say_unread(&self, error: &std::io::Error) {
+        let reason = file_error(error);
+        let text = b": error reading input file: ";
+        self.error_text(&[self.short_name(), text, reason.as_bytes(), b"\n"].concat());
     }
 
     /// When a terminal goes away, reading fails a moment before SIGHUP comes,
@@ -244,7 +257,7 @@ impl Shell {
         self.run_traps()
     }
 
-    fn syntax_error(&mut self, error: SyntaxError, label: &str) {
+    pub fn syntax_error(&mut self, error: SyntaxError, label: &str) {
         let mut prefix = self.shown_source().to_vec();
         let own = self.bash && self.session;
         // At a prompt a message names the file that has the error, and the
@@ -531,7 +544,7 @@ impl Shell {
             return Ok(());
         };
         let refused = self.announce(others)?;
-        self.line = self.counted(others[0].line);
+        self.line = self.line_of(others[0].line);
         let (reader, writer) = self.pipe()?;
         let end = reader.as_raw_fd();
         let mut job = self.new_job(pipeline.text.clone());
@@ -575,7 +588,7 @@ impl Shell {
     fn launch_pipeline(&mut self, pipeline: &Pipeline, foreground: bool) -> Flow<Job> {
         let commands = &pipeline.commands;
         let refused = self.announce(commands)?;
-        self.line = self.counted(commands[0].line);
+        self.line = self.line_of(commands[0].line);
         let text = pipeline.text.clone();
         let job = self.launch(commands.len(), text, foreground, &|shell, i| {
             // The words of a simple command there count as those of the shell.
@@ -586,7 +599,7 @@ impl Shell {
         // The trap for ERR shows the line of the last one.
         let counts = |command: &&Command| !matches!(command.kind, Kind::Brace(_));
         if let Some(last) = commands.iter().rfind(counts) {
-            self.line = self.counted(last.line);
+            self.line = self.line_of(last.line);
         }
         job
     }
@@ -713,8 +726,11 @@ impl Shell {
     #[inline(never)]
     pub fn capture(&mut self, whole: bool, run: impl FnOnce(&mut Self) -> Flow) -> Flow<Bytes> {
         let (reader, writer) = self.pipe()?;
+        // In bash, `break` ends a substitution that is inside a loop.
+        let loops = if self.bash { self.loops } else { 0 };
         let pid = match self.spawn(None)? {
             Fork::Child => {
+                self.loops = loops;
                 drop(reader);
                 if self.lenient() && !self.toggles.is(Toggle::InheritErrExit) {
                     self.set_option(Opt::ErrExit as usize, false);
@@ -926,7 +942,7 @@ impl Shell {
                 if !self.before(command)? {
                     return Ok(());
                 }
-                let text = self.expand_text(word)?;
+                let text = self.expand_single(word)?;
                 if self.option(Opt::XTrace) && source.is_none() {
                     self.trace(&[b"case ", &self.quoted(&text)[..], b" in"].concat())?;
                 }
@@ -982,10 +998,11 @@ impl Shell {
         if starts || tail && !self.stays() {
             self.traps.nest(self.bash);
             self.nested = true;
+            self.failed_line = None;
             self.subshells += 1;
             self.substitutes = false;
             self.jobs.nest(self.bash);
-            self.loops = 0;
+            self.forget_loops();
             return self.list(list, true).or(Err(Unwind::Exit));
         }
         let text = self.text.clone();
@@ -1004,6 +1021,7 @@ impl Shell {
                 shell.line = shell.line_of(command.line);
             }
             shell.nested = true;
+            shell.failed_line = None;
             shell.jobs.nest(shell.bash);
             shell.list(list, true)
         })?;
@@ -1432,7 +1450,7 @@ impl Shell {
         let mut word = assignment.name.clone();
         if let Some(subscript) = &assignment.subscript {
             word.push(b'[');
-            word.extend(self.expand_subscript(subscript)?);
+            word.extend(self.expand_subscript_of(&assignment.name, subscript)?);
             word.push(b']');
         }
         match &assignment.value {
@@ -1453,7 +1471,7 @@ impl Shell {
                             items.push(Member::word(written_element(element)));
                         }
                         _ if given && !keyed => items.push(self.word_of(element)?),
-                        _ => self.member(element, &mut items)?,
+                        _ => self.member(element, given, &mut items)?,
                     }
                 }
                 if self.option(Opt::XTrace) {
@@ -1486,7 +1504,7 @@ impl Shell {
         let mut items = Vec::new();
         if !map {
             for element in elements {
-                self.member(element, &mut items)?;
+                self.member(element, false, &mut items)?;
             }
             return Ok(items);
         }
@@ -1532,8 +1550,9 @@ impl Shell {
         Ok(items)
     }
 
-    /// Expand an element, which can make several.
-    fn member(&mut self, element: &Element, items: &mut Vec<Member>) -> Flow {
+    /// Expand an element of an array, which is associative if `map` says so.
+    /// It can make several.
+    fn member(&mut self, element: &Element, map: bool, items: &mut Vec<Member>) -> Flow {
         match element {
             Element::Word(word) => {
                 let mut fields = Vec::new();
@@ -1547,7 +1566,10 @@ impl Shell {
             } => items.push(Member {
                 subscript: Some(self.expand_subscript(subscript)?),
                 append: *append,
-                value: self.expand_text(value)?,
+                value: match map {
+                    true => self.expand_text(value)?,
+                    false => self.expand_single(value)?,
+                },
             }),
         }
         Ok(())
@@ -1557,7 +1579,7 @@ impl Shell {
     /// subscript is only text.
     fn word_of(&mut self, element: &Element) -> Flow<Member> {
         Ok(match element {
-            Element::Word(word) => Member::word(self.expand_text(word)?),
+            Element::Word(word) => Member::word(self.expand_single(word)?),
             Element::Keyed {
                 subscript,
                 append,
@@ -1565,7 +1587,7 @@ impl Shell {
             } => Member::word(assigned_element(
                 &self.expand_subscript(subscript)?,
                 *append,
-                &self.expand_text(value)?,
+                &self.expand_single(value)?,
             )),
         })
     }
@@ -1747,7 +1769,7 @@ impl Shell {
                         return Err(self.abort());
                     }
                     Some(subscript) => {
-                        let key = self.expand_subscript(subscript)?;
+                        let key = self.expand_subscript_of(&assignment.name, subscript)?;
                         if key.is_empty() && self.bash && self.is_map(&assignment.name) {
                             let written = written_all(subscript);
                             let subject = [&assignment.name[..], b"[", &written, b"]"].concat();
@@ -2064,16 +2086,11 @@ impl Shell {
     }
 
     /// `$LINENO` for a line of what the shell reads.
-    fn counted(&self, line: usize) -> usize {
+    fn line_of(&self, line: usize) -> usize {
         match self.lines_before {
             0 => line,
             before => line.saturating_sub(before).max(1),
         }
-    }
-
-    /// The same, inside the action of a trap as well.
-    fn line_of(&self, line: usize) -> usize {
-        self.fixed_line.unwrap_or_else(|| self.counted(line))
     }
 
     pub fn call(&mut self, function: &Function, mut words: Vec<Bytes>) -> Flow {
@@ -2091,11 +2108,10 @@ impl Shell {
             self.calls.push(Call {
                 name,
                 file: function.file.clone(),
-                line,
+                line: self.failed_line.unwrap_or(line),
             });
         }
         let counted = self.count_arguments(&words);
-        let fixed = self.fixed_line.take();
         let before = self.lines_before;
         self.lines_before = if self.bash && self.session && self.scripts.is_empty() {
             function.body.line.saturating_sub(1)
@@ -2108,13 +2124,16 @@ impl Shell {
             .then(|| self.set_aside_pseudo(function.trace));
         let parameters = std::mem::replace(&mut self.parameters, words);
         let replaced = self.replaced;
-        let loops = std::mem::take(&mut self.loops);
+        let loops = self.loops;
+        if !self.acts_as(43) {
+            self.loops = 0;
+        }
         self.returns += 1;
         self.frames.push(Frame::default());
         let (mut result, mut refused) = (Ok(()), false);
         if self.traps.pseudo {
             // The function itself is a command to DEBUG.
-            self.line = self.counted(function.body.line);
+            self.line = self.line_of(function.body.line);
             match self.debug_answer() {
                 Ok(0) => {}
                 Ok(answer) => {
@@ -2131,7 +2150,6 @@ impl Shell {
         if let Some(traps) = traps {
             self.bring_back_pseudo(traps);
         }
-        self.fixed_line = fixed;
         self.lines_before = before;
         if let Some(source) = source {
             self.source = source;
@@ -2254,7 +2272,8 @@ impl Shell {
         let found = self.search_path(name, &self.value(b"PATH").unwrap_or_default());
         if let Found::Path(path) = &found {
             // In psh, `cd` would change the meaning of a relative one.
-            if self.bash || path.starts_with(b"/") {
+            let empty = || self.value(b"PATH").is_none_or(|path| path.is_empty());
+            if self.bash && !empty() || path.starts_with(b"/") {
                 self.hashed.insert(name.to_vec(), (path.clone(), 1));
             }
         }
@@ -2330,10 +2349,10 @@ impl Shell {
             }
             Found::Nothing => {
                 let path = self.value(b"PATH").unwrap_or_default();
-                let reason = if self.bash && path.is_empty() {
-                    "No such file or directory"
-                } else {
-                    "command not found"
+                let reason = match self.bash {
+                    true if path.is_empty() => "No such file or directory",
+                    true => "command not found",
+                    false => MISSING,
                 };
                 self.error_about(&self.readable(&words[0]), reason);
                 self.status = NOT_FOUND.into();
@@ -2373,6 +2392,8 @@ impl Shell {
         } else if error.kind() == std::io::ErrorKind::NotFound && file.exists() {
             // The interpreter that the file names is missing.
             "cannot execute: required file not found".to_owned()
+        } else if error.kind() == std::io::ErrorKind::NotFound && !self.bash {
+            MISSING.to_owned()
         } else {
             file_error(&error)
         };
@@ -2437,6 +2458,10 @@ impl Shell {
         shell.finish_child(|shell| shell.run(&mut Input::script(), ""))
     }
 }
+
+/// What psh says of a command that does not exist, as dash does. People and
+/// scripts search logs of sh for it.
+const MISSING: &str = "not found";
 
 /// The parts with the text of each brace expansion in its place. The other
 /// expansions inside it stay.

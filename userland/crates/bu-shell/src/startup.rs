@@ -32,6 +32,8 @@ pub struct Startup {
     pub no_editing: bool,
     /// `--debugger`: run the debugger first.
     pub debugger: bool,
+    /// `--pretty-print`: print the commands and do not run them.
+    pub pretty: bool,
 }
 
 impl Shell {

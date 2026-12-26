@@ -7,3 +7,4 @@
 hash: usage: hash [-lr] [-p pathname] [-dt] [name ...]
 {prog}: line 3: hash: hashing disabled
 {prog}: line 3: hash: hashing disabled
+{prog}: line 7: type: cat: not found
