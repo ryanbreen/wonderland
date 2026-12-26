@@ -157,7 +157,8 @@ pub(super) fn run(parsed: &Parsed) -> Result<(), Failure> {
                 wait = delay(value).ok_or_else(failed)?;
             }
             "iter" => {
-                let count = bu_intarg::int32(value).map_err(|bad| bu_intarg::message("failed to parse iter argument", value, bad))?;
+                let failed = |bad| bu_intarg::message("failed to parse iter argument", value, bad);
+                let count = bu_intarg::int32(value).map_err(failed)?;
                 left = u32::try_from(count).ok().filter(|&count| count > 0);
             }
             _ => {}

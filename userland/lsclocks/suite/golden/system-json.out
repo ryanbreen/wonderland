@@ -1,0 +1,50 @@
+{
+   "clocks": [
+      {
+         "id": 0,
+         "name": "realtime",
+         "type": "sys",
+         "clock": "CLOCK_REALTIME"
+      },{
+         "id": 1,
+         "name": "monotonic",
+         "type": "sys",
+         "clock": "CLOCK_MONOTONIC"
+      },{
+         "id": 4,
+         "name": "monotonic-raw",
+         "type": "sys",
+         "clock": "CLOCK_MONOTONIC_RAW"
+      },{
+         "id": 5,
+         "name": "realtime-coarse",
+         "type": "sys",
+         "clock": "CLOCK_REALTIME_COARSE"
+      },{
+         "id": 6,
+         "name": "monotonic-coarse",
+         "type": "sys",
+         "clock": "CLOCK_MONOTONIC_COARSE"
+      },{
+         "id": 7,
+         "name": "boottime",
+         "type": "sys",
+         "clock": "CLOCK_BOOTTIME"
+      },{
+         "id": 8,
+         "name": "realtime-alarm",
+         "type": "sys",
+         "clock": "CLOCK_REALTIME_ALARM"
+      },{
+         "id": 9,
+         "name": "boottime-alarm",
+         "type": "sys",
+         "clock": "CLOCK_BOOTTIME_ALARM"
+      },{
+         "id": 11,
+         "name": "tai",
+         "type": "sys",
+         "clock": "CLOCK_TAI"
+      }
+   ]
+}

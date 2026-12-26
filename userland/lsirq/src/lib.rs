@@ -108,7 +108,9 @@ impl Reading {
             return None;
         }
         let wanted = |cpu: u32| {
-            let holds = |&(first, last, step): &(u32, u32, u32)| (first..=last).contains(&cpu) && (cpu - first).is_multiple_of(step);
+            let holds = |&(first, last, step): &(u32, u32, u32)| {
+                (first..=last).contains(&cpu) && (cpu - first).is_multiple_of(step)
+            };
             list.is_none_or(|list| list.iter().any(holds))
         };
         let mut cpus: Vec<_> = numbers.iter().map(|&number| Processor { number, total: 0, delta: 0 }).collect();
@@ -217,7 +219,8 @@ impl Choice {
 
     fn read(&self, file: Option<&OsStr>) -> Result<Reading, Failure> {
         const LIMIT: u64 = 16 * 1024 * 1024;
-        let path = file.map(OsStr::to_owned).unwrap_or_else(|| root().join(if self.soft { "proc/softirqs" } else { "proc/interrupts" }).into());
+        let live = if self.soft { "proc/softirqs" } else { "proc/interrupts" };
+        let path = file.map(OsStr::to_owned).unwrap_or_else(|| root().join(live).into());
         if file.is_none() && cfg!(target_os = "macos") && !Path::new(&path).exists() {
             return Err(Some("not supported on macOS".into()));
         }
@@ -320,7 +323,9 @@ fn list(parsed: &Parsed) -> Result<(), Failure> {
     written.map_err(|e| Some(bu_diag::file_error(&e).to_string()))
 }
 
-fn start(name: &str, options: &[Spec], help: &str, run: fn(&Parsed) -> Result<(), Failure>, argv: impl Iterator<Item = OsString>) -> ExitCode {
+type Run = fn(&Parsed) -> Result<(), Failure>;
+
+fn start(name: &str, options: &[Spec], help: &str, run: Run, argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let diag = Diagnostics(name);
     let args: Vec<_> = argv.skip(1).collect();

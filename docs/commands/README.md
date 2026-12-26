@@ -436,7 +436,7 @@ Disks, mounts, logins, namespaces, scheduling, and more.
 - [`look`](look.md): Find dictionary entries by prefix
 - [`losetup`](losetup.md): Set up and control loop devices
 - [`lsblk`](lsblk.md): List block devices
-- [`lsclocks`](lsclocks.md): Display clock values and resolutions
+- [`lsclocks`](lsclocks.md): List the clocks of the system
 - [`lscpu`](lscpu.md): Show the processors and how they are arranged
 - [`lsfd`](lsfd.md): List the files that processes have open or mapped
 - [`lsipc`](lsipc.md): List IPC objects and the limits on them

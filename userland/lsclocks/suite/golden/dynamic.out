@@ -1,0 +1,11 @@
+NAME             TYPE ID CLOCK
+realtime         sys   0 CLOCK_REALTIME
+monotonic        sys   1 CLOCK_MONOTONIC
+monotonic-raw    sys   4 CLOCK_MONOTONIC_RAW
+realtime-coarse  sys   5 CLOCK_REALTIME_COARSE
+monotonic-coarse sys   6 CLOCK_MONOTONIC_COARSE
+boottime         sys   7 CLOCK_BOOTTIME
+realtime-alarm   sys   8 CLOCK_REALTIME_ALARM
+boottime-alarm   sys   9 CLOCK_BOOTTIME_ALARM
+tai              sys  11 CLOCK_TAI
+/dev/null        ptp     /dev/null
