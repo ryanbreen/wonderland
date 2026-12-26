@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod check;
 mod options;
+mod sm3;
 
 use bu_diag::Diagnostics;
 use std::{
@@ -20,6 +21,7 @@ enum Algorithm {
     Md5,
     Sha1,
     Sha2(usize),
+    Sm3,
     Blake(usize),
 }
 
@@ -33,6 +35,7 @@ impl Algorithm {
             Self::Md5 => "MD5".into(),
             Self::Sha1 => "SHA1".into(),
             Self::Sha2(n) => format!("SHA{n}"),
+            Self::Sm3 => "SM3".into(),
             Self::Blake(0 | 512) => "BLAKE2b".into(),
             Self::Blake(n) => format!("BLAKE2b-{n}"),
         }
@@ -51,9 +54,14 @@ impl Algorithm {
             Self::Md5 => ("md5", None),
             Self::Sha1 => ("sha1", None),
             Self::Sha2(n) => ("sha2", Some(n)),
+            Self::Sm3 => ("sm3", None),
             Self::Blake(n) => ("blake2b", Some(n)),
         };
-        let mut engine = bu_hash::new(name, bits).ok_or(io::ErrorKind::InvalidInput)?;
+        let mut engine: Box<dyn bu_hash::Digest> = if self == Self::Sm3 {
+            Box::new(sm3::Sm3::new())
+        } else {
+            bu_hash::new(name, bits).ok_or(io::ErrorKind::InvalidInput)?
+        };
         let count = bu_io::pieces(path, buffer, |piece| engine.update(piece))?;
         Ok((engine.finish(), count))
     }

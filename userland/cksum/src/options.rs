@@ -13,7 +13,7 @@ fn help(name: &str) -> String {
         "Usage: {name} [OPTION]... [FILE]...\nCompute checksums of files. A dash or no files reads standard input.\n"
     );
     if name == "cksum" {
-        text.push_str("  -a, --algorithm=NAME  Choose crc (default), crc32b, bsd, sysv, md5, sha1,\n                        sha224, sha256, sha384, sha512, or blake2b\n      --base64          Encode digest bytes in base64\n      --raw             Write one digest as bytes without a filename\n      --untagged        Put the digest before the filename\n      --debug           Describe the computation on standard error\n");
+        text.push_str("  -a, --algorithm=NAME  Choose crc (default), crc32b, bsd, sysv, md5, sha1,\n                        sha224, sha256, sha384, sha512, sm3, or blake2b\n      --base64          Encode digest bytes in base64\n      --raw             Write one digest as bytes without a filename\n      --untagged        Put the digest before the filename\n      --debug           Describe the computation on standard error\n");
     }
     text.push_str("  -b, --binary          Mark files with an asterisk\n  -t, --text            Mark files with a space (default)\n");
     if matches!(name, "cksum" | "b2sum") {
@@ -198,7 +198,7 @@ pub(super) fn parse<'a>(
         Some("crc32b") => Some(Algorithm::Crc32b),
         Some("md5") => Some(Algorithm::Md5),
         Some("sha1") => Some(Algorithm::Sha1),
-        Some("sm3") => return Err(diag.error("unsupported algorithm: ‘sm3’", 1)),
+        Some("sm3") => Some(Algorithm::Sm3),
         Some("blake2b") => {
             let n = bits.filter(|&n| n <= 512).unwrap_or(0);
             if !n.is_multiple_of(8) {
