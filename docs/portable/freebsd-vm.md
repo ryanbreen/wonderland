@@ -304,6 +304,10 @@ observations and are not counted on the release page.
   it. The telnet server of the curl suite asks for the reset with SO_LINGER.
 * getifaddrs(3) gives the counters of an interface in struct if_data. They
   equaled those of `netstat -ibnd`.
+* AT_EXECPATH of elf_aux_info(3) is an absolute path as it was given. For a
+  relative one it was the right name of 300 hard links of one file, and for a
+  symbolic link the path of the file it leads to. For a script it is the
+  program that reads it.
 * FreeBSD open(2) lacks the per-open O_NOATIME flag. The tar clamped case
   requires `--atime-preserve=system`. Changing timestamps after reading
   cannot provide that behavior. The `refuse_system_atime` test checks the

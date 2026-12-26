@@ -79,6 +79,13 @@ fn main() -> ExitCode {
     if let Some(rest) = name.as_bytes().strip_prefix(b"-") {
         name = OsStr::from_bytes(rest);
     }
+    // A program can start a command under any name, as exec -a does. A link that has the
+    // name of a command says which one it is.
+    let started = bu_sys::started_by();
+    let started = started.as_deref().and_then(Path::file_name);
+    if let Some(own) = started.filter(|own| *own != name && find(own).is_some()) {
+        name = own;
+    }
     if name == "bu" {
         argv.remove(0);
         let Some(command) = argv.first() else {
@@ -121,17 +128,23 @@ fn main() -> ExitCode {
             _ => name = command,
         }
     }
-    if name == "sh" || name == "ash" {
-        // psh(1) answers to both. They are not in --list, so --install does not
-        // put another sh ahead of the system's.
-        name = OsStr::new("psh");
-    }
-    let Some((_, _, entry)) = COMMANDS.iter().find(|(key, ..)| name == *key) else {
+    let Some((_, _, entry)) = find(name) else {
         let _ =
             io::stderr().write_all(&[b"bu: unknown command: ", name.as_bytes(), b"\n"].concat());
         return ExitCode::from(127);
     };
     entry(argv.into_iter())
+}
+
+/// The command of a name.
+fn find(name: &OsStr) -> Option<&'static Command> {
+    // psh(1) answers to both. They are not in --list, so --install does not
+    // put another sh ahead of the system's.
+    let name = match name.as_bytes() {
+        b"sh" | b"ash" => OsStr::new("psh"),
+        _ => name,
+    };
+    COMMANDS.iter().find(|(key, ..)| name == *key)
 }
 
 fn list() -> io::Result<()> {

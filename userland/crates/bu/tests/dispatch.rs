@@ -40,6 +40,41 @@ fn subcommand_becomes_argv_zero_and_keeps_bytes() {
     assert!(out.stderr.is_empty());
 }
 
+/// `exec -a` gives a program another name, and it still runs as itself. A script is not the
+/// program that reads it, whatever command has its name.
+#[cfg(not(target_os = "breenix"))]
+#[test]
+fn a_link_runs_its_command_under_any_name() {
+    let dir = std::env::temp_dir().join(format!("bu-started-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let link = |name: &str| {
+        let link = dir.join(name);
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_bu"), &link).unwrap();
+        link
+    };
+    let (echo, bash) = (link("echo"), link("bash"));
+    let script = dir.join("cat");
+    let text = format!("#!{}\necho \"read by ${{BASH_VERSION:+bash}}\"\n", bash.display());
+    let write = "printf %s \"$1\" > \"$2\" && chmod +x \"$2\"";
+    let wrote = bu().args(["bash", "-c", write, "_", &text]).arg(&script).status();
+    assert!(wrote.unwrap().success());
+    let run = |program: &Path, name: &str, args: &[&str]| {
+        let out = Command::new(program).arg0(name).args(args).output().unwrap();
+        (out.status.code(), String::from_utf8(out.stdout).unwrap())
+    };
+    let ran = [
+        run(&echo, "foo", &["one"]),
+        run(&echo, "-foo", &["two"]),
+        run(&echo, "true", &["three"]),
+        run(&echo, "bu", &["four"]),
+        run(&bash, "foo", &["-c", "echo $0"]),
+        run(&script, "cat", &[]),
+    ];
+    fs::remove_dir_all(dir).unwrap();
+    let said = |text: &str| (Some(0), format!("{text}\n"));
+    assert_eq!(ran, ["one", "two", "three", "four", "foo", "read by bash"].map(said));
+}
+
 /// login(1) starts a shell under its name after a dash, and psh is sh and ash too.
 #[test]
 fn shell_names_start_shells() {
