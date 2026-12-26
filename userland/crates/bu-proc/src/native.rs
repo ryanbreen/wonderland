@@ -463,6 +463,30 @@ fn diskstats() -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// The table of interfaces of proc_pid_net(5). A - is in the place of what FreeBSD
+/// does not count: the errors of a queue or a frame, lost carriers, and compressed packets.
+#[cfg(target_os = "freebsd")]
+fn interfaces() -> Result<Vec<u8>> {
+    let mut out = b"Inter-|   Receive                                                |  Transmit\n face \
+        |bytes    packets errs drop fifo frame compressed multicast\
+        |bytes    packets errs drop fifo colls carrier compressed\n"
+        .to_vec();
+    for i in bu_sys::interface_traffic()? {
+        let [received, sent] = i
+            .moved
+            .map(|side| side.map(|n| n.to_string()).join(" "));
+        out.extend_from_slice(&i.name);
+        out.extend_from_slice(
+            format!(
+                ": {received} - - - {} {sent} - {} - -\n",
+                i.multicast, i.collisions
+            )
+            .as_bytes(),
+        );
+    }
+    Ok(out)
+}
+
 /// The tables of proc_pid_net(5), with a socket's number for its inode.
 #[cfg(target_os = "freebsd")]
 fn sockets(name: &[u8]) -> Result<Vec<u8>> {
@@ -551,6 +575,8 @@ pub fn read(name: &Path) -> Result<Vec<u8>> {
         [b"diskstats"] => diskstats(),
         #[cfg(target_os = "freebsd")]
         [b"cpuinfo"] => Ok(cpuinfo(&host::processors()?)),
+        #[cfg(target_os = "freebsd")]
+        [b"net", b"dev"] => interfaces(),
         #[cfg(target_os = "freebsd")]
         [b"net", name] => sockets(name),
         #[cfg(target_os = "macos")]

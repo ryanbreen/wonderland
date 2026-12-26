@@ -1,48 +1,238 @@
 .TH LOADKEYS 1 "December 2026" "Wonderland" "User Commands"
 .SH NAME
-loadkeys \- select a keyboard map for the text console
+loadkeys \- load a keyboard map for the text console
 .SH SYNOPSIS
-.B loadkeys [\-C DEVICE] [\-cspqt] [\-d | MAP ...]
+.B loadkeys
+.RB [ \-acdpqsuv ]
+.RB [ \-C
+.IR DEVICE ]
+.RI [ MAP ...]
+.br
+.B loadkeys
+.RB { \-b | \-m }
+.RB [ \-u ]
+.RI [ MAP ...]
 .SH DESCRIPTION
-Change the translation from key codes and modifiers to characters or
-console actions. This affects the text console. The desktop uses a
-separate keyboard layout. Select us, uk, de, fr or dvorak by name,
-or supply paths to text maps. A dash or no map reads standard input.
-The entire input is parsed before any changes are made. Assignments
-use the Breenix action numbers listed by dumpkeys.
+Change what each key of the text console does, alone and with Shift, AltGr,
+Control, and Alt, and what the function keys and the compose table give. A
+desktop has a keyboard layout of its own, which this leaves as it is.
+.PP
+Each
+.I MAP
+is a file in the form of keymaps(5), or the name of one below
+/usr/share/keymaps, such as us, de, or dvorak. The endings .kmap and .map, and
+those of gzip, bzip2, xz, and zstd files, may be left out of such a name. A file
+by the name itself comes first, also one in the current folder. With no
+.IR MAP ,
+or with \-, loadkeys reads standard input. Several maps add up, and a later one
+wins.
+.PP
+All of the text is read before anything changes, so a wrong line loads nothing.
+The keys that the text leaves out keep what they do. A
+.B keymaps
+line in it also takes away the maps that it does not list.
+.PP
+The keymap is loaded for the mode that the keyboard is in, UTF-8 or 8-bit; see
+kbd_mode(1). Loading takes root.
 .SH OPTIONS
 .TP
-.B \-C DEVICE
-Use the specified console for keyboard requests.
+.BR \-a ", " \-\-ascii
+Load the keymap for 8-bit mode, whatever mode the keyboard is in. It excludes
+.BR \-u .
 .TP
-.B \-c
-Clear the compose table even when no compose entries were supplied.
+.BR \-b ", " \-\-bkeymap
+Write a binary keymap, as BusyBox's loadkmap reads it, and load nothing. It has
+the keys alone, without strings and the compose table.
 .TP
-.B \-s
-Clear function strings that are absent from the map.
+.BR \-c ", " \-\-clearcompose
+Clear the compose table, if the text has no compose lines.
 .TP
-.B \-t
-Write the parsed map to standard output without installing it.
+.BR \-C ", " \-\-console= \fIDEVICE\fR
+Load the keymap into this console.
 .TP
-.B \-d
-Load the built-in US layout.
+.BR \-d ", " \-\-default
+Load the keymap called defkeymap below /usr/share/keymaps, before any
+.IR MAP .
 .TP
-.B \-p
-Parse the map without installing it.
+.BR \-m ", " \-\-mktable
+Write the keymap as the C source of a kernel's built-in map, and load nothing.
 .TP
-.B \-q
-Suppress routine progress messages.
+.BR \-p ", " \-\-parse
+Check the text, and load nothing.
+.TP
+.BR \-q ", " \-\-quiet
+Undo an earlier
+.BR \-v .
+.TP
+.BR \-s ", " \-\-clearstrings
+Clear the function key strings that the text does not give.
+.TP
+.BR \-u ", " \-\-unicode
+Load the keymap for UTF-8 mode, whatever mode the keyboard is in. The keyboard
+is in that mode while the keys are set, and then in its own again. A desktop
+turns the keyboard of its console off, and there this takes
+.BR \-C ,
+because what is typed in that moment reaches the console too. With
+.B \-b
+and
+.BR \-m ,
+characters over 127 get Unicode actions. It excludes
+.BR \-a .
+.TP
+.BR \-v ", " \-\-verbose
+Print each file that is read, each key that is set, and how much changed.
+.TP
+.BR \-h ", " \-\-help
+Show the options.
+.TP
+.BR \-V ", " \-\-version
+Show the version.
+.SH FILES
+.TP
+.I /usr/share/keymaps
+Where the name of a
+.I MAP
+is looked up. An
+.B include
+line looks beside the file that has it, in a folder called include beside that
+folder or one level up, in the include folders below this one, and then in the
+same places from the current folder. For a file below this one, it does not look
+in the current folder. Only a regular file is read.
+.SH ENVIRONMENT
+.TP
+.B LOADKEYS_INCLUDE_PATH
+Folders for
+.B include
+lines, with a colon between them, in place of the ones below
+/usr/share/keymaps.
 .SH LIMITS
-XKB conversion needs libxkbcommon. Binary BusyBox keymaps are unsupported.
+.IP \(bu 2
+On macOS and FreeBSD, loadkeys only checks and converts keymaps:
+.BR \-p ,
+.BR \-b ,
+and
+.BR \-m .
+.IP \(bu 2
+Breenix's consoles have actions with numbers of their own, which dumpkeys
+lists. There the keymaps are us, uk, de, fr, dvorak, and files in full names.
+.B \-d
+loads us and takes no
+.IR MAP ,
+.B \-u
+changes nothing,
+.B \-a
+and
+.B \-v
+are refused, and
+.B \-t
+.RB ( \-\-tkeymap )
+writes the keymap as text and loads nothing. A file may not be compressed, and
+its text may not have
+.BR alt_is_meta ,
+.BR "strings as usual" ,
+.BR "compose as usual" ,
+or a
+.B charset
+other than iso-8859-1.
+.IP \(bu 2
+With
+.B \-b
+and
+.BR \-m ,
+Breenix takes all that Linux does, and writes Linux's actions. Linux has none
+for a function key after Escape, so in us, uk, de, fr, and dvorak, Control and
+Alt with F1 to F12 do nothing then.
 .SH NOTES
-The keymap tables hold Breenix's own action codes, so loadkeys reads and writes them on Breenix only; on Linux it reports the request as unsupported, and macOS has no console. When no console can be found it prints "Couldn't get a file descriptor referring to the console." and exits 1; a \-C device that is not a console is named instead, as "Couldn't open" followed by the device.
+Some things differ from kbd's loadkeys on purpose:
+.IP \(bu 2
+A file that is not there is an error, wherever it stands in the line. When it is
+not the first one, the other one also loads and writes nothing, but exits 0.
+.IP \(bu 2
+A number that no action has is an error, and so is a compose line whose result
+is not a character, and a range of maps that runs backward, such as 4\-1. The
+other one leaves out the maps of that range, and takes them away from the
+console.
+.IP \(bu 2
+More compose lines than the 256 that a console holds are an error in the text,
+also with
+.BR \-p .
+The other one finds out after it has changed the keys and the strings.
+.IP \(bu 2
+The other one takes an include file, and the defkeymap of
+.BR \-d ,
+from the current folder first, where somebody else may have left one, and it
+opens devices. A text includes at most 256 files here.
+.IP \(bu 2
+For
+.B \-u
+on the console of a desktop, the other one turns the keyboard on without
+.BR \-C .
+It also sets the mode from before it read the text again, even when another
+program has changed it since. This one keeps that program's mode.
+.IP \(bu 2
+After a
+.B charset
+line, a name such as euro stands for that character. The other one loads the
+character that has its byte in Latin-1.
+.IP \(bu 2
+A compressed keymap may also come on standard input, where the other one finds a
+syntax error.
+.IP \(bu 2
+What
+.B \-m
+writes has other comments and line breaks. With
+.BR \-u ,
+its compose table has the record kbdiacruc, and characters over 255 are valid C,
+which they are not in the other one's.
+.IP \(bu 2
+.B \-p
+needs no console.
+.PP
+These are as they are with kbd's:
+.IP \(bu 2
+When the kernel does not take an action, loadkeys names the key, loads the rest,
+and exits 0.
+.IP \(bu 2
+A line with several symbols does not undo all of an earlier one for the same
+key. After
+.BR alt_is_meta ,
+the Meta forms that the earlier one gave stay. After one with a letter alone,
+the key's plain letter is still one that Caps Lock changes. A line with one
+symbol does replace the earlier ones.
+.PP
+When no console can be found, loadkeys prints "Couldn't get a file descriptor
+referring to the console." and exits 1. A
+.B \-C
+device that is not a console is named, as "Couldn't open" and the device.
 .SH EXAMPLE
-Check a map before loading it.
+Check a keymap, load it, and go back to the US one.
+.PP
 .EX
-loadkeys -p uk
-loadkeys uk
+loadkeys -p de
+loadkeys de
+loadkeys us
+.EE
+.PP
+Make Caps Lock another Control key.
+.PP
+.EX
+echo 'keycode 58 = Control' | loadkeys
+.EE
+.PP
+Write a binary keymap for an initial RAM disk.
+.PP
+.EX
+loadkeys -b -u uk > uk.bmap
 .EE
 .SH EXIT STATUS
-0 on success, 1 when a request failed, and 64 when an option or an argument is wrong.
+0 on success, also when the kernel did not take some of the actions, 64 when an
+option is unknown or lacks its argument, and 1 for any other error, such as a
+file that is not there, a wrong line in a keymap,
+.B \-a
+with
+.BR \-u ,
+or a console that cannot be reached.
 .SH SEE ALSO
-.BR dumpkeys (1), " " showkey (1)
+.BR dumpkeys (1),
+.BR kbd_mode (1),
+.BR showkey (1)

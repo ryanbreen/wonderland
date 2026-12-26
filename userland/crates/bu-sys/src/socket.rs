@@ -193,6 +193,15 @@ pub fn set(fd: BorrowedFd<'_>, setting: Setting, value: i32) -> io::Result<()> {
     set_bytes(fd, level, option, &value.to_ne_bytes())
 }
 
+/// Have the close of a connection reset it, and not wait for anything: SO_LINGER, on for no
+/// seconds (socket(7), and setsockopt(2) of FreeBSD and macOS).
+pub fn reset_on_close(fd: BorrowedFd<'_>) -> io::Result<()> {
+    let linux = cfg!(any(target_os = "linux", target_os = "breenix"));
+    let (level, option) = if linux { (1, 13) } else { (0xffff, 0x80) };
+    let linger = [1i32, 0].map(i32::to_ne_bytes);
+    set_bytes(fd, level, option, linger.as_flattened())
+}
+
 /// Set an option by its numbers, which the caller takes from the system's own
 /// headers, to a value of any length.
 pub fn set_bytes(fd: BorrowedFd<'_>, level: i32, option: i32, value: &[u8]) -> io::Result<()> {

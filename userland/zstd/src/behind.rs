@@ -3,8 +3,11 @@ use std::io::{self, Write};
 use std::mem;
 use std::sync::{mpsc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{Builder, Scope};
+use std::time::{Duration, Instant};
 
-/// After this many bytes, a thread is worth its start.
+/// A thread is worth its start, and a copy of all that it writes, when writing took this long
+/// for the first megabyte or two. To a file it does. To /dev/null it never will.
+const LONG: Duration = Duration::from_micros(200);
 const LARGE: usize = 1 << 20;
 /// How much can wait to be written.
 const MOST: usize = 512 << 10;
@@ -66,8 +69,9 @@ pub struct Behind<'scope, 'env, W> {
     shared: &'scope Shared,
     /// The output itself, until the thread has it.
     out: Option<&'scope mut W>,
-    /// The bytes before there is a thread.
-    room: usize,
+    /// The bytes and the time before there is a thread.
+    written: usize,
+    spent: Duration,
 }
 impl<W: Write + Send> Behind<'_, '_, W> {
     /// Give the output to a thread, or keep it if there can be none.
@@ -79,7 +83,7 @@ impl<W: Write + Send> Behind<'_, '_, W> {
                 shared.write(out);
             }
         };
-        self.room = usize::MAX;
+        self.spent = Duration::ZERO;
         if Builder::new().spawn_scoped(self.scope, work).is_ok() {
             if let Some(out) = self.out.take() {
                 let _ = give.send(out);
@@ -89,12 +93,14 @@ impl<W: Write + Send> Behind<'_, '_, W> {
 }
 impl<W: Write + Send> Write for Behind<'_, '_, W> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        if self.room < data.len() {
+        if self.written >= LARGE && self.spent >= LONG {
             self.start();
         }
         if let Some(out) = &mut self.out {
+            let start = Instant::now();
             let n = out.write(data)?;
-            self.room -= n;
+            self.spent += start.elapsed();
+            self.written += n;
             return Ok(n);
         }
         let mut state = self.shared.lock();
@@ -134,7 +140,8 @@ pub fn behind<W: Write + Send, T>(
             scope,
             shared: &shared,
             out: Some(out),
-            room: LARGE,
+            written: 0,
+            spent: Duration::ZERO,
         };
         let done = f(&mut behind);
         let last = behind.flush();

@@ -34,17 +34,52 @@ const DISTANCES: [u16; 512] = [
     203, 50, 668, 108, 645, 990, 626, 197, 510, 357, 358, 850, 858, 364, 936, 638,
 ];
 
-/// Undo it in the data of a block, before its runs are expanded.
-pub fn restore(bytes: impl Iterator<Item = u8>) -> impl Iterator<Item = u8> {
-    // The first byte that differs is the one numbered 617, from 0.
-    let (mut turn, mut left) = (0, DISTANCES[0] - 2);
-    bytes.map(move |byte| {
-        if left == 0 {
-            turn = (turn + 1) % DISTANCES.len();
-            left = DISTANCES[turn] - 1;
-            return byte ^ 1;
+/// Undoes it in the data of a block, before its runs are expanded.
+pub struct Restore {
+    turn: usize,
+    /// Bytes before the next one that differs.
+    left: usize,
+}
+impl Default for Restore {
+    fn default() -> Self {
+        // The first byte that differs is the one numbered 617, from 0.
+        let left = usize::from(DISTANCES[0]) - 2;
+        Self { turn: 0, left }
+    }
+}
+impl Restore {
+    /// Restore the bytes that follow those of the call before.
+    pub fn next(&mut self, bytes: &mut [u8]) {
+        let mut at = self.left;
+        while let Some(byte) = bytes.get_mut(at) {
+            *byte ^= 1;
+            self.turn = (self.turn + 1) % DISTANCES.len();
+            at += usize::from(DISTANCES[self.turn]);
         }
+        self.left = at - bytes.len();
+    }
+}
+
+#[test]
+fn pieces_of_any_length_are_restored_alike() {
+    // One byte at a time, with a count that goes down to the next one that differs.
+    let (mut turn, mut left) = (0, DISTANCES[0] - 1);
+    let expected: Vec<u8> = std::iter::repeat_with(|| {
         left -= 1;
-        byte
+        if left != 0 {
+            return 0;
+        }
+        turn = (turn + 1) % DISTANCES.len();
+        left = DISTANCES[turn];
+        1
     })
+    .take(600_000)
+    .collect();
+    assert_eq!(expected.iter().position(|&byte| byte == 1), Some(617));
+    for len in [1, 2, 49, 50, 617, 618, 1024, 600_000] {
+        let mut restore = Restore::default();
+        let mut bytes = vec![0; expected.len()];
+        bytes.chunks_mut(len).for_each(|bytes| restore.next(bytes));
+        assert!(bytes == expected, "{len}");
+    }
 }

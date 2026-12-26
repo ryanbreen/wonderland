@@ -7,7 +7,9 @@ Create directories and missing parents.
 Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 17 of its [18 test cases](../../userland/mkdir/suite).
 
 > [!NOTE]
-> **Limits:** Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
+> **Limits:** On FreeBSD and macOS a new directory always takes the group of its parent, and so does everything made in it. A set-group-ID bit of the parent has no meaning there, and the new directory does not get it.
+>
+> Wonderland sets no security labels. `-Z` has no effect and `--context=LABEL` gives a warning.
 
 ## Examples
 

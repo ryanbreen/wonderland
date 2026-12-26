@@ -1,11 +1,10 @@
-use bu_bzip2::{decode, encode, DecodeError, Meter};
+use bu_bzip2::{decode, decode_small, encode, DecodeError, Meter};
+use std::io::Read;
 
 const INPUT: &[u8] = include_bytes!("../../../bzip2/suite/inputs/level-1.in");
 
 #[test]
 fn lookahead_across_short_reads() {
-    use std::io::Read;
-
     struct SingleByte<'a>(&'a [u8]);
     impl Read for SingleByte<'_> {
         fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
@@ -30,6 +29,32 @@ fn lookahead_across_short_reads() {
         ),
         Err(DecodeError::Truncated)
     ));
+}
+
+/// Wherever the input buffer ends, the bits read ahead of it serve the group that follows, also
+/// one that is only the short code for the end of the block.
+#[test]
+fn input_may_end_anywhere() {
+    let data = b"0123456789".repeat(16);
+    let mut member = Vec::new();
+    encode(&data[..], &mut member, 9).unwrap();
+    let stream = member.repeat(8);
+    let mut whole = Meter::default();
+    decode(&stream[..], std::io::sink(), &mut whole).unwrap();
+    for end in 0..=stream.len() {
+        for small in [false, true] {
+            let input = stream[..end].chain(&stream[end..]);
+            let (mut out, mut meter) = (Vec::new(), Meter::default());
+            let rest = if small {
+                decode_small(input, &mut out, &mut meter)
+            } else {
+                decode(input, &mut out, &mut meter)
+            };
+            assert!(!rest.unwrap());
+            assert_eq!(out, data.repeat(8), "{end}");
+            assert_eq!(meter.steps, whole.steps, "{end}");
+        }
+    }
 }
 
 #[test]

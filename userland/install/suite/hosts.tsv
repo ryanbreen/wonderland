@@ -8,3 +8,5 @@ directory-letters	macos-unsupported	host lacks the facility
 directory-set-id-parent	macos-unsupported	host lacks the facility
 directory-set-id-kept	macos-unsupported	host lacks the facility
 directory-there-plain	macos-unsupported	host lacks the facility
+directory-set-id-parent	freebsd-unsupported	host lacks the facility
+directory-set-id-kept	freebsd-unsupported	host lacks the facility

@@ -41,6 +41,10 @@ Report each completed operation.
 Report each operation as -v does, and add how the contents were copied. This
 install copies with plain reads and writes, so that line always says no.
 .SH LIMITS
+On FreeBSD and macOS a new directory always takes the group of its parent, and so does
+everything made in it. A set\-group\-ID bit of the parent has no meaning there, and a directory
+that install makes does not get it.
+.PP
 The -C option conflicts with -p and with -s. When strip fails and -b saved an earlier
 file, install puts that file back; the original leaves only the backup. Wonderland sets no security labels.
 With -s, the program works on the file's name. Afterward, install gives the owner and mode only to

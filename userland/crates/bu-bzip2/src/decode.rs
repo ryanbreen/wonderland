@@ -1,5 +1,6 @@
-use super::{promote, randomized, BLOCK, END, GROUP, MAX_BITS, SYMBOLS, TABLES, UNIT};
+use super::{fourth, promote, randomized, BLOCK, END, GROUP, MAX_BITS, SYMBOLS, TABLES, UNIT};
 use bu_crc::crc32_bzip2;
+use bu_sys::front::{Front, Task};
 use std::io::{self, BufRead, BufReader, Read, Write};
 
 #[derive(Debug)]
@@ -130,7 +131,7 @@ impl Bits<'_> {
         // RFC 1951 §3.2.2. A short prefix resolves common codes in
         // one lookup. Store longer codes by length and canonical order.
         let mut table = Table {
-            fast: [(0, 0); 1 << FAST],
+            fast: [0; 1 << FAST],
             first: [0; MAX_BITS + 1],
             offset: [0; MAX_BITS + 2],
             order: Vec::with_capacity(symbols),
@@ -150,7 +151,7 @@ impl Bits<'_> {
                 if len <= FAST {
                     let k = FAST - len;
                     table.fast[(code as usize) << k..((code + 1) as usize) << k]
-                        .fill((symbol as u16, len as u8));
+                        .fill((symbol as u16) << 5 | len as u16);
                 }
                 table.order.push(symbol as u16);
                 code += 1;
@@ -159,9 +160,11 @@ impl Bits<'_> {
         table.offset[MAX_BITS + 1] = symbols;
         Ok(table)
     }
-    fn block<T: From<u8> + Clone>(&mut self, limit: usize, rows: &mut Vec<T>) -> Result<()> {
+    /// Read a block's symbols, and undo the move to front and the runs of its first byte
+    /// (§§2.2.1.3-5). The rows of the block go to `rows`, and their number is returned, with
+    /// the first row whose first byte is each byte.
+    fn block<T: Row>(&mut self, limit: usize, rows: &mut [T]) -> Result<(usize, [u32; 256])> {
         let stack = self.alphabet()?;
-        let mut dictionary = super::mtf::Dictionary::new(&stack);
         let eob = stack.len() + 1;
         let count = self.take(3)? as usize;
         if !(2..=TABLES).contains(&count) {
@@ -172,130 +175,422 @@ impl Bits<'_> {
         for _ in 0..count {
             tables.push(self.table(eob + 1)?);
         }
-        rows.clear();
-        rows.reserve_exact(limit);
-        let mut place = 1;
-        for index in selectors {
-            let table = &tables[index as usize];
-            for _ in 0..GROUP {
-                self.meter.charge(1)?;
-                let sym = table.read(self)?;
-                if sym == eob {
-                    return Ok(());
+        bu_sys::front::best(Symbols {
+            bits: self,
+            limit,
+            rows,
+            stack: &stack,
+            selectors: &selectors,
+            tables: &tables,
+        })
+    }
+}
+
+/// The symbols of a block, after its tables.
+struct Symbols<'a, 'b, T> {
+    bits: &'a mut Bits<'b>,
+    limit: usize,
+    rows: &'a mut [T],
+    stack: &'a [u8],
+    selectors: &'a [u8],
+    tables: &'a [Table],
+}
+impl<T: Row> Task for Symbols<'_, '_, T> {
+    type Output = Result<(usize, [u32; 256])>;
+
+    #[inline(always)]
+    fn run<F: Front>(self) -> Self::Output {
+        let Symbols {
+            bits,
+            limit,
+            rows,
+            stack,
+            selectors,
+            tables,
+        } = self;
+        let mut last = Last {
+            rows: &mut rows[..limit + SPARE],
+            limit,
+            len: 0,
+            shift: 0,
+            eob: stack.len() + 1,
+            front: F::new(stack),
+            seen: [0; 256],
+        };
+        for &index in selectors {
+            let table = &tables[usize::from(index)];
+            let first = last.len;
+            // `more` is false when the block ends in the group. A damaged group is charged for
+            // what was done before the damage.
+            let (symbols, bytes, more) = match bits.input.buffer().first_chunk() {
+                Some(window) => {
+                    // Oldest bit on top.
+                    let mut held = Held {
+                        bits: bits.bits.unbounded_shl(64 - bits.left),
+                        left: bits.left,
+                        next: 0,
+                    };
+                    let (symbols, more) = last.group(table, &mut held, window);
+                    // Give whole bytes back, but not those that were taken before this group:
+                    // up to 16 bits may be left of them, and the group may be one short code.
+                    let back = (held.left as usize / 8).min(held.next);
+                    let bytes = held.next - back;
+                    bits.left = held.left - 8 * back as u32;
+                    bits.bits = held.bits.unbounded_shr(64 - bits.left);
+                    (symbols, bytes, more)
                 }
-                // §2.2.1.4. Charge and append each little-endian
-                // bijective digit immediately. place <= 2 * limit.
-                let (value, n) = if sym < 2 {
-                    let n = (sym + 1) * place;
-                    place *= 2;
-                    (dictionary.front(), n)
-                } else {
-                    place = 1;
-                    (dictionary.decode(sym - 1), 1)
-                };
-                if n > limit - rows.len() {
-                    return Err(Corrupt);
+                None => {
+                    let (mut symbols, mut more) = (0, Ok(true));
+                    while matches!(more, Ok(true)) && symbols < GROUP {
+                        symbols += 1;
+                        let mut top = last.front.top();
+                        more = table.read(bits).and_then(|s| last.push(&mut top, s));
+                        last.front.put(top);
+                    }
+                    (symbols, 0, more)
                 }
-                self.meter.charge(n)?;
-                rows.resize(rows.len() + n, T::from(value));
+            };
+            bits.input.consume(bytes);
+            bits.meter.charge(bytes + symbols + last.len - first)?;
+            if !more? {
+                let (len, mut firsts, mut sum) = (last.len, last.seen, 0);
+                for first in &mut firsts {
+                    (*first, sum) = (sum, sum + *first);
+                }
+                return Ok((len, firsts));
             }
         }
         Err(Corrupt)
     }
+}
+
+/// A row of the sorted block: its last byte, and room for what `unpack` needs.
+trait Row: Copy {
+    /// `seen` is the number of rows above this one with the same byte.
+    fn new(byte: u8, seen: u32) -> Self;
+    /// How many to have for a block of up to `limit`.
+    fn rows(limit: usize) -> usize {
+        limit + SPARE
+    }
+}
+impl Row for u32 {
+    fn new(byte: u8, seen: u32) -> Self {
+        seen << 8 | u32::from(byte)
+    }
+    // Those past the limit are never touched.
+    fn rows(_: usize) -> usize {
+        PLACES
+    }
+}
+impl Row for u16 {
+    fn new(byte: u8, _: u32) -> Self {
+        byte.into()
+    }
+}
+
+/// Rows past the last one of a block, so that short runs are stored without a loop.
+const SPARE: usize = 4;
+
+/// The last column of the sorted block, while it is read.
+struct Last<'a, T, F> {
+    rows: &'a mut [T],
+    limit: usize,
+    len: usize,
+    /// The place of the next digit of a run (§2.2.1.4).
+    shift: u32,
+    eob: usize,
+    front: F,
+    seen: [u32; 256],
+}
+impl<T: Row, F: Front> Last<'_, T, F> {
+    /// Take one symbol. False is the end of the block.
+    #[inline(always)]
+    fn push(&mut self, top: &mut F::Top, symbol: usize) -> Result<bool> {
+        if symbol == self.eob {
+            return Ok(false);
+        }
+        // §2.2.1.4. A digit of a run repeats the byte in front, which is rank 0. Which of the
+        // two a symbol is cannot be predicted, so there is no branch on it.
+        let digit = symbol < 2;
+        let n = if digit {
+            (symbol + 1) << (self.shift & 31)
+        } else {
+            1
+        };
+        self.shift = if digit { self.shift + 1 } else { 0 };
+        let byte = self.front.decode(top, symbol.max(1) - 1);
+        // The run before this digit fits, so shift stays below 21.
+        if n > self.limit - self.len {
+            return Err(Corrupt);
+        }
+        let seen = &mut self.seen[usize::from(byte)];
+        let slots = &mut self.rows[self.len..];
+        for (i, slot) in slots[..SPARE].iter_mut().enumerate() {
+            *slot = T::new(byte, seen.wrapping_add(i as u32));
+        }
+        if n > SPARE {
+            for (i, slot) in slots[..n].iter_mut().enumerate().skip(SPARE) {
+                *slot = T::new(byte, seen.wrapping_add(i as u32));
+            }
+        }
+        *seen = seen.wrapping_add(n as u32);
+        self.len += n;
+        Ok(true)
+    }
+
+    /// Take a whole group, whose bits are all in `window`, or what the block still has of it.
+    /// Returns the number of symbols, and false at the end of the block.
+    #[inline(always)]
+    fn group(
+        &mut self,
+        table: &Table,
+        held: &mut Held,
+        window: &[u8; WINDOW],
+    ) -> (usize, Result<bool>) {
+        let mut top = self.front.top();
+        for pair in 0..GROUP / 2 {
+            // 56 bits are enough for two symbols.
+            let word = window[held.next..][..8].try_into().unwrap();
+            held.bits |= u64::from_be_bytes(word) >> (held.left & 63);
+            held.next += (63 - held.left as usize) / 8;
+            held.left |= 56;
+            for i in 1..=2 {
+                let entry = table.fast[(held.bits >> (64 - FAST)) as usize];
+                let (symbol, len) = if entry != 0 {
+                    (usize::from(entry >> 5), u32::from(entry & 31))
+                } else {
+                    match table.long(held.bits) {
+                        Ok(found) => found,
+                        Err(e) => return (2 * pair + i, Err(e)),
+                    }
+                };
+                held.bits <<= len & 31;
+                held.left -= len;
+                match self.push(&mut top, symbol) {
+                    Ok(true) => {}
+                    end => return (2 * pair + i, end),
+                }
+            }
+        }
+        self.front.put(top);
+        (GROUP, Ok(true))
+    }
+}
+
+/// The bytes that the longest group can take, and the word that is loaded past them.
+const WINDOW: usize = GROUP * MAX_BITS / 8 + 16;
+struct Held {
+    bits: u64,
+    left: u32,
+    next: usize,
 }
 
 // Local lookup width. Even the last code is followed by a 48-bit marker.
 const FAST: usize = 10;
 struct Table {
-    fast: [(u16, u8); 1 << FAST],
+    // The symbol above the five bits of its length, or 0 where the code is longer.
+    fast: [u16; 1 << FAST],
     first: [u32; MAX_BITS + 1],
     offset: [usize; MAX_BITS + 2],
     order: Vec<u16>,
 }
 impl Table {
-    // Keep the short-code lookup inside the symbol loop. Use only
-    // buffered bytes here and leave refills and EOF to the bit reader.
-    #[inline(always)]
+    /// The next symbol, where the bytes at hand may end within the group.
     fn read(&self, bits: &mut Bits) -> Result<usize> {
-        let width = FAST as u32;
-        let prefix = if bits.left + 8 >= width && !bits.input.buffer().is_empty() {
-            if bits.left < width {
-                bits.meter.charge(1)?;
-                bits.bits = (bits.bits << 8) | u64::from(bits.input.buffer()[0]);
-                bits.left += 8;
-                bits.input.consume(1);
-            }
-            ((bits.bits >> (bits.left - width)) & ((1 << FAST) - 1)) as u32
-        } else {
-            bits.peek(width)?
-        };
-        let (sym, len) = self.fast[prefix as usize];
-        if len != 0 {
-            bits.left -= u32::from(len);
-            return Ok(sym as usize);
+        let mut width = FAST as u32;
+        let entry = self.fast[bits.peek(width)? as usize];
+        if entry != 0 {
+            bits.left -= u32::from(entry & 31);
+            return Ok(usize::from(entry >> 5));
         }
-        self.long(bits, prefix)
-    }
-
-    fn long(&self, bits: &mut Bits, prefix: u32) -> Result<usize> {
-        bits.left -= FAST as u32;
-        let mut code = prefix;
-        for n in FAST + 1..=MAX_BITS {
-            code = code * 2 + bits.take(1)?;
-            if let Some(rank) = code.checked_sub(self.first[n]) {
-                let pos = self.offset[n] + rank as usize;
-                if pos < self.offset[n + 1] {
-                    return Ok(self.order[pos] as usize);
-                }
+        while width < MAX_BITS as u32 {
+            width += 1;
+            let code = u64::from(bits.peek(width)?) << (64 - width);
+            if let Some(symbol) = self.find(code, width as usize) {
+                bits.left -= width;
+                return Ok(symbol);
             }
         }
         Err(Corrupt)
     }
+
+    /// The symbol of a code longer than the lookup, and its length. `bits` has the code on top.
+    #[cold]
+    fn long(&self, bits: u64) -> Result<(usize, u32)> {
+        (FAST + 1..=MAX_BITS)
+            .find_map(|n| self.find(bits, n).map(|symbol| (symbol, n as u32)))
+            .ok_or(Corrupt)
+    }
+
+    fn find(&self, bits: u64, len: usize) -> Option<usize> {
+        let rank = ((bits >> (64 - len)) as u32).checked_sub(self.first[len])?;
+        let codes = &self.order[self.offset[len]..self.offset[len + 1]];
+        codes.get(rank as usize).map(|&symbol| symbol.into())
+    }
 }
 
-fn starts(bytes: impl Iterator<Item = u8>) -> [usize; 256] {
-    let mut next = [0usize; 256];
-    for byte in bytes {
-        next[byte as usize] += 1
-    }
-    let mut sum = 0;
-    for n in &mut next {
-        let size = *n;
-        *n = sum;
-        sum += size;
-    }
-    next
-}
-
-fn expand(
-    rows: &mut [u32],
+/// The sorted last column of a block, one row each, and what is known about it.
+struct Block<'a, T> {
+    /// More than the block has.
+    rows: &'a mut [T],
+    len: usize,
+    firsts: [u32; 256],
     origin: usize,
     randomized: bool,
+}
+
+/// Rows of 32 bits: the byte, and above it the count, in 20 bits, of rows with the same byte
+/// above this one. An index of 20 bits is always within them.
+const PLACES: usize = 1 << 20;
+const _: () = assert!(9 * UNIT < PLACES);
+type Rows = [u32; PLACES];
+/// Marks a row where a part starts, with the number of the part.
+const START: u32 = 1 << 31;
+/// Walks at the same time, and the steps between two copies of what they found.
+const WALKS: usize = 8;
+const STEPS: usize = 1024;
+
+/// A part of the block: from the row that it starts at to the start of another part.
+struct Part {
+    /// The row that START replaced.
+    row: u32,
+    walk: usize,
+    from: usize,
+    to: usize,
+    next: usize,
+}
+
+/// What the walks found, last byte first. Its memory serves every block.
+type Found = [Vec<u8>; WALKS];
+
+fn expand(
+    block: Block<u32>,
+    found: &mut Found,
     out: &mut dyn Write,
     meter: &mut Meter,
 ) -> Result<u32> {
-    if origin >= rows.len() {
-        return Err(Corrupt);
+    // §2.2.1.2. The row of the rotation that starts one byte earlier is this one's rank among
+    // the rows with its byte, after all rows with a lesser one. So the walk goes from the last
+    // byte of the block to its first.
+    let Block {
+        rows,
+        len,
+        firsts,
+        origin,
+        randomized,
+    } = block;
+    let rows: &mut Rows = rows.first_chunk_mut().unwrap();
+
+    // One walk waits for memory at nearly every step. So the block is cut into parts that start
+    // at rows spread over it, wherever these lie in the text, and several walks go at once. Each
+    // ends at the start of another part, which tells the order of the parts.
+    let every = len.div_ceil((len / 1024).clamp(1, 512));
+    let others = (0..len).step_by(every).filter(|&start| start != origin);
+    let mut parts = Vec::new();
+    for start in std::iter::once(origin).chain(others) {
+        let row = std::mem::replace(&mut rows[start], START | parts.len() as u32);
+        parts.push(Part {
+            row,
+            walk: 0,
+            from: 0,
+            to: 0,
+            next: 0,
+        });
     }
-    // §2.2.1.2. Stable counting sort matches occurrences in the first
-    // column to those in the last. Keep both the byte and its successor
-    // in one word. Even level 9 uses fewer than 24 bits per row number.
-    let mut next = starts(rows.iter().map(|&x| x as u8));
-    for i in 0..rows.len() {
-        let pos = &mut next[rows[i] as u8 as usize];
-        rows[*pos] |= (i as u32) << 8;
-        *pos += 1;
-    }
-    let mut row = rows[origin];
-    let bytes = (0..rows.len()).map(|_| {
-        row = rows[(row >> 8) as usize];
-        row as u8
+    // A walk with nothing left to do stays at the row after the last.
+    let idle = (len as u32) << 8;
+    rows[len] = idle;
+
+    found.iter_mut().for_each(Vec::clear);
+    let mut some = [[0u8; STEPS]; WALKS];
+    let mut waiting = 0..parts.len();
+    let mut now: [Option<usize>; WALKS] = std::array::from_fn(|_| waiting.next());
+    let mut row = std::array::from_fn(|walk| match now[walk] {
+        Some(part) => {
+            parts[part].walk = walk;
+            parts[part].row
+        }
+        None => idle,
     });
-    if randomized {
-        runs(randomized::restore(bytes), out, meter)
-    } else {
-        runs(bytes, out, meter)
+    while now.iter().any(Option::is_some) {
+        let busy = now.map(|part| part.is_some());
+        let mut step = 0;
+        while step < STEPS {
+            step = steps(rows, &firsts, &mut row, &mut some, step);
+            for walk in 0..WALKS {
+                if row[walk] & START == 0 {
+                    continue;
+                }
+                let done = &mut parts[now[walk].unwrap()];
+                done.next = (row[walk] & !START) as usize;
+                done.to = found[walk].len() + step;
+                now[walk] = waiting.next();
+                row[walk] = idle;
+                if let Some(part) = now[walk] {
+                    parts[part].walk = walk;
+                    parts[part].from = found[walk].len() + step;
+                    row[walk] = parts[part].row;
+                }
+            }
+        }
+        for ((found, some), _) in found.iter_mut().zip(&some).zip(busy).filter(|x| x.1) {
+            found.extend_from_slice(some);
+        }
     }
+
+    // The rows are a permutation, so the parts come back to the first one. A block that repeats
+    // itself (or a damaged one) comes back early, and starts over.
+    let mut order = vec![0];
+    loop {
+        match parts[order[order.len() - 1]].next {
+            0 => break,
+            next => order.push(next),
+        }
+    }
+    let mut runs = Runs::new(randomized, out, meter);
+    let mut left = len;
+    let mut piece = [0; STEPS];
+    for part in order.iter().rev().cycle() {
+        let part = &parts[*part];
+        for bytes in found[part.walk][part.from..part.to].rchunks(STEPS) {
+            let n = bytes.len().min(left);
+            for (to, from) in piece.iter_mut().zip(bytes.iter().rev()) {
+                *to = *from;
+            }
+            runs.feed(&mut piece[..n])?;
+            left -= n;
+        }
+        if left == 0 {
+            break;
+        }
+    }
+    runs.end()
+}
+
+/// Go on with all walks until one is at the start of a part, or `some` is full.
+fn steps(
+    rows: &Rows,
+    firsts: &[u32; 256],
+    walks: &mut [u32; WALKS],
+    some: &mut [[u8; STEPS]; WALKS],
+    mut step: usize,
+) -> usize {
+    let mut now = *walks;
+    while step < STEPS {
+        let mut all = 0;
+        for (row, some) in now.iter_mut().zip(&mut *some) {
+            some[step] = *row as u8;
+            let place = firsts[usize::from(*row as u8)].wrapping_add(*row >> 8);
+            *row = rows[place as usize % PLACES];
+            all |= *row;
+        }
+        step += 1;
+        if all & START != 0 {
+            break;
+        }
+    }
+    *walks = now;
+    step
 }
 
 // bzip2 manual §2.4, -s. Store just a 20-bit permutation (900,000
@@ -316,27 +611,23 @@ impl Packed<'_> {
         *slot = (*slot & !(15 << shift)) | (((n >> 16) as u8) << shift);
     }
 }
-fn compact(
-    rows: &mut [u16],
-    origin: usize,
-    randomized: bool,
-    out: &mut dyn Write,
-    meter: &mut Meter,
-) -> Result<u32> {
-    let n = rows.len();
-    if origin >= n {
-        return Err(Corrupt);
-    }
-    let mut ends = starts(rows.iter().map(|&x| x as u8));
+fn compact(block: Block<u16>, out: &mut dyn Write, meter: &mut Meter) -> Result<u32> {
+    let Block {
+        rows,
+        len,
+        firsts: mut ends,
+        origin,
+        randomized,
+    } = block;
     let mut links = Packed {
         low: rows,
-        high: vec![0; n.div_ceil(2)],
+        high: vec![0; len.div_ceil(2)],
     };
     // Write the inverse mapping in place, consuming each byte before
     // overwriting it. Reverse only the cycle containing the origin.
-    for i in 0..n {
+    for i in 0..len {
         let pos = &mut ends[links.low[i] as usize];
-        links.set(i, *pos);
+        links.set(i, *pos as usize);
         *pos += 1;
     }
     let mut prev = origin;
@@ -348,48 +639,107 @@ fn compact(
         row = next;
     }
     links.set(origin, prev);
-    // The sorted first column is implicit in the cumulative counts.
-    let bytes = (0..n).map(|_| {
-        let byte = ends.partition_point(|&end| end <= row);
-        row = links.get(row);
-        byte as u8
-    });
-    if randomized {
-        runs(randomized::restore(bytes), out, meter)
-    } else {
-        runs(bytes, out, meter)
+    let mut runs = Runs::new(randomized, out, meter);
+    let mut piece = [0; STEPS];
+    let mut left = len;
+    while left > 0 {
+        let piece = &mut piece[..left.min(STEPS)];
+        for slot in &mut *piece {
+            // The sorted first column is implicit in the cumulative counts.
+            *slot = ends.partition_point(|&end| end as usize <= row) as u8;
+            row = links.get(row);
+        }
+        runs.feed(piece)?;
+        left -= piece.len();
     }
+    runs.end()
 }
 
-fn runs(bytes: impl Iterator<Item = u8>, out: &mut dyn Write, meter: &mut Meter) -> Result<u32> {
-    // §2.2.1.1. The count after four equal bytes may be 255.
-    // Stream to a fixed scratch buffer rather than allocating the expansion.
-    let mut buffer = [0u8; 16384];
-    let (mut used, mut crc) = (0, 0);
-    let (mut last, mut run) = (0, 0);
-    for b in bytes {
-        let n = if run == 4 {
-            run = 0;
-            b as usize
-        } else {
-            run = if b == last { run + 1 } else { 1 };
-            last = b;
-            1
-        };
-        meter.charge(n)?;
-        if used + n > buffer.len() {
-            crc = crc32_bzip2(crc, &buffer[..used]);
-            out.write_all(&buffer[..used])?;
-            used = 0;
+/// §2.2.1.1. Four equal bytes are followed by the number of times, up to 255, that the
+/// byte comes again. This writes the data of a block, and takes its CRC, from a fixed buffer.
+struct Runs<'a> {
+    restore: Option<randomized::Restore>,
+    out: &'a mut dyn Write,
+    meter: &'a mut Meter,
+    buffer: Vec<u8>,
+    crc: u32,
+    last: u8,
+    run: usize,
+}
+impl<'a> Runs<'a> {
+    const FULL: usize = 32768;
+
+    fn new(randomized: bool, out: &'a mut dyn Write, meter: &'a mut Meter) -> Self {
+        Self {
+            restore: randomized.then(randomized::Restore::default),
+            out,
+            meter,
+            buffer: Vec::with_capacity(Self::FULL),
+            crc: 0,
+            last: 0,
+            run: 0,
         }
-        buffer[used..used + n].fill(last);
-        used += n;
     }
-    if run == 4 {
-        return Err(Corrupt);
+
+    /// Take the next bytes of the block, at most STEPS of them.
+    fn feed(&mut self, bytes: &mut [u8]) -> Result<()> {
+        if let Some(restore) = &mut self.restore {
+            restore.next(bytes);
+        }
+        let mut bytes = &*bytes;
+        while let Some((&byte, rest)) = bytes.split_first() {
+            if self.run == 4 {
+                self.run = 0;
+                self.room(usize::from(byte))?;
+                self.buffer
+                    .resize(self.buffer.len() + usize::from(byte), self.last);
+                bytes = rest;
+            } else if self.run != 0 && byte == self.last {
+                self.run += 1;
+                self.room(1)?;
+                self.buffer.push(byte);
+                bytes = rest;
+            } else {
+                // A run starts here, so the next count is after the first four equal bytes.
+                let (n, run) = match fourth(bytes) {
+                    Some(end) => (end, 4),
+                    None => {
+                        let last = bytes[bytes.len() - 1];
+                        let run = bytes.iter().rev().take_while(|&&b| b == last).count();
+                        (bytes.len(), run)
+                    }
+                };
+                self.room(n)?;
+                self.buffer.extend_from_slice(&bytes[..n]);
+                (self.last, self.run) = (bytes[n - 1], run);
+                bytes = &bytes[n..];
+            }
+        }
+        Ok(())
     }
-    out.write_all(&buffer[..used])?;
-    Ok(crc32_bzip2(crc, &buffer[..used]))
+
+    fn room(&mut self, n: usize) -> Result<()> {
+        if self.buffer.len() + n > Self::FULL {
+            self.write()?;
+        }
+        Ok(())
+    }
+
+    fn write(&mut self) -> Result<()> {
+        self.meter.charge(self.buffer.len())?;
+        self.crc = crc32_bzip2(self.crc, &self.buffer);
+        self.out.write_all(&self.buffer)?;
+        self.buffer.clear();
+        Ok(())
+    }
+
+    fn end(mut self) -> Result<u32> {
+        if self.run == 4 {
+            return Err(Corrupt);
+        }
+        self.write()?;
+        Ok(self.crc)
+    }
 }
 
 /// Decode concatenated members. Returns true for trailing non-member data.
@@ -421,17 +771,24 @@ type Report<'a> = &'a mut dyn FnMut(Option<u64>, u32, u32);
 // These two are not generic, so they are compiled here, where the profile asks
 // for speed, and not in the program that calls them.
 fn large(input: &mut dyn Read, out: &mut dyn Write, meter: &mut Meter, r: Report) -> Result<bool> {
-    members(input, out, meter, expand, r)
+    let mut found = Found::default();
+    members(
+        input,
+        out,
+        meter,
+        |block, out, meter| expand(block, &mut found, out, meter),
+        r,
+    )
 }
 fn small(input: &mut dyn Read, out: &mut dyn Write, meter: &mut Meter, r: Report) -> Result<bool> {
     members(input, out, meter, compact, r)
 }
 
-fn members<T: From<u8> + Clone>(
+fn members<T: Row + Default>(
     input: &mut dyn Read,
     out: &mut dyn Write,
     meter: &mut Meter,
-    unpack: impl Fn(&mut [T], usize, bool, &mut dyn Write, &mut Meter) -> Result<u32>,
+    mut unpack: impl FnMut(Block<T>, &mut dyn Write, &mut Meter) -> Result<u32>,
     report: Report,
 ) -> Result<bool> {
     let mut bits = Bits {
@@ -477,8 +834,21 @@ fn members<T: From<u8> + Clone>(
                     if origin >= limit {
                         return Err(Corrupt);
                     }
-                    bits.block(limit, &mut rows)?;
-                    let actual = unpack(&mut rows, origin, randomized, out, bits.meter)?;
+                    if rows.len() < T::rows(limit) {
+                        rows = vec![T::default(); T::rows(limit)];
+                    }
+                    let (len, firsts) = bits.block(limit, &mut rows)?;
+                    if origin >= len {
+                        return Err(Corrupt);
+                    }
+                    let block = Block {
+                        rows: &mut rows,
+                        len,
+                        firsts,
+                        origin,
+                        randomized,
+                    };
+                    let actual = unpack(block, out, bits.meter)?;
                     number += 1;
                     report(Some(number), crc, actual);
                     if actual != crc {

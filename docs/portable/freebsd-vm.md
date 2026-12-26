@@ -295,11 +295,37 @@ observations and are not counted on the release page.
 * The monitor catches blocked SIGCHLD so the exit can wake sigtimedwait(2).
   The freebsd_wait probe checks notification before reaping and forces
   a child launch inside the scan. The scan-error probe checks mask restoration.
+* A regular file cannot have the sticky bit: chmod 1644 fails with
+  “Inappropriate file type or format”. A folder that is gone has no `..`,
+  and `cd ..` in it fails. Changing the size of /dev/null succeeds. The xz
+  `sticky` and truncate `device` cases are unsupported for that, and the
+  Bash `directory-gone` case has a FreeBSD golden.
+* A close of a TCP connection with bytes that nobody read does not reset
+  it. The telnet server of the curl suite asks for the reset with SO_LINGER.
+* getifaddrs(3) gives the counters of an interface in struct if_data. They
+  equaled those of `netstat -ibnd`.
+* AT_EXECPATH of elf_aux_info(3) is an absolute path as it was given. For a
+  relative one it was the right name of 300 hard links of one file, and for a
+  symbolic link the path of the file it leads to, which is `grep` for a link
+  `egrep` to a hard link `grep`. For a script it is the program that reads it.
 * FreeBSD open(2) lacks the per-open O_NOATIME flag. The tar clamped case
   requires `--atime-preserve=system`. Changing timestamps after reading
   cannot provide that behavior. The `refuse_system_atime` test checks the
   diagnostic and exit status. The `clamped-unsorted` sibling exercises
   `--clamp-mtime` and unsorted order without requesting that facility.
+
+* open(2) with O_PATH held a file without permissions, a link, a FIFO, and a
+  directory, and fchownat(2) and fchmodat(2) with AT_EMPTY_PATH changed each.
+  chown(2) left the set-ID bits of a program when nothing changed, and its page
+  says that it leaves them for the super-user. chown clears them there itself.
+* mkdir(2) gives a directory the group of its parent, and left the parent's
+  set-group-ID bit out. The cases of mkdir and install that expect the bit are
+  unsupported.
+* renameat2(2) has AT_RENAME_EXCHANGE, and UFS answered “Operation not
+  supported”. The two cases of mv that swap names are unsupported.
+* UFS reported holes in units of 32768 bytes (`getconf MIN_HOLE_SIZE .`), and
+  ftruncate(2) allocated the last block of a file. tar's sparse case has a hole
+  of that size at the start of its file.
 
 The guest's getconf PATH_MAX query returned 1024. The primary group of
 account zero was wheel and its group list also included operator. The
@@ -375,8 +401,11 @@ again. The [replay record](freebsd-15.2/replay.tsv) gives the result by case.
   (0, 21), (0, 35), and (0, 4). To exercise high bits without privileged
   device creation, a headerless lstat fixture supplied character-device
   records to stat(1) with an unsigned decimal operand as the raw device
-  number. `high_device_numbers` records the inputs and outputs. Input
-  1099511627776 produced (256, 0). Bits 32 through 39 are unused.
+  number. Input 1099511627776 produced (256, 0). stat(1) leaves bits 32
+  through 39 out, but makedev(3) says that each pair of numbers comes back
+  whole, and a C program with its macros put bits 8 through 15 of the minor
+  number there: (7, 300) gave 4294969132. `high_device_numbers` records these
+  inputs and outputs.
 * `files` asserts EMLINK for O_NOFOLLOW
   on a final symlink and ELOOP for a loop on FreeBSD, as open(2) documents.
   Linux and macOS keep the equality.

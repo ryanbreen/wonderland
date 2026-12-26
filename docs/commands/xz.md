@@ -4,7 +4,7 @@
 
 Compress files or inspect XZ streams.
 
-Compared with **XZ Utils 5.8.1**, the version in Debian 13, in 146 of its [148 test cases](../../userland/xz/suite).
+Compared with **XZ Utils 5.8.1**, the version in Debian 13, in 147 of its [149 test cases](../../userland/xz/suite).
 
 ## Examples
 

@@ -1,2 +1,2 @@
-cat <(echo a) <(echo b); echo x > >(cat); wait; sleep 0.1; f() { cat "$1"; }; f <(echo z); while read l; do echo "[$l]"; done < <(printf '1\n2\n'); x=<(:); echo ${x%/*}; wait $!; echo $?; cat <(exit 3); echo $?
+cat <(echo a) <(echo b); echo x > >(cat); wait; sleep 0.1; f() { cat "$1"; }; f <(echo z); while read l; do echo "[$l]"; done < <(printf '1\n2\n'); [ -p <(:) ]; echo $?; x=<(:); wait $!; echo $?; cat <(exit 3); echo $?
 bash -c 'exec cat <(echo a) - < <(echo b)'; bash -c 'shopt -s execfail; f() { exec /none <(echo b); cat "$1"; }; f <(echo a)' 2>&1
