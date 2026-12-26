@@ -990,6 +990,7 @@ version = "0.1.0"
 dependencies = [
  "bu-case",
  "bu-crc",
+ "bu-sys",
 ]
 
 [[package]]
@@ -2455,6 +2456,9 @@ dependencies = [
 [[package]]
 name = "bu-zstd"
 version = "0.1.0"
+dependencies = [
+ "bu-sys",
+]
 
 [[package]]
 name = "bunzip2"
