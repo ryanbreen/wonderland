@@ -1,0 +1,2 @@
+{prog}: [emerg] unexpected "}" in ./no-semicolon:3
+{prog}: configuration file ./no-semicolon test failed

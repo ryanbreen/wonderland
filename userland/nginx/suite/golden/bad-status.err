@@ -1,0 +1,2 @@
+{prog}: [emerg] value "200" must be between 300 and 599 in ./bad-status:7
+{prog}: configuration file ./bad-status test failed

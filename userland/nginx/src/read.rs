@@ -1,0 +1,535 @@
+//! Read a configuration: its blocks, its included files, and what comes of them at the end.
+use crate::{
+    conf::*,
+    directives::{self, Does},
+    lex::{End, Source},
+    listen::{self, Address, Listen, Options, Site},
+    log::{self, failure, Files, Format, STDERR},
+    names::ServerNames,
+    refused,
+    value::{Names, Pattern, Value},
+};
+use bu_time::Zone;
+use std::{
+    ffi::{OsStr, OsString},
+    fs,
+    net::Ipv4Addr,
+    os::unix::ffi::{OsStrExt, OsStringExt},
+    path::{Path, PathBuf},
+    rc::Rc,
+};
+
+/// Why a configuration does not hold.
+pub enum Fault {
+    /// Wrong at the place that the reader is at.
+    Here(String),
+    /// One whose text has its place, or needs none.
+    Placed(Level, String),
+}
+impl From<String> for Fault {
+    fn from(text: String) -> Self {
+        Self::Here(text)
+    }
+}
+impl From<&str> for Fault {
+    fn from(text: &str) -> Self {
+        Self::Here(text.into())
+    }
+}
+pub type Outcome = Result<(), Fault>;
+
+/// What there is to tell once every line of a configuration was read, and none is wrong.
+pub const HOLDS: &str = "syntax is ok";
+
+/// What the command line says of the configuration.
+pub struct Ways {
+    pub path: Vec<u8>,
+    pub prefix: Vec<u8>,
+    /// The parameter of -g.
+    pub directives: Vec<u8>,
+    /// The file of the messages that have no error_log.
+    pub error_log: Option<Vec<u8>>,
+}
+
+pub struct ServerName {
+    pub text: Vec<u8>,
+    pub pattern: Option<Rc<Pattern>>,
+}
+
+pub struct Reader<'a> {
+    pub main: Main,
+    pub nodes: Vec<Node>,
+    pub servers: Vec<Server>,
+    /// The names of each server, with their patterns.
+    pub server_names: Vec<Vec<ServerName>>,
+    pub maps: Vec<Map>,
+    pub names: Names,
+    pub logs: Files,
+    pub formats: Vec<Rc<Format>>,
+    pub sites: Vec<Site>,
+    pub hostname: Vec<u8>,
+    /// The block that directives go to, and its place.
+    pub at: usize,
+    pub place: u16,
+    pub ways: &'a Ways,
+    /// The files that were read, for -T.
+    pub dump: Vec<(String, Vec<u8>)>,
+    has_events: bool,
+    has_http: bool,
+    depth: usize,
+    tell: &'a dyn Fn(Level, &str),
+}
+
+/// One statement within a block, whose words the block takes in its own way.
+type Take<'b> = &'b mut dyn FnMut(&mut Reader<'_>, &mut Source, &[Vec<u8>], End) -> Outcome;
+
+impl Reader<'_> {
+    /// Warn of something at the place that the reader is at.
+    pub fn warn(&self, source: &Source, text: &str) {
+        (self.tell)(Level::Warn, &(text.to_owned() + &source.place()));
+    }
+    pub fn said(&mut self) -> &mut Said {
+        &mut self.nodes[self.at].said
+    }
+    /// A path of the configuration, which can be relative to its folder, or to the prefix.
+    pub fn path(&self, word: &[u8], is_configuration: bool) -> Vec<u8> {
+        if word.starts_with(b"/") {
+            return word.into();
+        }
+        let base = match is_configuration {
+            true => match self.ways.path.iter().rposition(|byte| *byte == b'/') {
+                Some(end) => &self.ways.path[..=end],
+                None => b"",
+            },
+            false => &self.ways.prefix[..],
+        };
+        [base, word].concat()
+    }
+    /// The same for one with variables. One that begins with a variable stays as it is.
+    pub fn path_value(&mut self, word: &[u8], is_configuration: bool) -> Result<Value, String> {
+        let word = match word.starts_with(b"$") {
+            true => word.to_vec(),
+            false => self.path(word, is_configuration),
+        };
+        Value::parse(&word, &mut self.names)
+    }
+
+    fn read_file(&mut self, path: Vec<u8>, take: Take<'_>) -> Outcome {
+        let shown = String::from_utf8_lossy(&path).into_owned();
+        let place = Path::new(OsStr::from_bytes(&path));
+        let bytes = match fs::File::open(place) {
+            Err(error) => return Err(failure("open()", &path, &error).into()),
+            Ok(mut file) => {
+                let mut bytes = Vec::new();
+                if let Err(error) = std::io::Read::read_to_end(&mut file, &mut bytes) {
+                    return Err(Fault::Placed(
+                        Level::Crit,
+                        failure("pread()", &path, &error),
+                    ));
+                }
+                bytes
+            }
+        };
+        if !self.dump.iter().any(|(known, _)| *known == shown) {
+            self.dump.push((shown.clone(), bytes.clone()));
+        }
+        self.read(&mut Source::new(Some(shown), bytes), false, take)
+    }
+    /// Read to the end of a source, or of a block of it.
+    pub fn read(&mut self, source: &mut Source, is_block: bool, take: Take<'_>) -> Outcome {
+        loop {
+            match self.step(source, is_block, take) {
+                Ok(true) => (),
+                Ok(false) => return Ok(()),
+                Err(Fault::Here(text)) => {
+                    return Err(Fault::Placed(Level::Emerg, text + &source.place()))
+                }
+                Err(placed) => return Err(placed),
+            }
+        }
+    }
+    fn step(&mut self, source: &mut Source, is_block: bool, take: Take<'_>) -> Result<bool, Fault> {
+        let statement = source.next()?;
+        match statement.end {
+            End::Close if is_block => return Ok(false),
+            End::Close => return Err("unexpected \"}\"".into()),
+            End::Over if is_block => return Err(source.early("\"}\"").into()),
+            End::Over => return Ok(false),
+            End::Open if source.path.is_none() => {
+                return Err("block directives are not supported in -g option".into())
+            }
+            End::Simple | End::Open => (),
+        }
+        let words = &statement.words;
+        if words[0] == b"include" && statement.end == End::Simple {
+            if words.len() != 2 {
+                return Err(wrong_count("include").into());
+            }
+            self.include(&words[1], take)?;
+        } else {
+            take(self, source, words, statement.end)?;
+        }
+        Ok(true)
+    }
+    fn include(&mut self, word: &[u8], take: Take<'_>) -> Outcome {
+        // A file that includes itself would go on until the memory ends.
+        const DEEPEST: usize = 64;
+        if self.depth == DEEPEST {
+            return Err("too many included files within each other".into());
+        }
+        let path = self.path(word, true);
+        let paths = match path.iter().any(|byte| b"*?[".contains(byte)) {
+            true => glob(&path),
+            false => vec![path],
+        };
+        self.depth += 1;
+        for path in paths {
+            self.read_file(path, take)?;
+        }
+        self.depth -= 1;
+        Ok(())
+    }
+    /// The directives of a block of settings, or of the top.
+    pub fn directives(&mut self, source: &mut Source, is_block: bool) -> Outcome {
+        self.read(source, is_block, &mut directive)
+    }
+    /// Read a block of directives as the block NODE at PLACE.
+    pub fn enter(&mut self, source: &mut Source, node: usize, place: u16) -> Outcome {
+        let before = (self.at, self.place);
+        (self.at, self.place) = (node, place);
+        self.directives(source, true)?;
+        (self.at, self.place) = before;
+        Ok(())
+    }
+
+    pub fn events(&mut self, source: &mut Source) -> Outcome {
+        if std::mem::replace(&mut self.has_events, true) {
+            return Err(duplicate("events").into());
+        }
+        self.enter(source, 0, place::EVENTS)
+    }
+    pub fn http(&mut self, source: &mut Source) -> Outcome {
+        if std::mem::replace(&mut self.has_http, true) {
+            return Err(duplicate("http").into());
+        }
+        self.enter(source, 0, place::HTTP)
+    }
+    pub fn server(&mut self, source: &mut Source) -> Outcome {
+        let (number, node) = (self.servers.len(), self.nodes.len());
+        self.nodes.push(Node::new(Kind::Block, Some(0), number));
+        self.servers.push(Server {
+            node,
+            names: Vec::new(),
+        });
+        self.server_names.push(Vec::new());
+        self.enter(source, node, place::SERVER)?;
+        if !self.sites.iter().any(|site| site.servers.contains(&number)) {
+            let port = if bu_sys::user_ids().1 == 0 { 80 } else { 8000 };
+            self.listen(Listen {
+                addresses: vec![Address::Net((Ipv4Addr::UNSPECIFIED, port).into())],
+                options: Options::default(),
+                is_default: false,
+            })?;
+        }
+        Ok(())
+    }
+    /// The last server listens here too.
+    pub fn listen(&mut self, listen: Listen) -> Outcome {
+        let server = self.servers.len() - 1;
+        for address in listen.addresses {
+            let Some(site) = self.sites.iter_mut().find(|site| site.address == address) else {
+                self.sites.push(Site {
+                    address,
+                    options: listen.options.clone(),
+                    servers: vec![server],
+                    default: listen.is_default.then_some(server),
+                    names: ServerNames::default(),
+                });
+                continue;
+            };
+            if site.servers.contains(&server) {
+                return Err(format!("a duplicate listen {address}").into());
+            }
+            if listen.options.own {
+                if site.options.own && site.options != listen.options {
+                    return Err(format!("duplicate listen options for {address}").into());
+                }
+                site.options = listen.options.clone();
+            }
+            if listen.is_default && site.default.replace(server).is_some() {
+                return Err(format!("a duplicate default server for {address}").into());
+            }
+            site.servers.push(server);
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Outcome {
+        let fail = |text: String| Err(Fault::Placed(Level::Emerg, text));
+        if let Some(name) = self.names.unknown() {
+            return fail(format!("unknown \"{name}\" variable"));
+        }
+        self.settle();
+        self.name_sites();
+        (self.tell)(Level::Notice, HOLDS);
+        if !self.has_events {
+            return fail("no \"events\" section in configuration".into());
+        }
+        if self.main.user.is_none() && bu_sys::user_ids().1 == 0 {
+            self.main.user =
+                Some(directives::nobody().map_err(|text| Fault::Placed(Level::Emerg, text))?);
+        }
+        self.logs
+            .open(None)
+            .map_err(|text| Fault::Placed(Level::Emerg, text))
+    }
+    /// Give each block what it takes from the one around it.
+    fn settle(&mut self) {
+        let error_log = self.main.error_log.clone().unwrap_or_else(|| {
+            let file = match &self.ways.error_log {
+                Some(path) if path != b"stderr" => self.logs.add(path),
+                _ => STDERR,
+            };
+            Rc::new(vec![(file, Level::Error)])
+        });
+        self.main.error_log = Some(error_log.clone());
+        let mut access_log = None;
+        for number in 0..self.nodes.len() {
+            let node = &self.nodes[number];
+            let mut said = match node.outer {
+                Some(outer) => node.said.under(&self.nodes[outer].said),
+                None => node.said.clone(),
+            };
+            if node.outer.is_none() {
+                said.error_log.get_or_insert_with(|| error_log.clone());
+                said.root.get_or_insert_with(|| Root {
+                    value: Value::text(&[&self.ways.prefix[..], b"html"].concat()),
+                    strip: Strip::Nothing,
+                });
+            }
+            let mut settings = said.clone();
+            // Only what a request can reach writes to the log that needs no directive.
+            if settings.access_log.is_none() && number != 0 {
+                let log = access_log.get_or_insert_with(|| {
+                    Rc::new(vec![AccessLog {
+                        file: LogTarget::File(self.logs.add(crate::ACCESS_LOG.as_bytes())),
+                        format: self.formats[0].clone(),
+                        buffer: 0,
+                        flush: None,
+                        only: None,
+                    }])
+                });
+                settings.access_log = Some(log.clone());
+            }
+            let node = &mut self.nodes[number];
+            node.said = said;
+            node.settings = Rc::new(settings.settle());
+            node.prefixes
+                .sort_by_key(|(name, _)| std::cmp::Reverse(name.len()));
+        }
+    }
+    fn name_sites(&mut self) {
+        for site in &mut self.sites {
+            for &server in &site.servers {
+                let names = &self.server_names[server];
+                for (place, name) in names.iter().enumerate() {
+                    if names[..place].iter().any(|known| known.text == name.text) {
+                        continue;
+                    }
+                    let is_new = match &name.pattern {
+                        Some(pattern) => {
+                            site.names.add_pattern(pattern.clone(), server);
+                            true
+                        }
+                        None => site.names.add(&name.text, server),
+                    };
+                    if !is_new {
+                        let text = format!(
+                            "conflicting server name \"{}\" on {}, ignored",
+                            String::from_utf8_lossy(&name.text),
+                            site.address
+                        );
+                        (self.tell)(Level::Warn, &text);
+                    }
+                }
+            }
+        }
+        for (server, names) in self.servers.iter_mut().zip(&self.server_names) {
+            // The name of a server for a whole domain is the domain.
+            let plain = |name: &ServerName| match name.pattern {
+                Some(_) => name.text.clone(),
+                None => name.text.strip_prefix(b".").unwrap_or(&name.text).to_vec(),
+            };
+            server.names = names.iter().map(plain).collect();
+        }
+    }
+}
+
+pub fn duplicate(name: &str) -> String {
+    format!("\"{name}\" directive is duplicate")
+}
+pub fn wrong_count(name: &str) -> String {
+    format!("invalid number of arguments in \"{name}\" directive")
+}
+pub fn invalid(name: &str) -> String {
+    format!("\"{name}\" directive invalid value")
+}
+
+/// Carry out one directive of a block of settings.
+fn directive(reader: &mut Reader<'_>, source: &mut Source, words: &[Vec<u8>], end: End) -> Outcome {
+    let name = String::from_utf8_lossy(&words[0]).into_owned();
+    let mut known = directives::ALL.iter().filter(|known| known.name == name);
+    let Some(first) = known.clone().next() else {
+        return Err(match refused::DIRECTIVES.binary_search(&&*name) {
+            Ok(_) => format!("\"{name}\" directive is not supported"),
+            Err(_) => format!("unknown directive \"{name}\""),
+        }
+        .into());
+    };
+    if !known.any(|known| known.places & reader.place != 0) {
+        return Err(format!("\"{name}\" directive is not allowed here").into());
+    }
+    let is_block = matches!(first.does, Does::Block(_));
+    if is_block && end != End::Open {
+        return Err(format!("directive \"{name}\" has no opening \"{{\"").into());
+    }
+    if !is_block && end == End::Open {
+        return Err(format!("directive \"{name}\" is not terminated by \";\"").into());
+    }
+    let words = &words[1..];
+    if !(first.least..=first.most).contains(&words.len()) {
+        return Err(wrong_count(&name).into());
+    }
+    first.carry_out(reader, source, words)
+}
+
+/// The paths that a pattern with *, ?, and [] matches, sorted as sort(1) has them.
+fn glob(pattern: &[u8]) -> Vec<Vec<u8>> {
+    let is_absolute = pattern.starts_with(b"/");
+    let mut found = vec![PathBuf::from(if is_absolute { "/" } else { "" })];
+    let parts = pattern
+        .split(|byte| *byte == b'/')
+        .filter(|part| !part.is_empty());
+    for part in parts {
+        let is_plain = !part.iter().any(|byte| b"*?[".contains(byte));
+        let mut next = Vec::new();
+        for folder in found {
+            if is_plain {
+                next.push(folder.join(OsStr::from_bytes(part)));
+                continue;
+            }
+            let here = folder.as_os_str().is_empty();
+            let entries = fs::read_dir(if here { Path::new(".") } else { &folder });
+            let entries = entries.into_iter().flatten().flatten();
+            for name in entries.map(|entry| entry.file_name()) {
+                let is_hidden = name.as_bytes().starts_with(b".") && !part.starts_with(b".");
+                if !is_hidden && fits(part, name.as_bytes()) {
+                    next.push(folder.join(name));
+                }
+            }
+        }
+        found = next;
+    }
+    found.retain(|path| path.symlink_metadata().is_ok());
+    found.sort();
+    found
+        .into_iter()
+        .map(|path| OsString::from(path).into_vec())
+        .collect()
+}
+/// Whether a name fits a pattern of glob(7).
+fn fits(pattern: &[u8], name: &[u8]) -> bool {
+    match pattern.split_first() {
+        None => name.is_empty(),
+        Some((b'*', rest)) => (0..=name.len()).any(|skip| fits(rest, &name[skip..])),
+        Some((b'?', rest)) => !name.is_empty() && fits(rest, &name[1..]),
+        Some((b'[', rest)) if rest.iter().skip(1).any(|byte| *byte == b']') => {
+            let Some((&byte, after)) = name.split_first() else {
+                return false;
+            };
+            let end = rest
+                .iter()
+                .skip(1)
+                .position(|byte| *byte == b']')
+                .unwrap_or(0)
+                + 1;
+            let (set, rest) = (&rest[..end], &rest[end + 1..]);
+            let (is_not, set) = match set.split_first() {
+                Some((b'!' | b'^', set)) => (true, set),
+                _ => (false, set),
+            };
+            let mut set = set;
+            let mut is_in = false;
+            while let Some((&first, after)) = set.split_first() {
+                set = after;
+                let last = match set {
+                    [b'-', last, after @ ..] => {
+                        set = after;
+                        *last
+                    }
+                    _ => first,
+                };
+                is_in |= (first..=last).contains(&byte);
+            }
+            is_in != is_not && fits(rest, after)
+        }
+        Some((b'\\', [byte, rest @ ..])) => name.first() == Some(byte) && fits(rest, &name[1..]),
+        Some((byte, rest)) => name.first() == Some(byte) && fits(rest, &name[1..]),
+    }
+}
+
+/// Read a configuration. What it says goes to TELL, where HOLDS stands for the first of the two
+/// lines of -t. The files that were read come back too, for -T.
+pub fn configuration(
+    ways: &Ways,
+    zone: Zone,
+    tell: &dyn Fn(Level, &str),
+) -> Result<(Config, Vec<(String, Vec<u8>)>), Fault> {
+    let mut names = Names::default();
+    let combined = Rc::new(log::Format::combined(&mut names));
+    let hostname = bu_sys::system_fields()
+        .map(|[_, name, ..]| name.into_vec())
+        .unwrap_or_default();
+    let mut reader = Reader {
+        main: Main::default(),
+        nodes: vec![Node::new(Kind::Block, None, 0)],
+        servers: Vec::new(),
+        server_names: Vec::new(),
+        maps: Vec::new(),
+        names,
+        logs: Files::default(),
+        formats: vec![combined],
+        sites: Vec::new(),
+        hostname: hostname.to_ascii_lowercase(),
+        at: 0,
+        place: place::MAIN,
+        ways,
+        dump: Vec::new(),
+        has_events: false,
+        has_http: false,
+        depth: 0,
+        tell,
+    };
+    reader.directives(&mut Source::new(None, ways.directives.clone()), false)?;
+    let read = reader.read_file(ways.path.clone(), &mut directive);
+    // There is no line to name yet if the file itself could not be read.
+    read.map_err(|fault| match fault {
+        Fault::Here(text) => Fault::Placed(Level::Emerg, text),
+        placed => placed,
+    })?;
+    reader.finish()?;
+    let config = Config {
+        main: reader.main,
+        nodes: reader.nodes,
+        servers: reader.servers,
+        maps: reader.maps,
+        stands: reader.names.stands(),
+        names: reader.names,
+        listeners: listen::gather(reader.sites),
+        logs: reader.logs,
+        prefix: ways.prefix.clone(),
+        zone,
+        hostname,
+    };
+    Ok((config, reader.dump))
+}

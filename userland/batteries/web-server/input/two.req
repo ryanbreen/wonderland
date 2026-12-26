@@ -1,0 +1,8 @@
+HEAD /files/letters.txt HTTP/1.1
+Host: one.test
+
+GET /about HTTP/1.1
+Host: b.two.test
+X-Kind: plain
+Connection: close
+

@@ -1,0 +1,467 @@
+//! What a configuration says, as the server uses it.
+use crate::{
+    listen::Listener,
+    log::{Format, LogFile},
+    names::ServerNames,
+    value::{Names, Pattern, Value, Var},
+};
+use bu_time::Zone;
+use std::{collections::HashMap, net::IpAddr, rc::Rc, time::Duration};
+
+/// Where a directive may stand, and what a block is.
+pub mod place {
+    pub const MAIN: u16 = 1;
+    pub const EVENTS: u16 = 2;
+    pub const HTTP: u16 = 4;
+    pub const SERVER: u16 = 8;
+    pub const LOCATION: u16 = 0x10;
+    /// An if block of a server, and one of a location.
+    pub const SERVER_IF: u16 = 0x20;
+    pub const IF: u16 = 0x40;
+    pub const LIMIT: u16 = 0x80;
+}
+
+/// How a path comes out of a request.
+#[derive(Clone)]
+pub enum Strip {
+    /// root: the whole of the URI goes behind the value.
+    Nothing,
+    /// alias: the URI without the first bytes, which the location named.
+    Prefix(usize),
+    /// alias under a pattern: nothing of the URI goes behind it.
+    Whole,
+}
+#[derive(Clone)]
+pub struct Root {
+    /// The prefix is a part of it, unless it begins with a variable.
+    pub value: Value,
+    pub strip: Strip,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Listing {
+    Html,
+    Xml,
+    Json,
+    Jsonp,
+}
+#[derive(Clone, Copy, PartialEq)]
+pub enum Since {
+    Off,
+    Exact,
+    Before,
+}
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tokens {
+    Off,
+    On,
+    Build,
+}
+/// Off, on, or in every case.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Extent {
+    Off,
+    On,
+    Always,
+}
+
+pub struct ErrorPage {
+    pub codes: Vec<u16>,
+    /// The code of the answer: another one, or what the page itself gives for `=` alone.
+    pub answer: Answer,
+    pub to: Value,
+}
+#[derive(Clone, Copy, PartialEq)]
+pub enum Answer {
+    Same,
+    Own,
+    Code(u16),
+}
+
+/// The addresses of an access rule.
+pub enum Whom {
+    All,
+    Local,
+    Net(IpAddr, u8),
+}
+pub struct Rule {
+    pub allows: bool,
+    pub whom: Whom,
+}
+
+pub struct Added {
+    pub name: String,
+    pub value: Value,
+    pub always: bool,
+}
+
+#[derive(Clone)]
+pub enum Expires {
+    Off,
+    Epoch,
+    Max,
+    /// So long after the request, or after the file changed.
+    After(i64),
+    Modified(i64),
+    /// At this time of the day.
+    Daily(i64),
+    Variable(Value),
+}
+
+pub struct AccessLog {
+    pub file: LogTarget,
+    pub format: Rc<Format>,
+    pub buffer: usize,
+    pub flush: Option<Duration>,
+    pub only: Option<Value>,
+}
+pub enum LogTarget {
+    File(usize),
+    /// A path with variables, which is opened for each line.
+    Named(Value),
+}
+
+/// The types that a filter works on.
+#[derive(Clone)]
+pub enum Kinds {
+    All,
+    These(Vec<Vec<u8>>),
+}
+impl Kinds {
+    pub fn has(&self, kind: &[u8]) -> bool {
+        // What follows a semicolon belongs to no type.
+        let kind = kind.split(|byte| *byte == b';').next().unwrap_or_default();
+        match self {
+            Self::All => true,
+            Self::These(kinds) => kinds
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(kind.trim_ascii_end())),
+        }
+    }
+}
+
+pub type Types = HashMap<Vec<u8>, Vec<u8>>;
+
+macro_rules! settings {
+    ($($name:ident: $type:ty = $default:expr;)*) => {
+        /// What a block says itself.
+        #[derive(Default, Clone)]
+        pub struct Said { $(pub $name: Option<$type>,)* }
+        impl Said {
+            /// The same, with what is missing from the block around it.
+            pub fn under(&self, outer: &Self) -> Self {
+                Self { $($name: self.$name.clone().or_else(|| outer.$name.clone()),)* }
+            }
+            pub fn settle(self) -> Settings {
+                Settings { $($name: self.$name.unwrap_or_else(|| $default),)* }
+            }
+        }
+        pub struct Settings { $(pub $name: $type,)* }
+    };
+}
+
+const fn seconds(count: u64) -> Duration {
+    Duration::from_secs(count)
+}
+fn kinds(list: &[&str]) -> Rc<Kinds> {
+    let list = list.iter().map(|kind| kind.as_bytes().to_vec());
+    Rc::new(Kinds::These(list.collect()))
+}
+
+settings! {
+    root: Root = Root { value: Value::text(b"html"), strip: Strip::Nothing };
+    index: Rc<Vec<Value>> = Rc::new(vec![Value::text(b"index.html")]);
+    default_type: Rc<Vec<u8>> = Rc::new(b"text/plain".to_vec());
+    types: Rc<Types> = Rc::new(default_types());
+    autoindex: bool = false;
+    autoindex_exact_size: bool = true;
+    autoindex_localtime: bool = false;
+    autoindex_format: Listing = Listing::Html;
+    etag: bool = true;
+    if_modified_since: Since = Since::Exact;
+    max_ranges: usize = usize::MAX;
+    sendfile: bool = false;
+    sendfile_max_chunk: usize = 2 << 20;
+    tcp_nopush: bool = false;
+    tcp_nodelay: bool = true;
+    keepalive_timeout: (Duration, Option<u64>) = (seconds(75), None);
+    keepalive_requests: usize = 1000;
+    keepalive_time: Duration = seconds(3600);
+    keepalive_disable: (bool, bool) = (true, false);
+    send_timeout: Duration = seconds(60);
+    client_header_timeout: Duration = seconds(60);
+    client_header_buffer_size: usize = 1024;
+    large_client_header_buffers: (usize, usize) = (4, 8192);
+    client_max_body_size: u64 = 1 << 20;
+    ignore_invalid_headers: bool = true;
+    underscores_in_headers: bool = false;
+    merge_slashes: bool = true;
+    lingering_close: Extent = Extent::On;
+    lingering_time: Duration = seconds(30);
+    lingering_timeout: Duration = seconds(5);
+    reset_timedout_connection: bool = false;
+    limit_rate: Value = Value::text(b"0");
+    limit_rate_after: Value = Value::text(b"0");
+    error_page: Rc<Vec<ErrorPage>> = Rc::default();
+    recursive_error_pages: bool = false;
+    log_not_found: bool = true;
+    msie_padding: bool = true;
+    server_tokens: Tokens = Tokens::On;
+    absolute_redirect: bool = true;
+    port_in_redirect: bool = true;
+    server_name_in_redirect: bool = false;
+    chunked_transfer_encoding: bool = true;
+    satisfy_any: bool = false;
+    access: Rc<Vec<Rule>> = Rc::default();
+    auth_basic: Option<Value> = None;
+    auth_basic_user_file: Option<Value> = None;
+    add_header: Rc<Vec<Added>> = Rc::default();
+    add_trailer: Rc<Vec<Added>> = Rc::default();
+    expires: Expires = Expires::Off;
+    charset: Option<Value> = None;
+    charset_types: Rc<Kinds> = kinds(&["text/html", "text/xml", "text/plain",
+        "text/vnd.wap.wml", "application/javascript", "application/rss+xml"]);
+    gzip: bool = false;
+    gzip_static: Extent = Extent::Off;
+    gzip_buffers: (usize, usize) = (32, 4096);
+    gzip_comp_level: u8 = 1;
+    gzip_min_length: u64 = 20;
+    gzip_http_version: u16 = 11;
+    gzip_proxied: u16 = 0;
+    gzip_vary: bool = false;
+    gzip_disable: Rc<Vec<Browsers>> = Rc::default();
+    gzip_types: Rc<Kinds> = kinds(&["text/html"]);
+    access_log: Rc<Vec<AccessLog>> = Rc::default();
+    error_log: Rc<Vec<(LogFile, Level)>> = Rc::default();
+    rewrite_log: bool = false;
+    uninitialized_variable_warn: bool = true;
+}
+
+/// The browsers that gzip_disable is about.
+pub enum Browsers {
+    /// Internet Explorer 4 to 6, but not the one with the first service pack of 2004.
+    Msie6,
+    Like(Rc<Pattern>),
+}
+
+/// The answers to a request with a Via field that gzip_proxied lets the server pack.
+pub mod proxied {
+    pub const EXPIRED: u16 = 1;
+    pub const NO_CACHE: u16 = 2;
+    pub const NO_STORE: u16 = 4;
+    pub const PRIVATE: u16 = 8;
+    pub const NO_LAST_MODIFIED: u16 = 0x10;
+    pub const NO_ETAG: u16 = 0x20;
+    pub const AUTH: u16 = 0x40;
+    pub const ANY: u16 = 0x80;
+}
+
+pub fn default_types() -> Types {
+    let known = [
+        ("html", "text/html"),
+        ("gif", "image/gif"),
+        ("jpg", "image/jpeg"),
+    ];
+    let bytes = |text: &str| text.as_bytes().to_vec();
+    known
+        .iter()
+        .map(|(end, kind)| (bytes(end), bytes(kind)))
+        .collect()
+}
+
+/// The levels of the error log, the gravest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    Emerg,
+    Alert,
+    Crit,
+    Error,
+    Warn,
+    Notice,
+    Info,
+    Debug,
+}
+impl Level {
+    pub const ALL: [(&'static str, Self); 8] = [
+        ("emerg", Self::Emerg),
+        ("alert", Self::Alert),
+        ("crit", Self::Crit),
+        ("error", Self::Error),
+        ("warn", Self::Warn),
+        ("notice", Self::Notice),
+        ("info", Self::Info),
+        ("debug", Self::Debug),
+    ];
+    pub fn name(self) -> &'static str {
+        Self::ALL[self as usize].0
+    }
+}
+
+/// One step of ngx_http_rewrite_module.
+pub enum Step {
+    Set(Var, Value),
+    Return(u16, Option<Value>),
+    Break,
+    Rewrite(Rewrite),
+    If(Condition, usize),
+}
+pub struct Rewrite {
+    pub pattern: Rc<Pattern>,
+    pub to: Value,
+    /// The arguments of the new URI, if it has any of its own.
+    pub args: Option<Value>,
+    /// Whether the arguments of the request go behind those.
+    pub keeps_args: bool,
+    pub then: Then,
+}
+#[derive(Clone, Copy, PartialEq)]
+pub enum Then {
+    Next,
+    Last,
+    Break,
+    Redirect(u16),
+}
+pub enum Condition {
+    True(Value),
+    Equal(Value, Value, bool),
+    Like(Value, Rc<Pattern>, bool),
+    File(Test, Value, bool),
+}
+#[derive(Clone, Copy, PartialEq)]
+pub enum Test {
+    File,
+    Directory,
+    Exists,
+    Executable,
+}
+
+pub enum Try {
+    File(Value),
+    Directory(Value),
+}
+pub struct Tries {
+    pub tries: Vec<Try>,
+    pub last: Fallback,
+}
+pub enum Fallback {
+    Code(u16),
+    To(Value),
+}
+
+/// Which requests a location is for.
+pub enum Kind {
+    /// The settings of http, of a server, of an if block, or of limit_except.
+    Block,
+    Exact(Vec<u8>),
+    /// A prefix, and whether no pattern may come before it.
+    Prefix(Vec<u8>, bool),
+    Like(Rc<Pattern>),
+    Named(Vec<u8>),
+}
+
+/// A block with settings: http, a server, a location, an if, or limit_except.
+pub struct Node {
+    pub kind: Kind,
+    pub outer: Option<usize>,
+    pub said: Said,
+    pub settings: Rc<Settings>,
+    pub steps: Vec<Step>,
+    pub tries: Option<Tries>,
+    pub internal: bool,
+    /// The methods of limit_except, and the block for all others.
+    pub limit: Option<(Vec<Vec<u8>>, usize)>,
+    pub exact: HashMap<Vec<u8>, usize>,
+    /// The longest first.
+    pub prefixes: Vec<(Vec<u8>, usize)>,
+    pub patterns: Vec<usize>,
+    pub named: HashMap<Vec<u8>, usize>,
+    pub server: usize,
+}
+impl Node {
+    pub fn new(kind: Kind, outer: Option<usize>, server: usize) -> Self {
+        Self {
+            kind,
+            outer,
+            said: Said::default(),
+            settings: Rc::new(Said::default().settle()),
+            steps: Vec::new(),
+            tries: None,
+            internal: false,
+            limit: None,
+            exact: HashMap::new(),
+            prefixes: Vec::new(),
+            patterns: Vec::new(),
+            named: HashMap::new(),
+            server,
+        }
+    }
+}
+
+pub struct Server {
+    pub node: usize,
+    pub names: Vec<Vec<u8>>,
+}
+impl Server {
+    /// The value of $server_name.
+    pub fn name(&self) -> &[u8] {
+        self.names.first().map_or(b"", |name| name)
+    }
+}
+
+pub struct Map {
+    pub of: Value,
+    pub names: ServerNames<Value>,
+    pub default: Value,
+    pub is_volatile: bool,
+}
+
+#[derive(Default)]
+pub struct Main {
+    pub daemon: Option<bool>,
+    pub master: Option<bool>,
+    pub workers: Option<usize>,
+    pub connections: Option<usize>,
+    pub multi_accept: Option<bool>,
+    pub uses_poll: Option<bool>,
+    pub pid: Option<Vec<u8>>,
+    pub user: Option<User>,
+    pub files: Option<u64>,
+    pub core: Option<u64>,
+    pub priority: Option<i32>,
+    pub processors: Option<Vec<Vec<bool>>>,
+    pub directory: Option<Vec<u8>>,
+    pub shutdown: Option<Duration>,
+    pub error_log: Option<Rc<Vec<(LogFile, Level)>>>,
+}
+impl Main {
+    /// How many processes serve. Without a master there is one, whatever worker_processes says.
+    pub fn workers(&self) -> usize {
+        match self.master {
+            Some(false) => 1,
+            _ => self.workers.unwrap_or(1),
+        }
+    }
+}
+#[derive(Clone)]
+pub struct User {
+    pub name: Vec<u8>,
+    pub uid: u32,
+    pub gid: u32,
+    pub groups: Vec<u32>,
+}
+
+/// A configuration that was read, with its open files and sockets.
+pub struct Config {
+    pub main: Main,
+    pub nodes: Vec<Node>,
+    pub servers: Vec<Server>,
+    pub maps: Vec<Map>,
+    pub names: Names,
+    /// What the variables with a prefix stand for, by their numbers.
+    pub stands: Vec<Option<Var>>,
+    pub listeners: Vec<Listener>,
+    pub logs: crate::log::Files,
+    pub prefix: Vec<u8>,
+    pub zone: Zone,
+    pub hostname: Vec<u8>,
+}

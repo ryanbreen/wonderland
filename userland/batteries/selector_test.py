@@ -32,14 +32,14 @@ class SelectTest(unittest.TestCase):
         self.batteries = selector.headers()
         self.assertEqual(set(self.batteries), {
             "archive-roundtrip", "bytes-tar", "compare-merge", "file-trees", "net-edit", "numbers-dates",
-            "report-generator", "text-pipeline"})
+            "report-generator", "text-pipeline", "web-server"})
 
     def pick(self, *paths, workspace=WORKSPACE):
         return selector.select(list(paths), workspace, self.batteries)
 
     def test_command_change_selects_the_batteries_that_run_it(self):
         self.assertEqual(self.pick("userland/fmt/src/lib.rs"), ["report-generator", "text-pipeline"])
-        self.assertEqual(self.pick("userland/curl/src/main.rs"), ["net-edit"])
+        self.assertEqual(self.pick("userland/curl/src/main.rs"), ["net-edit", "web-server"])
 
     def test_shared_crate_change_follows_the_dependency_closure(self):
         self.assertEqual(self.pick("userland/crates/bu-lzo/src/lib.rs"), ["archive-roundtrip"])
@@ -79,6 +79,7 @@ class SelectTest(unittest.TestCase):
             "report-generator": [diag + "psh, the step shell, uses", diag + "fmt uses"],
             "archive-roundtrip": [diag + "psh, the step shell, uses", diag + "lzop uses"],
             "net-edit": [diag + "the fixture server uses", diag + "psh, the step shell, uses", diag + "curl uses"],
+            "web-server": [diag + "psh, the step shell, uses", diag + "curl uses"],
             "file-trees": only_shell,
             "numbers-dates": only_shell,
             "compare-merge": only_shell,

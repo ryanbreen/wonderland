@@ -1,0 +1,3 @@
+{prog}: [warn] duplicate extension "x", content type: "c/d", previous content type: "a/b" in ./type-twice:5
+{prog}: the configuration file ./type-twice syntax is ok
+{prog}: configuration file ./type-twice test is successful

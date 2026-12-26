@@ -1,0 +1,2 @@
+{prog}: [emerg] pcre2_compile() failed: missing closing parenthesis in "a(" in ./bad-pattern:7
+{prog}: configuration file ./bad-pattern test failed

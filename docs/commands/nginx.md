@@ -1,0 +1,155 @@
+<!-- Written by `python3 scripts/command-pages.py` from userland/man/pages/man8/nginx.8. Do not edit it by hand. -->
+
+# nginx
+
+Serve files over HTTP.
+
+Compared with **nginx 1.26.3**, the version in Debian 13, in all of its [56 test cases](../../userland/nginx/suite).
+
+> [!NOTE]
+> **What's missing:** HTTPS, HTTP/2, proxying, FastCGI, caches, and limits on the rate of requests. It refuses a directive that it lacks, and names its line. [Limits](#limits) has more.
+
+> [!WARNING]
+> This server has had no outside audit. The workers have few rights, no path leads out of a root with .., and what clients send cannot begin a line in a log or a header.
+
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Signals](#signals) · [Exit status](#exit-status) · [Files](#files) · [Limits](#limits) · [Related](#related)
+
+## Examples
+
+Serve the directory /srv/site on port 8080 in the foreground, as any user, with this configuration in site.conf:
+
+```
+daemon off;
+error_log stderr;
+pid site.pid;
+events {}
+http {
+    types {
+        text/html html;
+        text/css css;
+        image/svg+xml svg;
+    }
+    access_log off;
+    server {
+        listen 8080;
+        root /srv/site;
+    }
+}
+```
+
+```sh
+nginx -t -p . -c site.conf
+nginx -p . -c site.conf
+```
+
+Take on a changed configuration, but only if it is good:
+
+```sh
+nginx -t && nginx -s reload
+```
+
+## Usage
+
+```
+nginx [-?hqTtVv] [-c FILE] [-e FILE] [-g DIRECTIVES] [-p DIRECTORY] [-s SIGNAL]
+```
+
+nginx is a web server. It reads its settings from `/etc/nginx/nginx.conf`, which [nginx.conf(5)](nginx.conf.5.md) describes, opens the addresses and log files that they name, and goes into the background. There it runs as a master, which reads the configuration and minds the workers, and as many workers as `worker_processes` asks for, which serve the connections. The workers give up the rights of root for those of the account that user names, or nobody.
+
+The addresses are open when the command returns, so a client can connect at once. An address that is in use is tried five times in two seconds and a half, and then nothing starts.
+
+Once the server is in the background, its messages go to the error log only.
+
+## Options
+
+- **`-?`**, **`-h`**, **`--help`**\
+  Display usage information.
+
+- **`-c FILE`**\
+  Read FILE instead of `/etc/nginx/nginx.conf`. A relative path starts at the directory of `-p`.
+
+- **`-e FILE`**\
+  Write errors to FILE where the configuration names no `error_log`, and the errors that come before it is read. stderr means standard error, which is the default.
+
+- **`-g DIRECTIVES`**\
+  Read DIRECTIVES, which each end with a semicolon, ahead of the configuration. They are for the top level, such as "daemon off;", and may not begin a block.
+
+- **`-p DIRECTORY`**\
+  Look for relative paths in DIRECTORY (default `/usr/share/nginx`). Those of include start at the directory of the main configuration file.
+
+- **`-q`**\
+  With `-t` or `-T`, say nothing when the configuration is good.
+
+- **`-s SIGNAL`**\
+  Send a signal to the server whose pid file the configuration names, and exit: `stop` ends it at once, `quit` ends it when its requests are done, `reload` has it read its configuration again, and `reopen` has it open its log files again.
+
+- **`-T`**\
+  Check the configuration as `-t` does, and print it with every file that it includes.
+
+- **`-t`**\
+  Check the configuration, open the files and addresses that it names, and exit. An error names its file and line. Nothing listens, and a server that runs is left alone, and keeps all of its clients.
+
+- **`-V`**\
+  Display the version, and what the program was built with.
+
+- **`-v`**, **`--version`**\
+  Display the version.
+
+## Signals
+
+The master takes these signals:
+
+- **`TERM`**, **`INT`**\
+  End at once. Connections break off.
+
+- **`QUIT`**\
+  Accept no more connections, and end when those that are there have their answers, or after `worker_shutdown_timeout`.
+
+- **`HUP`**\
+  Read the configuration again. If it is good, new workers take new connections with it, and the old ones finish what they have. An address that both have stays open meanwhile, so no connection is refused. If the configuration is wrong, the error log says why, and everything goes on as before. A connection that waits for another request is closed, as at any other time; clients then open a new one.
+
+  The old workers go only once all of the new ones serve. If one of them cannot start, for example because `working_directory` does not exist or because there are too many processes, or if it does not serve within ten seconds, the old workers and the old configuration stay, and the error log says so. The original goes on with the new workers that it has, and with reuseport some clients then wait for an answer that never comes. A worker that is stuck does not hold up another reload or the end of the server: it is killed after five seconds.
+
+  A client that has just come to an address that the new configuration lacks loses its connection. So does one at the socket of a worker that goes, where there are fewer workers than before and listen has reuseport.
+
+- **`USR1`**\
+  Open the log files again, for example after they were renamed. The new files belong to the user of the workers. Only their owner can write to them, and everyone can read them (mode 644). In the foreground (daemon off), the umask of whoever started the server can take more away: with 077, they have mode 600.
+
+- **`WINCH`**\
+  Have the workers finish, but stay. HUP starts new ones. In the foreground it has no effect, because a terminal sends it when its window changes.
+
+A worker that ends for any other reason is started again. If that cannot be, the others serve its clients, and the socket that it had to itself with reuseport is closed. The same goes for a worker that cannot start with the server. When no worker is left, all addresses are closed, so clients are refused and do not wait. HUP then opens them again.
+
+With `master_process` off, the one process takes TERM, INT, QUIT, HUP, and USR1 itself. HUP closes the connections that wait for another request, and the others after their answer.
+
+## Exit status
+
+0 when the server started, the configuration is good, or the signal was sent; 1 for any error.
+
+## Files
+
+`/etc/nginx/nginx.conf`, `/var/log/nginx/access.log`, `/run/nginx.pid`, `/usr/share/nginx/html`
+
+Wonderland brings no nginx.conf, no html directory, and no mime.types, which many configurations include. An include of a file that is not there stops the start. The example below needs none of them.
+
+## Limits
+
+nginx serves files and fixed answers over HTTP/1.1 and older versions. HTTPS, HTTP/2, HTTP/3, proxying, FastCGI, caches, limits on the rate of requests and the number of connections, mail, and other streams are missing. [nginx.conf(5)](nginx.conf.5.md) lists every directive that is there. The others stop the start with a message that names the file and the line, and so do parameters and values that are missing.
+
+The Server field and the pages for errors name this program and its own version, as in nginx/0.1.0 (Wonderland), and `$nginx_version` has that version, too. None of them says 1.26.3, the version whose behavior it follows.
+
+The configuration that Debian's package brings has `ssl_protocols` and `ssl_prefer_server_ciphers`, so it needs those two lines taken out.
+
+The server cannot be replaced by a new program while it runs: it only logs USR2. The log names the process that sent a signal only where the system tells it.
+
+Workers have names of their own in the list of processes on Linux only. They never write a core file on Linux, because they gave up the rights of root, so `worker_rlimit_core` matters only to a server that another user started.
+
+Breenix lacks sendfile(2), `TCP_CORK`, and the calls for TCP Fast Open and deferred accepts. There, files go through the memory of the worker, `tcp_nopush` has no effect, and the parameters deferred and fastopen of listen are refused, as on every system but Linux.
+
+A file for the process number that cannot be opened stops the start. The original starts all the same, and exits with status 1.
+
+## Related
+
+[nginx.conf(5)](nginx.conf.5.md), [curl(1)](curl.md), [logrotate(8)](logrotate.md), [start-stop-daemon(8)](start-stop-daemon.md)
+
+[Manual page](../../userland/man/pages/man8/nginx.8) · [All commands](README.md)

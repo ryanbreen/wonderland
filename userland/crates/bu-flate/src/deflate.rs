@@ -449,22 +449,110 @@ impl Packer {
             bits.bytes.extend([0x78, 0x9c]);
         }
         let (text, block) = &mut **self.text.get_or_insert_default();
-        for bytes in part.chunks(BLOCK) {
-            let start = text.end;
-            text.room(start)[..bytes.len()].copy_from_slice(bytes);
-            text.end += bytes.len();
-            bits.put(0, 1);
-            text.parse(start, text.end, LEVEL, block);
-            if !block.best(bytes.len(), &mut bits)? {
-                bits.put(0, 2);
-                bits.stored(bytes);
-            }
-            text.slide(text.end.saturating_sub(WINDOW));
-        }
+        append(text, block, &mut bits, part, LEVEL, false)?;
         // An empty block ends at a whole byte, whatever is ahead of it.
         bits.put(0, 3);
         bits.stored(&[]);
         Ok(bits.bytes)
+    }
+}
+
+/// Put the blocks of PART behind what a stream has so far. LAST marks the last one.
+fn append(
+    text: &mut Text,
+    block: &mut Block,
+    bits: &mut Bits,
+    part: &[u8],
+    level: u8,
+    last: bool,
+) -> io::Result<()> {
+    let mut left = part.len();
+    for bytes in part.chunks(BLOCK) {
+        let start = text.end;
+        text.room(start)[..bytes.len()].copy_from_slice(bytes);
+        text.end += bytes.len();
+        left -= bytes.len();
+        bits.put(u32::from(last && left == 0), 1);
+        text.parse(start, text.end, level, block);
+        if !block.best(bytes.len(), bits)? {
+            bits.put(0, 2);
+            bits.stored(bytes);
+        }
+        text.slide(text.end.saturating_sub(WINDOW));
+    }
+    if last && part.is_empty() {
+        bits.put(1, 3);
+        bits.stored(&[]);
+    }
+    Ok(())
+}
+
+/// Encodes a gzip member (RFC 1952) that goes out in parts, the last of which ends it. A
+/// part can end inside of a byte, whose rest comes with the next part.
+pub struct GzipPacker {
+    text: Box<(Text, Block)>,
+    bits: Bits,
+    level: u8,
+    stats: Stats,
+}
+impl GzipPacker {
+    /// LEVEL is one from 1 to 9.
+    pub fn new(level: u8) -> Self {
+        let mut bits = Bits::default();
+        // No name and no time, and the byte for an unknown system (section 2.3.1).
+        let speed = [0, 4, 0, 0, 0, 0, 0, 0, 0, 2][usize::from(level.min(9))];
+        bits.bytes
+            .extend([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, speed, 0xff]);
+        Self {
+            text: Box::default(),
+            bits,
+            level: level.clamp(1, 9),
+            stats: Stats::default(),
+        }
+    }
+    /// The next part of the member. Nothing may come behind the last one.
+    pub fn pack(&mut self, part: &[u8], last: bool) -> io::Result<Vec<u8>> {
+        let (text, block) = &mut *self.text;
+        self.stats.update(Format::Gzip, part);
+        append(text, block, &mut self.bits, part, self.level, last)?;
+        if last {
+            self.bits.align();
+            self.stats.trailer(Format::Gzip, &mut self.bits.bytes);
+        }
+        self.bits.drain_bytes();
+        Ok(std::mem::take(&mut self.bits.bytes))
+    }
+}
+
+/// A member in parts is the member of the whole, however it was cut.
+#[test]
+fn gzip_in_parts() {
+    let text: Vec<u8> = (0..300_000u32)
+        .map(|i| (i.wrapping_mul(i) % 251) as u8)
+        .collect();
+    for cut in [1, 7000, 65_536, 400_000] {
+        let size = if cut == 1 { 100 } else { text.len() };
+        for whole in [&text[..size], &[]] {
+            let mut packer = GzipPacker::new(6);
+            let mut packed = Vec::new();
+            for part in whole.chunks(cut) {
+                packed.extend(packer.pack(part, false).unwrap());
+            }
+            packed.extend(packer.pack(&[], true).unwrap());
+            let mut one = GzipPacker::new(1).pack(whole, true).unwrap();
+            for mut packed in [packed, std::mem::take(&mut one)] {
+                let mut out = Vec::new();
+                decode(
+                    &mut packed.as_slice(),
+                    &mut out,
+                    Format::Gzip,
+                    &mut Work::default(),
+                )
+                .unwrap();
+                assert_eq!(out, whole);
+                packed.clear();
+            }
+        }
     }
 }
 

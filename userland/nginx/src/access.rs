@@ -1,0 +1,146 @@
+//! Who may have an answer: the rules of allow and deny, and the passwords of auth_basic.
+use crate::conf::{Rule, Whom};
+use std::net::IpAddr;
+
+/// An address with nothing behind its first bits.
+pub fn network(address: IpAddr, bits: u8) -> IpAddr {
+    match address {
+        IpAddr::V4(address) => {
+            let mask = u32::MAX.checked_shl(32 - u32::from(bits)).unwrap_or(0);
+            IpAddr::V4((u32::from(address) & mask).into())
+        }
+        IpAddr::V6(address) => {
+            let mask = u128::MAX.checked_shl(128 - u32::from(bits)).unwrap_or(0);
+            IpAddr::V6((u128::from(address) & mask).into())
+        }
+    }
+}
+
+/// What the first rule for a client says. One without an address came by a local socket.
+pub fn verdict(rules: &[Rule], client: Option<IpAddr>) -> Option<bool> {
+    // An IPv4 client of a socket for both kinds of addresses is one of IPv4.
+    let client = client.map(|address| address.to_canonical());
+    let is_for = |rule: &&Rule| match (&rule.whom, client) {
+        (Whom::All, _) => true,
+        (Whom::Local, None) => true,
+        (Whom::Net(net, bits), Some(address)) => {
+            net.is_ipv4() == address.is_ipv4() && network(address, *bits) == *net
+        }
+        _ => false,
+    };
+    rules.iter().find(is_for).map(|rule| rule.allows)
+}
+
+/// The user and the password of an Authorization field.
+pub fn credentials(field: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    let (scheme, rest) = field.split_at_checked(6)?;
+    if !scheme.eq_ignore_ascii_case(b"basic ") {
+        return None;
+    }
+    let text = bu_http::auth::unbase64(rest.trim_ascii())?;
+    // A password without a name is nobody's.
+    let colon = text
+        .iter()
+        .position(|byte| *byte == b':')
+        .filter(|colon| *colon > 0)?;
+    Some((text[..colon].into(), text[colon + 1..].into()))
+}
+
+/// The password field of a user in a file of `name:password` or `name:password:comment`.
+pub fn stored<'a>(file: &'a [u8], user: &[u8]) -> Option<&'a [u8]> {
+    file.split(|byte| *byte == b'\n').find_map(|line| {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.starts_with(b"#") {
+            return None;
+        }
+        let rest = line.strip_prefix(user)?.strip_prefix(b":")?;
+        rest.split(|byte| *byte == b':').next()
+    })
+}
+
+/// Whether a password is the one that is stored, by the forms that the documentation names.
+pub fn is_right(stored: &[u8], password: &[u8]) -> bool {
+    let sha1 = |parts: [&[u8]; 2]| {
+        let mut digest = bu_hash::new("sha1", None)?;
+        parts.iter().for_each(|part| digest.update(part));
+        Some(digest.finish())
+    };
+    // The time does not tell where the two differ.
+    let same = |a: &[u8], b: &[u8]| {
+        let differ = |all: u8, (a, b): (&u8, &u8)| std::hint::black_box(all | (a ^ b));
+        a.len() == b.len() && a.iter().zip(b).fold(0, differ) == 0
+    };
+    if let Some(plain) = stored.strip_prefix(b"{PLAIN}") {
+        return same(plain, password);
+    }
+    if let Some(text) = stored.strip_prefix(b"{SSHA}") {
+        let Some(bytes) = bu_http::auth::unbase64(text).filter(|bytes| bytes.len() > 20) else {
+            return false;
+        };
+        let (hash, salt) = bytes.split_at(20);
+        return sha1([password, salt]).is_some_and(|made| same(&made, hash));
+    }
+    if let Some(text) = stored.strip_prefix(b"{SHA}") {
+        let bytes = bu_http::auth::unbase64(text).unwrap_or_default();
+        return sha1([password, b""]).is_some_and(|made| same(&made, &bytes));
+    }
+    if stored.starts_with(b"$apr1$") {
+        return bu_crypt::check_apr1(stored, password);
+    }
+    bu_crypt::check(stored, password).matches
+}
+
+/// Whether this system can check a stored password at all.
+pub fn is_known(stored: &[u8]) -> bool {
+    !stored.starts_with(b"$") || stored.starts_with(b"$apr1$") || bu_crypt::can_check(stored)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rules_of_addresses() {
+        let net = |allows, text: &str, bits| Rule {
+            allows,
+            whom: Whom::Net(network(text.parse().unwrap(), bits), bits),
+        };
+        let rules = [
+            net(false, "192.168.1.1", 32),
+            net(true, "192.168.1.0", 24),
+            net(true, "2001:db8::", 32),
+            net(true, "10.0.0.0", 9),
+        ];
+        let of = |text: &str| verdict(&rules, Some(text.parse().unwrap()));
+        assert_eq!(of("192.168.1.1"), Some(false));
+        assert_eq!(of("::ffff:192.168.1.1"), Some(false));
+        assert_eq!(of("192.168.1.200"), Some(true));
+        assert_eq!(of("192.168.2.1"), None);
+        assert_eq!(of("10.127.0.1"), Some(true));
+        assert_eq!(of("10.128.0.1"), None);
+        assert_eq!(of("2001:db8:1::"), Some(true));
+        assert_eq!(of("2001:db9::"), None);
+        assert_eq!(verdict(&rules, None), None);
+        assert_eq!(
+            network("1.2.3.4".parse().unwrap(), 0),
+            "0.0.0.0".parse::<IpAddr>().unwrap()
+        );
+    }
+
+    #[test]
+    fn users_of_a_file() {
+        let file = b"#a:x\nab:{PLAIN}no\na:{PLAIN}p w:c\r\nb:{SHA}qZk+NkcGgWq6PiVxeFDCbJzQ2J0=\n";
+        assert_eq!(stored(file, b"a"), Some(&b"{PLAIN}p w"[..]));
+        assert_eq!(stored(file, b"#a"), None);
+        assert_eq!(stored(file, b""), None);
+        assert!(is_right(b"{PLAIN}p w", b"p w") && !is_right(b"{PLAIN}", b"x"));
+        // The digest of "abc" in RFC 3174.
+        assert!(is_right(stored(file, b"b").unwrap(), b"abc"));
+        assert!(!is_right(b"{SSHA}qZk+NkcGgWq6PiVxeFDCbJzQ2J0=", b"abc"));
+        assert_eq!(
+            credentials(b"bAsic YTpiOmM="),
+            Some((b"a".to_vec(), b"b:c".to_vec()))
+        );
+        assert_eq!(credentials(b"Basic YQ=="), None);
+    }
+}

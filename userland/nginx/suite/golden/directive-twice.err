@@ -1,0 +1,2 @@
+{prog}: [emerg] "pid" directive is duplicate in ./plain:1
+{prog}: configuration file ./plain test failed

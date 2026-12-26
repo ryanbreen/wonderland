@@ -1,0 +1,2 @@
+{prog}: [emerg] "etag" directive is duplicate in ./duplicate-directive:8
+{prog}: configuration file ./duplicate-directive test failed

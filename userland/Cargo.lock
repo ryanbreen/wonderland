@@ -640,6 +640,7 @@ dependencies = [
  "newuidmap",
  "newusers",
  "ngettext",
+ "nginx",
  "nice",
  "nisdomainname",
  "nl",
@@ -2213,6 +2214,7 @@ dependencies = [
  "newuidmap",
  "newusers",
  "ngettext",
+ "nginx",
  "nice",
  "nisdomainname",
  "nl",
@@ -5392,6 +5394,22 @@ dependencies = [
  "bu-opt",
  "bu-sys",
  "gettext",
+]
+
+[[package]]
+name = "nginx"
+version = "0.1.0"
+dependencies = [
+ "bu-bytes",
+ "bu-crypt",
+ "bu-diag",
+ "bu-flate",
+ "bu-hash",
+ "bu-http",
+ "bu-pcre",
+ "bu-sys",
+ "bu-time",
+ "libbreenix",
 ]
 
 [[package]]

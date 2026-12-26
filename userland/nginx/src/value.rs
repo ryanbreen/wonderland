@@ -1,0 +1,365 @@
+//! Text with variables in it, and patterns that set variables.
+use bu_pcre::{Captures, Options, Regex};
+use std::{collections::HashMap, rc::Rc};
+
+/// A variable that the server has a value for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Var {
+    Args,
+    BinaryRemoteAddr,
+    BodyBytesSent,
+    BytesSent,
+    Connection,
+    ConnectionRequests,
+    ConnectionTime,
+    ContentLength,
+    ContentType,
+    DocumentRoot,
+    ForwardedFor,
+    GzipRatio,
+    Host,
+    Hostname,
+    IsArgs,
+    LimitRate,
+    Msec,
+    NginxVersion,
+    Pid,
+    Pipe,
+    RealpathRoot,
+    RemoteAddr,
+    RemotePort,
+    RemoteUser,
+    Request,
+    RequestCompletion,
+    RequestFilename,
+    RequestId,
+    RequestLength,
+    RequestMethod,
+    RequestTime,
+    RequestUri,
+    Scheme,
+    ServerAddr,
+    ServerName,
+    ServerPort,
+    ServerProtocol,
+    Status,
+    TimeIso,
+    TimeLocal,
+    Uri,
+    /// One that has a value only with TLS, with HTTP/2 or HTTP/3, with a proxy, or with a body
+    /// that somebody reads, and no request here has any of them.
+    Absent,
+    /// One that is empty without TLS, HTTP/2, and HTTP/3.
+    Empty,
+    /// The first argument of this name.
+    Argument(Vec<u8>),
+    Cookie(Vec<u8>),
+    /// A header field, with underscores for its dashes.
+    Field(Vec<u8>),
+    SentField(Vec<u8>),
+    SentTrailer(Vec<u8>),
+    /// One that the configuration makes, by its number.
+    Own(usize),
+}
+
+const FIXED: &[(&str, Var)] = &[
+    ("args", Var::Args),
+    ("binary_remote_addr", Var::BinaryRemoteAddr),
+    ("body_bytes_sent", Var::BodyBytesSent),
+    ("bytes_sent", Var::BytesSent),
+    ("connection", Var::Connection),
+    ("connection_requests", Var::ConnectionRequests),
+    ("connection_time", Var::ConnectionTime),
+    ("content_length", Var::ContentLength),
+    ("content_type", Var::ContentType),
+    ("document_root", Var::DocumentRoot),
+    ("document_uri", Var::Uri),
+    ("gzip_ratio", Var::GzipRatio),
+    ("host", Var::Host),
+    ("hostname", Var::Hostname),
+    ("http2", Var::Empty),
+    ("http3", Var::Empty),
+    ("https", Var::Empty),
+    ("is_args", Var::IsArgs),
+    ("limit_rate", Var::LimitRate),
+    ("msec", Var::Msec),
+    ("nginx_version", Var::NginxVersion),
+    ("pid", Var::Pid),
+    ("pipe", Var::Pipe),
+    ("proxy_add_x_forwarded_for", Var::ForwardedFor),
+    ("proxy_protocol_addr", Var::Absent),
+    ("proxy_protocol_port", Var::Absent),
+    ("proxy_protocol_server_addr", Var::Absent),
+    ("proxy_protocol_server_port", Var::Absent),
+    ("query_string", Var::Args),
+    ("realpath_root", Var::RealpathRoot),
+    ("remote_addr", Var::RemoteAddr),
+    ("remote_port", Var::RemotePort),
+    ("remote_user", Var::RemoteUser),
+    ("request", Var::Request),
+    ("request_body", Var::Absent),
+    ("request_body_file", Var::Absent),
+    ("request_completion", Var::RequestCompletion),
+    ("request_filename", Var::RequestFilename),
+    ("request_id", Var::RequestId),
+    ("request_length", Var::RequestLength),
+    ("request_method", Var::RequestMethod),
+    ("request_time", Var::RequestTime),
+    ("request_uri", Var::RequestUri),
+    ("scheme", Var::Scheme),
+    ("server_addr", Var::ServerAddr),
+    ("server_name", Var::ServerName),
+    ("server_port", Var::ServerPort),
+    ("server_protocol", Var::ServerProtocol),
+    ("status", Var::Status),
+    ("time_iso8601", Var::TimeIso),
+    ("time_local", Var::TimeLocal),
+    ("uri", Var::Uri),
+    ("ssl_alpn_protocol", Var::Absent),
+    ("ssl_cipher", Var::Absent),
+    ("ssl_ciphers", Var::Absent),
+    ("ssl_client_cert", Var::Absent),
+    ("ssl_client_escaped_cert", Var::Absent),
+    ("ssl_client_fingerprint", Var::Absent),
+    ("ssl_client_i_dn", Var::Absent),
+    ("ssl_client_i_dn_legacy", Var::Absent),
+    ("ssl_client_raw_cert", Var::Absent),
+    ("ssl_client_s_dn", Var::Absent),
+    ("ssl_client_s_dn_legacy", Var::Absent),
+    ("ssl_client_serial", Var::Absent),
+    ("ssl_client_v_end", Var::Absent),
+    ("ssl_client_v_remain", Var::Absent),
+    ("ssl_client_v_start", Var::Absent),
+    ("ssl_client_verify", Var::Absent),
+    ("ssl_curve", Var::Absent),
+    ("ssl_curves", Var::Absent),
+    ("ssl_early_data", Var::Absent),
+    ("ssl_protocol", Var::Absent),
+    ("ssl_server_name", Var::Absent),
+    ("ssl_session_id", Var::Absent),
+    ("ssl_session_reused", Var::Absent),
+    ("upstream_addr", Var::Absent),
+    ("upstream_bytes_received", Var::Absent),
+    ("upstream_bytes_sent", Var::Absent),
+    ("upstream_cache_status", Var::Absent),
+    ("upstream_connect_time", Var::Absent),
+    ("upstream_header_time", Var::Absent),
+    ("upstream_response_length", Var::Absent),
+    ("upstream_response_time", Var::Absent),
+    ("upstream_status", Var::Absent),
+];
+
+fn by_prefix(name: &str) -> Option<Var> {
+    let kinds: [(&str, fn(Vec<u8>) -> Var); 6] = [
+        ("arg_", Var::Argument),
+        ("cookie_", Var::Cookie),
+        ("http_", Var::Field),
+        ("sent_http_", Var::SentField),
+        ("sent_trailer_", Var::SentTrailer),
+        ("upstream_http_", |_| Var::Absent),
+    ];
+    kinds.iter().find_map(|(prefix, make)| {
+        let rest = name.strip_prefix(prefix).filter(|rest| !rest.is_empty())?;
+        Some(make(rest.as_bytes().to_ascii_lowercase()))
+    })
+}
+
+/// How a variable of the configuration gets its value.
+#[derive(Clone, Debug, PartialEq, PartialOrd, Eq, Ord)]
+pub enum Source {
+    /// From nowhere so far.
+    Unknown,
+    /// From a group of a pattern.
+    Group,
+    /// From set.
+    Given,
+    /// From the map of this number.
+    Map(usize),
+}
+
+/// The variables that a configuration speaks of.
+#[derive(Default)]
+pub struct Names {
+    pub names: Vec<String>,
+    pub sources: Vec<Source>,
+    numbers: HashMap<String, usize>,
+}
+impl Names {
+    fn number(&mut self, name: &str) -> usize {
+        *self.numbers.entry(name.into()).or_insert_with(|| {
+            self.names.push(name.into());
+            self.sources.push(Source::Unknown);
+            self.names.len() - 1
+        })
+    }
+    fn find(&mut self, name: &[u8]) -> Var {
+        let name = String::from_utf8_lossy(name).to_ascii_lowercase();
+        match FIXED.iter().find(|(known, _)| *known == name) {
+            Some((_, var)) => var.clone(),
+            None => Var::Own(self.number(&name)),
+        }
+    }
+    /// Give a variable a source. The error is for one whose value is the server's own.
+    pub fn define(&mut self, name: &[u8], source: Source) -> Result<Var, String> {
+        match self.find(name) {
+            Var::Own(number) => {
+                let before = &mut self.sources[number];
+                *before = source.max(before.clone());
+                Ok(Var::Own(number))
+            }
+            _ => Err(format!(
+                "the duplicate \"{}\" variable",
+                String::from_utf8_lossy(name)
+            )),
+        }
+    }
+    /// The first name that nothing gives a value to.
+    pub fn unknown(&self) -> Option<&str> {
+        let number = (0..self.names.len())
+            .find(|&n| self.sources[n] == Source::Unknown && by_prefix(&self.names[n]).is_none())?;
+        Some(&self.names[number])
+    }
+    /// What each variable stands for as long as nothing gives it a value: one by a prefix.
+    pub fn stands(&self) -> Vec<Option<Var>> {
+        self.names.iter().map(|name| by_prefix(name)).collect()
+    }
+}
+
+/// The variable that set changes.
+pub fn target(name: &[u8], names: &mut Names) -> Result<Var, String> {
+    match names.find(name) {
+        var @ (Var::Args | Var::LimitRate) => Ok(var),
+        _ => names.define(name, Source::Given),
+    }
+}
+
+/// The name behind a dollar sign, for a word that has to be one variable.
+pub fn variable_name(word: &[u8]) -> Result<&[u8], String> {
+    let name = word.strip_prefix(b"$").filter(|name| !name.is_empty());
+    name.ok_or_else(|| {
+        format!(
+            "invalid variable name \"{}\"",
+            String::from_utf8_lossy(word)
+        )
+    })
+}
+
+#[derive(Clone, Debug)]
+pub enum Part {
+    Text(Vec<u8>),
+    /// A group of the last pattern that matched.
+    Group(usize),
+    Var(Var),
+}
+
+#[derive(Clone, Debug)]
+pub struct Value(pub Rc<[Part]>);
+impl Default for Value {
+    fn default() -> Self {
+        Self(Rc::new([]))
+    }
+}
+impl Value {
+    pub fn text(text: &[u8]) -> Self {
+        Self([Part::Text(text.into())].into())
+    }
+    pub fn parse(word: &[u8], names: &mut Names) -> Result<Self, String> {
+        let mut parts = Vec::new();
+        let mut text = Vec::new();
+        let mut rest = word;
+        while let Some((&byte, after)) = rest.split_first() {
+            rest = after;
+            if byte != b'$' {
+                text.push(byte);
+                continue;
+            }
+            let (name, after) = match rest.strip_prefix(b"{") {
+                Some(inner) => {
+                    let is_name = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+                    let size = inner.iter().take_while(|byte| is_name(byte)).count();
+                    let (name, after) = inner.split_at(size);
+                    let Some(after) = after.strip_prefix(b"}") else {
+                        return Err(format!(
+                            "the closing bracket in \"{}\" variable is missing",
+                            String::from_utf8_lossy(name)
+                        ));
+                    };
+                    (name, after)
+                }
+                None => {
+                    // $1 is a group, whatever digits or letters follow the first digit.
+                    let is_group = rest.first().is_some_and(u8::is_ascii_digit);
+                    let is_name = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_';
+                    let size = match is_group {
+                        true => 1,
+                        false => rest.iter().take_while(|byte| is_name(byte)).count(),
+                    };
+                    rest.split_at(size)
+                }
+            };
+            if name.is_empty() {
+                return Err("invalid variable name".into());
+            }
+            rest = after;
+            if !text.is_empty() {
+                parts.push(Part::Text(std::mem::take(&mut text)));
+            }
+            parts.push(match name {
+                [digit @ b'1'..=b'9'] => Part::Group(usize::from(digit - b'0')),
+                _ => Part::Var(names.find(name)),
+            });
+        }
+        if !text.is_empty() {
+            parts.push(Part::Text(text));
+        }
+        Ok(Self(parts.into()))
+    }
+    /// The text, if there is no variable in it.
+    pub fn plain(&self) -> Option<&[u8]> {
+        match &*self.0 {
+            [] => Some(b""),
+            [Part::Text(text)] => Some(text),
+            _ => None,
+        }
+    }
+}
+
+/// A pattern, with the variables that its named groups set.
+pub struct Pattern {
+    pub text: Vec<u8>,
+    regex: Regex,
+    pub groups: Vec<(usize, usize)>,
+}
+impl Pattern {
+    pub fn new(text: &[u8], icase: bool, names: &mut Names) -> Result<Rc<Self>, String> {
+        let options = Options {
+            charset: bu_bytes::Charset::Bytes,
+            icase,
+            whole: false,
+        };
+        let regex = Regex::with_options(text, options).map_err(|error| {
+            format!(
+                "pcre2_compile() failed: {error} in \"{}\"",
+                String::from_utf8_lossy(text)
+            )
+        })?;
+        let mut groups = Vec::new();
+        for (group, name) in regex.named_groups() {
+            if let Var::Own(number) = names.define(name.as_bytes(), Source::Group)? {
+                groups.push((*group, number));
+            }
+        }
+        Ok(Rc::new(Self {
+            text: text.into(),
+            regex,
+            groups,
+        }))
+    }
+    /// A pattern that runs into the matcher's limit does not match.
+    pub fn captures(&self, text: &[u8]) -> Option<Captures> {
+        self.regex.captures_bytes(text).ok().flatten()
+    }
+    pub fn matches(&self, text: &[u8]) -> bool {
+        self.regex.is_match_bytes(text).unwrap_or(false)
+    }
+}

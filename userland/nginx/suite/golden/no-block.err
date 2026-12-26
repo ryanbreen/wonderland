@@ -1,0 +1,2 @@
+{prog}: [emerg] directive "http" has no opening "{" in ./no-block:3
+{prog}: configuration file ./no-block test failed

@@ -29,7 +29,9 @@ The batteries are:
 - `compare-merge`: diff in each format and over trees, cmp, diff3, sdiff,
   comm, split, csplit, tsort, and shuf with a random source;
 - `bytes-tar`: tar's selection, transform, and update options, then dd,
-  truncate, strings, sum, head, tail, cat, tac, nl, cut, wc, and tee.
+  truncate, strings, sum, head, tail, cat, tac, nl, cut, wc, and tee;
+- `web-server`: a site served by nginx, asked by curl and nc for pages, parts of
+  files, passwords, and things that are wrong, with a reload and new logs in between.
 
 ## The script
 

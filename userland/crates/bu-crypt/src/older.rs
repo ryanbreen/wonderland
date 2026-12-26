@@ -6,18 +6,22 @@
 use crate::{digits, push, value, Scratch};
 
 /// The setting of a whole MD5-crypt hash, or a setting itself.
-fn md5_salt(setting: &str) -> Option<&str> {
-    let salt = setting.strip_prefix("$1$")?.split('$').next()?;
+fn md5_salt<'a>(setting: &'a str, magic: &str) -> Option<&'a str> {
+    let salt = setting.strip_prefix(magic)?.split('$').next()?;
     let fits = |b: u8| b.is_ascii_graphic() && !b":;*!\\".contains(&b);
     (salt.len() <= 8 && salt.bytes().all(fits)).then_some(salt)
 }
 pub(crate) fn is_md5(stored: &str) -> bool {
-    let end = md5_salt(stored).map(|salt| &stored[3 + salt.len()..]);
+    let end = md5_salt(stored, "$1$").map(|salt| &stored[3 + salt.len()..]);
     end.and_then(|end| end.strip_prefix('$'))
         .is_some_and(|hash| hash.len() == 22 && digits(hash.as_bytes()))
 }
 pub(crate) fn md5(password: &[u8], setting: &str) -> Option<String> {
-    let salt = md5_salt(setting)?;
+    md5_with("$1$", password, setting)
+}
+/// MD5-crypt, whose digests also take in the name of the method.
+pub(crate) fn md5_with(magic: &str, password: &[u8], setting: &str) -> Option<String> {
+    let salt = md5_salt(setting, magic)?;
     let digest = |parts: &[&[u8]]| {
         let mut state = bu_hash::new("md5", None).expect("fixed digest name");
         parts.iter().for_each(|part| state.update(part));
@@ -25,7 +29,7 @@ pub(crate) fn md5(password: &[u8], setting: &str) -> Option<String> {
     };
     let bytes = salt.as_bytes();
     let other = digest(&[password, bytes, password]);
-    let mut first = vec![password, b"$1$", bytes];
+    let mut first = vec![password, magic.as_bytes(), bytes];
     first.extend(password.chunks(16).map(|part| &other[..part.len()]));
     // One byte for each bit of the length, the lowest first.
     let mut length = password.len();
@@ -42,7 +46,7 @@ pub(crate) fn md5(password: &[u8], setting: &str) -> Option<String> {
         parts.push(if odd { &last } else { password });
         last = digest(&parts);
     }
-    let mut out = format!("$1${salt}$");
+    let mut out = format!("{magic}{salt}$");
     for group in [[12, 6, 0], [13, 7, 1], [14, 8, 2], [15, 9, 3], [5, 10, 4]] {
         let bits = group.iter().rev().fold(0, |all, &at| all << 8 | u64::from(last[at]));
         push(&mut out, bits, 4);

@@ -1,0 +1,2 @@
+{prog}: [emerg] duplicate location "/a" in ./duplicate-location:8
+{prog}: configuration file ./duplicate-location test failed

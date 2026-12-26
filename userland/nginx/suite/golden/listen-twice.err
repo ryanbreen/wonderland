@@ -1,0 +1,2 @@
+{prog}: [emerg] a duplicate listen 0.0.0.0:18099 in ./listen-twice:5
+{prog}: configuration file ./listen-twice test failed

@@ -1,0 +1,3 @@
+{prog}: [warn] low address bits of 10.0.0.1/8 are meaningless in ./bits-below-the-mask:7
+{prog}: the configuration file ./bits-below-the-mask syntax is ok
+{prog}: configuration file ./bits-below-the-mask test is successful

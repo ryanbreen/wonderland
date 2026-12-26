@@ -1,0 +1,1309 @@
+//! Each directive: where it may stand, how many words it takes, and what it does.
+use crate::{
+    conf::{place::*, *},
+    lex::{End, Source},
+    listen,
+    log::{Escape, Format, STDERR},
+    names::{self, ServerNames},
+    read::{duplicate, invalid, Outcome, Reader, ServerName},
+    units,
+    value::{self, target, variable_name, Pattern, Value},
+};
+use bu_sys::accounts;
+use std::{net::IpAddr, rc::Rc, time::Duration};
+
+type Words<'a> = &'a [Vec<u8>];
+/// Where a value of the settings goes.
+type Slot<T> = fn(&mut Said) -> &mut Option<T>;
+
+pub enum Does {
+    Block(fn(&mut Reader<'_>, &mut Source, Words<'_>) -> Outcome),
+    Simple(fn(&mut Reader<'_>, &Source, Words<'_>) -> Outcome),
+    Flag(Slot<bool>),
+    Bytes(Slot<usize>),
+    Number(Slot<usize>),
+    Time(Slot<Duration>),
+    /// One without an effect that anybody could see.
+    Nothing,
+}
+pub struct Directive {
+    pub name: &'static str,
+    pub places: u16,
+    pub least: usize,
+    pub most: usize,
+    pub does: Does,
+}
+
+const ANY: usize = usize::MAX;
+const TOP: u16 = HTTP | SERVER;
+const ALL_PLACES: u16 = HTTP | SERVER | LOCATION;
+const WITH_IF: u16 = ALL_PLACES | IF;
+const STEPS: u16 = SERVER | LOCATION | SERVER_IF | IF;
+
+macro_rules! table {
+    ($($name:literal $places:expr, $least:literal..$most:expr, $does:expr;)*) => {
+        pub const ALL: &[Directive] = &[$(Directive {
+            name: $name,
+            places: $places,
+            least: $least,
+            most: $most,
+            does: $does,
+        }),*];
+    };
+}
+use Does::{Block, Bytes, Flag, Nothing, Number, Simple, Time};
+table! {
+    // The top.
+    "daemon" MAIN, 1..1, Simple(|r, _, w| main_flag(&mut r.main.daemon, "daemon", w));
+    "master_process" MAIN, 1..1, Simple(|r, _, w| main_flag(&mut r.main.master, "master_process", w));
+    "worker_processes" MAIN, 1..1, Simple(worker_processes);
+    "worker_cpu_affinity" MAIN, 1..ANY, Simple(worker_cpu_affinity);
+    "worker_priority" MAIN, 1..1, Simple(worker_priority);
+    "worker_rlimit_nofile" MAIN, 1..1, Simple(worker_files);
+    "worker_rlimit_core" MAIN, 1..1, Simple(worker_core);
+    "worker_shutdown_timeout" MAIN, 1..1, Simple(shutdown_timeout);
+    "working_directory" MAIN, 1..1, Simple(working_directory);
+    "pid" MAIN, 1..1, Simple(pid);
+    "user" MAIN, 1..2, Simple(user);
+    "error_log" MAIN | ALL_PLACES, 1..ANY, Simple(error_log);
+    // The original uses the file of this one only where a processor lacks what it needs.
+    "lock_file" MAIN, 1..1, Nothing;
+    "pcre_jit" MAIN, 1..1, Simple(|_, _, w| only_off("pcre_jit", w));
+    "events" MAIN, 0..0, Block(|r, s, _| r.events(s));
+    "http" MAIN, 0..0, Block(|r, s, _| r.http(s));
+    "worker_connections" EVENTS, 1..1, Simple(worker_connections);
+    "multi_accept" EVENTS, 1..1, Simple(|r, _, w| main_flag(&mut r.main.multi_accept, "multi_accept", w));
+    "accept_mutex" EVENTS, 1..1, Simple(accept_mutex);
+    "use" EVENTS, 1..1, Simple(method);
+
+    // Servers and locations.
+    "server" HTTP, 0..0, Block(|r, s, _| r.server(s));
+    "listen" SERVER, 1..ANY, Simple(|r, _, w| r.listen(listen::parse(w)?));
+    "server_name" SERVER, 1..ANY, Simple(server_name);
+    "location" SERVER | LOCATION, 1..2, Block(location);
+    "limit_except" LOCATION, 1..ANY, Block(limit_except);
+    "root" WITH_IF, 1..1, Simple(|r, _, w| root(r, w, false));
+    "alias" LOCATION, 1..1, Simple(|r, _, w| root(r, w, true));
+    "internal" LOCATION, 0..0, Simple(internal);
+    "try_files" SERVER | LOCATION, 2..ANY, Simple(try_files);
+    "index" ALL_PLACES, 1..ANY, Simple(index);
+    "types" ALL_PLACES, 0..0, Block(types);
+    "default_type" ALL_PLACES, 1..1, Simple(default_type);
+    "error_page" WITH_IF, 2..ANY, Simple(error_page);
+    "satisfy" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let any = choice(&w[0], &[("all", false), ("any", true)])?;
+        put(&mut r.said().satisfy_any, "satisfy", any)
+    });
+    "allow" ALL_PLACES | LIMIT, 1..1, Simple(|r, s, w| rule(r, s, &w[0], true));
+    "deny" ALL_PLACES | LIMIT, 1..1, Simple(|r, s, w| rule(r, s, &w[0], false));
+    "auth_basic" ALL_PLACES | LIMIT, 1..1, Simple(auth_basic);
+    "auth_basic_user_file" ALL_PLACES | LIMIT, 1..1, Simple(|r, _, w| {
+        let path = r.path_value(&w[0], true)?;
+        put(&mut r.said().auth_basic_user_file, "auth_basic_user_file", Some(path))
+    });
+
+    // Requests, connections, and their limits.
+    "absolute_redirect" ALL_PLACES, 1..1, Flag(|s| &mut s.absolute_redirect);
+    "port_in_redirect" ALL_PLACES, 1..1, Flag(|s| &mut s.port_in_redirect);
+    "server_name_in_redirect" ALL_PLACES, 1..1, Flag(|s| &mut s.server_name_in_redirect);
+    "chunked_transfer_encoding" ALL_PLACES, 1..1, Flag(|s| &mut s.chunked_transfer_encoding);
+    "client_body_timeout" ALL_PLACES, 1..1, Simple(body_timeout);
+    "client_header_timeout" TOP, 1..1, Time(|s| &mut s.client_header_timeout);
+    "client_header_buffer_size" TOP, 1..1, Bytes(|s| &mut s.client_header_buffer_size);
+    "large_client_header_buffers" TOP, 2..2, Simple(|r, _, w| {
+        let buffers = buffers("large_client_header_buffers", w)?;
+        put(&mut r.said().large_client_header_buffers, "large_client_header_buffers", buffers)
+    });
+    "client_max_body_size" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("client_max_body_size"))?;
+        put(&mut r.said().client_max_body_size, "client_max_body_size", size)
+    });
+    // A body goes nowhere here but away, so it needs no buffer and no file.
+    "client_body_buffer_size" ALL_PLACES, 1..1, Simple(|_, _, w| {
+        units::size(&w[0]).map(drop).ok_or(invalid("client_body_buffer_size").into())
+    });
+    "client_body_temp_path" ALL_PLACES, 1..4, Nothing;
+    "client_body_in_single_buffer" ALL_PLACES, 1..1, Simple(|_, _, w| {
+        flag("client_body_in_single_buffer", &w[0]).map(drop).map_err(Into::into)
+    });
+    "if_modified_since" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let kinds = [("off", Since::Off), ("exact", Since::Exact), ("before", Since::Before)];
+        put(&mut r.said().if_modified_since, "if_modified_since", choice(&w[0], &kinds)?)
+    });
+    "etag" ALL_PLACES, 1..1, Flag(|s| &mut s.etag);
+    "ignore_invalid_headers" TOP, 1..1, Flag(|s| &mut s.ignore_invalid_headers);
+    "underscores_in_headers" TOP, 1..1, Flag(|s| &mut s.underscores_in_headers);
+    "merge_slashes" TOP, 1..1, Flag(|s| &mut s.merge_slashes);
+    "keepalive_disable" ALL_PLACES, 1..ANY, Simple(keepalive_disable);
+    "keepalive_requests" ALL_PLACES, 1..1, Number(|s| &mut s.keepalive_requests);
+    "keepalive_time" ALL_PLACES, 1..1, Time(|s| &mut s.keepalive_time);
+    "keepalive_timeout" ALL_PLACES, 1..2, Simple(keepalive_timeout);
+    "limit_rate" WITH_IF, 1..1, Simple(|r, _, w| rate(r, "limit_rate", &w[0], |s| &mut s.limit_rate));
+    "limit_rate_after" WITH_IF, 1..1, Simple(|r, _, w| {
+        rate(r, "limit_rate_after", &w[0], |s| &mut s.limit_rate_after)
+    });
+    "lingering_close" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().lingering_close, "lingering_close", extent(&w[0])?)
+    });
+    "lingering_time" ALL_PLACES, 1..1, Time(|s| &mut s.lingering_time);
+    "lingering_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.lingering_timeout);
+    "log_not_found" ALL_PLACES, 1..1, Flag(|s| &mut s.log_not_found);
+    // Nothing here makes a subrequest.
+    "log_subrequest" ALL_PLACES, 1..1, Simple(|_, _, w| {
+        flag("log_subrequest", &w[0]).map(drop).map_err(Into::into)
+    });
+    "max_ranges" ALL_PLACES, 1..1, Number(|s| &mut s.max_ranges);
+    "msie_padding" ALL_PLACES, 1..1, Flag(|s| &mut s.msie_padding);
+    "recursive_error_pages" ALL_PLACES, 1..1, Flag(|s| &mut s.recursive_error_pages);
+    "reset_timedout_connection" ALL_PLACES, 1..1, Flag(|s| &mut s.reset_timedout_connection);
+    "send_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.send_timeout);
+    "sendfile" WITH_IF, 1..1, Flag(|s| &mut s.sendfile);
+    "sendfile_max_chunk" ALL_PLACES, 1..1, Bytes(|s| &mut s.sendfile_max_chunk);
+    "server_tokens" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let kinds = [("off", Tokens::Off), ("on", Tokens::On), ("build", Tokens::Build)];
+        put(&mut r.said().server_tokens, "server_tokens", choice(&w[0], &kinds)?)
+    });
+    "tcp_nodelay" ALL_PLACES, 1..1, Flag(|s| &mut s.tcp_nodelay);
+    "tcp_nopush" ALL_PLACES, 1..1, Flag(|s| &mut s.tcp_nopush);
+    "aio" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("aio", w));
+    "directio" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("directio", w));
+    "disable_symlinks" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("disable_symlinks", w));
+    "open_file_cache" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("open_file_cache", w));
+    // The tables here grow as they need to.
+    "types_hash_max_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("types_hash_max_size", w));
+    "types_hash_bucket_size" ALL_PLACES, 1..1, Simple(|_, _, w| table_size("types_hash_bucket_size", w));
+    "server_names_hash_max_size" HTTP, 1..1, Simple(|_, _, w| table_size("server_names_hash_max_size", w));
+    "server_names_hash_bucket_size" HTTP, 1..1, Simple(|_, _, w| table_size("server_names_hash_bucket_size", w));
+    "variables_hash_max_size" HTTP, 1..1, Simple(|_, _, w| table_size("variables_hash_max_size", w));
+    "variables_hash_bucket_size" HTTP, 1..1, Simple(|_, _, w| table_size("variables_hash_bucket_size", w));
+    "map_hash_max_size" HTTP, 1..1, Simple(|_, _, w| table_size("map_hash_max_size", w));
+    "map_hash_bucket_size" HTTP, 1..1, Simple(|_, _, w| table_size("map_hash_bucket_size", w));
+
+    // Answers.
+    "autoindex" ALL_PLACES, 1..1, Flag(|s| &mut s.autoindex);
+    "autoindex_exact_size" ALL_PLACES, 1..1, Flag(|s| &mut s.autoindex_exact_size);
+    "autoindex_localtime" ALL_PLACES, 1..1, Flag(|s| &mut s.autoindex_localtime);
+    "autoindex_format" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let kinds = [("html", Listing::Html), ("xml", Listing::Xml), ("json", Listing::Json), ("jsonp", Listing::Jsonp)];
+        put(&mut r.said().autoindex_format, "autoindex_format", choice(&w[0], &kinds)?)
+    });
+    "add_header" WITH_IF, 2..3, Simple(|r, _, w| add(r, w, |s| &mut s.add_header));
+    "add_trailer" WITH_IF, 2..3, Simple(|r, _, w| add(r, w, |s| &mut s.add_trailer));
+    "expires" WITH_IF, 1..2, Simple(expires);
+    "charset" WITH_IF, 1..1, Simple(charset);
+    "charset_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, "charset_types", w, "text/html", |s| &mut s.charset_types));
+    "gzip" WITH_IF, 1..1, Flag(|s| &mut s.gzip);
+    "gzip_static" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        put(&mut r.said().gzip_static, "gzip_static", extent(&w[0])?)
+    });
+    "gzip_buffers" ALL_PLACES, 2..2, Simple(|r, _, w| {
+        let buffers = buffers("gzip_buffers", w)?;
+        put(&mut r.said().gzip_buffers, "gzip_buffers", buffers)
+    });
+    "gzip_comp_level" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let level = units::number(&w[0]).ok_or("invalid number")?;
+        if !(1..=9).contains(&level) {
+            return Err("value must be between 1 and 9".into());
+        }
+        put(&mut r.said().gzip_comp_level, "gzip_comp_level", level as u8)
+    });
+    "gzip_min_length" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let size = units::size(&w[0]).ok_or(invalid("gzip_min_length"))?;
+        put(&mut r.said().gzip_min_length, "gzip_min_length", size)
+    });
+    "gzip_http_version" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let version = choice(&w[0], &[("1.0", 10), ("1.1", 11)])?;
+        put(&mut r.said().gzip_http_version, "gzip_http_version", version)
+    });
+    "gzip_proxied" ALL_PLACES, 1..ANY, Simple(gzip_proxied);
+    "gzip_vary" ALL_PLACES, 1..1, Flag(|s| &mut s.gzip_vary);
+    "gzip_disable" ALL_PLACES, 1..ANY, Simple(gzip_disable);
+    "gzip_types" ALL_PLACES, 1..ANY, Simple(|r, s, w| kinds(r, s, "gzip_types", w, "text/html", |s| &mut s.gzip_types));
+
+    // The access log.
+    "log_format" HTTP, 2..ANY, Simple(log_format);
+    "access_log" WITH_IF | LIMIT, 1..ANY, Simple(access_log);
+    "open_log_file_cache" ALL_PLACES, 1..1, Simple(|_, _, w| only_off("open_log_file_cache", w));
+
+    // Variables and new URIs.
+    "map" HTTP, 2..2, Block(map);
+    "set" STEPS, 2..2, Simple(set);
+    "if" SERVER | LOCATION, 1..ANY, Block(condition);
+    "return" STEPS, 1..2, Simple(give_back);
+    "rewrite" STEPS, 2..3, Simple(rewrite);
+    "break" STEPS, 0..0, Simple(|r, _, _| step(r, Step::Break));
+    "rewrite_log" HTTP | STEPS, 1..1, Flag(|s| &mut s.rewrite_log);
+    "uninitialized_variable_warn" HTTP | STEPS, 1..1, Flag(|s| &mut s.uninitialized_variable_warn);
+}
+
+impl Directive {
+    pub fn carry_out(
+        &self,
+        reader: &mut Reader<'_>,
+        source: &mut Source,
+        words: Words<'_>,
+    ) -> Outcome {
+        let said = &mut reader.nodes[reader.at].said;
+        let bad = || invalid(self.name);
+        match self.does {
+            Does::Block(run) => run(reader, source, words),
+            Does::Simple(run) => run(reader, source, words),
+            Does::Flag(slot) => put(slot(said), self.name, flag(self.name, &words[0])?),
+            Does::Bytes(slot) => {
+                let size = units::size(&words[0]).ok_or_else(bad)?;
+                put(slot(said), self.name, size as usize)
+            }
+            Does::Number(slot) => {
+                let shown = || format!("invalid number \"{}\"", text(&words[0]));
+                let number = units::number(&words[0]).ok_or_else(shown)?;
+                put(slot(said), self.name, number as usize)
+            }
+            Does::Time(slot) => put(
+                slot(said),
+                self.name,
+                units::time(&words[0]).ok_or_else(bad)?,
+            ),
+            Does::Nothing => Ok(()),
+        }
+    }
+}
+
+fn text(word: &[u8]) -> std::borrow::Cow<'_, str> {
+    String::from_utf8_lossy(word)
+}
+/// Set what no directive of this block has set yet.
+fn put<T>(slot: &mut Option<T>, name: &str, value: T) -> Outcome {
+    match slot.replace(value) {
+        Some(_) => Err(duplicate(name).into()),
+        None => Ok(()),
+    }
+}
+fn flag(name: &str, word: &[u8]) -> Result<bool, String> {
+    match word {
+        word if word.eq_ignore_ascii_case(b"on") => Ok(true),
+        word if word.eq_ignore_ascii_case(b"off") => Ok(false),
+        word => Err(format!(
+            "invalid value \"{}\" in \"{name}\" directive, it must be \"on\" or \"off\"",
+            text(word)
+        )),
+    }
+}
+fn main_flag(slot: &mut Option<bool>, name: &str, words: Words<'_>) -> Outcome {
+    put(slot, name, flag(name, &words[0])?)
+}
+fn choice<T: Copy>(word: &[u8], choices: &[(&str, T)]) -> Result<T, String> {
+    let found = choices
+        .iter()
+        .find(|(name, _)| word.eq_ignore_ascii_case(name.as_bytes()));
+    let wrong = || format!("invalid value \"{}\"", text(word));
+    found.map(|(_, value)| *value).ok_or_else(wrong)
+}
+fn extent(word: &[u8]) -> Result<Extent, String> {
+    choice(
+        word,
+        &[
+            ("off", Extent::Off),
+            ("on", Extent::On),
+            ("always", Extent::Always),
+        ],
+    )
+}
+/// A directive of which only the default is done.
+fn only_off(name: &str, words: Words<'_>) -> Outcome {
+    match words {
+        [word] if word == b"off" => Ok(()),
+        _ => Err(format!("\"{name}\" directive is not supported, except as \"off\"").into()),
+    }
+}
+/// How long the rest of a body may take counts only where something reads the body.
+fn body_timeout(_: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    match units::time(&words[0]) {
+        Some(_) => Ok(()),
+        None => Err(invalid("client_body_timeout").into()),
+    }
+}
+fn table_size(name: &str, words: Words<'_>) -> Outcome {
+    match units::size(&words[0]) {
+        Some(_) => Ok(()),
+        None => Err(format!(
+            "invalid number \"{}\" in \"{name}\" directive",
+            text(&words[0])
+        )
+        .into()),
+    }
+}
+fn buffers(name: &str, words: Words<'_>) -> Result<(usize, usize), String> {
+    let count = units::number(&words[0]).filter(|count| *count > 0);
+    let size = units::size(&words[1]).filter(|size| *size > 0);
+    match (count, size) {
+        (Some(count), Some(size)) => Ok((count as usize, size as usize)),
+        _ => Err(invalid(name)),
+    }
+}
+
+fn worker_processes(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    if reader.main.workers.is_some() {
+        return Err(duplicate("worker_processes").into());
+    }
+    let count = match &words[0][..] {
+        b"auto" => Some(bu_sys::processor_count(false) as u64),
+        word => units::number(word),
+    };
+    let count = count.ok_or_else(|| invalid("worker_processes"))?;
+    reader.main.workers = Some(count.min(1024) as usize);
+    Ok(())
+}
+/// Masks of processors, one for each worker, or auto with a mask of those to use.
+fn worker_cpu_affinity(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+    if !cfg!(any(target_os = "linux", target_os = "breenix")) {
+        let text = "\"worker_cpu_affinity\" is not supported on this platform, ignored";
+        reader.warn(source, text);
+        return Ok(());
+    }
+    if reader.main.processors.is_some() {
+        return Err(duplicate("worker_cpu_affinity").into());
+    }
+    let mask = |word: &Vec<u8>| {
+        let is_mask = word.len() <= 1024 && word.iter().all(|digit| b"01".contains(digit));
+        let bits = word.iter().rev().map(|digit| *digit == b'1');
+        match is_mask {
+            true => Ok(bits.collect::<Vec<bool>>()),
+            false => Err(format!(
+                "invalid character in worker_cpu_affinity mask \"{}\"",
+                text(word)
+            )),
+        }
+    };
+    let masks = match words {
+        [first, rest @ ..] if first == b"auto" => {
+            let all = match rest {
+                [] => vec![true; bu_sys::processor_count(true)],
+                [word] => mask(word)?,
+                _ => return Err(crate::read::wrong_count("worker_cpu_affinity").into()),
+            };
+            // A mask of its own for each processor that may be used.
+            let used = (0..all.len()).filter(|&number| all[number]);
+            used.map(|number| (0..=number).map(|bit| bit == number).collect())
+                .collect()
+        }
+        words => words.iter().map(mask).collect::<Result<Vec<_>, _>>()?,
+    };
+    reader.main.processors = Some(masks);
+    Ok(())
+}
+fn worker_priority(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let number = std::str::from_utf8(&words[0])
+        .ok()
+        .and_then(|word| word.parse().ok());
+    let number = number.ok_or_else(|| format!("invalid number \"{}\"", text(&words[0])))?;
+    put(&mut reader.main.priority, "worker_priority", number)
+}
+fn worker_files(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let number = units::number(&words[0]);
+    let number = number.ok_or_else(|| format!("invalid number \"{}\"", text(&words[0])))?;
+    put(&mut reader.main.files, "worker_rlimit_nofile", number)
+}
+fn worker_core(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let size = units::size(&words[0]).ok_or_else(|| invalid("worker_rlimit_core"))?;
+    put(&mut reader.main.core, "worker_rlimit_core", size)
+}
+fn shutdown_timeout(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let time = units::time(&words[0]).ok_or_else(|| invalid("worker_shutdown_timeout"))?;
+    put(&mut reader.main.shutdown, "worker_shutdown_timeout", time)
+}
+fn working_directory(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    put(
+        &mut reader.main.directory,
+        "working_directory",
+        words[0].clone(),
+    )
+}
+fn pid(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let path = reader.path(&words[0], false);
+    put(&mut reader.main.pid, "pid", path)
+}
+fn user(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+    if reader.main.user.is_some() {
+        return Err(duplicate("user").into());
+    }
+    if bu_sys::user_ids().1 != 0 {
+        let text = "the \"user\" directive makes sense only if the master process runs with \
+                    super-user privileges, ignored";
+        reader.warn(source, text);
+        return Ok(());
+    }
+    let name = &words[0];
+    let found = accounts::user(name);
+    let found = found.ok_or_else(|| format!("getpwnam(\"{}\") failed", text(name)))?;
+    let group_name = words.get(1).unwrap_or(name);
+    let group = accounts::group(group_name);
+    let group = group.ok_or_else(|| format!("getgrnam(\"{}\") failed", text(group_name)))?;
+    let mut groups = vec![group.gid];
+    groups.extend(
+        found
+            .group_ids()
+            .into_iter()
+            .skip(1)
+            .filter(|gid| *gid != group.gid),
+    );
+    reader.main.user = Some(User {
+        name: name.clone(),
+        uid: found.uid,
+        gid: group.gid,
+        groups,
+    });
+    Ok(())
+}
+/// The user of the workers where the configuration names none.
+pub fn nobody() -> Result<User, String> {
+    let name = b"nobody";
+    let found = accounts::user(name).ok_or("getpwnam(\"nobody\") failed")?;
+    Ok(User {
+        name: name.to_vec(),
+        uid: found.uid,
+        gid: found.gid,
+        groups: vec![found.gid],
+    })
+}
+fn error_log(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let level = match words {
+        [_] => Level::Error,
+        [_, name] => Level::ALL
+            .iter()
+            .find(|(known, _)| name == known.as_bytes())
+            .map(|(_, level)| *level)
+            .ok_or_else(|| format!("invalid log level \"{}\"", text(name)))?,
+        [_, _, more, ..] => return Err(format!("invalid log level \"{}\"", text(more)).into()),
+        [] => return Ok(()),
+    };
+    let file = match &words[0][..] {
+        b"stderr" => STDERR,
+        word if word.starts_with(b"syslog:") || word.starts_with(b"memory:") => {
+            let kind = text(word).split(':').next().unwrap_or_default().to_owned();
+            return Err(format!("\"error_log\" to \"{kind}:\" is not supported").into());
+        }
+        word => {
+            let path = reader.path(word, false);
+            reader.logs.add(&path)
+        }
+    };
+    let slot = match reader.place {
+        MAIN => &mut reader.main.error_log,
+        _ => &mut reader.nodes[reader.at].said.error_log,
+    };
+    let mut logs: Vec<_> = slot.take().map_or(Vec::new(), |logs| logs.to_vec());
+    logs.push((file, level));
+    *slot = Some(Rc::new(logs));
+    Ok(())
+}
+fn worker_connections(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let number = units::number(&words[0])
+        .ok_or_else(|| format!("invalid number \"{}\"", text(&words[0])))?;
+    put(
+        &mut reader.main.connections,
+        "worker_connections",
+        number as usize,
+    )
+}
+fn accept_mutex(_: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    match flag("accept_mutex", &words[0])? {
+        true => Err("\"accept_mutex\" directive is not supported, except as \"off\"".into()),
+        false => Ok(()),
+    }
+}
+fn method(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let uses_poll = match &words[0][..] {
+        b"epoll" if cfg!(any(target_os = "linux", target_os = "breenix")) => false,
+        b"poll" if !cfg!(target_os = "breenix") => true,
+        b"select" => return Err("event type \"select\" is not supported".into()),
+        word => return Err(format!("invalid event type \"{}\"", text(word)).into()),
+    };
+    put(&mut reader.main.uses_poll, "use", uses_poll)
+}
+
+fn server_name(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+    let server = reader.servers.len() - 1;
+    for word in words {
+        let name = match word.strip_prefix(b"~") {
+            Some(pattern) => ServerName {
+                text: word.clone(),
+                // Names are compared without regard to case.
+                pattern: Some(Pattern::new(pattern, true, &mut reader.names)?),
+            },
+            None if word == b"$hostname" => ServerName {
+                text: reader.hostname.clone(),
+                pattern: None,
+            },
+            None => ServerName {
+                text: word.to_ascii_lowercase(),
+                pattern: None,
+            },
+        };
+        if name.text.contains(&b'/') && name.pattern.is_none() {
+            let text = format!("server name \"{}\" has suspicious symbols", text(word));
+            reader.warn(source, &text);
+        }
+        reader.server_names[server].push(name);
+    }
+    Ok(())
+}
+fn location(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) -> Outcome {
+    let first = &words[0][..];
+    let modifiers: [&[u8]; 4] = [b"=", b"^~", b"~*", b"~"];
+    let (modifier, name) = match words.get(1) {
+        Some(name) if modifiers.contains(&first) => (first, &name[..]),
+        Some(_) => return Err(format!("invalid location modifier \"{}\"", text(first)).into()),
+        None => {
+            let glued = modifiers.iter().find(|known| first.starts_with(known));
+            glued.map_or((&b""[..], first), |known| (*known, &first[known.len()..]))
+        }
+    };
+    let kind = match modifier {
+        b"=" => Kind::Exact(name.into()),
+        b"~" | b"~*" => Kind::Like(Pattern::new(name, modifier == b"~*", &mut reader.names)?),
+        b"" if name.starts_with(b"@") => Kind::Named(name.into()),
+        _ => Kind::Prefix(name.into(), modifier == b"^~"),
+    };
+    let outer = reader.at;
+    let shown = text(name);
+    let within = |name: &[u8], what: &str| {
+        Err(format!(
+            "location \"{shown}\" cannot be inside the {what} location \"{}\"",
+            text(name)
+        ))
+    };
+    match &reader.nodes[outer].kind {
+        Kind::Block => (),
+        Kind::Exact(name) => within(name, "exact")?,
+        Kind::Named(name) => within(name, "named")?,
+        around if matches!(kind, Kind::Named(_)) => {
+            let _ = around;
+            let text = format!("named location \"{shown}\" can be on the server level only");
+            return Err(text.into());
+        }
+        Kind::Prefix(around, _) => {
+            if !matches!(kind, Kind::Like(_)) && !name.starts_with(around) {
+                let around = text(around);
+                return Err(
+                    format!("location \"{shown}\" is outside location \"{around}\"").into(),
+                );
+            }
+        }
+        Kind::Like(around) if !matches!(kind, Kind::Like(_)) => {
+            let around = text(&around.text);
+            return Err(format!("location \"{shown}\" is outside location \"{around}\"").into());
+        }
+        Kind::Like(_) => (),
+    }
+    let number = reader.nodes.len();
+    let around = &mut reader.nodes[outer];
+    let is_new = match &kind {
+        Kind::Exact(name) => around.exact.insert(name.clone(), number).is_none(),
+        Kind::Prefix(name, _) => {
+            let is_new = !around.prefixes.iter().any(|(known, _)| known == name);
+            around.prefixes.push((name.clone(), number));
+            is_new
+        }
+        Kind::Like(_) => {
+            around.patterns.push(number);
+            true
+        }
+        Kind::Named(name) => {
+            around.named.entry(name.clone()).or_insert(number);
+            true
+        }
+        Kind::Block => true,
+    };
+    let server = around.server;
+    reader.nodes.push(Node::new(kind, Some(outer), server));
+    reader.enter(source, number, LOCATION)?;
+    match is_new {
+        true => Ok(()),
+        false => Err(format!("duplicate location \"{shown}\"").into()),
+    }
+}
+/// The block for the methods that are not named.
+fn limit_except(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) -> Outcome {
+    if reader.nodes[reader.at].limit.is_some() {
+        return Err(duplicate("limit_except").into());
+    }
+    let mut methods = Vec::new();
+    for word in words {
+        const KNOWN: [&[u8]; 15] = [
+            b"GET",
+            b"HEAD",
+            b"POST",
+            b"PUT",
+            b"DELETE",
+            b"MKCOL",
+            b"COPY",
+            b"MOVE",
+            b"OPTIONS",
+            b"PROPFIND",
+            b"PROPPATCH",
+            b"LOCK",
+            b"UNLOCK",
+            b"PATCH",
+            b"TRACE",
+        ];
+        let name = word.to_ascii_uppercase();
+        if !KNOWN.contains(&&name[..]) {
+            return Err(format!("invalid method \"{}\"", text(word)).into());
+        }
+        if name == b"GET" {
+            methods.push(b"HEAD".to_vec());
+        }
+        methods.push(name);
+    }
+    let (outer, number) = (reader.at, reader.nodes.len());
+    let server = reader.nodes[outer].server;
+    reader
+        .nodes
+        .push(Node::new(Kind::Block, Some(outer), server));
+    reader.nodes[outer].limit = Some((methods, number));
+    reader.enter(source, number, LIMIT)
+}
+fn root(reader: &mut Reader<'_>, words: Words<'_>, is_alias: bool) -> Outcome {
+    let (name, other) = match is_alias {
+        true => ("alias", "root"),
+        false => ("root", "alias"),
+    };
+    if let Some(root) = &reader.nodes[reader.at].said.root {
+        if is_alias != matches!(root.strip, Strip::Nothing) {
+            return Err(duplicate(name).into());
+        }
+        let text = format!(
+            "{}, \"{other}\" directive was specified earlier",
+            duplicate(name)
+        );
+        return Err(text.into());
+    }
+    let mut value = reader.path_value(&words[0], false)?;
+    let strip = match &reader.nodes[reader.at].kind {
+        _ if !is_alias => {
+            // The URI begins with a slash of its own.
+            let mut parts = value.0.to_vec();
+            if let Some(value::Part::Text(text)) = parts.last_mut() {
+                text.pop_if(|byte| *byte == b'/');
+            }
+            value = Value(parts.into());
+            Strip::Nothing
+        }
+        Kind::Exact(name) | Kind::Prefix(name, _) => Strip::Prefix(name.len()),
+        Kind::Named(_) => {
+            return Err("the \"alias\" directive cannot be used inside the named location".into())
+        }
+        _ => Strip::Whole,
+    };
+    reader.said().root = Some(Root { value, strip });
+    Ok(())
+}
+fn internal(reader: &mut Reader<'_>, _: &Source, _: Words<'_>) -> Outcome {
+    let node = &mut reader.nodes[reader.at];
+    match std::mem::replace(&mut node.internal, true) {
+        true => Err(duplicate("internal").into()),
+        false => Ok(()),
+    }
+}
+fn try_files(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    if reader.nodes[reader.at].tries.is_some() {
+        return Err(duplicate("try_files").into());
+    }
+    let (last, words) = words.split_last().ok_or("no files")?;
+    let mut tries = Vec::new();
+    for word in words {
+        tries.push(match word.strip_suffix(b"/") {
+            Some(path) => Try::Directory(Value::parse(path, &mut reader.names)?),
+            None => Try::File(Value::parse(word, &mut reader.names)?),
+        });
+    }
+    let last = match last.strip_prefix(b"=") {
+        Some(code) => {
+            let code = units::number(code).filter(|code| *code <= 999);
+            Fallback::Code(code.ok_or_else(|| format!("invalid code \"{}\"", text(last)))? as u16)
+        }
+        None => Fallback::To(Value::parse(last, &mut reader.names)?),
+    };
+    reader.nodes[reader.at].tries = Some(Tries { tries, last });
+    Ok(())
+}
+fn index(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outcome {
+    let mut list = reader
+        .said()
+        .index
+        .take()
+        .map_or(Vec::new(), |list| list.to_vec());
+    for (place, word) in words.iter().enumerate() {
+        if word.starts_with(b"/") && place + 1 != words.len() {
+            let text = "only the last index in \"index\" directive should be absolute";
+            reader.warn(source, text);
+        }
+        if word.is_empty() {
+            return Err("index \"\" in \"index\" directive is invalid".into());
+        }
+        list.push(Value::parse(word, &mut reader.names)?);
+    }
+    reader.said().index = Some(Rc::new(list));
+    Ok(())
+}
+fn types(reader: &mut Reader<'_>, source: &mut Source, _: Words<'_>) -> Outcome {
+    // A block of the same level adds to what is there, and hides what is further out.
+    let mut types = reader
+        .said()
+        .types
+        .take()
+        .map_or(Types::new(), |types| (*types).clone());
+    reader.read(source, true, &mut |reader, source, words, end| {
+        if end == End::Open {
+            return Err("unexpected \"{\"".into());
+        }
+        for ending in &words[1..] {
+            let ending = ending.to_ascii_lowercase();
+            if let Some(before) = types.insert(ending.clone(), words[0].clone()) {
+                reader.warn(source, &format!(
+                    "duplicate extension \"{}\", content type: \"{}\", previous content type: \"{}\"",
+                    text(&ending), text(&words[0]), text(&before)
+                ));
+            }
+        }
+        Ok(())
+    })?;
+    reader.said().types = Some(Rc::new(types));
+    Ok(())
+}
+fn default_type(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    put(
+        &mut reader.said().default_type,
+        "default_type",
+        Rc::new(words[0].clone()),
+    )
+}
+fn error_page(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let (page, words) = words.split_last().ok_or("no page")?;
+    let (answer, words) = match words.split_last() {
+        Some((last, before)) if last.starts_with(b"=") && !before.is_empty() => {
+            let code = &last[1..];
+            let answer = match code {
+                b"" => Answer::Own,
+                code => {
+                    let code = units::number(code).filter(|code| *code <= 999);
+                    let wrong = || format!("invalid value \"{}\"", text(last));
+                    Answer::Code(code.ok_or_else(wrong)? as u16)
+                }
+            };
+            (answer, before)
+        }
+        _ => (Answer::Same, words),
+    };
+    let mut codes = Vec::new();
+    for word in words {
+        let code = units::number(word).filter(|code| *code != 499);
+        let code = code.ok_or_else(|| format!("invalid value \"{}\"", text(word)))?;
+        if !(300..=599).contains(&code) {
+            return Err(format!("value \"{}\" must be between 300 and 599", text(word)).into());
+        }
+        // 495 to 497 and 494 stand for a bad request, whose page they have too.
+        codes.push(code as u16);
+    }
+    let to = Value::parse(page, &mut reader.names)?;
+    let slot = &mut reader.said().error_page;
+    let mut pages = slot.take().map_or(Vec::new(), |pages| {
+        Rc::try_unwrap(pages).unwrap_or_default()
+    });
+    pages.push(ErrorPage { codes, answer, to });
+    *slot = Some(Rc::new(pages));
+    Ok(())
+}
+fn rule(reader: &mut Reader<'_>, source: &Source, word: &[u8], allows: bool) -> Outcome {
+    let wrong = || format!("invalid parameter \"{}\"", text(word));
+    let whom = match word {
+        b"all" => Whom::All,
+        b"unix:" => Whom::Local,
+        word => {
+            let word = std::str::from_utf8(word).map_err(|_| wrong())?;
+            let (address, bits) = match word.split_once('/') {
+                Some((address, bits)) => (address, Some(bits)),
+                None => (word, None),
+            };
+            let address: IpAddr = address.parse().map_err(|_| wrong())?;
+            let most = if address.is_ipv4() { 32 } else { 128 };
+            let bits = match bits {
+                Some(bits) => units::number(bits.as_bytes()).filter(|bits| *bits <= most),
+                None => Some(most),
+            };
+            let bits = bits.ok_or_else(wrong)? as u8;
+            let net = crate::access::network(address, bits);
+            if net != address {
+                reader.warn(
+                    source,
+                    &format!("low address bits of {word} are meaningless"),
+                );
+            }
+            Whom::Net(net, bits)
+        }
+    };
+    let slot = &mut reader.said().access;
+    let mut rules = slot.take().map_or(Vec::new(), |rules| {
+        Rc::try_unwrap(rules).unwrap_or_default()
+    });
+    rules.push(Rule { allows, whom });
+    *slot = Some(Rc::new(rules));
+    Ok(())
+}
+fn auth_basic(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let realm = match &words[0][..] {
+        b"off" => None,
+        word => Some(Value::parse(word, &mut reader.names)?),
+    };
+    put(&mut reader.said().auth_basic, "auth_basic", realm)
+}
+fn keepalive_disable(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let mut found = (false, false);
+    for word in words {
+        match &word[..] {
+            b"none" => found = (false, false),
+            b"msie6" => found.0 = true,
+            b"safari" => found.1 = true,
+            _ => return Err(format!("invalid value \"{}\"", text(word)).into()),
+        }
+    }
+    put(
+        &mut reader.said().keepalive_disable,
+        "keepalive_disable",
+        found,
+    )
+}
+fn keepalive_timeout(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let wrong = || invalid("keepalive_timeout");
+    let time = units::time(&words[0]).ok_or_else(wrong)?;
+    let header = match words.get(1) {
+        Some(word) => Some(units::seconds(word).ok_or_else(wrong)? as u64),
+        None => None,
+    };
+    put(
+        &mut reader.said().keepalive_timeout,
+        "keepalive_timeout",
+        (time, header),
+    )
+}
+fn rate(reader: &mut Reader<'_>, name: &str, word: &[u8], slot: Slot<Value>) -> Outcome {
+    let value = Value::parse(word, &mut reader.names)?;
+    if value
+        .plain()
+        .is_some_and(|plain| units::size(plain).is_none())
+    {
+        return Err(invalid(name).into());
+    }
+    put(slot(reader.said()), name, value)
+}
+
+fn add(reader: &mut Reader<'_>, words: Words<'_>, slot: Slot<Rc<Vec<Added>>>) -> Outcome {
+    if words.get(2).is_some_and(|word| word != b"always") {
+        return Err(format!("invalid parameter \"{}\"", text(&words[2])).into());
+    }
+    let value = Value::parse(&words[1], &mut reader.names)?;
+    let slot = slot(reader.said());
+    let mut list = slot
+        .take()
+        .map_or(Vec::new(), |list| Rc::try_unwrap(list).unwrap_or_default());
+    list.push(Added {
+        name: text(&words[0]).into_owned(),
+        value,
+        always: words.len() == 3,
+    });
+    *slot = Some(Rc::new(list));
+    Ok(())
+}
+/// What the word of expires says, or nothing for one that says nothing.
+pub fn expiry(word: &[u8], is_modified: bool) -> Result<Expires, String> {
+    let wrong = || invalid("expires");
+    match word {
+        b"epoch" if !is_modified => return Ok(Expires::Epoch),
+        b"max" if !is_modified => return Ok(Expires::Max),
+        b"off" if !is_modified => return Ok(Expires::Off),
+        _ => (),
+    }
+    if let Some(time) = word.strip_prefix(b"@") {
+        if is_modified {
+            return Err(format!(
+                "daily time \"{}\" cannot be used with \"modified\" parameter",
+                text(word)
+            ));
+        }
+        let time = units::seconds(time).ok_or_else(wrong)?;
+        if time > 86_400 {
+            return Err("\"expires\" directive daily time value must be less than 24 hours".into());
+        }
+        return Ok(Expires::Daily(time));
+    }
+    let (sign, digits) = match word.split_first() {
+        Some((b'-', digits)) => (-1, digits),
+        Some((b'+', digits)) => (1, digits),
+        _ => (1, word),
+    };
+    let time = sign * units::seconds(digits).ok_or_else(wrong)?;
+    Ok(match is_modified {
+        true => Expires::Modified(time),
+        false => Expires::After(time),
+    })
+}
+fn expires(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let expires = match words {
+        [word] if word.contains(&b'$') => Expires::Variable(Value::parse(word, &mut reader.names)?),
+        [word] => expiry(word, false)?,
+        [first, word] if first == b"modified" => expiry(word, true)?,
+        _ => return Err(invalid("expires").into()),
+    };
+    put(&mut reader.said().expires, "expires", expires)
+}
+fn charset(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let value = match &words[0][..] {
+        b"off" => None,
+        word => Some(Value::parse(word, &mut reader.names)?),
+    };
+    put(&mut reader.said().charset, "charset", value)
+}
+/// The types of a filter, one of which it has in every case.
+fn kinds(
+    reader: &mut Reader<'_>,
+    source: &Source,
+    name: &str,
+    words: Words<'_>,
+    always: &str,
+    slot: Slot<Rc<Kinds>>,
+) -> Outcome {
+    let mut list = vec![always.as_bytes().to_vec()];
+    let mut all = false;
+    for word in words {
+        if word == b"*" {
+            all = true;
+            continue;
+        }
+        let word = word.to_ascii_lowercase();
+        if list.contains(&word) {
+            reader.warn(source, &format!("duplicate MIME type \"{}\"", text(&word)));
+            continue;
+        }
+        list.push(word);
+    }
+    let kinds = if all { Kinds::All } else { Kinds::These(list) };
+    put(slot(reader.said()), name, Rc::new(kinds))
+}
+fn gzip_proxied(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let mut set = 0;
+    for word in words {
+        let bit = [
+            ("off", 0),
+            ("expired", proxied::EXPIRED),
+            ("no-cache", proxied::NO_CACHE),
+            ("no-store", proxied::NO_STORE),
+            ("private", proxied::PRIVATE),
+            ("no_last_modified", proxied::NO_LAST_MODIFIED),
+            ("no_etag", proxied::NO_ETAG),
+            ("auth", proxied::AUTH),
+            ("any", proxied::ANY),
+        ];
+        set |= choice(word, &bit)?;
+    }
+    put(&mut reader.said().gzip_proxied, "gzip_proxied", set)
+}
+fn gzip_disable(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let mut list = Vec::new();
+    for word in words {
+        list.push(match &word[..] {
+            b"msie6" => Browsers::Msie6,
+            word => Browsers::Like(Pattern::new(word, true, &mut reader.names)?),
+        });
+    }
+    put(
+        &mut reader.said().gzip_disable,
+        "gzip_disable",
+        Rc::new(list),
+    )
+}
+
+fn log_format(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let name = &words[0];
+    if reader.formats.iter().any(|format| format.name == *name) {
+        return Err(format!("duplicate \"log_format\" name \"{}\"", text(name)).into());
+    }
+    let (escape, words) = match words[1].strip_prefix(b"escape=") {
+        Some(b"default") => (Escape::Default, &words[2..]),
+        Some(b"json") => (Escape::Json, &words[2..]),
+        Some(b"none") => (Escape::Nothing, &words[2..]),
+        Some(way) => return Err(format!("unknown log format escaping \"{}\"", text(way)).into()),
+        None => (Escape::Default, &words[1..]),
+    };
+    let value = Value::parse(&words.concat(), &mut reader.names)?;
+    reader.formats.push(Rc::new(Format {
+        name: name.clone(),
+        escape,
+        value,
+    }));
+    Ok(())
+}
+fn access_log(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let said = reader.said().access_log.take();
+    let mut logs = said.map_or(Vec::new(), |logs| Rc::try_unwrap(logs).unwrap_or_default());
+    if words == [b"off"] {
+        reader.said().access_log = Some(Rc::default());
+        return Ok(());
+    }
+    let path = &words[0];
+    if path.starts_with(b"syslog:") {
+        return Err("\"access_log\" to \"syslog:\" is not supported".into());
+    }
+    let mut log = AccessLog {
+        file: match path.contains(&b'$') {
+            true => LogTarget::Named(reader.path_value(path, false)?),
+            false => LogTarget::File(reader.logs.add(&reader.path(path, false))),
+        },
+        format: reader.formats[0].clone(),
+        buffer: 0,
+        flush: None,
+        only: None,
+    };
+    for (place, word) in words.iter().enumerate().skip(1) {
+        if let Some(size) = word.strip_prefix(b"buffer=") {
+            let size = units::size(size).filter(|size| *size > 0);
+            log.buffer = size
+                .ok_or_else(|| format!("invalid buffer size \"{}\"", text(&word[7..])))?
+                as usize;
+        } else if let Some(time) = word.strip_prefix(b"flush=") {
+            let time = units::time(time).filter(|time| !time.is_zero());
+            log.flush =
+                Some(time.ok_or_else(|| format!("invalid flush time \"{}\"", text(&word[6..])))?);
+        } else if let Some(value) = word.strip_prefix(b"if=") {
+            log.only = Some(Value::parse(value, &mut reader.names)?);
+        } else if word == b"gzip" || word.starts_with(b"gzip=") {
+            return Err(
+                "the \"gzip\" parameter of the \"access_log\" directive is not supported".into(),
+            );
+        } else if place == 1 {
+            let format = reader.formats.iter().find(|format| format.name == *word);
+            log.format = format
+                .ok_or_else(|| format!("unknown log format \"{}\"", text(word)))?
+                .clone();
+        } else {
+            return Err(format!("invalid parameter \"{}\"", text(word)).into());
+        }
+    }
+    if log.flush.is_some() && log.buffer == 0 {
+        return Err(format!("no buffer is defined for access_log \"{}\"", text(path)).into());
+    }
+    if log.buffer != 0 && matches!(log.file, LogTarget::Named(_)) {
+        return Err("buffered logs cannot have variables in name".into());
+    }
+    logs.push(log);
+    reader.said().access_log = Some(Rc::new(logs));
+    Ok(())
+}
+
+fn map(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) -> Outcome {
+    let of = Value::parse(&words[0], &mut reader.names)?;
+    let name = variable_name(&words[1])?.to_vec();
+    let mut map = Map {
+        of,
+        names: ServerNames::default(),
+        default: Value::text(b""),
+        is_volatile: false,
+    };
+    let (mut has_hostnames, mut has_default) = (false, false);
+    reader.read(source, true, &mut |reader, _, words, end| {
+        if end == End::Open {
+            return Err("unexpected \"{\"".into());
+        }
+        match words {
+            [word] if word == b"hostnames" => {
+                has_hostnames = true;
+                return Ok(());
+            }
+            [word] if word == b"volatile" => {
+                map.is_volatile = true;
+                return Ok(());
+            }
+            [_, _] => (),
+            _ => return Err("invalid number of the map parameters".into()),
+        }
+        let value = Value::parse(&words[1], &mut reader.names)?;
+        let key = &words[0][..];
+        if key == b"default" {
+            if std::mem::replace(&mut has_default, true) {
+                return Err("duplicate default map parameter".into());
+            }
+            map.default = value;
+            return Ok(());
+        }
+        if let Some(pattern) = key.strip_prefix(b"~") {
+            let (pattern, icase) = match pattern.strip_prefix(b"*") {
+                Some(pattern) => (pattern, true),
+                None => (pattern, false),
+            };
+            map.names
+                .add_pattern(Pattern::new(pattern, icase, &mut reader.names)?, value);
+            return Ok(());
+        }
+        let is_mask = has_hostnames && (key.contains(&b'*') || key.starts_with(b"."));
+        // A backslash is for a value that looks like one of the special words.
+        let plain = key.strip_prefix(b"\\").unwrap_or(key).to_ascii_lowercase();
+        let is_new = match is_mask {
+            true if !names::is_valid(&plain) => {
+                return Err(format!("invalid hostname or wildcard \"{}\"", text(key)).into())
+            }
+            true => map.names.add(&plain, value),
+            false => map.names.add_exact(plain, value),
+        };
+        match is_new {
+            true => Ok(()),
+            false => Err(format!("conflicting parameter \"{}\"", text(key)).into()),
+        }
+    })?;
+    let number = reader.maps.len();
+    reader.names.define(&name, value::Source::Map(number))?;
+    reader.maps.push(map);
+    Ok(())
+}
+
+fn step(reader: &mut Reader<'_>, step: Step) -> Outcome {
+    reader.nodes[reader.at].steps.push(step);
+    Ok(())
+}
+fn set(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let name = variable_name(&words[0])?;
+    let to = target(name, &mut reader.names)?;
+    let value = Value::parse(&words[1], &mut reader.names)?;
+    step(reader, Step::Set(to, value))
+}
+fn is_elsewhere(word: &[u8]) -> bool {
+    [&b"http://"[..], b"https://", b"$scheme"]
+        .iter()
+        .any(|start| word.starts_with(start))
+}
+fn give_back(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let code = units::number(&words[0]).filter(|code| *code <= 999);
+    let (code, word) = match (code, words) {
+        (Some(code), [_]) => (code as u16, None),
+        (Some(code), [_, word]) => (code as u16, Some(word)),
+        (None, [word]) if is_elsewhere(word) => (302, Some(word)),
+        _ => return Err(format!("invalid return code \"{}\"", text(&words[0])).into()),
+    };
+    let value = word
+        .map(|word| Value::parse(word, &mut reader.names))
+        .transpose()?;
+    step(reader, Step::Return(code, value))
+}
+fn rewrite(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
+    let pattern = Pattern::new(&words[0], false, &mut reader.names)?;
+    let mut then = match is_elsewhere(&words[1]) {
+        true => Then::Redirect(302),
+        false => Then::Next,
+    };
+    if let Some(word) = words.get(2) {
+        then = match (&word[..], then) {
+            (b"redirect", _) => Then::Redirect(302),
+            (b"permanent", _) => Then::Redirect(301),
+            (b"last" | b"break", Then::Redirect(_)) => then,
+            (b"last", _) => Then::Last,
+            (b"break", _) => Then::Break,
+            _ => return Err(format!("invalid parameter \"{}\"", text(word)).into()),
+        };
+    }
+    let word = &words[1][..];
+    // A question mark at the end keeps the arguments of the request away.
+    let (word, keeps_args) = match word.strip_suffix(b"?") {
+        Some(word) => (word, false),
+        None => (word, true),
+    };
+    let (path, args) = match word.iter().position(|byte| *byte == b'?') {
+        Some(place) => (&word[..place], Some(&word[place + 1..])),
+        None => (word, None),
+    };
+    let to = Value::parse(path, &mut reader.names)?;
+    let args = args
+        .map(|args| Value::parse(args, &mut reader.names))
+        .transpose()?;
+    step(
+        reader,
+        Step::Rewrite(Rewrite {
+            pattern,
+            to,
+            args,
+            keeps_args,
+            then,
+        }),
+    )
+}
+fn condition(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) -> Outcome {
+    let condition = parse_condition(reader, words)?;
+    let (outer, number) = (reader.at, reader.nodes.len());
+    let server = reader.nodes[outer].server;
+    let inside = match reader.place {
+        SERVER => SERVER_IF,
+        _ => IF,
+    };
+    step(reader, Step::If(condition, number))?;
+    reader
+        .nodes
+        .push(Node::new(Kind::Block, Some(outer), server));
+    reader.enter(source, number, inside)
+}
+fn parse_condition(reader: &mut Reader<'_>, words: Words<'_>) -> Result<Condition, String> {
+    let wrong = |word: &[u8]| Err(format!("invalid condition \"{}\"", text(word)));
+    let mut words = words.to_vec();
+    let Some(first) = words[0].strip_prefix(b"(").map(<[u8]>::to_vec) else {
+        return wrong(&words[0]);
+    };
+    match first.is_empty() {
+        true => drop(words.remove(0)),
+        false => words[0] = first,
+    }
+    let Some(last) = words.pop() else {
+        return wrong(b"(");
+    };
+    let Some(rest) = last.strip_suffix(b")") else {
+        return wrong(&last);
+    };
+    if !rest.is_empty() {
+        words.push(rest.into());
+    }
+    let Some(first) = words.first() else {
+        return wrong(b")");
+    };
+    let names = &mut reader.names;
+    if let Some(name) = first.strip_prefix(b"$") {
+        let bare = Value::parse(&[b"$", name].concat(), names)?;
+        return match &words[..] {
+            [_] => Ok(Condition::True(bare)),
+            [_, operator, what] => match &operator[..] {
+                b"=" => Ok(Condition::Equal(bare, Value::parse(what, names)?, false)),
+                b"!=" => Ok(Condition::Equal(bare, Value::parse(what, names)?, true)),
+                b"~" | b"~*" | b"!~" | b"!~*" => {
+                    let is_not = operator.starts_with(b"!");
+                    let pattern = Pattern::new(what, operator.ends_with(b"*"), names)?;
+                    Ok(Condition::Like(bare, pattern, is_not))
+                }
+                _ => Err(format!("unexpected \"{}\" in condition", text(operator))),
+            },
+            _ => wrong(first),
+        };
+    }
+    let (is_not, name) = match first.strip_prefix(b"!") {
+        Some(name) => (true, name),
+        None => (false, &first[..]),
+    };
+    let test = match name {
+        b"-f" => Test::File,
+        b"-d" => Test::Directory,
+        b"-e" => Test::Exists,
+        b"-x" => Test::Executable,
+        _ => return wrong(first),
+    };
+    match &words[..] {
+        [_, path] => Ok(Condition::File(
+            test,
+            reader.path_value(path, false)?,
+            is_not,
+        )),
+        _ => wrong(first),
+    }
+}

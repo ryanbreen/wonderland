@@ -80,6 +80,7 @@ project	GNU C Library	https://ftp.gnu.org/gnu/glibc/	libc-bin
 project	GNU gettext	https://ftp.gnu.org/gnu/gettext/	gettext-base
 project	curl	https://curl.se/changes.html	curl
 project	GNU Wget	https://ftp.gnu.org/gnu/wget/	wget
+project	nginx	https://nginx.org/en/CHANGES-1.26	nginx
 project	OpenSSH	https://www.openssh.org/releasenotes.html	openssh-client openssh-server
 project	iproute2	https://www.kernel.org/pub/linux/utils/net/iproute2/	iproute2
 project	net-tools	https://sourceforge.net/projects/net-tools/files/	net-tools
