@@ -136,6 +136,15 @@ impl Shell {
 
     /// Let things go on until a promise settles, or until nothing is left that could happen.
     pub fn drive(&self, vm: &mut Vm, until: Option<ObjId>) -> Res<()> {
+        let result = self.drive_on(vm, until);
+        // One that nobody waits for any more has no use for the terminal.
+        self.runs
+            .borrow()
+            .iter()
+            .for_each(|run| self.take_back(run));
+        result
+    }
+    fn drive_on(&self, vm: &mut Vm, until: Option<ObjId>) -> Res<()> {
         loop {
             let news = self.turn(vm)?;
             if until.is_some_and(|promise| vm.promise_result(promise).is_some()) {
@@ -161,6 +170,7 @@ impl Shell {
             if self.serve(next, None).is_err() {
                 return Ok(());
             }
+            self.look_after(&waited)?;
         }
     }
     /// Give the terminal to a program that asks for it, and see whether a key ended one.

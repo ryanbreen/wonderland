@@ -95,6 +95,7 @@ impl Shell {
             }
         });
         self.wait_for(run)?;
+        self.with_job(run, |job| job.changed = false);
         let status = run.ended.borrow().as_ref().map(|ended| ended.status);
         if run.promise.borrow().is_none() {
             self.forget(run);

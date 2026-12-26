@@ -610,6 +610,14 @@ impl Shell {
             news |= run.is_done() || self.state(run) != state;
             quick |= self.control.get() || !run.has_pipes();
         }
+        let mut live = runs.iter().filter(|run| !run.is_done());
+        if let (false, None, None, Some(run), None) = (news, limit, keys, live.next(), live.next())
+        {
+            if !run.has_pipes() && run.feed.borrow().is_none() {
+                self.wait_once(run);
+                return Ok(false);
+            }
+        }
         let limit = if news {
             Some(Duration::ZERO)
         } else if quick {
@@ -677,7 +685,7 @@ impl Shell {
             }
         });
     }
-    fn take_back(&self, run: &Run) {
+    pub fn take_back(&self, run: &Run) {
         let interactive = self.interactive.get();
         self.with_job(run, |job| {
             self.terminal.borrow_mut().take_back(job, interactive);
@@ -718,6 +726,20 @@ impl Shell {
         }
     }
 
+    /// Wait until one of these programs ends or stops, or a signal comes.
+    fn wait_once(&self, run: &Run) {
+        let running = self.with_job(run, |job| job.running()).unwrap_or_default();
+        let Some(&pid) = running.first() else {
+            return;
+        };
+        match sys::wait(pid, true, self.control.get()) {
+            Ok(Some((_, status))) => self.note(run, pid, State::new(status)),
+            Ok(None) => {}
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => self.note(run, pid, State::Ended(None)),
+        }
+    }
+
     /// Wait until these programs end.
     pub fn wait_for(&self, run: &Run) -> Result<(), Broken> {
         self.flush();
@@ -740,16 +762,7 @@ impl Shell {
             let feeds = run.feed.borrow().is_some();
             let others = self.runs.borrow().iter().any(|other| other.has_pipes());
             if !others && !feeds {
-                let running = self.with_job(run, |job| job.running()).unwrap_or_default();
-                let Some(&pid) = running.first() else {
-                    continue;
-                };
-                match sys::wait(pid, true, self.control.get()) {
-                    Ok(Some((_, status))) => self.note(run, pid, State::new(status)),
-                    Ok(None) => {}
-                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                    Err(_) => self.note(run, pid, State::Ended(None)),
-                }
+                self.wait_once(run);
             } else if self.serve(None, None).is_err() {
                 return Ok(());
             }

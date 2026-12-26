@@ -58,6 +58,14 @@ impl Words<'_> {
         };
         let plain = |name: &String| name.starts_with(typed) && name.bytes().all(is_name_byte);
         let mut names: Vec<_> = names.into_iter().filter(plain).collect();
+        if typed.is_empty() {
+            // What every object has says little about this one.
+            let every = self.value("Object.prototype");
+            let every = every.map(|v| self.vm.property_names(v)).unwrap_or_default();
+            if names.iter().any(|name| !every.contains(name)) {
+                names.retain(|name| !every.contains(name));
+            }
+        }
         names.sort_unstable();
         names.dedup();
         Some(Matches {

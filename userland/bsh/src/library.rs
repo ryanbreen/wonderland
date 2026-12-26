@@ -357,7 +357,10 @@ pub fn settle(shell: &Shell, vm: &mut Vm, run: &Rc<Run>) -> ObjId {
         vm.settle_promise(promise, Ok(own.into()));
     }
     vm.release(handle);
-    shell.forget(run);
+    // The next prompt tells of a job, and forgets it then.
+    if run.number.get() == 0 {
+        shell.forget(run);
+    }
     own
 }
 fn describe(vm: &mut Vm, run: &Run, to: ObjId) -> ObjId {
