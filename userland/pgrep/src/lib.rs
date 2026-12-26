@@ -79,7 +79,9 @@ fn signal(raw: &[u8]) -> Option<i32> {
             let named = |&n: &i32| signame(n).as_bytes().strip_prefix(b"SIG") == Some(key);
             (SIGHUP..=LAST_NAMED).find(named).or_else(|| {
                 let name = std::str::from_utf8(key).ok()?;
-                name.starts_with("RTMIN").then(|| bu_sys::real_time::number(name)).flatten()
+                name.starts_with("RTMIN")
+                    .then(|| bu_sys::real_time::number(name))
+                    .flatten()
             })
         }
     }
@@ -92,8 +94,12 @@ fn start(row: &Stat) -> i128 {
 
 // Selection, and especially an interactive prompt, can outlive a PID.
 fn still_selected(proc: &Proc, row: &Stat) -> bool {
-    proc.stat(row.pid)
-        .is_ok_and(|s| s.pid == row.pid && s.comm == row.comm && start(&s) == start(row))
+    proc.stat(row.pid).is_ok_and(|s| {
+        s.pid == row.pid
+            && s.comm == row.comm
+            && start(&s) == start(row)
+            && s.field(5) == row.field(5)
+    })
 }
 
 fn wait_tick() {
@@ -107,6 +113,8 @@ fn wait_for(proc: &Proc, targets: Vec<(i32, i128)>, pidwait: bool) -> io::Result
             match kill(pid, 0) {
                 Err(e) if e.raw_os_error() == Some(bu_sys::errno::ESRCH) => return Ok(None),
                 Err(e) if e.kind() != io::ErrorKind::PermissionDenied => return Err(e),
+                // A process group is over with its last process.
+                _ if pid < 0 => return Ok(Some(0)),
                 _ => (),
             }
             match proc.stat(pid as u32) {
@@ -129,7 +137,12 @@ fn regex(pattern: &[u8], icase: bool) -> io::Result<Regex> {
             ..Options::default()
         },
     )
-    .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("regex error: {}", e.regcomp(pattern))))
+    .map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("regex error: {}", e.regcomp(pattern)),
+        )
+    })
 }
 
 fn matches(re: &Regex, subject: &[u8], exact: bool) -> io::Result<bool> {
@@ -180,10 +193,19 @@ pub fn run_with_args(name: &str, version: &str, argv: impl Iterator<Item = OsStr
             "version" => {
                 return diag.report_version(version, 0);
             }
+            "list" => {
+                return diag.report_help(&format!("{}\n", bu_sys::signal::list()), 0);
+            }
             "signal" => {
-                let Some(n) = signal(opt.value.unwrap().as_bytes()) else {
+                let word = opt.value.unwrap();
+                let Some(n) = signal(word.as_bytes()) else {
+                    if all {
+                        let word = word.to_string_lossy();
+                        bu_sys::eprintln!("{word}: unknown signal; killall -l lists signals.");
+                        return ExitCode::FAILURE;
+                    }
                     bu_sys::eprintln!("{name}: invalid signal");
-                    return ExitCode::from(if all { 1 } else { 2 });
+                    return ExitCode::from(2);
                 };
                 sig = n;
             }

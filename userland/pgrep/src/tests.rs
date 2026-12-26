@@ -183,3 +183,35 @@ fn full_match_sees_the_name_of_a_process_without_arguments() {
     assert!(run(r"^\[worker\] <defunct>$").unwrap());
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }
+
+#[test]
+fn an_unreadable_namespace_is_neither_the_same_nor_another() {
+    use std::os::unix::fs::symlink;
+    let (proc, _) = fixture("space", "worker");
+    // namespaces(7). 41 has no other file, so that nothing selects it.
+    for pid in [41, 42] {
+        fs::create_dir_all(proc.process(pid).join("ns")).unwrap();
+    }
+    symlink("net:[7]", proc.process(41).join("ns/net")).unwrap();
+    let own = proc.process(42).join("ns/net");
+    for (space, same, other) in [
+        (None, false, false),
+        (Some("net:[7]"), true, false),
+        (Some("net:[8]"), false, true),
+    ] {
+        let _ = fs::remove_file(&own);
+        if let Some(space) = space {
+            symlink(space, &own).unwrap();
+        }
+        let words = ["--quiet", "--ns=41", "--nslist=net", "worker", "--inverse"].map(OsStr::new);
+        assert_eq!(
+            check(&proc, "pgrep", &words[..4]).unwrap(),
+            same,
+            "{space:?}"
+        );
+        assert_eq!(check(&proc, "pgrep", &words).unwrap(), other, "{space:?}");
+    }
+    let words = ["--quiet", "--ns=40", "worker"].map(OsStr::new);
+    assert!(check(&proc, "pgrep", &words).is_err());
+    fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
+}

@@ -32,6 +32,12 @@ the cgroup v2 paths of /proc/PID/cgroup, which Breenix does not provide,
 so there it matches no process. -H requires a handler for
 the signal selected by --signal, normally TERM.
 .TP
+.B \-\-ns PID, \-\-nslist LIST
+Match processes that are in the same namespaces as PID: ipc, mnt, net, pid, user, and uts, or
+those of a LIST with commas, which can also have cgroup and time. Only Linux has namespaces. A
+process whose namespaces cannot be read is not selected, also with --inverse, and it is an
+error if PID is one.
+.TP
 .B \-n, \-o, \-\-inverse
 Choose the newest match, the oldest match or the complement. These choices
 are mutually exclusive.
@@ -44,7 +50,7 @@ separator.
 Print a count, omit output, include individual threads or invert
 selection.
 .SH LIMITS
-Breenix refuses --ns, --nslist and -m (--mrelease). Queued
+-m (--mrelease) is refused. Queued
 values (-q) and delivery reports (-e) require pkill.
 A process name is at most 15 bytes long, and the rest of a longer one is cut off.
 Use -f to match a longer name in the command line. The original reads the first 128 KiB of it,
@@ -53,6 +59,9 @@ for --env, up to 6 MiB, which is the most that a program can be given. A process
 more is not selected, and a message names it.
 -a and -Q list the first 128 KiB of a command line, as the original does, but with -f all that
 was searched.
+.PP
+The original leaves uts out when there is no \-\-nslist, and takes no match for an answer, without
+a message, when PID or a name in the list does not exist.
 .SH EXAMPLE
 List the processes with this exact name, with their command lines.
 .EX

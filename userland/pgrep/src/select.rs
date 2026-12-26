@@ -79,6 +79,7 @@ pub const HELP: &str =
 -H require a handler for --signal (default TERM)  -c print a count
 pgrep: -l show names, -a show arguments, -Q quote them, -d set a separator, --quiet omit output
 --env NAME[=VALUE],... selects by environment, --cgroup PATH,... by cgroup v2 path.
+--ns PID selects by namespaces, all or those of --nslist ipc,mnt,net,pid,user,uts.
 -L requires a locked -F file.
 pgrep and pidwait: -w selects individual threads.
 pkill: -q INTEGER queues a value. -SIGNAL or --signal selects the signal, -e reports deliveries
@@ -100,6 +101,23 @@ struct Filter<'a> {
     tty: Vec<&'a [u8]>,
     handler: Option<i32>,
     before: Option<i128>,
+    namespaces: Vec<(&'static str, u64)>,
+}
+
+/// A name in the list of --nslist, from namespaces(7).
+fn space(word: &[u8]) -> io::Result<&'static str> {
+    ["cgroup", "ipc", "mnt", "net", "pid", "time", "user", "uts"]
+        .into_iter()
+        .find(|name| name.as_bytes() == word)
+        .ok_or_else(|| invalid("invalid namespace", word))
+}
+
+/// The namespace that the process of a command line's word is in.
+pub(super) fn namespace(proc: &Proc, word: &[u8], name: &str) -> io::Result<u64> {
+    let pid = number(word).ok_or_else(|| invalid("invalid process ID", word))?;
+    proc.namespace(pid, name).ok_or_else(|| {
+        io::Error::other(format!("cannot read the {name} namespace of process {pid}"))
+    })
 }
 
 fn includes(ids: &[u32], value: Option<u32>) -> bool {
@@ -195,11 +213,12 @@ fn pidfile(path: &OsStr, require_lock: bool) -> io::Result<Vec<u32>> {
         .split(u8::is_ascii_whitespace)
         .find(|word| !word.is_empty());
     let id = first.and_then(number).filter(|&id| id != 0);
-    id.map(|id| vec![id]).ok_or_else(|| io::Error::other(Invalid))
+    id.map(|id| vec![id])
+        .ok_or_else(|| io::Error::other(Invalid))
 }
 
-fn cutoff(proc: &Proc, secs: &[u8]) -> io::Result<i128> {
-    let age = number(secs).ok_or_else(|| syntax("invalid age"))?;
+/// The start time of a process that is `age` seconds old.
+pub(super) fn cutoff(proc: &Proc, age: u32) -> io::Result<i128> {
     let uptime = String::from_utf8_lossy(&proc.read("uptime")?).into_owned();
     let seconds = uptime
         .split_whitespace()
@@ -214,7 +233,7 @@ fn cutoff(proc: &Proc, secs: &[u8]) -> io::Result<i128> {
 fn age_is_measured_in_the_ticks_of_the_start_time() {
     let (proc, _) = fixture("age", "worker");
     fs::write(proc.procfs().join("uptime"), "3600.00 0.00\n").unwrap();
-    assert_eq!(cutoff(&proc, b"60").unwrap(), 354_000);
+    assert_eq!(cutoff(&proc, 60).unwrap(), 354_000);
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();
 }
 
@@ -235,6 +254,8 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
     let me = std::process::id();
     let mut criteria = false;
     let mut exclude = BTreeSet::from([me]);
+    let mut namespaces_of = None;
+    let mut spaces = vec!["ipc", "mnt", "net", "pid", "user", "uts"];
     for opt in &args.options {
         let raw = opt.value.unwrap_or_default().as_bytes();
         let words = raw.split(|&b| b == b',');
@@ -259,7 +280,6 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                 );
                 continue;
             }
-            "ns" | "nslist" => return Err(syntax("namespace selection is unavailable")),
             "cgroup" => filter.cgroup.extend(words),
             "mrelease" => return Err(syntax("process_mrelease is unavailable")),
             "delimiter" | "shell-quote" | "quiet" if !list => {
@@ -285,7 +305,9 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                     return Err(syntax("cannot combine -F and -p"));
                 }
                 let ids = pidfile(opt.value.unwrap(), has("logpidfile"));
-                filter.pid.extend(ids.map_err(|_| io::Error::other(Invalid))?)
+                filter
+                    .pid
+                    .extend(ids.map_err(|_| io::Error::other(Invalid))?)
             }
             "parent" | "pid" | "pgroup" | "session" => {
                 let what = match opt.name {
@@ -332,11 +354,24 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
                 }
             }
             "require-handler" => filter.handler = Some(sig),
-            "older" => filter.before = Some(cutoff(proc, raw)?),
+            "older" => {
+                let age = number(raw).ok_or_else(|| syntax("invalid age"))?;
+                filter.before = Some(cutoff(proc, age)?)
+            }
+            "ns" => namespaces_of = Some(raw),
+            "nslist" => {
+                spaces = words.map(space).collect::<io::Result<_>>()?;
+                continue;
+            }
             "oldest" | "newest" => (),
             _ => continue,
         }
         criteria = true;
+    }
+    if let Some(word) = namespaces_of {
+        for name in spaces {
+            filter.namespaces.push((name, namespace(proc, word, name)?));
+        }
     }
     let inverse = has("inverse");
     let newest = has("newest");
@@ -364,6 +399,17 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
         proc.select(|s| s.pid > 0 && s.pid <= i32::MAX as u32 && !exclude.contains(&s.pid))?
     {
         let pid = leader.pid;
+        // namespaces(7): one that cannot be read is unknown, even for inverse selection.
+        let mut same = true;
+        let mut known = true;
+        for (name, id) in &filter.namespaces {
+            let own = proc.namespace(pid, name);
+            known &= own.is_some();
+            same &= own == Some(*id);
+        }
+        if !known {
+            continue;
+        }
         // proc_pid_environ(5): only the kernel decides access. An unreadable
         // environment is unknown, even for inverse selection. None is one without an end.
         let env_match = if filter.env.is_empty() {
@@ -401,7 +447,7 @@ pub fn run(proc: &Proc, name: &str, args: Parsed<'_>, sig: i32) -> io::Result<bo
             vec![leader]
         };
         for row in candidates {
-            let mut selected = env_match != Some(false) && filter.accepts(proc, pid, &row);
+            let mut selected = same && env_match != Some(false) && filter.accepts(proc, pid, &row);
             let named = |argv: Vec<Vec<u8>>| {
                 // Zombies and the kernel's threads have a name alone.
                 if argv.is_empty() {
@@ -608,11 +654,7 @@ fn write_listing(
 fn listing_keeps_one_line() {
     let mut output = Vec::new();
     let comm = b"nl\nnm";
-    let args = vec![
-        b"cafe".to_vec(),
-        vec![],
-        b"a\nb".to_vec(),
-    ];
+    let args = vec![b"cafe".to_vec(), vec![], b"a\nb".to_vec()];
     write_listing(&mut output, comm, Some(&args), false).unwrap();
     write_listing(&mut output, b"nm", None, false).unwrap();
     write_listing(&mut output, b"nm", Some(&[]), false).unwrap();

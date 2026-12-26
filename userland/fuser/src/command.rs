@@ -105,25 +105,7 @@ fn signal_named(word: &[u8]) -> Option<i32> {
     (1..=LAST_NAMED).find(|&n| name_of(n).as_bytes() == word)
 }
 fn list_signals() -> io::Result<()> {
-    let mut lines = vec![String::new()];
-    for number in 1..=LAST_NAMED {
-        let name = match number {
-            SIGIO => "POLL",
-            _ if signame(number).contains("UNKNOWN") => continue,
-            _ => name_of(number),
-        };
-        let length = lines.last().map_or(0, String::len);
-        if length + name.len() > 77 {
-            lines.push(String::new());
-        }
-        if let Some(line) = lines.last_mut() {
-            if !line.is_empty() {
-                line.push(' ');
-            }
-            line.push_str(name);
-        }
-    }
-    bu_diag::stdout(|out| writeln!(out, "{}", lines.join("\n")))
+    bu_diag::stdout(|out| writeln!(out, "{}", bu_sys::signal::list()))
 }
 const HELP: &str = "\
 Usage: fuser [-aIiMsuvw] [-4 | -6] [-k [-SIGNAL]] [-c | -m | -n SPACE] NAME...

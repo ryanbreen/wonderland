@@ -589,7 +589,36 @@ fn mpstat_reports_everything_where_there_is_no_table_of_interrupts() {
         }
         let text = show("mpstat -A 1 1", &folders).unwrap();
         assert!(text.contains("intr/s\n"), "{text}");
-        assert!(show("mpstat -I SUM -P ALL 1 1", &folders).is_err());
+        // An empty table has rows without counts, and one that is not there is an error.
+        let sums = show("mpstat -I SUM -P 1 1 1", &folders);
+        let single = show("mpstat -I CPU -P 1 1 1", &folders);
+        assert_eq!((sums.is_ok(), single.is_ok()), (empty, empty));
+        if let (Ok(sums), Ok(single)) = (sums, single) {
+            assert_eq!(rows(&sums, "Average:"), ["CPU intr/s", "1 0.00"], "{sums}");
+            assert_eq!(rows(&single, "Average:"), ["CPU", "1"], "{single}");
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+/// Compared with sysstat 12.7.5 on a kernel that was built without nodes.
+#[test]
+fn a_system_without_nodes_ignores_what_is_said_about_them() {
+    let (dir, folders) = unpack("nodes");
+    for folder in &folders {
+        for (cpu, node) in [(0, 0), (1, 0), (2, 1)] {
+            let cpu = folder.join(format!("sys/devices/system/cpu/cpu{cpu}"));
+            fs::remove_dir(cpu.join(format!("node{node}"))).unwrap();
+        }
+    }
+    for (words, plain) in [
+        ("-N ALL 1 1", "1 1"),
+        ("-n -N 9 1 1", "1 1"),
+        ("-n -I SUM 1 1", "-I SUM 1 1"),
+        ("-n -P 1 1 1", "-P 1 1 1"),
+    ] {
+        let [with, without] =
+            [words, plain].map(|words| show(&format!("mpstat {words}"), &folders).unwrap());
+        assert_eq!(with, without, "{words}");
     }
     fs::remove_dir_all(dir).unwrap();
 }

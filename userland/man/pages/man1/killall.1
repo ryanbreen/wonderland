@@ -3,6 +3,8 @@
 killall \- signal processes by program name
 .SH SYNOPSIS
 .B killall [OPTION]... [NAME]...
+.br
+.B killall \-l
 .SH DESCRIPTION
 Send TERM to matching processes unless a different signal is chosen. With
 -u alone every process of the selected account is a candidate.
@@ -19,10 +21,38 @@ long name matches. They are always skipped, so \-e changes nothing.
 .B \-i, \-w, \-v, \-q
 Confirm each signal, wait for processes to disappear, report delivery or
 hide missing names.
+.TP
+.B \-g, \-\-process\-group
+Signal the process group of each match, once for all matches in it. With \-w wait until the
+whole group is gone.
+.TP
+.B \-o TIME, \-\-older\-than TIME, \-y TIME, \-\-younger\-than TIME
+Take only processes that started before or after that long ago. TIME is a number and one of the
+units s, m, h, d, w, M, and y, such as 90s. A month has 28 days, and a year 336.
+.TP
+.B \-n PID, \-\-ns PID
+Take only processes in the PID namespace of this one, such as those of a container. Only Linux
+has namespaces.
+.TP
+.B \-l, \-\-list
+List the names of the signals.
+.PP
+A process counts for the first name that it has, so that one given twice has no process the
+second time, and neither has a name whose processes are in a group that has the signal
+already. The exit status is then 1, as in the original.
 .SH LIMITS
 Breenix processes have no security context, so -Z (--context) selects no
 process: a name then has no process found, and -Z alone exits 0 without
-sending a signal. Namespaces (-n, --ns) are refused.
+sending a signal. The original goes by the names alone when another option comes before -Z.
+.PP
+A TIME such as 1h30m is refused. The original takes it for 1h. A PID for -n that is not
+running, or whose namespace cannot be read, is an error, where the original signals the processes of
+every namespace.
+.PP
+-g leaves the process groups 0 and 1 alone, and says so: kill(2) takes them for the group of the
+caller and for every process. The first process of a container often leads group 1, and a
+command that docker exec runs has group 0.
+.PP
 A process name is at most 15 bytes long, and the rest of a longer one is cut off.
 killall then looks for the whole name in
 the program's path and arguments. If they do not have it, a process that has the first 15
@@ -32,6 +62,10 @@ arguments then, unless \-e is given.
 Ask each process with this name to end, after a question for each.
 .EX
 killall -i -s TERM myjob
+.EE
+End the runs of a job that have hung for more than two hours, with all that they started.
+.EX
+killall -g -o 2h nightly-report
 .EE
 .SH SEE ALSO
 kill(1), pkill(1)

@@ -45,6 +45,9 @@ Select processes once and wait for the original matches to exit. The expression 
 - **`--env LIST`**, **`-H`**\
   Match environment names or `NAME=VALUE` entries. `--cgroup` LIST matches the cgroup v2 paths of `/proc/PID/cgroup`, which Breenix does not provide, so there it matches no process. `-H` requires a handler for the signal selected by `--signal`, normally TERM.
 
+- **`--ns PID`**, **`--nslist LIST`**\
+  Match processes that are in the same namespaces as PID: ipc, mnt, net, pid, user, and uts, or those of a LIST with commas, which can also have cgroup and time. Only Linux has namespaces. A process whose namespaces cannot be read is not selected, also with `--inverse`, and it is an error if PID is one.
+
 - **`-n`**, **`-o`**, **`--inverse`**\
   Choose the newest match, the oldest match or the complement. These choices are mutually exclusive.
 
@@ -56,7 +59,9 @@ Select processes once and wait for the original matches to exit. The expression 
 
 ## Limits
 
-Breenix refuses `--ns`, `--nslist` and `-m` (`--mrelease`). The listing options `-l`, `-a`, `-d`, `-Q` and `--quiet` require pgrep. The delivery option `-q` requires pkill. A process name is at most 15 bytes long, and the rest of a longer one is cut off. Use `-f` to match a longer name in the command line. The original reads the first 128 KiB of it, so that a word that is cut there can match. This reads all of it, and all of the environment for `--env`, up to 6 MiB, which is the most that a program can be given. A process that shows more is not selected, and a message names it.
+`-m` (`--mrelease`) is refused. The listing options `-l`, `-a`, `-d`, `-Q` and `--quiet` require pgrep. The delivery option `-q` requires pkill. A process name is at most 15 bytes long, and the rest of a longer one is cut off. Use `-f` to match a longer name in the command line. The original reads the first 128 KiB of it, so that a word that is cut there can match. This reads all of it, and all of the environment for `--env`, up to 6 MiB, which is the most that a program can be given. A process that shows more is not selected, and a message names it.
+
+The original leaves uts out when there is no `--nslist`, and takes no match for an answer, without a message, when PID or a name in the list does not exist.
 
 ## Related
 

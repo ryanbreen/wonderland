@@ -183,11 +183,18 @@ struct Interrupts {
     counts: BTreeMap<u32, Vec<u64>>,
 }
 impl Interrupts {
-    fn read(p: &Proc, file: &str) -> Result<Self> {
-        // Some containers have the file with nothing in it.
-        let data = p.read(file).unwrap_or_default();
+    /// `cpus` are the processors that have a row when the file is there with nothing in it, as
+    /// in some containers.
+    fn read(p: &Proc, file: &str, cpus: impl Iterator<Item = u32>) -> Result<Self> {
+        let data = p.read(file).map_err(|_| missing(p, file))?;
         let mut rows = lines(&data);
-        let ids = words(rows.next().ok_or_else(|| missing(p, file))?)
+        let Some(heading) = rows.next() else {
+            return Ok(Self {
+                names: Vec::new(),
+                counts: cpus.map(|id| (id, Vec::new())).collect(),
+            });
+        };
+        let ids = words(heading)
             .map(|word| parse(word.strip_prefix(b"CPU").ok_or_else(invalid)?))
             .collect::<Result<Vec<u32>>>()?;
         let mut table = Self::default();
@@ -319,14 +326,15 @@ impl View {
         let count = processors(p)? as u32;
         let places = places(p);
         let last = places.values().filter_map(|place| place.node).max();
-        if o.every {
-            o.nodes &= last.is_some();
-            o.sum &= p.system_stat()?.iter().any(|(name, _)| name == b"intr");
-            o.hard &= Interrupts::read(p, "interrupts").is_ok();
-            o.soft &= Interrupts::read(p, "softirqs").is_ok();
+        if last.is_none() {
+            // Without nodes the original takes no notice of what the line says about them.
+            (o.nodes, o.node) = (false, None);
+            o.usage |= !(o.sum || o.hard || o.soft);
         }
-        if o.nodes && last.is_none() {
-            return Err(missing(p, "NUMA nodes"));
+        if o.every {
+            o.sum &= p.system_stat()?.iter().any(|(name, _)| name == b"intr");
+            o.hard &= Interrupts::read(p, "interrupts", 0..0).is_ok();
+            o.soft &= Interrupts::read(p, "softirqs", 0..0).is_ok();
         }
         let mut cpus = Chosen::default();
         for list in o.cpus.iter().flatten() {
@@ -380,9 +388,12 @@ impl View {
         let count = last.map_or(self.count, |last| last.count);
         known.extend(online.iter().filter(|(&id, _)| id < count));
         let read = |wanted, file| match wanted {
-            true => Interrupts::read(p, file),
+            true => Interrupts::read(p, file, known.keys().copied()),
             false => Ok(Interrupts::default()),
         };
+        // The sums of the processors are of soft interrupts where those are read.
+        let hard = read(self.o.hard || self.single && !self.o.soft, "interrupts")?;
+        let soft = read(self.o.soft, "softirqs")?;
         Ok(Reading {
             time: source.now()?,
             count: if self.o.hotplug {
@@ -394,9 +405,8 @@ impl View {
             online,
             known,
             interrupts: interrupts.unwrap_or(0),
-            // The sums of the processors are of soft interrupts where those are read.
-            hard: read(self.o.hard || self.single && !self.o.soft, "interrupts")?,
-            soft: read(self.o.soft, "softirqs")?,
+            hard,
+            soft,
         })
     }
     /// What happened between two readings, or since boot. The averages leave out the
@@ -640,7 +650,10 @@ impl View {
                     let name = String::from_utf8_lossy(name);
                     format!("\n{TAB}\t\t{{\"name\": \"{name}\", \"value\": {v:.2}}}")
                 });
-                let list = list.collect::<Vec<_>>().join(",");
+                let mut list = list.collect::<Vec<_>>().join(",");
+                if list.is_empty() {
+                    list.push('\n');
+                }
                 format!("{{\"cpu\": \"{key}\", \"intr\": [{list}\n{TAB}\t] }}")
             });
             tables.push((format!("{name}-interrupts"), rows.collect()));
