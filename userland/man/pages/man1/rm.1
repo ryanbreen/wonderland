@@ -18,7 +18,7 @@ only.
 Ask for each removal or ask once for recursion or more than three files.
 WHEN is always, once, or never. A yes is an answer that matches the yesexpr of
 LC_MESSAGES in the locale: it starts with y in C, and with y, 1, or + in en_US.UTF\-8.
-A no for a file still leads to the question about its
+The end of the input is a no in every locale. A no for a file still leads to the question about its
 directory, and a yes there fails, because the directory is not empty. Without these
 options, and with a terminal as standard input, rm asks before it removes a file or
 enters a directory that you may not write to.

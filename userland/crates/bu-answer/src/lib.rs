@@ -4,8 +4,9 @@ use bu_bytes::Charset;
 use bu_nls::YesExpression;
 use bu_regex::{Options, Regex};
 
-/// Whether a line is a yes: it matches the expression that LC_MESSAGES has for one, or
-/// starts with a y in the C locale.
+/// Whether a line, with its newline if it has one, is a yes: it matches the expression that
+/// LC_MESSAGES has for one, or starts with a y in the C locale. No bytes at all are the end
+/// of the input, where nobody answered. That is a no, whatever the expression matches.
 pub fn is_yes(line: &[u8]) -> bool {
     match bu_nls::yes_expression() {
         Some(yes) => matches(&yes, line),
@@ -15,6 +16,9 @@ pub fn is_yes(line: &[u8]) -> bool {
 
 /// An expression that is not valid matches nothing, so the answer is a no.
 fn matches(yes: &YesExpression, line: &[u8]) -> bool {
+    if line.is_empty() {
+        return false;
+    }
     let charset = match yes.is_utf8 {
         true => Charset::Utf8,
         false => Charset::Bytes,
@@ -68,5 +72,20 @@ mod tests {
         let either = "^([+1Yy]|[Тт][Аа][Кк]?)$";
         count(either, &["y", "та", "Так"], &["yes", "т", "ні"]);
         count("^[yY", &[], &["y"]);
+    }
+
+    /// Debian 13's rm, cp, mv, ln, and find, in a locale that localedef(1) made with these
+    /// expressions: an empty line is an answer that they match, and the end of the input
+    /// is none.
+    #[test]
+    fn the_end_of_the_input_is_never_a_yes() {
+        for text in ["^[yY]*", "^$"] {
+            let expression = YesExpression {
+                text: text.into(),
+                is_utf8: true,
+            };
+            assert!(matches(&expression, b"\n"), "{text}");
+            assert!(!matches(&expression, b""), "{text}");
+        }
     }
 }
