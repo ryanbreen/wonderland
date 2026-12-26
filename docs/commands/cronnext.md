@@ -4,10 +4,30 @@
 
 Find scheduled job times.
 
-Compared with **cronie 1.7.2**, the version in Debian 13, in all of its [19 test cases](../../userland/cronnext/suite).
+Compared with **cronie 1.7.2**, the version in Debian 13, in 19 of its [20 test cases](../../userland/cronnext/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
+
+## Examples
+
+Say when the next job runs, as a date:
+
+```
+  date -d @$(cronnext | cut -d' ' -f2)
+```
+
+List what runs in the next day:
+
+```
+  cronnext -f -q $(($(date +%s) + 86400))
+```
+
+Check the times of a table before you install it:
+
+```
+  cronnext -c my-table
+```
 
 ## Usage
 
@@ -16,7 +36,13 @@ cronnext [-sa] [-i USERS] [-e USERS] [-t START] [-q END] [-j TEXT] [-lcf]
          [TABLE ...]
 ```
 
-Print the time of the first job as `next:`, a space, and seconds since the epoch. Exit with status 1 if no job matches. Named tables replace installed schedules unless requested together. The owner of an installed personal table is its user, and the owner of a named table is its name as given. A line with a mistake, a last line without a newline, and an `@reboot` entry are left out. A table that cannot be read is named on standard error, and the others still count.
+Print the time of the first job as `next:`, a space, and seconds since the epoch. Exit with status 1 if no job matches. Without a TABLE, the installed ones count: `/etc/crontab`, the files in `/etc/cron.d`, and the personal ones in `/var/spool/cron/crontabs` of accounts that exist. Files whose name starts with a period or a number sign, or ends with a tilde, `.rpmorig`, `.rpmnew`, or `.rpmsave`, are left out.
+
+The owner of an installed personal table is its user. A named TABLE is read as a personal one, wherever it is, and its owner is its name as given.
+
+A line with a mistake, a last line without a newline, and an `@reboot` entry are left out. A table that cannot be read, or that crond would refuse for its owner, mode, or links, is named on standard error, and the others still count. A step that is longer than its field gets a warning.
+
+Two forms of cronie's tables are read besides those of [crontab(1)](crontab.md). A\~B in a field stands for one value of the range, picked at random at each run, and either number may be left out. A minus sign before a line, which keeps the job out of cronie's log, shows as `DONT_LOG`. In the table of an account other than root it is a mistake.
 
 ## Options
 
@@ -33,10 +59,10 @@ Print the time of the first job as `next:`, a space, and seconds since the epoch
   Include or exclude comma-separated owners. Use \*system\* for system tables.
 
 - **`-s`**\
-  Exclude installed system tables.
+  Leave out `/etc/crontab` and `/etc/cron.d`.
 
 - **`-a`**\
-  Also read installed tables.
+  Read the installed tables too when a TABLE is named.
 
 - **`-l`**\
   After the time, list the jobs tied for it, under nextjobs.
@@ -49,7 +75,13 @@ Print the time of the first job as `next:`, a space, and seconds since the epoch
 
 ## Limits
 
-The entries of a listing have the forms of cronie 1.7.2: the user, the command as its line gives it, which fields start with an asterisk, a delay that is always 0, and the time as a number and as a date. Searches stop after eight years without a match. A `CRON_TZ` assignment sets the time zone of the entries below it, as it does for crond, and cronie's cronnext ignores it. A leading minus sign and a random value with \~, which cronie accepts in a table, are mistakes here.
+The entries of a listing have the forms of cronie 1.7.2: the user, the command as its line gives it, which fields start with an asterisk, a delay that is always 0, and the time as a number and as a date. Installed tables are listed in the order of their names.
+
+Searches stop after eight years without a match.
+
+Three answers differ from cronie's, whose cronnext does not follow the daemon there. A `CRON_TZ` assignment sets the time zone of the entries below it. When a day field is a step after an asterisk, such as \*/2, both day fields must match. After a change of the clock, a job of a later month is not an hour late.
+
+crond and [crontab(1)](crontab.md) refuse a table with A\~B or a minus sign before a line, and crond reads only the files in `/etc/cron.d` whose names have no period.
 
 ## Related
 

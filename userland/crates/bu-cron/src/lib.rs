@@ -52,7 +52,7 @@ pub struct Job {
     /// The command as its line gives it.
     pub text: Vec<u8>,
     /// The fields that start with an asterisk, from bit 0: minute, hour, day of the
-    /// month, and day of the week.
+    /// month, and day of the week. Bit 5 stands for a minus sign before the line.
     pub stars: u8,
     calendar: Option<Calendar>,
     zone: Zone,
@@ -80,13 +80,31 @@ fn value(s: &[u8], field: usize) -> Option<u8> {
     std::str::from_utf8(s).ok()?.parse().ok()
 }
 const LIMITS: [(u8, u8); 5] = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)];
+/// cronie's `A~B`, one value of the range picked at random. Either end may be missing.
+fn pick(s: &[u8], field: usize) -> Option<u64> {
+    let (min, max) = LIMITS[field];
+    let i = s.iter().position(|&c| c == b'~')?;
+    let end = |s: &[u8], none| if s.is_empty() { Some(none) } else { value(s, field) };
+    let (start, end) = (end(&s[..i], min)?, end(&s[i + 1..], max)?);
+    if start < min || end > max || start > end {
+        return None;
+    }
+    let mut random = [0; 4];
+    bu_sys::random_bytes(&mut random).ok()?;
+    let n = start + (u32::from_ne_bytes(random) % u32::from(end - start + 1)) as u8;
+    Some(1 << if field == 4 { n % 7 } else { n })
+}
 /// The minutes, hours, or days that a field names. A range that runs backward and
 /// a step after a single number are accepted and match nothing, as Debian's cron
 /// was seen to do, so that one such line does not stop the rest of a table.
-fn mask(s: &[u8], field: usize) -> Option<u64> {
+fn mask(s: &[u8], field: usize, form: Form) -> Option<u64> {
     let (min, max) = LIMITS[field];
     let mut bits = 0;
     for part in s.split(|&c| c == b',') {
+        if form != Form::Debian && part.contains(&b'~') {
+            bits |= pick(part, field)?;
+            continue;
+        }
         let mut parts = part.split(|&c| c == b'/');
         let range = parts.next()?;
         let step = match parts.next() {
@@ -156,7 +174,7 @@ fn command(line: &[u8]) -> (Vec<u8>, Vec<u8>) {
 /// What crontab(1) says about a step that is longer than its field. The daemon says
 /// nothing. `never` adds the fields that can never match, which the reference
 /// accepts without a word.
-pub fn warnings(data: &[u8]) -> Vec<String> {
+pub fn warnings(data: &[u8], never: bool) -> Vec<String> {
     let mut out = Vec::new();
     for line in data.split(|&b| b == b'\n').map(<[u8]>::trim_ascii_start) {
         if line.is_empty() || matches!(line[0], b'#' | b'@') || assignment(line).is_some() {
@@ -177,7 +195,7 @@ pub fn warnings(data: &[u8]) -> Vec<String> {
                         LIMITS[field].1
                     ));
                 }
-                if mask(part, field) == Some(0) {
+                if never && mask(part, field, Form::Debian) == Some(0) {
                     out.push(format!(
                         "Warning: {} never matches, so its job never runs",
                         String::from_utf8_lossy(part)
@@ -210,7 +228,18 @@ fn assignment(line: &[u8]) -> Option<Option<Pair<'_>>> {
     }
     Some(Some((key, val)))
 }
-fn entry(mut line: &[u8], env: &Env, system: bool) -> Option<Job> {
+/// Whose tables are read: cronie also takes `A~B`, and a minus sign before a line that
+/// keeps its command out of the log.
+#[derive(Clone, Copy, PartialEq)]
+enum Form {
+    Debian,
+    Cronie { quiet: bool },
+}
+fn entry(mut line: &[u8], env: &Env, system: bool, form: Form) -> Option<Job> {
+    let quiet = form == Form::Cronie { quiet: true } && line.starts_with(b"-");
+    if quiet {
+        line = &line[1..];
+    }
     let special = line.starts_with(b"@");
     // Each word stands for a table entry of its own, whatever its fields say here.
     let mut stars = match line.split(u8::is_ascii_whitespace).next()? {
@@ -249,7 +278,7 @@ fn entry(mut line: &[u8], env: &Env, system: bool) -> Option<Job> {
                     stars |= [1, 2, 4, 0, 8][i];
                 }
             }
-            *slot = mask(word, i)?;
+            *slot = mask(word, i, form)?;
         }
         if !special {
             line = spec
@@ -260,6 +289,9 @@ fn entry(mut line: &[u8], env: &Env, system: bool) -> Option<Job> {
             fixed,
         })
     };
+    if quiet {
+        stars |= 1 << 5;
+    }
     let user = if system {
         token(&mut line)?.to_vec()
     } else {
@@ -299,18 +331,22 @@ pub fn check(data: &[u8]) -> io::Result<()> {
 pub fn parse_system(data: &[u8]) -> io::Result<Vec<Job>> {
     table(data, true, Check::Whole)
 }
-/// The entries of a table that may have mistakes, without the lines that have them.
-pub fn valid(data: &[u8], system: bool) -> io::Result<Vec<Job>> {
-    table(data, system, Check::Nothing)
+/// The entries of a table of cronie's that may have mistakes, without the lines that
+/// have them. With `quiet`, a minus sign may come before a line.
+pub fn valid(data: &[u8], system: bool, quiet: bool) -> io::Result<Vec<Job>> {
+    table(data, system, Check::Nothing(quiet))
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Check {
-    Nothing,
+    Nothing(bool),
     Whole,
     Addresses,
 }
 fn table(data: &[u8], system: bool, check: Check) -> io::Result<Vec<Job>> {
-    let strict = check != Check::Nothing;
+    let (strict, form) = match check {
+        Check::Nothing(quiet) => (false, Form::Cronie { quiet }),
+        _ => (true, Form::Debian),
+    };
     if strict && !data.is_empty() && !data.ends_with(b"\n") {
         return Err(fault(0, NO_NEWLINE));
     }
@@ -349,7 +385,7 @@ fn table(data: &[u8], system: bool, check: Check) -> io::Result<Vec<Job>> {
         if size > 4 * 1024 * 1024 || jobs.len() >= 1000 {
             return Err(fault(n + 1, "too many entries"));
         }
-        if let Some(job) = entry(line, &env, system) {
+        if let Some(job) = entry(line, &env, system, form) {
             jobs.push(job)
         } else if strict {
             let mut rest = line;
@@ -420,8 +456,14 @@ impl Job {
         self.matches(&self.zone, seconds)
     }
     fn matches(&self, zone: &Zone, seconds: i64) -> io::Result<bool> {
+        Ok(self.wait(zone, seconds)? == Some(0))
+    }
+    /// 0 when the job is due, or else the minutes to pass before it can be. A change of
+    /// the clock may put the due minute earlier, so a wait ends before the next day's
+    /// first hour, or with this hour.
+    fn wait(&self, zone: &Zone, seconds: i64) -> io::Result<Option<i64>> {
         let Some(c) = &self.calendar else {
-            return Ok(false);
+            return Ok(None);
         };
         let date = zone
             .format(
@@ -430,16 +472,25 @@ impl Job {
             )
             .map_err(|_| invalid())?;
         let mut hits = [false; 5];
-        for ((hit, mask), v) in hits
+        let mut now = [0i64; 5];
+        for (((hit, now), mask), v) in hits
             .iter_mut()
+            .zip(&mut now)
             .zip(c.bits)
             .zip(date.split_ascii_whitespace())
         {
             let n = v.parse::<u8>().map_err(|_| invalid())?;
             *hit = mask & (1 << n) != 0;
+            *now = n.into();
         }
         let [min, hour, dom, month, dow] = hits;
-        Ok(min && hour && month && if c.either { dom || dow } else { dom && dow })
+        let day = month && if c.either { dom || dow } else { dom && dow };
+        Ok(Some(match (day, hour, min) {
+            (true, true, true) => 0,
+            (true, true, false) => 1,
+            (false, ..) if now[1] < 22 => (22 - now[1]) * 60 - now[0],
+            _ => 60 - now[0],
+        }))
     }
     /// Search actual minute boundaries so skipped wall times never fire.
     pub fn next_after(&self, seconds: i64, minutes: u32) -> io::Result<Option<i64>> {
@@ -449,10 +500,13 @@ impl Job {
         let mut t = seconds
             .checked_sub(seconds.rem_euclid(60))
             .ok_or_else(invalid)?;
-        for _ in 0..minutes {
-            t = t.checked_add(60).ok_or_else(invalid)?;
-            if self.due(t)? {
-                return Ok(Some(t));
+        let last = t.saturating_add(i64::from(minutes) * 60);
+        t += 60;
+        while t <= last {
+            match self.wait(&self.zone, t)? {
+                Some(0) => return Ok(Some(t)),
+                Some(n) => t = t.checked_add(n * 60).ok_or_else(invalid)?,
+                None => break,
             }
         }
         Ok(None)

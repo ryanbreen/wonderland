@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+use bu_cron::spool;
 use bu_opt::{Arg, Parsed, Spec};
 use std::{
     ffi::{OsStr, OsString},
@@ -6,7 +7,7 @@ use std::{
     process::ExitCode,
 };
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
 const NAME: &str = "cronnext";
@@ -63,12 +64,17 @@ impl Run {
         let date = bu_time::Timestamp::new(self.time, 0)
             .and_then(|t| zone.format(t, "%a %b %e %H:%M:%S %Y"))
             .map_err(|_| io::Error::other("invalid date"))?;
-        let names: Vec<_> = ["MIN_STAR", "HR_STAR", "DOM_STAR", "DOW_STAR"]
-            .into_iter()
-            .enumerate()
-            .filter(|(i, _)| self.stars & 1 << i != 0)
-            .map(|(_, name)| name)
-            .collect();
+        let names: Vec<_> = [
+            (1, "MIN_STAR"),
+            (2, "HR_STAR"),
+            (4, "DOM_STAR"),
+            (8, "DOW_STAR"),
+            (32, "DONT_LOG"),
+        ]
+        .into_iter()
+        .filter(|(bit, _)| self.stars & bit != 0)
+        .map(|(_, name)| name)
+        .collect();
         write!(out, "{indent}- user: ")?;
         out.write_all(&self.user)?;
         write!(out, "\n{indent}  cmd: \"")?;
@@ -87,6 +93,40 @@ impl Run {
             self.time
         )
     }
+}
+/// Where a table came from.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    System,
+    /// A table of the spool, and the user ID of its account.
+    Personal(u32),
+    Named,
+}
+/// The tables of a folder by name, without the copies that editors and packages leave.
+fn folder(root: &str) -> io::Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(found),
+        Err(e) => {
+            bu_sys::eprintln!("{root}: {}", bu_diag::file_error(&e));
+            return Ok(found);
+        }
+    };
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.as_encoded_bytes();
+        let copy = [&b"~"[..], b".rpmsave", b".rpmorig", b".rpmnew"];
+        if !matches!(name[0], b'.' | b'#')
+            && !copy.iter().any(|end| name.ends_with(end))
+            && entry.path().is_file()
+        {
+            found.push(entry.path())
+        }
+    }
+    found.sort();
+    Ok(found)
 }
 fn run(p: Parsed<'_>) -> io::Result<u8> {
     let has = |key| p.options.iter().any(|o| o.name == key);
@@ -132,48 +172,32 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
         if !has("s") {
             let system = PathBuf::from("/etc/crontab");
             if system.try_exists()? {
-                tables.push(system)
+                tables.push((system, Kind::System))
             }
+            tables.extend(folder("/etc/cron.d")?.into_iter().map(|p| (p, Kind::System)));
         }
-        for root in ["/etc/cron.d", bu_cron::spool::ROOT] {
-            if root == "/etc/cron.d" && has("s") {
-                continue;
-            }
-            match std::fs::read_dir(root) {
-                Ok(entries) => {
-                    let first = tables.len();
-                    for e in entries {
-                        let e = e?;
-                        if e.file_type()?.is_file()
-                            && !e.file_name().as_encoded_bytes().starts_with(b".")
-                        {
-                            tables.push(e.path())
-                        }
-                    }
-                    tables[first..].sort();
-                }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
-                Err(e) => return Err(e),
+        for path in folder(spool::ROOT)? {
+            let name = path.file_name().unwrap_or_default().as_encoded_bytes();
+            if let Some(user) = bu_sys::accounts::user(name) {
+                tables.push((path, Kind::Personal(user.uid)))
             }
         }
     }
-    tables.extend(p.operands.iter().map(|s| PathBuf::from(*s)));
+    tables.extend(p.operands.iter().map(|s| (PathBuf::from(*s), Kind::Named)));
     let zone = bu_time::Zone::load(std::env::var("TZ").ok().as_deref())
         .map_err(|_| io::Error::other("invalid time zone"))?;
     let mut out = bu_sys::stdout();
     if has("c") {
-        writeln!(out, "spool: {}\ncrontabs:", bu_cron::spool::ROOT)?;
+        writeln!(out, "spool: {}\ncrontabs:", spool::ROOT)?;
     }
     let mut runs = Vec::new();
     let mut nearest: Vec<Run> = Vec::new();
-    for path in tables {
-        let system = path == Path::new("/etc/crontab") || path.starts_with("/etc/cron.d");
-        let owner = if system {
-            OsStr::new("*system*")
-        } else if path.starts_with(bu_cron::spool::ROOT) {
-            path.file_name().unwrap_or_default()
-        } else {
-            path.as_os_str()
+    for (path, kind) in tables {
+        let system = kind == Kind::System;
+        let owner = match kind {
+            Kind::System => OsStr::new("*system*"),
+            Kind::Personal(_) => path.file_name().unwrap_or_default(),
+            Kind::Named => path.as_os_str(),
         };
         let listed = |s: &OsStr| {
             s.as_encoded_bytes()
@@ -188,13 +212,17 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
             let _ = err.write_all(path.as_os_str().as_encoded_bytes());
             let _ = writeln!(err, "{reason}");
         };
-        let opened = std::fs::File::open(&path).and_then(|f| Ok((f.metadata()?.is_dir(), f)));
-        let file = match opened {
-            Ok((false, file)) => file,
-            Ok((true, _)) => {
+        let data = match kind {
+            Kind::System => spool::read_system(&path),
+            Kind::Personal(uid) => spool::read_personal(&path, uid),
+            Kind::Named if path.is_dir() => {
                 complain(" is a directory - skipping");
                 continue;
             }
+            Kind::Named => std::fs::File::open(&path).and_then(spool::bounded),
+        };
+        let data = match data {
+            Ok(data) => data,
             Err(e) => {
                 complain(&format!(": {}", bu_diag::file_error(&e)));
                 continue;
@@ -211,10 +239,12 @@ fn run(p: Parsed<'_>) -> io::Result<u8> {
             writeln!(out, "\n    system: {}\n    entries:", u8::from(system))?;
         }
         // The listings give a table's last line first.
-        for job in bu_cron::valid(&bu_cron::spool::bounded(file)?, system)?
-            .iter()
-            .rev()
-        {
+        for line in bu_cron::warnings(&data, false) {
+            bu_sys::eprintln!("{line}");
+        }
+        // Only root's own table may keep a job out of the log.
+        let quiet = !matches!(kind, Kind::Personal(1..));
+        for job in bu_cron::valid(&data, system, quiet)?.iter().rev() {
             let command = job.text.as_slice();
             let user = if system {
                 job.user.clone()
