@@ -194,7 +194,7 @@ On macOS there are `-u`, `-r`, `-S`, `-q`, and `-F`. macOS does not count buffer
 
 FreeBSD also has `-B`, `-b`, `-d`, `-W`, `-w`, the sum of `-I`, and DEV and EDEV of `-n`. Of an interface it does not count compressed packets, lost carriers, or the errors of frames and queues, nor does it tell how much of its speed is used. It does not count merged requests, and of `-B` it has only what was read and written.
 
-Breenix has the reports of Linux but `-v`, `-y`, the pressure reports of `-q`, the sensors, batteries, and USB devices of `-m`, and NFS, NFSD, SOCK, SOCK6, FC, SOFT, and those of IPv6 of `-n`.
+Breenix has the reports of Linux but `-v`, `-y`, the pressure reports of `-q`, the sensors, batteries, and USB devices of `-m`, and NFS, NFSD, SOCK, SOCK6, FC, and SOFT of `-n`.
 
 On Linux, `-m`, `-y`, `-n` NFS, `-n` NFSD, `-n` FC, and the pressure reports of `-q` depend on the hardware and on how the kernel was built.
 

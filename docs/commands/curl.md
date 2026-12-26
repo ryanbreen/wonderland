@@ -811,7 +811,6 @@ This is missing. After it comes where the command differs from the original.
 - Kerberos tickets have to be in a file. A cache of another type, such as KCM or KEYRING, has no support.
 - Servers with TLS 1.1 or older cannot be reached, and end the transfer with status 35. The original reaches them with `--tlsv1.0 --ciphers DEFAULT:@SECLEVEL=0`.
 - The original has more protocols: rtmpt, rtmpts, rtmpe, and rtmpte, which hide RTMP in HTTP or in a cipher that no one has published. A URL with one of them ends with status 1.
-- Breenix has no UDP over IPv6, so an IPv6 address does not work there over HTTP/3, and the message says that.
 
 - **`--dns-interface`**, **`--dns-ipv4-addr`**, **`--dns-ipv6-addr`**, **`--dns-servers`**, **`--ech`**, **`--ssl-sessions`**\
   Unsupported, as in Debian's build of the original, which ends with status 2 as well. To choose a name server, use `--doh-url` or the system's configuration.

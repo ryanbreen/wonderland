@@ -30,7 +30,7 @@ const CACHE: u16 = 12;
 pub const TABLE: u16 = 15;
 const MARK: u16 = 16;
 const VIA: u16 = 18;
-const PREFERENCE: u16 = 20;
+pub const PREFERENCE: u16 = 20;
 const EXPIRES: u16 = 23;
 const ENCAP_KIND: u16 = 21;
 const ENCAP: u16 = 22;
@@ -545,7 +545,7 @@ impl Ip<'_> {
                 None => answer.messages,
             }
         } else {
-            self.fallback_routes()?
+            self.fallback_routes(wanted.family)?
         };
         let mut kept = vec![];
         for m in list {

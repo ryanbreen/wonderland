@@ -4110,7 +4110,6 @@ dependencies = [
  "bu-inet",
  "bu-opt",
  "bu-sys",
- "libbreenix",
 ]
 
 [[package]]

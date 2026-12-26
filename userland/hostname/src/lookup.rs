@@ -1,8 +1,5 @@
 //! hostname(1) THE FQDN, hosts(5), and resolv.conf(5).
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-use libbreenix::dns;
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-use std::net::Ipv4Addr;
+
 use std::{fs, io, net::IpAddr};
 
 #[derive(Default)]
@@ -78,7 +75,6 @@ fn resolve(name: &[u8]) -> io::Result<Record> {
     lookup(name)
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "freebsd"))]
 fn lookup(name: &[u8]) -> io::Result<Record> {
     let (canonical, addresses) = bu_inet::host(name)?;
     let aliases = if name.eq_ignore_ascii_case(&canonical) {
@@ -96,54 +92,6 @@ fn lookup(name: &[u8]) -> io::Result<Record> {
     })
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-fn lookup(name: &[u8]) -> io::Result<Record> {
-    ask(name).ok_or_else(|| io::ErrorKind::NotFound.into())
-}
-#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "freebsd")))]
-fn ask(name: &[u8]) -> Option<Record> {
-    let text = std::str::from_utf8(name).ok()?;
-    if let Ok(address) = text.parse::<IpAddr>() {
-        return Some(Record {
-            canonical: name.to_vec(),
-            addresses: vec![address.to_string().into_bytes()],
-            aliases: vec![],
-        });
-    }
-    let conf = fs::read("/etc/resolv.conf").unwrap_or_default();
-    let server = conf
-        .split(|&b| b == b'\n')
-        .find_map(|line| {
-            let mut words = fields(line);
-            if words.next()? != b"nameserver" {
-                return None;
-            }
-            Some(
-                std::str::from_utf8(words.next()?)
-                    .ok()?
-                    .parse::<Ipv4Addr>()
-                    .ok()?
-                    .octets(),
-            )
-        })
-        .or_else(dns::dhcp_nameserver)?;
-    let answer = dns::resolve_all(text, server).ok()?;
-    let canonical = answer.canonical[..answer.canonical_len].to_vec();
-    let aliases = if name.eq_ignore_ascii_case(&canonical) {
-        vec![]
-    } else {
-        vec![name.to_vec()]
-    };
-    let addresses = answer.answers[..answer.len]
-        .iter()
-        .map(|a| Ipv4Addr::from(a.addr).to_string().into_bytes())
-        .collect();
-    Some(Record {
-        canonical,
-        aliases,
-        addresses,
-    })
-}
 
 /// The full name of a host, as /etc/hosts or a name server gives it.
 pub fn full_name(name: &[u8]) -> Option<Vec<u8>> {
