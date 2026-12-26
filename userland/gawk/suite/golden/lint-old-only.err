@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: warning: `function' is not supported in old awk
+{prog}: cmd. line:1: warning: `return' is not supported in old awk

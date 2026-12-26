@@ -4,7 +4,7 @@
 
 Apply pattern and action rules to input fields.
 
-Compared with **GNU Awk 5.2.1** in 263 and with **GNU Awk 5.4.2** in 1 of its [264 test cases](../../userland/gawk/suite).
+Compared with **GNU Awk 5.2.1** in 330 and with **GNU Awk 5.4.2** in 1 of its [331 test cases](../../userland/gawk/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -58,11 +58,14 @@ Use print with OFS between values or printf for an explicit format. split fills 
 - **`-M`**, **`-n`**\
   Compute with whole numbers of any length and binary fractions of any precision, as under [Exact arithmetic](#exact-arithmetic), or allow octal and hexadecimal input. With `-n`, octal and hexadecimal input keeps its spelling when it is printed. With `-c` or `-P`, `-n` is ignored, and a warning says so.
 
-- **`-P`**, **`--posix`**, **`-c`**, **`-S`**\
-  Request POSIX or traditional rules, which have no modules, no namespaces, and no lines that start with @. With `-c`, a character that \\x or an octal escape names in a pattern stands for itself. Sandbox mode blocks external commands, redirections, and modules.
+- **`-P`**, **`--posix`**, **`-c`**, **`--traditional`**\
+  Request POSIX or traditional rules. Either turns off what gawk adds to awk: the functions and variables of its own, switch, |&, arrays of arrays, the special file names, modules, namespaces, lines that start with @, the third argument of `match()`, and the fourth of `split()`. In a pattern, \\w, \\\<, and their kind are then the letter or sign itself, with a warning. `-P` also turns off \\x, \*\*, \*\*=, a line that ends after ? or :, `length()` of an array, and the size letters of printf. With `-c`, a character that \\x or an octal escape names in a pattern stands for itself.
+
+- **`-S`**, **`--sandbox`**\
+  Block external commands, redirections, and modules.
 
 - **`-L[KIND]`**, **`-t`**\
-  Warn about what is not portable, or what the first awk lacked. With fatal the first warning ends the program. With invalid or no-ext there are fewer. See [Limits](#limits).
+  Warn about what is not portable or looks like a mistake, before the program runs and while it does: a variable, a field, or an element that was never set, an argument of the wrong type, a file that is never closed, and more. `-t` warns about what the first awk lacked. With fatal the first warning ends the program. With no-ext, nothing is said of what gawk added to awk, and with invalid, `substr()` may have a length of 0. A program can set LINT to turn the warnings that come while it runs on and off. See [Limits](#limits).
 
 - **`-l MODULE`**, **`--load=MODULE`**\
   Load a module of functions, as `@load` "MODULE" does. See [Modules](#modules).
@@ -81,9 +84,16 @@ Use print with OFS between values or printf for an explicit format. split fills 
 
 ## Language
 
-A name after @ holds the name of the function to call: f = "tolower"; print `@f(x)`. @/re/ is a pattern to keep in a variable. SYMTAB holds the global variables by name, and FUNCTAB the functions. PROCINFO describes the process. `@namespace` "ns" puts the names that follow it in ns, and ns::name reaches them from elsewhere. Parameters and names in capitals stay outside. The functions that gawk adds to awk, such as `strftime()` and `gensub()`, are called `awk::strftime()` there, because strftime alone is a name of the program's own. In `_"text"` the quote must follow at once, or `_` is a variable.
+A name after @ holds the name of the function to call: f = "tolower"; print `@f(x)`. @/re/ is a pattern to keep in a variable, and `typeof()` calls it regexp. SYMTAB holds the global variables by name, and FUNCTAB the functions. PROCINFO describes the process, with its groups as group1, group2, and so on. `PROCINFO["prec_min"]` and `PROCINFO["prec_max"]` are the bounds of PREC. `@namespace` "ns" puts the names that follow it in ns, and ns::name reaches them from elsewhere. Parameters and names in capitals stay outside. The functions that gawk adds to awk, such as `strftime()` and `gensub()`, are called `awk::strftime()` there, because strftime alone is a name of the program's own. In `_"text"` the quote must follow at once, or `_` is a variable.
 
 ENVIRON is the environment of `system()`, pipes, and coprocesses, and its TZ is the time zone of `strftime()` and `mktime()`. With `--posix` a change to it stays in the program. `/dev/fd/N` is the descriptor N that the program was started with.
+
+A file or command that cannot be written ends the program. If PROCINFO\["NONFATAL"] exists, or PROCINFO\[NAME, "NONFATAL"] for the file or command NAME alone, the program goes on, and ERRNO says what happened. `close()` and `fflush()` are `-1` then. `fflush()` without a name, `system()`, and a new pipe write out everything, and print a warning for what standard output lost. What is printed belongs to the name that it was printed under, and for a print without a name, NAME is "`-`" or `"/dev/stdout"`. Output is held back for a while, so a loss can show later than the print that caused it. It is kept until it has been told, whatever succeeds in between. If the last of what was printed without a name is lost at the end, there is a warning, and the exit status is 1 all the same. While a file is edited in place, what is lost of it always ends the program, and the file stays as it was. An example:
+
+```sh
+gawk 'BEGIN { f = "/mnt/log"; PROCINFO[f, "NONFATAL"]
+print "started" > f; if (close(f) < 0) print "no log: " ERRNO }'
+```
 
 A getline from "`-`" or `/dev/stdin` and the main input each read ahead on their own, so after a getline from "`-`" the rules see what is behind the first 4 KiB. Read a heading with a plain getline instead.
 
@@ -160,7 +170,7 @@ A file called inplace or inplace.awk in a folder of AWKPATH, which starts with t
 
 The names of network files, which start with /inet/, /inet4/, or /inet6/, are refused as files and behind |&. Nothing is connected or run.
 
-`-D`  (`--debug`) and `-I` (`--trace`) are refused, and so are modules not listed here. filefuncs has no `fts()`. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. `typeof()` calls @/re/ a string.
+`-D`  (`--debug`) and `-I` (`--trace`) are refused, and so are modules not listed here. filefuncs has no `fts()`. `-r`, `-O`, and `-s` do not change evaluation. There are no message catalogs, so a string marked for translation stands for itself. A program to print keeps comments, but not a line broken inside a statement, and a library read with `-i` appears as part of it. Inside a name space, the original prints `awk::gensub()` as `gensub()`, which is another function there.
 
 A number in ENVIRON reaches a command as its text, where the original gives an empty value.
 
@@ -172,15 +182,27 @@ Under `-M`, text is read as a number at each use, with the PREC and ROUNDMODE of
 
 Between numbers, every comparison with NaN except != is false. Beside text, an infinity and NaN are compared as the text that they print, such as +nan. An empty field is text, and so is one that the record does not have. The original compares an infinity and NaN as empty text there, and takes a variable or an array element that was never set for less than NaN. Under `-M`, int("+inf") and int("+nan") are also less than every finite number in the original, and a whole number in the input that follows a NaN there is equal to nothing until a fraction has been read. The sign of a NaN from an operation can differ, and the warning about `log(-inf)` and `sqrt(-inf)` has no number there. With ROUNDMODE U or A, %.0a of the original raises a digit that is exact already, or prints none.
 
-A parameter can have the name of a built-in function, such as length or substr, and a variable that `length()` has read can become an array later. The original refuses both.
+With `--posix`, where `/dev/stdout` is no special name, print > `"/dev/stdout"` adds to what is there already. The original opens the file anew, which empties a file that the shell made for the output, and loses what was printed before.
 
-With `--posix` and `--traditional`, \\w, \\\<, and their kind are still operators, `match()` takes a third argument, and `split()` a fourth. The original takes the letter for itself, with a warning, and refuses the arguments.
-
-PROCINFO has no `api_major`, `api_minor`, `gmp_version`, `mpfr_version`, `prec_max`, or `prec_min`, and does not list the groups of the process as group1, group2, and so on.
+PROCINFO has no `api_major` and `api_minor`, because no library written in C can be loaded. Its `gmp_version` and `mpfr_version` name Wonderland, whose own arithmetic `-M` uses.
 
 The flag ' groups digits in one way with and without `-M`. Under `-M`, the original puts marks between the spaces and zeros that fill a width in %d too, leaves out marks of more than one byte, and makes groups of three in %f and %g in every locale.
 
-`-L` finds less than the original does. It says nothing about a field or an element that was never set, a pattern on the right of an assignment or a comparison, an argument of `length()` that is not a string, an indirect call, a parameter with the name of a global variable, a pipe that is never closed, a source without a last newline, `length()` of an array, or `substr()` with a start of 0 or a fraction.
+With PROCINFO\["NONFATAL"], `close()` of a file is `-1` when the last of what was printed could not be written. The original gives 0 there, as if the file were complete, and `fflush("/dev/stdout")` is 1. The original also ends with status 0 and no word of lost output after a warning, after `fflush()` of a name that is not open, after an edit in place, and where `/dev/fd/1` has NONFATAL and the output was printed without a name. After a write to a coprocess that has ended, ERRNO is Broken pipe, where the original leaves it empty.
+
+A setting changed through SYMTAB, as in SYMTAB\["FS"] = ":", takes effect. In the original only the text of the variable changes. In both, NR, FNR, and NF cannot be changed there.
+
+`typeof()` of a parameter is unassigned once the global variable that was passed for it has a value. The original says untyped. In a format such as %\*1\$\$d a second \$ is an error here.
+
+Some errors at the end of the source, as for print (1 without its closing sign, name the last line, and the original names the one after it. An error that the original repeats for each use of a name is told once.
+
+A typed pattern such as @/10/ in a variable is 0 beside a number and beside another typed pattern, as in the original, so @/a/ and @/b/ are equal. Beside anything else it is its text. The original takes it for 0 beside a field too, once something has used that field as a number. As a subscript it is its text, where the original can take 0 for each of them.
+
+`-L` says nothing about `@include`, SYMTAB, an empty program, a source without a last newline, an assignment behind && or || in a condition, the RT of a last record without a separator, or the fractions that `and()`, `or()`, `xor()`, `lshift()`, `rshift()`, and `compl()` lose under `-M`. For an OFMT that is no number format, such as abc, it has one warning fewer. In a function that was given a field that the record does not have, it can warn of the parameter too. In a function that was given an array by another function, it can name the array by the parameter of either.
+
+%s of `strftime()` is the timestamp that it was given. When the third argument asks for UTC, the original gives one that is off by the distance of the local time from UTC.
+
+`lshift()` and `rshift()` by 64 or more give 0. The original shifts by what a division by 64 leaves.
 
 A for loop over an array visits text subscripts in byte order, and then integers from the lowest. The original's order depends on how the array was filled. Set `PROCINFO["sorted_in"]` when the order matters.
 

@@ -1,0 +1,4 @@
+{prog}: cmd. line:1: fatal: not enough arguments to satisfy format string
+	`x%dy%$z
+'
+	  ^ ran out for this one

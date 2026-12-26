@@ -90,7 +90,7 @@ type Parsed<T> = Result<T, String>;
 pub fn unescape(s: &[u8], cfg: &Config) -> Vec<u8> {
     // The backslash at the end stands for nothing.
     let odd = s.iter().rev().take_while(|&&b| b == b'\\').count() % 2;
-    escapes(&s[..s.len() - odd], Kind::Text, cfg.posix, |text| {
+    escapes(&s[..s.len() - odd], Kind::Text, cfg, |text| {
         bu_sys::eprintln!("{}: warning: {text}", cfg.name());
     })
 }
@@ -107,7 +107,7 @@ enum Kind {
     Literal,
 }
 
-fn escapes(s: &[u8], kind: Kind, posix: bool, warn: impl Fn(&str)) -> Vec<u8> {
+fn escapes(s: &[u8], kind: Kind, cfg: &Config, warn: impl Fn(&str)) -> Vec<u8> {
     let (ere, literal) = (kind != Kind::Text, kind == Kind::Literal);
     let mut out = Vec::with_capacity(s.len());
     let mut chars = s.iter().copied().peekable();
@@ -130,7 +130,7 @@ fn escapes(s: &[u8], kind: Kind, posix: bool, warn: impl Fn(&str)) -> Vec<u8> {
             b'r' => b'\r',
             b't' => b'\t',
             b'v' => b'\x0b',
-            b'x' if posix => next,
+            b'x' if cfg.posix => next,
             b'x' | b'0'..=b'7' => {
                 let (radix, mut code) = match next {
                     b'x' => (16, None),
@@ -160,8 +160,12 @@ fn escapes(s: &[u8], kind: Kind, posix: bool, warn: impl Fn(&str)) -> Vec<u8> {
             b'"' | b'\\' if !ere => next,
             other => {
                 let plain = !ere || matches!(other, b'8' | b'9');
+                // These operators are gawk's own. Without them, the letter is only itself.
+                let added = ere && b"'<>BSW`swy".contains(&other);
+                let known = ere && (added || b"$()*+-.?[]^{|}\\".contains(&other));
+                let lost = added && cfg.traditional;
                 let bit = 1 << (other % 64);
-                if !(ere && b"$'()*+-.<>?BSW[]^`swy{|}\\".contains(&other))
+                if (!known || lost)
                     && NAMED[usize::from(ere)][usize::from(other / 64)].fetch_or(bit, Relaxed) & bit
                         == 0
                 {
@@ -173,7 +177,7 @@ fn escapes(s: &[u8], kind: Kind, posix: bool, warn: impl Fn(&str)) -> Vec<u8> {
                         format!("{kind} sequence `\\{shown}' is not a known regexp operator")
                     });
                 }
-                if !plain {
+                if !plain && !lost {
                     out.push(b'\\')
                 }
                 other
@@ -186,8 +190,8 @@ fn escapes(s: &[u8], kind: Kind, posix: bool, warn: impl Fn(&str)) -> Vec<u8> {
 
 /// The part of a pattern that an error shows, which has the length of what
 /// the escapes in it stand for.
-pub(super) fn shown(s: &[u8], posix: bool) -> &[u8] {
-    let slashes = escapes(s, Kind::Pattern, posix, |_| {}).len();
+pub(super) fn shown<'a>(s: &'a [u8], cfg: &Config) -> &'a [u8] {
+    let slashes = escapes(s, Kind::Pattern, cfg, |_| {}).len();
     let kept = s.windows(2).filter(|pair| pair == br"\/").count();
     &s[..s.len().min(slashes + kept)]
 }
@@ -201,7 +205,7 @@ pub(super) fn regex_pattern(s: &[u8], cfg: &Config, warn: impl Fn(&str)) -> Vec<
         Kind::Pattern
     };
     // Both computed patterns and slash literals get one ERE escape pass.
-    let s = escapes(s, kind, cfg.posix, warn);
+    let s = escapes(s, kind, cfg, warn);
     let mut out = ByteString::default();
     let mut chars = s.units().peekable();
     let mut class = false;
@@ -342,6 +346,11 @@ struct Parser<'a> {
     groups: usize,
     /// Whether a group here can be the whole list of a print statement.
     list: bool,
+    /// Whether a pattern like @/x/ can stand here, as a value of its own.
+    typed: bool,
+    /// The names that were used as variables so far, without the parameters.
+    variables: HashSet<String>,
+    functions: HashSet<String>,
     /// The namespace, or nothing for awk.
     space_name: &'a str,
     /// The parameters of the function being read.
@@ -349,6 +358,8 @@ struct Parser<'a> {
     /// The loops and switches around a statement, and the loops alone.
     breaks: usize,
     loops: usize,
+    /// Whether the last item of the last list began with a parenthesis.
+    wrapped: bool,
     /// Where the last list ended.
     closed: usize,
     rest: &'a str,
@@ -406,7 +417,12 @@ impl<'a> Parser<'a> {
                 "*=", "/=", "%=", "^=", ">>", "|&",
             ]
             .into_iter()
-            .find(|op| s.starts_with(op))
+            .find(|&op| {
+                // A mode without an operator reads its characters one by one.
+                let lost =
+                    self.traditional && op == "|&" || self.posix && matches!(op, "**" | "**=");
+                s.starts_with(op) && !lost
+            })
             .map_or_else(|| s.chars().next().unwrap().len_utf8(), str::len)
         };
         self.tok = &s[..len];
@@ -422,6 +438,11 @@ impl<'a> Parser<'a> {
             if escaped {
                 escaped = false;
                 first = false;
+                if c == 'x' && self.first(HEX) {
+                    self.remark("POSIX does not allow `\\x' escapes")?;
+                } else if c == '\n' && !ere {
+                    self.remark("backslash string continuation is not portable")?;
+                }
                 continue;
             }
             if c == '\n' {
@@ -453,7 +474,7 @@ impl<'a> Parser<'a> {
                     .partition_point(|&start| start <= self.source_len - body.len());
                 let text = raw(&body[..i]);
                 let kind = if ere { Kind::Pattern } else { Kind::Text };
-                let plain = escapes(&text, kind, self.posix, |text| {
+                let plain = escapes(&text, kind, self.cfg, |text| {
                     let (name, place) = (self.program_name.diagnostic(), self.cfg.place(line));
                     bu_sys::eprintln!("{name}: {place}: warning: {text}");
                 });
@@ -528,36 +549,92 @@ impl<'a> Parser<'a> {
     /// gawk added a function with this name to awk. It is in a namespace other
     /// than awk, where such a function needs awk::, and as a parameter.
     fn own(&self, id: &str) -> bool {
-        let free = !self.space_name.is_empty() || self.params.iter().any(|p| p == id);
+        let free = !self.space_name.is_empty() || self.is_parameter(id);
         free && NEW.contains(&id) && modules::BUILTINS.contains(&id)
+    }
+    /// Whether ID is a function that we have, and not a name of the program's.
+    fn builtin(&self, id: &str) -> bool {
+        let plain = id.strip_prefix("awk::").unwrap_or(id);
+        modules::BUILTINS.contains(&plain)
+            && !(self.traditional && NEW.contains(&plain))
+            && !(plain == id && self.own(id))
+    }
+    fn is_parameter(&self, id: &str) -> bool {
+        self.params.iter().any(|p| p == id)
+    }
+    /// Whether ID, a word that gawk added to awk, is a name like any other here: with
+    /// --traditional, and where it is a parameter.
+    fn free(&self, id: &str) -> bool {
+        self.traditional || self.is_parameter(id)
+    }
+    /// Remember that ID is a variable. One that is a function already is found later.
+    fn note_variable(&mut self, id: &str) {
+        let local = self.is_parameter(id) || self.functions.contains(id);
+        if !local && !self.variables.contains(id) {
+            self.variables.insert(id.to_owned());
+        }
+    }
+    /// Whether ID was a variable before, which a function cannot be then.
+    fn taken(&self, id: &str) -> bool {
+        self.variables.contains(id)
+            || super::code::SPECIAL.contains(&id) && !(self.traditional && id == "PROCINFO")
+            || !self.traditional && matches!(id, "SYMTAB" | "FUNCTAB")
     }
     /// Report a word or an operator that lint was asked to look for.
     fn note(&mut self, word: &str) -> Parsed<()> {
+        let power = matches!(word, "**" | "**=");
         let (lists, text): (&[&str], _) = match self.cfg.lint {
-            Lint::Off | Lint::NoExtensions => return Ok(()),
+            Lint::Off => return Ok(()),
+            Lint::NoExtensions if !power => return Ok(()),
             Lint::Old => (&OLD, "not supported in old awk"),
             _ => (&NEW, "a gawk extension"),
         };
         let Some(i) = lists.iter().position(|&w| w == word) else {
             return Ok(());
         };
-        if self.warned & 1 << i != 0 {
+        // It says nothing of this one.
+        if self.warned & 1 << i != 0 || word == "|&" {
             return Ok(());
         }
         self.warned |= 1 << i;
-        if matches!(word, "**" | "**=") && self.cfg.lint != Lint::Old {
+        if power && self.cfg.lint != Lint::Old {
             return self.warn(&format!("POSIX does not allow operator `{word}'"));
         }
         let operator = if name(word) { "" } else { "operator " };
         self.warn(&format!("{operator}`{word}' is {text}"))
     }
-    /// Warn about something that any kind of lint looks for.
+    /// Warn about something that every kind of lint but that for old awk looks for.
     fn remark(&self, text: &str) -> Parsed<()> {
         // The program is read again for its profile.
-        if self.cfg.lint == Lint::Off || self.keep && self.cfg.profile.is_some() {
+        let off = matches!(self.cfg.lint, Lint::Off | Lint::Old);
+        if off || self.keep && self.cfg.profile.is_some() {
             return Ok(());
         }
         self.warn(text)
+    }
+    /// Whether the thing BIT stands for has not been warned about, which it is then.
+    fn first(&mut self, bit: u64) -> bool {
+        let first = self.warned & bit == 0;
+        self.warned |= bit;
+        first
+    }
+    /// Warn that only gawk has WHAT.
+    fn extension(&self, what: &str) -> Parsed<()> {
+        if self.cfg.lint == Lint::NoExtensions {
+            return Ok(());
+        }
+        self.remark(&format!("{what} a gawk extension"))
+    }
+    /// Warn about what --lint finds in a call of the function ID of the language.
+    fn call_noted(&mut self, id: &str, args: &[Expr]) -> Parsed<()> {
+        match (id, args) {
+            ("sub" | "gsub", [_, _, target]) if constant(target) => self.remark(&format!(
+                "{id}: string literal as last argument of substitute has no effect"
+            )),
+            ("match", [_, _, _]) if self.first(MATCH) => self.extension("match: third argument is"),
+            ("close", [_, _]) if self.first(CLOSE) => self.extension("close: second argument is"),
+            _ => Ok(()),
+        }
     }
     /// Warn that a pattern among ARGS is matched with the record at once.
     fn truth_values(&self, args: &[Expr]) {
@@ -610,12 +687,15 @@ impl<'a> Parser<'a> {
         matches!(self.tok, ";" | "\n" | "}" | "")
     }
 
-    fn expr_list(&mut self, close: &str) -> Parsed<Vec<Expr>> {
+    fn expr_list(&mut self, close: &str, typed: bool) -> Parsed<Vec<Expr>> {
         let mut items = Vec::new();
         self.closed = self.at();
         if !self.eat(close) {
             loop {
+                self.typed = typed;
+                let wrapped = self.tok == "(";
                 items.push(self.expr()?);
+                self.wrapped = wrapped;
                 self.closed = self.at();
                 if self.eat(close) {
                     break;
@@ -642,26 +722,56 @@ impl<'a> Parser<'a> {
         } else {
             pipe
         };
+        if redir.is_none() && self.action == "END" {
+            self.remark("non-redirected `getline' undefined inside END action")?;
+        }
         Ok(Expr::Getline(target, redir))
+    }
+
+    /// The name of an array, or an element that is one.
+    fn array(&mut self) -> Parsed<Expr> {
+        let called = self.rest[self.tok.len()..].starts_with('(');
+        if !name(self.tok) || called || self.builtin(self.tok) {
+            return Err("syntax error".into());
+        }
+        self.expression(15, false)
+    }
+    /// What follows KEY in a test like (1, 2) in a.
+    fn member(&mut self, key: Expr) -> Parsed<Expr> {
+        self.pop();
+        if self.cfg.lint == Lint::Old {
+            self.warn("old awk does not support the keyword `in' except after `for'")?;
+            if matches!(key, Expr::Tuple(_)) {
+                self.warn("old awk does not support multidimensional arrays")?;
+            }
+        }
+        let array = Box::new(self.array()?);
+        Ok(Expr::Binary("in".into(), Box::new(key), array))
     }
 
     fn atom(&mut self, printing: bool) -> Parsed<Expr> {
         match self.tok {
             "\"" => Ok(Expr::Str(self.literal(false)?)),
-            "/" | "/=" => Ok(Expr::Regex(self.literal(true)?)),
+            "/" | "/=" => {
+                if self.rest.starts_with("//") {
+                    self.remark("regexp constant `//' looks like a C++ comment, but is not")?;
+                }
+                Ok(Expr::Regex(self.literal(true)?))
+            }
             "(" => {
                 self.pop();
+                if self.tok == ")" {
+                    return Err("syntax error".into());
+                }
                 let whole = std::mem::take(&mut self.list);
-                let mut args = self.expr_list(")")?;
+                let mut args = self.expr_list(")", false)?;
                 self.groups += usize::from(args.len() == 1);
                 match args.len() {
-                    0 => Err("empty expression".into()),
                     1 if self.keep => Ok(Expr::Paren(Box::new(args.remove(0)))),
                     1 => Ok(args.remove(0)),
                     // More than one is a subscript, or all that print writes.
-                    _ if self.tok == "in" || whole && (self.end() || redirect(self.tok)) => {
-                        Ok(Expr::Tuple(args))
-                    }
+                    _ if self.tok == "in" => self.member(Expr::Tuple(args)),
+                    _ if whole && (self.end() || redirect(self.tok)) => Ok(Expr::Tuple(args)),
                     _ => Err("syntax error".into()),
                 }
             }
@@ -672,6 +782,9 @@ impl<'a> Parser<'a> {
             "-" | "+" | "!" | "++" | "--" => {
                 let op = self.pop();
                 let modify = op.len() == 2;
+                if modify && self.tok != "$" && !name(self.tok) {
+                    return Err("syntax error".into());
+                }
                 let x = self.expression(if modify { 14 } else { 12 }, printing)?;
                 if modify && !lvalue(&x) {
                     return Err("invalid increment target".into());
@@ -691,10 +804,14 @@ impl<'a> Parser<'a> {
                 }
                 let id = self.pop();
                 let id = self.variable(id);
+                self.note_variable(&id);
                 self.pop();
-                let args = self.expr_list(")")?;
+                let args = self.expr_list(")", true)?;
                 if self.traditional {
                     return Err("indirect function calls are a gawk extension".into());
+                }
+                if self.first(INDIRECT) {
+                    self.extension("indirect function calls are")?;
                 }
                 self.truth_values(&args);
                 Ok(Expr::Call(format!("@{id}"), args))
@@ -714,15 +831,15 @@ impl<'a> Parser<'a> {
                 let pattern = Expr::Regex(pattern?);
                 Ok(Expr::Unary("@".into(), Box::new(pattern)))
             }
-            "BEGINFILE" | "ENDFILE" if !self.traditional => {
+            "BEGINFILE" | "ENDFILE" if !self.free(self.tok) => {
                 self.note(self.tok)?;
                 Err("syntax error".into())
             }
             "func" if !self.posix => Err("syntax error".into()),
+            "switch" | "case" | "default" if !self.free(self.tok) => Err("syntax error".into()),
             "BEGIN" | "END" | "function" | "in" | "if" | "else" | "while" | "for" | "do"
-            | "break" | "continue" | "next" | "exit" | "return" | "delete" | "print" | "printf" => {
-                Err("syntax error".into())
-            }
+            | "break" | "continue" | "next" | "nextfile" | "exit" | "return" | "delete"
+            | "print" | "printf" => Err("syntax error".into()),
             s if name(s) => {
                 // Only a quote right after it makes this a mark.
                 let mark = !self.traditional && s == "_" && self.rest[1..].starts_with('"');
@@ -736,62 +853,22 @@ impl<'a> Parser<'a> {
                 parts(s)?;
                 let full = s;
                 let s = s.strip_prefix("awk::").unwrap_or(s);
-                let builtin = matches!(
-                    s,
-                    "atan2"
-                        | "cos"
-                        | "sin"
-                        | "exp"
-                        | "log"
-                        | "sqrt"
-                        | "int"
-                        | "rand"
-                        | "srand"
-                        | "length"
-                        | "index"
-                        | "substr"
-                        | "match"
-                        | "split"
-                        | "sub"
-                        | "gsub"
-                        | "sprintf"
-                        | "tolower"
-                        | "toupper"
-                        | "close"
-                        | "system"
-                        | "fflush"
-                        | "gensub"
-                        | "asort"
-                        | "asorti"
-                        | "patsplit"
-                        | "strtonum"
-                        | "strftime"
-                        | "systime"
-                        | "mktime"
-                        | "and"
-                        | "or"
-                        | "xor"
-                        | "compl"
-                        | "lshift"
-                        | "rshift"
-                        | "isarray"
-                        | "typeof"
-                        | "mkbool"
-                        | "dcgettext"
-                        | "dcngettext"
-                        | "bindtextdomain"
-                ) && !(self.cfg.traditional && NEW.contains(&s))
-                    && !(full == s && self.own(s));
+                let builtin = self.builtin(full);
                 if builtin {
                     self.note(s)?;
                 }
                 if (builtin || !self.space) && self.eat("(") {
-                    if self.params.iter().any(|p| p == full) {
-                        return Err(format!(
-                            "error: attempt to use non-function `{full}' in function call"
-                        ));
+                    let id = self.variable(full);
+                    let refused =
+                        format!("error: attempt to use non-function `{id}' in function call");
+                    if !builtin && (self.is_parameter(full) || self.taken(&id)) {
+                        return Err(refused);
                     }
-                    let args = self.expr_list(")")?;
+                    let args = self.expr_list(")", true)?;
+                    // It can be a variable among its own arguments.
+                    if !builtin && self.taken(&id) {
+                        return Err(refused);
+                    }
                     if matches!(s, "and" | "or" | "xor") && builtin && args.len() < 2 {
                         return Err(format!("fatal: {s}: called with less than two arguments"));
                     }
@@ -801,23 +878,39 @@ impl<'a> Parser<'a> {
                             args.len()
                         ));
                     }
-                    let id = if builtin {
-                        s.into()
+                    if builtin && self.traditional {
+                        let extra = match (s, args.len()) {
+                            ("match", 3) => "third",
+                            ("close", 2) => "second",
+                            _ => "",
+                        };
+                        if !extra.is_empty() {
+                            return Err(format!("{s}: {extra} argument is a gawk extension"));
+                        }
+                    }
+                    if builtin {
+                        if let ("sub" | "gsub", [_, _, target]) = (s, args.as_slice()) {
+                            // Parentheses make a value of a variable, and keep has them.
+                            if self.wrapped || !lvalue(target) && !constant(target) {
+                                return Err(format!("{s} {UNCHANGEABLE}"));
+                            }
+                        }
+                        self.call_noted(s, &args)?;
                     } else {
                         self.truth_values(&args);
-                        self.qualified(full)
-                    };
-                    Ok(Expr::Call(id, args))
+                    }
+                    Ok(Expr::Call(if builtin { s.into() } else { id }, args))
                 } else if s == "length" {
-                    if self.warned & LENGTH == 0 {
-                        self.warned |= LENGTH;
+                    if self.first(LENGTH) {
                         self.remark("call of `length' without parentheses is not portable")?;
                     }
                     Ok(Expr::Call(s.into(), Vec::new()))
                 } else if builtin {
                     Err("syntax error".into())
                 } else {
-                    Ok(Expr::Var(self.variable(full)))
+                    let id = self.variable(full);
+                    self.note_variable(&id);
+                    Ok(Expr::Var(id))
                 }
             }
             s if s.starts_with(|c: char| c.is_ascii_digit())
@@ -835,12 +928,14 @@ impl<'a> Parser<'a> {
                     if digits.is_empty() || !digits.iter().all(u8::is_ascii_hexdigit) {
                         return Err("invalid hexadecimal constant".into());
                     }
+                    self.remark(&format!("numeric constant `{s}' treated as hexadecimal"))?;
                     decimal(digits, 4)
                 } else if s.starts_with('0')
                     && s.len() > 1
                     && !self.traditional
                     && s.bytes().all(|x| matches!(x, b'0'..=b'7'))
                 {
+                    self.remark(&format!("numeric constant `{s}' treated as octal"))?;
                     decimal(s.as_bytes(), 3)
                 } else {
                     s.to_owned()
@@ -857,10 +952,21 @@ impl<'a> Parser<'a> {
     fn expression(&mut self, min: u8, printing: bool) -> Parsed<Expr> {
         self.enter()?;
         let mut grouped = self.tok == "(";
+        let typed = std::mem::take(&mut self.typed);
+        if self.tok == "@" && self.rest[1..].starts_with('/') {
+            if !typed {
+                return Err("syntax error".into());
+            }
+            self.depth -= 1;
+            return self.atom(printing);
+        }
         let mut left = self.atom(printing)?;
         // Left-associative chains create nested evaluation and drop frames
         // without recursively calling the parser.
         let mut chain = 0;
+        // The power of the operator that made the left side, if that can only be a part
+        // of what binds less.
+        let mut last = u8::MAX;
         loop {
             let op = self.tok;
             if printing && redirect(op) {
@@ -873,7 +979,8 @@ impl<'a> Parser<'a> {
                 "&&" => 4,
                 "in" => 5,
                 "~" | "!~" => 6,
-                "==" | "!=" | "<" | ">" | "<=" | ">=" | "|" | "|&" => 8,
+                "==" | "!=" | "<" | ">" | "<=" | ">=" => 7,
+                "|" | "|&" => 8,
                 "+" | "-" => 10,
                 "*" | "/" | "%" => 11,
                 "^" | "**" => 13,
@@ -881,54 +988,65 @@ impl<'a> Parser<'a> {
                 "++" | "--" if grouped || !lvalue(&left) => 9,
                 "++" | "--" => 14,
                 "[" => 16,
-                "else" | "case" | "default" | "while" | "break" | "continue" | "print"
-                | "printf" | "return" | "exit" | "next" | "nextfile" | "delete" | "if" | "for"
-                | "switch" | "do" => break,
-                "\"" | "$" | "(" | "!" => 9,
+                "case" | "default" | "switch" if !self.free(op) => break,
+                "else" | "while" | "break" | "continue" | "print" | "printf" | "return"
+                | "exit" | "next" | "nextfile" | "delete" | "if" | "for" | "do" => break,
+                "\"" | "$" | "(" | "!" | "@" => 9,
                 s if name(s) || s.starts_with(|c: char| c.is_ascii_digit() || c == '.') => 9,
                 _ => break,
             };
             if power < min {
                 break;
             }
-            if (self.traditional && op == "|&") || (self.posix && matches!(op, "**" | "**=")) {
+            // No comparison is compared again without parentheses.
+            if last < 8 && (power > 7 || power == 7 && last == 7) {
                 return Err("syntax error".into());
             }
             chain += 1;
             if chain > 1024 {
                 return Err("expression too long".into());
             }
-            if power == 1 && (grouped || !lvalue(&left)) {
+            if matches!(power, 1 | 16) && (grouped || !lvalue(&left)) {
                 return Err("syntax error".into());
             }
             grouped = false;
+            last = if matches!(op, "?" | "|" | "|&") || power > 8 {
+                u8::MAX
+            } else {
+                power
+            };
+            if op == "in" {
+                left = self.member(left)?;
+                continue;
+            }
             if power != 9 {
                 self.note(op)?;
                 self.pop();
             }
-            if op == "in" && self.cfg.lint == Lint::Old {
-                self.warn("old awk does not support the keyword `in' except after `for'")?;
-                if matches!(left, Expr::Tuple(_)) {
-                    self.warn("old awk does not support multidimensional arrays")?;
-                }
-            }
             left = match op {
                 "[" => {
                     if self.traditional && matches!(left, Expr::Index(..)) {
+                        return Err("fatal: multidimensional arrays are a gawk extension".into());
+                    }
+                    if self.tok == "]" {
                         return Err("syntax error".into());
                     }
-                    let keys = self.expr_list("]")?;
-                    if keys.is_empty() {
-                        return Err("empty subscript".into());
+                    let keys = self.expr_list("]", false)?;
+                    if matches!(left, Expr::Index(..)) {
+                        self.extension("multidimensional arrays are")?;
                     }
                     Expr::Index(Box::new(left), keys)
                 }
                 "++" | "--" if power == 14 => Expr::Unary(format!("post{op}"), Box::new(left)),
                 "?" => {
-                    self.lines();
+                    if !self.posix {
+                        self.lines();
+                    }
                     let yes = self.expression(1, printing)?;
                     self.need(":")?;
-                    self.lines();
+                    if !self.posix {
+                        self.lines();
+                    }
                     let no = self.expression(1, printing)?;
                     Expr::Ternary(Box::new(left), Box::new(yes), Box::new(no))
                 }
@@ -941,6 +1059,7 @@ impl<'a> Parser<'a> {
                         self.lines()
                     }
                     let grouped = self.tok == "(";
+                    self.typed = matches!(op, "=" | "~" | "!~");
                     let mut right = self.expression(
                         if matches!(power, 1 | 13) {
                             power
@@ -949,6 +1068,16 @@ impl<'a> Parser<'a> {
                         },
                         printing,
                     )?;
+                    if matches!(right, Expr::Regex(_)) && !grouped {
+                        let what = match power {
+                            1 => "assignment",
+                            7 => "comparison",
+                            _ => "",
+                        };
+                        if !what.is_empty() {
+                            self.remark(&format!("regular expression on right of {what}"))?;
+                        }
+                    }
                     // Parentheses leave this to the run, which may never come here.
                     if matches!(op, "/" | "%") && !grouped && zero(&right, self.cfg.big) {
                         let which = if op == "%" { " in `%'" } else { "" };
@@ -961,7 +1090,7 @@ impl<'a> Parser<'a> {
                         self.tok,
                         "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "^=" | "**="
                     );
-                    if matches!(power, 3 | 4 | 6 | 8) && assigned && !grouped && lvalue(&right) {
+                    if matches!(power, 3 | 4 | 6 | 7) && assigned && !grouped && lvalue(&right) {
                         right = self.assignment(right, printing)?;
                     }
                     let op = match op {
@@ -984,7 +1113,11 @@ impl<'a> Parser<'a> {
             "**=" => "^=",
             op => op,
         };
+        self.typed = op == "=";
         let value = self.expression(1, printing)?;
+        if matches!(value, Expr::Regex(_)) {
+            self.remark("regular expression on right of assignment")?;
+        }
         let e = Expr::Binary(op.into(), Box::new(to), Box::new(value));
         Ok(if self.keep {
             Expr::Paren(Box::new(e))
@@ -1169,26 +1302,15 @@ impl<'a> Parser<'a> {
                 self.pop();
                 self.need("(")?;
                 let mut ahead = self.clone();
-                let init = if name(ahead.pop()) && ahead.tok == "in" {
-                    let key = self.pop();
-                    let key = Expr::Var(self.variable(key));
+                let word = ahead.pop();
+                if name(word) && word != "getline" && ahead.tok == "in" {
+                    let key = self.expression(15, false)?;
                     self.pop();
-                    Some(Expr::Binary(
-                        "in".into(),
-                        Box::new(key),
-                        Box::new(self.expr()?),
-                    ))
-                } else {
-                    self.before(";")?
-                };
-                if self.eat(")") {
-                    if let Some(Expr::Binary(op, key, array)) = init {
-                        if op == "in" && matches!(*key, Expr::Var(_)) {
-                            return Ok(Stmt::ForIn(*key, *array, self.body()?));
-                        }
-                    }
-                    return Err("invalid for loop".into());
+                    let array = self.array()?;
+                    self.need(")")?;
+                    return Ok(Stmt::ForIn(key, array, self.body()?));
                 }
+                let init = self.before(";")?;
                 self.need(";")?;
                 let test = match self.tok {
                     ";" => None,
@@ -1199,7 +1321,7 @@ impl<'a> Parser<'a> {
                 self.need(")")?;
                 return Ok(Stmt::For(init, test, step, self.body()?));
             }
-            "switch" if !self.traditional => {
+            "switch" if !self.free("switch") => {
                 self.note("switch")?;
                 self.pop();
                 let x = self.condition()?;
@@ -1210,6 +1332,9 @@ impl<'a> Parser<'a> {
                 let (first, mut seen, mut twice) = (self.rest, HashSet::new(), None);
                 while !self.eat("}") {
                     let label = if self.eat("default") {
+                        if self.first(DEFAULT) {
+                            self.extension("`default' is")?;
+                        }
                         if !seen.insert(None) {
                             twice.get_or_insert("`default' detected in switch body".into());
                         }
@@ -1217,7 +1342,7 @@ impl<'a> Parser<'a> {
                     } else {
                         self.note("case")?;
                         self.need("case")?;
-                        let label = self.expr()?;
+                        let label = self.label()?;
                         if let Some(value) = self.constant(&label) {
                             if !seen.insert(Some(value.clone())) {
                                 let value = value.as_slice().diagnostic();
@@ -1255,7 +1380,8 @@ impl<'a> Parser<'a> {
                 let body = self.body()?;
                 self.lines();
                 self.need("while")?;
-                Stmt::Do(body, self.test()?)
+                // Nothing has to separate this from the next statement.
+                return Ok(Stmt::Do(body, self.test()?));
             }
             "print" | "printf" => {
                 let formatted = self.pop() == "printf";
@@ -1273,11 +1399,25 @@ impl<'a> Parser<'a> {
                         self.lines();
                     }
                 }
+
                 let redir = if redirect(self.tok) {
-                    Some((self.pop().into(), self.expression(3, false)?))
+                    let op = self.pop();
+                    let groups = self.groups;
+                    let to = self.expression(8, false)?;
+                    let joined = matches!(&to, Expr::Binary(op, ..) if op == " ");
+                    if op == ">" && joined && self.groups == groups && !constant(&to) {
+                        self.remark("concatenation as I/O `>' redirection target is ambiguous")?;
+                    }
+                    Some((op.into(), to))
                 } else {
                     None
                 };
+                let apart = matches!(self.action, "BEGIN" | "END");
+                if apart && !formatted && args.is_empty() && self.first(PLAIN) {
+                    self.remark(
+                        "plain `print' in BEGIN or END rule should probably be `print \"\"'",
+                    )?;
+                }
                 Stmt::Print(formatted, args, redir)
             }
             "return" | "exit" => {
@@ -1286,6 +1426,7 @@ impl<'a> Parser<'a> {
                     return Err("\x60return' used outside function context".into());
                 }
                 self.pop();
+                self.typed = returning;
                 let e = if self.end() { None } else { Some(self.expr()?) };
                 if returning {
                     Stmt::Return(e)
@@ -1295,9 +1436,14 @@ impl<'a> Parser<'a> {
             }
             "delete" => {
                 self.pop();
-                match self.expr()? {
-                    Expr::Paren(inner) => Stmt::Delete(*inner),
-                    target => Stmt::Delete(target),
+                if !self.eat("(") {
+                    Stmt::Delete(self.array()?)
+                } else if name(self.tok) {
+                    let whole = self.expression(17, false)?;
+                    self.need(")")?;
+                    Stmt::Delete(whole)
+                } else {
+                    return Err("syntax error".into());
                 }
             }
             "next" => {
@@ -1346,11 +1492,36 @@ impl<'a> Parser<'a> {
         self.eat(";");
         Ok(stmt)
     }
+    /// The constant of a case.
+    fn label(&mut self) -> Parsed<Expr> {
+        let sign = matches!(self.tok, "-" | "+").then(|| self.pop());
+        let number = self
+            .tok
+            .trim_start_matches('.')
+            .starts_with(|c: char| c.is_ascii_digit());
+        let other = matches!(self.tok, "\"" | "/" | "/=") || self.rest.starts_with("@/");
+        if !number && (sign.is_some() || !other) {
+            return Err("syntax error".into());
+        }
+        let value = self.atom(false)?;
+        Ok(match sign {
+            Some(sign) => Expr::Unary(sign.into(), Box::new(value)),
+            None => value,
+        })
+    }
     fn before(&mut self, t: &str) -> Parsed<Option<Expr>> {
         if self.tok == t {
             Ok(None)
         } else {
             self.expr().map(Some)
+        }
+    }
+    /// Whether the token is a word that cannot be the name of a function.
+    fn reserved(&self) -> bool {
+        match self.tok {
+            "func" => !self.posix,
+            "BEGINFILE" | "ENDFILE" | "switch" | "case" | "default" => !self.traditional,
+            word => own_word(word),
         }
     }
     /// Does an @ start a directive here? If not, it is an indirect call.
@@ -1367,6 +1538,9 @@ impl<'a> Parser<'a> {
         if self.traditional || !known || self.pop() != "namespace" || self.tok != "\"" {
             return Err("syntax error".into());
         }
+        if self.first(NAMESPACE) {
+            self.extension("`namespace' is")?;
+        }
         let quoted = &self.rest[1..];
         let id = quoted.split('"').next().unwrap_or_default();
         if id.is_empty() || word(id) != id {
@@ -1376,6 +1550,9 @@ impl<'a> Parser<'a> {
         }
         parts(&format!("{id}::_"))?;
         self.literal(false)?;
+        if !matches!(self.tok, "\n" | ";" | "") {
+            return Err("syntax error".into());
+        }
         self.space_name = if id == "awk" { "" } else { id };
         Ok(())
     }
@@ -1404,9 +1581,12 @@ impl<'a> Parser<'a> {
                         self.tok
                     ));
                 }
+                if self.reserved() {
+                    return Err("syntax error".into());
+                }
                 let id = self.ident()?;
-                let known = result.functions.contains_key(&id)
-                    || self.cfg.vars.iter().any(|(name, _)| *name == id)
+                let known = !self.functions.insert(id.clone())
+                    || self.taken(&id)
                     || modules::function(&self.cfg.modules, &id).is_some();
                 if known {
                     return Err(format!("error: function name `{id}' previously defined"));
@@ -1415,7 +1595,7 @@ impl<'a> Parser<'a> {
                 let mut params = Vec::new();
                 if !self.eat(")") {
                     loop {
-                        if !name(self.tok) {
+                        if !name(self.tok) || own_word(self.tok) && self.reserved() {
                             return Err("expected identifier".into());
                         }
                         let arg = self.pop().to_owned();
@@ -1454,6 +1634,20 @@ impl<'a> Parser<'a> {
                     _ => "",
                 };
                 self.note(self.action)?;
+                if !self.action.is_empty() {
+                    let mut next = self.clone();
+                    next.pop();
+                    if matches!(next.tok, "\n" | ";" | "") {
+                        // The original names the line where the next rule starts.
+                        while next.tok == "\n" {
+                            next.pop();
+                        }
+                        if !next.tok.is_empty() {
+                            *self = next;
+                        }
+                        return Err(format!("{} {ACTION}", self.action));
+                    }
+                }
                 let pattern = match self.tok {
                     "BEGIN" => {
                         self.pop();
@@ -1515,6 +1709,11 @@ fn redirect(s: &str) -> bool {
 }
 
 const EMPTY: &str = "each rule must have a pattern or an action part";
+const ACTION: &str = "blocks must have an action part";
+const UNCHANGEABLE: &str = "third parameter is not a changeable object";
+/// What a source file says where it ends too early.
+const WHOLE: &str =
+    "source files / command-line arguments must contain complete functions or rules";
 
 /// The text ran out, or a line did, where more was needed.
 const END: &str = "unexpected newline or end of string";
@@ -1628,10 +1827,14 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
         warned: 0,
         groups: 0,
         list: false,
+        typed: false,
+        variables: cfg.vars.iter().map(|(name, _)| name.clone()).collect(),
+        functions: HashSet::new(),
         space_name: "",
         params: Vec::new(),
         breaks: 0,
         loops: 0,
+        wrapped: false,
         closed: 0,
         rest: "",
         tok: "",
@@ -1650,6 +1853,7 @@ fn run<'a>(cfg: &'a Config, lines_at: &'a [usize], keep: bool) -> Parsed<Program
     program.comments = comments.take().into_iter().collect();
     if !keep || cfg.profile.is_none() {
         uncalled(cfg, &program)?;
+        shadowed(cfg, &program, &p)?;
     }
     if !keep {
         check(cfg, &program)?;
@@ -1667,8 +1871,25 @@ fn zero(e: &Expr, big: bool) -> bool {
     }
 }
 
-/// The bit for `length' among the words already warned about.
+/// The bits for what is not a word, or not a new one, among those already warned about.
 const LENGTH: u64 = 1 << 63;
+const HEX: u64 = 1 << 62;
+const INDIRECT: u64 = 1 << 61;
+const PLAIN: u64 = 1 << 60;
+const MATCH: u64 = 1 << 59;
+const CLOSE: u64 = 1 << 58;
+const DEFAULT: u64 = 1 << 57;
+const NAMESPACE: u64 = 1 << 56;
+
+/// Whether E is a text that is known before the program runs.
+fn constant(e: &Expr) -> bool {
+    match e {
+        Expr::Str(_) | Expr::Num(_) => true,
+        Expr::Unary(op, a) => op == "-" && matches!(**a, Expr::Num(_)),
+        Expr::Binary(op, a, b) => op == " " && constant(a) && constant(b),
+        _ => false,
+    }
+}
 
 /// Does a statement that is only E do nothing? The reference also finds no
 /// effect in fewer expressions than there are: it takes a concatenation, a
@@ -1678,7 +1899,7 @@ fn effectless(e: &Expr) -> bool {
         Expr::Num(_) | Expr::Str(_) | Expr::Regex(_) => true,
         Expr::Var(id) => !matches!(id.as_str(), "NF" | "NR" | "FNR"),
         Expr::Field(e) => effectless(e),
-        Expr::Index(array, keys) => effectless(array) && keys.iter().all(effectless),
+        Expr::Index(array, keys) => matches!(**array, Expr::Var(_)) && keys.iter().all(effectless),
         Expr::Tuple(items) => items.iter().all(effectless),
         Expr::Unary(op, e) => matches!(op.as_str(), "-" | "!") && effectless(e),
         Expr::Binary(op, a, b) => {
@@ -1695,7 +1916,7 @@ fn effectless(e: &Expr) -> bool {
 
 /// Warn about the functions that no call names.
 fn uncalled(cfg: &Config, program: &Program) -> Parsed<()> {
-    if cfg.lint == Lint::Off {
+    if matches!(cfg.lint, Lint::Off | Lint::Old) {
         return Ok(());
     }
     let mut called = HashSet::new();
@@ -1715,6 +1936,38 @@ fn uncalled(cfg: &Config, program: &Program) -> Parsed<()> {
         bu_sys::eprintln!("{}: warning: {text}", cfg.name());
     }
     Ok(())
+}
+
+/// Warn about the parameters that have the name of a global variable.
+fn shadowed(cfg: &Config, program: &Program, p: &Parser) -> Parsed<()> {
+    if matches!(cfg.lint, Lint::Off | Lint::Old) {
+        return Ok(());
+    }
+    let mut found = None;
+    for item in program.items() {
+        let Item::Function(id) = item else {
+            continue;
+        };
+        let start = program.start(&item);
+        let place = cfg.place(p.lines_at.partition_point(|&at| at <= start));
+        for name in program
+            .local(&item)
+            .iter()
+            .filter(|name| p.variables.contains(*name))
+        {
+            bu_sys::eprintln!(
+                "{}: {place}: warning: function `{id}': parameter `{name}' shadows global variable",
+                cfg.name()
+            );
+            found = Some(place.clone());
+        }
+    }
+    match found {
+        Some(place) if cfg.lint == Lint::Fatal => {
+            Err(format!("{place}: fatal: there were shadowed variables"))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Look for mistakes that only the whole program shows.
@@ -1754,19 +2007,47 @@ fn complaint(cfg: &Config, p: &Parser, err: &str) -> String {
     let mut at = p.at();
     let mut start = source[..at].rfind('\n').map_or(0, |i| i + 1);
     let mut line = 1 + source[..at].matches('\n').count();
-    if err.starts_with("error: ") || err.starts_with("fatal: ") || err == EMPTY {
+    if err.starts_with("error: ")
+        || err.starts_with("fatal: ")
+        || err == EMPTY
+        || err.ends_with(ACTION)
+    {
         return format!("{}: {err}", cfg.place(line));
+    }
+    // A program on the command line ends like any other line.
+    let last = cfg.lines.len();
+    let file = cfg.lines.last().is_some_and(|&(file, _)| file > 0);
+    if file && (p.tok.is_empty() || cfg.cut && p.rest == "\n") && !err.starts_with("unterminated") {
+        let (name, place) = (p.program_name.diagnostic(), cfg.place(last));
+        let width = source.lines().last().map_or(0, |line| line.chars().count());
+        let gap = " ".repeat(if cfg.cut { width.saturating_sub(1) } else { 0 });
+        return format!("{place}: (END OF FILE)\n{name}: {place}: {gap}^ {WHOLE}");
     }
     let err = match err {
         "unterminated string" => err,
         _ if err.ends_with("nested includes") => err,
-        _ if err.contains("number of arguments") || err.starts_with("indirect") => {
+        _ if err.contains("number of arguments")
+            || err.ends_with(UNCHANGEABLE)
+            || err.ends_with("is a gawk extension")
+            || err.starts_with("indirect") =>
+        {
             at = p.closed;
             err
         }
+
+        // The place is after the slash, or at the @ of a typed one.
         "unterminated regexp" => {
-            at += 1;
-            err
+            let last = file && cfg.cut && source[at..].trim_end_matches('\n').lines().count() < 2;
+            at = if source[..at].ends_with('@') {
+                at - 1
+            } else {
+                at + 1
+            };
+            if last {
+                "unterminated regexp at end of file"
+            } else {
+                err
+            }
         }
         _ if matches!(p.tok, "" | "\n") => {
             // The text ends with a line of its own.

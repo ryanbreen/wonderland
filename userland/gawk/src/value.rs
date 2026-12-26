@@ -53,13 +53,27 @@ pub(super) enum Value {
     },
     /// A number that only -M has: a fraction, or a whole number of 54 bits or more.
     Big(Rc<Exact>),
+    /// What mkbool gives: 1 or 0, which knows that it stands for a truth.
+    Bool(bool),
+    /// The text of a pattern like @/x/. As a number it is 0.
+    Pattern(Rc<[u8]>),
     Arr(Array),
     // An untyped variable passed to a function. The variable and the
-    // parameter share the cell, so an array made through either one is
-    // seen through both. A scalar assignment replaces only one of them.
-    Pending(Rc<RefCell<Option<Array>>>),
+    // parameter share the cell, so what is made of either one is seen
+    // through both. Only an array is shared: a value replaces one of them.
+    Pending(Rc<RefCell<Shape>>),
 }
 use Value::*;
+
+/// What became of a variable that was passed without a type.
+#[derive(Debug, Default)]
+pub(super) enum Shape {
+    #[default]
+    Open,
+    /// It was read or assigned as a scalar, so it is no array.
+    Scalar,
+    Table(Array),
+}
 
 const _: () = assert!(std::mem::size_of::<Value>() == 24);
 
@@ -69,7 +83,67 @@ impl From<bool> for Value {
     }
 }
 
+/// A string that is put together from pieces and stays short.
+#[derive(Default)]
+pub(super) struct Pieces {
+    data: [u8; SHORT],
+    len: usize,
+}
+impl Pieces {
+    /// Add S, if there is room.
+    #[inline(always)]
+    pub(super) fn add(&mut self, s: &[u8]) -> bool {
+        let end = self.len + s.len();
+        let Some(to) = self.data.get_mut(self.len..end) else {
+            return false;
+        };
+        // Copies of a fixed size need no call.
+        if let (Some(a), Some(b)) = (s.first_chunk::<8>(), s.last_chunk::<8>()) {
+            if s.len() > 16 {
+                to.copy_from_slice(s);
+            } else if let Some(front) = to.first_chunk_mut() {
+                *front = *a;
+                if let Some(back) = to.last_chunk_mut() {
+                    *back = *b;
+                }
+            }
+        } else if let (Some(a), Some(b)) = (s.first_chunk::<4>(), s.last_chunk::<4>()) {
+            if let Some(front) = to.first_chunk_mut() {
+                *front = *a;
+            }
+            if let Some(back) = to.last_chunk_mut() {
+                *back = *b;
+            }
+        } else if let ([a, .., b], [front, .., back]) = (s, &mut *to) {
+            (*front, *back) = (*a, *b);
+            if s.len() == 3 {
+                to[1] = s[1];
+            }
+        } else if let ([a], [front]) = (s, to) {
+            *front = *a;
+        }
+        self.len = end;
+        true
+    }
+    #[inline(always)]
+    pub(super) fn value(self) -> Value {
+        Short {
+            input: false,
+            len: self.len as u8,
+            data: self.data,
+        }
+    }
+}
+
 impl Value {
+    /// Drop this, without a call for what holds no memory.
+    #[inline(always)]
+    pub(super) fn discard(self) {
+        match self {
+            Num(_) | Short { .. } => std::mem::forget(self),
+            v => drop(v),
+        }
+    }
     pub(super) fn text(s: &[u8]) -> Self {
         Self::string(s, false)
     }
@@ -189,6 +263,7 @@ impl Value {
             } => Some(&buf[*start as usize..][..*len as usize]),
             Whole { buf, .. } => Some(buf),
             Huge { buf, .. } => Some(buf),
+            Pattern(buf) => Some(buf),
             _ => None,
         }
     }
@@ -202,17 +277,38 @@ impl Value {
                 | Huge { input: true, .. }
         )
     }
+    /// Whether this divides a text as a pattern where a string can be a character or a
+    /// blank.
+    pub(super) fn is_pattern(&self) -> bool {
+        matches!(self, Pattern(s) if !matches!(&**s, b"" | b" "))
+    }
     pub(super) fn array(&self) -> Option<Array> {
         match self {
             Arr(a) => Some(a.clone()),
-            Pending(cell) => cell.borrow().clone(),
+            Pending(cell) => match &*cell.borrow() {
+                Shape::Table(a) => Some(a.clone()),
+                _ => None,
+            },
             _ => None,
+        }
+    }
+    /// Make a variable that has no type yet a scalar, wherever else it was passed.
+    pub(super) fn settle(&mut self) {
+        match self {
+            Unset => *self = Blank,
+            Pending(cell) => {
+                let mut shape = cell.borrow_mut();
+                if matches!(*shape, Shape::Open) {
+                    *shape = Shape::Scalar;
+                }
+            }
+            _ => {}
         }
     }
     pub(super) fn is_unset(&self) -> bool {
         match self {
             Unset | Blank | Absent => true,
-            Pending(cell) => cell.borrow().is_none(),
+            Pending(cell) => !matches!(*cell.borrow(), Shape::Table(_)),
             _ => false,
         }
     }
@@ -221,6 +317,8 @@ impl Value {
         match self {
             Num(n) => *n,
             Big(n) => n.to_f64(),
+            Bool(b) => f64::from(*b),
+            Pattern(_) => 0.,
             _ => self.bytes().map_or(0., prefix),
         }
     }
@@ -229,7 +327,8 @@ impl Value {
     pub(super) fn numeric(&self) -> Option<f64> {
         match self {
             Num(n) => Some(*n),
-            Unset | Blank | Pending(_) => Some(0.),
+            Unset | Blank | Pending(_) | Pattern(_) => Some(0.),
+            Bool(b) => Some(f64::from(*b)),
             // It compares as empty text.
             Absent => None,
             Big(n) => Some(n.to_f64()),
@@ -242,6 +341,7 @@ impl Value {
         match self {
             Num(n) => *n != 0.,
             Big(n) => !n.is_zero(),
+            Pattern(s) => !s.is_empty(),
             _ => match (self.numeric(), context) {
                 // PREC decides which numbers are too small.
                 (Some(_), Some(context)) => !self.exact(context).is_zero(),
@@ -258,6 +358,8 @@ impl Value {
                 Some(i) => i.into(),
                 None => Exact::Float((*n).into()),
             },
+            Bool(b) => i64::from(*b).into(),
+            Pattern(_) => 0.into(),
             _ => match self.bytes() {
                 Some(s) => exact::read(s, context),
                 None => 0.into(),
@@ -269,6 +371,7 @@ impl Value {
         match self {
             Num(n) => number(*n),
             Big(n) => n.plain(),
+            Bool(b) => integer((*b).into()),
             _ => Text::Ref(self.bytes().unwrap_or_default()),
         }
     }
@@ -635,10 +738,46 @@ fn is_plain_hexadecimal(s: &[u8]) -> bool {
     matches!(s, [_, b'0', b'x' | b'X', ..]) && NUMBERS.load(Relaxed) == Numbers::Decimal as u8
 }
 
+/// The same for a number like most: few digits, perhaps with a sign and a point.
+#[inline]
+fn short_decimal(s: &[u8], point: u8) -> Option<(f64, usize)> {
+    let (negative, sign) = match s.first() {
+        Some(b'-') => (true, 1),
+        Some(b'+') => (false, 1),
+        _ => (false, 0),
+    };
+    let digits = &s[sign..];
+    // Fewer than 19 bytes hold no number that is too large for 64 bits.
+    if digits.len() > 18 || NUMBERS.load(Relaxed) != Numbers::Decimal as u8 {
+        return None;
+    }
+    let (mut n, mut end, mut whole) = (0u64, digits.len(), None);
+    for (i, &b) in digits.iter().enumerate() {
+        let d = b.wrapping_sub(b'0');
+        if d < 10 {
+            n = n.wrapping_mul(10).wrapping_add(d.into());
+        } else if b == point && whole.is_none() {
+            whole = Some(i);
+        } else if matches!(b, b'e' | b'E' | b'x' | b'X') {
+            return None;
+        } else {
+            end = i;
+            break;
+        }
+    }
+    let places = whole.map_or(0, |i| end - i - 1);
+    if end <= usize::from(whole.is_some()) || n > 1 << 53 {
+        return None;
+    }
+    // Both are exact, so the quotient is rounded once.
+    let n = n as f64 / TENS[places];
+    Some((if negative { -n } else { n }, sign + end))
+}
+
 /// The number at the start of S and its length, zero when no digit begins
 /// it. No blanks are skipped.
 fn decimal(s: &[u8], point: u8) -> (f64, usize) {
-    if let Some(found) = non_decimal_with(s, point) {
+    if let Some(found) = short_decimal(s, point).or_else(|| non_decimal_with(s, point)) {
         return found;
     }
     let negative = s.first() == Some(&b'-') && !is_plain_hexadecimal(s);

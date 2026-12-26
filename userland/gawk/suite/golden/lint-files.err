@@ -1,0 +1,11 @@
+{prog}: cmd. line:1: warning: close: second argument is a gawk extension
+{prog}: cmd. line:1: warning: unnecessary mixing of `>' and `>>' for file `/dev/null'
+{prog}: cmd. line:1: warning: close: `read y; echo $y' is not an open file, pipe or co-process
+{prog}: cmd. line:1: warning: close: redirection `echo a; exit 3' not opened with `|&', second argument ignored
+{prog}: cmd. line:1: warning: failure status (3) on pipe close of `echo a; exit 3': Success
+{prog}: cmd. line:1: warning: `/dev/null' used for input file and for output file
+{prog}: cmd. line:1: warning: turning off `--lint' due to assignment to `LINT'
+{prog}: cmd. line:1: warning: reference to uninitialized variable `v'
+{prog}: warning: no explicit close of pipe `echo b' provided
+{prog}: warning: no explicit close of file `/dev/null' provided
+{prog}: warning: no explicit close of file `/dev/null' provided
