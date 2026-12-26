@@ -9,7 +9,7 @@ use super::{
 };
 use bu_nls::Numbers;
 use bu_num::{Context, Round};
-use std::{borrow::Cow, rc::Rc};
+use std::{borrow::Cow, io::Write, rc::Rc};
 use Value::*;
 
 #[derive(Debug)]
@@ -28,6 +28,8 @@ struct Spec {
     precision: Size,
     position: Option<usize>,
     kind: u8,
+    /// Nothing but the kind is given.
+    bare: bool,
     /// Where KIND stands in the format.
     at: usize,
 }
@@ -133,6 +135,9 @@ impl Format {
                         pieces.push(Piece::Text(std::mem::take(&mut text)));
                     }
                     pieces.push(Piece::Spec(Spec {
+                        bare: flags.is_empty()
+                            && position.is_none()
+                            && matches!((&width, &precision), (Size::None, Size::None)),
                         flags,
                         width,
                         precision,
@@ -297,13 +302,6 @@ impl Vm {
         plain: bool,
     ) -> Res<()> {
         let mut index = 0;
-        let mut get = |pos: Option<usize>| {
-            let i = pos.unwrap_or_else(|| {
-                index += 1;
-                index
-            });
-            i.checked_sub(1).and_then(|i| args.get(i))
-        };
         for piece in &format.pieces {
             let spec = match piece {
                 Piece::Text(s) => {
@@ -311,6 +309,17 @@ impl Vm {
                     continue;
                 }
                 Piece::Spec(spec) => spec,
+            };
+            if spec.bare && !plain && self.format_bare(out, spec.kind, args.get(index))? {
+                index += 1;
+                continue;
+            }
+            let mut get = |pos: Option<usize>| {
+                let i = pos.unwrap_or_else(|| {
+                    index += 1;
+                    index
+                });
+                i.checked_sub(1).and_then(|i| args.get(i))
             };
             let mut left = spec.flags.contains('-');
             let mut size = |size: &Size| -> Res<Option<i64>> {
@@ -348,6 +357,33 @@ impl Vm {
         Ok(())
     }
 
+    /// Append V as KIND without flags and sizes, if that is no more than its digits or text.
+    #[inline]
+    fn format_bare(&self, out: &mut Vec<u8>, kind: u8, v: Option<&Value>) -> Res<bool> {
+        let n = match (kind, v) {
+            (b's', Some(v)) => {
+                out.extend_from_slice(&self.text(v)?);
+                return Ok(true);
+            }
+            (b'd' | b'i' | b'u' | b'x' | b'X' | b'o', Some(v)) => match v {
+                Num(n) => whole(*n),
+                _ if self.exact.is_none() => whole(v.num()),
+                _ => None,
+            },
+            _ => None,
+        };
+        // The bits of a negative number are left to the general way.
+        match (kind, n) {
+            (b'd' | b'i', Some(n)) => out.extend_from_slice(&integer(n)),
+            (b'u', Some(n @ 0..)) => out.extend_from_slice(&integer(n)),
+            (b'x', Some(n @ 0..)) => write!(out, "{n:x}").map_err(|_| "invalid number")?,
+            (b'X', Some(n @ 0..)) => write!(out, "{n:X}").map_err(|_| "invalid number")?,
+            (b'o', Some(n @ 0..)) => write!(out, "{n:o}").map_err(|_| "invalid number")?,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn format_text(
         &self,
@@ -360,23 +396,21 @@ impl Vm {
         plain: bool,
     ) -> Res<()> {
         let side = if left { Pad::Right } else { Pad::Left };
-        if spec.kind == b'c' {
-            if v.numeric().is_some() {
-                let n = self.exact.map_or_else(
-                    || v.num() as u64,
-                    |context| v.exact(context).code(context.round),
-                ) as u32;
-                let mut one = [0; 6];
-                let text = if self.cfg.bytes {
-                    one[0] = n as u8;
-                    &one[..1]
-                } else {
-                    character(n, &mut one)
-                };
-                // The width counts the bytes of a character that a number names.
-                pad(out, text, text.len(), width, side);
-                return Ok(());
-            }
+        if spec.kind == b'c' && v.numeric().is_some() {
+            let n = self.exact.map_or_else(
+                || v.num() as u64,
+                |context| v.exact(context).code(context.round),
+            ) as u32;
+            let mut one = [0; 6];
+            let text = if self.cfg.bytes {
+                one[0] = n as u8;
+                &one[..1]
+            } else {
+                character(n, &mut one)
+            };
+            // The width counts the bytes of a character that a number names.
+            pad(out, text, text.len(), width, side);
+            return Ok(());
         }
         let text = if plain { v.plain() } else { self.text(v)? };
         if spec.kind == b'c' {
