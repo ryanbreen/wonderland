@@ -174,7 +174,7 @@ fn main() {
         let mut out = io::stdout().lock();
         for chunk in text.split_inclusive(|&b| b == b'\n') {
             let line = chunk.strip_suffix(b"\n").unwrap_or(chunk);
-            if let Some(groups) = re.gnu_captures_at_bytes(line, 0).unwrap() {
+            if let Some(groups) = re.captures_at_bytes(line, 0).unwrap() {
                 let whole = groups[0].clone().unwrap();
                 out.write_all(&line[..whole.start]).unwrap();
                 let mut chars = replacement.chars();

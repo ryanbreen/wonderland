@@ -187,7 +187,7 @@ NAME turns a setting on, and !NAME turns it off. `NAME=VALUE` gives it a value. 
   Set LOGNAME and USER to the target's name. On by default. Off, they are the caller's, except with `-i`.
 
 - **`secure_path`**\
-  Directories separated by colons. sudo looks for commands there, and gives commands this PATH.
+  Directories separated by colons. sudo looks for commands there, and gives commands this PATH. It has no effect for the members of `exempt_group`. While it is set, a caller without SETENV cannot name PATH on the command line.
 
 - **`ignore_dot`**\
   Do not run a command that only the current directory in PATH has. Off by default.
@@ -379,7 +379,7 @@ NAME turns a setting on, and !NAME turns it off. `NAME=VALUE` gives it a value. 
   Ask for the password of root, of the user that `runas_default` names, or of the target, in place of the caller's. If more than one is on, the first in this order counts. What is remembered is remembered for that password only. `-l` always asks for the caller's own. All are off by default.
 
 - **`exempt_group`**\
-  A group whose members sudo asks for no password. None by default.
+  A group whose members sudo asks for no password, and who keep their own PATH. None by default.
 
 - **`passwd_tries`**\
   The tries that a caller has to give the password. The default is 3.

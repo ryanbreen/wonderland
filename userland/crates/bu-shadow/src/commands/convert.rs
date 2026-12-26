@@ -64,7 +64,7 @@ fn entries(file: &Lines, pair: &Pair) -> Result<Vec<(usize, Row)>> {
 }
 
 /// Move each password to the protected file, and make that file agree.
-fn protect(root: &Path, pair: &Pair, mut public: Lines, hidden: Option<Lines>) -> Result<()> {
+fn protect(root: &Path, tool: &str, pair: &Pair, mut public: Lines, hidden: Option<Lines>) -> Result<()> {
     let users = pair.normal == "passwd";
     let rows = entries(&public, pair)?;
     let names: HashSet<_> = rows.iter().map(|(_, row)| &row[0]).collect();
@@ -98,10 +98,22 @@ fn protect(root: &Path, pair: &Pair, mut public: Lines, hidden: Option<Lines>) -
             None if users => aging(&defaults, &row[0], &row[1]),
             None => vec![row[0].clone(), row[1].clone(), vec![], vec![]],
         };
-        if row[1] != b"x" {
+        // Nobody's password is behind an empty field, and what the protected file has, a
+        // password or a lock, is what our programs heed. Without it the account would open
+        // to everybody.
+        let keeps = row[1].is_empty() && !entry[1].is_empty();
+        if keeps && old.is_some() {
+            let name = shown(&row[0]);
+            let what = if entry[1].iter().all(|b| b"!*".contains(b)) { "lock" } else { "password" };
+            bu_sys::eprintln!(
+                "{tool}: '{name}' has an empty field in /etc/{} and keeps its {what} in /etc/{}",
+                pair.normal,
+                pair.private
+            );
+        } else if row[1] != b"x" {
             entry[1] = row[1].clone();
         }
-        if users && (row[1] != b"x" || old.is_none()) {
+        if users && (row[1] != b"x" && !keeps || old.is_none()) {
             entry[2] = day.clone();
         }
         if !users {
@@ -208,7 +220,7 @@ pub(super) fn run(root: &Path, tool: &str, live: bool) -> Result<()> {
         match open(root, pair.private)? {
             None if undo => Ok(()),
             Some(hidden) if undo => expose(&pair, public, &hidden),
-            hidden => protect(root, &pair, public, hidden),
+            hidden => protect(root, tool, &pair, public, hidden),
         }
     })
 }

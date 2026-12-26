@@ -208,9 +208,15 @@ fn denied_descriptors_are_visible() {
     let fd = dir.join("fd");
     std::fs::set_permissions(&fd, std::fs::Permissions::from_mode(0o000)).unwrap();
     let (s, out, _) = check(&f.0, &[b"-p27"]);
+    let fields = check(&f.0, &[b"-p27", b"-Fft"]).1;
     std::fs::set_permissions(&fd, std::fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(s, 0);
-    assert!(out.windows(4).any(|w| w == b"NOFD"));
+    // 4.99.4 has no type for it in the fields.
+    let fields = String::from_utf8(fields).unwrap();
+    assert!(fields.ends_with("\nfNOFD\n"), "{fields}");
+    let row = String::from_utf8_lossy(&out).into_owned();
+    let row = row.lines().find(|row| row.contains("NOFD")).unwrap();
+    assert!(row.split_whitespace().nth(4) == Some("0000"), "{row}");
     assert!(out.windows(17).any(|w| w == b"Permission denied"));
 }
 
@@ -571,6 +577,24 @@ fn links_into_a_spared_file_system() {
     }
 }
 
+/// What the original does in the Debian 13 image, also with -V.
+#[test]
+fn a_name_that_is_not_there_with_quiet() {
+    let f = Fixture::new("quiet");
+    let [file, gone] = ["tree/sub/file", "gone"].map(|n| f.1.join(n));
+    let [file, gone] = [&file, &gone].map(|n| n.as_os_str().as_bytes());
+    for args in [&[b"-Q".as_slice(), gone][..], &[b"-QV", gone, gone]] {
+        assert_eq!(check(&f.0, args), (0, vec![], vec![]));
+    }
+    for args in [
+        &[b"-Qt".as_slice(), gone, file][..],
+        &[b"-Qt", b"-p27", gone],
+    ] {
+        assert_eq!(check(&f.0, args), (0, b"27\n".to_vec(), vec![]));
+    }
+    assert_eq!(check(&f.0, &[b"-t", b"-p27", gone]).0, 1);
+}
+
 /// The descriptor of the fixture is on mount 4, which here is one of a file server.
 #[test]
 fn files_of_a_file_server() {
@@ -649,7 +673,7 @@ fn pseudoterminals_of_two_instances() {
     let theirs = "11 10 0:1 / / rw - ext4 a rw\n12 11 0:2 / /dev rw - devtmpfs d rw\n\
                   13 12 0:9 / /dev/pts rw - devpts d rw\n";
     let both = Both {
-        theirs: table(Some(27), theirs),
+        theirs: table(Some(27), theirs).into(),
         own: &own,
         native: false,
     };

@@ -1,0 +1,12 @@
+SED PROGRAM:
+  2 q
+  p
+INPUT:   'STDIN' line 1
+PATTERN: a
+COMMAND: 2 q
+COMMAND: p
+a
+END-OF-CYCLE:
+INPUT:   'STDIN' line 2
+PATTERN: b
+COMMAND: 2 q

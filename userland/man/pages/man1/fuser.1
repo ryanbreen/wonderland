@@ -36,7 +36,11 @@ A NAME before the option stays a single file.
 .TP
 .B \-M, \-\-ismountpoint
 Pass over every NAME that nothing is mounted on. With -km this keeps a
-file system that is not mounted from standing for the one below it.
+file system that is not mounted from standing for the one below it. A mount that cannot be
+reached, because another one was mounted over a directory above it, does not count. For the
+original it does, and
+.B \-Mkm
+signals the users of the file system that is there now.
 .TP
 .B \-n, \-\-namespace file|tcp|udp
 Choose files or a socket protocol. Supply a port and optionally a peer and
@@ -110,6 +114,14 @@ the name of what is there now. It is known by the number of its mount, which the
 without a question to a FUSE server. Where the kernel does not give it, as on macOS and
 FreeBSD, or a server keeps the answer back, such a process is listed by the name alone and
 gets no signal.
+.PP
+The working directory of fuser itself can be covered in the same way. A NAME that is not
+absolute, such as
+.BR . ,
+then starts from the directory where fuser is, and \-m and \-M go by what is mounted there.
+The original goes by its path, and
+.B \-km .
+signals the users of the file system that covers it.
 .PP
 A network or FUSE file system may not answer. fuser asks it nothing unless NAME is on it,
 and with \-m NAME can be its mount point even then. For another NAME on it, the answer has 15

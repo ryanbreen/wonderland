@@ -4,7 +4,7 @@
 
 Encode bytes as base32 or decode base32 text.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [8 test cases](../../userland/base32/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [9 test cases](../../userland/base32/suite).
 
 > [!NOTE]
 > **Limits:** The encoding is fixed. Use basenc to select a different alphabet such as `--base16` or `--z85`.
@@ -31,10 +31,10 @@ Read FILE or standard input. The alphabet uses capital letters and digits 2 thro
   Recover the original bytes. Invalid input can leave a partial result before the error. The = padding at the end can be missing, or cut short where a newline follows it.
 
 - **`-i`**, **`--ignore-garbage`**\
-  Discard bytes outside the alphabet when decoding.
+  Discard bytes outside the alphabet when decoding. An = is never discarded.
 
 - **`-w N`**, **`--wrap=N`**\
-  Break encoded lines at N columns instead of 76. Use zero for a continuous string.
+  Break encoded lines at N columns instead of 76. Use zero for a continuous string. A number too large for this machine means the same.
 
 ## Related
 

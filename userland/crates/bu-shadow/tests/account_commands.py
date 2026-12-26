@@ -3,6 +3,7 @@ import os
 import fcntl
 from pathlib import Path
 import pty
+import struct
 import subprocess
 import sys
 import tempfile
@@ -284,6 +285,18 @@ with tempfile.TemporaryDirectory(dir=".") as temp:
     # The folders above a home are made with it.
     run("adduser", "--system", "--home", "/srv/deep/er", "deep")
     assert (etc.parent / "srv/deep/er").is_dir()
+
+    # A failed login without a terminal shows its empty line wherever the column stands.
+    # A log that is not there is no error, and one that cannot be read is named.
+    record = struct.pack("<hxxi32s4s32s256shhiii16s20x", 6, 9, b"", b"", b"a", b"", 0, 0, 0, 86400, 0, b"")
+    put("btmp", record)
+    for columns in ("FAILED-LOGIN,USER,FAILED-TTY", "FAILED-TTY,USER", "USER,FAILED-TTY"):
+        shown = run("lslogins", "--btmp-file", "/etc/btmp", "--time-format", "iso", "-o", columns, "a")
+        assert b"Failed login terminal:" in shown, (columns, shown)
+        assert b"Failed login terminal:" not in run("lslogins", "--btmp-file", "/etc/none", "-o", columns, "a")
+    for option in ("--wtmp-file", "--btmp-file", "--lastlog-file"):
+        assert run("lslogins", option, "/etc/none", "-o", "USER,LAST-LOGIN,FAILED-LOGIN", "a") == run("lslogins", "-o", "USER", "a")
+    run("lslogins", "--wtmp-file", "/etc", "--last", success=False, says=b"/etc: Is a directory")
 
     # Any number of accounts is fine.
     many = range(20000)

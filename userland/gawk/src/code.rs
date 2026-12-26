@@ -149,6 +149,8 @@ pub(super) enum Regex {
 pub(super) enum Separator {
     Default,
     Fixed(u32),
+    /// The empty pattern, which every character ends.
+    Every,
     Dynamic,
 }
 
@@ -1421,6 +1423,7 @@ impl<'a> Compiler<'a> {
                 self.array(array)?;
                 let separator = match rest.first() {
                     None => Separator::Default,
+                    Some(Expr::Regex(s)) if s.is_empty() && name == "split" => Separator::Every,
                     Some(e) => match self.pattern(e)? {
                         Regex::Fixed(i) => Separator::Fixed(i),
                         Regex::Dynamic => Separator::Dynamic,

@@ -5,12 +5,14 @@ use bu_proc::{Open, Proc};
 pub mod mounts;
 pub mod net;
 pub mod patience;
+pub mod quick;
 use std::{
+    cell::Cell,
     collections::{BTreeMap, HashSet},
-    ffi::OsString,
+    ffi::OsStr,
     fs::Metadata,
     os::unix::{
-        ffi::OsStringExt,
+        ffi::OsStrExt,
         fs::{FileTypeExt, MetadataExt},
     },
     path::{Path, PathBuf},
@@ -239,6 +241,13 @@ pub fn escaped(bytes: &[u8]) -> Vec<u8> {
     }
     result
 }
+/// Whether a process has a descriptor open to write.
+pub fn writes(p: &Proc, pid: u32, fd: u32) -> bool {
+    let mut file = File::new(String::new(), PathBuf::new(), None, b'f');
+    let info = p.record(format!("{pid}/fdinfo/{fd}"));
+    file.info(&info.unwrap_or_default());
+    file.access == b'F'
+}
 pub fn uid(p: &Proc, pid: u32) -> Option<u32> {
     // proc_pid_status(5), second Uid entry is the effective ID.
     let fields = p.status(pid).ok()?;
@@ -263,6 +272,10 @@ fn open_files(p: &Proc, pid: u32, care: &dyn Care) -> std::io::Result<BTreeMap<u
         };
         (!care.spare(&place)).then(|| care.stat(&place))?
     })
+}
+thread_local! {
+    /// Room for the maps of a process, which serves the next one too.
+    static MAPS: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };
 }
 fn denied(fd: &str, link: PathBuf, op: &str, error: std::io::Error) -> File {
     let mut name = link.into_os_string();
@@ -322,29 +335,24 @@ pub fn files_with(p: &Proc, pid: u32, care: &dyn Care) -> Vec<File> {
     // macOS reports a process's mappings one region per call. A walk of 962
     // processes took 4.8 s of CPU, so there a mapped file is found only as
     // the executable.
-    let maps = if p.native() && cfg!(target_os = "macos") {
-        vec![]
-    } else {
-        p.maps(pid).unwrap_or_default()
-    };
-    for map in maps {
+    let mut maps = MAPS.take();
+    maps.clear();
+    if !p.native() || !cfg!(target_os = "macos") {
+        let _ = p.read_into(format!("{pid}/maps"), &mut maps);
+    }
+    for (device, inode, path) in bu_proc::mapped(&maps) {
         let id = if cfg!(any(target_os = "linux", target_os = "freebsd")) {
-            Id {
-                device: map.device,
-                inode: map.inode,
-            }
+            Id { device, inode }
         } else {
-            Id::mapped(map.device, map.inode)
+            Id::mapped(device, inode)
         };
-        if map.inode == 0 || !map.path.starts_with(b"/") || !seen.insert(id) {
+        if !path.starts_with(b"/") || !seen.insert(id) {
             continue;
         }
         // A mapped file that has been deleted since.
-        let gone = map.path.strip_suffix(b" (deleted)");
+        let gone = path.strip_suffix(b" (deleted)");
         let fd = if gone.is_some() { "DEL" } else { "mem" };
-        let path = PathBuf::from(OsString::from_vec(
-            gone.map(<[u8]>::to_vec).unwrap_or(map.path),
-        ));
+        let path = PathBuf::from(OsStr::from_bytes(gone.unwrap_or(path)));
         let spared = care.spare(&Place {
             path: &path,
             at: &path,
@@ -358,6 +366,7 @@ pub fn files_with(p: &Proc, pid: u32, care: &dyn Care) -> Vec<File> {
         file.kind = "REG";
         files.push(file)
     }
+    MAPS.set(maps);
     let descriptors = match open_files(p, pid, care) {
         Ok(entries) => entries,
         Err(e) => {

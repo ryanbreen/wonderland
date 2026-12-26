@@ -3,21 +3,22 @@
 mod network;
 use bu_holds::{
     escaped, files_with,
-    mounts::{remote, space, Both, Mounts},
+    mounts::{number, placed, remote, Both, Mounts, Spaces},
     net::{Names, Protocol, Sockets, View},
     patience::{waits, Patience},
-    uid, user, Care, File, Id, Place,
+    quick::{Hold, Wanted},
+    uid, user, writes, Care, File, Id, Place,
 };
 use bu_proc::{Proc, Stat};
 use bu_sys::signal::{signame, LAST_NAMED, SIGIO, SIGKILL};
 use network::{namespace, Query};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     ffi::{OsStr, OsString},
     fs::{self, Metadata},
     io::{self, BufRead, Write},
     os::unix::{ffi::OsStrExt, fs::FileTypeExt},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 #[derive(Default)]
@@ -36,11 +37,18 @@ struct Options {
     writers: bool,
 }
 enum Target {
-    /// A file, and whether it is a socket.
-    File(Id, bool),
+    File(Id, Kind),
     /// The devices of a file system.
     System(Vec<(u64, u64)>),
     Network(Query),
+}
+/// What a file can be to a process.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Socket,
+    Directory,
+    /// Something that can be mapped too.
+    Other,
 }
 struct Name<'a> {
     label: Vec<u8>,
@@ -55,8 +63,17 @@ struct Name<'a> {
 /// them all, and a signal goes only to a process with a certain one.
 #[derive(Default)]
 struct Uses {
-    all: HashSet<u8>,
-    sure: HashSet<u8>,
+    all: Vec<u8>,
+    sure: Vec<u8>,
+}
+impl Uses {
+    fn add(&mut self, access: u8, sure: bool) {
+        for (list, counts) in [(&mut self.all, true), (&mut self.sure, sure)] {
+            if counts && !list.contains(&access) {
+                list.push(access);
+            }
+        }
+    }
 }
 /// An option that wants one more word, or the end of the run.
 enum Next {
@@ -88,25 +105,7 @@ fn signal_named(word: &[u8]) -> Option<i32> {
     (1..=LAST_NAMED).find(|&n| name_of(n).as_bytes() == word)
 }
 fn list_signals() -> io::Result<()> {
-    let mut lines = vec![String::new()];
-    for number in 1..=LAST_NAMED {
-        let name = match number {
-            SIGIO => "POLL",
-            _ if signame(number).contains("UNKNOWN") => continue,
-            _ => name_of(number),
-        };
-        let length = lines.last().map_or(0, String::len);
-        if length + name.len() > 77 {
-            lines.push(String::new());
-        }
-        if let Some(line) = lines.last_mut() {
-            if !line.is_empty() {
-                line.push(' ');
-            }
-            line.push_str(name);
-        }
-    }
-    bu_diag::stdout(|out| writeln!(out, "{}", lines.join("\n")))
+    bu_diag::stdout(|out| writeln!(out, "{}", bu_sys::signal::list()))
 }
 const HELP: &str = "\
 Usage: fuser [-aIiMsuvw] [-4 | -6] [-k [-SIGNAL]] [-c | -m | -n SPACE] NAME...
@@ -181,8 +180,7 @@ impl Options {
 /// The file systems, of which some may not answer.
 struct Systems {
     mounts: Mounts,
-    /// The mount namespace of this process.
-    space: Option<PathBuf>,
+    spaces: Spaces,
     patience: Patience,
 }
 /// How to look at the files of one process.
@@ -216,6 +214,22 @@ impl Care for Careful<'_> {
     }
 }
 impl Systems {
+    fn of(&self, p: &Proc, pid: u32) -> Both<'_> {
+        Both::of(p, pid, &self.mounts, &self.spaces, false)
+    }
+    /// The number of the mount that a relative name starts from, if the path of the working
+    /// directory leads to another one or nowhere.
+    fn covered(&self, name: &Path) -> Option<u64> {
+        if name.is_absolute() {
+            return None;
+        }
+        let number = number(".".into()).ok()??;
+        let here = std::env::current_dir().ok();
+        let there = here.and_then(|here| self.mounts.over(&here)?.id);
+        // Without a table there is nothing to compare it with.
+        let known = self.mounts.any(&|mount| mount.id.is_some());
+        (known && there != Some(number)).then_some(number)
+    }
     /// The files of a process, with the device of each that its file system was not asked about,
     /// and the file of each socket if one of `sockets` has an inode number that is asked for.
     fn files(
@@ -227,7 +241,7 @@ impl Systems {
     ) -> Vec<File> {
         let care = Careful {
             systems: self,
-            mounts: Both::of(p, pid, &self.mounts, self.space.as_deref(), false),
+            mounts: self.of(p, pid),
             wanted,
         };
         let mut files = files_with(p, pid, &care);
@@ -400,36 +414,69 @@ fn file<'a>(
     let (mounts, table) = (&systems.mounts, &systems.mounts.0);
     // For -m the table is enough where a server is mounted, which may not answer.
     let whole = std::path::absolute(given).unwrap_or_else(|_| given.to_owned());
-    let server = mounts.over(&whole).filter(|m| mount && remote(m));
+    // A relative name starts from the working directory, which another file system can have been
+    // mounted over since. Its path is that of the other one then, and nothing here goes by it.
+    let covered = systems.covered(given);
+    let above = match covered {
+        Some(number) => table.iter().find(|m| m.id == Some(number)),
+        None => mounts.over(&whole),
+    };
+    let server = above.filter(|m| mount && remote(m));
+    // Whether the name is what the mount is on, and not something below it.
+    let top = |m: &bu_mount::Mount| whole == Path::new(&m.target);
     let by_table = |m: &bu_mount::Mount| {
         let target: PathBuf = Path::new(&m.target).into();
         Some(Name {
             label: escaped(whole.as_os_str().as_bytes()),
             target: Target::System(vec![m.device?]),
-            // A name below it can be a link to somewhere else.
-            sure: whole == target,
+            // A name below it can be a link to somewhere else, but the working directory is on
+            // it wherever that is.
+            sure: top(m) || covered.is_some() && given.components().eq([Component::CurDir]),
             mount: Some(target.into()),
             hits: vec![],
         })
     };
-    if let Some(found) = server
-        .filter(|m| whole == Path::new(&m.target))
-        .and_then(by_table)
-    {
+    if let Some(found) = server.filter(|m| top(m)).and_then(by_table) {
         return Ok(Some(found));
     }
-    let meta = systems.patience.name(fs::metadata, given, mounts);
+    let place = Place {
+        path: &whole,
+        at: given,
+        mount: covered,
+        device: None,
+    };
+    let far = above.filter(|m| remote(m));
+    // Where a signal can depend on what is mounted there, that and the attributes are of one
+    // file, because the path can lead to another one at the next look.
+    let seen = match covered {
+        Some(_) => Some(systems.patience.ask(placed, far, &place)),
+        None if opts.mounted => Some(systems.patience.name(placed, given, mounts)),
+        None => None,
+    };
+    let (meta, seen) = match seen {
+        Some(Ok((number, name, meta))) => (Ok(meta), Some((number, name))),
+        Some(Err(e)) => (Err(e), None),
+        None => (systems.patience.name(fs::metadata, given, mounts), None),
+    };
     let silent = server.filter(|m| meta.is_err() && systems.patience.silent(m));
     if let Some(found) = silent.filter(|_| !opts.mounted).and_then(by_table) {
         return Ok(Some(found));
     }
-    let shown = match &meta {
+    let shown = match (&meta, &seen) {
         // Nothing asks again for a name that had no answer.
-        Err(_) if systems.patience.any() => whole.clone(),
+        (Err(_), _) if systems.patience.any() => whole.clone(),
+        // The path would lead through what is there now.
+        _ if covered.is_some() => whole.clone(),
+        (_, Some((_, name))) => name.clone(),
         _ => fs::canonicalize(given).unwrap_or_else(|_| given.to_owned()),
     };
     let label = escaped(shown.as_os_str().as_bytes());
-    let on = table.iter().any(|m| shown == Path::new(&m.target));
+    let on = match &seen {
+        // It can be another mount below a covered directory, which has no other name.
+        Some((number, name)) => mounts.point(*number, name),
+        None if covered.is_some() => above.is_some_and(top),
+        None => mounts.top(&shown),
+    };
     if let Err(e) = &meta {
         if e.kind() == io::ErrorKind::NotFound {
             err.write_all(b"Specified filename ")?;
@@ -469,8 +516,12 @@ fn file<'a>(
     } else if mount {
         (Target::System(vec![id.device]), mount_of(table, id, &shown))
     } else {
-        let socket = meta.file_type().is_socket();
-        (Target::File(id, socket), on.then(|| shown.into()))
+        let kind = match meta.file_type() {
+            kind if kind.is_socket() => Kind::Socket,
+            kind if kind.is_dir() => Kind::Directory,
+            _ => Kind::Other,
+        };
+        (Target::File(id, kind), on.then(|| shown.into()))
     };
     Ok(Some(Name {
         label,
@@ -497,7 +548,7 @@ pub(super) fn run(
     patience.look(p, &mounts);
     let systems = Systems {
         mounts,
-        space: space(p, "self"),
+        spaces: Spaces::new(p),
         patience,
     };
     let six = (opts.four || opts.six).then_some(opts.six);
@@ -547,14 +598,12 @@ pub(super) fn run(
     }
     if targets
         .iter()
-        .any(|n| matches!(n.target, Target::File(_, true)))
+        .any(|n| matches!(n.target, Target::File(_, Kind::Socket)))
     {
         // Without the table a socket is in use only where a path leads to it.
         let _ = sockets.load_unix(p);
         sockets.load_files(p);
     }
-    let own = |pid| pid == std::process::id() || waits(pid);
-    let processes = p.select(|s| !own(s.pid) && s.pid > 0 && i32::try_from(s.pid).is_ok())?;
     let uses = |held: &[File], name: &Name| {
         let mut uses = Uses::default();
         for f in held {
@@ -577,36 +626,91 @@ pub(super) fn run(
                 },
             };
             if found {
-                uses.all.insert(f.access);
+                uses.add(f.access, sure && name.sure);
             }
-            if found && sure && name.sure {
-                uses.sure.insert(f.access);
+        }
+        uses
+    };
+    // The same of what the kernel told at once, all of which is certain.
+    let written = opts.verbose || opts.writers;
+    let told = |pid: u32, held: &[Hold], name: &Name| {
+        let mut uses = Uses::default();
+        for hold in held {
+            let socket = || sockets.numbered(hold.id.inode).filter(|_| hold.socket);
+            let found = match &name.target {
+                Target::Network(query) => socket().is_some_and(|socket| query.matches(socket)),
+                Target::System(devices) => devices.contains(&hold.id.device),
+                Target::File(target, _) => hold.id == *target,
+            };
+            if !found {
+                continue;
             }
+            // Nothing else tells how a file is open.
+            let access = match hold.fd {
+                Some(fd) if written && writes(p, pid, fd) => b'F',
+                _ => hold.access,
+            };
+            uses.add(access, name.sure);
         }
         uses
     };
     let mut wanted = None;
     let mut bound = HashSet::new();
+    let mut first = Wanted::default();
     for name in &targets {
         match &name.target {
-            Target::File(id, socket) => {
+            Target::File(id, kind) => {
                 wanted.get_or_insert_with(HashSet::new).insert(id.device);
                 // As many of its bits as the kernel tells of a socket.
-                bound.extend(socket.then_some(id.inode as u32));
+                bound.extend((*kind == Kind::Socket).then_some(id.inode as u32));
+                first.files.insert(*id);
+                first.mapped |= *kind == Kind::Other;
             }
             Target::System(devices) => {
                 let wanted = wanted.get_or_insert_with(HashSet::new);
                 // Only macOS and FreeBSD have no number of the mount that a file is on.
                 wanted.extend(devices.iter().filter(|_| p.native()));
+                first.devices.extend(devices);
             }
-            Target::Network(_) => (),
+            Target::Network(query) => first
+                .sockets
+                .extend(sockets.picked(|socket| query.matches(socket))),
         }
     }
+    if !bound.is_empty() {
+        let asked = |inode| bound.contains(&inode);
+        first.sockets.extend(sockets.named(&asked));
+    }
+    // macOS and FreeBSD give the sockets with the descriptors, and have no table of them.
+    let nobody = first.empty() && !p.native();
+    let mut pids = if nobody { vec![] } else { p.pids()? };
+    let own = std::process::id();
+    pids.retain(|&pid| pid != own && !waits(pid) && pid > 0 && i32::try_from(pid).is_ok());
     let files = |pid: u32| systems.files(p, pid, wanted.as_ref(), (&sockets, &bound));
+    // How each process uses the names, for those that use one.
+    let mut users = HashMap::new();
+    pids.retain(|&pid| {
+        let held = first.held(p, pid, &systems.patience, &systems.of(p, pid));
+        // A socket and the file that it is bound to are two things.
+        let bound = |held: &Vec<Hold>| !bound.is_empty() && held.iter().any(|hold| hold.socket);
+        let list: Vec<Uses> = match held.filter(|held| !bound(held)) {
+            Some(held) if held.is_empty() => return false,
+            Some(held) => targets.iter().map(|name| told(pid, &held, name)).collect(),
+            None => {
+                let held = files(pid);
+                targets.iter().map(|name| uses(&held, name)).collect()
+            }
+        };
+        let any = list.iter().any(|uses| !uses.all.is_empty());
+        if any {
+            users.insert(pid, list);
+        }
+        any
+    });
+    let processes = p.among(pids, |_| true)?;
     for s in &processes {
-        let held = files(s.pid);
-        for name in &mut targets {
-            let uses = uses(&held, name);
+        let list = users.remove(&s.pid).unwrap_or_default();
+        for (name, uses) in targets.iter_mut().zip(list) {
             if !uses.all.is_empty() {
                 name.hits.push((s, uses));
             }
@@ -732,7 +836,7 @@ pub(super) fn run(
             continue;
         }
         for (s, access) in &name.hits {
-            let chosen = |access: &HashSet<u8>| match opts.writers {
+            let chosen = |access: &[u8]| match opts.writers {
                 true => access.contains(&b'F'),
                 false => !access.is_empty(),
             };
@@ -749,7 +853,6 @@ pub(super) fn run(
             if opts.ask && !agreed(s.pid, input, err)? {
                 continue;
             }
-            signaled.insert(s.pid);
             // Look again immediately before kill(2): whether the process still uses the file,
             // open to write if that was asked for, and by its start in proc_pid_stat(5) whether it is still the same process.
             let same = chosen(&uses(&files(s.pid), name).sure)
@@ -757,9 +860,13 @@ pub(super) fn run(
                 && p.stat(s.pid)
                     .is_ok_and(|now| now.pid == s.pid && now.field(22) == s.field(22));
             if !same {
+                // It can still use the next name.
                 writeln!(err, "fuser: process {} changed during lookup", s.pid)?;
-                failed = true
-            } else if let Err(e) = signal(s.pid as i32, number) {
+                failed = true;
+                continue;
+            }
+            signaled.insert(s.pid);
+            if let Err(e) = signal(s.pid as i32, number) {
                 writeln!(err, "fuser: {}: {}", s.pid, bu_diag::file_error(&e))?;
                 failed = true
             }

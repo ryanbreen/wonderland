@@ -10,6 +10,10 @@ Compared with **sudo 1.9.16p2**, the version in Debian 13, in 18 of its [33 test
 
 > [!NOTE]
 > **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
+>
+> **Limits:** The limits of `/etc/security/limits.conf` do not take effect. A command has the limits of the caller, or those that the policy sets with the `rlimit_` options.
+>
+> A caller whose account has no password is asked for one, and refused. Debian's sudo runs the command.
 
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
@@ -41,7 +45,7 @@ sudo sh -c 'du -s /home/* | sort -n > /root/usage'
 ```
 sudo [OPTION]... [VAR=VALUE]... COMMAND [ARGUMENT]...
 sudo [OPTION]... [VAR=VALUE]... -i|-s [COMMAND [ARGUMENT]...]
-sudo -l [-U USER] [-u USER] [-g GROUP] [COMMAND [ARGUMENT]...]
+sudo -l [-U USER] [[-u USER] [-g GROUP] COMMAND [ARGUMENT]...]
 sudo -e [OPTION]... FILE...
 sudo -v | -k | -K | -V | -h
 ```
@@ -58,7 +62,7 @@ The rules judge the path of the command after the symbolic links in its director
 
 A file without a #! line that is no program runs with `/bin/sh`, as in the original.
 
-A caller whose account has expired, or whose password is past its grace period, cannot use sudo. One whose password is due for a change chooses a new one after the password, and the command runs then. A rule without a password does not ask for that.
+A caller whose account has expired, or whose password is past its grace period, cannot use sudo, and hears so after the password. The original lets such a caller run a command with rootpw, targetpw, or runaspw. One whose password is due for a change chooses a new one after the password, and the command runs then. That holds too when sudo remembers the password, when the caller stays the same user, and for root, whose account and password can be past their end like any other. A rule without a password does not ask for a new one.
 
 ## Options
 
@@ -105,10 +109,10 @@ A caller whose account has expired, or whose password is past its grace period, 
   Edit each FILE instead of running a command. [sudoedit(8)](sudoedit.md) does the same and describes it. `-b`, `-D`, `-E`, `-H`, `-i`, `-P`, `-R`, `-s`, and `VAR=VALUE` do not go with it.
 
 - **`-l`**, **`--list`**\
-  List the rules of the caller. With a COMMAND, print its path and arguments if they are allowed, and exit with status 1 if not. As in the original, the word sudoedit is no exception there: it names a program, so a rule that allows only sudoedit, and not ALL, gives status 1. `-l` without a COMMAND shows such a rule. `-ll` gives each rule in a longer form.
+  List the rules of the caller. With a COMMAND, print its path and arguments if they are allowed, and exit with status 1 if not. As in the original, the word sudoedit is no exception there: it names a program, so a rule that allows only sudoedit, and not ALL, gives status 1. `-l` without a COMMAND shows such a rule. `-u` and `-g` need a COMMAND here. `-ll` gives each rule in a longer form.
 
 - **`-U`**, **`--other-user=USER`**\
-  With `-l`, list the rules of USER. This takes root, or a rule that allows ALL as root or as USER. The settings of [sudoers(5)](sudoers.5.md), `runas_default` among them, are those for you and not for USER, as in the original. So if USER has a `runas_default` of their own, name that user with `-u`.
+  With `-l`, list the rules of USER. This takes root, or a rule that allows ALL as root or as USER. The settings of [sudoers(5)](sudoers.5.md), `runas_default` among them, are those for you and not for USER, as in the original. So if USER has a `runas_default` of their own, name that user with `-u`, and a COMMAND.
 
 - **`-h`**, **`--host=HOST`**\
   With `-l`, list the rules for HOST. The policy is that of this machine.
@@ -123,7 +127,7 @@ A caller whose account has expired, or whose password is past its grace period, 
   Forget all of the caller's authentications. No other option or command goes with it.
 
 - **`-N`**, **`--no-update`**\
-  Do not remember this authentication.
+  Do not remember this authentication. This does not go with `-k` or `-K`.
 
 - **`-n`**, **`--non-interactive`**\
   Fail with an error where sudo would ask for a password.
@@ -135,7 +139,7 @@ A caller whose account has expired, or whose password is past its grace period, 
   Write the prompt to standard error and read the password from standard input. It does not go with `-A`.
 
 - **`-A`**, **`--askpass`**\
-  Let a program ask for the password, also when there is a terminal: the one that `SUDO_ASKPASS` names, or else the one in `/etc/sudo.conf`. It runs as the caller, gets the prompt as its argument, and writes the password to its standard output, where a line end ends it. sudo waits for the program to end. One that still runs when the time of `passwd_timeout` in [sudoers(5)](sudoers.5.md) is over, or when a signal ends sudo, gets SIGTERM, where the original goes on waiting. sudo does this without `-A` too if there is no terminal, such a program is named, and DISPLAY is set.
+  Let a program ask for the password, also when there is a terminal: the one that `SUDO_ASKPASS` names, or else the one in `/etc/sudo.conf`. It runs as the caller, gets the prompt as its argument, and writes the password to its standard output, where a line end ends it. sudo waits for the program to end. One that still runs when the time of `passwd_timeout` in [sudoers(5)](sudoers.5.md) is over, or when a signal ends sudo, gets SIGTERM, where the original goes on waiting. If sudo has no terminal, what the program started gets the signal too, such as the dialog that a script opened. With one, only the program itself gets it. sudo does this without `-A` too if there is no terminal, such a program is named, and DISPLAY is set.
 
 - **`-B`**, **`--bell`**\
   Ring the bell with the prompt.

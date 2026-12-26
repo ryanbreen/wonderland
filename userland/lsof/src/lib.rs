@@ -9,9 +9,10 @@ mod output;
 mod spared;
 use bu_holds::{
     files_with,
-    mounts::{space, Both, Mounts},
+    mounts::{Both, Mounts, Spaces},
     net::{Protocol, Socket, Sockets, View},
     patience::waits,
+    quick::Wanted,
     uid, user, Care, File, Id, Place,
 };
 use bu_mount::Mount;
@@ -20,7 +21,7 @@ use ends::{End, Ends};
 use options::{Options, Repeat, Request};
 use output::{Holder, Item, Table};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::Metadata,
     io::{self, Write},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
@@ -126,13 +127,20 @@ impl Care for Careful<'_> {
 }
 struct Lister<'a> {
     p: &'a Proc,
-    space: Option<PathBuf>,
+    spaces: Spaces,
     sockets: Sockets,
     nfs: HashSet<(u64, u64)>,
     queues: HashSet<(u64, u64)>,
     found: Found,
+    logins: HashMap<Option<u32>, Vec<u8>>,
+    /// The mapped files by their names, which many processes share.
+    mapped: HashMap<PathBuf, Option<Metadata>>,
 }
 impl Lister<'_> {
+    fn login(&mut self, id: Option<u32>) -> Vec<u8> {
+        let login = self.logins.entry(id).or_insert_with(|| user(self.p, id));
+        login.clone()
+    }
     /// How far the files of a process may show, or None if none of them may.
     fn process(&mut self, o: &Options, s: &Stat, id: Option<u32>, tasks: bool) -> Option<Reach> {
         let group = s.field(5).and_then(|n| u32::try_from(n).ok());
@@ -176,7 +184,7 @@ impl Lister<'_> {
     fn files(&self, o: &Options, id: u32) -> Vec<File> {
         let spared = &o.files.spared;
         let needed = spared.any() || o.ends.is_some();
-        let mounts = Both::of(self.p, id, &spared.mounts, self.space.as_deref(), needed);
+        let mounts = Both::of(self.p, id, &spared.mounts, &self.spaces, needed);
         let silent = |mount: &Mount| spared.silent(mount);
         let care = Careful {
             spared,
@@ -210,6 +218,27 @@ impl Lister<'_> {
         }
         list
     }
+    /// What a process has to use to be in the listing, if only some of the file lists decide and
+    /// a first look at it can tell.
+    fn first(&self, o: &Options) -> Option<Wanted> {
+        let others = o.nfs || o.fewer_links.is_some() || o.descriptors.given();
+        let every = o.some_process() || !o.some_file() || o.tasks.is_some() || o.ends.is_some();
+        if others || every || o.files.spared.any() || self.p.native() {
+            return None;
+        }
+        let mut wanted = o.files.wanted();
+        let picked = |socket: &Socket| match socket {
+            Socket::Inet(s) => o.internet.iter().any(|filter| filter.matches(s)),
+            Socket::Unix { .. } => o.unix,
+            _ => false,
+        };
+        wanted.sockets.extend(self.sockets.picked(picked));
+        if o.files.given() {
+            let asked = |inode| o.files.wants(inode);
+            wanted.sockets.extend(self.sockets.named(&asked));
+        }
+        Some(wanted)
+    }
     fn end(&self, file: &File) -> Option<End> {
         End::of(file, self.sockets.lookup(file), self.p.native())
     }
@@ -219,10 +248,14 @@ impl Lister<'_> {
         for mut file in files {
             // A mapped pathname can now refer to a replacement file.
             if file.fd == "mem" && !file.spared {
-                let meta = o.files.spared.stat(&file.path).ok();
+                if !self.mapped.contains_key(&file.path) {
+                    let meta = o.files.spared.stat(&file.path).ok();
+                    self.mapped.insert(file.path.clone(), meta);
+                }
+                let meta = self.mapped.get(&file.path).and_then(Option::as_ref);
                 let same = meta.filter(|m| Some(Id::of(m)) == file.id);
-                file.size = same.as_ref().map(Metadata::len);
-                file.links = same.as_ref().map(MetadataExt::nlink);
+                file.size = same.map(Metadata::len);
+                file.links = same.map(MetadataExt::nlink);
             }
             let socket = self.sockets.lookup(&file);
             let fd = match file.fd.strip_suffix(['r', 'w', 'u']) {
@@ -327,11 +360,13 @@ fn list(p: &Proc, o: &mut Options, out: &mut dyn Write, found: &mut Found) -> io
     let mounts = Mounts::read(p, None);
     let mut lister = Lister {
         p,
-        space: space(p, "self"),
+        spaces: Spaces::new(p),
         sockets,
         nfs: mounts.devices(&["nfs", "nfs4"]),
         queues: mounts.devices(&["mqueue"]),
         found: std::mem::take(found),
+        logins: HashMap::new(),
+        mapped: HashMap::new(),
     };
     o.files.spared.patience.look(p, &mounts);
     o.files.spared.mounts = mounts;
@@ -339,11 +374,22 @@ fn list(p: &Proc, o: &mut Options, out: &mut dyn Write, found: &mut Found) -> io
     let everything = !some_process && !some_file;
     let mut table = Vec::new();
     let mut ends = o.ends.map(|_| Ends::new(p.procfs() == Path::new("/proc")));
-    for s in p.select(|s| !waits(s.pid))? {
+    let mut pids = p.pids()?;
+    if let Some(first) = lister.first(o) {
+        let spared = &o.files.spared;
+        pids.retain(|&pid| {
+            let mounts = Both::of(p, pid, &spared.mounts, &lister.spaces, false);
+            let held = || first.held(p, pid, &spared.patience, &mounts);
+            !first.empty() && held().is_none_or(|held| !held.is_empty())
+        });
+    }
+    for s in p.among(pids, |s| !waits(s.pid))? {
         let user_id = uid(p, s.pid);
         let tasks = match o.tasks {
             Some(false) => Vec::new(),
             None if !everything => Vec::new(),
+            // proc_pid_stat(5) has the number of threads.
+            _ if s.field(20) == Some(1) => Vec::new(),
             _ => threads(p, s.pid),
         };
         let mut reach = lister.process(o, &s, user_id, !tasks.is_empty());
@@ -368,7 +414,7 @@ fn list(p: &Proc, o: &mut Options, out: &mut dyn Write, found: &mut Found) -> io
         let Some(reach) = reach else {
             continue;
         };
-        let login = user(p, user_id);
+        let login = lister.login(user_id);
         let whole = std::iter::once(None).chain(tasks.into_iter().map(Some));
         for task in whole {
             let id = task.as_ref().map_or(s.pid, |(tid, _)| *tid);
@@ -543,20 +589,17 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
     let args = argv.skip(1).collect::<Vec<_>>();
     let args = args.iter().map(|a| a.as_bytes()).collect::<Vec<_>>();
     let p = Proc::new("/");
-    let work = || {
-        let mut err = bu_sys::messages().lock();
-        let mut out = io::BufWriter::new(bu_sys::stdout());
-        let done = run(&p, &args, &mut out, &mut err).and_then(|status| {
-            out.flush()?;
-            Ok(status)
-        });
-        done.unwrap_or_else(|e| {
-            let _ = out.flush();
-            let _ = writeln!(err, "lsof: {}", bu_diag::file_error(&e));
-            1
-        })
-    };
-    bu_holds::patience::beside(&p, work).into()
+    let mut err = bu_sys::messages().lock();
+    let mut out = io::BufWriter::new(bu_sys::stdout());
+    let done = run(&p, &args, &mut out, &mut err).and_then(|status| {
+        out.flush()?;
+        Ok(status)
+    });
+    bu_holds::patience::finish(done.unwrap_or_else(|e| {
+        let _ = out.flush();
+        let _ = writeln!(err, "lsof: {}", bu_diag::file_error(&e));
+        1
+    }))
 }
 #[cfg(test)]
 mod tests;

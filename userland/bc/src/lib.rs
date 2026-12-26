@@ -5,11 +5,15 @@ mod stack;
 use bu_diag::Diagnostics;
 use bu_num::Number as N;
 use bu_opt::{Arg, Spec};
+use bu_sys::{
+    handlers::caught,
+    signal::{sigaction, Sigaction, Signal, SignalSet, SIGINT},
+};
 use parser::{Expr, Function, Step, Stmt};
 use stack::Stack;
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     ffi::{OsStr, OsString},
     hash::{BuildHasherDefault, Hasher},
     io::{self, BufRead, Write},
@@ -105,6 +109,12 @@ struct Machine {
     failed: bool,
     stack: Stack,
     lexer: parser::Lexer,
+    /// What was read for read() and is not used yet.
+    answers: VecDeque<u8>,
+    /// Whether the program comes from standard input, which is no terminal.
+    piped: bool,
+    /// How many times Ctrl-C has been answered, when it does not end the run.
+    interrupts: Option<u32>,
 }
 impl Machine {
     fn runtime(&self, kind: &str, message: &str) {
@@ -113,6 +123,83 @@ impl Machine {
             self.function,
             self.address
         );
+    }
+    /// Whether Ctrl-C came since it was last answered.
+    fn interrupted(&self) -> bool {
+        self.interrupts.is_some_and(|seen| seen != caught(SIGINT))
+    }
+    fn go_on(&self) -> Result<()> {
+        if self.interrupted() {
+            return Err(String::new());
+        }
+        Ok(())
+    }
+    fn answer(&mut self, text: &str) -> Result<()> {
+        self.interrupts = Some(caught(SIGINT));
+        self.column = 0;
+        self.output(text.as_bytes())?;
+        bu_sys::stdout().flush().map_err(|e| {
+            self.write_failed(&e);
+            String::new()
+        })
+    }
+    /// Read a line of standard input, which read() may read from too.
+    fn typed(&mut self, line: &mut Vec<u8>) -> io::Result<usize> {
+        let mut input = bu_sys::stdin()?;
+        while self.interrupts.is_some() {
+            match input.fill_buf() {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+                    let _ = self.answer("\n(interrupt) use quit to exit.\n");
+                }
+                Err(e) => return Err(e),
+                Ok(_) => break,
+            }
+        }
+        input.read_until(b'\n', line)
+    }
+    /// One character for read(), or nothing at the end.
+    fn answered(&mut self) -> io::Result<Option<u8>> {
+        if self.answers.is_empty() {
+            let mut input = bu_sys::stdin()?;
+            let bytes = loop {
+                match input.fill_buf() {
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => (),
+                    result => break result?,
+                }
+            };
+            // What came with an answer is for the next read(), not for the program. In
+            // a pipe that holds the program itself, the line after the answer goes on.
+            let count = if self.piped {
+                bytes.len().min(1)
+            } else {
+                bytes.len()
+            };
+            self.answers.extend(&bytes[..count]);
+            input.consume(count);
+        }
+        Ok(self.answers.pop_front())
+    }
+    /// read() takes one number, and the character that ends it.
+    fn read(&mut self) -> Result<N> {
+        let _ = bu_sys::stdout().flush();
+        let mut next = || self.answered().map_err(|e| bu_diag::file_error(&e));
+        let mut digits = String::new();
+        while let Some(byte) = next()? {
+            match byte {
+                _ if byte.is_ascii_alphanumeric() => digits.push(byte.to_ascii_uppercase().into()),
+                b'.' if !digits.contains('.') => digits.push('.'),
+                b'-' | b'+' if digits.is_empty() => digits.push(byte.into()),
+                b'\\' if next()? == Some(b'\n') => (),
+                _ if byte.is_ascii_whitespace() && digits.is_empty() => (),
+                _ => break,
+            }
+        }
+        // After Ctrl-C the number ends the wait, and the statement with it.
+        self.go_on()?;
+        if !digits.contains(|c: char| c.is_ascii_alphanumeric()) {
+            return Ok(N::default());
+        }
+        N::from_bc(&digits, self.ibase).map_err(arithmetic)
     }
     fn setting(&self, name: &str, n: &N, min: i64, max: i64) -> Result<i64> {
         let value = integer(n);
@@ -177,6 +264,7 @@ impl Machine {
         })
     }
     fn store(&mut self, l: Location, n: N) -> Result<()> {
+        self.go_on()?;
         match l {
             Location::Element(a, i, name) => {
                 Self::element(i, name)?;
@@ -405,6 +493,7 @@ impl Machine {
                     frame.vars.insert(p.name.clone(), N::default());
                 }
             }
+            self.go_on()?;
             self.scopes.push(frame);
             let base = self.call_base.replace(self.ibase);
             let caller = std::mem::replace(&mut self.function, name.into());
@@ -441,31 +530,7 @@ impl Machine {
                 use std::hash::{BuildHasher, RandomState};
                 Ok(num(RandomState::new().hash_one(()) & 0x7fff_ffff))
             }
-            ("read", []) => {
-                let _ = bu_sys::stdout().flush();
-                let mut line = Vec::new();
-                bu_sys::stdin()
-                    .and_then(|mut input| input.read_until(b'\n', &mut line))
-                    .map_err(|e| bu_diag::file_error(&e))?;
-                let line = line.trim_ascii();
-                let (sign, body) = if let Some(rest) = line.strip_prefix(b"-") {
-                    (1, rest)
-                } else {
-                    (0, line)
-                };
-                let digits = body
-                    .split(|b| !matches!(b, b'0'..=b'9' | b'A'..=b'Z' | b'.'))
-                    .next()
-                    .unwrap();
-                if digits.is_empty() {
-                    return Ok(N::default());
-                }
-                N::from_bc(
-                    std::str::from_utf8(&line[..digits.len() + sign]).unwrap(),
-                    self.ibase,
-                )
-                .map_err(arithmetic)
-            }
+            ("read", []) => self.read(),
             ("length", [x]) => Ok(num(x
                 .to_string()
                 .bytes()
@@ -484,6 +549,7 @@ impl Machine {
     }
     /// Write a number, and what follows it.
     fn display(&mut self, n: N, end: &[u8]) -> Result<()> {
+        self.go_on()?;
         let mut raw = n.bc(self.obase, 0).map_err(arithmetic)?.into_bytes();
         raw.extend_from_slice(end);
         self.scopes[0].vars.insert("last".into(), n);
@@ -566,6 +632,7 @@ impl Machine {
                     self.eval(e)?;
                 }
                 loop {
+                    self.go_on()?;
                     if let Some((at, e)) = cond {
                         self.address = *at;
                         if self.eval(e)?.is_zero() {
@@ -654,7 +721,15 @@ Number of vars  = 32767\n"
             machine.unavailable = true;
             Ok(true)
         };
-        let Ok(mut f) = bu_io::input(path) else {
+        // Standard input has none, so that read() can lock it.
+        let mut f = None;
+        self.piped = path == "-" && !bu_sys::isatty_fd(0);
+        let open = if path == "-" {
+            bu_sys::stdin().map(drop)
+        } else {
+            bu_io::input(path).map(|file| f = Some(file))
+        };
+        if open.is_err() {
             if path == "-" {
                 return unreadable(self, 1);
             }
@@ -669,7 +744,11 @@ Number of vars  = 32767\n"
         let mut number = 0;
         loop {
             line.clear();
-            let Ok(count) = f.read_until(b'\n', &mut line) else {
+            let read = match &mut f {
+                Some(f) => f.read_until(b'\n', &mut line),
+                None => self.typed(&mut line),
+            };
+            let Ok(count) = read else {
                 return unreadable(self, number + 1);
             };
             if count == 0 {
@@ -682,9 +761,9 @@ Number of vars  = 32767\n"
                     .illegal
                     .push((row, b'"', self.lexer.tokens.len()));
                 number = row - 1;
-                f = Box::new(io::Cursor::new(
+                f = Some(Box::new(io::Cursor::new(
                     rest.chars().map(|c| c as u8).collect::<Vec<_>>(),
-                ));
+                )));
                 continue;
             }
             number += 1;
@@ -772,6 +851,7 @@ Number of vars  = 32767\n"
         match self.list(&body) {
             Ok(Flow::Halt) => return Ok(true),
             Err(_) if self.halt => return Ok(true),
+            Err(_) if self.interrupted() => self.answer("\ninterrupted execution.\n")?,
             Err(msg) => self.runtime("error", &msg),
             _ => (),
         }
@@ -863,7 +943,8 @@ fn run(argv: &[OsString], stack: Stack) -> Result<ExitCode> {
         stack,
         ..Default::default()
     };
-    let mut interactive = bu_sys::isatty_fd(0);
+    let terminal = bu_sys::isatty_fd(0) && bu_sys::isatty_fd(1);
+    let mut interactive = terminal;
     let mut quiet = false;
     for o in opts.options {
         match o.name {
@@ -886,6 +967,11 @@ fn run(argv: &[OsString], stack: Stack) -> Result<ExitCode> {
             "{}",
             bu_diag::version_line("bc", env!("CARGO_PKG_VERSION"))
         );
+    }
+    if terminal {
+        sigaction(SIGINT, Some(&Sigaction::counted()), None)
+            .map_err(|e| bu_diag::file_error(&e))?;
+        m.interrupts = Some(caught(SIGINT));
     }
     let mut over = false;
     for path in opts.operands {
@@ -915,7 +1001,14 @@ Evaluate calculator statements in each file and then on standard input.
 pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let argv: Vec<_> = argv.collect();
+    // Ctrl-C has to reach the thread that reads, which must be told of it.
+    let mut keys = SignalSet::default();
+    keys.insert(Signal::INT);
+    let before = keys.block();
     stack::with(stack::LARGE, |stack| {
+        if let Ok(before) = &before {
+            before.restore().map_err(|e| bu_diag::file_error(&e))?;
+        }
         let _keeper = bu_sys::heap::keep();
         run(&argv, stack)
     })

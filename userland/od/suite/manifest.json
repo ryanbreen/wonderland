@@ -67,6 +67,10 @@
     {"id": "half", "argv": ["-tfHz", "f"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "half"},
     {"id": "brain", "argv": ["-An", "-tfB", "-tx2", "f"], "source": "gnu", "env": {"LC_ALL": "C"}, "fixture": "brain"},
     {"id": "long-double", "argv": ["-tfL", "-tf16z"], "source": "gnu"},
-    {"id": "long-double-swapped", "argv": ["-An", "-tfL", "-w32", "--endian=big"], "source": "gnu"}
+    {"id": "long-double-swapped", "argv": ["-An", "-tfL", "-w32", "--endian=big"], "source": "gnu"},
+    {"id": "offset-after-letters", "argv": ["-c", "+2"], "source": "gnu"},
+    {"id": "string-cut", "argv": ["-An", "-S3", "-N5"], "source": "gnu"},
+    {"id": "decimal-comma", "argv": ["-An", "-tf4", "-tf8"], "source": "gnu", "fixture": "locale", "env": {"LC_ALL": "", "LOCPATH": "locales", "LC_NUMERIC": "xx_YY"}},
+    {"id": "no-address-label", "argv": ["--traditional", "-An", "+2", "+10"], "source": "gnu"}
   ]
 }

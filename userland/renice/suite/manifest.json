@@ -42,6 +42,8 @@
     {"id": "missing-group", "argv": ["5", "-g", "2147483646"], "source": "gnu"},
     {"id": "unknown-user", "argv": ["5", "-u", "no-such-user"], "source": "gnu"},
     {"id": "bad-process", "argv": ["5", "abc"], "source": "gnu"},
-    {"id": "bad-priority", "argv": ["x", "1"], "source": "gnu"}
+    {"id": "bad-priority", "argv": ["x", "1"], "source": "gnu"},
+    {"id": "no-target", "argv": ["-n", "5", "-p"], "source": "gnu"},
+    {"id": "large-priority", "argv": ["-n", " 99999999999", " 2147483646"], "source": "gnu"}
   ]
 }

@@ -311,17 +311,58 @@ fn owners_and_names_that_nothing_uses() {
     let (_, _, err) = check(&f.0, &[b"-uv", used.as_bytes()]);
     assert!(err.ends_with(b" F.... (runner)worker\n"));
 }
+/// A table in which the mount that has the fixture is on one of its folders.
+fn mounted_on(f: &Fixture, name: &str) {
+    let folder = f.1.join(name);
+    let number = bu_holds::mounts::number(folder.clone()).unwrap();
+    let row = format!(
+        "{} 0 0:99 / {} rw - tmpfs none rw\n",
+        number.unwrap_or(9),
+        folder.display()
+    );
+    std::fs::create_dir(f.0.procfs().join("self")).unwrap();
+    std::fs::write(f.0.procfs().join("self/mountinfo"), row).unwrap();
+}
+/// A link that goes back and forth between a mount point and the working directory of a
+/// process, which is none. With -M no look at the link may lead to a signal for the process.
+#[test]
+fn a_link_that_moves_between_two_looks() {
+    use std::{
+        os::unix::fs::symlink,
+        sync::atomic::{AtomicBool, Ordering::Relaxed},
+    };
+    let f = Fixture::new("moving");
+    mounted_on(&f, "tree/sub");
+    let [tree, sub, link, next] = ["tree", "tree/sub", "link", "next"].map(|n| f.1.join(n));
+    std::fs::remove_file(f.0.process(27).join("fd/3")).unwrap();
+    symlink(&tree, f.0.process(27).join("cwd")).unwrap();
+    symlink(&tree, &link).unwrap();
+    let args = [b"-k".as_slice(), link.as_os_str().as_bytes()];
+    assert_eq!(answered(&f.0, &args, "").2, [(27, 9)]);
+    let done = AtomicBool::new(false);
+    let sent = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for folder in [&sub, &tree].into_iter().cycle().take(1_000_000) {
+                if done.load(Relaxed) {
+                    break;
+                }
+                symlink(folder, &next).unwrap();
+                std::fs::rename(&next, &link).unwrap();
+            }
+        });
+        let args = [b"-Mk".as_slice(), link.as_os_str().as_bytes()];
+        let sent: Vec<_> = (0..500).flat_map(|_| answered(&f.0, &args, "").2).collect();
+        done.store(true, Relaxed);
+        sent
+    });
+    assert_eq!(sent, []);
+}
 #[test]
 fn mounts_use_their_directory() {
     let f = Fixture::new("mounts");
     let [tree, sub, file] = ["tree", "tree/sub", "tree/sub/file"].map(|n| f.1.join(n));
     let [tree, sub, file] = [&tree, &sub, &file].map(|n| n.as_os_str().as_bytes());
-    std::fs::create_dir(f.0.procfs().join("self")).unwrap();
-    let row = format!(
-        "9 1 0:99 / {} rw - tmpfs none rw\n",
-        f.1.join("tree/sub").display()
-    );
-    std::fs::write(f.0.procfs().join("self/mountinfo"), row).unwrap();
+    mounted_on(&f, "tree/sub");
     // The mount itself is a user of the directory, though no process is one.
     let (status, out, err) = check(&f.0, &[b"-v", sub]);
     assert_eq!((status, out), (0, b"kernel".to_vec()));

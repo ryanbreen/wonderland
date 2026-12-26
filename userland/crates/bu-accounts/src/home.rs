@@ -92,8 +92,9 @@ impl Made {
         ids: Ids,
         mode: u32,
         skeletons: &[&Path],
+        ignored: &dyn Fn(&Path) -> bool,
     ) -> Result<()> {
-        crate::fill_home(root, home, ids, mode, skeletons)?;
+        crate::fill_home(root, home, ids, mode, skeletons, ignored)?;
         self.home = Some(home_path(root, home)?);
         Ok(())
     }

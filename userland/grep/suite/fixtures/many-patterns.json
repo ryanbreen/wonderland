@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "kind": "file",
+      "path": "list",
+      "text": "été\nforêt\n192.168.0.1\n10.0.0.7\nerr-[0-9]*7\nnaïf\nnaïfs\n^foo: [0-9]\nfin\\.\nzebra\nquartz\njigsaw\nonyx\nfjord\ngypsy\nlynx\ncrypt\nnymph\n"
+    }
+  ]
+}

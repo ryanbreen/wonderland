@@ -1,0 +1,4 @@
+{prog}: cmd. line:1: error: division by zero attempted
+{prog}: cmd. line:2: error: division by zero attempted in `%'
+{prog}: cmd. line:4: f(; }
+{prog}: cmd. line:4:   ^ syntax error

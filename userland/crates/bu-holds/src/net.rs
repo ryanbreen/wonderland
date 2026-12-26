@@ -304,6 +304,29 @@ impl Sockets {
         Some(named.map_or((*known, false), |(id, _)| (id, true)))
     }
 
+    /// The socket with an inode number.
+    pub fn numbered(&self, inode: u64) -> Option<&Socket> {
+        self.rows.get(&inode)
+    }
+    /// The inode numbers of the sockets that `wanted` picks.
+    pub fn picked<'a>(&'a self, wanted: impl Fn(&Socket) -> bool + 'a) -> impl Iterator<Item = u64> + 'a {
+        let rows = self.rows.iter().filter(move |(_, socket)| wanted(socket));
+        rows.map(|(inode, _)| *inode)
+    }
+    /// The inode numbers of the UNIX domain sockets that `bound` could answer for.
+    pub fn named<'a>(&'a self, wanted: &'a dyn Fn(u32) -> bool) -> impl Iterator<Item = u64> + 'a {
+        let rows = self.rows.iter().filter(|(inode, socket)| {
+            let Socket::Unix { path, .. } = socket else {
+                return false;
+            };
+            let file = self.files.get(inode);
+            !path.is_empty()
+                && !path.starts_with(b"@")
+                && file.is_none_or(|file| wanted(file.inode as u32))
+        });
+        rows.map(|(inode, _)| *inode)
+    }
+
     pub fn lookup<'a>(&'a self, file: &'a File) -> Option<&'a Socket> {
         if file.socket.is_some() {
             return file.socket.as_ref();
@@ -517,7 +540,7 @@ impl Names {
 mod tests {
     use super::*;
     use crate::{
-        mounts::{space, Mounts},
+        mounts::{Mounts, Spaces},
         Ask,
     };
 
@@ -539,13 +562,13 @@ mod tests {
         }
         fn see<T>(&self, look: impl Fn(&View) -> T) -> T {
             let pid = std::process::id();
-            let own = space(&self.p, "self");
+            let spaces = Spaces::new(&self.p);
             look(&View {
                 p: &self.p,
                 pid,
                 care: &Ask,
                 patience: &Patience::default(),
-                mounts: &Both::of(&self.p, pid, &self.mounts, own.as_deref(), false),
+                mounts: &Both::of(&self.p, pid, &self.mounts, &spaces, false),
             })
         }
         fn bound(&self, inode: u64) -> Option<(Id, bool)> {

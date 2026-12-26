@@ -8,7 +8,8 @@ mod own;
 mod raw;
 mod weights;
 pub use general::general_rank;
-pub use raw::{bytes, find, word};
+pub use bu_bytes::find_byte as find;
+pub use raw::{bytes, word};
 pub use weights::{Collation, Weights, PRIMARY_ROOM};
 
 /// Entries that start with a dot come first, the shortest names before all.

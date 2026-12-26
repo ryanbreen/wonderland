@@ -4,7 +4,7 @@
 
 Search records for literal strings.
 
-Compared with **GNU Grep 3.11**, the version in Debian 13, in all of its [2 test cases](../../userland/fgrep/suite).
+Compared with **GNU Grep 3.11**, the version in Debian 13, in all of its [3 test cases](../../userland/fgrep/suite).
 
 ## Examples
 

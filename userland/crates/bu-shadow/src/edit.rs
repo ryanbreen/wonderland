@@ -638,7 +638,7 @@ impl Files {
                 }
                 None => {
                     let skeletons: Vec<_> = home.skeletons.iter().map(|dir| &**dir).collect();
-                    made.fill_home(root, &home.path, new.ids, home.mode, &skeletons)?
+                    made.fill_home(root, &home.path, new.ids, home.mode, &skeletons, &|_| false)?
                 }
             }
         }
@@ -934,10 +934,27 @@ impl Removal {
             mailbox,
         })
     }
+    /// The files that go, as far as they are there, and the names that led to them.
+    pub(super) fn places(&self) -> Vec<(PathBuf, PathBuf)> {
+        let mail = [b"/var/mail/", &self.user[..]].concat();
+        let all = [(&self.home.1, &self.home.0), (&self.mailbox, &mail)];
+        let go = all.into_iter().filter_map(|(place, name)| Some((place.as_ref()?.as_ref().ok()?, name)));
+        go.map(|(place, name)| (place.clone(), path(name).to_owned())).collect()
+    }
+    /// The error for a home or a mailbox that stays though the account goes.
+    pub(super) fn refused(&self, tool: &str) -> Result<()> {
+        let places = [&self.mailbox, &self.home.1].into_iter().flatten();
+        let why: Vec<_> = places.filter_map(|place| place.as_ref().err()).cloned().collect();
+        match why.is_empty() {
+            true => Ok(()),
+            false => Err(Kind::Files.with(why.join(&format!("\n{tool}: ")))),
+        }
+    }
     /// Why the home that would go is not this account's alone: it is another's too,
     /// or has another's in it, or has something mounted in it, which would go as
-    /// well. One that stays in any case is not looked at.
-    pub(super) fn shares_home(&self, db: &Db, root: &Path) -> Result<Option<String>> {
+    /// well. One that stays in any case is not looked at. Without `mounts`, only what one
+    /// user owns goes, whatever is mounted there.
+    pub(super) fn shares_home(&self, db: &Db, root: &Path, mounts: bool) -> Result<Option<String>> {
         let (home, Some(Ok(place))) = &self.home else {
             return Ok(None);
         };
@@ -947,7 +964,7 @@ impl Removal {
             return Ok(Some(format!("user '{user}' has a home in {home} too")));
         }
         // Of a link only the link goes.
-        if fs::symlink_metadata(place).is_ok_and(|m| m.is_dir()) {
+        if mounts && fs::symlink_metadata(place).is_ok_and(|m| m.is_dir()) {
             if let Some(mount) = ac::mounted_in(place)? {
                 return Ok(Some(format!("{} is a mount point", mount.display())));
             }
@@ -955,6 +972,7 @@ impl Removal {
         Ok(None)
     }
     pub(super) fn run(&self, tool: &str) -> Result<()> {
+        // Debian's deluser says nothing of what is not there.
         let absent = |what: &[u8], place: &[u8]| {
             let place = [b" (", &below(self.tree.as_deref(), place)[..], b") not found"].concat();
             warning(tool, &[&self.user, what, &place]);
@@ -965,7 +983,6 @@ impl Removal {
                 fs::remove_file(place).map_err(|e| format!("{UNREMOVED}mail spool: {}", bu_diag::file_error(&e)))
             }
             Some(Err(why)) => Err(why.clone()),
-            // Debian's deluser says nothing of it.
             None if tool == "deluser" => Ok(()),
             None => absent(b" mail spool", &[b"/var/mail/", &self.user[..]].concat()),
         };
@@ -977,6 +994,7 @@ impl Removal {
             }
                 .map_err(|e| format!("{UNREMOVED}directory {}: {e}", place.display())),
             Some(Err(why)) => Err(why.clone()),
+            None if tool == "deluser" => Ok(()),
             None => absent(b" home directory", home),
         };
         match (mail, home) {
@@ -1063,7 +1081,7 @@ pub(super) fn user(
         if a.has("remove") {
             let mut removal = Removal::find(tool, root, user, &home, uid)?;
             removal.tree = a.get("prefix").map(<[u8]>::to_vec);
-            if let Some(why) = removal.shares_home(db, root)? {
+            if let Some(why) = removal.shares_home(db, root, true)? {
                 return Err(format!("shared home: {why}").into());
             }
             files.removal = Some(removal);
@@ -1122,7 +1140,9 @@ pub(super) fn user(
     if place.is_some_and(|v| !v.is_empty() && !parse::absolute(v)) {
         return Err(Kind::Value.with("homedir must be an absolute path"));
     }
-    if new != user || new_uid != uid || place.is_some_and(|v| v != home) {
+    // The IDs of a range that is taken away can be those of a process in a container.
+    let ranges = a.has("del-subuids") || a.has("del-subgids");
+    if new != user || new_uid != uid || ranges || place.is_some_and(|v| v != home) {
         idle()?;
     }
     if let Some(v) = place {

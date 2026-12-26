@@ -284,7 +284,7 @@ impl Shell {
             }
         };
         let found = regex.and_then(|regex| {
-            let found = regex.gnu_captures_at_bytes(text, 0);
+            let found = regex.captures_at_bytes(text, 0);
             self.regex = Some((key, regex));
             found
         });

@@ -53,7 +53,7 @@ impl Prefix {
         let mut complete = true;
         for (pc, inst) in p.insts.iter().enumerate() {
             match *inst {
-                Inst::Save(_) | Inst::Clear(..) => {}
+                Inst::Save(_) | Inst::Reset(_) => {}
                 Inst::Jmp(to) if to as usize == pc + 1 => {}
                 Inst::Assert(_) => complete = false,
                 Inst::Rune(Unit::Scalar(c)) if (c.is_ascii() || !p.icase) && bytes.len() < 32 => {
@@ -219,6 +219,12 @@ pub(super) fn scan(
 /// The last place of B in S.
 pub(super) fn find_last_byte(s: &[u8], b: u8) -> Option<usize> {
     let mut end = s.len();
+    for block in s.rchunks_exact(32) {
+        if block.iter().fold(false, |hit, &x| hit | (x == b)) {
+            break;
+        }
+        end -= block.len();
+    }
     while let Some(word) = s[..end].last_chunk::<8>() {
         let hits = zeros(u64::from_le_bytes(*word) ^ splat(b));
         if hits != 0 {

@@ -76,10 +76,7 @@ pub fn regex(
     })?;
     let mut result = Vec::new();
     let mut pos = 0;
-    while let Some(groups) = re
-        .gnu_captures_at_bytes(text, pos)
-        .map_err(|e| e.to_string())?
-    {
+    while let Some(groups) = re.captures_at_bytes(text, pos).map_err(|e| e.to_string())? {
         let hit = groups[0].as_ref().unwrap();
         if !global && replacement.is_none() {
             return Ok(super::decimal(hit.start));

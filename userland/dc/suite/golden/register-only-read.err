@@ -1,0 +1,3 @@
+{prog}: stack register 'a' (0141) is empty
+{prog}: stack register 'b' (0142) is empty
+{prog}: stack register 'd' (0144) is empty

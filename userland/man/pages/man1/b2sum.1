@@ -22,7 +22,8 @@ Read a checksum list, recompute the named files and report mismatches. Use
 .TP
 .B \-\-quiet, \-\-status, \-\-strict, \-w
 Hide successful checks, rely on exit status alone, fail on malformed
-records or warn with their line numbers.
+records or warn with their line numbers. The last of --quiet, --status, and -w
+decides.
 .SH LIMITS
 Verification refuses -z, -b, -t and --tag. The --tag and --text options
 conflict. For --raw, --untagged or an algorithm choice with -a use cksum.

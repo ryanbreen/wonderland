@@ -378,28 +378,44 @@ pub fn login_environment(account: &Account, term: Option<&str>) -> Vec<String> {
     environment
 }
 
-/// The variables that a file such as /etc/default/locale sets, a line for each. A value
-/// can be in quotes, and `export` before the name counts for nothing. The last line of a
-/// name counts, as on Debian.
+/// The variables that a file such as /etc/environment sets, a line for each, which a
+/// backslash joins with the next. A value can be in quotes, and `export` before the name
+/// counts for nothing. The last line of a name counts, as on Debian.
 fn variables(text: &str) -> BTreeMap<String, String> {
-    let found = text.lines().filter_map(|line| {
-        let line = line.split('#').next()?.trim();
-        let (name, value) = line.strip_prefix("export ").unwrap_or(line).split_once('=')?;
+    const QUOTES: [char; 2] = ['"', '\''];
+    let mut found = BTreeMap::new();
+    let mut whole = String::new();
+    for line in text.lines() {
+        let joined = line.strip_suffix('\\').filter(|line| !line.contains('#'));
+        whole.push_str(joined.unwrap_or(line.split('#').next().unwrap_or_default().trim_end()));
+        if joined.is_some() {
+            continue;
+        }
+        let line = std::mem::take(&mut whole);
+        let line = line.trim_start();
+        let Some((name, value)) = line.strip_prefix("export ").unwrap_or(line).split_once('=') else {
+            continue;
+        };
         let is_name = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-        let bare = |quote| value.strip_prefix(quote)?.strip_suffix(quote);
-        let value = bare('"').or_else(|| bare('\'')).unwrap_or(value);
-        is_name.then(|| (name.into(), value.into()))
-    });
-    found.collect()
+        let inner = value.strip_prefix(QUOTES);
+        let value = inner.map_or(value, |inner| inner.strip_suffix(QUOTES).unwrap_or(inner));
+        if is_name {
+            found.insert(name.into(), value.into());
+        }
+    }
+    found
 }
 
-/// The variables that the system gives each session, whatever the caller or the client has:
-/// those of /etc/default/locale, as Debian's login, su, and sshd set them. On Breenix also
-/// the time zone of its desktop, where neither that file nor /etc/localtime says one. Each
-/// name is there once.
-pub fn system_variables() -> Vec<(String, String)> {
-    let text = fs::read_to_string("/etc/default/locale").unwrap_or_default();
-    let mut found = variables(&text);
+/// The variables that the system gives each session of the user, whatever the caller or the
+/// client has: those of /etc/environment and then /etc/default/locale, as Debian's login, su,
+/// and sshd set them, also in place of HOME, PATH, and the like. On Breenix also the time
+/// zone of its desktop, where neither file nor /etc/localtime says one. Each name is there
+/// once.
+pub fn system_variables(user: &str) -> Vec<(String, String)> {
+    let read = |path| variables(&fs::read_to_string(path).unwrap_or_default());
+    let mut found = read("/etc/environment");
+    found.extend(read("/etc/default/locale"));
+    found.insert("MAIL".into(), format!("/var/mail/{user}"));
     if cfg!(target_os = "breenix") && !Path::new("/etc/localtime").exists() {
         let zone = fs::read_to_string("/etc/desktop-zone").unwrap_or_default();
         if !matches!(zone.trim(), "" | "UTC") {
@@ -444,9 +460,16 @@ mod tests {
     #[test]
     fn the_locale_file_sets_variables() {
         let text = "# system\nLANG=en_US.UTF-8\nLC_TIME=\"C.UTF-8\" # 24 hours\nexport LC_PAPER='C'\n\
-                    LC_NAME = no\nLC_ADDRESS=\nno\n=no\nLANG=C.UTF-8\n";
-        let expected =
-            [("LANG", "C.UTF-8"), ("LC_TIME", "C.UTF-8"), ("LC_PAPER", "C"), ("LC_ADDRESS", "")];
+                    LC_NAME = no\nLC_ADDRESS=\nno\n=no\nLANG=C.UTF-8\nA=\"x y\nB=1 \\\n2\n#\\\nC==a\"b\"\n";
+        let expected = [
+            ("LANG", "C.UTF-8"),
+            ("LC_TIME", "C.UTF-8"),
+            ("LC_PAPER", "C"),
+            ("LC_ADDRESS", ""),
+            ("A", "x y"),
+            ("B", "1 2"),
+            ("C", "=a\"b\""),
+        ];
         assert_eq!(variables(text), expected.map(|(name, value)| (name.into(), value.into())).into());
     }
 

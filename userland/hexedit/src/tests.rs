@@ -93,7 +93,10 @@ fn edits_and_searches_past_four_gibibytes() {
     assert_eq!(editor.pos, at);
     editor.seek(far + 100);
     assert!(find(&mut editor, b"needle", true));
-    assert_eq!(editor.pos, at);
+    assert_eq!(editor.pos, at + 5);
+    assert!(find(&mut editor, b"needle", true));
+    assert_eq!(editor.pos, 5);
+    assert!(!find(&mut editor, b"needle", true));
     let lines = lines(&mut editor, far - 16, 2, 16).unwrap();
     assert!(lines[0].starts_with(b"13FFFFFF0   00 00"), "{lines:?}");
     assert!(lines[1].ends_with(b" dle............."), "{lines:?}");

@@ -13,13 +13,19 @@ use std::{
 mod editor;
 use editor::{Editor, Progress, Search};
 
-fn digits(s: &[u8]) -> Option<Vec<u8>> {
-    if !s.len().is_multiple_of(2) {
-        return None;
+/// The bytes that hexadecimal digits stand for, which can have blanks between them.
+fn digits(s: &[u8]) -> Result<Vec<u8>, &'static str> {
+    let digits: Option<Vec<u32>> = s
+        .iter()
+        .filter(|&&c| c != b' ')
+        .map(|&c| char::from(c).to_digit(16))
+        .collect();
+    let digits = digits.ok_or("Invalid hexa string")?;
+    if !digits.len().is_multiple_of(2) {
+        return Err("Must be an even number of chars");
     }
-    s.chunks_exact(2)
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
-        .collect()
+    let pairs = digits.chunks_exact(2);
+    Ok(pairs.map(|pair| (pair[0] << 4 | pair[1]) as u8).collect())
 }
 /// Hexadecimal digits in an offset on this screen, at least eight.
 fn offset_digits(last: u64) -> usize {
@@ -94,6 +100,14 @@ fn advance(ed: &mut Editor, mut search: Search) -> (Option<Search>, Option<Dialo
         }
     }
 }
+/// A search prompt with what was sought the last time.
+fn again(sought: &[Vec<u8>; 2], ascii: bool) -> Prompt {
+    let mut prompt = Prompt::default();
+    for &b in &sought[usize::from(ascii)] {
+        prompt.edit(Key::Byte(b));
+    }
+    prompt
+}
 const DEVICE_END: &str = "end of device";
 /// Change the byte here and move past it, to the same digit.
 fn enter(ed: &mut Editor, b: u8) -> io::Result<Option<Dialog>> {
@@ -123,6 +137,8 @@ fn session(file: File, path: &[u8], readonly: bool, length: Option<usize>) -> io
     let mut dialog = None;
     let mut quote = false;
     let mut search = None;
+    // The last answers to the search prompts for hexadecimal digits and for text.
+    let mut sought = [vec![], vec![]];
     // The first byte on the screen.
     let mut base = 0;
     // The cursor and the first byte of what the screen shows. From then on there can be edits,
@@ -196,7 +212,7 @@ fn session(file: File, path: &[u8], readonly: bool, length: Option<usize>) -> io
         status.extend(format!("       --0x{:X}", ed.pos).bytes());
         let mut part = 0.0;
         if let Some(size) = ed.size().filter(|&size| size > 0) {
-            part = (ed.pos as f64 / size as f64 * 100.0).round();
+            part = (ed.pos as f64 / size as f64 * 100.0).floor();
             status.extend(format!("/0x{size:X}").bytes());
         }
         status.extend(format!("--{part}%").bytes());
@@ -276,13 +292,19 @@ fn session(file: File, path: &[u8], readonly: bool, length: Option<usize>) -> io
                     if key == Key::Byte(9) {
                         ascii = !ascii
                     } else if let Some(line) = prompt.edit(key) {
-                        let needle = if ascii { Some(line) } else { digits(&line) };
+                        let needle = if ascii {
+                            Ok(line.clone())
+                        } else {
+                            digits(&line)
+                        };
+                        sought[usize::from(ascii)] = line;
                         (search, dialog) = match needle {
-                            Some(needle) => {
+                            Ok(needle) if needle.is_empty() => (None, None),
+                            Ok(needle) => {
                                 let search = ed.search(needle, reverse);
                                 advance(&mut ed, search)
                             }
-                            None => (None, Some(Dialog::Notice("not found"))),
+                            Err(message) => (None, Some(Dialog::Notice(message))),
                         };
                         continue;
                     }
@@ -315,7 +337,7 @@ fn session(file: File, path: &[u8], readonly: bool, length: Option<usize>) -> io
                     if quit {
                         break;
                     }
-                    dialog = Some(Dialog::Search(false, ed.ascii, Prompt::default()))
+                    dialog = Some(Dialog::Search(false, ed.ascii, again(&sought, ed.ascii)))
                 }
                 Dialog::Failed(..) | Dialog::Notice(_) => (),
             }
@@ -350,7 +372,8 @@ fn session(file: File, path: &[u8], readonly: bool, length: Option<usize>) -> io
             Key::Byte(9 | 20) => ed.ascii = !ed.ascii,
             Key::Byte(19 | 18 | b'/') => {
                 dialog = Some(if !ed.modified() {
-                    Dialog::Search(key == Key::Byte(18), ed.ascii, Prompt::default())
+                    let reverse = key == Key::Byte(18);
+                    Dialog::Search(reverse, ed.ascii, again(&sought, ed.ascii))
                 } else {
                     Dialog::Save(false)
                 })
@@ -377,8 +400,8 @@ fn session(file: File, path: &[u8], readonly: bool, length: Option<usize>) -> io
                 ed.page(ed.pos - base + next);
                 base = next;
             }
-            Key::Byte(b'<') if !ed.ascii => ed.seek(0),
-            Key::Byte(b'>') if !ed.ascii => ed.seek(ed.size().unwrap_or(ed.pos)),
+            Key::Byte(b'<') => ed.seek(0),
+            Key::Byte(b'>') => ed.seek(ed.size().unwrap_or(ed.pos)),
             Key::Byte(12) => screen.invalidate(),
             Key::Byte(21) => ed.undo_all(),
             Key::Backspace => ed.undo(),

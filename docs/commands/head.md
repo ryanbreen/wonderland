@@ -31,7 +31,7 @@ Print ten lines from each input unless given a count. A dash or no file selects 
 ## Options
 
 - **`-n N`**, **`-c N`**\
-  Count lines or bytes. A negative N withholds that many from the end, so `-n` `-2` drops the final two lines.
+  Count lines or bytes. A negative N withholds that many from the end, so `-n` `-2` drops the final two lines. Then a file is read up to the end that it has when head opens it, and each line of a pipe is written as soon as enough lines follow it.
 
 - **`-z`**, **`--zero-terminated`**\
   Count NUL-delimited records instead of lines.

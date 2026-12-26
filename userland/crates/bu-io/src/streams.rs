@@ -2,7 +2,7 @@
 //! streams on their existing paths when the caller makes no request.
 use std::{
     fs::File,
-    io::{self, BufRead, BufWriter, LineWriter, Read, Write},
+    io::{self, BufRead, LineWriter, Read, Write},
     os::fd::AsFd,
     sync::{Arc, Mutex, OnceLock},
 };
@@ -11,8 +11,81 @@ fn size(value: &str) -> Option<usize> {
     value.parse().ok().filter(|&n| n <= isize::MAX as usize)
 }
 
+/// Text that is written when there is a block of it. In one of `BufWriter`, each word or line
+/// takes a call to be copied.
+pub struct Block<W: Write> {
+    /// The room for text, and how much of it is taken.
+    room: Box<[u8]>,
+    len: usize,
+    sink: W,
+}
+impl<W: Write> Block<W> {
+    fn new(size: usize, sink: W) -> Self {
+        Self {
+            room: vec![0; size].into(),
+            len: 0,
+            sink,
+        }
+    }
+    /// Write what is held. What an error leaves is held on.
+    fn send(&mut self) -> io::Result<()> {
+        let mut done = 0;
+        let result = loop {
+            if done == self.len {
+                break Ok(());
+            }
+            match self.sink.write(&self.room[done..self.len]) {
+                Ok(0) => break Err(io::ErrorKind::WriteZero.into()),
+                Ok(n) => done += n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => break Err(e),
+            }
+        };
+        self.room.copy_within(done..self.len, 0);
+        self.len -= done;
+        result
+    }
+    /// Hold a text. One that is a block of its own is not held.
+    #[inline]
+    fn hold(&mut self, text: &[u8]) -> io::Result<bool> {
+        if text.len() > self.room.len() - self.len {
+            self.send()?;
+        }
+        let fits = text.len() < self.room.len();
+        if fits {
+            bu_bytes::copy(&mut self.room[self.len..self.len + text.len()], text);
+            self.len += text.len();
+        }
+        Ok(fits)
+    }
+}
+impl<W: Write> Write for Block<W> {
+    fn write(&mut self, text: &[u8]) -> io::Result<usize> {
+        if !self.hold(text)? {
+            return self.sink.write(text);
+        }
+        Ok(text.len())
+    }
+    #[inline]
+    fn write_all(&mut self, text: &[u8]) -> io::Result<()> {
+        if !self.hold(text)? {
+            return self.sink.write_all(text);
+        }
+        Ok(())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.send()?;
+        self.sink.flush()
+    }
+}
+impl<W: Write> Drop for Block<W> {
+    fn drop(&mut self) {
+        let _ = self.send();
+    }
+}
+
 pub enum Output<W: Write> {
-    Block(BufWriter<W>),
+    Block(Block<W>),
     Line(LineWriter<W>),
 }
 impl<W: Write> Output<W> {
@@ -26,10 +99,8 @@ impl<W: Write> Output<W> {
         if mode == "L" {
             return Self::Line(LineWriter::new(sink));
         }
-        Self::Block(match size(&mode) {
-            Some(n) => BufWriter::with_capacity(n, sink),
-            None => BufWriter::new(sink),
-        })
+        const USUAL: usize = 8192;
+        Self::Block(Block::new(size(&mode).unwrap_or(USUAL), sink))
     }
 }
 impl<W: Write> Write for Output<W> {
@@ -37,6 +108,13 @@ impl<W: Write> Write for Output<W> {
         match self {
             Self::Block(w) => w.write(b),
             Self::Line(w) => w.write(b),
+        }
+    }
+    #[inline]
+    fn write_all(&mut self, b: &[u8]) -> io::Result<()> {
+        match self {
+            Self::Block(w) => w.write_all(b),
+            Self::Line(w) => w.write_all(b),
         }
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -56,8 +134,9 @@ pub fn standard_output<W: Write>(
     let _lock = io::stdout().lock();
     let mut out = Output::stdout(sink);
     let result = f(&mut out).and(out.flush());
-    if let Output::Block(w) = out {
-        let _ = w.into_parts();
+    // After an error, nothing more is written.
+    if let Output::Block(w) = &mut out {
+        w.len = 0;
     }
     result
 }
@@ -134,4 +213,37 @@ pub fn stdin() -> io::Result<Box<dyn BufRead>> {
         input: INPUT.get().unwrap(),
         view: None,
     }))
+}
+
+#[test]
+fn a_block_holds_what_an_error_leaves() {
+    // This takes three bytes at a time, and fails at each third call.
+    struct Slow(Vec<u8>, usize);
+    impl Write for Slow {
+        fn write(&mut self, text: &[u8]) -> io::Result<usize> {
+            self.1 += 1;
+            if self.1 % 3 == 0 {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
+            let count = text.len().min(3);
+            self.0.extend_from_slice(&text[..count]);
+            Ok(count)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let whole: Vec<u8> = (0..200).collect();
+    for size in [0, 1, 10, 64] {
+        let mut block = Block::new(size, Slow(vec![], 0));
+        let mut rest = whole.as_slice();
+        while !rest.is_empty() {
+            let count = rest.len().min(1 + rest.len() % 13);
+            if let Ok(count) = block.write(&rest[..count]) {
+                rest = &rest[count..];
+            }
+        }
+        while block.flush().is_err() {}
+        assert!(block.sink.0 == whole);
+    }
 }
