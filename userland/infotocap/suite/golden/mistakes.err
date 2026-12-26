@@ -1,0 +1,4 @@
+"odd", line 2, col 21, terminal 'odd': Missing separator for `cols'
+"odd", line 2, col 26, terminal 'odd': unknown capability 'FOO'
+"odd", line 2, col 37, terminal 'odd': Illegal character 'q' in \ sequence
+"odd", line 3, col 32, terminal 'odd': wrong type used for numeric capability 'lines'

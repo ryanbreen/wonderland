@@ -875,7 +875,7 @@ FAT file systems.
 
 ### usbutils
 
-- [`lsusb`](lsusb.md): List USB devices, ports and descriptors
+- [`lsusb`](lsusb.md): List USB devices
 
 ### GNU ncurses
 

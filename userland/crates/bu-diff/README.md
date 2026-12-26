@@ -55,10 +55,11 @@ the frontiers alone take linear time. So the time cannot grow with the square of
 but the script can be longer than the shortest. `--minimal` has no limit. `--speed-large-files`
 changes nothing, because the search is as fast without it.
 
-Compared with Debian 13's diff 3.10 on 3,000 random pairs of up to 600 lines and on 750
-pairs of real files, the choice of lines is the same in all of them, by default and with
-`--minimal`, with `--speed-large-files`, and, for the random pairs, with `--horizon-lines`.
-The files below are longer, and most of their pairs have large blocks in another order. The
+Compared with Debian 13's diff 3.10 on 3,000 random pairs of up to 600 lines and on the 600
+pairs of real files [below](#reproducing-the-search-budgets-and-placements), the choice of
+lines is the same in all of them, by default and with `--minimal`, with
+`--speed-large-files`, and, for the random pairs, with `--horizon-lines`.
+The files in this table are longer, and most of their pairs have large blocks in another order. The
 columns are the changed lines in all, the pairs with another choice than the original's, and
 the processor time in milliseconds, on Linux on an Apple M-series processor. The depth is
 that of a search with frontiers of depth 155 alone.
@@ -94,7 +95,7 @@ macOS, and changes 200,245 lines, where the original changes 200,007.
 Run `cargo test --manifest-path userland/Cargo.toml -p bu-diff --test history`
 with `bcapture` on PATH or set `BCAPTURE` to its executable. The test
 caches the captured pairs in `userland/target/bu-diff-history` unless
-`BU_HISTORY_DIR` overrides it. It runs `check-diff` against the Cargo
+`BU_HISTORY_DIR` overrides it. Remove that folder after a change of the archive. It runs `check-diff` against the Cargo
 binary and requires that all 600 unified diffs match.
 
 `apply` takes one file and its uncolored normal, context or unified patch.
@@ -136,16 +137,18 @@ nice -n 15 python3 "$test_file" target/history - check-patch
 
 The test takes 600 modified Rust file pairs from
 `tests/data/history.tar.xz`, members `NNN/before` and `NNN/after` in
-order. They are the first 600 non-merge modifications, newest first, of
-the Rust sources under `userland`, `xtask/src`, `tools/bdev/src`,
-`tools/bcapture/src` and `userspace/programs` in Breenix's history at
-758cc80290de, so the test needs no Git history. Rule numbers, a machine's name, an
-account's name, and private addresses in them were replaced, always by the same text,
-so the same lines are equal as before. In pairs 439, 442, 443, and 509, lines of filler
-replace two functions that no change in those pairs touches. It computes shortest distances independently
+order, so it needs no Git history. `python3 userland/crates/bu-diff/tests/make_history.py`
+made them, and makes the same bytes again with xz 5.8 in a clone with the whole history.
+They are changes that Wonderland's own commits made to Rust files, from the first commit
+on December 21, 2026, to the one that the script names, at equal distances among 3,200. All
+are of files that began in this repository. A file that came from Breenix, or that
+shares more than a tenth of its long lines with those, is left out, and so is one with
+a private address or a home directory in it.
+
+It computes shortest distances independently
 of bu-diff. With two frontiers, the required depth is half the distance
-rounded up. The raw 99th percentile is 155. After excluding absent rows
-the maximum is 51.
+rounded up. The raw 99th percentile is 158, and it was 155 for the pairs that the depth
+in `src/lib.rs` was first chosen with. After excluding absent rows the maximum is 114.
 The comparison uses fixed labels so timestamps cannot
 affect the byte comparison.
 

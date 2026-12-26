@@ -1,86 +1,80 @@
 #![forbid(unsafe_code)]
-use std::env;
-use std::io::{self, Write};
-use std::os::unix::ffi::OsStrExt;
-use std::process::ExitCode;
+use bu_diag::{Diagnostics, FAILURE};
+use bu_opt::{Arg, Spec};
+use std::{
+    ffi::{OsStr, OsString},
+    io::{self, Write},
+    process::ExitCode,
+};
 
-const DEFAULT_WORD: &[u8] = b"y";
-const BLOCK_SIZE: usize = 8192;
 const HELP: &str = "\
-Usage: yes [STRING]...
-Repeat the STRINGs as one line. With no STRING, repeat y.
-  --help     Show this help and exit
-  --version  Show the version and exit
-  --         End option processing
+Usage: yes [OPTION] [STRING]...
+Print a line again and again, until its reader has had enough. The line is
+the STRINGs, with a space between two of them, or y if there is none.
+
+      --help     print this text, and end
+      --version  print the version, and end
+
+Write -- before a STRING that begins with a dash.
 ";
 
-fn write_output(
-    argv: impl Iterator<Item = std::ffi::OsString>,
-    mut stdout: impl Write,
-) -> io::Result<bool> {
-    let stop_at_operand = env::var_os("POSIXLY_CORRECT").is_some();
-    let mut options = true;
-    let mut have_operand = false;
-    let mut line = Vec::new();
-    for argument in argv.skip(1) {
-        let bytes = argument.as_bytes();
-        if options && bytes.starts_with(b"-") && bytes.len() > 1 {
-            match bytes {
-                b"--" => {
-                    options = false;
-                    continue;
-                }
-                prefix if b"--help".starts_with(prefix) => {
-                    return stdout.write_all(HELP.as_bytes()).map(|()| true);
-                }
-                prefix if b"--version".starts_with(prefix) => {
-                    return writeln!(
-                        stdout,
-                        "{}",
-                        bu_diag::version_line("yes", env!("CARGO_PKG_VERSION"))
-                    )
-                    .map(|()| true);
-                }
-                _ => {
-                    let (reason, word) = if bytes.starts_with(b"--") {
-                        (b"yes: unrecognized option '".as_slice(), bytes)
-                    } else {
-                        (b"yes: invalid option -- '".as_slice(), &bytes[1..2])
-                    };
-                    let _ = io::stderr().lock().write_all(
-                        &[reason, word, b"'\nTry 'yes --help' for more information.\n"].concat(),
-                    );
-                    return Ok(false);
-                }
-            }
-        }
-        if have_operand {
-            line.push(b' ');
-        }
-        line.extend_from_slice(bytes);
-        have_operand = true;
-        if stop_at_operand {
-            options = false;
-        }
-    }
-    if !have_operand {
-        line.extend_from_slice(DEFAULT_WORD);
-    }
-    line.push(b'\n');
+const OPTIONS: &[Spec] = &[
+    Spec::new("help", None, Arg::Flag),
+    Spec::new("version", None, Arg::Flag),
+];
 
-    // Assemble whole lines once so each write can carry many repetitions.
-    let repeats = (BLOCK_SIZE / line.len()).max(1);
-    let block = line.repeat(repeats);
-    loop {
-        stdout.write_all(&block)?;
+/// A page. Each write has more than one and at most two, unless the line itself is longer. Into
+/// a pipe on Linux that gave 3.8 to 5.7 GB/s, where writes of 9 and 12 KiB gave 3.4 and 3.8, and
+/// those of 64 KiB gave 2.1.
+const PAGE: usize = 4 * 1024;
+
+pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
+    let diag = Diagnostics("yes");
+    if let Err(error) = bu_sys::default_sigpipe() {
+        return diag.error(error, FAILURE);
+    }
+    let args: Vec<_> = argv.skip(1).collect();
+    let (parsed, read) = bu_opt::getopt_partial(OPTIONS, &args);
+    // The first option decides, whatever is wrong after it, as with GNU's yes.
+    if let (Err(reason), []) = (read, parsed.options.as_slice()) {
+        return diag.usage_os(&reason, FAILURE);
+    }
+    let written = match parsed.options.first() {
+        Some(option) if option.name == "help" => bu_sys::Stdout.write_all(HELP.as_bytes()),
+        Some(_) => {
+            let version = bu_diag::version_line("yes", env!("CARGO_PKG_VERSION"));
+            bu_sys::Stdout.write_all(format!("{version}\n").as_bytes())
+        }
+        None => Err(repeat(line(&parsed.operands))),
+    };
+    match written {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            let reason = bu_diag::file_error(&error);
+            diag.error(format_args!("standard output: {reason}"), FAILURE)
+        }
     }
 }
 
-pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> ExitCode {
-    let out = bu_diag::Labeled::new("standard output", bu_sys::Stdout);
-    match bu_sys::default_sigpipe().and_then(|()| write_output(argv, out)) {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::FAILURE,
-        Err(e) => bu_sys::finish("yes", Err(e)),
+fn line(operands: &[&OsStr]) -> Vec<u8> {
+    let mut line = if operands.is_empty() {
+        b"y".to_vec()
+    } else {
+        operands.join(OsStr::new(" ")).into_encoded_bytes()
+    };
+    line.push(b'\n');
+    line
+}
+
+/// Write the line until that fails, and tell why it did.
+fn repeat(mut lines: Vec<u8>) -> io::Error {
+    // Doubling keeps the lines whole.
+    while lines.len() <= PAGE {
+        lines.extend_from_within(..);
+    }
+    loop {
+        if let Err(error) = bu_sys::Stdout.write_all(&lines) {
+            return error;
+        }
     }
 }

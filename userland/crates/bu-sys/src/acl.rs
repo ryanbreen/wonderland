@@ -383,6 +383,28 @@ impl Held {
         }
     }
 
+    /// The same for a FIFO or a device at `entry`. Breenix's kernel refuses those with EBADF
+    /// until December 25, 2026. Then the name changes, if it still leads to the file.
+    pub fn set_node_times(
+        &self,
+        entry: &crate::Entry<'_>,
+        accessed: (i64, i64),
+        modified: (i64, i64),
+    ) -> io::Result<()> {
+        let result = self.set_times(accessed, modified);
+        #[cfg(target_os = "breenix")]
+        if matches!(&result, Err(e) if e.raw_os_error() == Some(crate::errno::EBADF)) {
+            use std::os::unix::fs::MetadataExt;
+            let (held, now) = (self.metadata()?, entry.pin_nofollow()?.metadata()?);
+            if (held.dev(), held.ino()) == (now.dev(), now.ino()) {
+                return crate::set_entry_times(entry, accessed, modified);
+            }
+        }
+        #[cfg(not(target_os = "breenix"))]
+        let _ = entry;
+        result
+    }
+
     /// Create or replace one extended attribute.
     pub fn set_attribute(&self, name: &[u8], value: &[u8]) -> io::Result<()> {
         match &self.name {

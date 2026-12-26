@@ -207,11 +207,9 @@ on those characters and recording its output, with bcapture. No source or data f
 GNU C Library was read or copied. The tables describe that library's behavior, and
 nearly all of what it transliterates is in them.
 
-Breenix's revisions as test data
---------------------------------
+This repository's revisions as test data
+----------------------------------------
 
 userland/crates/bu-diff/tests/data/history.tar.xz holds 600 pairs of Rust files from
-the history of Breenix (https://github.com/ryanbreen/breenix), which has the same
-author. Breenix is under GPL-2.0-only. Its author gives these copies under this
-repository's two licenses. In 8 of the 1,200 files, filler stands in place of two
-functions whose comments named other C libraries. PROVENANCE.md has the details.
+the history of this repository, which has the same two licenses. They apply to these
+copies too. userland/crates/bu-diff/tests/make_history.py makes the file.

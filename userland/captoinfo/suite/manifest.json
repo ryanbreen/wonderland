@@ -42,6 +42,8 @@
       ],
       "source": "gnu",
       "fixture": "cap"
-    }
+    },
+    {"id": "own-names", "argv": ["-a", "-1", "own"], "source": "gnu", "fixture": "own"},
+    {"id": "termcap-value", "argv": ["-1"], "source": "gnu", "env": {"TERM": "second", "TERMCAP": "d1|first|First of two:am:\nd2|second|Second of two:km:co#80:cl=\\E[H:\n"}}
   ]
 }

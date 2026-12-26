@@ -83,8 +83,8 @@ fn usage_forms_require_actions() {
     let nohup = option_map("nohup");
     assert!(nohup.contains(r#""append":["@command","@nohup.out"]"#));
     assert!(nohup.contains(r#""terminal":["@command"]"#));
-    assert!(option_map("yes").contains(r#""multiple-strings":["@strings"]"#));
-    assert!(!option_map("yes").contains(r#""default-y":["@strings"]"#));
+    assert!(option_map("yes").contains(r#""joined-operands":["@strings"]"#));
+    assert!(!option_map("yes").contains(r#""no-operand":["@strings"]"#));
     assert!(option_map("sed").contains("@addresses"));
     assert!(option_map("sed").contains("@script-commands"));
     // After its object, ip takes words such as -autojoin, which are not flags.

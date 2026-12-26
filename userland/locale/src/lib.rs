@@ -2,6 +2,7 @@
 mod items;
 pub mod translit;
 
+use bu_collate::Collation;
 use bu_locale::charset;
 use bu_nls::find::{self, Locales, Missing};
 use bu_nls::format::{Category, File, CATEGORIES};
@@ -134,7 +135,7 @@ impl Setting {
             let mut problem = None;
             for (n, category) in wanted {
                 let (name, _) = current(category.name);
-                if builtin(&name).is_none() {
+                if builtin(&name).is_none() && !bu_nls::is_built_in(&name, *category) {
                     if let Err(e) = setting.locales.load(&name, *category) {
                         problem = Some(e);
                         break;
@@ -175,6 +176,7 @@ impl Setting {
         let name = at.map_or(OsStr::new("C"), |at| &self.names[at]);
         match self.locales.load(name, category) {
             Ok(file) if !find::is_builtin(name) => Values::File(file),
+            _ if bu_nls::is_built_in(name, category) => Values::Default("UTF-8"),
             _ => Values::Default(builtin(name).unwrap_or("ANSI_X3.4-1968")),
         }
     }
@@ -192,6 +194,7 @@ pub fn current_codeset() -> String {
             (None, Ok(file)) => {
                 String::from_utf8_lossy(find::codeset(&file, category)).into_owned()
             }
+            (None, Err(_)) if bu_nls::is_built_in(&name, category) => "UTF-8".into(),
             (None, Err(_)) => return "ANSI_X3.4-1968".into(),
         };
         if category.name == "LC_CTYPE" {
@@ -425,6 +428,9 @@ fn installed(out: &mut impl Write, verbose: bool) -> io::Result<()> {
     }
     let mut names = BTreeSet::from([OsString::from("C"), "C.utf8".into(), "POSIX".into()]);
     names.extend(found.into_iter().map(|(name, ..)| name));
+    let mut names: Vec<_> = names.into_iter().collect();
+    let order = Collation::current();
+    names.sort_by(|a, b| order.compare(a.as_bytes(), b.as_bytes()));
     for name in names {
         out.write_all(name.as_bytes())?;
         out.write_all(b"\n")?;

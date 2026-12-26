@@ -95,6 +95,8 @@ impl Visit<'_> {
         base.push(format!("MAIL=/var/mail/{}", self.account.name));
         #[cfg(target_os = "linux")]
         base.push("PATH=/usr/local/bin:/usr/bin:/bin:/usr/games".into());
+        let system = session::system_variables().into_iter();
+        base.extend(system.map(|(name, value)| format!("{name}={value}")));
         let Ends { peer, local } = self.ends;
         let (ip, port, here) = (peer.ip(), peer.port(), local.port());
         let ends = [

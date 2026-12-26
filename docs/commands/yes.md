@@ -4,7 +4,7 @@
 
 Repeat a line until the output closes.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 3 of its [7 test cases](../../userland/yes/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 7 of its [9 test cases](../../userland/yes/suite).
 
 ## Examples
 

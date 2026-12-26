@@ -23,7 +23,8 @@ The values come from the compiled files of the locale, which
 .BR localedef (1)
 writes and Debian installs. If a locale is missing, a warning names the variable that
 asks for it, and the values are those of the C locale. The locales C, POSIX, and
-C.UTF\-8 are built in.
+C.UTF\-8 are built in. On Breenix, a locale with UTF\-8 needs no file for LC_CTYPE or
+LC_COLLATE, because the commands know the classes and the order of characters themselves.
 .SH OPTIONS
 .TP
 .B \-a, \-\-all\-locales
@@ -63,10 +64,10 @@ read the files LC_TIME and LC_NUMERIC in /usr/share/locale/NAME, which the syste
 text. As in the original, one category without a file gives the program the C locale in
 all of them, but for the shells, which
 .BR bash (1)
-describes. The locales C, POSIX, and C.UTF\-8 need no file, and a system without any,
-such as Breenix, has only those until
+describes. The locales C, POSIX, and C.UTF\-8 need no file, and a system without any
+has only those until
 .BR localedef (1)
-writes one.
+writes one. Breenix comes with en_US.UTF\-8.
 .SH FILES
 .TP
 .B /usr/lib/locale/locale\-archive

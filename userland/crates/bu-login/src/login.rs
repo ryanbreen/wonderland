@@ -348,6 +348,7 @@ impl Login<'_> {
                     .split(|&b| b == b',')
                     .any(|name| name == key.as_bytes())
         });
+        launch::add_system_variables(&mut env);
         // Of what the caller has, -p keeps HOME too, and the shell starts there.
         if let Some(home) = std::env::var_os("HOME").filter(|_| self.preserve) {
             env.insert("HOME".into(), home);

@@ -255,7 +255,11 @@ fn formats_and_variables() {
     use Parameter::{Number, Text};
     for (template, args, expected) in [
         (&b"%'A'%02d"[..], vec![], &b"65"[..]),
-        (b"%p1%03d|%p1%:-4d|%p1%.2x|%p1%:+d", vec![Number(7)], b"007|7   |07|+7"),
+        (
+            b"%p1%03d|%p1%:-4d|%p1%.2x|%p1%:+d",
+            vec![Number(7)],
+            b"007|7   |07|+7",
+        ),
         (b"%p1%Pa%ga%ga%*%d", vec![Number(6)], b"36"),
         (b"%p1%l%d:%p1%s", vec![Text(b"abc".to_vec())], b"3:abc"),
         (b"%?%p1%!%tno%e%p1%d", vec![Number(0)], b"no"),

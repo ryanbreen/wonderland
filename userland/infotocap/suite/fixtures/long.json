@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "long",
+      "kind": "file",
+      "text": "demo|Long strings,\n\tacsc=``aaffggiijjkkllmmnnooppqqrrssttuuvvwwxxyyzz{{||}}~~,\n\tis2=\\E[!p\\E[?3;4l\\E[4l\\E>\\E[1m\\E[2m\\E[3;4;5m\\E[8m abc def,\n"
+    }
+  ]
+}

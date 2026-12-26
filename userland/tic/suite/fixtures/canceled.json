@@ -1,0 +1,9 @@
+{
+  "entries": [
+    {
+      "path": "canceled",
+      "kind": "file",
+      "text": "part|Canceled and obsolete, am, cols#80, ncv@, bel=^G, cr@, clear=\\E[H\\E[J, meml=\\El,\n"
+    }
+  ]
+}

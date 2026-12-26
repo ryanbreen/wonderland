@@ -1,0 +1,5 @@
+demo|Long strings:\
+	:ac=``aaffggiijjkkllmmnnooppqqrrssttuuvvw\
+	    wxxyyzz{{||}}~~:\
+	:is=\E[!p\E[?3;4l\E[4l\E>\E[1m\E[2m\E[3;4\
+	    ;5m\E[8m\sabc\sdef:

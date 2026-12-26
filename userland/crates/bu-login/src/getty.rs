@@ -215,28 +215,31 @@ struct Seen {
     capitals: bool,
 }
 
-fn check<T, E: std::fmt::Display>(result: Result<T, E>) -> Result<T, String> {
-    result.map_err(|e| e.to_string())
-}
-
 /// The supervisor's copies of the standard output and error streams. Getty
 /// owns the terminal while it asks for a name, so its own output goes here.
 /// The copies close when login starts.
+#[derive(Default)]
 struct Logs {
     output: Option<File>,
     errors: Option<File>,
 }
 impl Logs {
+    /// A supervisor that keeps a log of its services says so with BREENIX_SERVICE_LOG. The
+    /// streams are the log only then. One that is closed gives no copy, and getty goes on
+    /// without it, since the login matters more.
     fn open() -> Self {
-        let captured = std::env::var_os("BREENIX_SERVICE_LOG").is_some();
-        let copy = |fd: BorrowedFd<'_>| {
-            let fd = captured.then(|| fd.try_clone_to_owned().ok()).flatten();
-            fd.map(File::from)
-        };
-        Self {
-            output: copy(std::io::stdout().as_fd()),
-            errors: copy(std::io::stderr().as_fd()),
+        let mut logs = Self::default();
+        if std::env::var_os("BREENIX_SERVICE_LOG").is_none() {
+            return logs;
         }
+        // These numbers are above 2, which the terminal takes, and close at an exec.
+        if let Ok(log) = std::io::stdout().as_fd().try_clone_to_owned() {
+            logs.output = Some(log.into());
+        }
+        if let Ok(log) = std::io::stderr().as_fd().try_clone_to_owned() {
+            logs.errors = Some(log.into());
+        }
+        logs
     }
     fn output(&mut self, text: &[u8]) -> Result<(), String> {
         self.output
@@ -277,6 +280,11 @@ fn main(name: &str, version: &str, argv: impl Iterator<Item = OsString>) -> Exit
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+/// The text of an error.
+fn check<T, E: std::fmt::Display>(result: Result<T, E>) -> Result<T, String> {
+    result.map_err(|error| error.to_string())
 }
 
 /// The terminal and how to talk to it.
@@ -491,10 +499,9 @@ fn acquire(line: &[u8], logs: &mut Logs) -> Result<(), Vec<u8>> {
             .open(&path)
             .map_err(|e| format!("{path}: {}", bu_diag::file_error(&e)))
     };
-    // Init detached its session before spawning us. Repeating this on a
-    // respawn also acquires the terminal after the previous session leader
-    // exits. A leader keeps the session it has.
     let sid = std::process::id() as i32;
+    // setsid(2) refuses the leader of a process group. A supervisor that started
+    // getty at the head of a session of its own has made it one already.
     if let Err(e) = bu_sys::process::setsid() {
         if !bu_sys::launch::group_leader().unwrap_or(false) {
             return Err(bu_diag::file_error(&e).into());
@@ -505,10 +512,8 @@ fn acquire(line: &[u8], logs: &mut Logs) -> Result<(), Vec<u8>> {
         return Err(format!("{path}: not a tty").into());
     }
     check(sys::set_controlling_terminal(line.as_fd()))?;
-    // Give the line back to root first, so the last session's account cannot
-    // open it again, then revoke it from the descriptions still open on it, so
-    // a process left from that session can neither read the next login's input
-    // nor write to its screen, and open it again for this session.
+    // This comes before the hangup. A process of the last account loses its open
+    // terminal in the hangup, and could open it again while the account owns it.
     return_terminal(line.as_fd(), logs)?;
     // The hangup also sends SIGHUP to this session.
     let ignored = check(Held::set(&[SIGHUP], Sigaction::ignore()))?;
@@ -540,8 +545,8 @@ fn install(line: File, targets: std::ops::RangeInclusive<u32>) -> std::io::Resul
     Ok(())
 }
 
-/// The previous session's account still owns the terminal: give it back to
-/// root and record the logout.
+/// Give root the terminal back that the last session left to its account, and
+/// record that this account logged out. A terminal of root has no one to log out.
 fn return_terminal(fd: BorrowedFd<'_>, logs: &mut Logs) -> Result<(), String> {
     let Some(owner) = session::terminal_owner(fd).filter(|uid| *uid != 0) else {
         return Ok(());
@@ -549,12 +554,13 @@ fn return_terminal(fd: BorrowedFd<'_>, logs: &mut Logs) -> Result<(), String> {
     session::return_terminal(fd)?;
     let name = session::account_by_uid(root(), owner).map(|a| a.name);
     let name = name.unwrap_or_else(|| owner.to_string());
-    let tty = session::terminal_name(fd).unwrap_or_else(|| "-".into());
+    let terminal = session::terminal_name(fd);
     let record = bu_accounts::session::Record {
         program: "getty",
         user: &name,
         target: &name,
-        tty: &tty,
+        // A terminal without a name in /dev is a dash in the record.
+        tty: terminal.as_deref().unwrap_or("-"),
         refused: None,
         cmd: "logout",
     };

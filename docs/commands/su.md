@@ -112,6 +112,9 @@ The status of the shell or command, 128 plus the signal number if a signal ended
 - **`/var/log/auth.log`**\
   One record for each session and each refusal. A missing file is created with mode 0640. A session whose record cannot be written does not start.
 
+- **`/etc/default/locale`**\
+  Variables that su gives the shell or command, such as `LANG=en_US.UTF-8`, a line for each. They count for more than the caller's. runuser does not read this file.
+
 ## Where it works
 
 On macOS su refuses at the start with status 1. Passwords and sessions belong to Apple's own login system there. Use Apple's su(1).
