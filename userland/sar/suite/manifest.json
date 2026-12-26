@@ -173,7 +173,7 @@
       "argv": [
         "-n",
         "DEV,EDEV",
-        "--iface=lo",
+        "--iface=lo,lo0",
         "1",
         "1"
       ],
@@ -196,7 +196,7 @@
         {
           "wait": "lo",
           "row": 4,
-          "col": 20
+          "any_col": true
         },
         {
           "wait": "IFACE   rxerr/s   txerr/s    coll/s  rxdrop/s  txdrop/s  txcarr/s  rxfram/s  rxfifo/s  txfifo/s",
@@ -206,12 +206,17 @@
         {
           "wait": "lo",
           "row": 7,
-          "col": 20
+          "any_col": true
         },
         {
-          "wait": "Average:           lo",
+          "wait": "Average:",
           "row": 13,
           "col": 1
+        },
+        {
+          "wait": "lo",
+          "row": 13,
+          "any_col": true
         },
         {
           "exit": true,

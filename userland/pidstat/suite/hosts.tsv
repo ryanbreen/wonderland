@@ -1,3 +1,4 @@
 threads	macos-unsupported	host lacks the facility
 priority	macos-unsupported	host lacks the facility
 task	macos-unsupported	host lacks the facility
+task	freebsd-unsupported	host lacks the facility

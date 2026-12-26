@@ -115,7 +115,8 @@ process cannot change the terminal of who looks at it. The original prints them 
 are.
 .SH HOSTS
 A report that the system has no counters for is an error. On macOS and FreeBSD those
-are \-d, \-s, \-w, \-R, and \-T CHILD. There the time that a task waited for a
+are \-d, \-s, \-w, and \-T CHILD, and on macOS \-R too. FreeBSD tells the policy of a
+process and not that of one of its threads, which has a \- there with \-t. On both, the time that a task waited for a
 processor, and the processor that it ran on, are a \- in the report of \-u.
 .SH SEE ALSO
 iostat(1), mpstat(1), ps(1), sar(1), top(1), proc_pid_stat(5)

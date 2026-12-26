@@ -415,7 +415,10 @@ impl View {
             gauges,
             sums: ([0; 6], 0),
             processor: stat.field(39).filter(|_| !p.native()),
-            policy: [field(40), field(41)],
+            policy: match p.native() && self.o.has(b'R') {
+                true => host_policy(pid, tid),
+                false => [field(40), field(41)],
+            },
             uid,
             name,
             owner: None,
@@ -701,9 +704,13 @@ impl View {
                     5 => "IDLE",
                     6 => "DEADLN",
                     7 => "EXT",
+                    UNKNOWN => "-",
                     _ => "?",
                 };
-                let mut cells = vec![whole("prio", 4, priority as f64)];
+                let mut cells = vec![match priority {
+                    UNKNOWN => Cell::new("prio", 4, Kind::Count, 0., "-".into()),
+                    n => whole("prio", 4, n as f64),
+                }];
                 cells.push(Cell::new("policy", 6, Kind::Count, 0., policy.into()));
                 cells
             }
@@ -784,6 +791,23 @@ impl Cell {
         }
     }
 }
+/// A policy or a priority that the system does not tell.
+const UNKNOWN: i128 = -1;
+/// The priority and the policy of a task. FreeBSD tells them of a process as a whole, by
+/// sched_getscheduler(2) and sched_getparam(2), and not of one thread of it.
+fn host_policy(pid: u32, tid: Option<u32>) -> [i128; 2] {
+    let found = || {
+        let policy = bu_sys::klog::sched_getscheduler(pid).ok()?;
+        // The number that FreeBSD has for an ordinary process is no priority of its policy.
+        let priority = match policy {
+            0 => 0,
+            _ => bu_sys::klog::sched_getparam(pid).ok()?,
+        };
+        Some([priority.into(), policy.into()])
+    };
+    let found = if tid.is_none() { found() } else { None };
+    found.unwrap_or([UNKNOWN; 2])
+}
 /// Refuses the reports of what this system does not count.
 fn supported(o: &Options, p: &Proc) -> Result<()> {
     let own = std::process::id();
@@ -800,7 +824,11 @@ fn supported(o: &Options, p: &Proc) -> Result<()> {
             "-w, the switches of tasks",
             status(b"voluntary_ctxt_switches"),
         ),
-        (b'R', "-R, the policies of tasks", !p.native()),
+        (
+            b'R',
+            "-R, the policies of tasks",
+            !p.native() || cfg!(target_os = "freebsd"),
+        ),
     ] {
         // A recorded tree does not have this process.
         if o.has(report) && !found && p.stat(own).is_ok() {

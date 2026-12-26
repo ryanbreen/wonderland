@@ -78,6 +78,8 @@ use crate::configuration;
 pub mod identity;
 pub use identity::{find_group, find_owner, group_name, owner_name};
 mod names;
+#[cfg(target_os = "freebsd")]
+pub use names::interface_traffic;
 pub use names::{
     interface_addresses, network_interfaces, networks, resolve_family, resolve_host, set_hostname,
     system_fields,

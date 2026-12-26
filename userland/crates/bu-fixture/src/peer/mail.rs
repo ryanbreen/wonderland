@@ -7,6 +7,7 @@ use bu_mac::{digest, hex, hmac, same};
 use std::{
     io::{self, Read, Write},
     net::{TcpListener, TcpStream},
+    os::fd::AsFd,
     sync::{
         atomic::{AtomicBool, Ordering::SeqCst},
         Mutex,
@@ -107,6 +108,14 @@ impl Link<'_> {
             Some(Wire::Plain(stream)) => stream.write_all(bytes),
             Some(Wire::Secure(server)) => server.write_all(bytes),
             None => Ok(()),
+        }
+    }
+    /// Leave the client with a reset. A close with bytes that nobody read does that on some
+    /// systems, and FreeBSD ends the connection as usual.
+    pub(super) fn reset(&mut self) -> io::Result<()> {
+        match self.wire.take() {
+            Some(Wire::Plain(stream)) => bu_sys::socket::reset_on_close(stream.as_fd()),
+            _ => Ok(()),
         }
     }
     fn close(&mut self) -> io::Result<()> {

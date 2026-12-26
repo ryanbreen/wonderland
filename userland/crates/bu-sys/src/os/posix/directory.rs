@@ -113,7 +113,7 @@ impl Entry<'_> {
     }
 
     /// The status of what a final link leads to.
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
     pub(crate) fn status_through(&self) -> io::Result<Status> {
         let (dir, name) = self.parts()?;
         Self::look_up(dir, &name, 0)
