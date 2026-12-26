@@ -55,29 +55,33 @@ fn number(word: &OsStr, base: u32) -> Result<u32, String> {
     u32::from_str_radix(digits, base).map_err(|_| format!("Argument is too big: {text}"))
 }
 
-/// The table's index and the keycode of each pair.
+/// The scancode, as it is written, and the keycode of each pair.
 fn pairs(words: &[&OsStr]) -> Result<Vec<[u32; 2]>, String> {
     if words.len() % 2 != 0 {
         return Err("Not enough arguments.".to_owned());
     }
     let pair = |pair: &[&OsStr]| {
         let scan = number(pair[0], 16)?;
-        let index = match scan.checked_sub(0xe000) {
-            Some(second) => second + ESCAPED,
-            None => scan,
-        };
-        Ok([index, number(pair[1], 0)?])
+        Ok([scan, number(pair[1], 0)?])
     };
     words.chunks_exact(2).map(pair).collect()
 }
 
+/// The place of a scancode in the console's table.
+fn index(scan: u32) -> u32 {
+    match scan.checked_sub(0xe000) {
+        Some(second) => second + ESCAPED,
+        None => scan,
+    }
+}
+
 /// Whether Breenix's console takes a pair. Its keys up to 58 (hexadecimal) are
-/// fixed.
-fn taken([index, code]: [u32; 2]) -> Result<(), &'static str> {
-    match index {
+/// fixed, and 80 to ff are no scancodes: they are the places of e000 to e07f.
+fn taken([scan, code]: [u32; 2]) -> Result<(), &'static str> {
+    match scan {
         1..=0x58 => Err("fixed scancode"),
-        0x59..=0xff if code <= 0xff => Ok(()),
-        0x59..=0xff => Err("invalid keycode"),
+        0x59..=0x7f | 0xe000..=0xe07f if code <= 0xff => Ok(()),
+        0x59..=0x7f | 0xe000..=0xe07f => Err("invalid keycode"),
         _ => Err("invalid scancode"),
     }
 }
@@ -100,6 +104,7 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             }
         }
         for [scan, code] in pairs {
+            let scan = index(scan);
             console::set_keycode(&screen.0, scan, code).map_err(|e| {
                 let reason = bu_diag::file_error(&e);
                 let message = format!(
@@ -128,8 +133,10 @@ mod tests {
         let same = [
             "59", "89", "e06f", "112", "0xE05B", "0x7d", "7df9e", "060", " +1e", "0",
         ];
+        let found = read(&same).unwrap().into_iter();
+        let found: Vec<_> = found.map(|[scan, code]| [index(scan), code]).collect();
         assert_eq!(
-            read(&same).unwrap(),
+            found,
             [
                 [0x59, 89],
                 [0xef, 112],
@@ -159,6 +166,8 @@ mod tests {
             ("58", "1", "fixed scancode"),
             ("59", "256", "invalid keycode"),
             ("0", "1", "invalid scancode"),
+            ("80", "1", "invalid scancode"),
+            ("ff", "1", "invalid scancode"),
             ("e080", "1", "invalid scancode"),
         ] {
             assert_eq!(taken(read(&[scan, code]).unwrap()[0]), Err(reason));

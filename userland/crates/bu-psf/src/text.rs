@@ -103,8 +103,9 @@ pub fn parse(
     mut ignored: impl FnMut(&[u8]),
 ) -> Result<Vec<(u32, Entry)>, Fault> {
     let mut pairs = Vec::new();
+    let full = |pairs: &Vec<_>| dialect == Dialect::Map && pairs.len() > NAMED;
     for line in text.split_inclusive(|&b| b == b'\n') {
-        if dialect == Dialect::Map && pairs.len() > NAMED {
+        if full(&pairs) {
             return Err(Fault::Many);
         }
         let line = match line.strip_suffix(b"\n") {
@@ -175,6 +176,9 @@ pub fn parse(
         if !matches!(rest, [] | [b'#', ..]) {
             ignored(rest.trim_ascii_end());
         }
+    }
+    if full(&pairs) {
+        return Err(Fault::Many);
     }
     Ok(pairs)
 }
@@ -247,6 +251,9 @@ mod tests {
         let most = NAMED / 512;
         let (pairs, _) = read(&lines(most), 512, Dialect::Map);
         assert_eq!(pairs.unwrap().len(), NAMED);
+        // The last line counts too.
+        let (pairs, _) = read(&(lines(most) + "0 U+0041"), 512, Dialect::Map);
+        assert!(pairs.is_err());
         let (pairs, _) = read(&lines(100 * most), 512, Dialect::Map);
         assert_eq!(
             pairs.unwrap_err(),
