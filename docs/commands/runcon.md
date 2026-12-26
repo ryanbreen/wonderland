@@ -4,7 +4,7 @@
 
 Run a command in another SELinux security context.
 
-Compared with **GNU Coreutils 9.7**, the version in Debian 13, in 19 of its [20 test cases](../../userland/runcon/suite).
+Compared with **GNU Coreutils 9.7**, the version in Debian 13, in all of its [20 test cases](../../userland/runcon/suite).
 
 ## Examples
 

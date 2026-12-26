@@ -4,7 +4,7 @@
 
 List USB devices.
 
-Compared with **usbutils 018**, the version in Debian 13, in 5 of its [12 test cases](../../userland/lsusb/suite).
+Compared with **usbutils 018**, the version in Debian 13, in 9 of its [12 test cases](../../userland/lsusb/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
