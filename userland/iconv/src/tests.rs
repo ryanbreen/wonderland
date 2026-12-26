@@ -2,13 +2,13 @@ use super::*;
 
 #[test]
 fn split_surrogate_and_illegal_byte() {
-    let mut source = vec![0; 8190];
+    let mut source = vec![0; (1 << 16) - 2];
     source.extend([0x3d, 0xd8, 0x03, 0xde, 0xff, 0xdf]);
     let mut result = Vec::new();
     let mut cv = Converter::new("UTF-16LE", "UTF-8").unwrap();
     let err = cv.convert(&source[..], &mut result).unwrap_err();
-    assert_eq!(err.to_string(), "illegal input sequence at position 8194");
-    assert_eq!(&result[4095..], "😃".as_bytes());
+    assert_eq!(err.to_string(), "illegal input sequence at position 65538");
+    assert_eq!(&result[(1 << 15) - 1..], "😃".as_bytes());
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn a_replaced_character_does_not_wait_for_more_input() {
     let seen = Default::default();
     let input = Waiting(&seen, vec![("", "caf\u{e9}\n"), ("caf?\n", "\u{e9}")]);
     let mut cv = Converter::new("UTF-8", "ASCII").unwrap();
-    cv.translit = Some(Translit::BuiltIn { c_locale: true });
+    cv.translit = Some(Rc::new(Translit::BuiltIn { c_locale: true }));
     cv.convert(input, &mut Seen(&seen)).unwrap();
     assert_eq!(seen.borrow()[..], *b"caf?\n?");
 }
@@ -105,4 +105,33 @@ fn a_result_that_does_not_fit_is_kept() {
     assert!(error.to_string().starts_with(WRITING));
     assert_eq!(std::fs::read(&path).unwrap(), b"whole");
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn the_tables_give_what_each_step_gives() {
+    let text: String = (1..0x3100).filter_map(char::from_u32).collect();
+    let one_by_one = |cv: &mut Converter, source: &[u8]| {
+        let mut result = Vec::new();
+        cv.discard = true;
+        cv.convert(source, &mut result).unwrap();
+        (result, cv.discarded)
+    };
+    for name in [
+        "UTF-8", "UTF-16BE", "UCS-4LE", "KOI8-R", "IBM037", "T.61", "SJIS", "GB18030",
+    ] {
+        for mode in ["", "//TRANSLIT"] {
+            let (there, back) = (format!("{name}{mode}"), format!("UTF-8{mode}"));
+            let mut source = text.clone().into_bytes();
+            source.extend(b"\xed\xa0\x80\xffz");
+            for (from, to) in [("UTF-8", &there[..]), (name, &back)] {
+                let mut slow = Converter::new(from, to).unwrap();
+                slow.bulk = None;
+                let mut fast = Converter::new(from, to).unwrap();
+                assert!(fast.bulk.is_some());
+                let expected = one_by_one(&mut slow, &source);
+                assert!(expected == one_by_one(&mut fast, &source), "{from} to {to}");
+                source = expected.0;
+            }
+        }
+    }
 }

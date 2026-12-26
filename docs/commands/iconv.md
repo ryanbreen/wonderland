@@ -4,10 +4,10 @@
 
 Convert text between character encodings.
 
-Compared with **GNU C Library 2.41**, the version in Debian 13, in all of its [65 test cases](../../userland/iconv/suite).
+Compared with **GNU C Library 2.41**, the version in Debian 13, in 65 of its [70 test cases](../../userland/iconv/suite).
 
 > [!NOTE]
-> **What's missing:** Some character sets, such as ISO-2022-CN, IBM930, and ARMSCII-8. [Differences](#differences) and [Limits](#limits) have more.
+> **What's missing:** Some East Asian character sets, such as ISO-2022-CN, IBM930, and Shift_JISX0213. [Differences](#differences) and [Limits](#limits) have more.
 
 **On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Encodings](#encodings) · [East Asian encodings](#east-asian-encodings) · [Differences](#differences) · [Limits](#limits) · [Exit status](#exit-status) · [Related](#related)
 
@@ -28,7 +28,7 @@ iconv -l
 
 Read each FILE in turn, decode its bytes, and write the characters in the requested encoding. A dash or an empty list of files selects standard input. By default the result goes to standard output.
 
-An omitted encoding comes from `LC_CTYPE`. `LC_ALL` overrides that setting, and LANG supplies its default. The C locale uses ASCII.
+An omitted encoding, or one with only a mode such as //TRANSLIT, comes from `LC_CTYPE`. `LC_ALL` overrides that setting, and LANG supplies its default. The C locale uses ASCII.
 
 ## Options
 
@@ -64,7 +64,7 @@ In the sets of this section and the next, each character is that of the GNU C li
   The sets of ISO 8859, and the code pages of Windows. In CP1255 and CP1258, a letter and the mark after it become one character where Unicode has it, and the output takes such a character apart.
 
 - **IBM437, IBM850, IBM852, IBM855, and others**\
-  The code pages of DOS and OS/2. IBM858 is IBM850 with the euro sign.
+  The code pages of DOS and OS/2. IBM858 is IBM850 with the euro sign. CP770 to CP774 are Lithuanian and Latvian, MIK is Bulgarian, and CWI is Hungarian.
 
 - **IBM037, IBM500, IBM1047, IBM1140, and others**\
   EBCDIC, in the code pages of many countries. A newline is byte 25. The files of a mainframe often end a line with byte 15 instead, which is U+0085.
@@ -77,6 +77,15 @@ In the sets of this section and the next, each character is that of the GNU C li
 
 - **TIS-620, VISCII, and TCVN**\
   Thai and Vietnamese. TCVN puts letters and marks together as CP1258 does.
+
+- **CP1046, IBM420, IBM864, IBM868, CP1097, ISIRI-3342, and others**\
+  Arabic, Urdu, and Persian. Some of them have a byte for each form of a letter. That form is the character here too, not the letter.
+
+- **ARMSCII-8, GEORGIAN-PS, GEORGIAN-ACADEMY, IBM1133, CP1137, and BRF**\
+  Armenian, Georgian, Lao, Hindi, and Braille.
+
+- **`ISO_6937`, `ISO_6937-2`, T.61, and `ANSI_X3.110`**\
+  Teletext, digital television, and old certificates. An accent comes before its letter, and the two are one character.
 
 - **ISO646-DE, ISO646-FR, ISO646-JP, and others**\
   The national variants of ASCII, which have letters in place of some signs.
@@ -118,16 +127,15 @@ In these places this differs from the iconv of the GNU C library:
 - With //TRANSLIT, the tag characters of Unicode are left out in ISO-2022-JP, as in the other encodings. There each is a question mark.
 - When the second character of a pair in Big5-HKSCS cannot be written, the position in the message is that of the pair. There it is the one after it.
 - In UTF-16 and UTF-32 the mark of each FILE sets its order. There only that of the first FILE does, and a FILE in the other order becomes other characters.
+- With //IGNORE, a long text is converted to its end before the loss is reported. There the conversion can stop within the first few kilobytes, and the rest is lost.
 
 ## Limits
 
 Only the encodings that `-l` lists are here. Any other name is refused as not supported. Of those that the GNU C library converts, these are missing:
 
 - EUC-JISX0213, `Shift_JISX0213`, ISO-2022-CN, ISO-2022-CN-EXT, ISO-2022-JP-2, and ISO-2022-JP-3;
-- the EBCDIC code pages with characters of two bytes, such as IBM930, IBM933, IBM935, and IBM1390, and IBM932 and IBM943;
-- code pages 420, 770 to 774, 856, 868, 901, 902, 918, 922, 1008, 1046, 1097, 1132, 1133, 1137, 1161, 1166, 4517, 9066, 9448, and 16804;
-- `ISO_6937`, T.61, `ANSI_X3.110`, ISO-IR-90, ISO-IR-197, ISO-IR-209, and ISO-8859-9E;
-- ARMSCII-8, GEORGIAN-ACADEMY, GEORGIAN-PS, ISIRI-3342, MIK, CWI, ECMA-CYRILLIC, TSCII, BRF, HP-GREEK8, HP-TURKISH8, MAC-SAMI, WIN-SAMI-2, and EBCDIC-IS-FRISS.
+- the EBCDIC code pages with characters of two bytes, which are IBM930, IBM933, IBM935, IBM937, IBM939, IBM1364, IBM1371, IBM1388, IBM1390, and IBM1399, and with them IBM932 and IBM943;
+- TSCII.
 
 ## Exit status
 
