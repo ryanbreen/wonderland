@@ -95,8 +95,8 @@ Some goldens are not a reference's output. `scripts/check.py` counts the cases a
 ORACLE rows by what they record, and fails when this text no longer matches them:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 14,891 cases. bcapture records the 13,826 marked
-`"source":"gnu"`, and the 1,065 marked `"source":"manual"` are written by hand.
+The suites' manifests hold 14,891 cases. bcapture records the 13,825 marked
+`"source":"gnu"`, and the 1,066 marked `"source":"manual"` are written by hand.
 
 The ORACLE files hold 14,356 rows, for 581 commands.
 
@@ -105,8 +105,8 @@ The ORACLE files hold 14,356 rows, for 581 commands.
   - 9 by a local image tag (`breenix-p2c-util`);
   - 1 by a Homebrew package.
 
-  451 of these rows carry a `manual:` note: bcapture did not record the case, and the
-  note says why. The other 13,773 name the reference without a note.
+  452 of these rows carry a `manual:` note: bcapture did not record the case, and the
+  note says why. The other 13,772 name the reference without a note.
 - 116 rows, in 13 commands, record our own build's output (`Breenix PROGRAM TARGET`),
   checked by decoding it with the reference that the row names after `decoded by`.
 - 16 of 14,356 rows, in 8 commands (`colcrt`, `crond`, `dircolors`, `ed`, `funzip`,
@@ -114,7 +114,7 @@ The ORACLE files hold 14,356 rows, for 581 commands.
   with no reference golden, so their goldens are not a reference's output. 16 of 16
   say why after `manual:`.
 
-573 of 14,891 cases have no ORACLE row (573 of the 1,065 marked `manual`).
+573 of 14,891 cases have no ORACLE row (573 of the 1,066 marked `manual`).
 <!-- goldens: end -->
 
 ## Rules for the code
