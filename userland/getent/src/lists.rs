@@ -3,7 +3,7 @@
 use std::{
     collections::HashSet,
     ffi::OsStr,
-    io::{self, Read as _},
+    io,
     os::unix::ffi::OsStrExt,
     path::Path,
 };
@@ -31,13 +31,16 @@ fn uncommented(line: &[u8]) -> &[u8] {
 /// keep the program for ever, so it has none.
 fn included(name: &[u8]) -> Vec<u8> {
     let name = Path::new(OsStr::from_bytes(name.trim_ascii_end()));
+    let file = (bu_sys::Entry { parent: None, name }).open_read(true, false);
+    let file = file.ok().filter(|f| f.metadata().is_ok_and(|m| m.is_file()));
+    file.map(whole).unwrap_or_default()
+}
+/// All of a file, or nothing if a part of it cannot be read: half a list can end in the middle
+/// of an address.
+fn whole(mut file: impl io::Read) -> Vec<u8> {
     let mut text = Vec::new();
-    if let Ok(mut file) = (bu_sys::Entry { parent: None, name }).open_read(true, false) {
-        if file.metadata().is_ok_and(|m| m.is_file()) {
-            let _ = file.read_to_end(&mut text);
-        }
-    }
-    text
+    let read = file.read_to_end(&mut text);
+    read.map(|_| text).unwrap_or_default()
 }
 impl<'a> Alias<'a> {
     pub fn read(data: &'a [u8]) -> Vec<Self> {
@@ -210,6 +213,17 @@ mod tests {
         );
         assert_eq!(String::from_utf8(out).unwrap(), expected);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+    #[test]
+    fn a_file_that_cannot_be_read_to_its_end() {
+        struct Broken;
+        impl io::Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("broken"))
+            }
+        }
+        assert_eq!(whole(&b"ann, bob"[..]), b"ann, bob");
+        assert_eq!(whole(io::Read::chain(&b"ann, bo"[..], Broken)), b"");
     }
     #[test]
     fn who_is_in_a_netgroup() {

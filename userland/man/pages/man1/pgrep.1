@@ -61,8 +61,9 @@ more is not selected, and a message names it.
 -a and -Q list the first 128 KiB of a command line, as the original does, but with -f all that
 was searched.
 .PP
-The original leaves uts out when there is no \-\-nslist, and takes no match for an answer, without
-a message, when PID or a name in the list does not exist.
+The original leaves uts out when there is no \-\-nslist. It has no message when PID does not exist,
+and ends with status 1, as when nothing matches. It has none for an unknown name in the list
+either, and ends with status 2.
 .SH EXAMPLE
 List the processes with this exact name, with their command lines.
 .EX

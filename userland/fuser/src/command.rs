@@ -3,7 +3,7 @@
 mod network;
 use bu_holds::{
     escaped, files_with,
-    mounts::{named, number, remote, Both, Mounts, Spaces},
+    mounts::{number, placed, remote, Both, Mounts, Spaces},
     net::{Names, Protocol, Sockets, View},
     patience::{waits, Patience},
     quick::{Hold, Wanted},
@@ -446,34 +446,35 @@ fn file<'a>(
         device: None,
     };
     let far = above.filter(|m| remote(m));
-    let meta = match covered {
-        Some(_) => systems.patience.ask(fs::metadata, far, &place),
-        None => systems.patience.name(fs::metadata, given, mounts),
+    // Where a signal can depend on what is mounted there, that and the attributes are of one
+    // file, because the path can lead to another one at the next look.
+    let seen = match covered {
+        Some(_) => Some(systems.patience.ask(placed, far, &place)),
+        None if opts.mounted => Some(systems.patience.name(placed, given, mounts)),
+        None => None,
+    };
+    let (meta, seen) = match seen {
+        Some(Ok((number, name, meta))) => (Ok(meta), Some((number, name))),
+        Some(Err(e)) => (Err(e), None),
+        None => (systems.patience.name(fs::metadata, given, mounts), None),
     };
     let silent = server.filter(|m| meta.is_err() && systems.patience.silent(m));
     if let Some(found) = silent.filter(|_| !opts.mounted).and_then(by_table) {
         return Ok(Some(found));
     }
-    let shown = match &meta {
+    let shown = match (&meta, &seen) {
         // Nothing asks again for a name that had no answer.
-        Err(_) if systems.patience.any() => whole.clone(),
+        (Err(_), _) if systems.patience.any() => whole.clone(),
         // The path would lead through what is there now.
         _ if covered.is_some() => whole.clone(),
+        (_, Some((_, name))) => name.clone(),
         _ => fs::canonicalize(given).unwrap_or_else(|_| given.to_owned()),
     };
     let label = escaped(shown.as_os_str().as_bytes());
-    let on = match covered {
-        Some(_) if above.is_some_and(top) => true,
-        // It can lead to another mount below that directory, which has no other name.
-        Some(_) => {
-            let there = meta
-                .is_ok()
-                .then(|| systems.patience.ask(named, far, &place));
-            there.and_then(Result::ok).is_some_and(|(number, name)| {
-                let mut on = table.iter().filter(|m| name == Path::new(&m.target));
-                number.is_some() && on.any(|m| m.id == number)
-            })
-        }
+    let on = match &seen {
+        // It can be another mount below a covered directory, which has no other name.
+        Some((number, name)) => mounts.point(*number, name),
+        None if covered.is_some() => above.is_some_and(top),
         None => mounts.top(&shown),
     };
     if let Err(e) = &meta {

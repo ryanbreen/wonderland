@@ -589,9 +589,10 @@ pub fn parse(p: &Proc, args: &[&[u8]], err: &mut dyn io::Write) -> io::Result<Re
     let mut absent = words.len() > 0;
     for name in words {
         let path = Path::new(OsStr::from_bytes(name));
-        absent &= !o.files.name(p, path, kind, err)?;
+        absent &= !o.files.name(p, path, kind, o.quiet, err)?;
     }
-    if absent {
+    // With -Q the other lists still count.
+    if absent && !o.quiet {
         return Ok(Request::Nothing);
     }
     Ok(Request::List(Box::new(o)))

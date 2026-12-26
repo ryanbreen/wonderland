@@ -61,7 +61,7 @@ Apply an extended expression to process names. Supply at least one criterion. Di
 
 `-m` (`--mrelease`) is refused. Queued values (`-q`) and delivery reports (`-e`) require pkill. A process name is at most 15 bytes long, and the rest of a longer one is cut off. Use `-f` to match a longer name in the command line. The original reads the first 128 KiB of it, so that a word that is cut there can match. This reads all of it, and all of the environment for `--env`, up to 6 MiB, which is the most that a program can be given. A process that shows more is not selected, and a message names it. `-a` and `-Q` list the first 128 KiB of a command line, as the original does, but with `-f` all that was searched.
 
-The original leaves uts out when there is no `--nslist`, and takes no match for an answer, without a message, when PID or a name in the list does not exist.
+The original leaves uts out when there is no `--nslist`. It has no message when PID does not exist, and ends with status 1, as when nothing matches. It has none for an unknown name in the list either, and ends with status 2.
 
 ## Related
 

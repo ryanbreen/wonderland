@@ -45,6 +45,8 @@ Wrap the notice at 79 columns and end each row with a carriage return and a newl
 
 The original passes on a carriage return in the message, so that the blanks that pad the row cover the text before it, as in a file with the line ends of Windows. This program shows it as `^M`. The original also leaves out the end of the last line of a file that has none. A user ID without an account is the sender's name here, and \<someone> there.
 
+`-g` 0 reaches everybody with the original, and only the logins of group 0, such as root's, here. Letters outside ASCII are sent as they are, also in the C locale, where the original writes the number of each byte, such as \\303. Tabs become spaces here, and the original passes them on. The original leaves out some bytes of a binary file, such as the rest of a line after a zero byte.
+
 ## Related
 
 [mesg(1)](mesg.md), [who(1)](who.md), [write(1)](write.md)

@@ -192,6 +192,15 @@ impl Mounts {
         self.over(path)
             .is_some_and(|m| path == Path::new(&m.target))
     }
+    /// Whether something is mounted on a file, by the number of its mount and its name, as
+    /// `placed` has them. Without numbers in the table the name has to do.
+    pub fn point(&self, number: Option<u64>, name: &Path) -> bool {
+        if number.is_none() || self.0.iter().all(|m| m.id.is_none()) {
+            return self.top(name);
+        }
+        let mut on = self.0.iter().filter(|m| name == Path::new(&m.target));
+        on.any(|m| m.id == number)
+    }
     /// The mount on a directory. A later one hides those before it.
     pub fn on(&self, path: &Path) -> Option<&Mount> {
         self.0.iter().rev().find(|m| path == Path::new(&m.target))
@@ -240,14 +249,15 @@ pub(crate) fn held(path: PathBuf) -> io::Result<(Option<u64>, fs::Metadata)> {
 pub fn number(path: PathBuf) -> io::Result<Option<u64>> {
     Ok(opened(&path)?.0)
 }
-/// The same number, and the name that the kernel has for where the path leads. That goes by the
-/// way there, and not by what was mounted over a part of it since.
+/// The same number, the name that the kernel has for where the path leads, and the attributes,
+/// all of one file, whatever becomes of the path meanwhile. The name goes by the way there, and
+/// not by what was mounted over a part of it since.
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
-pub fn named(path: PathBuf) -> io::Result<(Option<u64>, PathBuf)> {
+pub fn placed(path: PathBuf) -> io::Result<(Option<u64>, PathBuf, fs::Metadata)> {
     use std::os::fd::AsRawFd;
     let (number, file) = opened(&path)?;
     let name = fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
-    Ok((number, name))
+    Ok((number, name, file.metadata()?))
 }
 #[cfg(any(target_os = "linux", target_os = "breenix"))]
 fn opened(path: &Path) -> io::Result<(Option<u64>, fs::File)> {
@@ -264,9 +274,15 @@ pub(crate) fn held(path: PathBuf) -> io::Result<(Option<u64>, fs::Metadata)> {
 pub fn number(_path: PathBuf) -> io::Result<Option<u64>> {
     Ok(None)
 }
+/// Nothing here holds a file without opening it, so the name has to lead to the same file.
 #[cfg(not(any(target_os = "linux", target_os = "breenix")))]
-pub fn named(path: PathBuf) -> io::Result<(Option<u64>, PathBuf)> {
-    Ok((None, path))
+pub fn placed(path: PathBuf) -> io::Result<(Option<u64>, PathBuf, fs::Metadata)> {
+    let file = fs::metadata(&path)?;
+    let name = fs::canonicalize(path)?;
+    if Id::of(&fs::metadata(&name)?) != Id::of(&file) {
+        return Err(io::Error::other("the path changed during lookup"));
+    }
+    Ok((None, name, file))
 }
 
 /// The tables of a process and of this one. The process can have mounts of its own, and one

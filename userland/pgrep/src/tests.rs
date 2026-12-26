@@ -169,6 +169,15 @@ fn a_group_without_others_is_over() {
     // Nobody has collected it.
     set(43, 'Z', 7, 7);
     assert!(!others(&proc, 7, 42).unwrap());
+    // Its first thread has ended, and then the other one too.
+    for (state, expected) in [('S', true), ('Z', false)] {
+        for (id, state) in [(43, 'Z'), (44, state)] {
+            let task = proc.process(43).join(format!("task/{id}"));
+            fs::create_dir_all(&task).unwrap();
+            fs::write(task.join("stat"), format!("{id} (x) {state} 7 7 0 0")).unwrap();
+        }
+        assert_eq!(others(&proc, 7, 42).unwrap(), expected, "{state}");
+    }
     // kill(2) tells of another group.
     assert!(others(&proc, 8, 42).unwrap());
     fs::remove_dir_all(proc.procfs().parent().unwrap()).unwrap();

@@ -577,6 +577,24 @@ fn links_into_a_spared_file_system() {
     }
 }
 
+/// What the original does in the Debian 13 image, also with -V.
+#[test]
+fn a_name_that_is_not_there_with_quiet() {
+    let f = Fixture::new("quiet");
+    let [file, gone] = ["tree/sub/file", "gone"].map(|n| f.1.join(n));
+    let [file, gone] = [&file, &gone].map(|n| n.as_os_str().as_bytes());
+    for args in [&[b"-Q".as_slice(), gone][..], &[b"-QV", gone, gone]] {
+        assert_eq!(check(&f.0, args), (0, vec![], vec![]));
+    }
+    for args in [
+        &[b"-Qt".as_slice(), gone, file][..],
+        &[b"-Qt", b"-p27", gone],
+    ] {
+        assert_eq!(check(&f.0, args), (0, b"27\n".to_vec(), vec![]));
+    }
+    assert_eq!(check(&f.0, &[b"-t", b"-p27", gone]).0, 1);
+}
+
 /// The descriptor of the fixture is on mount 4, which here is one of a file server.
 #[test]
 fn files_of_a_file_server() {

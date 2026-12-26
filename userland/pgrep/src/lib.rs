@@ -121,6 +121,18 @@ fn ancestors(proc: &Proc, me: u32) -> BTreeSet<u32> {
     found
 }
 
+/// Whether a process has a thread that runs. The first one can end before the others, and the
+/// process shows as a zombie then.
+fn alive(proc: &Proc, row: &Stat) -> bool {
+    let runs = |id| proc.task_stat(row.pid, id).is_ok_and(|s| s.state != b'Z');
+    row.state != b'Z'
+        || proc
+            .tasks(row.pid)
+            .unwrap_or_default()
+            .into_iter()
+            .any(runs)
+}
+
 /// Whether a group that this process may be in has one to wait for. This one stays to the end,
 /// and so does whatever waits for it, which leaves its children uncollected meanwhile.
 fn others(proc: &Proc, group: i32, me: u32) -> io::Result<bool> {
@@ -129,7 +141,7 @@ fn others(proc: &Proc, group: i32, me: u32) -> io::Result<bool> {
         return Ok(true);
     }
     let mine = ancestors(proc, me);
-    let rest = proc.select(|s| within(s) && s.state != b'Z' && !mine.contains(&s.pid))?;
+    let rest = proc.select(|s| within(s) && !mine.contains(&s.pid) && alive(proc, s))?;
     Ok(!rest.is_empty())
 }
 
