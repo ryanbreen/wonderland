@@ -78,6 +78,21 @@ pub fn set_file_times(
     set_times_at(AT_FDCWD, &path, times, no_follow)
 }
 
+/// The same for an entry of an open directory, without following a link.
+#[cfg(target_os = "breenix")]
+pub(crate) fn set_entry_times(
+    entry: &Entry<'_>,
+    accessed: (i64, i64),
+    modified: (i64, i64),
+) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let name = std::ffi::CString::new(entry.name.as_os_str().as_bytes())?;
+    const AT_FDCWD: i32 = -100;
+    let dir = entry.parent.map_or(AT_FDCWD, |dir| dir.as_raw_fd());
+    let times = [accessed, modified].map(|(tv_sec, tv_nsec)| Timespec { tv_sec, tv_nsec });
+    set_times_at(dir, &name, times, true)
+}
+
 /// Set both times relative to the supplied directory without following a link.
 #[cfg(target_os = "breenix")]
 pub fn set_link_times_at(
