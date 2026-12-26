@@ -23,7 +23,7 @@ w -hs
 w [-husfotip] [USER]
 ```
 
-Show the current time, uptime, session count, and load averages. Select one login name or list all sessions. JCPU includes every current job on the terminal. PCPU belongs to the process shown in WHAT, and is ? when that process has used no time. WHAT is the newest process in the foreground of the terminal that the user of the session runs, and the lowest process ID of several as new. A control character in its arguments is shown as ?. When procfs lacks a foreground group, CPU columns show ? and WHAT shows a dash.
+Show the current time, uptime, session count, and load averages. Select one login name or list all sessions. More names after the first one are ignored, as in the original. JCPU includes every current job on the terminal. PCPU belongs to the process shown in WHAT, and is ? when that process has used no time. WHAT is the newest process in the foreground of the terminal that the user of the session runs, and the lowest process ID of several as new. A control character in its arguments is shown as ?. When procfs lacks a foreground group, CPU columns show ? and WHAT shows a dash.
 
 ## Options
 

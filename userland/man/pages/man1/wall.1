@@ -10,13 +10,17 @@ elevated group privileges, only root may use a file operand.
 A message from a file or standard input can have 64 KiB. Send nothing and fail
 if it is longer.
 .PP
-Wrap and pad the notice to 79 columns and end each row with a carriage
-return and a newline. Skip terminals that cannot be opened for writing.
+Wrap the notice at 79 columns and end each row with a carriage
+return and a newline. Rows are padded to 79 columns, except for the last one of a message that
+the command line has. The heading names the sender, the terminal of standard output, or
+"somewhere" when that is none, and the time, and it is cut at 79 columns. Skip terminals that
+cannot be opened for writing.
 The standalone program runs with group tty.
 .SH OPTIONS
 .TP
 .B \-n, \-\-nobanner
-Omit the heading for a broadcast from root. Other callers retain the heading.
+Omit the heading for a broadcast from root. Other callers retain the heading, and have a
+warning.
 .TP
 .B \-t, \-\-timeout SECONDS
 Allow this many seconds per terminal. Use a positive integer. The default is 300.
@@ -24,7 +28,13 @@ A terminal that has stopped its output does not delay the others. The command
 returns when each terminal has the notice or its time is over.
 .TP
 .B \-g, \-\-group GROUP
-Address logins belonging to a group given by name or number.
+Address logins belonging to a group given by name or number. One that does not exist is an
+error.
+.SH DIFFERENCES
+The original passes on a carriage return in the message, so that the blanks that pad the row
+cover the text before it, as in a file with the line ends of Windows. This program shows it as
+^M. The original also leaves out the end of the last line of a file that has none.
+A user ID without an account is the sender's name here, and <someone> there.
 .SH EXAMPLE
 Send a message to everybody who is logged in.
 .EX
