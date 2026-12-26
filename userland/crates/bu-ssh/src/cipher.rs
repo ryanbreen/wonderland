@@ -79,7 +79,7 @@ pub(crate) struct Cipher {
     coming: Option<usize>,
 }
 
-fn first<const N: usize>(bytes: &[u8]) -> [u8; N] {
+pub(crate) fn first<const N: usize>(bytes: &[u8]) -> [u8; N] {
     std::array::from_fn(|i| bytes[i])
 }
 
@@ -305,7 +305,7 @@ fn nonce(seq: u32) -> [u8; 12] {
     nonce[8..].copy_from_slice(&seq.to_be_bytes());
     nonce
 }
-fn poly(key: &[u8; 32], nonce: &[u8; 12], data: &[u8]) -> [u8; 16] {
+pub(crate) fn poly(key: &[u8; 32], nonce: &[u8; 12], data: &[u8]) -> [u8; 16] {
     let own = chacha::chacha20_block(key, 0, nonce);
     let mut sum = Poly1305::new(&first(&own));
     sum.last(data);

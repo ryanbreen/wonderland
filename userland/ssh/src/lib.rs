@@ -6,6 +6,7 @@ mod ask;
 mod channel;
 mod client;
 mod config;
+mod derive;
 mod escape;
 mod forward;
 mod keywords;

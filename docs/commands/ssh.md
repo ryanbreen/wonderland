@@ -7,12 +7,12 @@ Log in on another computer, and run commands there.
 Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 19 of its [21 test cases](../../userland/ssh/suite).
 
 > [!NOTE]
-> **What's missing:** Several sessions over one shared connection, security keys, X11 forwarding, tunnels, and keys with a passphrase in OpenSSH's own format, unless the agent has them. [Limits](#limits) has more.
+> **What's missing:** Several sessions over one shared connection, security keys, X11 forwarding, and tunnels. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. [Limits](#limits) has more.
 
 > [!WARNING]
 > This client has had no outside audit. Do not rely on it to protect secrets.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Keys with a passphrase](#keys-with-a-passphrase) · [Exit status](#exit-status) · [Environment](#environment) · [Files](#files) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -239,6 +239,12 @@ A SOCKET is the path of a Unix socket. An IPv6 address needs \[ and ] around it.
 - **`--help`**\
   Show a summary of the options.
 
+## Keys with a passphrase
+
+ssh asks for the passphrase of a key only when the server accepts that key, and up to NumberOfPasswordPrompts times. BatchMode never asks. Then the next key has its turn.
+
+A key that begins with BEGIN OPENSSH PRIVATE KEY, as ssh-keygen writes it, needs one more program: bcrypt-pbkdf, from `https://github.com/ryanbreen/bcrypt-pbkdf`. It makes the secret that opens the key out of the passphrase. ssh looks for it in the folders of PATH. It passes over a folder that is not named from / on, and a program that someone other than you and root owns or can replace. When there is none, ssh says so and goes on with the next key. Keys without a passphrase, keys in PEM and PKCS#8 with one, the agent, and passwords do not need it.
+
 ## Exit status
 
 The status of the command. 255 after an error of ssh, and when a signal ended the command: ssh then shows which one it was.
@@ -256,6 +262,9 @@ The status of the command. 255 after an error of ssh, and when a signal ended th
 
 - **`SHELL`**\
   The shell that runs ProxyCommand, LocalCommand, and Match exec.
+
+- **`PATH`**\
+  The folders where ssh looks for bcrypt-pbkdf. See Keys with a passphrase.
 
 ## Files
 
@@ -278,7 +287,6 @@ This is missing. Each of these options ends ssh with an error that says so.
 
 These are missing too:
 
-- A key with a passphrase in the format of OpenSSH, which begins with BEGIN OPENSSH PRIVATE KEY. ssh says so and goes on with the next key. An agent can hold it, or `ssh-keygen -p -m PEM -f FILE` of OpenSSH writes it in a form that ssh reads. Keys of that format without a passphrase work, and so do keys in PEM and PKCS#8 with one.
 - Keys of security devices (ed25519-sk and ecdsa-sk).
 - Keys that `ssh-add -h` of OpenSSH limits to some hosts. ssh does not tell the agent which host it is connected to, so the agent refuses to sign.
 - Algorithms with SHA-1, MD5, 3DES, CBC, or UMAC, the key exchange sntrup761x25519, and the groups 16 and 18 of Diffie-Hellman. `-Q` lists those that ssh has. A list with some that it lacks counts without them, and one with no other is an error.
@@ -287,6 +295,7 @@ These are missing too:
 
 It differs from the original here:
 
+- A key in OpenSSH's format whose passphrase counts for more than 10000 rounds (ssh-keygen `-a`) is refused. The usual number is 24.
 - `-v` shows fewer lines, and \~# fewer facts about each connection.
 - An ssh:// address can have an IPv6 address in brackets, which the original refuses.
 - When the standard input cannot be read to its end, ssh says so and ends with status 255. The original sends what it has, as if that were all, and the command on the server can take a part of a file for the whole.

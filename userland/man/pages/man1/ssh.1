@@ -227,6 +227,15 @@ Forward no windows of X. They are never forwarded.
 .TP
 .B \-\-help
 Show a summary of the options.
+.SH KEYS WITH A PASSPHRASE
+ssh asks for the passphrase of a key only when the server accepts that key, and up to NumberOfPasswordPrompts times. BatchMode
+never asks. Then the next key has its turn.
+.PP
+A key that begins with BEGIN OPENSSH PRIVATE KEY, as ssh\-keygen writes it, needs one more program: bcrypt\-pbkdf, from
+https://github.com/ryanbreen/bcrypt\-pbkdf. It makes the secret that opens the key out of the passphrase. ssh looks for it in the folders of
+PATH. It passes over a folder that is not named from / on, and a program that someone other than you and root owns or can replace. When
+there is none, ssh says so and goes on with the next key. Keys without a passphrase, keys in PEM and PKCS#8 with one, the agent, and
+passwords do not need it.
 .SH EXIT STATUS
 The status of the command. 255 after an error of ssh, and when a signal ended the command: ssh
 then shows which one it was.
@@ -244,6 +253,9 @@ The type of the terminal. The server gets it.
 .TP
 .B SHELL
 The shell that runs ProxyCommand, LocalCommand, and Match exec.
+.TP
+.B PATH
+The folders where ssh looks for bcrypt\-pbkdf. See Keys with a passphrase.
 .SH FILES
 .TP
 .B ~/.ssh/config, /etc/ssh/ssh_config
@@ -291,12 +303,6 @@ Logins with Kerberos (\-K), keys of a token or a smart card (\-I), tunnels (\-w)
 .PP
 These are missing too:
 .IP \(bu 2
-A key with a passphrase in the format of OpenSSH, which begins with BEGIN OPENSSH PRIVATE KEY. ssh says so and goes on with the next key. An agent can hold
-it, or
-.B ssh\-keygen \-p \-m PEM \-f FILE
-of OpenSSH writes it in a form that ssh reads. Keys of that format without a passphrase work, and so do keys in PEM and PKCS#8 with
-one.
-.IP \(bu 2
 Keys of security devices (ed25519\-sk and ecdsa\-sk).
 .IP \(bu 2
 Keys that
@@ -312,6 +318,8 @@ A server that asks for a new password. The login fails, and says why.
 The keywords that ssh_config(5) names under LIMITS.
 .PP
 It differs from the original here:
+.IP \(bu 2
+A key in OpenSSH's format whose passphrase counts for more than 10000 rounds (ssh\-keygen \-a) is refused. The usual number is 24.
 .IP \(bu 2
 \-v shows fewer lines, and ~# fewer facts about each connection.
 .IP \(bu 2

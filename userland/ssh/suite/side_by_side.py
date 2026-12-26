@@ -64,11 +64,13 @@ class Lab:
         sh("ssh-keygen", "-q", "-t", "ecdsa", "-b", 521, "-N", "", "-C", "p521", "-f", KEYS / "p521")
         sh("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "other", "-f", KEYS / "other")
         sh("ssh-keygen", "-q", "-t", "rsa", "-b", 2048, "-m", "PEM", "-N", "open sesame", "-C", "locked", "-f", KEYS / "locked")
+        for kind, cipher in (("ed25519", "aes256-ctr"), ("rsa", "aes256-gcm@openssh.com")):
+            sh("ssh-keygen", "-q", "-t", kind, "-Z", cipher, "-N", "open sesame", "-C", "sealed", "-f", KEYS / f"sealed_{kind}")
         sh("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "ca", "-f", KEYS / "ca")
         sh("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "certified", "-f", KEYS / "certified")
         sh("ssh-keygen", "-q", "-s", KEYS / "ca", "-I", "una", "-n", "una", KEYS / "certified.pub")
         sh("ssh-keygen", "-q", "-s", KEYS / "ca", "-h", "-I", "host", "-n", "certhost", KEYS / "host_ed25519.pub")
-        lets = [(KEYS / f"{k}.pub").read_text() for k in ("ed25519", "ecdsa", "rsa", "p384", "p521", "locked")]
+        lets = [(KEYS / f"{k}.pub").read_text() for k in ("ed25519", "ecdsa", "rsa", "p384", "p521", "locked", "sealed_ed25519", "sealed_rsa")]
         for user in ("una", "ben"):
             home = Path("/home") / user / ".ssh"
             home.mkdir(mode=0o700)
@@ -371,6 +373,39 @@ def logins(lab):
     lab.run("-q", "-i", KEYS / "ed25519", "-p", 2302, "una@127.0.0.1", "echo in")
     status, _, err = lab.run("-i", KEYS / "ed25519", "-p", 2302, "una@127.0.0.1", "echo in", quiet=True)
     print(status, err == (KEYS / "ed25519.pub").read_bytes().replace(b"\n", b"\r\n"))
+
+
+@scene
+def passphrases(lab):
+    """Keys in OpenSSH's own format. Ours needs the program bcrypt-pbkdf in PATH for them."""
+    base = ("-p", PORT, "-l", "una", "127.0.0.1", "echo in")
+    alone = HOME / "alone"
+    shutil.copy(KEYS / "sealed_ed25519", alone)
+    foreign = HOME / "foreign"
+    foreign.unlink(missing_ok=True)
+    sh("ssh-keygen", "-q", "-t", "ed25519", "-N", "open sesame", "-C", "foreign", "-f", foreign)
+    for name in (KEYS / "sealed_ed25519", KEYS / "sealed_rsa", alone):
+        lab.type("-i", name, *base, keys=[("': ", "open sesame\r")])
+    for typed in (("x", "open sesame"), ("x", "y", "z"), ("",), ("x", "")):
+        keys = [*[("': ", one + "\r") for one in typed], ("password: ", "una-pw\r")]
+        lab.type("-i", KEYS / "sealed_ed25519", *base, keys=keys)
+    lab.type("-o", "NumberOfPasswordPrompts=1", "-i", alone, *base, keys=[("': ", "x\r"), ("password: ", "una-pw\r")])
+    lab.type("-i", KEYS / "sealed_ed25519", "-i", KEYS / "sealed_rsa", *base, keys=[("': ", "x\r"), ("': ", "x\r"), ("': ", "x\r"), ("': ", "open sesame\r")])
+    lab.type("-i", KEYS / "sealed_ed25519", *base, keys=[("': ", "\x04"), ("password: ", "una-pw\r")])
+    lab.type("-i", KEYS / "sealed_ed25519", *base, keys=[("': ", "\x03")])
+    # The server does not want this one, so that nobody has to open it.
+    lab.type("-i", foreign, *base, keys=[("password: ", "una-pw\r")])
+    lab.run("-o", "BatchMode=yes", "-i", KEYS / "sealed_ed25519", *base)
+    lab.run("-i", KEYS / "sealed_ed25519", *base)
+    ask = HOME / "askpass"
+    ask.write_text("#!/bin/sh\necho \"$1\" >&2\necho open sesame\n")
+    ask.chmod(0o755)
+    lab.run("-i", KEYS / "sealed_ed25519", *base, env={"SSH_ASKPASS": str(ask), "SSH_ASKPASS_REQUIRE": "force"})
+    lab.run("-i", KEYS / "sealed_ed25519", *base, env={"SSH_ASKPASS": "/bin/false", "SSH_ASKPASS_REQUIRE": "force"})
+    lines = alone.read_text().split("\n")
+    lines[4] = lines[4][:20] + ("B" if lines[4][20] == "A" else "A") + lines[4][21:]
+    alone.write_text("\n".join(lines))
+    lab.type("-o", "NumberOfPasswordPrompts=1", "-i", alone, *base, keys=[("': ", "open sesame\r"), ("password: ", "una-pw\r")])
 
 
 @scene
