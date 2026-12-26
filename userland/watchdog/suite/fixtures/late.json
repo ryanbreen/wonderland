@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "path": "slow",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nkill -STOP $$\n"
+    },
+    {
+      "path": "local.conf",
+      "kind": "file",
+      "mode": "0600",
+      "text": "test-binary = slow\ntest-timeout = 2\nlog-dir = .\n"
+    }
+  ]
+}

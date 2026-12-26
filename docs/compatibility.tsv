@@ -557,7 +557,7 @@ w	procps	4.0.4	procps 2:4.0.4-9	2	https://gitlab.com/procps-ng/procps/-/tags	unk
 waitpid	util-linux	2.41.5	util-linux-extra 2.41.5-0+deb13u1	19	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux-extra 2.41.5-0+deb13u1	same
 wall	util-linux	2.41.5	bsdutils 1:2.41.5-0+deb13u1	4	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	bsdutils 1:2.41.5-0+deb13u1	same
 watch	procps	4.0.4	procps 2:4.0.4-9	11	https://gitlab.com/procps-ng/procps/-/tags	unknown	0	none	4.0.4	procps 2:4.0.4-9	same
-watchdog	watchdog	5.16	watchdog 5.16-1.1	4	https://sourceforge.net/projects/watchdog/files/watchdog/	unknown	2	none	5.16	watchdog 5.16-1.1	same
+watchdog	watchdog	5.16	watchdog 5.16-1.1	13	https://sourceforge.net/projects/watchdog/files/watchdog/	unknown	0	none	5.16	watchdog 5.16-1.1	same
 wc	GNU Coreutils	9.7	coreutils 9.7-3	22	https://ftp.gnu.org/gnu/coreutils/	unknown	0	none	9.7	coreutils 9.7-3	same
 wdctl	util-linux	2.41.5	util-linux 2.41.5-0+deb13u1	17	https://www.kernel.org/pub/linux/utils/util-linux/	unknown	0	none	2.41.5	util-linux 2.41.5-0+deb13u1	same
 wget	GNU Wget	1.25.0	wget 1.25.0-2	233	https://ftp.gnu.org/gnu/wget/	unknown	0	none	1.25.0	wget 1.25.0-2	same

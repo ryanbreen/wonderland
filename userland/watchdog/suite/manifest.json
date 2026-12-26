@@ -17,13 +17,14 @@
       "id": "noact",
       "argv": [
         "-F",
+        "-f",
         "-q",
         "-X",
         "1",
         "-c",
         "local.conf"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "noact"
     },
     {
@@ -63,11 +64,116 @@
       "id": "foreground",
       "argv": [
         "-F",
+        "-f",
+        "-X",
+        "1",
         "-c",
         "null.conf"
       ],
-      "source": "manual",
+      "source": "gnu",
       "fixture": "foreground"
+    },
+    {
+      "id": "settings",
+      "argv": [
+        "-F",
+        "-f",
+        "-q",
+        "-s",
+        "-v",
+        "-X",
+        "1",
+        "-c",
+        "local.conf"
+      ],
+      "source": "gnu",
+      "fixture": "settings"
+    },
+    {
+      "id": "refused",
+      "argv": [
+        "-F",
+        "-q",
+        "-X",
+        "1",
+        "-c",
+        "local.conf"
+      ],
+      "source": "gnu",
+      "fixture": "refused"
+    },
+    {
+      "id": "targets",
+      "argv": [
+        "-F",
+        "-f",
+        "-q",
+        "-v",
+        "-X",
+        "2",
+        "-c",
+        "local.conf"
+      ],
+      "source": "gnu",
+      "fixture": "targets"
+    },
+    {
+      "id": "retry",
+      "argv": [
+        "-F",
+        "-f",
+        "-q",
+        "-b",
+        "-X",
+        "3",
+        "-c",
+        "local.conf"
+      ],
+      "source": "gnu",
+      "fixture": "retry"
+    },
+    {
+      "id": "repair",
+      "argv": [
+        "-F",
+        "-f",
+        "-q",
+        "-X",
+        "3",
+        "-c",
+        "local.conf"
+      ],
+      "source": "gnu",
+      "fixture": "repair"
+    },
+    {
+      "id": "late",
+      "argv": [
+        "-F",
+        "-f",
+        "-q",
+        "-X",
+        "4",
+        "-c",
+        "local.conf"
+      ],
+      "source": "gnu",
+      "fixture": "late"
+    },
+    {
+      "id": "heat",
+      "argv": [
+        "-F",
+        "-f",
+        "-q",
+        "-v",
+        "-X",
+        "2",
+        "-c",
+        "local.conf"
+      ],
+      "source": "gnu",
+      "fixture": "heat"
     }
   ]
 }

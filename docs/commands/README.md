@@ -655,7 +655,7 @@ Kernel log.
 
 ### watchdog
 
-- [`watchdog`](watchdog.md): Feed a watchdog device
+- [`watchdog`](watchdog.md): Restart the machine when it is no longer healthy
 
 ### adjtimex
 
@@ -956,3 +956,4 @@ Console locking.
 - [`sshd_config`](sshd_config.5.md): Settings of the SSH server
 - [`sudoers`](sudoers.5.md): The sudo policy
 - [`sysstat`](sysstat.5.md): Settings of the daily activity files
+- [`watchdog.conf`](watchdog.conf.5.md): The settings of watchdog

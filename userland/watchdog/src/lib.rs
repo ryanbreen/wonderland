@@ -1,210 +1,569 @@
-//! watchdog(8) device feeder and watchdog.conf(5) timing settings.
+//! watchdog(8): checks on the health of the system, and a device that restarts the machine when
+//! nothing feeds it any more. The settings are those of watchdog.conf(5).
 #![forbid(unsafe_code)]
 use bu_opt::{
     Arg::{Flag, Required},
     Spec,
 };
+use bu_proc::Proc;
+use bu_sys::{launch, shell::Fork, signal::*};
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Read, Write},
+    net::{IpAddr, Ipv4Addr, ToSocketAddrs, UdpSocket},
     os::unix::ffi::OsStrExt,
+    path::Path,
     process::ExitCode,
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+mod checks;
+mod config;
+mod device;
+// Nothing on macOS and FreeBSD ends the machine, but the tests of it run there.
+#[cfg_attr(not(any(target_os = "linux", target_os = "breenix")), allow(dead_code))]
+mod end;
+mod log;
+mod programs;
 #[cfg(test)]
 mod tests;
-const HELP:&str="Usage: watchdog [-Fq] [-c FILE] [-X COUNT]\nFeed the device named in the configuration file, at its interval and timeout in seconds.\n-F stays in the foreground, -c selects the configuration file, -q leaves the device alone,\nand -X limits feeds.";
+
+use checks::{Ping, Sensor, Target, Test, Watched, PAGE};
+use config::Config;
+use device::{Device, Heartbeat};
+use log::{cause, meaning, say, Log, DEBUG, ERR, INFO, NOTICE, WARNING};
+use programs::Outputs;
+
+/// The version of Debian's watchdog whose log lines these are. The first and the last of them
+/// name it, and what reads such a log may look for it.
+const LIKE: &str = "5.16";
+
+const HELP: &str = "\
+Usage: watchdog [OPTION]...
+Check the health of the system, and feed the watchdog device while all is well.
+
+  -c, --config-file FILE  read the settings from FILE, not from /etc/watchdog.conf
+  -F, --foreground        stay in the foreground, and log to stderr too
+  -q, --no-action         check and repair, but never restart, and leave the device alone
+  -v, --verbose           log what each check finds
+  -s, --sync              write out what the file systems hold at each round
+  -b, --softboot          act on the first failure, without a retry
+  -f, --force             take an interval or a load that would be refused, and run beside
+                          another watchdog
+  -X, --loop-exit COUNT   end after COUNT rounds
+      --help              show this text
+      --version           show the version";
 const DEFAULT_CONFIG: &str = "/etc/watchdog.conf";
+const PID_FILE: &str = "/var/run/watchdog.pid";
 const OPTIONS: &[Spec] = &[
-    Spec::new("foreground", Some('F'), Flag),
-    Spec::new("no-action", Some('q'), Flag),
     Spec::new("config-file", Some('c'), Required),
+    Spec::new("force", Some('f'), Flag),
+    Spec::new("foreground", Some('F'), Flag),
+    Spec::new("loop-exit", Some('X'), Required),
+    Spec::new("no-action", Some('q'), Flag),
+    Spec::new("softboot", Some('b'), Flag),
+    Spec::new("sync", Some('s'), Flag),
+    Spec::new("verbose", Some('v'), Flag),
     // Kept only to be refused, as the reference refuses it; -T is no option at all.
     Spec::short_value("interval", 't'),
-    Spec::new("loop-exit", Some('X'), Required),
     Spec::new("help", None, Flag),
     Spec::new("version", None, Flag),
 ];
-struct Settings {
-    device: OsString,
-    interval: i32,
-    timeout: i32,
-    loops: Option<i32>,
+
+// The results of checks that watchdog(8) numbers from the top of a byte, and ENETUNREACH.
+const LATE: i32 = 247;
+const KILLED: i32 = 248;
+const UNCHANGED: i32 = 250;
+const NO_LOAD: i32 = 251;
+const HOT: i32 = 252;
+const LOAD: i32 = 253;
+const RESET: i32 = 254;
+const FORK: i32 = 255;
+const UNREACHABLE: i32 = if cfg!(any(target_os = "linux", target_os = "breenix")) { 101 } else { 51 };
+
+fn path(name: &[u8]) -> &Path {
+    Path::new(OsStr::from_bytes(name))
 }
-impl Default for Settings {
-    fn default() -> Self {
+
+#[derive(Default)]
+struct Options {
+    foreground: bool,
+    force: bool,
+    no_action: bool,
+    sync: bool,
+    /// The rounds to run, or zero for no end.
+    rounds: i64,
+}
+
+/// The machine has to stop, because of this error.
+#[derive(Debug, PartialEq)]
+struct Down(i32);
+
+struct Daemon {
+    options: Options,
+    config: Config,
+    log: Log,
+    proc: Proc,
+    /// The signals that stop the daemon. They stay blocked, and it asks for them.
+    mask: u64,
+    stopped: bool,
+    /// The machine is stopping, and nothing changes that.
+    ending: bool,
+    round: i64,
+    device: Option<Device>,
+    heartbeat: Option<Heartbeat>,
+    fed: Instant,
+    outputs: Option<Outputs>,
+    owns_pid_file: bool,
+    load: Target,
+    no_load: bool,
+    no_memory: bool,
+    sensors: Vec<Sensor>,
+    files: Vec<Watched>,
+    pidfiles: Vec<Target>,
+    interfaces: Vec<(Target, u64)>,
+    socket: Option<UdpSocket>,
+    pings: Vec<Ping>,
+    tests: Vec<Test>,
+}
+
+impl Daemon {
+    fn new(options: Options, config: Config, log: Log, proc: Proc) -> Self {
         Self {
-            device: "/dev/watchdog".into(),
-            interval: 1,
-            timeout: 60,
-            loops: None,
+            mask: sigmask(SIGTERM) | sigmask(SIGINT) | sigmask(SIGHUP),
+            stopped: false,
+            ending: false,
+            round: 0,
+            device: None,
+            heartbeat: None,
+            fed: Instant::now(),
+            outputs: None,
+            owns_pid_file: false,
+            load: Target {
+                name: b"<load-average>".to_vec(),
+                ..Target::default()
+            },
+            no_load: false,
+            no_memory: false,
+            sensors: config.sensors.iter().map(|name| Sensor::new(name)).collect(),
+            files: config.files.iter().map(|(name, change)| Watched::new(name, *change)).collect(),
+            pidfiles: Target::list(&config.pidfiles),
+            interfaces: Target::list(&config.interfaces).into_iter().map(|t| (t, 0)).collect(),
+            socket: None,
+            pings: Vec::new(),
+            tests: config.tests.iter().map(|name| Test::new(name, false)).collect(),
+            options,
+            config,
+            log,
+            proc,
         }
     }
-}
-fn seconds(bytes: &[u8]) -> io::Result<i32> {
-    std::str::from_utf8(bytes)
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .filter(|&n| n > 0)
-        .ok_or(io::Error::other("expected a positive integer"))
-}
-impl Settings {
-    fn configure(&mut self, data: &[u8]) -> io::Result<()> {
-        for (index, line) in data.split(|&b| b == b'\n').enumerate() {
-            let line = line.split(|&b| b == b'#').next().unwrap().trim_ascii();
-            if line.is_empty() {
-                continue;
+    fn verbose(&self) -> bool {
+        self.config.verbose != 0
+    }
+
+    /// Stop the machine because of an error, unless it must not be.
+    fn down(&self, code: i32) -> Result<(), Down> {
+        if !self.options.no_action {
+            return Err(Down(code));
+        }
+        if self.verbose() {
+            let text = format!("Shutdown blocked by --no-action (error {code} = '{}')", meaning(code));
+            say!(self.log, DEBUG, text);
+        }
+        Ok(())
+    }
+
+    /// Feed the device if that is due: once in a second, however long a check takes.
+    fn feed(&mut self) -> Result<(), Down> {
+        if self.fed.elapsed() < Duration::from_millis(990) {
+            return Ok(());
+        }
+        self.fed = Instant::now();
+        let Some(device) = &mut self.device else {
+            return Ok(());
+        };
+        let (action, result) = device.feed();
+        if let Some(heartbeat) = &mut self.heartbeat {
+            let _ = heartbeat.beat(bu_utmp::now());
+        }
+        let Err(e) = result else {
+            return Ok(());
+        };
+        say!(self.log, ERR, action, " gave error ", programs::number_and_text(&e), "!");
+        if self.config.ignore_errors || self.ending {
+            return Ok(());
+        }
+        self.down(e.raw_os_error().unwrap_or(FORK))
+    }
+
+    /// Let time pass, up to a signal to stop, while the device is fed.
+    fn nap(&mut self, time: Duration) -> Result<(), Down> {
+        let end = Instant::now() + time;
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            let due = Duration::from_secs(1).saturating_sub(self.fed.elapsed());
+            match launch::wait_signal(self.mask, Some(left.min(due.max(Duration::from_millis(1))))) {
+                Ok(Some(_)) if !self.ending => self.stopped = true,
+                // A stopped and continued wait is over early, and the loop goes on.
+                _ => (),
             }
-            let Some(eq) = line.iter().position(|&b| b == b'=') else {
-                return Err(io::Error::other("expected setting = value"));
-            };
-            let value = line[eq + 1..].trim_ascii();
-            let key = line[..eq].trim_ascii();
-            if key.is_empty() || value.is_empty() {
-                return Err(io::Error::other("expected setting = value"));
+            self.feed()?;
+            if self.stopped || Instant::now() >= end {
+                return Ok(());
             }
-            match key {
-                b"watchdog-device" => self.device = OsStr::from_bytes(value).to_owned(),
-                b"watchdog-timeout" => self.timeout = seconds(value)?,
-                b"interval" => self.interval = seconds(value)?,
-                _ => bu_sys::eprintln!(
-                    "watchdog: line {}: ignoring unsupported setting {:?}",
-                    index + 1,
-                    OsStr::from_bytes(key)
+        }
+    }
+
+    /// The settings that are not refused.
+    fn refusal(&self) -> Option<(u8, String)> {
+        const FORCE: &str = "To force parameter(s) use the --force command line option.";
+        let Config { interval, timeout, .. } = self.config;
+        if interval <= 0 {
+            return Some((2, format!("Parameters interval = {interval} in file ")));
+        }
+        if self.options.force {
+            return None;
+        }
+        if interval >= timeout {
+            return Some((
+                1,
+                format!(
+                    "This interval length ({interval}) might reboot the system while the process sleeps! Try {} or less\n{FORCE}",
+                    timeout.saturating_sub(1)
                 ),
+            ));
+        }
+        let load = self.config.load[0];
+        (load > 0 && load < 2).then(|| {
+            let text = format!("Using this maximal load average ({load}) might reboot the system too often!\n{FORCE}");
+            (1, text)
+        })
+    }
+
+    /// Find the targets of the pings, and open the socket for them.
+    fn find_targets(&mut self) -> Result<(), ExitCode> {
+        for name in std::mem::take(&mut self.config.pings) {
+            // Only an address: a name would need the network that this is to check.
+            let numeric = name[0].is_ascii_digit() && name.iter().all(|b| b.is_ascii_hexdigit() || b"xX.".contains(b));
+            let found = std::str::from_utf8(&name).ok().filter(|_| numeric).and_then(|name| {
+                let mut found = (name, 0).to_socket_addrs().ok()?;
+                found.find_map(|address| match address.ip() {
+                    IpAddr::V4(address) => Some(address),
+                    IpAddr::V6(_) => None,
+                })
+            });
+            let Some(address) = found else {
+                say!(self.log, ERR, "unknown host ", name);
+                return Err(ExitCode::FAILURE);
+            };
+            let address: Ipv4Addr = address;
+            let target = Target { name, ..Target::default() };
+            self.pings.push(Ping { target, address });
+        }
+        if !self.pings.is_empty() {
+            let socket = bu_sys::icmp::timestamp_socket(&[]).and_then(|socket| {
+                socket.set_broadcast(true)?;
+                Ok(socket)
+            });
+            match socket {
+                Ok(socket) => self.socket = Some(socket),
+                Err(e) => {
+                    say!(self.log, ERR, "error opening socket (", bu_sys::errno::reason(&e), ")");
+                    return Err(ExitCode::FAILURE);
+                }
             }
         }
         Ok(())
     }
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Event {
-    Set(i32),
-    Feed,
-    Close,
-}
-fn drive(
-    opts: &Settings,
-    mut issue: impl FnMut(Event) -> io::Result<i32>,
-    mut stopped: impl FnMut(Duration) -> io::Result<bool>,
-) -> io::Result<()> {
-    let result = (|| {
-        let actual = issue(Event::Set(opts.timeout))?;
-        if actual <= opts.interval {
-            return Err(io::Error::other("device timeout too short for interval"));
+
+    /// Become a daemon. The parent leaves with the answer `true`.
+    fn detach(&mut self) -> io::Result<bool> {
+        for first in [true, false] {
+            if let Fork::Parent(_) = bu_sys::shell::fork()? {
+                if first {
+                    return Ok(true);
+                }
+                // Only its child goes on, which can no longer get a terminal.
+                std::process::exit(0);
+            }
+            if first {
+                bu_sys::process::setsid()?;
+            }
         }
-        let mut remaining = opts.loops;
-        loop {
-            issue(Event::Feed)?;
-            if let Some(n) = &mut remaining {
-                *n -= 1;
-                if *n == 0 {
-                    break;
+        std::env::set_current_dir("/")?;
+        let null = File::options().read(true).write(true).open("/dev/null")?;
+        for fd in 0..3 {
+            launch::redirect(&null, fd)?;
+        }
+        self.log.screen = false;
+        let directory = self.config.log_directory.as_deref().unwrap_or(b"/dev/null");
+        self.outputs = Some(Outputs(path(directory).to_owned()));
+        Ok(false)
+    }
+
+    /// Take the pid file, unless another watchdog has it.
+    fn take_pid_file(&mut self) -> bool {
+        let text = std::fs::read_to_string(PID_FILE).unwrap_or_default();
+        let other = text.trim().parse::<i32>().ok().filter(|&pid| pid > 0 && pid != std::process::id() as i32);
+        if let Some(pid) = other.filter(|&pid| !bu_sys::process_gone(pid)) {
+            say!(self.log, ERR, "PID file ", PID_FILE, format!(" already used by PID={pid}"));
+        } else {
+            match std::fs::write(PID_FILE, format!("{}\n", std::process::id())) {
+                Ok(()) => {
+                    self.owns_pid_file = true;
+                    return true;
+                }
+                Err(e) => {
+                    say!(self.log, ERR, "cannot open PID file ", PID_FILE, " (", bu_sys::errno::reason(&e), ")");
                 }
             }
-            if stopped(Duration::from_secs(opts.interval as u64))? {
+        }
+        say!(self.log, ERR, "unable to gain lock via PID file");
+        false
+    }
+    fn remove_pid_file(&mut self) {
+        if std::mem::take(&mut self.owns_pid_file) {
+            let _ = std::fs::remove_file(PID_FILE);
+        }
+    }
+
+    /// Log the settings.
+    fn introduce(&self) {
+        let c = &self.config;
+        let info = |parts: &[&[u8]]| self.log.line(INFO, parts);
+        let yes = |on: bool| if on { "yes" } else { "no" };
+        say!(self.log, NOTICE, format!("starting daemon ({LIKE}):"));
+        let [one, five, fifteen] = c.load;
+        info(&[format!(
+            " int={}s realtime={} sync={} load={one},{five},{fifteen} soft={}",
+            c.interval,
+            yes(c.realtime),
+            yes(self.options.sync),
+            yes(c.softboot)
+        )
+        .as_bytes()]);
+        if [c.min_memory, c.allocatable, c.max_swap] == [0; 3] {
+            info(&[b" memory not checked"]);
+        } else {
+            info(&[format!(
+                " memory: minimum pages = {} free, {} allocatable, max swap {} ({PAGE} byte pages)",
+                c.min_memory, c.allocatable, c.max_swap
+            )
+            .as_bytes()]);
+        }
+        let each = |none: &str, title: &str, names: &mut dyn Iterator<Item = &Vec<u8>>| {
+            let mut names = names.peekable();
+            if names.peek().is_none() {
+                info(&[none.as_bytes()]);
+            }
+            names.for_each(|name| info(&[title.as_bytes(), name]));
+        };
+        each(" ping: no machine to check", "ping: ", &mut self.pings.iter().map(|p| &p.target.name));
+        if c.files.is_empty() {
+            info(&[b" file: no file to check"]);
+        }
+        for (name, change) in &c.files {
+            info(&[b" file: ", name, format!(":{change}").as_bytes()]);
+        }
+        each(" pidfile: no server process to check", " pidfile: ", &mut c.pidfiles.iter());
+        each(" interface: no interface to check", " interface: ", &mut c.interfaces.iter());
+        if !c.sensors.is_empty() {
+            info(&[format!(" temperature: maximum = {}", c.max_temperature).as_bytes()]);
+        }
+        each(" temperature: no sensors to check", " temperature: ", &mut c.sensors.iter());
+        if self.tests.is_empty() {
+            info(&[b" no test binary files"]);
+        } else {
+            info(&[format!(" test binary time-out = {}", c.test_timeout).as_bytes()]);
+        }
+        for test in &self.tests {
+            let kind: &[u8] = if test.repairs { b" test/repair V1: " } else { b" test binary V0: " };
+            info(&[kind, &test.target.name]);
+        }
+        match &c.repair {
+            None => info(&[b" no repair binary files"]),
+            Some(program) => {
+                info(&[format!(" repair binary: time-out = {}", c.repair_timeout).as_bytes()]);
+                info(&[b" repair binary: program = ", program]);
+            }
+        }
+        info(&[format!(" error retry time-out = {} seconds", c.retry_timeout).as_bytes()]);
+        let attempts = match c.repair_maximum {
+            1.. => c.repair_maximum.to_string(),
+            _ => "unlimited".into(),
+        };
+        info(&[b" repair attempts = ", attempts.as_bytes()]);
+        let or_none = |name: &Option<Vec<u8>>| name.clone().unwrap_or(b"[none]".to_vec());
+        info(&[
+            b" alive=",
+            &or_none(&c.device),
+            b" heartbeat=",
+            &or_none(&c.heartbeat),
+            b" to=",
+            &or_none(&c.admin),
+            b" no_act=",
+            yes(self.options.no_action).as_bytes(),
+            b" force=",
+            yes(self.options.force).as_bytes(),
+        ]);
+    }
+
+    /// Open what the rounds need, and take the place of a process that must always run.
+    fn prepare(&mut self) {
+        if !self.options.no_action {
+            if let Some(name) = self.config.device.clone() {
+                self.device = Device::open(&name, &self.config, &self.log);
+                self.fed = Instant::now();
+            }
+        }
+        if let Some(name) = &self.config.heartbeat {
+            match Heartbeat::open(name, self.config.stamps) {
+                Ok(heartbeat) => self.heartbeat = Some(heartbeat),
+                Err(e) => say!(self.log, ERR, "cannot open ", name, " (", cause(&e), ")"),
+            }
+        }
+        self.find_sensors();
+        if self.config.realtime {
+            /// SCHED_RR of sched(7).
+            const ROUND_ROBIN: u32 = 2;
+            if let Err(e) = bu_sys::lock_memory() {
+                say!(self.log, ERR, "cannot lock realtime memory (", cause(&e), ")");
+            }
+            if let Err(e) = bu_sys::klog::sched_setscheduler(0, ROUND_ROBIN, self.config.priority) {
+                say!(self.log, ERR, "cannot set scheduler (", cause(&e), ")");
+            }
+        }
+        // Where there is no such killer, or no leave to be spared by it, nothing is lost.
+        let _ = bu_sys::procctl::set_oom_score_adj(std::process::id() as i32, -1000);
+    }
+
+    /// Run the rounds until a signal, or until their number is reached.
+    fn run(&mut self) -> Result<(), Down> {
+        /// The time that a quick test gets to end in its own round.
+        const FOR_TESTS: Duration = Duration::from_millis(50);
+        let interval = Duration::from_secs(self.config.interval as u64);
+        while !self.stopped {
+            self.round += 1;
+            self.check_all()?;
+            self.nap(FOR_TESTS)?;
+            self.poll_tests();
+            if self.stopped {
+                break;
+            }
+            self.show_round();
+            self.nap(interval - FOR_TESTS)?;
+            if self.round == self.options.rounds {
+                say!(self.log, WARNING, "loop exit on interval counter reached");
                 break;
             }
         }
         Ok(())
-    })();
-    // Opening arms the counter. Even a refused SETTIMEOUT needs a magic close.
-    result.and(issue(Event::Close).map(|_| ()))
-}
-/// The device refused the request itself: ENOTTY on Linux and Breenix, and
-/// ENODEV for a character device's unknown request on macOS and FreeBSD.
-fn unsupported(error: &io::Error) -> bool {
-    let code = error.raw_os_error();
-    code == Some(bu_sys::errno::ENOTTY)
-        || cfg!(any(target_os = "macos", target_os = "freebsd"))
-            && code == Some(bu_sys::errno::ENODEV)
-}
-fn device(file: &mut File, event: Event) -> io::Result<i32> {
-    use std::os::fd::AsFd;
-    match event {
-        Event::Set(n) => bu_sys::watchdog_ioctl(file.as_fd(), Some(n)).map_err(|error| {
-            if unsupported(&error) {
-                io::Error::other("device does not support watchdog requests")
+    }
+
+    /// Everything after the settings are read.
+    fn serve(mut self, config_name: &[u8]) -> ExitCode {
+        if let Some((status, text)) = self.refusal() {
+            if status == 2 {
+                say!(self.log, ERR, text, "\"", config_name, "\" must be > 0");
             } else {
-                error
+                text.lines().for_each(|line| say!(self.log, ERR, line));
             }
-        }),
-        Event::Feed => bu_sys::watchdog_ioctl(file.as_fd(), None),
-        Event::Close => file.write_all(b"V").map(|_| 0),
-    }
-}
-fn run(args: bu_opt::Parsed<'_>, mut opts: Settings) -> io::Result<()> {
-    use bu_sys::{
-        launch,
-        shell::{fork, Fork},
-        signal::*,
-    };
-    // A service outlives whoever reads its messages.
-    bu_sys::ignore_sigpipe()?;
-    if !args.operands.is_empty() {
-        return Err(io::Error::other("unexpected operand"));
-    }
-    let (mut foreground, mut disabled) = (false, false);
-    for option in args.options {
-        let value = option.value.unwrap_or_default().as_bytes();
-        match option.name {
-            "loop-exit" => opts.loops = Some(seconds(value)?),
-            "foreground" => foreground = true,
-            "no-action" => disabled = true,
-            _ => (),
+            return ExitCode::from(status);
         }
-    }
-    if opts.interval >= opts.timeout {
-        return Err(io::Error::other("interval must be shorter than timeout"));
-    }
-    let mask = sigmask(SIGTERM) | sigmask(SIGINT) | sigmask(SIGHUP);
-    sigprocmask(SIG_BLOCK, Some(&mask), None)?;
-    let mut file = if disabled {
-        None
-    } else {
-        // Reject ordinary files before arming to avoid writing a magic-close byte.
-        use std::os::unix::fs::FileTypeExt;
-        if !std::fs::metadata(&opts.device)?
-            .file_type()
-            .is_char_device()
-        {
-            return Err(io::Error::other("expected a watchdog character device"));
+        if self.config.softboot {
+            self.config.retry_timeout = 0;
         }
-        Some(File::options().write(true).open(&opts.device)?)
-    };
-    if !foreground {
-        let detach = (|| {
-            if let Fork::Parent(_) = fork()? {
-                return Ok(true);
-            }
-            bu_sys::process::setsid()?;
-            let null = File::options().read(true).write(true).open("/dev/null")?;
-            for fd in 0..3 {
-                launch::redirect(&null, fd)?
-            }
-            Ok(false)
-        })();
-        match detach {
-            Ok(true) => return Ok(()),
-            Err(e) => {
-                if let Some(f) = file.as_mut() {
-                    device(f, Event::Close)?;
+        let elsewhere = cfg!(not(any(target_os = "linux", target_os = "breenix")));
+        if elsewhere && !self.options.no_action {
+            let text = "this system has no watchdog device, and cannot be restarted from here: use --no-action";
+            say!(self.log, ERR, text);
+            return ExitCode::FAILURE;
+        }
+        if let Some(directory) = &self.config.log_directory {
+            use std::os::unix::fs::DirBuilderExt;
+            match std::fs::DirBuilder::new().mode(0o750).create(path(directory)) {
+                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+                    let reason = bu_sys::errno::reason(&e);
+                    say!(self.log, ERR, "Cannot create directory ", directory, " (", reason, ")");
+                    return ExitCode::from(2);
                 }
-                return Err(e);
+                _ => (),
             }
-            Ok(false) => (),
         }
+        if let Some(directory) = self.config.test_directory.clone() {
+            let found = programs::directory(&self, &directory);
+            self.tests.extend(found.iter().map(|program| Test::new(program, true)));
+        }
+        if let Err(status) = self.find_targets() {
+            return status;
+        }
+        // A service outlives whoever reads its messages, and it takes its signals one by one.
+        let ready = bu_sys::ignore_sigpipe().and_then(|()| sigprocmask(SIG_BLOCK, Some(&self.mask), None));
+        if let Err(e) = ready {
+            return bu_sys::finish("watchdog", Err(e));
+        }
+        if !self.options.foreground {
+            match self.detach() {
+                Ok(false) => (),
+                Ok(true) => return ExitCode::SUCCESS,
+                Err(e) => {
+                    say!(self.log, ERR, "cannot become a daemon (", cause(&e), ")");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        if !self.options.force && !self.take_pid_file() {
+            return ExitCode::FAILURE;
+        }
+        self.introduce();
+        self.prepare();
+        let result = self.run();
+        if let Err(Down(code)) = result {
+            #[cfg(target_os = "linux")]
+            self.shut_down(code, &mut end::Real);
+            #[cfg(target_os = "breenix")]
+            self.ask_init(code);
+            let _ = code;
+            self.remove_pid_file();
+            return ExitCode::FAILURE;
+        }
+        say!(self.log, NOTICE, format!("stopping daemon ({LIKE})"));
+        if let Some(Err(e)) = self.device.take().map(Device::close) {
+            say!(self.log, ERR, "cannot stop the watchdog device (", cause(&e), ")");
+        }
+        self.remove_pid_file();
+        ExitCode::SUCCESS
     }
-    drive(
-        &opts,
-        |event| match file.as_mut() {
-            Some(f) => device(f, event),
-            None => Ok(opts.timeout),
-        },
-        |delay| launch::wait_signal(mask, Some(delay)).map(|s| s.is_some()),
-    )
 }
+
+/// The number that a word starts with, or zero.
+fn count(word: &[u8]) -> i64 {
+    let word = word.trim_ascii_start();
+    let (sign, digits) = match word {
+        [b'-', rest @ ..] => (-1, rest),
+        _ => (1, word),
+    };
+    let end = digits.iter().take_while(|b| b.is_ascii_digit()).count();
+    let digits = std::str::from_utf8(&digits[..end]).unwrap_or_default();
+    match digits {
+        "" => 0,
+        _ => sign * digits.parse::<i64>().unwrap_or(i64::MAX),
+    }
+}
+
+/// Read the whole of the settings. A file that has no end is no list of settings.
+fn settings(name: &OsStr) -> io::Result<Vec<u8>> {
+    const MOST: u64 = 1 << 20;
+    let mut text = Vec::new();
+    File::open(name)?.take(MOST + 1).read_to_end(&mut text)?;
+    if text.len() as u64 > MOST {
+        return Err(io::Error::other("it is longer than 1 MiB"));
+    }
+    Ok(text)
+}
+
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     bu_sys::quiet_sigpipe();
     let args: Vec<_> = argv.skip(1).collect();
@@ -212,32 +571,6 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     // appears, naming the configuration file chosen so far, and any getopt
     // error before it wins. Both refusals are followed by the usage.
     let (parsed, result) = bu_opt::getopt_partial(OPTIONS, &args);
-    let mut config = OsStr::new(DEFAULT_CONFIG);
-    let mut refusal = None;
-    for option in &parsed.options {
-        match (option.name, option.value) {
-            ("config-file", Some(path)) => config = path,
-            ("interval", _) => {
-                refusal = Some(
-                    [
-                        b"Option -t is no longer valid, please specify it in ".as_slice(),
-                        config.as_bytes(),
-                        b".",
-                    ]
-                    .concat(),
-                );
-                break;
-            }
-            _ => (),
-        }
-    }
-    if let Some(text) = refusal.or(result
-        .err()
-        .map(|e| [b"watchdog: ".as_slice(), e.as_bytes()].concat()))
-    {
-        let _ = io::stderr().write_all(&[text.as_slice(), b"\n", HELP.as_bytes(), b"\n"].concat());
-        return ExitCode::FAILURE;
-    }
     if parsed.options.iter().any(|o| o.name == "help") {
         return bu_sys::finish("watchdog", writeln!(bu_sys::stdout(), "{HELP}"));
     }
@@ -247,46 +580,47 @@ pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
             bu_diag::print_version("watchdog", env!("CARGO_PKG_VERSION")),
         );
     }
-    let config = parsed
-        .options
-        .iter()
-        .rev()
-        .find(|o| o.name == "config-file")
-        .and_then(|o| o.value);
-    let path = config.unwrap_or(OsStr::new(DEFAULT_CONFIG));
-    let mut opts = Settings::default();
-    match File::open(path) {
-        Ok(file) => {
-            let mut data = Vec::new();
-            if let Err(e) = file.take(65537).read_to_end(&mut data).and_then(|_| {
-                if data.len() > 65536 {
-                    Err(io::Error::other("configuration exceeds 64 KiB"))
-                } else {
-                    opts.configure(&data)
-                }
-            }) {
-                return bu_sys::finish("watchdog", Err(e));
+    let log = Log::new();
+    let mut options = Options::default();
+    let mut config = Config::default();
+    let mut name = OsStr::new(DEFAULT_CONFIG);
+    let mut refusal = None;
+    for option in &parsed.options {
+        let value = option.value.unwrap_or_default();
+        match option.name {
+            "config-file" => name = value,
+            "force" => options.force = true,
+            "foreground" => options.foreground = true,
+            "no-action" => options.no_action = true,
+            "softboot" => config.softboot = true,
+            "sync" => options.sync = true,
+            "verbose" => config.verbose += 1,
+            "loop-exit" => {
+                options.rounds = count(value.as_bytes());
+                let text = format!(
+                    "NOTE: Using --loop-exit so daemon will exit after {} time intervals",
+                    options.rounds
+                );
+                say!(log, WARNING, text);
+            }
+            _ => {
+                refusal = Some([b"Option -t is no longer valid, please specify it in ", name.as_bytes(), b"."].concat());
+                break;
             }
         }
-        Err(e) if config.is_none() && e.kind() == io::ErrorKind::NotFound => (),
+    }
+    if let Some(text) = refusal.or(result.err().map(|e| [b"watchdog: ".as_slice(), e.as_bytes()].concat())) {
+        let _ = io::stderr().write_all(&[text.as_slice(), b"\n", HELP.as_bytes(), b"\n"].concat());
+        return ExitCode::FAILURE;
+    }
+    match settings(name) {
+        Ok(text) => config.read(&text, &log),
         Err(e) => {
-            let reason = if e.kind() == io::ErrorKind::NotFound {
-                "No such file or directory".to_owned()
-            } else {
-                bu_diag::file_error(&e)
-            };
-            let _ = io::stderr().write_all(
-                &[
-                    b"watchdog: Can't open config file \"".as_slice(),
-                    path.as_bytes(),
-                    b"\" (",
-                    reason.as_bytes(),
-                    b")\n",
-                ]
-                .concat(),
-            );
+            let reason = bu_sys::errno::reason(&e);
+            let text = [b"Can't open config file \"", name.as_bytes(), b"\" (", reason.as_bytes(), b")"].concat();
+            say!(log, ERR, text);
             return ExitCode::from(2);
         }
     }
-    bu_sys::finish("watchdog", run(parsed, opts))
+    Daemon::new(options, config, log, Proc::new("/")).serve(name.as_bytes())
 }

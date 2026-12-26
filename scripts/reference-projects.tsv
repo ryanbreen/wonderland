@@ -167,7 +167,6 @@ own	sysctl	roundtrip quiet config help
 own	syslogd	inet
 own	top	help geometry once keys
 own	uptime	operand
-own	watchdog	noact foreground
 absent	addpart delpart	Fedora 43. Debian 13's util-linux packages do not have it.
 absent	cal	Fedora 43. Debian 13's `cal`, in `ncal`, is a BSD one, not util-linux's.
 absent	irqtop	Fedora 43. Debian 13's util-linux packages do not have it, and its `irqtop` package is another program.

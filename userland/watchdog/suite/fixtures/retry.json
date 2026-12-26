@@ -1,0 +1,16 @@
+{
+  "entries": [
+    {
+      "path": "killed",
+      "kind": "file",
+      "mode": "0755",
+      "text": "#!/bin/sh\nkill -9 $$\n"
+    },
+    {
+      "path": "local.conf",
+      "kind": "file",
+      "mode": "0600",
+      "text": "file = missing\ntest-binary = killed\nretry-timeout = 5\nrepair-maximum = 2\nlog-dir = .\n"
+    }
+  ]
+}
