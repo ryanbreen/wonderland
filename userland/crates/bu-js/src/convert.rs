@@ -418,11 +418,13 @@ impl Vm {
         if let (Value::Num(a), Value::Num(b)) = (a, b) {
             return Ok(a.partial_cmp(&b));
         }
+        if let (Value::Str(a), Value::Str(b)) = (a, b) {
+            return Ok(Some(self.heap.compare_strings(a, b)));
+        }
         let a = self.to_primitive(a, Hint::Number)?;
         let b = self.to_primitive(b, Hint::Number)?;
         if let (Value::Str(a), Value::Str(b)) = (a, b) {
-            let (a, b) = (self.heap.str(a), self.heap.str(b));
-            return Ok(Some(a.cmp(&b)));
+            return Ok(Some(self.heap.compare_strings(a, b)));
         }
         if let (Value::Big(x), Value::Str(s)) = (a, b) {
             let s = self.heap.str(s);
@@ -637,8 +639,9 @@ impl Arith {
 }
 #[inline]
 pub fn remainder(a: f64, b: f64) -> f64 {
+    // Whole numbers divide as integers, which is quicker and as exact.
     let (x, y) = (a as i64, b as i64);
-    if x > 0 && y > 0 && x as f64 == a && y as f64 == b && x < 1 << 53 && y < 1 << 53 {
+    if x > 0 && y > 0 && x as f64 == a && y as f64 == b && x < i64::MAX && y < i64::MAX {
         return (x % y) as f64;
     }
     a % b

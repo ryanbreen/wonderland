@@ -150,6 +150,12 @@ pub enum Op {
     DelElem(R, R, R),
     /// Result, `this`, and the function whose home the search begins above. The key is in the
     /// register after the function.
+    /// Put what `super` looks in into the place of the running method.
+    SuperBase(R),
+    /// Put what `super()` calls into the place of the running constructor.
+    SuperParent(R),
+    /// Whether a value is the `eval` of the realm.
+    IsEval(R, R),
     GetSuper(R, R, R),
     /// Value, `this`, function, with the key after it.
     SetSuper(R, R, R),

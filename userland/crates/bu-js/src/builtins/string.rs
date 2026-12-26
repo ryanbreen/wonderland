@@ -590,6 +590,7 @@ fn replace_text(vm: &mut Vm, c: &Call, all: bool) -> Res {
         } else {
             let found = Found {
                 text: &text,
+                whole: None,
                 start: i,
                 end: from,
                 groups: &[],
@@ -614,6 +615,8 @@ fn replace_text(vm: &mut Vm, c: &Call, all: bool) -> Res {
 #[derive(Clone, Copy)]
 pub struct Found<'a> {
     pub text: &'a JsStr,
+    /// What was found, where that may not be what stands there.
+    pub whole: Option<&'a JsStr>,
     pub start: usize,
     pub end: usize,
     pub groups: &'a [Value],
@@ -631,13 +634,17 @@ pub fn expand(vm: &mut Vm, m: &Found, new: &JsStr, out: &mut Builder) -> Res<()>
         let next = (i..new.len()).find(|i| new.at(*i) == DOLLAR);
         let at = next.unwrap_or(new.len());
         out.part(new, i..at);
+        fits(vm, out.len() as f64)?;
         if next.is_none() {
             break;
         }
         i = at + 1;
         match new.get(i) {
             Some(36) => out.unit(DOLLAR),
-            Some(38) => out.part(m.text, m.start..m.end),
+            Some(38) => match m.whole {
+                Some(whole) => out.push(whole),
+                None => out.part(m.text, m.start..m.end),
+            },
             Some(96) => out.part(m.text, 0..m.start),
             Some(39) => out.part(m.text, m.end.min(m.text.len())..m.text.len()),
             Some(48..58) => {

@@ -13,7 +13,7 @@ macro_rules! simple {
     };
 }
 simple! {
-    abs f64::abs, acos f64::acos, acosh f64::acosh, asin f64::asin, asinh asinh_of,
+    abs f64::abs, acos f64::acos, acosh acosh_of, asin f64::asin, asinh asinh_of,
     atan f64::atan, atanh atanh_of, cbrt f64::cbrt, ceil f64::ceil, cos f64::cos,
     cosh f64::cosh, exp f64::exp, expm1 f64::exp_m1, floor f64::floor,
     fround |n| f64::from(n as f32), f16round |n| number::from_half(number::to_half(n)),
@@ -30,11 +30,21 @@ fn asinh_of(n: f64) -> f64 {
         n.asinh()
     }
 }
+/// These two keep their digits beside 1 and beside 0.
+fn acosh_of(n: f64) -> f64 {
+    let t = n - 1.0;
+    if n > 1e150 {
+        n.ln() + consts::LN_2
+    } else {
+        (t + (2.0 * t + t * t).sqrt()).ln_1p()
+    }
+}
 fn atanh_of(n: f64) -> f64 {
     if n == 0.0 {
         n
     } else {
-        n.atanh()
+        let a = n.abs();
+        (0.5 * (2.0 * a / (1.0 - a)).ln_1p()).copysign(n)
     }
 }
 /// To the nearest whole number, and up from the middle.

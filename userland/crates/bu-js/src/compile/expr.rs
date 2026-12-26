@@ -38,6 +38,21 @@ fn writes(e: &Expr, depth: u32) -> bool {
         _ => true,
     }
 }
+/// Whether an expression can run other code, for all that can be seen.
+fn runs_code(e: &Expr) -> bool {
+    !matches!(
+        bare(e).kind,
+        Ex::Null
+            | Ex::Bool(_)
+            | Ex::Num(_)
+            | Ex::Str(_)
+            | Ex::Big(_)
+            | Ex::RegExp(..)
+            | Ex::Name(_)
+            | Ex::This
+            | Ex::Function(_)
+    )
+}
 /// Whether the register of the result is written only once everything else has happened.
 fn writes_last(e: &Expr) -> bool {
     match &e.kind {
@@ -49,13 +64,7 @@ fn writes_last(e: &Expr) -> bool {
         _ => false,
     }
 }
-fn bare(e: &Expr) -> &Expr {
-    let mut e = e;
-    while let Ex::Paren(inner) = &e.kind {
-        e = inner;
-    }
-    e
-}
+
 /// A function or a class without a name, which takes that of its variable.
 pub(super) fn is_anonymous(e: &Expr) -> bool {
     match &bare(e).kind {
@@ -272,6 +281,9 @@ impl Compiler<'_> {
     pub(super) fn expr(&mut self, e: &Expr, d: R) -> Out {
         let mark = self.f.next;
         self.at(e.pos);
+        if self.heap.stack.is_full() {
+            return fail("the program is nested too deeply", e.pos);
+        }
         self.expr_inner(e, d)?;
         self.f.next = mark;
         Ok(())
@@ -438,6 +450,7 @@ impl Compiler<'_> {
             Ex::SuperCall(args) => {
                 let f = self.temps(2);
                 self.load(names::special_function, Some(f));
+                self.emit(Op::SuperParent(f));
                 self.load(names::special_target, Some(f + 1));
                 let count = self.arguments(args)?;
                 self.at(pos);
@@ -863,7 +876,17 @@ impl Compiler<'_> {
         match pat {
             Pat::Name(name, pos) => {
                 self.at(*pos);
-                if let Place::Dynamic = self.resolve(*name) {
+                // Strict code asks for a global variable before the value can make one.
+                let asks = match self.resolve(*name) {
+                    Place::Dynamic => true,
+                    Place::Global => {
+                        self.f.strict
+                            && self.scopes.list[0].find(*name).is_none()
+                            && later.iter().any(|e| runs_code(e))
+                    }
+                    _ => false,
+                };
+                if asks {
                     let r = self.temps(1);
                     let k = self.name(*name);
                     self.emit(Op::ResolveName(r, k));
@@ -916,6 +939,7 @@ impl Compiler<'_> {
             _ => {}
         }
         self.load(names::special_function, Some(f));
+        self.emit(Op::SuperBase(f));
         Ok((this, f))
     }
     fn fetch(&mut self, dest: Dest, d: R) {
@@ -1319,7 +1343,7 @@ impl Compiler<'_> {
         self.optional(f, optional);
         let count = self.arguments(args)?;
         self.at(pos);
-        if matches!(callee.kind, Ex::Name(names::eval)) && !optional {
+        if matches!(bare(callee).kind, Ex::Name(names::eval)) && !optional {
             let info = self.eval_info();
             self.f.evals.push(info);
             let k = self.f.evals.len() as u32 - 1;
@@ -1369,10 +1393,22 @@ impl Compiler<'_> {
                 self.land(jumps);
                 self.give(r);
             }
-            Ex::Call(callee, args, false) if !matches!(callee.kind, Ex::Name(names::eval)) => {
+            Ex::Call(callee, args, false) => {
                 let f = self.callee(callee)?;
                 let count = self.arguments(args)?;
                 self.at(e.pos);
+                if let Ex::Name(names::eval) = bare(callee).kind {
+                    // The real one does not end the function that it runs in.
+                    let is_eval = self.temp();
+                    self.emit(Op::IsEval(is_eval, f));
+                    let other = self.emit(Op::JFalse(is_eval, 0));
+                    let info = self.eval_info();
+                    self.f.evals.push(info);
+                    let k = self.f.evals.len() as u32 - 1;
+                    self.emit(Op::CallEval(f, f, count.unwrap_or(0xFFFF), k));
+                    self.give(f);
+                    self.land([other]);
+                }
                 match count {
                     Some(count) => self.emit(Op::TailCall(f, count)),
                     None => self.emit(Op::CallAll(f, f)),

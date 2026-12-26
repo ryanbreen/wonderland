@@ -170,11 +170,15 @@ impl Vm {
         let Some(saved) = saved else {
             return Ok(Value::Undefined);
         };
-        if self.depth >= self.limits.nested || self.frames.len() >= self.limits.frames {
+        let mut room = self.check_stack();
+        if self.frames.len() >= self.limits.frames {
+            room = self.range_error("too many calls inside calls");
+        }
+        if room.is_err() {
             if let Some(g) = self.generator(gen) {
                 g.saved = Some(saved);
             }
-            return self.range_error("too many calls inside calls");
+            return room.map(|()| Value::Undefined);
         }
         let (top, pc, realm) = (self.top, self.pc, self.realm);
         self.depth += 1;

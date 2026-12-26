@@ -205,8 +205,14 @@ fn make(vm: &mut Vm, c: &Call, p: P, kind: Kind, pick: Pick) -> Res {
     if !vm.is_callable(f) {
         return vm.type_error("the method that adds an entry is no function");
     }
-    let own = vm.own_raw(vm.proto(p), key).map(|v| v.0.obj());
-    let plain = own == Some(f.obj()) && matches!(p, P::Map | P::Set);
+    // The library's own method needs no call.
+    let own = match p {
+        P::Map => map_set as NativeFn,
+        _ => set_add as NativeFn,
+    };
+    let plain = matches!(p, P::Map | P::Set)
+        && matches!(f.obj().map(|o| &vm.heap.o(o).kind),
+            Some(Kind::Native(d)) if std::ptr::fn_addr_eq(d.f, own));
     vm.iterate(from, |vm, v| {
         vm.turn()?;
         if !pairs {

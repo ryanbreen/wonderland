@@ -214,27 +214,26 @@ impl Vm {
         match &self.heap.o(o).kind {
             Kind::Proxy(_) => self.proxy_get_own(o, key),
             Kind::Namespace(n) => {
-                if let Key::Str(name) = key {
-                    if let Ok(at) = self.export_at(n, name) {
-                        let place = n.exports[at].1;
-                        let value = self.read_ref(place, name)?;
-                        return Ok(Some(Prop {
-                            value,
-                            set: Value::Undefined,
-                            attrs: W | E,
-                        }));
-                    }
+                if let Some(at) = self.export_at(n, key) {
+                    let place = n.exports[at].1;
+                    let name = match key {
+                        Key::Str(name) => name,
+                        _ => names::empty,
+                    };
+                    let value = self.read_ref(place, name)?;
+                    return Ok(Some(Prop {
+                        value,
+                        set: Value::Undefined,
+                        attrs: W | E,
+                    }));
                 }
                 Ok(self.own_raw(o, key).map(|(v, attrs)| self.open(v, attrs)))
             }
             _ => Ok(self.own_raw(o, key).map(|(v, attrs)| self.open(v, attrs))),
         }
     }
-    pub(crate) fn export_at(&self, n: &Namespace, name: StrId) -> Result<usize, usize> {
-        match n.exports.iter().position(|e| e.0 == name) {
-            Some(at) => Ok(at),
-            None => Err(0),
-        }
+    pub(crate) fn export_at(&self, n: &Namespace, key: Key) -> Option<usize> {
+        n.exports.iter().position(|e| e.0 == key)
     }
     /// The value of a variable of a module.
     pub(crate) fn read_ref(&mut self, place: Value, name: StrId) -> Res {
@@ -434,8 +433,8 @@ impl Vm {
             match &self.heap.o(at).kind {
                 Kind::Proxy(_) => return self.proxy_has(at, key),
                 Kind::Namespace(n) => {
-                    if let Key::Str(name) = key {
-                        return Ok(self.export_at(n, name).is_ok());
+                    if !matches!(key, Key::Sym(_)) {
+                        return Ok(self.export_at(n, key).is_some());
                     }
                 }
                 Kind::Typed(_) if self.is_numeric(key) => {
@@ -601,7 +600,8 @@ impl Vm {
         let object = self.heap.m(o);
         let count = object.elems.len() as u32;
         let near = i < GAP
-            || i / 4 <= count
+            || i / 4 <= count && i < 1 << 21
+            || i <= count.saturating_add(count / 4)
             || i < wanted && wanted <= 1 << 21 && object.flags & SPARSE == 0;
         if attrs == WEC && near && object.flags & (ELEMS_FROZEN | ELEMS_SEALED) == 0 {
             if i < count {
@@ -1038,8 +1038,8 @@ impl Vm {
         match &self.heap.o(o).kind {
             Kind::Proxy(_) => return self.proxy_delete(o, key),
             Kind::Namespace(n) => {
-                if let Key::Str(name) = key {
-                    return Ok(self.export_at(n, name).is_err());
+                if !matches!(key, Key::Sym(_)) {
+                    return Ok(self.export_at(n, key).is_none());
                 }
             }
             Kind::Typed(_) if self.is_numeric(key) => return Ok(self.own_raw(o, key).is_none()),
@@ -1080,7 +1080,7 @@ impl Vm {
         let mut keys = vec![];
         match &object.kind {
             Kind::Proxy(_) => return self.proxy_keys(o),
-            Kind::Namespace(n) => keys.extend(n.exports.iter().map(|e| Key::Str(e.0))),
+            Kind::Namespace(n) => keys.extend(n.exports.iter().map(|e| e.0)),
             Kind::String(s) => keys.extend((0..self.heap.len(*s) as u32).map(Key::Idx)),
             Kind::Typed(_) => {
                 let len = self.typed_length(o).unwrap_or(0);

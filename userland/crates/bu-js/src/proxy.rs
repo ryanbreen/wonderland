@@ -14,9 +14,7 @@ impl Vm {
             return self.type_error("the proxy was revoked");
         };
         // A chain of proxies would go as deep as it is long.
-        if self.depth >= self.limits.nested {
-            return self.range_error("too many calls inside calls");
-        }
+        self.check_stack()?;
         let f = self.method(handler, Key::Str(name))?;
         Ok((handler, target, f))
     }

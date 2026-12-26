@@ -214,6 +214,13 @@ impl<T: Units + ?Sized> Machine<'_, T> {
         }
         let from = at.min(to);
         let unicode = self.p.flags.unicode;
+        // With `u`, half a character is not the same as the whole.
+        if unicode && len > 0 && to > 0 && to < self.text.len() {
+            let (a, b) = (self.text.unit(to - 1), self.text.unit(to));
+            if (0xD800..0xDC00).contains(&a) && (0xDC00..0xE000).contains(&b) {
+                return None;
+            }
+        }
         if !ignore_case {
             let same = (0..len).all(|i| self.text.unit(start + i) == self.text.unit(from + i));
             return same.then_some(to);

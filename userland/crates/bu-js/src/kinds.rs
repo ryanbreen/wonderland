@@ -380,7 +380,7 @@ pub struct Mapped {
 }
 pub struct Namespace {
     /// The names in order, and the variables that they stand for.
-    pub exports: Vec<(StrId, Value)>,
+    pub exports: Vec<(Key, Value)>,
 }
 
 pub enum Kind {
@@ -538,7 +538,7 @@ impl Kind {
             Kind::Mapped(a) => m.env(a.env),
             Kind::Namespace(n) => {
                 for (name, place) in &n.exports {
-                    m.value(Value::Str(*name));
+                    m.key(*name);
                     m.value(*place);
                 }
             }

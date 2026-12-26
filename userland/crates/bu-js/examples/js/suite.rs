@@ -52,6 +52,10 @@ const LEFT_OUT: &[(&str, &[&str])] = &[
         ],
     ),
     ("document.all of browsers", &["IsHTMLDDA"]),
+    (
+        "the caller of a sloppy function, which is not in the standard",
+        &["caller"],
+    ),
 ];
 
 /// What the comment at the head of a test says.

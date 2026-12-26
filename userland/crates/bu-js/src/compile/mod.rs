@@ -529,6 +529,7 @@ impl<'h> Compiler<'h> {
         // Regions from here on do not see the errors of what is left behind.
         let mut cut = self.f.regions.len();
         let mut at = self.f.targets.len();
+        let mut popped = 0;
         while at > to {
             at -= 1;
             if at == to && matches!(exit, Exit::Continue(_)) {
@@ -539,7 +540,7 @@ impl<'h> Compiler<'h> {
                 Target::Env => {
                     // The environment of the loop itself stays for the test.
                     if at != to || exit == Exit::Return {
-                        self.emit(Op::PopEnv);
+                        popped += 1;
                     }
                 }
                 Target::Loop {
@@ -554,8 +555,11 @@ impl<'h> Compiler<'h> {
                         exits.push(exit);
                         exits.len() - 1
                     });
-                    let jump = self.f.ops.len() + if exit == Exit::Return { 2 } else { 1 };
-                    jumps.push(jump);
+                    let before = popped + if exit == Exit::Return { 2 } else { 1 };
+                    jumps.push(self.f.ops.len() + before);
+                    for _ in 0..popped {
+                        self.emit(Op::PopEnv);
+                    }
                     self.emit(Op::Int(kind, i as i32 + 2));
                     if exit == Exit::Return {
                         self.emit(Op::Move(kind + 1, value));
@@ -576,8 +580,22 @@ impl<'h> Compiler<'h> {
             }
         }
         match exit {
-            Exit::Return => self.give(value),
+            Exit::Return => {
+                if self.f.kind == FuncKind::Derived {
+                    // What a derived constructor gives is checked outside of each `try`.
+                    let end = self.here();
+                    for region in &mut self.f.regions[..cut] {
+                        region.ranges.push((region.start as u32, end));
+                    }
+                    cut = 0;
+                }
+                // The environments go with the frame.
+                self.give(value);
+            }
             Exit::Break(_) | Exit::Continue(_) => {
+                for _ in 0..popped {
+                    self.emit(Op::PopEnv);
+                }
                 let jump = self.emit(Op::Jmp(0));
                 match (&mut self.f.targets[to], exit) {
                     (Target::Loop { continues, .. }, Exit::Continue(_)) => continues.push(jump),
@@ -778,7 +796,7 @@ fn top_functions(body: &[Stmt]) -> Vec<&Func> {
     let mut out: Vec<&Func> = vec![];
     for s in body {
         let mut s = s;
-        while let St::Labeled(_, inner) | St::ExportDecl(inner) = &s.kind {
+        while let St::Labeled(_, inner) | St::ExportDecl(inner, _) = &s.kind {
             s = inner;
         }
         if let St::Function(f, _) = &s.kind {

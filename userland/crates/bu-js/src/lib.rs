@@ -30,6 +30,7 @@ mod promise;
 mod proxy;
 mod regexp;
 mod scope;
+mod stack;
 mod string;
 mod tables;
 mod unicode;

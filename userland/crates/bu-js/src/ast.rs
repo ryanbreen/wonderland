@@ -271,7 +271,8 @@ pub enum St {
     ExportNames(Vec<(Name, StrId)>),
     ExportFrom(Box<ExportFrom>),
     /// A declaration that is exported, too.
-    ExportDecl(Box<Stmt>),
+    /// The flag is whether it is the default.
+    ExportDecl(Box<Stmt>, bool),
     ExportDefault(Expr),
     /// A field of a class: its name and its value.
     Field(PropKey, Option<Expr>),
@@ -301,6 +302,15 @@ pub struct ExportFrom {
 pub struct Request {
     pub specifier: StrId,
     pub attributes: Vec<(StrId, StrId)>,
+}
+
+/// An expression without the parentheses around it.
+pub fn bare(e: &Expr) -> &Expr {
+    let mut e = e;
+    while let Ex::Paren(inner) = &e.kind {
+        e = inner;
+    }
+    e
 }
 
 /// A whole script, module, or text for eval.

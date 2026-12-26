@@ -118,6 +118,8 @@ pub struct Scopes {
     pub direct: bool,
     /// The private names that the code around an eval knows.
     privates: Vec<Name>,
+    /// Generators and async functions of blocks, which no other function can replace.
+    odd: Vec<(ScopeNo, Name)>,
 }
 
 /// What a program is, for its names.
@@ -139,6 +141,7 @@ impl Scopes {
             at: 0,
             direct: false,
             privates: vec![],
+            odd: vec![],
         }
     }
     pub fn program(program: &mut Program, goal: Goal, privates: Vec<Name>) -> Parsed<Self> {
@@ -246,9 +249,11 @@ impl Scopes {
 
     fn declare(&mut self, name: Name, kind: VarKind, pos: u32) -> Parsed<()> {
         let is_strict = self.scope().strict;
+        let odd = self.odd.contains(&(self.at, name));
         let scope = self.scope();
         if let Some(old) = scope.find(name) {
-            let functions = kind == VarKind::BlockFunction && old.kind == kind && !is_strict;
+            let functions =
+                kind == VarKind::BlockFunction && old.kind == kind && !is_strict && !odd;
             if (kind.is_lexical() || old.kind.is_lexical()) && !functions {
                 return fail("this name is declared twice", pos);
             }
@@ -278,7 +283,7 @@ impl Scopes {
             while let St::Labeled(_, inner) = &s.kind {
                 s = inner;
             }
-            if let St::ExportDecl(inner) = &s.kind {
+            if let St::ExportDecl(inner, _) = &s.kind {
                 s = inner;
             }
             match &s.kind {
@@ -313,6 +318,9 @@ impl Scopes {
                             return fail("this name is declared twice", s.pos);
                         }
                         self.declare(name, VarKind::BlockFunction, s.pos)?;
+                        if !plain {
+                            self.odd.push((self.at, name));
+                        }
                     }
                 }
                 St::Import(import) => {
@@ -379,13 +387,9 @@ impl Scopes {
                         add(*to, s.pos)?;
                     }
                 }
-                St::ExportDecl(inner) => {
+                St::ExportDecl(_, true) => add(names::default, s.pos)?,
+                St::ExportDecl(inner, false) => {
                     for name in declared_names(inner) {
-                        let name = if name == names::star_default {
-                            names::default
-                        } else {
-                            name
-                        };
                         add(name, s.pos)?;
                     }
                 }
@@ -571,12 +575,8 @@ impl Scopes {
                 self.statement(body)?;
                 self.leave();
             }
-            St::ForIn(head, from, body, scopes) => {
-                self.for_each(head, from, body, scopes, false)?
-            }
-            St::ForOf(head, from, body, scopes, _) => {
-                self.for_each(head, from, body, scopes, true)?
-            }
+            St::ForIn(head, from, body, scopes) => self.for_each(head, from, body, scopes)?,
+            St::ForOf(head, from, body, scopes, _) => self.for_each(head, from, body, scopes)?,
             St::While(test, body) => {
                 self.expr(test)?;
                 self.statement(body)?;
@@ -640,7 +640,7 @@ impl Scopes {
                 self.statement(body)?;
                 self.leave();
             }
-            St::ExportDecl(inner) => self.statement(inner)?,
+            St::ExportDecl(inner, _) => self.statement(inner)?,
             St::ExportDefault(e) => {
                 self.expr(e)?;
                 self.set_live(names::star_default);
@@ -673,7 +673,6 @@ impl Scopes {
         from: &mut Expr,
         body: &mut Stmt,
         scopes: &mut [ScopeNo; 2],
-        is_of: bool,
     ) -> Parsed<()> {
         // While the expression runs, the names of the loop are there and have no value.
         let kind = match head {
@@ -693,15 +692,6 @@ impl Scopes {
             names_of(pat, &mut names);
             for (name, pos) in names {
                 self.check_var(name, pos)?;
-                // Section B.3.4 lets `var` repeat the name of a catch, but not here.
-                let mut at = self.at;
-                while is_of && !self.list[at as usize].is_var_scope() {
-                    let scope = &self.list[at as usize];
-                    if scope.find(name).is_some_and(|v| v.kind == VarKind::Catch) {
-                        return fail("this name is declared twice", pos);
-                    }
-                    at = scope.parent.unwrap_or(0);
-                }
             }
         }
         self.expr(from)?;
@@ -848,7 +838,7 @@ impl Scopes {
             Ex::Call(callee, args, optional) => {
                 self.expr(callee)?;
                 self.elems(args)?;
-                if matches!(callee.kind, Ex::Name(names::eval)) && !*optional {
+                if matches!(bare(callee).kind, Ex::Name(names::eval)) && !*optional {
                     self.eval_call();
                 }
             }
@@ -1009,11 +999,12 @@ impl Scopes {
         if let Some(name) = class.name {
             self.declare(name, VarKind::Const, class.start)?;
         }
-        for name in &class.hidden {
-            self.declare(*name, VarKind::Special, class.start)?;
-        }
+        // The parent knows the name of the class, and not yet its private names.
         if let Some(parent) = &mut class.parent {
             self.expr(parent)?;
+        }
+        for name in &class.hidden {
+            self.declare(*name, VarKind::Special, class.start)?;
         }
         if let Some(f) = &mut class.constructor {
             self.function(f)?;
@@ -1107,6 +1098,23 @@ fn lexical_names(body: &[Stmt], out: &mut Vec<(Name, bool)>) {
         }
     }
 }
+/// Note a function of a block that can be a variable of the function around it as well.
+fn hoist_one(s: &mut Stmt, stack: &[Vec<Name>], taken: &[Name], out: &mut Vec<Name>) {
+    match &mut s.kind {
+        St::Labeled(_, inner) => hoist_one(inner, stack, taken, out),
+        St::Function(f, both) => {
+            let Some(name) = f.name else { return };
+            let hidden = stack.iter().any(|names| names.contains(&name));
+            if !f.is_async && !f.generator && !hidden && !taken.contains(&name) {
+                *both = true;
+                if !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+        }
+        _ => {}
+    }
+}
 /// Look for functions in the blocks of a statement. `stack` has the names that the blocks
 /// around it declare.
 fn hoist_nested(s: &mut Stmt, stack: &mut Vec<Vec<Name>>, taken: &[Name], out: &mut Vec<Name>) {
@@ -1114,23 +1122,7 @@ fn hoist_nested(s: &mut Stmt, stack: &mut Vec<Vec<Name>>, taken: &[Name], out: &
         let mut names = vec![];
         lexical_names(body, &mut names);
         for s in body.iter_mut() {
-            let mut s = s;
-            while matches!(s.kind, St::Labeled(..)) {
-                let St::Labeled(_, inner) = &mut s.kind else {
-                    return;
-                };
-                s = inner;
-            }
-            if let St::Function(f, both) = &mut s.kind {
-                let Some(name) = f.name else { continue };
-                let hidden = stack.iter().any(|names| names.contains(&name));
-                if !f.is_async && !f.generator && !hidden && !taken.contains(&name) {
-                    *both = true;
-                    if !out.contains(&name) {
-                        out.push(name);
-                    }
-                }
-            }
+            hoist_one(s, stack, taken, out);
         }
         stack.push(names.into_iter().map(|n| n.0).collect());
         for s in body.iter_mut() {
@@ -1194,17 +1186,7 @@ fn hoist_nested(s: &mut Stmt, stack: &mut Vec<Vec<Name>>, taken: &[Name], out: &
             cases.iter().for_each(|c| lexical_names(&c.1, &mut names));
             for (_, body) in cases.iter_mut() {
                 for s in body.iter_mut() {
-                    let St::Function(f, both) = &mut s.kind else {
-                        continue;
-                    };
-                    let Some(name) = f.name else { continue };
-                    let hidden = stack.iter().any(|names| names.contains(&name));
-                    if !f.is_async && !f.generator && !hidden && !taken.contains(&name) {
-                        *both = true;
-                        if !out.contains(&name) {
-                            out.push(name);
-                        }
-                    }
+                    hoist_one(s, stack, taken, out);
                 }
             }
             stack.push(names.into_iter().map(|n| n.0).collect());

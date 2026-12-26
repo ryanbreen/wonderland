@@ -277,7 +277,7 @@ impl Compiler<'_> {
                 self.f.scope = outer;
                 self.emit(Op::PopEnv);
             }
-            St::ExportDecl(inner) => self.labeled(inner, vec![])?,
+            St::ExportDecl(inner, _) => self.labeled(inner, vec![])?,
             St::ExportDefault(e) => {
                 let r = self.temp();
                 self.named(e, r, names::default)?;

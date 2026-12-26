@@ -45,9 +45,7 @@ impl Vm {
     /// Call what lies on the stack, and wait for the result.
     fn call_at(&mut self, at: usize, argc: usize, new_target: ObjId) -> Res {
         let (top, pc, realm) = (self.top, self.pc, self.realm);
-        if self.depth >= self.limits.nested {
-            return self.range_error("too many calls inside calls");
-        }
+        self.check_stack()?;
         self.depth += 1;
         self.top = top.max(at + 2 + argc);
         let r = match self.enter(at, argc, NOWHERE, new_target) {
@@ -147,7 +145,10 @@ impl Vm {
                     }
                 }
             } else if code.is_class() {
-                return self.type_error("a class can only be called with new");
+                let realm = self.heap.o(o).realm;
+                return self.in_realm(realm, |vm| {
+                    vm.type_error("a class can only be called with new")
+                });
             }
             self.push_frame(o, code, env, at, argc, ret, new_target)?;
             return Ok(None);
@@ -241,9 +242,7 @@ impl Vm {
         first: usize,
     ) -> Res {
         let (top, pc, realm) = (self.top, self.pc, self.realm);
-        if self.depth >= self.limits.nested {
-            return self.range_error("too many calls inside calls");
-        }
+        self.check_stack()?;
         self.depth += 1;
         self.reserve(top + 2);
         self.stack[top] = Value::from_obj((func != ObjId::NONE).then_some(func));
@@ -374,13 +373,6 @@ impl Vm {
         };
         self.throw(ErrorKind::Reference, text)
     }
-    fn env_at(&self, env: EnvId, depth: u16) -> EnvId {
-        let mut env = env;
-        for _ in 0..depth {
-            env = self.heap.envs[env.at()].parent;
-        }
-        env
-    }
     fn env_name(&self, env: EnvId, slot: u32) -> StrId {
         let names = &self.heap.envs[env.at()].names;
         let name = names.as_ref().and_then(|n| n.vars.get(slot as usize));
@@ -443,40 +435,16 @@ impl Vm {
                 }};
             }
             macro_rules! numbers {
-                ($d:expr, $a:expr, $b:expr, |$x:ident, $y:ident| $fast:expr, $slow:expr) => {{
-                    let (a, b) = (r!($a), r!($b));
-                    if let (Value::Num($x), Value::Num($y)) = (a, b) {
-                        r!($d) = $fast;
-                    } else {
-                        self.pc = pc;
-                        let v = tri!(self.arithmetic($slow, a, b));
-                        r!($d) = v;
-                    }
-                }};
-            }
-            macro_rules! ints {
-                ($d:expr, $a:expr, $b:expr, |$x:ident, $y:ident| $fast:expr, $slow:expr) => {{
-                    numbers!(
-                        $d,
-                        $a,
-                        $b,
-                        |x, y| {
-                            let ($x, $y) = (to_int32(x), to_int32(y));
-                            Value::Num(f64::from($fast))
-                        },
-                        $slow
-                    )
+                ($d:expr, $a:expr, $b:expr, $slow:expr) => {{
+                    self.pc = pc;
+                    let v = tri!(self.arithmetic($slow, r!($a), r!($b)));
+                    r!($d) = v;
                 }};
             }
             macro_rules! less {
-                ($a:expr, $b:expr, $op:tt, $test:expr) => {{
-                    let (a, b) = (r!($a), r!($b));
-                    if let (Value::Num(x), Value::Num(y)) = (a, b) {
-                        x $op y
-                    } else {
-                        self.pc = pc;
-                        tri!(self.compare(a, b)).is_some_and($test)
-                    }
+                ($a:expr, $b:expr, $test:expr) => {{
+                    self.pc = pc;
+                    tri!(self.compare(r!($a), r!($b))).is_some_and($test)
                 }};
             }
             macro_rules! enter {
@@ -510,16 +478,333 @@ impl Vm {
                 }};
             }
             loop {
+                // First the common instructions in their common cases, with the registers at
+                // hand. What is left for the loop below begins again there.
+                let regs = &mut self.stack[base..base + usize::from(code.regs)];
+                let heap = &mut self.heap;
+                macro_rules! q {
+                    ($r:expr) => {
+                        regs[usize::from($r)]
+                    };
+                }
+                macro_rules! go {
+                    ($to:expr) => {{
+                        let to = $to as usize;
+                        if to <= pc {
+                            if heap.due || self.ticks <= 1 {
+                                break;
+                            }
+                            self.ticks -= 1;
+                            heap.temps.truncate(temps);
+                        }
+                        pc = to;
+                        continue;
+                    }};
+                }
+                macro_rules! math {
+                    ($d:expr, $a:expr, $b:expr, |$x:ident, $y:ident| $v:expr) => {
+                        match (q!($a), q!($b)) {
+                            (Value::Num($x), Value::Num($y)) => q!($d) = Value::Num($v),
+                            _ => break,
+                        }
+                    };
+                }
+                macro_rules! bits {
+                    ($d:expr, $a:expr, $b:expr, |$x:ident, $y:ident| $v:expr) => {
+                        math!($d, $a, $b, |x, y| {
+                            let ($x, $y) = (to_int32(x), to_int32(y));
+                            f64::from($v)
+                        })
+                    };
+                }
+                macro_rules! test {
+                    ($d:expr, $a:expr, $b:expr, |$x:ident, $y:ident| $v:expr) => {
+                        match (q!($a), q!($b)) {
+                            (Value::Num($x), Value::Num($y)) => q!($d) = Value::Bool($v),
+                            _ => break,
+                        }
+                    };
+                }
+                macro_rules! branch {
+                    ($a:expr, $b:expr, $to:expr, |$x:ident, $y:ident| $v:expr) => {
+                        match (q!($a), q!($b)) {
+                            (Value::Num($x), Value::Num($y)) => {
+                                if $v {
+                                    go!($to);
+                                }
+                            }
+                            _ => break,
+                        }
+                    };
+                }
+                // The same when the test fails, as each does with NaN.
+                macro_rules! skip {
+                    ($a:expr, $b:expr, $to:expr, |$x:ident, $y:ident| $v:expr) => {
+                        match (q!($a), q!($b)) {
+                            (Value::Num($x), Value::Num($y)) => {
+                                if $v {
+                                } else {
+                                    go!($to);
+                                }
+                            }
+                            _ => break,
+                        }
+                    };
+                }
+                loop {
+                    match ops[pc] {
+                        Op::Const(d, k) => q!(d) = code.consts[k as usize],
+                        Op::Int(d, n) => q!(d) = Value::Num(f64::from(n)),
+                        Op::Undef(d) => q!(d) = Value::Undefined,
+                        Op::Null(d) => q!(d) = Value::Null,
+                        Op::Bool(d, b) => q!(d) = Value::Bool(b),
+                        Op::Empty(d) => q!(d) = Value::Empty,
+                        Op::Move(d, s) => q!(d) = q!(s),
+                        Op::GetEnv(d, depth, slot) => {
+                            let e = heap.env_at(env, depth);
+                            q!(d) = heap.envs[e.at()].vars[slot as usize];
+                        }
+                        Op::GetEnvLive(d, depth, slot) => {
+                            let e = heap.env_at(env, depth);
+                            match heap.envs[e.at()].vars[slot as usize] {
+                                Value::Empty => break,
+                                v => q!(d) = v,
+                            }
+                        }
+                        Op::SetEnv(r, depth, slot) => {
+                            let e = heap.env_at(env, depth);
+                            heap.envs[e.at()].vars[slot as usize] = q!(r);
+                        }
+                        Op::SetEnvLive(r, depth, slot) => {
+                            let e = heap.env_at(env, depth);
+                            match &mut heap.envs[e.at()].vars[slot as usize] {
+                                Value::Empty => break,
+                                place => *place = q!(r),
+                            }
+                        }
+                        Op::Live(r, _) => {
+                            if q!(r).is_empty() {
+                                break;
+                            }
+                        }
+                        Op::GetGlobal(d, k) => {
+                            let seen = code.ics[k as usize].seen.get();
+                            let realm = &self.realms[usize::from(self.realm)];
+                            let object = &heap.objs[realm.global.at()];
+                            if seen.shape == object.shape && seen.slot & GETTER == 0 {
+                                q!(d) = object.slots[seen.slot as usize];
+                            } else if seen.holder == LEXICAL
+                                && !realm.values[seen.slot as usize].is_empty()
+                            {
+                                q!(d) = realm.values[seen.slot as usize];
+                            } else {
+                                break;
+                            }
+                        }
+                        Op::SetGlobal(r, k) => {
+                            let seen = code.ics[k as usize].seen.get();
+                            let global = self.realms[usize::from(self.realm)].global;
+                            let object = &mut heap.objs[global.at()];
+                            if seen.shape != object.shape {
+                                break;
+                            }
+                            object.slots[seen.slot as usize] = q!(r);
+                        }
+
+                        Op::Add(d, a, b) => math!(d, a, b, |x, y| x + y),
+                        Op::Sub(d, a, b) => math!(d, a, b, |x, y| x - y),
+                        Op::Mul(d, a, b) => math!(d, a, b, |x, y| x * y),
+                        Op::Div(d, a, b) => math!(d, a, b, |x, y| x / y),
+                        Op::Mod(d, a, b) => math!(d, a, b, |x, y| remainder(x, y)),
+                        Op::And(d, a, b) => bits!(d, a, b, |x, y| x & y),
+                        Op::Or(d, a, b) => bits!(d, a, b, |x, y| x | y),
+                        Op::Xor(d, a, b) => bits!(d, a, b, |x, y| x ^ y),
+                        Op::Shl(d, a, b) => bits!(d, a, b, |x, y| x.wrapping_shl(y as u32)),
+                        Op::Shr(d, a, b) => bits!(d, a, b, |x, y| x.wrapping_shr(y as u32)),
+                        Op::UShr(d, a, b) => {
+                            bits!(d, a, b, |x, y| (x as u32).wrapping_shr(y as u32))
+                        }
+                        Op::AddInt(d, a, n) => match q!(a) {
+                            Value::Num(x) => q!(d) = Value::Num(x + f64::from(n)),
+                            _ => break,
+                        },
+                        Op::SubInt(d, a, n) => match q!(a) {
+                            Value::Num(x) => q!(d) = Value::Num(x - f64::from(n)),
+                            _ => break,
+                        },
+                        Op::Neg(d, a) => match q!(a) {
+                            Value::Num(x) => q!(d) = Value::Num(-x),
+                            _ => break,
+                        },
+                        Op::ToNumber(d, a) | Op::ToNumeric(d, a) => match q!(a) {
+                            v @ Value::Num(_) => q!(d) = v,
+                            _ => break,
+                        },
+                        Op::Inc(d, a) => match q!(a) {
+                            Value::Num(x) => q!(d) = Value::Num(x + 1.0),
+                            _ => break,
+                        },
+                        Op::Dec(d, a) => match q!(a) {
+                            Value::Num(x) => q!(d) = Value::Num(x - 1.0),
+                            _ => break,
+                        },
+                        Op::Lt(d, a, b) => test!(d, a, b, |x, y| x < y),
+                        Op::Le(d, a, b) => test!(d, a, b, |x, y| x <= y),
+                        Op::Gt(d, a, b) => test!(d, a, b, |x, y| x > y),
+                        Op::Ge(d, a, b) => test!(d, a, b, |x, y| x >= y),
+                        Op::StrictEq(d, a, b) => test!(d, a, b, |x, y| x == y),
+                        Op::StrictNe(d, a, b) => test!(d, a, b, |x, y| x != y),
+                        Op::Not(d, a) => match q!(a) {
+                            Value::Bool(b) => q!(d) = Value::Bool(!b),
+                            _ => break,
+                        },
+
+                        Op::Jmp(to) => go!(to),
+                        Op::JTrue(r, to) => match q!(r) {
+                            Value::Bool(true) => go!(to),
+                            Value::Bool(false) | Value::Undefined | Value::Null => {}
+                            _ => break,
+                        },
+                        Op::JFalse(r, to) => match q!(r) {
+                            Value::Bool(true) => {}
+                            Value::Bool(false) | Value::Undefined | Value::Null => go!(to),
+                            _ => break,
+                        },
+                        Op::JNullish(r, to) => {
+                            if q!(r).is_nullish() {
+                                go!(to);
+                            }
+                        }
+                        Op::JNotNullish(r, to) => {
+                            if !q!(r).is_nullish() {
+                                go!(to);
+                            }
+                        }
+                        Op::JUndef(r, to) => {
+                            if q!(r).is_undefined() {
+                                go!(to);
+                            }
+                        }
+                        Op::JNotUndef(r, to) => {
+                            if !q!(r).is_undefined() {
+                                go!(to);
+                            }
+                        }
+                        Op::JLt(a, b, to) => branch!(a, b, to, |x, y| x < y),
+                        Op::JLe(a, b, to) => branch!(a, b, to, |x, y| x <= y),
+                        Op::JGt(a, b, to) => branch!(a, b, to, |x, y| x > y),
+                        Op::JGe(a, b, to) => branch!(a, b, to, |x, y| x >= y),
+
+                        Op::JNotLt(a, b, to) => skip!(a, b, to, |x, y| x < y),
+                        Op::JNotLe(a, b, to) => skip!(a, b, to, |x, y| x <= y),
+                        Op::JNotGt(a, b, to) => skip!(a, b, to, |x, y| x > y),
+                        Op::JNotGe(a, b, to) => skip!(a, b, to, |x, y| x >= y),
+                        Op::JStrictEq(a, b, to) => branch!(a, b, to, |x, y| x == y),
+                        Op::JStrictNe(a, b, to) => branch!(a, b, to, |x, y| x != y),
+                        Op::JIs(r, n, to) => {
+                            if matches!(q!(r), Value::Num(x) if x == f64::from(n)) {
+                                go!(to);
+                            }
+                        }
+
+                        Op::DefField(o, v, k) => {
+                            let seen = code.ics[k as usize].seen.get();
+                            let Value::Obj(id) = q!(o) else { break };
+                            let object = &mut heap.objs[id.at()];
+                            if object.shape != seen.shape
+                                || !matches!(object.kind, Kind::Ordinary)
+                                || object.flags & (FROZEN_SHUT | IS_PROTO) != 0
+                            {
+                                break;
+                            }
+                            object.shape = ShapeId(seen.holder);
+                            object.slots.push(q!(v));
+                            heap.charge(16);
+                        }
+                        Op::GetProp(d, o, k) => {
+                            let Value::Obj(id) = q!(o) else { break };
+                            let object = &heap.objs[id.at()];
+                            let seen = code.ics[k as usize].seen.get();
+                            if object.shape != seen.shape || seen.slot & GETTER != 0 {
+                                break;
+                            }
+                            if seen.holder == u32::MAX {
+                                q!(d) = object.slots[seen.slot as usize];
+                            } else if seen.epoch == heap.epoch {
+                                q!(d) = heap.objs[seen.holder as usize].slots[seen.slot as usize];
+                            } else {
+                                break;
+                            }
+                        }
+                        Op::SetProp(o, v, k) => {
+                            let Value::Obj(id) = q!(o) else { break };
+                            let object = &mut heap.objs[id.at()];
+                            let seen = code.ics[k as usize].seen.get();
+                            if object.shape != seen.shape {
+                                break;
+                            }
+                            if seen.holder == u32::MAX {
+                                object.slots[seen.slot as usize] = q!(v);
+                            } else if seen.epoch == heap.epoch
+                                && object.flags & (FROZEN_SHUT | IS_PROTO | LAZY) == 0
+                            {
+                                object.shape = ShapeId(seen.holder);
+                                object.slots.push(q!(v));
+                                heap.charge(16);
+                            } else {
+                                break;
+                            }
+                        }
+                        Op::GetElem(d, o, k) => {
+                            let (Value::Obj(id), Value::Num(n)) = (q!(o), q!(k)) else {
+                                break;
+                            };
+                            let i = n as usize;
+                            match heap.objs[id.at()].elems.get(i) {
+                                Some(v) if !v.is_empty() && i as f64 == n => q!(d) = *v,
+                                _ => match heap.typed_number(id, n) {
+                                    Some(x) => q!(d) = Value::Num(x),
+                                    None => break,
+                                },
+                            }
+                        }
+                        Op::SetElem(o, k, v) => {
+                            let (Value::Obj(id), Value::Num(n)) = (q!(o), q!(k)) else {
+                                break;
+                            };
+                            let i = n as usize;
+                            let object = &mut heap.objs[id.at()];
+                            match object.elems.get_mut(i) {
+                                Some(place)
+                                    if !place.is_empty()
+                                        && i as f64 == n
+                                        && object.flags & ELEMS_FROZEN == 0 =>
+                                {
+                                    *place = q!(v)
+                                }
+                                _ => match q!(v) {
+                                    Value::Num(x) if heap.set_typed_number(id, n, x) => {}
+                                    _ => break,
+                                },
+                            }
+                        }
+                        _ => break,
+                    }
+                    pc += 1;
+                }
                 let op = ops[pc];
                 pc += 1;
                 match op {
-                    Op::Const(d, k) => r!(d) = code.consts[k as usize],
-                    Op::Int(d, n) => r!(d) = Value::Num(f64::from(n)),
-                    Op::Undef(d) => r!(d) = Value::Undefined,
-                    Op::Null(d) => r!(d) = Value::Null,
-                    Op::Bool(d, b) => r!(d) = Value::Bool(b),
-                    Op::Empty(d) => r!(d) = Value::Empty,
-                    Op::Move(d, s) => r!(d) = r!(s),
+                    // The loop above does all of these.
+                    Op::Const(..)
+                    | Op::Int(..)
+                    | Op::Undef(_)
+                    | Op::Null(_)
+                    | Op::Bool(..)
+                    | Op::Empty(_)
+                    | Op::Move(..)
+                    | Op::GetEnv(..)
+                    | Op::SetEnv(..) => {}
 
                     Op::PushEnv(k) => {
                         let info = &code.envs[k as usize];
@@ -544,12 +829,8 @@ impl Vm {
                         set_env!(e);
                     }
                     Op::SaveEnv(r) => r!(r) = Value::Env(env),
-                    Op::GetEnv(d, depth, slot) => {
-                        let e = self.env_at(env, depth);
-                        r!(d) = self.heap.envs[e.at()].vars[slot as usize];
-                    }
                     Op::GetEnvLive(d, depth, slot) => {
-                        let e = self.env_at(env, depth);
+                        let e = self.heap.env_at(env, depth);
                         let v = self.heap.envs[e.at()].vars[slot as usize];
                         if v.is_empty() {
                             self.pc = pc;
@@ -558,12 +839,8 @@ impl Vm {
                         }
                         r!(d) = v;
                     }
-                    Op::SetEnv(r, depth, slot) => {
-                        let e = self.env_at(env, depth);
-                        self.heap.envs[e.at()].vars[slot as usize] = r!(r);
-                    }
                     Op::SetEnvLive(r, depth, slot) => {
-                        let e = self.env_at(env, depth);
+                        let e = self.heap.env_at(env, depth);
                         if self.heap.envs[e.at()].vars[slot as usize].is_empty() {
                             self.pc = pc;
                             let name = self.env_name(e, slot);
@@ -573,7 +850,7 @@ impl Vm {
                     }
                     Op::GetImport(d, depth, slot) => {
                         self.pc = pc;
-                        let e = self.env_at(env, depth);
+                        let e = self.heap.env_at(env, depth);
                         let place = self.heap.envs[e.at()].vars[slot as usize];
                         let name = self.env_name(e, slot);
                         r!(d) = tri!(self.read_ref(place, name));
@@ -591,20 +868,8 @@ impl Vm {
                     }
 
                     Op::GetGlobal(d, k) => {
-                        let ic = &code.ics[k as usize];
-                        let seen = ic.seen.get();
-                        let realm = &self.realms[self.realm as usize];
-                        let object = &self.heap.objs[realm.global.at()];
-                        if seen.shape == object.shape && seen.slot & GETTER == 0 {
-                            r!(d) = object.slots[seen.slot as usize];
-                            continue;
-                        }
-                        if seen.holder == LEXICAL && !realm.values[seen.slot as usize].is_empty() {
-                            r!(d) = realm.values[seen.slot as usize];
-                            continue;
-                        }
                         self.pc = pc;
-                        let v = tri!(self.get_global(ic));
+                        let v = tri!(self.get_global(&code.ics[k as usize]));
                         r!(d) = v;
                     }
                     Op::TypeofGlobal(d, k) => {
@@ -613,17 +878,8 @@ impl Vm {
                         r!(d) = v;
                     }
                     Op::SetGlobal(r, k) => {
-                        let ic = &code.ics[k as usize];
-                        let seen = ic.seen.get();
-                        let v = r!(r);
-                        let global = self.realms[self.realm as usize].global;
-                        let object = &mut self.heap.objs[global.at()];
-                        if seen.shape == object.shape {
-                            object.slots[seen.slot as usize] = v;
-                            continue;
-                        }
                         self.pc = pc;
-                        tri!(self.set_global(ic, v, code.strict));
+                        tri!(self.set_global(&code.ics[k as usize], r!(r), code.strict));
                     }
                     Op::InitGlobal(r, k) => {
                         let v = r!(r);
@@ -675,68 +931,35 @@ impl Vm {
                     }
 
                     Op::Add(d, a, b) => {
-                        let (a, b) = (r!(a), r!(b));
-                        if let (Value::Num(x), Value::Num(y)) = (a, b) {
-                            r!(d) = Value::Num(x + y);
-                        } else {
-                            self.pc = pc;
-                            let v = tri!(self.add(a, b));
-                            r!(d) = v;
-                        }
+                        self.pc = pc;
+                        let v = tri!(self.add(r!(a), r!(b)));
+                        r!(d) = v;
                     }
-                    Op::Sub(d, a, b) => {
-                        numbers!(d, a, b, |x, y| Value::Num(x - y), Arith::Sub)
-                    }
-                    Op::Mul(d, a, b) => {
-                        numbers!(d, a, b, |x, y| Value::Num(x * y), Arith::Mul)
-                    }
-                    Op::Div(d, a, b) => {
-                        numbers!(d, a, b, |x, y| Value::Num(x / y), Arith::Div)
-                    }
-                    Op::Mod(d, a, b) => {
-                        numbers!(d, a, b, |x, y| Value::Num(remainder(x, y)), Arith::Mod)
-                    }
-                    Op::Exp(d, a, b) => {
-                        numbers!(
-                            d,
-                            a,
-                            b,
-                            |x, y| Value::Num(Arith::Exp.numbers(x, y)),
-                            Arith::Exp
-                        )
-                    }
-                    Op::And(d, a, b) => ints!(d, a, b, |x, y| x & y, Arith::And),
-                    Op::Or(d, a, b) => ints!(d, a, b, |x, y| x | y, Arith::Or),
-                    Op::Xor(d, a, b) => ints!(d, a, b, |x, y| x ^ y, Arith::Xor),
-                    Op::Shl(d, a, b) => {
-                        ints!(d, a, b, |x, y| x.wrapping_shl(y as u32), Arith::Shl)
-                    }
-                    Op::Shr(d, a, b) => {
-                        ints!(d, a, b, |x, y| x.wrapping_shr(y as u32), Arith::Shr)
-                    }
-                    Op::UShr(d, a, b) => {
-                        ints!(
-                            d,
-                            a,
-                            b,
-                            |x, y| (x as u32).wrapping_shr(y as u32),
-                            Arith::UShr
-                        )
-                    }
+                    Op::Sub(d, a, b) => numbers!(d, a, b, Arith::Sub),
+                    Op::Mul(d, a, b) => numbers!(d, a, b, Arith::Mul),
+                    Op::Div(d, a, b) => numbers!(d, a, b, Arith::Div),
+                    Op::Mod(d, a, b) => numbers!(d, a, b, Arith::Mod),
+                    Op::Exp(d, a, b) => numbers!(d, a, b, Arith::Exp),
+                    Op::And(d, a, b) => numbers!(d, a, b, Arith::And),
+                    Op::Or(d, a, b) => numbers!(d, a, b, Arith::Or),
+                    Op::Xor(d, a, b) => numbers!(d, a, b, Arith::Xor),
+                    Op::Shl(d, a, b) => numbers!(d, a, b, Arith::Shl),
+                    Op::Shr(d, a, b) => numbers!(d, a, b, Arith::Shr),
+                    Op::UShr(d, a, b) => numbers!(d, a, b, Arith::UShr),
                     Op::Lt(d, a, b) => {
-                        let v = less!(a, b, <, |o| o.is_lt());
+                        let v = less!(a, b, |o| o.is_lt());
                         r!(d) = Value::Bool(v);
                     }
                     Op::Le(d, a, b) => {
-                        let v = less!(a, b, <=, |o| o.is_le());
+                        let v = less!(a, b, |o| o.is_le());
                         r!(d) = Value::Bool(v);
                     }
                     Op::Gt(d, a, b) => {
-                        let v = less!(a, b, >, |o| o.is_gt());
+                        let v = less!(a, b, |o| o.is_gt());
                         r!(d) = Value::Bool(v);
                     }
                     Op::Ge(d, a, b) => {
-                        let v = less!(a, b, >=, |o| o.is_ge());
+                        let v = less!(a, b, |o| o.is_ge());
                         r!(d) = Value::Bool(v);
                     }
                     Op::Eq(d, a, b) => {
@@ -779,66 +1002,42 @@ impl Vm {
                         let v = self.find_private(o, r!(k)).is_some();
                         r!(d) = Value::Bool(v);
                     }
-                    Op::AddInt(d, a, n) => {
-                        if let Value::Num(x) = r!(a) {
-                            r!(d) = Value::Num(x + f64::from(n));
-                        } else {
-                            self.pc = pc;
-                            let v = tri!(self.add(r!(a), Value::from(n)));
-                            r!(d) = v;
-                        }
-                    }
-                    Op::SubInt(d, a, n) => {
-                        if let Value::Num(x) = r!(a) {
-                            r!(d) = Value::Num(x - f64::from(n));
-                        } else {
-                            self.pc = pc;
-                            let v = tri!(self.arithmetic(Arith::Sub, r!(a), Value::from(n)));
-                            r!(d) = v;
-                        }
-                    }
-                    Op::Neg(d, a) => {
-                        if let Value::Num(x) = r!(a) {
-                            r!(d) = Value::Num(-x);
-                        } else {
-                            self.pc = pc;
-                            let v = tri!(self.negate(r!(a)));
-                            r!(d) = v;
-                        }
-                    }
                     Op::ToNumber(d, a) => {
                         self.pc = pc;
                         let n = tri!(self.to_number(r!(a)));
                         r!(d) = Value::Num(n);
                     }
+                    Op::Not(d, a) => r!(d) = Value::Bool(!self.truthy(r!(a))),
+                    Op::AddInt(d, a, n) => {
+                        self.pc = pc;
+                        let v = tri!(self.add(r!(a), Value::from(n)));
+                        r!(d) = v;
+                    }
+                    Op::SubInt(d, a, n) => {
+                        self.pc = pc;
+                        let v = tri!(self.arithmetic(Arith::Sub, r!(a), Value::from(n)));
+                        r!(d) = v;
+                    }
+                    Op::Neg(d, a) => {
+                        self.pc = pc;
+                        let v = tri!(self.negate(r!(a)));
+                        r!(d) = v;
+                    }
                     Op::ToNumeric(d, a) => {
-                        if let Value::Num(x) = r!(a) {
-                            r!(d) = Value::Num(x);
-                        } else {
-                            self.pc = pc;
-                            let v = tri!(self.step(r!(a), 0));
-                            r!(d) = v;
-                        }
+                        self.pc = pc;
+                        let v = tri!(self.step(r!(a), 0));
+                        r!(d) = v;
                     }
                     Op::Inc(d, a) => {
-                        if let Value::Num(x) = r!(a) {
-                            r!(d) = Value::Num(x + 1.0);
-                        } else {
-                            self.pc = pc;
-                            let v = tri!(self.step(r!(a), 1));
-                            r!(d) = v;
-                        }
+                        self.pc = pc;
+                        let v = tri!(self.step(r!(a), 1));
+                        r!(d) = v;
                     }
                     Op::Dec(d, a) => {
-                        if let Value::Num(x) = r!(a) {
-                            r!(d) = Value::Num(x - 1.0);
-                        } else {
-                            self.pc = pc;
-                            let v = tri!(self.step(r!(a), -1));
-                            r!(d) = v;
-                        }
+                        self.pc = pc;
+                        let v = tri!(self.step(r!(a), -1));
+                        r!(d) = v;
                     }
-                    Op::Not(d, a) => r!(d) = Value::Bool(!self.truthy(r!(a))),
                     Op::BitNot(d, a) => {
                         self.pc = pc;
                         let v = tri!(self.bit_not(r!(a)));
@@ -905,42 +1104,42 @@ impl Vm {
                         }
                     }
                     Op::JLt(a, b, to) => {
-                        if less!(a, b, <, |o| o.is_lt()) {
+                        if less!(a, b, |o| o.is_lt()) {
                             jump!(to);
                         }
                     }
                     Op::JLe(a, b, to) => {
-                        if less!(a, b, <=, |o| o.is_le()) {
+                        if less!(a, b, |o| o.is_le()) {
                             jump!(to);
                         }
                     }
                     Op::JGt(a, b, to) => {
-                        if less!(a, b, >, |o| o.is_gt()) {
+                        if less!(a, b, |o| o.is_gt()) {
                             jump!(to);
                         }
                     }
                     Op::JGe(a, b, to) => {
-                        if less!(a, b, >=, |o| o.is_ge()) {
+                        if less!(a, b, |o| o.is_ge()) {
                             jump!(to);
                         }
                     }
                     Op::JNotLt(a, b, to) => {
-                        if !less!(a, b, <, |o| o.is_lt()) {
+                        if !less!(a, b, |o| o.is_lt()) {
                             jump!(to);
                         }
                     }
                     Op::JNotLe(a, b, to) => {
-                        if !less!(a, b, <=, |o| o.is_le()) {
+                        if !less!(a, b, |o| o.is_le()) {
                             jump!(to);
                         }
                     }
                     Op::JNotGt(a, b, to) => {
-                        if !less!(a, b, >, |o| o.is_gt()) {
+                        if !less!(a, b, |o| o.is_gt()) {
                             jump!(to);
                         }
                     }
                     Op::JNotGe(a, b, to) => {
-                        if !less!(a, b, >=, |o| o.is_ge()) {
+                        if !less!(a, b, |o| o.is_ge()) {
                             jump!(to);
                         }
                     }
@@ -988,22 +1187,9 @@ impl Vm {
                         r!(d) = v;
                     }
                     Op::DefField(o, v, k) => {
-                        let ic = &code.ics[k as usize];
-                        let seen = ic.seen.get();
-                        let v = r!(v);
                         if let Value::Obj(o) = r!(o) {
-                            let object = &mut self.heap.objs[o.at()];
-                            if object.shape == seen.shape
-                                && matches!(object.kind, Kind::Ordinary)
-                                && object.flags & (FROZEN_SHUT | IS_PROTO) == 0
-                            {
-                                object.shape = ShapeId(seen.holder);
-                                object.slots.push(v);
-                                self.heap.charge(16);
-                                continue;
-                            }
                             self.pc = pc;
-                            tri!(self.define_field(o, v, ic));
+                            tri!(self.define_field(o, r!(v), &code.ics[k as usize]));
                         }
                     }
                     Op::DefElem(o, k, v) => {
@@ -1044,90 +1230,22 @@ impl Vm {
                     }
 
                     Op::GetProp(d, o, k) => {
-                        let ic = &code.ics[k as usize];
-                        let v = r!(o);
-                        if let Value::Obj(id) = v {
-                            let object = &self.heap.objs[id.at()];
-                            let seen = ic.seen.get();
-                            if object.shape == seen.shape && seen.slot & GETTER == 0 {
-                                if seen.holder == u32::MAX {
-                                    r!(d) = object.slots[seen.slot as usize];
-                                    continue;
-                                }
-                                if seen.epoch == self.heap.epoch {
-                                    let holder = &self.heap.objs[seen.holder as usize];
-                                    r!(d) = holder.slots[seen.slot as usize];
-                                    continue;
-                                }
-                            }
-                        }
                         self.pc = pc;
-                        let v = tri!(self.get_prop(v, ic));
+                        let v = tri!(self.get_prop(r!(o), &code.ics[k as usize]));
                         r!(d) = v;
                     }
                     Op::SetProp(o, v, k) => {
-                        let ic = &code.ics[k as usize];
-                        let v = r!(v);
-                        let target = r!(o);
-                        if let Value::Obj(id) = target {
-                            let object = &mut self.heap.objs[id.at()];
-                            let seen = ic.seen.get();
-                            if object.shape == seen.shape {
-                                if seen.holder == u32::MAX {
-                                    object.slots[seen.slot as usize] = v;
-                                    continue;
-                                }
-                                if seen.epoch == self.heap.epoch
-                                    && object.flags & (FROZEN_SHUT | IS_PROTO | LAZY) == 0
-                                {
-                                    object.shape = ShapeId(seen.holder);
-                                    object.slots.push(v);
-                                    self.heap.charge(16);
-                                    continue;
-                                }
-                            }
-                        }
                         self.pc = pc;
-                        tri!(self.set_prop(target, v, ic, code.strict));
+                        tri!(self.set_prop(r!(o), r!(v), &code.ics[k as usize], code.strict));
                     }
                     Op::GetElem(d, o, k) => {
-                        let (target, key) = (r!(o), r!(k));
-                        if let (Value::Obj(o), Value::Num(n)) = (target, key) {
-                            let i = n as usize;
-                            let object = &self.heap.objs[o.at()];
-                            if i as f64 == n {
-                                if let Some(v) = object.elems.get(i) {
-                                    if !v.is_empty() {
-                                        r!(d) = *v;
-                                        continue;
-                                    }
-                                }
-                                if let Kind::Typed(_) = object.kind {
-                                    r!(d) = self.typed_get(o, i).unwrap_or(Value::Undefined);
-                                    continue;
-                                }
-                            }
-                        }
                         self.pc = pc;
-                        let v = tri!(self.get_elem(target, key));
+                        let v = tri!(self.get_elem(r!(o), r!(k)));
                         r!(d) = v;
                     }
                     Op::SetElem(o, k, v) => {
-                        let (target, key, v) = (r!(o), r!(k), r!(v));
-                        if let (Value::Obj(o), Value::Num(n)) = (target, key) {
-                            let i = n as usize;
-                            let object = &mut self.heap.objs[o.at()];
-                            if i as f64 == n && object.flags & ELEMS_FROZEN == 0 {
-                                if let Some(place) = object.elems.get_mut(i) {
-                                    if !place.is_empty() {
-                                        *place = v;
-                                        continue;
-                                    }
-                                }
-                            }
-                        }
                         self.pc = pc;
-                        tri!(self.set_elem(target, key, v, code.strict));
+                        tri!(self.set_elem(r!(o), r!(k), r!(v), code.strict));
                     }
                     Op::DelProp(d, o, k) => {
                         self.pc = pc;
@@ -1143,6 +1261,27 @@ impl Vm {
                         let key = tri!(self.to_key(r!(k)));
                         let v = tri!(self.delete_of(r!(o), key, code.strict));
                         r!(d) = Value::Bool(v);
+                    }
+                    Op::SuperBase(f) => {
+                        self.pc = pc;
+                        let home = match r!(f).obj().map(|o| &self.heap.o(o).kind) {
+                            Some(Kind::Method(m)) => m.home,
+                            _ => ObjId::NONE,
+                        };
+                        let up = if home == ObjId::NONE {
+                            None
+                        } else {
+                            tri!(self.get_proto(home))
+                        };
+                        r!(f) = Value::from_obj(up);
+                    }
+                    Op::SuperParent(f) => {
+                        self.pc = pc;
+                        let up = match r!(f) {
+                            Value::Obj(f) => tri!(self.get_proto(f)),
+                            _ => None,
+                        };
+                        r!(f) = Value::from_obj(up);
                     }
                     Op::GetSuper(d, this, f) => {
                         self.pc = pc;
@@ -1213,6 +1352,10 @@ impl Vm {
                         };
                         enter!(d, f, argc, o)
                     }
+                    Op::IsEval(d, f) => {
+                        let eval = self.realms[self.realm as usize].eval;
+                        r!(d) = Value::Bool(r!(f).obj() == Some(eval));
+                    }
                     Op::CallEval(d, f, argc, k) => {
                         self.pc = pc;
                         let argc = if argc == 0xFFFF {
@@ -1243,7 +1386,9 @@ impl Vm {
                             usize::from(argc)
                         };
                         let new_target = r!(f + 1).obj().unwrap_or(ObjId::NONE);
-                        tri!(self.find_parent(base + usize::from(f)));
+                        if !self.is_constructor(r!(f)) {
+                            tri!(self.type_error::<()>("the parent of the class is no constructor"));
+                        }
                         enter!(d, f, argc, new_target)
                     }
                     Op::SuperForward(d) => {
@@ -1376,14 +1521,18 @@ impl Vm {
                         self.pc = pc;
                         let mut v = r!(r);
                         if !v.is_object() {
+                            // The error belongs to the code that made the call.
+                            let caller = self.frames.iter().nth_back(1);
+                            let realm = caller.map_or(self.realm, |f| f.realm);
                             if !v.is_undefined() {
-                                tri!(self.type_error::<()>(
+                                tri!(self.in_realm(realm, |vm| vm.type_error::<()>(
                                     "the constructor of a derived class returns an object or nothing"
-                                ));
+                                )));
                             }
                             v = r!(this);
                             if v.is_empty() {
-                                tri!(self.no_value_yet::<()>(names::special_this));
+                                tri!(self.in_realm(realm, |vm| vm
+                                    .no_value_yet::<()>(names::special_this)));
                             }
                         }
                         give!(v)
@@ -1714,33 +1863,11 @@ impl Vm {
         Ok(done)
     }
     /// Where a lookup with `super` begins, and what it looks for.
-    fn super_base(&mut self, f: Value, key: Value) -> Res<(ObjId, Key)> {
-        let home = match f.obj().map(|o| &self.heap.o(o).kind) {
-            Some(Kind::Method(m)) => m.home,
-            _ => ObjId::NONE,
-        };
-        let up = if home == ObjId::NONE {
-            None
-        } else {
-            self.get_proto(home)?
-        };
-        let Some(up) = up else {
+    fn super_base(&mut self, up: Value, key: Value) -> Res<(ObjId, Key)> {
+        let Value::Obj(up) = up else {
             return self.type_error("super has no object to look in");
         };
         Ok((up, self.to_key(key)?))
-    }
-    /// Put the constructor that `super()` calls in the place of the running one.
-    fn find_parent(&mut self, at: usize) -> Res<()> {
-        let parent = match self.stack[at] {
-            Value::Obj(f) => self.get_proto(f)?,
-            _ => None,
-        };
-        let parent = Value::from_obj(parent);
-        if !self.is_constructor(parent) {
-            return self.type_error("the parent of the class is no constructor");
-        }
-        self.stack[at] = parent;
-        Ok(())
     }
     /// The constructor of a derived class that has none.
     fn super_forward(&mut self) -> Res {

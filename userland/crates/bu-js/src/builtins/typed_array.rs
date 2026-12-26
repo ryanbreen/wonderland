@@ -617,16 +617,16 @@ fn with(vm: &mut Vm, c: &Call) -> Res {
     }
     let size = t.elem.size();
     let mut bytes = vm.bytes(&t, 0, len.min(now));
-    // Elements that are gone since are undefined, which is NaN or 0.
-    let none = if t.elem.is_big() {
-        [0; 8]
-    } else {
-        vm.to_elem(t.elem, Value::Undefined)?
-    };
-    while bytes.len() < len * size {
+    let at = at as usize;
+    // Elements that are gone since are undefined, which is NaN or 0, and no BigInt.
+    for i in now..len {
+        let none = if i == at {
+            [0; 8]
+        } else {
+            vm.to_elem(t.elem, Value::Undefined)?
+        };
         bytes.extend_from_slice(&none[..size]);
     }
-    let at = at as usize;
     if at < len {
         bytes[at * size..(at + 1) * size].copy_from_slice(&new[..size]);
     }

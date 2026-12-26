@@ -386,8 +386,12 @@ impl Vm {
         for (_, name) in list {
             if let Resolved::Found(target) = self.resolve_export(no, name, &mut vec![]) {
                 let place = self.place_of(target)?;
+                let key = match self.heap.str(name).index() {
+                    Some(i) => Key::Idx(i),
+                    None => Key::Str(name),
+                };
                 if let Kind::Namespace(n) = &mut self.heap.m(o).kind {
-                    n.exports.push((name, place));
+                    n.exports.push((key, place));
                 }
             }
         }
@@ -673,13 +677,9 @@ fn list_names(program: &Program, m: &mut Module) {
             St::ExportNames(list) => m
                 .locals
                 .extend(list.iter().map(|(here, out)| (*out, *here))),
-            St::ExportDecl(inner) => {
+            St::ExportDecl(inner, default) => {
                 for name in declared_names(inner) {
-                    let out = if name == names::star_default {
-                        names::default
-                    } else {
-                        name
-                    };
+                    let out = if *default { names::default } else { name };
                     m.locals.push((out, name));
                 }
             }
@@ -691,8 +691,8 @@ fn list_names(program: &Program, m: &mut Module) {
     let mut kept = vec![];
     for (out, here) in std::mem::take(&mut m.locals) {
         match m.imports.iter().find(|i| i.2 == here) {
-            Some((no, Some(there), _)) => m.passed.push((out, *no, Some(*there))),
-            _ => kept.push((out, here)),
+            Some((no, there, _)) => m.passed.push((out, *no, *there)),
+            None => kept.push((out, here)),
         }
     }
     m.locals = kept;

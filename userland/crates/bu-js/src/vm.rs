@@ -9,6 +9,7 @@ use crate::{
     module::Modules,
     names,
     promise::Job,
+    stack::Stack,
     string::JsStr,
     value::*,
 };
@@ -21,8 +22,8 @@ pub struct Limits {
     pub memory: usize,
     /// Calls inside calls.
     pub frames: usize,
-    /// Calls through functions of the library, which need the stack of the host.
-    pub nested: usize,
+    /// Bytes of the stack of the host, which calls through functions of the library need.
+    pub stack: usize,
     pub time: Option<Duration>,
 }
 impl Default for Limits {
@@ -30,7 +31,7 @@ impl Default for Limits {
         Self {
             memory: 1 << 30,
             frames: 10_000,
-            nested: 400,
+            stack: 4 << 20,
             time: None,
         }
     }
@@ -132,8 +133,9 @@ impl Vm {
     pub fn new(host: Rc<dyn Host>, limits: Limits) -> Self {
         let mut heap = Heap::new(names::ALL);
         heap.limit = limits.memory;
+        heap.stack = Stack::new(limits.stack);
         let symbols = builtins::SYMBOLS.iter().map(|name| {
-            let text = heap.string(format!("Symbol.{name}"));
+            let text = heap.string(format!("Symbol.{}", name.trim_start_matches("r#")));
             heap.symbol(Some(text), false)
         });
         let symbols = symbols.collect();
@@ -411,6 +413,20 @@ impl Vm {
         self.warned = true;
         self.deadline = now.checked_add(Duration::from_secs(1));
         self.range_error("the script took more time than it may")
+    }
+    /// The stack counts from where the host called.
+    pub(crate) fn measure_stack(&mut self) {
+        if self.depth == 0 {
+            self.heap.stack.restart();
+        }
+    }
+    /// Whether there is stack left for something that can go deeper and deeper.
+    pub(crate) fn check_stack(&mut self) -> Res<()> {
+        self.measure_stack();
+        if self.heap.stack.is_full() {
+            return self.range_error("too many calls inside calls");
+        }
+        Ok(())
     }
     /// One turn of a loop in the library, which has no safe point for the collector.
     #[inline]

@@ -732,10 +732,12 @@ fn replace(vm: &mut Vm, c: &Call) -> Res {
             i += 1.0;
         }
         let names = vm.get(found, Key::Str(names::groups))?;
+        let whole = vm.heap.str(matched);
         let m = Found {
             text: &text,
+            whole: Some(&whole),
             start,
-            end: start + len,
+            end: (start + len).min(text.len()),
             groups: &groups,
             names,
         };
@@ -745,7 +747,7 @@ fn replace(vm: &mut Vm, c: &Call) -> Res {
             out.part(&text, at..start);
             out.push(&one.finish());
             string::fits(vm, out.len() as f64)?;
-            at = start + len;
+            at = (start + len).min(text.len());
         }
         vm.sweep_to(mark);
     }
@@ -812,6 +814,7 @@ fn replace_plain(vm: &mut Vm, o: ObjId, s: StrId, new: &New) -> Res {
         }
         let m = Found {
             text: &text,
+            whole: None,
             start: found[0],
             end: found[1],
             groups: &values[1..],

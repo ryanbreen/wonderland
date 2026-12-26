@@ -161,6 +161,19 @@ impl Vm {
         let r = self.call(i.next, i.object, &[])?;
         self.open_result(r)
     }
+    /// Go one step on without a look at the value. The result says whether there was one.
+    pub(crate) fn skip_of(&mut self, i: &Iter) -> Res<bool> {
+        if let (Value::Obj(next), Value::Obj(o)) = (i.next, i.object) {
+            if let Some(r) = self.quick_step(next, o) {
+                return r.map(|v| v.is_some());
+            }
+        }
+        let Value::Obj(r) = self.call(i.next, i.object, &[])? else {
+            return self.type_error("the result of an iterator is no object");
+        };
+        let done = self.get(r, Key::Str(names::done))?;
+        Ok(!self.truthy(done))
+    }
     /// The value in a result, or None if it says that the iterator is done.
     pub(crate) fn open_result(&mut self, r: Value) -> Res<Option<Value>> {
         let Value::Obj(o) = r else {

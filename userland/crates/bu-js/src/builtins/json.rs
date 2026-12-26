@@ -220,6 +220,7 @@ impl Parser<'_> {
         if self.depth > DEEPEST {
             return self.vm.range_error("too many values inside values");
         }
+        self.vm.check_stack()?;
         self.vm.turn()?;
         self.space();
         Ok(())
@@ -342,9 +343,7 @@ fn keep(vm: &mut Vm, all: Value, record: &Record) {
     }
 }
 fn deeper(vm: &mut Vm) -> Res<()> {
-    if vm.depth >= vm.limits.nested {
-        return vm.range_error("too many values inside values");
-    }
+    vm.check_stack()?;
     vm.depth += 1;
     Ok(())
 }
@@ -587,6 +586,7 @@ impl Writer {
         if self.stack.len() > DEEPEST {
             return vm.range_error("too many values inside values");
         }
+        vm.check_stack()?;
         self.stack.push(o);
         self.indent += 1;
         let list = vm.is_array(Value::Obj(o))?;

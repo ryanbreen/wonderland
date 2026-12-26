@@ -49,8 +49,11 @@ pub struct Parser<'h> {
     spread_commas: Vec<u32>,
     /// Object literals with two `__proto__`, which have to become patterns.
     protos: Option<u32>,
-    /// Where the parameters of arrow functions begin, as far as is known.
+    /// Where arrow functions begin, as far as is known.
     arrows: Vec<u32>,
+    /// Where the assignment expression begins that is being read. Only there can an arrow
+    /// function begin.
+    begin: u32,
     vars: Vec<(Name, u32)>,
     labels: Vec<Label>,
     depth: u32,
@@ -63,6 +66,8 @@ pub struct Parser<'h> {
 const DEEPEST: u32 = 600;
 /// How many operators can follow one another.
 const LONGEST: u32 = 4000;
+/// How many members and calls can, which are values inside values.
+const LONGEST_CHAIN: u32 = 1500;
 
 struct Mark {
     lex: usize,
@@ -87,6 +92,7 @@ impl<'h> Parser<'h> {
             spread_commas: vec![],
             protos: None,
             arrows: vec![],
+            begin: u32::MAX,
             vars: vec![],
             evals: false,
             labels: vec![],
@@ -181,7 +187,7 @@ impl<'h> Parser<'h> {
     }
     fn deeper<T>(&mut self, f: impl FnOnce(&mut Self) -> Parsed<T>) -> Parsed<T> {
         self.depth += 1;
-        if self.depth > DEEPEST {
+        if self.depth > DEEPEST || self.heap.stack.is_full() {
             return fail("the program is nested too deeply", self.tok.start);
         }
         let out = f(self);
@@ -326,17 +332,26 @@ impl<'h> Parser<'h> {
                 }
                 names::r#const => return self.lexical(DeclKind::Const),
                 names::r#let if self.starts_let()? => return self.lexical(DeclKind::Let),
-                names::import if self.ctx.module => {
+                names::import if self.at_top() => {
                     let next = self.peek()?.tok;
                     if next != Tok::P(P::LParen) && next != Tok::P(P::Dot) {
                         return self.import();
                     }
                 }
-                names::export if self.ctx.module => return self.export(),
+                names::export if self.at_top() => return self.export(),
                 _ => {}
             }
         }
         self.statement()
+    }
+    /// Whether this is no statement inside another, or in a function, of a module.
+    fn at_top(&self) -> bool {
+        let ctx = &self.ctx;
+        ctx.module && self.depth == 0 && !ctx.returns && !ctx.no_arguments
+    }
+    /// Whether the token can be a label, which `arguments` always can.
+    fn is_label(&self) -> bool {
+        self.is_name() || self.tok.tok == Tok::Name(names::arguments)
     }
     fn is_async_function(&mut self) -> Parsed<bool> {
         let next = self.peek()?;
@@ -517,7 +532,7 @@ impl<'h> Parser<'h> {
     fn expression_statement(&mut self) -> Parsed<Stmt> {
         let pos = self.tok.start;
         if let Tok::Name(name) = self.tok.tok {
-            if self.is_name() && self.peek()?.tok == Tok::P(P::Colon) {
+            if self.is_label() && self.peek()?.tok == Tok::P(P::Colon) {
                 self.next()?;
                 self.next()?;
                 if self.labels.iter().any(|l| l.name == Some(name)) {
@@ -621,7 +636,9 @@ impl<'h> Parser<'h> {
         let mut name = None;
         if let Tok::Name(label) = self.tok.tok {
             if !self.tok.newline {
-                self.check_name(label, self.tok.start, false)?;
+                if !self.is_label() {
+                    self.check_name(label, self.tok.start, false)?;
+                }
                 self.next()?;
                 name = Some(label);
             }
@@ -980,18 +997,20 @@ impl<'h> Parser<'h> {
             if self.word(names::function) || is_async {
                 let mut f = self.function(false, true)?;
                 f.name.get_or_insert(names::star_default);
-                return at(St::ExportDecl(Box::new(Stmt {
+                let decl = Stmt {
                     pos: start,
                     kind: St::Function(Box::new(f), false),
-                })));
+                };
+                return at(St::ExportDecl(Box::new(decl), true));
             }
             if self.word(names::class) {
                 let mut class = self.class(true, true)?;
                 class.name.get_or_insert(names::star_default);
-                return at(St::ExportDecl(Box::new(Stmt {
+                let decl = Stmt {
                     pos: start,
                     kind: St::Class(Box::new(class)),
-                })));
+                };
+                return at(St::ExportDecl(Box::new(decl), true));
             }
             let value = self.assignment()?;
             self.semicolon()?;
@@ -1010,7 +1029,7 @@ impl<'h> Parser<'h> {
             return self.unexpected("expected a declaration");
         }
         let decl = self.item()?;
-        at(St::ExportDecl(Box::new(decl)))
+        at(St::ExportDecl(Box::new(decl), false))
     }
 
     // Patterns.
@@ -1051,6 +1070,7 @@ impl<'h> Parser<'h> {
                 }
                 let tok = self.tok;
                 let key = self.prop_key()?;
+                self.no_private(&key, tok.start)?;
                 let elem = if self.eat(P::Colon)? {
                     self.binding_elem()?
                 } else {
@@ -1138,7 +1158,7 @@ impl<'h> Parser<'h> {
                             out.push((PropKey::Name(name), elem));
                         }
                         Prop::Spread(e) => {
-                            if i + 1 < count {
+                            if i + 1 < count || self.spread_commas.contains(&pos) {
                                 return fail("the rest comes last", e.pos);
                             }
                             if matches!(e.kind, Ex::Array(_) | Ex::Object(_)) {
@@ -1155,15 +1175,21 @@ impl<'h> Parser<'h> {
         }
     }
     fn to_element(&self, e: Expr) -> Parsed<PatElem> {
-        match e.kind {
-            Ex::Assign(AssignOp::Plain, pat, value) => Ok(PatElem {
+        let elem = match e.kind {
+            Ex::Assign(AssignOp::Plain, pat, value) => PatElem {
                 pat: *pat,
                 default: Some(*value),
-            }),
-            _ => Ok(PatElem {
+            },
+            _ => PatElem {
                 pat: self.to_pattern(e)?,
                 default: None,
-            }),
+            },
+        };
+        match &elem.pat {
+            Pat::Expr(e) if matches!(e.kind, Ex::Call(..)) => {
+                fail("a call cannot be assigned to", e.pos)
+            }
+            _ => Ok(elem),
         }
     }
     /// A name or a member.
@@ -1232,7 +1258,10 @@ impl<'h> Parser<'h> {
     }
     /// An expression that may still turn out to be a pattern.
     fn assignment_cover(&mut self) -> Parsed<Expr> {
-        self.deeper(Self::assignment_inner)
+        let begin = std::mem::replace(&mut self.begin, self.tok.start);
+        let e = self.deeper(Self::assignment_inner)?;
+        self.begin = begin;
+        Ok(e)
     }
     fn assignment_inner(&mut self) -> Parsed<Expr> {
         let pos = self.tok.start;
@@ -1259,11 +1288,33 @@ impl<'h> Parser<'h> {
                 return self.arrow(pos, false);
             }
         }
-        if self.is(P::LParen) && self.arrows.contains(&pos) {
-            return self.arrow(pos, false);
-        }
+        let is_async = self.word(names::r#async);
+        let mark = if self.is(P::LParen) || is_async {
+            if self.arrows.contains(&pos) {
+                if is_async {
+                    self.next()?;
+                }
+                return self.arrow(pos, is_async);
+            }
+            Some((self.mark(), self.ctx, self.depth))
+        } else {
+            None
+        };
         let outer = (self.cover.take(), self.protos.take());
-        let left = self.conditional()?;
+        let left = match (self.conditional(), mark) {
+            (Ok(left), _) => left,
+            // What was read were the parameters of an arrow function.
+            (Err(_), Some((mark, ctx, depth))) if self.arrows.contains(&pos) => {
+                self.back(&mark);
+                (self.ctx, self.depth) = (ctx, depth);
+                (self.cover, self.protos) = outer;
+                if is_async {
+                    self.next()?;
+                }
+                return self.arrow(pos, is_async);
+            }
+            (Err(e), _) => return Err(e),
+        };
         let op = match self.tok.tok {
             Tok::P(P::Assign) => AssignOp::Plain,
             Tok::P(p) => match assign_op(p) {
@@ -1272,6 +1323,8 @@ impl<'h> Parser<'h> {
             },
             _ => return self.keep_cover(left, outer),
         };
+        // A function takes the name of a variable, but not in parentheses.
+        let nameless = matches!(left.kind, Ex::Paren(_));
         let pat = if op == AssignOp::Plain {
             if matches!(left.kind, Ex::Object(_) | Ex::Array(_)) {
                 self.cover = None;
@@ -1293,7 +1346,13 @@ impl<'h> Parser<'h> {
             Pat::Expr(e) => e.pos,
         };
         self.next()?;
-        let value = self.assignment()?;
+        let mut value = self.assignment()?;
+        if nameless && matches!(value.kind, Ex::Function(_) | Ex::Class(_)) {
+            value = Expr {
+                pos: value.pos,
+                kind: Ex::Comma(vec![value]),
+            };
+        }
         (self.cover, self.protos) = outer;
         Ok(Expr {
             pos,
@@ -1591,7 +1650,11 @@ impl<'h> Parser<'h> {
             if self.word(names::import) && self.peek()?.tok != Tok::P(P::Dot) {
                 return self.unexpected("import() cannot be constructed");
             }
-            self.primary()?
+            if self.word(names::super_) && self.peek()?.tok != Tok::P(P::LParen) {
+                self.super_expression()?
+            } else {
+                self.primary()?
+            }
         };
         let callee = self.members(callee, false)?;
         if self.is(P::OptionalDot) {
@@ -1616,45 +1679,38 @@ impl<'h> Parser<'h> {
             let pos = self.tok.start;
             let is_async = self.word(names::r#async) && !self.tok.escaped;
             let first = self.primary()?;
-            if let (Ex::Function(f), true) = (&first.kind, true) {
-                if f.is_arrow() {
-                    return Ok(first);
-                }
-            }
             // `async (...)` is a call, unless an arrow follows.
             if is_async
                 && matches!(first.kind, Ex::Name(_))
                 && self.is(P::LParen)
                 && !self.tok.newline
             {
-                let mark = self.mark();
-                if !self.arrows.contains(&self.tok.start) {
-                    let start = self.tok.start;
-                    let outer = (self.cover.take(), self.protos.take());
-                    let args = self.cover_arguments()?;
-                    let is_arrow = self.is(P::Arrow) && !self.tok.newline;
-                    if let (Some(args), false) = (args, is_arrow) {
-                        self.check_cover()?;
-                        (self.cover, self.protos) = outer;
-                        let call = Expr {
-                            pos,
-                            kind: Ex::Call(Box::new(first), args, false),
-                        };
-                        return self.members(call, true);
-                    }
-                    (self.cover, self.protos) = outer;
-                    self.arrows.push(start);
-                    self.back(&mark);
+                let outer = (self.cover.take(), self.protos.take());
+                let args = self.cover_arguments()?;
+                if self.is(P::Arrow) && !self.tok.newline {
+                    return self.found_arrow(pos);
                 }
-                return self.arrow(pos, true);
+                self.check_cover()?;
+                (self.cover, self.protos) = outer;
+                let call = Expr {
+                    pos,
+                    kind: Ex::Call(Box::new(first), args, false),
+                };
+                return self.members(call, true);
             }
             first
         };
         self.members(first, true)
     }
-    /// Arguments that may still turn out to be parameters. None is for what only parameters
-    /// can be.
-    fn cover_arguments(&mut self) -> Parsed<Option<Args>> {
+    /// An arrow function begins here. `assignment_inner` reads it again, with its parameters.
+    fn found_arrow(&mut self, pos: u32) -> Parsed<Expr> {
+        if self.begin == pos {
+            self.arrows.push(pos);
+        }
+        fail("an arrow function needs parentheses here", pos)
+    }
+    /// Arguments that may still turn out to be parameters.
+    fn cover_arguments(&mut self) -> Parsed<Args> {
         self.next()?;
         let outer = std::mem::replace(&mut self.ctx.no_in, false);
         let mut args = vec![];
@@ -1670,7 +1726,7 @@ impl<'h> Parser<'h> {
         }
         self.ctx.no_in = outer;
         self.next()?;
-        Ok(Some(args))
+        Ok(args)
     }
     fn super_expression(&mut self) -> Parsed<Expr> {
         let pos = self.tok.start;
@@ -1716,7 +1772,7 @@ impl<'h> Parser<'h> {
         let mut count = 0;
         loop {
             count += 1;
-            if count > LONGEST {
+            if count > LONGEST_CHAIN {
                 return fail("the expression is too long", self.tok.start);
             }
             let mut optional = false;
@@ -1733,7 +1789,7 @@ impl<'h> Parser<'h> {
                 Tok::P(P::LParen) if calls => {
                     let pos = e.pos;
                     self.check_cover()?;
-                    self.evals |= matches!(e.kind, Ex::Name(names::eval)) && !optional;
+                    self.evals |= matches!(bare(&e).kind, Ex::Name(names::eval)) && !optional;
                     let args = self.arguments()?;
                     e = Expr {
                         pos,
@@ -1956,7 +2012,6 @@ impl<'h> Parser<'h> {
     }
     fn parenthesized(&mut self) -> Parsed<Expr> {
         let pos = self.tok.start;
-        let mark = self.mark();
         self.next()?;
         // Only parameters look like `()` and `(...`.
         let mut sure = self.is(P::RParen) || self.is(P::Ellipsis);
@@ -1984,9 +2039,7 @@ impl<'h> Parser<'h> {
             inner = Some(list);
         }
         if sure {
-            self.arrows.push(pos);
-            self.back(&mark);
-            return self.arrow(pos, false);
+            return self.found_arrow(pos);
         }
         let mut list = inner.unwrap_or_default();
         let kind = if list.len() == 1 {
@@ -2084,6 +2137,9 @@ impl<'h> Parser<'h> {
         while !self.is(P::RBrace) {
             if self.eat(P::Ellipsis)? {
                 props.push(Prop::Spread(self.assignment_cover()?));
+                if self.is(P::Comma) {
+                    self.spread_commas.push(pos);
+                }
             } else {
                 let prop = self.property()?;
                 if let Prop::Proto(e) = &prop {
@@ -2403,6 +2459,7 @@ impl<'h> Parser<'h> {
                 params: false,
                 yields: false,
                 awaits: is_async,
+                no_await: false,
                 returns: true,
                 ..outer
             };

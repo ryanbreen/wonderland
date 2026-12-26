@@ -214,7 +214,7 @@ impl Compiler<'_> {
         let mut made: Vec<&Func> = vec![];
         for s in body {
             let mut s = s;
-            while let St::Labeled(_, inner) | St::ExportDecl(inner) = &s.kind {
+            while let St::Labeled(_, inner) | St::ExportDecl(inner, _) = &s.kind {
                 s = inner;
             }
             if let St::Function(f, _) = &s.kind {

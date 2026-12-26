@@ -40,6 +40,7 @@ impl Vm {
         goal: Goal,
         info: &EvalInfo,
     ) -> Result<Rc<Code>, SyntaxError> {
+        self.measure_stack();
         let parser = Parser::new(&mut self.heap, source.text.clone(), ctx)?;
         let mut program = parser.program()?;
         let goal = match goal {
@@ -63,6 +64,7 @@ impl Vm {
         &mut self,
         source: &Rc<Source>,
     ) -> Res<(Rc<Code>, crate::ast::Program)> {
+        self.measure_stack();
         let made = (|| {
             let ctx = Ctx {
                 strict: true,
@@ -651,6 +653,7 @@ impl Vm {
         text.push(&body);
         text.text("}");
         let source = Source::new("Function", text.finish());
+        self.measure_stack();
         let made = (|| {
             let ctx = Ctx {
                 yields: generator,

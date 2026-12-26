@@ -209,7 +209,7 @@ fn array_step(vm: &mut Vm, o: ObjId) -> Res<Option<Value>> {
     };
     let done = at as f64 >= len;
     if let Kind::ArrayIter(i) = &mut vm.heap.m(o).kind {
-        i.at += 1;
+        i.at = at + 1;
         if done {
             i.target = Value::Undefined;
         }
@@ -643,7 +643,7 @@ fn helper_step(vm: &mut Vm, o: ObjId) -> Res<Option<Value>> {
                     if left <= 0.0 {
                         break;
                     }
-                    if vm.next_of(&from)?.is_none() {
+                    if !vm.skip_of(&from)? {
                         return Ok(None);
                     }
                     vm.sweep_to(mark);
@@ -688,7 +688,8 @@ fn helper_return(vm: &mut Vm, c: &Call) -> Res {
     };
     if !std::mem::replace(&mut h.done, true) {
         let (kind, from, inner) = (h.kind, h.from, h.inner.take());
-        h.running = true;
+        // One that never ran is done before the other iterator hears of it.
+        h.running = h.started;
         let mut r = Ok(());
         if let Some(inner) = inner {
             r = vm.close(inner.object);

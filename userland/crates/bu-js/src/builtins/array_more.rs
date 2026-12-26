@@ -426,9 +426,7 @@ pub fn with(vm: &mut Vm, c: &Call) -> Res {
 
 /// Put the elements of arrays inside arrays into one, as deep as `depth` says.
 fn flatten(vm: &mut Vm, to: ObjId, from: ObjId, len: f64, depth: f64, n: &mut f64) -> Res<()> {
-    if vm.depth >= vm.limits.nested {
-        return vm.range_error("too many arrays inside arrays");
-    }
+    vm.check_stack()?;
     let mark = vm.mark();
     let mut i = 0.0;
     while i < len {
@@ -624,9 +622,7 @@ pub fn sort(vm: &mut Vm, c: &Call) -> Res {
     }
     while i < len {
         vm.turn()?;
-        if vm.element(o, i)?.is_some() {
-            vm.delete_item(o, i)?;
-        }
+        vm.delete_item(o, i)?;
         i += 1.0;
     }
     Ok(Value::Obj(o))

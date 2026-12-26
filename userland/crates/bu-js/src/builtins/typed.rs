@@ -104,6 +104,43 @@ fn bytes_of(elem: Elem, n: f64) -> [u8; 8] {
     bits.to_le_bytes()
 }
 
+impl Heap {
+    /// Where an element that is a number and is there lies in its buffer.
+    #[inline]
+    fn typed_place(&self, o: ObjId, n: f64) -> Option<(Elem, ObjId, usize)> {
+        let Kind::Typed(t) = &self.o(o).kind else {
+            return None;
+        };
+        let Kind::Buffer(b) = &self.o(t.buffer).kind else {
+            return None;
+        };
+        let (i, size) = (n as usize, t.elem.size());
+        let rest = b.data.len().checked_sub(t.offset)? / size;
+        let len = t.len.unwrap_or(rest);
+        let there = i as f64 == n && i < len && len <= rest;
+        (there && !t.elem.is_big()).then(|| (t.elem, t.buffer, t.offset + i * size))
+    }
+    /// An element of a typed array that is a number, if there is one.
+    pub fn typed_number(&self, o: ObjId, n: f64) -> Option<f64> {
+        let (elem, buffer, at) = self.typed_place(o, n)?;
+        match &self.o(buffer).kind {
+            Kind::Buffer(b) => Some(number_of(elem, &b.data[at..])),
+            _ => None,
+        }
+    }
+    /// Write such an element. The result says whether it is there.
+    pub fn set_typed_number(&mut self, o: ObjId, n: f64, x: f64) -> bool {
+        let Some((elem, buffer, at)) = self.typed_place(o, n) else {
+            return false;
+        };
+        if let Kind::Buffer(b) = &mut self.m(buffer).kind {
+            let size = elem.size();
+            b.data[at..at + size].copy_from_slice(&bytes_of(elem, x)[..size]);
+        }
+        true
+    }
+}
+
 impl Vm {
     pub(crate) fn buffer(&self, o: ObjId) -> Option<&Buffer> {
         match &self.heap.o(o).kind {
@@ -235,6 +272,9 @@ fn new_buffer(vm: &mut Vm, c: &Call) -> Res {
     }
     let len = vm.to_index(c.arg(vm, 0))?;
     let most = most_option(vm, c.arg(vm, 1))?;
+    if most.is_some_and(|most| len > most) {
+        return vm.range_error("the buffer cannot be longer than its maximum");
+    }
     let proto = vm.proto_for(c, P::ArrayBuffer)?;
     vm.new_buffer(proto, len, most).map(Value::Obj)
 }

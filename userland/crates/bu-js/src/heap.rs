@@ -4,10 +4,12 @@ use crate::{
     code::{Code, Seen},
     interp::LEXICAL,
     kinds::*,
+    stack::Stack,
     string::{JsStr, MAX_LENGTH},
     value::*,
 };
 use std::{
+    cmp::Ordering,
     collections::{BTreeMap, HashMap},
     hash::{BuildHasherDefault, Hasher},
     rc::{Rc, Weak},
@@ -197,6 +199,8 @@ pub struct Heap {
     pub due: bool,
     /// Collect at every safe point, to find a value that no root holds.
     pub stress: bool,
+    /// The stack of the host, which the compiler asks for as well.
+    pub stack: Stack,
     /// It changes whenever an object that is a prototype changes, so that a place in the
     /// program that found something in a prototype looks again.
     pub epoch: u32,
@@ -214,22 +218,39 @@ const LEAST: usize = 16 << 20;
 pub struct Marker {
     stack: Vec<Value>,
     weak: Vec<ObjId>,
+    /// Values of weak maps whose keys nothing has reached yet, by key.
+    waiting: Map<u64, Vec<Value>>,
     size: usize,
     round: u32,
+}
+/// An object or a symbol as a key of `Marker::waiting`.
+fn waiting_key(v: Value) -> u64 {
+    match v {
+        Value::Obj(o) => o.at() as u64,
+        Value::Sym(s) => 1 << 32 | s.at() as u64,
+        _ => u64::MAX,
+    }
 }
 impl Marker {
     #[inline]
     pub fn value(&mut self, v: Value) {
-        if matches!(
-            v,
+        match v {
+            Value::Env(e) | Value::Ref(e, _) if e == EnvId::NONE => {}
             Value::Obj(_)
-                | Value::Str(_)
-                | Value::Env(_)
-                | Value::Sym(_)
-                | Value::Big(_)
-                | Value::Ref(..)
-        ) {
-            self.stack.push(v)
+            | Value::Str(_)
+            | Value::Env(_)
+            | Value::Sym(_)
+            | Value::Big(_)
+            | Value::Ref(..) => self.stack.push(v),
+            _ => {}
+        }
+    }
+    /// What waited for this key lives too.
+    fn reached(&mut self, v: Value) {
+        if !self.waiting.is_empty() {
+            if let Some(values) = self.waiting.remove(&waiting_key(v)) {
+                self.values(&values);
+            }
         }
     }
     pub fn values(&mut self, vs: &[Value]) {
@@ -302,6 +323,7 @@ impl Heap {
             limit: usize::MAX,
             due: false,
             stress: false,
+            stack: Stack::new(usize::MAX),
             epoch: 1,
             pinned: 0,
             marked_code: 0,
@@ -522,6 +544,13 @@ impl Heap {
             return x == y;
         }
         self.str(a) == self.str(b)
+    }
+    /// The order of two strings, by their units.
+    pub fn compare_strings(&mut self, a: StrId, b: StrId) -> Ordering {
+        if let (Some(x), Some(y)) = (self.flat(a), self.flat(b)) {
+            return x.cmp(y);
+        }
+        self.str(a).cmp(&self.str(b))
     }
     /// The one string for a name that is not an index.
     pub fn intern(&mut self, s: impl Into<JsStr>) -> StrId {
@@ -949,6 +978,7 @@ impl Heap {
                         continue;
                     }
                     o.mark = true;
+                    m.reached(v);
                     m.size += 80 + 16 * (o.slots.capacity() + o.elems.capacity());
                     m.size += o.kind.weight();
                     m.values(&o.slots);
@@ -1018,6 +1048,7 @@ impl Heap {
                 Value::Sym(id) => {
                     let s = &mut self.syms[id.at()];
                     s.mark = true;
+                    m.reached(v);
                     if let Some(d) = s.description {
                         m.stack.push(Value::Str(d));
                     }
@@ -1032,6 +1063,15 @@ impl Heap {
             }
         }
     }
+    /// The environment so many steps out.
+    #[inline]
+    pub fn env_at(&self, env: EnvId, depth: u16) -> EnvId {
+        let mut env = env;
+        for _ in 0..depth {
+            env = self.envs[env.at()].parent;
+        }
+        env
+    }
     /// Free what nothing reaches. `roots` marks where the search begins. The result is what
     /// finalization registries have to say: the registry and the value it holds.
     pub fn collect(&mut self, roots: impl FnOnce(&mut Marker)) -> Vec<(ObjId, Value)> {
@@ -1039,6 +1079,7 @@ impl Heap {
         let mut m = Marker {
             stack: vec![],
             weak: vec![],
+            waiting: Map::default(),
             size: 0,
             round: self.marked_code,
         };
@@ -1051,25 +1092,19 @@ impl Heap {
         }
         self.drain(&mut m);
         // A value of a weak map lives while its key does (ephemerons, after Hayes 1997).
-        loop {
-            for id in &m.weak {
-                if let Kind::WeakMap(table) = &self.objs[id.at()].kind {
-                    for entry in table.iter() {
-                        let unseen = match &entry.value {
-                            Value::Obj(o) => !self.objs[o.at()].mark,
-                            Value::Str(s) => !self.strs[s.at()].mark,
-                            Value::Big(b) => !self.big_marks[b.at()],
-                            Value::Sym(s) => !self.syms[s.at()].mark,
-                            _ => false,
-                        };
-                        if unseen && self.is_marked(entry.key) {
-                            m.stack.push(entry.value);
-                        }
+        // Each map is read once, and what its keys do not hold yet waits for them.
+        let mut read = 0;
+        while let Some(id) = m.weak.get(read) {
+            read += 1;
+            if let Kind::WeakMap(table) = &self.objs[id.at()].kind {
+                for entry in table.iter() {
+                    if self.is_marked(entry.key) {
+                        m.value(entry.value);
+                    } else {
+                        let list = m.waiting.entry(waiting_key(entry.key)).or_default();
+                        list.push(entry.value);
                     }
                 }
-            }
-            if m.stack.is_empty() {
-                break;
             }
             self.drain(&mut m);
         }
