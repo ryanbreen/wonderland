@@ -625,6 +625,16 @@ pub(super) fn from_any_base(s: &[u8], context: Context) -> Exact {
     let s = s.trim_ascii_start();
     let sign = usize::from(matches!(s.first(), Some(b'+' | b'-')));
     let digits = &s[sign..];
+    let starts = |word: &[u8]| {
+        let start = digits.get(..word.len());
+        start.is_some_and(|s| s.eq_ignore_ascii_case(word))
+    };
+    // Here a word needs no sign, and can go on.
+    for (word, n) in [(b"inf", f64::INFINITY), (b"nan", f64::NAN)] {
+        if starts(word) {
+            return Exact::Float(if s[0] == b'-' { -n } else { n }.into());
+        }
+    }
     let hexadecimal = digits.strip_prefix(b"0x").or(digits.strip_prefix(b"0X"));
     let (digits, bits) = match hexadecimal {
         Some(digits) => (digits, 4),

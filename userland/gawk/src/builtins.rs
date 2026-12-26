@@ -10,7 +10,7 @@ use super::{
     syntax,
     table::{Key, Look, Table},
     units,
-    value::{number_order, prefix, Array, Value},
+    value::{number_order, prefix, Array, Shape, Value},
     vm::{subscripted, Place, Vm},
     ByteSlice, Failure, Flow, Res, Unit,
 };
@@ -26,9 +26,12 @@ use Value::*;
 fn kind(v: &Value) -> &'static str {
     match v {
         Num(_) | Big(_) => "number",
+        Bool(_) => "number|bool",
+        Pattern(_) => "regexp",
         _ if v.is_input() && v.numeric().is_some() => "strnum",
         _ if v.bytes().is_some() => "string",
         Blank | Absent => "unassigned",
+        Pending(cell) if matches!(*cell.borrow(), Shape::Scalar) => "unassigned",
         _ if v.is_unset() => "untyped",
         _ => "array",
     }
@@ -112,8 +115,9 @@ impl Vm {
             Separator::Every => Some(Splitter::Every),
             Separator::Dynamic => {
                 let spec = self.pop();
+                let typed = spec.is_pattern();
                 let spec = self.text(&spec)?;
-                Some(if content {
+                Some(if content || typed {
                     Splitter::Regex(self.dynamic(&spec)?)
                 } else {
                     self.splitter_for(&spec, false)?
@@ -142,7 +146,9 @@ impl Vm {
         };
         let dest = self.pop_array();
         if separators_in.as_ref().is_some_and(|a| Rc::ptr_eq(a, &dest)) {
-            return Err("cannot use the same array for fields and separators".into());
+            let name = if content { "patsplit" } else { "split" };
+            let text = "cannot use the same array for second and fourth args";
+            return Err(format!("{name}: {text}").into());
         }
         let v = self.pop();
         let text = self.text(&v)?;
@@ -376,7 +382,7 @@ impl Vm {
             }
         };
         let rank = |v: &Value| match v {
-            Num(_) | Big(_) => 1,
+            Num(_) | Big(_) | Bool(_) => 1,
             _ if v.is_input() && v.numeric().is_some() => 1,
             _ if v.bytes().is_some() => 2,
             _ if v.is_unset() => 0,
@@ -583,14 +589,47 @@ impl Vm {
                 let [path, direction] = words;
                 let status = match name {
                     Builtin::System => self.streams.system(&path),
-                    Builtin::Close => self.streams.close(&path, &direction),
-                    _ => self.streams.flush(&path),
+                    Builtin::Close => match self.streams.close(&path, &direction) {
+                        Err(e) => self.unwritten(&path, e).map(|()| 0),
+                        status => status,
+                    },
+                    _ => match self.streams.flush(&path) {
+                        Err(e) => {
+                            self.unwritten(&path, e)?;
+                            self.stack.truncate(base);
+                            return Ok(Num(-1.));
+                        }
+                        status => status,
+                    },
                 };
+                match (name, &status) {
+                    (Builtin::Close, Ok(-1)) => {
+                        self.failed("close of redirection that was never opened");
+                    }
+                    (Builtin::Fflush, Ok(-1)) => {
+                        let shown = path.diagnostic();
+                        self.warn(&match self.streams.reading(&path) {
+                            Some(what) => format!(
+                                "fflush: cannot flush: {what} `{shown}' opened for reading, not writing"
+                            ),
+                            None => format!(
+                                "fflush: `{shown}' is not an open file, pipe or co-process"
+                            ),
+                        });
+                    }
+                    _ => {}
+                }
                 Num(match status {
+                    // POSIX says less of what a command came to, and more of its signal.
+                    Ok(1..) if self.cfg.posix && name == Builtin::Close => 0.,
+                    Ok(n @ 0..=255) if self.cfg.posix => f64::from(n << 8),
+                    Ok(n @ 256..) if self.cfg.posix => f64::from(n % 256),
+                    Ok(n @ 256..) if self.cfg.traditional && name == Builtin::System => {
+                        f64::from(n % 256) / 256.
+                    }
                     Ok(n) => f64::from(n),
                     Err(Flow::Fail(e)) if matches!(*e, Failure::Error(_)) => {
-                        self.globals[super::code::ERRNO as usize] =
-                            Value::text(e.text().as_bytes());
+                        self.failed(e.text());
                         -1.
                     }
                     Err(f) => return Err(f),
@@ -613,6 +652,9 @@ impl Vm {
         let second = || args.get(1).map_or(0., Value::num);
         let bytes = self.cfg.bytes;
         Ok(match name {
+            Builtin::Length if self.cfg.posix && x.array().is_some() => {
+                return Err("length: received array argument".into())
+            }
             Builtin::Length => Num(match x.array() {
                 Some(a) => a.borrow().len(),
                 None => {
@@ -651,7 +693,7 @@ impl Vm {
                 Num(self.index(&s, &needle) as f64)
             }
             Builtin::Int => Num(x.num().trunc()),
-            Builtin::Mkbool => x.truth(self.exact).into(),
+            Builtin::Mkbool => Bool(x.truth(self.exact)),
             // There are no translations, so a message stands for itself.
             Builtin::Dcgettext => self.text(x)?.into_value(),
             Builtin::Dcngettext => {
@@ -685,27 +727,17 @@ impl Vm {
             }
             Builtin::Atan2 => Num(x.num().atan2(second())),
             Builtin::Strtonum => {
-                let text = syntax(&x.plain());
-                let s = text.trim_ascii_start();
-                let sign = if s.starts_with('-') { -1.0 } else { 1.0 };
-                let digits = s.trim_start_matches(['-', '+']);
-                let radix = if digits.starts_with("0x") || digits.starts_with("0X") {
-                    16
-                } else {
-                    8
-                };
-                if x.bytes().is_some()
-                    && digits.starts_with('0')
-                    && !digits.contains(['.', 'e', 'E'])
-                    && radix == 8
-                    && !digits.contains(['8', '9'])
-                {
-                    Num(sign * radix_number(digits, 8))
-                } else if radix == 16 && digits == s {
-                    Num(sign * radix_number(&digits[2..], 16))
-                } else {
-                    Num(x.num())
-                }
+                // Only a text that begins with it has another base. Input that looks like a
+                // number is that number.
+                let text = x.bytes().filter(|_| !x.is_input() || x.numeric().is_none());
+                Num(match text {
+                    Some([b'0', b'x' | b'X', digits @ ..]) => radix_number(digits, 16),
+                    Some(s @ [b'0', ..]) if !s.iter().any(|b| b".eE89".contains(b)) => {
+                        radix_number(s, 8)
+                    }
+                    Some(s) => prefix(s),
+                    None => x.num(),
+                })
             }
             Builtin::Systime => Num(now() as f64),
             Builtin::Mktime => {
@@ -835,9 +867,9 @@ impl Vm {
     }
 }
 
-fn radix_number(s: &str, base: u32) -> f64 {
-    s.chars()
-        .map_while(|c| c.to_digit(base))
+fn radix_number(s: &[u8], base: u32) -> f64 {
+    s.iter()
+        .map_while(|b| char::from(*b).to_digit(base))
         .fold(0.0, |n, d| n * f64::from(base) + f64::from(d))
 }
 

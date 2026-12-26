@@ -9,14 +9,13 @@ use super::{
     format::Format,
     inplace::Edits,
     input::InputFiles,
-    modules, parser,
-    pattern::Pattern,
+    modules, parser, pattern,
     record::{Record, Span, Splitter},
     streams::{nameless, Environment, Separator, Streams, DEFAULTS},
     syntax,
     table::{Key, Look, Table},
     units,
-    value::{integer, number, read_numbers_as, whole, Array, Numbers, Text, Value},
+    value::{integer, number, read_numbers_as, whole, Array, Numbers, Shape, Text, Value},
     ByteSlice, Flow, OsStringExt, Res,
 };
 use bu_num::{Context, Round};
@@ -61,6 +60,8 @@ pub(super) struct Vm {
     pub(super) counts: Vec<u64>,
     /// Has a warning named text that is not UTF-8?
     malformed: Cell<bool>,
+    /// Were IGNORECASE and BINMODE assigned where they mean nothing?
+    refused: [bool; 2],
     pub(super) stack: Vec<Value>,
     frames: Vec<Frame>,
     base: usize,
@@ -86,9 +87,9 @@ pub(super) struct Vm {
     pub(super) exact: Option<Context>,
     /// The value that ++ or -- replaced.
     before: f64,
-    fixed: Vec<Option<Rc<Pattern>>>,
-    dynamic: HashMap<Vec<u8>, Rc<Pattern>>,
-    last: Option<(Vec<u8>, Rc<Pattern>)>,
+    fixed: Vec<Option<Rc<pattern::Pattern>>>,
+    dynamic: HashMap<Vec<u8>, Rc<pattern::Pattern>>,
+    last: Option<(Vec<u8>, Rc<pattern::Pattern>)>,
     pub(super) formats: HashMap<Vec<u8>, Rc<Format>>,
     pub(super) last_format: Option<(Vec<u8>, Rc<Format>)>,
     pub(super) seed: Value,
@@ -114,7 +115,15 @@ pub(super) fn subscripted(v: &mut Value) -> Option<&Array> {
         Arr(_) => {}
         Unset => *v = Arr(Array::default()),
         Pending(cell) => {
-            let a = cell.borrow_mut().get_or_insert_default().clone();
+            let mut shape = cell.borrow_mut();
+            if matches!(*shape, Shape::Open) {
+                *shape = Shape::Table(Array::default());
+            }
+            let Shape::Table(a) = &*shape else {
+                return None;
+            };
+            let a = a.clone();
+            drop(shape);
             *v = Arr(a);
         }
         _ => return None,
@@ -250,6 +259,7 @@ impl Vm {
             names: std::mem::take(&mut code.names),
             counts: vec![0; code.counts.len()],
             malformed: Cell::new(false),
+            refused: [false; 2],
             active: vec![false; code.ranges],
             fixed: vec![None; code.regexes.len()],
             code: Rc::new(code),
@@ -468,8 +478,8 @@ impl Vm {
             }
             Big(n) if n.has_fraction() => self.number_text(v, output),
             Big(n) => Ok(n.digits()),
-            Arr(_) => Err("attempt to use array in a scalar context".into()),
-            Pending(cell) if cell.borrow().is_some() => {
+            Bool(_) => Ok(v.plain()),
+            Arr(_) | Pending(_) if v.array().is_some() => {
                 Err("attempt to use array in a scalar context".into())
             }
             _ => Ok(Text::Ref(b"")),
@@ -502,7 +512,7 @@ impl Vm {
         }
     }
     fn compare(&self, cmp: Cmp, a: &Value, b: &Value) -> Res<bool> {
-        let text = |v: &Value| v.bytes().is_some() && !v.is_input();
+        let text = |v: &Value| v.bytes().is_some() && !v.is_input() && !matches!(v, Pattern(_));
         if !text(a) && !text(b) {
             if let (Some(x), Some(y)) = (a.numeric(), b.numeric()) {
                 if let Some(context) = self.exact {
@@ -538,17 +548,17 @@ impl Vm {
     // Regular expressions.
 
     /// The parser has already warned about a FIXED pattern.
-    fn build(&self, s: &[u8], fixed: bool) -> Res<Rc<Pattern>> {
+    fn build(&self, s: &[u8], fixed: bool) -> Res<Rc<pattern::Pattern>> {
         let warn = |text: &str| {
             if !fixed {
                 self.warn(text);
             }
         };
-        Pattern::build(s, &self.cfg, self.icase, warn)
+        pattern::Pattern::build(s, &self.cfg, self.icase, warn)
             .map(Rc::new)
             .map_err(|e| format!("invalid regexp: {e}").into())
     }
-    pub(super) fn dynamic(&mut self, s: &[u8]) -> Res<Rc<Pattern>> {
+    pub(super) fn dynamic(&mut self, s: &[u8]) -> Res<Rc<pattern::Pattern>> {
         if let Some((text, re)) = &self.last {
             if text == s {
                 return Ok(re.clone());
@@ -569,7 +579,7 @@ impl Vm {
         Ok(re)
     }
     /// A pattern between slashes, or the text on the stack.
-    pub(super) fn regex(&mut self, regex: Regex) -> Res<Rc<Pattern>> {
+    pub(super) fn regex(&mut self, regex: Regex) -> Res<Rc<pattern::Pattern>> {
         match regex {
             Regex::Fixed(i) => {
                 if let Some(Some(re)) = self.fixed.get(i as usize) {
@@ -585,17 +595,23 @@ impl Vm {
             }
         }
     }
-    pub(super) fn dynamic_of(&mut self, v: &Value) -> Res<Rc<Pattern>> {
+    pub(super) fn dynamic_of(&mut self, v: &Value) -> Res<Rc<pattern::Pattern>> {
         let text = self.text(v)?;
         self.dynamic(&text)
     }
     #[inline]
-    fn matches(&self, re: &Pattern, s: &[u8]) -> Res<bool> {
+    fn matches(&self, re: &pattern::Pattern, s: &[u8]) -> Res<bool> {
         re.is_match(s)
     }
 
     // Settings.
 
+    /// Warn once that --traditional does not have the variable NAME.
+    fn without_effect(&mut self, which: usize, name: &str) {
+        if self.cfg.traditional && !std::mem::replace(&mut self.refused[which], true) {
+            self.warn(&format!("`{name}' is a gawk extension"));
+        }
+    }
     fn set_special(&mut self, slot: u32, v: Value) -> Res<()> {
         self.check_scalar(slot as usize)?;
         match slot {
@@ -619,7 +635,9 @@ impl Vm {
                 self.set_separator()?;
                 self.set_splitter()?;
             }
+            BINMODE => self.without_effect(1, "BINMODE"),
             IGNORECASE => {
+                self.without_effect(0, "IGNORECASE");
                 let on = self.globals[slot as usize].truth(self.exact) && !self.cfg.traditional;
                 if on != self.icase {
                     self.icase = on;
@@ -664,9 +682,11 @@ impl Vm {
             return Ok(());
         }
         let spec = self.plain_global(self.mode);
+        let typed = self.globals[self.mode as usize].is_pattern();
         self.splitter = match self.mode {
             FIELDWIDTHS => Splitter::widths(&syntax(&spec))?,
             FPAT => Splitter::Content(self.dynamic(&spec)?),
+            _ if typed => Splitter::Regex(self.dynamic(&spec)?),
             _ => {
                 let paragraph = matches!(self.separator, Separator::Paragraph);
                 if spec.is_empty() && self.cfg.traditional {
@@ -698,9 +718,10 @@ impl Vm {
         }
         let rs = self.plain_global(RS);
         let first = units(&rs, self.cfg.bytes).next().map_or(0, |c| c.width());
+        let long = first < rs.len() || matches!(self.globals[RS as usize], Pattern(_));
         self.separator = match rs.as_slice() {
             [] => Separator::Paragraph,
-            _ if first < rs.len() && !self.cfg.traditional => Separator::Regex(self.dynamic(&rs)?),
+            _ if long && !self.cfg.traditional => Separator::Regex(self.dynamic(&rs)?),
             [b, ..] if b.is_ascii() || self.cfg.bytes => Separator::Byte(*b),
             _ => Separator::Char(rs[..first].to_vec()),
         };
@@ -789,26 +810,72 @@ impl Vm {
         match place {
             Place::Global(slot) => self.names[*slot].clone(),
             Place::Special(slot) => SPECIAL[*slot as usize].to_owned(),
-            Place::Local(at) => self.local_name(at - self.base).to_owned(),
+            Place::Local(at) => {
+                let name = self.local_name(at - self.base);
+                let origins = self.stack[*at].array().map(|array| self.origins(&array));
+                match origins.filter(|names| !names.is_empty()) {
+                    Some(names) => format!("{name} (from {})", names.join(", from ")),
+                    None => name.to_owned(),
+                }
+            }
             Place::Field(i) => format!("${i}"),
             Place::Item(array, key) => {
-                let name = self.globals.iter().position(|v| match v {
-                    Arr(a) => Rc::ptr_eq(a, array),
-                    _ => false,
-                });
-                let name = name.map_or("", |slot| self.names[slot].as_str());
+                let level = self.frames.len();
+                let name = self.parameter(level, array).or_else(|| self.owner(array));
+                let name = name.unwrap_or_default();
                 format!("{name}[\"{}\"]", syntax(&key.plain()))
             }
         }
     }
-    #[inline]
-    fn check_scalar(&self, slot: usize) -> Res<()> {
-        match &self.globals[slot] {
-            v @ (Arr(_) | Pending(_)) if v.array().is_some() => {
-                Err(self.array_misused(&Place::Global(slot)))
+    /// What the callers of this function call ARRAY, the nearest first.
+    fn origins(&self, array: &Array) -> Vec<String> {
+        let above = (1..self.frames.len()).rev();
+        let mut names: Vec<_> = above
+            .map_while(|level| self.parameter(level, array))
+            .collect();
+        names.extend(self.owner(array));
+        names
+    }
+    /// The parameter that ARRAY is in the function of the frame LEVEL, counted from 1.
+    fn parameter(&self, level: usize, array: &Array) -> Option<String> {
+        let function = &self.code.functions[self.frames.get(level.checked_sub(1)?)?.function];
+        let base = self.frames.get(level).map_or(self.base, |f| f.base);
+        let i = self.stack[base..]
+            .iter()
+            .take(function.params.len())
+            .position(|v| v.array().is_some_and(|a| Rc::ptr_eq(&a, array)))?;
+        Some(function.params[i].clone())
+    }
+    /// The global variable that ARRAY is, or the element of one.
+    fn owner(&self, array: &Array) -> Option<String> {
+        fn within(name: &str, v: &Value, array: &Array) -> Option<String> {
+            let table = v.array()?;
+            if Rc::ptr_eq(&table, array) {
+                return Some(name.to_owned());
             }
-            _ => Ok(()),
+            // The array itself can be in use.
+            let table = table.try_borrow().ok()?;
+            let mut inner = table
+                .iter()
+                .filter(|(_, v)| matches!(v, Arr(_) | Pending(_)));
+            let found = inner.find_map(|(key, v)| {
+                within(&format!("{name}[\"{}\"]", syntax(&key.text())), v, array)
+            });
+            found
         }
+        let mut all = self.names.iter().zip(&self.globals);
+        all.find_map(|(name, v)| within(name, v, array))
+    }
+    #[inline]
+    fn check_scalar(&mut self, slot: usize) -> Res<()> {
+        let v = &mut self.globals[slot];
+        if matches!(v, Arr(_) | Pending(_)) {
+            if v.array().is_some() {
+                return Err(self.array_misused(&Place::Global(slot)));
+            }
+            v.settle();
+        }
+        Ok(())
     }
     /// The value of a variable that is neither a number nor a string.
     #[cold]
@@ -850,7 +917,7 @@ impl Vm {
     fn global(&mut self, slot: usize) -> Res<Value> {
         let v = self.scalar(&self.globals[slot], || Place::Global(slot))?;
         if matches!(v, Blank) {
-            self.globals[slot] = Blank;
+            self.globals[slot].settle();
         }
         Ok(v)
     }
@@ -858,7 +925,7 @@ impl Vm {
     fn local(&mut self, at: usize) -> Res<Value> {
         let v = self.scalar(&self.stack[at], || Place::Local(at))?;
         if matches!(v, Blank) {
-            self.stack[at] = Blank;
+            self.stack[at].settle();
         }
         Ok(v)
     }
@@ -866,17 +933,21 @@ impl Vm {
         if let Some(a) = subscripted(&mut self.globals[slot]) {
             return Ok(a.clone());
         }
-        Err(format!("attempt to use scalar `{}' as an array", self.names[slot]).into())
+        Err(self.scalar_misused("", &self.names[slot]))
     }
     fn local_array(&mut self, i: u32) -> Res<Array> {
         if let Some(a) = subscripted(&mut self.stack[self.base + i as usize]) {
             return Ok(a.clone());
         }
-        Err(format!(
-            "attempt to use scalar parameter `{}' as an array",
-            self.local_name(i as usize)
-        )
-        .into())
+        Err(self.scalar_misused("parameter ", self.local_name(i as usize)))
+    }
+    /// The error of an operation that wants the scalar NAME to be an array.
+    #[cold]
+    fn scalar_misused(&self, kind: &str, name: &str) -> Flow {
+        match self.code.wanted.get(&self.at) {
+            Some(text) => text.as_str().into(),
+            None => format!("attempt to use scalar {kind}`{name}' as an array").into(),
+        }
     }
     pub(super) fn pop_array(&mut self) -> Array {
         self.pop().array().unwrap_or_default()
@@ -943,8 +1014,11 @@ impl Vm {
             }
             Place::Special(slot) => self.set_special(slot, v)?,
             Place::Local(at) => {
-                if self.stack[at].array().is_some() {
-                    return Err(self.array_misused(&Place::Local(at)));
+                if matches!(self.stack[at], Arr(_) | Pending(_)) {
+                    if self.stack[at].array().is_some() {
+                        return Err(self.array_misused(&Place::Local(at)));
+                    }
+                    self.stack[at].settle();
                 }
                 self.stack[at] = v.kept();
             }
@@ -965,9 +1039,12 @@ impl Vm {
                 let look = look!(self, key, hold);
                 let mut table = array.borrow_mut();
                 let slot = table.entry(look);
-                if matches!(slot, Arr(_) | Pending(_)) && slot.array().is_some() {
-                    drop(table);
-                    return Err(self.array_misused(&Place::Item(array, key)));
+                if matches!(slot, Arr(_) | Pending(_)) {
+                    if slot.array().is_some() {
+                        drop(table);
+                        return Err(self.array_misused(&Place::Item(array, key)));
+                    }
+                    slot.settle();
                 }
                 *slot = v.kept();
             }
@@ -1212,6 +1289,13 @@ impl Vm {
                     let v = argument(&mut self.stack[self.base + i as usize]);
                     self.stack.push(v);
                 }
+                Op::Measured(target) => {
+                    let place = self.place(target)?;
+                    let v = self.variable(&place)?;
+                    v.settle();
+                    let v = v.clone();
+                    self.stack.push(v);
+                }
                 Op::ItemArg(target) => {
                     let v = match self.place(target)? {
                         Place::Item(array, key) => {
@@ -1261,7 +1345,7 @@ impl Vm {
                     let inner = subscripted(array.borrow_mut().entry(look)).cloned();
                     let Some(inner) = inner else {
                         let name = self.describe(&Place::Item(array, key));
-                        return Err(format!("attempt to use scalar `{name}' as an array").into());
+                        return Err(self.scalar_misused("", &name));
                     };
                     self.stack.push(Arr(inner));
                 }
@@ -1753,7 +1837,31 @@ impl Vm {
                 _ => ">",
             }));
         }
-        self.streams.output(dest, &path, data)
+        let Err(failure) = self.streams.output(dest, &path, data) else {
+            return Ok(());
+        };
+        let path = path.to_vec();
+        self.unwritten(&path, failure)
+    }
+    /// Go on after a failed output if PROCINFO says so for PATH, and keep the reason.
+    #[cold]
+    pub(super) fn unwritten(&mut self, path: &[u8], failure: Flow) -> Res<()> {
+        let own = [path, b"NONFATAL"].join(&*self.globals[SUBSEP as usize].plain());
+        let allowed = match &self.globals[PROCINFO as usize] {
+            Arr(info) => [b"NONFATAL", own.as_slice()]
+                .iter()
+                .any(|key| info.borrow().get(Look::text(key)).is_some()),
+            _ => false,
+        };
+        match failure {
+            Flow::Fail(e) if allowed => {
+                // The reason comes last, after what was tried.
+                let why = e.text().rsplit(": ").next().unwrap_or_default().to_owned();
+                self.failed(&why);
+                Ok(())
+            }
+            failure => Err(failure),
+        }
     }
 
     /// The subscripts of ARRAY in ORDER.

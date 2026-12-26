@@ -58,6 +58,8 @@ pub struct Config {
     /// first file is the command line.
     pub files: Vec<String>,
     pub lines: Vec<(usize, usize)>,
+    /// Whether the last source ended within a line.
+    pub cut: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -277,6 +279,7 @@ struct Sources {
     load: Option<String>,
     files: Vec<String>,
     lines: Vec<(usize, usize)>,
+    cut: bool,
 }
 
 /// Find a source in the folders of AWKPATH. Without one the result is empty,
@@ -390,6 +393,7 @@ impl Sources {
 
     fn append(&mut self, src: &str, file: usize, depth: usize) -> Result<(), Vec<u8>> {
         let mut space = "awk";
+        self.cut = !src.ends_with('\n');
         for (number, line) in src.lines().enumerate() {
             let place = (file, number + 1);
             if let Some(name) = namespace(line) {
@@ -763,6 +767,7 @@ fn parse_options(
     config.implied = sources.implied;
     config.files = sources.files;
     config.lines = sources.lines;
+    config.cut = sources.cut;
     match config.lint {
         Lint::Off | Lint::Old => {}
         Lint::Fatal => config.vars.push(("LINT".into(), "fatal".into())),

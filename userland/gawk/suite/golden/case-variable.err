@@ -1,0 +1,2 @@
+{prog}: cmd. line:1: BEGIN { switch (1) { case x: print } }
+{prog}: cmd. line:1:                           ^ syntax error

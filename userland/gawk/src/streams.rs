@@ -383,7 +383,7 @@ pub(super) struct Environment {
 /// one that is an array has an empty one.
 fn exported(value: &Value) -> Option<Text<'_>> {
     match value {
-        Value::Unset | Value::Pending(_) if value.array().is_none() => None,
+        Value::Unset | Value::Pending(_) if value.is_unset() => None,
         _ => Some(value.plain()),
     }
 }
@@ -459,16 +459,32 @@ fn shell(cmd: &[u8], environ: &Environment) -> Command {
     sh
 }
 /// Output that did not reach PATH, or standard output if that is empty.
-fn unwritten(action: &str, path: &[u8]) -> impl Fn(io::Error) -> Flow {
-    let name = match path {
-        b"" => "standard output".into(),
-        path => path.diagnostic().to_string(),
-    };
-    let text = format!("{action} \"{name}\" failed");
+fn unwritten<'a>(action: &'a str, path: &'a [u8]) -> impl Fn(io::Error) -> Flow + 'a {
     move |e| {
-        let why = bu_diag::file_error(&e);
-        Flow::Fail(Box::new(crate::Failure::Write(format!("{text}: {why}"))))
+        let name = match path {
+            b"" => "standard output".into(),
+            path => path.diagnostic().to_string(),
+        };
+        let why = bu_diag::file_error(&outlived(e, path.is_empty()));
+        let text = format!("{action} \"{name}\" failed: {why}");
+        Flow::Fail(Box::new(crate::Failure::Write(text)))
     }
+}
+/// The error of an output. Nobody reads standard output any more if it was a pipe, and that
+/// ends the program as it does others. The commands of the program are no reason to.
+fn outlived(e: io::Error, standard: bool) -> io::Error {
+    if standard && e.kind() == io::ErrorKind::BrokenPipe {
+        let _ = bu_sys::end_by_sigpipe();
+        let _ = bu_sys::signal::kill(std::process::id() as i32, 13);
+    }
+    e
+}
+/// What a command came to: its status, or 256 and the signal that ended it.
+fn ended(status: std::process::ExitStatus) -> i32 {
+    use std::os::unix::process::ExitStatusExt;
+    let core = if status.core_dumped() { 512 } else { 256 };
+    let signal = || status.signal().map_or(-1, |signal| core + signal);
+    status.code().unwrap_or_else(signal)
 }
 impl Channel {
     fn open(kind: Kind, path: &[u8], append: bool, environ: &Environment) -> Res<Self> {
@@ -532,12 +548,12 @@ impl Channel {
                 .take()
                 .map(|mut child| child.wait())
                 .transpose()?
-                .map_or(0, |s| s.code().unwrap_or(-1))
+                .map_or(0, ended)
         } else {
             0
         };
         match result.transpose() {
-            Err(e) if self.kind == Kind::Output => Err(unwritten("flush to", &self.path)(e)),
+            Err(e) if self.kind != Kind::Input => Err(unwritten("flush to", &self.path)(e)),
             result => {
                 result?;
                 Ok(status)
@@ -679,6 +695,7 @@ impl Streams {
             .get_mut()
             .as_mut()
             .map_or(Ok(()), |out| out.flush())
+            .map_err(|e| outlived(e, true))
     }
     pub(super) fn flush(&mut self, path: &[u8]) -> Res<i32> {
         let mut found =
@@ -705,6 +722,15 @@ impl Streams {
         }
         Ok(if found { 0 } else { -1 })
     }
+    /// What PATH is, if it is open only to read from it.
+    pub(super) fn reading(&self, path: &[u8]) -> Option<&'static str> {
+        let channel = self.open.iter().find(|c| c.path == path)?;
+        match channel.kind {
+            Kind::Input => Some("file"),
+            Kind::PipeInput => Some("pipe"),
+            _ => None,
+        }
+    }
     /// Write out what was printed to files.
     pub(super) fn flush_files(&mut self) -> Res<()> {
         for c in self.open.iter_mut().filter(|c| c.kind == Kind::Output) {
@@ -719,11 +745,7 @@ impl Streams {
         if cmd.is_empty() {
             return Ok(0);
         }
-        use std::os::unix::process::ExitStatusExt;
-        let status = shell(cmd, &self.environ).status()?;
-        Ok(status
-            .code()
-            .unwrap_or_else(|| status.signal().map_or(-1, |sig| 256 + sig)))
+        Ok(ended(shell(cmd, &self.environ).status()?))
     }
     pub(super) fn finish(&mut self) -> Res<()> {
         let mut result = Ok(());

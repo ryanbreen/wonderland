@@ -328,6 +328,9 @@ impl Record {
         &self.text
     }
     pub(super) fn value(&self) -> Value {
+        if self.text.is_empty() && !self.input && !self.changed {
+            return Value::Absent;
+        }
         Value::shared(&self.text, self.input)
     }
 }

@@ -216,6 +216,8 @@ pub(super) enum Op {
     GlobalArg(u32),
     LocalArg(u32),
     ItemArg(Target),
+    /// A variable whose length is asked for, which makes it a scalar if it is no array.
+    Measured(Target),
     Field(u32),
     FieldTop,
     Load(Target),
@@ -321,6 +323,8 @@ pub(super) struct Code {
     pub(super) reads: bool,
     pub(super) ranges: usize,
     pub(super) texts: Vec<String>,
+    /// What the operations say that need an array for a function and find none.
+    pub(super) wanted: HashMap<usize, String>,
     /// What each count is of: a place in the source, and an arm there.
     pub(super) counts: Vec<(usize, usize)>,
     lines: Vec<(usize, usize)>,
@@ -381,6 +385,15 @@ pub(super) fn builtin(name: &str) -> Option<Builtin> {
         "fflush" => Builtin::Fflush,
         _ => return None,
     })
+}
+
+/// The pattern that E is, between slashes or as a value.
+fn fixed(e: &Expr) -> Option<&[u8]> {
+    match e {
+        Expr::Regex(s) => Some(s),
+        Expr::Unary(op, e) if op == "@" => fixed(e),
+        _ => None,
+    }
 }
 
 /// The parameters and the body of a function.
@@ -708,7 +721,7 @@ impl<'a> Compiler<'a> {
             .code
             .values
             .iter()
-            .position(|v| v.bytes() == Some(s))
+            .position(|v| v.bytes() == Some(s) && !matches!(v, Value::Pattern(_)))
             .unwrap_or_else(|| {
                 self.code.values.push(Value::text(s));
                 self.code.values.len() - 1
@@ -816,11 +829,23 @@ impl<'a> Compiler<'a> {
     }
     /// Push a pattern, unless it is written between slashes.
     fn pattern(&mut self, e: &'a Expr) -> Done<Regex> {
-        if let Expr::Regex(s) = e {
+        if let Some(s) = fixed(e) {
             return Ok(Regex::Fixed(self.regex(s)));
         }
         self.expr(e)?;
         Ok(Regex::Dynamic)
+    }
+    /// Push the array that the function NAME takes as the argument WHICH.
+    fn array_for(&mut self, name: &str, which: &str, e: &'a Expr) -> Done {
+        let wanted = format!("{name}: {which} argument is not an array");
+        if matches!(e, Expr::Var(_) | Expr::Index(..)) {
+            self.array(e)?;
+            self.code.wanted.insert(self.here() - 1, wanted);
+        } else {
+            self.expr(e)?;
+            self.fail(wanted);
+        }
+        Ok(())
     }
 
     /// Jump when the truth of E is WHEN. The caller lands the jumps.
@@ -913,9 +938,11 @@ impl<'a> Compiler<'a> {
                 self.emit(Op::Tested);
             }
             Expr::Unary(op, a) => match op.as_str() {
-                // The pattern as a string.
                 "@" => match a.as_ref() {
-                    Expr::Regex(s) => self.constant(s),
+                    Expr::Regex(s) => {
+                        self.code.values.push(Value::Pattern(s.as_slice().into()));
+                        self.emit(Op::Const(self.code.values.len() as u32 - 1));
+                    }
                     _ => return Err(syntax("syntax error")),
                 },
                 "!" => {
@@ -1358,8 +1385,8 @@ impl<'a> Compiler<'a> {
         for (case, _) in cases {
             jumps.push(match case {
                 None => None,
-                Some(Expr::Regex(s)) => {
-                    let i = self.regex(s);
+                Some(e) if fixed(e).is_some() => {
+                    let i = self.regex(fixed(e).unwrap_or_default());
                     Some(self.emit(Op::JumpCaseMatch(i, 0)))
                 }
                 Some(e) => {
@@ -1448,17 +1475,20 @@ impl<'a> Compiler<'a> {
         match (name, args) {
             ("split" | "patsplit", [text, array, rest @ ..]) => {
                 self.expr(text)?;
-                self.array(array)?;
+                self.array_for(name, "second", array)?;
                 let separator = match rest.first() {
                     None => Separator::Default,
-                    Some(Expr::Regex(s)) if s.is_empty() && name == "split" => Separator::Every,
+                    Some(e) if fixed(e) == Some(b"") && name == "split" => Separator::Every,
                     Some(e) => match self.pattern(e)? {
                         Regex::Fixed(i) => Separator::Fixed(i),
                         Regex::Dynamic => Separator::Dynamic,
                     },
                 };
                 if let Some(e) = rest.get(1) {
-                    self.array(e)?;
+                    if self.cfg.traditional {
+                        self.fail("split: fourth argument is a gawk extension".into());
+                    }
+                    self.array_for(name, "fourth", e)?;
                 }
                 self.emit(Op::Split(separator, name == "patsplit", rest.len() > 1));
                 return Ok(());
@@ -1467,7 +1497,7 @@ impl<'a> Compiler<'a> {
                 self.expr(text)?;
                 let regex = self.pattern(pattern)?;
                 if let Some(e) = rest.first() {
-                    self.array(e)?;
+                    self.array_for(name, "third", e)?;
                 }
                 self.emit(Op::MatchCall(regex, !rest.is_empty()));
                 return Ok(());
@@ -1500,7 +1530,7 @@ impl<'a> Compiler<'a> {
             ("asort" | "asorti", _) => {
                 for (i, e) in args.iter().enumerate() {
                     if i < 2 {
-                        self.array(e)?;
+                        self.array_for(name, ["first", "second"][i], e)?;
                     } else {
                         self.expr(e)?;
                     }
@@ -1523,6 +1553,11 @@ impl<'a> Compiler<'a> {
             match arg {
                 Expr::Var(name) if any && self.table(name).is_none() => {
                     let op = match self.variable(name) {
+                        target @ (Target::Global(_) | Target::Local(_))
+                            if builtin == Builtin::Length =>
+                        {
+                            Op::Measured(target)
+                        }
                         Target::Global(i) | Target::Special(i) => Op::GlobalAny(i),
                         Target::Local(i) => Op::LocalAny(i),
                         _ => unreachable!(),
@@ -1539,7 +1574,7 @@ impl<'a> Compiler<'a> {
                     self.emit(Op::Builtin(builtin, 0));
                     return Ok(());
                 }
-                Expr::Regex(_) if builtin == Builtin::Index && i == 1 => {
+                e if builtin == Builtin::Index && i == 1 && fixed(e).is_some() => {
                     return Err((
                         2,
                         "fatal: index: regexp constant as second argument is not allowed".into(),

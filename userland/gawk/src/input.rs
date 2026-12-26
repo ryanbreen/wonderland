@@ -83,10 +83,25 @@ impl Vm {
                 )
                 .into());
             }
-            self.globals[ARGIND as usize] = Num(i as f64);
+            if !self.cfg.traditional {
+                self.globals[ARGIND as usize] = Num(i as f64);
+            }
             return Ok(Some(path));
         }
         Ok((!self.input.opened).then(|| "-".into()))
+    }
+    /// Keep the text that ended a record.
+    #[inline]
+    fn ended_by(&mut self, text: Value) {
+        if !self.cfg.traditional {
+            self.globals[RT as usize] = text;
+        }
+    }
+    /// Keep the reason of a failure, or nothing.
+    pub(super) fn failed(&mut self, why: &str) {
+        if !self.cfg.traditional {
+            self.globals[ERRNO as usize] = Value::text(why.as_bytes());
+        }
     }
     pub(super) fn end_file(&mut self) -> Res<()> {
         if self.input.reader.take().is_some() {
@@ -100,7 +115,7 @@ impl Vm {
             if let Some(reader) = &mut self.input.reader {
                 let next = reader.next(&self.separator, self.cfg.bytes, &mut self.scratch)?;
                 if let Some(rt) = next {
-                    self.globals[RT as usize] = rt;
+                    self.ended_by(rt);
                     for slot in [NR, FNR] {
                         let n = &mut self.globals[slot as usize];
                         *n = Num(n.num() + 1.);
@@ -140,7 +155,7 @@ impl Vm {
             };
             self.globals[FILENAME as usize] = Value::text(&path);
             self.globals[FNR as usize] = Num(0.);
-            self.globals[ERRNO as usize] = Value::text(why.as_bytes());
+            self.failed(&why);
             self.input.path.clone_from(&path);
             if self.cfg.inplace.is_some() {
                 self.input.folder = self.folder()?;
@@ -210,7 +225,7 @@ impl Vm {
             self.scratch = out;
             next.map(|rt| match rt {
                 Some(rt) => {
-                    self.globals[RT as usize] = rt;
+                    self.ended_by(rt);
                     true
                 }
                 None => false,
@@ -233,7 +248,7 @@ impl Vm {
                 Ok(1.)
             }
             Err(Flow::Fail(e)) if source != Source::Main && matches!(*e, Failure::Error(_)) => {
-                self.globals[ERRNO as usize] = Value::text(e.text().as_bytes());
+                self.failed(e.text());
                 Ok(-1.)
             }
             Err(f) => Err(f),

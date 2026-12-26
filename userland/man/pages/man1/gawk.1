@@ -36,11 +36,17 @@ under EXACT ARITHMETIC, or allow octal and hexadecimal input.
 With \-n, octal and hexadecimal input keeps its spelling when it is printed. With \-c or \-P, \-n is
 ignored, and a warning says so.
 .TP
-.B \-P, \-\-posix, \-c, \-S
-Request POSIX or traditional rules, which have no modules, no namespaces, and
-no lines that start with @. With \-c, a character that \ex or an octal escape names in
-a pattern stands for itself. Sandbox mode blocks external commands,
-redirections, and modules.
+.B \-P, \-\-posix, \-c, \-\-traditional
+Request POSIX or traditional rules. Either turns off what gawk adds to awk: the
+functions and variables of its own, switch, |&, arrays of arrays, the special
+file names, modules, namespaces, lines that start with @, the third argument of
+match(), and the fourth of split(). In a pattern, \ew, \e<, and their kind are
+then the letter or sign itself, with a warning. \-P also turns off \ex, **, **=,
+a line that ends after ? or :, length() of an array, and the size letters of printf. With \-c, a character that \ex or an octal escape names in a pattern
+stands for itself.
+.TP
+.B \-S, \-\-sandbox
+Block external commands, redirections, and modules.
 .TP
 .B \-L[KIND], \-t
 Warn about what is not portable, or what the first awk lacked. With fatal
@@ -69,7 +75,8 @@ Write a template with the strings marked for translation, _"text" and the
 arguments of dcgettext and dcngettext, and do not run the program.
 .SH LANGUAGE
 A name after @ holds the name of the function to call: f = "tolower";
-print @f(x). @/re/ is a pattern to keep in a variable. SYMTAB holds the
+print @f(x). @/re/ is a pattern to keep in a variable, and typeof() calls it
+regexp. SYMTAB holds the
 global variables by name, and FUNCTAB the functions. PROCINFO describes the
 process. @namespace "ns" puts the names that follow it in ns, and ns::name
 reaches them from elsewhere. Parameters and names in capitals stay outside. The
@@ -80,6 +87,10 @@ _"text" the quote must follow at once, or _ is a variable.
 ENVIRON is the environment of system(), pipes, and coprocesses, and its TZ is
 the time zone of strftime() and mktime(). With \-\-posix a change to it stays
 in the program. /dev/fd/N is the descriptor N that the program was started with.
+.PP
+A file or command that cannot be written ends the program. If PROCINFO["NONFATAL"] exists, or
+PROCINFO[NAME, "NONFATAL"] for the file or command NAME alone, the program goes on, and ERRNO
+says what happened.
 .PP
 A getline from "\-" or /dev/stdin and the main input each read ahead on their
 own, so after a getline from "\-" the rules see what is behind the first
@@ -221,8 +232,7 @@ refused as files and behind |&. Nothing is connected or run.
 here. filefuncs has no fts(). \-r, \-O, and \-s do not change evaluation.
 There are no message catalogs, so a string marked for translation stands for
 itself. A program to print keeps comments, but not a line broken inside a
-statement, and a library read with \-i appears as part of it. typeof() calls
-@/re/ a string.
+statement, and a library read with \-i appears as part of it.
 .PP
 A number in ENVIRON reaches a command as its text, where the original gives an
 empty value.
@@ -247,12 +257,9 @@ that follows a NaN there is equal to nothing until a fraction has been read. The
 an operation can differ, and the warning about log(\-inf) and sqrt(\-inf) has no number there. With
 ROUNDMODE U or A, %.0a of the original raises a digit that is exact already, or prints none.
 .PP
-A parameter can have the name of a built-in function, such as length or substr, and a variable that
-length() has read can become an array later. The original refuses both.
-.PP
-With \-\-posix and \-\-traditional, \ew, \e<, and their kind are still operators, match() takes a
-third argument, and split() a fourth. The original takes the letter for itself, with a warning,
-and refuses the arguments.
+With \-\-posix, where /dev/stdout is no special name, print > "/dev/stdout" adds to
+what is there already. The original opens the file anew, which empties a file that the
+shell made for the output, and loses what was printed before.
 .PP
 PROCINFO has no api_major, api_minor, gmp_version, mpfr_version, prec_max, or prec_min, and does
 not list the groups of the process as group1, group2, and so on.

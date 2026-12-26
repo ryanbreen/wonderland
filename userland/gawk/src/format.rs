@@ -80,6 +80,9 @@ fn size(input: &mut &str, len: usize, traditional: bool, positions: bool) -> Res
         } else {
             None
         };
+        if position.is_none() && !traditional && input.starts_with(|c: char| c.is_ascii_digit()) {
+            return Err("no `$' supplied for positional field width or precision".into());
+        }
         // The place is the end of the position.
         let at = position.map_or(star, |_| len - input.len() - 1);
         return Ok(Some(Size::Arg(position, at)));
@@ -97,7 +100,7 @@ fn size(input: &mut &str, len: usize, traditional: bool, positions: bool) -> Res
 }
 
 impl Format {
-    pub(super) fn new(fmt: &[u8], traditional: bool) -> Res<Self> {
+    pub(super) fn new(fmt: &[u8], traditional: bool, posix: bool) -> Res<Self> {
         let mut pieces = Vec::new();
         let mut text = Vec::new();
         let fmt = syntax(fmt);
@@ -111,19 +114,43 @@ impl Format {
                 continue;
             }
             let position = positional(&mut input, traditional)?;
-            let tail = input.trim_start_matches([' ', '-', '+', '0', '#', '\'']);
-            let flags = input[..input.len() - tail.len()].to_owned();
-            input = tail;
             let len = fmt.len();
-            let width = size(&mut input, len, traditional, true)?.unwrap_or(Size::None);
-            let precision = if let Some(rest) = input.strip_prefix('.') {
-                input = rest;
-                size(&mut input, len, traditional, !traditional)?.unwrap_or(Size::Fixed(0))
-            } else {
-                Size::None
+            let (mut flags, mut width, mut precision) = (String::new(), Size::None, Size::None);
+            // Flags, the width, and the letters for the size of a C type stand in any
+            // order, and only the point ends the first two. Each letter stands once.
+            let (mut dotted, mut open, mut letters) = (false, false, String::new());
+            let kind = loop {
+                let Some(c) = input.chars().next() else {
+                    break None;
+                };
+                match c {
+                    // A negative precision is none.
+                    '-' if open => {
+                        input = input[1..].trim_start_matches(|c: char| c.is_ascii_digit());
+                        (precision, open) = (Size::None, false);
+                        continue;
+                    }
+                    '0'..='9' | '*' if open => {
+                        let found = size(&mut input, len, traditional, !traditional)?;
+                        (precision, open) = (found.unwrap_or(Size::None), false);
+                        continue;
+                    }
+                    '0' if !dotted && matches!(width, Size::None) => flags.push(c),
+                    ' ' | '-' | '+' | '#' | '\'' if !dotted => flags.push(c),
+                    '0'..='9' | '*' if !dotted => {
+                        width = size(&mut input, len, traditional, true)?.unwrap_or(Size::None);
+                        continue;
+                    }
+                    '.' if !dotted => (precision, dotted, open) = (Size::Fixed(0), true, true),
+                    'h' | 'l' | 'L' | 'z' | 'j' | 't' if posix => {
+                        return Err(format!("`{c}' is not permitted in POSIX awk formats").into())
+                    }
+                    'h' | 'l' | 'L' | 'z' | 'j' | 't' if !letters.contains(c) => letters.push(c),
+                    _ => break u8::try_from(c).ok(),
+                }
+                input = &input[1..];
             };
-            input = input.trim_start_matches(['h', 'l', 'L', 'z', 'j', 't']);
-            match input.bytes().next() {
+            match kind {
                 Some(b'%') => {
                     text.push(b'%');
                     input = &input[1..];
@@ -137,7 +164,8 @@ impl Format {
                     pieces.push(Piece::Spec(Spec {
                         bare: flags.is_empty()
                             && position.is_none()
-                            && matches!((&width, &precision), (Size::None, Size::None)),
+                            && !dotted
+                            && matches!(width, Size::None),
                         flags,
                         width,
                         precision,
@@ -265,7 +293,8 @@ impl Vm {
         let format = match self.formats.get(fmt) {
             Some(format) => format.clone(),
             None => {
-                let format = Rc::new(Format::new(fmt, self.cfg.traditional)?);
+                let format = Format::new(fmt, self.cfg.traditional, self.cfg.posix)?;
+                let format = Rc::new(format);
                 if self.formats.len() >= 1000 {
                     self.formats.clear();
                 }
@@ -396,7 +425,7 @@ impl Vm {
         plain: bool,
     ) -> Res<()> {
         let side = if left { Pad::Right } else { Pad::Left };
-        if spec.kind == b'c' && v.numeric().is_some() {
+        if spec.kind == b'c' && v.numeric().is_some() && !matches!(v, Pattern(_)) {
             let n = self.exact.map_or_else(
                 || v.num() as u64,
                 |context| v.exact(context).code(context.round),

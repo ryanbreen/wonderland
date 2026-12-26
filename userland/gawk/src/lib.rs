@@ -130,10 +130,6 @@ pub fn run_with_args(
     version: &'static str,
     argv: impl Iterator<Item = std::ffi::OsString>,
 ) -> ExitCode {
-    if let Err(e) = bu_sys::end_by_sigpipe() {
-        bu_sys::eprintln!("{}", bu_diag::file_error(&e));
-        return 2.into();
-    }
     let cfg = match cli::parse(version, argv) {
         Ok(Some(c)) => c,
         Ok(None) => return ExitCode::SUCCESS,
@@ -182,7 +178,7 @@ pub fn run_with_args(
     let result = if listed { vm.assign() } else { vm.execute() };
     let ended = result.is_ok();
     vm.drop_edit();
-    let finish = vm.streams.finish();
+    let finish = vm.streams.finish().or_else(|e| vm.unwritten(b"-", e));
     if let Err(f) = result.and(finish) {
         let mut message = vm.fatal(ended).into_bytes();
         match f {

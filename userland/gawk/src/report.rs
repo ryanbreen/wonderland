@@ -17,6 +17,7 @@ use Value::*;
 /// Write to a file, or to standard output for "-".
 pub(super) fn write(path: &OsStr, text: &[u8]) -> Result<(), String> {
     if path == "-" || path == "/dev/stdout" {
+        let _ = bu_sys::end_by_sigpipe();
         return bu_diag::stdout(|out| out.write_all(text))
             .map_err(|e| bu_diag::file_error(&e).to_string());
     }
@@ -198,6 +199,8 @@ impl Vm {
             let v = number.as_ref().unwrap_or(v);
             let text = match (v.array(), v.bytes(), v) {
                 (Some(a), ..) => format!("array, {} elements", a.borrow().len()),
+                (_, Some(s), Pattern(_)) => format!("@/{}/", syntax(s)),
+                (_, _, Bool(b)) => u8::from(*b).to_string(),
                 (_, Some(s), _) => quoted(s),
                 (_, _, Num(n)) => {
                     let mut text = Vec::new();
