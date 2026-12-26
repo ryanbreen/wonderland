@@ -1044,15 +1044,15 @@ impl Search {
     fn row(p: &Params) -> Option<u32> {
         match p.strategy {
             3..=5 if p.rows => Some(p.search.clamp(4, 6)),
-            // Full rows find as much as a short way down a tree, if they
-            // hold the whole window.
-            6 if p.search <= 4 && p.hash >= p.window => Some(6),
+            // Full rows find as much as the way down a tree, if they hold the
+            // whole window.
+            6 if p.hash >= p.window => Some(6),
             _ => None,
         }
     }
-    /// Use the same memory again, where that is simple. What it holds is older
-    /// than any text to come.
-    fn retune(&mut self, p: &Params) {
+    /// Use the same memory again, if this is the kind of search that is wanted. What it holds
+    /// is older than any text to come.
+    fn retune(&mut self, p: &Params) -> bool {
         match (self, p.strategy) {
             (Self::Fast(table), 1) => grow(table, 1 << p.hash),
             (Self::Double(longs, shorts), 2) => {
@@ -1062,9 +1062,10 @@ impl Search {
             (Self::Optimal(o), 6..) if Self::row(p).is_none() => o.retune(p),
             (search, _) => match (search, Self::row(p)) {
                 (Self::Rows(rows), Some(row)) => rows.retune(p, row),
-                (search, _) => *search = Self::new(p),
+                _ => return false,
             },
         }
+        true
     }
     /// Become the same as another search with the same parameters.
     fn copy(&mut self, from: &mut Self) {
@@ -1096,6 +1097,8 @@ impl Search {
 pub struct Matcher {
     p: Params,
     search: Search,
+    /// A search of another kind, for the next text that needs it.
+    spare: Option<Search>,
     distant: Option<Distant>,
     /// The recent offsets. Zero is one that this matcher does not know.
     pub recent: [u32; 3],
@@ -1110,6 +1113,7 @@ impl Matcher {
         Self {
             p,
             search: Search::new(&p),
+            spare: None,
             distant: long.map(Distant::new),
             recent: [1, 4, 8],
             found: Sequences::default(),
@@ -1121,7 +1125,14 @@ impl Matcher {
     pub fn retune(&mut self, p: Params) {
         if self.p != p {
             self.p = p;
-            self.search.retune(&p);
+            if !self.search.retune(&p) {
+                let spare = self
+                    .spare
+                    .take()
+                    .and_then(|mut s| s.retune(&p).then_some(s));
+                let new = spare.unwrap_or_else(|| Search::new(&p));
+                self.spare = Some(std::mem::replace(&mut self.search, new));
+            }
             self.learned = None;
         }
     }
@@ -1129,6 +1140,7 @@ impl Matcher {
     pub fn restart(&mut self, p: Params) {
         self.p = p;
         self.search = Search::new(&p);
+        self.spare = None;
         self.learned = None;
     }
     /// Whether this is little enough to keep for the next input.
@@ -1138,6 +1150,7 @@ impl Matcher {
 
     /// Lower all positions by `by`. Those that are older are gone.
     pub fn renumber(&mut self, by: u32) {
+        self.spare = None;
         for table in self.search.tables() {
             table.iter_mut().for_each(|p| *p = p.saturating_sub(by));
         }

@@ -258,6 +258,8 @@ impl Tree {
         let rest = (1usize << log) - total;
         check(rest.is_power_of_two())?;
         w[n] = rest.ilog2() as u8 + 1;
+        // The two longest codes differ in their last bit alone.
+        check(w[..=n].contains(&1))?;
         let slots = self
             .slots
             .get_or_insert_with(|| Box::new([0; 1 << LONGEST]));
