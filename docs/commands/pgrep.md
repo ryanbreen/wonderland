@@ -4,7 +4,7 @@
 
 List process IDs matching a name or other criteria.
 
-Compared with **procps 4.0.4**, the version in Debian 13, in 25 of its [27 test cases](../../userland/pgrep/suite).
+Compared with **procps 4.0.4**, the version in Debian 13, in 26 of its [27 test cases](../../userland/pgrep/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
