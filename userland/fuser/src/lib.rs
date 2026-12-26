@@ -11,22 +11,19 @@ pub fn main(argv: impl Iterator<Item = std::ffi::OsString>) -> std::process::Exi
         .iter()
         .map(|a| a.as_encoded_bytes())
         .collect::<Vec<_>>();
-    let work = || {
-        let mut err = bu_sys::messages().lock();
-        let done = command::run(
-            &p,
-            &args,
-            &mut io::stdin().lock(),
-            &mut bu_sys::stdout(),
-            &mut err,
-            bu_sys::process::kill,
-        );
-        done.unwrap_or_else(|e| {
-            let _ = writeln!(err, "fuser: {}", bu_diag::file_error(&e));
-            1
-        })
-    };
-    bu_holds::patience::beside(&p, work).into()
+    let mut err = bu_sys::messages().lock();
+    let done = command::run(
+        &p,
+        &args,
+        &mut io::stdin().lock(),
+        &mut bu_sys::stdout(),
+        &mut err,
+        bu_sys::process::kill,
+    );
+    bu_holds::patience::finish(done.unwrap_or_else(|e| {
+        let _ = writeln!(err, "fuser: {}", bu_diag::file_error(&e));
+        1
+    }))
 }
 #[cfg(test)]
 mod tests;

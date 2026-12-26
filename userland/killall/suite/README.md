@@ -7,4 +7,4 @@ matches the literal name or anchored expression. The shared wait loop
 has a deterministic host test because the fixture parent reaps children
 after the command exits. `-Z` selects no process, as the pinned
 reference does without SELinux (bcapture cases `context` and
-`context-name`). Namespace diagnostics are uncounted.
+`context-name`). Process groups and namespaces have tests in pgrep.

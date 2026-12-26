@@ -106,6 +106,14 @@ fn counter(s: &[u8]) -> Result<i128> {
     let n = s.iter().fold(0, |n: u64, b| n * 10 + u64::from(b - b'0'));
     Ok(n.into())
 }
+/// A number without a sign.
+fn digits(s: &[u8], radix: u32) -> Option<u64> {
+    let digit = |n: u64, &b: &u8| {
+        let digit = char::from(b).to_digit(radix)?;
+        n.checked_mul(radix.into())?.checked_add(digit.into())
+    };
+    (!s.is_empty()).then(|| s.iter().try_fold(0, digit))?
+}
 fn hex(s: &[u8]) -> Result<u64> {
     u64::from_str_radix(std::str::from_utf8(s).map_err(|_| invalid())?, 16).map_err(|_| invalid())
 }
@@ -121,6 +129,9 @@ fn word<'a>(s: &mut &'a [u8]) -> Result<&'a [u8]> {
     );
     *s = b;
     Ok(a)
+}
+fn words(data: &[u8]) -> impl Iterator<Item = &[u8]> {
+    data.split(u8::is_ascii_whitespace).filter(|s| !s.is_empty())
 }
 fn lines(data: &[u8]) -> impl Iterator<Item = &[u8]> {
     data.split(|&b| b == b'\n').filter(|s| !s.is_empty())
@@ -163,7 +174,8 @@ pub struct Stat {
     pub state: u8,
     pub ppid: u32,
     pub tty: u32,
-    values: Vec<i128>,
+    /// The fields from the fourth on. A list of processes needs few of them.
+    rest: Vec<u8>,
 }
 impl Stat {
     /// One-based numeric field number from the manual.
@@ -171,7 +183,7 @@ impl Stat {
         if n == 1 {
             return Some(self.pid.into());
         }
-        self.values.get(n.checked_sub(4)?).copied()
+        counter(words(&self.rest).nth(n.checked_sub(4)?)?).ok()
     }
     fn parse(data: &[u8]) -> Result<Self> {
         let (id, tail) = pair(data, b'(')?;
@@ -180,21 +192,16 @@ impl Stat {
         let [state] = word(&mut rest)? else {
             return Err(invalid());
         };
-        let values = rest
-            .split(u8::is_ascii_whitespace)
-            .filter(|s| !s.is_empty())
-            .map(counter)
-            .collect::<Result<Vec<i128>>>()?;
-        if values.len() < 4 {
-            return Err(invalid());
-        }
+        let mut values = words(rest).take(4).map(counter);
+        let mut value = || values.next().ok_or_else(invalid)?;
+        let [ppid, _, _, tty] = [value()?, value()?, value()?, value()?];
         Ok(Self {
             pid: number(id.trim_ascii())?,
             comm: tail[..end].to_vec(),
             state: *state,
-            ppid: values[0].try_into().map_err(|_| invalid())?,
-            tty: values[3] as u32,
-            values,
+            ppid: ppid.try_into().map_err(|_| invalid())?,
+            tty: tty as u32,
+            rest: rest.to_vec(),
         })
     }
 }
@@ -244,6 +251,25 @@ fn mappings(data: &[u8], mut columns: Option<&mut Vec<Vec<u8>>>) -> Result<Vec<M
         });
     }
     Ok(out)
+}
+/// The device, the inode number, and the name of each mapped file in proc_pid_maps(5).
+pub fn mapped(data: &[u8]) -> impl Iterator<Item = ((u64, u64), u64, &[u8])> {
+    lines(data).filter_map(|line| {
+        // The addresses, the permissions, the offset, the device, and the inode number.
+        let mut rest = line;
+        let mut word = || {
+            rest = rest.trim_ascii_start();
+            let (word, tail) = pair(rest, b' ').unwrap_or((rest, b""));
+            rest = tail;
+            word
+        };
+        let [_, _, _, device, inode] = std::array::from_fn(|_| word());
+        // Most of what is mapped is no file.
+        let inode = digits(inode, 10).filter(|&inode| inode != 0)?;
+        let (major, minor) = pair(device, b':').ok()?;
+        let device = (digits(major, 16)?, digits(minor, 16)?);
+        Some((device, inode, rest.trim_ascii_start()))
+    })
 }
 /// proc_loadavg(5). macOS and FreeBSD report only the averages.
 pub struct Load {
@@ -357,6 +383,31 @@ impl Proc {
         }
         fs::read(self.path(name.as_ref())).map_err(gone)
     }
+    /// The same into a buffer, whose room serves the next file too. It is for the files that
+    /// have no size to ask for first and that the kernel gives in pieces, such as `42/maps`.
+    pub fn read_into(&self, name: impl AsRef<Path>, buffer: &mut Vec<u8>) -> Result<()> {
+        buffer.clear();
+        #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+        if self.native {
+            buffer.extend(native::read(name.as_ref())?);
+            return Ok(());
+        }
+        let mut read = || {
+            let mut file = fs::File::open(self.path(name.as_ref()))?;
+            loop {
+                let end = buffer.len();
+                buffer.resize(end + 4096, 0);
+                let n = file.read(&mut buffer[end..]);
+                buffer.truncate(end + *n.as_ref().unwrap_or(&0));
+                match n {
+                    Ok(0) => return Ok(()),
+                    Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
+                    _ => (),
+                }
+            }
+        };
+        read().map_err(gone)
+    }
     /// The same for a file that the kernel gives whole in one read, as it does the `stat`,
     /// `statm`, and `status` of a task, or as much of it as there is room for. They have no
     /// size to ask for first.
@@ -448,9 +499,21 @@ impl Proc {
     pub fn tasks(&self, pid: u32) -> Result<Vec<u32>> {
         Ok(ids(self.entries(format!("{pid}/task"))?))
     }
-    pub fn select(&self, mut matches: impl FnMut(&Stat) -> bool) -> Result<Vec<Stat>> {
+    /// The IDs of all processes.
+    pub fn pids(&self) -> Result<Vec<u32>> {
+        Ok(ids(self.entries("")?))
+    }
+    pub fn select(&self, matches: impl FnMut(&Stat) -> bool) -> Result<Vec<Stat>> {
+        self.among(self.pids()?, matches)
+    }
+    /// Those of some processes that are still there and match.
+    pub fn among(
+        &self,
+        pids: Vec<u32>,
+        mut matches: impl FnMut(&Stat) -> bool,
+    ) -> Result<Vec<Stat>> {
         let mut list = Vec::new();
-        for pid in ids(self.entries("")?) {
+        for pid in pids {
             match self.stat(pid) {
                 Ok(s) if s.pid == pid && matches(&s) => list.push(s),
                 Ok(_) => (),
@@ -465,7 +528,11 @@ impl Proc {
         Ok(list)
     }
     pub fn status(&self, pid: u32) -> Result<Status> {
-        Status::parse(self.record(format!("{pid}/status"))?)
+        self.status_at(&pid.to_string())
+    }
+    /// The same of a process such as "42", or of one of its threads, such as "42/task/43".
+    pub fn status_at(&self, place: &str) -> Result<Status> {
+        Status::parse(self.record(format!("{place}/status"))?)
     }
     pub fn cmdline(&self, pid: u32) -> Result<Vec<Vec<u8>>> {
         Ok(arguments(&self.text(format!("{pid}/cmdline"))?))
@@ -516,7 +583,7 @@ impl Proc {
             return native::open_files(pid, ask);
         }
         let open = |(n, path): (u32, PathBuf)| {
-            let info = self.read(format!("{pid}/fdinfo/{n}")).ok();
+            let info = self.record(format!("{pid}/fdinfo/{n}")).ok();
             let at = self.process(pid).join(format!("fd/{n}"));
             let metadata = ask(&path, info.as_deref(), &at);
             (

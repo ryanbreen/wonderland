@@ -4,11 +4,10 @@
   "binary": "wall",
   "cases": [
     {
-      "id": "quiet",
+      "id": "group",
       "argv": [
-        "-n",
         "-g",
-        "65534",
+        "0",
         "announcement"
       ],
       "source": "gnu"
@@ -16,8 +15,7 @@
     {
       "id": "stdin",
       "argv": [
-        "--nobanner",
-        "--group=65534",
+        "--group=0",
         "-t",
         "1"
       ],
@@ -27,7 +25,7 @@
       "id": "file",
       "argv": [
         "-g",
-        "65534",
+        "0",
         "notice"
       ],
       "source": "gnu",
@@ -38,6 +36,24 @@
       "argv": [
         "-t",
         "0"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-group",
+      "argv": [
+        "-g",
+        "no-such-group",
+        "announcement"
+      ],
+      "source": "gnu"
+    },
+    {
+      "id": "unknown-group-number",
+      "argv": [
+        "-g",
+        "4000000000",
+        "announcement"
       ],
       "source": "gnu"
     }

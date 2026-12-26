@@ -55,7 +55,8 @@ fn command_delivers_words_stdin_and_file_to_a_private_pty() {
 #[test]
 fn banner_privilege_and_terminal_lines() {
     let body = [b"a".repeat(78), b"\xffb\n\x1b".to_vec()].concat();
-    let msg = render(&body, true, true);
+    let whole = |text| Body { text, words: false };
+    let msg = render(&whole(body), true);
     assert!(!msg.windows(9).any(|s| s == b"Broadcast"));
     let rows: Vec<_> = msg
         .split(|&b| b == b'\n')
@@ -65,15 +66,29 @@ fn banner_privilege_and_terminal_lines() {
     assert!(rows.iter().any(|s| s[78] == b'\\'));
     assert!(rows.iter().any(|s| s.starts_with(b"377b ")));
     assert!(rows.iter().any(|s| s.starts_with(b"^[ ")));
-    assert!(render(b"x", true, false)
-        .windows(9)
-        .any(|s| s == b"Broadcast"));
+    // The words of a command line have no blanks behind them, and the heading has one row.
+    let words = Body {
+        text: b"one\ntwo".to_vec(),
+        words: true,
+    };
+    let msg = render(&words, false);
+    let rows: Vec<_> = msg.split(|&b| b == b'\n').collect();
+    assert!(rows[1].starts_with(b"Broadcast message from "));
+    assert!(rows[1].ends_with(b"\x07\x07\r") && rows[1].len() == 82);
+    assert_eq!(rows[3], format!("{:79}\r", "one").as_bytes());
+    assert_eq!(rows[4], b"two\r");
 }
 
 #[test]
 fn wraps_at_terminal_columns_without_splitting_scalars() {
     let body = [b"a".repeat(78), "界é".as_bytes().to_vec()].concat();
-    let output = render(&body, true, true);
+    let output = render(
+        &Body {
+            text: body,
+            words: false,
+        },
+        true,
+    );
     let expected = format!("{} \r\n界é{}\r\n", "a".repeat(78), " ".repeat(76));
     assert!(output
         .windows(expected.len())
@@ -85,11 +100,13 @@ fn elevated_file_access_is_refused() {
     let path = OsStr::new(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"));
     assert!(message(&[path], true, io::empty()).is_err());
     assert_eq!(
-        message(&[path], false, io::empty()).unwrap(),
+        message(&[path], false, io::empty()).unwrap().text,
         include_bytes!("../Cargo.toml")
     );
     assert_eq!(
-        message(&[OsStr::from_bytes(b"\xff"), path], true, io::empty()).unwrap(),
+        message(&[OsStr::from_bytes(b"\xff"), path], true, io::empty())
+            .unwrap()
+            .text,
         [b"\xff ".as_slice(), path.as_bytes()].concat()
     );
 }

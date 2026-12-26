@@ -216,23 +216,90 @@ fn display_names_do_not_require_login_credentials() {
     assert_eq!(Table::Groups.entry(b"g\xe9::5:"), Some((5, &b"g\xe9"[..])));
 }
 
-// statx(2), Linux LP64. None selects standard input via AT_EMPTY_PATH.
+/// statx(2), Linux LP64, into the 256 bytes of its record.
+#[cfg(target_os = "linux")]
+fn statx(fd: i32, name: &[u8], flags: i32, mask: u32) -> io::Result<[u64; 32]> {
+    #[cfg(target_arch = "aarch64")]
+    const STATX: i64 = 291;
+    #[cfg(target_arch = "x86_64")]
+    const STATX: i64 = 332;
+    extern "C" {
+        fn syscall(number: i64, ...) -> i64;
+    }
+    let name = std::ffi::CString::new(name)?;
+    let mut result = [0u64; 32];
+    // SAFETY: the name is terminated, and statx writes a 256-byte record
+    // into the exclusive, eight-byte-aligned buffer.
+    let done = unsafe { syscall(STATX, fd, name.as_ptr(), flags, mask, result.as_mut_ptr()) };
+    match done {
+        0 => Ok(result),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+/// What the kernel knows of a file without a question to a server that has it.
+#[cfg(target_os = "linux")]
+pub struct Known {
+    pub device: (u64, u64),
+    pub inode: u64,
+    /// The type and the permissions, as in inode(7).
+    pub mode: u32,
+    /// The number of the mount, as in proc_pid_mountinfo(5).
+    pub mount: u64,
+}
+/// The device, the inode number, the type, and the mount of the file that a name leads to, from
+/// what the kernel has. A file system of FUSE is not asked: statx(2) with AT_STATX_DONT_SYNC takes
+/// "whatever the system has cached", and none of these change. None before Linux 5.8, which
+/// was the first to tell the mount.
+#[cfg(target_os = "linux")]
+pub fn known(path: &std::path::Path) -> io::Result<Option<Known>> {
+    use std::os::unix::ffi::OsStrExt;
+    const AT_NO_AUTOMOUNT: i32 = 0x800;
+    const AT_STATX_DONT_SYNC: i32 = 0x4000;
+    const TYPE: u32 = 0x1;
+    const INO: u32 = 0x100;
+    const MNT_ID: u32 = 0x1000;
+    const WANTED: u32 = TYPE | INO | MNT_ID;
+    let flags = AT_NO_AUTOMOUNT | AT_STATX_DONT_SYNC;
+    let name = path.as_os_str().as_bytes();
+    let r = statx(crate::os::fs::AT_FDCWD, name, flags, WANTED)?;
+    // stx_mask is the first word, stx_mode at byte 28, stx_ino at 32, stx_dev_major and minor
+    // at 136, and stx_mnt_id at 144, on both little-endian targets.
+    let told = r[0] as u32 & WANTED == WANTED;
+    Ok(told.then_some(Known {
+        device: (r[17] & 0xffff_ffff, r[17] >> 32),
+        inode: r[4],
+        mode: (r[3] >> 32) as u32 & 0xffff,
+        mount: r[18],
+    }))
+}
+#[cfg(target_os = "linux")]
+#[test]
+fn what_the_kernel_knows_of_a_file() {
+    use std::os::unix::fs::MetadataExt;
+    let path = std::env::current_exe().unwrap();
+    let file = path.metadata().unwrap();
+    // Each kernel that the tests run on is newer than 5.8.
+    let known = known(&path).unwrap().unwrap();
+    assert_eq!((known.inode, known.mode), (file.ino(), file.mode()));
+    let device = file.dev();
+    let major = ((device >> 8) & 0xfff) | ((device >> 32) & 0xffff_f000);
+    let minor = (device & 0xff) | ((device >> 12) & 0xffff_ff00);
+    assert_eq!(known.device, (major, minor));
+    let mounts = fs::read_to_string("/proc/self/mountinfo").unwrap();
+    let number = format!("{} ", known.mount);
+    assert!(mounts.lines().any(|line| line.starts_with(&number)));
+}
+
+/// The time that a file was made. None selects standard input via AT_EMPTY_PATH.
 #[cfg(target_os = "linux")]
 pub fn birth_time(
     path: Option<&std::path::Path>,
     metadata: &std::fs::Metadata,
 ) -> Option<(i64, i64)> {
     use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
-    #[cfg(target_arch = "aarch64")]
-    const STATX: i64 = 291;
-    #[cfg(target_arch = "x86_64")]
-    const STATX: i64 = 332;
     const AT_EMPTY_PATH: i32 = 0x1000;
     const INO: u32 = 0x100;
     const BTIME: u32 = 0x800;
-    extern "C" {
-        fn syscall(number: i64, ...) -> i64;
-    }
     let (fd, flags, name) = match path {
         None => (0, AT_EMPTY_PATH, &b""[..]),
         Some(p) => (
@@ -245,23 +312,7 @@ pub fn birth_time(
             p.as_os_str().as_bytes(),
         ),
     };
-    let name = std::ffi::CString::new(name).ok()?;
-    let mut result = [0u64; 32];
-    // SAFETY: the name is terminated, and statx writes a 256-byte record
-    // into the exclusive, eight-byte-aligned buffer.
-    if unsafe {
-        syscall(
-            STATX,
-            fd,
-            name.as_ptr(),
-            flags,
-            INO | BTIME,
-            result.as_mut_ptr(),
-        )
-    } != 0
-    {
-        return None;
-    }
+    let result = statx(fd, name, flags, INO | BTIME).ok()?;
     // stx_mask, stx_ino, and stx_dev_major/minor. Reject a replaced path.
     let dev = metadata.dev();
     let major = ((dev >> 8) & 0xfff) | ((dev >> 32) & 0xfffff000);

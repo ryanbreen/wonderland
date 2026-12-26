@@ -146,7 +146,6 @@ own	halt	operand
 own	hexedit	bad-option extra-operand
 own	iostat	usage
 own	kbd_mode	ascii unicode keycode scancode guard query
-own	killall	namespace
 own	lesskey	bad-option missing-output-argument extra-operand
 own	loadkeys	us uk de fr dvorak default overlay bad-map
 own	lscpu	extended parse json-parse json cache missing-root-extended missing-root-parse missing-root-caches
@@ -156,7 +155,7 @@ own	mpstat	usage
 own	ntpd	clock ignored options
 own	openvt	switch-wait first occupied force-exec user-root bad-byte
 own	patch	ed
-own	pgrep	namespace environment
+own	pgrep	environment
 own	pidof	separator
 own	pidstat	usage
 own	pkill	release

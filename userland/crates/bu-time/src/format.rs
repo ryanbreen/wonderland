@@ -543,7 +543,8 @@ impl Zone {
             kind,
             within: 0,
         };
-        let mut out = Vec::new();
+        // Room for most dates, which would grow in several steps otherwise.
+        let mut out = Vec::with_capacity(32);
         moment.write(&mut out, format, false)?;
         Ok(out)
     }
