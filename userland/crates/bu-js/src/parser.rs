@@ -144,17 +144,17 @@ impl<'h> Parser<'h> {
         if self.eat(p)? {
             return Ok(());
         }
-        self.unexpected(&format!("expected {}", p.text()))
+        self.unexpected(&format!("expected '{}'", p.text()))
     }
     fn unexpected<T>(&self, wanted: &str) -> Parsed<T> {
         let what = match self.tok.tok {
             Tok::End => "the end of the text",
-            Tok::Name(_) => "a name or keyword",
+            Tok::Name(name) => &format!("'{}'", self.heap.peek(name)),
             Tok::Private(_) => "a private name",
             Tok::Num(_) | Tok::Big(_) => "a number",
             Tok::Str(_) => "a string",
             Tok::Template(..) => "a template",
-            Tok::P(p) => p.text(),
+            Tok::P(p) => &format!("'{}'", p.text()),
         };
         fail(format!("{wanted}, but found {what}"), self.tok.start)
     }
@@ -174,7 +174,7 @@ impl<'h> Parser<'h> {
         {
             return Ok(());
         }
-        self.unexpected("expected ;")
+        self.unexpected("expected ';'")
     }
     fn octal(&self, tok: &Token) -> Parsed<()> {
         match tok.octal {
@@ -261,7 +261,7 @@ impl<'h> Parser<'h> {
         let mut body = vec![];
         while self.tok.tok != end {
             if self.tok.tok == Tok::End {
-                return self.unexpected("expected }");
+                return self.unexpected("expected '}'");
             }
             body.push(self.item()?);
         }
@@ -468,7 +468,7 @@ impl<'h> Parser<'h> {
                     self.next()?;
                     let body = self.loop_body()?;
                     if !self.eat_word(names::r#while)? {
-                        return self.unexpected("expected while");
+                        return self.unexpected("expected 'while'");
                     }
                     let test = self.condition()?;
                     self.eat(P::Semi)?;
@@ -734,7 +734,7 @@ impl<'h> Parser<'h> {
             }));
         }
         if waits {
-            return self.unexpected("expected of");
+            return self.unexpected("expected 'of'");
         }
         self.expect(P::Semi)?;
         let test = if self.is(P::Semi) {
@@ -787,7 +787,7 @@ impl<'h> Parser<'h> {
                 }
                 None
             } else {
-                return self.unexpected("expected case");
+                return self.unexpected("expected 'case'");
             };
             self.expect(P::Colon)?;
             let mut body = vec![];
@@ -821,7 +821,7 @@ impl<'h> Parser<'h> {
             None
         };
         if catch.is_none() && finally.is_none() {
-            return self.unexpected("expected catch or finally");
+            return self.unexpected("expected 'catch' or 'finally'");
         }
         Ok(St::Try(body, catch, finally))
     }
@@ -901,7 +901,7 @@ impl<'h> Parser<'h> {
             if !more {
             } else if self.eat(P::Mul)? {
                 if !self.eat_word(names::r#as)? {
-                    return self.unexpected("expected as");
+                    return self.unexpected("expected 'as'");
                 }
                 let (name, pos) = self.binding_name()?;
                 names.push((None, name, pos));
@@ -914,7 +914,7 @@ impl<'h> Parser<'h> {
                         names.push((Some(from), name, at));
                     } else {
                         if quoted {
-                            return self.unexpected("expected as");
+                            return self.unexpected("expected 'as'");
                         }
                         self.check_name(from, at, true)?;
                         names.push((Some(from), from, at));
@@ -926,7 +926,7 @@ impl<'h> Parser<'h> {
                 self.expect(P::RBrace)?;
             }
             if !self.eat_word(names::from)? {
-                return self.unexpected("expected from");
+                return self.unexpected("expected 'from'");
             }
         }
         let request = self.request()?;
@@ -946,7 +946,7 @@ impl<'h> Parser<'h> {
                 names.push((None, self.module_name()?.0));
             }
             if !self.eat_word(names::from)? {
-                return self.unexpected("expected from");
+                return self.unexpected("expected 'from'");
             }
             let request = self.request()?;
             self.semicolon()?;
@@ -1075,7 +1075,7 @@ impl<'h> Parser<'h> {
                     self.binding_elem()?
                 } else {
                     let Tok::Name(name) = tok.tok else {
-                        return self.unexpected("expected :");
+                        return self.unexpected("expected ':'");
                     };
                     self.check_name(name, tok.start, true)?;
                     let default = self.default_value()?;
@@ -1868,7 +1868,7 @@ impl<'h> Parser<'h> {
             self.next()?;
             values.push(self.expression()?);
             if !self.is(P::RBrace) {
-                return self.unexpected("expected }");
+                return self.unexpected("expected '}'");
             }
             self.lex.pos = self.tok.end as usize;
             let start = self.tok.start;
@@ -2215,7 +2215,7 @@ impl<'h> Parser<'h> {
             return Ok(Prop::Value(key, value));
         }
         let Tok::Name(name) = tok.tok else {
-            return self.unexpected("expected :");
+            return self.unexpected("expected ':'");
         };
         self.check_name(name, start, false)?;
         if self.is(P::Assign) {

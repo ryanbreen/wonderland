@@ -1,0 +1,771 @@
+//! Lines: whether one is JavaScript or a command, and what happens then.
+use crate::{
+    library,
+    programs::{open_input, open_output, Broken, From, Opened, Order, Stage},
+    session::Shell,
+    text::{from_js, shown, to_js, Bytes},
+    words::{self, Around, Command, How, Link, Piece, Pipeline, Stop},
+};
+use bu_diag::file_error;
+use bu_glob::Text;
+use bu_jobs::path::{is_executable, Found};
+use bu_js::{ErrorKind, JsStr, Ran, Res, Value, Vm};
+use bu_sys::shell as sys;
+use std::os::fd::AsFd;
+
+/// The commands that the shell runs itself.
+pub const BUILTINS: [&str; 15] = [
+    "alias", "bg", "cd", "exit", "export", "fg", "history", "jobs", "kill", "logout", "pwd",
+    "source", "unalias", "unset", "wait",
+];
+/// Words with which a line of JavaScript begins.
+pub const KEYWORDS: [&str; 34] = [
+    "async", "await", "break", "case", "catch", "class", "const", "continue", "debugger", "delete",
+    "do", "else", "false", "finally", "for", "function", "if", "import", "let", "new", "null",
+    "return", "static", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void",
+    "while", "with",
+];
+
+/// What a line is.
+#[derive(Debug, PartialEq)]
+pub enum Line {
+    Nothing,
+    Script,
+    Commands(Vec<Pipeline>),
+    /// It has signs that only sh knows.
+    Sh(Bytes),
+    /// `exit`, whose argument is JavaScript.
+    Exit(Bytes),
+    /// More has to come.
+    Unfinished,
+    Wrong(String),
+}
+
+impl Around for Shell {
+    fn variable(&self, name: &[u8]) -> Option<Bytes> {
+        match name {
+            b"?" => Some(self.status.get().to_string().into()),
+            b"$" => Some(std::process::id().to_string().into()),
+            name => Shell::variable(self, name),
+        }
+    }
+    fn home(&self, user: &[u8]) -> Option<Bytes> {
+        Shell::home(self, user)
+    }
+    fn paths(&self, pattern: &Text) -> Vec<Bytes> {
+        Shell::paths(self, pattern)
+    }
+}
+
+fn trim(line: &[u8]) -> &[u8] {
+    line.trim_ascii()
+}
+/// The length of the name of a variable in JavaScript at the start of a text.
+fn name_length(text: &[u8]) -> usize {
+    let known = |b: &u8| b.is_ascii_alphanumeric() || b"_$".contains(b) || *b >= 0x80;
+    let len = text.iter().position(|b| !known(b)).unwrap_or(text.len());
+    if text.first().is_some_and(u8::is_ascii_digit) {
+        return 0;
+    }
+    len
+}
+/// Whether a text starts with a sign that gives a variable a value.
+fn assigns(text: &[u8]) -> bool {
+    let signs = b"+-*/%<>&|^?";
+    let len = text
+        .iter()
+        .position(|b| !signs.contains(b))
+        .unwrap_or(text.len());
+    let known = matches!(
+        &text[..len],
+        b"" | b"+"
+            | b"-"
+            | b"*"
+            | b"/"
+            | b"%"
+            | b"**"
+            | b"<<"
+            | b">>"
+            | b">>>"
+            | b"&"
+            | b"|"
+            | b"^"
+            | b"&&"
+            | b"||"
+            | b"??"
+    );
+    // `a >= b` compares, and so does `a <= b`.
+    known && text.get(len) == Some(&b'=')
+}
+
+impl Shell {
+    fn is_program(&self, name: &[u8]) -> bool {
+        match self.find_program(name) {
+            Found::Path(own) => is_executable(&own),
+            _ => false,
+        }
+    }
+    /// Whether a word is a command of the shell.
+    fn is_own(&self, word: &[u8]) -> bool {
+        let known = |name: &&str| name.as_bytes() == word;
+        BUILTINS.iter().any(|name| known(&name))
+            || self.typed.get() && self.aliases.borrow().contains_key(word)
+    }
+
+    /// Whether a line is a command, and no JavaScript.
+    pub fn is_command(&self, vm: &mut Vm, line: &[u8]) -> bool {
+        let line = trim(line);
+        let paths = [&b"~/"[..], b"./", b"../", b"\\"];
+        if paths.iter().any(|start| line.starts_with(start)) {
+            return true;
+        }
+        let end = |b: &u8| b.is_ascii_whitespace() || b";&|<>()'\"`,".contains(b);
+        let word = &line[..line.iter().position(end).unwrap_or(line.len())];
+        let next = line.get(word.len()).copied();
+        let rest = trim(&line[word.len()..]);
+        if line.starts_with(b"/") {
+            return !word.contains(&b'*') && crate::session::path(word).exists();
+        }
+        if let Some(own) = line.strip_prefix(b"$") {
+            let name = &own[..name_length(own)];
+            let known = vm.variable(&String::from_utf8_lossy(&line[..name.len() + 1]));
+            return known.is_none() && Shell::variable(self, name).is_some();
+        }
+        if let Some(quote @ (b'\'' | b'"')) = line.first() {
+            // A text with an operator after it is JavaScript.
+            let Some(end) = line[1..].iter().position(|b| b == quote) else {
+                return false;
+            };
+            let after = line.get(end + 2);
+            let more = after.is_some_and(|b| b" \t".contains(b));
+            return more && !self.reads(vm, line) && self.is_program(&line[1..=end]);
+        }
+        if word.is_empty() || assigns(rest) {
+            return false;
+        }
+        let calls = matches!(next, Some(b'(' | b'`')) || rest.starts_with(b"(");
+        if self.is_own(word) && !calls {
+            return true;
+        }
+        let name = String::from_utf8_lossy(&word[..name_length(word)]).into_owned();
+        let whole = name.len() == word.len();
+        if whole && KEYWORDS.contains(&&*name) {
+            let value = matches!(&*name, "true" | "false");
+            return self.is_program(word) && (value && rest.is_empty() || !self.reads(vm, line));
+        }
+        let program = self.is_program(word);
+        let known = if name.is_empty() {
+            None
+        } else {
+            vm.variable(&name)
+        };
+        if let Some(known) = known {
+            // `env` alone is of more use than the text of the function.
+            let shown = whole && rest.is_empty() && vm.is_callable(known);
+            return program && (shown || !self.reads(vm, line));
+        }
+        if program {
+            return !calls;
+        }
+        // A name that nobody knows is that of a command, as one with words after it is.
+        !calls && word.contains(&b'=') && !self.reads(vm, line)
+            || whole
+                && !name.is_empty()
+                && (rest.is_empty() && next.is_none() || !self.reads(vm, line))
+            || !whole && !name.is_empty() && !rest.is_empty() && !self.reads(vm, line)
+    }
+    /// Whether a text is a script, or the start of one.
+    fn reads(&self, vm: &mut Vm, line: &[u8]) -> bool {
+        vm.check(to_js(line))
+            .map_or_else(|fault| fault.unfinished, |()| true)
+    }
+
+    /// See what a line is.
+    pub fn read_line(&self, vm: &mut Vm, line: &[u8]) -> Line {
+        let own = trim(line);
+        if own.is_empty() || own.starts_with(b"#") {
+            return Line::Nothing;
+        }
+        let name = own
+            .iter()
+            .position(|b| b" \t;".contains(b))
+            .unwrap_or(own.len());
+        if matches!(&own[..name], b"exit" | b"logout") {
+            let rest = trim(&own[name..]);
+            let rest = rest.strip_suffix(b";").map_or(rest, trim);
+            if !assigns(rest) && !words::exit_needs_shell(rest) {
+                return Line::Exit(rest.to_vec());
+            }
+        }
+        if !self.is_command(vm, line) {
+            return match vm.check(to_js(line)) {
+                Err(fault) if fault.unfinished => Line::Unfinished,
+                // The error comes from the run, with its place.
+                _ => Line::Script,
+            };
+        }
+        let alias = |name: &[u8]| {
+            let own = self.aliases.borrow().get(name).cloned();
+            own.filter(|_| self.typed.get())
+        };
+        match words::parse(vec![Piece::Text(own)], &alias) {
+            Ok(list) if list.is_empty() => Line::Nothing,
+            Ok(list) => Line::Commands(list),
+            Err(Stop::Unfinished) => Line::Unfinished,
+            Err(Stop::Shell(_)) => {
+                let end = |b: &u8| b.is_ascii_whitespace() || b";&|<>()'\"`$\\".contains(b);
+                let len = own.iter().position(end).unwrap_or(own.len());
+                Line::Sh(match alias(&own[..len]) {
+                    Some(value) => [&value, &own[len..]].concat(),
+                    None => own.to_vec(),
+                })
+            }
+            Err(Stop::Wrong(message)) => Line::Wrong(message),
+        }
+    }
+
+    /// Run a line. The value is that of JavaScript, if it was that.
+    pub fn run_line(&self, vm: &mut Vm, name: &str, line: &[u8]) -> Res<Option<Value>> {
+        match self.read_line(vm, line) {
+            Line::Nothing => Ok(None),
+            Line::Script | Line::Unfinished => {
+                let mut text = to_js(line);
+                if trim(line).starts_with(b"{") {
+                    // An object, and no block.
+                    let own = to_js(&[b"(", trim(line), b"\n)"].concat());
+                    if vm.check(own.clone()).is_ok() {
+                        text = own;
+                    }
+                }
+                let value = self.evaluate(vm, name, text, true)?;
+                self.status.set(0);
+                Ok(Some(value))
+            }
+            Line::Exit(text) => {
+                let status = self.exit_status(vm, &text)?;
+                self.leaving.set(Some(status));
+                Err(Value::Empty)
+            }
+            Line::Commands(list) => {
+                for pipeline in list {
+                    let failed = self.status.get() != 0;
+                    let skip = pipeline.link == Link::And && failed
+                        || pipeline.link == Link::Or && !failed;
+                    if !skip {
+                        self.run_pipeline(vm, pipeline, trim(line))?;
+                    }
+                }
+                Ok(None)
+            }
+            Line::Sh(line) => {
+                let words = [&b"/bin/sh"[..], b"-c", &line].map(<[u8]>::to_vec);
+                let mut order = Order::new(vec![Stage::new(words.into())]);
+                order.text = line;
+                self.run_order(order)?;
+                Ok(None)
+            }
+            Line::Wrong(message) => {
+                self.complain(&message);
+                self.status.set(2);
+                Ok(None)
+            }
+        }
+    }
+    /// The status that the argument of a typed `exit` gives.
+    pub fn exit_status(&self, vm: &mut Vm, text: &[u8]) -> Res<i32> {
+        let v = match text {
+            b"" | b"$?" => return Ok(self.status.get()),
+            text => self.evaluate(vm, "exit", to_js(text), true)?,
+        };
+        if v.is_undefined() {
+            return Ok(self.status.get());
+        }
+        let n = vm.to_number(v)?;
+        if !n.is_finite() {
+            return vm.type_error("the exit status has to be a number");
+        }
+        Ok(n.rem_euclid(256.0) as i32)
+    }
+
+    /// Run a script to its end, with all that it awaits outside its functions.
+    pub fn evaluate(&self, vm: &mut Vm, name: &str, text: JsStr, again: bool) -> Res {
+        let promise = match vm.start(name, text, again)? {
+            Ran::Done(v) => return Ok(v),
+            Ran::Waits(promise) => promise,
+        };
+        self.finish_promise(vm, promise)
+    }
+    /// Wait for a promise, and give what it has then.
+    pub fn finish_promise(&self, vm: &mut Vm, promise: bu_js::ObjId) -> Res {
+        // Whoever called has the error.
+        vm.handle_promise(promise);
+        let handle = vm.keep(promise.into());
+        let done = self.drive(vm, Some(promise));
+        vm.release(handle);
+        done?;
+        match vm.promise_result(promise) {
+            Some(result) => result,
+            None => vm.throw(
+                ErrorKind::Error,
+                "await waits for a promise that nothing can settle",
+            ),
+        }
+    }
+
+    // Commands.
+
+    fn run_pipeline(&self, vm: &mut Vm, own: Pipeline, line: &[u8]) -> Res<()> {
+        let background = own.background;
+        let text = line.get(own.place).unwrap_or(line).to_vec();
+        let failed = |message: String| {
+            self.complain(&message);
+            self.status.set(1);
+        };
+        let mut stages = match stages(self, own.commands) {
+            Ok(stages) => stages,
+            Err(message) => return Ok(failed(message)),
+        };
+        if stages.iter().any(|stage| stage.words.is_empty()) {
+            // Variables without a value were all of it.
+            self.status.set(0);
+            return Ok(());
+        }
+        let mut input = From::Same;
+        if let Some((out, status)) = self.builtin(vm, &stages[0].words)? {
+            let stage = stages.remove(0);
+            if stages.is_empty() {
+                self.status.set(status);
+                self.write_builtin(&stage, &out);
+                return Ok(());
+            }
+            input = From::Text(out);
+        }
+        let mut order = Order::new(stages);
+        order.input = input;
+        order.text = text;
+        if background {
+            order.front = false;
+            order.background = true;
+            let run = match self.start(order) {
+                Ok(run) => run,
+                Err(message) => return Ok(failed(message)),
+            };
+            if self.interactive.get() {
+                self.announce(&run);
+            }
+            self.status.set(0);
+            return Ok(());
+        }
+        self.run_order(order)
+    }
+    /// Run programs that have the terminal, and take their status.
+    fn run_order(&self, order: Order) -> Res<()> {
+        let run = match self.start(order) {
+            Ok(run) => run,
+            Err(message) => {
+                self.complain(&message);
+                self.status.set(1);
+                return Ok(());
+            }
+        };
+        if let Err(broken) = self.wait_for(&run) {
+            self.broken.set(Some(broken));
+            if broken == Broken::Interrupted {
+                self.forget(&run);
+            }
+            return Err(Value::Empty);
+        }
+        let ended = run.ended.borrow().clone().unwrap_or_default();
+        if let (Some(signal), true) = (ended.signal, self.interactive.get()) {
+            // Nobody sees otherwise why it is over.
+            let state = self.state(&run);
+            if !matches!(signal, "SIGINT" | "SIGPIPE") {
+                self.error_text(format!("{}\n", state.text()).as_bytes());
+            }
+        }
+        self.status.set(ended.status);
+        self.forget(&run);
+        Ok(())
+    }
+    fn write_builtin(&self, stage: &Stage, out: &[u8]) {
+        let place = stage.files.iter().rev().find(|(fd, _)| *fd == 1);
+        let result = match place {
+            None => {
+                self.write(out);
+                return;
+            }
+            Some((_, Opened::Same(fd))) => crate::session::write_all(*fd, out),
+            Some((_, Opened::File(file))) => {
+                use std::os::fd::AsRawFd;
+                crate::session::write_all(file.as_raw_fd(), out)
+            }
+        };
+        if let Err(error) = result {
+            self.complain(&format!("write error: {}", file_error(&error)));
+            self.status.set(1);
+        }
+    }
+
+    /// Run a command of the shell itself, if it is one. The result is its output and its status.
+    fn builtin(&self, vm: &mut Vm, words: &[Bytes]) -> Res<Option<(Bytes, i32)>> {
+        let name = String::from_utf8_lossy(&words[0]).into_owned();
+        let args = words[1..].to_vec();
+        let first = args.first().map(|own| &own[..]);
+        let wrong = |message: String| {
+            self.complain(&format!("{name}: {message}"));
+            Ok(Some((Bytes::new(), 1)))
+        };
+        let mut out = Bytes::new();
+        let mut status = 0;
+        match &*name {
+            "cd" => {
+                let to = match &args[..] {
+                    [mark, to] if mark == b"--" => Some(&to[..]),
+                    [] => None,
+                    [to] => Some(&to[..]),
+                    _ => return wrong("too many arguments".into()),
+                };
+                match self.go_to(to) {
+                    Ok(true) => out = [&self.directory.borrow()[..], b"\n"].concat(),
+                    Ok(false) => {}
+                    Err(message) => return wrong(message),
+                }
+            }
+            "pwd" if args.is_empty() => out = [&self.directory.borrow()[..], b"\n"].concat(),
+            "alias" => {
+                if args.is_empty() {
+                    for (name, value) in &*self.aliases.borrow() {
+                        out.extend(alias_line(name, value));
+                    }
+                }
+                for arg in &args {
+                    let at = arg.iter().position(|b| *b == b'=');
+                    if let Some(at) = at {
+                        if let Err(message) = self.set_alias(&arg[..at], arg[at + 1..].to_vec()) {
+                            return wrong(message);
+                        }
+                    } else if let Some(value) = self.aliases.borrow().get(arg) {
+                        out.extend(alias_line(arg, value));
+                    } else {
+                        self.complain(&format!("alias: {}: not found", shown(arg)));
+                        status = 1;
+                    }
+                }
+            }
+            "unalias" => {
+                if args.is_empty() {
+                    return wrong("name an alias".into());
+                }
+                for arg in &args {
+                    if arg == b"-a" {
+                        self.aliases.borrow_mut().clear();
+                    } else if self.aliases.borrow_mut().remove(arg).is_none() {
+                        self.complain(&format!("unalias: {}: not found", shown(arg)));
+                        status = 1;
+                    }
+                }
+            }
+            "export" => {
+                for arg in &args {
+                    // Each variable is one that programs get.
+                    let at = arg.iter().position(|b| *b == b'=').unwrap_or(arg.len());
+                    if !words::is_name(&arg[..at]) {
+                        return wrong(format!("'{}' is no name of a variable", shown(arg)));
+                    }
+                    if at < arg.len() {
+                        self.variables
+                            .borrow_mut()
+                            .set(&arg[..at], Some(&arg[at + 1..]));
+                    }
+                }
+                if args.is_empty() {
+                    for (name, value) in self.variables.borrow().iter() {
+                        out.extend([name, &b"="[..], value, b"\n"].concat());
+                    }
+                }
+            }
+            "unset" => {
+                for arg in &args {
+                    self.variables.borrow_mut().set(arg, None);
+                }
+            }
+            "source" => {
+                let Some(file) = first else {
+                    return wrong("name a file".into());
+                };
+                let bytes = match std::fs::read(crate::session::path(file)) {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        return wrong(format!("{}: {}", shown(file), file_error(&error)));
+                    }
+                };
+                self.remember_place(file);
+                let typed = self.typed.replace(false);
+                let result = self.evaluate(vm, &shown(file), library::script(&bytes), true);
+                self.typed.set(typed);
+                result?;
+            }
+            "history" => match first {
+                Some(b"-c") => {
+                    if let Err(message) = self.clear_history() {
+                        return wrong(message);
+                    }
+                }
+                first => {
+                    let past = self.history.borrow();
+                    let count = match first {
+                        None => past.len(),
+                        Some(text) => match String::from_utf8_lossy(text).parse() {
+                            Ok(count) => count,
+                            Err(_) => return wrong(format!("{}: a number is needed", shown(text))),
+                        },
+                    };
+                    let skip = past.len().saturating_sub(count);
+                    for (i, own) in past.iter().enumerate().skip(skip) {
+                        out.extend(format!("{:5}  ", i + 1).as_bytes());
+                        out.extend(&own.text);
+                        out.push(b'\n');
+                    }
+                }
+            },
+            "jobs" => {
+                let long = first == Some(b"-l");
+                self.look();
+                let runs = self.runs.borrow().clone();
+                for run in runs.iter().filter(|run| run.number.get() != 0) {
+                    let jobs = self.jobs.borrow();
+                    let job = jobs
+                        .index(run.number.get())
+                        .and_then(|at| jobs.list.get(at));
+                    out.extend(job.map(|job| jobs.line(job, long)).unwrap_or_default());
+                    drop(jobs);
+                    self.with_job(run, |job| job.changed = false);
+                    if run.is_done() && run.promise.borrow().is_none() {
+                        self.forget(run);
+                    }
+                }
+            }
+            "fg" | "bg" => {
+                let run = match self.find_job(first.unwrap_or(b"%+")) {
+                    Ok(run) => run,
+                    Err(message) => return wrong(message),
+                };
+                if !self.control.get() {
+                    return wrong("there is no job control".into());
+                }
+                match self.go_on(&run, name == "fg") {
+                    Ok(ended) => status = ended.unwrap_or(0),
+                    Err(broken) => {
+                        self.broken.set(Some(broken));
+                        return Err(Value::Empty);
+                    }
+                }
+                if run.is_done() && run.promise.borrow().is_some() {
+                    library::settle(self, vm, &run);
+                }
+            }
+            "wait" => {
+                let mut runs = Vec::new();
+                for arg in &args {
+                    let pid = String::from_utf8_lossy(arg).parse::<i32>();
+                    let own = self
+                        .runs
+                        .borrow()
+                        .iter()
+                        .find(|run| pid == Ok(run.pid))
+                        .cloned();
+                    match own.map_or_else(|| self.find_job(arg), Ok) {
+                        Ok(run) => runs.push(run),
+                        Err(message) => return wrong(message),
+                    }
+                }
+                if args.is_empty() {
+                    let all = self.runs.borrow();
+                    runs.extend(all.iter().filter(|run| run.number.get() != 0).cloned());
+                }
+                for run in runs {
+                    if let Err(broken) = self.wait_quietly(&run) {
+                        self.broken.set(Some(broken));
+                        return Err(Value::Empty);
+                    }
+                    let ended = run.ended.borrow().as_ref().map(|ended| ended.status);
+                    status = ended.unwrap_or(0);
+                    if ended.is_some() && run.promise.borrow().is_none() {
+                        self.forget(&run);
+                    }
+                }
+                if args.is_empty() {
+                    status = 0;
+                }
+            }
+            "exit" | "logout" => {
+                let text = args.join(&b' ');
+                let own = self.exit_status(vm, &text)?;
+                self.leaving.set(Some(own));
+                return Err(Value::Empty);
+            }
+            // Without a job, the program does it.
+            "kill" if args.iter().any(|arg| arg.starts_with(b"%")) => {
+                let mut args = &args[..];
+                let mut signal = bu_sys::signal::SIGTERM;
+                let chosen = match args {
+                    [mark, name, rest @ ..] if mark == b"-s" || mark == b"-n" => Some((name, rest)),
+                    [name, rest @ ..] if name.starts_with(b"-") && name != b"--" => {
+                        Some((name, rest))
+                    }
+                    _ => None,
+                };
+                if let Some((name, rest)) = chosen {
+                    let name = String::from_utf8_lossy(name.strip_prefix(b"-").unwrap_or(name));
+                    match library::signal_number(&name) {
+                        Some(number) => signal = number,
+                        None => return wrong(format!("there is no signal {name}")),
+                    }
+                    args = rest;
+                }
+                for arg in args.iter().filter(|arg| *arg != b"--") {
+                    let sent = if arg.starts_with(b"%") {
+                        match self.find_job(arg) {
+                            Ok(run) => self.signal(&run, signal),
+                            Err(message) => return wrong(message),
+                        }
+                    } else {
+                        match String::from_utf8_lossy(arg).parse() {
+                            Ok(pid) => bu_sys::signal::kill(pid, signal),
+                            Err(_) => return wrong(format!("{}: a number is needed", shown(arg))),
+                        }
+                    };
+                    if let Err(error) = sent {
+                        self.complain(&format!("kill: {}: {}", shown(arg), file_error(&error)));
+                        status = 1;
+                    }
+                }
+            }
+            _ => return Ok(None),
+        }
+        Ok(Some((out, status)))
+    }
+
+    /// What is left to say after a line: errors, and the status that goes with keys. The value
+    /// comes back if there is one.
+    pub fn conclude(&self, vm: &mut Vm, result: Res<Option<Value>>) -> Option<Value> {
+        vm.forget_unset();
+        match result {
+            Ok(value) => value,
+            Err(Value::Empty) => {
+                let broken = self.broken.take().unwrap_or(Broken::Interrupted);
+                if self.leaving.get().is_none() {
+                    self.status.set(Self::broken_status(broken));
+                    self.interrupted.set(broken == Broken::Interrupted);
+                }
+                None
+            }
+            Err(error) => {
+                self.report(vm, error);
+                self.status.set(1);
+                None
+            }
+        }
+    }
+}
+
+fn alias_line(name: &[u8], value: &[u8]) -> Bytes {
+    let value = value
+        .split(|b| *b == b'\'')
+        .collect::<Vec<_>>()
+        .join(&b"'\\''"[..]);
+    [b"alias ", name, b"='", &value, b"'\n"].concat()
+}
+
+/// The programs of a pipeline, with their words and files.
+pub fn stages(shell: &Shell, commands: Vec<Command>) -> Result<Vec<Stage>, String> {
+    let mut out = Vec::new();
+    for command in commands {
+        let words = command
+            .words
+            .iter()
+            .flat_map(|word| word.expand(shell))
+            .collect();
+        let mut stage = Stage::new(words);
+        // A file must not lie at a number that another one gets.
+        let high = command.redirects.iter().any(|own| own.fd > 2);
+        for own in command.redirects {
+            let mut names = own.to.expand(shell);
+            let name = match (names.pop(), names.is_empty(), own.how) {
+                (_, _, How::Same(from)) => {
+                    stage.files.push((own.fd, Opened::Same(from)));
+                    continue;
+                }
+                (Some(name), true, _) => name,
+                _ => return Err("a redirection has to name one file".into()),
+            };
+            let opened = match own.how {
+                How::Read => open_input(&name),
+                How::Append | How::Both(true) => open_output(&name, true),
+                _ => open_output(&name, false),
+            };
+            let opened = opened.and_then(|file| match high {
+                true => sys::duplicate_owned(file.as_fd()),
+                false => Ok(file),
+            });
+            let file =
+                opened.map_err(|error| format!("{}: {}", shown(&name), file_error(&error)))?;
+            stage.files.push((own.fd, Opened::File(file)));
+            if let How::Both(_) = own.how {
+                stage.files.push((2, Opened::Same(1)));
+            }
+        }
+        out.push(stage);
+    }
+    Ok(out)
+}
+
+/// What an error says, after the place where it came up.
+pub fn message(vm: &mut Vm, error: Value) -> String {
+    if !vm.is_error(error) {
+        let place = vm
+            .thrown_at()
+            .map_or_else(String::new, |place| format!("{place}: "));
+        return format!("{place}uncaught {}", from_shown(&vm.show(error)));
+    }
+    let text = vm.describe(error);
+    let (head, calls) = match text.split_once("\n    at ") {
+        Some((head, calls)) => (head, calls),
+        None => (&*text, ""),
+    };
+    let first = calls.split('\n').next().unwrap_or_default();
+    let place = match first.rsplit_once(" (") {
+        Some((_, place)) => place.trim_end_matches(')'),
+        None => first,
+    };
+    let mut out = if place.is_empty() {
+        head.to_owned()
+    } else {
+        format!("{place}: {head}")
+    };
+    if calls.contains('\n') {
+        out += "\n    at ";
+        out += calls;
+    }
+    let mut cause = vm.peek(error, "cause");
+    let mut depth = 0;
+    while let Some(own) = cause.filter(|own| !own.is_undefined() && depth < 8) {
+        let text = match vm.is_error(own) {
+            true => vm
+                .describe(own)
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .to_owned(),
+            false => vm.show(own),
+        };
+        out += &format!("\n  cause: {text}");
+        cause = vm.peek(own, "cause").filter(|_| vm.is_error(own));
+        depth += 1;
+    }
+    from_shown(&out)
+}
+/// The names of files in a message can have bytes that are no text.
+fn from_shown(text: &str) -> String {
+    String::from_utf8_lossy(&from_js(&JsStr::from(text))).into_owned()
+}

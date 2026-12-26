@@ -1,0 +1,751 @@
+//! Command lines: words with quotes, variables, and patterns, and the signs that join programs.
+//!
+//! Only what somebody typed is taken apart. A value, whatever is in it, stays one word. What the
+//! language of sh has beyond this gives `Stop::Shell`, and the line is then one for sh.
+use crate::text::Bytes;
+use bu_glob::Text;
+use std::{collections::VecDeque, ops::Range};
+
+#[derive(Clone, Debug, PartialEq)]
+enum Part {
+    /// Text, and whether quotes keep it from being a pattern.
+    Text(Bytes, bool),
+    Variable(Bytes),
+    /// `~`, or `~` with the name of a user.
+    Home(Bytes),
+    /// What a template has at this place. The first goes on with the word, and each other one
+    /// starts a new one.
+    Values(Vec<Bytes>),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Word {
+    parts: Vec<Part>,
+    /// It has quotes, so it is a word also when it is empty.
+    quoted: bool,
+}
+
+/// What a word asks of the shell.
+pub trait Around {
+    fn variable(&self, name: &[u8]) -> Option<Bytes>;
+    fn home(&self, user: &[u8]) -> Option<Bytes>;
+    fn paths(&self, pattern: &Text) -> Vec<Bytes>;
+}
+
+impl Word {
+    /// The text of a word that has no quotes and nothing else that is special.
+    pub fn plain(&self) -> Option<&[u8]> {
+        match &self.parts[..] {
+            [Part::Text(text, false)] if !self.quoted => Some(text),
+            _ => None,
+        }
+    }
+    fn add(&mut self, bytes: &[u8], quoted: bool) {
+        match self.parts.last_mut() {
+            Some(Part::Text(text, same)) if *same == quoted => text.extend(bytes),
+            _ => self.parts.push(Part::Text(bytes.to_vec(), quoted)),
+        }
+    }
+    /// The arguments that the word stands for.
+    pub fn expand(&self, around: &impl Around) -> Vec<Bytes> {
+        let mut done: Vec<Text> = Vec::new();
+        let mut now = Text::default();
+        let mut keeps = self.quoted;
+        for part in &self.parts {
+            match part {
+                Part::Text(text, quoted) => now.add(text, *quoted),
+                Part::Variable(name) => {
+                    now.add(&around.variable(name).unwrap_or_default(), true);
+                }
+                Part::Home(user) => match around.home(user) {
+                    Some(home) => now.add(&home, true),
+                    None => now.add(&[b"~", &user[..]].concat(), true),
+                },
+                Part::Values(values) => {
+                    for (i, value) in values.iter().enumerate() {
+                        if i > 0 {
+                            done.push(std::mem::take(&mut now));
+                        }
+                        now.add(value, true);
+                        keeps = true;
+                    }
+                }
+            }
+        }
+        done.push(now);
+        let mut out = Vec::new();
+        for text in done {
+            if bu_glob::is_active(text.bytes(), text.flags(), false) {
+                let found = around.paths(&text);
+                if !found.is_empty() {
+                    out.extend(found);
+                    continue;
+                }
+            }
+            if keeps || !text.bytes().is_empty() {
+                out.push(text.bytes().to_vec());
+            }
+        }
+        out
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum How {
+    Read,
+    Write,
+    Append,
+    /// The same file as another descriptor.
+    Same(i32),
+    /// Standard output and standard error, and whether to append.
+    Both(bool),
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Redirect {
+    pub fd: i32,
+    pub how: How,
+    pub to: Word,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Command {
+    pub words: Vec<Word>,
+    pub redirects: Vec<Redirect>,
+}
+/// When a pipeline runs, by how the one before it ended.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Link {
+    #[default]
+    Always,
+    And,
+    Or,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pipeline {
+    pub link: Link,
+    pub commands: Vec<Command>,
+    pub background: bool,
+    /// Where it is in the text.
+    pub place: Range<usize>,
+}
+
+/// Why a text is no command line.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Stop {
+    /// A quote is open, or the line ends in a backslash or a sign such as `|`.
+    Unfinished,
+    /// It has a sign that means something to sh, and nothing here.
+    Shell(String),
+    Wrong(String),
+}
+
+/// A part of a template: its own text, or a value.
+pub enum Piece<'a> {
+    Text(&'a [u8]),
+    Values(Vec<Bytes>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Token {
+    Word(Word),
+    Redirect(i32, How),
+    Sign(&'static str),
+}
+
+const BLANKS: &[u8] = b" \t\n";
+/// What ends a word outside quotes.
+const SIGNS: &[u8] = b" \t\n;&|<>()";
+
+pub fn is_name(text: &[u8]) -> bool {
+    let starts = |b: &u8| b.is_ascii_alphabetic() || *b == b'_';
+    text.first().is_some_and(starts) && text.iter().all(|b| starts(b) || b.is_ascii_digit())
+}
+fn name_length(text: &[u8]) -> usize {
+    let len = text
+        .iter()
+        .position(|b| !b.is_ascii_alphanumeric() && *b != b'_')
+        .unwrap_or(text.len());
+    if is_name(&text[..len]) {
+        len
+    } else {
+        0
+    }
+}
+
+#[derive(Default)]
+struct Lexer {
+    tokens: VecDeque<(Token, Range<usize>)>,
+    word: Option<Word>,
+    start: usize,
+    quote: Option<u8>,
+}
+
+impl Lexer {
+    fn word(&mut self, at: usize) -> &mut Word {
+        if self.word.is_none() {
+            self.start = at;
+        }
+        self.word.get_or_insert_default()
+    }
+    fn end_word(&mut self, at: usize) {
+        if let Some(word) = self.word.take() {
+            self.tokens.push_back((Token::Word(word), self.start..at));
+        }
+    }
+    fn sign(&mut self, sign: &'static str, at: usize) -> usize {
+        self.end_word(at);
+        let end = at + sign.len();
+        self.tokens.push_back((Token::Sign(sign), at..end));
+        end
+    }
+    fn text(&mut self, s: &[u8]) -> Result<(), Stop> {
+        let shell = |sign: &[u8]| Stop::Shell(String::from_utf8_lossy(sign).into_owned());
+        let mut i = 0;
+        while let Some(&b) = s.get(i) {
+            let next = s.get(i + 1).copied();
+            match self.quote {
+                Some(b'\'') => {
+                    if b == b'\'' {
+                        self.quote = None;
+                    } else {
+                        self.word(i).add(&[b], true);
+                    }
+                    i += 1;
+                    continue;
+                }
+                Some(_) => {
+                    match (b, next) {
+                        (b'"', _) => self.quote = None,
+                        (b'\\', None) => return Err(Stop::Unfinished),
+                        (b'\\', Some(b'\n')) => i += 1,
+                        (b'\\', Some(next)) if b"\"\\$`".contains(&next) => {
+                            self.word(i).add(&[next], true);
+                            i += 1;
+                        }
+                        (b'`', _) => return Err(shell(b"`")),
+                        (b'$', _) => {
+                            i = self.dollar(s, i, true)?;
+                            continue;
+                        }
+                        _ => self.word(i).add(&[b], true),
+                    }
+                    i += 1;
+                    continue;
+                }
+                None => {}
+            }
+            i = match b {
+                _ if BLANKS.contains(&b) => {
+                    self.end_word(i);
+                    i + 1
+                }
+                b'\'' | b'"' => {
+                    self.word(i).quoted = true;
+                    self.quote = Some(b);
+                    i + 1
+                }
+                b'\\' => match next {
+                    None => return Err(Stop::Unfinished),
+                    Some(b'\n') => i + 2,
+                    Some(next) => {
+                        self.word(i).add(&[next], true);
+                        self.word(i).quoted = true;
+                        i + 2
+                    }
+                },
+                b'#' if self.word.is_none() => {
+                    let end = s[i..].iter().position(|&b| b == b'\n');
+                    end.map_or(s.len(), |end| i + end)
+                }
+                b';' if next == Some(b';') => return Err(shell(b";;")),
+                b';' => self.sign(";", i),
+                b'&' => match next {
+                    Some(b'&') => self.sign("&&", i),
+                    Some(b'>') => {
+                        self.end_word(i);
+                        let append = s.get(i + 2) == Some(&b'>');
+                        let end = i + 2 + usize::from(append);
+                        self.redirect(1, How::Both(append), i..end)
+                    }
+                    _ => self.sign("&", i),
+                },
+                b'|' => match next {
+                    Some(b'|') => self.sign("||", i),
+                    Some(b'&') => return Err(shell(b"|&")),
+                    _ => self.sign("|", i),
+                },
+                b'<' if next.is_some_and(|b| b"<>&(".contains(&b)) => {
+                    return Err(shell(&s[i..i + 2]));
+                }
+                b'<' => {
+                    let fd = self.number(i).unwrap_or(0);
+                    self.redirect(fd, How::Read, i..i + 1)
+                }
+                b'>' => {
+                    let fd = self.number(i).unwrap_or(1);
+                    match next {
+                        Some(b'(') => return Err(shell(b">(")),
+                        Some(b'>') => self.redirect(fd, How::Append, i..i + 2),
+                        Some(b'|') => self.redirect(fd, How::Write, i..i + 2),
+                        Some(b'&') => match s.get(i + 2) {
+                            Some(d @ b'0'..=b'9') => {
+                                let how = How::Same((d - b'0').into());
+                                let end = self.redirect(fd, how, i..i + 3);
+                                self.tokens
+                                    .push_back((Token::Word(Word::default()), end..end));
+                                end
+                            }
+                            _ => return Err(shell(b">&")),
+                        },
+                        _ => self.redirect(fd, How::Write, i..i + 1),
+                    }
+                }
+                b'(' | b')' | b'`' => return Err(shell(&[b])),
+                b'$' => self.dollar(s, i, false)?,
+                b'~' if self.word.is_none() => {
+                    let rest = &s[i + 1..];
+                    let ends = |b: &u8| *b == b'/' || SIGNS.contains(b);
+                    let len = rest.iter().position(ends).unwrap_or(rest.len());
+                    let known = |b: &u8| b.is_ascii_alphanumeric() || b"_.-".contains(b);
+                    if rest[..len].iter().all(known) {
+                        let user = rest[..len].to_vec();
+                        self.word(i).parts.push(Part::Home(user));
+                        i + 1 + len
+                    } else {
+                        self.word(i).add(b"~", false);
+                        i + 1
+                    }
+                }
+                _ => {
+                    self.word(i).add(&[b], false);
+                    i + 1
+                }
+            };
+        }
+        Ok(())
+    }
+    /// The number before a redirection, which is a descriptor and no word.
+    fn number(&mut self, at: usize) -> Option<i32> {
+        let digits = self.word.as_ref().and_then(Word::plain);
+        let digit = digits.filter(|text| text.len() == 1 && text[0].is_ascii_digit());
+        let number = digit.map(|text| i32::from(text[0] - b'0'));
+        match number {
+            Some(_) => self.word = None,
+            None => self.end_word(at),
+        }
+        number
+    }
+    fn redirect(&mut self, fd: i32, how: How, place: Range<usize>) -> usize {
+        let end = place.end;
+        self.tokens.push_back((Token::Redirect(fd, how), place));
+        end
+    }
+    /// Read what a `$` starts.
+    fn dollar(&mut self, s: &[u8], i: usize, quoted: bool) -> Result<usize, Stop> {
+        let rest = &s[i + 1..];
+        let (name, end) = match rest.first() {
+            Some(b'{') => {
+                let len = name_length(&rest[1..]);
+                if len == 0 || rest.get(len + 1) != Some(&b'}') {
+                    return Err(Stop::Shell("${".into()));
+                }
+                (&rest[1..=len], i + len + 3)
+            }
+            Some(b'?' | b'$') => (&rest[..1], i + 2),
+            Some(b'(') => return Err(Stop::Shell("$(".into())),
+            Some(b) if b"!#*@-0123456789".contains(b) || !quoted && b"'\"".contains(b) => {
+                return Err(Stop::Shell(format!("${}", char::from(*b))));
+            }
+            _ => match name_length(rest) {
+                0 => {
+                    self.word(i).add(b"$", quoted);
+                    return Ok(i + 1);
+                }
+                len => (&rest[..len], i + len + 1),
+            },
+        };
+        let part = Part::Variable(name.to_vec());
+        self.word(i).parts.push(part);
+        Ok(end)
+    }
+    fn finish(mut self, at: usize) -> Result<VecDeque<(Token, Range<usize>)>, Stop> {
+        if self.quote.is_some() {
+            return Err(Stop::Unfinished);
+        }
+        self.end_word(at);
+        Ok(self.tokens)
+    }
+}
+
+/// Words of sh that begin what this shell writes in JavaScript.
+const RESERVED: [&[u8]; 17] = [
+    b"!",
+    b"{",
+    b"}",
+    b"[[",
+    b"if",
+    b"then",
+    b"else",
+    b"elif",
+    b"fi",
+    b"for",
+    b"while",
+    b"until",
+    b"do",
+    b"done",
+    b"case",
+    b"esac",
+    b"function",
+];
+
+/// Read a command line. `alias` gives the text that stands for the first word of a command.
+pub fn parse(
+    pieces: Vec<Piece>,
+    alias: &dyn Fn(&[u8]) -> Option<Bytes>,
+) -> Result<Vec<Pipeline>, Stop> {
+    let mut lexer = Lexer::default();
+    let mut end = 0;
+    for piece in pieces {
+        match piece {
+            Piece::Text(text) => {
+                lexer.text(text)?;
+                end = text.len();
+            }
+            Piece::Values(values) => lexer.word(0).parts.push(Part::Values(values)),
+        }
+    }
+    let mut tokens = lexer.finish(end)?;
+    let mut out: Vec<Pipeline> = Vec::new();
+    let mut now = Pipeline::default();
+    let mut command = Command::default();
+    let mut used: Vec<Bytes> = Vec::new();
+    // What the last sign asks for: another command, or nothing.
+    let mut open = false;
+    while let Some((token, place)) = tokens.pop_front() {
+        match token {
+            Token::Word(word) => {
+                if command.words.is_empty() {
+                    let plain = word.plain().unwrap_or_default();
+                    let text = alias(plain).filter(|_| !used.iter().any(|name| name == plain));
+                    if let Some(text) = text.filter(|_| !plain.is_empty()) {
+                        used.push(plain.to_vec());
+                        let mut lexer = Lexer::default();
+                        lexer.text(&text)?;
+                        for (token, _) in lexer.finish(text.len())?.into_iter().rev() {
+                            tokens.push_front((token, place.clone()));
+                        }
+                        continue;
+                    }
+                    if RESERVED.contains(&plain) {
+                        return Err(Stop::Shell(String::from_utf8_lossy(plain).into_owned()));
+                    }
+                    if let Some(Part::Text(text, false)) = word.parts.first() {
+                        let len = name_length(text);
+                        if len > 0 && text.get(len) == Some(&b'=') {
+                            return Err(Stop::Shell("=".into()));
+                        }
+                    }
+                }
+                if now.commands.is_empty() && command == Command::default() {
+                    now.place.start = place.start;
+                }
+                now.place.end = place.end;
+                command.words.push(word);
+                open = false;
+            }
+            Token::Redirect(fd, how) => {
+                let Some((Token::Word(to), end)) = tokens.pop_front() else {
+                    return Err(Stop::Wrong("a redirection names no file".into()));
+                };
+                if now.commands.is_empty() && command == Command::default() {
+                    now.place.start = place.start;
+                }
+                now.place.end = end.end;
+                command.redirects.push(Redirect { fd, how, to });
+                open = false;
+            }
+            Token::Sign(sign) => {
+                if command.words.is_empty() {
+                    if command.redirects.is_empty() {
+                        return Err(Stop::Wrong(format!("there is no command before '{sign}'")));
+                    }
+                    return Err(Stop::Shell("<".into()));
+                }
+                now.commands.push(std::mem::take(&mut command));
+                used.clear();
+                open = sign != ";" && sign != "&";
+                if sign == "|" {
+                    continue;
+                }
+                now.background = sign == "&";
+                out.push(std::mem::take(&mut now));
+                now.link = match sign {
+                    "&&" => Link::And,
+                    "||" => Link::Or,
+                    _ => Link::Always,
+                };
+            }
+        }
+    }
+    if open {
+        return Err(Stop::Unfinished);
+    }
+    if command != Command::default() {
+        if command.words.is_empty() {
+            return Err(Stop::Shell("<".into()));
+        }
+        now.commands.push(command);
+        out.push(now);
+    }
+    Ok(out)
+}
+
+/// Whether a line has a sign that means something to sh and nothing to a line of `bsh -c`.
+pub fn needs_shell(line: &[u8]) -> bool {
+    let start = line.iter().position(|b| !b" \t".contains(b));
+    let line = &line[start.unwrap_or(line.len())..];
+    let assigns = name_length(line);
+    if line.starts_with(b"#")
+        || line.starts_with(b"~")
+        || assigns > 0 && line.get(assigns) == Some(&b'=')
+    {
+        return true;
+    }
+    has_signs(line, b";&|<>()$`*?[\n", b"$`")
+}
+
+/// The same for a line that starts with `exit`, whose argument is JavaScript.
+pub fn exit_needs_shell(line: &[u8]) -> bool {
+    let mut depth = 0;
+    let mut quote = None;
+    let mut bytes = line.iter().copied().enumerate().peekable();
+    while let Some((i, b)) = bytes.next() {
+        let next = line.get(i + 1);
+        match quote {
+            Some(_) if b == b'\\' => {
+                bytes.next();
+            }
+            Some(own) if own == b => quote = None,
+            Some(_) => {}
+            None => match b {
+                b'\'' | b'"' | b'`' => quote = Some(b),
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                b'$' if next == Some(&b'(') => return true,
+                b';' | b'&' | b'|' | b'\n' | b'#' if depth <= 0 => return true,
+                _ => {}
+            },
+        }
+    }
+    false
+}
+
+fn has_signs(line: &[u8], signs: &[u8], quoted: &[u8]) -> bool {
+    let mut quote = None;
+    let mut bytes = line.iter().copied();
+    while let Some(b) = bytes.next() {
+        match quote {
+            Some(own) if own == b => quote = None,
+            Some(b'"') if b == b'\\' => {
+                bytes.next();
+            }
+            Some(b'"') if quoted.contains(&b) => return true,
+            Some(_) => {}
+            None if b == b'\\' => {
+                bytes.next();
+            }
+            None if b == b'\'' || b == b'"' => quote = Some(b),
+            None if signs.contains(&b) => return true,
+            None => {}
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fixed;
+    impl Around for Fixed {
+        fn variable(&self, name: &[u8]) -> Option<Bytes> {
+            (name == b"V").then(|| b"a * b".to_vec())
+        }
+        fn home(&self, user: &[u8]) -> Option<Bytes> {
+            (user != b"nobody")
+                .then(|| [&b"/home/"[..], if user.is_empty() { b"me" } else { user }].concat())
+        }
+        fn paths(&self, pattern: &Text) -> Vec<Bytes> {
+            match pattern.bytes() {
+                b"*.c" => vec![b"a.c".to_vec(), b"b c.c".to_vec()],
+                _ => Vec::new(),
+            }
+        }
+    }
+    fn none(_: &[u8]) -> Option<Bytes> {
+        None
+    }
+    fn words(line: &str) -> Vec<String> {
+        let found = parse(vec![Piece::Text(line.as_bytes())], &none).unwrap();
+        let mut out = Vec::new();
+        for pipeline in found {
+            for command in pipeline.commands {
+                let words = command.words.iter().flat_map(|word| word.expand(&Fixed));
+                out.extend(words.map(|word| String::from_utf8(word).unwrap()));
+                out.extend(command.redirects.iter().map(|r| {
+                    let to = r.to.expand(&Fixed).concat();
+                    format!("{}{:?}{}", r.fd, r.how, String::from_utf8(to).unwrap())
+                }));
+                out.push("|".into());
+            }
+        }
+        out.pop();
+        out
+    }
+
+    #[test]
+    fn quotes_keep_words_together() {
+        assert_eq!(
+            words(r#"a 'b  c' "d \" $V" e\ f """#),
+            ["a", "b  c", "d \" a * b", "e f", ""]
+        );
+        assert_eq!(
+            words("ls $V $NONE x$NONE ~/d ~root ~nobody a~"),
+            [
+                "ls",
+                "a * b",
+                "x",
+                "/home/me/d",
+                "/home/root",
+                "~nobody",
+                "a~"
+            ]
+        );
+        assert_eq!(
+            words("cc *.c '*.c' no*"),
+            ["cc", "a.c", "b c.c", "*.c", "no*"]
+        );
+        assert_eq!(words("a # b"), ["a"]);
+        assert_eq!(
+            words("a#b $ $1x".split(" $1").next().unwrap()),
+            ["a#b", "$"]
+        );
+    }
+    #[test]
+    fn signs_join_programs() {
+        assert_eq!(words("a|b 2>&1 >f"), ["a", "|", "b", "2Same(1)", "1Writef"]);
+        assert_eq!(
+            words("a 2 >f <g 3>>h &>i"),
+            ["a", "2", "1Writef", "0Readg", "3Appendh", "1Both(false)i"]
+        );
+        let list = parse(vec![Piece::Text(b"a && b || c & d;")], &none).unwrap();
+        let links: Vec<_> = list
+            .iter()
+            .map(|p| (p.link, p.background, p.place.clone()))
+            .collect();
+        assert_eq!(
+            links,
+            [
+                (Link::Always, false, 0..1),
+                (Link::And, false, 5..6),
+                (Link::Or, true, 10..11),
+                (Link::Always, false, 14..15),
+            ]
+        );
+    }
+    #[test]
+    fn some_lines_stop() {
+        let stop = |line: &str| parse(vec![Piece::Text(line.as_bytes())], &none).unwrap_err();
+        for line in ["a 'b", "a \"b", "a \\", "a |", "a &&"] {
+            assert_eq!(stop(line), Stop::Unfinished, "{line}");
+        }
+        for line in [
+            "(a)",
+            "a `b`",
+            "a $(b)",
+            "a \"$(b)\"",
+            "X=1 a",
+            "a << E",
+            "if a",
+            "a ${b:-c}",
+            "a $1",
+            "a;;",
+        ] {
+            assert!(matches!(stop(line), Stop::Shell(_)), "{line}");
+        }
+        for line in ["| a", "a ; ; b", "a >"] {
+            assert!(matches!(stop(line), Stop::Wrong(_)), "{line}");
+        }
+    }
+    #[test]
+    fn aliases_stand_for_the_first_word() {
+        let alias = |name: &[u8]| match name {
+            b"ls" => Some(b"ls -F".to_vec()),
+            b"ll" => Some(b"ls -l".to_vec()),
+            _ => None,
+        };
+        let run = |line: &str| {
+            let list = parse(vec![Piece::Text(line.as_bytes())], &alias).unwrap();
+            let words = list.iter().flat_map(|p| &p.commands).flat_map(|c| &c.words);
+            let words = words.flat_map(|word| word.expand(&Fixed));
+            words
+                .map(|w| String::from_utf8(w).unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(run("ll ls"), ["ls", "-F", "-l", "ls"]);
+        assert_eq!(run("'ls' x"), ["ls", "x"]);
+        assert_eq!(run("\\ls | ls"), ["ls", "ls", "-F"]);
+    }
+    #[test]
+    fn values_of_a_template_are_never_taken_apart() {
+        let values =
+            |list: &[&str]| Piece::Values(list.iter().map(|s| s.as_bytes().to_vec()).collect());
+        let pieces = vec![
+            Piece::Text(b"cp --to="),
+            values(&["a b; rm *"]),
+            Piece::Text(b" "),
+            values(&["x", "", "$V"]),
+            Piece::Text(b"y "),
+            values(&[]),
+        ];
+        let list = parse(pieces, &none).unwrap();
+        let words = list[0].commands[0]
+            .words
+            .iter()
+            .flat_map(|word| word.expand(&Fixed));
+        let words: Vec<_> = words.map(|w| String::from_utf8(w).unwrap()).collect();
+        assert_eq!(words, ["cp", "--to=a b; rm *", "x", "", "$Vy"]);
+    }
+    #[test]
+    fn lines_of_an_option_go_to_sh() {
+        for line in [
+            "a; b",
+            "a | b",
+            "echo $X",
+            "echo \"$X\"",
+            "~/a",
+            "X=1 a",
+            "# a",
+            "ls *",
+            "a\nb",
+        ] {
+            assert!(needs_shell(line.as_bytes()), "{line}");
+        }
+        for line in [
+            "ls /bin",
+            "echo 'a; b'",
+            "echo \"a; b\"",
+            "echo a\\;b",
+            "x --y=1",
+        ] {
+            assert!(!needs_shell(line.as_bytes()), "{line}");
+        }
+        for (line, needs) in [
+            ("exit (0 || 37)", false),
+            ("exit 0;", true),
+            ("exit $(f)", true),
+            ("exit 'a;b'", false),
+        ] {
+            assert_eq!(exit_needs_shell(line.as_bytes()), needs, "{line}");
+        }
+    }
+}
