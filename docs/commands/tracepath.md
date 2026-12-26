@@ -50,8 +50,6 @@ It sends UDP datagrams that may not be split. Each goes one hop further than the
 
 ## Limits
 
-Breenix has no UDP over IPv6, so `tracepath` to an IPv6 address fails there.
-
 macOS and FreeBSD do not say which size they allow when they refuse one. `tracepath` then tries sizes with a few datagrams to the discard port. FreeBSD lets only root receive the reports of routers.
 
 Ports are not counted past 65535. A walk that needs more of them ends with `send failed`, as that of `iputils` does.
