@@ -365,6 +365,11 @@ impl Work<'_> {
         let Some(i) = self.find(&db.groups, "group", group)? else {
             return Ok(());
         };
+        if self.policy.either(self.a, "only-if-empty", "ONLY_IF_EMPTY")
+            && members(&db.groups[i][3]).next().is_some()
+        {
+            return fatal(NOT_EMPTY, format!("fatal: The group {} is not empty!", quoted(group)));
+        }
         // The reference runs groupdel and relays its refusal and status.
         if let Some(user) = db.users.iter().find(|u| u[3] == db.groups[i][2]) {
             return fatal(
@@ -376,11 +381,6 @@ impl Work<'_> {
                     shown(group)
                 ),
             );
-        }
-        if self.policy.either(self.a, "only-if-empty", "ONLY_IF_EMPTY")
-            && members(&db.groups[i][3]).next().is_some()
-        {
-            return fatal(NOT_EMPTY, format!("fatal: The group {} is not empty!", quoted(group)));
         }
         self.policy.info(&format!("Removing group {} ...", quoted(group)));
         edit::remove_group(db, i);

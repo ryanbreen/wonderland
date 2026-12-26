@@ -41,7 +41,7 @@ sudo sh -c 'du -s /home/* | sort -n > /root/usage'
 ```
 sudo [OPTION]... [VAR=VALUE]... COMMAND [ARGUMENT]...
 sudo [OPTION]... [VAR=VALUE]... -i|-s [COMMAND [ARGUMENT]...]
-sudo -l [-U USER] [-u USER] [-g GROUP] [COMMAND [ARGUMENT]...]
+sudo -l [-U USER] [[-u USER] [-g GROUP] COMMAND [ARGUMENT]...]
 sudo -e [OPTION]... FILE...
 sudo -v | -k | -K | -V | -h
 ```
@@ -105,10 +105,10 @@ A caller whose account has expired, or whose password is past its grace period, 
   Edit each FILE instead of running a command. [sudoedit(8)](sudoedit.md) does the same and describes it. `-b`, `-D`, `-E`, `-H`, `-i`, `-P`, `-R`, `-s`, and `VAR=VALUE` do not go with it.
 
 - **`-l`**, **`--list`**\
-  List the rules of the caller. With a COMMAND, print its path and arguments if they are allowed, and exit with status 1 if not. As in the original, the word sudoedit is no exception there: it names a program, so a rule that allows only sudoedit, and not ALL, gives status 1. `-l` without a COMMAND shows such a rule. `-ll` gives each rule in a longer form.
+  List the rules of the caller. With a COMMAND, print its path and arguments if they are allowed, and exit with status 1 if not. As in the original, the word sudoedit is no exception there: it names a program, so a rule that allows only sudoedit, and not ALL, gives status 1. `-l` without a COMMAND shows such a rule. `-u` and `-g` need a COMMAND here. `-ll` gives each rule in a longer form.
 
 - **`-U`**, **`--other-user=USER`**\
-  With `-l`, list the rules of USER. This takes root, or a rule that allows ALL as root or as USER. The settings of [sudoers(5)](sudoers.5.md), `runas_default` among them, are those for you and not for USER, as in the original. So if USER has a `runas_default` of their own, name that user with `-u`.
+  With `-l`, list the rules of USER. This takes root, or a rule that allows ALL as root or as USER. The settings of [sudoers(5)](sudoers.5.md), `runas_default` among them, are those for you and not for USER, as in the original. So if USER has a `runas_default` of their own, name that user with `-u`, and a COMMAND.
 
 - **`-h`**, **`--host=HOST`**\
   With `-l`, list the rules for HOST. The policy is that of this machine.

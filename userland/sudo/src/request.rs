@@ -323,6 +323,9 @@ pub fn parse(args: &[OsString], edit: bool) -> Result<Request, Refusal> {
         if shell.is_some() {
             return usage("you may not specify a shell with the -l option");
         }
+        if !runs && (has("user") || has("group")) {
+            return usage("the -u and -g options need a command with the -l option");
+        }
         Mode::List
     } else if has("validate") {
         if runs {

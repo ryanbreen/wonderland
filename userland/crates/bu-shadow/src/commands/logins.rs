@@ -368,7 +368,10 @@ fn print_rows(cols: &[&str], rows: &[Row], a: &Args, detail: bool) -> Result<()>
         let mut line = vec![];
         for (i, v) in row.iter().enumerate() {
             if detail {
+                // A failed login can have no terminal.
+                let failed = cols[i] == "FAILED-TTY" && i > 0 && !row[i - 1].is_empty();
                 if v.is_empty()
+                    && !failed
                     && !matches!(
                         cols[i],
                         "GECOS" | "HOMEDIR" | "SHELL" | "LAST-TTY" | "LAST-HOSTNAME"

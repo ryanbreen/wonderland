@@ -377,12 +377,14 @@ mod tests {
         )
         .unwrap_err();
         assert!(why.ends_with("variables: EDITOR, LD_PRELOAD"), "{why}");
-        // A variable that the policy keeps may also be set, but PATH stays.
-        let set = run(&["LC_ALL=de", "PATH=/evil", "x"], false, |_| {}).unwrap();
+        // A variable that the policy keeps may also be set, but not the PATH of secure_path.
+        let set = run(&["LC_ALL=de", "x"], false, |_| {}).unwrap();
         assert!(
             set.contains("LC_ALL=de") && set.contains("PATH=/secure"),
             "{set}"
         );
+        let why = run(&["LC_ALL=de", "PATH=/evil", "x"], false, |_| {}).unwrap_err();
+        assert!(why.ends_with("variables: PATH"), "{why}");
         assert!(run(&["LANG=%s", "x"], false, |_| {}).is_err());
         let free = run(
             &["--preserve-env=EDITOR", "LD_PRELOAD=x", "PATH=/mine", "x"],

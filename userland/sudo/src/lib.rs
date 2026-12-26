@@ -890,6 +890,7 @@ impl Call<'_> {
         let free = self.free(self.defaults.verifypw);
         let known = self.known();
         let shown = self.authenticate(!free, false)?;
+        self.check_timeout()?;
         if !known && self.caller.account.uid != 0 {
             return Err(self.may_not_run());
         }
@@ -987,7 +988,13 @@ impl Call<'_> {
                 self.refuse("root-directory", &[why])
             }
             Absent::Missing(word) => {
-                self.refuse("not-found", &[word.as_bytes(), b": command not found"])
+                let status = self.refuse("not-found", &[word.as_bytes(), b": command not found"]);
+                if word == "cd" && !matches!(self.request.mode, Mode::List) {
+                    say(&[b"\"cd\" is a shell built-in command, it cannot be run directly."]);
+                    say(&[b"the -s option may be used to run a privileged shell."]);
+                    say(&[b"the -D option may be used to run a command in a specific directory."]);
+                }
+                status
             }
             Absent::Here(word) => {
                 let word = word.as_bytes();
