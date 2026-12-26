@@ -4,7 +4,7 @@
 
 Run shell commands in the language of bash.
 
-Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 265 of its [267 test cases](../../userland/bash/suite).
+Compared with **GNU Bash 5.2.37**, the version in Debian 13, in 265 of its [269 test cases](../../userland/bash/suite).
 
 > [!NOTE]
 > **What's missing:** `enable -f`, which loads a built-in from a file. [Limits](#limits) has more.
@@ -529,7 +529,7 @@ complete -F greet say
 
 These parts of bash are not there. An option that is not there gives an error, and a command that is not there is not found.
 
-Commands: `enable -f`, which reads a built-in from a file.
+Commands: `enable -f`, which reads a built-in from a file. The manual of the original does not say what such a file must have.
 
 Variables: `BASH_LOADABLES_PATH`.
 

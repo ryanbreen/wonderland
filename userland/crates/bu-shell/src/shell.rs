@@ -635,7 +635,9 @@ impl Shell {
     }
     pub fn is_set(&self, index: usize) -> bool {
         if self.bash && index == Opt::IgnoreEof as usize {
-            return self.variables.contains_key(IGNORED_ENDS);
+            // One from the environment counts only at a prompt.
+            let own = self.variables.get(IGNORED_ENDS);
+            return own.is_some_and(|own| self.interactive || !own.inherited);
         }
         self.options[index]
     }

@@ -237,6 +237,11 @@ fn start(shell: &mut Shell, mut words: Vec<Vec<u8>>, startup: &Startup) -> i32 {
     shell.interactive = has(b'i') || from_stdin && bu_sys::isatty_fd(0) && bu_sys::isatty_fd(2);
     if shell.interactive {
         shell.toggles.set(Toggle::ExpandAliases, true);
+    } else if shell.bash {
+        // `-o vi` counts only at a prompt, but `set -o vi` in a script too.
+        for option in [Opt::Vi, Opt::Emacs] {
+            shell.set_option(option as usize, false);
+        }
     }
     shell.start_environment();
     let (input, label) = if has(b'c') {
