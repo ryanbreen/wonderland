@@ -319,14 +319,14 @@ impl Parser {
                 return self.switch(rule, on, next).map(|()| false);
             }
             let mut value = next.ok_or(Fault::Bare)?;
+            // With variables too, whose names go with the rest. The original leaves all of it.
+            self.hide(rule, value, 1);
             if expanded.is_some() {
                 value = self
                     .variables
                     .expand(value)
                     .map_err(|_| Fault::Expansion)?
                     .leak();
-            } else {
-                self.hide(rule, value, 1);
             }
             return self.value(rule, value).map(|()| true);
         }

@@ -591,7 +591,12 @@ Output that already reached standard output stays there.
 Use this login, prompting on the terminal if the password is omitted. Without a terminal, the password is the
 first line of standard input, and the lines after it are there for
 .BR \-T .
-The list of processes shows an asterisk for each letter of it, as it does for the other options with a password. Until the
+The list of processes shows an asterisk for each letter of it, as it does for the other options with a password. So it does
+with
+.BR \-\-expand\-user ,
+where the original shows the value if a variable is in it. The value of
+.B \-\-variable
+stays there to see. Until the
 command has read that option, others can see it, and on Breenix also after that. Your shell can keep it in its history,
 so a file for
 .B \-n

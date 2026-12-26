@@ -41,6 +41,8 @@ fn serve(listener: TcpListener) {
             "/complete" if range => b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */4\r\nContent-Length: 4\r\n\r\ndone".to_vec(),
             "/short" if range => b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */3\r\nContent-Length: 0\r\n\r\n".to_vec(),
             "/long" if range => b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */9\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            "/cased" if range => b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: Bytes */9\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            "/vast" if range => b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */99999999999999999999\r\nContent-Length: 0\r\n\r\n".to_vec(),
             "/resume" if range => b"HTTP/1.1 302 Found\r\nLocation: /tail\r\nContent-Length: 0\r\n\r\n".to_vec(),
             "/tail" if range => b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 4-5/6\r\nContent-Length: 2\r\n\r\nab".to_vec(),
             _ => panic!("unexpected request for {path} with range={range}"),
@@ -170,6 +172,8 @@ fn resume_past_the_end() {
         ("short", "-fO", 0),
         ("long", "-O", 33),
         ("long", "-fO", 22),
+        ("cased", "-O", 33),
+        ("vast", "-O", 33),
     ] {
         let (dir, out) = fixture(|dir, base, cmd| {
             fs::write(dir.join(name), KEEP).unwrap();

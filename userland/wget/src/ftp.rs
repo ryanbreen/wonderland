@@ -1292,13 +1292,10 @@ impl<'a> Visit<'_, 'a> {
         Target::apart(self.job, url, ".listing".into())?.enter(self.job, url)?;
         let url = &self.place(url);
         let items = match name.is_empty() || pattern {
-            true => self.items(&text),
-            false => items(&text),
+            // No one can tell which files are there, or that none is.
+            true => self.items(&text).ok_or_else(|| told(8))?,
+            false => items(&text).unwrap_or_default(),
         };
-        if items.is_none() && name.is_empty() {
-            return Err(told(8));
-        }
-        let items = items.unwrap_or_default();
         let items = self.chosen(items, url, name, pattern);
         if items.is_empty() && !name.is_empty() {
             let shown = bu_quote::locale(OsStr::from_bytes(name));

@@ -805,8 +805,12 @@ fn a_listing_in_an_unknown_form_gives_a_page_without_links() {
         page.contains("Index of") && !page.contains("b.txt"),
         "{page}"
     );
-    // There is nothing to follow, so a whole tree cannot come.
+    // There is nothing to follow, so a whole tree cannot come, or the files of a pattern.
     assert_eq!(wget(&["-qr", "-t1", "-T4", &dir, &url]), 8);
+    let some = format!("{url}*.txt");
+    for option in ["-qr", "-qN", "-q"] {
+        assert_eq!(wget(&[option, "-t1", "-T4", &dir, &some]), 8, "{option}");
+    }
 }
 #[test]
 fn a_proxy_gets_the_login_of_a_url_of_ftp() {

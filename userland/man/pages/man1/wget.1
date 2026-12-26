@@ -992,7 +992,8 @@ finds a file in the first directory of a server too.
 A listing in a form that is not known, such as that of OS/400 or of EPLF, gives a page
 without links, and status 0, as in GNU wget. With
 .B \-r
-the status is 8. GNU wget gives status 8 for an empty directory with
+or a pattern such as *.txt the status is 8, because the files that you want can be there. GNU wget gives
+status 0 for the pattern, and no file. It gives status 8 for an empty directory with
 .B \-r
 too, where it is 0 here.
 .PP

@@ -97,6 +97,36 @@ fn a_redirect_takes_no_secret_to_another_server() {
     assert!(other.requests().is_empty());
 }
 
+#[cfg(not(target_os = "breenix"))]
+#[test]
+fn the_list_of_processes_shows_no_password() {
+    for (option, value) in [
+        ("--user", "ann:secret"),
+        ("--expand-user", "{{u}}:secret"),
+        ("--expand-proxy-user", "ann:secret"),
+    ] {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let mut curl = Command::new(env!("CARGO_BIN_EXE_curl"))
+            .env_clear()
+            .args(["-qsm5", "--variable", "u=ann", option, value, &url])
+            .spawn()
+            .unwrap();
+        // It has read its options by the time it connects.
+        let mut stream = listener.accept().unwrap().0;
+        let shown = bu_sys::procinfo::arguments(curl.id());
+        stream
+            .write_all(reply("200 OK", "", "").as_bytes())
+            .unwrap();
+        drop(stream);
+        curl.wait().unwrap();
+        let shown = shown.unwrap();
+        assert!(shown.contains(&option.into()), "{shown:?}");
+        assert!(shown.contains(&vec![b'*'; value.len()]), "{shown:?}");
+        assert!(!shown.contains(&value.into()), "{shown:?}");
+    }
+}
+
 #[test]
 fn an_upload_survives_a_redirect_but_a_post_does_not() {
     let site = Site::new(|head| match head.split(' ').nth(1) {
