@@ -444,11 +444,11 @@ struct Rows {
     /// Everything before this position is in the rows.
     next: u32,
     /// The hashes of this position and those after it. Each is made, and its
-    /// row read, long before the row is needed, as most rows are not in a
+    /// row fetched, long before the row is needed, as most rows are not in a
     /// cache of the processor.
     soon: u32,
     hashes: [u32; SOON],
-    /// What was read, so that the compiler keeps the reads.
+    /// What was read to fetch it, so that the compiler keeps the reads.
     seen: u32,
 }
 const SOON: usize = 8;
@@ -478,12 +478,21 @@ impl Rows {
         grow(&mut self.places, size);
         grow(&mut self.heads, 1 << self.log);
     }
-    /// Hash the word at `at`, and read its row.
+    /// Hash the word at `at`, and fetch its row.
     #[inline(always)]
     fn see<const ROW: usize>(&mut self, data: &[u8], at: usize) -> u32 {
         let hash = hash(word(data, at), self.width, self.log + 8);
         let slot = (hash >> 8) * ROW;
-        self.seen ^= u32::from(self.tags[slot]) ^ self.places[slot];
+        #[cfg(target_arch = "x86_64")]
+        let seen = {
+            bu_sys::fetch(&self.tags, slot);
+            bu_sys::fetch(&self.places, slot);
+            0
+        };
+        // ARM64 has such an instruction too, but a read is better for the largest tables.
+        #[cfg(not(target_arch = "x86_64"))]
+        let seen = u32::from(self.tags[slot]) ^ self.places[slot];
+        self.seen ^= seen;
         hash as u32
     }
     /// Add some positions, up to the end of the block less 7.
@@ -566,6 +575,26 @@ pub trait Find {
     /// The search goes on at `to`, and what lies between looks like noise.
     fn leave(&mut self, part: &Part, at: usize, to: usize);
 }
+/// The place of the lowest one in a word that has any.
+///
+/// Intel's processors up to Broadwell make `tzcnt` wait for the old value of the register that it
+/// writes. In the loop over a row that is what the candidate before was read from, so each
+/// candidate would wait until the one before has come from memory. A multiplication does not:
+/// the top bits of the product are different for each power of two.
+#[inline(always)]
+fn lowest(mask: u64) -> usize {
+    const SPREAD: u64 = 0x03f7_9d71_b4cb_0a89;
+    const PLACES: [u8; 64] = {
+        let mut places = [0; 64];
+        let mut place = 0u8;
+        while place < 64 {
+            places[((1u64 << place).wrapping_mul(SPREAD) >> 58) as usize] = place;
+            place += 1;
+        }
+        places
+    };
+    PLACES[((mask & mask.wrapping_neg()).wrapping_mul(SPREAD) >> 58) as usize].into()
+}
 struct RowsOf<'a, const ROW: usize>(&'a mut Rows);
 impl<const ROW: usize> Find for RowsOf<'_, ROW> {
     #[inline(always)]
@@ -585,7 +614,7 @@ impl<const ROW: usize> Find for RowsOf<'_, ROW> {
         let oldest = part.oldest(at);
         let mut longest = least(best.gain);
         while mask != 0 {
-            let old = places[(mask.trailing_zeros() as usize + head) & (ROW - 1)];
+            let old = places[(lowest(mask) + head) & (ROW - 1)];
             mask &= mask - 1;
             if old < oldest {
                 break;
@@ -697,6 +726,38 @@ impl Find for Chains {
     }
 }
 
+/// The best match at a position that gains more than `least`, among the recent offsets first.
+#[inline(always)]
+fn best<F: Find>(
+    finder: &mut F,
+    recent: &[u32; 3],
+    part: &Part,
+    at: usize,
+    run: usize,
+    least: i32,
+) -> Found {
+    let Part { data, end, .. } = *part;
+    let mut best = Found {
+        len: 0,
+        dist: 0,
+        gain: least,
+    };
+    let known = if run == 0 { recent[1] } else { recent[0] };
+    if part.reaches(at, known) && half(data, at - known as usize) == half(data, at) {
+        let len = common(data, at - known as usize, at, end);
+        let gain = gain(len, 0);
+        if gain > best.gain {
+            best = Found {
+                len,
+                dist: known,
+                gain,
+            };
+        }
+    }
+    finder.find(part, at, &mut best);
+    best
+}
+
 /// Look `DEPTH` bytes ahead for a better match.
 pub fn lazy<F: Find, const DEPTH: usize>(
     finder: &mut F,
@@ -708,30 +769,8 @@ pub fn lazy<F: Find, const DEPTH: usize>(
     let Part { data, end, .. } = part;
     let last = part.last(8);
     let mut at = part.start + usize::from(part.start == part.low);
-    // The best match at a position, among the recent offsets first.
-    let find = |finder: &mut F, recent: &[u32; 3], at: usize, run: usize, least: i32| {
-        let mut best = Found {
-            len: 0,
-            dist: 0,
-            gain: least,
-        };
-        let known = if run == 0 { recent[1] } else { recent[0] };
-        if part.reaches(at, known) && half(data, at - known as usize) == half(data, at) {
-            let len = common(data, at - known as usize, at, end);
-            let gain = gain(len, 0);
-            if gain > best.gain {
-                best = Found {
-                    len,
-                    dist: known,
-                    gain,
-                };
-            }
-        }
-        finder.find(&part, at, &mut best);
-        best
-    };
     while at < last {
-        let mut best = find(finder, recent, at, at - anchor, 0);
+        let mut best = self::best(finder, recent, &part, at, at - anchor, 0);
         if best.len == 0 {
             let step = 1 + ((at - anchor) >> 7);
             if step > 4 {
@@ -761,7 +800,14 @@ pub fn lazy<F: Find, const DEPTH: usize>(
         let mut ahead = 1;
         while ahead <= DEPTH && at + ahead < last {
             let least = best.gain + 6 * ahead as i32;
-            let next = find(finder, recent, at + ahead, at + ahead - anchor, least);
+            let next = self::best(
+                finder,
+                recent,
+                &part,
+                at + ahead,
+                at + ahead - anchor,
+                least,
+            );
             if next.len != 0 {
                 at += ahead;
                 best = next;

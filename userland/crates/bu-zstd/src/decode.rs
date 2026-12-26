@@ -3,15 +3,29 @@ use crate::entropy::{Reverse, Tree, MARGIN};
 use std::cell::Cell as Slot;
 
 /// One state of a table for literal lengths, offsets, or match lengths: what
-/// its code stands for, and where the next state comes from.
+/// its code stands for, and where the next state comes from. It is one word,
+/// so that one load brings all of it.
 #[derive(Clone, Copy, Default)]
-struct Step {
-    base: u32,
-    next: u16,
+struct Step(u64);
+impl Step {
+    fn new(base: u32, extra: u8, next: u16, bits: u8) -> Self {
+        let high = u32::from(next) | u32::from(extra) << 16 | u32::from(bits) << 24;
+        Self(u64::from(base) | u64::from(high) << 32)
+    }
+    fn base(self) -> u32 {
+        self.0 as u32
+    }
     /// Bits to add to `base`.
-    extra: u8,
+    fn extra(self) -> u32 {
+        (self.0 >> 48) as u8 as u32
+    }
+    fn next(self) -> u32 {
+        (self.0 >> 32) as u16 as u32
+    }
     /// Bits to add to `next`.
-    bits: u8,
+    fn bits(self) -> u32 {
+        (self.0 >> 56) as u32
+    }
 }
 
 /// Such a table. The largest one has 2^9 states.
@@ -56,12 +70,7 @@ impl Steps {
         let codes = &CODES[kind];
         for (step, cell) in self.list.iter_mut().zip(table.cells()) {
             let (base, extra) = codes[usize::from(cell.symbol) & 63];
-            *step = Step {
-                base,
-                next: cell.base,
-                extra,
-                bits: cell.bits,
-            };
+            *step = Step::new(base, extra, cell.base, cell.bits);
         }
         self.log = table.log as u32;
     }
@@ -196,7 +205,7 @@ struct Spans<'a> {
 }
 impl Spans<'_> {
     /// Run `n` sequences, and return how many literals they used.
-    #[inline(never)]
+    #[inline(always)]
     fn run(
         &mut self,
         bits: &Reverse,
@@ -212,27 +221,31 @@ impl Spans<'_> {
         let (mut at, end, window, open) = (self.at, self.end, self.window, self.open);
         let history = &mut *self.history;
         let mut literals = self.literals;
-        for left in (0..n).rev() {
-            check(bits.fill())?;
+        let mut left = bits.left();
+        for more in (0..n).rev() {
             let l = lls[ll as usize & 511];
             let o = ofs[of as usize & 511];
             let m = mls[ml as usize & 511];
+            let mut word = left.load()?;
+            let value = o.base().wrapping_add(word.take(o.extra()));
             // The states take 26 bits at most, and a word has 57 or more.
-            let much = l.extra.wrapping_add(o.extra).wrapping_add(m.extra) > 31;
-            let value = o.base.wrapping_add(bits.take(o.extra.into()));
+            let much = l.extra().wrapping_add(o.extra()).wrapping_add(m.extra()) > 31;
             if much {
-                check(bits.fill())?;
+                left.set(&word);
+                word = left.load()?;
             }
-            let len = m.base.wrapping_add(bits.take(m.extra.into())) as usize;
-            let run = l.base.wrapping_add(bits.take(l.extra.into())) as usize;
-            if left != 0 {
+            let len = m.base().wrapping_add(word.take(m.extra())) as usize;
+            let run = l.base().wrapping_add(word.take(l.extra())) as usize;
+            if more != 0 {
                 if much {
-                    check(bits.fill())?;
+                    left.set(&word);
+                    word = left.load()?;
                 }
-                ll = u32::from(l.next).wrapping_add(bits.take(l.bits.into()));
-                ml = u32::from(m.next).wrapping_add(bits.take(m.bits.into()));
-                of = u32::from(o.next).wrapping_add(bits.take(o.bits.into()));
+                ll = l.next().wrapping_add(word.take(l.bits()));
+                ml = m.next().wrapping_add(word.take(m.bits()));
+                of = o.next().wrapping_add(word.take(o.bits()));
             }
+            left.set(&word);
             // Section 3.1.1.5: small values name one of the last offsets. Which
             // it will be is hard to foresee, so nothing here is a branch.
             let place = value.wrapping_add(u32::from(run == 0));
@@ -264,7 +277,7 @@ impl Spans<'_> {
             repeat(history, start, dist, len);
             at = stop;
         }
-        check(bits.rest() == 0)?;
+        check(left.is_empty())?;
         *offsets = [one, two, three];
         self.at = at;
         let used = self.literals.len() - literals.len();
@@ -333,7 +346,7 @@ impl Frame {
                 .saturating_add(usize::try_from(open).unwrap_or(usize::MAX)),
         };
         let [ll, of, ml] = &*tables;
-        let used = spans.run(&bits, n, [ll, of, ml], &mut self.offsets)?;
+        let used = bu_sys::newer(|| spans.run(&bits, n, [ll, of, ml], &mut self.offsets))?;
         let at = spans.at;
         let end = spans.end;
         let rest = &literals[used..count];

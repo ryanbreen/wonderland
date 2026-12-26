@@ -114,7 +114,7 @@ Results differ in size from those of other encoders. Every Zstandard reader take
   Compress pieces of the input in N threads. 0 takes one for each core. The number of `-T`, `-B`, or `-M` stands right behind the letter.
 
 - **`--single-thread`**\
-  Do all the work in one thread, also with `-d`. Without it, a second thread writes what `-d` restores, once that is more than 1 MiB.
+  Do all the work in one thread, also with `-d`. Without it, a second thread writes what `-d` restores, once that is more than 1 MiB and writing takes time.
 
 - **`--auto-threads=physical`**, **`--auto-threads=logical`**\
   Choose the cores that `-T0` counts.

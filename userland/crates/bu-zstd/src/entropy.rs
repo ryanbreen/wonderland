@@ -77,6 +77,59 @@ impl<'a> Reverse<'a> {
     }
 }
 
+/// How much of a stream is left, for a loop that takes several fields from each word it loads.
+pub(super) struct Left<'a> {
+    data: &'a [u8],
+    /// The bits left, and those of the margin, less 57. Below zero, it is a very large number,
+    /// and then there is nothing to load.
+    bits: usize,
+}
+/// A word of a stream, whose bits below `held` are left. It has 57 of them at first, or more.
+pub(super) struct Word {
+    word: u64,
+    held: u32,
+}
+impl<'a> Reverse<'a> {
+    pub fn left(&self) -> Left<'a> {
+        Left {
+            data: self.data,
+            bits: self.left.wrapping_sub(57),
+        }
+    }
+}
+impl Left<'_> {
+    #[inline(always)]
+    pub fn load(&self) -> Result<Word> {
+        let bytes = self
+            .data
+            .get(self.bits / 8..)
+            .and_then(|data| data.first_chunk());
+        Ok(Word {
+            word: u64::from_le_bytes(*bytes.ok_or_else(invalid)?),
+            held: 57 + self.bits as u32 % 8,
+        })
+    }
+    /// Note what was taken from the word that was loaded last.
+    #[inline(always)]
+    pub fn set(&mut self, word: &Word) {
+        self.bits = (self.bits & !7)
+            .wrapping_add(word.held as usize)
+            .wrapping_sub(57);
+    }
+    pub fn is_empty(&self) -> bool {
+        self.bits.wrapping_add(57) == MARGIN * 8
+    }
+}
+impl Word {
+    /// The next `n` bits, up to 32, as a number.
+    #[inline(always)]
+    pub fn take(&mut self, n: u32) -> u32 {
+        self.held = self.held.wrapping_sub(n);
+        let mask = !u64::MAX.wrapping_shl(n);
+        (self.word.wrapping_shr(self.held) & mask) as u32
+    }
+}
+
 impl Table {
     pub(super) fn parse(b: &mut &[u8], max_log: usize, max_sym: usize) -> Result<Self> {
         let log = bits(b, 0, 4)? + 5;
@@ -244,6 +297,7 @@ impl Tree {
 
     /// Decode four streams side by side. Each gives five symbols, of at most
     /// 55 bits, for each word it loads.
+    #[inline(always)]
     fn four(&self, r: &mut [Reverse; 4], out: [&mut [u8]; 4]) -> Result<()> {
         const STEP: usize = 5;
         let slots = self.slots()?;
@@ -345,7 +399,7 @@ impl Tree {
         let (one, rest) = out.split_at_mut(chunk);
         let (two, rest) = rest.split_at_mut(chunk);
         let (three, four) = rest.split_at_mut(chunk);
-        self.four(&mut [a, b, c, d], [one, two, three, four])?;
+        bu_sys::newer(|| self.four(&mut [a, b, c, d], [one, two, three, four]))?;
         Ok(n)
     }
 }
