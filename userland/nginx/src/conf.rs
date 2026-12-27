@@ -342,6 +342,8 @@ settings! {
     gzip: bool = false;
     gzip_static: Extent = Extent::Off;
     gzip_buffers: (usize, usize) = (32, 4096);
+    gunzip: bool = false;
+    gunzip_buffers: (usize, usize) = (32, 4096);
     gzip_comp_level: u8 = 1;
     gzip_min_length: u64 = 20;
     gzip_http_version: u16 = 11;

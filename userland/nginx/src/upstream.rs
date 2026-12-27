@@ -8,7 +8,7 @@ use crate::{
     value::Value,
 };
 use bu_sys::{
-    events::{Event, Interest, Poller},
+    events::{self, Event, Interest, Poller},
     socket::{self, Kind, Setting},
     Common,
 };
@@ -16,6 +16,7 @@ use bu_tls::Identity;
 use std::{
     cell::{Cell, OnceCell, RefCell},
     collections::{HashMap, VecDeque},
+    fs::File,
     hash::{BuildHasher, Hasher, RandomState},
     io,
     net::{IpAddr, SocketAddr, TcpStream},
@@ -193,12 +194,19 @@ impl Raw {
         result
     }
     fn write(&self, bytes: &[u8]) -> io::Result<usize> {
+        self.write_by(bytes.len(), || self.stream.write(bytes))
+    }
+    fn write_by(
+        &self,
+        size: usize,
+        write: impl FnOnce() -> io::Result<usize>,
+    ) -> io::Result<usize> {
         if !self.place(|place| place.has_room) {
             return Err(io::ErrorKind::WouldBlock.into());
         }
-        let result = self.stream.write(bytes);
+        let result = write();
         let is_full = match &result {
-            Ok(count) => *count < bytes.len(),
+            Ok(count) => *count < size,
             Err(error) => crate::conn::is_early(error) || error.kind() == NOT_YET,
         };
         if is_full {
@@ -351,6 +359,13 @@ impl Socket {
             Some(safe) => safe.write(bytes),
             None => self.raw.write(bytes),
         }
+    }
+    /// Send so much of a file, from an offset on, without a copy of it here. With TLS there is no
+    /// such way.
+    pub fn send_file(&self, file: &File, at: u64, size: usize) -> io::Result<usize> {
+        let fd = self.raw.stream.fd();
+        let send = || events::send_file(fd, file, &mut { at }, size);
+        self.raw.write_by(size, send)
     }
     /// Whether there may be something to read, the end included.
     pub fn has_input(&self) -> bool {

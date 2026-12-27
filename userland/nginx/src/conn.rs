@@ -866,10 +866,7 @@ impl Connection {
                         }
                     }
                     Err(error) => {
-                        x.log(
-                            Level::Alert,
-                            &format!("a file got shorter while it was sent ({error})"),
-                        );
+                        x.log_broken(&error);
                         return Sent::Broken;
                     }
                 }
@@ -1316,7 +1313,7 @@ pub fn is_early(error: &io::Error) -> bool {
     )
 }
 /// Whether the system, or the kind of file, has no sendfile(2).
-fn is_missing(error: &io::Error) -> bool {
+pub fn is_missing(error: &io::Error) -> bool {
     use io::ErrorKind::{InvalidInput, Unsupported};
     matches!(error.kind(), InvalidInput | Unsupported)
 }

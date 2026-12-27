@@ -1,4 +1,4 @@
-use bu_flate::{decode, decode_live, encode, Format, Packer, Work};
+use bu_flate::{decode, decode_live, encode, Format, GzipUnpacker, Packer, Work};
 use std::io::{BufRead, BufReader, Cursor, Write};
 
 #[test]
@@ -490,4 +490,34 @@ fn slow_data_mean_the_same() {
             assert!(at > 0 || size < whole || out.starts_with(&plain));
         }
     }
+}
+
+#[test]
+fn gzip_members_in_parts_of_any_size() {
+    let text: Vec<u8> = (0..9000)
+        .flat_map(|n| format!("{n} ").into_bytes())
+        .collect();
+    let mut packed = Vec::new();
+    let name = Some(&b"a name"[..]);
+    encode(&mut &text[..], &mut packed, Format::Gzip, 6, name, 1).unwrap();
+    let end = packed.len();
+    encode(&mut &b"more"[..], &mut packed, Format::Gzip, 6, None, 1).unwrap();
+    let all = [&text[..], b"more"].concat();
+    for size in [1, 7, 1000, packed.len()] {
+        let (mut unpacker, mut out) = (GzipUnpacker::new(), Vec::new());
+        for part in packed.chunks(size) {
+            assert!(!unpacker.is_whole() || out.len() == text.len());
+            unpacker.unpack(part, &mut out).unwrap();
+        }
+        assert!(unpacker.is_whole() && out == all, "parts of {size}");
+    }
+    for cut in [0, 5, 30, end - 3, end + 1] {
+        let mut unpacker = GzipUnpacker::new();
+        unpacker.unpack(&packed[..cut], &mut Vec::new()).unwrap();
+        assert!(!unpacker.is_whole(), "the first {cut} bytes");
+    }
+    packed[end - 6] ^= 1;
+    assert!(GzipUnpacker::new()
+        .unpack(&packed, &mut Vec::new())
+        .is_err());
 }

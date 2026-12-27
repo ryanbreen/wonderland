@@ -876,6 +876,16 @@ impl Theirs {
     pub fn has(&self, name: &str) -> bool {
         self.fields.iter().any(|(known, _)| Self::is(known, name))
     }
+    /// The value of a field that is there once.
+    pub fn only(&self, name: &str) -> Option<&[u8]> {
+        let mut all = self
+            .fields
+            .iter()
+            .filter(|(known, _)| Self::is(known, name));
+        all.next()
+            .filter(|_| all.next().is_none())
+            .map(|(_, value)| &value[..])
+    }
     pub fn remove(&mut self, name: &str) {
         self.fields.retain(|(known, _)| !Self::is(known, name));
     }

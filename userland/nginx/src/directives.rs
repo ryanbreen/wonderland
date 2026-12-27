@@ -307,6 +307,11 @@ table! {
         let buffers = buffers("gzip_buffers", w)?;
         put(&mut r.said().gzip_buffers, "gzip_buffers", buffers)
     });
+    "gunzip" ALL_PLACES, 1..1, Flag(|s| &mut s.gunzip);
+    "gunzip_buffers" ALL_PLACES, 2..2, Simple(|r, _, w| {
+        let buffers = buffers("gunzip_buffers", w)?;
+        put(&mut r.said().gunzip_buffers, "gunzip_buffers", buffers)
+    });
     "gzip_comp_level" ALL_PLACES, 1..1, Simple(|r, _, w| {
         let level = units::number(&w[0]).ok_or("invalid number")?;
         if !(1..=9).contains(&level) {
