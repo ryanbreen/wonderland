@@ -9,7 +9,7 @@ Compared with **sudo 1.9.16p2**, the version in Debian 13, in 18 of its [33 test
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: cannot check the system's passwords · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#a-static-linux-binary).
+> **What's missing:** PAM. New passwords get a SHA-512 hash. The yescrypt hashes that Debian makes are checked only on Linux, with the system's libcrypt, and not in a [static build](../../README.md#passwords-and-static-binaries).
 >
 > **Limits:** A caller whose account has no password is asked for one, and refused. Debian's sudo runs the command.
 
