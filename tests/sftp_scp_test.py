@@ -5,6 +5,8 @@ Run with a word behind it, this file is that bad server.
 """
 import os
 from pathlib import Path
+import pty
+import select
 import shlex
 import signal
 import struct
@@ -41,6 +43,10 @@ class InRunner(unittest.TestCase):
 
 def load_tests(loader, tests, pattern):
     return loader.loadTestsFromTestCase(InRunner if RUNNER else Copies)
+
+
+class Paste(bytes):
+    """Keys that come from a paste."""
 
 
 class Bad:
@@ -265,6 +271,113 @@ class Copies(unittest.TestCase):
         self.assertEqual(subprocess.run(words, capture_output=True, timeout=60).returncode, 1)
         begun("there/old", "new")
 
+    def old(self, script):
+        """A program in the place of ssh, that finds our scp as the server's."""
+        program = self.here / "in-place-of-ssh"
+        program.write_text(f"#!/bin/sh\nPATH={binary}:$PATH\nwhile [ \"$1\" != -- ]; do shift; done\nshift 2\n{script}\n")
+        program.chmod(0o755)
+        return [binary / "scp", "-O", "-S", program]
+
+    def test_the_older_protocol_keeps_folders_times_and_rights(self):
+        for path, mode in (("tree/sub", 0o500), ("tree/a b", 0o640), ("tree", 0o750)):
+            place = self.here / path
+            (self.here / "tree").mkdir(exist_ok=True)
+            place.write_text("text") if path.endswith("b") else place.mkdir(exist_ok=True)
+            os.utime(place, (5, 981173106))
+            place.chmod(mode)
+        os.utime("tree", (5, 981173106))
+        scp = self.old('sh -c "$1"')
+        for words in (("tree", self.there("up")), (self.there("up"), "down"), (self.there("up"), self.there("over"))):
+            subprocess.run([*scp, "-rp", *words], check=True, timeout=60)
+        for place in ("there/up", "down", "there/over"):
+            for path in ("", "/sub", "/a b"):
+                want, have = Path("tree" + path).stat(), Path(place + path).stat()
+                self.assertEqual((have.st_mode, have.st_mtime), (want.st_mode, want.st_mtime), place + path)
+
+    def test_the_older_protocol_never_cuts_a_file_that_is_there(self):
+        new, old = b"n" * 1_000_000, b"o" * 2_000_000
+        Path("new").write_bytes(new)
+        for script, words, path in (
+            # The one that sends goes away, or says that it could not read all.
+            ("printf 'C0644 1000000 new\\n'; head -c 300000 new", ("h:new", "old"), "old"),
+            ("printf 'C0644 1000000 new\\n'; cat new; printf '\\001no\\n'; head -c 3 >/dev/null", ("h:new", "old"), "old"),
+            (self.bad("cut") + ' | sh -c "$1"', ("new", self.there("old")), "there/old"),
+        ):
+            Path(path).write_bytes(old)
+            done = subprocess.run([*self.old(script), *words], capture_output=True, timeout=60)
+            self.assertEqual(done.returncode, 1, done.stderr)
+            self.assertEqual(Path(path).stat().st_size, len(old), script)
+
+    def test_the_older_protocol_copies_what_is_in_a_folder(self):
+        Path("tree/sub").mkdir(parents=True)
+        Path("tree/sub/a").write_text("data\n")
+        Path("there/tree").mkdir()
+        scp = self.old('sh -c "$1"')
+        for words, path in (
+            (("tree/.", self.there("tree")), "there/tree"), (("tree/sub/..", self.there("new")), "there/new"),
+            ((self.there("tree/."), "."), "."), ((self.there("tree/."), "down"), "down"),
+            ((self.there("tree/sub/.."), "again"), "again"), ((self.there("tree/."), self.there("over")), "there/over"),
+        ):
+            done = subprocess.run([*scp, "-r", *words], capture_output=True, text=True, timeout=60)
+            self.assertEqual((done.returncode, done.stderr), (0, ""), words)
+            self.assertEqual(Path(path, "sub/a").read_text(), "data\n", words)
+
+    def test_a_pattern_that_fits_nothing_is_a_name_in_the_older_protocol(self):
+        scp = self.old('sh -c "$1"')
+        for name in ("photo[1].jpg", "what?"):
+            Path("there", name).write_text("data\n")
+            done = subprocess.run([*scp, self.there(name), "."], capture_output=True, text=True, timeout=60)
+            self.assertEqual((done.returncode, done.stderr, Path(name).read_text()), (0, "", "data\n"))
+
+    def test_a_server_that_copies_to_another_gets_a_path_and_no_host(self):
+        for source, options, line in (
+            ("h:backup:2026.tar", (), "scp ./backup:2026.tar two:archive/"), ("h:*", ("-O",), "scp -O ./* two:archive/"),
+            ("h:'-a b'", ("-rO",), "scp -r -O ./'-a b' two:archive/"), ("h:/x:y", (), "scp /x:y two:archive/"),
+            ("h:~/x:y", (), "scp ~/x:y two:archive/"), ("h:", ("-r",), "scp -r ./. two:archive/"),
+        ):
+            words = [word for word in self.old('echo "$*"') if word != "-O"]
+            done = subprocess.run([*words, "-R", *options, source, "two:archive/"], capture_output=True, text=True, timeout=60)
+            self.assertEqual((done.returncode, done.stdout), (0, line + "\n"), done.stderr)
+
+    def test_braces_for_a_server_that_copies_to_another_name_paths_of_one_kind(self):
+        words = [word for word in self.old('echo "$*"') if word != "-O"]
+        for source, line in (
+            ("h:{index,backup:2026.tar}", "scp ./{index,backup:2026.tar} two:archive/"),
+            ("h:/tmp/{index,backup:2026.tar}", "scp /tmp/{index,backup:2026.tar} two:archive/"),
+            ("h:'{/tmp/index,backup:2026.tar}'", "scp ./'{/tmp/index,backup:2026.tar}' two:archive/"),
+        ):
+            done = subprocess.run([*words, "-R", source, "two:archive/"], capture_output=True, text=True, timeout=60)
+            self.assertEqual((done.returncode, done.stdout), (0, line + "\n"), done.stderr)
+        done = subprocess.run([*words, "-R", "h:{/tmp/index,backup:2026.tar}", "two:archive/"], capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertIn("quote the braces", done.stderr)
+
+    def test_braces_are_letters_but_in_ls(self):
+        for name in ("x{1}", "x1", "{m,n}", "m", "n"):
+            Path("there", name).write_text(name)
+        Path("{77}").touch()
+        done = self.sftp("cd there\nls -1 {m,n}\nls -1 x{1}\nget x{1}\nrm x{1}\nrm {m,n}\nput {77}")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(Path("x{1}").read_text(), "x{1}")
+        self.assertEqual({path.name for path in Path("there").iterdir()}, {"x1", "m", "n", "{77}"})
+        shown = done.stdout.splitlines()
+        self.assertEqual([line for line in shown if line in ("m", "n", "x1")], ["m", "n", "x1"])
+
+    def test_a_server_of_the_older_protocol_gives_only_what_was_asked_for(self):
+        for script, words in (
+            ("printf 'C0644 1 .profile\\nx\\0'", ("h:*", "there")),
+            ("printf 'C0644 1 b\\nx\\0'", ("h:a", "there")),
+            ("printf 'D0755 0 b\\nC0644 1 a\\nx\\0E\\n'", ("-r", "h:a", "there")),
+            ("printf 'D0755 0 a\\nC0644 1 ../b\\nx\\0E\\n'", ("-r", "h:a", "there")),
+            ("printf 'D0755 0 .\\nC0644 1 b\\nx\\0E\\n'", ("-r", "h:a", "there")),
+            ("printf 'D0755 0 a\\nC0644 1 b\\nx\\0E\\n'", ("h:a", "there")),
+            ("printf 'C0644 1 b\\nx\\0'", ("h:a", self.there(""))),
+        ):
+            done = subprocess.run([*self.old(f'case "$1" in *-t*) sh -c "$1";; *) {script}; cat >/dev/null;; esac'), *words], capture_output=True, timeout=60)
+            self.assertEqual(done.returncode, 1, done.stderr)
+            found = [path.name for path in Path("there").rglob("*")]
+            self.assertIn(found, ([], ["a"]), script)
+
     def test_a_signal_that_ends_scp_leaves_nothing_of_an_older_file(self):
         Path("there/new").write_bytes(bytes(1 << 20))
         Path("old").write_bytes(b"o" * (2 << 20))
@@ -413,6 +526,91 @@ class Copies(unittest.TestCase):
             self.assertEqual(child.returncode, 0)
         self.assertNotIn(b"o", Path("there/large").read_bytes())
 
+    def typed(self, *steps):
+        """What sftp shows at a terminal: at each prompt, a step types its keys and then waits for its text."""
+        ours, theirs = pty.openpty()
+        self.addCleanup(os.close, ours)
+        words = [binary / "sftp", "-q", "-D", f"{SERVER} -d {self.here}/there"]
+        env = {**os.environ, "TERM": "xterm", "SHELL": "/bin/sh"}
+        with subprocess.Popen(words, stdin=theirs, stdout=theirs, stderr=theirs, env=env, start_new_session=True) as child:
+            os.close(theirs)
+            seen, shown = b"", b""
+
+            def until(text):
+                nonlocal seen, shown
+                while text not in seen:
+                    self.assertTrue(select.select([ours], [], [], 20)[0], seen)
+                    more = os.read(ours, 4096)
+                    seen, shown = seen + more, shown + more
+                seen = seen.partition(text)[2]
+
+            try:
+                until(b"sftp> ")
+                for keys, text in steps:
+                    # A terminal puts marks around a paste for a program that asks for them.
+                    marked = shown.rfind(b"\x1b[?2004h") > shown.rfind(b"\x1b[?2004l")
+                    marks = (b"\x1b[200~", b"\x1b[201~") if marked and isinstance(keys, Paste) else (b"", b"")
+                    os.write(ours, marks[0] + keys.removesuffix(b"\r") + marks[1] + b"\r")
+                    until(text)
+                    until(b"sftp> ")
+                os.write(ours, b"\x04")
+                until(b"\n")
+                self.assertEqual(child.wait(20), 0)
+            finally:
+                child.kill()
+
+    def test_tab_completes_a_name_that_needs_quotes_and_up_brings_a_line_back(self):
+        Path("there/it's # 1").write_text("data\n")
+        Path("there/other").touch()
+        Path("there/-r").write_text("data\n")
+        self.typed((b"get i\t1st\r", b"\r\n"), (b"\x1b[A\x7f\x7f\x7f2nd\r", b"\r\n"), (b"get -\t3rd\r", b"\r\n"))
+        for copy in ("1st", "2nd", "3rd"):
+            self.assertEqual(Path(copy).read_text(), "data\n")
+
+    def test_tab_after_lls_quotes_for_the_shell(self):
+        for name in ("Report (1).pdf", "it's $5"):
+            Path(name).touch()
+        for keys in (b"Rep\t", b"'Rep\t", b'"Rep\t'):
+            self.typed((b"lls -1 " + keys + b"| cat\r", b"\rReport (1).pdf\r\n"))
+        for keys in (b"it\t", b"'it\t", b'"it\t', b"it\\'s\\ \\$\t"):
+            self.typed((b"lls -1 " + keys + b"| cat\r", b"\rit's $5\r\n"))
+
+    def test_each_line_of_a_paste_is_a_command(self):
+        Path("there/one").write_text("one\n")
+        Path("version").write_text("mine\n")
+        self.typed((Paste(b"get one\rversion\r"), b"SFTP protocol version 3\r\n"))
+        self.assertEqual([Path(name).read_text() for name in ("one", "version")], ["one\n", "mine\n"])
+
+    def test_a_tab_in_a_paste_is_a_blank(self):
+        for name in ("report", "report2026.csv"):
+            Path("there", name).write_text(name)
+        # The terminal cannot mark what comes while a command runs.
+        for keys in (
+            Paste(b"get report\t2026.csv\rversion\r"),
+            b"pwd\rget report\t2026.csv\rversion\r",
+            # The second of two pastes is there before its prompt.
+            b"\x1b[200~pwd\x1b[201~\r\x1b[200~get report\t2026.csv\x1b[201~\rversion\r",
+        ):
+            Path("report2026.csv").write_text("mine\n")
+            Path("2026.csv").unlink(missing_ok=True)
+            self.typed((keys, b"SFTP protocol version 3\r\n"))
+            self.assertEqual([Path(name).read_text() for name in ("2026.csv", "report2026.csv")], ["report", "mine\n"])
+
+    def test_a_name_with_a_newline_is_no_command(self):
+        Path("there/notes").write_text("theirs\n")
+        for folder in ("there", "."):
+            Path(folder, "report\nget notes\n").touch()
+        for keys in (b'get "rep\t', b"get rep\t", b'get "rep\x1b*', b"ls rep\x1b{", b"put 'rep\t", b"lls 'rep\t"):
+            Path("notes").write_text("mine\n")
+            self.typed((keys + b"\x15version\r", b"SFTP protocol version 3\r\n"))
+            self.assertEqual(Path("notes").read_text(), "mine\n", keys)
+
+    def test_a_key_writes_braces_only_in_ls(self):
+        for name in ("report1", "report2"):
+            Path("there", name).write_text(name)
+        self.typed((b"ls -1 rep\x1b{\r", b"report1\r\nreport2\r\n"), (b"get report\x1b{1\r", b"\r\n"))
+        self.assertEqual(Path("report1").read_text(), "report1")
+
     def test_the_interrupt_key_ends_a_folder_without_an_end(self):
         words = [binary / "sftp", "-D", self.bad("names")]
         with subprocess.Popen(words, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:
@@ -509,5 +707,9 @@ if __name__ == "__main__":
         Bad(sys.argv[1]).serve()
     elif len(sys.argv) == 2 and sys.argv[1].partition("-")[0] in ("read", "write", "device"):
         Between(sys.argv[1]).serve()
+    elif sys.argv[1:] == ["cut"]:
+        left = 300_000
+        while left > 0:
+            left -= os.write(1, os.read(0, left))
     else:
         unittest.main()

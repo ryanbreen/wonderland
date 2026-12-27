@@ -4,6 +4,7 @@
 mod list;
 mod options;
 mod session;
+mod typing;
 mod words;
 
 use bu_diag::file_error;
@@ -17,6 +18,7 @@ use std::{
     os::unix::ffi::OsStringExt,
     process::ExitCode,
 };
+use typing::Typing;
 
 pub fn main(argv: impl Iterator<Item = OsString>) -> ExitCode {
     let words: Vec<Vec<u8>> = argv.skip(1).map(OsStringExt::into_vec).collect();
@@ -87,16 +89,21 @@ fn talk(plan: &options::Plan, mut server: Server, input: &mut dyn BufRead) -> Re
     }
     let batch = plan.batch.is_some();
     let typed = !batch && io::stdin().is_terminal();
+    let mut typing = (typed && io::stdout().is_terminal()).then(Typing::new);
     let mut status = 0;
     loop {
-        if typed {
+        if typed && typing.is_none() {
             let mut out = io::stdout();
             let _ = out.write_all(b"sftp> ").and_then(|()| out.flush());
         }
-        let line = match line(input, typed) {
+        let read = match &mut typing {
+            Some(typing) => typing.line(&mut session),
+            None => line(input, typed),
+        };
+        let line = match read {
             Ok(Some(line)) => line,
             Ok(None) => {
-                if typed {
+                if typed && typing.is_none() {
                     print("");
                 }
                 break;

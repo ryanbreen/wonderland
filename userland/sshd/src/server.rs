@@ -415,7 +415,7 @@ fn reason(error: &Error) -> String {
         }
         Error::Io(error) => bu_diag::file_error(error).to_string(),
         Error::Cut => "connection closed by the client".into(),
-        Error::Foreign => "the client does not speak SSH 2.0".into(),
+        Error::Foreign | Error::Version(_) => "the client does not speak SSH 2.0".into(),
         Error::Apart(what, _) => format!("no {what} that both sides have"),
         Error::Altered => "a packet was altered on its way".into(),
         Error::Wrong(what) => format!("the client sent {what}"),

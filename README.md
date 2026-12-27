@@ -222,9 +222,9 @@ their own right:
   sockets, and the agent, serves as a SOCKS proxy, and goes by way of other hosts. Several
   sessions can share one connection.
 - **`scp`** and **`sftp`** copy files and folders to and from servers, keep times and rights,
-  and hold to a speed limit. `scp` also copies from one server to another. `sftp` also runs
-  lists of commands, and goes on with copies that broke off. **`sftp-server`** is the other
-  end, for any SSH server.
+  and hold to a speed limit. `scp` also copies from one server to another, and speaks
+  the older protocol to servers without SFTP. `sftp` also runs lists of commands, goes on
+  with copies that broke off, and at its prompt completes names with Tab, on both computers. **`sftp-server`** is the other end, for any SSH server.
 - **`ssh-keygen`** makes keys that OpenSSH takes too, changes their passphrases, converts them,
   signs certificates for users and servers, shows fingerprints and pictures, and looks after
   your known hosts. It also signs files and checks their signatures, as git does with
@@ -365,8 +365,6 @@ either, it isn't here.
 | [`curl`](docs/commands/curl.md) | SSH keys with a password in OpenSSH's own format, unless the agent has them. Kerberos tickets that are not in a file. Servers with TLS 1.1 or older. |
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
 | [`ssh`](docs/commands/ssh.md) | Security keys, X11 forwarding, tunnels, and connections shared with an OpenSSH `ssh`. A key with a passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf), a program of its own. |
-| [`scp`](docs/commands/scp.md) | The older protocol (`-O`), and copies that one server sends straight to another (`-R`). |
-| [`sftp`](docs/commands/sftp.md) | A history, and names completed with the Tab key. |
 | [`ssh-keygen`](docs/commands/ssh-keygen.md) | Lists of revoked keys, and security keys. A passphrase in OpenSSH's own format needs [bcrypt-pbkdf](https://github.com/ryanbreen/bcrypt-pbkdf) here too. |
 | [`ssh-agent`](docs/commands/ssh-agent.md), [`ssh-add`](docs/commands/ssh-add.md) | Security keys, smart cards, and limits of the hosts that a key can be used for (`-h`). |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |

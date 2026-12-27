@@ -1,4 +1,5 @@
-//! The pipes to and from ssh, or from a server that runs on this computer.
+//! The pipes to and from ssh, or from a server that runs on this computer, or from the program that
+//! started this one.
 use crate::{say, stop, Server, Told};
 use bu_ssh::{
     sftp::{self, Carrier},
@@ -9,9 +10,10 @@ use bu_sys::{
     signal,
 };
 use std::{
+    fs::File,
     io::{self, ErrorKind, IoSlice, Read, Write},
-    os::fd::AsFd,
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    os::fd::{AsFd, OwnedFd},
+    process::{Child, Command, ExitStatus, Stdio},
     time::Duration,
 };
 
@@ -23,9 +25,9 @@ const LARGE: usize = 16 << 10;
 const MOST: usize = 256 << 20;
 
 pub struct Pipe {
-    child: Child,
-    input: Option<ChildStdin>,
-    output: ChildStdout,
+    child: Option<Child>,
+    input: Option<File>,
+    output: File,
     /// What came in, and which part of it is there to read.
     came: Vec<u8>,
     from: usize,
@@ -34,7 +36,18 @@ pub struct Pipe {
 }
 impl Pipe {
     /// Start a program and begin to speak SFTP with it. An error has been told.
-    pub fn start(mut command: Command, survives: bool) -> std::result::Result<Server, Told> {
+    pub fn start(command: Command, survives: bool) -> std::result::Result<Server, Told> {
+        Server::over(Self::open(command, survives)?, true).map_err(|error| {
+            match error {
+                _ if stop::ends() => {}
+                sftp::Error::Ssh(error) => ended(&error),
+                sftp::Error::Status(_) => say("the server does not begin as SFTP has it"),
+            }
+            Told
+        })
+    }
+    /// Start a program. An error has been told.
+    pub fn open(mut command: Command, survives: bool) -> std::result::Result<Self, Told> {
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
         let program = command.get_program().to_owned();
         if survives {
@@ -53,7 +66,17 @@ impl Pipe {
         };
         // If that fails, a write waits, which most servers allow.
         let _ = bu_sys::nonblocking(input.as_fd());
-        let pipe = Self {
+        let (input, output) = (OwnedFd::from(input), OwnedFd::from(output));
+        Ok(Self::over(Some(child), input.into(), output.into()))
+    }
+    /// Standard input and output, with whoever started this program at their other ends.
+    pub fn standard() -> io::Result<Self> {
+        let input = io::stdin().as_fd().try_clone_to_owned()?;
+        let output = io::stdout().as_fd().try_clone_to_owned()?;
+        Ok(Self::over(None, output.into(), input.into()))
+    }
+    fn over(child: Option<Child>, input: File, output: File) -> Self {
+        Self {
             child,
             input: Some(input),
             output,
@@ -61,18 +84,11 @@ impl Pipe {
             from: 0,
             to: 0,
             leaves: Vec::new(),
-        };
-        Server::over(pipe, true).map_err(|error| {
-            match error {
-                _ if stop::ends() => {}
-                sftp::Error::Ssh(error) => ended(&error),
-                sftp::Error::Status(_) => say("the server does not begin as SFTP has it"),
-            }
-            Told
-        })
+        }
     }
-    /// Close the pipes, and wait for the program to end. A signal ends the wait.
-    pub fn end(&mut self) {
+    /// Close the pipes, and wait for the program to end. A signal ends the wait, and then there is no
+    /// status.
+    pub fn end(&mut self) -> Option<ExitStatus> {
         let _ = self.flush();
         self.input = None;
         // Whatever it still says has nobody to read it.
@@ -80,14 +96,18 @@ impl Pipe {
             match self.output.read(&mut self.came) {
                 Ok(0) => break,
                 Err(error) if error.kind() != ErrorKind::Interrupted => break,
-                _ if self.is_over() => return,
+                _ if self.is_over() => return None,
                 _ => {}
             }
         }
         let mut pause = Duration::from_millis(1);
-        while let Ok(None) = self.child.try_wait() {
+        loop {
+            match self.child.as_mut()?.try_wait() {
+                Ok(None) => {}
+                ended => return ended.ok()?,
+            }
             if self.is_over() {
-                return;
+                return None;
             }
             std::thread::sleep(pause);
             pause = (pause * 2).min(Duration::from_millis(50));
@@ -105,13 +125,15 @@ impl Pipe {
         over
     }
     fn kill(&self) {
-        let _ = signal::kill(self.child.id() as i32, signal::SIGTERM);
+        if let Some(child) = &self.child {
+            let _ = signal::kill(child.id() as i32, signal::SIGTERM);
+        }
     }
     /// An error says that the program has to end, once a file that is not whole is cut.
     fn heed(&mut self) -> Result<()> {
         if stop::ends() {
             self.kill();
-            let _ = self.child.wait();
+            let _ = self.child.as_mut().map(Child::wait);
             self.input = None;
             return Err(Error::Cut);
         }

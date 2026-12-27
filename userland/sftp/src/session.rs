@@ -36,6 +36,13 @@ pub struct Session {
     pub tells: bool,
     pub owners: Owners,
 }
+/// What a user can type.
+pub const COMMANDS: [&str; 37] = [
+    "bye", "cd", "chdir", "chgrp", "chmod", "chown", "copy", "cp", "df", "dir", "exit", "get",
+    "help", "lcd", "lchdir", "lls", "lmkdir", "ln", "lpwd", "ls", "lumask", "mget", "mkdir",
+    "mput", "progress", "put", "pwd", "quit", "reget", "rename", "reput", "rm", "rmdir", "symlink",
+    "version", "!", "?",
+];
 /// The letters of each command, and how many paths it needs and can have.
 fn shape(name: &str) -> Option<(&'static [u8], usize, usize)> {
     Some(match name {
