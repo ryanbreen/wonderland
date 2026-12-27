@@ -950,6 +950,45 @@ def test_default_targets():
     assert plain("-l", "-U", "ua", "-u", "ub", "id", uid=0, groups=())[:2] == (0, b"/bin/id\n")
 
 
+def test_limits_of_sessions():
+    """limits.conf(5) counts for more than the caller, and the policy for more than both, as in Debian's."""
+    put("/etc/security/limits.conf", "ub - nofile 77\nub - core 8\nub soft memlock 9\nua - nofile 66\n")
+    show = "echo $(ulimit -n) $(ulimit -c) $(ulimit -l)"
+
+    def callers():
+        resource.setrlimit(resource.RLIMIT_NOFILE, (333, 444))
+        resource.setrlimit(resource.RLIMIT_MEMLOCK, (5 << 10, 60 << 10))
+
+    for settings, expected in (("!insults", b"77 0 9"), ("rlimit_core=default", b"77 16 9"), ("!rlimit_core", b"77 16 9"),
+                               ("rlimit_nofile=user, rlimit_memlock=user", b"333 0 5"), ("rlimit_nofile=99, rlimit_memlock=2048", b"99 0 2")):
+        policy(f"Defaults {settings}\nua ALL=(ub) NOPASSWD: ALL\n")
+        done = plain("-u", "ub", "sh", "-c", show, preexec_fn=callers)
+        assert done == (0, expected + b"\n", b""), (settings, done)
+    # Without the right to raise a limit, the command runs with the lower one.
+    unable = ["setpriv", "--bounding-set", "-sys_resource", "--reuid", "2001", "--regid", "2001", "--clear-groups"]
+    refused = b"sudo: setrlimit(rlimit_nofile): Operation not permitted\n"
+    for own, setting, expected, err in ((77, "user", b"77 77", refused), (999, "2000", b"444 444", b""),
+                                        (999, '"300,infinity"', b"300 444", b"")):
+        put("/etc/security/limits.conf", f"ub - nofile {own}\n")
+        policy(f"Defaults rlimit_nofile={setting}\nua ALL=(ub) NOPASSWD: ALL\n")
+        done = subprocess.run([*unable, SUDO, "-u", "ub", "sh", "-c", "echo $(ulimit -Sn) $(ulimit -Hn)"], preexec_fn=callers,
+                              stdin=subprocess.DEVNULL, capture_output=True)
+        assert (done.returncode, done.stdout, done.stderr) == (0, expected + b"\n", err), (setting, done)
+    put("/etc/security/limits.conf", "ub - nofile 77\n")
+    # The caller edits a file of ub's in a session of ub's.
+    put("/srv/editor", "#!/bin/sh\nulimit -n > /srv/shown\n", 0o755)
+    put("/srv/shown", "", 0o666)
+    policy("ua ALL=(ub) NOPASSWD: ALL\n")
+    assert plain("-u", "ub", "-e", "/home/ub/text", env={"EDITOR": "/srv/editor"})[0] == 0
+    assert Path("/srv/shown").read_text() == "77\n"
+    put("/etc/security/limits.conf", "ub - maxlogins 0\n")
+    refused = (1, b"", b"There were too many logins for 'ub'.\nsudo: pam_open_session: Permission denied\n"
+               b"sudo: policy plugin failed session initialization\n")
+    assert plain("-u", "ub", "id") == refused and plain("-u", "root", "id")[0] == 1
+    # As in the original, a command in the background is on its way before that.
+    assert plain("-b", "-u", "ub", "id") == (0, *refused[1:])
+
+
 def test_log_file():
     path = Path("/var/log/sudo-test.log")
     path.unlink(missing_ok=True)
@@ -967,6 +1006,19 @@ def test_log_file():
     assert plain("-D", "/x" + forged, "id")[0] == 1 and plain("A" + forged, "id")[0] == 1
     lines = path.read_text().splitlines()
     assert len(lines) == 2 and all(" : ua : " in line and "#012Dec 24" in line for line in lines), lines
+    # The end of a command has its own setting, and the file also gets what is mailed.
+    for settings, shown in (("log_exit_status, !log_allowed", [True]), ("mail_always", [False, True]),
+                            ("mail_always, !syslog", [False]), ("mail_always, !log_allowed", [False, True])):
+        path.unlink(missing_ok=True)
+        policy(f"Defaults logfile={path}, loglinelen=0, mailerpath=/bin/true, {settings}\nua ALL=NOPASSWD: ALL\n")
+        assert plain("true")[0] == 0
+        ends = [line.endswith(" ; EXIT=0") for line in path.read_text().splitlines()]
+        assert ends == shown, (settings, ends)
+    # The record has the path of the member of an alias that decides.
+    for members, shown in (("/usr/bin/id, sha256:" + "0" * 64 + " /bin/id", "/usr/bin/id"), ("/usr/bin/id, /bin/id", "/bin/id")):
+        path.unlink(missing_ok=True)
+        policy(f"Defaults logfile={path}, loglinelen=0\nCmnd_Alias ID = {members}\nua ALL=NOPASSWD: ID\n")
+        assert plain("id")[0] == 0 and path.read_text().endswith(f"COMMAND={shown}\n"), path.read_text()
     # The auth log has the record that counts, so a command runs without this one.
     policy("Defaults logfile=/var/log/absent/log\nua ALL=NOPASSWD: ALL\n")
     status, _, err = plain("true")
@@ -1460,6 +1512,12 @@ def test_syslog_and_mail():
         finally:
             Path("/etc/hosts").write_text(hosts)
             Path("/etc/nsswitch.conf").write_text(services)
+        # A mistake in the policy is too, also for a call that needs none.
+        policy("Defaults mailerpath=/srv/mailer, !fqdn, nosuch\n")
+        wrong = '/etc/sudoers:1:47: unknown defaults entry "nosuch"'
+        assert plain("-k") == (0, b"", wrong.encode() + b"\n")
+        assert heard.recv(4096).endswith(f"      ua : {wrong}".encode())
+        assert mail().endswith(f" : ua : problem parsing sudoers\n{wrong}\n\n")
         # Nobody waits for the mailer, not even for the end of what sudo prints.
         put("/srv/mailer", "#!/bin/sh\nsleep 30; exec cat > /srv/mail/late\n", 0o755)
         policy("Defaults !syslog, mailerpath=/srv/mailer, mail_always\nua ALL=(root) NOPASSWD: ALL\n")

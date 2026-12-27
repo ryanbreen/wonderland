@@ -11,7 +11,7 @@ Compared with **sudo 1.9.16p2**, the version in Debian 13, in 15 of its [23 test
 > [!WARNING]
 > This command has had no outside audit. Outside Breenix, do not install it set-user-ID or set-group-ID, and do not put it in place of the system's own.
 
-**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Editor](#editor) · [What it refuses](#what-it-refuses) · [Exit status](#exit-status) · [Where it works](#where-it-works) · [Related](#related)
+**On this page:** [Examples](#examples) · [Usage](#usage) · [Options](#options) · [Editor](#editor) · [What it refuses](#what-it-refuses) · [Exit status](#exit-status) · [Files](#files) · [Where it works](#where-it-works) · [Related](#related)
 
 ## Examples
 
@@ -104,6 +104,7 @@ These rules keep you, or a program of yours, from leading the edit to another fi
 - A FILE that is a symbolic link needs the FOLLOW tag or the `sudoedit_follow` setting.
 - A file in a directory that you can write, or that belongs to you, is refused, unless the setting `sudoedit_checkdir` is off. The mode of your own directory does not matter, because you can change it. A link on the way in such a directory is refused too. Both also hold for each step that a link leads to, and with FOLLOW, where the original follows such a link. They do not hold for root.
 - A file that someone else changed while you edited it is not overwritten, and your copy stays. sudoedit looks for that just before it writes into the file, so only a change in the moment between the two can be lost. When another program renames a file over the name during the write, or puts another directory in the place of one above it, sudoedit sees that afterwards, says so, and keeps your copy, because your changes went into the file that lost the name. The original overwrites the one, and says nothing of the other. For the same reason a second change to a FILE that you named twice is refused.
+- Files of a user who has a chroot in [limits.conf(5)](limits.conf.5.md). The original starts the editor in that root directory.
 
 If something cannot be written back, sudoedit names the copy that has your changes. If something else than the terminal's keys sends sudoedit the signal HUP, INT, QUIT, or TERM, it passes the signal to the editor, writes nothing back, and names the changed copies. Signals that the editor sends do not count. On macOS nothing tells a key from another process, so INT and QUIT do not count there when sudoedit has a terminal.
 
@@ -113,12 +114,17 @@ The same goes for an editor that ends by a signal, or with a status above 128, w
 
 The status of the editor, or 1 if sudoedit refuses, if it can open none of the files, or if it cannot write one back. If the editor ends by a signal, sudoedit ends by the same one.
 
+## Files
+
+- **`/etc/security/limits.conf`**, **`/etc/security/limits.d/*.conf`**\
+  The editor runs with the limits that these files give the user whose files it edits. If that user has too many logins, sudoedit says so and ends with 1. See [limits.conf(5)](limits.conf.5.md).
+
 ## Where it works
 
 On macOS sudoedit refuses at the start with status 1. Passwords and sessions belong to Apple's own login system there. Use Apple's sudo(8) with `-e`.
 
 ## Related
 
-[sudo(8)](sudo.md), [sudoers(5)](sudoers.5.md), [visudo(8)](visudo.md), [vi(1)](vi.md)
+[sudo(8)](sudo.md), [sudoers(5)](sudoers.5.md), [limits.conf(5)](limits.conf.5.md), [visudo(8)](visudo.md), [vi(1)](vi.md)
 
 [Manual page](../../userland/man/pages/man8/sudoedit.8) · [All commands](README.md)
