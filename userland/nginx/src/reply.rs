@@ -957,7 +957,20 @@ impl Output {
         result
     }
     fn plain(&mut self, x: &mut Exchange) -> io::Result<Turn> {
-        if self.body.is_open {
+        let may_have_part = self.body.pieces.is_empty() && self.body.window.is_none();
+        if self.uses_sendfile && self.body.is_open && may_have_part {
+            // What a cache has already goes out from there, without another copy.
+            if let Some((file, from, to)) = x.kept_part()? {
+                self.body.file = Some(file);
+                self.body.pieces.push_back(Piece::File(from, to));
+            }
+        }
+        if self.uses_sendfile {
+            if let Some(Piece::File(start, end)) = self.body.pieces.front() {
+                return Ok(Turn::File(*start, *end));
+            }
+        }
+        if self.body.is_open && self.body.pieces.is_empty() {
             let mut ready = std::mem::take(&mut self.ready);
             let pulled = self.draw(x, &mut ready, self.block);
             self.ready = ready;
@@ -969,11 +982,6 @@ impl Output {
                 Pulled::End if self.ready.is_empty() => Turn::End,
                 Pulled::Some | Pulled::End => Turn::Bytes,
             });
-        }
-        if self.uses_sendfile {
-            if let Some(Piece::File(start, end)) = self.body.pieces.front() {
-                return Ok(Turn::File(*start, *end));
-            }
         }
         let mut ready = std::mem::take(&mut self.ready);
         self.gather(&mut ready)?;

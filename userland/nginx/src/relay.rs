@@ -20,6 +20,7 @@ use crate::{
 };
 use bu_sys::events::Interest;
 use std::{
+    fs::File,
     io,
     rc::Rc,
     time::{Duration, Instant},
@@ -382,6 +383,28 @@ impl Exchange {
             Some(mut upstream) => upstream.leave(self),
             None => (),
         }
+    }
+    /// The next part of an answer that goes to a cache, where it is large: the file, and from where
+    /// to where.
+    pub fn kept_part(&mut self) -> io::Result<Option<(File, u64, u64)>> {
+        if !self.upstream.as_deref().is_some_and(Relay::is_storing) {
+            return Ok(None);
+        }
+        self.pull();
+        let Some(upstream) = &mut self.upstream else {
+            return Ok(None);
+        };
+        let size = upstream.spool.len();
+        let Some(store) = upstream.cache.as_mut().and_then(Caching::store) else {
+            return Ok(None);
+        };
+        if size < PART as u64 / 2 {
+            return Ok(None);
+        }
+        let (file, end) = store.whole()?;
+        let file = file.try_clone()?;
+        upstream.spool.clear();
+        Ok(Some((file, end - size, end)))
     }
     /// Whether the answer goes to a cache, with or without the client.
     pub fn is_storing(&self) -> bool {

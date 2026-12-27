@@ -293,8 +293,12 @@ pub enum Found {
 }
 const MAGIC: &[u8; 8] = b"BUCACHE1";
 const FIXED: usize = 44;
-/// How much is read of a file at first.
+/// How much is read of a file at first, and how much where that is too little for what is ahead of
+/// the body.
+const LOOK: usize = 1 << 13;
 const PART: usize = 1 << 16;
+/// How large a part is to go to its file by itself.
+const LARGE: usize = 1 << 14;
 
 impl Zone {
     pub fn new(plan: &Plan, before: Option<&Self>) -> Result<Self, String> {
@@ -383,7 +387,12 @@ impl Zone {
             Err(error) => return Err(error),
         };
         room.resize(PART, 0);
-        let count = file.read_at(room, 0)?;
+        let mut size = LOOK;
+        let mut count = file.read_at(&mut room[..size], 0)?;
+        if count == size && Entry::front(room) > size {
+            size = PART;
+            count = file.read_at(room, 0)?;
+        }
         let Some((mut entry, vary, from)) = Entry::read(*id, key, &room[..count], file) else {
             return Ok(Found::Nothing);
         };
@@ -392,7 +401,7 @@ impl Zone {
                 return Ok(Found::Other(names.into()));
             }
         }
-        entry.to = match count < PART {
+        entry.to = match count < size {
             true => {
                 entry.start = room[from..count].into();
                 count as u64
@@ -430,6 +439,13 @@ impl Life {
 }
 type Vary<'a> = Option<(&'a [u8], Id)>;
 impl Entry {
+    /// How much there is ahead of the body.
+    fn front(bytes: &[u8]) -> usize {
+        let size = |at: usize| bytes[at..at + 4].try_into().map_or(0, u32::from_le_bytes);
+        let all = [size(32), size(36), size(40)].map(|size| size as usize);
+        all.iter()
+            .fold(FIXED, |all, size| all.saturating_add(*size))
+    }
     /// Read the beginning of a file, whose head has to be there. Nothing means that it is for
     /// another key, or no file of this kind.
     fn read<'a>(
@@ -538,11 +554,24 @@ impl Store {
         })
     }
     pub fn put(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.waiting.extend(bytes);
-        match self.waiting.len() < PART {
-            true => Ok(()),
-            false => self.flush(),
+        if bytes.len() < LARGE {
+            self.waiting.extend(bytes);
+            return match self.waiting.len() < PART {
+                true => Ok(()),
+                false => self.flush(),
+            };
         }
+        let both = [&self.waiting[..], bytes].map(io::IoSlice::new);
+        let count = self.file.write_vectored(&both)?;
+        self.size += count as u64;
+        // What the first call left, if anything.
+        let ahead = count.min(self.waiting.len());
+        self.waiting.drain(..ahead);
+        self.flush()?;
+        let rest = &bytes[count - ahead..];
+        self.file.write_all(rest)?;
+        self.size += rest.len() as u64;
+        Ok(())
     }
     fn flush(&mut self) -> io::Result<()> {
         self.file.write_all(&self.waiting)?;
@@ -805,7 +834,7 @@ fn an_answer_in_its_file() {
             (entry.head.field("x-a"), entry.to - entry.from),
             (Some(&b"b"[..]), body.len() as u64)
         );
-        assert_eq!(entry.start, if body.len() < PART { body } else { b"" });
+        assert_eq!(entry.start, if body.len() < LOOK { body } else { b"" });
         let mut all = vec![0; body.len()];
         entry.file.read_exact_at(&mut all, entry.from).unwrap();
         assert!(all == body);
