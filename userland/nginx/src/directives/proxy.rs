@@ -2,6 +2,7 @@
 use super::*;
 use crate::{
     conf::Folder,
+    outward,
     proxy::{has_variables, ignored, next, Flags, Named, Pass, Swap, To, Url},
     upstream::{Group, Keep, Peer, Way},
 };
@@ -39,13 +40,11 @@ pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outco
         let start = word.get(..scheme.len()).unwrap_or_default();
         start.eq_ignore_ascii_case(scheme.as_bytes())
     };
-    if starts("https://") {
-        return Err("\"proxy_pass\" to \"https://\" is not supported".into());
-    }
+    let is_safe = starts("https://");
     let (to, uri) = if has_variables(&value) {
         (To::Open(value), None)
-    } else if starts("http://") {
-        let url = Url::parse(&word[7..])?;
+    } else if is_safe || starts("http://") {
+        let url = Url::behind(word, is_safe)?;
         if url.uri.is_some() && location.is_none() {
             return Err(
                 "\"proxy_pass\" cannot have URI part in location given by regular \
@@ -67,6 +66,7 @@ pub fn pass(reader: &mut Reader<'_>, source: &Source, words: Words<'_>) -> Outco
     let location = location.unwrap_or_default();
     reader.nodes[reader.at].pass = Some(Rc::new(Pass {
         to,
+        is_safe,
         url: word.clone(),
         uri,
         prefix: location.len(),
@@ -187,6 +187,7 @@ pub fn upstream(reader: &mut Reader<'_>, source: &mut Source, words: Words<'_>) 
             host: name.clone(),
             port: None,
             uri: None,
+            is_safe: false,
         },
         place: None,
         group: Some(Rc::new(group)),
@@ -312,6 +313,26 @@ pub fn set_header(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outc
         return Err(format!("invalid name of a field \"{}\"", text(name)).into());
     }
     push(&mut reader.said().proxy_set_header, (name.clone(), value))
+}
+/// A file with a certificate or a key, whose name can have variables.
+pub fn secret(
+    reader: &mut Reader<'_>,
+    name: &str,
+    words: Words<'_>,
+    slot: Slot<Option<outward::Named>>,
+) -> Outcome {
+    let word = &words[0];
+    is_file(name, word)?;
+    let value = reader.path_value(word, true)?;
+    let named = outward::Named {
+        word: word.clone(),
+        value,
+    };
+    put(
+        slot(reader.said()),
+        name,
+        Some(named).filter(|_| !word.is_empty()),
+    )
 }
 pub fn hide_header(reader: &mut Reader<'_>, _: &Source, words: Words<'_>) -> Outcome {
     push(&mut reader.said().proxy_hide_header, words[0].clone())
