@@ -1,7 +1,7 @@
 //! Name servers and plain questions to them, for host and nslookup. dig has
 //! questions of its own and shares the servers.
 use crate::{
-    talk::{self, place, say, Asked, Stream},
+    talk::{self, place, say, Asked, Clock, Stream, Timed},
     text,
     wire::{self, Message, Record, NS},
 };
@@ -211,7 +211,7 @@ pub struct Reply {
     pub elapsed: Duration,
     pub size: usize,
     /// Where the rest of a transfer comes from.
-    pub rest: Option<Stream>,
+    pub rest: Option<Stream<Timed>>,
 }
 /// Where an attempt stopped: before anything was sent, or after.
 enum Failure {
@@ -268,7 +268,7 @@ impl Rules {
         asked: Asked,
         to: SocketAddr,
         tcp: bool,
-    ) -> Result<(Vec<u8>, Option<Stream>), Failure> {
+    ) -> Result<(Vec<u8>, Option<Stream<Timed>>), Failure> {
         let limit = self.limit(tcp);
         // A reply that cannot be read is told about as it is.
         let fits = |m: &Message| m.broken.is_some() || asked.answered(m);
@@ -281,15 +281,14 @@ impl Rules {
             let bytes = talk::receive(&socket, id, limit, fits).map_err(Failure::Talk)?;
             return Ok((bytes, None));
         }
-        let mut s = Stream(bu_inet::connect(to, limit).map_err(Failure::Setup)?);
+        let stream = bu_inet::connect(to, limit).map_err(Failure::Setup)?;
+        let clock = Clock::default();
+        clock.start(limit);
+        let mut s = Stream(Timed(stream, clock));
         s.send(q).map_err(Failure::Talk)?;
         let mut bytes = s.message().map_err(Failure::Talk)?;
         let id = u16::from_be_bytes([q[0], q[1]]);
-        let start = Instant::now();
         while talk::replies(id, &bytes) && !talk::same_opcode(&Message::read(&bytes), 0) {
-            if limit.is_some_and(|limit| start.elapsed() > limit) {
-                return Err(Failure::Talk(io::ErrorKind::TimedOut.into()));
-            }
             bytes = s.message().map_err(Failure::Talk)?;
         }
         if Message::read(&bytes).id != id {

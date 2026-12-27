@@ -59,7 +59,7 @@ Options before the first NAME hold for every query, and options after a NAME onl
 ## Options
 
 - **`-4`**, **`-6`**\
-  Use only IPv4, or only IPv6, also for the servers that +trace and +nssearch find.
+  Use only IPv4, or only IPv6, also for the servers that +trace and +nssearch find, and for the addresses of every `@SERVER`. In a line of a batch file, it holds from there on.
 
 - **`-b ADDRESS[#PORT]`**\
   Send queries from this address of this host, and only to addresses of its family.
@@ -321,7 +321,9 @@ International names are for a UTF-8 locale, and not when `IDN_DISABLE` is in the
 
 As in the original, the exit status is 0 also when the server's certificate is refused, or when a file for TLS cannot be used. With +yaml, dig says so in place of the message, where the original says nothing. It also says there when a reply cannot be read, or has not the signature that the key asks for, and the original leaves out both.
 
-In five places the original goes on without what was asked for, and dig here does not. It takes any certificate that a known authority signed when the server has an IPv6 address, where dig here wants that address in the certificate. After +notls-ca, or the same for another of these options, it asks without encryption while it shows TLS, where dig here stays with TLS and stops only the check, or leaves out only that file or name. After +http-plain, which can be in `~/.digrc`, it asks without encryption in spite of a later +https or +tls-ca, where dig here takes the last word, and its +nohttp-plain takes back +https too, where dig here keeps it. It checks a server only for the first lookup of a command, and takes a later one's +tls-ca and +tls-hostname without another look, where dig here checks for each. And when TLS cannot start, it can end with status 0 and no word, or wait forever, where dig here says why, and tries again.
+In six places the original goes on without what was asked for, and dig here does not. It takes any certificate that a known authority signed when the server has an IPv6 address, where dig here wants that address in the certificate. After +notls-ca, or the same for another of these options, it asks without encryption while it shows TLS, where dig here stays with TLS and stops only the check, or leaves out only that file or name. After +http-plain, which can be in `~/.digrc`, it asks without encryption in spite of a later +https or +tls-ca, where dig here takes the last word, and its +nohttp-plain takes back +https too, where dig here keeps it. It checks a server only for the first lookup of a command, and takes a later one's +tls-ca and +tls-hostname without another look, where dig here checks for each. And when TLS cannot start, it can end with status 0 and no word, or wait forever, where dig here says why, and tries again. After +https-get or +http-plain-get in `~/.digrc`, it asks with GET whatever comes later, where +nohttps-get and +nohttp-plain-get end that here.
+
+The time that +timeout gives is for all of the wait for a reply. The original begins again with each reply to another question, so a server can hold it for longer. A transfer has that time for each message.
 
 A key file holds one key statement and no other. `-k` does not read the older pairs of key files, or SIG(0) keys.
 
