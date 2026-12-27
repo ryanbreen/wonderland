@@ -97,6 +97,7 @@ pub struct Relay {
     is_first: bool,
     /// Whether the body of the request goes on while it comes in, and is not kept.
     is_streamed: bool,
+    method: Vec<u8>,
     is_head: bool,
     /// Whether the request asks for another protocol.
     upgrades: bool,
@@ -188,6 +189,7 @@ impl Exchange {
             is_first: true,
             is_streamed: false,
             is_head: method == b"HEAD",
+            method,
             upgrades: false,
             framing: Framing::None,
             own_body: None,
@@ -356,25 +358,28 @@ fn have_buffer(net: &Option<Rc<Net>>, buffer: &mut Vec<u8>) {
         *buffer = net.buffer();
     }
 }
-/// Whether an Upgrade field names a protocol, and none that the other one lacks: RFC 9110
-/// section 7.8.
-fn is_among(chosen: Option<&[u8]>, asked: Option<&[u8]>) -> bool {
-    let names = |list: Option<&[u8]>| -> Vec<Vec<u8>> {
-        let names = list.unwrap_or_default().split(|byte| *byte == b',');
-        let names = names.map(|name| name.trim_ascii().to_ascii_lowercase());
-        names.filter(|name| !name.is_empty()).collect()
-    };
-    let (chosen, asked) = (names(chosen), names(asked));
+/// The protocols that all the Upgrade fields name: RFC 9110 sections 5.3 and 7.8.
+fn protocols<'a>(fields: impl Iterator<Item = (&'a [u8], &'a [u8])>) -> Vec<Vec<u8>> {
+    let own = fields.filter(|(name, _)| name.eq_ignore_ascii_case(b"upgrade"));
+    let names = own.flat_map(|(_, list)| list.split(|byte| *byte == b','));
+    let names = names.map(|name| name.trim_ascii().to_ascii_lowercase());
+    names.filter(|name| !name.is_empty()).collect()
+}
+/// Whether a server chose a protocol, and none that the client did not ask for.
+fn is_among(chosen: &[Vec<u8>], asked: &[Vec<u8>]) -> bool {
     !chosen.is_empty() && chosen.iter().all(|name| asked.contains(name))
 }
 #[test]
 fn a_protocol_that_was_asked_for() {
-    let is_right =
-        |chosen: &str, asked: &str| is_among(Some(chosen.as_bytes()), Some(asked.as_bytes()));
-    assert!(is_right("WebSocket", "h2c, websocket"));
-    assert!(!is_right("h2c", "websocket"));
-    assert!(!is_right("websocket, h2c", "websocket"));
-    assert!(!is_right("", "websocket"));
+    let list =
+        |lines: &[&str]| protocols(lines.iter().map(|line| (&b"Upgrade"[..], line.as_bytes())));
+    let is_right = |chosen: &[&str], asked: &[&str]| is_among(&list(chosen), &list(asked));
+    assert!(is_right(&["WebSocket"], &["h2c, websocket"]));
+    assert!(is_right(&["websocket"], &["h2c", "websocket"]));
+    assert!(!is_right(&["h2c"], &["websocket"]));
+    assert!(!is_right(&["websocket, h2c"], &["websocket"]));
+    assert!(!is_right(&["websocket", "h2c"], &["websocket"]));
+    assert!(!is_right(&[""], &["websocket"]));
 }
 /// Note something of the present attempt.
 fn note(x: &mut Exchange, act: impl FnOnce(&mut Attempt)) {
@@ -492,7 +497,8 @@ impl Relay {
             ..Attempt::default()
         });
         x.upstream_fields.clear();
-        (self.out, self.upgrades) = x.request_head(&settings, &self.target.uri, self.framing);
+        let uri = &self.target.uri;
+        (self.out, self.upgrades) = x.request_head(&settings, &self.method, uri, self.framing);
         (self.gone, self.is_cut) = (0, false);
         self.is_all = matches!(self.framing, Framing::None | Framing::Length(0));
         if let Some(own) = &self.own_body {
@@ -919,7 +925,9 @@ impl Relay {
         reply.has_ranges =
             settings.proxy_force_ranges && head.status == 200 && head.length.is_some();
         if head.status == 101 {
-            let is_asked = is_among(head.field("upgrade"), x.request.field("upgrade"));
+            let fields = head.fields.iter();
+            let chosen = protocols(fields.map(|(name, value)| (&name[..], &value[..])));
+            let is_asked = is_among(&chosen, &protocols(x.request.fields()));
             if x.request.version != 11 || !is_asked || !self.upgrades {
                 let text = "upstream switched to a protocol that nobody asked for";
                 x.log(Level::Error, &(text.to_owned() + &doing));

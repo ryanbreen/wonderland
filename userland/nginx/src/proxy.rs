@@ -521,26 +521,16 @@ impl Exchange {
     pub fn request_head(
         &mut self,
         settings: &Settings,
+        method: &[u8],
         uri: &[u8],
         framing: Framing,
     ) -> (Vec<u8>, bool) {
-        let method = self.upstream_method(settings);
         let version = match settings.proxy_http_version {
             10 => "1.0",
             _ => "1.1",
         };
         let mut head = Vec::with_capacity(512);
-        head.extend(
-            [
-                &method[..],
-                b" ",
-                uri,
-                b" HTTP/",
-                version.as_bytes(),
-                b"\r\n",
-            ]
-            .concat(),
-        );
+        head.extend([method, b" ", uri, b" HTTP/", version.as_bytes(), b"\r\n"].concat());
         let mut line = |name: &[u8], value: &[u8]| {
             for part in [name, b": ", value, b"\r\n"] {
                 head.extend(part);

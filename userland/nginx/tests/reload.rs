@@ -483,7 +483,7 @@ fn a_server_behind_gets_requests_whole() {
         "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off; http2 on;
         limit_req_zone $server_port zone=slow:1m rate=2r/s; client_max_body_size 1k;
         client_body_temp_path bodies; proxy_temp_path answers; proxy_set_header Host x;
-        proxy_http_version 1.1;
+        proxy_http_version 1.1; map $upstream_addr $turns {{ '' GET; default PUT; }}
         server {{ listen 127.0.0.1:{port}; root .; error_page 400 413 /page;
         location / {{ proxy_pass http://{to}; }}
         location /files {{ try_files $uri /app?q=$uri; }}
@@ -492,6 +492,10 @@ fn a_server_behind_gets_requests_whole() {
         proxy_pass http://{to}; }}
         location /small {{ client_max_body_size 5; error_page 413 = @other; }}
         location /wrong {{ return 400; error_page 400 = @other; }}
+        location /files/ {{ alias ./; error_page 416 = @post; }}
+        location @post {{ proxy_method POST; proxy_pass http://{to}; }}
+        location /turns {{ client_max_body_size 5; error_page 413 = @turns; }}
+        location @turns {{ proxy_method $turns; proxy_pass http://{to}; }}
         location @other {{ proxy_pass http://{to}; }} }} }}"
     );
     fs::write(folder.join("nginx.conf"), text).unwrap();
@@ -511,7 +515,11 @@ fn a_server_behind_gets_requests_whole() {
         let mut other = loop {
             match behind.accept() {
                 Ok((other, _)) => break other,
-                Err(_) => assert!(start.elapsed() < Duration::from_secs(10), "no request"),
+                Err(_) => assert!(
+                    start.elapsed() < Duration::from_secs(10),
+                    "no request for {}",
+                    parts[0].escape_ascii()
+                ),
             }
             std::thread::sleep(Duration::from_millis(10));
         };
@@ -588,6 +596,16 @@ fn a_server_behind_gets_requests_whole() {
         got,
         format!("PUT /wrong {head}Content-Length: 5\r\n\r\nhello")
     );
+
+    // A body of no bytes cannot be lost, so what comes for a bad range can use any method.
+    let request =
+        b"GET /files/pid HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nRange: bytes=99-\r\n\r\n";
+    let (_, got) = send(&[request], ok);
+    assert!(got.starts_with("POST /files/pid HTTP/1.1\r\n"), "{got}");
+    // The method of the check is that of the request, whatever proxy_method says a second time.
+    let request = b"POST /turns HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nhello";
+    let (_, got) = send(&[request], ok);
+    assert_eq!(got, format!("GET /turns {head}\r\n"));
 
     // Two fields of cookies in frames, and an empty SETTINGS frame ahead of them.
     let mut frames = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0".to_vec();

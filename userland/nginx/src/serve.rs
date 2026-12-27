@@ -368,7 +368,7 @@ impl Exchange {
     }
     /// Go on as if the request had no body. Nobody gets what is here of it, or what still comes.
     pub fn drop_body(&mut self) {
-        self.is_lost |= self.request.body != Length::Nothing;
+        self.is_lost |= !matches!(self.request.body, Length::Nothing | Length::Bytes(0));
         (self.request.body, self.is_uploaded) = (Length::Nothing, true);
         (self.upload, self.uploaded, self.is_spent) = (Spool::default(), 0, false);
     }
