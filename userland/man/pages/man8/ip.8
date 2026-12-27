@@ -663,11 +663,14 @@ without a template lets its packets pass as they are.
 .RE
 .TP
 .B xfrm policy get\fR|\fBdelete \fRSELECTOR|index N dir DIR [ptype main|sub] [mark MARK [mask MASK]] [if_id N] [ctx CONTEXT]
-Print or delete one policy.
+Print or delete one policy. Without an address in SELECTOR, it is one of IPv4, or
+with \-6 one of IPv6.
 .TP
 .B xfrm policy deleteall\fR, \fBxfrm policy flush \fR[ptype main|sub]
 Delete the policies that show lists for the same words, or all of them. deleteall
-leaves the policies of single sockets.
+leaves the policies of single sockets, and those for more packets than the words
+say: one for 10.0.0.0/8 is not for src 10.0.0.0/24, and one for every type of ICMP
+is not for type 0.
 .TP
 .B xfrm policy count
 Print how many policies there are of each direction. \-s adds those of sockets, and
@@ -856,9 +859,17 @@ The original puts every device, or tcp, in their place, so that a policy takes i
 more or other packets than it says.
 .IP \(bu 2
 xfrm policy deleteall deletes policies of ptype sub, and those with a mark or an
-if_id, too. The original does not find them, and stops there with an error.
+if_id, too. The original does not find them, and stops there with an error. It
+leaves policies for more packets than the selector says, such as those with a
+shorter prefix, or for every type where the selector has type 0. The original
+deletes them.
 .IP \(bu 2
-xfrm monitor nokeys hides the keys. The original shows them.
+\-6 xfrm policy get and delete, with a selector without addresses, take the policy
+of IPv6. The original takes the one of IPv4.
+.IP \(bu 2
+xfrm monitor nokeys hides the keys. The original shows them. An error about a key
+of xfrm state, or about a word where a key may stand by mistake, does not show the
+word, because the errors of a script can end up in a log. The original shows it.
 .IP \(bu 2
 A batch goes on after xfrm state or policy, show or deleteall, and with \-force
 after an error of the kernel for xfrm. The original ends the batch there, and

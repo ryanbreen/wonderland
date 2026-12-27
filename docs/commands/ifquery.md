@@ -4,7 +4,7 @@
 
 Show the configuration of network interfaces.
 
-Compared with **ifupdown 0.8.44**, the version in Debian 13, in 22 of its [23 test cases](../../userland/ifquery/suite).
+Compared with **ifupdown 0.8.44**, the version in Debian 13, in all of its [23 test cases](../../userland/ifquery/suite).
 
 > [!NOTE]
 > **Limits:** When what ifup recorded is there and cannot be read, `--state` says so and fails. The original takes it for empty without a message.

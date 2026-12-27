@@ -210,9 +210,11 @@ pub struct Reply {
     pub server: Server,
     pub elapsed: Duration,
     pub size: usize,
-    /// Where the rest of a transfer comes from.
-    pub rest: Option<Stream<Timed>>,
+    /// Where the rest of a transfer comes from, and how long to wait for each
+    /// message of it.
+    pub rest: Option<Rest>,
 }
+type Rest = (Stream<Timed>, Option<Duration>);
 /// Where an attempt stopped: before anything was sent, or after.
 enum Failure {
     Setup(io::Error),
@@ -268,7 +270,7 @@ impl Rules {
         asked: Asked,
         to: SocketAddr,
         tcp: bool,
-    ) -> Result<(Vec<u8>, Option<Stream<Timed>>), Failure> {
+    ) -> Result<(Vec<u8>, Option<Rest>), Failure> {
         let limit = self.limit(tcp);
         // A reply that cannot be read is told about as it is.
         let fits = |m: &Message| m.broken.is_some() || asked.answered(m);
@@ -295,7 +297,7 @@ impl Rules {
             return Err(Failure::Other);
         }
         match fits(&Message::read(&bytes)) {
-            true => Ok((bytes, Some(s))),
+            true => Ok((bytes, Some((s, limit)))),
             false => Err(Failure::Other),
         }
     }
@@ -537,7 +539,11 @@ pub fn transfer(
             break true;
         }
         let next = match &mut reply.rest {
-            Some(s) => s.message(),
+            Some((s, limit)) => {
+                // What was shown meanwhile may have waited for its reader.
+                s.0 .1.start(*limit);
+                s.message()
+            }
             None => Err(io::ErrorKind::UnexpectedEof.into()),
         };
         match next {
@@ -617,6 +623,47 @@ mod tests {
         assert_eq!(server.name, "fe80::1%3");
         assert_eq!(place(server.at(5353)), "fe80::1%3#5353");
         assert_eq!(server.at(53), server.address);
+    }
+
+    /// A message of a transfer, with these records of the root.
+    fn message(types: &[u16]) -> Vec<u8> {
+        let mut b = vec![0, 0, 0x84, 0, 0, 0, 0, types.len() as u8, 0, 0, 0, 0];
+        for ty in types {
+            let data: &[u8] = if *ty == SOA {
+                &[0; 22]
+            } else {
+                &[192, 0, 2, 1]
+            };
+            b.extend([0, 0, *ty as u8, 0, 1, 0, 0, 0, 60, 0, data.len() as u8]);
+            b.extend(data)
+        }
+        b
+    }
+    #[test]
+    fn each_message_of_a_transfer_has_the_whole_limit() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let stream = std::net::TcpStream::connect(address).unwrap();
+        let (server, _) = listener.accept().unwrap();
+        let worker = std::thread::spawn(move || {
+            let mut server = Stream(server);
+            for types in [&[1][..], &[1], &[1], &[SOA]] {
+                std::thread::sleep(Duration::from_millis(400));
+                server.send(&message(types)).unwrap();
+            }
+        });
+        let limit = Some(Duration::from_secs(1));
+        let clock = Clock::default();
+        clock.start(limit);
+        let reply = Reply {
+            message: Message::read(&message(&[SOA])),
+            server: address.into(),
+            elapsed: Duration::ZERO,
+            size: 0,
+            rest: Some((Stream(Timed(stream, clock)), limit)),
+        };
+        assert!(transfer(reply, None, |_| {}).0);
+        worker.join().unwrap();
     }
 
     #[test]

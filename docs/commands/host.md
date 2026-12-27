@@ -91,7 +91,7 @@ Options come before NAME, and one after it is taken for SERVER.
   Wait for a reply without end.
 
 - **`-W SECONDS`**\
-  Wait this long for a reply. The default is 5 seconds over UDP and 10 over TCP.
+  Wait this long for a reply. The default is 5 seconds over UDP and 10 over TCP. A transfer has this time for each message.
 
 - **`-i`**, **`-m FLAG`**, **`-n`**\
   Accepted, and do nothing, as in the original.

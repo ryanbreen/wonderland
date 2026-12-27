@@ -89,11 +89,21 @@ pub struct Job<'a> {
 /// The options with more than one value that the commands made so far use.
 #[derive(Default)]
 pub struct Repeated {
-    /// Those that a command cannot do without.
+    /// Those without which the interface does not work.
     pub needed: RefCell<Vec<&'static str>>,
-    /// Those of settings that may fail.
+    /// The rest.
     pub other: RefCell<Vec<&'static str>>,
 }
+
+/// Options that end the last command of their methods. With two values, the
+/// original's shell runs that command with the first one, and fails at the line
+/// with the second: by then the interface works.
+const AT_THE_END: [&str; 14] = [
+    "gateway", "metric", "preferred-lifetime", "dstaddr", // addresses and routes
+    "hostname", "client", "vendor", "leasetime", // dhcp
+    "bootfile", "server", "hwaddr", // bootp
+    "provider", "unit", "options", // ppp and wvdial
+];
 
 /// A VLAN's parent and number: "eth0.5" is number 5 on eth0. A name such as
 /// "br.prod" can be that of any device, which must not be deleted on the way
@@ -281,7 +291,11 @@ impl Job<'_> {
     }
     /// The first value of an option, for a command that must work.
     fn option(&self, name: &'static str) -> Option<&[u8]> {
-        self.note(name, &self.repeated.needed);
+        let list = match AT_THE_END.contains(&name) {
+            true => &self.repeated.other,
+            false => &self.repeated.needed,
+        };
+        self.note(name, list);
         self.stanza.option(name)
     }
     /// The first value of an option, for a setting that may fail.
@@ -530,7 +544,7 @@ impl Job<'_> {
                 Shell([verb, dev].concat(), vec![Native::Dhcp(up)])
             }
             Client::Dhclient => {
-                let own = self.stanza.whole("client").map_or(Vec::new(), |client| {
+                let own = self.option("client").map_or(Vec::new(), |client| {
                     [b"[ \"", client, b"\" = no ] && CLIENT=\"\";"].concat()
                 });
                 let metric = self.option("metric").map_or(Vec::new(), |metric| {
@@ -966,6 +980,16 @@ mod tests {
     fn a_wrong_prefix_reaches_ip_unchanged() {
         let list = trace("inet", "static", &[("address", "192.0.2.5/33")], true);
         assert!(list[0].starts_with("ip addr add 192.0.2.5/33 broadcast + "), "{}", list[0]);
+    }
+
+    #[test]
+    fn the_first_value_counts_at_the_end_of_the_last_command() {
+        let once = &[("address", "192.0.2.5/24"), ("gateway", "192.0.2.1"), ("metric", "5")];
+        let twice = [&once[..], &[("gateway", "192.0.2.2"), ("metric", "6")]].concat();
+        assert_eq!(trace("inet", "static", &twice, true), trace("inet", "static", once, true));
+        let once = &[("client", "no"), ("metric", "5")];
+        let twice = [&once[..], &[("client", "no"), ("metric", "6")]].concat();
+        assert_eq!(trace("inet", "dhcp", &twice, true), trace("inet", "dhcp", once, true));
     }
 
     #[test]

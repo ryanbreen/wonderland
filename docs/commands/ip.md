@@ -4,7 +4,7 @@
 
 Show, watch, and change addresses, links, routes, neighbours, rules, next hops, tunnel devices, and network namespaces.
 
-Compared with **iproute2 6.15.0**, the version in Debian 13, in 177 of its [187 test cases](../../userland/ip/suite).
+Compared with **iproute2 6.15.0**, the version in Debian 13, in all of its [187 test cases](../../userland/ip/suite).
 
 **[Where it works](#where-it-works):** Linux: yes · macOS: no · FreeBSD: no · Breenix: yes
 
@@ -479,10 +479,10 @@ A state, or security association, holds the keys that protect the packets of one
   Each TEMPLATE names a state that the packet must go through: \[src ADDRESS] \[dst ADDRESS] proto PROTOCOL \[spi SPI] \[mode MODE] \[reqid N] \[level required|use]. With level use, the packet goes on without it when there is no such state. A policy without a template lets its packets pass as they are.
 
 - **`xfrm policy get|delete SELECTOR|index N dir DIR [ptype main|sub] [mark MARK [mask MASK]] [if_id N] [ctx CONTEXT]`**\
-  Print or delete one policy.
+  Print or delete one policy. Without an address in SELECTOR, it is one of IPv4, or with `-6` one of IPv6.
 
 - **`xfrm policy deleteall`**, **`xfrm policy flush [ptype main|sub]`**\
-  Delete the policies that show lists for the same words, or all of them. deleteall leaves the policies of single sockets.
+  Delete the policies that show lists for the same words, or all of them. deleteall leaves the policies of single sockets, and those for more packets than the words say: one for 10.0.0.0/8 is not for src 10.0.0.0/24, and one for every type of ICMP is not for type 0.
 
 - **`xfrm policy count`**\
   Print how many policies there are of each direction. `-s` adds those of sockets, and `-s` `-s` the size of the kernel's tables.
@@ -593,8 +593,9 @@ Where the original program does something else, ip is stricter or says more:
 - `-M` with an object that has no part in MPLS is an error. The original shows nothing, or passes on an error of the kernel. mrule takes a PREFIX, which the original cannot read.
 - monitor all dev IFACE leaves out the statistics of other devices too, and stats show ends its lines with `-o`. The original does neither.
 - xfrm refuses a device that does not exist in a selector, and a protocol above 255. The original puts every device, or tcp, in their place, so that a policy takes in more or other packets than it says.
-- xfrm policy deleteall deletes policies of ptype sub, and those with a mark or an `if_id`, too. The original does not find them, and stops there with an error.
-- xfrm monitor nokeys hides the keys. The original shows them.
+- xfrm policy deleteall deletes policies of ptype sub, and those with a mark or an `if_id`, too. The original does not find them, and stops there with an error. It leaves policies for more packets than the selector says, such as those with a shorter prefix, or for every type where the selector has type 0. The original deletes them.
+- `-6` xfrm policy get and delete, with a selector without addresses, take the policy of IPv6. The original takes the one of IPv4.
+- xfrm monitor nokeys hides the keys. The original shows them. An error about a key of xfrm state, or about a word where a key may stand by mistake, does not show the word, because the errors of a script can end up in a log. The original shows it.
 - A batch goes on after xfrm state or policy, show or deleteall, and with `-force` after an error of the kernel for xfrm. The original ends the batch there, and after show or deleteall its status is 0.
 - `-s` with xfrm state shows seq as one hexadecimal number. The original prints decimal digits after 0x, with the bytes in the other order.
 

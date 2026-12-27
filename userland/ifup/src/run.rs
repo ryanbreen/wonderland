@@ -448,8 +448,8 @@ impl Runner<'_> {
     /// Name the options that the commands of a stanza use and that it has more
     /// than once. The original puts all values in the command, which then ends
     /// in the middle: it fails, and so does the interface. Here nothing of such
-    /// a stanza is done. Where only a setting is wrong, or the interface goes
-    /// down, the first value counts.
+    /// a stanza is done. Where the original's interface works all the same, or
+    /// it goes down, the first value counts.
     fn sound(&self, job: &Job) -> bool {
         let _ = job.commands(self.up);
         let place = [job.dev, b"/", &job.stanza.family].concat();
@@ -1158,12 +1158,11 @@ mod tests {
             (
                 "static",
                 &["gateway 192.0.2.1", "gateway 192.0.2.2"],
-                false,
-                &["gateway"],
+                true,
+                &[],
                 true,
             ),
-            // Only a gateway needs a metric.
-            ("static", &["metric 1", "metric 2"], true, &[], true),
+            ("dhcp", &["metric 1", "metric 2"], true, &[], true),
             ("manual", &["mtu 1300", "mtu 1300"], true, &["mtu"], false),
             (
                 "manual",

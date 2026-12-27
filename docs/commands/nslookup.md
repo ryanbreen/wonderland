@@ -61,7 +61,7 @@ An option can also be given to the command set, without its dash. Short forms ar
   Send a UDP question this often in all. The default is 3, or the option attempts of `/etc/resolv.conf`.
 
 - **`-timeout=SECONDS (t)`**\
-  Wait this long for a reply. The default is 5 seconds over UDP and 10 over TCP.
+  Wait this long for a reply. The default is 5 seconds over UDP and 10 over TCP. A transfer has this time for each message.
 
 - **`-search`**, **`-nosearch`**, **`-defname`**, **`-nodefname`**\
   Use the search list, or do not. The default is to use it.

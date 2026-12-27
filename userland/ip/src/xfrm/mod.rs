@@ -424,9 +424,10 @@ struct Selector {
     from: Option<Prefix>,
     device: Option<u32>,
     protocol: Option<u8>,
-    /// The ports, or what stands in their place: type and code, or a key.
-    from_port: Option<u16>,
-    to_port: Option<u16>,
+    /// The ports, or what stands in their place: type and code, or a key. Each
+    /// has a mask, and without one it stands for any.
+    from_port: Option<(u16, u16)>,
+    to_port: Option<(u16, u16)>,
 }
 impl Selector {
     fn starts(word: &[u8]) -> bool {
@@ -454,9 +455,9 @@ impl Selector {
             (self.to_port, sel::TO_PORT, sel::TO_PORT_MASK),
             (self.from_port, sel::FROM_PORT, sel::FROM_PORT_MASK),
         ] {
-            if let Some(port) = port {
+            if let Some((port, bits)) = port {
                 put(&mut b, at, &port.to_be_bytes());
-                put(&mut b, mask, &[0xff; 2]);
+                put(&mut b, mask, &bits.to_be_bytes());
             }
         }
         let family = [self.family(), family].into_iter().find(|f| *f != 0);
@@ -469,21 +470,27 @@ impl Selector {
         put(&mut b, sel::DEVICE, &self.device.unwrap_or(0).to_ne_bytes());
         b
     }
-    /// Whether the selector of a list has all that this one names.
-    fn admits(&self, b: &[u8]) -> bool {
-        let address = |p: &Option<Prefix>, at: usize| {
+    /// Whether the selector of a list has all that this one names. `within`
+    /// leaves out one that is for more than that: a shorter prefix, or any port,
+    /// type, code, or key.
+    fn admits(&self, b: &[u8], within: bool) -> bool {
+        let address = |p: &Option<Prefix>, at: usize, length: usize| {
             let family = half(b, sel::FAMILY);
-            p.as_ref()
-                .is_none_or(|p| same(&p.bytes, address_of(b, at, family), p.len))
+            p.as_ref().is_none_or(|p| {
+                same(&p.bytes, address_of(b, at, family), p.len) && (!within || b[length] >= p.len)
+            })
+        };
+        let number = |n: Option<(u16, u16)>, at: usize, mask: usize| {
+            n.is_none_or(|(n, bits)| port(b, at) == n && (!within || port(b, mask) == bits))
         };
         let family = self.family();
         (family == 0 || half(b, sel::FAMILY) == family.into())
-            && address(&self.to, sel::TO)
-            && address(&self.from, sel::FROM)
+            && address(&self.to, sel::TO, sel::TO_LENGTH)
+            && address(&self.from, sel::FROM, sel::FROM_LENGTH)
             && self.device.is_none_or(|d| word_at(b, sel::DEVICE) == d)
             && self.protocol.is_none_or(|p| b[sel::PROTOCOL] == p)
-            && self.from_port.is_none_or(|p| port(b, sel::FROM_PORT) == p)
-            && self.to_port.is_none_or(|p| port(b, sel::TO_PORT) == p)
+            && number(self.from_port, sel::FROM_PORT, sel::FROM_PORT_MASK)
+            && number(self.to_port, sel::TO_PORT, sel::TO_PORT_MASK)
     }
 }
 
@@ -568,7 +575,8 @@ impl Ip<'_> {
                 b"sport" | b"dport" => {
                     ports = true;
                     // Port 0 stands for any port.
-                    let port = Some(small().ok_or_else(bad)?).filter(|n| *n != 0);
+                    let port = small().ok_or_else(bad)?;
+                    let port = Some((port, if port == 0 { 0 } else { u16::MAX }));
                     *(if word == b"sport" {
                         &mut s.from_port
                     } else {
@@ -577,7 +585,8 @@ impl Ip<'_> {
                 }
                 b"type" | b"code" => {
                     kinds = true;
-                    let n = Some(small().filter(|n| *n < 256).ok_or_else(bad)?);
+                    let n = small().filter(|n| *n < 256).ok_or_else(bad)?;
+                    let n = Some((n, u16::MAX));
                     *(if word == b"type" {
                         &mut s.from_port
                     } else {
@@ -600,8 +609,8 @@ impl Ip<'_> {
                         number(last)
                     };
                     let n = n.ok_or_else(|| say(&[why.as_bytes()], 255))?;
-                    s.from_port = Some((n >> 16) as u16);
-                    s.to_port = Some(n as u16)
+                    s.from_port = Some(((n >> 16) as u16, u16::MAX));
+                    s.to_port = Some((n as u16, u16::MAX))
                 }
             }
         }
@@ -665,6 +674,37 @@ impl Ip<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_selector_for_more_packets_is_not_within_another() {
+        const ANY: Option<(u16, u16)> = Some((0, 0));
+        const ZERO: Option<(u16, u16)> = Some((0, u16::MAX));
+        let of = |from: &str, ports| Selector {
+            from: Some(Prefix::parse(from.as_bytes(), 0).unwrap()),
+            from_port: ports,
+            ..Selector::default()
+        };
+        // Whether a list shows the policy, and whether deleteall deletes it.
+        for (wanted, policy, shown, deleted) in [
+            (("10.0.0.0/8", ZERO), ("10.0.0.0/8", ZERO), true, true),
+            (("10.0.0.0/8", ZERO), ("10.0.0.0/8", None), true, false),
+            (("10.0.0.0/8", ANY), ("10.0.0.0/8", None), true, true),
+            (
+                ("10.0.0.0/8", ANY),
+                ("10.0.0.0/8", Some((80, u16::MAX))),
+                false,
+                false,
+            ),
+            (("10.0.0.0/8", None), ("10.0.0.0/8", ZERO), true, true),
+            (("10.0.0.0/8", None), ("10.0.0.0/24", None), true, true),
+            (("10.0.0.0/24", None), ("10.0.0.0/8", None), true, false),
+        ] {
+            let b = of(policy.0, policy.1).bytes(INET);
+            let wanted = of(wanted.0, wanted.1);
+            assert_eq!(wanted.admits(&b, false), shown, "{policy:?}");
+            assert_eq!(wanted.admits(&b, true), deleted, "{policy:?}");
+        }
+    }
 
     #[test]
     fn numbers_of_64_bits() {

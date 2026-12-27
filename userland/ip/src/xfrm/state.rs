@@ -61,6 +61,12 @@ fn key(word: &[u8]) -> Option<Vec<u8>> {
     let pairs = digits.as_ref()?.rchunks(2).rev();
     Some(pairs.map(|p| p.iter().fold(0, |n, d| n << 4 | d)).collect())
 }
+/// An error about a word that is a key, or can be one in the wrong place. It does
+/// not show the word, because others may read what a script writes to a log.
+fn unshown(what: &str, why: &str) -> io::Error {
+    let text = format!("Error: {what} {why}");
+    say(&[text.as_bytes()], 255)
+}
 /// What a state is asked to have beside its fixed fields.
 #[derive(Default)]
 struct Algorithms {
@@ -92,7 +98,7 @@ impl Algorithms {
         }
         let name = words.next().ok_or_else(|| required("ALGO-NAME"))?;
         if name.len() > LONGEST_NAME {
-            return Err(wrong(name, "ALGO-NAME value is too long"));
+            return Err(unshown("ALGO-NAME", "value is too long"));
         }
         let mut data = name.to_vec();
         data.resize(LONGEST_NAME + 1, 0);
@@ -100,12 +106,12 @@ impl Algorithms {
         if number_of != attr::COMP {
             let word = words.next().ok_or_else(|| required("ALGO-KEYMAT"))?;
             let read = key(word).filter(|k| k.len() <= LONGEST_KEY);
-            secret = valid(word, "ALGO-KEYMAT", read)?
+            secret = read.ok_or_else(|| unshown("ALGO-KEYMAT", "value is invalid"))?
         }
         data.extend((secret.len() as u32 * 8).to_ne_bytes());
         if let Some(what) = last {
             let word = words.next().ok_or_else(|| required(what))?;
-            let bits = valid(word, what, number(word))?;
+            let bits = number(word).ok_or_else(|| unshown(what, "value is invalid"))?;
             data.extend(bits.to_ne_bytes())
         }
         data.extend(secret);
@@ -433,9 +439,11 @@ impl Ip<'_> {
         let mut window = 0;
         let (mut seq, mut oseq) = (None, None);
         let (mut high, mut out_high) = (0, 0);
+        let mut algorithm = false;
         while let Some(key) = words.peek() {
             let start = words.clone();
             words.next();
+            let after_algorithm = std::mem::take(&mut algorithm);
             match key {
                 b"mode" => b[sa::MODE] = mode(&mut words)?,
                 b"mark" => marks = Some(mark(&mut words)?),
@@ -484,7 +492,11 @@ impl Ip<'_> {
                 b"tfcpad" => padding = Some(after(&mut words, "tfcpad")?),
                 b"dir" => way = Some(direction(words.value()?)?),
                 b"enc" | b"auth" | b"auth-trunc" | b"aead" | b"comp" => {
-                    list.push(algorithms.read(key, &mut words)?)
+                    list.push(algorithms.read(key, &mut words)?);
+                    algorithm = true
+                }
+                _ if after_algorithm && id.is_some() => {
+                    return Err(unshown("the word after ALGORITHM", "is unknown"))
                 }
                 _ if id.is_some() => return Err(unknown_word(key)),
                 _ => {

@@ -4,7 +4,7 @@
 
 Configure network interfaces.
 
-Compared with **ifupdown 0.8.44**, the version in Debian 13, in 33 of its [35 test cases](../../userland/ifup/suite).
+Compared with **ifupdown 0.8.44**, the version in Debian 13, in all of its [35 test cases](../../userland/ifup/suite).
 
 [Where it works](#where-it-works) says how the systems differ.
 

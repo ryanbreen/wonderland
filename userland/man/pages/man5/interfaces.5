@@ -168,10 +168,17 @@ the interface fails with a message that names the option.
 The original fails too, but only when it reaches the command that the option
 belongs to, so it can leave half of the interface configured.
 .PP
-In these cases the first value counts, there is a message, and the interface comes up, as with
-the original: an address of the static method of inet with a prefix length, and
-the options privext, accept_ra, autoconf, dhcp, request_prefix,
-and dad\-attempts of inet6, and its mtu.
+In these cases the first value counts, there is a message, and the interface comes up:
+.IP \(bu 2
+An address of the static method of inet with a prefix length, and the options
+privext, accept_ra, autoconf, dhcp, request_prefix, and dad\-attempts of inet6, and
+its mtu. It comes up with the original too.
+.IP \(bu 2
+gateway, metric, preferred\-lifetime, and dstaddr, and the options of dhcp, bootp,
+ppp, and wvdial, except hwaddress. The original uses the first value too, and then
+says that the interface failed, though it works. After preferred\-lifetime or
+dstaddr it adds no gateway, and with "client no" twice, it still starts dhclient
+with \-i.
 .PP
 For
 .BR ifdown (8),

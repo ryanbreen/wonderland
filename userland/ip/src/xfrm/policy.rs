@@ -77,11 +77,16 @@ struct Wanted {
     family: u8,
     /// Leave out the policies that belong to one socket.
     shared: bool,
+    /// Leave out the policies for more packets than the selector.
+    within: bool,
 }
 impl Wanted {
     fn admits(&self, b: &[u8], attrs: &bu_netcfg::kernel::Attrs) -> bool {
         (self.family == 0 || half(b, sel::FAMILY) == self.family.into())
-            && self.selector.as_ref().is_none_or(|s| s.admits(b))
+            && self
+                .selector
+                .as_ref()
+                .is_none_or(|s| s.admits(b, self.within))
             && self.direction.is_none_or(|d| b[pol::DIRECTION] == d)
             && self.index.is_none_or(|n| word_at(b, pol::INDEX) == n)
             && self
@@ -133,6 +138,7 @@ impl Ip<'_> {
                 let mut wanted = self.wanted_policies(words)?;
                 // A socket's own policies go with it, and not by request.
                 wanted.shared = true;
+                wanted.within = true;
                 self.delete_all(|ip| {
                     let mut list = vec![];
                     for m in ip.every_policy()? {
@@ -288,6 +294,13 @@ impl Ip<'_> {
         Ok(w)
     }
 
+    /// The family of a policy whose addresses have none.
+    fn own_family(&self) -> u8 {
+        match self.opt.family {
+            0 => INET,
+            family => family,
+        }
+    }
     /// Delete one policy, or show it.
     fn one_policy(&mut self, kind: u16, mut words: Words) -> Result<()> {
         let mut selector: Option<Selector> = None;
@@ -328,7 +341,7 @@ impl Ip<'_> {
             return Err(missing("either SELECTOR or INDEX is"));
         }
         // struct xfrm_userpolicy_id.
-        let mut b = selector.unwrap_or_default().bytes(INET);
+        let mut b = selector.unwrap_or_default().bytes(self.own_family());
         b.extend(index.unwrap_or(0).to_ne_bytes());
         b.extend([way, 0, 0, 0]);
         let mut r = Request::new(kind, 0, &b);
@@ -405,11 +418,7 @@ impl Ip<'_> {
         }
         let way = way.ok_or_else(|| unfit("Not enough information: DIR is required."))?;
         b[pol::DIRECTION] = way;
-        let own = match self.opt.family {
-            0 => INET,
-            family => family,
-        };
-        let s = selector.unwrap_or_default().bytes(own);
+        let s = selector.unwrap_or_default().bytes(self.own_family());
         let family = half(&s, sel::FAMILY);
         put(&mut b, 0, &s);
         for t in &mut templates {
