@@ -358,6 +358,10 @@ impl<S: Read + Write> Transport<S> {
                     }
                     None => payload.to_vec(),
                 };
+                // It can be a password until the user is logged in.
+                if self.serves && !self.inside {
+                    bu_sys::wipe(&mut self.room[self.from..self.from + size]);
+                }
                 self.from += size;
                 if self.from == self.to {
                     (self.from, self.to) = (0, 0);

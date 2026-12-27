@@ -9,7 +9,7 @@ Compared with **OpenSSH 10.0p1**, the version in Debian 13, in 43 of its [44 tes
 **Where it works:** Linux: yes · macOS: only checks its settings · FreeBSD: only checks its settings · Breenix: yes
 
 > [!NOTE]
-> **What's missing:** Logins with security keys or through PAM, X11 forwarding, and tunnels. It warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` and `KbdInteractiveAuthentication no` in its configuration, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
+> **What's missing:** Logins with security keys or through PAM, X11 forwarding, and tunnels. It warns about a setting that it cannot carry out, or refuses to start with it. Take care when you put it in the place of a server that took keys only: without `PasswordAuthentication no` in its configuration, and `KbdInteractiveAuthentication no` too if that has `UsePAM yes`, it takes passwords, as OpenSSH's does. [Limits](#limits) has more.
 
 > [!WARNING]
 > This server has had no outside audit. Do not rely on it to protect secrets, and do not put it in place of the system's own.
@@ -47,13 +47,13 @@ sshd accepts SSH version 2 connections. As the account that logged in, it runs s
 
 A login takes a public key, a certificate, or a password, and AuthenticationMethods can ask for several of them, one after the other. With a key, the client must prove that it holds an Ed25519, ECDSA, or RSA key listed in the account's `~/.ssh/authorized_keys`, in the files that AuthorizedKeysFile names, or by AuthorizedKeysCommand, or one with a certificate of an authority that these lines or TrustedUserCAKeys name. There are no keys of security devices. root logs in with a key and not with a password, unless PermitRootLogin says something else.
 
-The client can send a password, or be asked for it with the method keyboard-interactive, and sshd holds it against the hash in shadow(5), as [login(1)](login.md) does. There is no PAM. A wrong password takes `FAIL_DELAY` seconds, as login.defs(5) says, and at least half a second. The answer is the same, and takes as long, when there is no such user, when the user may not log in, or when the account is locked or has no password. An account without a password is open only with PermitEmptyPasswords yes. An account whose password is locked still logs in with a key.
+The client can send a password, or with UsePAM yes be asked for it by the method keyboard-interactive, and sshd holds it against the hash in shadow(5), as [login(1)](login.md) does. There is no PAM. A wrong password takes `FAIL_DELAY` seconds, as login.defs(5) says, and at least half a second. The answer is the same, and takes as long, when there is no such user, when the user may not log in, or when the account is locked or has no password. An account without a password is open only with PermitEmptyPasswords yes. An account whose password is locked still logs in with a key.
 
 Nobody logs in to an expired account, or to one whose password has been too old for longer than shadow(5) allows. When a password has only become too old, keyboard-interactive asks for a new one. After the methods password and publickey, the session changes the password with [passwd(1)](passwd.md) and ends: it needs a terminal for that, and forwards nothing.
 
 The shell of the account must be a program, or nobody logs in to it. `/etc/shells` does not matter. While `/etc/nologin` exists, only root logs in, and the clients of others show its text.
 
-`To take no passwords,` as before a machine is open to the Internet, write PasswordAuthentication no and KbdInteractiveAuthentication no in the configuration. Without a configuration, passwords count.
+`To take no passwords,` as before a machine is open to the Internet, write PasswordAuthentication no in the configuration, and KbdInteractiveAuthentication no if it has UsePAM yes. Without a configuration, passwords count.
 
 A command request runs as the account's shell with `-c` and the client's command string, byte for byte; a command containing a NUL byte is refused with status 1. A program begins with the usual action for every signal, and with none held back.
 
@@ -210,6 +210,8 @@ Breenix's sshd takes two more options, which its own tests use. Other systems re
 ## Limits
 
 sshd has no PAM, and so no other way to check a password than shadow(5). It checks hashes of SHA512 (`$6$`), SHA256, bcrypt, scrypt, MD5, DES, and NT in every build. Only a Linux build that is not static also checks the yescrypt (`$y$`) that Debian's passwd writes. With any other hash, the login is refused and the log says why. [passwd(5)](passwd.5.md) says more.
+
+The answer to a wrong password waits for `FAIL_DELAY`, or for the check of the password if that takes longer. Then, as on a slow machine with a short `FAIL_DELAY` and a very long password, the time can tell that there is an account with an old and fast kind of hash.
 
 A client that sends a new password together with the old one is refused. OpenSSH's sends one only when a server asks for it, and neither this server nor OpenSSH's does.
 

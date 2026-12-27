@@ -136,7 +136,7 @@ impl Visit<'_> {
         own.map(|values| values[1].clone())
     }
     /// The variables that the key and ~/.ssh/environment set, as far as PermitUserEnvironment
-    /// lets them. The process is the user's by now.
+    /// lets them. The process is the user's by now, and in the directory of ChrootDirectory.
     fn variables(&self) -> Vec<Vec<u8>> {
         let may = self.word("permituserenvironment");
         if may == b"no" {
@@ -160,22 +160,14 @@ impl Visit<'_> {
     /// `last` and the ends of the connection.
     fn environment(&self, wanted: &Wanted, user: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
         let mut found = wanted.client.to_vec();
-        let mut base = session::login_environment(&self.account, None);
-
-        #[cfg(target_os = "linux")]
-        base.push("PATH=/usr/local/bin:/usr/bin:/bin:/usr/games".into());
-        let system = session::system_variables(&self.account.name).into_iter();
-        base.extend(system.map(|(name, value)| format!("{name}={value}")));
         let Ends { peer, local } = self.ends;
         let (ip, port, here) = (address(peer.ip()), peer.port(), local.port());
         let ends = [
             format!("SSH_CLIENT={ip} {port} {here}"),
             format!("SSH_CONNECTION={ip} {port} {} {here}", address(local.ip())),
         ];
-        let set = self.config.values("setenv", Some(&self.to));
-        let own = base.into_iter().map(String::into_bytes);
-        let own = own.chain(wanted.more.iter().cloned()).chain(user);
-        let own = own.chain(set.into_iter().flatten().cloned());
+        let own = wanted.system.iter().chain(&wanted.more).cloned();
+        let own = own.chain(user).chain(wanted.set.iter().cloned());
         let ends = ends.into_iter().map(String::into_bytes);
         for entry in own.chain(ends).chain(wanted.last.iter().cloned()) {
             visit::put(&mut found, entry);
@@ -209,9 +201,15 @@ pub fn origin<'a>(line: &'a str, peer: IpAddr, host: &'a str) -> Origin<'a> {
     origin
 }
 
-/// The variables of a session that neither the account nor the configuration has.
+/// The variables of a session but for those of the user. They are known before the new process is in
+/// the directory of ChrootDirectory, where neither the files of the system are, nor what a Match line
+/// needs to find the name of the client.
 struct Wanted<'a> {
     client: &'a [Vec<u8>],
+    /// What every login begins with, also from /etc/environment and /etc/default/locale.
+    system: Vec<Vec<u8>>,
+    /// Those of SetEnv.
+    set: Vec<Vec<u8>>,
     more: Vec<Vec<u8>>,
     last: Vec<Vec<u8>>,
 }
@@ -273,7 +271,8 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
     };
     let rule = Some(visit.word("forcecommand")).filter(|rule| !rule.eq_ignore_ascii_case(b"none"));
     // Neither a subsystem nor the command of the configuration comes with it.
-    let rc = !subsystem && rule.is_none();
+    let rc = (!subsystem && rule.is_none())
+        .then(|| visit.says_yes("permituserrc") && visit.grant.rc);
     let rule = rule.or(visit.grant.command.as_deref());
     forced |= rule.is_some();
     let (program, original) = visit::program(rule, asked);
@@ -297,7 +296,19 @@ pub fn start(visit: &Visit, asked: Asked, mut setting: Setting) -> Result<Starte
         Program::Sftp(_) => &[],
         _ => setting.variables,
     };
-    let wanted = Wanted { client, more, last };
+    let mut system = session::login_environment(&visit.account, None);
+    #[cfg(target_os = "linux")]
+    system.push("PATH=/usr/local/bin:/usr/bin:/bin:/usr/games".into());
+    let files = session::system_variables(&visit.account.name).into_iter();
+    system.extend(files.map(|(name, value)| format!("{name}={value}")));
+    let set = visit.config.values("setenv", Some(&visit.to));
+    let wanted = Wanted {
+        client,
+        system: system.into_iter().map(String::into_bytes).collect(),
+        set: set.cloned().unwrap_or_default(),
+        more,
+        last,
+    };
     let confinement = visit.confinement()?;
     let mut plan = Plan::new(visit, program, confinement)?;
     plan.rc = rc;
@@ -401,8 +412,8 @@ struct Plan<'a> {
     what: &'static str,
     /// A login shell begins with the message of the day.
     greets: bool,
-    /// Whether ~/.ssh/rc or /etc/ssh/sshrc runs before it.
-    rc: bool,
+    /// Whether ~/.ssh/rc can run before it. With None neither that nor /etc/ssh/sshrc does.
+    rc: Option<bool>,
     /// It is the SFTP server that is this program too.
     own: bool,
     confinement: Option<PathBuf>,
@@ -454,7 +465,7 @@ impl<'a> Plan<'a> {
                     words,
                     what: "sftp started",
                     greets: false,
-                    rc: false,
+                    rc: None,
                     own: true,
                     confinement,
                     later,
@@ -467,7 +478,7 @@ impl<'a> Plan<'a> {
             path,
             words,
             what,
-            rc: false,
+            rc: None,
             own: false,
             confinement,
             later: false,
@@ -496,8 +507,8 @@ impl<'a> Plan<'a> {
             bu_sys::eprint!("Environment:\n{lines}");
         }
         let environment = variables(&environment);
-        if self.rc {
-            self.begin(&environment);
+        if let Some(may) = self.rc {
+            self.begin(may, &environment);
         }
         let words: Vec<&OsStr> = self
             .words
@@ -555,6 +566,9 @@ impl<'a> Plan<'a> {
             redirect(end, to as u32).map_err(said("dup2"))?;
         }
         drop(ends);
+        // A process that has the server's end of a terminal, of this session or another one, would
+        // never learn that the client is gone. Changing a password waits for that client.
+        close_from(3).map_err(said("close"))?;
         if let Some(line) = barred {
             if !line.is_empty() {
                 let _ = io::stdout().lock().write_all(format!("{line}\n").as_bytes());
@@ -571,7 +585,6 @@ impl<'a> Plan<'a> {
                 bu_sys::eprintln!("Could not chdir to home directory {}: {why}", account.home);
             }
         }
-        close_from(3).map_err(said("close"))?;
         if self.greets && bu_sys::terminal_attributes(io::stdin().as_fd()).is_ok() {
             self.greet(&previous);
         }
@@ -580,10 +593,9 @@ impl<'a> Plan<'a> {
     /// Run ~/.ssh/rc, or /etc/ssh/sshrc for a user without one, and go on after it, whatever
     /// became of it. The shell of the account runs sh(1) for it, as for any command, so that an
     /// account without a shell has none of it.
-    fn begin(&self, environment: &Environment) {
+    fn begin(&self, may: bool, environment: &Environment) {
         let account = &self.visit.account;
         let own = Path::new(&account.home).join(".ssh/rc");
-        let may = self.visit.says_yes("permituserrc") && self.visit.grant.rc;
         let system = Path::new("/etc/ssh/sshrc");
         let file = match may && own.is_file() {
             true => own.as_path(),

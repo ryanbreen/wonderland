@@ -307,13 +307,14 @@ def steps(lab):
                     "any", "publickey,password,keyboard-interactive", "password publickey",
                     "keyboard-interactive:pam", "keyboard-interactive:bsdauth", "publickey,keyboard-interactive:pam",
                     "publickey,hostbased", "hostbased", "gssapi-with-mic password"):
-        lab.serve(f"AuthenticationMethods {methods}")
-        lab.run("una", keys=["one"], **good)
-        lab.run("una", keys=["one", "two"], **good)
-        lab.run("una", **good)
-        lab.run("una", keys=["one"])
-        lab.run("nobody-here", keys=["one"], **good)
-        lab.said(*LOG)
+        for pam in (False, True) if "keyboard" in methods else (False,):
+            lab.serve(f"AuthenticationMethods {methods}", pam=pam)
+            lab.run("una", keys=["one"], **good)
+            lab.run("una", keys=["one", "two"], **good)
+            lab.run("una", **good)
+            lab.run("una", keys=["one"])
+            lab.run("nobody-here", keys=["one"], **good)
+            lab.said(*LOG)
     lab.serve("PasswordAuthentication no", "AuthenticationMethods publickey,password")
     lab.serve("PasswordAuthentication no", "AuthenticationMethods publickey,password publickey")
     lab.run("una", keys=["one"])
@@ -326,6 +327,53 @@ def steps(lab):
     lab.run("una", keys=["one"], **good)
     lab.serve("PubkeyAuthentication no", "PasswordAuthentication no", "KbdInteractiveAuthentication no")
     lab.run("una", keys=["one"], **good)
+
+
+@scene
+def limits(lab):
+    """The limits of a key that was a step hold on, also when the key after it cannot be one."""
+    one, two, last = ((KEYS / f"{key}.pub").read_text() for key in ("one", "two", "signed"))
+    lab.lets("una", 'command="echo mine",restrict ', one, 'command="echo other" ', two, last)
+    lab.serve("AuthenticationMethods publickey,publickey", "MaxAuthTries 20")
+    for keys in (["one", "signed"], ["signed", "one"], ["one", "two"], ["one", "two", "signed"], ["two", "one", "signed"]):
+        lab.run("una", keys=keys)
+        lab.run("una", keys=keys, tty=True)
+    lab.lets("una", one, two)
+
+
+@scene
+def hangup(lab):
+    """A client that goes away while it has to change a password leaves nothing behind."""
+    for pam in (False, True):
+        if not pam and "/usr/sbin" in lab.sshd:
+            continue
+        lab.serve(pam=pam)
+        reset("old")
+        command = ["ssh", "-tt", "-F", "none", "-p", str(PORT), "-l", "old", "-o", "IdentitiesOnly=yes", "-i",
+                   str(KEYS / "one"), "-o", f"UserKnownHostsFile={HOME}/known", "127.0.0.1"]
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as client:
+            text = b""
+            while b"assword: " not in text and (part := client.stdout.read1(4096)):
+                text += part
+            before = children(lab.server.pid)
+            client.kill()
+        time.sleep(2)
+        # The parent of a process that is left is not the server any more.
+        left = [pid for pid in before if lives(pid)]
+        print("$ old one, and then no more\n  processes:", len(before) > 0, len(left))
+
+
+def children(pid):
+    """The processes below this one."""
+    found = [int(word) for word in Path(f"/proc/{pid}/task/{pid}/children").read_text().split()]
+    return found + [below for child in found for below in children(child)]
+
+
+def lives(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
 
 
 @scene

@@ -604,7 +604,7 @@ def test_logins_of_sshd():
     put(work / "keys", (work / "key.pub").read_bytes())
     put(work / "ask", f'#!/bin/sh\necho "$1" >> {work}/asked\nhead -n 1 {work}/answers\nsed -i 1d {work}/answers\n', 0o755)
     put(work / "config", f"""Port 2224\nListenAddress 127.0.0.1\nHostKey {work}/host\nPidFile none
-AuthorizedKeysFile {work}/keys\nPerSourcePenalties no\nMaxAuthTries 2
+AuthorizedKeysFile {work}/keys\nPerSourcePenalties no\nMaxAuthTries 2\nUsePAM yes
 Match User ub\nAuthenticationMethods publickey,password\nMatch User svc\nPermitEmptyPasswords yes\n""")
     with open(work / "log", "w") as text:
         server = subprocess.Popen([BINS / "sshd", "-De", "-f", work / "config"], stderr=text)

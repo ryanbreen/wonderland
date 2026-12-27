@@ -329,20 +329,22 @@ impl<'a> Gate<'a> {
             debug(&format!("attempt {tried} failures {}", self.failures));
             let answer = match method.filter(|method| steps.takes(*method)) {
                 Some(method) if !steps.has(method) => {
-                    Answer::Bad("the server does not have what AuthenticationMethods names".into())
+                    // A client tries this by itself, so it is no news for the log.
+                    debug("nothing here asks the questions of this step");
+                    Ok(Answer::Bad(String::new()))
                 }
-                Some(Method::Nothing) => self.nothing(asker),
-                Some(Method::Key) => self.key(line.session(), asker, &request, fields)?,
-                Some(Method::Password) => self.password(asker, fields)?,
-                Some(Method::Interactive) => self.interactive(line, asker)?,
-                None => Answer::Bad(format!("refused method '{}'", shown(name))),
+                Some(Method::Nothing) => Ok(self.nothing(asker)),
+                Some(Method::Key) => self.key(line.session(), asker, &request, fields),
+                Some(Method::Password) => self.password(asker, fields),
+                Some(Method::Interactive) => self.interactive(line, asker),
+                None => Ok(Answer::Bad(format!("refused method '{}'", shown(name)))),
             };
-            let asked = steps.takes(method.unwrap_or(Method::Nothing));
             let secret = matches!(method, Some(Method::Password | Method::Interactive));
             if secret {
                 bu_sys::wipe(&mut request);
             }
-            let answer = match answer {
+            let asked = method.is_some_and(|method| steps.has(method));
+            let answer = match answer? {
                 Answer::Fits(reply) => {
                     line.say(&reply)?;
                     continue;
@@ -352,14 +354,16 @@ impl<'a> Gate<'a> {
                     continue;
                 }
                 Answer::Good { status, grant, how } => {
-                    let both = match (granted.take(), grant) {
+                    // The limits of the steps until now hold on, also when this one fails.
+                    let both = match (granted.clone(), grant) {
                         (Some(old), Some(new)) => old.along(new).map(Some),
                         (old, new) => Ok(old.or(new)),
                     };
                     let status = su::current(status);
                     both.and_then(|both| {
+                        let status = status?;
                         granted = both;
-                        Ok((status?, how))
+                        Ok((status, how))
                     })
                 }
                 Answer::Bad(why) => Err(why),
@@ -488,7 +492,7 @@ impl<'a> Gate<'a> {
     /// that is no account's.
     fn refuse(&mut self, asker: &Asker, why: &str, secret: bool, method: Option<Method>) {
         let (user, peer) = (&asker.user, self.ends.peer);
-        if asker.known.as_deref() != Some(why) && why != "password" {
+        if asker.known.as_deref() != Some(why) && !["", "password"].contains(&why) {
             note!("sshd: login of {user:?} from {peer} refused: {why}");
         }
         self.user = Some(user.clone());

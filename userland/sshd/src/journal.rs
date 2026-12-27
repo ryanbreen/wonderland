@@ -55,16 +55,15 @@ pub fn open(settings: &Settings) {
         let _ = ASKED.set(asked);
     }
     level(config, None);
-    let places = config.values("logverbose", None);
-    if let Some(places) = places.filter(|places| places[0] != b"none") {
-        log::watch(places);
-    }
     log::to_sink(line);
 }
-/// How much the log has from now on.
+/// How much the log has from now on, and from which places it has everything.
 pub fn level(config: &Config, to: Option<&Connection>) {
     let named = || Level::named(config.word("loglevel", to));
     log::set(ASKED.get().copied().unwrap_or_else(named));
+    let places = config.values("logverbose", to);
+    let places = places.filter(|places| places[0] != b"none");
+    log::watch(places.map_or(&[], Vec::as_slice));
 }
 /// Tell the log of the system too what a session says on the standard error of its user.
 pub fn also(text: &str) {

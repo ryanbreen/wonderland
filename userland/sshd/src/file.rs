@@ -614,6 +614,12 @@ impl Config {
             _ => every.first().copied(),
         }
     }
+    /// Whether UsePAM is yes. There is no PAM, so that this line does not count for what the server
+    /// does, but keyboard-interactive is there only with it (`steps.rs`).
+    pub fn asks_for_pam(&self) -> bool {
+        let mut lines = self.lines.iter().filter(|line| line.keyword.name == "usepam");
+        lines.next().is_some_and(|line| line.values[0] == b"yes")
+    }
     /// The family of AddressFamily, as whether it is IPv6. None for both.
     pub fn family(&self) -> Option<bool> {
         let word = self.values("addressfamily", None)?;

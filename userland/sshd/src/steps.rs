@@ -47,7 +47,9 @@ impl Method {
 }
 
 /// What asks the questions of keyboard-interactive, as the original calls it where PAM does. A list
-/// can ask for it by this name.
+/// can ask for it by this name. Here too it is there only with UsePAM yes. Without that nobody gets
+/// past the method, so that PasswordAuthentication no keeps passwords out where it does in the
+/// original.
 const DEVICE: &[u8] = b"pam";
 
 /// A method, and the device that a list asks for with it.
@@ -97,12 +99,16 @@ fn fits((own, device): &Step, method: Method) -> bool {
 }
 
 /// The lists that a login has begun, each from its next step on.
-pub struct Steps(Vec<Vec<Step>>);
+pub struct Steps {
+    lists: Vec<Vec<Step>>,
+    /// Whether anything asks questions.
+    asks: bool,
+}
 impl Steps {
     pub fn new(config: &Config, to: &Connection) -> Self {
         let lists = config.values("authenticationmethods", Some(to));
         let lists = lists.filter(|lists| lists[..] != [b"any"]);
-        Self(match lists {
+        let lists = match lists {
             Some(lists) => {
                 let read = |text: &Vec<u8>| list(text, config, Some(to)).ok();
                 lists.iter().filter_map(read).collect()
@@ -112,16 +118,19 @@ impl Steps {
                 let able = all.filter(|method| method.enabled(config, Some(to)));
                 able.map(|method| vec![(method, None)]).collect()
             }
-        })
+        };
+        let asks = config.asks_for_pam();
+        Self { lists, asks }
     }
     /// Whether a method is a next step.
     pub fn takes(&self, method: Method) -> bool {
-        self.0.iter().any(|list| list[0].0 == method)
+        self.lists.iter().any(|list| list[0].0 == method)
     }
     /// Whether the server has what a next step by this method asks for. A device that it does not
     /// have is no reason to stop, and nobody gets past the step.
     pub fn has(&self, method: Method) -> bool {
-        self.0.iter().any(|list| fits(&list[0], method))
+        let able = self.asks || method != Method::Interactive;
+        able && self.lists.iter().any(|list| fits(&list[0], method))
     }
     /// The next steps, as a client reads them. A client tries `none` by itself.
     pub fn offers(&self) -> String {
@@ -130,12 +139,12 @@ impl Steps {
     }
     /// A step is done. The answer is whether it was the last one of a list.
     pub fn done(&mut self, method: Method) -> bool {
-        for list in &mut self.0 {
+        for list in &mut self.lists {
             if fits(&list[0], method) {
                 list.remove(0);
             }
         }
-        self.0.iter().any(Vec::is_empty)
+        self.lists.iter().any(Vec::is_empty)
     }
 }
 
@@ -180,11 +189,18 @@ mod tests {
         let seen = names(&["publickey,password", "password"]);
         assert_eq!(walk(ways, &[Key, Password]), (seen, true));
         for (device, fits) in [("pam", true), ("bsdauth", false)] {
-            let text = format!("AuthenticationMethods keyboard-interactive:{device}");
+            let text = format!("UsePAM yes\nAuthenticationMethods keyboard-interactive:{device}");
             assert_eq!(walk(&text, &[Interactive]).1, fits, "{device}");
             let settings = settings(&[], &text);
             let steps = Steps::new(&settings.config, &Connection::default());
             assert!(steps.takes(Interactive) && steps.has(Interactive) == fits);
+        }
+        // PasswordAuthentication no is enough to keep passwords out, but where PAM asks.
+        for (pam, asks) in [("", false), ("UsePAM no", false), ("UsePAM yes\nUsePAM no", true)] {
+            let settings = settings(&[], &format!("PasswordAuthentication no\n{pam}"));
+            let steps = Steps::new(&settings.config, &Connection::default());
+            assert_eq!(steps.offers(), "publickey,keyboard-interactive");
+            assert_eq!(steps.has(Interactive), asks, "{pam}");
         }
         let off = "PasswordAuthentication no\nAuthenticationMethods password,publickey publickey";
         assert_eq!(walk(off, &[Key]), (names(&["publickey"]), true));

@@ -123,7 +123,7 @@ Those with an asterisk may be in a Match block.
   A certificate of a host key, for clients that know its authority (default none). There can be one for each key. A file that is missing, is not a certificate, or belongs to none of the host keys is named in the log and left out. sshd shows a certificate whatever its names, times, and type are, and leaves the judgment to the client.
 
 - **`HostKeyAgent PATH|SSH_AUTH_SOCK`**\
-  The socket of an [ssh-agent(1)](ssh-agent.md) that holds the private host keys (default none). `SSH_AUTH_SOCK` takes the path from this variable of the server. A HostKey file is then a public key, or has its public key in FILE.pub. When the agent does not sign, the connection ends and the log says so.
+  The socket of an [ssh-agent(1)](ssh-agent.md) that holds the private host keys (default none). `SSH_AUTH_SOCK` takes the path from this variable of the server. A path that is not absolute begins in the folder where sshd starts. OpenSSH's looks for it below / once it has left the foreground. A HostKey file can then be a public key, or a private one with a passphrase, or be missing: sshd reads the public key from it or from FILE.pub. A private key that sshd can read needs no agent. When the agent does not sign, the connection ends and the log says so.
 
 - **`HostKey FILE`**\
   A host key file, as for `-h` of sshd. With no HostKey line and no `-h`, sshd uses `ssh_host_rsa_key`, `ssh_host_ecdsa_key`, and `ssh_host_ed25519_key` in `/etc/ssh`, those that are there. On Breenix it generates the Ed25519 key from the kernel's random pool on the first start that finds none.
@@ -132,7 +132,7 @@ Those with an asterisk may be in a Match block.
   Read these files here. A path that is not absolute starts at `/etc/ssh`, and wildcards name several files, in the order of their names. A file that is not there is left out. A Match line in FILE ends with it, and in a Match block it adds to the conditions of the block.
 
 - **`KbdInteractiveAuthentication yes|no *`**\
-  Whether sshd asks for the password by the method keyboard-interactive (default yes). Its questions are for the password, and for a new one when the old one is too old.
+  Whether clients can use the method keyboard-interactive (default yes). As in OpenSSH, it asks something only with UsePAM yes: for the password, and for a new one when the old one is too old. Without that, nobody logs in with it, whatever this line says.
 
 - **`ListenAddress ADDRESS[:PORT]`**\
   An address to listen on, or a name for one or several (default every address). An IPv6 address with a port has brackets, as in \[::1]:22. Without a port of its own, sshd listens there on every port that `-p` or Port gives.
@@ -159,7 +159,7 @@ Those with an asterisk may be in a Match block.
   How many connections may be waiting to log in (default 10:30:100). Once START are, sshd turns away RATE percent of the new ones, more as their number grows, and all of them from FULL on. START alone turns away every one from there on.
 
 - **`PasswordAuthentication yes|no *`**\
-  Whether a client can send a password (default yes). [sshd(8)](sshd.md) says how it is checked. no alone does not keep passwords out: KbdInteractiveAuthentication no is needed too.
+  Whether a client can send a password (default yes). [sshd(8)](sshd.md) says how it is checked. no keeps passwords out, but with UsePAM yes, KbdInteractiveAuthentication no is needed too.
 
 - **`PidFile FILE|none`**\
   The file that has the process ID of the server while it runs (default `/run/sshd.pid`). sshd writes to a file that is there only when it belongs to root or to the account of the server, and never by way of a link, which OpenSSH's follows. When the file cannot be written, or another process has it locked, the log says so and sshd goes on without it. Each server on the same machine needs a file of its own. When two have the same one, it names the one that started last, and stays until that one ends. OpenSSH's takes it away when any of them ends.
@@ -243,7 +243,7 @@ Those with an asterisk may be in a Match block.
   End a connection that has had no session for this long (default none).
 
 - **`UseDNS yes|no`**\
-  Whether sshd looks up the name of a client (default no). The name counts only when its own addresses have that of the client. AllowUsers, DenyUsers, Match Host, and from= then match it as well as the address, and utmp(5) and "Last login" have it, as far as `-u` of sshd allows. The log keeps the address. A name service that does not answer makes logins slow.
+  Whether sshd looks up the name of a client (default no). The name counts only when its own addresses have that of the client. AllowUsers, DenyUsers, and from= then match it as well as the address. Match Host matches the name alone, and the address only of a client without one, so that a rule for an address belongs in Match Address. utmp(5) and "Last login" have the name, as far as `-u` of sshd allows. The log keeps the address. A name service that does not answer makes logins slow.
 
 - **`VersionAddendum TEXT|none`**\
   Text after the version that sshd tells each client (default none).
@@ -258,7 +258,7 @@ HostbasedAcceptedAlgorithms and PubkeyAuthOptions restrict what sshd never does,
 ## Lines that get a warning
 
 - **`UsePAM yes`**, **`PAMServiceName`**\
-  There is no PAM. sshd makes its own checks of an account and its password, as [login(1)](login.md) does, and so has what `pam_unix`, `pam_limits`, `pam_env`, and `pam_nologin` do.
+  There is no PAM. sshd makes its own checks of an account and its password, as [login(1)](login.md) does, and so has what `pam_unix`, `pam_limits`, `pam_env`, and `pam_nologin` do. All that UsePAM yes changes is that keyboard-interactive asks for the password.
 
 - **`X11Forwarding yes`**, **`X11DisplayOffset`**, **`X11UseLocalhost`**, **`XAuthLocation`**
 
