@@ -21,6 +21,7 @@ fn ip(root: &Path, args: &str, input: &[u8]) -> (Vec<u8>, String, Option<i32>) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ip"))
         .args(args.split(' '))
         .env("BU_NETCFG_ROOT", root)
+        .env("TZ", "UTC0")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -250,4 +251,18 @@ fo_syn_drops 1/0.216sec ago fo_cookie 9295bacddcbc22e7 source 192.0.2.3
 rttvar 39981us source 192.0.2.1
 ";
     assert_eq!(shown(&root, "tcp_metrics", b""), want);
+}
+
+/// A state, an acquire, an expiry, a change of a replay window, and a report,
+/// as Debian's shows them; but nokeys hides the keys here, as in a list.
+#[test]
+fn what_ipsec_says_is_shown() {
+    let root = root(
+        "ipsec",
+        &[("kernel", ""), ("events", include_str!("xfrm.events"))],
+    );
+    let want = include_str!("xfrm.text");
+    assert_eq!(shown(&root, "-s xfrm monitor", b""), want);
+    let hidden = want.replace("0x6162 (20 bits)", "<<Keys hidden>>");
+    assert_eq!(shown(&root, "-s xfrm monitor nokeys", b""), hidden);
 }

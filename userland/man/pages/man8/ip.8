@@ -10,7 +10,7 @@ hops, tunnel devices, and network namespaces
 [\-force] \-batch FILE
 .SH DESCRIPTION
 OBJECT is address, addrlabel, link, maddress, monitor, mroute, mrule, neigh, netconf,
-netns, nexthop, ntable, route, rule, stats, tcp_metrics, token, tuntap, or vrf.
+netns, nexthop, ntable, route, rule, stats, tcp_metrics, token, tuntap, vrf, or xfrm.
 It and its command may be cut short, as in "ip a" and "ip r s". Without a
 command, ip shows the object, and with the command help, the arguments that the
 object takes, with exit status 255. The words that choose routes, rules, and
@@ -590,6 +590,99 @@ number when it has none. It needs root.
 .PP
 netns exec leaves the VRF first, because the other namespace doesn't have the
 link.
+.SH IPSEC
+A state, or security association, holds the keys that protect the packets of one
+direction, and a policy says which packets must be protected, and how. Programs
+such as an IKE daemon set both, and \fBip xfrm\fR shows them, or sets them by hand.
+\-s adds the limits, the counters, and the times.
+.TP
+.B xfrm state show \fR[nokeys] [ID] [mode MODE] [reqid N] [flag FLAG...]
+List the states that match. ID is any of src ADDRESS, dst ADDRESS, proto PROTOCOL,
+and spi SPI, and PROTOCOL is esp, ah, comp, route2, or hao. An ADDRESS may be a
+prefix here. nokeys hides the keys, which are shown otherwise.
+.TP
+.B xfrm state add\fR|\fBupdate \fRID [ALGORITHM]... [SETTING]...
+Make a state, or change one. ID needs a proto. ALGORITHM is enc NAME KEY, auth NAME
+KEY, auth\-trunc NAME KEY BITS, aead NAME KEY BITS, or comp NAME, with the kernel's
+names, such as cbc(aes). BITS is the length of what authenticates a packet. A KEY
+is hexadecimal digits after 0x, or else the text itself. Other users can read the
+arguments of a command, so give keys to \-batch.
+.RS
+.PP
+The settings are mode transport, tunnel, beet, ro, or in_trigger; reqid N, which
+ties the state to a policy; seq N; mark MARK [mask MASK]; if_id N; dir in or out;
+and coa ADDRESS, the care\-of address of route2 and hao. sel SELECTOR says which
+packets it takes. replay\-window N refuses packets that come again, and replay\-seq,
+replay\-oseq, replay\-seq\-hi, and replay\-oseq\-hi set where its counting starts.
+flag takes noecn, decap\-dscp, nopmtudisc, wildrecv, icmp, af\-unspec, align4, and
+esn, and extra\-flag takes dont\-encap\-dscp and oseq\-may\-wrap. Either takes a number
+after 0x instead.
+.PP
+limit WHAT N ends the state, or with soft asks for a new one: byte\-soft, byte\-hard,
+packet\-soft, packet\-hard, and in seconds from its start or its first use
+time\-soft, time\-hard, time\-use\-soft, and time\-use\-hard. encap espinudp,
+espinudp\-nonike, or espintcp, with SPORT DPORT ADDRESS, carries the packets in UDP
+or TCP. output\-mark MARK [mask MASK] marks what goes out, tfcpad N pads each packet,
+ctx CONTEXT is a security context, and offload [crypto | packet] dev IFACE dir
+in|out leaves the work to a network card.
+.RE
+.TP
+.B xfrm state allocspi \fRID [mode MODE] [mark MARK [mask MASK]] [reqid N] [seq N] [dir in|out] [min SPI max SPI]
+Reserve a number for a state that is to come, and print it.
+.TP
+.B xfrm state get\fR|\fBdelete \fRID [mark MARK [mask MASK]]
+Print or delete one state.
+.TP
+.B xfrm state deleteall \fR[ID] [mode MODE] [reqid N] [flag FLAG...]
+Delete the states that show lists for the same words.
+.TP
+.B xfrm state flush \fR[proto PROTOCOL]
+Delete all states, or those of one protocol.
+.TP
+.B xfrm state count
+Print how many states there are. \-s adds the size of the kernel's table.
+.TP
+.B xfrm policy show \fR[nosock] [SELECTOR] [dir DIR] [index N] [ptype main|sub] [action allow|block] [priority N] [flag FLAG...]
+List the policies that match. DIR is in, out, or fwd. SELECTOR is any of src PREFIX,
+dst PREFIX, dev IFACE, and proto PROTOCOL, and then sport PORT, dport PORT, type N
+and code N of ICMP, or key N of GRE. nosock leaves out the policies of single
+sockets.
+.TP
+.B xfrm policy add\fR|\fBupdate \fRSELECTOR dir DIR [SETTING]... [tmpl TEMPLATE]...
+Make a policy, or change one. A packet that several policies match follows the one
+with the lowest priority N. The settings are also index N, ptype main or sub, action
+allow or block, flag localok or icmp, limit WHAT N, mark MARK [mask MASK], if_id N,
+ctx CONTEXT, and offload packet dev IFACE.
+.RS
+.PP
+Each TEMPLATE names a state that the packet must go through: [src ADDRESS]
+[dst ADDRESS] proto PROTOCOL [spi SPI] [mode MODE] [reqid N] [level required|use].
+With level use, the packet goes on without it when there is no such state. A policy
+without a template lets its packets pass as they are.
+.RE
+.TP
+.B xfrm policy get\fR|\fBdelete \fRSELECTOR|index N dir DIR [ptype main|sub] [mark MARK [mask MASK]] [if_id N] [ctx CONTEXT]
+Print or delete one policy.
+.TP
+.B xfrm policy deleteall\fR, \fBxfrm policy flush \fR[ptype main|sub]
+Delete the policies that show lists for the same words, or all of them. deleteall
+leaves the policies of single sockets.
+.TP
+.B xfrm policy count
+Print how many policies there are of each direction. \-s adds those of sockets, and
+\-s \-s the size of the kernel's tables.
+.TP
+.B xfrm policy set \fR[hthresh4 LOCAL REMOTE] [hthresh6 LOCAL REMOTE]
+Set how long both prefixes of a policy must be for the kernel to find it by a hash.
+.TP
+.B xfrm policy setdefault \fR[DIR accept|block]...\fR, \fBxfrm policy getdefault
+Set, or print, what becomes of a packet that no policy matches.
+.TP
+.B xfrm monitor \fR[nokeys] [all\-nsid] [all | EVENT]...
+Print what the kernel says of states and policies, until a signal ends ip. EVENT is
+acquire, for a packet that needs a state; expire; SA, for states that come and go;
+policy; aevent, for counters; or report, for what a remote address may not send.
+\-t adds the time of each.
 .SH SETTINGS OF PROTOCOLS
 .TP
 .B netconf show \fR[dev IFACE]
@@ -663,7 +756,7 @@ A batch that runs with \-n in a namespace that has files in /etc/netns cannot
 add or attach a name, because no other process would see it.
 .PP
 These parts of ip are left out: the other objects, which are fou, ila, ioam, l2tp,
-macsec, mptcp, sr, tunnel, and xfrm; a program for xdp, xdpgeneric, xdpdrv, or
+macsec, mptcp, sr, and tunnel; a program for xdp, xdpgeneric, xdpdrv, or
 xdpoffload; and, for a new route or next hop, encap bpf, ioam6, and rpl, and
 endpoint of encap seg6local, though one that is there is shown. Each is refused with
 an error.
@@ -756,6 +849,22 @@ original cannot read.
 .IP \(bu 2
 monitor all dev IFACE leaves out the statistics of other devices too, and stats
 show ends its lines with \-o. The original does neither.
+.IP \(bu 2
+xfrm refuses a device that does not exist in a selector, and a protocol above 255.
+The original puts every device, or tcp, in their place, so that a policy takes in
+more or other packets than it says.
+.IP \(bu 2
+xfrm policy deleteall deletes policies of ptype sub, and those with a mark or an
+if_id, too. The original does not find them, and stops there with an error.
+.IP \(bu 2
+xfrm monitor nokeys hides the keys. The original shows them.
+.IP \(bu 2
+A batch goes on after xfrm state or policy, show or deleteall, and with \-force
+after an error of the kernel for xfrm. The original ends the batch there, and
+after show or deleteall its status is 0.
+.IP \(bu 2
+\-s with xfrm state shows seq as one hexadecimal number. The original prints
+decimal digits after 0x, with the bytes in the other order.
 .SH EXAMPLES
 Show the addresses of every device in a short form.
 .EX
@@ -777,6 +886,16 @@ Ask which way a packet to an address takes.
 .EX
 ip route get 198.51.100.7
 .EE
+.PP
+Protect all that goes between two hosts, seen from the first one, with keys from a
+file that only root can read. The file has a line for each direction, such as
+"xfrm state add src 192.0.2.1 dst 192.0.2.2 proto esp spi 0x1001 reqid 1 mode
+transport aead rfc4106(gcm(aes)) 0xKEY 128".
+.EX
+ip \-batch /etc/ipsec.keys
+ip xfrm policy add src 192.0.2.1 dst 192.0.2.2 dir out tmpl proto esp reqid 1 mode transport
+ip xfrm policy add src 192.0.2.2 dst 192.0.2.1 dir in tmpl proto esp reqid 1 mode transport
+.EE
 .SH HOSTS
 ip uses rtnetlink(7) on Linux and Breenix. Breenix's kernel lists links, and
 sets one up or down, its MTU, and its name while it is down. For IPv4 and IPv6 it
@@ -790,7 +909,7 @@ Breenix's kernel refuses the rest with a message, mostly with status 2: links th
 are made or deleted and their other settings, routes with src or in another table,
 a peer address, an IPv4 address with a lifetime, IPv6 addresses on lo, proxies,
 network namespaces, rule, nexthop, netconf, ntable, mroute, addrlabel,
-stats, and tcp_metrics.
+stats, tcp_metrics, and xfrm.
 .PP
 An older Breenix refuses monitor too.
 The kernel of a still older one has no netlink, so there ip reads proc(5) tables

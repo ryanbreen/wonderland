@@ -376,7 +376,7 @@ either, it isn't here.
 | [`nginx`](docs/commands/nginx.md) | HTTP/3, FastCGI, and caches. It refuses a directive that it lacks, and names its line. |
 | [`certbot`](docs/commands/certbot.md) | Plug-ins for nginx, Apache, and DNS, and so certificates for names with `*`. Challenges that you answer by hand (`--manual`). |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
-| [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
+| [`ip`](docs/commands/ip.md) | MACsec, MPTCP, and L2TP. Making tunnels other than GENEVE and VXLAN. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
 | [`socat`](docs/commands/socat.md) | TLS, SCTP, raw IP, and network interfaces. |
 | [`nc`](docs/commands/nc.md) | A user name for the proxy (`-P`), handing on the connected socket (`-F`), TCP MD5 signatures (`-S`), and DCCP (`-Z`). |
