@@ -23,12 +23,14 @@ names this program beside the version whose behavior it follows.
 The battery `userland/batteries/web-server` starts the server and sends it requests with
 curl and nc: files, ranges, conditions, rewrites, redirects, error pages, listings, access
 rules, passwords, and logs, with a reload in between, and a second start on the same Unix
-socket. Its goldens come from the reference.
+socket. The same site also answers over TLS, two names with a certificate each, and the reload brings
+a renewed one. Its goldens come from the reference.
 
 ## Host tests
 
 `cargo test -p nginx` covers what neither shows: the head of a request and its body when
 they arrive in pieces, heads that are wrong or too long, the ranges that a file can give,
 rules for IPv4 and IPv6 addresses, the lines of a password file, the pace of an answer
-under `limit_rate`, the values of times and sizes, quotes of a client in the error log, and
-a reload that has fewer sockets than before.
+under `limit_rate`, the values of times and sizes, quotes of a client in the error log,
+the places of sessions in the memory that workers share, the keys of tickets as they change,
+a reload that has fewer sockets than before, and one that fails.

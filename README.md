@@ -215,10 +215,11 @@ their own right:
   sessions in one connection. Users log in with public keys or certificates, which a
   revocation list can take back. It forwards ports, Unix sockets, and the client's agent, and
   refuses an address for a while after repeated failed logins.
-- **`nginx`** serves files by a configuration written for the original: servers by name,
-  locations with regular expressions, rewrites, variables and maps, ranges, compression,
-  listings, passwords, rules by address, and logs in formats of your own. A new
-  configuration takes over without a dropped request, and a wrong one changes nothing.
+- **`nginx`** serves files over HTTP and HTTPS by a configuration written for the original:
+  servers by name, locations with regular expressions, rewrites, variables and maps, ranges,
+  compression, listings, passwords, rules by address, and logs in formats of your own. A new
+  configuration or certificate takes over without a dropped request, and a wrong one changes
+  nothing.
 - **`ftp`** has all 77 commands of the original, with macros, resumed transfers, and
   transfers between two servers.
 - **`ntpd`** keeps the clock by the servers that agree, serves the time to other hosts within
@@ -338,7 +339,7 @@ either, it isn't here.
 | [`wget`](docs/commands/wget.md) | Servers with TLS 1.1 or older. |
 | [`ssh`](docs/commands/ssh.md) | Several sessions over one shared connection, security keys, X11 forwarding, tunnels, and keys with a passphrase in OpenSSH's own format, unless the agent has them. |
 | [`sshd`](docs/commands/sshd.md) | Logins with passwords or security keys, root logins, and X11 forwarding. It warns about a setting that it cannot carry out, or refuses to start with it. |
-| [`nginx`](docs/commands/nginx.md) | HTTPS, HTTP/2, proxying, FastCGI, caches, and limits on the rate of requests. It refuses a directive that it lacks, and names its line. |
+| [`nginx`](docs/commands/nginx.md) | HTTP/2, proxying, FastCGI, caches, and limits on the rate of requests. It refuses a directive that it lacks, and names its line. |
 | [`sendmail`](docs/commands/sendmail.md) | Receiving mail over the network, and delivery to other domains without a relay. The relay gets no encryption and no password. |
 | [`ip`](docs/commands/ip.md) | IPsec, MACsec, MPTCP, and L2TP. Tunnels other than GENEVE and VXLAN. |
 | [`ntpd`](docs/commands/ntpd.md) | Reference clocks, such as a GPS receiver, and Network Time Security (NTS). |
@@ -601,12 +602,12 @@ from and is the authority for that case. `scripts/check.py` counts the cases and
 rows by what they record:
 
 <!-- goldens: written by `python3 scripts/check.py goldens --write` -->
-The suites' manifests hold 15,234 cases. bcapture records the 14,124 marked
+The suites' manifests hold 15,240 cases. bcapture records the 14,130 marked
 `"source":"gnu"`, and the 1,110 marked `"source":"manual"` are written by hand. The
-ORACLE files hold 14,684 rows, for 583 commands: 14,542 name a pinned reference
+ORACLE files hold 14,690 rows, for 583 commands: 14,548 name a pinned reference
 program (471 of them with a `manual:` note, for a case bcapture did not record), 116
 record our own build's output checked by decoding it with the reference, and 26 name
-no reference (`none`): Breenix-only cases with no reference golden. 588 of 15,234
+no reference (`none`): Breenix-only cases with no reference golden. 588 of 15,240
 cases have no ORACLE row (588 of the 1,110 marked `manual`).
 <!-- goldens: end -->
 

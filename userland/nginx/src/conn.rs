@@ -157,9 +157,7 @@ impl Connection {
                     if self.is_fresh {
                         self.is_fresh = false;
                         self.head(shared)?;
-                    } else if !std::mem::take(&mut is_readable) {
-                        return Some(Interest::Read);
-                    } else if !self.receive(shared)? {
+                    } else if !std::mem::take(&mut is_readable) || !self.receive(shared)? {
                         return Some(Interest::Read);
                     }
                 }

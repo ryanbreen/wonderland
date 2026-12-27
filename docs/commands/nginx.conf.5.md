@@ -7,7 +7,7 @@ Settings of the web server.
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
 
-**On this page:** [Examples](#examples) · [Description](#description) · [The server itself](#the-server-itself) · [Sites and files](#sites-and-files) · [Answers](#answers) · [Requests and connections](#requests-and-connections) · [Logs](#logs) · [Variables](#variables) · [Limits](#limits) · [Related](#related)
+**On this page:** [Examples](#examples) · [Description](#description) · [The server itself](#the-server-itself) · [Sites and files](#sites-and-files) · [Answers](#answers) · [Requests and connections](#requests-and-connections) · [Https](#https) · [Logs](#logs) · [Variables](#variables) · [Limits](#limits) · [Related](#related)
 
 ## Examples
 
@@ -47,6 +47,28 @@ http {
             return 301 /new;
         }
     }
+}
+```
+
+The same site over [Https](#https), with the files that certbot writes. The first server sends everyone else there:
+
+```
+server {
+    listen 80;
+    listen [::]:80;
+    server_name example.org;
+    return 301 https://$host$request_uri;
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name example.org;
+    ssl_certificate /etc/letsencrypt/live/example.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/example.org/privkey.pem;
+    ssl_session_cache shared:sites:10m;
+    ssl_session_timeout 1d;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    root /srv/site;
 }
 ```
 
@@ -123,7 +145,7 @@ These stand at the top of the file.
   The account of the workers (default nobody), and their group (default the group of that name). Only root can say so.
 
 - **`worker_processes NUMBER|auto`**\
-  How many workers there are (default 1), or one for each processor.
+  How many workers there are (default 1), or one for each processor. Zero is an error, since nobody would answer.
 
 - **`worker_cpu_affinity MASK ...|auto [MASK]`**\
   The processors of each worker, as a row of 0 and 1 with the first processor at its right end.
@@ -154,7 +176,7 @@ These stand in events.
 ## Sites and files
 
 - **`listen ADDRESS[:PORT]|PORT|unix:PATH [WORD ...]`**\
-  In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets. `default_server` makes the server the one that answers for unknown names. The other words are for the address, and stand at one of its listen lines only: `backlog=NUMBER`, bind, deferred, `fastopen=NUMBER`, `ipv6only=on|off` (default on), `rcvbuf=SIZE`, reuseport, `sndbuf=SIZE`, and `so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]`. With reuseport, each worker has a socket of its own, and the system shares the clients out.
+  In a server: where it listens (default port 80, or 8000 for a user other than root). An IPv6 address stands in brackets. `default_server` makes the server the one that answers for unknown names. The other words are for the address, and stand at one of its listen lines only: `backlog=NUMBER`, bind, deferred, `fastopen=NUMBER`, `ipv6only=on|off` (default on), `rcvbuf=SIZE`, reuseport, `sndbuf=SIZE`, and `so_keepalive=on|off|[IDLE]:[INTERVAL]:[COUNT]`. With reuseport, each worker has a socket of its own, and the system shares the clients out. With ssl, clients have to use [Https](#https) there, for all servers with that address (see [Https](#https) below).
 
 - **`server_name NAME ...`**\
   In a server: its names. A name can begin or end with a star for one or more parts, .NAME is NAME and \*.NAME, and \~ begins a pattern, whose groups are variables afterwards.
@@ -315,10 +337,61 @@ These stand in events.
   The first line that the address of the client matches counts. Others get 403.
 
 - **`auth_basic TEXT|off`**, **`auth_basic_user_file FILE`**\
-  Ask for a name and a password. A line of FILE has NAME:HASH, where HASH is one for crypt(3), `$apr1$`, {SHA}, {SSHA}, or {PLAIN}. [mkpasswd(1)](mkpasswd.md) makes some of them. A path that is not absolute starts at the directory of the configuration. Without HTTPS, everyone on the way can read the password.
+  Ask for a name and a password. A line of FILE has NAME:HASH, where HASH is one for crypt(3), `$apr1$`, {SHA}, {SSHA}, or {PLAIN}. [mkpasswd(1)](mkpasswd.md) makes some of them. A path that is not absolute starts at the directory of the configuration. Without [Https](#https), everyone on the way can read the password.
 
 - **`satisfy all|any`**\
   Whether both the address and the password have to be right (the default), or one of them.
+
+## Https
+
+An address speaks [Https](#https) where a listen line has ssl. Each of its servers needs a certificate, unless the server that answers for unknown names has one. A client names the server that it wants before anything else (SNI), and gets the certificate and the settings of that server. Only `ssl_protocols` and `ssl_ecdh_curve` come from the server for unknown names. A client that speaks plain HTTP there gets 400. These directives stand in http and in server.
+
+The master reads all of these files at the start and at a reload, before its workers give up their rights, so that only root needs to read a key. A reload takes a renewed certificate for new connections, and open ones end as they began. If a file is wrong, the reload changes nothing. Messages name a file with a key, and never show what is in it.
+
+- **`ssl_certificate FILE`**, **`ssl_certificate_key FILE`**\
+  A certificate with those of its issuers behind it, and its private key, both in PEM. FILE can have both. The key is one for RSA, ECDSA, or EdDSA. A server can have several pairs, for example one with RSA and one with ECDSA, and a client gets the first that it can use. A path that is not absolute starts at the directory of the configuration, as for all files here.
+
+- **`ssl_password_file FILE`**\
+  The passwords of the keys, one on each line, which are tried one after the other.
+
+- **`ssl_protocols VERSION ...`**\
+  The versions of TLS that clients may use, of TLSv1.2 and TLSv1.3 (the default is both). SSLv2, SSLv3, TLSv1, and TLSv1.1 are names too, but no client gets them, and at least one of the other two has to be there.
+
+- **`ssl_ciphers LIST`**\
+  The cipher suites for TLS 1.2, in the form of openssl-ciphers(1) (default HIGH:!aNULL:!MD5). TLS 1.3 always has its three: `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256`, and `TLS_AES_128_GCM_SHA256`.
+
+- **`ssl_prefer_server_ciphers on|off`**\
+  Take the first suite of LIST that the client has, and not the first one of the client (default off).
+
+- **`ssl_ecdh_curve LIST`**\
+  The groups for the exchange of keys, with colons between them, as in X25519MLKEM768:X25519:prime256v1. The default, auto, is all that clients use, with X25519MLKEM768 ahead, which holds against quantum computers.
+
+- **`ssl_dhparam FILE`**\
+  Parameters for the suites of TLS 1.2 with DHE, of 2048 bits or more. Without them no client gets such a suite.
+
+- **`ssl_session_cache off|none|[builtin[:NUMBER]] [shared:NAME:SIZE]`**\
+  Where sessions are kept, so that a client can go on with one and needs no signature. All workers share NAME, and so do all servers that name it. A megabyte has room for about 6500 sessions. builtin is shared by the workers here too. none (the default) says that a session could be taken up, but keeps none, and off does not say so.
+
+- **`ssl_session_timeout TIME`**\
+  How long a session can be taken up again (default 5m).
+
+- **`ssl_session_tickets on|off`**\
+  Let the clients keep their sessions, encrypted (default on). All workers know the key, which changes by itself, and goes on over a reload.
+
+- **`ssl_session_ticket_key FILE`**\
+  A file with 48 or 80 random bytes in place of that key, for several machines that serve the same site. It can be there several times: the first makes tickets, and all open them. Who has the file can read what a client with a ticket sends, so change it often.
+
+- **`ssl_reject_handshake on|off`**\
+  End the handshake of clients that ask for this server, for example in the server for unknown names (default off). It needs no certificate.
+
+- **`ssl_buffer_size SIZE`**\
+  How much of an answer one record has (default 16k). With less, the first part of a page can be shown sooner.
+
+- **`ssl_stapling on|off`**, **`ssl_stapling_file FILE`**\
+  Send the answer of the certificate's authority that it is still valid (OCSP) along with the first certificate, from FILE, in DER (default off). Without FILE, a certificate that names no responder is a warning, and one that does is an error, since this server asks nobody.
+
+- **`ssl_early_data off`**, **`ssl_verify_client off`**, **`ssl_stapling_verify on|off`**\
+  Are there for files that name them.
 
 ## Logs
 
@@ -340,13 +413,16 @@ These stand in events.
 
 `$hostname`, `$msec`, `$nginx_version`, `$pid`, `$time_iso8601`, and `$time_local` are about the server. `$nginx_version` is the version of this program, as in 0.1.0.
 
-The variables of HTTPS, HTTP/2, the PROXY protocol, upstream servers, and saved bodies (`$https`, `$ssl_*`, `$http2`, `$proxy_protocol_*`, `$upstream_*`, and `$request_body`) are known and have no value, so that a `log_format` can have them.
+`$https` is on for [Https](#https) and empty without it. `$ssl_protocol`, `$ssl_cipher`, `$ssl_ciphers`, `$ssl_curve`, `$ssl_curves`, `$ssl_server_name`, `$ssl_alpn_protocol`, `$ssl_session_id`, and `$ssl_session_reused` (r for a session that was taken up, or else a dot) are about its handshake. `$ssl_client_verify` is NONE.
+
+The variables of HTTP/2, of certificates of clients, of the PROXY protocol, of upstream servers, and of saved bodies (`$http2`, `$ssl_client_*`, `$ssl_early_data`, `$proxy_protocol_*`, `$upstream_*`, and `$request_body`) are known and have no value, so that a `log_format` can have them.
 
 ## Limits
 
 These are missing, and stop the start:
 
-- HTTPS, HTTP/2, and HTTP/3: ssl, `ssl_*`, http2, `http2_*`, http3, `http3_*`, `quic_*`, and the words ssl, http2, quic, and `proxy_protocol` of listen
+- HTTP/2 and HTTP/3: http2, `http2_*`, http3, `http3_*`, `quic_*`, and the words http2, quic, and `proxy_protocol` of listen
+- certificates of clients, and more of TLS: `ssl_verify_client` except as off, `ssl_verify_depth`, `ssl_client_certificate`, `ssl_trusted_certificate`, `ssl_crl`, `ssl_ocsp`, `ssl_ocsp_cache`, `ssl_ocsp_responder`, `ssl_stapling_responder`, `ssl_early_data` except as off, `ssl_conf_command`, and variables, data:, engine:, and store: in `ssl_certificate` and `ssl_certificate_key`
 - proxying and everything that uses it: `proxy_*`, upstream, `fastcgi_*`, `uwsgi_*`, `scgi_*`, `grpc_*`, `memcached_*`, mirror, `auth_request`, and resolver
 - `limit_req`, `limit_conn`, and their zones
 - ssi, `sub_filter`, addition, dav, flv, mp4, slice, `secure_link`, geo, `split_clients`, userid, `valid_referers`, `random_index`, `stub_status`, `real_ip_*`, `image_filter`, xslt, and perl
@@ -357,6 +433,8 @@ These are missing, and stop the start:
 - `output_buffers`, `postpone_output`, `subrequest_output_buffer_size`, `connection_pool_size`, `request_pool_size`, `read_ahead`, `send_lowat`, `aio_write`, `directio_alignment`, `open_file_cache_errors`, `open_file_cache_min_uses`, `open_file_cache_valid`, `client_body_in_file_only`, `auth_delay`, and `msie_refresh`
 - logs to syslog: and memory:, and gzip= of `access_log`
 - `charset_map`, `source_charset`, and `override_charset`
+
+TLS 1.1 and older versions are missing, and so are the suites with ARIA, Camellia, `CCM_8`, or PSK, those without a certificate, and those without encryption. LIST can have their names, as it can have any unknown one. A name for a group that is missing is an error. A key with a password needs `ssl_password_file`, since nothing asks for one. A certificate with a key below 2048 bits for RSA, or with a key that is not its own, is an error, also where the original takes the second.
 
 A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables `(*_hash_max_size` and `*_hash_bucket_size`), because tables grow as they need to; `client_body_buffer_size`, `client_body_temp_path`, `client_body_in_single_buffer`, and `client_body_timeout`, because no body is kept; `lock_file`, because nothing needs the lock; and `log_subrequest`, because there are no subrequests.
 
