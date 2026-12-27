@@ -385,7 +385,17 @@ fn aside(run: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> io::Result<bu_sy
 fn replace(mut file: File, result: bu_sys::ScratchFile) -> io::Result<()> {
     let mut text = File::open(result.path())?;
     let mut held = SignalSet::default();
-    for signal in [Signal::HUP, Signal::INT, Signal::QUIT, Signal::TERM] {
+    // These would remove the result.
+    for signal in [
+        Signal::HUP,
+        Signal::INT,
+        Signal::QUIT,
+        Signal::TERM,
+        Signal::ALRM,
+        Signal::PIPE,
+        Signal::XCPU,
+        Signal::XFSZ,
+    ] {
         held.insert(signal);
     }
     let usual = held.block()?;

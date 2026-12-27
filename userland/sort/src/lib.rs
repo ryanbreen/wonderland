@@ -667,7 +667,17 @@ fn run(p: bu_opt::Parsed) -> io::Result<u8> {
             let file = File::options().write(true).open(path);
             let file = file.map_err(|e| failure("open", path, e))?;
             let mut held = SignalSet::default();
-            for signal in [Signal::HUP, Signal::INT, Signal::QUIT, Signal::TERM] {
+            // These would remove the result.
+            for signal in [
+                Signal::HUP,
+                Signal::INT,
+                Signal::QUIT,
+                Signal::TERM,
+                Signal::ALRM,
+                Signal::PIPE,
+                Signal::XCPU,
+                Signal::XFSZ,
+            ] {
                 held.insert(signal);
             }
             let usual = held.block()?;

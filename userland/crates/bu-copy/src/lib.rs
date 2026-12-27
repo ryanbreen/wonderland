@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 mod attributes;
 mod backup;
+mod caught;
 mod failure;
 mod replacing;
 mod source;
@@ -360,6 +361,8 @@ pub struct Engine {
     trees: HashMap<Id, (PathBuf, Entry)>,
     /// Where a tree is prepared, and the name that messages show for it.
     stage: Option<(PathBuf, PathBuf)>,
+    /// What ends the copy of a stage early.
+    caught: Option<Rc<caught::Caught>>,
     /// Another way to the directory that sources go to, and the name that messages show for it.
     detour: Option<(PathBuf, PathBuf)>,
     /// A new directory in one with a default ACL does not have it applied.
@@ -407,6 +410,7 @@ impl Engine {
             sources: HashSet::new(),
             trees: HashMap::new(),
             stage: None,
+            caught: None,
             detour: None,
             umask,
             dir: None,
@@ -1310,7 +1314,8 @@ impl Engine {
             let transfer = |input: &mut File, output: &File, holes| {
                 let mut buffer = self.buffer.borrow_mut();
                 buffer.resize(BUFFER, 0);
-                transfer(input, output, holes, &mut buffer).map_err(|(reading, e)| {
+                let go_on = || self.caught.as_ref().map_or(Ok(()), |caught| caught.check());
+                transfer(input, output, holes, &mut buffer, go_on).map_err(|(reading, e)| {
                     failed(e, || match reading {
                         true => format!("error reading {}", bu_quote::diagnostic(src)),
                         false => format!("error writing {}", self.shown(dst)),
@@ -1444,10 +1449,12 @@ fn transfer(
     mut output: &File,
     holes: bool,
     buffer: &mut [u8],
+    go_on: impl Fn() -> io::Result<()>,
 ) -> Result<(), (bool, io::Error)> {
     let writing = |e| (false, e);
     let mut length = 0;
     loop {
+        go_on().map_err(|e| (true, e))?;
         let count = match input.read(buffer) {
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             result => result.map_err(|e| (true, e))?,
