@@ -159,6 +159,7 @@ pub fn compile(pattern: &[u8], options: Options) -> Result<Regex> {
         special,
         verbs: p.verbs,
         not_empty,
+        spare: Default::default(),
     })
 }
 

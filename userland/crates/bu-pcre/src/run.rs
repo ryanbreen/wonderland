@@ -206,7 +206,13 @@ pub fn search<'t>(
     };
     let mut stack = Stack::default();
     let mut earliest = offset;
-    if let Some((literal, bound)) = &re.required {
+    let texted = re.straight.as_ref().and_then(|quick| quick.text.as_ref());
+    if let Some(first) = texted {
+        match first.find(text, offset) {
+            Some(at) => earliest = at,
+            None => return Ok(None),
+        }
+    } else if let Some((literal, bound)) = &re.required {
         let mut at = offset;
         if let ([class::Part::Literal(c)], class::Fold::None) = (&literal.parts[..], literal.fold) {
             // No other character has a byte of ASCII in it.
@@ -232,7 +238,12 @@ pub fn search<'t>(
         }
     }
     // Many searches of a text end before this.
-    let slots = || vec![None; re.groups + 1];
+    let slots = || {
+        let mut slots = re.spare.take();
+        slots.clear();
+        slots.resize(re.groups + 1, None);
+        slots
+    };
     let leading = match re.branches.as_slice() {
         [seq] if !re.verbs => seq.first(),
         branches if re.verbs && re.optimize => character(branches),
@@ -267,7 +278,12 @@ pub fn search<'t>(
         state.steps = steps.min(text.len().saturating_mul(64).saturating_add(4096));
     }
     loop {
-        if let Some(starts) = &re.starts {
+        if let Some(first) = texted {
+            let Some(at) = first.find(text, start) else {
+                break;
+            };
+            start = at;
+        } else if let Some(starts) = &re.starts {
             let can = |at: usize| starts[usize::from(text[at])];
             if let Some(b) = re.lone {
                 start = bu_bytes::find_byte(&text[start..], b).map_or(text.len(), |n| start + n);
@@ -458,6 +474,8 @@ impl<'a> State<'a> {
                         count += 1;
                     }
                 }
+                // Nothing goes back to where it was not.
+                Step::Atom(Atom::Reset) => self.slots[0] = Some(pos..pos),
                 Step::Atom(atom) => match self.consume(atom, pos)? {
                     Some(end) => pos = end,
                     None => return Ok(None),
