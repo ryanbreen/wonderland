@@ -128,6 +128,29 @@ table! {
         let path = r.path_value(&w[0], true)?;
         put(&mut r.said().auth_basic_user_file, "auth_basic_user_file", Some(path))
     });
+    "auth_request" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let path = (w[0] != b"off").then(|| Rc::new(w[0].clone()));
+        put(&mut r.said().auth_request, "auth_request", path)
+    });
+    "auth_request_set" ALL_PLACES, 2..2, Simple(|r, _, w| {
+        let name = variable_name(&w[0])?;
+        let to = target(name, &mut r.names)?;
+        let value = Value::parse(&w[1], &mut r.names)?;
+        proxy::push(&mut r.said().auth_request_set, (to, value))
+    });
+    "mirror" ALL_PLACES, 1..1, Simple(|r, _, w| {
+        let slot = &mut r.said().mirror;
+        let is_off = w[0] == b"off";
+        match slot {
+            Some(paths) if is_off || paths.is_empty() => Err(duplicate("mirror").into()),
+            None if is_off => {
+                *slot = Some(Rc::default());
+                Ok(())
+            }
+            slot => proxy::push(slot, w[0].clone()),
+        }
+    });
+    "mirror_request_body" ALL_PLACES, 1..1, Flag(|s| &mut s.mirror_request_body);
 
     // Requests, connections, and their limits.
     "absolute_redirect" ALL_PLACES, 1..1, Flag(|s| &mut s.absolute_redirect);
@@ -229,9 +252,7 @@ table! {
     "lingering_timeout" ALL_PLACES, 1..1, Time(|s| &mut s.lingering_timeout);
     "log_not_found" ALL_PLACES, 1..1, Flag(|s| &mut s.log_not_found);
     // Nothing here makes a subrequest.
-    "log_subrequest" ALL_PLACES, 1..1, Simple(|_, _, w| {
-        flag("log_subrequest", &w[0]).map(drop).map_err(Into::into)
-    });
+    "log_subrequest" ALL_PLACES, 1..1, Flag(|s| &mut s.log_subrequest);
     "max_ranges" ALL_PLACES, 1..1, Number(|s| &mut s.max_ranges);
     "msie_padding" ALL_PLACES, 1..1, Flag(|s| &mut s.msie_padding);
     "recursive_error_pages" ALL_PLACES, 1..1, Flag(|s| &mut s.recursive_error_pages);

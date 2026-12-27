@@ -220,6 +220,10 @@ pub fn finish(
         x.status = x.final_status(reply.status);
         return Ok(None);
     }
+    if x.is_inner {
+        // No client gets it, so that no part of it is enough.
+        reply.has_ranges = false;
+    }
     let settings = x.settings();
     let mut status = x.final_status(reply.status);
     if status != 200 && reply.status == 200 && reply.theirs.is_none() {
@@ -232,6 +236,7 @@ pub fn finish(
     }
     let filter = match (status, reply.length) {
         (101 | 204 | 304, _) | (_, Some(0)) => None,
+        _ if x.is_inner => None,
         // The other server says which bytes of its page these are, and other bytes would be wrong.
         (206, _) if reply.theirs.is_some() => None,
         _ => Filter::new(x, &settings, reply.kind.as_deref().unwrap_or_default()),
@@ -260,6 +265,7 @@ pub fn finish(
     let mut packs = false;
     let mut vary = settings.gzip_vary && x.varies;
     let is_packable = settings.gzip
+        && !x.is_inner
         && !reply.is_packed
         && matches!(status, 200 | 403 | 404)
         && settings
@@ -472,9 +478,6 @@ pub fn finish(
     for (name, value) in theirs.iter().flat_map(|theirs| &theirs.fields) {
         fields.add(&String::from_utf8_lossy(name), value.clone());
     }
-    for (name, value) in std::mem::take(&mut x.carried) {
-        fields.add(&String::from_utf8_lossy(&name), value);
-    }
     if reply.is_packed && is_own {
         fields.add("Content-Encoding", "gzip");
     }
@@ -483,6 +486,9 @@ pub fn finish(
             "WWW-Authenticate",
             [b"Basic realm=\"", &realm[..], b"\""].concat(),
         );
+    }
+    for (name, value) in std::mem::take(&mut x.carried) {
+        fields.add(&String::from_utf8_lossy(&name), value);
     }
     fields.list.extend(more.list);
     if packs {

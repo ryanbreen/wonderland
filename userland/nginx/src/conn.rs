@@ -102,6 +102,8 @@ pub struct Connection {
     pub alarm: Option<Instant>,
     /// Whether it ends behind the present answer: the worker ends, or has other settings now.
     pub is_last: bool,
+    /// Whether the client heard that no other request gets an answer.
+    is_ending: bool,
 }
 
 /// How much of an answer goes out before other connections have their turn.
@@ -159,6 +161,7 @@ impl Connection {
             is_watched: true,
             alarm: None,
             is_last: false,
+            is_ending: false,
         }
     }
     pub fn doing(&self) -> Doing {
@@ -194,6 +197,9 @@ impl Connection {
     /// Go on as far as it goes. Nothing means that the connection is over.
     pub fn go(&mut self, mut is_readable: bool, shared: &mut Shared) -> Option<Interest> {
         loop {
+            if let State::Answer(x, _) | State::Rest(x) = &mut self.state {
+                x.go_beside(&shared.net, self.token);
+            }
             match &mut self.state {
                 State::Greeting => {
                     if let Some(interest) = self.greet(std::mem::take(&mut is_readable), shared)? {
@@ -236,6 +242,16 @@ impl Connection {
                         return None;
                     }
                 },
+                State::Rest(x) if self.is_ending || self.intake.is_done() => {
+                    if x.has_beside() {
+                        let is_readable = std::mem::take(&mut is_readable);
+                        return self.wait_beside(is_readable, shared);
+                    }
+                    match self.is_ending {
+                        true => self.end_request()?,
+                        false => self.next()?,
+                    }
+                }
                 State::Rest(_) => {
                     if !self.may_read(&mut is_readable) || !self.receive(shared)? {
                         return Some(Interest::Read);
@@ -245,9 +261,6 @@ impl Connection {
                         return None;
                     }
                     self.wait_for_rest();
-                    if self.intake.is_done() {
-                        self.next()?;
-                    }
                 }
                 State::Held(_) => {
                     // The body waits in the input, since another server may get it.
@@ -392,7 +405,7 @@ impl Connection {
                 x.log(Level::Info, &(text + x.doing()));
                 self.break_exchange(400);
             }
-            State::Fetch(x) | State::Answer(x, _) if x.is_relaying() => {
+            State::Fetch(x) | State::Answer(x, _) if x.is_relaying() || x.is_asking() => {
                 if x.settings().proxy_ignore_client_abort {
                     self.is_gone = true;
                     return;
@@ -415,6 +428,8 @@ impl Connection {
                 x.log(Level::Info, &text);
                 self.close_exchange();
             }
+            // Its mirrors go on without the client.
+            State::Rest(x) if x.has_beside() => self.is_gone = true,
             State::Rest(_) => self.close_exchange(),
             _ => (),
         }
@@ -458,7 +473,7 @@ impl Connection {
             state => self.state = state,
         }
         let is_late = match &self.state {
-            State::Fetch(x) | State::Answer(x, _) => x.is_late(),
+            State::Fetch(x) | State::Answer(x, _) | State::Rest(x) => x.is_late(),
             _ => false,
         };
         if is_late {
@@ -630,7 +645,7 @@ impl Connection {
     ) -> Option<()> {
         let is_awaited =
             x.request.version > 10 && self.intake.is_awaited() && self.input.is_empty();
-        let must_ask = x.request.expects && is_awaited && !x.closes;
+        let must_ask = x.request.expects && is_awaited && !x.closes && !x.is_asking();
         let output = reply.and_then(|reply| reply::finish(&mut x, reply, self.is_last));
         let mut output = match output {
             Ok(Some(output)) => output,
@@ -840,16 +855,41 @@ impl Connection {
                 return None;
             }
             if self.intake.is_done() {
-                return self.next();
+                return Some(());
             }
             self.until = Instant::now() + settings.lingering_time;
             self.wait_for_rest();
             return Some(());
         }
+        (self.state, self.is_ending) = (State::Rest(x), true);
+        Some(())
+    }
+    /// The last request is over, and so is the connection.
+    fn end_request(&mut self) -> Option<()> {
+        let State::Rest(mut x) = std::mem::replace(&mut self.state, State::Linger) else {
+            return None;
+        };
         let may_send = !self.intake.is_done() || !self.input.is_empty();
         x.length = x.request.size + self.intake.size;
         write_logs(&mut x);
-        self.part(&settings, may_send)
+        self.part(&x.settings(), may_send)
+    }
+    /// What to wait for while the answer is out and mirrors of the request are not over.
+    fn wait_beside(&mut self, is_readable: bool, shared: &mut Shared) -> Option<Interest> {
+        if is_readable && !self.is_gone && self.input.len() < 1 << 16 {
+            match self.read_on(shared) {
+                None if self.is_gone => (),
+                count => {
+                    let count = count?;
+                    self.input.extend(&shared.room[..count]);
+                }
+            }
+        }
+        if let State::Rest(x) = &self.state {
+            let far = || Instant::now() + Duration::from_secs(1 << 20);
+            self.deadline = x.wake().unwrap_or_else(far);
+        }
+        Some(self.held())
     }
     /// Say that nothing more comes, and wait for the client to see it.
     fn part(&mut self, settings: &Settings, may_send: bool) -> Option<()> {
@@ -889,7 +929,7 @@ impl Connection {
             self.input = Vec::new();
             self.stream.rest();
         }
-        (self.is_fresh || !self.is_last).then_some(())
+        (self.is_fresh || !self.is_last && !self.is_gone).then_some(())
     }
     /// Log a request whose connection breaks, or is broken off.
     pub fn close_exchange(&mut self) {
@@ -1011,6 +1051,7 @@ impl Connection {
                 collected = self.collect(shared);
                 continue;
             }
+            x.go_beside(&shared.net, self.token);
             let is_awaited = x.takes_body();
             let far = Instant::now() + Duration::from_secs(1 << 20);
             let until = if is_awaited { self.until } else { far };
@@ -1221,7 +1262,7 @@ fn allowance(rate: u64, after: u64, sent: u64, since: Duration) -> Result<usize,
 }
 
 /// Write a request to its access logs.
-fn write_logs(x: &mut Exchange) {
+pub fn write_logs(x: &mut Exchange) {
     x.is_over = true;
     x.end_upstream();
     let settings = x.settings();

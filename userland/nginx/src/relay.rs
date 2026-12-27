@@ -229,6 +229,9 @@ impl Exchange {
     /// Go on with the request at the other server until its answer begins. Nothing means that
     /// something has to happen first.
     pub fn fetch(&mut self, net: &Rc<Net>, owner: u64) -> Option<Outcome> {
+        if let Some(outcome) = self.go_first(net, owner) {
+            return outcome;
+        }
         let mut upstream = self.upstream.take()?;
         let outcome = upstream.go(self, net, owner);
         match outcome {
@@ -255,7 +258,8 @@ impl Exchange {
     }
     /// When to go on even if nothing happens.
     pub fn wake(&self) -> Option<Instant> {
-        self.upstream.as_ref()?.until
+        let own = self.upstream.as_ref().and_then(|own| own.until);
+        own.into_iter().chain(self.wake_beside()).min()
     }
     pub fn is_late(&self) -> bool {
         self.wake().is_some_and(|until| until <= Instant::now())
@@ -275,7 +279,7 @@ impl Exchange {
     }
     /// Whether the server waits for more of the body of the request than is here.
     pub fn needs_body(&self) -> bool {
-        self.is_relaying() && !self.is_uploaded
+        (self.is_relaying() || self.is_gathering()) && !self.is_uploaded
     }
     /// Whether there is room for more of it.
     pub fn takes_body(&self) -> bool {
@@ -319,7 +323,7 @@ impl Exchange {
         let body = self.request.body;
         let is_kept = |own: &Relay| own.stage == Stage::Body && own.needs_whole(body);
         if self.upload.held() <= settings.client_body_buffer_size
-            || !self.upstream.as_deref().is_some_and(is_kept)
+            || !self.is_gathering() && !self.upstream.as_deref().is_some_and(is_kept)
         {
             return Ok(());
         }
@@ -344,7 +348,13 @@ impl Exchange {
             Some(Stage::Greet) => HANDSHAKE,
             Some(Stage::Talk) => " while sending request to upstream",
             Some(Stage::Relay) => " while reading upstream",
-            _ => "",
+            _ => self.doing_beside(),
+        }
+    }
+    /// Throw away what is here of the answer.
+    pub fn pass_over(&mut self) {
+        if let Some(upstream) = &mut self.upstream {
+            upstream.spool.clear();
         }
     }
     /// Whether the request is still on its way in.

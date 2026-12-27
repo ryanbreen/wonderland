@@ -190,6 +190,7 @@ impl Exchange {
                 text(format!("{id:032x}"))
             }
             Var::RequestLength => text(self.length.to_string()),
+            Var::RequestMethod if self.is_inner => Some(request.method().into()),
             Var::RequestMethod => Some(&self.method)
                 .filter(|method| !method.is_empty())
                 .cloned(),

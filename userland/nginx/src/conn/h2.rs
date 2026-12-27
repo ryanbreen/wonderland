@@ -110,7 +110,8 @@ impl Session {
         self.out = self.gone - stream.waiting();
         let mut index = 0;
         while let Some(stream) = self.streams.get(index) {
-            if matches!(stream.work, Work::Done(end) if end <= self.out) {
+            let is_out = matches!(stream.work, Work::Done(end) if end <= self.out);
+            if is_out && !stream.x.has_beside() {
                 let stream = self.streams.remove(index);
                 let is_complete = !stream.x.head.is_empty();
                 stream.end(is_complete);
@@ -188,6 +189,7 @@ impl Session {
     fn fetch(&mut self, net: &Rc<Net>, owner: u64) {
         for stream in &mut self.streams {
             stream.fetch(&mut self.server, net, owner);
+            stream.x.go_beside(net, owner);
         }
     }
     /// Take what other servers have while the client has no room for it.

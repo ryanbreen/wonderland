@@ -1,0 +1,266 @@
+//! Requests that this server makes for itself beside the one of a client: the one of
+//! auth_request, and those of mirror.
+use crate::{
+    conf::Level,
+    conn::write_logs,
+    relay::Pulled,
+    reply,
+    request::Length,
+    serve::{Exchange, Outcome, Pending, Reply},
+    upstream::Net,
+};
+use std::{mem::swap, rc::Rc, time::Instant};
+
+/// How far such a request is.
+enum At {
+    Start,
+    /// It waits for limit_req.
+    Held(Instant),
+    /// Another server has it.
+    Fetch,
+    /// Its answer goes by, and nobody gets it.
+    Body,
+    Over,
+}
+pub struct Inner {
+    x: Box<Exchange>,
+    at: At,
+    /// Whether the body of its answer has to go by.
+    has_body: bool,
+}
+
+/// What a request has beside it.
+#[derive(Default)]
+pub struct Beside {
+    first: Option<First>,
+    /// Those that it does not wait for. Its connection does.
+    others: Vec<Inner>,
+}
+/// What a request waits for before it goes on in its location.
+enum First {
+    /// The answer of auth_request, and the code of an access rule that it can lift.
+    Leave(Inner, Option<u16>),
+    /// Its body, which mirrors get as well.
+    Body,
+}
+
+impl Inner {
+    /// Go on as far as it goes. True means that it is over.
+    fn go(&mut self, x: &mut Exchange, net: &Rc<Net>, owner: u64) -> bool {
+        self.lend(x);
+        while !matches!(self.at, At::Over) {
+            let result = match self.at {
+                At::Start => self.x.answer(),
+                At::Held(until) if until > Instant::now() => break,
+                At::Held(_) => self.x.go_on(),
+                At::Fetch => match self.x.fetch(net, owner) {
+                    Some(outcome) => self.x.finish(outcome),
+                    None => break,
+                },
+                At::Body => match self.x.pull() {
+                    Pulled::Some => {
+                        self.x.pass_over();
+                        continue;
+                    }
+                    Pulled::Dry => break,
+                    Pulled::End | Pulled::Broken => {
+                        self.end();
+                        break;
+                    }
+                },
+                At::Over => break,
+            };
+            self.take(result);
+        }
+        self.lend(x);
+        matches!(self.at, At::Over)
+    }
+    /// Give it what it shares with the request of the client, or take that back: what `set` gives a
+    /// value, and what a request has only once.
+    fn lend(&mut self, x: &mut Exchange) {
+        swap(&mut self.x.own, &mut x.own);
+        swap(&mut self.x.id, &mut x.id);
+        swap(&mut self.x.request_limit, &mut x.request_limit);
+        swap(&mut self.x.connection_limit, &mut x.connection_limit);
+    }
+    fn take(&mut self, result: Result<Reply, Pending>) {
+        let x = &mut self.x;
+        self.at = match result.and_then(|reply| reply::finish(x, reply, true)) {
+            Err(Pending::Time(time)) => At::Held(Instant::now() + time),
+            Err(Pending::Upstream) => At::Fetch,
+            Ok(_) if self.has_body && x.is_relaying() => At::Body,
+            Ok(_) => return self.end(),
+        };
+    }
+    fn end(&mut self) {
+        self.at = At::Over;
+        self.x.is_complete = true;
+        self.x.end_upstream();
+        if self.x.settings().log_subrequest {
+            write_logs(&mut self.x);
+        }
+    }
+    fn wake(&self) -> Option<Instant> {
+        match self.at {
+            At::Held(until) => Some(until),
+            _ => self.x.wake(),
+        }
+    }
+}
+
+impl Exchange {
+    /// A request for a path of this server, with the head of this one and without its body.
+    fn inner(&self, path: &[u8]) -> Box<Self> {
+        let clock = Rc::clone(&self.clock);
+        let (config, link) = (Rc::clone(&self.config), Rc::clone(&self.link));
+        let mut x = Self::new(config, clock, link, self.request.clone(), self.server);
+        (x.number, x.real, x.started) = (self.number, self.real.clone(), self.started);
+        (x.path, x.args) = (path.into(), None);
+        x.drop_body();
+        x.begin_inner();
+        Box::new(x)
+    }
+    fn beside(&mut self) -> &mut Beside {
+        self.beside.get_or_insert_default()
+    }
+    pub fn has_beside(&self) -> bool {
+        let is_busy = |beside: &Beside| beside.first.is_some() || !beside.others.is_empty();
+        self.beside.as_deref().is_some_and(is_busy)
+    }
+    /// Whether auth_request has not said yet that the request may go on.
+    pub fn is_asking(&self) -> bool {
+        matches!(self.beside.as_deref(), Some(own) if matches!(own.first, Some(First::Leave(..))))
+    }
+    /// Whether its body has to be here for its mirrors.
+    pub fn is_gathering(&self) -> bool {
+        matches!(self.beside.as_deref(), Some(own) if matches!(own.first, Some(First::Body)))
+    }
+    /// When one of those beside it has to go on.
+    pub fn wake_beside(&self) -> Option<Instant> {
+        let beside = self.beside.as_deref()?;
+        let first = match &beside.first {
+            Some(First::Leave(inner, _)) => inner.wake(),
+            _ => None,
+        };
+        let others = beside.others.iter().filter_map(Inner::wake);
+        others.chain(first).min()
+    }
+    /// What the server of auth_request was asked for when the client went away.
+    pub fn doing_beside(&self) -> &'static str {
+        match self.beside.as_deref().and_then(|own| own.first.as_ref()) {
+            Some(First::Leave(inner, _)) => inner.x.doing(),
+            _ => "",
+        }
+    }
+
+    /// Ask auth_request, which can lift the code that access rules or a password have.
+    pub fn ask_leave(&mut self, path: &[u8], denied: Option<u16>) -> Outcome {
+        let mut x = self.inner(path);
+        x.method = b"GET".to_vec();
+        let inner = Inner {
+            x,
+            at: At::Start,
+            has_body: false,
+        };
+        self.beside().first = Some(First::Leave(inner, denied));
+        Outcome::Upstream
+    }
+    /// Begin the mirrors of the location. False means that they need the body first.
+    pub fn mirror(&mut self) -> bool {
+        let settings = self.settings();
+        let has_body = settings.mirror_request_body && self.request.body != Length::Nothing;
+        if has_body && !self.is_uploaded {
+            self.beside().first = Some(First::Body);
+            return false;
+        }
+        for path in settings.mirror.iter() {
+            let mut x = self.inner(path);
+            (x.method, x.args) = (self.method.clone(), self.args.clone());
+            if has_body {
+                let upload = match self.upload.copy() {
+                    Ok(upload) => upload,
+                    Err(error) => {
+                        let text = format!("dup() failed ({})", crate::log::cause(&error));
+                        self.log(Level::Alert, &text);
+                        continue;
+                    }
+                };
+                x.have_upload(self.request.body, upload, self.uploaded);
+            }
+            self.beside().others.push(Inner {
+                x,
+                at: At::Start,
+                has_body: true,
+            });
+        }
+        true
+    }
+    /// Go on with what the request waits for. Nothing means that it waits for none of this.
+    pub fn go_first(&mut self, net: &Rc<Net>, owner: u64) -> Option<Option<Outcome>> {
+        match self.beside.as_mut()?.first.take()? {
+            First::Leave(mut inner, denied) => {
+                if !inner.go(self, net, owner) {
+                    self.beside().first = Some(First::Leave(inner, denied));
+                    return Some(None);
+                }
+                Some(Some(match self.leave(inner, denied) {
+                    Ok(()) => self.behind_access(),
+                    Err(code) => Outcome::Status(code),
+                }))
+            }
+            First::Body if self.is_uploaded => {
+                self.mirror();
+                Some(Some(self.behind_mirrors()))
+            }
+            First::Body => {
+                self.beside().first = Some(First::Body);
+                Some(None)
+            }
+        }
+    }
+    /// What the answer of auth_request means.
+    fn leave(&mut self, mut inner: Inner, denied: Option<u16>) -> Result<(), u16> {
+        let settings = self.settings();
+        for (to, value) in settings.auth_request_set.iter() {
+            inner.lend(self);
+            let value = inner.x.expand(value);
+            inner.lend(self);
+            self.set(to, value);
+        }
+        let code = match inner.x.status {
+            200..=299 => {
+                self.realm = None;
+                return Ok(());
+            }
+            code @ (401 | 403) => code,
+            code => {
+                let text = format!("auth request unexpected status: {code} while sending to client");
+                self.log(Level::Error, &text);
+                return Err(500);
+            }
+        };
+        if code == 401 {
+            let is_asked =
+                |(name, _): &&(Vec<u8>, _)| name.eq_ignore_ascii_case(b"www-authenticate");
+            let fields = inner.x.upstream_fields.iter().filter(is_asked).cloned();
+            self.carried.extend(fields);
+        }
+        Err(match (code, denied) {
+            (401, _) | (_, Some(401)) => 401,
+            (_, None) => code,
+            _ => {
+                self.log(Level::Error, "access forbidden by rule");
+                403
+            }
+        })
+    }
+    /// Go on with the requests that this one does not wait for.
+    pub fn go_beside(&mut self, net: &Rc<Net>, owner: u64) {
+        let Some(beside) = self.beside.as_mut().filter(|own| !own.others.is_empty()) else {
+            return;
+        };
+        let mut others = std::mem::take(&mut beside.others);
+        others.retain_mut(|inner| !inner.go(self, net, owner));
+        self.beside().others.append(&mut others);
+    }
+}

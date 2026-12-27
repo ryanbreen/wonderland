@@ -297,6 +297,11 @@ settings! {
     server_name_in_redirect: bool = false;
     chunked_transfer_encoding: bool = true;
     satisfy_any: bool = false;
+    auth_request: Option<Rc<Vec<u8>>> = None;
+    auth_request_set: Rc<Vec<(Var, Value)>> = Rc::default();
+    mirror: Rc<Vec<Vec<u8>>> = Rc::default();
+    mirror_request_body: bool = true;
+    log_subrequest: bool = false;
     access: Rc<Vec<Rule>> = Rc::default();
     set_real_ip_from: Rc<Vec<Rule>> = Rc::default();
     real_ip_header: Rc<RealHeader> = Rc::new(RealHeader::Named(b"x-real-ip".to_vec()));

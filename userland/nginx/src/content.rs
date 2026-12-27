@@ -151,6 +151,9 @@ fn give(x: &mut Exchange, file: File, found: &fs::Metadata, is_packed: bool) -> 
 }
 /// 412 or 304, if the conditions of the client say so: RFC 9110 section 13.2.2.
 fn condition(x: &Exchange, settings: &Settings, modified: i64, etag: Option<&str>) -> Option<u16> {
+    if x.is_inner {
+        return None;
+    }
     let field = |name| x.request.field(name);
     // A length can follow the date.
     let date = |text: &[u8]| {

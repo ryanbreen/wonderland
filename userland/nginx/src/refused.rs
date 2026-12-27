@@ -3,7 +3,7 @@
 #[rustfmt::skip]
 pub const DIRECTIVES: &[&str] = &[
     "accept_mutex_delay", "add_after_body", "add_before_body", "addition_types", "aio_write",
-    "ancient_browser", "ancient_browser_value", "auth_delay", "auth_request", "auth_request_set",
+    "ancient_browser", "ancient_browser_value", "auth_delay", 
     "charset_map", "connection_pool_size", "create_full_put_path", "dav_access", "dav_methods",
     "debug_connection", "debug_points", "directio_alignment", "empty_gif", "env",
     "fastcgi_allow_upstream", "fastcgi_bind", "fastcgi_bind_dynamic", "fastcgi_buffer_size",
@@ -39,7 +39,7 @@ pub const DIRECTIVES: &[&str] = &[
     "memcached_connect_timeout", "memcached_gzip_flag", "memcached_next_upstream",
     "memcached_next_upstream_timeout", "memcached_next_upstream_tries", "memcached_pass",
     "memcached_read_timeout", "memcached_send_timeout", "memcached_socket_keepalive",
-    "min_delete_depth", "mirror", "mirror_request_body", "modern_browser", "modern_browser_value",
+    "min_delete_depth", "modern_browser", "modern_browser_value",
     "mp4", "mp4_buffer_size", "mp4_limit_rate", "mp4_limit_rate_after", "mp4_max_buffer_size",
     "mp4_start_key_frame", "msie_refresh", "ntlm", "open_file_cache_errors",
     "open_file_cache_min_uses", "open_file_cache_valid", "output_buffers", "override_charset",

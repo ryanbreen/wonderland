@@ -94,6 +94,19 @@ impl Spool {
             (self.filed, self.at) = (0, 0);
         }
     }
+    pub fn clear(&mut self) {
+        self.at += self.len();
+        self.forget();
+    }
+    /// Another one with the same bytes, which reads them on its own.
+    pub fn copy(&self) -> io::Result<Self> {
+        Ok(Self {
+            memory: self.memory.clone(),
+            file: self.file.as_ref().map(File::try_clone).transpose()?,
+            filed: self.filed,
+            at: 0,
+        })
+    }
     /// Read it from its beginning again.
     pub fn rewind(&mut self) {
         self.at = 0;

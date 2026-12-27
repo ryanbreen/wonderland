@@ -364,7 +364,15 @@ Ask for a name and a password. A line of FILE has NAME:HASH, where HASH is one f
 Without HTTPS, everyone on the way can read the password.
 .TP
 .BR satisfy " all|any"
-Whether both the address and the password have to be right (the default), or one of them.
+Whether all of these have to be right (the default), or one of them: the address, the password, and what auth_request says.
+.TP
+.BR auth_request " URI|off"
+Ask URI, a path of this server, whether the client may have the answer (default off). Its location mostly asks another server, with
+proxy_pass. A status from 200 to 299 lets the request go on. 401 and 403 are the answer to the client, the first with the WWW\-Authenticate of the other server, and any other
+status gives the client 500. The question is a GET with the head of the request, without its arguments and its body. $request_uri still is that of the client.
+.TP
+.BR auth_request_set " $VARIABLE VALUE"
+Set a variable once URI has answered. VALUE sees what came of it, such as $upstream_http_NAME.
 .TP
 .BR valid_referers " none|blocked|server_names|HOST[URI]|~PATTERN ..."
 In server and location: the pages whose links are welcome. $invalid_referer is empty when the Referer of a request is one of these, and 1 if not.
@@ -485,6 +493,14 @@ The address that connections to the server come from. transparent is refused.
 .TP
 .BR proxy_socket_keepalive " on|off, " proxy_force_ranges " on|off"
 Have the system look whether the server is still there (default off), and give parts of an answer whatever the server says of them (default off).
+.SS Copies of requests
+.TP
+.BR mirror " URI|off"
+Send a copy of each request to URI, a path of this server, whose location can hand it to another server (default off). There can be several. Nobody gets the answers. The client does not wait
+for them, but its connection takes the next request, or ends, only when they are over.
+.TP
+.BR mirror_request_body " on|off"
+Whether the copies have the body too (the default). It then is here in whole before any server gets it, also with proxy_request_buffering off.
 .SS Groups of servers
 .TP
 .BR upstream " GROUP { }"
@@ -647,6 +663,9 @@ http2_idle_timeout, http2_recv_timeout, http2_max_field_size, http2_max_header_s
 Write a line for each request (default /var/log/nginx/access.log), or none with off. FILE can have variables, and is then opened for each line.
 buffer keeps lines back until there are so many bytes, or for the time of flush. With if, only requests for which
 CONDITION is not empty or 0 have a line.
+.TP
+.BR log_subrequest " on|off"
+Give the requests of auth_request and mirror lines of their own, by the access_log of their locations (default off).
 .TP
 .BR log_format " NAME [escape=default|json|none] TEXT ..."
 In http: what a line has. combined is there without it. escape says how a value that a client sent is made safe: \\xXX, as in JSON, or
@@ -850,6 +869,24 @@ location /api/ {
 }
 .fi
 .RE
+.PP
+A location that another server decides about, which also says who the client is:
+.PP
+.RS
+.nf
+location /private/ {
+    auth_request /auth;
+    auth_request_set $user $upstream_http_x_user;
+    proxy_set_header X\-User $user;
+    proxy_pass http://127.0.0.1:3000;
+}
+location = /auth {
+    internal;
+    proxy_pass http://127.0.0.1:4000/check;
+    proxy_set_header X\-Original\-URI $request_uri;
+}
+.fi
+.RE
 .SH LIMITS
 These are missing, and stop the start:
 .IP \(bu 2
@@ -866,7 +903,7 @@ of upstream: sticky, state, queue, ntlm, least_time, and the words resolve, serv
 .IP \(bu 2
 the word proxy_protocol of real_ip_header
 .IP \(bu 2
-other kinds of servers: fastcgi_*, uwsgi_*, scgi_*, grpc_*, and memcached_*; and mirror and auth_request
+other kinds of servers: fastcgi_*, uwsgi_*, scgi_*, grpc_*, and memcached_*
 .IP \(bu 2
 ssi, addition, dav, flv, mp4, slice, secure_link, split_clients, userid, random_index, image_filter, xslt, and perl
 .IP \(bu 2
@@ -909,7 +946,7 @@ than about a thousand frames that ask for nothing, such as PING, SETTINGS, and e
 The ranks that a client gives its requests do not count, since the protocol has given them up (RFC 9113). An answer to HTTP/2 goes through the memory of the worker, also with sendfile.
 .PP
 A few directives have nothing to do here, are checked, and change nothing: the sizes of hash tables (*_hash_max_size and *_hash_bucket_size), because
-tables grow as they need to; client_body_in_single_buffer, because a body in memory is always in one piece; lock_file, because nothing needs the lock; and log_subrequest, because there are no subrequests.
+tables grow as they need to; client_body_in_single_buffer, because a body in memory is always in one piece; and lock_file, because nothing needs the lock.
 .PP
 Some of what the original lets through to another server does not go there. A space or a control character that a variable puts into a URI is sent as %XX, so that nobody can
 add a line to a request, and a fragment (#...) that a client sends stays here. The body of a request that is refused with 400 or 413 goes to no server that has the page for that,
@@ -918,6 +955,7 @@ error_page 413 = @NAME, the client gets the error in place of the page. The orig
 connection serves only locations with the same proxy_bind and the same settings for TLS. Where proxy_method makes HEAD of a request, the client gets an empty body, and no length of one that never comes. proxy_set_header cannot give Content\-Length or Transfer\-Encoding a value, because they say where the body ends; an empty value leaves them out. An answer in HTTP/0.9, or with a status below 100, or with a bare carriage return in its reason phrase, gets 502, and so does a 101 for a protocol that the
 client did not ask for. The original passes the last two on. Answers ahead of the real one, such as 100 and 103, are not passed on. hash and ip_hash give a key to a server in a way of their
 own, so that this server and the original send the same client to different ones. X\-Accel\-Charset counts for text of any type.
+The question of auth_request, and a copy without the body, say nothing of a length, where the original sends the Content\-Length of the client without the body that it speaks of, unless proxy_set_header takes it away.
 .PP
 Where the server block refuses a request with 403, and its body is above client_max_body_size, the page of the 403 comes without the body, where the original answers 413. The page for a range
 that a file does not have (416) has no ETag, where the original sends that of the file. Without /var/lib/nginx the original never starts, and this server does where no proxy_pass can write there.

@@ -9,6 +9,7 @@ mod conn;
 mod content;
 mod directives;
 mod geo;
+mod inner;
 mod lex;
 mod limits;
 mod listen;
