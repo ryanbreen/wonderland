@@ -1389,7 +1389,7 @@ fn values_that_need_themselves_and_a_304_from_a_cache() {
 /// Something in place of PHP: it takes requests in records, as many as come on one connection, and
 /// says what it got. An answer to /cut ends in the middle of a record. One to /sized has its size,
 /// a warning behind the head, and its end later; with /sized/cut that never comes. /leave says yes,
-/// and takes its time.
+/// and takes its time. /endless has no body, and warns for ever.
 fn application() -> u16 {
     fn record(out: &mut Vec<u8>, kind: u8, content: &[u8]) {
         let [high, low] = u16::try_from(content.len()).unwrap().to_be_bytes();
@@ -1426,6 +1426,15 @@ fn application() -> u16 {
                 record(&mut out, 3, &[0; 8]);
                 stream.write_all(&out).unwrap();
                 continue;
+            }
+            if has(b"/endless") {
+                record(&mut out, 6, b"Status: 204 No\n\n");
+                while stream.write_all(&out).is_ok() {
+                    out.clear();
+                    record(&mut out, 7, b"a warning\n");
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                return;
             }
             if has(b"/sized") || has(b"/bare") || has(b"/old") {
                 let text = match () {
@@ -1545,8 +1554,8 @@ fn an_application_gets_requests_in_records() {
 
 /// An application says itself when a request is over, whatever size its answer has: only then is
 /// its connection free, and its answer good for a cache. What it warns of behind the head is too
-/// late for another answer. An answer without a body does not wait for that end, and its connection
-/// is kept all the same.
+/// late for another answer. An answer without a body does not wait for that end, so its connection
+/// is not used again.
 #[test]
 fn an_application_says_when_a_request_is_over() {
     let _turn = TURN.lock();
@@ -1579,17 +1588,62 @@ fn an_application_says_when_a_request_is_over() {
     assert_eq!([count(), count()], ["1", "2"]);
     assert!(ask_for(port, "/bare", "").unwrap().contains(" 204 "));
     rest(400);
-    assert_eq!(count(), "4");
-    assert!(ask_for(port, "/old", "").unwrap().ends_with("\r\n\r\n5"));
+    assert_eq!(count(), "1");
+    assert!(ask_for(port, "/old", "").unwrap().ends_with("\r\n\r\n2"));
     rest(2100);
     let answer = ask_for(port, "/old", "").unwrap();
-    let is_right = answer.contains("X-Cache: REVALIDATED") && answer.ends_with("\r\n\r\n5");
+    let is_right = answer.contains("X-Cache: REVALIDATED") && answer.ends_with("\r\n\r\n2");
     assert!(is_right, "{answer}");
     rest(400);
-    assert_eq!(count(), "7");
+    assert_eq!(count(), "1");
     for _ in 0..2 {
         let answer = ask_for(port, "/sized/cut", "").unwrap();
         assert!(answer.contains("X-Cache: MISS"), "{answer}");
+    }
+    drop(server);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+/// An application whose answer has no body can end the request late or never. Neither the request
+/// that auth_request asked for nor the next one of the client waits for that.
+#[test]
+fn an_answer_without_a_body_holds_nobody_up() {
+    let _turn = TURN.lock();
+    let folder = std::env::temp_dir().join(format!("teapot-bare-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let ([port], app) = (ports(), application());
+    let text = format!(
+        "daemon off; pid pid; error_log error.log; events {{}} http {{ access_log off;
+        fastcgi_temp_path temp; client_body_temp_path body;
+        upstream app {{ server 127.0.0.1:{app} max_conns=1; keepalive 1; }}
+        fastcgi_keep_conn on; fastcgi_param SCRIPT $uri;
+        server {{ listen 127.0.0.1:{port};
+        location /up {{ return 200 up; }}
+        location /asks {{ auth_request /bare; fastcgi_pass app; }}
+        location /bare {{ fastcgi_pass app; }}
+        location /endless {{ fastcgi_pass app; }} }} }}"
+    );
+    fs::write(folder.join("nginx.conf"), text).unwrap();
+    let server = Server::new(&folder);
+    wait_for("the start", || ask_for(port, "/up", "").is_some());
+    for (requests, status) in [
+        (
+            "POST /asks HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 5\r\n\r\nhello",
+            "HTTP/1.1 201 ",
+        ),
+        (
+            "GET /endless HTTP/1.1\r\nHost: x\r\n\r\nGET /up HTTP/1.0\r\n\r\n",
+            "HTTP/1.1 200 ",
+        ),
+    ] {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        stream.write_all(requests.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).expect("an answer");
+        assert!(answer.contains(status), "{answer}");
     }
     drop(server);
     fs::remove_dir_all(folder).unwrap();

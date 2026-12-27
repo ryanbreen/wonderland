@@ -599,6 +599,7 @@ Divide a URI such as /show.php/article/1 in two: the first group of PATTERN is $
 .TP
 .BR fastcgi_keep_conn " on|off"
 Ask the application to leave the connection open (default off), for other requests. It then needs keepalive in the group.
+After an answer without a body, such as a 204, or a 304 that renews a cached answer, the connection is not used again if the application ends the request later than the answer.
 .TP
 .BR fastcgi_catch_stderr " TEXT"
 Take an answer for a wrong one (invalid_header) if the application writes TEXT to its standard error ahead of it. There can be several. All that it writes there goes to error_log.

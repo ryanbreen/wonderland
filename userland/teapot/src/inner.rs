@@ -174,7 +174,7 @@ impl Inner {
                     continue;
                 }
                 // Without a cache, the beginning of an answer is enough.
-                At::Body if !self.x.has_rest() => {
+                At::Body if !self.x.is_storing() => {
                     self.end();
                     break;
                 }

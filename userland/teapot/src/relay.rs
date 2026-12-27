@@ -196,7 +196,56 @@ impl Exchange {
         };
         self.has_upload = true;
         self.upload.rewind();
-        self.upstream = Some(Box::new(Relay::new(pass, target, settings, method)));
+        let onward = Rc::clone(settings.onward(pass.protocol));
+        let now = Instant::now();
+        self.upstream = Some(Box::new(Relay {
+            net: None,
+            choice: Choice::default(),
+            pass: Rc::clone(pass),
+            target,
+            lookup: None,
+            number: None,
+            socket: None,
+            use_: Use {
+                since: now,
+                requests: 0,
+            },
+            is_kept: false,
+            stage: Stage::Body,
+            first: now,
+            began: now,
+            until: None,
+            is_paused: false,
+            tries: 0,
+            is_first: true,
+            is_streamed: false,
+            uses_sendfile: false,
+            method,
+            is_idempotent: false,
+            is_head: false,
+            upgrades: false,
+            framing: Framing::None,
+            own_body: None,
+            out: Vec::new(),
+            gone: 0,
+            is_all: false,
+            is_cut: false,
+            input: Vec::new(),
+            records: None,
+            head: 0,
+            frames: Intake::default(),
+            ends_with_it: false,
+            has_surplus: false,
+            may_keep: false,
+            spool: Spool::default(),
+            cache: None,
+            is_buffered: onward.buffering,
+            rate: onward.limit_rate,
+            has_ended: false,
+            turn: (0, 0),
+            settings,
+            onward,
+        }));
         // What came while limit_req let the request wait can be more than has room.
         match self.make_room() {
             Ok(()) => Outcome::Upstream,
@@ -356,7 +405,7 @@ impl Exchange {
     /// Give up the connection to the server.
     pub fn end_upstream(&mut self) {
         match self.upstream.take() {
-            Some(upstream) if upstream.goes_on() || upstream.may_store(self) => {
+            Some(upstream) if upstream.is_storing() || upstream.may_store(self) => {
                 upstream.go_alone(self);
             }
             Some(mut upstream) => upstream.leave(self),
@@ -374,10 +423,6 @@ impl Exchange {
         let part = upstream.kept_part(self);
         self.upstream = Some(upstream);
         part
-    }
-    /// Whether the server has more to say that somebody needs, with or without the client.
-    pub fn has_rest(&self) -> bool {
-        self.upstream.as_deref().is_some_and(Relay::goes_on)
     }
     /// Whether the answer goes to a cache, with or without the client.
     pub fn is_storing(&self) -> bool {
@@ -423,72 +468,8 @@ fn note(x: &mut Exchange, act: impl FnOnce(&mut Attempt)) {
 }
 
 impl Relay {
-    fn new(pass: &Rc<Pass>, target: Target, settings: Rc<Settings>, method: Vec<u8>) -> Self {
-        let onward = Rc::clone(settings.onward(pass.protocol));
-        let now = Instant::now();
-        Self {
-            net: None,
-            choice: Choice::default(),
-            pass: Rc::clone(pass),
-            target,
-            lookup: None,
-            number: None,
-            socket: None,
-            use_: Use {
-                since: now,
-                requests: 0,
-            },
-            is_kept: false,
-            stage: Stage::Body,
-            first: now,
-            began: now,
-            until: None,
-            is_paused: false,
-            tries: 0,
-            is_first: true,
-            is_streamed: false,
-            uses_sendfile: false,
-            method,
-            is_idempotent: false,
-            is_head: false,
-            upgrades: false,
-            framing: Framing::None,
-            own_body: None,
-            out: Vec::new(),
-            gone: 0,
-            is_all: false,
-            is_cut: false,
-            input: Vec::new(),
-            records: None,
-            head: 0,
-            frames: Intake::default(),
-            ends_with_it: false,
-            has_surplus: false,
-            may_keep: false,
-            spool: Spool::default(),
-            cache: None,
-            is_buffered: onward.buffering,
-            rate: onward.limit_rate,
-            has_ended: false,
-            turn: (0, 0),
-            settings,
-            onward,
-        }
-    }
     fn is_storing(&self) -> bool {
         self.stage == Stage::Relay && self.cache.as_ref().is_some_and(Caching::is_storing)
-    }
-    /// Whether an application only has to say that the request is over, so that another one can
-    /// have the connection.
-    fn is_ending(&self) -> bool {
-        self.stage == Stage::Relay
-            && self.records.is_some()
-            && self.frames.is_done()
-            && self.may_keep
-            && self.is_all
-    }
-    fn goes_on(&self) -> bool {
-        self.is_storing() || self.is_ending()
     }
     /// Whether a server has the request, and its answer may be one for a cache.
     fn may_store(&self, x: &Exchange) -> bool {
@@ -497,7 +478,7 @@ impl Relay {
             && self.is_buffered
             && x.request.body == Length::Nothing
     }
-    /// Go on beside the client, or without it, for the cache or for the end of the request.
+    /// Go on beside the client, or without it, for the cache.
     fn go_alone(mut self: Box<Self>, x: &mut Exchange) {
         let Some(net) = self.net.clone() else {
             return self.leave(x);
@@ -1289,19 +1270,7 @@ impl Relay {
                     Some(_) => settings.fastcgi_keep_conn,
                     None => !head.closes,
                 };
-                (self.stage, self.cache) = (Stage::Relay, None);
                 self.unframe(x);
-                if self.is_ending() {
-                    let method = self.method.clone();
-                    let target = Target {
-                        group: Rc::clone(&self.target.group),
-                        uri: self.target.uri.clone(),
-                        unknown: None,
-                        ..self.target
-                    };
-                    let own = Self::new(&self.pass, target, settings, method);
-                    Box::new(std::mem::replace(self, own)).go_alone(x);
-                }
                 self.settle_server();
                 self.socket = None;
                 return Some(self.give_kept(x, Kept::Revalidated, *entry));
