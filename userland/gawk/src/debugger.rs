@@ -153,7 +153,7 @@ pub(super) fn session(cfg: Config, program: &Program) -> ExitCode {
     let input = match Input::new(&script) {
         Ok(input) => input,
         Err(e) => {
-            let _ = bu_diag::stdout(|out| std::io::Write::write_all(out, &super::raw(&e)));
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), &super::raw(&e));
             return 1.into();
         }
     };
