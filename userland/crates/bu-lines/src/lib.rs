@@ -89,6 +89,7 @@ const UNREADABLE: &str = "Cannot read input file";
 const FOLDER: &str = "Is a directory";
 const UNKNOWN: &str = "Unknown command";
 const EMPTY: &str = "Empty buffer";
+const CUT: &str = "Unexpected end-of-file";
 const NO_MATCH: &str = "No match";
 
 /// Vim shows U+0080 to U+009F, and a byte that is no character, as <9b>. A terminal could
@@ -757,9 +758,17 @@ impl Editor {
                     .map_err(|_| WRITE)?;
             }
             out.flush().map_err(|_| WRITE)?;
+            let mut cut = false;
             let line = match self.options.ex {
                 true => command_line(input)?,
-                false => self.ed_line(input)?,
+                false => match self.ed_line(input) {
+                    // Measured: that is wrong with the command, and then the script ends.
+                    Err(CUT) => {
+                        cut = true;
+                        Some(Vec::new())
+                    }
+                    line => line?,
+                },
             };
             self.checkpoint()?;
             let Some(line) = line else {
@@ -779,7 +788,9 @@ impl Editor {
                 self.keep_command(&line);
             }
             (self.fruitless, self.fed) = (false, false);
-            let result = if self.options.ex && blank {
+            let result = if cut {
+                Err(CUT)
+            } else if self.options.ex && blank {
                 self.next_line(out)
             } else {
                 self.command(&line, input, out)
@@ -834,8 +845,7 @@ impl Editor {
         }
         Ok(())
     }
-    /// A command of ed, with the lines after it that it goes on in. The end of the input there
-    /// is the end of the script.
+    /// A command of ed, with the lines after it that it goes on in.
     fn ed_line(&mut self, input: &mut dyn BufRead) -> Result<Option<Vec<u8>>> {
         let Some(mut line) = read_line(input)? else {
             return Ok(None);
@@ -848,10 +858,7 @@ impl Editor {
             if keeps {
                 line.push(b'\n');
             }
-            let Some(more) = read_line(input)? else {
-                return Ok(None);
-            };
-            line.extend(more);
+            line.extend(read_line(input)?.ok_or(CUT)?);
         }
         Ok(Some(line))
     }

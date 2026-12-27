@@ -202,6 +202,7 @@ impl Substitution {
     fn suffixes(&mut self, mut s: &[u8], repeat: bool) -> Result<()> {
         const INVALID: &str = "Invalid command suffix";
         let mut seen = Vec::new();
+        let mut shows = Vec::new();
         while let Some(&b) = s.first() {
             let kind = match b {
                 b'1'..=b'9' => {
@@ -236,10 +237,10 @@ impl Substitution {
             if !b.is_ascii_digit() {
                 s = &s[1..];
             }
-        }
-        if !repeat {
-            seen.retain(|b| matches!(b, b'p' | b'l' | b'n'));
-            self.print = ed_suffix(None, &seen)?.or(self.print);
+            if !repeat {
+                shows.extend(matches!(b, b'p' | b'l' | b'n').then_some(b));
+                self.print = ed_suffix(None, &shows)?.or(self.print);
+            }
         }
         Ok(())
     }
@@ -269,7 +270,8 @@ impl Editor {
         let mut continuation;
         let repeat = repeats(s);
         let mut sub = if repeat {
-            self.last_sub.clone().ok_or("No previous substitution")?
+            // What is wrong with the suffixes is said first.
+            self.last_sub.clone().unwrap_or_default()
         } else {
             let delim = self.delimiter(&mut s)?;
             let (pattern, closed) = self.pattern_field(&mut s, delim)?;
@@ -290,6 +292,9 @@ impl Editor {
                 replacement.extend(part);
                 closed = end;
             }
+            if pattern.is_empty() && self.last_pattern.is_empty() {
+                return Err("No previous pattern");
+            }
             if replacement == b"%" && !self.options.traditional {
                 let last = self.last_sub.as_ref().ok_or("No previous substitution")?;
                 replacement.clone_from(&last.replacement);
@@ -303,7 +308,28 @@ impl Editor {
                 ..Default::default()
             }
         };
-        sub.suffixes(s, repeat)?;
+        let untyped = !repeat && sub.pattern.is_empty();
+        if let Err(error) = sub.suffixes(s, repeat) {
+            // Measured: the next s alone has the new text and the suffixes before the wrong
+            // one, and the pattern from before, if there is one.
+            if !repeat {
+                let last = self.last_sub.get_or_insert_default();
+                last.charset = sub.charset;
+                last.replacement = sub.replacement;
+                last.print = sub.print;
+            }
+            if let Some(last) = &mut self.last_sub {
+                (last.which, last.global) = (sub.which, sub.global);
+            }
+            return Err(error);
+        }
+        if untyped && sub.icase.is_some() {
+            return Err("Suffix 'I' not allowed on empty regexp");
+        }
+        let known = |last: &Substitution| !last.pattern.is_empty();
+        if repeat && !self.last_sub.as_ref().is_some_and(known) {
+            return Err("No previous substitution");
+        }
         let sought = self.last_pattern.clone();
         let re = self.regex(&sub.pattern, sub.icase)?;
         sub.pattern.clone_from(&self.last_pattern);

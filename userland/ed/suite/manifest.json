@@ -273,6 +273,9 @@
     {"id": "list-after-a-wrong-address", "argv": ["-s", "-p", ">", "doc"], "fixture": "lines", "env": {"TERM": "xterm"}, "steps": [{"wait": ">", "row": 1, "col": 1}, {"send": "9g/two/p\\\r"}, {"wait": ">", "row": 3, "col": 1}, {"send": "/zero/s/o/x\\\r"}, {"wait": ">", "row": 5, "col": 1}, {"send": "2p\r"}, {"wait": ">", "row": 7, "col": 1}, {"send": "Q\r"}, {"exit": true}], "source": "gnu"},
     {"id": "lines-of-a-list", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
     {"id": "names-over-two-lines", "argv": ["doc"], "fixture": "lines", "source": "gnu"},
-    {"id": "pattern-after-a-repeat", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"}
+    {"id": "pattern-after-a-repeat", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
+    {"id": "delete-and-an-empty-line", "argv": ["-s", "doc"], "fixture": "lines", "source": "gnu"},
+    {"id": "list-cut-off", "argv": ["-v", "-s", "doc"], "fixture": "lines", "source": "gnu"},
+    {"id": "repeat-after-a-wrong-suffix", "argv": ["-s", "-p", ">", "doc"], "fixture": "lines", "env": {"TERM": "xterm"}, "steps": [{"wait": ">", "row": 1, "col": 1}, {"send": "3s/o/0/\r"}, {"wait": ">", "row": 2, "col": 1}, {"send": "3s/n/N/pq\r"}, {"wait": ">", "row": 4, "col": 1}, {"send": "s\r"}, {"wait": ">", "row": 6, "col": 1}, {"send": "Q\r"}, {"exit": true}], "source": "gnu"}
   ]
 }

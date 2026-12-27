@@ -4,7 +4,7 @@
 
 Edit a file with numbered line commands.
 
-Compared with **GNU ed 1.21.1**, the version in Debian 13, in 69 of its [74 test cases](../../userland/ed/suite).
+Compared with **GNU ed 1.21.1**, the version in Debian 13, in 73 of its [77 test cases](../../userland/ed/suite).
 
 > [!NOTE]
 > See [Limits](#limits) for what is missing or different.
@@ -55,7 +55,7 @@ x puts the lines behind the address that the last d, y, c, j, or s took away, co
 
 Run a shell command with ! followed by its text. A % in it is the name of the file, in single quotes where the shell would split the name or act on it, as it does with a number in front of > or \<; the original puts the bare name there. Write the buffer with w and leave with q. An unwritten change causes a warning on the first q.
 
-Commands in a file stop at the first error, and those from a pipe go on after it. Either way ed then ends with status 1. A last command without a newline runs, where the original leaves it out, and a w there writes nothing.
+Commands in a file stop at the first error, and those from a pipe go on after it. Either way ed then ends with status 1. A last command without a newline runs, where the original leaves it out, and a w there writes nothing. A script that ends inside a command that goes on to the next line is an error, and that command does not run.
 
 g/RE/COMMANDS runs its commands on each matching line, and one u then takes back all that g changed. A u or an e among those commands acts there. The commands after it in the list still run, for the text that is there then, and the lines after this one get no turn. V and G show each line and ask for its commands. They may be followed by p, l, or n, which says how a line is shown.
 

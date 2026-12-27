@@ -33,7 +33,8 @@ the buffer with w and leave with q. An unwritten change causes a warning on the 
 .PP
 Commands in a file stop at the first error, and those from a pipe go on after
 it. Either way ed then ends with status 1. A last command without a newline runs, where
-the original leaves it out, and a w there writes nothing.
+the original leaves it out, and a w there writes nothing. A script that ends inside a
+command that goes on to the next line is an error, and that command does not run.
 .PP
 g/RE/COMMANDS runs its commands on each matching line, and one u then takes back all
 that g changed. A u or an e among those commands acts there. The commands after it in the

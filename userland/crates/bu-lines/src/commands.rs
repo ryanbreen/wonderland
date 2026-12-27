@@ -915,7 +915,9 @@ impl Editor {
             // As in d _, which leaves the registers alone.
             let bare = word.strip_suffix(b"_").filter(|_| self.options.ex);
             let (word, keeps) = (bare.unwrap_or(word).trim_ascii(), bare.is_none());
+            // An empty line of the list is a command too.
             let deletes = kind.is_ascii_lowercase()
+                && !s.contains(&b'\n')
                 && !word.is_empty()
                 && (word == b"d" || self.options.ex && b"delete".starts_with(word));
             while let Some(id) = ids.next() {
