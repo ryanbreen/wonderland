@@ -1,0 +1,23 @@
+# Without interactive_comments, a comment at a prompt is a command. In a file it stays a comment,
+# and so it does in the action of a trap and in PROMPT_COMMAND.
+# What the shell says of its terminal and of a file that a test cannot read is not about this.
+shown() {
+  while IFS= read -r line; do
+    [[ $line == *@('process group'|'job control'|'/bash.bashrc: ')* ]] || echo "$line"
+  done
+}
+printf '%s\n' '# one' 'PS1=; PS2=' 'shopt -u interactive_comments' '# two' 'echo rc # three' > rc
+printf '%s\n' 'echo file # one' '# two' 'eval "echo eval # three"' 'echo $(echo inner # four' ')' > file
+bash --rcfile rc -i 2>&1 << 'E' | shown
+echo typed # one
+# two
+. ./file
+eval "echo eval # three"
+trap 'echo trap # four' USR1
+kill -USR1 $$
+PROMPT_COMMAND='echo prompt # five'
+exit
+E
+for o in -o '--noediting -o' '-o vi -o' '-o vi +o vi -o' '+o vi -o' '-c set\ -o'; do
+  eval "bash $o" | while read -r name on; do [[ $name == emacs ]] && echo "$o: $on"; done
+done

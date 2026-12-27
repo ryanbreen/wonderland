@@ -1768,7 +1768,7 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
                             time.is_some()
                         }
                         _ => {
-                            from = number.filter(|n| n.parse::<u16>().is_ok());
+                            from = number.filter(|n| n.parse::<i32>().is_ok_and(|n| n >= 0));
                             from.is_some()
                         }
                     };
@@ -1893,7 +1893,8 @@ pub fn read(shell: &mut Shell, args: &[Bytes]) -> Flow<i32> {
             return Ok(128 + shell.traps.interrupting().unwrap_or(0));
         }
         Err(error) => {
-            shell.error_about(b"read: read error: 0", &file_error(&error));
+            let subject = [b"read: read error: ", from.unwrap_or("0").as_bytes()].concat();
+            shell.error_about(&subject, &file_error(&error));
             return Ok(1);
         }
     };

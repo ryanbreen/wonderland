@@ -513,6 +513,12 @@ fn apply(shell: &mut Shell, wanted: &Wanted, word: &[u8]) -> Flow<bool> {
     if wanted.local && !shell.make_local(&wanted.command, &operand.name, wanted.has(b'I')) {
         return Ok(false);
     }
+    if operand.name == b"BASH_XTRACEFD" && wanted.local && shell.bash {
+        if let Given::Nothing = operand.value {
+            let value = shell.value(&operand.name);
+            shell.move_trace(value.as_deref());
+        }
+    }
     if !reference && !leads {
         let (name, subscript) = shell.follow(&operand.name);
         operand.name = name;

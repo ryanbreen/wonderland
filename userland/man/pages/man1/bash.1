@@ -248,6 +248,13 @@ every function first uses one of the two, or turns
 .B extdebug
 on.
 .TP
+.B BASH_XTRACEFD
+The number of an open file for the trace of
+.BR "set \-x" ,
+in place of the standard error. Another number leaves the file before it open, and the end
+of the variable closes the file, unless that is the standard error. When a redirection closes it, the trace goes to the standard
+error again. One of a program or of a list in ( ) closes it only for that.
+.TP
 .B GLOBIGNORE
 Patterns, with colons between them, for names that no pathname pattern finds. A new value
 also turns on
@@ -1304,6 +1311,31 @@ the call.
 Text that names a subscript, as in
 .BR "read 'a[$(date)]'"
 or in the value of a name reference, does not run commands, and is an error.
+.IP \(bu 2
+After BASH_XTRACEFD=2,
+.B "unset BASH_XTRACEFD"
+leaves the standard error open. The original closes it.
+.IP \(bu 2
+In { prog </dev/fd/10; } <a, the number 10 is not open. The original keeps the input from
+before the group there, and prog reads that.
+.IP \(bu 2
+A $( ) in
+.B PS4
+does not see x=1 in the trace of x=1 prog.
+.IP \(bu 2
+.B "declare \-in r=x"
+makes a reference to x. The original fails, and makes no variable.
+.IP \(bu 2
+.B LINENO
+in the action of a trap for RETURN is the line of the call, also for a function whose body is
+( ) or an
+.BR if .
+The original has other numbers there.
+.IP \(bu 2
+.B "hash \-l"
+lists the commands by name. In the original, the order has no meaning.
+.IP \(bu 2
+In a prompt, \e" keeps its backslash.
 .SH EXIT STATUS
 As in
 .BR psh (1).
